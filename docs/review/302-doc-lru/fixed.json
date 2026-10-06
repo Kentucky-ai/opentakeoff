@@ -19,8 +19,23 @@
       "set-10.pdf",
       "set-11.pdf"
     ],
-    "reopened": "set-11.pdf"
+    "reopened": "set-11.pdf",
+    "openAfterSearch": [
+      "set-12.pdf",
+      "set-11.pdf"
+    ],
+    "switchedTo": [
+      "set-12.pdf",
+      "set-11.pdf"
+    ]
   },
+  "previewed": [
+    "set-01.pdf",
+    "set-02.pdf",
+    "set-03.pdf",
+    "set-04.pdf",
+    "set-05.pdf"
+  ],
   "pdfjsDocuments": {
     "gallery": 4,
     "threeTabs": 6,
@@ -30,7 +45,11 @@
     "afterGalleryScroll": 6,
     "thumbnailsDrawn": 36,
     "afterSearch": 6,
-    "totalSpawns": 23
+    "afterPreviews": 6,
+    "galleryClosed": 6,
+    "switchTo set-12.pdf": 6,
+    "switchTo set-11.pdf": 6,
+    "totalSpawns": 28
   },
   "pdfjsSpawnsSoFar": {
     "gallery": 14,
@@ -38,7 +57,16 @@
     "afterClosingTwo": 16,
     "afterReopen": 16,
     "afterGalleryScroll": 23,
-    "afterSearch": 23
+    "afterSearch": 23,
+    "afterPreviews": 28,
+    "galleryClosed": 28,
+    "switchTo set-12.pdf": 28,
+    "switchTo set-11.pdf": 28
+  },
+  "tabSwitchSpawns": {
+    "gallery closed": 0,
+    "set-12.pdf": 0,
+    "set-11.pdf": 0
   },
   "search": {
     "query": "GANNET",
@@ -68,6 +96,22 @@
     },
     {
       "check": "reopening the last-closed tab loads no new pdf.js document",
+      "ok": true
+    },
+    {
+      "check": "closing the gallery and switching to each open tab after the scroll and search loads no new pdf.js document",
+      "ok": true
+    },
+    {
+      "check": "five previews, two tabs open: at most 2 + 4",
+      "ok": true
+    },
+    {
+      "check": "the search starts at most 2 pdf.js workers over the scrolled gallery",
+      "ok": true
+    },
+    {
+      "check": "the gallery after adding 12 PDFs starts at most 16 pdf.js workers",
       "ok": true
     },
     {
@@ -111,8 +155,20 @@
     {
       "phase": "reopen",
       "type": "warning",
-      "text": "[tiles] detail crop failed — keeping the previous crop: Error: sheet not open\n    at g (http://127.0.0.1:5261/assets/index-CaRYkNMH.js:96:4265)\n    at E.onmessage (http://127.0.0.1:5261/assets/index-CaRYkNMH.js:96:3605)",
-      "url": "http://127.0.0.1:5261/assets/index-CaRYkNMH.js"
+      "text": "[tiles] detail crop failed — keeping the previous crop: Error: sheet not open\n    at g (http://127.0.0.1:5261/assets/index-yJMv08T0.js:96:4265)\n    at E.onmessage (http://127.0.0.1:5261/assets/index-yJMv08T0.js:96:3605)",
+      "url": "http://127.0.0.1:5261/assets/index-yJMv08T0.js"
+    },
+    {
+      "phase": "switch tabs",
+      "type": "warning",
+      "text": "[tiles] detail crop failed — keeping the previous crop: Error: sheet not open\n    at g (http://127.0.0.1:5261/assets/index-yJMv08T0.js:96:4265)\n    at E.onmessage (http://127.0.0.1:5261/assets/index-yJMv08T0.js:96:3605)",
+      "url": "http://127.0.0.1:5261/assets/index-yJMv08T0.js"
+    },
+    {
+      "phase": "switch tabs",
+      "type": "warning",
+      "text": "[tiles] detail crop failed — keeping the previous crop: Error: sheet not open\n    at g (http://127.0.0.1:5261/assets/index-yJMv08T0.js:96:4265)\n    at E.onmessage (http://127.0.0.1:5261/assets/index-yJMv08T0.js:96:3605)",
+      "url": "http://127.0.0.1:5261/assets/index-yJMv08T0.js"
     }
   ],
   "errors": []
