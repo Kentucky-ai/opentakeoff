@@ -26,7 +26,7 @@
     "pdfjs-dist": "^4.10.38",
     "ppu-paddle-ocr": "6.6.0",
     "react": "^19.3.0",
-    "react-data-grid": "7.0.0-beta.61",
+    "react-data-grid": "7.0.0-beta.64",
     "react-dom": "^19.3.0",
     "react-i18next": "17.1.13",
     "react-router": "^8.4.0",
