@@ -2,10 +2,10 @@
 
 <img src="docs/img/brand/hero.svg" alt="OpenTakeoff: the scan star beside the wordmark, tracing the rooms of a floor plan on their wall faces" width="100%">
 
-<h3>Measure plans, build estimates, send bids.<br>Let AI read the drawings when you want it.</h3>
+<h3>Measure plans, build estimates, send bids.<br>Let AI from the marketplace read the drawings when you want it.</h3>
 
 <p>
-<a href="https://github.com/Kentucky-ai/opentakeoff/releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+<a href="https://kentucky-ai.com/download/"><img src="https://img.shields.io/badge/Download_for_Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
 &nbsp;
 <a href="https://app.kentucky-ai.com"><img src="https://img.shields.io/badge/Free_Kentucky_AI_account-1f7f86?style=for-the-badge" alt="Create a free Kentucky AI account"></a>
 &nbsp;
@@ -18,10 +18,13 @@
 <a href="https://www.npmjs.com/package/opentakeoff-mcp"><img src="https://img.shields.io/npm/dm/opentakeoff-mcp?label=npm%20downloads&color=62d4dc" alt="npm downloads"></a>
 <a href="https://github.com/Kentucky-ai/opentakeoff/graphs/contributors"><img src="https://img.shields.io/github/contributors/Kentucky-ai/opentakeoff?color=62d4dc" alt="Contributors"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-0e1a2e.svg" alt="License: AGPL-3.0"></a>
+<img src="https://img.shields.io/badge/languages-EN_·_ES_·_FR-0e1a2e.svg" alt="Languages: English, Spanish, French">
 </p>
 
 <p>
 <a href="#models-that-read-the-drawings"><b>Models</b></a> ·
+<a href="#estimating-and-bidding"><b>Estimating &amp; bidding</b></a> ·
+<a href="#the-marketplace"><b>Marketplace</b></a> ·
 <a href="#your-ai-agent"><b>Your AI agent</b></a> ·
 <a href="#everything-in-the-box"><b>Features</b></a> ·
 <a href="#free-and-what-runs-on-kentucky-ai"><b>Pricing</b></a> ·
@@ -92,6 +95,32 @@ how sure the model is. A low-confidence find is asked about, never quietly count
 </table>
 </details>
 
+## Estimating and bidding
+
+The takeoff flows straight into the estimate, and the estimate into the bid, in the same app with no re-typing.
+
+| | |
+| --- | --- |
+| **Estimate** | Company assemblies, price lists, labour rates and crews, waste rules and markups turn every measured quantity into cost. Import price lists, labour rates, vendor quotes and material lists, PDFs included |
+| **Alternates** | Add-ons, deducts and alternates priced apart from the base bid, down to a single shape on the plan |
+| **Bid** | Bid sheets (XLSX and PDF), bid summaries and proposals, ready to send. Every bid is kept as submitted, so you can see exactly what changed before the next one |
+| **Bid board** | Bid dates, what's been sent, and what was won and lost. Bid invites from your mailbox land here with a one-click *Start a new job* |
+| **Addenda & RFIs** | Record an addendum and see which sheet replaced which, matched by sheet number. Send RFIs and file the replies to the job |
+
+## The marketplace
+
+OpenTakeoff plugs into the **[Kentucky AI marketplace](https://kentucky-ai.com)**: models, LLMs and extensions for
+construction, from Kentucky AI and from partners.
+
+- **Add what you need.** Drawing models, the Plan Indexer, language models for the Assistant, mail and team
+  extensions. The company owner adds them once, and every teammate and your AI agent can use them.
+- **Pay per use, never a surprise.** There's no subscription. Every run tells you its price first, and you set a
+  monthly limit.
+- **New models all the time.** We and our partners ship new ones constantly. Each one has a page with pictures of
+  exactly what it gives you.
+- **Sell your own.** Built a model or an extension? [List it](https://kentucky-ai.com/#contact) and get paid each time
+  it runs.
+
 ## Your AI agent
 
 <p align="center"><img src="docs/img/readme/agent.svg" alt="A terminal starts the OpenTakeoff MCP server; an agent asks for a wall and drywall takeoff, calls the takeoff tools one by one, and leaves the priced result waiting for review" width="100%"></p>
@@ -155,6 +184,14 @@ Plans, projects and prices stay on your computer. Nothing leaves it unless you s
 
 </td>
 </tr>
+<tr>
+<td colspan="3" align="center">
+
+**🌐 In your language: English · Español · Français.** The whole app is translated, and you switch language in
+Settings.
+
+</td>
+</tr>
 </table>
 
 ## Free, and what runs on Kentucky AI
@@ -184,8 +221,8 @@ an "Add" card in its place; it never quietly gives you a smaller answer.
 
 ## Install
 
-**Windows:** download `OpenTakeoff_*-setup.exe` from the
-[latest release](https://github.com/Kentucky-ai/opentakeoff/releases/latest) and run it. It installs for your user
+**Windows:** [download it from kentucky-ai.com](https://kentucky-ai.com/download/) (or take `OpenTakeoff_*-setup.exe`
+from the [releases](https://github.com/Kentucky-ai/opentakeoff/releases)) and run it. It installs for your user
 only, is signed by Kentucky AI, and updates itself.
 
 **Your AI agent:** `npx -y opentakeoff-mcp` (see [above](#your-ai-agent)).
