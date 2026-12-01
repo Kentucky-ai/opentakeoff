@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { isAddLineKey, ADD_LINE_KEYS } from "../frontend/src/lib/addLineShortcut.js";
+const key = (o) => ({ key: "n", code: "KeyN", altKey: true, ctrlKey: false, metaKey: false, target: { tagName: "DIV" }, ...o });
+assert.equal(ADD_LINE_KEYS, "Alt+N");
+assert.equal(isAddLineKey(key()), true);
+assert.equal(isAddLineKey(key({ key: "∑" })), true, "a Mac's Option+N types a character; the code still says N");
+assert.equal(isAddLineKey(key({ altKey: false })), false);
+assert.equal(isAddLineKey(key({ ctrlKey: true })), false);
+assert.equal(isAddLineKey(key({ target: { tagName: "INPUT" } })), false, "never while typing in a field");
+console.log("add line shortcut: ok");

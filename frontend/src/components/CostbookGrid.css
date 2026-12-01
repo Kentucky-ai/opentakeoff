@@ -1,0 +1,20 @@
+.costbook-grid-dialog { width: min(1440px, 97vw); max-height: 96vh; display: flex; flex-direction: column; padding: 20px; gap: 14px; }
+.costbook-grid-dialog > header, .costbook-grid-dialog > footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.costbook-grid-dialog h2 { margin: 0 0 4px; }
+.costbook-grid-dialog p { margin: 4px 0; }
+.costbook-grid-tools { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
+.costbook-grid-tools label { display: flex; gap: 6px; align-items: center; }
+.costbook-grid-tools label:first-child { display: grid; }
+.costbook-data-grid { height: 52vh; min-height: 220px; font: inherit; --rdg-color: var(--ink); --rdg-background-color: var(--paper, #fff); --rdg-header-background-color: var(--surface, #f3f5f6); --rdg-border-color: var(--ink-faint, #ddd); --rdg-row-hover-background-color: #edf4fa; }
+.costbook-grid-input { width: 100%; height: 100%; border: 2px solid var(--cobalt); padding: 4px 8px; color: var(--ink); background: var(--paper, #fff); font: inherit; }
+.costbook-grid-invalid { background: color-mix(in srgb, var(--c-danger) 14%, transparent); box-shadow: inset 0 -2px var(--c-danger); }
+.costbook-grid-errors, .costbook-grid-message { padding: 10px; background: color-mix(in srgb, var(--c-warning) 14%, transparent); color: var(--ink); max-height: 20vh; overflow: auto; }
+.costbook-grid-errors ul { margin: 4px 0; padding-left: 20px; }
+.costbook-grid-errors button { background: none; border: 0; text-align: left; text-decoration: underline; color: inherit; cursor: pointer; font: inherit; }
+.costbook-grid-review { overflow: auto; min-height: 100px; }
+.costbook-grid-review table { width: 100%; border-collapse: collapse; }
+.costbook-grid-review th, .costbook-grid-review td { text-align: left; border-bottom: 1px solid var(--ink-faint, #ddd); padding: 8px; overflow-wrap: anywhere; }
+.costbook-grid-paste { display: flex; align-items: end; gap: 8px; }
+.costbook-grid-paste label { flex: 1; display: grid; }
+.costbook-grid-paste textarea { min-height: 80px; }
+@media (max-width: 600px) { .costbook-grid-dialog { padding: 10px; } .costbook-grid-tools { gap: 6px; } .costbook-grid-paste { flex-wrap: wrap; } .costbook-data-grid { height: 32vh; } }

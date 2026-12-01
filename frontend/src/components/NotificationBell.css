@@ -1,0 +1,80 @@
+.ot-topbar:has(.ot-notification-panel) { position: relative; z-index: 100; }
+.ot-notification-bell {
+  position: relative;
+  display: inline-flex;
+}
+.ot-notification-count {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  /* the count at the legibility floor (12 px), in the graphite bar's teal with its ink — not an off-palette blue */
+  min-width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  background: var(--set-chrome-accent, #62d4dc);
+  color: var(--set-chrome-accent-ink, #0f2a2c);
+  font: 700 12px/1 var(--f-body);
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  border-radius: 9px;
+  box-shadow: 0 0 0 2px var(--set-chrome, #24292b);
+}
+/* the panel speaks the body face (the graphite bar's mono must not leak into it), 14 px titles, 13 px meta */
+.ot-notification-panel {
+  position: absolute;
+  right: 0;
+  top: 40px;
+  z-index: 1000;
+  width: min(380px, calc(100vw - 16px));
+  max-height: 65vh;
+  overflow: auto;
+  padding: 6px 0 4px;
+  color: var(--ink, #172033);
+  background: var(--set-sheet, var(--paper-cream, #fff));
+  border: 1px solid var(--set-rule, var(--ink-faint, #dce2ec));
+  border-radius: 10px;
+  box-shadow: 0 8px 30px #0002;
+  font: 400 14px/1.4 var(--f-body);
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: left;
+}
+.ot-notification-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 14px 10px; }
+.ot-notification-head h2 { margin: 0; font: 600 15px/1.3 var(--f-body); color: var(--ink); }
+.ot-notification-all { padding: 4px 6px; border: 0; border-radius: 6px; background: none; font: 500 13px/1 var(--f-body); color: var(--set-accent, var(--cobalt)); cursor: pointer; }
+.ot-notification-all:hover { background: var(--set-hover); }
+.ot-notification-all:focus-visible, .ot-notification-open:focus-visible, .ot-notification-read:focus-visible { outline: 2px solid var(--set-accent); outline-offset: -2px; }
+.ot-notification-err, .ot-notification-empty { margin: 0; padding: 4px 14px 12px; font-size: 13px; color: var(--ink-muted); }
+.ot-notification-err { color: var(--set-error, var(--c-danger)); }
+.ot-notification-list { margin: 0; padding: 0; list-style: none; }
+.ot-notification-item { display: flex; align-items: center; border-top: 1px solid var(--set-rule, var(--ink-faint, #dce2ec)); }
+.ot-notification-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 10px 8px 10px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ot-notification-open:hover { background: var(--set-hover); }
+.ot-notification-title { font: 400 14px/1.4 var(--f-body); color: var(--ink-soft); }
+.ot-notification-item[data-unread="true"] .ot-notification-title { font-weight: 600; color: var(--ink); }
+.ot-notification-when { font: 400 13px/1.3 var(--f-body); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.ot-notification-go { color: var(--set-accent, var(--cobalt)); }
+.ot-notification-read { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-right: 6px; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.ot-notification-read span { width: 8px; height: 8px; border-radius: 50%; background: var(--set-accent, var(--cobalt)); }
+.ot-notification-read:hover { background: var(--set-hover); }
+/* low-noise rules: a collapsed burst's count, snooze, and the per-person preferences */
+.ot-notification-acts { display: inline-flex; gap: 2px; }
+.ot-notification-n { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--set-hover); font: 600 12px/1.6 var(--f-body); font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.ot-notification-item[data-snoozed] .ot-notification-title { color: var(--ink-muted); }
+.ot-notification-snz { position: relative; flex: none; }
+.ot-notification-snooze { flex: none; padding: 6px 8px; border: 0; border-radius: 6px; background: none; font: 500 13px/1 var(--f-body); color: var(--ink-muted); cursor: pointer; }
+.ot-notification-snooze:hover, .ot-notification-snooze:focus-visible { background: var(--set-hover); color: var(--ink); opacity: 1; outline: none; }
+.ot-notification-menu { position: absolute; right: 0; top: 100%; z-index: 2; display: flex; flex-direction: column; min-width: 150px; padding: 4px;
+  background: var(--set-sheet, #fff); border: 1px solid var(--set-rule); border-radius: 8px; box-shadow: 0 6px 20px #0002; }
+.ot-notification-menu button { padding: 8px 10px; border: 0; border-radius: 6px; background: none; text-align: left; font: 400 14px/1.2 var(--f-body); color: var(--ink); cursor: pointer; }
+.ot-notification-menu button:hover, .ot-notification-menu button:focus-visible { background: var(--set-hover); outline: none; }
+.ot-notification-prefs { padding: 0 14px 12px; border-bottom: 1px solid var(--set-rule); }
+.ot-notification-prefs p { margin: 0 0 8px; font-size: 13px; color: var(--ink-muted); }
+.ot-notification-prefs table { width: 100%; border-collapse: collapse; }
+.ot-notification-prefs th, .ot-notification-prefs td { padding: 6px 0; border-top: 1px solid var(--set-rule); text-align: left; font-size: 14px; font-weight: 400; vertical-align: middle; }
+.ot-notification-prefs thead th { border-top: 0; font: 600 12px/1.3 var(--f-body); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-muted); }
+.ot-notification-prefs td, .ot-notification-prefs thead th:not(:first-child) { width: 52px; text-align: center; }
+.ot-notification-prefs tbody th small { display: block; font-size: 13px; color: var(--ink-muted); }
+.ot-notification-prefs input { width: 16px; height: 16px; accent-color: var(--set-accent); }

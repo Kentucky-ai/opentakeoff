@@ -1,0 +1,124 @@
+{
+ "test_the_route_proposes_roof_areas_as_pencil_and_returns_quantities|POST|roof-takeoff|1": {
+  "body": {
+   "areas": [
+    {
+     "kind": "roof field",
+     "perimeter_lf": 200.0,
+     "plan_sf": 2400.0
+    },
+    {
+     "kind": "panel roof area (seams drawn; slope not on this plan)",
+     "plan_sf": 128.0
+    }
+   ],
+   "conditions_created": [
+    "ROOF - LOW-SLOPE FIELD",
+    "ROOF - PANEL ROOF AREA"
+   ],
+   "counts": {
+    "keynotes": [],
+    "mentions": {},
+    "tags": {
+     "roof drain": 3
+    }
+   },
+   "edges_lf": {},
+   "kind": "low-slope",
+   "low_slope_in_per_ft": 0.25,
+   "next": "roof_takeoff read plan.pdf#16 (low-slope) and drew 2 roof area(s) as pencil awaiting Accept. Report plan SF (and sloped SF where a slope is printed or given), the edge LF by type, parapet LF, the drain / scupper / cricket / curb counts with whether they are tags or keynote tags, and every withheld item with its reason. Do not re-measure the roof by hand.",
+   "ok": true,
+   "parapet": {
+    "how": "field edge with a parallel stroke of the same pen just outside it (the parapet's outside face), sampled every foot",
+    "lf": 200.0,
+    "thickness_ft": 1.0
+   },
+   "perimeter_lf": 200.0,
+   "plan_sf": 2400.0,
+   "proposed_count": 2,
+   "scale": {
+    "pt_per_ft": 10.0,
+    "source": "the sheet's calibrated scale"
+   },
+   "sheet_id": "plan.pdf#16",
+   "sloped_sf": 2400.52,
+   "slopes": {
+    "low": [
+     {
+      "in_per_ft": 0.25,
+      "text": "ROOF SLOPE 1/4\" PER FOOT"
+     }
+    ],
+    "pitched": []
+   },
+   "status": "done",
+   "withheld": [
+    {
+     "what": "sloped SF of the other roof areas",
+     "why": "their slope is not printed on the roof plan (canopy / mansard): plan SF only"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "test_the_route_proposes_roof_areas_as_pencil_and_returns_quantities|POST|roof-takeoff|2": {
+  "body": {
+   "already_on_canvas": 2,
+   "areas": [
+    {
+     "kind": "roof field",
+     "perimeter_lf": 200.0,
+     "plan_sf": 2400.0
+    },
+    {
+     "kind": "panel roof area (seams drawn; slope not on this plan)",
+     "plan_sf": 128.0
+    }
+   ],
+   "conditions_created": [],
+   "counts": {
+    "keynotes": [],
+    "mentions": {},
+    "tags": {
+     "roof drain": 3
+    }
+   },
+   "edges_lf": {},
+   "kind": "low-slope",
+   "low_slope_in_per_ft": 0.25,
+   "next": "roof_takeoff read plan.pdf#16 (low-slope) and drew 0 roof area(s) as pencil awaiting Accept. Report plan SF (and sloped SF where a slope is printed or given), the edge LF by type, parapet LF, the drain / scupper / cricket / curb counts with whether they are tags or keynote tags, and every withheld item with its reason. Do not re-measure the roof by hand.",
+   "ok": true,
+   "parapet": {
+    "how": "field edge with a parallel stroke of the same pen just outside it (the parapet's outside face), sampled every foot",
+    "lf": 200.0,
+    "thickness_ft": 1.0
+   },
+   "perimeter_lf": 200.0,
+   "plan_sf": 2400.0,
+   "proposed_count": 0,
+   "scale": {
+    "pt_per_ft": 10.0,
+    "source": "the sheet's calibrated scale"
+   },
+   "sheet_id": "plan.pdf#16",
+   "sloped_sf": 2400.52,
+   "slopes": {
+    "low": [
+     {
+      "in_per_ft": 0.25,
+      "text": "ROOF SLOPE 1/4\" PER FOOT"
+     }
+    ],
+    "pitched": []
+   },
+   "status": "done",
+   "withheld": [
+    {
+     "what": "sloped SF of the other roof areas",
+     "why": "their slope is not printed on the roof plan (canopy / mansard): plan SF only"
+    }
+   ]
+  },
+  "status": 200
+ }
+}

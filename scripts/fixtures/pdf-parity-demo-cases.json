@@ -1,0 +1,8 @@
+[
+  {"name": "derived-base", "gate": "base", "method": "POST", "path": "/canvas/derive-base", "body": {"source_condition": "CPT-1", "condition": "RB-1", "propose": false}},
+  {"name": "derived-transitions", "gate": "transitions", "method": "POST", "path": "/canvas/derive-transitions", "body": {"condition_a": "CPT-1", "condition_b": "LVT-1", "condition_id": "cnd-000005", "propose": false}},
+  {"name": "symbol-counts", "gate": "symbols", "method": "POST", "path": "/canvas/symbol-sweep", "body": {"sheet_id": "A2.01-FINISH-PLAN.pdf", "seed": {"rect": [0.045, 0.11, 0.30, 0.49]}}},
+  {"name": "detected-rooms", "gate": "rooms", "method": "POST", "path": "/canvas/agent-detect-rooms", "body": {"sheet_id": "A2.01-FINISH-PLAN.pdf", "propose": false, "skip_taken": false, "whole_sheet": true}},
+  {"name": "traced-ring", "gate": "trace", "method": "POST", "path": "/canvas/agent-trace-room", "body": {"sheet_id": "A2.01-FINISH-PLAN.pdf", "seed_norm": [0.17, 0.30]}},
+  {"name": "wall-model", "gate": "wall_model", "method": "GET", "path": "/canvas/wall-model"}
+]

@@ -1,0 +1,107 @@
+# Substrate & moisture rule data for the risk engine.
+# Thresholds are the standard limits; triggers map documented conditions to risk
+# templates. The engine grounds its reasoning in these (prompt-cached) and the
+# Python layer guarantees moisture/substrate risks without site data become
+# blocking RFIs (no-site-visit posture).
+
+thresholds:
+  - id: TH-F2170-resilient
+    metric: rh_pct
+    limit: 85
+    op: "<="
+    standard: ASTM F2170
+    applies_to: [lvt, vct, sheet_vinyl, rubber, hardwood]
+    basis: "Typical max in-situ relative humidity for resilient/wood adhesives."
+  - id: TH-F1869-resilient
+    metric: mver_lb
+    limit: 8
+    op: "<="
+    standard: ASTM F1869
+    applies_to: [lvt, vct, sheet_vinyl]
+    basis: "Typical resilient moisture vapor emission rate limit (lb/1000 sf/24h)."
+  - id: TH-flatness-resilient
+    metric: flatness_in_per_10ft
+    limit: 0.1875
+    op: "<="
+    standard: ASTM E1155 / F710
+    applies_to: [lvt, vct, sheet_vinyl, rubber]
+    basis: "3/16 in. in 10 ft. for resilient flooring."
+  - id: TH-flatness-tile
+    metric: flatness_in_per_10ft
+    limit: 0.125
+    op: "<="
+    standard: ASTM E1155 / TCNA
+    applies_to: [ceramic, porcelain, stone]
+    basis: "1/8 in. in 10 ft. for tile (TCNA)."
+  - id: TH-CRI104-carpet
+    metric: rh_pct
+    limit: 85
+    op: "<="
+    standard: CRI-104
+    applies_to: [carpet_tile]
+    basis: "CRI-104 (Standard for Installation of Commercial Carpet) references ASTM F710/F1869/F2170 for substrate moisture, and requires product acclimation, ambient temperature/humidity conditioning, correct adhesive + trowel-notch, and seam sealing. Verify these before carpet install."
+
+# Standard bid exclusions — these are NOT risks to investigate. The flooring contractor does not
+# identify, test for, or abate hazardous materials. List them as exclusions/by-others.
+standard_exclusions:
+  - "Asbestos / hazardous-material identification, testing, and abatement — by others."
+  - "Removal/disposal of existing flooring containing or suspected to contain hazardous materials — by others."
+  - "Mold remediation and environmental abatement — by others."
+
+triggers:
+  - id: TRG-slab-on-grade-no-data
+    when: "Concrete slab (especially on-grade) with no documented vapor retarder or moisture-test data"
+    category: moisture
+    severity: high
+    title: "Slab moisture unverified — no vapor retarder / RH data in the documents"
+    mitigation: "Require ASTM F2170 (RH) and F1869 (CaCl2) testing before pricing; carry a fluid-applied moisture barrier allowance if RH > 85% or MVER > 8 lb."
+    drives_blocking_rfi: true
+
+  - id: TRG-moisture-sensitive-no-spec
+    when: "Moisture-sensitive flooring (LVT/VCT/sheet/rubber/wood) present but documents do not require moisture testing"
+    category: moisture
+    severity: medium
+    title: "Moisture-sensitive flooring with no moisture-testing requirement specified"
+    mitigation: "RFI to confirm F2170/F1869 testing, acceptable limits, and who bears mitigation cost."
+    drives_blocking_rfi: true
+
+  - id: TRG-tile-flatness
+    when: "Tile (ceramic/porcelain/stone) specified without a flatness tolerance called out"
+    category: flatness
+    severity: medium
+    title: "Tile substrate flatness tolerance not specified"
+    mitigation: "Confirm E1155/TCNA flatness (1/8 in. in 10 ft.); carry self-leveling/patching allowance for out-of-tolerance slab."
+    drives_blocking_rfi: false
+
+  - id: TRG-no-transition-detail
+    when: "Adjacent flooring types of differing thickness with no transition detail or product"
+    category: transition
+    severity: low
+    title: "Flooring-to-flooring transition undefined"
+    mitigation: "RFI for transition detail / ADA height differential; carry transition strip allowance."
+    drives_blocking_rfi: false
+
+  # ── Substrate × flooring matrix (applies per-room substrate if given, else project substrate) ──
+  - id: TRG-wood-resilient-underlayment
+    when: "Substrate is plywood or OSB and a resilient finish (LVT/VCT/sheet vinyl/rubber) is specified"
+    category: substrate
+    severity: high
+    title: "Resilient over wood subfloor requires an APA underlayment-grade panel"
+    mitigation: "Resilient (LVT/VCT/sheet) over plywood/OSB needs a rated underlayment-grade panel (e.g. CertiPly / APA-rated underlayment) over the structural subfloor — standard OSB/CDX is not acceptable. Confirm panel, fastening, and seam/joint treatment; carry the underlayment if not provided."
+    drives_blocking_rfi: false
+
+  - id: TRG-wood-tile-uncoupling
+    when: "Substrate is plywood/OSB/wood and ceramic/porcelain/stone tile is specified"
+    category: substrate
+    severity: high
+    title: "Tile over wood requires uncoupling/backer + deflection check"
+    mitigation: "Tile over wood needs an uncoupling membrane (e.g. Schluter DITRA) or cement backer board, and structural deflection within L/360 (L/720 for natural stone). Confirm assembly + deflection; carry membrane/backer."
+    drives_blocking_rfi: false
+
+  - id: TRG-gypcrete-prep
+    when: "Substrate is gypsum underlayment / gypcrete"
+    category: substrate
+    severity: medium
+    title: "Gypcrete substrate requires sealer/primer + strength verification"
+    mitigation: "Gypsum underlayment requires a manufacturer-approved primer/sealer, minimum compressive strength verification, and gypsum-compatible adhesive. Confirm and carry primer/sealer."
+    drives_blocking_rfi: false

@@ -1,0 +1,779 @@
+{
+ "test_a_doors_count_runs_the_model_too_and_another_trade_never_does|POST|count-takeoff|1": {
+  "body": {
+   "conditions_created": [],
+   "counts": [
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-1",
+     "tags": 0
+    }
+   ],
+   "marks_not_on_sheet": [
+    "P-1"
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. count_takeoff placed 0 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so.",
+   "proposed_count": 0,
+   "shape_ids": [],
+   "sheet_id": "plan.pdf",
+   "status": "none_proposed"
+  },
+  "status": 200
+ },
+ "test_a_doors_count_runs_the_model_too_and_another_trade_never_does|POST|count-takeoff|2": {
+  "body": {
+   "booked_to": [
+    "Doors & windows"
+   ],
+   "conditions_created": [
+    "DR-CHECK"
+   ],
+   "counts": [
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "101",
+     "tags": 0
+    }
+   ],
+   "door_model": {
+    "found": 3,
+    "model": "opentakeoff-door-detector",
+    "note": "The door model found 3 more door(s) that the plan's door read does not have; they are pencil suggestions under DR-CHECK labelled 'check' \u2014 ask the person to check each one.",
+    "placed": 3,
+    "ran": true,
+    "sheets": [
+     {
+      "found": 3,
+      "sheet_id": "plan.pdf",
+      "status": "ok"
+     }
+    ]
+   },
+   "marks_not_on_sheet": [
+    "101"
+   ],
+   "next": "count_takeoff placed 3 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so. The door model found 3 more door(s) that the plan's door read does not have; they are pencil suggestions under DR-CHECK labelled 'check' \u2014 ask the person to check each one. Booked to the Doors & windows trade: tell the person it is listed under Doors & windows in the Conditions panel.",
+   "proposed_count": 3,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf",
+   "status": "done"
+  },
+  "status": 200
+ },
+ "test_a_sheet_the_model_cannot_read_is_said_per_sheet_and_nothing_is_guessed|POST|doors-windows-takeoff|1": {
+  "body": {
+   "booked_to": [
+    "Doors & windows"
+   ],
+   "conditions": {
+    "DR 3-0": "cnd-<id>"
+   },
+   "conditions_created": [
+    "DR 3-0"
+   ],
+   "door_model": {
+    "found": 0,
+    "model": "opentakeoff-door-detector",
+    "ran": true,
+    "sheets": [
+     {
+      "sheet_id": "plan.pdf",
+      "status": "error",
+      "why": "The door detector is not in your company's My models. Ask Dana Owner to add this."
+     }
+    ]
+   },
+   "doors": {
+    "duplicate_marks": [],
+    "existing": [],
+    "frames": {},
+    "from_plans": 3,
+    "groups": [
+     {
+      "count": 3,
+      "frames": {},
+      "from_plan": true,
+      "hardware_sets": {},
+      "located": 3,
+      "marks": [
+       "swing 1",
+       "swing 2",
+       "swing 3"
+      ],
+      "materials": {},
+      "ratings": {},
+      "refs": [],
+      "size": "3'-0\"",
+      "tag_sheets": [
+       "plan.pdf"
+      ],
+      "type": "",
+      "unlocated": []
+     }
+    ],
+    "hardware_sets": {},
+    "located": 3,
+    "rows": 0,
+    "scheduled": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "skipped_sheets": [],
+    "unlocated": [],
+    "untagged_swings": 0
+   },
+   "hardware": {
+    "doors_without_set": [],
+    "duplicate_set_numbers": [],
+    "items": [],
+    "missing": [],
+    "printed": [],
+    "sets": [],
+    "source": "none on the drawings (the hardware specification, 08 71 00, is not read here)",
+    "tag_conflicts": [],
+    "unused": []
+   },
+   "install_items": [],
+   "needs_you": [
+    {
+     "kind": "door_types_not_scheduled",
+     "why": "no door schedule rows (absent or blank): 3 door(s) counted from the swings drawn on plan.pdf, sized by leaf width. Carried option A: the type, frame and hardware per door are not given; price them as the project's standard door until a schedule is issued (Decision)"
+    },
+    {
+     "kind": "no_windows_read",
+     "why": "no rooms on the plan sheets yet to read the walls' glass along: run floor_takeoff, then doors_windows_takeoff again"
+    }
+   ],
+   "next": "No door schedule rows: 3 door(s) counted from the swings on plan.pdf, grouped by leaf width; 0 window(s) / glazed opening(s). Report EA per door size (pairs apart) and the windows with how each was read, and carry the door_types_not_scheduled Decision (option A) \u2014 never report zero doors or stop at the missing schedule. Report every needs_you row. Booked to the Doors & windows trade: tell the person it is listed under Doors & windows in the Conditions panel.",
+   "proposed_count": 3,
+   "schedules": [],
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "status": "from_plans",
+   "trades": {
+    "trades": []
+   },
+   "windows": {
+    "scheduled_types": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "total": 0,
+    "types": []
+   }
+  },
+  "status": 200
+ },
+ "test_a_sheet_the_model_cannot_read_is_said_per_sheet_and_nothing_is_guessed|POST|doors-windows-takeoff|2": {
+  "body": {
+   "booked_to": [
+    "Doors & windows"
+   ],
+   "conditions": {
+    "DR 3-0": "cnd-<id>"
+   },
+   "conditions_created": [],
+   "door_model": {
+    "found": 0,
+    "model": "opentakeoff-door-detector",
+    "ran": true,
+    "sheets": [
+     {
+      "found": 0,
+      "sheet_id": "plan.pdf",
+      "status": "not_indexed",
+      "why": "The Plan Indexer has not read this sheet's doors yet; the door model adds to that read, so it ran on no doors here."
+     }
+    ]
+   },
+   "doors": {
+    "duplicate_marks": [],
+    "existing": [],
+    "frames": {},
+    "from_plans": 3,
+    "groups": [
+     {
+      "count": 3,
+      "frames": {},
+      "from_plan": true,
+      "hardware_sets": {},
+      "located": 3,
+      "marks": [
+       "swing 1",
+       "swing 2",
+       "swing 3"
+      ],
+      "materials": {},
+      "ratings": {},
+      "refs": [],
+      "size": "3'-0\"",
+      "tag_sheets": [
+       "plan.pdf"
+      ],
+      "type": "",
+      "unlocated": []
+     }
+    ],
+    "hardware_sets": {},
+    "located": 3,
+    "rows": 0,
+    "scheduled": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "skipped_sheets": [],
+    "unlocated": [],
+    "untagged_swings": 0
+   },
+   "hardware": {
+    "doors_without_set": [],
+    "duplicate_set_numbers": [],
+    "items": [],
+    "missing": [],
+    "printed": [],
+    "sets": [],
+    "source": "none on the drawings (the hardware specification, 08 71 00, is not read here)",
+    "tag_conflicts": [],
+    "unused": []
+   },
+   "install_items": [],
+   "needs_you": [
+    {
+     "kind": "door_types_not_scheduled",
+     "why": "no door schedule rows (absent or blank): 3 door(s) counted from the swings drawn on plan.pdf, sized by leaf width. Carried option A: the type, frame and hardware per door are not given; price them as the project's standard door until a schedule is issued (Decision)"
+    },
+    {
+     "kind": "no_windows_read",
+     "why": "no rooms on the plan sheets yet to read the walls' glass along: run floor_takeoff, then doors_windows_takeoff again"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. No door schedule rows: 3 door(s) counted from the swings on plan.pdf, grouped by leaf width; 0 window(s) / glazed opening(s). Report EA per door size (pairs apart) and the windows with how each was read, and carry the door_types_not_scheduled Decision (option A) \u2014 never report zero doors or stop at the missing schedule. Report every needs_you row. Booked to the Doors & windows trade: tell the person it is listed under Doors & windows in the Conditions panel.",
+   "proposed_count": 0,
+   "schedules": [],
+   "shape_ids": [],
+   "status": "from_plans",
+   "trades": {
+    "trades": []
+   },
+   "windows": {
+    "scheduled_types": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "total": 0,
+    "types": []
+   }
+  },
+  "status": 200
+ },
+ "test_the_doors_takeoff_runs_the_model_in_my_models_and_adds_only_doors_the_plan_read_missed_as_check|POST|doors-windows-takeoff|1": {
+  "body": {
+   "booked_to": [
+    "Doors & windows"
+   ],
+   "conditions": {
+    "DR 3-0": "cnd-<id>",
+    "DR-CHECK": "cnd-<id>"
+   },
+   "conditions_created": [
+    "DR 3-0",
+    "DR-CHECK"
+   ],
+   "door_model": {
+    "found": 3,
+    "model": "acme-door-detector",
+    "note": "The door model found 3 more door(s) that the plan's door read does not have; they are pencil suggestions under DR-CHECK labelled 'check' \u2014 ask the person to check each one.",
+    "placed": 3,
+    "ran": true,
+    "sheets": [
+     {
+      "found": 3,
+      "sheet_id": "plan.pdf",
+      "status": "ok"
+     }
+    ]
+   },
+   "doors": {
+    "duplicate_marks": [],
+    "existing": [],
+    "frames": {},
+    "from_plans": 3,
+    "groups": [
+     {
+      "count": 3,
+      "frames": {},
+      "from_plan": true,
+      "hardware_sets": {},
+      "located": 3,
+      "marks": [
+       "swing 1",
+       "swing 2",
+       "swing 3"
+      ],
+      "materials": {},
+      "ratings": {},
+      "refs": [],
+      "size": "3'-0\"",
+      "tag_sheets": [
+       "plan.pdf"
+      ],
+      "type": "",
+      "unlocated": []
+     }
+    ],
+    "hardware_sets": {},
+    "located": 3,
+    "rows": 0,
+    "scheduled": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "skipped_sheets": [],
+    "unlocated": [],
+    "untagged_swings": 0
+   },
+   "hardware": {
+    "doors_without_set": [],
+    "duplicate_set_numbers": [],
+    "items": [],
+    "missing": [],
+    "printed": [],
+    "sets": [],
+    "source": "none on the drawings (the hardware specification, 08 71 00, is not read here)",
+    "tag_conflicts": [],
+    "unused": []
+   },
+   "install_items": [],
+   "needs_you": [
+    {
+     "kind": "door_types_not_scheduled",
+     "why": "no door schedule rows (absent or blank): 3 door(s) counted from the swings drawn on plan.pdf, sized by leaf width. Carried option A: the type, frame and hardware per door are not given; price them as the project's standard door until a schedule is issued (Decision)"
+    },
+    {
+     "kind": "no_windows_read",
+     "why": "no rooms on the plan sheets yet to read the walls' glass along: run floor_takeoff, then doors_windows_takeoff again"
+    }
+   ],
+   "next": "No door schedule rows: 3 door(s) counted from the swings on plan.pdf, grouped by leaf width; 0 window(s) / glazed opening(s). Report EA per door size (pairs apart) and the windows with how each was read, and carry the door_types_not_scheduled Decision (option A) \u2014 never report zero doors or stop at the missing schedule. Report every needs_you row. The door model found 3 more door(s) that the plan's door read does not have; they are pencil suggestions under DR-CHECK labelled 'check' \u2014 ask the person to check each one. Booked to the Doors & windows trade: tell the person it is listed under Doors & windows in the Conditions panel.",
+   "proposed_count": 6,
+   "schedules": [],
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "status": "from_plans",
+   "trades": {
+    "trades": []
+   },
+   "windows": {
+    "scheduled_types": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "total": 0,
+    "types": []
+   }
+  },
+  "status": 200
+ },
+ "test_the_doors_takeoff_runs_the_model_in_my_models_and_adds_only_doors_the_plan_read_missed_as_check|POST|doors-windows-takeoff|2": {
+  "body": {
+   "booked_to": [
+    "Doors & windows"
+   ],
+   "conditions": {
+    "DR 3-0": "cnd-<id>"
+   },
+   "conditions_created": [],
+   "door_model": {
+    "already_on_canvas": 3,
+    "found": 3,
+    "model": "acme-door-detector",
+    "ran": true,
+    "sheets": [
+     {
+      "found": 3,
+      "sheet_id": "plan.pdf",
+      "status": "ok"
+     }
+    ]
+   },
+   "doors": {
+    "duplicate_marks": [],
+    "existing": [],
+    "frames": {},
+    "from_plans": 3,
+    "groups": [
+     {
+      "count": 3,
+      "frames": {},
+      "from_plan": true,
+      "hardware_sets": {},
+      "located": 3,
+      "marks": [
+       "swing 1",
+       "swing 2",
+       "swing 3"
+      ],
+      "materials": {},
+      "ratings": {},
+      "refs": [],
+      "size": "3'-0\"",
+      "tag_sheets": [
+       "plan.pdf"
+      ],
+      "type": "",
+      "unlocated": []
+     }
+    ],
+    "hardware_sets": {},
+    "located": 3,
+    "rows": 0,
+    "scheduled": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "skipped_sheets": [],
+    "unlocated": [],
+    "untagged_swings": 0
+   },
+   "hardware": {
+    "doors_without_set": [],
+    "duplicate_set_numbers": [],
+    "items": [],
+    "missing": [],
+    "printed": [],
+    "sets": [],
+    "source": "none on the drawings (the hardware specification, 08 71 00, is not read here)",
+    "tag_conflicts": [],
+    "unused": []
+   },
+   "install_items": [],
+   "needs_you": [
+    {
+     "kind": "door_types_not_scheduled",
+     "why": "no door schedule rows (absent or blank): 3 door(s) counted from the swings drawn on plan.pdf, sized by leaf width. Carried option A: the type, frame and hardware per door are not given; price them as the project's standard door until a schedule is issued (Decision)"
+    },
+    {
+     "kind": "no_windows_read",
+     "why": "no rooms on the plan sheets yet to read the walls' glass along: run floor_takeoff, then doors_windows_takeoff again"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. No door schedule rows: 3 door(s) counted from the swings on plan.pdf, grouped by leaf width; 0 window(s) / glazed opening(s). Report EA per door size (pairs apart) and the windows with how each was read, and carry the door_types_not_scheduled Decision (option A) \u2014 never report zero doors or stop at the missing schedule. Report every needs_you row. Booked to the Doors & windows trade: tell the person it is listed under Doors & windows in the Conditions panel.",
+   "proposed_count": 0,
+   "schedules": [],
+   "shape_ids": [],
+   "status": "from_plans",
+   "trades": {
+    "trades": []
+   },
+   "windows": {
+    "scheduled_types": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "total": 0,
+    "types": []
+   }
+  },
+  "status": 200
+ },
+ "test_without_the_model_the_doors_takeoff_runs_the_plan_read_alone_and_says_the_marketplace_has_it|POST|doors-windows-takeoff|1": {
+  "body": {
+   "booked_to": [
+    "Doors & windows"
+   ],
+   "conditions": {
+    "DR 3-0": "cnd-<id>"
+   },
+   "conditions_created": [
+    "DR 3-0"
+   ],
+   "door_model": {
+    "note": "The door model in the Kentucky AI Marketplace can catch untagged or scanned doors; with it in My models it runs with this takeoff.",
+    "ran": false
+   },
+   "doors": {
+    "duplicate_marks": [],
+    "existing": [],
+    "frames": {},
+    "from_plans": 3,
+    "groups": [
+     {
+      "count": 3,
+      "frames": {},
+      "from_plan": true,
+      "hardware_sets": {},
+      "located": 3,
+      "marks": [
+       "swing 1",
+       "swing 2",
+       "swing 3"
+      ],
+      "materials": {},
+      "ratings": {},
+      "refs": [],
+      "size": "3'-0\"",
+      "tag_sheets": [
+       "plan.pdf"
+      ],
+      "type": "",
+      "unlocated": []
+     }
+    ],
+    "hardware_sets": {},
+    "located": 3,
+    "rows": 0,
+    "scheduled": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "skipped_sheets": [],
+    "unlocated": [],
+    "untagged_swings": 0
+   },
+   "hardware": {
+    "doors_without_set": [],
+    "duplicate_set_numbers": [],
+    "items": [],
+    "missing": [],
+    "printed": [],
+    "sets": [],
+    "source": "none on the drawings (the hardware specification, 08 71 00, is not read here)",
+    "tag_conflicts": [],
+    "unused": []
+   },
+   "install_items": [],
+   "needs_you": [
+    {
+     "kind": "door_types_not_scheduled",
+     "why": "no door schedule rows (absent or blank): 3 door(s) counted from the swings drawn on plan.pdf, sized by leaf width. Carried option A: the type, frame and hardware per door are not given; price them as the project's standard door until a schedule is issued (Decision)"
+    },
+    {
+     "kind": "no_windows_read",
+     "why": "no rooms on the plan sheets yet to read the walls' glass along: run floor_takeoff, then doors_windows_takeoff again"
+    }
+   ],
+   "next": "No door schedule rows: 3 door(s) counted from the swings on plan.pdf, grouped by leaf width; 0 window(s) / glazed opening(s). Report EA per door size (pairs apart) and the windows with how each was read, and carry the door_types_not_scheduled Decision (option A) \u2014 never report zero doors or stop at the missing schedule. Report every needs_you row. The door model in the Kentucky AI Marketplace can catch untagged or scanned doors; with it in My models it runs with this takeoff. Booked to the Doors & windows trade: tell the person it is listed under Doors & windows in the Conditions panel.",
+   "proposed_count": 3,
+   "schedules": [],
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "status": "from_plans",
+   "trades": {
+    "trades": []
+   },
+   "windows": {
+    "scheduled_types": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "total": 0,
+    "types": []
+   }
+  },
+  "status": 200
+ },
+ "test_without_the_model_the_doors_takeoff_runs_the_plan_read_alone_and_says_the_marketplace_has_it|POST|doors-windows-takeoff|2": {
+  "body": {
+   "booked_to": [
+    "Doors & windows"
+   ],
+   "conditions": {
+    "DR 3-0": "cnd-<id>"
+   },
+   "conditions_created": [],
+   "door_model": {
+    "note": "The door model in the Kentucky AI Marketplace can catch untagged or scanned doors; with it in My models it runs with this takeoff.",
+    "ran": false
+   },
+   "doors": {
+    "duplicate_marks": [],
+    "existing": [],
+    "frames": {},
+    "from_plans": 3,
+    "groups": [
+     {
+      "count": 3,
+      "frames": {},
+      "from_plan": true,
+      "hardware_sets": {},
+      "located": 3,
+      "marks": [
+       "swing 1",
+       "swing 2",
+       "swing 3"
+      ],
+      "materials": {},
+      "ratings": {},
+      "refs": [],
+      "size": "3'-0\"",
+      "tag_sheets": [
+       "plan.pdf"
+      ],
+      "type": "",
+      "unlocated": []
+     }
+    ],
+    "hardware_sets": {},
+    "located": 3,
+    "rows": 0,
+    "scheduled": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "skipped_sheets": [],
+    "unlocated": [],
+    "untagged_swings": 0
+   },
+   "hardware": {
+    "doors_without_set": [],
+    "duplicate_set_numbers": [],
+    "items": [],
+    "missing": [],
+    "printed": [],
+    "sets": [],
+    "source": "none on the drawings (the hardware specification, 08 71 00, is not read here)",
+    "tag_conflicts": [],
+    "unused": []
+   },
+   "install_items": [],
+   "needs_you": [
+    {
+     "kind": "door_types_not_scheduled",
+     "why": "no door schedule rows (absent or blank): 3 door(s) counted from the swings drawn on plan.pdf, sized by leaf width. Carried option A: the type, frame and hardware per door are not given; price them as the project's standard door until a schedule is issued (Decision)"
+    },
+    {
+     "kind": "no_windows_read",
+     "why": "no rooms on the plan sheets yet to read the walls' glass along: run floor_takeoff, then doors_windows_takeoff again"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. No door schedule rows: 3 door(s) counted from the swings on plan.pdf, grouped by leaf width; 0 window(s) / glazed opening(s). Report EA per door size (pairs apart) and the windows with how each was read, and carry the door_types_not_scheduled Decision (option A) \u2014 never report zero doors or stop at the missing schedule. Report every needs_you row. The door model in the Kentucky AI Marketplace can catch untagged or scanned doors; with it in My models it runs with this takeoff. Booked to the Doors & windows trade: tell the person it is listed under Doors & windows in the Conditions panel.",
+   "proposed_count": 0,
+   "schedules": [],
+   "shape_ids": [],
+   "status": "from_plans",
+   "trades": {
+    "trades": []
+   },
+   "windows": {
+    "scheduled_types": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "total": 0,
+    "types": []
+   }
+  },
+  "status": 200
+ },
+ "test_without_the_model_the_doors_takeoff_runs_the_plan_read_alone_and_says_the_marketplace_has_it|POST|doors-windows-takeoff|3": {
+  "body": {
+   "booked_to": [
+    "Doors & windows"
+   ],
+   "conditions": {
+    "DR 3-0": "cnd-<id>"
+   },
+   "conditions_created": [],
+   "door_model": {
+    "note": "The door model in the Kentucky AI Marketplace can catch untagged or scanned doors; with it in My models it runs with this takeoff.",
+    "ran": false
+   },
+   "doors": {
+    "duplicate_marks": [],
+    "existing": [],
+    "frames": {},
+    "from_plans": 3,
+    "groups": [
+     {
+      "count": 3,
+      "frames": {},
+      "from_plan": true,
+      "hardware_sets": {},
+      "located": 3,
+      "marks": [
+       "swing 1",
+       "swing 2",
+       "swing 3"
+      ],
+      "materials": {},
+      "ratings": {},
+      "refs": [],
+      "size": "3'-0\"",
+      "tag_sheets": [
+       "plan.pdf"
+      ],
+      "type": "",
+      "unlocated": []
+     }
+    ],
+    "hardware_sets": {},
+    "located": 3,
+    "rows": 0,
+    "scheduled": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "skipped_sheets": [],
+    "unlocated": [],
+    "untagged_swings": 0
+   },
+   "hardware": {
+    "doors_without_set": [],
+    "duplicate_set_numbers": [],
+    "items": [],
+    "missing": [],
+    "printed": [],
+    "sets": [],
+    "source": "none on the drawings (the hardware specification, 08 71 00, is not read here)",
+    "tag_conflicts": [],
+    "unused": []
+   },
+   "install_items": [],
+   "needs_you": [
+    {
+     "kind": "door_types_not_scheduled",
+     "why": "no door schedule rows (absent or blank): 3 door(s) counted from the swings drawn on plan.pdf, sized by leaf width. Carried option A: the type, frame and hardware per door are not given; price them as the project's standard door until a schedule is issued (Decision)"
+    },
+    {
+     "kind": "no_windows_read",
+     "why": "no rooms on the plan sheets yet to read the walls' glass along: run floor_takeoff, then doors_windows_takeoff again"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. No door schedule rows: 3 door(s) counted from the swings on plan.pdf, grouped by leaf width; 0 window(s) / glazed opening(s). Report EA per door size (pairs apart) and the windows with how each was read, and carry the door_types_not_scheduled Decision (option A) \u2014 never report zero doors or stop at the missing schedule. Report every needs_you row. The door model in the Kentucky AI Marketplace can catch untagged or scanned doors; with it in My models it runs with this takeoff. Booked to the Doors & windows trade: tell the person it is listed under Doors & windows in the Conditions panel.",
+   "proposed_count": 0,
+   "schedules": [],
+   "shape_ids": [],
+   "status": "from_plans",
+   "trades": {
+    "trades": []
+   },
+   "windows": {
+    "scheduled_types": 0,
+    "sheets": [
+     "plan.pdf"
+    ],
+    "total": 0,
+    "types": []
+   }
+  },
+  "status": 200
+ }
+}

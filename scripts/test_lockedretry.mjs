@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { withLockedConfirm, LOCKED_PROMPT } from '../frontend/src/lib/lockedRetry.js';
+const locked = () => Object.assign(new Error('locked'), { status: 423, detail: { code: 'bid_locked' } });
+const calls = [];
+const call = async (ok) => { calls.push(ok); if (!ok) throw locked(); return { saved: true }; };
+let asked = null;
+assert.deepEqual(await withLockedConfirm(call, (m) => { asked = m; return true; }), { saved: true });
+assert.deepEqual(calls, [false, true]); assert.equal(asked, LOCKED_PROMPT);
+calls.length = 0;
+assert.equal(await withLockedConfirm(call, () => false), null); assert.deepEqual(calls, [false]);
+await assert.rejects(withLockedConfirm(async () => { throw Object.assign(new Error('x'), { status: 400 }); }, () => true), /x/);
+assert.deepEqual(await withLockedConfirm(async () => ({ ok: 1 }), () => assert.fail('no prompt')), { ok: 1 });
+console.log('locked retry: all green');

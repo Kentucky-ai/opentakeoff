@@ -1,0 +1,297 @@
+[
+  {
+    "ecosystem": "python",
+    "package": "cssselect2",
+    "version": "0.10.1",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "6fd97229a1d1b0f6a8b41e109f413426dbc0874b1e03746d66cc33282601c2c2",
+    "reason": "Reviewed the bundled licence: three BSD clauses; metadata omits the SPDX identifier.",
+    "source": "https://doc.courtbouillon.org/cssselect2/"
+  },
+  {
+    "ecosystem": "python",
+    "package": "httpx",
+    "version": "0.28.1",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "4ec59d544f12b5f539a3a716fd321ac58ccd8030b465221f2c880200cdf28d8d",
+    "reason": "Reviewed the bundled licence: three BSD clauses; metadata omits the SPDX identifier.",
+    "source": "https://github.com/encode/httpx"
+  },
+  {
+    "ecosystem": "python",
+    "package": "pyasn1_modules",
+    "version": "0.4.2",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "2aad5fc00f705c4a1addb83eed10a6a75d286a3779f0cf8519d87e62bc4735fd",
+    "reason": "Reviewed the bundled licence: three BSD clauses; metadata omits the SPDX identifier.",
+    "source": "https://github.com/pyasn1/pyasn1-modules"
+  },
+  {
+    "ecosystem": "python",
+    "package": "pydyf",
+    "version": "0.13.0",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "75461e438973e1ba0f93a7de9e3fe5b2f49e1ab49251d392878a9cdae8ce7e47",
+    "reason": "Reviewed installed 0.13.0 LICENSE: unchanged three-clause BSD text, byte-identical to the reviewed 0.12.1 grant. Exact version added; no policy expansion.",
+    "source": "https://www.courtbouillon.org/pydyf"
+  },
+  {
+    "ecosystem": "python",
+    "package": "pydyf",
+    "version": "0.12.1",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "75461e438973e1ba0f93a7de9e3fe5b2f49e1ab49251d392878a9cdae8ce7e47",
+    "reason": "Reviewed the bundled licence: three BSD clauses; metadata omits the SPDX identifier.",
+    "source": "https://www.courtbouillon.org/pydyf"
+  },
+  {
+    "ecosystem": "python",
+    "package": "pyphen",
+    "version": "0.18.1",
+    "reported": "GNU General Public License v2 or later (GPLv2+); GNU Lesser General Public License v2 or later (LGPLv2+); Mozilla Public License 1.1 (MPL 1.1)",
+    "license": "LGPL-2.1-or-later",
+    "sha256": "2233a3eecf299bc271f1a9f57f0b3198343ad4ab16571d70320133002c51496b",
+    "reason": "The bundled LICENSE explicitly offers GPL 2.0+/LGPL 2.1+/MPL 1.1; select its LGPL library grant. Dictionary assets require a separate audit (PDF-6).",
+    "source": "https://www.courtbouillon.org/pyphen"
+  },
+  {
+    "ecosystem": "python",
+    "package": "tinycss2",
+    "version": "1.5.1",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "6b94acee20ec9f2709333134f3ba70322535fb420af0ce8c1455d9cbe297f1d5",
+    "reason": "Reviewed the bundled licence: three BSD clauses; metadata omits the SPDX identifier.",
+    "source": "https://www.courtbouillon.org/tinycss2"
+  },
+  {
+    "ecosystem": "python",
+    "package": "weasyprint",
+    "version": "70.0",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "bfd14eccfa6100575460e685556b183399d4bd335904e3c9521b0116d21c54da",
+    "reason": "Reviewed the bundled licence: three BSD clauses; metadata omits the SPDX identifier.",
+    "source": "https://weasyprint.org/"
+  },
+  {
+    "ecosystem": "python",
+    "package": "webencodings",
+    "version": "0.6.1",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "e06ef33485e7498ad592887c41fa79cc8a7fecde576c7210e11bfdddef58040e",
+    "reason": "Reviewed the bundled licence: three BSD clauses; metadata omits the SPDX identifier.",
+    "source": "https://github.com/CourtBouillon/webencodings"
+  },
+  {
+    "ecosystem": "frontend",
+    "package": "splaytree-ts",
+    "version": "1.0.2",
+    "reported": "BDS-3-Clause",
+    "license": "BSD-3-Clause",
+    "sha256": "0e5bef767f87a35b0bcdebcda94aef2e03242d2ac221dd9a6081b6c2ab775d4c",
+    "reason": "package.json misspells BSD as BDS; bundled LICENSE is BSD 3-Clause. Exact licence bytes checked.",
+    "source": "https://github.com/luisfpg/splaytree-ts"
+  },
+  {
+    "ecosystem": "python",
+    "package": "reportlab",
+    "version": "5.0.1",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "ef831761646313921375fc2cb888e8eeaf7da213d0b92852c10c42f3a0b4d138",
+    "reason": "Bundled ReportLab copyright and three redistribution clauses are BSD-3-Clause.",
+    "source": "https://www.reportlab.com/"
+  },
+  {
+    "ecosystem": "python",
+    "package": "pypdfium2",
+    "version": "5.14.0",
+    "reported": "BSD-3-Clause, Apache-2.0, dependency licenses",
+    "license": "BSD-3-Clause AND Apache-2.0",
+    "sha256": "2a24f7ab9608426e9adbdf75a9169af6dab1d5363e573ecccb009f6020b48755",
+    "bundled_components": [
+      {
+        "path": "LICENSES/Apache-2.0.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "license": "Apache-2.0"
+      },
+      {
+        "path": "LICENSES/BSD-3-Clause.txt",
+        "sha256": "a6d11f0694c0137e9b02924b9d33a159f6c72f220fa4655bb2e1ea3654377d39",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "path": "LICENSES/CC-BY-4.0.txt",
+        "sha256": "419896aea50c15d6e40c5b4baf4bd346f78223b9a354c7357ad00262afdc08ec",
+        "license": "CC-BY-4.0"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/abseil.txt",
+        "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747",
+        "license": "Apache-2.0"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/agg23.txt",
+        "sha256": "c110d3ea2ad77467ce0dcff7d3337e6c8be8049a5103f4b9bd5fd911a77972e5",
+        "license": "AGG-2.3"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/fast_float.txt",
+        "sha256": "e562f3f974ced7e69dd1db77b820b36bcf8f30377f1aa105723fba449c53c4e6",
+        "license": "MIT"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/freetype.txt",
+        "sha256": "f4b133e25df1f86ad3ffea453aa0e613f0474f34778dbbb3e437e7b2724937d8",
+        "license": "FTL"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/icu.txt",
+        "sha256": "e55522d81edc687a341a4411e0776e54ca654e90147f354a90458aaced4116af",
+        "license": "Unicode-3.0"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/lcms.txt",
+        "sha256": "7312b68c5b25e9bf2b828706fb4e29588f22705112f411fd42e1f7d84c3d139a",
+        "license": "MIT"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/libjpeg_turbo.ijg",
+        "sha256": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6",
+        "license": "IJG"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/libjpeg_turbo.md",
+        "sha256": "96f5b328adbb78eeaaec6980d73fd558cb1e4d62560ed615646bc3cf5e532430",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/libopenjpeg.txt",
+        "sha256": "c5ab0890a737c2dfa7ba675036554f6d17741d98629b0c2a145354d00617e6b2",
+        "license": "BSD-2-Clause"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/libpng.txt",
+        "sha256": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526",
+        "license": "libpng-2.0"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/llvm-libc.txt",
+        "sha256": "ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47",
+        "license": "Apache-2.0 WITH LLVM-exception"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/pdfium-binaries.txt",
+        "sha256": "ba26c1263131696b86c10496b5066b918a20b7161822a80c274d0080105f6c93",
+        "license": "BSD-3-Clause"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/pdfium.txt",
+        "sha256": "961eacd9633fff6d051db7208b755e9210e30efac7adec3e6a6d52798f0ccf0e",
+        "license": "BSD-3-Clause AND Apache-2.0"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/simdutf.txt",
+        "sha256": "fc8dbc04e03ad4efc08a647ffe7f995b811a95bc04c0e85a56d5277c6593fa5f",
+        "license": "Apache-2.0"
+      },
+      {
+        "path": "data/linux_x64/BUILD_LICENSES/zlib.txt",
+        "sha256": "33fd641c9f3b0e0be64bc78fea9e94807674cdd70c48477599226cb8956565fe",
+        "license": "Zlib"
+      }
+    ],
+    "reason": "Reviewed the complete installed Linux x64 notice bundle. Wrapper BSD/Apache grants and individually identified commercial-use native components; any changed or additional notice fails closed. ICU also includes permissive helper-script notices and an Autoconf GPL exception permitted for hosted use.",
+    "source": "https://github.com/pypdfium2-team/pypdfium2"
+  },
+  {
+    "ecosystem": "python",
+    "package": "pyrage",
+    "version": "1.4.0",
+    "reported": "UNKNOWN",
+    "license": "MIT",
+    "sha256": "69f28a267e4dba03478c440c1032495f79a2147875346897466f155f36e56bb5",
+    "reason": "Reviewed the bundled licence: the MIT text, byte-identical to the 1.3.0 file already approved; 1.4.0 wheel metadata dropped the License field (only License-File remains), so pip-licenses reports UNKNOWN.",
+    "source": "https://github.com/woodruffw/pyrage"
+  },
+  {
+    "ecosystem": "python",
+    "package": "python-dateutil",
+    "version": "2.9.0.post0",
+    "reported": "Apache Software License; BSD License",
+    "license": "Apache-2.0 AND BSD-3-Clause",
+    "sha256": "ba00f51a0d92823b5a1cde27d8b5b9d2321e67ed8da9bc163eff96d5e17e577e",
+    "reason": "Reviewed the bundled LICENSE: post-2017 contributions use Apache-2.0; earlier code retains BSD-3-Clause. Both grants are respected.",
+    "source": "https://github.com/dateutil/dateutil"
+  },
+  {
+    "ecosystem": "python",
+    "package": "tldextract",
+    "version": "5.3.0",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "654ae6cfd712a6bbe1426aa651d1c859b0f9d42cadbfa3c34cc9492ebb932ee2",
+    "reason": "Reviewed the bundled LICENSE: explicit three-clause BSD; metadata omits SPDX. Includes the bundled public suffix snapshot.",
+    "source": "https://github.com/john-kurkowski/tldextract"
+  },
+  {
+    "ecosystem": "python",
+    "package": "numpy",
+    "version": "2.3.5",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": [
+      "2046a3130e50b11c01659b3a0d963e6ae0b7436ff8e89cbcfd9e87bc6112d595",
+      "d84715000c6b3fd8719b2027238b6f6457cb853b2eb7023821a585949387f7bf"
+    ],
+    "reason": "NumPy is BSD-3-Clause. The licence text pip-licenses selects differs by platform wheel (Linux/macOS), so both exact hashes are pinned. Wheel-bundled OpenBLAS (BSD-3) and GCC runtime libraries (GPL with GCC Runtime Library Exception, LGPL libquadmath) are unmodified shared libraries; notices ship in the wheel.",
+    "source": "https://numpy.org/doc/stable/license.html"
+  },
+  {
+    "ecosystem": "python",
+    "package": "shapely",
+    "version": "2.1.2",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "4a207eac9bf257ed286e1c6f0fce253d1abfdb134fc61ec855e37f5692a3f754",
+    "reason": "Shapely is BSD-3-Clause. Its wheel bundles an unmodified GEOS shared library (LGPL-2.1); dynamic use only, licence shipped as LICENSE_GEOS.",
+    "source": "https://github.com/shapely/shapely"
+  },
+  {
+    "ecosystem": "python",
+    "package": "Pint",
+    "version": "0.26.1",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "46e43fb463fe2e0e28b32c900bbbdb6f376959df3936e1c134566860a55b2112",
+    "reason": "Reviewed exact wheel license: three redistribution clauses. Unmodified library; no source copied into proprietary code.",
+    "source": "https://files.pythonhosted.org/packages/6d/5c/9507ea3c732f8a259f45ddf190a741e9bf7d3fe229b5d473917ee6efbf1e/pint-0.26.1-py3-none-any.whl"
+  },
+  {
+    "ecosystem": "python",
+    "package": "flexcache",
+    "version": "0.3",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "a276fa944e6becfe51ae313094cb048f7aa6c2e5cc823138e8c1e74f73f79d61",
+    "reason": "Reviewed exact wheel license: three redistribution clauses. Unmodified library; no source copied into proprietary code.",
+    "source": "https://files.pythonhosted.org/packages/27/cd/c883e1a7c447479d6e13985565080e3fea88ab5a107c21684c813dba1875/flexcache-0.3-py3-none-any.whl"
+  },
+  {
+    "ecosystem": "python",
+    "package": "flexparser",
+    "version": "0.4",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "a276fa944e6becfe51ae313094cb048f7aa6c2e5cc823138e8c1e74f73f79d61",
+    "reason": "Reviewed exact wheel license: three redistribution clauses. Unmodified library; no source copied into proprietary code.",
+    "source": "https://files.pythonhosted.org/packages/fe/5e/3be305568fe5f34448807976dc82fc151d76c3e0e03958f34770286278c1/flexparser-0.4-py3-none-any.whl"
+  }
+]

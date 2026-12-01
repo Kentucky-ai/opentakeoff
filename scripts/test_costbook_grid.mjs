@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import { parseGridPaste, pasteGridCells, gridChanges } from "../frontend/src/lib/costbookGridDraft.js";
+
+assert.deepEqual(parseGridPaste('"A\tB"\t"quoted ""name"""\r\nC\tD\r\n'), [["A\tB", 'quoted "name"'], ["C", "D"]]);
+assert.throws(() => parseGridPaste('"open'), /unclosed/);
+assert.throws(() => parseGridPaste('a\tb\nc'), /same number/);
+assert.throws(() => parseGridPaste(Array(501).fill('1').join('\n')), /500/);
+const base = [{ id: "a", name: "Same name", unit_cost: "1.00" }, { id: "b", name: "Same name", unit_cost: "2.00" }];
+const reordered = [...base].reverse();
+const pasted = pasteGridCells({ text: "0.12345", rows: reordered, columns: ["name", "unit_cost"], rowId: "b", columnKey: "unit_cost", allowAdd: false });
+assert.deepEqual(pasted.updates, [{ id: "b", fields: { unit_cost: "0.12345" } }]);
+const changes = gridChanges(base, [], new Map([["b", pasted.updates[0].fields]]), ["name", "unit_cost"]);
+assert.deepEqual(changes, [{ id: "b", fields: { unit_cost: "0.12345" } }]);
+assert.equal(base[1].unit_cost, "2.00");
+assert.throws(() => pasteGridCells({ text: "x\ty", rows: base, columns: ["name", "members"], rowId: "a", columnKey: "name", allowAdd: false }), /read-only/);
+assert.throws(() => pasteGridCells({ text: "x\ny\nz", rows: base, columns: ["name"], rowId: "a", columnKey: "name", allowAdd: false }), /beyond/);
+const added = pasteGridCells({ text: "x\ny\nz", rows: base, columns: ["name"], rowId: "a", columnKey: "name", allowAdd: true, newId: () => "c" });
+assert.equal(added.added[0].id, "c");
+assert.equal(added.updates[2].fields.name, "z");
+assert.deepEqual(gridChanges(base, [{ id: "c", name: "", unit_cost: "" }], new Map([["c", { name: "New", unit_cost: "0.00001" }]]), ["name", "unit_cost"]), [{ id: "c", create: true, fields: { name: "New", unit_cost: "0.00001" } }]);
+console.log("Costbook grid: quoted paste, explicit limits, immutable stable IDs and decimal strings passed");

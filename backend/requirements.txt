@@ -1,0 +1,52 @@
+# Backend dev and the desktop bundle run Python 3.12: rapidocr-onnxruntime 1.4.4 (requirements-reading.txt) has no
+# build for Python 3.13+. This line makes `pip install` stop right here on 3.13+, naming the reason, instead of
+# failing on that package later. It points at a local path that never exists: nothing is downloaded.
+opentakeoff-backend-needs-python-3-12 @ file:///OpenTakeoff-backend-needs-Python-3.12/rapidocr-onnxruntime-1.4.4-has-no-Python-3.13-build/see-README-Quickstart ; python_version >= "3.13"
+fastapi==0.143.0   # starlette 1.x: clears the pip-audit advisories on 0.115.6
+uvicorn[standard]==0.54.0
+anthropic==0.125.0
+google-genai==2.29.0              # Gemini extraction-backend trial (SPLINE_MODEL_EXTRACT=gemini-*)
+pydantic>=2.14.0,<3   # floor set by google-genai (needs >=2.12.5); was pinned ==2.10.4 which made a fresh venv unresolvable
+jsonschema>=4.26.0,<5  # validate complete agent tool contracts before dispatch
+rank-bm25==0.2.2  # Apache-2.0; local authorized-tool retrieval, existing NumPy dependency
+python-multipart==0.0.32
+pyyaml==6.0.3
+pypdf>=6.21.0,<8  # (pdfdoc._read_inline_image covers pypdf 6 and 7's inline-image reader) apply_configuration(stream_parsing_work_maximum_count=…) used by the dense-sheet export test
+pypdfium2>=5.9.0  # PDF-2 reader; PDFium BSD-3, wrapper Apache-2.0/BSD-3
+reportlab>=4.4,<6  # BSD-3; base-14 AFM metrics and PDF-4 overlays
+pymupdf>=1.28.2,<2   # rollback engine only (OTP_PDF_ENGINE=pymupdf/shadow, confined to pdfdoc.py) until PDF-6; 2.0 rewrote find_tables and pulls in an ONNX layout stack
+shapely>=2.2.0    # wall-fills room tier (wall_fills.py) — exact polygon geometry off the painted walls
+cryptography>=42   # the Kentucky AI sign-in and mailbox tokens, encrypted at rest (ka_account.py, sealed_store.py)
+httpx>=0.23,<1   # outbound HTTP (model providers, pricing fetch)
+psycopg[binary]==3.3.6   # optional Postgres collaboration store (DATABASE_URL); imported lazily by db.get_pool
+psycopg-pool==3.3.3
+
+openai>=3.27.0  # GPT extraction leg/fallback (backend/gpt.py); needs the Responses API (>=1.66); dormant until OPENAI_API_KEY is set
+
+# bid-sheet export (bidsheet_export.py) — read/write .xlsx templates
+openpyxl>=3.1
+python-calamine==0.8.3  # MIT; isolated audited ODS/XLSM reader; see legacy_spreadsheet_licenses.txt
+Pint==0.26.1  # BSD-3; opt-in physical dimension shadow checks only
+flexcache==0.3
+flexparser==0.4
+platformdirs==4.13.0
+python-docx>=1.2,<2  # MIT; editable proposal documents
+weasyprint>=68,<71  # BSD-3; server-side PDFs with a restricted URLFetcher
+
+# SAM2 click-to-room (sam_room.py) — imported lazily, dormant until
+# SPLINE_SAM_MODELS points at the private sam2-room-v1 ONNX pair
+onnxruntime>=1.18
+numpy<3
+
+# DXF: the export ruler (tests/test_dxf_export.py, scripts/audit_dxf.py — a
+# strict audit of the drawing frontend/src/lib/dxf.js writes) AND the CAD
+# import: an uploaded DXF is drawn into a vector PDF by cad_to_pdf.py, whose
+# drawing add-on needs Pillow.
+ezdxf==1.4.4
+pillow==12.3.0
+
+boto3>=1.35,<2  # shared R2 workspace files in explicit replica mode
+psutil==7.2.2  # BSD-3; process trees, memory and pid checks on Windows/macOS (platform_compat.py)
+
+# Deterministic reading engines (permissive, pinned runtime).
+-r requirements-reading.txt

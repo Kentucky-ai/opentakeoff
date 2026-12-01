@@ -1,0 +1,6 @@
+{
+  "backend/reading/ink_glyphs.json": {
+    "sha256": "83d89a3571fd0a19fac6489d82e56085c66d94a624858e8b2e91dcbc62ebcd99",
+    "reason": "Unmodified public corpus metadata or Apache reader asset from pinned master-plan e019c60; keyword matches are public labels."
+  }
+}

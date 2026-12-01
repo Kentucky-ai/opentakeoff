@@ -1,0 +1,106 @@
+name: Local app (Windows / macOS / Linux)
+
+# The local desktop app runs Premium's backend as a single-user server (OTP_LOCAL=1, backend/local_mode.py) on all
+# three operating systems. This workflow proves the backend boots and its core behaves on each of them.
+#
+# Budget (CI is capped at $75/month; macOS minutes cost the most): drafts never run it; a ready PR runs it only when
+# the backend, this workflow or the smoke script changed; nothing runs on push. The default suite is the boot + core
+# subset below (a few minutes per OS). Dispatch with suite=full for the whole backend suite on every OS.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'backend/**'
+      - 'scripts/ci/local_smoke.py'
+      - '.github/workflows/local-crossplatform.yml'
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'core = boot + core subset; full = the whole backend suite'
+        type: choice
+        options: [core, full]
+        default: core
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-crossplatform-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      # Files-only storage in these runs.
+      OTP_COLLAB_STORE: files
+    steps:
+      - uses: actions/checkout@v4.4.0
+      - uses: actions/setup-python@v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-reading.txt
+            backend/requirements-dev.txt
+      - name: Install backend dependencies
+        run: python -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt pytest pytest-xdist
+      # The full suite drives the Node readers (plan index, trace engines), which import frontend/ and mcp/ packages.
+      - uses: actions/setup-node@v4.4.0
+        if: github.event.inputs.suite == 'full'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            mcp/package-lock.json
+      - name: Install node deps (full suite only)
+        if: github.event.inputs.suite == 'full'
+        run: |
+          (cd frontend && npm ci)
+          (cd mcp && npm ci)
+
+      - name: Local-mode smoke (OTP_LOCAL=1, psycopg blocked, GET /api/health)
+        run: python scripts/ci/local_smoke.py --block-optional --timeout 300
+
+      - name: Boot + core subset
+        if: github.event.inputs.suite != 'full'
+        working-directory: backend
+        run: >-
+          python -m pytest -q -p no:cacheprovider
+          tests/test_platform_compat.py
+          tests/test_local_mode.py
+          tests/test_db_optional.py
+          tests/test_plan_index_process_lock.py
+          tests/test_campaign_budget.py
+          tests/test_evaluation_ledger.py
+          tests/test_costbook.py
+          tests/test_costbook_grid.py
+          tests/test_purchase_workflows.py
+          tests/test_upload.py
+          tests/test_store_durability.py
+          tests/test_money.py
+          tests/test_formulas.py
+          tests/test_pricing_golden.py
+          tests/test_estimating_correctness.py
+          tests/test_security_headers.py
+          tests/test_mail_ingest.py
+          tests/test_mail_ingest_platform.py
+          tests/test_mail_ingest_providers.py
+
+      - name: Full backend suite
+        if: github.event.inputs.suite == 'full'
+        working-directory: backend
+        run: python -m pytest -q -p no:cacheprovider -n auto

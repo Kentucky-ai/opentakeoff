@@ -1,0 +1,283 @@
+/* Design tokens — the single source of truth for colour, type, spacing and motion.
+   Brand: the "OT-01" spec-sheet system from kentucky-ai.com. Dark is the site palette —
+   cool patch-black, cream ink, patch cyan (2026-10-20; was safety orange). Light is its paper
+   counterpart: warm cream stock, near-black ink, the same cyan (deepened to teal where it has to
+   carry text). Role names kept from earlier looks: --cobalt is the ACCENT (now cyan — the name stays so
+   no component needs to change), paper-bright = base surface, paper-cream = raised card,
+   paper-shadow = hover/pressed. The looks in premiumWorkspace.css re-state every colour token
+   for the shell and <html>; this file is the light default and the Classic fallback. */
+
+:root {
+  --paper-cream: #fbf8f0;        /* raised card / panel */
+  --paper-bright: #f4efe3;       /* base surface / chrome */
+  --paper-shadow: #e9e2d0;       /* hover / pressed */
+
+  /* ink — warm near-black */
+  --ink:        #161a1b;
+  --ink-soft:   #343a3b;
+  --ink-muted:  #59625f;         /* mono labels */
+  --ink-faint:  #d3cbb6;         /* hairlines */
+
+  /* accent. --cobalt carries text/links/rings: the deep teal on paper (AA on cream);
+     --accent-fill is the patch-cyan surface buttons sit on, with --accent-fill-ink on it. */
+  --cobalt:     #0e636b;
+  --cobalt-deep:#0a4d53;
+  --accent-fill: #62d4dc;
+  --accent-fill-hover: #97e6eb;
+  --accent-fill-ink: #111111;
+  --mark: #1f9aa5;               /* the OT scanline mark */
+
+  /* decorative flecks — substrate variant only */
+  --fleck-rust:  #0e636b;
+  --fleck-ochre: #c98a1a;
+  --fleck-moss:  #3d6b4a;
+  --fleck-blue:  #4a86ff;
+
+  /* semantic — values match the sanctioned SVG literals (lib/ui.js SVG.*) */
+  --c-positive: #2f6b42;
+  --c-warning:  #8a5a00;
+  --c-danger:   #b3321c;
+  --c-aid:      #c4189a;        /* one-click fill aids (split / exclude) — magenta so it never reads as a takeoff */
+
+  /* chrome theming */
+  --ink-secondary: #49514f;      /* secondary readout text */
+  --text-faint:    #646d6a;      /* faint text/fills — --ink-faint stays hairline-only */
+  --tint-select:   #d7ecec;      /* checked-row accent tint */
+  --tint-active:   #e4eddc;      /* active-row green tint */
+  --surface-pop:   #fffdf8;      /* active chip / lifted fills / inputs */
+  --well:          #ffffff;      /* media wells (PDF thumbs, stamp previews) — light in ALL themes */
+  --accent-contrast: #ffffff;    /* text/rules on --cobalt surfaces */
+  --hairline-warm: #e8d9b8;      /* calibration-prompt border */
+  --divider-soft:  #e4dcc8;      /* readout divider fill */
+  --scrim:         rgba(22, 26, 27, .5);
+  --shadow-pop:    0 6px 22px rgba(22, 26, 27, .16);
+  --grain-rgb:     0, 0, 0;      /* paper-grain channel triplet */
+  --grain-inverse-rgb: 255, 255, 255;
+
+  /* type — Inter Tight for text, Space Mono for labels and numbers (self-hosted, fonts.css) */
+  --f-display: "Inter Tight", system-ui, -apple-system, sans-serif;
+  --f-body:    "Inter Tight", system-ui, -apple-system, sans-serif;
+  --f-mono:    "Space Mono", ui-monospace, Menlo, monospace;
+  --f-mono-draft: "Space Mono", ui-monospace, Menlo, monospace;
+
+  /* hairlines */
+  --rule: 1px solid var(--ink);
+  --rule-soft: 1px solid var(--ink-faint);
+  --rule-thick: 2px solid var(--ink);
+
+  /* motion — sparing, precise; active states press with translateY(1px)
+     at --t-fast (the machined click), never scale/bounce */
+  --t-fast: .12s;
+  --t:      .2s;
+  --t-slow: .35s;
+  --ease:   cubic-bezier(.4, 0, .2, 1);
+
+  /* depth — shadow-1 = resting chrome; shadow-2 = floating (popovers, modals). */
+  --shadow-1: 0 1px 2px rgba(22, 26, 27, .05), 0 2px 8px rgba(22, 26, 27, .05);
+  --shadow-2: 0 12px 36px rgba(22, 26, 27, .18);
+
+  /* focus ring — translucent accent, sits outside the border */
+  --ring: 0 0 0 3px rgba(14, 99, 107, .22);
+
+  /* ── instrument scales ─────────────────────────────────────────────── */
+  /* spacing — strict 4px grid; 2px stays a literal for hairline nudges */
+  --sp-1: 4px;  --sp-2: 8px;  --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+
+  /* type scale — collapses the ad-hoc inline sizes to 7 stops.
+     Mapping: ≤9.5→2xs · 10–11→xs · 11.5–12→s · 12.5–13→m ·
+              14–15→l · 16–18→xl · 20+→2xl */
+  --fs-2xs: 9px;   /* badges, keycaps, rail group labels */
+  --fs-xs:  11px;  /* mono labels, chips, buttons, status bar */
+  --fs-s:   12px;  /* dense table/readout text */
+  --fs-m:   13px;  /* default UI text */
+  --fs-l:   15px;  /* section titles, inputs */
+  --fs-xl:  18px;  /* hero quantity readouts */
+  --fs-2xl: 22px;  /* display headings */
+
+  /* radius — the spec sheet is square: one sanctioned 2px for chrome that must not read as a
+     hard corner (chips, tooltips, keycaps). Panels, cards, buttons, inputs follow it. */
+  --r-0: 0;
+  --r-1: 2px;
+
+  /* ergonomic control faces */
+  --ctl-s: 26px;   /* compact: zoom steppers, tab close */
+  --ctl-m: 32px;   /* standard buttons / inputs */
+  --ctl-l: 36px;   /* tool-rail faces — min comfortable hit target */
+
+  /* shell dimensions */
+  --topbar-h: 44px; --rail-w: 56px; --props-w: 264px; --status-h: 28px;
+
+  /* canvas stage — one step below chrome so sheets read as objects */
+  --stage: #e8e1cf;
+
+  /* accent tints — hover / selected fills */
+  --tint-08: rgba(14, 99, 107, .07);
+  --tint-14: rgba(14, 99, 107, .13);
+
+  /* glow — none in the brand system (matte instruments) */
+  --glow: none;
+
+  /* status bar (instrument strip) — dark ink even in light theme */
+  --status-bg: #161a1b;
+  --status-fg: #e8ecea;
+  --status-acc: #97e6eb;
+}
+
+/* ── themes ──────────────────────────────────────────────────────────────────
+   Light values live in :root above; a theme is one override block keyed off
+   <html data-theme="…"> (set pre-paint by public/theme-init.js). Scoped to screen so
+   print always resolves the light palette. Dark is the kentucky-ai.com palette verbatim
+   (bg #0c0e0f, cream #e8ecea, patch cyan #62d4dc); --ink-faint is the site's hairline #2f3739. */
+:root { color-scheme: light; }
+
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+
+    --paper-bright: #0c0e0f;
+    --paper-cream:  #111415;
+    --paper-shadow: #171b1c;
+
+    --ink:        #e8ecea;
+    --ink-soft:   #c5ccca;
+    --ink-muted:  #9ba4a1;
+    --ink-faint:  #2f3739;     /* hairlines only */
+    --text-faint: #848e8b;
+
+    --cobalt:      #62d4dc;
+    --cobalt-deep: #97e6eb;
+    --mark:        #62d4dc;
+
+    --c-positive: #7fcf9c;
+    --c-warning:  #f0b24a;
+    --c-danger:   #ff7b63;
+    --c-aid:      #f05cc8;
+
+    --ink-secondary:   #9ba4a1;
+    --tint-select:     #0f2427;
+    --tint-active:     #16231a;
+    --surface-pop:     #171b1c;
+    /* --well stays white: PDF thumbnails and stamp previews are light media */
+    --accent-contrast: #111111;
+    --hairline-warm:   #2f3739;
+    --divider-soft:    #20272a;
+    --scrim:           rgba(0, 0, 0, .66);
+
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .4);
+    --shadow-2: 0 0 0 1px #2f3739, 0 14px 44px rgba(0, 0, 0, .8);
+    --shadow-pop: 0 0 0 1px #2f3739, 0 6px 22px rgba(0, 0, 0, .6);
+    --ring: 0 0 0 3px rgba(98, 212, 220, .5);
+
+    --stage: #08090a;
+    --tint-08: rgba(98, 212, 220, .09);
+    --tint-14: rgba(98, 212, 220, .18);
+
+    --status-bg: #08090a;
+    --status-fg: #e8ecea;
+    --status-acc: #97e6eb;
+
+    --grain-rgb: 255, 255, 255;
+    --grain-inverse-rgb: 0, 0, 0;
+  }
+}
+
+/* ── aliases: names components use, mapped to the real tokens above ────────────────────────────────────
+   Several stylesheets and inline styles read --surface, --border, --accent, --danger and friends. They were never defined,
+   so every var(--x, #fff) silently used its light-theme literal in BOTH themes (white Marketplace cards under dark-mode
+   ink). Each alias points at a real token, so it follows whichever theme is on. They are declared wherever the real tokens
+   are (the page root and each look's scope): a custom property that names another is resolved on the element that
+   declares it, and the looks in premiumWorkspace.css re-state the real tokens on .premium-workspace.
+   scripts/test_css_tokens.mjs fails when a stylesheet or component reads a token nobody defines. */
+:root, .premium-workspace, [data-workspace-look] {
+  --paper:          var(--paper-cream);   /* an input / media face on a card */
+  --surface:        var(--paper-cream);   /* raised card */
+  --surface-sunk:   var(--paper-shadow);  /* pills and wells set into a card */
+  --surface-hover:  var(--paper-shadow);
+  --c-panel:        var(--paper-cream);
+  --border:         var(--ink-faint);
+  --line:           var(--ink-faint);
+  --accent:         var(--cobalt);
+  --accent-soft:    var(--tint-08);
+  --danger:         var(--c-danger);
+  --status-danger:  var(--c-danger);
+  --c-ok:           var(--c-positive);
+  --c-warn:         var(--c-warning);
+  --status-warn:    var(--c-warning);
+  --amber:          var(--c-warning);
+  --font-mono:      var(--f-mono);
+  --set-paper:      transparent;          /* Settings' outlined chips sit on whatever is behind them */
+  --ewg-sticky-top: 49px;                 /* the estimate grid's sticky header, below the top bar */
+}
+
+/* paper textures — subtle grain via layered radial gradients (no images) */
+.paper-cream {
+  background-color: var(--paper-cream);
+  background-image:
+    radial-gradient(circle at 17% 23%, rgba(var(--grain-rgb), .025) 0, transparent 1.5px),
+    radial-gradient(circle at 73% 81%, rgba(var(--grain-rgb), .022) 0, transparent 1.2px),
+    radial-gradient(circle at 41% 67%, rgba(var(--grain-rgb), .018) 0, transparent 1px),
+    radial-gradient(circle at 89% 12%, rgba(var(--grain-rgb), .022) 0, transparent 1.3px),
+    radial-gradient(circle at 8% 88%, rgba(var(--grain-rgb), .02) 0, transparent 1px);
+  background-size: 7px 7px, 11px 11px, 5px 5px, 13px 13px, 9px 9px;
+}
+
+.paper-bright {
+  background-color: var(--paper-bright);
+  background-image:
+    radial-gradient(circle at 17% 23%, rgba(var(--grain-rgb), .022) 0, transparent 1.4px),
+    radial-gradient(circle at 73% 81%, rgba(var(--grain-rgb), .018) 0, transparent 1px),
+    radial-gradient(circle at 41% 67%, rgba(var(--grain-rgb), .014) 0, transparent .8px);
+  background-size: 7px 7px, 11px 11px, 5px 5px;
+}
+
+/* terrazzo flecked paper — money-paper / mid-century look */
+.paper-terrazzo {
+  background-color: var(--paper-bright);
+  background-image:
+    radial-gradient(circle at 12% 18%, var(--fleck-rust) 0 1.2px, transparent 1.4px),
+    radial-gradient(circle at 78% 33%, var(--fleck-ochre) 0 .9px, transparent 1.1px),
+    radial-gradient(circle at 23% 71%, var(--fleck-moss) 0 1.1px, transparent 1.3px),
+    radial-gradient(circle at 67% 84%, var(--fleck-blue) 0 .8px, transparent 1px),
+    radial-gradient(circle at 51% 41%, var(--fleck-rust) 0 .7px, transparent .9px),
+    radial-gradient(circle at 88% 62%, var(--fleck-moss) 0 .8px, transparent 1px),
+    radial-gradient(circle at 6% 52%, var(--fleck-ochre) 0 1px, transparent 1.2px),
+    radial-gradient(circle at 39% 9%, var(--fleck-blue) 0 .7px, transparent .9px),
+    radial-gradient(circle at 92% 91%, var(--fleck-ochre) 0 .9px, transparent 1.1px),
+    radial-gradient(circle at 33% 52%, var(--fleck-blue) 0 .6px, transparent .8px),
+    radial-gradient(circle at 60% 14%, var(--fleck-rust) 0 .8px, transparent 1px);
+  background-size: 23px 23px, 31px 31px, 27px 27px, 19px 19px, 17px 17px, 29px 29px, 21px 21px, 25px 25px, 33px 33px, 15px 15px, 22px 22px;
+}
+
+/* ink panel — the instrument strip (status bar, dark readouts) */
+.ink-panel {
+  background-color: var(--status-bg);
+  color: var(--status-fg);
+  background-image:
+    radial-gradient(circle at 17% 23%, rgba(var(--grain-inverse-rgb), .025) 0, transparent 1.2px),
+    radial-gradient(circle at 73% 81%, rgba(var(--grain-inverse-rgb), .02) 0, transparent 1px);
+  background-size: 9px 9px, 13px 13px;
+}
+
+/* tick-mark hairline — status-bar top edge + calibration chip ONLY */
+.ticks {
+  background-image: repeating-linear-gradient(90deg, rgba(228, 226, 216, .16) 0 1px, transparent 1px 24px);
+  background-size: 100% 3px;
+  background-repeat: no-repeat;
+  background-position: top;
+}
+
+/* type helpers */
+.t-display { font-family: var(--f-display); font-weight: 500; letter-spacing: -0.035em; line-height: 0.95; }
+.t-display-italic { font-family: var(--f-display); font-style: italic; font-weight: 500; letter-spacing: -0.025em; line-height: 0.9; }
+.t-body { font-family: var(--f-body); font-weight: 400; line-height: 1.45; }
+.t-mono { font-family: var(--f-mono); font-weight: 400; letter-spacing: 0.12em; text-transform: uppercase; }
+.t-mono-data { font-family: var(--f-mono); font-weight: 400; font-variant-numeric: tabular-nums; }
+.t-label { font-family: var(--f-mono); font-weight: 400; letter-spacing: 0.12em; text-transform: uppercase; font-size: 10px; color: var(--ink-muted); }
+
+/* the accent square pip — replaces crosshair */
+.pip { display: inline-block; width: 7px; height: 7px; background: var(--cobalt); vertical-align: middle; }
+.pip-sm { display: inline-block; width: 5px; height: 5px; background: var(--cobalt); vertical-align: middle; }
+
+/* dot leader (between mono labels) */
+.dot-leader { flex: 1; border-bottom: 1px dotted var(--ink-faint); margin: 0 8px; align-self: end; height: .8em; }

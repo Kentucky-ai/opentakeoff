@@ -1,0 +1,65 @@
+// The services a company admin cannot fully set up from these sheets, stated honestly with the next step that works
+// (UX audit area 1 #14/#15: AI and email were dead ends discovered mid-task).
+//   AI: runs on Kentucky AI models through the Kentucky AI account (GET /api/ka/account features.hosted_models); signed
+//       out it says "Sign in to Kentucky AI to use AI features"; there is no key of your own to add.
+//   Plan Indexer: automatic plan reading is the paid Plan Indexer (no free indexing); manual naming and scales still work.
+//   Email: a connected mailbox (Gmail / Outlook) when the server offers the sign-in; otherwise plans are uploaded by
+//       hand — said plainly, nothing to chase.
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
+import { api } from "../../api.js";
+import { StatusMark } from "../../components/set/index.js";
+import { emailPossible } from "../../components/CompanySetup.jsx";
+import { usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
+import { AddFeatureAction } from "../../components/PaidFeatureLocked.jsx";
+import { marketplacePath } from "../../lib/kaAccess.js";
+import { tx } from "../../i18n/index.js";
+import { Tx } from "../../i18n/Tx.jsx";
+
+export default function ServicesStatus({ compact = false }) {
+  const ka = usePaidFeatures();
+  const [mail, setMail] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api.mailboxes().catch(() => null).then((m) => live && setMail({ possible: emailPossible(m),
+      connected: !!((m?.mine || []).length || (m?.shared || []).length) }));
+    return () => { live = false; };
+  }, []);
+  const models = !!ka.features?.hosted_models;
+  const rows = [
+    {
+      id: "ai", label: "AI",
+      status: !ka.loaded ? "progress" : models ? "done" : "needs",
+      text: !ka.loaded ? tx("Checking…") : models ? tx("Runs on Kentucky AI, billed to your company. No key needed.")
+        : ka.error && !ka.signed_in ? <><Tx k={"Could not reach Kentucky AI. See <0>Account & AI</0>"} c={[<Link to="/settings#account-ai" className="ot-link" />]} />.</>
+        : !ka.signed_in ? <><Tx k={"Sign in to Kentucky AI to use AI features (<0>Account & AI</0>). Manual takeoff, pricing and bids work without it."} c={[<Link to="/settings#account-ai" className="ot-link" />]} /></>
+        : <>{tx("Your Kentucky AI account has no models yet.")}{" "}<AddFeatureAction feature="hosted_models" className="ot-btn ot-btn-sm" />{" "}{tx("Manual takeoff, pricing and bids work without them.")}</>,
+    },
+    {
+      id: "indexer", label: tx("Plan Indexer"),
+      status: !ka.loaded ? "progress" : ka.features?.plan_indexer ? "done" : "none",
+      text: ka.features?.plan_indexer ? tx("On: every sheet's numbers, titles, scales, legends, schedules and specs are read automatically, and search works across the set.")
+        : <><Tx k={"Page text, search, sheet numbers, printed scales, room finish schedules and drawn doors are read free on this computer. Reading the whole set (sheet titles, every trade's schedules, legends, specs) is the Plan Indexer: 5¢ a drawing page, 3¢ a spec page, $2 minimum per upload. <0>See it in the Marketplace</0>"} c={[<Link to={marketplacePath("plan_indexer")} className="ot-link" />]} />.</>,
+    },
+    {
+      id: "mail", label: tx("Bid invites by email"),
+      status: mail == null ? "progress" : mail.connected || mail.possible ? "done" : "none",
+      text: mail == null ? tx("Checking…") : mail.connected ? tx("A mailbox is connected: bid invites and RFI replies come into the Inbox.")
+        : mail.possible ? tx("Connect a mailbox in Company › More settings › Mail.")
+        : tx("Not turned on in this copy. Upload plan sets by hand for now."),
+    },
+  ];
+  return (
+    <section className="setup-services" aria-label={tx("Services")} data-compact={compact ? "" : undefined}>
+      <h3 className="set-h">{tx("Services")}</h3>
+      <ul>
+        {rows.map((r) => (
+          <li key={r.id}>
+            <StatusMark status={r.status} label={r.label} size="sm" />
+            <span><b>{r.label}</b><span className="setup-services-text">{r.text}</span></span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

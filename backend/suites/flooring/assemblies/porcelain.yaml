@@ -1,0 +1,17 @@
+# Labor reference for this flooring type. Materials are not templated here: a
+# condition's materials come from the project documents and the company's own
+# library (doc_conditions.py), never from a shipped default.
+flooring_type: porcelain
+label: Porcelain / ceramic / stone tile (thinset)
+components:
+  - { item: Tile labor, role: labor, unit: sf, basis: area_sf, surface_labor: tile }
+variants:
+  wall:
+    label: Wall tile (thinset, over a waterproofed wall)
+    components:
+      - { item: Wall tile labor, role: labor, unit: sf, basis: wall_sf, surface_labor: tile }
+      - { item: Waterproofing labor, role: labor, unit: sf, basis: wall_sf }
+  thin_brick:
+    label: Thin brick (thinset, on a wall)
+    components:
+      - { item: Thin brick labor, role: labor, unit: sf, basis: wall_sf, surface_labor: tile }

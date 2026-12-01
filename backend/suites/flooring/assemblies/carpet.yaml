@@ -1,0 +1,12 @@
+# Labor reference for this flooring type. Materials are not templated here: a
+# condition's materials come from the project documents and the company's own
+# library (doc_conditions.py), never from a shipped default.
+flooring_type: carpet
+label: Broadloom carpet (roll goods — stretch-in over pad, by default)
+components:
+  - { item: Broadloom Carpet Labor, role: labor, unit: sy, basis: area_sf }
+variants:
+  glue_down:
+    label: Broadloom carpet (glue-down / double-glue)
+    components:
+      - { item: Broadloom Carpet Labor, role: labor, unit: sy, basis: area_sf }

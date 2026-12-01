@@ -1,0 +1,14 @@
+{
+  "id": "pdf-frame-180",
+  "name": "Synthetic PDF frame 180",
+  "modules": {},
+  "source_files": [
+    {
+      "name": "frame.pdf",
+      "kind": "plan",
+      "bytes": 1250,
+      "sha256": "d158c01bb50ae85c7316786e76ed7d2c63cacfc704b184a9286b83fb4c397873"
+    }
+  ],
+  "updated_at": "2026-10-13T01:20:58.637167+00:00"
+}

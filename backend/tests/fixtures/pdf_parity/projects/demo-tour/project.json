@@ -1,0 +1,31 @@
+{
+  "id": "demo-tour",
+  "name": "DEMO \u2014 Riverside Dental Clinic",
+  "gc": "Northgate Builders (sample)",
+  "market": "Anytown, KY",
+  "bid_due_date": "",
+  "status": "in_review",
+  "created_at": "2026-10-13T01:20:58.544652+00:00",
+  "updated_at": "2026-10-13T01:20:58.544680+00:00",
+  "source_files": [
+    {
+      "name": "A2.01-FINISH-PLAN.pdf",
+      "bytes": 7521,
+      "sha256": "9b8761a8f18e47169504b1c132117e7c4d793baabb15e734e72cabf27470719d",
+      "kind": "plan"
+    }
+  ],
+  "takeoff_files": [],
+  "latest_version": null,
+  "modules": {
+    "estimator_guide": {
+      "state": "empty"
+    }
+  },
+  "ai_settings": {
+    "parser": false,
+    "rfi": true,
+    "risk": true
+  },
+  "is_demo": true
+}

@@ -1,0 +1,209 @@
+/* The project page: its header, the section tabs, the "read the documents" card and the
+   tab bodies. The shared ot-* primitives live in ui.css; this file lays the page out and
+   gives the older inline-styled tab bodies the same type voice as the rest of the app.
+   Colours come from tokens only, so light / dark / high-contrast all follow. */
+
+.ot-project { max-width: 1440px; gap: 20px; }
+/* Tab bodies were written with a monospace "label" voice (inline var(--f-mono)). In the
+   premium looks that voice is the body face with tabular figures, so quantities still line
+   up in columns; Classic keeps its monospace. */
+:root:not([data-workspace-look=classic]) .ot-project { --f-mono: var(--f-body); }
+.ot-project { font-variant-numeric: tabular-nums; }
+
+/* ── header ─────────────────────────────────────────────────────────────────────── */
+.ot-project-head { display: flex; flex-direction: column; }
+.ot-back {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin: 0 0 10px -2px;
+  font: 500 13px/1 var(--f-body); color: var(--ink-muted); text-decoration: none; border-radius: 4px;
+}
+.ot-back:hover { color: var(--ink); }
+.ot-back:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+.ot-project-titlerow { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+.ot-project-name { overflow-wrap: anywhere; }
+.ot-project-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 0; margin-top: 10px; font: 13.5px/1.4 var(--f-body); color: var(--ink-muted); }
+.ot-project-meta > .ot-badge { margin-right: 10px; }
+.ot-meta-item + .ot-meta-item::before { content: "·"; margin: 0 8px; color: var(--text-faint); }
+.ot-meta-add { all: unset; cursor: pointer; color: var(--ink-muted); text-decoration: underline dotted; text-underline-offset: 3px; }
+.ot-meta-add:hover:not(:disabled) { color: var(--cobalt); }
+.ot-meta-add:disabled { cursor: default; text-decoration: none; }
+.ot-meta-add:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; border-radius: 3px; }
+/* the actions stay on the right, also when a long project name pushes them to their own line */
+.ot-project-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.ot-btn-square { width: 36px; padding: 0; }
+.ot-more { position: relative; }
+.ot-more-menu { right: 0; top: calc(100% + 6px); min-width: 232px; }
+.ot-menu-item:disabled:hover { background: transparent; }
+.ot-project-fields {
+  display: flex; align-items: center; gap: 10px 22px; flex-wrap: wrap;
+  margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--ink-faint);
+}
+.ot-inline-field { display: inline-flex; align-items: center; gap: 8px; font: 500 13px/1 var(--f-body); color: var(--ink-muted); }
+.ot-input.ot-input-sm { width: auto; min-height: 32px; padding: 5px 10px; font-size: 13px; }
+select.ot-input.ot-input-sm { padding-right: 30px; }
+
+/* ── section tabs ───────────────────────────────────────────────────────────────── */
+.ot-project-tabs { position: sticky; top: 0; z-index: 6; background: var(--paper-bright); scrollbar-width: none; }
+.ot-project-tabs::-webkit-scrollbar { display: none; }
+.ot-project-tabs .ot-tab > svg { color: var(--ink-muted); flex-shrink: 0; }
+.ot-project-tabs .ot-tab[aria-selected=true] > svg { color: var(--cobalt); }
+.ot-project-tabs .ot-tab[aria-selected=true] { font-weight: 600; }
+.ot-tab-count {
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; box-sizing: border-box;
+  background: var(--paper-shadow); color: var(--ink-muted); font: 600 11.5px/20px var(--f-body); text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ot-tab[aria-selected=true] .ot-tab-count { background: var(--tint-14); color: var(--cobalt); }
+.ot-tab-count.is-alert { background: color-mix(in srgb, var(--c-danger) 14%, transparent); color: var(--c-danger); }
+
+/* ── tab bodies ─────────────────────────────────────────────────────────────────── */
+.ot-project-body { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.ot-module { min-width: 0; }
+.ot-module-head { margin: 0 0 20px; }
+.ot-module-head h2 { font: 600 18px/1.3 var(--f-body); letter-spacing: -.015em; margin: 0; color: var(--ink); }
+.ot-module-head p { font: 13.5px/1.5 var(--f-body); color: var(--ink-muted); margin: 4px 0 0; max-width: 760px; }
+.ot-project-section { font-size: 14px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+.ot-section-row { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.ot-section-row > .ot-project-section { margin: 0; }
+.ot-section-row > .ot-spacer { flex: 1; }
+.ot-section-help { font: 13px/1.5 var(--f-body); color: var(--ink-muted); margin: -4px 0 12px; max-width: 760px; }
+.ot-empty-note {
+  margin: 0; padding: 14px 16px; border: 1px dashed color-mix(in srgb, var(--ink-faint) 40%, var(--ink-muted));
+  border-radius: var(--ot-r-lg); font: 13.5px/1.5 var(--f-body); color: var(--ink-muted);
+}
+.ot-empty.ot-empty-compact { padding: 40px 24px; }
+.ot-empty.ot-empty-compact h2 { font-size: 17px; }
+.ot-empty.ot-empty-compact .ot-empty-art { width: 56px; height: 56px; border-radius: 16px; }
+
+/* a list inside a card: one row per item, hairlines between */
+.ot-list { overflow: hidden; }
+.ot-list-row { display: flex; align-items: flex-start; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--divider-soft); }
+.ot-list-row:last-child { border-bottom: 0; }
+.ot-list-title { font: 500 14px/1.4 var(--f-body); color: var(--ink); }
+.ot-list-sub { font: 13px/1.45 var(--f-body); color: var(--ink-muted); margin-top: 3px; }
+.ot-list-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+/* form grid for the bid tab's header fields */
+.ot-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 16px; }
+.ot-form-section { display: flex; flex-direction: column; gap: 4px; }
+textarea.ot-input { resize: vertical; line-height: 1.5; }
+
+/* ── drop zone row + the read-the-documents card ────────────────────────────────── */
+.ot-drop-row { display: flex; align-items: center; gap: 14px; padding: 16px 18px; }
+.ot-drop-row .ot-empty-art { width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0; }
+.ot-drop-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left; }
+.ot-drop-title { font: 600 14px/1.3 var(--f-body); color: var(--ink); }
+.ot-drop-hint { font: 13px/1.45 var(--f-body); color: var(--ink-muted); }
+.ot-drop:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+.ot-pregen { width: 100%; }
+.ot-pregen .ot-card-foot .ot-foot-note { flex: 1 1 260px; }
+
+.ot-disclosure { border: 1px solid var(--ink-faint); border-radius: var(--ot-r-lg); background: var(--paper-cream); }
+.ot-disclosure > summary {
+  cursor: pointer; padding: 11px 14px; font: 500 13.5px/1.3 var(--f-body); color: var(--ink);
+  list-style: none; display: flex; align-items: center; gap: 10px; border-radius: var(--ot-r-lg);
+}
+.ot-disclosure > summary::-webkit-details-marker { display: none; }
+.ot-disclosure > summary::before {
+  content: ""; width: 6px; height: 6px; flex-shrink: 0; border-right: 1.5px solid var(--ink-muted); border-bottom: 1.5px solid var(--ink-muted);
+  transform: rotate(-45deg); transition: transform var(--t-fast) var(--ease);
+}
+.ot-disclosure[open] > summary::before { transform: rotate(45deg); }
+.ot-disclosure > summary:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+.ot-disclosure-body { padding: 2px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.ot-check-title { display: block; font-weight: 500; color: var(--ink); }
+
+.ot-progress.is-indeterminate > span { width: 35%; animation: otIndet 1.4s ease-in-out infinite; }
+@keyframes otIndet { from { transform: translateX(-110%); } to { transform: translateX(300%); } }
+
+/* the older tab bodies: soften their square boxes and heavy ink rules to the app's cards */
+.ot-module .row:hover { background: var(--paper-shadow); }
+
+@media (max-width: 760px) {
+  .ot-project-actions { width: 100%; }
+  .ot-project-actions > .ot-btn-primary { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ot-progress.is-indeterminate > span { animation: none; width: 100%; opacity: .5; }
+}
+
+/* the column header row of the older tables (scope, finish schedule, takeoff imports) */
+.ot-legacy-thead { background: color-mix(in srgb, var(--paper-bright) 55%, var(--paper-cream)); border-radius: 12px 12px 0 0; }
+
+/* narrower screens: drop the tab icons so the tabs and "More" fit in one row, and keep a
+   thin scrollbar so an overflowing row still reads as scrollable */
+@media (max-width: 1240px) {
+  .ot-project-tabs .ot-tab > svg { display: none; }
+  .ot-project-tabs .ot-tab { padding: 10px 9px; }
+}
+@media (max-width: 1100px) {
+  .ot-project-tabs { scrollbar-width: thin; }
+}
+
+.model-conflict-dialog { max-width: 620px; width: calc(100% - 40px); border: 1px solid var(--ink-faint); border-radius: 14px; padding: 24px; background: var(--paper-cream); color: var(--ink); }
+.model-conflict-dialog::backdrop { background: rgb(0 0 0 / 40%); }
+.model-conflict-dialog fieldset { margin: 16px 0; border: 1px solid var(--ink-faint); border-radius: 8px; padding: 12px; }
+.model-conflict-dialog label { display: inline-flex; gap: 6px; margin-right: 18px; }
+.model-conflict-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ── Home: the bid checklist and the job card (pages/project/HomeTab.jsx) ──────────── */
+.ot-home { display: grid; gap: 16px; }   /* the full width of the project page, like its other tabs */
+.ot-home .ot-card { padding: 14px 16px; border: 1px solid var(--ink-faint); border-radius: var(--ot-r-lg); background: var(--paper-cream); display: grid; gap: 10px; }
+.ot-home h3 { margin: 0; font: 700 14px/1.3 var(--f-body); }
+.ot-home-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ot-home-count { font: 600 12px/1 var(--f-body); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.ot-home-next { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--ot-r); background: var(--paper-bright); border: 1px solid var(--cobalt); }
+.ot-home-next p { margin: 2px 0 0; font: 13px/1.4 var(--f-body); color: var(--ink-muted); }
+.ot-home-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ot-home-list > li { display: flex; align-items: center; gap: 10px; }
+.ot-home-step { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 10px; padding: 7px 8px; border: 0; border-radius: var(--ot-r); background: none; color: var(--ink-muted); font: 500 13.5px/1.3 var(--f-body); text-align: left; cursor: pointer; }
+.ot-home-step:hover { background: var(--paper-shadow); color: var(--ink); }
+.ot-home-step:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+.ot-home-dot { width: 18px; height: 18px; flex-shrink: 0; box-sizing: border-box; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; border: 1.5px solid var(--ink-faint); }
+.ot-home-list .is-done .ot-home-step { color: var(--ink); }
+.ot-home-list .is-done .ot-home-dot { background: var(--c-positive); border-color: var(--c-positive); color: var(--paper-bright); }
+.ot-home-list .is-next .ot-home-step { color: var(--ink); font-weight: 650; }
+.ot-home-list .is-next .ot-home-dot { border: 5px solid var(--cobalt); }
+.ot-home-state { font: 600 11px/1.3 var(--f-body); color: var(--ink-muted); }
+.ot-home-list .is-next .ot-home-state { color: var(--cobalt); }
+.ot-home-row { display: flex; gap: 6px 10px; flex-wrap: wrap; font: 12.5px/1.4 var(--f-body); }
+.ot-home-timeline { display: flex; flex-direction: column; gap: 2px; font: 12.5px/1.4 var(--f-body); }
+
+/* ── the tab bar: the bid's tabs and a "More" menu tab ─────────────────────────────
+   The wrapper is the sticky part and the menu's anchor; the tab row itself may scroll
+   sideways on a phone, and a menu inside it would be clipped. */
+.ot-project-tabbar { position: sticky; top: 0; z-index: 6; background: var(--paper-bright); }
+.ot-project-tabbar > .ot-project-tabs { position: static; }
+.ot-more-tab[aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
+.ot-more-tab-menu { top: calc(100% + 4px); min-width: 250px; }
+.ot-more-tab-menu .ot-menu-item[aria-current=page] { background: var(--tint-14); color: var(--cobalt); font-weight: 600; }
+.ot-module-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; }
+
+/* ── one fixed-height status line in the header (components/StatusSlot.jsx) ────────── */
+.ot-status-slot { position: relative; flex: 1 1 320px; min-width: 0; height: 32px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.ot-status-notice { align-items: center; gap: 8px; }
+.ot-status-notice.is-slot { min-width: 0; max-width: 100%; height: 32px; box-sizing: border-box; padding: 0 6px 0 10px; }
+.ot-status-notice.is-slot .ot-btn { min-height: 24px; padding-top: 0; padding-bottom: 0; }
+.ot-status-notice.is-slot .ot-status-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ot-status-notice .ot-btn { flex-shrink: 0; }
+.ot-status-more { flex-shrink: 0; }
+.ot-status-list {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(560px, 90vw);
+  display: flex; flex-direction: column; gap: 8px; padding: 8px;
+  background: var(--paper-cream); border: 1px solid var(--ink-faint); border-radius: var(--ot-r-lg); box-shadow: var(--shadow-2);
+}
+
+/* ── trades in this bid: the project's work packages as chips at the top of Scope (one Scope, 2026-10-21) ──── */
+.ot-trades { display: grid; gap: 8px; margin-bottom: 20px; }
+.ot-trades-row, .ot-trade-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ot-trade-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 12px; min-height: 30px;
+  border: 1px solid var(--ink-faint); border-radius: 999px; background: var(--paper-bright); color: var(--ink); font-size: 13px; font-weight: 500; }
+.ot-trade-chip.is-active { border-color: var(--cobalt); }
+.ot-trade-x { border: 0; background: transparent; color: var(--ink-muted); font-size: 16px; line-height: 1; width: 22px; height: 22px;
+  border-radius: 999px; cursor: pointer; }
+.ot-trade-x:hover, .ot-trade-x:focus-visible { background: var(--paper-cream); color: var(--ink); }
+.ot-trade-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; font-size: 13px;
+  border: 1px solid var(--ink-faint); border-radius: var(--ot-r-lg); background: var(--paper-cream); }
+.ot-trade-active { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-muted); }
+.ot-trade-error { margin: 0; font-size: 13px; color: var(--c-danger); }
+.ot-scope-group { margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.ot-scope-group.is-out { color: var(--ink-muted); }

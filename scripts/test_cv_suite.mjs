@@ -1,0 +1,162 @@
+// Node tests for the suite screen every computer-vision model plugs into (owner 2026-12-01): lib/cvSuite.js adapters
+// (doors from the open-source lib/os/doorSuite.ts; windows, walls and floors from GET plan-models/<kind>), what "Add to
+// estimate" makes, and the gates (doors free; the Kentucky AI models only for an account with them).
+// Run: node scripts/test_cv_suite.mjs   — exits non-zero on any failure.
+import { readFileSync } from "node:fs";
+import { readDoorSchedule, readHardwareSets } from "../frontend/src/lib/os/doorSuite.ts";
+import { doorsSuite, doorsView, doorSetOrder, modelView, pageToFrac, suiteTakeoff, MISSING, DOOR_NEUTRAL, typeColor, pct, band }
+  from "../frontend/src/lib/cvSuite.js";
+
+let failed = 0;
+const ok = (cond, name, detail = "") => {
+  if (cond) console.log(`  ✓ ${name}`);
+  else { failed++; console.error(`  ✗ ${name} ${detail}`); }
+};
+
+// the open-source suite's own fixture shapes (web/test/doorSuite.test.ts)
+const run = (str, x, y, w = str.length * 5, h = 8) => ({ str, x, y, w, h });
+function scheduleRuns() {
+  const R = [run("DOOR SCHEDULE", 100, 40, 120, 14)];
+  R.push(run("DOOR", 330, 60), run("FRAME", 520, 60), run("FIRE", 600, 64), run("HARDWARE", 640, 72));
+  R.push(run("IDENTITY", 360, 72), run("IDENTITY", 520, 72), run("GLASS", 470, 72), run("RATIN", 600, 72));
+  const y = 82;
+  R.push(run("DOOR NO.", 100, y), run("FROM ROOM", 160, y), run("TO ROOM", 230, y), run("W", 300, y, 5), run("HT", 320, y, 10),
+    run("TYPE", 350, y), run("MATL", 380, y), run("FINISH", 410, y), run("TYPE", 470, y), run("TYPE", 500, y), run("MATL", 530, y), run("FINISH", 560, y),
+    run("G", 605, y, 5), run("SET NO.", 645, y));
+  const rows = [
+    ["100A", "VESTIBULE", "", "6'-0\"", "7'-0\"", "FG 2", "HM", "PT-3", "GL-4", "-", "HM", "PT-3", "0", "1"],
+    ["101", "CONFERENCE", "HALLWAY", "3'-0\"", "7'-0\"", "F", "HM", "PT-3", "-", "-", "HM", "PT-3", "20 MIN", "3"],
+    ["112", "TRAINING", "DISPATCH", "3'-0\"", "7'-0\"", "F", "HM", "PT-3", "-", "-", "HM", "PT-3", "0", "8"],
+  ];
+  const xs = [100, 160, 230, 296, 318, 350, 380, 410, 470, 500, 530, 560, 602, 655];
+  rows.forEach((r, i) => r.forEach((v, j) => { if (v) R.push(run(v, xs[j], 96 + i * 10)); }));
+  return R;
+}
+const door = (x, y, leaves = 1, extra = {}) => ({
+  box: [x, y, x + 36 * leaves, y + 36], jambLine: [[x, y], [x + 36 * leaves, y]], pair: leaves > 1, stall: false, dashed: false, confidence: 1, doubts: [],
+  leaves: Array.from({ length: leaves }, (_, k) => ({ hinge: [x + k * 72, y], radiusPt: 36, tip: [x + k * 72, y + 36], drawn: "curve", sweepDeg: 90, misfitPt: 0, jambFt: 0.4, strike: true, leaf: "drawn" })),
+  ...extra,
+});
+
+console.log("doors (free: the open-source Doors suite)");
+const s = readDoorSchedule(scheduleRuns());
+const docs = { status: "done", schedule: { key: "a.pdf#2", rows: s.rows, box: s.box, w: 800, h: 600, types: [] },
+  sets: readHardwareSets("08 71 00\nA. Set 8 (ham radio, 107): hinges.\nB. Set 1 (vestibule, 100A): hinges.\nC. Set 3 (corridor, 101): hinges.\n"), setsKey: "spec.pdf" };
+const doors = [door(0, 0, 2), door(200, 0), door(400, 0), door(600, 0)];
+const pt = (d) => ({ frame: [d.box[0] + 5, d.box[1] + 5], hardware: [d.box[0] + 8, d.box[1] + 8], leaves: d.leaves.map((l) => [l.hinge[0] + 4, l.hinge[1] + 10]) });
+const read = { status: "done", sheet: "a.pdf", doors, withheld: [false, false, false, false], tone: [null, null, null, "gray"], marks: ["100A", "101", "112", null],
+  ambiguous: {}, fpp: 1 / 9, rot: 0, w0: 1000, h0: 500, points: doors.map(pt) };
+const v = doorsSuite({ docs, read, answers: {}, sheetLabel: "A101" });
+const dv = doorsView({ view: v, docs, read, answers: {}, sheetLabel: "A101", scheduleLabel: "A601", status: {} });
+ok(dv.title === "Doors on A101" && dv.summary.countText === "3 openings · 4 door leaves" && dv.summary.matched === 3, "summary: openings, leaves and matched, as the open-source panel says it", JSON.stringify(dv.summary));
+ok(dv.add.label === "Add 3 openings to estimate", "Add N openings to estimate", dv.add.label);
+ok(JSON.stringify(doorSetOrder(docs)) === JSON.stringify(["1", "3", "8"]), "hardware sets in order: the spec's, then the schedule's");
+ok(dv.items[0].color === typeColor("1", ["1", "3", "8"]) && dv.items[3].color === DOOR_NEUTRAL, "each door in its hardware set's colour; an untagged door neutral");
+ok(dv.items[3].status === "question" && dv.open.some((q) => q.kind === "untagged" && q.tag === "Door with no number"), "an untagged door waits for an answer (To review)");
+ok(dv.items.every((i) => i.plan?.kind === "door" && i.plan.leaves.length >= 1 && i.plan.bbox.length === 4), "every door carries its swing for the plan");
+ok(dv.rows.list.length === 3 && dv.rows.list.every((r) => r.placed && r.box && r.box[0] < r.box[2]) && dv.rows.sheet === "a.pdf#2", "every schedule row boxed on the schedule sheet, in fractions");
+ok(dv.rows.tab === "Schedule" && dv.types.tab === "Hardware sets (3)" && dv.allTab === "All doors (4)", "tabs: To review / All doors / Hardware sets / Schedule");
+const card = dv.card("d0");
+ok(card.title === "Door 100A" && card.elevation.leaves === 2 && card.details.some(([k, val]) => k === "Hardware" && val === "Set 1"), "a door's card: schedule row, pair elevation, hardware set", JSON.stringify(card.details));
+{
+  const answered = doorsSuite({ docs, read, answers: { "untagged:3": "Count it as a new door" }, sheetLabel: "A101" });
+  ok(answered.counts.openings === 4, "an answer counts the untagged door");
+  const unplacedRead = { ...read, marks: ["100A", "101", null, null] };
+  const v2 = doorsView({ view: doorsSuite({ docs, read: unplacedRead, answers: {}, sheetLabel: "A101" }), docs, read: unplacedRead, answers: {}, sheetLabel: "A101", status: {} });
+  ok(v2.unplaced.map((r) => r.key).join() === "112" && v2.rows.list.find((r) => r.key === "112").color === MISSING, "a schedule row with no door: not on plan, dashed amber");
+}
+ok(JSON.stringify(pageToFrac({ rot: 90, w0: 100, h0: 50 }, [10, 20])) === JSON.stringify([30 / 50, 10 / 100]), "a door read on an unrotated page lands where the rotated sheet shows it");
+
+console.log("Add to estimate");
+{
+  const marks = suiteTakeoff({ kind: "doors", reads: { "a.pdf": read }, view: { ...dv, sheet: "a.pdf" } });
+  const tags = marks.map((m) => m.tag);
+  ok(tags.filter((t) => t.startsWith("DR FRAME")).length === 3 && tags.filter((t) => t.startsWith("DR LEAF")).length === 4, "a frame per opening, a leaf per door leaf", JSON.stringify(tags));
+  ok(tags.filter((t) => t.startsWith("HW SET")).length === 3 && marks.every((m) => m.measure === "count" && m.verts_norm[0][0] <= 1), "a hardware set per opening; count marks in sheet fractions");
+}
+
+const windows = {
+  kind: "windows", linking: "schedule", sheets: ["a.pdf"],
+  windows: [
+    { id: "window:a.pdf:0", sheet: "a.pdf", box: [0.1, 0.1, 0.12, 0.11], kind: "window", mark: "A", via: "tag", score: 0.93, width_ft: 3 },
+    { id: "window:a.pdf:1", sheet: "a.pdf", box: [0.3, 0.1, 0.38, 0.11], kind: "storefront", mark: "SF1", via: "tag", score: 0.81, width_ft: 12 },
+    { id: "window:a.pdf:2", sheet: "a.pdf", box: [0.5, 0.1, 0.52, 0.11], kind: "window", mark: null, score: 0.31, width_ft: 3 },
+  ],
+  types: [{ mark: "A", type: "FIXED", size: "3'-0\" x 4'-0\"", found: 1, scheduled_qty: 1, row_sheet: "a.pdf#2", row_box: [0.1, 0.2, 0.5, 0.21] },
+    { mark: "B", type: "CASEMENT", size: "2'-0\" x 4'-0\"", found: 0, row_sheet: "a.pdf#2", row_box: [0.1, 0.22, 0.5, 0.23] },
+    { mark: "SF1", type: "STOREFRONT", size: "12'-0\" x 9'-0\"", found: 1, row_sheet: "a.pdf#2", row_box: [0.1, 0.24, 0.5, 0.25] }],
+  totals: {}, questions: [{ id: "schedule:B", kind: "schedule_only", mark: "B", text: "B?" }, { id: "window:a.pdf:2", kind: "plan_only", window_id: "window:a.pdf:2", text: "low" }],
+};
+console.log("windows (the Kentucky AI window model)");
+{
+  const w = modelView({ kind: "windows", suite: windows, sheet: "a.pdf", sheetLabel: "A101", labelOf: (k) => (k === "a.pdf#2" ? "A601" : k) });
+  ok(w.summary.countText === "3 windows (1 storefront)" && w.summary.matched === 2 && w.summary.matchedText === "match the window schedule", "summary: windows, storefront, matched", JSON.stringify(w.summary));
+  ok(w.add.label === "Add 3 windows to estimate", "Add N windows to estimate");
+  ok(w.rows.sheet === "a.pdf#2" && w.rows.source === "A601" && w.rows.list.find((r) => r.key === "B").color === MISSING, "the window schedule rows boxed on their sheet; a row with no window dashed amber");
+  ok(w.unplaced.map((r) => r.key).join() === "B", "scheduled, not located: listed under All windows");
+  ok(w.items[0].cells[2] === "93%" && w.items[2].dim && w.items[2].status === "question", "every window shows the model's confidence; a low one is asked about");
+  ok(w.card("window:a.pdf:1").details.some(([k, val]) => k === "Confidence" && val === "81% · high"), "the card names the confidence and its band");
+  const marks = suiteTakeoff({ kind: "windows", view: { ...w, sheet: "a.pdf" } });
+  ok(marks.length === 2 && marks.every((m) => m.measure === "count") && marks[0].tag === "WIN A", "one count mark per counted window, on its mark's condition (the one waiting on an answer is not added)", JSON.stringify(marks.map((m) => m.tag)));
+}
+
+console.log("walls and floors (LF, SF)");
+{
+  const walls = { kind: "walls", linking: "types", sheets: ["a.pdf"],
+    walls: [{ id: "wall:a.pdf:0", sheet: "a.pdf", points: [[0.1, 0.5], [0.4, 0.5]], outline: [[0.1, 0.49], [0.4, 0.49], [0.4, 0.51], [0.1, 0.51]], kind: "interior", type: "WT-1", via: "note", score: 0.9, length_ft: 40 },
+      { id: "wall:a.pdf:1", sheet: "a.pdf", points: [[0.1, 0.6], [0.4, 0.6]], kind: "exterior", type: null, score: 0.8, length_ft: 60, drawn_ft: 48, length_matched: false }],
+    types: [{ label: "WT-1", text: "3-5/8\" STUD", lf: 40, runs: 1, legend_sheet: "a.pdf#3", legend_box: [0.1, 0.1, 0.2, 0.12], default_for: "interior" },
+      { label: "WT-2", text: "6\" STUD", lf: 0, runs: 0, legend_sheet: "a.pdf#3", legend_box: [0.1, 0.13, 0.2, 0.15] }], totals: {}, questions: [] };
+  const w = modelView({ kind: "walls", suite: walls, sheet: "a.pdf", sheetLabel: "A101" });
+  ok(w.summary.countText === "2 wall runs · 100 LF" && w.add.label === "Add 100 LF to estimate", "wall runs and LF; Add N LF to estimate (no faces read: no mode switch)", w.summary.countText);
+  ok(w.rows.tab === "Legend" && w.rows.sheet === "a.pdf#3" && w.rows.list.find((r) => r.key === "WT-2").color === MISSING, "the wall-type legend boxed per type; a type with no run dashed amber");
+  ok(w.items[0].plan.outline?.length === 4 && !w.items[1].plan.outline, "a wall the model outlined is drawn as its outline");
+  const m = suiteTakeoff({ kind: "walls", view: { ...w, sheet: "a.pdf" } });
+  ok(m.length === 2 && m[0].measure === "linear" && m[0].tag === "WALL WT-1" && m[1].tag === "WALL UNTYPED", "a linear run per wall, on its type's condition");
+  ok(!m.some((x) => x.lengthOff) && !w.card("wall:a.pdf:1").details.some(([k]) => k === "Drawn line"),
+    "no 'drawn line differs from the model's length' flag any more (Michael 2026-12-01: it fired on almost every wall)");
+  // a connected run measured whole, its faces kept: centreline adds every branch, Faces adds both faces; an untyped wall
+  // with an open question still goes in (Michael 2026-12-01: with no legend linked Add added nothing)
+  const net = { ...walls, walls: [{ id: "wall:a.pdf:2", sheet: "a.pdf", points: [[0.1, 0.5], [0.5, 0.5]], kind: "interior", type: null, score: 0.9,
+    length_ft: 70, faces_ft: 150, branches: [[[0.1, 0.5], [0.5, 0.5]], [[0.3, 0.5], [0.3, 0.7]]],
+    faces: [[[0.1, 0.49], [0.5, 0.49], [0.5, 0.51], [0.1, 0.51], [0.1, 0.49]]] }],
+    questions: [{ id: "untyped:a.pdf", kind: "untyped", wall_id: "wall:a.pdf:2" }] };
+  const c = modelView({ kind: "walls", suite: net, sheet: "a.pdf", sheetLabel: "A101" });
+  const mc = suiteTakeoff({ kind: "walls", view: { ...c, sheet: "a.pdf" } });
+  ok(c.wallMode === "centreline" && c.add.label === "Add 70 LF of wall centreline" && mc.length === 2 && mc.every((x) => x.tag === "WALL UNTYPED"),
+    "centreline: one run per branch of the network, an untyped wall included", JSON.stringify(mc.map((x) => x.tag)));
+  const fw = modelView({ kind: "walls", suite: net, sheet: "a.pdf", sheetLabel: "A101", wallMode: "faces" });
+  const mf = suiteTakeoff({ kind: "walls", view: { ...fw, sheet: "a.pdf" } });
+  ok(fw.add.label === "Add 150 LF of wall faces" && mf.length === 1 && mf[0].tag === "WALL FACES UNTYPED", "faces: the wall's faces as runs");
+  const h = modelView({ kind: "walls", suite: { ...net, types: [{ label: "WT-1", height_ft: 10, height_status: "carried" }] }, sheet: "a.pdf", sheetLabel: "A101", answers: { wall_height: "9" } });
+  ok(h.wallHeight === 9 && h.heightFrom === "yours" && h.wallSf === 630 && suiteTakeoff({ kind: "walls", view: { ...h, sheet: "a.pdf" } })[0].height_ft === 9,
+    "the wall height (yours over the legend's carried one) gives wall area and rides on the added runs");
+  const floors = { kind: "floors", linking: "finishes", sheets: ["a.pdf"],
+    floors: [{ id: "floor:a.pdf:0", sheet: "a.pdf", points: [[0.1, 0.1], [0.3, 0.1], [0.3, 0.3], [0.1, 0.3]], kind: "floor", type: "CPT-1", via: "room", score: 0.88, area_sf: 240 }],
+    types: [{ label: "CPT-1", sf: 240, areas: 1 }], totals: {}, questions: [] };
+  const f = modelView({ kind: "floors", suite: floors, sheet: "a.pdf", sheetLabel: "A101" });
+  ok(f.summary.countText === "1 floor areas · 240 SF" && f.add.label === "Add 240 SF to estimate" && suiteTakeoff({ kind: "floors", view: { ...f, sheet: "a.pdf" } })[0].measure === "area", "floor areas in SF; an area per floor");
+}
+ok(pct(0.918) === "92%" && band(0.6) === "medium" && band(0.4) === "low" && band(undefined) === null, "confidence: percent and band");
+
+console.log("the gates and the canvas");
+{
+  const cv = readFileSync(new URL("../frontend/src/components/CvSuite.jsx", import.meta.url), "utf8");
+  ok(/const paid = kind !== "doors";/.test(cv) && /const on = !!active && !!projectId && \(!paid \|\| !!features\.hosted_models\);/.test(cv), "doors are free; windows, walls and floors need the company's Kentucky AI models");
+  ok(/api\.doorSuiteDocs\(projectId\)/.test(cv) && /api\.doorSuiteSheet\(projectId, key\)/.test(cv), "doors read through the free open-source readers (canvas/door-suite)");
+  ok(!/AddFeatureAction/.test(cv), "no upsell buttons on the suite screen");
+  const panel = readFileSync(new URL("../frontend/src/components/CvSuitePanel.jsx", import.meta.url), "utf8");
+  for (const t of ["Close the schedule", "Checked", "Needs a look", "To review ({{n}})", "nothing left to answer"]) ok(panel.includes(`"${t}"`), `the panel says "${t}"`);
+  const canvas = readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "latin1");
+  ok(/<CvSuiteOverlay suite=\{cvSuite\}/.test(canvas) && /<CvSuiteDock suite=\{cvSuite\}/.test(canvas), "the canvas draws the suite on the plan and docks its panel");
+  ok(/overlay=\{cvSuite\?\.view\?\.rows\?\.sheet && refKeyLive === cvSuite\.view\.rows\.sheet/.test(canvas), "the schedule split below the plan boxes the rows");
+  ok(!/kind: "floors"/.test(canvas) && !/isFloorsTrade|\["floors"\]/.test(cv) && /return \[\.\.\.\(isDoorsTrade\(pkg\) \? \["doors", "windows"\] : \[\]\), \.\.\.\(isWallsTrade\(pkg\) \? \["walls"\] : \[\]\)\];/.test(cv),
+    "no floors suite yet: no trade opens one and the canvas mounts none (owner 2026-12-01)");
+  ok(/function addSuiteToEstimate\(s\)/.test(canvas) && /dispatchShape\(\{ type: "add", shapes: add \}, \{ base \}\)/.test(canvas), "Add to estimate puts the takeoff on the canvas in undo steps");
+  const os = readFileSync(new URL("../frontend/src/lib/os/doorSuite.ts", import.meta.url), "utf8");
+  ok(/^\/\/ The Doors suite's reading of a plan set/.test(os), "the open-source lib/os/doorSuite.ts, verbatim");
+}
+
+
+if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
+console.log("\nall passed");

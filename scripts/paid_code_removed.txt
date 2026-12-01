@@ -1,0 +1,139 @@
+# The Plan Indexer's own code, removed from this repository (owner, 2026-11-24): the app reaches the Plan Indexer only
+# through its API (backend/plan_indexer_client.py, backend/served_reading.py; kentucky_ai.call). scripts/check_paid_code.py
+# (CI, and backend/tests/test_paid_code_removed.py) fails if any path below is tracked again or anything imports or
+# names it. A folder ends with "/". The tests replay the Plan Indexer's recorded answers (backend/tests/served_answers.py,
+# tests/fixtures/served_answers); new recordings are made where the Plan Indexer's code lives.
+
+# the Plan Indexer's readers (the former test stand-in: page pass, titles, scales, legends, doors, walls, windows,
+# casework, OCR, spec books, the record builder) and the reading-source test corpus
+backend/indexer_standin/
+mcp/test/reading-source/
+scripts/evals/
+
+# the private page readers and reading engines (scripts/reader_classification.txt "private"), the reader tests and
+# the reader dev tools
+.github/workflows/reading-source.yml
+backend/reading/sidecar/ink_text.py
+backend/reading/sidecar/tables.py
+backend/reading/sidecar/visible_pdf.py
+backend/tests/test_clean_shutdown.py
+backend/tests/test_door_reader.py
+backend/tests/test_door_swings.py
+backend/tests/test_doors_placed_marks.py
+backend/tests/test_doors_placed_parallel.py
+backend/tests/test_doors_placed_pipeline.py
+backend/tests/test_doors_placed_sheets.py
+backend/tests/test_doors_walls_graded.py
+backend/tests/test_legend_index.py
+backend/tests/test_page_sort.py
+backend/tests/test_pdfdoc_parse_speed.py
+backend/tests/test_pdfdoc_release.py
+backend/tests/test_plan_index_files_parallel.py
+backend/tests/test_plan_index_parallel.py
+backend/tests/test_plan_index_progress.py
+backend/tests/test_plan_index_stall_logs.py
+backend/tests/test_plan_scale_ordered.py
+backend/tests/test_reading_ink.py
+backend/tests/test_reading_ink_assets.py
+backend/tests/test_reading_ocr.py
+backend/tests/test_reading_pdf.py
+backend/tests/test_scale_fixes.py
+backend/tests/test_sheet_no_ocr.py
+backend/tests/test_standin_graph.py
+backend/tests/test_standin_record.py
+backend/tests/test_tag_running_text.py
+backend/tests/test_wall_panels_real_sheet.py
+backend/tests/test_wall_reader.py
+backend/tests/test_wall_reader_speed.py
+backend/tests/test_walls_placed.py
+backend/tests/test_walls_placed_alongside.py
+backend/tests/test_walls_placed_headers_shared_gap.py
+backend/tests/test_window_reader.py
+frontend/src/lib/reading/inkText.mjs
+frontend/src/lib/reading/launch.mjs
+frontend/src/lib/reading/ocrText.mjs
+frontend/src/lib/reading/tableConfidence.mjs
+frontend/src/lib/reading/tableFallbacks.ts
+frontend/src/lib/reading/textLines.mjs
+frontend/src/lib/reading/vectorGridClient.ts
+frontend/src/lib/reading/vectorGridMode.mjs
+frontend/src/lib/reading/vectorGridRuntime.mjs
+frontend/src/lib/reading/vectorTakeoffPipeline.ts
+frontend/src/lib/reading/visiblePdf.mjs
+frontend/src/lib/vectorGridAdapter.ts
+mcp/scripts/runtime-check.mjs
+mcp/src/odl-worker.mjs
+mcp/src/opendataloader.ts
+mcp/src/reading.ts
+scripts/door_reader_eval.py
+scripts/door_reader_rescore.py
+scripts/drawing_links_corpus.py
+scripts/pdf_default_parity.py
+scripts/pdf_parity_tools.py
+scripts/reading_selftest.py
+scripts/record_standin_answers.sh
+scripts/standin_app.py
+scripts/test_building_prefixed_schedule_keys.mjs
+scripts/test_general_engine_port.mjs
+scripts/test_grouped_fixture_schedule.mjs
+scripts/test_plan_index_progress.mjs
+scripts/test_reading_adapter.mjs
+scripts/test_reading_runtime.mjs
+scripts/test_reading_table_confidence.mjs
+scripts/test_table_fallbacks.mjs
+scripts/wall_reader_eval.py
+scripts/window_reader_eval.py
+scripts/window_scorer_train.py
+
+# the dimension-measured printed-scale read (2026-11-24, second pass): the free scale labels live in backend/scale_labels.py;
+# the printed scale is the open-source reader's free read (os_reading) or the Plan Indexer's stored read (scale_reads.py).
+# What still waits on the Plan Indexer's API is listed in docs/INDEXER_API_GAPS.md.
+backend/plan_scale.py
+
+# the table reader and OCR the Library's price-list import ran on scans (2026-11-24, third pass): a scan or a photo of a
+# quote is read by Kentucky AI's free hosted price-list reader (backend/price_list_reader.py → the Plan Indexer service's
+# POST /v1/documents/price-list, the same code), offline by the open-source app's OCR (backend/os_ocr.py); a digital PDF
+# by its text layer (backend/price_documents.py). docs/INDEXER_API_GAPS.md gap 7.
+backend/reading/cellocr.py
+backend/reading/celltext.py
+backend/reading/grid_documents.py
+backend/reading/ocr_runtime.py
+backend/reading/rastergrid.py
+backend/reading/sidecar/document_tables.py
+backend/reading/sidecar/ocr_text.py
+backend/reading/sidecar/vectorgrid_rpc.py
+backend/reading/vectorgrid.py
+backend/tests/test_rastergrid_gate.py
+backend/tests/test_reading_vectorgrid.py
+scripts/grid-replay/
+
+# 2026-12-01, before the open-source publish: the app's remaining copies of the Plan Indexer's reading logic. Sheet
+# names and references are lined up from the stored result (backend/reading/sheet_set.py); the title-block reader, the
+# cross-sheet door matcher and the record builders run only on the Plan Indexer.
+frontend/src/lib/reading/sheetSet.mjs
+frontend/src/lib/sheetReferences.ts
+scripts/test_reading_sheet_set.mjs
+backend/tests/test_prefixed_drawing_number.py
+backend/tests/test_project_record_sheet_scale_page.py
+# The schedule/table reader (the sheet graph and its schedule helpers): the Plan Indexer reads and queries schedules
+# (POST /v1/indexer/jobs/{uid}/query/query-table, served_reading.query_job); a set with no index is answered by plain
+# filters over the sheets' own text layer (backend/reading/plain_query.py). Room names come from graph.rooms[].name_bbox.
+frontend/src/lib/sheetgraph.ts
+frontend/src/lib/queryTable.mjs
+frontend/src/lib/scheduleTitleMatch.mjs
+frontend/src/lib/scheduleKinds.ts
+frontend/src/lib/sequenceNarrative.ts
+frontend/src/lib/scheduleLanguageScan.ts
+frontend/src/lib/scheduleGridFallback.ts
+frontend/src/lib/scheduleStreamFallback.ts
+frontend/src/lib/tableExtractorReconcile.ts
+frontend/src/lib/tagIndex.ts
+backend/tests/test_hines_room_numbers.py
+backend/tests/test_sheetgraph_precision.py
+backend/tests/test_table_cell_citation_columns.py
+scripts/test_duct_schedule_classification.mjs
+scripts/test_room_finish_compass_and_family_marks.mjs
+scripts/test_schedule_notes.mjs
+scripts/test_schedule_room_and_index_types.mjs
+scripts/test_schedule_trade_types.mjs
+scripts/test_table_reconcile.mjs

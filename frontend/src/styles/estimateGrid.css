@@ -1,0 +1,165 @@
+/* Estimate grid, markup stack, versions and agent-change review (UI rewrite 2026-10-30, workstream B).
+   Tokens only: colours from tokens.css, type from --fs-*, spacing from --sp-*. */
+
+/* The totals bar stays under the project tab bar while the grid scrolls (audit #66). */
+.ewg-sticky { position: sticky; top: var(--ewg-sticky-top, 49px); z-index: 4; background: var(--paper-cream); border-bottom: 1px solid var(--ink-faint); padding-top: var(--sp-2); }
+.ewg-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-6) var(--sp-3); flex-wrap: wrap; }
+.ewg-head h2 { margin: 0; font: 600 var(--fs-2xl)/1.2 var(--f-body); letter-spacing: -.025em; }
+.ewg-head p:not(.ot-eyebrow) { margin: var(--sp-1) 0 0; color: var(--ink-muted); font: var(--fs-m)/1.5 var(--f-body); }
+.ewg-head .ot-eyebrow { margin-bottom: var(--sp-1); }
+.ewg-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0 var(--sp-6); border: 1px solid var(--ink-faint); background: var(--paper-bright); }
+.ewg-tiles > div { padding: var(--sp-2) var(--sp-3); min-width: 0; container-type: inline-size; }
+.ewg-tiles > div + div { border-left: 1px solid var(--ink-faint); }
+.ewg-tiles dt { font: var(--fs-xs)/1.4 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
+.ewg-tiles dd { margin: var(--sp-1) 0 0; font: 500 clamp(var(--fs-m), 10cqi, var(--fs-xl))/1.2 var(--f-mono); letter-spacing: -.04em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ewg-tiles dd.ewg-tile-note { font: var(--fs-xs)/1.4 var(--f-body); letter-spacing: 0; color: var(--ink-muted); white-space: normal; margin-top: var(--sp-1); }
+.ewg-bid { background: var(--tint-08); box-shadow: inset 0 2px var(--cobalt); }
+.ewg-bid dd:not(.ewg-tile-note) { color: var(--cobalt); }
+.ewg-bid.is-placeholder { background: var(--paper-cream); box-shadow: inset 0 2px var(--c-warning); }
+.ewg-bid.is-placeholder dd:not(.ewg-tile-note) { color: var(--c-warning); }
+.ewg-state { margin: 0; padding: var(--sp-2) var(--sp-6) var(--sp-3); font: var(--fs-s)/1.6 var(--f-body); color: var(--ink-muted); min-height: 1.6em; }
+.ewg-state .ot-btn { margin-left: var(--sp-2); }
+.ewg-warn { color: var(--c-warning); }
+.ewg-muted { color: var(--ink-muted); }
+.ewg-link { border: 0; background: none; padding: 0; margin: 0 0 0 var(--sp-1); color: var(--cobalt); font: inherit; text-decoration: underline; cursor: pointer; min-height: 24px; }
+.ewg-tiles .ewg-link { margin: 0; }
+
+/* The grid. Typed cells look typed (audit #34): a field only where the value is the estimator's to set. */
+.ew-workbench .ewg-scroll { max-height: none; overflow-x: auto; overflow-y: visible; }
+.ewg-table tr { scroll-margin-top: 240px; }
+.ew-workbench .ewg-table { min-width: 960px; }
+.ew-workbench .ewg-table th, .ew-workbench .ewg-table td { padding: 6px var(--sp-2); }
+.ew-workbench .ewg-table td:first-child, .ew-workbench .ewg-table th:first-child { padding-left: var(--sp-4); }
+.ew-workbench .ewg-table td:first-child { min-width: 0; }
+.ew-workbench .ewg-table .ewg-check { width: 28px; text-align: center; }
+.ewg-table .ewg-check input { width: 16px; height: 16px; margin: 4px; cursor: pointer; }
+.ewg-work { min-width: 220px; max-width: 270px; position: relative; }
+.ewg-work small { display: block; margin-top: 3px; font-size: var(--fs-xs); line-height: 1.4; }
+.ewg-why { color: var(--ink-muted); }
+.ewg-input { width: 64px; padding: 4px 6px; border: 1px solid var(--ink-faint); border-radius: var(--r-1); background: var(--paper-bright); font: var(--fs-s) var(--f-mono); text-align: right; color: var(--ink); }
+.ewg-input:focus { outline: 2px solid var(--cobalt); outline-offset: 0; }
+.ewg-input.is-error { border-color: var(--c-danger); }
+.ewg-input.ewg-name { width: 100%; text-align: left; font-family: var(--f-body); }
+.ewg-select { max-width: 84px; padding: 3px 4px; border: 1px solid var(--ink-faint); border-radius: var(--r-1); background: var(--paper-bright); font: var(--fs-xs) var(--f-mono); color: var(--ink); }
+.ewg-cell { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.ewg-error { display: block; color: var(--c-danger); font: var(--fs-xs)/1.4 var(--f-body); text-align: left; white-space: normal; max-width: 220px; margin-top: 2px; }
+.ewg-error-actions { display: flex; gap: var(--sp-1); margin-top: 2px; }
+.ewg-override { color: var(--c-warning); }
+.ewg-status { min-width: 110px; max-width: 160px; }
+.ewg-status .ew-row-status { font-size: var(--fs-xs); }
+.ewg-review-link { display: block; margin-top: 3px; font-size: var(--fs-xs); color: var(--cobalt); }
+.ewg-actions { position: relative; width: 36px; }
+.ewg-table tr.is-reviewed td { background: color-mix(in srgb, var(--c-positive) 5%, transparent); }
+.ewg-table tr.ewg-new td { background: var(--tint-08); }
+.ewg-table tr.ewg-new td:first-child { box-shadow: inset 3px 0 var(--cobalt); }
+.ewg-menu { z-index: 30; min-width: 230px; padding: var(--sp-1); background: var(--paper-cream); border: 1px solid var(--ink-faint); border-radius: var(--r-1); box-shadow: 0 6px 18px rgba(0, 0, 0, .12); display: flex; flex-direction: column; }
+.ewg-menu-item { display: block; text-align: left; padding: var(--sp-2) var(--sp-3); border: 0; background: none; color: var(--ink); font: var(--fs-s) var(--f-body); text-decoration: none; cursor: pointer; min-height: 28px; }
+.ewg-menu-item:hover, .ewg-menu-item:focus { background: var(--paper-shadow); outline: none; }
+.ewg-picker { z-index: 30; padding: var(--sp-3); background: var(--paper-cream); border: 1px solid var(--ink-faint); border-radius: var(--r-1); box-shadow: 0 6px 18px rgba(0, 0, 0, .12); display: flex; flex-direction: column; gap: var(--sp-2); }
+.ewg-picker-head { display: flex; justify-content: space-between; align-items: center; }
+.ewg-picker ul { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; }
+.ewg-picker li button { display: flex; flex-direction: column; align-items: flex-start; width: 100%; padding: var(--sp-2); border: 0; background: none; text-align: left; cursor: pointer; font: var(--fs-s) var(--f-body); color: var(--ink); }
+.ewg-picker li button:hover, .ewg-picker li button:focus { background: var(--paper-shadow); }
+.ewg-picker li small { color: var(--ink-muted); }
+.ewg-waiting { padding: var(--sp-3) var(--sp-6); border-top: 1px solid var(--ink-faint); background: var(--paper-bright); }
+.ewg-waiting ul { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.ewg-waiting li { display: flex; gap: var(--sp-3); align-items: center; font-size: var(--fs-s); }
+.ewg-waiting li span { color: var(--c-warning); flex: 1; }
+.ewg-keys { margin-left: auto; color: var(--text-faint); }
+
+/* The markup stack (audit #36): every step, in the order the engine ran it, with rate, base and amount. */
+.ems { scroll-margin-top: 220px; }
+/* P0-5 / P1-L (e2e round 2): each row says how it is figured in words with the figures in them, a margin as the price it
+   sells for; 14px cells, 13px secondary, 12px labels — nothing smaller. */
+.ems-table { width: 100%; border-collapse: collapse; table-layout: fixed; font: 400 14px/1.35 var(--f-body); color: var(--ink); }
+.ems-table .ems-c-step { width: 30%; }
+.ems-table .ems-c-rate { width: 92px; }
+.ems-table .ems-c-amt { width: 112px; }
+.ems-table .ems-c-run { width: 120px; }
+.ems-table th, .ems-table td { padding: 8px 10px; border-bottom: 1px solid var(--set-rule, var(--ink-faint)); text-align: left; vertical-align: middle; }
+.ems-table th { height: 34px; padding-top: 6px; padding-bottom: 6px; font: 600 12px/1.2 var(--f-body); color: var(--ink-muted); text-transform: uppercase; letter-spacing: .04em;
+  background: var(--set-sheet, var(--paper-bright)); }
+.ems-table .num { text-align: right; font-family: var(--f-mono); font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* the shell module rule (premiumApp.css: every th in 10.5px mono, !important) is overruled here, as Library.css does */
+.spline-module-content .ems-table th, .ems-table th { font: 600 12px/1.2 var(--f-body) !important; letter-spacing: .04em !important; text-transform: uppercase !important; }
+.ems-table tr.is-zero td { color: var(--ink-muted); }
+
+.ems-table tr.ems-sub td { font-weight: 600; background: var(--set-sheet, var(--paper-bright)); }
+.ems-table tr.ems-sub .ems-how-cell span { font-weight: 400; }
+.ems-table tr.ems-total td { font-weight: 700; font-size: 15px; border-top: 2px solid var(--ink); border-bottom: 0; }
+.ems-table tr.ems-total .num { font-size: 15px; }
+.ems-table tr.ems-total .ems-how-cell span { font-weight: 400; }
+.ems-table tr.ems-settle td { background: color-mix(in srgb, var(--set-sheet, var(--paper-bright)) 60%, transparent); }
+.ems-name { font-weight: 500; }
+.ems-how-cell { font-variant-numeric: tabular-nums; }
+.ems-how-cell > span { display: block; font-size: 13.5px; color: var(--ink-soft, var(--ink)); }
+.ems-table tr.is-zero .ems-how-cell > span { color: var(--ink-muted); }
+.ems-then { margin-top: 2px; font-weight: 600; color: var(--ink) !important; }
+.ems-rate { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: 13px; color: var(--ink-muted); }
+.ems-rate .ewg-input { width: 62px; height: 30px; font-size: 14px; color: var(--ink); }
+.ems-kind { display: block; margin-top: 2px; font: 400 13px/1.3 var(--f-body); color: var(--ink-muted); }
+.ems-nowrap { white-space: nowrap; }
+.ems-juris { max-width: 100%; margin-top: 4px; font: 400 13px var(--f-body); }
+.ems-controls { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: flex-end; margin-bottom: var(--sp-3); }
+.ems-controls .ot-check { font-size: 14px; }
+.ems-field { display: flex; flex-direction: column; gap: 4px; width: 260px; font: 500 13px/1.2 var(--f-body); color: var(--ink-soft, var(--ink-muted)); }
+.ems-how { margin: 0 0 12px; font: 400 13.5px/1.5 var(--f-body); color: var(--ink-soft, var(--ink-muted)); }
+.ems-how b { font-weight: 600; color: var(--ink); }
+/* a phone: each step is a small card — name and rate, then how it is figured beside what it adds and the running total */
+@media (max-width: 640px) {
+  .ems-table, .ems-table tbody { display: block; }
+  .ems-table colgroup, .ems-table thead { display: none; }
+  .ems-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "step rate" "how adds" "how run";
+    column-gap: 12px; row-gap: 2px; padding: 10px 2px; border-bottom: 1px solid var(--set-rule, var(--ink-faint)); }
+  .ems-table td { display: block; padding: 0; border: 0; }
+  .ems-table td:nth-child(1) { grid-area: step; align-self: center; }
+  .ems-table td:nth-child(2) { grid-area: rate; }
+  .ems-table td:nth-child(3) { grid-area: how; }
+  .ems-table td:nth-child(4) { grid-area: adds; }
+  .ems-table td:nth-child(5) { grid-area: run; font-size: 13px; color: var(--ink-muted); }
+  .ems-table td:empty { display: none; }
+  .ems-table tr.ems-total { border-top: 2px solid var(--ink); border-bottom: 0; }
+  .ems-table tr.ems-total td { border: 0; }
+  .ems-field { width: 100%; }
+}
+
+/* Versions with a dollar diff (audit #70) and agent changes as row diffs (#67). */
+.ev-list { list-style: none; margin: 0; padding: 0; }
+.ev-list > li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto auto; gap: var(--sp-3); align-items: center; padding: var(--sp-2) 0; border-bottom: 1px solid var(--ink-faint); font-size: var(--fs-s); }
+.ev-list small { display: block; color: var(--ink-muted); font-size: var(--fs-xs); }
+.ev-diff { width: 100%; border-collapse: collapse; font-size: var(--fs-s); margin-top: var(--sp-3); }
+.ev-diff th, .ev-diff td { padding: 4px var(--sp-2); border-bottom: 1px solid var(--ink-faint); text-align: left; }
+.ev-diff .num { text-align: right; font-family: var(--f-mono); white-space: nowrap; }
+/* legibility (three-user run 2026-11-01): the compare table's headers and sub-lines were 10.5–11px */
+.spline-premium .spline-module-content .ev-diff th, .ev-diff th { font: 600 12px/1.4 var(--f-body) !important; letter-spacing: .04em !important; text-transform: uppercase !important; color: var(--ink-muted); }
+.ev-list small, .ev-diff small { font-size: 12px; }
+.ev-up { color: var(--c-danger); }
+.ev-down { color: var(--c-positive); }
+.ep-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--sp-3); align-items: center; padding: var(--sp-2) 0; border-top: 1px solid var(--ink-faint); font-size: var(--fs-s); }
+.ep-row del { color: var(--ink-muted); }
+.ep-row ins { text-decoration: none; font-weight: 600; }
+
+@media (max-width: 1100px) { .ewg-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ewg-tiles > div:nth-child(4) { border-left: 0; } }
+@media (max-width: 760px) { .ewg-sticky { position: static; } .ewg-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 var(--sp-4); } .ev-list > li { grid-template-columns: 1fr; } }
+
+/* Home checklist: what the takeoff step still waits on (audit #29). */
+.ot-home-detail { font: var(--fs-s)/1.3 var(--f-body); color: var(--c-warning); white-space: nowrap; }
+a.ot-home-detail { text-decoration: underline; }
+
+/* Project list with the estimate headline (audit #44): project, GC, bid due, bid total, estimate state, status, updated. */
+.ot-table-projects .ot-thead, .ot-table-projects .ot-row { grid-template-columns: minmax(200px, 2.2fr) minmax(100px, 1fr) 112px 112px minmax(120px, 1fr) 112px 80px 40px; }
+@media (max-width: 1100px) {
+  .ot-table-projects .ot-thead, .ot-table-projects .ot-row { grid-template-columns: minmax(200px, 2.2fr) 104px 104px minmax(110px, 1fr) 112px 40px; }
+  .ot-table-projects .ot-thead > :nth-child(2), .ot-table-projects .ot-row > :nth-child(2), .ot-table-projects .ot-thead > :nth-child(7), .ot-table-projects .ot-row > :nth-child(7) { display: none; }
+  .ot-table-projects .ot-thead > :nth-child(3), .ot-table-projects .ot-row > :nth-child(3), .ot-table-projects .ot-thead > :nth-child(6), .ot-table-projects .ot-row > :nth-child(6) { display: revert; }
+}
+/* Bids board: the estimate headline on each card. */
+.ot-bid-estimate { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font: var(--fs-s)/1.3 var(--f-body); min-width: 130px; }
+.ot-bid-estimate strong { font: 600 var(--fs-m)/1.2 var(--f-mono); font-variant-numeric: tabular-nums; }
+.ot-bid-estimate span { color: var(--ink-muted); font-size: var(--fs-xs); }
+.ot-bid-estimate span.is-warn { color: var(--c-warning); }
+
+/* "Skip to Add line (Alt+N)": off screen until a keyboard user tabs to it (drywall trade check 2026-11-21) */
+.eg-skip { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+.eg-skip:focus { position: static; width: auto; height: auto; display: inline-block; margin: 0 0 var(--sp-2); padding: 6px 10px;
+  background: var(--paper-bright); color: var(--ink); border: 2px solid var(--cobalt); border-radius: var(--r-1, 4px); }

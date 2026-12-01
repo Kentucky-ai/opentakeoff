@@ -1,0 +1,113 @@
+/* "Since you left" (components/CatchUpPanel.jsx) and the canvas's changed-region tints (components/ChangeTints.jsx).
+   Tokens only: light, graphite and deep dark follow the set look. Text ≥ 12px, numbers tabular. */
+
+.cu { margin: 0; padding: 14px 16px 10px; background: var(--set-sheet); border: 1px solid var(--set-rule);
+  border-left: 3px solid var(--set-accent); border-radius: var(--set-r); }
+.cu-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 32px; }
+.cu-mark { display: inline-flex; color: var(--set-accent); }
+.cu-h { margin: 0; font: 600 15px/1.3 var(--f-body); color: var(--ink); }
+.cu-when { font-size: 13px; color: var(--ink-muted); }
+.cu-net { font: 600 14px/1.3 var(--f-body); font-variant-numeric: tabular-nums; color: var(--ink); padding-left: 10px; border-left: 1px solid var(--set-rule); }
+.cu-net small { font-weight: 400; font-size: 13px; color: var(--ink-muted); }
+.cu-spacer { flex: 1; }
+.cu-x { color: var(--ink-muted); }
+.cu-headline { margin: 4px 0 6px; font-size: 14px; line-height: 1.45; color: var(--ink-soft); }
+.cu-rows { list-style: none; margin: 0; padding: 0; }
+.cu-rows > li + li { border-top: 1px solid var(--set-rule); }
+.cu .cu-rows a.cu-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 96px minmax(0, .9fr); align-items: center; gap: 12px;
+  min-height: 40px; padding: 6px 6px; margin: 0 -6px; border-radius: var(--set-r); color: var(--ink); text-decoration: none; font-size: 14px; }
+.cu-row:hover { background: var(--set-hover); }
+.cu-row:focus-visible { outline: 2px solid var(--set-accent); outline-offset: -2px; }
+.cu-what { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cu-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cu-detail { color: var(--ink-muted); font-weight: 400; }
+.cu-tag { flex: none; font: 400 12px/1.4 var(--f-mono); color: var(--ink-soft); padding: 1px 6px; border: 1px solid var(--set-rule); border-radius: 4px; }
+.cu-qty { font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cu-wide { grid-column: span 2; white-space: nowrap; }
+.cu-wrap { white-space: normal; }
+.cu .cu-rows a.cu-row-2 { grid-template-columns: minmax(0, 1fr) auto; }
+.cu-amt { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cu-faint { font-weight: 400; font-size: 13px; color: var(--ink-muted); }
+.cu-by { font-size: 13px; color: var(--ink-muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cu-go { display: inline-flex; align-items: center; gap: 2px; color: var(--set-accent); }
+.cu-pill { flex: none; font: 600 12px/1.4 var(--f-body); letter-spacing: .02em; color: var(--ink-soft); background: var(--set-hover);
+  padding: 1px 7px; border-radius: 999px; }
+.cu-pill[data-tone="answered"] { color: var(--ink); }
+.cu-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px var(--set-sheet); }
+.cu-sections { display: flex; flex-direction: column; gap: 14px; margin-top: 6px; }
+.cu-sec-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 2px; font: 600 12px/1.4 var(--f-body); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-muted); }
+.cu-sec-note { font-weight: 400; letter-spacing: 0; text-transform: none; font-size: 13px; font-variant-numeric: tabular-nums; }
+.cu-trade + .cu-trade { margin-top: 10px; }
+.cu-trade-h { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: baseline; margin: 0; padding: 6px 0 4px;
+  border-bottom: 1px solid var(--set-rule); font: 600 14px/1.3 var(--f-body); color: var(--ink); }
+.cu-trade-h .cu-faint { text-align: right; min-width: 56px; }
+.cu-more { display: inline-block; margin-top: 4px; font-size: 13px; color: var(--set-accent); }
+.cu-foot { margin: 0; font-size: 13px; color: var(--ink-muted); }
+.cu-toggle { display: inline-flex; align-items: center; gap: 4px; margin: 6px 0 0 -6px; padding: 6px; border: 0; background: none;
+  font: 500 13px/1.3 var(--f-body); color: var(--set-accent); cursor: pointer; border-radius: var(--set-r); }
+.cu-toggle:hover { background: var(--set-hover); }
+.cu-chev { display: inline-flex; transition: transform .14s var(--set-ease, ease); }
+.cu-chev[data-open] { transform: rotate(180deg); }
+
+@media (max-width: 720px) {
+  .cu .cu-rows a.cu-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; row-gap: 2px; }
+  .cu .cu-rows a.cu-row-2 { grid-template-rows: auto; }
+  .cu .cu-row-2 .cu-by { grid-row: 1; }
+  .cu-head .cu-spacer { display: none; }
+  .cu { position: relative; }
+  .cu-head { padding-right: 36px; }
+  .cu-head .cu-x { position: absolute; top: 12px; right: 8px; }
+  .cu-what { grid-column: 1; }
+  .cu-amt { grid-column: 2; grid-row: 1; }
+  .cu-qty, .cu-wide { grid-column: 1; grid-row: 2; }
+  .cu-by { grid-column: 2; grid-row: 2; }
+  .cu-net { border-left: 0; padding-left: 0; }
+}
+
+/* ── the canvas: regions others changed since you last opened the sheet ───────────────────────────────────────── */
+.ct-region { position: absolute; pointer-events: none; z-index: 4; border-radius: 3px;
+  background: color-mix(in srgb, var(--ct-c, #2563eb) 13%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ct-c, #2563eb) 70%, transparent);
+  animation: ct-in .18s ease-out both; }
+.ct-region[data-change="removed"] { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ct-c, #2563eb) 70%, transparent);
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ct-c, #2563eb) 22%, transparent) 0 2px, transparent 2px 7px); }
+@keyframes ct-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .ct-region { animation: none; } }
+
+/* the one-line strip over the top of the drawing (fixed, so it never takes the canvas's pointer events) */
+.ct-strip { position: fixed; z-index: 60; display: flex; align-items: center; gap: 10px; max-width: min(760px, calc(100vw - 32px));
+  padding: 6px 6px 6px 12px; transform: translateX(-50%);
+  background: var(--set-sheet); color: var(--ink); border: 1px solid var(--set-rule); border-radius: 999px;
+  box-shadow: var(--shadow-2, 0 4px 14px rgba(0,0,0,.12)); font-size: 13px; line-height: 1.3; }
+.ct-strip-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--set-accent); }
+.ct-strip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-strip-text strong { font-weight: 600; }
+.ct-strip a, .ct-strip button.ct-link { flex: none; border: 0; background: none; padding: 4px 8px; border-radius: 999px; font: 500 13px/1.2 var(--f-body);
+  color: var(--set-accent); cursor: pointer; text-decoration: none; }
+.ct-strip a:hover, .ct-strip button.ct-link:hover { background: var(--set-hover); }
+.ct-strip .ot-icon-btn { flex: none; color: var(--ink-muted); }
+/* in the canvas's notice stack (components/presence/CanvasCollab.jsx): in flow under the follow / viewing / lens chips */
+.ct-strip[data-placement="stack"] { position: static; transform: none; z-index: auto; max-width: 100%; pointer-events: auto; box-sizing: border-box; }
+@media (max-width: 600px) {
+  .ct-strip[data-placement="float"] { left: 16px !important; right: 16px; transform: none; max-width: none; }
+  .ct-strip[data-placement="stack"] { width: 100%; border-radius: 18px; }
+  .ct-strip[data-placement="stack"] .ct-strip-text { flex: 1; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .ct-hide-narrow { display: none; }
+}
+
+/* ── line provenance in the Estimate inspector (components/LineProvenance.jsx) ──────────────────────────────── */
+.lp { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--set-rule); }
+.lp-fields dd [data-tone="muted"] { color: var(--ink-muted); }
+.lp-fields dd [data-tone="needs"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--set-needs); vertical-align: 1px; }
+.lp-people { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+/* a person reads as one unit: dot, name and count never break apart; the date wraps under them when it must (three-user
+   run 2026-11-01: "Sam / Rivera / Nov 1, / 2026", one word per line) */
+.lp-fields { grid-template-columns: minmax(96px, 32%) minmax(0, 1fr); }
+.lp-people { justify-content: flex-end; }
+.lp-person { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 6px; font-size: 14px; white-space: nowrap; }
+.lp-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; }
+.lp-n { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-muted); padding: 0 5px; border: 1px solid var(--set-rule); border-radius: 999px; }
+.lp-at { font-size: 13px; color: var(--ink-muted); }
+.lp-kind { display: inline-block; font: 600 12px/1.5 var(--f-body); letter-spacing: .02em; padding: 1px 8px; border-radius: 999px; background: var(--set-hover); color: var(--ink); }
+.lp-kind[data-source="ai_draft"], .lp-kind[data-source="mixed"], .lp-kind[data-source="plug"], .lp-kind[data-source="allowance"] { background: var(--set-needs-tint); }
+.lp-wait { font-size: 13px; color: var(--ink-muted); margin: 0 0 12px; }

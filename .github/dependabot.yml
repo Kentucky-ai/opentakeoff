@@ -1,0 +1,75 @@
+version: 2
+# One grouped PR per ecosystem per month, minor and patch only. Major upgrades are
+# deliberate work (read the changelog, run the app), not a bot merge. Security
+# updates still arrive on their own as soon as an advisory lands.
+updates:
+  - package-ecosystem: pip
+    directory: /controlplane
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      routine:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: pip
+    directory: /backend
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      routine:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      routine:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: npm
+    directory: /mcp
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      routine:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      routine:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      routine:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # A Python release (3.12 -> 3.14) is a semver minor tag bump but a runtime upgrade:
+      # deliberate work, not a bot PR. Patch-level python images still come through.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor"]

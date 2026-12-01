@@ -1,0 +1,56 @@
+/* Revision overlay + slip-sheet (revisions P1, docs/design/REVISION_OVERLAY.md). Tokens only: removed = --c-danger,
+   added = --cobalt, unchanged = --ink-muted, so both themes read the same way. */
+.rvo-root { position: absolute; inset: 0; z-index: 56; display: flex; flex-direction: column; background: var(--paper-cream); color: var(--ink); }
+.rvo-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--ink); background: var(--paper-bright); }
+.rvo-title { font-family: var(--f-display); font-size: 16px; }
+.rvo-sub { font-size: 12.5px; color: var(--ink-muted); }
+.rvo-head select, .slp-table select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--ink-faint); background: var(--surface-pop); color: var(--ink); max-width: 280px; }
+.rvo-seg { display: inline-flex; border: 1px solid var(--ink-faint); }
+.rvo-seg button { border: 0; background: transparent; color: var(--ink-soft); padding: 5px 11px; font-size: 12.5px; cursor: pointer; }
+.rvo-seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper-cream); }
+.rvo-close { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--ink-faint); background: transparent; color: var(--ink); cursor: pointer; font-size: 12.5px; }
+.rvo-body { flex: 1; display: flex; min-height: 0; }
+.rvo-view { flex: 1; position: relative; overflow: hidden; background: var(--paper-shadow); cursor: grab; touch-action: none; }
+.rvo-view.rvo-picking { cursor: crosshair; }
+.rvo-view:active { cursor: grabbing; }
+.rvo-view.rvo-picking:active { cursor: crosshair; }
+.rvo-paper { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .18); }
+.rvo-paper img { position: absolute; left: 0; top: 0; display: block; user-select: none; -webkit-user-drag: none; }
+.rvo-paper canvas, .rvo-paper svg { position: absolute; left: 0; top: 0; pointer-events: none; }
+.rvo-region { position: absolute; border: 1.5px dashed var(--c-warning); pointer-events: none; }
+.rvo-region.is-sel { border-style: solid; border-width: 2.5px; box-shadow: 0 0 0 9999px rgba(22, 26, 27, .08); }
+.rvo-region > span { position: absolute; left: -1px; top: -18px; font: 600 11px/16px var(--f-mono, ui-monospace, monospace); padding: 0 4px; background: var(--c-warning); color: var(--paper-cream); }
+.rvo-pin { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 2px solid var(--cobalt); border-radius: 50%; pointer-events: none; }
+.rvo-pin > span { position: absolute; left: 14px; top: -16px; font: 700 11px var(--f-mono, ui-monospace, monospace); color: var(--cobalt); }
+.rvo-status { position: absolute; left: 12px; top: 12px; right: 12px; display: flex; gap: 8px; align-items: center; pointer-events: none; }
+.rvo-status > div { pointer-events: auto; padding: 6px 10px; font-size: 12.5px; background: var(--paper-cream); border: 1px solid var(--ink-faint); color: var(--ink-soft); box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
+.rvo-status .rvo-step { border-color: var(--cobalt); color: var(--ink); }
+.rvo-fade { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 12.5px;
+  background: var(--paper-cream); border: 1px solid var(--ink-faint); box-shadow: 0 2px 8px rgba(0, 0, 0, .16); }
+.rvo-fade input[type="range"] { width: 260px; accent-color: var(--cobalt); }
+.rvo-side { width: 340px; flex: none; overflow: auto; border-left: 1px solid var(--ink-faint); background: var(--paper-bright); padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; font-size: 13px; }
+.rvo-side h3 { margin: 0 0 6px; font-family: var(--f-body); font-size: 13.5px; font-weight: 600; }
+.rvo-muted { color: var(--ink-muted); font-size: 12.5px; }
+.rvo-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; }
+.rvo-legend i { display: inline-block; width: 18px; height: 3px; margin-right: 6px; vertical-align: middle; }
+.rvo-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.rvo-list button { width: 100%; text-align: left; display: flex; gap: 8px; align-items: baseline; padding: 6px 8px; border: 1px solid var(--ink-faint); background: var(--surface-pop); color: var(--ink); cursor: pointer; font-size: 12.5px; }
+.rvo-list button[aria-pressed="true"] { border-color: var(--c-warning); }
+.rvo-list .rvo-n { font-family: var(--f-mono, ui-monospace, monospace); color: var(--ink-muted); }
+.rvo-kind-added { color: var(--cobalt); } .rvo-kind-removed { color: var(--c-danger); } .rvo-kind-modified { color: var(--c-warning); }
+.rvo-flag { color: var(--c-warning); font-weight: 600; }
+.rvo-err { color: var(--c-danger); font-size: 12.5px; }
+/* slip-sheet dialog */
+.slp-scrim { position: fixed; inset: 0; z-index: 80; background: rgba(22, 26, 27, .38); display: flex; align-items: center; justify-content: center; }
+.slp-dialog { width: min(940px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; background: var(--paper-cream); border: 1px solid var(--ink); box-shadow: 0 10px 40px rgba(0, 0, 0, .3); }
+.slp-dialog > header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--ink-faint); background: var(--paper-bright); }
+.slp-dialog > header strong { font-family: var(--f-display); font-size: 16px; }
+.slp-body { overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
+.slp-table { width: 100%; border-collapse: collapse; }
+.slp-table th { text-align: left; font-weight: 600; font-size: 12px; color: var(--ink-muted); padding: 4px 6px; border-bottom: 1px solid var(--ink-faint); }
+.slp-table td { padding: 6px; border-bottom: 1px solid var(--ink-faint); vertical-align: middle; }
+.slp-src { font-size: 11.5px; padding: 1px 6px; border: 1px solid var(--ink-faint); color: var(--ink-soft); white-space: nowrap; }
+.slp-src.is-hand { border-color: var(--c-warning); color: var(--c-warning); }
+.slp-dialog > footer { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--ink-faint); background: var(--paper-bright); }
+/* the canvas's reading-progress card (fixed, z 60) would sit on the compared drawing; it is back on Close */
+body:has(.rvo-root) [data-next-step] { display: none; }

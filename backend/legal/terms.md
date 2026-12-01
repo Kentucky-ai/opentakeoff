@@ -1,0 +1,20 @@
+# OpenTakeoff terms of use
+
+**Software license.** OpenTakeoff is free software under the GNU Affero General Public License, version 3 (the
+LICENSE file in the source). It comes with no warranty, to the extent the law allows. If you run a modified copy
+for other people over a network, the license asks you to offer them its source.
+
+**Your data.** Projects, plans, takeoffs and estimates stay in the folder this copy of OpenTakeoff stores them in.
+Whoever runs this copy is responsible for it and for its backups.
+
+**Paid Kentucky AI features.** The Plan Indexer, hosted AI models, job-mail ingestion and Teams
+run on Kentucky AI's servers. They are used only after you sign in to a Kentucky AI account from Settings, and only
+for what you turn on. Kentucky AI's own terms and privacy notice govern those services and the data sent to them.
+
+**Anonymous install count (desktop app).** The desktop app's daily update check sends a random install ID, the app
+version, your system and the update channel to Kentucky AI, so we can count active installs. It is not tied to an
+account, a company or anything you made, and nothing from your plans or projects is sent. Turn it off in
+Settings → Account & AI → What OpenTakeoff sends; updates work the same either way.
+
+**AI output.** Takeoffs, schedules and answers an AI drafts are suggestions for a person to check. Review quantities,
+prices and bids before you rely on them.

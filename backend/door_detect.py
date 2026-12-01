@@ -1,0 +1,349 @@
+"""The door model: Kentucky AI's door detector v2 (owner 2026-12-01: "run the app to the V2 door detector on Modal"; the old
+open-source detector is no longer used, its weights are private), called through the Kentucky AI platform with the app's
+sign-in like the window and wall models, and billed per sheet there. Nothing runs or is downloaded on this computer.
+
+The doors takeoff (main.agent_doors_windows_takeoff, the Assistant's doors_windows_takeoff and the canvas AI-takeoff
+launcher's doors procedure) and the canvas's Find more doors run this model whenever the company has it in My models, and
+merge its finds with the door read of the sheet (model_doors below). Doors only the model found come in as pencil
+suggestions labelled "check". Without the model the takeoff runs the door read alone and says, in one line, that the
+door model in the Marketplace can catch untagged or scanned doors.
+
+  discovery  GET  /api/ka/v1/tools                      the company's catalogue; the door detector must be in My models
+  predict    POST /api/ka/v1/models/<slug>/predict       one rendered sheet in, the model's doors out
+
+The slug is ``OTP_DOOR_DETECT_MODEL`` (default ``kai-door-detector``). The platform meters the call; the app holds no
+model key and no price. A model the company has not added answers "Ask <owner> to add this" (or "Add it in My models"
+for someone who may add paid features), never a silent nothing.
+
+  request   {"inputs": {"image_png_b64": <the sheet rendered at px_per_ft>, "px_per_ft": 20}}
+  response  {"doors": [{"subtype", "bbox_pt": [x0, y0, x1, y1], "conf", "cls_id", "width_ft", ...}], "openings": [...],
+             "boxes": [[x0, y0, x1, y1, score, class], ...], "model": {"subtypes": [...], ...}} in render px
+            (an ``outputs`` wrapper around the same keys is accepted too; with no doors / openings lists, the raw boxes)
+
+The model's doors are fused with the door read of the sheet (the Plan Indexer's, else the open-source door reader's):
+a find becomes a FOUND door only where the read has none (door_detect_core.fuse). Nothing is written; the person
+reviews the finds.
+"""
+from __future__ import annotations
+
+import base64
+import logging
+import os
+import time
+from pathlib import Path
+
+import door_detect_core as core
+
+log = logging.getLogger("otp.door_detect")
+DEFAULT_SLUG = "kai-door-detector"
+TIMEOUT_S = 290.0
+MAX_PIXELS = 60_000_000          # a page this big at 20 px/ft is not a floor plan sheet; refuse instead of sending it
+# what the person is shown for each detector class: a swing's doorway strip (fuse.ts adds the strip before the swing
+# box on the same opening) is a swing door; the raw class rides along as detected_as
+# the model's subtype as the person reads it
+DOOR_KIND = {"single_swing": "swing", "double_swing": "pair", "cased_opening": "cased opening"}
+
+
+class DoorDetectError(Exception):
+    def __init__(self, status: int, message: str, detail: dict | None = None):
+        super().__init__(message)
+        self.status = status
+        self.detail = detail
+
+
+def slug() -> str:
+    return (os.getenv("OTP_DOOR_DETECT_MODEL", "") or DEFAULT_SLUG).strip()
+
+
+def tool_name() -> str:
+    """The model's tool in the platform's dynamic catalogue (opentakeoff_door_detector_predict)."""
+    return slug().replace("-", "_") + "_predict"
+
+
+def _ka():
+    """The platform client (backend/kentucky_ai.py), or None on a build without it."""
+    try:
+        import kentucky_ai
+        return kentucky_ai
+    except ImportError:
+        return None
+
+
+def mode() -> str:
+    """'platform' (the door model through the company's Kentucky AI sign-in) or 'off' (OTP_DOOR_DETECT=off, a build
+    without the platform client, or signed out)."""
+    if os.getenv("OTP_DOOR_DETECT", "").strip().lower() == "off":
+        return "off"
+    ka = _ka()
+    if ka is None:
+        return "off"
+    try:
+        return "platform" if ka.signed_in_now() else "off"
+    except Exception:  # noqa: BLE001 - an unreadable account reads as signed out
+        return "off"
+
+
+def _owner() -> str:
+    ka = _ka()
+    try:
+        p = ka._profile() if ka is not None else {}
+    except Exception:  # noqa: BLE001
+        p = {}
+    return str(p.get("owner_name") or "your company's Kentucky AI owner")
+
+
+def _not_added(ka) -> dict:
+    add = ""
+    try:
+        if ka.can_add_paid():
+            add = ka.add_url("hosted_models")
+    except Exception:  # noqa: BLE001
+        pass
+    msg = ("The door detector is not in your company's My models. Add it in My models, then try again."
+           if add else f"The door detector is not in your company's My models. Ask {_owner()} to add this.")
+    return {"status": "not_added", "message": msg, "model": slug(), **({"add_url": add} if add else {})}
+
+
+def catalogue_row() -> dict | None:
+    """The door detector's row in GET /api/ka/v1/tools, or None when the company has not added it."""
+    ka = _ka()
+    r = ka.call("hosted_models", "GET", "/v1/tools", timeout=30.0)
+    if r.status_code == 404:
+        return None
+    try:
+        js = r.json()
+    except ValueError as e:
+        raise DoorDetectError(502, "Kentucky AI returned an unreadable tool catalogue") from e
+    rows = js.get("tools") if isinstance(js, dict) else js
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        if {slug(), tool_name()} & {row.get("slug"), row.get("id"), row.get("name")}:
+            added = row.get("in_my_models", row.get("added", row.get("enabled", True)))
+            return row if added else None
+    return None
+
+
+def status() -> dict:
+    """Whether the door model can run: {available, reason?, message?}. Never raises."""
+    if mode() == "off":
+        return {"available": False, "reason": "signed_out",
+                "message": "The door model runs on your company's Kentucky AI models; sign in to Kentucky AI to use it."}
+    ka = _ka()
+    try:
+        if catalogue_row() is None:
+            out = _not_added(ka)
+            out.pop("status", None)
+            return {"available": False, "reason": "not_added", **out}
+    except Exception as e:  # noqa: BLE001 - locked, unreachable: say so, offer nothing
+        locked = type(e).__name__ == "PaidFeatureLocked"
+        return {"available": False, "reason": "locked" if locked else "unreachable",
+                "message": str(e) or "Kentucky AI could not be reached; try again later."}
+    return {"available": True, "model": slug()}
+
+
+def priced() -> dict:
+    """{title, price_usd} of the company's door detector for a quote; price None when the catalogue does not say."""
+    try:
+        row = catalogue_row() or {}
+    except Exception:  # noqa: BLE001 - unreadable: an unknown price, never auto-approved
+        row = {}
+    m = row.get("model") if isinstance(row.get("model"), dict) else {}
+    price = m.get("price_per_call_usd")
+    try:
+        price = float(price) if price not in (None, "") else None
+    except (TypeError, ValueError):
+        price = None
+    return {"title": m.get("name") or "door detector", "price_usd": price, "model": slug()}
+
+
+def run_allowed(headers, sheets: int) -> bool:
+    """Whether the Assistant's request may run the paid door model on ``sheets`` sheet(s): the person approved model
+    costs this turn (X-OTP-Model-Ok: 1, set by agent_tools._loopback from the registry's approval) or the cost is under
+    the company's auto-approve amount. A request without the header (no approval asked) never runs it (live
+    2026-12-01: the doors takeoff ran the $1 door model inside a windows quote of $1)."""
+    if (headers.get("x-otp-model-ok") or "") == "1":
+        return True
+    try:
+        auto = float(headers.get("x-otp-model-auto-usd") or 0)
+    except ValueError:
+        auto = 0.0
+    price = priced().get("price_usd")
+    return price is not None and auto > 0 and price * max(1, sheets) <= auto
+
+
+def predict(png: bytes, px_per_ft: float) -> dict:
+    """POST /api/ka/v1/models/<slug>/predict -> {"boxes": [[x0, y0, x1, y1, score, class index]], "classes": [...], ...}
+    (the model's doors and openings when it lists them, else its raw boxes). Raises DoorDetectError."""
+    ka = _ka()
+    if ka is None:
+        raise DoorDetectError(503, "this build has no Kentucky AI platform client")
+    body = {"inputs": {"image_png_b64": base64.b64encode(png).decode(), "px_per_ft": px_per_ft}}
+    try:
+        r = ka.call("hosted_models", "POST", f"/v1/models/{slug()}/predict", json_body=body, timeout=TIMEOUT_S)
+    except Exception as e:  # noqa: BLE001
+        if type(e).__name__ == "PaidFeatureLocked":
+            detail = e.detail() if callable(getattr(e, "detail", None)) else None
+            raise DoorDetectError(402, str(e), detail) from None
+        raise DoorDetectError(502, str(e) or "Kentucky AI could not be reached") from None
+    if r.status_code == 404:
+        na = _not_added(ka)
+        raise DoorDetectError(409, na["message"], na)
+    if r.status_code >= 400:
+        raise DoorDetectError(r.status_code, f"the door detector answered {r.status_code}")
+    try:
+        js = r.json()
+    except ValueError as e:
+        raise DoorDetectError(502, "the door detector returned an unreadable answer") from e
+    out = (js.get("outputs") or js) if isinstance(js, dict) else {}
+    if not isinstance(out, dict):
+        raise DoorDetectError(502, "the door detector returned an invalid answer")
+    model = out.get("model") if isinstance(out.get("model"), dict) else {}
+    classes = [str(c) for c in model.get("subtypes") or [] if isinstance(c, str)] or list(core.SETTINGS["model"]["classes"])
+    items = [d for k in ("doors", "openings") for d in (out.get(k) or []) if isinstance(d, dict)]
+    if isinstance(out.get("doors"), list):            # v2: the model's own doors and cased openings, stall false finds removed
+        boxes = []
+        for d in items:
+            b = d.get("bbox_pt") or d.get("box") or d.get("xyxy")
+            if not (isinstance(b, list) and len(b) == 4):
+                continue
+            name = str(d.get("subtype") or "")
+            cls = classes.index(name) if name in classes else int(d.get("cls_id", -1)) if isinstance(d.get("cls_id"), int) else -1
+            boxes.append([float(v) for v in b] + [float(d.get("conf") or d.get("score") or 0), cls])
+    else:
+        boxes = out.get("boxes")
+    if not isinstance(boxes, list) or not all(isinstance(b, list) and len(b) == 6 for b in boxes):
+        raise DoorDetectError(502, "the door detector returned an invalid answer")
+    return {**out, "boxes": boxes, "classes": classes, **{k: js[k] for k in ("charged_credits",) if k in js}}
+
+
+def _sheet_upp(ann: dict, key: str) -> float | None:
+    import page_tools
+    canon = page_tools.sheet_key(*page_tools.parse_key(key))
+    for s in ann.get("sheets") or []:
+        if isinstance(s, dict) and isinstance(s.get("sheet_id"), str) and page_tools.sheet_key(*page_tools.parse_key(s["sheet_id"])) == canon:
+            v = s.get("units_per_px")
+            return float(v) if isinstance(v, (int, float)) and v > 0 else None
+    return None
+
+
+def indexed_doors(project_dir: Path, sheet_key: str, fpp: float | None = None) -> list[dict] | None:
+    """The Plan Indexer's doors on the sheet ({at_norm, width_in, ...}), or None when the indexer has not read it.
+    Served like every placed read (served_reading.placed: the stored result, the stand-in in tests, the recordings in
+    the public build); ``fpp`` is the sheet's scale, which only the tests' stand-in uses."""
+    import page_tools
+    import served_reading
+    file, page = page_tools.parse_key(sheet_key)
+    try:
+        read = served_reading.placed(Path(project_dir) / "source" / Path(file).name, page - 1, "doors", fpp)
+    except served_reading.NotIndexed:
+        return None
+    except Exception as e:  # noqa: BLE001
+        if type(e).__name__ == "PaidFeatureLocked":     # no Plan Indexer on this account: the free model runs alone
+            return None
+        raise
+    if not read or "doors" not in read:
+        return None
+    try:
+        from project_record.door_suite import reviewed_read
+        read = reviewed_read(project_dir, sheet_key, read)
+    except Exception:  # noqa: BLE001 - the unreviewed read still says where the doors are
+        pass
+    from project_record import doors_placed
+    return doors_placed.plan_door_rows(read)
+
+
+# V2's doors come already filtered (its own cutoff and stall-partition filter): any door or cased opening at or above this
+# score is added where the read has no door; the open-source detector's per-class cutoffs and swing-box pass do not apply.
+V2_MIN_SCORE = 0.5
+
+
+def v2_settings(classes) -> dict:
+    """door_detect_core.fuse's settings for the model's classes (v2: every class at V2_MIN_SCORE, no swing-box pass)."""
+    if not classes or list(classes) == list(core.SETTINGS["model"]["classes"]):
+        return core.SETTINGS
+    fusion = {**core.SETTINGS["fusion"], "class_minimums": {str(i): V2_MIN_SCORE for i in range(len(classes))},
+              "agree_classes": tuple(range(len(classes))), "swing_box": {**core.SETTINGS["fusion"]["swing_box"], "off": True}}
+    return {**core.SETTINGS, "fusion": fusion}
+
+
+def model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> dict:
+    """The doors the detector finds on one sheet that the Plan Indexer's door read does not have. Writes nothing.
+    ``fuse_drawn``: with no Plan Indexer read of the sheet, fuse with the doors the open-source door reader finds drawn
+    on it instead (the canvas's Find more doors, as the open-source Doors suite does: only the doors the reader missed).
+    -> {"status": "off" | "not_added" | "no_scale" | "not_indexed" | "ok", ...}"""
+    import main
+    import page_tools
+    import pdfdoc
+    import store
+    st = status()
+    if not st["available"]:
+        return {"status": "not_added" if st.get("reason") == "not_added" else "off",
+                **{k: v for k, v in st.items() if k != "available"}}
+    file, page = page_tools.parse_key(sheet_key)
+    project_dir = store.PROJECTS_DIR / project_id
+    source = project_dir / "source" / Path(file).name
+    if not source.exists():   # a sheet named as printed or as its file without .pdf ("A-101"): the canvas key it means
+        from agent_core import sheet_input
+        try:
+            sheet_key = sheet_input._resolve(project_id, sheet_key, sheet_input._sheet_keys(project_id))
+        except sheet_input.SheetInputError as e:
+            raise DoorDetectError(404, str(e)) from None
+        file, page = page_tools.parse_key(sheet_key)
+        source = project_dir / "source" / Path(file).name
+    upp = _sheet_upp(main._read_annotations(project_id), sheet_key)
+    if not upp:
+        return {"status": "no_scale", "message": "Set this sheet's scale first: the detector reads doors at a known size."}
+    reader = indexed_doors(project_dir, sheet_key, 2.0 * upp)
+    drawn = _drawn_door_boxes(project_id, sheet_key, 2.0 * upp) if reader is None and fuse_drawn else None
+    alone = reader is None and drawn is None      # no door read of this sheet: the model's finds stand alone (fused with none)
+    reader = reader or []
+    fpp = 2.0 * upp                                     # feet per PDF point (canvas px = 2 pt)
+    ppf = 1.0 / fpp                                     # points per foot
+    pxf = float(core.SETTINGS["detect"]["px_per_ft"])
+    z = pxf * fpp                                       # render px per point
+    with pdfdoc.open_pdf(source) as doc:
+        if not 1 <= page <= doc.page_count:
+            raise DoorDetectError(404, f"{sheet_key}: the file has {doc.page_count} page(s)")
+        pg = doc[page - 1]
+        W, H = pg.rect.width, pg.rect.height
+    if W * z * H * z > MAX_PIXELS:
+        raise DoorDetectError(422, "This sheet is too large at its scale for the door detector; check the scale.")
+    reader_boxes = [core.reader_box((d["at_norm"][0] * W, d["at_norm"][1] * H), d.get("width_in") or 36, ppf) for d in reader]
+    reader_boxes += [[b[0] * W, b[1] * H, b[2] * W, b[3] * H] for b in drawn or []]
+    png = pdfdoc.render_png(source, page, scale=z)
+    t0 = time.monotonic()
+    js = predict(png, pxf)
+    det = [[b[0] / z, b[1] / z, b[2] / z, b[3] / z, float(b[4]), int(b[5])] for b in js["boxes"]]
+    fused = core.fuse(reader_boxes, det, ppf, v2_settings(js.get("classes")))
+    classes = js.get("classes") or core.SETTINGS["model"]["classes"]
+    name = lambda i: classes[i] if 0 <= i < len(classes) else str(i)  # noqa: E731
+    doors = [{"at_norm": [round((b[0] + b[2]) / 2 / W, 6), round((b[1] + b[3]) / 2 / H, 6)],
+              "box_norm": [round(b[0] / W, 6), round(b[1] / H, 6), round(b[2] / W, 6), round(b[3] / H, 6)],
+              "kind": DOOR_KIND.get(name(b[5]), name(b[5]).replace("_", " ")),
+              "detected_as": name(b[5]), "score": round(b[4], 3)}
+             for b in fused["added"]]
+    import existing_zone   # doors in the sheet's existing (E) area are not new work (live 2026-12-01)
+    gone = existing_zone.flags(project_id, sheet_key, [d["at_norm"] for d in doors])
+    existing = sum(gone)
+    doors = [d for d, f in zip(doors, gone) if not f]
+    log.info("door detect %s/%s: %d boxes, %d indexed doors, %d found in %.1fs", project_id, sheet_key, len(det),
+             len(reader), len(doors), time.monotonic() - t0)
+    return {"status": "ok", "sheet_id": sheet_key, "doors": doors, "reader_doors": len(reader_boxes), "agreed": len(fused["agreed"]),
+            "fused_with": "plan_indexer" if reader else ("open_source_reader" if drawn is not None else "none"),
+            "detector_boxes": len(det), "model": slug(), **({"left_out_existing": existing} if existing else {}),
+            **({"charged_credits": js["charged_credits"]} if "charged_credits" in js else {}),
+            "note": ("Doors from the door model (no Plan Indexer read of this sheet to compare with): each is a suggestion to check."
+                     if alone else "Doors the door reader did not find drawn on this sheet, from the door model: each is a suggestion to check."
+                     if drawn is not None else "Doors the Plan Indexer's door read does not have, from the door model: each is a suggestion to check.")}
+
+
+def _drawn_door_boxes(project_id: str, sheet_key: str, fpp: float) -> list | None:
+    """The boxes (page fractions) of the doors the open-source door reader finds drawn on the sheet (the same free read
+    as GET canvas/drawn-doors), or None when it cannot read the sheet."""
+    import os_reading
+    try:
+        got = os_reading.doors(project_id, sheet_key, fpp)
+    except (FileNotFoundError, os_reading.Unavailable):
+        return None
+    return [d["bbox_norm"] for d in got.get("doors") or [] if isinstance(d.get("bbox_norm"), list) and len(d["bbox_norm"]) == 4]

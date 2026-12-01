@@ -1,0 +1,35 @@
+name: Reading converter lock and licences
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: reading-cad-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  locked-converter:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The runner context is not available in job-level env; set the package folder from the step environment.
+      - name: NuGet package folder
+        run: echo "NUGET_PACKAGES=$RUNNER_TEMP/reading-nuget" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4.4.0
+      - uses: actions/setup-python@v5.6.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.425'
+      - name: Restore exact reviewed NuGet content
+        run: dotnet restore backend/reading/dwg2dxf/Dwg2Dxf.csproj --locked-mode
+      - name: Check actual package licences, hashes and distributed notices
+        run: python scripts/check_cad_licenses.py --packages "$NUGET_PACKAGES"
+      - name: Publish both supported Linux architectures without restoring
+        run: |
+          dotnet publish backend/reading/dwg2dxf/Dwg2Dxf.csproj --no-restore -c Release -r linux-x64 -p:IncludeNativeLibrariesForSelfExtract=true -o /tmp/reading-x64
+          dotnet publish backend/reading/dwg2dxf/Dwg2Dxf.csproj --no-restore -c Release -r linux-arm64 -p:IncludeNativeLibrariesForSelfExtract=true -o /tmp/reading-arm64

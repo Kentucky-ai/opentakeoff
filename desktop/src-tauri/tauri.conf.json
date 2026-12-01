@@ -1,0 +1,54 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OpenTakeoff",
+  "mainBinaryName": "opentakeoff",
+  "version": "1.0.0",
+  "identifier": "ai.kentucky.opentakeoff",
+  "build": {
+    "frontendDist": "../splash"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "dmg", "app", "appimage", "deb"],
+    "publisher": "Kentucky AI",
+    "copyright": "Copyright (c) 2026 Quis Ut Deus LLC d/b/a Kentucky AI",
+    "category": "Productivity",
+    "shortDescription": "Construction takeoff and estimating",
+    "longDescription": "OpenTakeoff runs on your own computer: plans, takeoff, estimating and bids, with your data in a local workspace.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": false,
+    "windows": {
+      "nsis": { "installMode": "currentUser" },
+      "wix": { "language": "en-US" }
+    },
+    "macOS": {
+      "minimumSystemVersion": "14.0"
+    },
+    "linux": {
+      "deb": { "depends": ["libpango-1.0-0", "libpangoft2-1.0-0", "libharfbuzz0b", "libfontconfig1"] },
+      "appimage": { "bundleMediaFramework": false }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/Kentucky-ai/opentakeoff/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEyMDVDMzVFNjg4MDMxQzkKUldUSk1ZQm9Yc01GRXAwUDVKNlNMY0ZXeEFoUklWSlloNjJrZmRtVjdXYXZYbHphQTdYYW9DeUoK",
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

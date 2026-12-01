@@ -1,0 +1,375 @@
+name: Desktop release
+
+# Builds the OpenTakeoff desktop app for Windows, macOS and Linux and publishes it on GitHub Releases with the
+# manifests the in-app updater reads (see desktop/RELEASING.md).
+#
+#   stable  tag vX.Y.Z (X.Y.Z = desktop/src-tauri/tauri.conf.json "version")  -> release vX.Y.Z + latest.json
+#   beta    a manual run (channel beta)                                       -> prerelease vX.Y.(Z+1)-beta.N,
+#                                                                                 beta.json on release "updater-beta"
+#   auto    every push to main (code, not docs)                 -> release vX.Y.(Z+run) + latest.json: installed apps
+#           update on their own (owner 2026-12-01; was: releases only when a version is tagged)
+#
+# Runs only in the public repository (Actions minutes are free there); everywhere else every job is skipped.
+#
+# Secrets (repository settings -> Secrets and variables -> Actions):
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD   updater signatures (required for latest.json/beta.json)
+#   SIGNPATH_API_TOKEN                                             optional: Windows code signing via SignPath Foundation
+# Windows code signing via Azure Artifact Signing needs no secret: the build job signs in to Azure with GitHub's own
+# token (OIDC, environment "release"; the app registration trusts repo:Kentucky-ai/opentakeoff:environment:release).
+# It runs when AZURE_SIGNING below is 'on' (turned on once the certificate profile exists).
+#   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+#   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID                        optional: macOS signing + notarisation (paid)
+# Variables: SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG,
+#            SIGNPATH_ARTIFACT_CONFIGURATION_SLUG (used only when SIGNPATH_API_TOKEN is set)
+
+on:
+  push:
+    tags: ['v*']
+    branches: [main]          # every merge to main is a release the installed apps update to (owner 2026-12-01)
+    paths-ignore: ['docs/**', '**/*.md', 'e2e/**', 'evals/**', '.github/ISSUE_TEMPLATE/**']
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'beta = next patch as a pre-release; stable = the version in tauri.conf.json'
+        type: choice
+        options: [beta, stable]
+        default: beta
+
+permissions:
+  contents: read
+
+concurrency:
+  # One release per ref; tags are never cancelled.
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+jobs:
+  plan:
+    # the public repository releases; the private one may dispatch a signed build to test it (nothing is published there)
+    if: github.repository == 'Kentucky-ai/opentakeoff' || (github.repository == 'Kentucky-ai/opentakeoff-premium' && github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.plan.outputs.channel }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      manifest: ${{ steps.plan.outputs.manifest }}
+      wix_version: ${{ steps.plan.outputs.wix_version }}
+      signed: ${{ steps.keys.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - name: The Python lock installs from wheels on every target
+        run: |
+          python3 -m pip install --quiet packaging
+          python3 desktop/scripts/check_lock_wheels.py
+      - id: plan
+        run: |
+          python3 desktop/scripts/release_plan.py --event "${{ github.event_name }}" --ref-type "${{ github.ref_type }}" \
+            --ref-name "${{ github.ref_name }}" --run-number "${{ github.run_number }}" \
+            --dispatch-channel "${{ inputs.channel }}" | tee -a "$GITHUB_OUTPUT"
+      - id: keys
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          pubkey=$(python3 -c 'import json;print(json.load(open("desktop/src-tauri/tauri.conf.json"))["plugins"]["updater"]["pubkey"])')
+          if [ "$HAS_KEY" = true ]; then
+            if [ "$pubkey" = "REPLACE_WITH_UPDATER_PUBLIC_KEY" ]; then
+              echo "::error::TAURI_SIGNING_PRIVATE_KEY is set but tauri.conf.json still has the placeholder public key. Paste the public key (desktop/RELEASING.md)."
+              exit 1
+            fi
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No TAURI_SIGNING_PRIVATE_KEY: building installers without updater signatures; no update manifest will be published."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage,deb
+          - name: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: msi,nsis
+          - name: macos-aarch64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            arch: aarch64
+            bundles: app,dmg
+          - name: macos-x86_64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            arch: x86_64
+            bundles: app,dmg
+    runs-on: ${{ matrix.os }}
+    # Azure trusts GitHub's sign-in token from this environment only (Windows signing; no stored secret)
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    # The Intel Mac runner's hdiutil detach times out intermittently; it never blocks the other installers.
+    continue-on-error: ${{ matrix.name == 'macos-x86_64' }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      SIGNED: ${{ needs.plan.outputs.signed }}
+      # Mapped under other names so an unset secret never reaches the tools as an empty variable.
+      UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      UPDATER_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      APPLE_CERTIFICATE_B64: ${{ secrets.APPLE_CERTIFICATE }}
+      # Azure Artifact Signing (Windows): ids, not secrets. On since the 'opentakeoff' certificate profile exists (CN=Kentucky AI).
+      AZURE_SIGNING: 'on'
+      AZURE_TENANT_ID: f56f8b1a-bdc1-4f24-b88f-1b8b952d0cca
+      AZURE_CLIENT_ID: 43f8e7f0-38b1-40ff-83e6-83a612896695
+      AZURE_SIGNING_ENDPOINT: https://eus.codesigning.azure.net/
+      AZURE_SIGNING_ACCOUNT: kentucky-signing
+      AZURE_CERT_PROFILE: opentakeoff
+      # The updater checks this repository's releases.
+      OTP_UPDATE_REPO: ${{ github.repository }}
+    steps:
+      - name: Free disk space (Linux)
+        # The AppImage step ran out of disk on ubuntu-22.04 (linuxdeploy failed with 67 MB free): drop preinstalled
+        # toolchains this build never uses.
+        if: runner.os == 'Linux'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h /
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
+            libssl-dev libdbus-1-dev patchelf libfuse2 libharfbuzz0b libfontconfig1 libfreetype6 libfribidi0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2.8.1
+        with:
+          workspaces: desktop/src-tauri
+          key: ${{ matrix.target }}
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - uses: astral-sh/setup-uv@v6.8.0
+      - name: Tauri CLI
+        run: npm install -g @tauri-apps/cli@2
+
+      - name: Assemble resources
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            pwsh -File desktop/scripts/assemble-resources.ps1
+          else
+            desktop/scripts/assemble-resources.sh --target "${{ matrix.target }}"
+          fi
+
+      - name: Updater signing key
+        if: env.SIGNED == 'true'
+        run: |
+          {
+            echo "TAURI_SIGNING_PRIVATE_KEY<<__KEY__"; echo "$UPDATER_KEY"; echo "__KEY__"
+            echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$UPDATER_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      # OPTIONAL HOOK (off until the secrets exist): macOS Developer ID signing + notarisation. tauri build picks
+      # these variables up by itself; without them the .app/.dmg are unsigned (see the first-launch note in
+      # desktop/RELEASING.md).
+      - name: macOS signing hook (optional)
+        if: runner.os == 'macOS' && env.APPLE_CERTIFICATE_B64 != ''
+        env:
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          {
+            echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE_B64"
+            echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+            echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
+            echo "APPLE_ID=$APPLE_ID"
+            echo "APPLE_PASSWORD=$APPLE_PASSWORD"
+            echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+          } >> "$GITHUB_ENV"
+
+      - name: Build
+        working-directory: desktop/src-tauri
+        run: |
+          configs=(--config tauri.bundle.conf.json
+                   --config "{\"version\":\"$VERSION\",\"bundle\":{\"windows\":{\"wix\":{\"version\":\"${{ needs.plan.outputs.wix_version }}\"}}}}")
+          if [ "$SIGNED" = true ]; then configs+=(--config tauri.updater.conf.json); fi
+          if [ -f ../build/tauri.appimage-libs.conf.json ]; then configs+=(--config ../build/tauri.appimage-libs.conf.json); fi
+          tauri build --target "${{ matrix.target }}" --features updater --bundles "${{ matrix.bundles }}" "${configs[@]}"
+
+      - name: Collect release files
+        run: |
+          B="desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
+          mkdir -p dist
+          case "${{ matrix.name }}" in
+            linux-*)   cp "$B"/appimage/*.AppImage* "$B"/deb/*.deb* dist/ ;;
+            windows-*) cp "$B"/msi/*.msi* "$B"/nsis/*-setup.exe* dist/ ;;
+            macos-*)
+              cp "$B"/dmg/*.dmg dist/
+              # The updater archive is named OpenTakeoff.app.tar.gz on both architectures: give it the arch.
+              for f in "$B"/macos/*.app.tar.gz; do
+                [ -e "$f" ] || continue   # unsigned builds make no updater archive
+                out="dist/OpenTakeoff_${VERSION}_${{ matrix.arch }}.app.tar.gz"
+                cp "$f" "$out"
+                if [ -f "$f.sig" ]; then cp "$f.sig" "$out.sig"; fi
+              done ;;
+          esac
+          ls -la dist
+          # a loose .app folder never goes into an artifact (hidden folders are lost: the app crashes on start)
+          "$(command -v python3 || command -v python)" desktop/scripts/check_artifacts.py dist
+
+      # Windows Authenticode signing with Azure Artifact Signing (publisher: the company Microsoft verified). The signed
+      # installers keep their names; their updater signatures are made again, because the updater verifies exact bytes.
+      - name: Sign in to Azure for Windows signing
+        if: runner.os == 'Windows' && env.AZURE_SIGNING == 'on'
+        uses: azure/login@v3.0.2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Sign the Windows installers (Azure Artifact Signing)
+        if: runner.os == 'Windows' && env.AZURE_SIGNING == 'on'
+        uses: azure/artifact-signing-action@v2.0.0
+        with:
+          endpoint: ${{ env.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ env.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ env.AZURE_CERT_PROFILE }}
+          files-folder: dist
+          files-folder-filter: msi,exe
+          file-digest: SHA256
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+      - name: Updater signatures for the signed Windows installers
+        if: runner.os == 'Windows' && env.AZURE_SIGNING == 'on' && env.SIGNED == 'true'
+        run: |
+          for f in dist/*.msi dist/*-setup.exe; do
+            [ -e "$f" ] || continue
+            rm -f "$f.sig"
+            tauri signer sign "$f"
+          done
+
+      # OPTIONAL HOOK (off until SignPath Foundation approves the project): Windows Authenticode signing.
+      # The signed installers replace the unsigned ones, and their updater signatures are made again, because the
+      # updater verifies the exact bytes it downloads.
+      - name: Upload unsigned Windows installers for SignPath (optional)
+        id: unsigned
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != '' && env.AZURE_SIGNING != 'on'
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: windows-unsigned
+          path: |
+            dist/*.msi
+            dist/*-setup.exe
+      - name: Sign with SignPath (optional)
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != '' && env.AZURE_SIGNING != 'on'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}                         # placeholder: SignPath organization id
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'opentakeoff' }}               # placeholder
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}  # placeholder
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'installers' }}  # placeholder
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist-signed
+      - name: Use the signed Windows installers (optional)
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != '' && env.AZURE_SIGNING != 'on'
+        run: |
+          for f in dist-signed/*; do
+            cp -f "$f" dist/
+            if [ "$SIGNED" = true ]; then
+              rm -f "dist/$(basename "$f").sig"
+              tauri signer sign "dist/$(basename "$f")"
+            fi
+          done
+
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: desktop-${{ matrix.name }}
+          path: dist/
+          retention-days: 3
+
+  publish:
+    needs: [plan, build]
+    if: github.repository == 'Kentucky-ai/opentakeoff'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+      MANIFEST: ${{ needs.plan.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4.3.0
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: dist
+      - name: Release notes
+        run: |
+          {
+            echo "OpenTakeoff $VERSION ($CHANNEL) built from ${GITHUB_SHA::12}."
+            echo
+            echo "Windows: OpenTakeoff_*-setup.exe (or the .msi). macOS: the .dmg for your Mac (aarch64 = Apple silicon)."
+            echo "Linux: the .AppImage or the .deb. Unsigned builds: see the first-launch notes in desktop/RELEASING.md."
+          } > notes.md
+      - name: Update manifest
+        if: needs.plan.outputs.signed == 'true'
+        run: |
+          python3 desktop/scripts/make_update_manifest.py --version "$VERSION" \
+            --base-url "https://github.com/$GH_REPO/releases/download/$TAG" \
+            --notes "$(head -1 notes.md)" --out "dist/$MANIFEST" dist
+      - name: Create the release
+        run: |
+          args=(--title "OpenTakeoff $VERSION" --notes-file notes.md --target "$GITHUB_SHA")
+          if [ "$CHANNEL" = beta ]; then args+=(--prerelease); else args+=(--latest); fi
+          gh release create "$TAG" dist/* "${args[@]}"
+      - name: Point the beta channel at this build
+        if: needs.plan.outputs.channel == 'beta' && needs.plan.outputs.signed == 'true'
+        run: |
+          if ! gh release view updater-beta >/dev/null 2>&1; then
+            gh release create updater-beta --prerelease --title "Beta update channel" --target "$GITHUB_SHA" \
+              --notes "Holds beta.json for the in-app updater (Beta updates). Installers are on the vX.Y.Z-beta.N releases."
+          fi
+          gh release upload updater-beta "dist/beta.json" --clobber
+      - name: Keep the last 10 beta builds
+        if: needs.plan.outputs.channel == 'beta'
+        run: |
+          gh release list --limit 200 --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease and (.tagName | test("^v[0-9.]+-beta\\."))) | .tagName' \
+            | tail -n +11 | while read -r tag; do gh release delete "$tag" --yes --cleanup-tag; done

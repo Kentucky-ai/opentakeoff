@@ -1,0 +1,871 @@
+{
+ "test_a_slow_first_read_answers_running_then_the_result|POST|doors-windows-takeoff|1": {
+  "body": {
+   "elapsed_s": "<volatile>",
+   "next": "doors_windows_takeoff is still reading the plan sheets (first read of this set). Call doors_windows_takeoff again with the same arguments in about 20 s to collect it; do not count the doors another way meanwhile.",
+   "proposed_count": 0,
+   "status": "running"
+  },
+  "status": 200
+ },
+ "test_a_slow_first_read_answers_running_then_the_result|POST|doors-windows-takeoff|2": {
+  "body": {
+   "conditions": {
+    "DR-- 3-0x7-0": "cnd-<id>"
+   },
+   "conditions_created": [
+    "DR-- 3-0x7-0"
+   ],
+   "door_model": {
+    "note": "The door model in the Kentucky AI Marketplace can catch untagged or scanned doors; with it in My models it runs with this takeoff.",
+    "ran": false
+   },
+   "doors": {
+    "duplicate_marks": [],
+    "existing": [],
+    "frames": {
+     "ALUM": 1,
+     "H.M": 1
+    },
+    "groups": [
+     {
+      "count": 1,
+      "frames": {
+       "H.M": 1
+      },
+      "hands": {
+       "not read": 1
+      },
+      "hardware_sets": {},
+      "located": 1,
+      "marks": [
+       "101"
+      ],
+      "materials": {
+       "H.M.": 1
+      },
+      "ratings": {},
+      "refs": [
+       "door schedule row 101"
+      ],
+      "size": "3'-0\" x 7'-0\"",
+      "tag_sheets": [
+       "plan.pdf"
+      ],
+      "type": "-",
+      "unlocated": []
+     },
+     {
+      "count": 1,
+      "frames": {
+       "ALUM": 1
+      },
+      "hands": {
+       "not read": 1
+      },
+      "hardware_sets": {},
+      "located": 0,
+      "marks": [
+       "102"
+      ],
+      "materials": {
+       "ALUM.": 1
+      },
+      "ratings": {},
+      "refs": [
+       "door schedule row 102"
+      ],
+      "size": "3'-6\" x 7'-0\"",
+      "tag_sheets": [],
+      "type": "-",
+      "unlocated": [
+       "102"
+      ]
+     }
+    ],
+    "hands": {
+     "by_hand": {
+      "not read": 2
+     },
+     "convention": "LH/RH as seen from the push side (the side the door swings away from), hinges on the left = LH; ordering states the hand from the outside (corridor, exterior or key side), where a door that swings toward you is the reverse of the other hand (LH from its push side = RHR from the other side)",
+     "of": {}
+    },
+    "hardware_sets": {},
+    "located": 1,
+    "rows": 2,
+    "scheduled": 2,
+    "sheets": [
+     {
+      "number": "",
+      "room_symbol": "box",
+      "sheet_id": "plan.pdf",
+      "tag_symbol": "circle",
+      "tags": 1
+     }
+    ],
+    "tags_without_schedule_row": [],
+    "unlocated": [
+     "102"
+    ]
+   },
+   "excluded_by_review": [],
+   "hardware": {
+    "doors_without_set": [
+     "101",
+     "102"
+    ],
+    "duplicate_set_numbers": [],
+    "items": [],
+    "missing": [],
+    "printed": [],
+    "sets": [],
+    "source": "none on the drawings (the hardware specification, 08 71 00, is not read here)",
+    "tag_conflicts": [],
+    "unused": []
+   },
+   "install_items": [
+    {
+     "item": "door finish",
+     "openings": 1,
+     "type": "SHOP PRIMED FIELD PAINTED"
+    },
+    {
+     "item": "frame finish",
+     "openings": 1,
+     "type": "PRIMED AND PAINTED"
+    },
+    {
+     "item": "door finish",
+     "openings": 1,
+     "type": "PRE-FIN. ANODIZED"
+    },
+    {
+     "item": "frame finish",
+     "openings": 1,
+     "type": "ANODIZED"
+    }
+   ],
+   "needs_you": [
+    {
+     "kind": "door_not_on_plans",
+     "mark": "102",
+     "ref": "door schedule row 102",
+     "why": "listed in the door schedule, no tag found on the plan sheets read: counted from the schedule, no marker placed"
+    },
+    {
+     "kind": "no_windows_read",
+     "why": "no window schedule, tags or glass read"
+    }
+   ],
+   "next": "doors_windows_takeoff placed 1 count marker(s) as pencil awaiting Accept: 2 scheduled door(s) in 2 type/size group(s), 1 tagged on the plans; 0 window(s) in 0 type(s). Report EA per door type and size, frames, hardware sets and window types with their schedule citations, and every needs_you row. The door model in the Kentucky AI Marketplace can catch untagged or scanned doors; with it in My models it runs with this takeoff.",
+   "proposed_count": 1,
+   "schedules": [
+    {
+     "rows": 2,
+     "sheet": "sched.pdf",
+     "title": "DOOR SCHEDULE"
+    }
+   ],
+   "shape_ids": [
+    "shp-<id>"
+   ],
+   "status": "done",
+   "trades": {
+    "example": {
+     "lines": {
+      "Doors & frames (08 11 / 08 14)": [
+       {
+        "item": "door leaf (H.M.)",
+        "qty": 1
+       },
+       {
+        "item": "frame (H.M)",
+        "qty": 1
+       }
+      ],
+      "Painting (09 91 00)": [
+       {
+        "item": "paint door (SHOP PRIMED FIELD PAINTED)",
+        "qty": 1
+       },
+       {
+        "item": "paint frame (PRIMED AND PAINTED)",
+        "qty": 1
+       }
+      ]
+     },
+     "mark": "101"
+    },
+    "per_opening": {
+     "lines_max": 4,
+     "lines_median": 4,
+     "lines_min": 2,
+     "trades_max": 2
+    },
+    "trades": [
+     {
+      "lines": [
+       {
+        "item": "door leaf (ALUM.)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       },
+       {
+        "item": "door leaf (H.M.)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       },
+       {
+        "item": "frame (ALUM)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       },
+       {
+        "item": "frame (H.M)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       }
+      ],
+      "openings": 2,
+      "trade": "Doors & frames (08 11 / 08 14)"
+     },
+     {
+      "lines": [
+       {
+        "item": "paint door (SHOP PRIMED FIELD PAINTED)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       },
+       {
+        "item": "paint frame (PRIMED AND PAINTED)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       }
+      ],
+      "openings": 1,
+      "trade": "Painting (09 91 00)"
+     }
+    ]
+   },
+   "windows": {
+    "scheduled_types": 0,
+    "sheets": [
+     {
+      "number": "",
+      "room_symbol": "box",
+      "sheet_id": "plan.pdf",
+      "tag_symbol": "circle",
+      "tags": 1
+     }
+    ],
+    "total": 0,
+    "types": []
+   }
+  },
+  "status": 200
+ },
+ "test_doors_windows_takeoff_counts_scheduled_doors_places_the_tagged_one_and_names_the_rest|POST|doors-windows-takeoff|1": {
+  "body": {
+   "conditions": {
+    "DR-- 3-0x7-0": "cnd-<id>"
+   },
+   "conditions_created": [
+    "DR-- 3-0x7-0"
+   ],
+   "door_model": {
+    "note": "The door model in the Kentucky AI Marketplace can catch untagged or scanned doors; with it in My models it runs with this takeoff.",
+    "ran": false
+   },
+   "doors": {
+    "duplicate_marks": [],
+    "existing": [],
+    "frames": {
+     "ALUM": 1,
+     "H.M": 1
+    },
+    "groups": [
+     {
+      "count": 1,
+      "frames": {
+       "H.M": 1
+      },
+      "hands": {
+       "not read": 1
+      },
+      "hardware_sets": {},
+      "located": 1,
+      "marks": [
+       "101"
+      ],
+      "materials": {
+       "H.M.": 1
+      },
+      "ratings": {},
+      "refs": [
+       "door schedule row 101"
+      ],
+      "size": "3'-0\" x 7'-0\"",
+      "tag_sheets": [
+       "plan.pdf"
+      ],
+      "type": "-",
+      "unlocated": []
+     },
+     {
+      "count": 1,
+      "frames": {
+       "ALUM": 1
+      },
+      "hands": {
+       "not read": 1
+      },
+      "hardware_sets": {},
+      "located": 0,
+      "marks": [
+       "102"
+      ],
+      "materials": {
+       "ALUM.": 1
+      },
+      "ratings": {},
+      "refs": [
+       "door schedule row 102"
+      ],
+      "size": "3'-6\" x 7'-0\"",
+      "tag_sheets": [],
+      "type": "-",
+      "unlocated": [
+       "102"
+      ]
+     }
+    ],
+    "hands": {
+     "by_hand": {
+      "not read": 2
+     },
+     "convention": "LH/RH as seen from the push side (the side the door swings away from), hinges on the left = LH; ordering states the hand from the outside (corridor, exterior or key side), where a door that swings toward you is the reverse of the other hand (LH from its push side = RHR from the other side)",
+     "of": {}
+    },
+    "hardware_sets": {},
+    "located": 1,
+    "rows": 2,
+    "scheduled": 2,
+    "sheets": [
+     {
+      "number": "",
+      "room_symbol": "box",
+      "sheet_id": "plan.pdf",
+      "tag_symbol": "circle",
+      "tags": 1
+     }
+    ],
+    "tags_without_schedule_row": [],
+    "unlocated": [
+     "102"
+    ]
+   },
+   "excluded_by_review": [],
+   "hardware": {
+    "doors_without_set": [
+     "101",
+     "102"
+    ],
+    "duplicate_set_numbers": [],
+    "items": [],
+    "missing": [],
+    "printed": [],
+    "sets": [],
+    "source": "none on the drawings (the hardware specification, 08 71 00, is not read here)",
+    "tag_conflicts": [],
+    "unused": []
+   },
+   "install_items": [
+    {
+     "item": "door finish",
+     "openings": 1,
+     "type": "SHOP PRIMED FIELD PAINTED"
+    },
+    {
+     "item": "frame finish",
+     "openings": 1,
+     "type": "PRIMED AND PAINTED"
+    },
+    {
+     "item": "door finish",
+     "openings": 1,
+     "type": "PRE-FIN. ANODIZED"
+    },
+    {
+     "item": "frame finish",
+     "openings": 1,
+     "type": "ANODIZED"
+    }
+   ],
+   "needs_you": [
+    {
+     "kind": "door_not_on_plans",
+     "mark": "102",
+     "ref": "door schedule row 102",
+     "why": "listed in the door schedule, no tag found on the plan sheets read: counted from the schedule, no marker placed"
+    },
+    {
+     "kind": "window_not_on_plans",
+     "mark": "W1",
+     "ref": "window schedule row W1",
+     "why": "listed in the window schedule, no tag found on the plan sheets read: carried the schedule QTY 2, no marker placed"
+    }
+   ],
+   "next": "doors_windows_takeoff placed 1 count marker(s) as pencil awaiting Accept: 2 scheduled door(s) in 2 type/size group(s), 1 tagged on the plans; 2 window(s) in 1 type(s). Report EA per door type and size, frames, hardware sets and window types with their schedule citations, and every needs_you row. The door model in the Kentucky AI Marketplace can catch untagged or scanned doors; with it in My models it runs with this takeoff.",
+   "proposed_count": 1,
+   "schedules": [
+    {
+     "rows": 2,
+     "sheet": "sched.pdf",
+     "title": "DOOR SCHEDULE"
+    },
+    {
+     "rows": 1,
+     "sheet": "sched.pdf",
+     "title": "WINDOW SCHEDULE"
+    }
+   ],
+   "shape_ids": [
+    "shp-<id>"
+   ],
+   "status": "done",
+   "trades": {
+    "example": {
+     "lines": {
+      "Doors & frames (08 11 / 08 14)": [
+       {
+        "item": "door leaf (H.M.)",
+        "qty": 1
+       },
+       {
+        "item": "frame (H.M)",
+        "qty": 1
+       }
+      ],
+      "Painting (09 91 00)": [
+       {
+        "item": "paint door (SHOP PRIMED FIELD PAINTED)",
+        "qty": 1
+       },
+       {
+        "item": "paint frame (PRIMED AND PAINTED)",
+        "qty": 1
+       }
+      ]
+     },
+     "mark": "101"
+    },
+    "per_opening": {
+     "lines_max": 4,
+     "lines_median": 4,
+     "lines_min": 2,
+     "trades_max": 2
+    },
+    "trades": [
+     {
+      "lines": [
+       {
+        "item": "door leaf (ALUM.)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       },
+       {
+        "item": "door leaf (H.M.)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       },
+       {
+        "item": "frame (ALUM)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       },
+       {
+        "item": "frame (H.M)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       }
+      ],
+      "openings": 2,
+      "trade": "Doors & frames (08 11 / 08 14)"
+     },
+     {
+      "lines": [
+       {
+        "item": "paint door (SHOP PRIMED FIELD PAINTED)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       },
+       {
+        "item": "paint frame (PRIMED AND PAINTED)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       }
+      ],
+      "openings": 1,
+      "trade": "Painting (09 91 00)"
+     }
+    ]
+   },
+   "windows": {
+    "scheduled_types": 1,
+    "sheets": [],
+    "total": 2,
+    "types": [
+     {
+      "count": 2,
+      "counted_from": "schedule QTY",
+      "description": "",
+      "existing": false,
+      "h_ft": 5.333,
+      "mark": "W1",
+      "qty": 2,
+      "ref": "window schedule row W1",
+      "repeats": 0,
+      "sheet": "sched.pdf",
+      "size": "3'-8\" x 5'-4\"",
+      "tag_sheet": null,
+      "tags": 0,
+      "w_ft": 3.667
+     }
+    ]
+   }
+  },
+  "status": 200
+ },
+ "test_doors_windows_takeoff_counts_scheduled_doors_places_the_tagged_one_and_names_the_rest|POST|doors-windows-takeoff|2": {
+  "body": {
+   "conditions": {
+    "DR-- 3-0x7-0": "cnd-<id>"
+   },
+   "conditions_created": [],
+   "door_model": {
+    "note": "The door model in the Kentucky AI Marketplace can catch untagged or scanned doors; with it in My models it runs with this takeoff.",
+    "ran": false
+   },
+   "doors": {
+    "duplicate_marks": [],
+    "existing": [],
+    "frames": {
+     "ALUM": 1,
+     "H.M": 1
+    },
+    "groups": [
+     {
+      "count": 1,
+      "frames": {
+       "H.M": 1
+      },
+      "hands": {
+       "not read": 1
+      },
+      "hardware_sets": {},
+      "located": 1,
+      "marks": [
+       "101"
+      ],
+      "materials": {
+       "H.M.": 1
+      },
+      "ratings": {},
+      "refs": [
+       "door schedule row 101"
+      ],
+      "size": "3'-0\" x 7'-0\"",
+      "tag_sheets": [
+       "plan.pdf"
+      ],
+      "type": "-",
+      "unlocated": []
+     },
+     {
+      "count": 1,
+      "frames": {
+       "ALUM": 1
+      },
+      "hands": {
+       "not read": 1
+      },
+      "hardware_sets": {},
+      "located": 0,
+      "marks": [
+       "102"
+      ],
+      "materials": {
+       "ALUM.": 1
+      },
+      "ratings": {},
+      "refs": [
+       "door schedule row 102"
+      ],
+      "size": "3'-6\" x 7'-0\"",
+      "tag_sheets": [],
+      "type": "-",
+      "unlocated": [
+       "102"
+      ]
+     }
+    ],
+    "hands": {
+     "by_hand": {
+      "not read": 2
+     },
+     "convention": "LH/RH as seen from the push side (the side the door swings away from), hinges on the left = LH; ordering states the hand from the outside (corridor, exterior or key side), where a door that swings toward you is the reverse of the other hand (LH from its push side = RHR from the other side)",
+     "of": {}
+    },
+    "hardware_sets": {},
+    "located": 1,
+    "rows": 2,
+    "scheduled": 2,
+    "sheets": [
+     {
+      "number": "",
+      "room_symbol": "box",
+      "sheet_id": "plan.pdf",
+      "tag_symbol": "circle",
+      "tags": 1
+     }
+    ],
+    "tags_without_schedule_row": [],
+    "unlocated": [
+     "102"
+    ]
+   },
+   "excluded_by_review": [],
+   "hardware": {
+    "doors_without_set": [
+     "101",
+     "102"
+    ],
+    "duplicate_set_numbers": [],
+    "items": [],
+    "missing": [],
+    "printed": [],
+    "sets": [],
+    "source": "none on the drawings (the hardware specification, 08 71 00, is not read here)",
+    "tag_conflicts": [],
+    "unused": []
+   },
+   "install_items": [
+    {
+     "item": "door finish",
+     "openings": 1,
+     "type": "SHOP PRIMED FIELD PAINTED"
+    },
+    {
+     "item": "frame finish",
+     "openings": 1,
+     "type": "PRIMED AND PAINTED"
+    },
+    {
+     "item": "door finish",
+     "openings": 1,
+     "type": "PRE-FIN. ANODIZED"
+    },
+    {
+     "item": "frame finish",
+     "openings": 1,
+     "type": "ANODIZED"
+    }
+   ],
+   "needs_you": [
+    {
+     "kind": "door_not_on_plans",
+     "mark": "102",
+     "ref": "door schedule row 102",
+     "why": "listed in the door schedule, no tag found on the plan sheets read: counted from the schedule, no marker placed"
+    },
+    {
+     "kind": "window_not_on_plans",
+     "mark": "W1",
+     "ref": "window schedule row W1",
+     "why": "listed in the window schedule, no tag found on the plan sheets read: carried the schedule QTY 2, no marker placed"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. doors_windows_takeoff placed 0 count marker(s) as pencil awaiting Accept: 2 scheduled door(s) in 2 type/size group(s), 1 tagged on the plans; 2 window(s) in 1 type(s). Report EA per door type and size, frames, hardware sets and window types with their schedule citations, and every needs_you row. The door model in the Kentucky AI Marketplace can catch untagged or scanned doors; with it in My models it runs with this takeoff.",
+   "proposed_count": 0,
+   "schedules": [
+    {
+     "rows": 2,
+     "sheet": "sched.pdf",
+     "title": "DOOR SCHEDULE"
+    },
+    {
+     "rows": 1,
+     "sheet": "sched.pdf",
+     "title": "WINDOW SCHEDULE"
+    }
+   ],
+   "shape_ids": [],
+   "status": "none_proposed",
+   "trades": {
+    "example": {
+     "lines": {
+      "Doors & frames (08 11 / 08 14)": [
+       {
+        "item": "door leaf (H.M.)",
+        "qty": 1
+       },
+       {
+        "item": "frame (H.M)",
+        "qty": 1
+       }
+      ],
+      "Painting (09 91 00)": [
+       {
+        "item": "paint door (SHOP PRIMED FIELD PAINTED)",
+        "qty": 1
+       },
+       {
+        "item": "paint frame (PRIMED AND PAINTED)",
+        "qty": 1
+       }
+      ]
+     },
+     "mark": "101"
+    },
+    "per_opening": {
+     "lines_max": 4,
+     "lines_median": 4,
+     "lines_min": 2,
+     "trades_max": 2
+    },
+    "trades": [
+     {
+      "lines": [
+       {
+        "item": "door leaf (ALUM.)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       },
+       {
+        "item": "door leaf (H.M.)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       },
+       {
+        "item": "frame (ALUM)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       },
+       {
+        "item": "frame (H.M)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       }
+      ],
+      "openings": 2,
+      "trade": "Doors & frames (08 11 / 08 14)"
+     },
+     {
+      "lines": [
+       {
+        "item": "paint door (SHOP PRIMED FIELD PAINTED)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       },
+       {
+        "item": "paint frame (PRIMED AND PAINTED)",
+        "openings": 1,
+        "qty": 1,
+        "unstated": 0
+       }
+      ],
+      "openings": 1,
+      "trade": "Painting (09 91 00)"
+     }
+    ]
+   },
+   "windows": {
+    "scheduled_types": 1,
+    "sheets": [],
+    "total": 2,
+    "types": [
+     {
+      "count": 2,
+      "counted_from": "schedule QTY",
+      "description": "",
+      "existing": false,
+      "h_ft": 5.333,
+      "mark": "W1",
+      "qty": 2,
+      "ref": "window schedule row W1",
+      "repeats": 0,
+      "sheet": "sched.pdf",
+      "size": "3'-8\" x 5'-4\"",
+      "tag_sheet": null,
+      "tags": 0,
+      "w_ft": 3.667
+     }
+    ]
+   }
+  },
+  "status": 200
+ },
+ "test_no_schedule_and_no_swing_on_the_plan_says_what_to_do_and_places_nothing|POST|doors-windows-takeoff|1": {
+  "body": {
+   "doors": {
+    "duplicate_marks": [],
+    "existing": [],
+    "frames": {},
+    "from_plans": 0,
+    "groups": [],
+    "hardware_sets": {},
+    "located": 0,
+    "rows": 0,
+    "scheduled": 0,
+    "sheets": [],
+    "skipped_sheets": [],
+    "unlocated": [],
+    "untagged_swings": 0
+   },
+   "hardware": {
+    "doors_without_set": [],
+    "duplicate_set_numbers": [],
+    "items": [],
+    "missing": [],
+    "printed": [],
+    "sets": [],
+    "source": "none on the drawings (the hardware specification, 08 71 00, is not read here)",
+    "tag_conflicts": [],
+    "unused": []
+   },
+   "install_items": [],
+   "needs_you": [],
+   "next": "No door schedule rows and no door swing on the plan sheets read (skipped_sheets says why: a sheet with no scale is not read). Set the floor plan's scale, then call doors_windows_takeoff again in this turn; nothing placed.",
+   "proposed_count": 0,
+   "schedules": [],
+   "status": "nothing_found",
+   "trades": {
+    "trades": []
+   },
+   "windows": {
+    "scheduled_types": 0,
+    "sheets": [],
+    "total": 0,
+    "types": []
+   }
+  },
+  "status": 200
+ }
+}

@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import { quantityPreview } from "../frontend/src/lib/quantityPreview.js";
+import { computeShapeMetrics } from "../frontend/src/lib/shapeMetrics.js";
+import { conditionTotals } from "../frontend/src/lib/totals.js";
+
+const shape = { id: "s", condition_id: "c", measure_role: "floor_area", verts_norm: [[0,0],[.3,0],[.3,.4],[0,.4]] };
+const condition = { id: "c", trade: "concrete", measure_kind: "volume", multiplier: 2, params: { depth_ft: 1 }, buildup: [] };
+const dependencies = { dims: { w: 100, h: 100 }, upp: 1 };
+const input = { shape, dependencies };
+const before = JSON.stringify({ input, condition });
+const result = quantityPreview([input], [condition]);
+assert.deepEqual(result.quantities[0], computeShapeMetrics(shape, dependencies.dims, dependencies.upp, condition));
+const canvas = conditionTotals([condition], [{ ...shape, computed: result.quantities[0] }])[0];
+assert.equal(result.condition_totals[0].area_sf, canvas.total_sf);
+assert.equal(result.condition_totals[0].area_sf, 2400);
+assert.equal(result.condition_totals[0].volume_cy, 2400 / 27);
+assert.equal(JSON.stringify({ input, condition }), before);
+const missing = quantityPreview([input], [{ ...condition, params: {} }]);
+assert.equal(missing.condition_totals[0].volume_cy, null);
+assert.deepEqual(missing.condition_totals[0].missing, ["depth_ft"]);
+console.log("quantity preview uses canvas rulers, applies multiplier once and withholds missing depth");

@@ -1,0 +1,21 @@
+# Labor references only. Products, mix yields, thickness and quantities must be stated.
+flooring_type: terrazzo
+label: Terrazzo — select the installation system
+substrate_addons: false
+components:
+  - { item: Terrazzo installation labor, role: labor, unit: sf, basis: area_sf }
+variants:
+  epoxy:
+    label: Cast-in-place epoxy terrazzo
+    components:
+      - { item: Epoxy terrazzo placement labor, role: labor, unit: sf, basis: area_sf }
+      - { item: Terrazzo grinding and polishing labor, role: labor, unit: sf, basis: area_sf }
+  cementitious:
+    label: Cast-in-place cementitious terrazzo
+    components:
+      - { item: Cementitious terrazzo placement labor, role: labor, unit: sf, basis: area_sf }
+      - { item: Terrazzo grinding and polishing labor, role: labor, unit: sf, basis: area_sf }
+  precast:
+    label: Precast terrazzo tile
+    components:
+      - { item: Precast terrazzo tile installation labor, role: labor, unit: sf, basis: area_sf }

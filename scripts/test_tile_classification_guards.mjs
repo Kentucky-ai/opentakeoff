@@ -1,0 +1,21 @@
+// Classification invariants for concave rooms and cutouts; no source-PDF accuracy claim.
+import assert from 'node:assert/strict';
+import {classifyLayout} from '../frontend/src/lib/tile/tileGeometry/classify.js';
+const outer=[[0,0],[6,0],[6,2],[2,2],[2,6],[0,6]];
+const hole=[[.4,.4],[1.6,.4],[1.6,1.6],[.4,1.6]];
+const q=(cx,cy,w=1,h=1,rot=0)=>({cx,cy,w,h,rot,skuId:'test'});
+const tiles=[q(4,4),q(1,1,.5,.5),q(1.5,1,1,.5),q(1,4),q(2.5,2.5),q(4,4,1,1,Math.PI/4)];
+const rows=classifyLayout(tiles,outer,[hole],0);
+assert.deepEqual(rows.map(r=>r.cls),['out','hole','cut','full','out','out']);
+assert(Math.abs(rows[2].areaKept_sf-.2)<1e-9,'the partial hole still removes its true overlap');
+assert.deepEqual(rows.filter(r=>['out','hole'].includes(r.cls)).map(r=>r.areaKept_sf),[0,0,0,0]);
+const without=classifyLayout(tiles,outer,[],0);
+assert.equal(without[1].cls,'full');
+assert.equal(without[1].areaKept_sf,.25);
+assert.equal(without[0].cls,'out','concave void is outside even without cutouts');
+assert.equal(without[4].cls,'out','corner-only contact has no floor area');
+const crossing=classifyLayout([q(1,3,4,.5)],outer,[],0)[0];
+assert.equal(crossing.areaKept_sf,1,'a narrow room crossing all-outside tile corners is retained');
+const containing=classifyLayout([q(3,3,10,10)],outer,[hole],0)[0];
+assert(Math.abs(containing.areaKept_sf-18.56)<1e-9,'an entire shell and cutout inside one tile are retained');
+console.log('Tile concavity/cutout classification guards passed');

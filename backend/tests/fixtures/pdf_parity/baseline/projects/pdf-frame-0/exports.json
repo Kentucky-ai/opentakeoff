@@ -1,0 +1,4358 @@
+{
+  "bidsheet.xlsx": {
+    "Bid Sheet": [
+      [
+        "G1",
+        "s",
+        "BID SHEET"
+      ],
+      [
+        "G2",
+        "s",
+        "PLACEHOLDER PRICES — verify before bidding"
+      ],
+      [
+        "A6",
+        "s",
+        "Project"
+      ],
+      [
+        "B6",
+        "s",
+        "Synthetic PDF frame 0"
+      ],
+      [
+        "G6",
+        "s",
+        "Bid total"
+      ],
+      [
+        "H6",
+        "f",
+        "=H45"
+      ],
+      [
+        "A7",
+        "s",
+        "Project address"
+      ],
+      [
+        "A8",
+        "s",
+        "Client / GC"
+      ],
+      [
+        "A9",
+        "s",
+        "Bid date"
+      ],
+      [
+        "B9",
+        "s",
+        "2026-10-13"
+      ],
+      [
+        "A10",
+        "s",
+        "Bid due"
+      ],
+      [
+        "A11",
+        "s",
+        "Estimator"
+      ],
+      [
+        "A13",
+        "s",
+        "Description"
+      ],
+      [
+        "B13",
+        "s",
+        "Tag"
+      ],
+      [
+        "C13",
+        "s",
+        "Qty"
+      ],
+      [
+        "D13",
+        "s",
+        "Unit"
+      ],
+      [
+        "E13",
+        "s",
+        "Material $/unit"
+      ],
+      [
+        "F13",
+        "s",
+        "Labor $/unit"
+      ],
+      [
+        "G13",
+        "s",
+        "Unit price"
+      ],
+      [
+        "H13",
+        "s",
+        "Extended"
+      ],
+      [
+        "I13",
+        "s",
+        "Kind"
+      ],
+      [
+        "J13",
+        "s",
+        "Notes"
+      ],
+      [
+        "A14",
+        "s",
+        "Materials"
+      ],
+      [
+        "H14",
+        "f",
+        "=IF(AND(ISNUMBER(C14),ISNUMBER(G14)),ROUND(ROUND(C14,2)*G14,2),\"\")"
+      ],
+      [
+        "A15",
+        "s",
+        "Modular Carpet Tile — field"
+      ],
+      [
+        "B15",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "C15",
+        "n",
+        303.49
+      ],
+      [
+        "D15",
+        "s",
+        "sf"
+      ],
+      [
+        "E15",
+        "n",
+        1
+      ],
+      [
+        "G15",
+        "n",
+        1
+      ],
+      [
+        "H15",
+        "f",
+        "=IF(AND(ISNUMBER(C15),ISNUMBER(G15)),ROUND(ROUND(C15,2)*G15,2),\"\")"
+      ],
+      [
+        "I15",
+        "s",
+        "Material"
+      ],
+      [
+        "A16",
+        "s",
+        "Luxury Vinyl Plank — field"
+      ],
+      [
+        "B16",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C16",
+        "n",
+        301.97
+      ],
+      [
+        "D16",
+        "s",
+        "sf"
+      ],
+      [
+        "E16",
+        "n",
+        1
+      ],
+      [
+        "G16",
+        "n",
+        1
+      ],
+      [
+        "H16",
+        "f",
+        "=IF(AND(ISNUMBER(C16),ISNUMBER(G16)),ROUND(ROUND(C16,2)*G16,2),\"\")"
+      ],
+      [
+        "I16",
+        "s",
+        "Material"
+      ],
+      [
+        "A17",
+        "s",
+        "Trim & accessories"
+      ],
+      [
+        "H17",
+        "f",
+        "=IF(AND(ISNUMBER(C17),ISNUMBER(G17)),ROUND(ROUND(C17,2)*G17,2),\"\")"
+      ],
+      [
+        "A18",
+        "s",
+        "Vinyl Cove Base 4in  [needs qty]"
+      ],
+      [
+        "B18",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "D18",
+        "s",
+        "lf"
+      ],
+      [
+        "E18",
+        "n",
+        1
+      ],
+      [
+        "G18",
+        "n",
+        1
+      ],
+      [
+        "H18",
+        "f",
+        "=IF(AND(ISNUMBER(C18),ISNUMBER(G18)),ROUND(ROUND(C18,2)*G18,2),\"\")"
+      ],
+      [
+        "I18",
+        "s",
+        "Material"
+      ],
+      [
+        "A19",
+        "s",
+        "Vinyl Cove Base 4in  [needs qty]"
+      ],
+      [
+        "B19",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "D19",
+        "s",
+        "lf"
+      ],
+      [
+        "E19",
+        "n",
+        1
+      ],
+      [
+        "G19",
+        "n",
+        1
+      ],
+      [
+        "H19",
+        "f",
+        "=IF(AND(ISNUMBER(C19),ISNUMBER(G19)),ROUND(ROUND(C19,2)*G19,2),\"\")"
+      ],
+      [
+        "I19",
+        "s",
+        "Material"
+      ],
+      [
+        "A20",
+        "s",
+        "Supporting materials"
+      ],
+      [
+        "H20",
+        "f",
+        "=IF(AND(ISNUMBER(C20),ISNUMBER(G20)),ROUND(ROUND(C20,2)*G20,2),\"\")"
+      ],
+      [
+        "A21",
+        "s",
+        "Releasable Pressure Adhesive  [needs qty]"
+      ],
+      [
+        "B21",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "D21",
+        "s",
+        "gal"
+      ],
+      [
+        "E21",
+        "n",
+        1
+      ],
+      [
+        "G21",
+        "n",
+        1
+      ],
+      [
+        "H21",
+        "f",
+        "=IF(AND(ISNUMBER(C21),ISNUMBER(G21)),ROUND(ROUND(C21,2)*G21,2),\"\")"
+      ],
+      [
+        "I21",
+        "s",
+        "Material"
+      ],
+      [
+        "A22",
+        "s",
+        "Substrate prep / skim"
+      ],
+      [
+        "B22",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "C22",
+        "n",
+        303.49
+      ],
+      [
+        "D22",
+        "s",
+        "sf"
+      ],
+      [
+        "E22",
+        "n",
+        1
+      ],
+      [
+        "G22",
+        "n",
+        1
+      ],
+      [
+        "H22",
+        "f",
+        "=IF(AND(ISNUMBER(C22),ISNUMBER(G22)),ROUND(ROUND(C22,2)*G22,2),\"\")"
+      ],
+      [
+        "I22",
+        "s",
+        "Material"
+      ],
+      [
+        "A23",
+        "s",
+        "Base adhesive  [needs qty]"
+      ],
+      [
+        "B23",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "D23",
+        "s",
+        "tube"
+      ],
+      [
+        "E23",
+        "n",
+        1
+      ],
+      [
+        "G23",
+        "n",
+        1
+      ],
+      [
+        "H23",
+        "f",
+        "=IF(AND(ISNUMBER(C23),ISNUMBER(G23)),ROUND(ROUND(C23,2)*G23,2),\"\")"
+      ],
+      [
+        "I23",
+        "s",
+        "Material"
+      ],
+      [
+        "A24",
+        "s",
+        "Pressure-Sensitive Adhesive  [needs qty]"
+      ],
+      [
+        "B24",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "D24",
+        "s",
+        "gal"
+      ],
+      [
+        "E24",
+        "n",
+        1
+      ],
+      [
+        "G24",
+        "n",
+        1
+      ],
+      [
+        "H24",
+        "f",
+        "=IF(AND(ISNUMBER(C24),ISNUMBER(G24)),ROUND(ROUND(C24,2)*G24,2),\"\")"
+      ],
+      [
+        "I24",
+        "s",
+        "Material"
+      ],
+      [
+        "A25",
+        "s",
+        "Acoustic Underlayment"
+      ],
+      [
+        "B25",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C25",
+        "n",
+        301.97
+      ],
+      [
+        "D25",
+        "s",
+        "sf"
+      ],
+      [
+        "E25",
+        "n",
+        1
+      ],
+      [
+        "G25",
+        "n",
+        1
+      ],
+      [
+        "H25",
+        "f",
+        "=IF(AND(ISNUMBER(C25),ISNUMBER(G25)),ROUND(ROUND(C25,2)*G25,2),\"\")"
+      ],
+      [
+        "I25",
+        "s",
+        "Material"
+      ],
+      [
+        "A26",
+        "s",
+        "Substrate prep / skim"
+      ],
+      [
+        "B26",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C26",
+        "n",
+        301.97
+      ],
+      [
+        "D26",
+        "s",
+        "sf"
+      ],
+      [
+        "E26",
+        "n",
+        1
+      ],
+      [
+        "G26",
+        "n",
+        1
+      ],
+      [
+        "H26",
+        "f",
+        "=IF(AND(ISNUMBER(C26),ISNUMBER(G26)),ROUND(ROUND(C26,2)*G26,2),\"\")"
+      ],
+      [
+        "I26",
+        "s",
+        "Material"
+      ],
+      [
+        "A27",
+        "s",
+        "Base adhesive  [needs qty]"
+      ],
+      [
+        "B27",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "D27",
+        "s",
+        "tube"
+      ],
+      [
+        "E27",
+        "n",
+        1
+      ],
+      [
+        "G27",
+        "n",
+        1
+      ],
+      [
+        "H27",
+        "f",
+        "=IF(AND(ISNUMBER(C27),ISNUMBER(G27)),ROUND(ROUND(C27,2)*G27,2),\"\")"
+      ],
+      [
+        "I27",
+        "s",
+        "Material"
+      ],
+      [
+        "A28",
+        "s",
+        "Labor"
+      ],
+      [
+        "H28",
+        "f",
+        "=IF(AND(ISNUMBER(C28),ISNUMBER(G28)),ROUND(ROUND(C28,2)*G28,2),\"\")"
+      ],
+      [
+        "A29",
+        "s",
+        "Carpet Tile — install labor"
+      ],
+      [
+        "B29",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "C29",
+        "n",
+        303.49
+      ],
+      [
+        "D29",
+        "s",
+        "sf"
+      ],
+      [
+        "F29",
+        "n",
+        1
+      ],
+      [
+        "G29",
+        "n",
+        1
+      ],
+      [
+        "H29",
+        "f",
+        "=IF(AND(ISNUMBER(C29),ISNUMBER(G29)),ROUND(ROUND(C29,2)*G29,2),\"\")"
+      ],
+      [
+        "I29",
+        "s",
+        "Labor"
+      ],
+      [
+        "A30",
+        "s",
+        "LVT — install labor"
+      ],
+      [
+        "B30",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C30",
+        "n",
+        301.97
+      ],
+      [
+        "D30",
+        "s",
+        "sf"
+      ],
+      [
+        "F30",
+        "n",
+        1
+      ],
+      [
+        "G30",
+        "n",
+        1
+      ],
+      [
+        "H30",
+        "f",
+        "=IF(AND(ISNUMBER(C30),ISNUMBER(G30)),ROUND(ROUND(C30,2)*G30,2),\"\")"
+      ],
+      [
+        "I30",
+        "s",
+        "Labor"
+      ],
+      [
+        "E32",
+        "s",
+        "Labor cost"
+      ],
+      [
+        "H32",
+        "f",
+        "=SUMIF(I14:I30,\"Labor\",H14:H30)"
+      ],
+      [
+        "E33",
+        "s",
+        "Material cost"
+      ],
+      [
+        "H33",
+        "f",
+        "=SUMIF(I14:I30,\"Material\",H14:H30)"
+      ],
+      [
+        "E34",
+        "s",
+        "Materials handling"
+      ],
+      [
+        "G34",
+        "n",
+        0.02
+      ],
+      [
+        "H34",
+        "f",
+        "=ROUND(H33*G34,2)"
+      ],
+      [
+        "E35",
+        "s",
+        "Direct cost"
+      ],
+      [
+        "H35",
+        "f",
+        "=H32+H33+H34"
+      ],
+      [
+        "E36",
+        "s",
+        "Labor bid (margin)"
+      ],
+      [
+        "G36",
+        "n",
+        0.3
+      ],
+      [
+        "H36",
+        "f",
+        "=IF(G36<1,ROUND(H32/(1-G36),2),0)"
+      ],
+      [
+        "E37",
+        "s",
+        "Material bid (margin)"
+      ],
+      [
+        "G37",
+        "n",
+        0.3
+      ],
+      [
+        "H37",
+        "f",
+        "=IF(G37<1,ROUND((H33+H34)/(1-G37),2),0)"
+      ],
+      [
+        "E38",
+        "s",
+        "Travel"
+      ],
+      [
+        "H38",
+        "n",
+        0
+      ],
+      [
+        "E39",
+        "s",
+        "Sales tax (on materials)"
+      ],
+      [
+        "G39",
+        "n",
+        0.06
+      ],
+      [
+        "H39",
+        "f",
+        "=ROUND(H37*G39,2)"
+      ],
+      [
+        "E40",
+        "s",
+        "Overhead (on direct cost)"
+      ],
+      [
+        "G40",
+        "n",
+        0
+      ],
+      [
+        "H40",
+        "f",
+        "=ROUND(H35*G40,2)"
+      ],
+      [
+        "E41",
+        "s",
+        "Contingency (on direct cost)"
+      ],
+      [
+        "G41",
+        "n",
+        0
+      ],
+      [
+        "H41",
+        "f",
+        "=ROUND(H35*G41,2)"
+      ],
+      [
+        "E42",
+        "s",
+        "Bond"
+      ],
+      [
+        "G42",
+        "n",
+        0
+      ],
+      [
+        "H42",
+        "f",
+        "=ROUND(SUM(H36:H41)*G42,2)"
+      ],
+      [
+        "E43",
+        "s",
+        "Subtotal"
+      ],
+      [
+        "H43",
+        "f",
+        "=SUM(H36:H42)"
+      ],
+      [
+        "E44",
+        "s",
+        "Round up to"
+      ],
+      [
+        "G44",
+        "n",
+        0
+      ],
+      [
+        "E45",
+        "s",
+        "BID TOTAL"
+      ],
+      [
+        "H45",
+        "f",
+        "=IF(G44>0,CEILING(H43,G44),H43)"
+      ],
+      [
+        "A47",
+        "s",
+        "Yellow cells are inputs. Extended, totals and the bid total are formulas — edit a rate and the sheet recalculates."
+      ],
+      [
+        "A49",
+        "s",
+        "PLACEHOLDER PRICES — verify before bidding"
+      ]
+    ],
+    "By Floor": [
+      [
+        "A1",
+        "s",
+        "Line item"
+      ],
+      [
+        "B1",
+        "s",
+        "Unit"
+      ],
+      [
+        "C1",
+        "s",
+        "Unassigned"
+      ],
+      [
+        "D1",
+        "s",
+        "Floors ∑"
+      ],
+      [
+        "E1",
+        "s",
+        "Job"
+      ],
+      [
+        "A2",
+        "s",
+        "'Job' is the whole-job quantity. A container line rounds up per floor, so 'Floors ∑' can run above 'Job' — buy the Job number."
+      ],
+      [
+        "A3",
+        "s",
+        "Acoustic Underlayment"
+      ],
+      [
+        "B3",
+        "s",
+        "sf"
+      ],
+      [
+        "C3",
+        "n",
+        301.97
+      ],
+      [
+        "D3",
+        "n",
+        301.97
+      ],
+      [
+        "E3",
+        "n",
+        301.97
+      ],
+      [
+        "A4",
+        "s",
+        "Carpet Tile — install labor"
+      ],
+      [
+        "B4",
+        "s",
+        "sf"
+      ],
+      [
+        "C4",
+        "n",
+        303.49
+      ],
+      [
+        "D4",
+        "n",
+        303.49
+      ],
+      [
+        "E4",
+        "n",
+        303.49
+      ],
+      [
+        "A5",
+        "s",
+        "Luxury Vinyl Plank — field"
+      ],
+      [
+        "B5",
+        "s",
+        "sf"
+      ],
+      [
+        "C5",
+        "n",
+        301.97
+      ],
+      [
+        "D5",
+        "n",
+        301.97
+      ],
+      [
+        "E5",
+        "n",
+        301.97
+      ],
+      [
+        "A6",
+        "s",
+        "LVT — install labor"
+      ],
+      [
+        "B6",
+        "s",
+        "sf"
+      ],
+      [
+        "C6",
+        "n",
+        301.97
+      ],
+      [
+        "D6",
+        "n",
+        301.97
+      ],
+      [
+        "E6",
+        "n",
+        301.97
+      ],
+      [
+        "A7",
+        "s",
+        "Modular Carpet Tile — field"
+      ],
+      [
+        "B7",
+        "s",
+        "sf"
+      ],
+      [
+        "C7",
+        "n",
+        303.49
+      ],
+      [
+        "D7",
+        "n",
+        303.49
+      ],
+      [
+        "E7",
+        "n",
+        303.49
+      ],
+      [
+        "A8",
+        "s",
+        "Substrate prep / skim"
+      ],
+      [
+        "B8",
+        "s",
+        "sf"
+      ],
+      [
+        "C8",
+        "n",
+        605.46
+      ],
+      [
+        "D8",
+        "n",
+        605.46
+      ],
+      [
+        "E8",
+        "n",
+        605.46
+      ]
+    ],
+    "By Room": [
+      [
+        "A1",
+        "s",
+        "Floor"
+      ],
+      [
+        "B1",
+        "s",
+        "Room"
+      ],
+      [
+        "C1",
+        "s",
+        "Condition"
+      ],
+      [
+        "D1",
+        "s",
+        "Area (sq ft)"
+      ],
+      [
+        "E1",
+        "s",
+        "Unit"
+      ],
+      [
+        "F1",
+        "s",
+        "Linear (lf)"
+      ],
+      [
+        "G1",
+        "s",
+        "Wall (sq ft)"
+      ],
+      [
+        "H1",
+        "s",
+        "Count"
+      ],
+      [
+        "A2",
+        "s",
+        "Unassigned"
+      ],
+      [
+        "B2",
+        "s",
+        "Unassigned"
+      ],
+      [
+        "C2",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "D2",
+        "n",
+        303.49
+      ],
+      [
+        "E2",
+        "s",
+        "sq ft"
+      ],
+      [
+        "A3",
+        "s",
+        "Unassigned"
+      ],
+      [
+        "B3",
+        "s",
+        "Unassigned"
+      ],
+      [
+        "C3",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "D3",
+        "n",
+        301.97
+      ],
+      [
+        "E3",
+        "s",
+        "sq ft"
+      ]
+    ],
+    "Warnings": [
+      [
+        "A1",
+        "s",
+        "Warning"
+      ],
+      [
+        "B1",
+        "s",
+        "Item"
+      ],
+      [
+        "C1",
+        "s",
+        "Condition"
+      ],
+      [
+        "D1",
+        "s",
+        "Unit"
+      ],
+      [
+        "A2",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B2",
+        "s",
+        "Carpet Tile — install labor"
+      ],
+      [
+        "C2",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "D2",
+        "s",
+        "sf"
+      ],
+      [
+        "A3",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B3",
+        "s",
+        "Modular Carpet Tile — field"
+      ],
+      [
+        "C3",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "D3",
+        "s",
+        "sf"
+      ],
+      [
+        "A4",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B4",
+        "s",
+        "Releasable Pressure Adhesive"
+      ],
+      [
+        "C4",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "D4",
+        "s",
+        "gal"
+      ],
+      [
+        "A5",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B5",
+        "s",
+        "Substrate prep / skim"
+      ],
+      [
+        "C5",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "D5",
+        "s",
+        "sf"
+      ],
+      [
+        "A6",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B6",
+        "s",
+        "Vinyl Cove Base 4in"
+      ],
+      [
+        "C6",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "D6",
+        "s",
+        "lf"
+      ],
+      [
+        "A7",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B7",
+        "s",
+        "Base adhesive"
+      ],
+      [
+        "C7",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "D7",
+        "s",
+        "tube"
+      ],
+      [
+        "A8",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B8",
+        "s",
+        "LVT — install labor"
+      ],
+      [
+        "C8",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "D8",
+        "s",
+        "sf"
+      ],
+      [
+        "A9",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B9",
+        "s",
+        "Luxury Vinyl Plank — field"
+      ],
+      [
+        "C9",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "D9",
+        "s",
+        "sf"
+      ],
+      [
+        "A10",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B10",
+        "s",
+        "Pressure-Sensitive Adhesive"
+      ],
+      [
+        "C10",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "D10",
+        "s",
+        "gal"
+      ],
+      [
+        "A11",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B11",
+        "s",
+        "Acoustic Underlayment"
+      ],
+      [
+        "C11",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "D11",
+        "s",
+        "sf"
+      ],
+      [
+        "A12",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B12",
+        "s",
+        "Substrate prep / skim"
+      ],
+      [
+        "C12",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "D12",
+        "s",
+        "sf"
+      ],
+      [
+        "A13",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B13",
+        "s",
+        "Vinyl Cove Base 4in"
+      ],
+      [
+        "C13",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "D13",
+        "s",
+        "lf"
+      ],
+      [
+        "A14",
+        "s",
+        "PLACEHOLDER PRICE"
+      ],
+      [
+        "B14",
+        "s",
+        "Base adhesive"
+      ],
+      [
+        "C14",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "D14",
+        "s",
+        "tube"
+      ]
+    ]
+  },
+  "condition-report.xlsx": {
+    "Buy list": [
+      [
+        "A1",
+        "s",
+        "Materials across every condition. Actual qty is demand before waste; Waste qty = Order − Actual (waste share plus the single container round-up). Aggregated from base quantities and divided by coverage ONCE — not by summing each condition's rounded-up containers."
+      ],
+      [
+        "A2",
+        "s",
+        "Item"
+      ],
+      [
+        "B2",
+        "s",
+        "Actual qty"
+      ],
+      [
+        "C2",
+        "s",
+        "Order qty"
+      ],
+      [
+        "D2",
+        "s",
+        "Waste qty"
+      ],
+      [
+        "E2",
+        "s",
+        "Unit"
+      ],
+      [
+        "F2",
+        "s",
+        "Containers"
+      ],
+      [
+        "G2",
+        "s",
+        "Pack"
+      ],
+      [
+        "H2",
+        "s",
+        "Coverage"
+      ],
+      [
+        "I2",
+        "s",
+        "Conditions"
+      ],
+      [
+        "J2",
+        "s",
+        "Needs qty"
+      ],
+      [
+        "A3",
+        "s",
+        "Acoustic Underlayment"
+      ],
+      [
+        "B3",
+        "n",
+        301.97
+      ],
+      [
+        "C3",
+        "n",
+        301.97
+      ],
+      [
+        "D3",
+        "n",
+        0
+      ],
+      [
+        "E3",
+        "s",
+        "sf"
+      ],
+      [
+        "I3",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "A4",
+        "s",
+        "Base adhesive"
+      ],
+      [
+        "B4",
+        "n",
+        0
+      ],
+      [
+        "C4",
+        "n",
+        0
+      ],
+      [
+        "D4",
+        "n",
+        0
+      ],
+      [
+        "E4",
+        "s",
+        "tube"
+      ],
+      [
+        "I4",
+        "s",
+        "CPT-1, LVT-1"
+      ],
+      [
+        "J4",
+        "s",
+        "yes"
+      ],
+      [
+        "A5",
+        "s",
+        "Luxury Vinyl Plank — field"
+      ],
+      [
+        "B5",
+        "n",
+        301.97
+      ],
+      [
+        "C5",
+        "n",
+        301.97
+      ],
+      [
+        "D5",
+        "n",
+        0
+      ],
+      [
+        "E5",
+        "s",
+        "sf"
+      ],
+      [
+        "I5",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "A6",
+        "s",
+        "Modular Carpet Tile — field"
+      ],
+      [
+        "B6",
+        "n",
+        303.49
+      ],
+      [
+        "C6",
+        "n",
+        303.49
+      ],
+      [
+        "D6",
+        "n",
+        0
+      ],
+      [
+        "E6",
+        "s",
+        "sf"
+      ],
+      [
+        "I6",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "A7",
+        "s",
+        "Pressure-Sensitive Adhesive"
+      ],
+      [
+        "B7",
+        "n",
+        0
+      ],
+      [
+        "C7",
+        "n",
+        0
+      ],
+      [
+        "D7",
+        "n",
+        0
+      ],
+      [
+        "E7",
+        "s",
+        "gal"
+      ],
+      [
+        "I7",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "J7",
+        "s",
+        "yes"
+      ],
+      [
+        "A8",
+        "s",
+        "Releasable Pressure Adhesive"
+      ],
+      [
+        "B8",
+        "n",
+        0
+      ],
+      [
+        "C8",
+        "n",
+        0
+      ],
+      [
+        "D8",
+        "n",
+        0
+      ],
+      [
+        "E8",
+        "s",
+        "gal"
+      ],
+      [
+        "I8",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "J8",
+        "s",
+        "yes"
+      ],
+      [
+        "A9",
+        "s",
+        "Substrate prep / skim"
+      ],
+      [
+        "B9",
+        "n",
+        605.46
+      ],
+      [
+        "C9",
+        "n",
+        605.46
+      ],
+      [
+        "D9",
+        "n",
+        0
+      ],
+      [
+        "E9",
+        "s",
+        "sf"
+      ],
+      [
+        "I9",
+        "s",
+        "CPT-1, LVT-1"
+      ],
+      [
+        "A10",
+        "s",
+        "Vinyl Cove Base 4in"
+      ],
+      [
+        "B10",
+        "n",
+        0
+      ],
+      [
+        "C10",
+        "n",
+        0
+      ],
+      [
+        "D10",
+        "n",
+        0
+      ],
+      [
+        "E10",
+        "s",
+        "lf"
+      ],
+      [
+        "I10",
+        "s",
+        "CPT-1, LVT-1"
+      ],
+      [
+        "J10",
+        "s",
+        "yes"
+      ]
+    ],
+    "By floor": [
+      [
+        "A1",
+        "s",
+        "Per-floor quantities. A container line rounds up on every floor, so 'Floors ∑' can run above 'Job' — 'Job' is the number to buy."
+      ],
+      [
+        "A2",
+        "s",
+        "Condition"
+      ],
+      [
+        "B2",
+        "s",
+        "Item"
+      ],
+      [
+        "C2",
+        "s",
+        "Kind"
+      ],
+      [
+        "D2",
+        "s",
+        "Unit"
+      ],
+      [
+        "E2",
+        "s",
+        "Unassigned"
+      ],
+      [
+        "F2",
+        "s",
+        "Floors ∑"
+      ],
+      [
+        "G2",
+        "s",
+        "Job"
+      ],
+      [
+        "A3",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "B3",
+        "s",
+        "Modular Carpet Tile — field"
+      ],
+      [
+        "C3",
+        "s",
+        "Material"
+      ],
+      [
+        "D3",
+        "s",
+        "sf"
+      ],
+      [
+        "E3",
+        "n",
+        303.49
+      ],
+      [
+        "F3",
+        "n",
+        303.49
+      ],
+      [
+        "G3",
+        "n",
+        303.49
+      ],
+      [
+        "A4",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "B4",
+        "s",
+        "Vinyl Cove Base 4in"
+      ],
+      [
+        "C4",
+        "s",
+        "Material"
+      ],
+      [
+        "D4",
+        "s",
+        "lf"
+      ],
+      [
+        "F4",
+        "n",
+        0
+      ],
+      [
+        "A5",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "B5",
+        "s",
+        "Substrate prep / skim"
+      ],
+      [
+        "C5",
+        "s",
+        "Material"
+      ],
+      [
+        "D5",
+        "s",
+        "sf"
+      ],
+      [
+        "E5",
+        "n",
+        303.49
+      ],
+      [
+        "F5",
+        "n",
+        303.49
+      ],
+      [
+        "G5",
+        "n",
+        303.49
+      ],
+      [
+        "A6",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "B6",
+        "s",
+        "Releasable Pressure Adhesive"
+      ],
+      [
+        "C6",
+        "s",
+        "Material"
+      ],
+      [
+        "D6",
+        "s",
+        "gal"
+      ],
+      [
+        "F6",
+        "n",
+        0
+      ],
+      [
+        "A7",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "B7",
+        "s",
+        "Base adhesive"
+      ],
+      [
+        "C7",
+        "s",
+        "Material"
+      ],
+      [
+        "D7",
+        "s",
+        "tube"
+      ],
+      [
+        "F7",
+        "n",
+        0
+      ],
+      [
+        "A8",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "B8",
+        "s",
+        "Carpet Tile — install labor"
+      ],
+      [
+        "C8",
+        "s",
+        "Labor"
+      ],
+      [
+        "D8",
+        "s",
+        "sf"
+      ],
+      [
+        "E8",
+        "n",
+        303.49
+      ],
+      [
+        "F8",
+        "n",
+        303.49
+      ],
+      [
+        "G8",
+        "n",
+        303.49
+      ],
+      [
+        "A9",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "B9",
+        "s",
+        "Luxury Vinyl Plank — field"
+      ],
+      [
+        "C9",
+        "s",
+        "Material"
+      ],
+      [
+        "D9",
+        "s",
+        "sf"
+      ],
+      [
+        "E9",
+        "n",
+        301.97
+      ],
+      [
+        "F9",
+        "n",
+        301.97
+      ],
+      [
+        "G9",
+        "n",
+        301.97
+      ],
+      [
+        "A10",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "B10",
+        "s",
+        "Vinyl Cove Base 4in"
+      ],
+      [
+        "C10",
+        "s",
+        "Material"
+      ],
+      [
+        "D10",
+        "s",
+        "lf"
+      ],
+      [
+        "F10",
+        "n",
+        0
+      ],
+      [
+        "A11",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "B11",
+        "s",
+        "Acoustic Underlayment"
+      ],
+      [
+        "C11",
+        "s",
+        "Material"
+      ],
+      [
+        "D11",
+        "s",
+        "sf"
+      ],
+      [
+        "E11",
+        "n",
+        301.97
+      ],
+      [
+        "F11",
+        "n",
+        301.97
+      ],
+      [
+        "G11",
+        "n",
+        301.97
+      ],
+      [
+        "A12",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "B12",
+        "s",
+        "Substrate prep / skim"
+      ],
+      [
+        "C12",
+        "s",
+        "Material"
+      ],
+      [
+        "D12",
+        "s",
+        "sf"
+      ],
+      [
+        "E12",
+        "n",
+        301.97
+      ],
+      [
+        "F12",
+        "n",
+        301.97
+      ],
+      [
+        "G12",
+        "n",
+        301.97
+      ],
+      [
+        "A13",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "B13",
+        "s",
+        "Pressure-Sensitive Adhesive"
+      ],
+      [
+        "C13",
+        "s",
+        "Material"
+      ],
+      [
+        "D13",
+        "s",
+        "gal"
+      ],
+      [
+        "F13",
+        "n",
+        0
+      ],
+      [
+        "A14",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "B14",
+        "s",
+        "Base adhesive"
+      ],
+      [
+        "C14",
+        "s",
+        "Material"
+      ],
+      [
+        "D14",
+        "s",
+        "tube"
+      ],
+      [
+        "F14",
+        "n",
+        0
+      ],
+      [
+        "A15",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "B15",
+        "s",
+        "LVT — install labor"
+      ],
+      [
+        "C15",
+        "s",
+        "Labor"
+      ],
+      [
+        "D15",
+        "s",
+        "sf"
+      ],
+      [
+        "E15",
+        "n",
+        301.97
+      ],
+      [
+        "F15",
+        "n",
+        301.97
+      ],
+      [
+        "G15",
+        "n",
+        301.97
+      ]
+    ],
+    "Conditions": [
+      [
+        "A1",
+        "s",
+        "One row per condition — what was measured and how many lines it exploded into."
+      ],
+      [
+        "A2",
+        "s",
+        "Condition"
+      ],
+      [
+        "B2",
+        "s",
+        "Variant"
+      ],
+      [
+        "C2",
+        "s",
+        "Type"
+      ],
+      [
+        "D2",
+        "s",
+        "Labor class"
+      ],
+      [
+        "E2",
+        "s",
+        "Substrate"
+      ],
+      [
+        "F2",
+        "s",
+        "Status"
+      ],
+      [
+        "G2",
+        "s",
+        "Area SF"
+      ],
+      [
+        "H2",
+        "s",
+        "Perimeter LF"
+      ],
+      [
+        "I2",
+        "s",
+        "Wall SF"
+      ],
+      [
+        "J2",
+        "s",
+        "Count"
+      ],
+      [
+        "K2",
+        "s",
+        "Material lines"
+      ],
+      [
+        "L2",
+        "s",
+        "Labor lines"
+      ],
+      [
+        "M2",
+        "s",
+        "Floors"
+      ],
+      [
+        "N2",
+        "s",
+        "Rooms"
+      ],
+      [
+        "O2",
+        "s",
+        "Excluded"
+      ],
+      [
+        "P2",
+        "s",
+        "Measure source"
+      ],
+      [
+        "A3",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "C3",
+        "s",
+        "carpet_tile"
+      ],
+      [
+        "F3",
+        "s",
+        "present"
+      ],
+      [
+        "G3",
+        "n",
+        303.49
+      ],
+      [
+        "K3",
+        "n",
+        5
+      ],
+      [
+        "L3",
+        "n",
+        1
+      ],
+      [
+        "M3",
+        "s",
+        "Unassigned"
+      ],
+      [
+        "N3",
+        "n",
+        0
+      ],
+      [
+        "P3",
+        "s",
+        "canvas"
+      ],
+      [
+        "A4",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C4",
+        "s",
+        "lvt"
+      ],
+      [
+        "F4",
+        "s",
+        "present"
+      ],
+      [
+        "G4",
+        "n",
+        301.97
+      ],
+      [
+        "K4",
+        "n",
+        6
+      ],
+      [
+        "L4",
+        "n",
+        1
+      ],
+      [
+        "M4",
+        "s",
+        "Unassigned"
+      ],
+      [
+        "N4",
+        "n",
+        0
+      ],
+      [
+        "P4",
+        "s",
+        "canvas"
+      ]
+    ],
+    "Labor": [
+      [
+        "A1",
+        "s",
+        "Labor only, per condition — the lines your rate sheet covers. Every labor line carries a number: an Assumed line derives it from the condition's measure (sf = area, sy = area/9, lf = perimeter, ls = 1) — challenge it, don't trust it."
+      ],
+      [
+        "A2",
+        "s",
+        "Condition"
+      ],
+      [
+        "B2",
+        "s",
+        "Variant"
+      ],
+      [
+        "C2",
+        "s",
+        "Type"
+      ],
+      [
+        "D2",
+        "s",
+        "Labor line"
+      ],
+      [
+        "E2",
+        "s",
+        "Qty"
+      ],
+      [
+        "F2",
+        "s",
+        "Unit"
+      ],
+      [
+        "G2",
+        "s",
+        "Base qty"
+      ],
+      [
+        "H2",
+        "s",
+        "Waste %"
+      ],
+      [
+        "I2",
+        "s",
+        "Waste qty"
+      ],
+      [
+        "J2",
+        "s",
+        "Assumed"
+      ],
+      [
+        "A3",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "C3",
+        "s",
+        "carpet_tile"
+      ],
+      [
+        "D3",
+        "s",
+        "Carpet Tile — install labor"
+      ],
+      [
+        "E3",
+        "n",
+        303.49
+      ],
+      [
+        "F3",
+        "s",
+        "sf"
+      ],
+      [
+        "G3",
+        "n",
+        303.49
+      ],
+      [
+        "H3",
+        "n",
+        0
+      ],
+      [
+        "I3",
+        "n",
+        0
+      ],
+      [
+        "A4",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C4",
+        "s",
+        "lvt"
+      ],
+      [
+        "D4",
+        "s",
+        "LVT — install labor"
+      ],
+      [
+        "E4",
+        "n",
+        301.97
+      ],
+      [
+        "F4",
+        "s",
+        "sf"
+      ],
+      [
+        "G4",
+        "n",
+        301.97
+      ],
+      [
+        "H4",
+        "n",
+        0
+      ],
+      [
+        "I4",
+        "n",
+        0
+      ]
+    ],
+    "Lines": [
+      [
+        "A1",
+        "s",
+        "Synthetic PDF frame 0 — every condition's primary material, supporting materials and labor. Quantities only. Base qty is the actual measured demand; Waste qty is the waste share of it (basis units); Order qty includes waste and coverage."
+      ],
+      [
+        "A2",
+        "s",
+        "Condition"
+      ],
+      [
+        "B2",
+        "s",
+        "Variant"
+      ],
+      [
+        "C2",
+        "s",
+        "Type"
+      ],
+      [
+        "D2",
+        "s",
+        "Kind"
+      ],
+      [
+        "E2",
+        "s",
+        "Role"
+      ],
+      [
+        "F2",
+        "s",
+        "Item"
+      ],
+      [
+        "G2",
+        "s",
+        "Base qty"
+      ],
+      [
+        "H2",
+        "s",
+        "Basis"
+      ],
+      [
+        "I2",
+        "s",
+        "Waste %"
+      ],
+      [
+        "J2",
+        "s",
+        "Waste qty"
+      ],
+      [
+        "K2",
+        "s",
+        "Coverage"
+      ],
+      [
+        "L2",
+        "s",
+        "Order qty"
+      ],
+      [
+        "M2",
+        "s",
+        "Unit"
+      ],
+      [
+        "N2",
+        "s",
+        "Containers"
+      ],
+      [
+        "O2",
+        "s",
+        "Pack"
+      ],
+      [
+        "P2",
+        "s",
+        "Needs qty"
+      ],
+      [
+        "Q2",
+        "s",
+        "OFCI"
+      ],
+      [
+        "R2",
+        "s",
+        "Sundry"
+      ],
+      [
+        "S2",
+        "s",
+        "Product key"
+      ],
+      [
+        "T2",
+        "s",
+        "Recipe"
+      ],
+      [
+        "A3",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "C3",
+        "s",
+        "carpet_tile"
+      ],
+      [
+        "D3",
+        "s",
+        "Material"
+      ],
+      [
+        "E3",
+        "s",
+        "finish"
+      ],
+      [
+        "F3",
+        "s",
+        "Modular Carpet Tile — field"
+      ],
+      [
+        "G3",
+        "n",
+        303.49
+      ],
+      [
+        "H3",
+        "s",
+        "area_sf"
+      ],
+      [
+        "I3",
+        "n",
+        0
+      ],
+      [
+        "J3",
+        "n",
+        0
+      ],
+      [
+        "L3",
+        "n",
+        303.49
+      ],
+      [
+        "M3",
+        "s",
+        "sf"
+      ],
+      [
+        "T3",
+        "s",
+        "_manual"
+      ],
+      [
+        "A4",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "C4",
+        "s",
+        "carpet_tile"
+      ],
+      [
+        "D4",
+        "s",
+        "Material"
+      ],
+      [
+        "E4",
+        "s",
+        "base"
+      ],
+      [
+        "F4",
+        "s",
+        "Vinyl Cove Base 4in"
+      ],
+      [
+        "H4",
+        "s",
+        "perimeter_lf"
+      ],
+      [
+        "I4",
+        "n",
+        0
+      ],
+      [
+        "M4",
+        "s",
+        "lf"
+      ],
+      [
+        "P4",
+        "s",
+        "yes"
+      ],
+      [
+        "T4",
+        "s",
+        "_manual"
+      ],
+      [
+        "A5",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "C5",
+        "s",
+        "carpet_tile"
+      ],
+      [
+        "D5",
+        "s",
+        "Material"
+      ],
+      [
+        "E5",
+        "s",
+        "prep"
+      ],
+      [
+        "F5",
+        "s",
+        "Substrate prep / skim"
+      ],
+      [
+        "G5",
+        "n",
+        303.49
+      ],
+      [
+        "H5",
+        "s",
+        "area_sf"
+      ],
+      [
+        "I5",
+        "n",
+        0
+      ],
+      [
+        "J5",
+        "n",
+        0
+      ],
+      [
+        "L5",
+        "n",
+        303.49
+      ],
+      [
+        "M5",
+        "s",
+        "sf"
+      ],
+      [
+        "T5",
+        "s",
+        "_manual"
+      ],
+      [
+        "A6",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "C6",
+        "s",
+        "carpet_tile"
+      ],
+      [
+        "D6",
+        "s",
+        "Material"
+      ],
+      [
+        "E6",
+        "s",
+        "adhesive"
+      ],
+      [
+        "F6",
+        "s",
+        "Releasable Pressure Adhesive"
+      ],
+      [
+        "G6",
+        "n",
+        303.49
+      ],
+      [
+        "H6",
+        "s",
+        "area_sf"
+      ],
+      [
+        "I6",
+        "n",
+        0
+      ],
+      [
+        "J6",
+        "n",
+        0
+      ],
+      [
+        "M6",
+        "s",
+        "gal"
+      ],
+      [
+        "P6",
+        "s",
+        "yes"
+      ],
+      [
+        "T6",
+        "s",
+        "_manual"
+      ],
+      [
+        "A7",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "C7",
+        "s",
+        "carpet_tile"
+      ],
+      [
+        "D7",
+        "s",
+        "Material"
+      ],
+      [
+        "E7",
+        "s",
+        "sundry"
+      ],
+      [
+        "F7",
+        "s",
+        "Base adhesive"
+      ],
+      [
+        "H7",
+        "s",
+        "perimeter_lf"
+      ],
+      [
+        "I7",
+        "n",
+        0
+      ],
+      [
+        "M7",
+        "s",
+        "tube"
+      ],
+      [
+        "P7",
+        "s",
+        "yes"
+      ],
+      [
+        "R7",
+        "s",
+        "yes"
+      ],
+      [
+        "T7",
+        "s",
+        "_manual"
+      ],
+      [
+        "A8",
+        "s",
+        "CPT-1"
+      ],
+      [
+        "C8",
+        "s",
+        "carpet_tile"
+      ],
+      [
+        "D8",
+        "s",
+        "Labor"
+      ],
+      [
+        "E8",
+        "s",
+        "labor"
+      ],
+      [
+        "F8",
+        "s",
+        "Carpet Tile — install labor"
+      ],
+      [
+        "G8",
+        "n",
+        303.49
+      ],
+      [
+        "H8",
+        "s",
+        "area_sf"
+      ],
+      [
+        "I8",
+        "n",
+        0
+      ],
+      [
+        "J8",
+        "n",
+        0
+      ],
+      [
+        "L8",
+        "n",
+        303.49
+      ],
+      [
+        "M8",
+        "s",
+        "sf"
+      ],
+      [
+        "T8",
+        "s",
+        "_manual"
+      ],
+      [
+        "A9",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C9",
+        "s",
+        "lvt"
+      ],
+      [
+        "D9",
+        "s",
+        "Material"
+      ],
+      [
+        "E9",
+        "s",
+        "finish"
+      ],
+      [
+        "F9",
+        "s",
+        "Luxury Vinyl Plank — field"
+      ],
+      [
+        "G9",
+        "n",
+        301.97
+      ],
+      [
+        "H9",
+        "s",
+        "area_sf"
+      ],
+      [
+        "I9",
+        "n",
+        0
+      ],
+      [
+        "J9",
+        "n",
+        0
+      ],
+      [
+        "L9",
+        "n",
+        301.97
+      ],
+      [
+        "M9",
+        "s",
+        "sf"
+      ],
+      [
+        "T9",
+        "s",
+        "_manual"
+      ],
+      [
+        "A10",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C10",
+        "s",
+        "lvt"
+      ],
+      [
+        "D10",
+        "s",
+        "Material"
+      ],
+      [
+        "E10",
+        "s",
+        "base"
+      ],
+      [
+        "F10",
+        "s",
+        "Vinyl Cove Base 4in"
+      ],
+      [
+        "H10",
+        "s",
+        "perimeter_lf"
+      ],
+      [
+        "I10",
+        "n",
+        0
+      ],
+      [
+        "M10",
+        "s",
+        "lf"
+      ],
+      [
+        "P10",
+        "s",
+        "yes"
+      ],
+      [
+        "T10",
+        "s",
+        "_manual"
+      ],
+      [
+        "A11",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C11",
+        "s",
+        "lvt"
+      ],
+      [
+        "D11",
+        "s",
+        "Material"
+      ],
+      [
+        "E11",
+        "s",
+        "prep"
+      ],
+      [
+        "F11",
+        "s",
+        "Acoustic Underlayment"
+      ],
+      [
+        "G11",
+        "n",
+        301.97
+      ],
+      [
+        "H11",
+        "s",
+        "area_sf"
+      ],
+      [
+        "I11",
+        "n",
+        0
+      ],
+      [
+        "J11",
+        "n",
+        0
+      ],
+      [
+        "L11",
+        "n",
+        301.97
+      ],
+      [
+        "M11",
+        "s",
+        "sf"
+      ],
+      [
+        "T11",
+        "s",
+        "_manual"
+      ],
+      [
+        "A12",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C12",
+        "s",
+        "lvt"
+      ],
+      [
+        "D12",
+        "s",
+        "Material"
+      ],
+      [
+        "E12",
+        "s",
+        "prep"
+      ],
+      [
+        "F12",
+        "s",
+        "Substrate prep / skim"
+      ],
+      [
+        "G12",
+        "n",
+        301.97
+      ],
+      [
+        "H12",
+        "s",
+        "area_sf"
+      ],
+      [
+        "I12",
+        "n",
+        0
+      ],
+      [
+        "J12",
+        "n",
+        0
+      ],
+      [
+        "L12",
+        "n",
+        301.97
+      ],
+      [
+        "M12",
+        "s",
+        "sf"
+      ],
+      [
+        "T12",
+        "s",
+        "_manual"
+      ],
+      [
+        "A13",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C13",
+        "s",
+        "lvt"
+      ],
+      [
+        "D13",
+        "s",
+        "Material"
+      ],
+      [
+        "E13",
+        "s",
+        "adhesive"
+      ],
+      [
+        "F13",
+        "s",
+        "Pressure-Sensitive Adhesive"
+      ],
+      [
+        "G13",
+        "n",
+        301.97
+      ],
+      [
+        "H13",
+        "s",
+        "area_sf"
+      ],
+      [
+        "I13",
+        "n",
+        0
+      ],
+      [
+        "J13",
+        "n",
+        0
+      ],
+      [
+        "M13",
+        "s",
+        "gal"
+      ],
+      [
+        "P13",
+        "s",
+        "yes"
+      ],
+      [
+        "T13",
+        "s",
+        "_manual"
+      ],
+      [
+        "A14",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C14",
+        "s",
+        "lvt"
+      ],
+      [
+        "D14",
+        "s",
+        "Material"
+      ],
+      [
+        "E14",
+        "s",
+        "sundry"
+      ],
+      [
+        "F14",
+        "s",
+        "Base adhesive"
+      ],
+      [
+        "H14",
+        "s",
+        "perimeter_lf"
+      ],
+      [
+        "I14",
+        "n",
+        0
+      ],
+      [
+        "M14",
+        "s",
+        "tube"
+      ],
+      [
+        "P14",
+        "s",
+        "yes"
+      ],
+      [
+        "R14",
+        "s",
+        "yes"
+      ],
+      [
+        "T14",
+        "s",
+        "_manual"
+      ],
+      [
+        "A15",
+        "s",
+        "LVT-1"
+      ],
+      [
+        "C15",
+        "s",
+        "lvt"
+      ],
+      [
+        "D15",
+        "s",
+        "Labor"
+      ],
+      [
+        "E15",
+        "s",
+        "labor"
+      ],
+      [
+        "F15",
+        "s",
+        "LVT — install labor"
+      ],
+      [
+        "G15",
+        "n",
+        301.97
+      ],
+      [
+        "H15",
+        "s",
+        "area_sf"
+      ],
+      [
+        "I15",
+        "n",
+        0
+      ],
+      [
+        "J15",
+        "n",
+        0
+      ],
+      [
+        "L15",
+        "n",
+        301.97
+      ],
+      [
+        "M15",
+        "s",
+        "sf"
+      ],
+      [
+        "T15",
+        "s",
+        "_manual"
+      ]
+    ]
+  },
+  "marked-set.pdf": {
+    "drawings": [
+      8,
+      16
+    ],
+    "images": [
+      0,
+      0
+    ],
+    "layers": [],
+    "optional_content": null,
+    "pages": 2,
+    "sizes": [
+      [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      [
+        0.0,
+        0.0,
+        465.0625,
+        271.90625
+      ]
+    ],
+    "text": [
+      "OpenTakeoff\nSynthetic PDF frame 0\nMARKED TAKEOFF SET\n1 marked sheet · generated October 13, 2026 · prepared by PDF Parity Manager\nCPT-1\n303.5 SF\ncarpet_tile · Square / tile · 1 shape\nLVT-1\n302 SF\nlvt · Plank / wood · 1 shape\nBY SHEET\nframe.pdf · p.1\n2 items\nCPT-1\n303.5 SF\nLVT-1\n302 SF\n",
+      "ROOM 101 FINISH LVT-1\nBASE DOOR SCALE A2.01\nCPT-1 · 303.5 SF\n"
+    ]
+  },
+  "project.otk": {
+    "opentakeoff.project.json": {
+      "app": "opentakeoff-premium",
+      "plan_files": [
+        {
+          "kind": "plan",
+          "name": "frame.pdf"
+        }
+      ],
+      "plans": [
+        "frame.pdf"
+      ],
+      "project": {
+        "name": "Synthetic PDF frame 0"
+      },
+      "project_name": "Synthetic PDF frame 0",
+      "schema": "opentakeoff.project_archive.v1",
+      "takeoff": {
+        "conditions": [
+          {
+            "buildup": [
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Carpet Tile — install labor",
+                "key": "bld0-000000",
+                "role": "labor",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Modular Carpet Tile — field",
+                "key": "bld0-000001",
+                "role": "finish",
+                "seam_factor": null,
+                "spec": "24x24 · loop · quarter-turn",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Releasable Pressure Adhesive",
+                "key": "bld0-000002",
+                "role": "adhesive",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "gal",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Substrate prep / skim",
+                "key": "bld0-000003",
+                "role": "prep",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "perimeter_lf",
+                "coverage": null,
+                "item": "Vinyl Cove Base 4in",
+                "key": "bld0-000004",
+                "role": "base",
+                "seam_factor": null,
+                "spec": "coved · 4in",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "lf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "perimeter_lf",
+                "coverage": null,
+                "item": "Base adhesive",
+                "key": "bld0-000005",
+                "role": "sundry",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": true,
+                "surface_labor": "",
+                "unit": "tube",
+                "waste_pct": 0.0
+              }
+            ],
+            "color": "#3f5c7a",
+            "fill": "#3f5c7a",
+            "finish_tag": "CPT-1",
+            "flooring_type": "carpet_tile",
+            "hatch": "grid",
+            "id": "cnd-000000",
+            "material_groups": [
+              {
+                "id": "smg0-000000",
+                "item_ids": [
+                  "bld0-000000"
+                ],
+                "name": "Labor",
+                "select": "all",
+                "selected": "bld0-000000",
+                "spec_kind": null
+              },
+              {
+                "id": "smg0-000001",
+                "item_ids": [
+                  "bld0-000001"
+                ],
+                "name": "Floor Covering",
+                "select": "all",
+                "selected": "bld0-000001",
+                "spec_kind": null
+              },
+              {
+                "id": "smg0-000002",
+                "item_ids": [
+                  "bld0-000002"
+                ],
+                "name": "Adhesive",
+                "select": "one",
+                "selected": "bld0-000002",
+                "spec_kind": null
+              },
+              {
+                "id": "smg0-000003",
+                "item_ids": [
+                  "bld0-000003"
+                ],
+                "name": "Prep",
+                "select": "all",
+                "selected": "bld0-000003",
+                "spec_kind": null
+              },
+              {
+                "id": "smg0-000004",
+                "item_ids": [
+                  "bld0-000004"
+                ],
+                "name": "Base",
+                "select": "one",
+                "selected": "bld0-000004",
+                "spec_kind": null
+              },
+              {
+                "id": "smg0-000005",
+                "item_ids": [
+                  "bld0-000005"
+                ],
+                "name": "Sundries",
+                "select": "all",
+                "selected": "bld0-000005",
+                "spec_kind": null
+              }
+            ],
+            "multiplier": 1,
+            "substrate": ""
+          },
+          {
+            "buildup": [
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "LVT — install labor",
+                "key": "bld1-000000",
+                "role": "labor",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Luxury Vinyl Plank — field",
+                "key": "bld1-000001",
+                "role": "finish",
+                "seam_factor": null,
+                "spec": "7x48 · plank · dryback",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Pressure-Sensitive Adhesive",
+                "key": "bld1-000002",
+                "role": "adhesive",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "gal",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Acoustic Underlayment",
+                "key": "bld1-000003",
+                "role": "prep",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Substrate prep / skim",
+                "key": "bld1-000004",
+                "role": "prep",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "perimeter_lf",
+                "coverage": null,
+                "item": "Vinyl Cove Base 4in",
+                "key": "bld1-000005",
+                "role": "base",
+                "seam_factor": null,
+                "spec": "straight · 4in",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "lf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "perimeter_lf",
+                "coverage": null,
+                "item": "Base adhesive",
+                "key": "bld1-000006",
+                "role": "sundry",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": true,
+                "surface_labor": "",
+                "unit": "tube",
+                "waste_pct": 0.0
+              }
+            ],
+            "color": "#c96442",
+            "fill": "#c96442",
+            "finish_tag": "LVT-1",
+            "flooring_type": "lvt",
+            "hatch": "plank",
+            "id": "cnd-000001",
+            "material_groups": [
+              {
+                "id": "smg1-000000",
+                "item_ids": [
+                  "bld1-000000"
+                ],
+                "name": "Labor",
+                "select": "all",
+                "selected": "bld1-000000",
+                "spec_kind": null
+              },
+              {
+                "id": "smg1-000001",
+                "item_ids": [
+                  "bld1-000001"
+                ],
+                "name": "Floor Covering",
+                "select": "all",
+                "selected": "bld1-000001",
+                "spec_kind": null
+              },
+              {
+                "id": "smg1-000002",
+                "item_ids": [
+                  "bld1-000002"
+                ],
+                "name": "Adhesive",
+                "select": "one",
+                "selected": "bld1-000002",
+                "spec_kind": null
+              },
+              {
+                "id": "smg1-000003",
+                "item_ids": [
+                  "bld1-000003",
+                  "bld1-000004"
+                ],
+                "name": "Prep",
+                "select": "all",
+                "selected": "bld1-000003",
+                "spec_kind": null
+              },
+              {
+                "id": "smg1-000004",
+                "item_ids": [
+                  "bld1-000005"
+                ],
+                "name": "Base",
+                "select": "one",
+                "selected": "bld1-000005",
+                "spec_kind": null
+              },
+              {
+                "id": "smg1-000005",
+                "item_ids": [
+                  "bld1-000006"
+                ],
+                "name": "Sundries",
+                "select": "all",
+                "selected": "bld1-000006",
+                "spec_kind": null
+              }
+            ],
+            "multiplier": 1,
+            "substrate": ""
+          },
+          {
+            "buildup": [
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Sheet Vinyl — install labor",
+                "key": "bld2-000000",
+                "role": "labor",
+                "seam_factor": null,
+                "spec": "heat-weld seams",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Sheet Vinyl — field",
+                "key": "bld2-000001",
+                "role": "finish",
+                "seam_factor": null,
+                "spec": "6ft roll · homogeneous",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Epoxy Adhesive",
+                "key": "bld2-000002",
+                "role": "adhesive",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "gal",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Weld Rod",
+                "key": "bld2-000003",
+                "role": "sundry",
+                "seam_factor": null,
+                "spec": "color-match",
+                "src": "recipe",
+                "sundry": true,
+                "surface_labor": "",
+                "unit": "lf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "perimeter_lf",
+                "coverage": null,
+                "item": "Flash-cove former + cap",
+                "key": "bld2-000004",
+                "role": "base",
+                "seam_factor": null,
+                "spec": "integral flash cove · 6in",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "lf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Substrate prep / skim",
+                "key": "bld2-000005",
+                "role": "prep",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              }
+            ],
+            "color": "#5f8f6a",
+            "fill": "#5f8f6a",
+            "finish_tag": "SV-1",
+            "flooring_type": "sheet_vinyl",
+            "hatch": "solid",
+            "id": "cnd-000002",
+            "material_groups": [
+              {
+                "id": "smg2-000000",
+                "item_ids": [
+                  "bld2-000000"
+                ],
+                "name": "Labor",
+                "select": "all",
+                "selected": "bld2-000000",
+                "spec_kind": null
+              },
+              {
+                "id": "smg2-000001",
+                "item_ids": [
+                  "bld2-000001"
+                ],
+                "name": "Floor Covering",
+                "select": "all",
+                "selected": "bld2-000001",
+                "spec_kind": null
+              },
+              {
+                "id": "smg2-000002",
+                "item_ids": [
+                  "bld2-000002"
+                ],
+                "name": "Adhesive",
+                "select": "one",
+                "selected": "bld2-000002",
+                "spec_kind": null
+              },
+              {
+                "id": "smg2-000003",
+                "item_ids": [
+                  "bld2-000005"
+                ],
+                "name": "Prep",
+                "select": "all",
+                "selected": "bld2-000005",
+                "spec_kind": null
+              },
+              {
+                "id": "smg2-000004",
+                "item_ids": [
+                  "bld2-000004"
+                ],
+                "name": "Base",
+                "select": "one",
+                "selected": "bld2-000004",
+                "spec_kind": null
+              },
+              {
+                "id": "smg2-000005",
+                "item_ids": [
+                  "bld2-000003"
+                ],
+                "name": "Sundries",
+                "select": "all",
+                "selected": "bld2-000003",
+                "spec_kind": null
+              }
+            ],
+            "multiplier": 1,
+            "substrate": ""
+          },
+          {
+            "buildup": [
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Ceramic Tile — install labor",
+                "key": "bld3-000000",
+                "role": "labor",
+                "seam_factor": null,
+                "spec": "thin-set · floor",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Porcelain Floor Tile — field",
+                "key": "bld3-000001",
+                "role": "finish",
+                "seam_factor": null,
+                "spec": "12x24 · matte · rectified",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Modified Thin-Set Mortar",
+                "key": "bld3-000002",
+                "role": "mortar",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "bag",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Sanded Grout",
+                "key": "bld3-000003",
+                "role": "grout",
+                "seam_factor": null,
+                "spec": "charcoal · 3/16in joint",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "bag",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "area_sf",
+                "coverage": null,
+                "item": "Crack-Isolation Membrane",
+                "key": "bld3-000004",
+                "role": "prep",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "sf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "perimeter_lf",
+                "coverage": null,
+                "item": "Tile Cove Base 6in",
+                "key": "bld3-000005",
+                "role": "base",
+                "seam_factor": null,
+                "spec": "bullnose · 6in",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "lf",
+                "waste_pct": 0.0
+              }
+            ],
+            "color": "#b08d57",
+            "fill": "#b08d57",
+            "finish_tag": "CT-1",
+            "flooring_type": "ceramic",
+            "hatch": "hexagon",
+            "id": "cnd-000003",
+            "material_groups": [
+              {
+                "id": "smg3-000000",
+                "item_ids": [
+                  "bld3-000000"
+                ],
+                "name": "Labor",
+                "select": "all",
+                "selected": "bld3-000000",
+                "spec_kind": null
+              },
+              {
+                "id": "smg3-000001",
+                "item_ids": [
+                  "bld3-000001"
+                ],
+                "name": "Floor Covering",
+                "select": "all",
+                "selected": "bld3-000001",
+                "spec_kind": null
+              },
+              {
+                "id": "smg3-000002",
+                "item_ids": [
+                  "bld3-000002"
+                ],
+                "name": "Setting Bed",
+                "select": "one",
+                "selected": "bld3-000002",
+                "spec_kind": null
+              },
+              {
+                "id": "smg3-000003",
+                "item_ids": [
+                  "bld3-000003"
+                ],
+                "name": "Grout",
+                "select": "one",
+                "selected": "bld3-000003",
+                "spec_kind": null
+              },
+              {
+                "id": "smg3-000004",
+                "item_ids": [
+                  "bld3-000004"
+                ],
+                "name": "Prep",
+                "select": "all",
+                "selected": "bld3-000004",
+                "spec_kind": null
+              },
+              {
+                "id": "smg3-000005",
+                "item_ids": [
+                  "bld3-000005"
+                ],
+                "name": "Base",
+                "select": "one",
+                "selected": "bld3-000005",
+                "spec_kind": null
+              }
+            ],
+            "multiplier": 1,
+            "substrate": ""
+          },
+          {
+            "buildup": [
+              {
+                "basis": "perimeter_lf",
+                "coverage": null,
+                "item": "Resilient Base — install labor",
+                "key": "bld4-000000",
+                "role": "labor",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "lf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "perimeter_lf",
+                "coverage": null,
+                "item": "Rubber Cove Base 4in",
+                "key": "bld4-000001",
+                "role": "finish",
+                "seam_factor": null,
+                "spec": "coved · 4in · charcoal",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "lf",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "perimeter_lf",
+                "coverage": null,
+                "item": "Base adhesive",
+                "key": "bld4-000002",
+                "role": "adhesive",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "tube",
+                "waste_pct": 0.0
+              }
+            ],
+            "color": "#5b4636",
+            "fill": "#5b4636",
+            "finish_tag": "RB-1",
+            "flooring_type": "base",
+            "hatch": "solid",
+            "id": "cnd-000004",
+            "material_groups": [
+              {
+                "id": "smg4-000000",
+                "item_ids": [
+                  "bld4-000000"
+                ],
+                "name": "Labor",
+                "select": "all",
+                "selected": "bld4-000000",
+                "spec_kind": null
+              },
+              {
+                "id": "smg4-000001",
+                "item_ids": [
+                  "bld4-000001"
+                ],
+                "name": "Floor Covering",
+                "select": "all",
+                "selected": "bld4-000001",
+                "spec_kind": null
+              },
+              {
+                "id": "smg4-000002",
+                "item_ids": [
+                  "bld4-000002"
+                ],
+                "name": "Adhesive",
+                "select": "one",
+                "selected": "bld4-000002",
+                "spec_kind": null
+              }
+            ],
+            "multiplier": 1,
+            "substrate": ""
+          },
+          {
+            "buildup": [
+              {
+                "basis": "count",
+                "coverage": null,
+                "item": "Transition Strip — install labor",
+                "key": "bld5-000000",
+                "role": "labor",
+                "seam_factor": null,
+                "spec": "",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "ea",
+                "waste_pct": 0.0
+              },
+              {
+                "basis": "count",
+                "coverage": null,
+                "item": "Aluminum Transition Strip",
+                "key": "bld5-000001",
+                "role": "finish",
+                "seam_factor": null,
+                "spec": "carpet-to-tile · satin",
+                "src": "recipe",
+                "sundry": false,
+                "surface_labor": "",
+                "unit": "ea",
+                "waste_pct": 0.0
+              }
+            ],
+            "color": "#7a3ea3",
+            "fill": "#7a3ea3",
+            "finish_tag": "TR-1",
+            "flooring_type": "transition",
+            "hatch": "solid",
+            "id": "cnd-000005",
+            "material_groups": [
+              {
+                "id": "smg5-000000",
+                "item_ids": [
+                  "bld5-000000"
+                ],
+                "name": "Labor",
+                "select": "all",
+                "selected": "bld5-000000",
+                "spec_kind": null
+              },
+              {
+                "id": "smg5-000001",
+                "item_ids": [
+                  "bld5-000001"
+                ],
+                "name": "Floor Covering",
+                "select": "all",
+                "selected": "bld5-000001",
+                "spec_kind": null
+              }
+            ],
+            "multiplier": 1,
+            "substrate": ""
+          }
+        ],
+        "markups": [],
+        "schema": "spline.takeoff_canvas.v1",
+        "shapes": [
+          {
+            "computed": {
+              "area_sf": 303.49,
+              "perimeter_lf": 69.83
+            },
+            "condition_id": "cnd-000000",
+            "id": "room-0",
+            "measure_role": "floor_area",
+            "sheet_id": "frame.pdf",
+            "verts_norm": [
+              [
+                0.1,
+                0.2
+              ],
+              [
+                0.5,
+                0.2
+              ],
+              [
+                0.5,
+                0.8
+              ],
+              [
+                0.1,
+                0.8
+              ]
+            ]
+          },
+          {
+            "computed": {
+              "area_sf": 301.97,
+              "perimeter_lf": 69.65
+            },
+            "condition_id": "cnd-000001",
+            "id": "room-1",
+            "measure_role": "floor_area",
+            "sheet_id": "frame.pdf",
+            "verts_norm": [
+              [
+                0.502,
+                0.2
+              ],
+              [
+                0.9,
+                0.2
+              ],
+              [
+                0.9,
+                0.8
+              ],
+              [
+                0.502,
+                0.8
+              ]
+            ]
+          }
+        ],
+        "sheets": [
+          {
+            "sheet_id": "frame.pdf",
+            "units_per_px": 0.05
+          }
+        ],
+        "units": "imperial"
+      }
+    },
+    "plans/frame.pdf": "344fe255eeab24c4956ff17a0db4a681cc2f25cdea85c558186e704d444e2f5c"
+  },
+  "proposal.pdf": {
+    "drawings": [
+      27,
+      113,
+      2
+    ],
+    "images": [
+      0,
+      0,
+      0
+    ],
+    "layers": [],
+    "optional_content": null,
+    "pages": 3,
+    "sizes": [
+      [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ],
+      [
+        0.0,
+        0.0,
+        612.0,
+        792.0
+      ]
+    ],
+    "text": [
+      "BID SUBMITTAL FORM\nIssued Oct 13, 2026\nProposal expires Nov 12, 2026\nINTERNAL DRAFT — not for the client. Placeholder pricing — CPT-1: Carpet Tile — install labor; CPT-1:\nModular Carpet Tile — field; CPT-1: Releasable Pressure Adhesive; CPT-1: Substrate prep / skim; CPT-1:\nVinyl Cove Base 4in; CPT-1: Base adhesive; LVT-1: LVT — install labor; LVT-1: Luxury Vinyl Plank — field;\nLVT-1: Pressure-Sensitive Adhesive; LVT-1: Acoustic Underlayment; LVT-1: Substrate prep / skim; LVT-1:\nVinyl Cove Base 4in; LVT-1: Base adhesive. Open items: Placeholder prices. The review notes are listed at\nthe end, under Internal review notes.\nSynthetic PDF frame 0\nBID REQUESTOR\n—\nSUBCONTRACTOR\nPROJECT INFORMATION\nProject\nSynthetic PDF frame 0\nTRADES BIDDING / SCOPE OF WORK\nDivision 9 flooring — carpet tile, lvt. Quantities per the plans; see the Materials & Quantities schedule in the bid\nbreakdown.\nCPT-1 carpet tile\nLVT-1 lvt\nBID PRICES / COST BREAKDOWN\nLabor\n$864.95\nMaterials\n$2,204.49\nSales tax (6% of materials)\n$132.27\nBid Total\n$3,201.71\nINCLUSIONS\nCPT-1 carpet tile\nLVT-1 lvt\nINTERNAL\nDRAFT\n• \n• \n• \n• \n",
+      "Bid breakdown — Synthetic PDF frame 0\nMATERIALS & QUANTITIES\nCONDITION\nTYPE\nMEASURED QUANTITIES (BEFORE WASTE)\nCPT-1\nModular Carpet Tile — field\ncarpet tile\n303 SF\nLVT-1\nLuxury Vinyl Plank — field\nlvt\n302 SF\nLABOR\nITEM\nTAG\nQTY\nUNIT\nAMOUNT\nCarpet Tile — install labor\nCPT-1\n303\nsf\n$433.56\nLVT — install labor\nLVT-1\n302\nsf\n$431.39\nMATERIALS\nITEM\nTAG\nQTY\nUNIT\nAMOUNT\nModular Carpet Tile — field\nCPT-1\n303\nsf\n$442.23\nSubstrate prep / skim\nCPT-1\n303\nsf\n$442.23\nLuxury Vinyl Plank — field\nLVT-1\n302\nsf\n$440.01\nAcoustic Underlayment\nLVT-1\n302\nsf\n$440.01\nSubstrate prep / skim\nLVT-1\n302\nsf\n$440.01\nPROPOSAL TOTAL\nLabor\n$864.95\nMaterials\n$2,204.49\nSales tax (6% of materials)\n$132.27\nBid Total\n$3,201.71\n· Date\nAccepted by (Authorized Representative) · Date\nExpiration date of bid proposal: Nov 12, 2026\nOct 13, 2026\nINTERNAL\nDRAFT\n",
+      "INTERNAL REVIEW NOTES\nPlaceholder-priced lines: CPT-1: Carpet Tile — install labor; CPT-1: Modular Carpet Tile — field; CPT-1: Releasable\nPressure Adhesive; CPT-1: Substrate prep / skim; CPT-1: Vinyl Cove Base 4in; CPT-1: Base adhesive; LVT-1: LVT\n— install labor; LVT-1: Luxury Vinyl Plank — field; LVT-1: Pressure-Sensitive Adhesive; LVT-1: Acoustic\nUnderlayment; LVT-1: Substrate prep / skim; LVT-1: Vinyl Cove Base 4in; LVT-1: Base adhesive\nPricing source is the $1.00 stub — this document is NOT a real bid.\n4 items carry no measured quantity and are not in the total (Releasable Pressure Adhesive, Vinyl Cove Base 4in,\nBase adhesive, Pressure-Sensitive Adhesive).\nQuantities missing: 4 items carry no measured quantity and are not in the total (Releasable Pressure Adhesive, Vinyl\nCove Base 4in, Base adhesive, Pressure-Sensitive Adhesive).\nProposal header: 6 header fields would print blank: GC / bid requestor, GC email, Jobsite address, Architect, Owner,\nDate of plans.\nINTERNAL\nDRAFT\n• \n• \n• \n• \n• \n"
+    ]
+  },
+  "takeoff.dxf": {
+    "audit_errors": 0,
+    "entities": [
+      {
+        "attributes": {
+          "const_width": 0.0,
+          "flags": 1,
+          "layer": "OT-CPT-1",
+          "points": [
+            [
+              4.6506,
+              21.7525,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              23.2531,
+              21.7525,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              23.2531,
+              5.4381,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              4.6506,
+              5.4381,
+              0.0,
+              0.0,
+              0.0
+            ]
+          ]
+        },
+        "type": "LWPOLYLINE"
+      },
+      {
+        "attributes": {
+          "const_width": 0.0,
+          "flags": 1,
+          "layer": "OT-LVT-1",
+          "points": [
+            [
+              23.3461,
+              21.7525,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              41.8556,
+              21.7525,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              41.8556,
+              5.4381,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              23.3461,
+              5.4381,
+              0.0,
+              0.0,
+              0.0
+            ]
+          ]
+        },
+        "type": "LWPOLYLINE"
+      }
+    ],
+    "layers": [
+      "0",
+      "OT-CPT-1",
+      "OT-LVT-1",
+      "Defpoints"
+    ]
+  }
+}

@@ -1,0 +1,449 @@
+{
+ "test_a_count_takeoff_keeps_writing_after_its_turn_token_is_revoked_mid_call|POST|count-takeoff|1": {
+  "body": {
+   "conditions_created": [],
+   "counts": [
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-1",
+     "tags": 0
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-1A",
+     "tags": 0
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-2",
+     "tags": 0
+    }
+   ],
+   "marks_not_on_sheet": [
+    "P-1",
+    "P-1A",
+    "P-2"
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. count_takeoff placed 0 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so.",
+   "proposed_count": 0,
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#3",
+   "status": "none_proposed"
+  },
+  "status": 200
+ },
+ "test_a_tag_on_general_and_the_trade_package_counts_under_the_trades_condition|POST|count-takeoff|1": {
+  "body": {
+   "booked_to": [
+    "Plumbing"
+   ],
+   "conditions_created": [
+    "P-1A"
+   ],
+   "counts": [
+    {
+     "already_on_canvas": 0,
+     "condition_id": "c-plb",
+     "in_notes": 1,
+     "in_schedule": 0,
+     "mark": "P-1",
+     "proposed": 2,
+     "tags": 2
+    },
+    {
+     "already_on_canvas": 0,
+     "condition_id": "cnd-<id>",
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-1A",
+     "proposed": 1,
+     "tags": 1
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-2",
+     "tags": 0
+    }
+   ],
+   "marks_not_on_sheet": [
+    "P-2"
+   ],
+   "next": "count_takeoff placed 3 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so. Booked to the Plumbing trade: tell the person it is listed under Plumbing in the Conditions panel.",
+   "proposed_count": 3,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done"
+  },
+  "status": 200
+ },
+ "test_count_takeoff_whose_condition_could_not_be_created_lists_it_as_an_error|POST|count-takeoff|1": {
+  "body": {
+   "conditions_created": [],
+   "counts": [
+    {
+     "in_notes": 1,
+     "in_schedule": 0,
+     "mark": "P-1",
+     "tags": 2,
+     "why": "condition not added: invalid agent token (401)"
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-1A",
+     "tags": 1,
+     "why": "condition not added: invalid agent token (401)"
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-2",
+     "tags": 0
+    }
+   ],
+   "errors": [
+    {
+     "code": "P-1",
+     "step": "add_condition",
+     "why": "invalid agent token (401)"
+    },
+    {
+     "code": "P-1A",
+     "step": "add_condition",
+     "why": "invalid agent token (401)"
+    }
+   ],
+   "marks_not_on_sheet": [
+    "P-2"
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. 3 marker(s) were not proposed because the server refused a write, and 2 step(s) failed (refused / errors: server failures, not gaps in the drawings and not untagged rooms). Tell the person in one line which markers and why. count_takeoff placed 0 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so.",
+   "proposed_count": 0,
+   "refused": [
+    {
+     "count": 2,
+     "mark": "P-1",
+     "why": "condition P-1 could not be created (invalid agent token (401)); no marker placed"
+    },
+    {
+     "count": 1,
+     "mark": "P-1A",
+     "why": "condition P-1A could not be created (invalid agent token (401)); no marker placed"
+    }
+   ],
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "none_proposed"
+  },
+  "status": 200
+ },
+ "test_count_takeoff_with_every_write_refused_is_none_proposed_with_refused_not_needs_you|POST|count-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "P-1",
+    "P-1A"
+   ],
+   "counts": [
+    {
+     "already_on_canvas": 0,
+     "condition_id": "cnd-<id>",
+     "in_notes": 1,
+     "in_schedule": 0,
+     "mark": "P-1",
+     "proposed": 2,
+     "tags": 2
+    },
+    {
+     "already_on_canvas": 0,
+     "condition_id": "cnd-<id>",
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-1A",
+     "proposed": 1,
+     "tags": 1
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-2",
+     "tags": 0
+    }
+   ],
+   "marks_not_on_sheet": [
+    "P-2"
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. 3 marker(s) were not proposed because the server refused a write, and 0 step(s) failed (refused / errors: server failures, not gaps in the drawings and not untagged rooms). Tell the person in one line which markers and why. count_takeoff placed 0 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so.",
+   "proposed_count": 0,
+   "refused": [
+    {
+     "count": 3,
+     "step": "propose",
+     "why": "invalid agent token (401)"
+    }
+   ],
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "none_proposed"
+  },
+  "status": 200
+ },
+ "test_trade_takeoff_carries_each_sheets_refusals_and_its_canned_reply_steps_aside|POST|trade-takeoff|1": {
+  "body": {
+   "conditions_created": [],
+   "descriptions": {
+    "P-1": "WATER CLOSET",
+    "P-1A": "WATER CLOSET - ADA"
+   },
+   "errors": [
+    {
+     "code": "P-1",
+     "sheet_id": "plan.pdf#16",
+     "step": "add_condition",
+     "why": "invalid agent token (401)"
+    },
+    {
+     "code": "P-1A",
+     "sheet_id": "plan.pdf#16",
+     "step": "add_condition",
+     "why": "invalid agent token (401)"
+    }
+   ],
+   "marks": [
+    "P-1",
+    "P-1A"
+   ],
+   "marks_not_tagged": [],
+   "needs_you": [],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. 3 marker(s) were not proposed because the server refused a write, and 2 step(s) failed (refused / errors: server failures, not gaps in the drawings and not untagged rooms). Tell the person in one line which markers and why. trade_takeoff placed 0 count marker(s) as pencil awaiting Accept on 1 sheet(s). Report the totals per mark with the schedule's description, every schedule difference with the number it carries and why (schedule_checks), and every needs_you row / marks_not_tagged (a schedule row the plans never tag: say so; symbol_sweep only if it is drawn as an untagged symbol). Do not count these again by hand.",
+   "proposed_count": 0,
+   "refused": [
+    {
+     "count": 2,
+     "mark": "P-1",
+     "sheet_id": "plan.pdf#16",
+     "why": "condition P-1 could not be created (invalid agent token (401)); no marker placed"
+    },
+    {
+     "count": 1,
+     "mark": "P-1A",
+     "sheet_id": "plan.pdf#16",
+     "why": "condition P-1A could not be created (invalid agent token (401)); no marker placed"
+    }
+   ],
+   "schedules": [
+    {
+     "sheet": "plan.pdf#3",
+     "title": "PLUMBING FIXTURE SCHEDULE"
+    }
+   ],
+   "sheets": [
+    {
+     "counts": {
+      "P-1": 2,
+      "P-1A": 1
+     },
+     "proposed": 0,
+     "sheet_id": "plan.pdf#16"
+    }
+   ],
+   "status": "none_proposed",
+   "totals": {
+    "P-1": 2,
+    "P-1A": 1
+   },
+   "trade": "plumbing"
+  },
+  "status": 200
+ },
+ "test_trade_takeoff_carries_each_sheets_refusals_and_its_canned_reply_steps_aside|POST|trade-takeoff|2": {
+  "body": {
+   "conditions_created": [
+    "P-1",
+    "P-1A"
+   ],
+   "descriptions": {
+    "P-1": "WATER CLOSET",
+    "P-1A": "WATER CLOSET - ADA"
+   },
+   "marks": [
+    "P-1",
+    "P-1A"
+   ],
+   "marks_not_tagged": [],
+   "needs_you": [],
+   "next": "trade_takeoff placed 3 count marker(s) as pencil awaiting Accept on 1 sheet(s). Report the totals per mark with the schedule's description, every schedule difference with the number it carries and why (schedule_checks), and every needs_you row / marks_not_tagged (a schedule row the plans never tag: say so; symbol_sweep only if it is drawn as an untagged symbol). Do not count these again by hand.",
+   "proposed_count": 3,
+   "schedules": [
+    {
+     "sheet": "plan.pdf#3",
+     "title": "PLUMBING FIXTURE SCHEDULE"
+    }
+   ],
+   "sheets": [
+    {
+     "counts": {
+      "P-1": 2,
+      "P-1A": 1
+     },
+     "proposed": 3,
+     "sheet_id": "plan.pdf#16"
+    }
+   ],
+   "status": "done",
+   "totals": {
+    "P-1": 2,
+    "P-1A": 1
+   },
+   "trade": "plumbing"
+  },
+  "status": 200
+ },
+ "test_trade_takeoff_carries_each_sheets_refusals_and_its_canned_reply_steps_aside|POST|trade-takeoff|3": {
+  "body": {
+   "already_on_canvas": 3,
+   "conditions_created": [],
+   "descriptions": {
+    "P-1": "WATER CLOSET",
+    "P-1A": "WATER CLOSET - ADA"
+   },
+   "marks": [
+    "P-1",
+    "P-1A"
+   ],
+   "marks_not_tagged": [],
+   "needs_you": [],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. trade_takeoff placed 0 count marker(s) as pencil awaiting Accept on 1 sheet(s). Report the totals per mark with the schedule's description, every schedule difference with the number it carries and why (schedule_checks), and every needs_you row / marks_not_tagged (a schedule row the plans never tag: say so; symbol_sweep only if it is drawn as an untagged symbol). Do not count these again by hand.",
+   "proposed_count": 0,
+   "schedules": [
+    {
+     "sheet": "plan.pdf#3",
+     "title": "PLUMBING FIXTURE SCHEDULE"
+    }
+   ],
+   "sheets": [
+    {
+     "counts": {
+      "P-1": 2,
+      "P-1A": 1
+     },
+     "proposed": 0,
+     "sheet_id": "plan.pdf#16"
+    }
+   ],
+   "status": "none_proposed",
+   "totals": {
+    "P-1": 2,
+    "P-1A": 1
+   },
+   "trade": "plumbing"
+  },
+  "status": 200
+ },
+ "test_wall_finish_runs_refused_are_none_proposed_never_already_placed|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "GWB-01",
+    "P-01"
+   ],
+   "needs_you": [
+    {
+     "room": "102",
+     "why": "schedule WALL reads 'SEE INT. ELEVATIONS' (no finish code): measure it on the interior elevations (elevation_wall_area)"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. 2 wall run(s) were not proposed because the server refused a write, and 0 step(s) failed (refused / errors: server failures, not gaps in the drawings and not untagged rooms). Tell the person in one line which wall runs and why. wall_finish_takeoff placed 0 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 0,
+   "refused": [
+    {
+     "count": 2,
+     "step": "propose",
+     "why": "invalid agent token (401)"
+    }
+   ],
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "none_proposed",
+   "wall_sf_by_finish": {
+    "GWB-01": 400.0,
+    "P-01": 400.0
+   },
+   "wall_sf_gross_by_finish": {
+    "GWB-01": 400.0,
+    "P-01": 400.0
+   }
+  },
+  "status": 200
+ },
+ "test_wall_finish_runs_refused_are_none_proposed_never_already_placed|POST|wall-finish-takeoff|2": {
+  "body": {
+   "conditions_created": [],
+   "errors": [
+    {
+     "code": "GWB-01",
+     "step": "add_condition",
+     "why": "invalid agent token (401)"
+    },
+    {
+     "code": "P-01",
+     "step": "add_condition",
+     "why": "invalid agent token (401)"
+    }
+   ],
+   "needs_you": [
+    {
+     "room": "102",
+     "why": "schedule WALL reads 'SEE INT. ELEVATIONS' (no finish code): measure it on the interior elevations (elevation_wall_area)"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. 2 wall run(s) were not proposed because the server refused a write, and 2 step(s) failed (refused / errors: server failures, not gaps in the drawings and not untagged rooms). Tell the person in one line which wall runs and why. wall_finish_takeoff placed 0 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 0,
+   "refused": [
+    {
+     "code": "GWB-01",
+     "room": "101",
+     "why": "condition GWB-01 could not be created (invalid agent token (401)); no wall run placed"
+    },
+    {
+     "code": "P-01",
+     "room": "101",
+     "why": "condition P-01 could not be created (invalid agent token (401)); no wall run placed"
+    }
+   ],
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "none_proposed",
+   "wall_sf_by_finish": {},
+   "wall_sf_gross_by_finish": {}
+  },
+  "status": 200
+ }
+}

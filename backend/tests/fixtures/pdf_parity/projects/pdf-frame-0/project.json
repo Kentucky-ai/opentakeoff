@@ -1,0 +1,14 @@
+{
+  "id": "pdf-frame-0",
+  "name": "Synthetic PDF frame 0",
+  "modules": {},
+  "source_files": [
+    {
+      "name": "frame.pdf",
+      "kind": "plan",
+      "bytes": 1248,
+      "sha256": "344fe255eeab24c4956ff17a0db4a681cc2f25cdea85c558186e704d444e2f5c"
+    }
+  ],
+  "updated_at": "2026-10-13T01:20:58.616230+00:00"
+}

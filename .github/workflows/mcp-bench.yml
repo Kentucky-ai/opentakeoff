@@ -1,0 +1,78 @@
+name: MCP workflow bench
+
+# The opentakeoff-mcp server against a real local app (OTP_LOCAL=1): unit tests, the stdio end-to-end test, and the
+# known-answer workflow bench (evals/mcp-workflow-bench). Runs ONLY on a ready (non-draft) pull request that touches
+# the MCP server or the agent tools. Never on push, never on a draft (CI budget, AGENTS.md).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/mcp-bench.yml'
+      - 'mcp/**'
+      - 'evals/mcp-workflow-bench/**'
+      - 'backend/agent_tools.py'
+      - 'backend/mcp_api.py'
+      - 'backend/scale_warn.py'
+      - 'backend/agent_runtime/**'
+      - 'backend/agent_core/**'
+      - 'backend/kentucky_ai.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-bench-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4.4.0
+      - uses: actions/setup-python@v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt -r backend/requirements-dev.txt pytest
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            mcp/package-lock.json
+      - name: Install node deps (the backend's JS engines import frontend/ and mcp/ packages)
+        run: |
+          (cd frontend && npm ci)
+          (cd mcp && npm ci)
+      - name: Backend MCP API and catalog snapshot
+        working-directory: backend
+        run: python -m pytest -q tests/test_mcp_api.py tests/test_mcp_catalog_snapshot.py tests/test_scale_warn.py
+      - name: MCP unit tests
+        working-directory: mcp
+        run: npm test
+      - name: stdio end-to-end against a local app
+        working-directory: mcp
+        env:
+          OTP_PYTHON: python
+        run: npm run test:e2e
+      - name: Workflow bench (known-answer plan sets, staged and flat)
+        env:
+          OTP_PYTHON: python
+        run: |
+          node --test evals/mcp-workflow-bench/score.test.mjs
+          node evals/mcp-workflow-bench/run.mjs --out "$RUNNER_TEMP/mcp-bench"
+      - name: The published package stages
+        working-directory: mcp
+        run: npm run build
+      - if: always()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: mcp-bench
+          path: ${{ runner.temp }}/mcp-bench
+          if-no-files-found: ignore
+          retention-days: 14

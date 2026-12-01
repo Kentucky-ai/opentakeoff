@@ -1,0 +1,41 @@
+.sheet-detail-dialog{width:min(1280px,94vw);max-width:94vw;height:90vh;max-height:90vh;padding:var(--sp-4);border:var(--rule-soft);border-radius:var(--r-1);background:var(--paper-cream);color:var(--ink);box-shadow:var(--shadow-2)}
+.sheet-detail-dialog[open]{display:flex;flex-direction:column;gap:var(--sp-3)}
+.sheet-detail-dialog::backdrop{background:var(--scrim)}
+.sheet-detail-dialog header,.sheet-detail-toolbar{display:flex;align-items:center;gap:var(--sp-3);flex-shrink:0}
+.sheet-detail-dialog header>div{flex:1;min-width:0}.sheet-detail-dialog h2{font-size:var(--fs-xl);margin:var(--sp-1) 0;overflow-wrap:anywhere}.sheet-detail-dialog small,.sheet-detail-toolbar>span{color:var(--ink-muted);font-size:var(--fs-s)}
+.sheet-detail-dialog button,.sheet-preview-controls button{min-height:var(--ctl-l);padding:var(--sp-2) var(--sp-3);border:var(--rule-soft);border-radius:var(--r-1);background:var(--paper-bright);color:var(--ink);cursor:pointer}.sheet-detail-toolbar>span{flex:1}.sheet-detail-dialog button:focus-visible,.sheet-preview-controls button:focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
+.sheet-detail-paper{min-height:0;flex:1;overflow:auto;background:var(--stage);display:flex;align-items:flex-start;justify-content:center;padding:var(--sp-2)}.sheet-detail-paper canvas{max-width:100%;max-height:100%;object-fit:contain;background:#fff}.sheet-detail-paper.actual-pixels{display:block}.sheet-detail-paper.actual-pixels canvas{max-width:none;max-height:none}
+.sheet-preview-controls{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-2);padding:var(--sp-2) var(--sp-4);border-bottom:var(--rule-soft)}.sheet-preview-controls label{font-size:var(--fs-s);color:var(--ink-muted)}.sheet-preview-controls button[aria-pressed=true]{background:var(--tint-select);color:var(--cobalt);border-color:var(--cobalt)}
+.sheet-preview-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:var(--sp-4)}.sheet-preview-grid[data-size=large]{grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr))}.sheet-preview-grid>[data-sheetkey]{max-width:640px;border-radius:var(--r-1);overflow:hidden}.sheet-preview-grid [data-preview-well]{height:220px!important;padding:var(--sp-3);padding-top:var(--sp-8)}.sheet-preview-grid[data-size=large] [data-preview-well]{height:340px!important}.sheet-preview-grid [data-preview-caption]{flex-wrap:wrap;align-items:center!important;min-height:var(--ctl-l)}
+@media(pointer:coarse){.sheet-detail-dialog button,.sheet-preview-controls button{min-height:44px}}
+
+.sheet-preview-controls input{min-height:var(--ctl-l);min-width:220px;padding:0 var(--sp-3);border:1px solid var(--ink-faint);border-radius:var(--r-1);background:var(--paper-shadow,transparent);color:var(--ink);font:inherit}.sheet-preview-controls input::placeholder{color:var(--ink-muted)}.sheet-preview-controls input:focus-visible{outline:2px solid var(--cobalt);outline-offset:1px}
+
+/* SheetGallery selection bar: pinned above the grid where sheets are picked, with a live count.
+   Open all selected is the primary action; Group (max 4) opens 2–4 sheets side by side. */
+.sheet-selection-bar{display:flex;align-items:center;flex-wrap:wrap;gap:var(--sp-2) var(--sp-3);padding:var(--sp-2) var(--sp-4);border-bottom:1px solid var(--ink-faint);background:var(--paper-bright);flex-shrink:0}
+.sheet-selection-bar.has-selection{background:color-mix(in srgb,var(--cobalt) 9%,var(--paper-bright));border-bottom-color:color-mix(in srgb,var(--cobalt) 45%,transparent)}
+.sheet-selection-bar button{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 var(--sp-3);border:1px solid var(--ink-faint);border-radius:var(--r-1);background:var(--paper-bright);color:var(--ink);font:600 12.5px/1 var(--f-body);cursor:pointer;white-space:nowrap}
+.sheet-selection-bar button:not(:disabled):hover{border-color:var(--ink)}
+.sheet-selection-bar button:focus-visible{outline:2px solid var(--cobalt);outline-offset:2px}
+.sheet-selection-bar button:disabled{opacity:.42;cursor:default}
+.sheet-selection-bar .ssb-box{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border:1.5px solid currentColor;border-radius:3px;font-size:11px;line-height:1}
+.sheet-selection-bar .ssb-count{font:700 13px/1 var(--f-body);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sheet-selection-bar.has-selection .ssb-count{color:var(--cobalt)}
+.sheet-selection-bar .ssb-hint{flex:1 1 0;min-width:0;font-size:12px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet-selection-bar .ssb-primary{border-color:transparent;background:var(--ot-btn-primary-bg,var(--accent-fill));color:var(--accent-fill-ink,#fff)}
+.sheet-selection-bar .ssb-primary:not(:disabled):hover{border-color:transparent;filter:brightness(1.08)}
+.sheet-selection-bar .ssb-group{border-color:var(--cobalt);color:var(--cobalt)}
+.sheet-selection-bar .ssb-group:not(:disabled):hover{border-color:var(--cobalt);background:color-mix(in srgb,var(--cobalt) 12%,var(--paper-bright))}
+.sheet-selection-bar .ssb-quiet{color:var(--ink-muted)}
+.sheet-selection-bar .ssb-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:color-mix(in srgb,currentColor 18%,transparent);font:700 11px/1 var(--f-mono)}
+@media(pointer:coarse){.sheet-selection-bar button{min-height:44px}}
+/* the gallery's Tree view (components/SheetTree.jsx): PDFs as folders of their pages, drag a page to move it */
+.sg-tree{max-width:760px;font-size:var(--fs-s)}.sg-tree [role=treeitem]{display:flex;align-items:center;gap:var(--sp-2);min-height:34px;padding:var(--sp-1) var(--sp-3);border-bottom:var(--rule-soft);cursor:pointer;color:var(--ink)}
+.sg-tree [role=treeitem]:hover,.sg-tree [role=treeitem]:focus-visible{background:var(--tint-select);outline:none}.sg-tree [aria-current=page]{box-shadow:inset 3px 0 0 var(--cobalt)}
+.sg-tree-sheet.is-child{padding-left:calc(var(--sp-3) + 22px)}.sg-tree-sheet.is-drag-over{box-shadow:inset 0 2px 0 var(--cobalt)}
+.sg-tree-chev{display:inline-flex;transition:transform .12s}.sg-tree-chev[data-open]{transform:rotate(90deg)}
+.sg-tree-name{flex:1;min-width:0;display:flex;gap:var(--sp-2);align-items:baseline;overflow:hidden;white-space:nowrap}.sg-tree-name small,.sg-tree-folder small{color:var(--ink-muted);overflow:hidden;text-overflow:ellipsis}
+.sg-tree-number{font-family:var(--f-mono)}.sg-tree em{font-style:normal;font-family:var(--f-mono);font-size:10.5px;color:var(--ink-muted)}.sg-tree-level{font-style:normal;font-size:10px;border:var(--rule-soft);padding:0 4px;color:var(--ink-muted)}
+.sg-tree-grip{cursor:grab;color:var(--ink-muted);letter-spacing:-2px}.sg-tree-act{border:0;background:transparent;color:var(--ink-muted);cursor:pointer;min-height:0!important;padding:2px 6px!important}.sg-tree-empty{color:var(--ink-muted)}
+.sg-tree-msg{font-size:var(--fs-s);color:var(--ink-muted)}.sg-tree-msg.is-bad{color:var(--c-danger)}

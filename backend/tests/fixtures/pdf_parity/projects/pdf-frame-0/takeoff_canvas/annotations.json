@@ -1,0 +1,867 @@
+{
+  "conditions": [
+    {
+      "buildup": [
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Carpet Tile — install labor",
+          "key": "bld0-000000",
+          "role": "labor",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Modular Carpet Tile — field",
+          "key": "bld0-000001",
+          "role": "finish",
+          "seam_factor": null,
+          "spec": "24x24 · loop · quarter-turn",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Releasable Pressure Adhesive",
+          "key": "bld0-000002",
+          "role": "adhesive",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "gal",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Substrate prep / skim",
+          "key": "bld0-000003",
+          "role": "prep",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "perimeter_lf",
+          "coverage": null,
+          "item": "Vinyl Cove Base 4in",
+          "key": "bld0-000004",
+          "role": "base",
+          "seam_factor": null,
+          "spec": "coved · 4in",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "lf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "perimeter_lf",
+          "coverage": null,
+          "item": "Base adhesive",
+          "key": "bld0-000005",
+          "role": "sundry",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": true,
+          "surface_labor": "",
+          "unit": "tube",
+          "waste_pct": 0.0
+        }
+      ],
+      "color": "#3f5c7a",
+      "fill": "#3f5c7a",
+      "finish_tag": "CPT-1",
+      "flooring_type": "carpet_tile",
+      "hatch": "grid",
+      "id": "cnd-000000",
+      "material_groups": [
+        {
+          "id": "smg0-000000",
+          "item_ids": [
+            "bld0-000000"
+          ],
+          "name": "Labor",
+          "select": "all",
+          "selected": "bld0-000000",
+          "spec_kind": null
+        },
+        {
+          "id": "smg0-000001",
+          "item_ids": [
+            "bld0-000001"
+          ],
+          "name": "Floor Covering",
+          "select": "all",
+          "selected": "bld0-000001",
+          "spec_kind": null
+        },
+        {
+          "id": "smg0-000002",
+          "item_ids": [
+            "bld0-000002"
+          ],
+          "name": "Adhesive",
+          "select": "one",
+          "selected": "bld0-000002",
+          "spec_kind": null
+        },
+        {
+          "id": "smg0-000003",
+          "item_ids": [
+            "bld0-000003"
+          ],
+          "name": "Prep",
+          "select": "all",
+          "selected": "bld0-000003",
+          "spec_kind": null
+        },
+        {
+          "id": "smg0-000004",
+          "item_ids": [
+            "bld0-000004"
+          ],
+          "name": "Base",
+          "select": "one",
+          "selected": "bld0-000004",
+          "spec_kind": null
+        },
+        {
+          "id": "smg0-000005",
+          "item_ids": [
+            "bld0-000005"
+          ],
+          "name": "Sundries",
+          "select": "all",
+          "selected": "bld0-000005",
+          "spec_kind": null
+        }
+      ],
+      "multiplier": 1,
+      "substrate": ""
+    },
+    {
+      "buildup": [
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "LVT — install labor",
+          "key": "bld1-000000",
+          "role": "labor",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Luxury Vinyl Plank — field",
+          "key": "bld1-000001",
+          "role": "finish",
+          "seam_factor": null,
+          "spec": "7x48 · plank · dryback",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Pressure-Sensitive Adhesive",
+          "key": "bld1-000002",
+          "role": "adhesive",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "gal",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Acoustic Underlayment",
+          "key": "bld1-000003",
+          "role": "prep",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Substrate prep / skim",
+          "key": "bld1-000004",
+          "role": "prep",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "perimeter_lf",
+          "coverage": null,
+          "item": "Vinyl Cove Base 4in",
+          "key": "bld1-000005",
+          "role": "base",
+          "seam_factor": null,
+          "spec": "straight · 4in",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "lf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "perimeter_lf",
+          "coverage": null,
+          "item": "Base adhesive",
+          "key": "bld1-000006",
+          "role": "sundry",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": true,
+          "surface_labor": "",
+          "unit": "tube",
+          "waste_pct": 0.0
+        }
+      ],
+      "color": "#c96442",
+      "fill": "#c96442",
+      "finish_tag": "LVT-1",
+      "flooring_type": "lvt",
+      "hatch": "plank",
+      "id": "cnd-000001",
+      "material_groups": [
+        {
+          "id": "smg1-000000",
+          "item_ids": [
+            "bld1-000000"
+          ],
+          "name": "Labor",
+          "select": "all",
+          "selected": "bld1-000000",
+          "spec_kind": null
+        },
+        {
+          "id": "smg1-000001",
+          "item_ids": [
+            "bld1-000001"
+          ],
+          "name": "Floor Covering",
+          "select": "all",
+          "selected": "bld1-000001",
+          "spec_kind": null
+        },
+        {
+          "id": "smg1-000002",
+          "item_ids": [
+            "bld1-000002"
+          ],
+          "name": "Adhesive",
+          "select": "one",
+          "selected": "bld1-000002",
+          "spec_kind": null
+        },
+        {
+          "id": "smg1-000003",
+          "item_ids": [
+            "bld1-000003",
+            "bld1-000004"
+          ],
+          "name": "Prep",
+          "select": "all",
+          "selected": "bld1-000003",
+          "spec_kind": null
+        },
+        {
+          "id": "smg1-000004",
+          "item_ids": [
+            "bld1-000005"
+          ],
+          "name": "Base",
+          "select": "one",
+          "selected": "bld1-000005",
+          "spec_kind": null
+        },
+        {
+          "id": "smg1-000005",
+          "item_ids": [
+            "bld1-000006"
+          ],
+          "name": "Sundries",
+          "select": "all",
+          "selected": "bld1-000006",
+          "spec_kind": null
+        }
+      ],
+      "multiplier": 1,
+      "substrate": ""
+    },
+    {
+      "buildup": [
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Sheet Vinyl — install labor",
+          "key": "bld2-000000",
+          "role": "labor",
+          "seam_factor": null,
+          "spec": "heat-weld seams",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Sheet Vinyl — field",
+          "key": "bld2-000001",
+          "role": "finish",
+          "seam_factor": null,
+          "spec": "6ft roll · homogeneous",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Epoxy Adhesive",
+          "key": "bld2-000002",
+          "role": "adhesive",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "gal",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Weld Rod",
+          "key": "bld2-000003",
+          "role": "sundry",
+          "seam_factor": null,
+          "spec": "color-match",
+          "src": "recipe",
+          "sundry": true,
+          "surface_labor": "",
+          "unit": "lf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "perimeter_lf",
+          "coverage": null,
+          "item": "Flash-cove former + cap",
+          "key": "bld2-000004",
+          "role": "base",
+          "seam_factor": null,
+          "spec": "integral flash cove · 6in",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "lf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Substrate prep / skim",
+          "key": "bld2-000005",
+          "role": "prep",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        }
+      ],
+      "color": "#5f8f6a",
+      "fill": "#5f8f6a",
+      "finish_tag": "SV-1",
+      "flooring_type": "sheet_vinyl",
+      "hatch": "solid",
+      "id": "cnd-000002",
+      "material_groups": [
+        {
+          "id": "smg2-000000",
+          "item_ids": [
+            "bld2-000000"
+          ],
+          "name": "Labor",
+          "select": "all",
+          "selected": "bld2-000000",
+          "spec_kind": null
+        },
+        {
+          "id": "smg2-000001",
+          "item_ids": [
+            "bld2-000001"
+          ],
+          "name": "Floor Covering",
+          "select": "all",
+          "selected": "bld2-000001",
+          "spec_kind": null
+        },
+        {
+          "id": "smg2-000002",
+          "item_ids": [
+            "bld2-000002"
+          ],
+          "name": "Adhesive",
+          "select": "one",
+          "selected": "bld2-000002",
+          "spec_kind": null
+        },
+        {
+          "id": "smg2-000003",
+          "item_ids": [
+            "bld2-000005"
+          ],
+          "name": "Prep",
+          "select": "all",
+          "selected": "bld2-000005",
+          "spec_kind": null
+        },
+        {
+          "id": "smg2-000004",
+          "item_ids": [
+            "bld2-000004"
+          ],
+          "name": "Base",
+          "select": "one",
+          "selected": "bld2-000004",
+          "spec_kind": null
+        },
+        {
+          "id": "smg2-000005",
+          "item_ids": [
+            "bld2-000003"
+          ],
+          "name": "Sundries",
+          "select": "all",
+          "selected": "bld2-000003",
+          "spec_kind": null
+        }
+      ],
+      "multiplier": 1,
+      "substrate": ""
+    },
+    {
+      "buildup": [
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Ceramic Tile — install labor",
+          "key": "bld3-000000",
+          "role": "labor",
+          "seam_factor": null,
+          "spec": "thin-set · floor",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Porcelain Floor Tile — field",
+          "key": "bld3-000001",
+          "role": "finish",
+          "seam_factor": null,
+          "spec": "12x24 · matte · rectified",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Modified Thin-Set Mortar",
+          "key": "bld3-000002",
+          "role": "mortar",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "bag",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Sanded Grout",
+          "key": "bld3-000003",
+          "role": "grout",
+          "seam_factor": null,
+          "spec": "charcoal · 3/16in joint",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "bag",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "area_sf",
+          "coverage": null,
+          "item": "Crack-Isolation Membrane",
+          "key": "bld3-000004",
+          "role": "prep",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "sf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "perimeter_lf",
+          "coverage": null,
+          "item": "Tile Cove Base 6in",
+          "key": "bld3-000005",
+          "role": "base",
+          "seam_factor": null,
+          "spec": "bullnose · 6in",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "lf",
+          "waste_pct": 0.0
+        }
+      ],
+      "color": "#b08d57",
+      "fill": "#b08d57",
+      "finish_tag": "CT-1",
+      "flooring_type": "ceramic",
+      "hatch": "hexagon",
+      "id": "cnd-000003",
+      "material_groups": [
+        {
+          "id": "smg3-000000",
+          "item_ids": [
+            "bld3-000000"
+          ],
+          "name": "Labor",
+          "select": "all",
+          "selected": "bld3-000000",
+          "spec_kind": null
+        },
+        {
+          "id": "smg3-000001",
+          "item_ids": [
+            "bld3-000001"
+          ],
+          "name": "Floor Covering",
+          "select": "all",
+          "selected": "bld3-000001",
+          "spec_kind": null
+        },
+        {
+          "id": "smg3-000002",
+          "item_ids": [
+            "bld3-000002"
+          ],
+          "name": "Setting Bed",
+          "select": "one",
+          "selected": "bld3-000002",
+          "spec_kind": null
+        },
+        {
+          "id": "smg3-000003",
+          "item_ids": [
+            "bld3-000003"
+          ],
+          "name": "Grout",
+          "select": "one",
+          "selected": "bld3-000003",
+          "spec_kind": null
+        },
+        {
+          "id": "smg3-000004",
+          "item_ids": [
+            "bld3-000004"
+          ],
+          "name": "Prep",
+          "select": "all",
+          "selected": "bld3-000004",
+          "spec_kind": null
+        },
+        {
+          "id": "smg3-000005",
+          "item_ids": [
+            "bld3-000005"
+          ],
+          "name": "Base",
+          "select": "one",
+          "selected": "bld3-000005",
+          "spec_kind": null
+        }
+      ],
+      "multiplier": 1,
+      "substrate": ""
+    },
+    {
+      "buildup": [
+        {
+          "basis": "perimeter_lf",
+          "coverage": null,
+          "item": "Resilient Base — install labor",
+          "key": "bld4-000000",
+          "role": "labor",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "lf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "perimeter_lf",
+          "coverage": null,
+          "item": "Rubber Cove Base 4in",
+          "key": "bld4-000001",
+          "role": "finish",
+          "seam_factor": null,
+          "spec": "coved · 4in · charcoal",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "lf",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "perimeter_lf",
+          "coverage": null,
+          "item": "Base adhesive",
+          "key": "bld4-000002",
+          "role": "adhesive",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "tube",
+          "waste_pct": 0.0
+        }
+      ],
+      "color": "#5b4636",
+      "fill": "#5b4636",
+      "finish_tag": "RB-1",
+      "flooring_type": "base",
+      "hatch": "solid",
+      "id": "cnd-000004",
+      "material_groups": [
+        {
+          "id": "smg4-000000",
+          "item_ids": [
+            "bld4-000000"
+          ],
+          "name": "Labor",
+          "select": "all",
+          "selected": "bld4-000000",
+          "spec_kind": null
+        },
+        {
+          "id": "smg4-000001",
+          "item_ids": [
+            "bld4-000001"
+          ],
+          "name": "Floor Covering",
+          "select": "all",
+          "selected": "bld4-000001",
+          "spec_kind": null
+        },
+        {
+          "id": "smg4-000002",
+          "item_ids": [
+            "bld4-000002"
+          ],
+          "name": "Adhesive",
+          "select": "one",
+          "selected": "bld4-000002",
+          "spec_kind": null
+        }
+      ],
+      "multiplier": 1,
+      "substrate": ""
+    },
+    {
+      "buildup": [
+        {
+          "basis": "count",
+          "coverage": null,
+          "item": "Transition Strip — install labor",
+          "key": "bld5-000000",
+          "role": "labor",
+          "seam_factor": null,
+          "spec": "",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "ea",
+          "waste_pct": 0.0
+        },
+        {
+          "basis": "count",
+          "coverage": null,
+          "item": "Aluminum Transition Strip",
+          "key": "bld5-000001",
+          "role": "finish",
+          "seam_factor": null,
+          "spec": "carpet-to-tile · satin",
+          "src": "recipe",
+          "sundry": false,
+          "surface_labor": "",
+          "unit": "ea",
+          "waste_pct": 0.0
+        }
+      ],
+      "color": "#7a3ea3",
+      "fill": "#7a3ea3",
+      "finish_tag": "TR-1",
+      "flooring_type": "transition",
+      "hatch": "solid",
+      "id": "cnd-000005",
+      "material_groups": [
+        {
+          "id": "smg5-000000",
+          "item_ids": [
+            "bld5-000000"
+          ],
+          "name": "Labor",
+          "select": "all",
+          "selected": "bld5-000000",
+          "spec_kind": null
+        },
+        {
+          "id": "smg5-000001",
+          "item_ids": [
+            "bld5-000001"
+          ],
+          "name": "Floor Covering",
+          "select": "all",
+          "selected": "bld5-000001",
+          "spec_kind": null
+        }
+      ],
+      "multiplier": 1,
+      "substrate": ""
+    }
+  ],
+  "markups": [],
+  "project_id": "pdf-frame-0",
+  "schema": "spline.takeoff_canvas.v1",
+  "shapes": [
+    {
+      "computed": {
+        "area_sf": 303.49,
+        "perimeter_lf": 69.83
+      },
+      "condition_id": "cnd-000000",
+      "id": "room-0",
+      "measure_role": "floor_area",
+      "sheet_id": "frame.pdf",
+      "verts_norm": [
+        [
+          0.1,
+          0.2
+        ],
+        [
+          0.5,
+          0.2
+        ],
+        [
+          0.5,
+          0.8
+        ],
+        [
+          0.1,
+          0.8
+        ]
+      ]
+    },
+    {
+      "computed": {
+        "area_sf": 301.97,
+        "perimeter_lf": 69.65
+      },
+      "condition_id": "cnd-000001",
+      "id": "room-1",
+      "measure_role": "floor_area",
+      "sheet_id": "frame.pdf",
+      "verts_norm": [
+        [
+          0.502,
+          0.2
+        ],
+        [
+          0.9,
+          0.2
+        ],
+        [
+          0.9,
+          0.8
+        ],
+        [
+          0.502,
+          0.8
+        ]
+      ]
+    }
+  ],
+  "sheets": [
+    {
+      "sheet_id": "frame.pdf",
+      "units_per_px": 0.05
+    }
+  ],
+  "units": "imperial"
+}

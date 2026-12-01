@@ -1,0 +1,30 @@
+/* SheetLinkPicker: two columns of sheet cards (theme tokens only, so light and dark read the same). */
+.slp { padding: 12px 14px; border-bottom: 1px solid var(--ink-faint); background: var(--paper-bright); }
+.slp-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin-bottom: 10px; color: var(--ink); }
+.slp-sum { font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.slp-help { font-size: 13px; color: var(--ink-muted); }
+.slp-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.slp-col { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow: auto; padding-right: 4px; }
+.slp-col h4 { margin: 0 0 2px; font: 600 12px var(--f-body); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-muted); position: sticky; top: 0; background: var(--paper-bright); padding: 2px 0; z-index: 1; }
+.slp-col h4 em { font-style: normal; color: var(--ink); text-transform: none; letter-spacing: 0; }
+.slp-find { width: 100%; box-sizing: border-box; }
+.slp-card { display: flex; align-items: stretch; gap: 6px; border: 1px solid var(--ink-faint); background: var(--paper-cream); color: var(--ink); }
+.slp-card.is-selected { border-color: var(--cobalt); box-shadow: inset 3px 0 0 var(--cobalt); }
+.slp-card.is-current { border-color: var(--c-positive); }
+.slp-card.is-taken { opacity: .6; }
+.slp-card[data-status="linked"] .slp-state, .slp-card.is-current .slp-state { color: var(--cobalt); }
+.slp-card[data-status="new"] .slp-state { color: var(--c-positive); }
+.slp-pick { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; text-align: left; padding: 6px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.slp-pick:disabled { cursor: default; }
+.slp-pick:not(:disabled):hover { background: color-mix(in srgb, var(--cobalt) 8%, transparent); }
+.slp-pick:focus-visible { outline: 2px solid var(--cobalt); outline-offset: -2px; }
+.slp-thumb { flex: 0 0 84px; height: 60px; display: grid; place-items: center; background: #fff; border: 1px solid var(--ink-faint); overflow: hidden; }
+.slp-thumb img { max-width: 100%; max-height: 100%; display: block; }
+.slp-thumb svg { width: 60%; fill: none; stroke: #8a8f98; stroke-width: 1.2; }
+.slp-meta { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.slp-name { font-family: var(--f-mono); font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.slp-sub { font-size: 12.5px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.slp-state { font-size: 12.5px; color: var(--ink-muted); }
+.slp-acts { display: flex; flex-direction: column; gap: 4px; padding: 6px 6px 6px 0; justify-content: center; }
+.slp-empty { margin: 4px 0; font-size: 13px; color: var(--ink-muted); }
+@media (max-width: 760px) { .slp-cols { grid-template-columns: 1fr; } }

@@ -1,0 +1,19 @@
+# Labor reference for this flooring type. Materials are not templated here: a
+# condition's materials come from the project documents and the company's own
+# library (doc_conditions.py), never from a shipped default.
+flooring_type: stairs
+label: Stair finish (treads / risers / nosings — per step)
+components:
+  - { item: Carpet Step, role: labor, unit: step, basis: steps }
+  - { item: Rubber Nosing, role: labor, unit: step, basis: steps }
+variants:
+  carpet_runner:
+    label: Carpet stair runner (per step + per SY of runner)
+    components:
+      - { item: Carpet Step, role: labor, unit: step, basis: steps }
+      - { item: Stair Runner Labor, role: labor, unit: sy, basis: stair_sf }
+  resilient:
+    label: Resilient / rubber treads, risers and nosings (per step)
+    components:
+      - { item: Stair Tread Labor, role: labor, unit: step, basis: steps }
+      - { item: Rubber Nosing, role: labor, unit: step, basis: steps }

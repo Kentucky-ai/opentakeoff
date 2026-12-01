@@ -1,0 +1,7 @@
+{
+  "maximum_members": 100,
+  "maximum_text_length": 512,
+  "first": "^([A-Z][A-Z0-9-]*?)[-\\s]*(\\d+)\\s*(?=THROUGH|THRU|TO|AND|[,/&])(.+)$",
+  "separator": "\\s*(THROUGH|THRU|TO|AND|[,/&])\\s*",
+  "candidate": "[A-Z][A-Z0-9-]*[- ]*\\d+(?:\\s*(?:THROUGH|THRU|TO|AND|[,/&])\\s*(?:[A-Z][A-Z0-9-]*[- ]*)?\\d+)+"
+}

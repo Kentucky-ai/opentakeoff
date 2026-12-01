@@ -1,0 +1,116 @@
+/* Intake, onboarding and demo (UI rewrite workstream F, 2026-10-30): inline field errors, the plan-reading
+   progress strip, failed-page recovery, the Docs sheet list, setup checklist, demo alerts and schedule checks.
+   Tokens only: colours from --c-* / --ink*, type from --fs-*, spacing from --sp-*, radius --r-1. */
+
+/* Inline field error (new project, setup) — sits under its input and clears as soon as the field changes. */
+.ot-field-error { margin: var(--sp-1) 0 0; color: var(--c-danger); font: 500 var(--fs-s)/1.4 var(--f-body);
+  display: flex; gap: var(--sp-1); align-items: baseline; }
+.ot-field-error::before { content: "!"; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 14px; height: 14px; border-radius: 50%; background: var(--c-danger); color: var(--paper-bright); font: 700 10px/1 var(--f-body); }
+
+/* One plan-reading progress element (PlanIndexProgress): stages, a stable count, an ETA. */
+.ot-readprog { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); background: var(--paper-cream);
+  border: 1px solid var(--ink-faint); border-left: 4px solid var(--tone, var(--cobalt)); border-radius: var(--r-1); color: var(--ink); }
+.ot-readprog[data-tone="warn"] { --tone: var(--c-warning); }
+.ot-readprog[data-tone="danger"] { --tone: var(--c-danger); }
+.ot-readprog[data-tone="positive"] { --tone: var(--c-positive); }
+.ot-readprog-head { display: flex; align-items: baseline; gap: var(--sp-3); flex-wrap: wrap; }
+.ot-readprog-title { font: 600 var(--fs-m)/1.3 var(--f-body); }
+.ot-readprog-meta { color: var(--ink-muted); font: var(--fs-s)/1.4 var(--f-body); font-variant-numeric: tabular-nums; }
+.ot-readprog-actions { margin-left: auto; display: flex; gap: var(--sp-2); }
+.ot-readprog-bar { height: 6px; border-radius: 3px; background: var(--ink-faint); overflow: hidden; }
+.ot-readprog-bar > span { display: block; height: 100%; background: var(--tone, var(--cobalt)); transition: width var(--t) linear; }
+.ot-readprog-stages { display: flex; gap: var(--sp-1) var(--sp-3); flex-wrap: wrap; margin: 0; padding: 0; list-style: none;
+  font: var(--fs-xs)/1.3 var(--f-body); color: var(--text-faint); }
+.ot-readprog-stages li { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.ot-readprog-stages li[data-state="done"] { color: var(--ink-muted); }
+.ot-readprog-stages li[data-state="now"] { color: var(--ink); font-weight: 600; }
+.ot-readprog-stages li::before { content: ""; width: 7px; height: 7px; border-radius: 50%; border: 1px solid currentColor; }
+.ot-readprog-stages li[data-state="done"]::before { background: currentColor; }
+.ot-readprog-stages li[data-state="now"]::before { background: var(--tone, var(--cobalt)); border-color: var(--tone, var(--cobalt)); }
+.ot-readprog.is-compact { padding: 0; background: transparent; border: 0; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* Stop indexing / Index again in the canvas status bar. That bar is dark in the light and the dark theme alike, so the
+   ghost and danger buttons take the bar's own colours (they were dark grey on near-black, and the confirm's red sat on a
+   white chip). Found with the first browser look at the button, pass 2 novice lane. */
+.ot-readprog.is-compact .ot-readprog-actions { margin-left: 0; align-items: center; gap: var(--sp-2); white-space: nowrap; }
+.ot-readprog.is-compact .ot-readprog-actions .ot-btn { min-height: 22px; padding: 0 9px; font-size: 12px; background: transparent;
+  border: 1px solid rgba(232, 238, 248, .42); color: #E8EEF8; }
+.ot-readprog.is-compact .ot-readprog-actions .ot-btn:hover:not(:disabled) { background: rgba(232, 238, 248, .14); border-color: rgba(232, 238, 248, .7); color: #fff; }
+.ot-readprog.is-compact .ot-readprog-actions .ot-btn-danger { color: #FF9E8A; border-color: rgba(255, 158, 138, .65); }
+.ot-readprog.is-compact .ot-readprog-actions .ot-btn-danger:hover:not(:disabled) { background: rgba(255, 158, 138, .16); border-color: #FF9E8A; color: #FF9E8A; }
+.ot-readprog.is-compact .ot-readprog-actions .ot-help { color: #C9D3E3; font-size: 12px; }
+/* while the stop question is asked the bar has no room for the progress words (they shrank to "R"): the question replaces them */
+.ot-readprog.is-compact:has([data-index-action="confirm"]) > button,
+.ot-readprog.is-compact:has([data-index-action="confirm"]) > [role="progressbar"] { display: none; }
+
+/* Pages that could not be read, with recovery (PlanIndexChip panel, Docs tab, DocumentsReady). */
+.ot-unread { display: grid; gap: var(--sp-2); }
+.ot-unread-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.ot-unread-item { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--ink-faint); font: var(--fs-s)/1.4 var(--f-body); }
+.ot-unread-item:last-child { border-bottom: 0; }
+.ot-unread-what { flex: 1 1 180px; min-width: 0; }
+.ot-unread-what b { font-weight: 600; }
+.ot-unread-why { display: block; color: var(--ink-muted); }
+
+/* Docs tab: a document opens its sheet list (number, title, scale). */
+.ot-doc-row { display: flex; align-items: center; gap: var(--sp-3); width: 100%; }
+.ot-doc-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); border: 0; padding: 0; background: transparent;
+  color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.ot-doc-open:hover .ot-file-name { text-decoration: underline; }
+.ot-doc-open:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--r-1); }
+.ot-sheetlist { border-top: 1px solid var(--ink-faint); padding: var(--sp-2) var(--sp-3) var(--sp-3); background: var(--paper-bright); }
+.ot-sheetlist-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-2); font: var(--fs-s)/1.4 var(--f-body); color: var(--ink-muted); }
+.ot-sheetlist-head input { flex: 0 1 220px; }
+.ot-sheetlist table { width: 100%; border-collapse: collapse; font: var(--fs-s)/1.35 var(--f-body); }
+.ot-sheetlist th { text-align: left; font: 600 var(--fs-xs)/1.2 var(--f-body); color: var(--ink-muted); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--ink-faint); }
+.ot-sheetlist td { padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--ink-faint); vertical-align: middle; }
+.ot-sheetlist td.is-num { font-family: var(--f-mono); white-space: nowrap; }
+.ot-sheetlist td.is-faint { color: var(--text-faint); }
+.ot-sheetlist-scroll { max-height: 360px; overflow: auto; }
+
+/* Reading choices on the Docs tab: free sheet indexing vs the paid AI read. */
+.ot-readmodes { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.ot-readmode { border: 1px solid var(--ink-faint); border-radius: var(--r-1); padding: var(--sp-3); display: grid; gap: var(--sp-2); align-content: start; }
+.ot-readmode h3 { margin: 0; font: 600 var(--fs-m)/1.3 var(--f-body); display: flex; gap: var(--sp-2); align-items: baseline; flex-wrap: wrap; }
+.ot-readmode p { margin: 0; color: var(--ink-soft); font: var(--fs-s)/1.45 var(--f-body); }
+.ot-readmode .ot-chip-tag { font: 600 var(--fs-2xs)/1 var(--f-body); padding: 3px 6px; border-radius: var(--r-1); border: 1px solid var(--ink-faint); color: var(--ink-muted); }
+.ot-pagepick { border: 1px solid var(--ink-faint); border-radius: var(--r-1); max-height: 260px; overflow: auto; padding: var(--sp-1) var(--sp-2); }
+.ot-pagepick label { display: flex; gap: var(--sp-2); align-items: center; padding: 3px 0; font: var(--fs-s)/1.35 var(--f-body); }
+.ot-pagepick label span.is-num { font-family: var(--f-mono); min-width: 56px; }
+
+/* Setup checklist (Shell sidebar "Finish setup") and inline setup prompts. */
+.ot-setup-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.ot-setup-list button { width: 100%; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--ink-faint);
+  border-radius: var(--r-1); background: transparent; color: var(--ink); font: var(--fs-s)/1.35 var(--f-body); text-align: left; cursor: pointer; }
+.ot-setup-list button:hover { background: var(--tint-08); }
+.ot-setup-list button[data-done] { color: var(--ink-muted); }
+.ot-setup-list button:focus-visible { outline: none; box-shadow: var(--ring); }
+
+
+
+/* Schedule ↔ takeoff cross-check (ScheduleTable / PlanSchedules, ScheduleConflictBadge). */
+.ot-sched-flag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: var(--r-1);
+  font: 600 var(--fs-2xs)/1.2 var(--f-body); color: var(--ink); background: color-mix(in srgb, var(--c-warning) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c-warning) 55%, transparent); white-space: nowrap; }
+.ot-sched-flag::before { content: "!"; font-weight: 700; color: var(--c-warning); }
+.ot-sched-take { display: inline-flex; flex-direction: column; gap: 2px; text-align: left; }
+.ot-sched-take small { color: var(--ink-muted); font-size: var(--fs-2xs); }
+.ot-sched-reason { display: block; color: var(--ink-muted); font: var(--fs-2xs)/1.35 var(--f-body); white-space: normal; max-width: 260px; }
+.ot-sched-actions { display: flex; gap: var(--sp-1); flex-wrap: wrap; margin-top: 2px; }
+.ps-grid .ps-col-status[data-row-status] { white-space: normal; padding: var(--sp-1) 10px; vertical-align: top; min-width: 200px; }
+.ps-grid .ot-sched-actions button, .ot-panel-modern .ps-grid .ot-sched-actions button { width: auto; padding: 2px 0; font: 500 var(--fs-2xs)/1.3 var(--f-body); color: var(--cobalt); white-space: nowrap; }
+.ps-grid .ot-sched-actions { gap: var(--sp-2); }
+/* every cell of a schedule row shares one vertical alignment (the Takeoff count sat higher than Plans and the data — owner, 2026-10-31) */
+.ps-grid td { vertical-align: middle; }
+.ot-sched-conflicts { display: grid; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border: 1px solid color-mix(in srgb, var(--c-warning) 55%, transparent);
+  border-left: 4px solid var(--c-warning); border-radius: var(--r-1); background: color-mix(in srgb, var(--c-warning) 8%, transparent);
+  color: var(--ink); font: var(--fs-s)/1.4 var(--f-body); }
+.ot-sched-conflicts p { margin: 0; }
+/* schedule rows read in one line: the status cell sits on the same middle as the numbers and data (it was top-aligned
+   with its own padding), and nothing in a row is smaller than 12px (status detail, its links, "· N suggested") */
+.ps-grid .ps-col-status[data-row-status] { vertical-align: middle; padding: 8px 10px; }
+.ps-grid .ps-col-status .ot-state, .ot-panel-modern .ps-grid .ps-col-status .ot-state { font-size: 13px; }
+.ot-sched-flag, .ot-sched-take small, .ot-sched-reason, .ps-grid .ps-col-num small,
+.ps-grid .ot-sched-actions button, .ot-panel-modern .ps-grid .ot-sched-actions button { font-size: 12px; }
+.ot-sched-reason { line-height: 1.4; max-width: 300px; }

@@ -1,0 +1,590 @@
+{
+ "test_a_finish_measured_on_the_elevations_is_not_run_round_the_room_again|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [],
+   "measured_on_elevations": [
+    {
+     "code": "WT-3",
+     "faces": 1,
+     "room": "108",
+     "tied_to_room": true
+    },
+    {
+     "code": "WT-3",
+     "faces": 1,
+     "room": "109",
+     "tied_to_room": false
+    }
+   ],
+   "needs_you": [
+    {
+     "allowance_ft": 9.0,
+     "room": "108",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "109",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "110",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "room": "scope",
+     "why": "measured only WT3 as asked; not touched: FRP-1, PT-1, WC-1"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    },
+    {
+     "room": "108",
+     "why": "WT-3 is measured on the interior elevations (1 face(s) naming this room): not run round the room as well"
+    },
+    {
+     "room": "109",
+     "why": "WT-3 is measured on the interior elevations (1 face(s) naming no room): not run round the room as well; to run it here anyway, pass the rooms in codes[] or stated_heights"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. wall_finish_takeoff placed 0 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "WT3"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 0,
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "already_placed",
+   "wall_sf_by_finish": {},
+   "wall_sf_gross_by_finish": {}
+  },
+  "status": 200
+ },
+ "test_a_finish_measured_on_the_elevations_is_not_run_round_the_room_again|POST|wall-finish-takeoff|2": {
+  "body": {
+   "conditions_created": [],
+   "measured_on_elevations": [
+    {
+     "code": "WT-3",
+     "faces": 1,
+     "room": "108",
+     "tied_to_room": true
+    }
+   ],
+   "needs_you": [
+    {
+     "allowance_ft": 9.0,
+     "room": "108",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "109",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "110",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "room": "108",
+     "stated_by_person": true,
+     "why": "WT-3 at 7.5 ft: stated by the person (7.5 ft), used over the documents' height"
+    },
+    {
+     "room": "109",
+     "stated_by_person": true,
+     "why": "WT-3 at 7.5 ft: stated by the person (7.5 ft), used over the documents' height"
+    },
+    {
+     "room": "scope",
+     "why": "measured only WT3 as asked; not touched: FRP-1, PT-1, WC-1"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    },
+    {
+     "room": "108",
+     "why": "WT-3 is measured on the interior elevations (1 face(s) naming this room): not run round the room as well"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 1 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "WT3"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 1,
+   "shape_ids": [
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "WT-3": 300.0
+   },
+   "wall_sf_gross_by_finish": {
+    "WT-3": 300.0
+   }
+  },
+  "status": 200
+ },
+ "test_a_height_the_person_states_is_used_over_the_default_and_recorded|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "WT-3"
+   ],
+   "needs_you": [
+    {
+     "allowance_ft": 9.0,
+     "room": "108",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "109",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "110",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "room": "108",
+     "stated_by_person": true,
+     "why": "WT-3 at 7.5 ft: stated by the person (all walls 7'-6\" high), used over the documents' height"
+    },
+    {
+     "room": "109",
+     "stated_by_person": true,
+     "why": "WT-3 at 7.5 ft: stated by the person (all walls 7'-6\" high), used over the documents' height"
+    },
+    {
+     "room": "scope",
+     "why": "measured only WT3 as asked; not touched: FRP-1, PT-1, WC-1"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 2 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "WT3"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 2,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "WT-3": 600.0
+   },
+   "wall_sf_gross_by_finish": {
+    "WT-3": 600.0
+   }
+  },
+  "status": 200
+ },
+ "test_a_pending_runs_height_is_revised_in_place_and_the_ledger_sees_it|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "WT-3"
+   ],
+   "needs_you": [
+    {
+     "allowance_ft": 9.0,
+     "room": "108",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "109",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "110",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "room": "scope",
+     "why": "measured only WT3 as asked; not touched: FRP-1, PT-1, WC-1"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 2 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "WT3"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 2,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "WT-3": 720.0
+   },
+   "wall_sf_gross_by_finish": {
+    "WT-3": 720.0
+   }
+  },
+  "status": 200
+ },
+ "test_a_rerun_never_doubles_a_room_and_finish_even_after_a_retrace|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "WT-3",
+    "PT-1",
+    "FRP-1",
+    "WC-1"
+   ],
+   "needs_you": [
+    {
+     "allowance_ft": 9.0,
+     "room": "108",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "109",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "110",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 6 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 6,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "FRP-1": 360.0,
+    "PT-1": 720.0,
+    "WC-1": 360.0,
+    "WT-3": 720.0
+   },
+   "wall_sf_gross_by_finish": {
+    "FRP-1": 360.0,
+    "PT-1": 720.0,
+    "WC-1": 360.0,
+    "WT-3": 720.0
+   }
+  },
+  "status": 200
+ },
+ "test_a_rerun_never_doubles_a_room_and_finish_even_after_a_retrace|POST|wall-finish-takeoff|2": {
+  "body": {
+   "already_on_canvas": [
+    {
+     "code": "WT-3",
+     "room": "108",
+     "shape_id": "shp-<id>",
+     "status": "pending"
+    },
+    {
+     "code": "PT-1",
+     "room": "108",
+     "shape_id": "shp-<id>",
+     "status": "pending"
+    },
+    {
+     "code": "WT-3",
+     "room": "109",
+     "shape_id": "shp-<id>",
+     "status": "pending"
+    },
+    {
+     "code": "PT-1",
+     "room": "109",
+     "shape_id": "shp-<id>",
+     "status": "pending"
+    },
+    {
+     "code": "FRP-1",
+     "room": "110",
+     "shape_id": "shp-<id>",
+     "status": "pending"
+    },
+    {
+     "code": "WC-1",
+     "room": "110",
+     "shape_id": "shp-<id>",
+     "status": "pending"
+    }
+   ],
+   "conditions_created": [],
+   "needs_you": [
+    {
+     "allowance_ft": 9.0,
+     "room": "108",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "109",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "110",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. wall_finish_takeoff placed 0 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 0,
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "already_placed",
+   "wall_sf_by_finish": {},
+   "wall_sf_gross_by_finish": {}
+  },
+  "status": 200
+ },
+ "test_a_rerun_never_doubles_a_room_and_finish_even_after_a_retrace|POST|wall-finish-takeoff|3": {
+  "body": {
+   "conditions_created": [],
+   "needs_you": [
+    {
+     "allowance_ft": 9.0,
+     "room": "108",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "109",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "110",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "room": "108",
+     "stated_by_person": true,
+     "why": "WT-3 at 7.5 ft: stated by the person (7.5 ft), used over the documents' height"
+    },
+    {
+     "room": "109",
+     "stated_by_person": true,
+     "why": "WT-3 at 7.5 ft: stated by the person (7.5 ft), used over the documents' height"
+    },
+    {
+     "room": "scope",
+     "why": "measured only WT3 as asked; not touched: FRP-1, PT-1, WC-1"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. wall_finish_takeoff placed 0 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "WT3"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 0,
+   "revised_in_place": [
+    {
+     "after": 7.5,
+     "before": 9.0,
+     "code": "WT-3",
+     "openings_sf": 0,
+     "room": "108",
+     "shape_id": "shp-<id>",
+     "source": "stated by the person: 7.5 ft",
+     "wall_sf_before": 360.0,
+     "wall_sf_gross": 300.0,
+     "wall_sf_net": 300.0
+    },
+    {
+     "after": 7.5,
+     "before": 9.0,
+     "code": "WT-3",
+     "openings_sf": 0,
+     "room": "109",
+     "shape_id": "shp-<id>",
+     "source": "stated by the person: 7.5 ft",
+     "wall_sf_before": 360.0,
+     "wall_sf_gross": 300.0,
+     "wall_sf_net": 300.0
+    }
+   ],
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "revised",
+   "wall_sf_by_finish": {
+    "WT-3": 600.0
+   },
+   "wall_sf_gross_by_finish": {}
+  },
+  "status": 200
+ },
+ "test_a_room_with_no_stored_perimeter_is_measured_from_its_ring_never_0_sf|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "WT-3"
+   ],
+   "needs_you": [
+    {
+     "allowance_ft": 9.0,
+     "room": "108",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "room": "scope",
+     "why": "measured only WT3 as asked; not touched: PT-1"
+    },
+    {
+     "room": "openings",
+     "why": "no scaled room shapes on this sheet: openings not read"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 1 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "WT3"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 1,
+   "shape_ids": [
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "WT-3": 144.0
+   },
+   "wall_sf_gross_by_finish": {
+    "WT-3": 144.0
+   }
+  },
+  "status": 200
+ },
+ "test_a_room_with_no_stored_perimeter_is_measured_from_its_ring_never_0_sf|POST|wall-finish-takeoff|2": {
+  "body": {
+   "conditions_created": [
+    "WT-3"
+   ],
+   "needs_you": [
+    {
+     "allowance_ft": 9.0,
+     "room": "108",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "room": "scope",
+     "why": "measured only WT3 as asked; not touched: PT-1"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    },
+    {
+     "room": "108",
+     "why": "WT-3: the room shape has no measured perimeter (no scale on the sheet?); no run placed"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. wall_finish_takeoff placed 0 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "WT3"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 0,
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "already_placed",
+   "wall_sf_by_finish": {},
+   "wall_sf_gross_by_finish": {}
+  },
+  "status": 200
+ }
+}

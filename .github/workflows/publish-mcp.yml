@@ -1,17 +1,9 @@
-name: Publish to MCP Registry
+name: Publish opentakeoff-mcp
 
-# Full release automation via trusted publishing (adopted 2026-07-21, decision
-# doc in the maintainer binder): pushing an mcp-v* tag publishes the npm
-# artifact (OIDC, provenance attested — no token exists anywhere), then the
-# MCP registry entry, the GitHub release, and the MCPB bundle, fully
-# unattended — no approval click. The `release` environment's required
-# reviewer was removed 2026-07-22 (friction without added safety, since the
-# tag push is already admin-gated); it stays as the OIDC trust boundary, not
-# a pause point. workflow_dispatch exercises OIDC login without publishing.
-#
-# MCP releases live in the mcp-v* tag namespace: bare v* tags are app
-# releases (v0.2.0, v0.3.0 already exist), so the server versions its tags
-# as mcp-v<package version>.
+# Pushing an mcp-v<version> tag publishes opentakeoff-mcp to npm (trusted publishing over OIDC, provenance attested;
+# no token exists anywhere), then the MCP Registry entry, the GitHub release and the MCPB bundle. Nothing publishes on
+# a push to main. MCP releases use the mcp-v* tag namespace; bare v* tags are the desktop app's releases.
+# workflow_dispatch runs the checks and the OIDC login without publishing.
 
 on:
   push:
@@ -19,20 +11,21 @@ on:
   workflow_dispatch:
 
 permissions:
-  id-token: write # OIDC token for npm trusted publishing + mcp-publisher login github-oidc
-  contents: write # tag checkout + GitHub release creation
+  id-token: write   # OIDC token for npm trusted publishing + mcp-publisher login github-oidc
+  contents: write   # GitHub release creation
 
 jobs:
   publish:
+    if: github.repository == 'Kentucky-ai/opentakeoff'
     runs-on: ubuntu-latest
-    environment: release # OIDC trust boundary for npm trusted publishing — no required reviewer (removed 2026-07-22)
+    environment: release   # the OIDC trust boundary for npm trusted publishing
     defaults:
       run:
         working-directory: mcp
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check version consistency
+      - name: Check version consistency and the bump
         run: |
           PKG=$(jq -r .version package.json)
           SRV=$(jq -r .version server.json)
@@ -49,20 +42,25 @@ jobs:
               exit 1
             fi
           fi
+          # the bump: a tag must carry a version newer than the one on npm (a re-run of the same version is skipped below)
+          LATEST=$(npm view opentakeoff-mcp version 2>/dev/null || echo 0.0.0)
+          NEWEST=$(printf '%s\n%s\n' "$LATEST" "$PKG" | sort -V | tail -1)
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$NEWEST" != "$PKG" ]; then
+            echo "::error::package.json $PKG is older than npm's $LATEST — bump the version"
+            exit 1
+          fi
 
       - uses: actions/setup-node@v4
-        if: github.ref_type == 'tag'
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: |
-            web/package-lock.json
-            mcp/package-lock.json
+          cache-dependency-path: mcp/package-lock.json
 
-      - name: Install the engine's dependencies (mcp imports web/src/lib)
-        if: github.ref_type == 'tag'
-        working-directory: web
-        run: npm ci --no-audit --no-fund
+      - name: Install and test
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm test
 
       - name: Publish to npm (trusted publishing, provenance attested)
         if: github.ref_type == 'tag'
@@ -72,17 +70,11 @@ jobs:
             echo "opentakeoff-mcp@${VERSION} is already on npm — skipping publish (idempotent re-run)"
             exit 0
           fi
-          npm ci --no-audit --no-fund
-          # prepublishOnly runs the full gate (typecheck + tests + build) before anything ships
-          npm publish --provenance --access public
+          npm run build                      # mcp/ is the engine workspace: the staged package in dist/ is what ships
+          (cd dist && npm publish --provenance --access public)
 
       - name: Wait for npm availability
         if: github.ref_type == 'tag'
-        env:
-          NPM_AVAILABILITY_DEADLINE_MS: 900000
-          NPM_AVAILABILITY_INTERVAL_MS: 15000
-          NPM_AVAILABILITY_MAX_ATTEMPTS: 60
-          NPM_AVAILABILITY_REQUEST_TIMEOUT_MS: 10000
         run: |
           VERSION=$(jq -r .version package.json)
           node ../scripts/wait-for-npm-availability.mjs opentakeoff-mcp "$VERSION"
@@ -94,16 +86,11 @@ jobs:
       - name: Authenticate to MCP Registry (GitHub OIDC)
         run: ./mcp-publisher login github-oidc
 
-      - name: Publish or resume the exact MCP Registry version
+      - name: Publish the MCP Registry version
         if: github.ref_type == 'tag'
-        env:
-          REGISTRY_AVAILABILITY_DEADLINE_MS: 900000
-          REGISTRY_AVAILABILITY_INTERVAL_MS: 15000
-          REGISTRY_AVAILABILITY_MAX_ATTEMPTS: 60
-          REGISTRY_AVAILABILITY_REQUEST_TIMEOUT_MS: 10000
         run: node ../scripts/publish-mcp-registry.mjs server.json
 
-      - name: Create the GitHub release
+      - name: Create the GitHub release and attach the MCPB bundle
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,14 +98,6 @@ jobs:
           VERSION="${GITHUB_REF_NAME#mcp-v}"
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-                 --title "opentakeoff-mcp $VERSION" --generate-notes --verify-tag
-
-      - name: Build and attach the MCPB bundle
-        if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          npm ci --no-audit --no-fund
+                 --title "opentakeoff-mcp $VERSION" --generate-notes --verify-tag --latest=false   # "latest" stays the desktop app: the README's Download for Windows links there
           npm run mcpb
-          gh release upload "$GITHUB_REF_NAME" dist-mcpb/opentakeoff-mcp.mcpb \
-            --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$GITHUB_REF_NAME" dist-mcpb/opentakeoff-mcp.mcpb --repo "$GITHUB_REPOSITORY" --clobber

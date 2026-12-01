@@ -1,0 +1,15 @@
+{
+  "schema": "premium-stages-fixtures.v1",
+  "provenance": "Original synthetic values authored for PR0; no customer or vendor data.",
+  "headers": ["Name", "Code", "Unit", "Price"],
+  "rows": [
+    ["Fictional panel", "00120", "sf", "12.50"],
+    ["Fictional trim", "00009", "lf", "0.125"],
+    ["Fictional fastener", "100000000000001", "ea", "0"]
+  ],
+  "expected": [
+    {"name": "Fictional panel", "code": "00120", "unit": "sf", "unit_cost": "12.50"},
+    {"name": "Fictional trim", "code": "00009", "unit": "lf", "unit_cost": "0.125"},
+    {"name": "Fictional fastener", "code": "100000000000001", "unit": "ea", "unit_cost": "0"}
+  ]
+}

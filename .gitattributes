@@ -1,9 +1,13 @@
-# PDFs may contain only ASCII bytes; preserve offsets and fixture hashes on checkout.
+# PDF xref records contain significant padding; never treat PDFs as text.
 *.pdf binary
+*.xlsx binary
+*.otk binary
+*.woff2 binary
 
-# CSV snapshots assert the exact bytes emitted by the exporter (LF on all hosts).
-web/test/fixtures/*.golden.csv text eol=lf
+# Keep the authored corpus bytes; CSV records use CRLF.
+evals/keys/** -text whitespace=cr-at-eol
+evals/fixtures/keys/*.csv whitespace=cr-at-eol
+scripts/provenance_fingerprints.json linguist-generated=true
 
-# The OCR dictionary and model config are sha256-pinned by web/scripts/stage-ocr-model.mjs;
-# line-ending conversion on checkout would break the pin.
-web/scripts/ocr/* binary
+# Preserve complete upstream legal notice bytes, including their CRLF endings.
+backend/reading/dwg2dxf/notices/*.txt -text -diff linguist-vendored

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenTakeoff</title>
+    <meta name="description" content="OpenTakeoff — takeoff, estimating and proposals for flooring and finish contractors." />
+    <meta name="application-name" content="OpenTakeoff" />
+    <meta name="apple-mobile-web-app-title" content="OpenTakeoff" />
+    <meta name="theme-color" content="#f0eee8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Theme-before-paint. External (not inline) so index.html stays
+         compatible with a strict CSP (script-src 'self'). Must stay
+         render-blocking (no async/defer) to run before first paint. -->
+    <script src="/theme-init.js"></script>
+    <!-- Reloads once, past the cache, if the app bundle fails to load (walkthrough #2). -->
+    <script src="/asset-heal.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/boot.js"></script>
+  </body>
+</html>

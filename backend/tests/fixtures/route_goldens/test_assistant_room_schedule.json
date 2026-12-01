@@ -1,0 +1,3249 @@
+{
+ "test_a_sheet_with_no_schedule_says_so_and_a_missing_sheet_is_404|POST|room-finish-schedule|1": {
+  "body": {
+   "finishes": [],
+   "note": "no room finish schedule found in that text (it needs a ROOM/NUMBER column and a FLOOR or BASE column) \u2014 crop to the schedule, or read_sheet_text it",
+   "sheet_id": "set.pdf",
+   "source": "sheet_text",
+   "source_identity": {
+    "filename": "set.pdf",
+    "meaning": "Identity of original bytes only; does not certify OCR, interpretation or complete source coverage.",
+    "page_ordinal": 1,
+    "source_sha256": "<id>",
+    "status": "current_original",
+    "verified_original": true
+   },
+   "tables": []
+  },
+  "status": 200
+ },
+ "test_a_sheet_with_no_schedule_says_so_and_a_missing_sheet_is_404|POST|room-finish-schedule|2": {
+  "body": {
+   "detail": "source sheet not found"
+  },
+  "status": 404
+ },
+ "test_reconcile_answers_from_the_index_on_the_finish_plans|POST|reconcile-rooms|1": {
+  "body": {
+   "ignored_tags": 1,
+   "ignored_why": "numbers on these plans not shaped like the schedule's room numbers (keyed notes, grid or detail bubbles)",
+   "not_drawn": [],
+   "note": "3 drawn room(s) reconciled \u00b7 0 covered by a typical row \u00b7 1 on the plans with no schedule row \u00b7 0 scheduled but not drawn on the sheets read",
+   "resolved": [
+    {
+     "bbox_norm": [
+      0.4,
+      0.4,
+      0.42,
+      0.41
+     ],
+     "finishes": [
+      {
+       "cell": {
+        "bbox_norm": [
+         0.2,
+         0.3,
+         0.24,
+         0.31
+        ],
+        "sheet_id": "schedule.pdf"
+       },
+       "code": "CPT2",
+       "surface": "FLOOR FINISHES MATERIAL"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.25,
+         0.3,
+         0.29,
+         0.31
+        ],
+        "sheet_id": "schedule.pdf"
+       },
+       "code": "RB1",
+       "surface": "BASE"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.3,
+         0.3,
+         0.34,
+         0.31
+        ],
+        "sheet_id": "schedule.pdf"
+       },
+       "code": "PT1",
+       "surface": "WALL FINISHES N"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.35,
+         0.3,
+         0.39,
+         0.31
+        ],
+        "sheet_id": "schedule.pdf"
+       },
+       "code": "ACT1",
+       "surface": "CEILING"
+      }
+     ],
+     "name": "CONFERENCE",
+     "room": "200.05",
+     "sheet_id": "set.pdf",
+     "status": "resolved"
+    },
+    {
+     "bbox_norm": [
+      0.5,
+      0.4,
+      0.52,
+      0.41
+     ],
+     "finishes": [
+      {
+       "cell": {
+        "bbox_norm": [
+         0.2,
+         0.3,
+         0.24,
+         0.31
+        ],
+        "sheet_id": "schedule.pdf"
+       },
+       "code": "LVT2",
+       "surface": "FLOOR FINISHES MATERIAL"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.25,
+         0.3,
+         0.29,
+         0.31
+        ],
+        "sheet_id": "schedule.pdf"
+       },
+       "code": "RB1",
+       "surface": "BASE"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.3,
+         0.3,
+         0.34,
+         0.31
+        ],
+        "sheet_id": "schedule.pdf"
+       },
+       "code": "PT1",
+       "surface": "WALL FINISHES N"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.35,
+         0.3,
+         0.39,
+         0.31
+        ],
+        "sheet_id": "schedule.pdf"
+       },
+       "code": "ACT1",
+       "surface": "CEILING"
+      }
+     ],
+     "name": "BREAK ROOM",
+     "room": "200Q",
+     "sheet_id": "set.pdf",
+     "status": "resolved"
+    },
+    {
+     "bbox_norm": [
+      0.6,
+      0.4,
+      0.62,
+      0.41
+     ],
+     "finishes": [
+      {
+       "cell": {
+        "bbox_norm": [
+         0.2,
+         0.3,
+         0.24,
+         0.31
+        ],
+        "sheet_id": "schedule.pdf"
+       },
+       "code": "CPT2",
+       "surface": "FLOOR FINISHES MATERIAL"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.25,
+         0.3,
+         0.29,
+         0.31
+        ],
+        "sheet_id": "schedule.pdf"
+       },
+       "code": "RB1",
+       "surface": "BASE"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.3,
+         0.3,
+         0.34,
+         0.31
+        ],
+        "sheet_id": "schedule.pdf"
+       },
+       "code": "PT1",
+       "surface": "WALL FINISHES N"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.35,
+         0.3,
+         0.39,
+         0.31
+        ],
+        "sheet_id": "schedule.pdf"
+       },
+       "code": "ACT1",
+       "surface": "CEILING"
+      }
+     ],
+     "name": "OFFICE",
+     "room": "200.07",
+     "sheet_id": "set.pdf",
+     "status": "resolved"
+    }
+   ],
+   "schedules": 1,
+   "sheets_read": 1,
+   "source": "plan_index",
+   "typical": [],
+   "unmatched": [
+    {
+     "bbox_norm": [
+      0.8,
+      0.4,
+      0.82,
+      0.41
+     ],
+     "name": "STORAGE",
+     "reason": "",
+     "room": "200.99",
+     "sheet_id": "set.pdf"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "test_reconcile_cap_without_sheet_ids_lists_the_rest|POST|reconcile-rooms|1": {
+  "body": {
+   "not_drawn": [
+    {
+     "room": "101",
+     "schedule_sheet_id": "schedule.pdf"
+    },
+    {
+     "room": "102",
+     "schedule_sheet_id": "schedule.pdf"
+    },
+    {
+     "room": "103",
+     "schedule_sheet_id": "schedule.pdf"
+    },
+    {
+     "room": "104",
+     "schedule_sheet_id": "schedule.pdf"
+    },
+    {
+     "room": "105",
+     "schedule_sheet_id": "schedule.pdf"
+    }
+   ],
+   "note": "0 drawn room(s) reconciled \u00b7 0 covered by a typical row \u00b7 0 on the plans with no schedule row \u00b7 5 scheduled but not drawn on the sheets read \u2014 2 sheet(s) NOT read yet (see remaining): \"not drawn\" and \"no schedule row\" may change; re-call with sheet_ids=remaining",
+   "remaining": [
+    "set.pdf",
+    "set.pdf#2"
+   ],
+   "resolved": [],
+   "schedules": 1,
+   "sheets_read": 1,
+   "source": "sheet_text",
+   "typical": [],
+   "unmatched": []
+  },
+  "status": 200
+ },
+ "test_reconcile_deadline_reports_the_sheets_not_reached|POST|reconcile-rooms|1": {
+  "body": {
+   "not_drawn": [],
+   "note": "no room finish schedule on the sheets read, and 1 sheet(s) NOT read yet (see remaining) \u2014 re-call with sheet_ids=remaining",
+   "remaining": [
+    "set.pdf#2"
+   ],
+   "resolved": [
+    {
+     "bbox_norm": [
+      0.122222,
+      0.173875,
+      0.138902,
+      0.194485
+     ],
+     "finishes": [],
+     "name": "OFFICE",
+     "reason": "no room-finish schedule found in the set",
+     "room": "101",
+     "sheet_id": "set.pdf",
+     "status": "unresolved"
+    },
+    {
+     "bbox_norm": [
+      0.344444,
+      0.173875,
+      0.361124,
+      0.194485
+     ],
+     "finishes": [],
+     "name": "CORRIDOR",
+     "reason": "no room-finish schedule found in the set",
+     "room": "102",
+     "sheet_id": "set.pdf",
+     "status": "unresolved"
+    },
+    {
+     "bbox_norm": [
+      0.566667,
+      0.173875,
+      0.583347,
+      0.194485
+     ],
+     "finishes": [],
+     "name": "CONFERENCE",
+     "reason": "no room-finish schedule found in the set",
+     "room": "103",
+     "sheet_id": "set.pdf",
+     "status": "unresolved"
+    },
+    {
+     "bbox_norm": [
+      0.122222,
+      0.507208,
+      0.138902,
+      0.527818
+     ],
+     "finishes": [],
+     "name": "STAIR",
+     "reason": "no room-finish schedule found in the set",
+     "room": "120",
+     "sheet_id": "set.pdf",
+     "status": "unresolved"
+    },
+    {
+     "bbox_norm": [
+      0.344444,
+      0.507208,
+      0.361124,
+      0.527818
+     ],
+     "finishes": [],
+     "name": "PATIENT",
+     "reason": "no room-finish schedule found in the set",
+     "room": "130",
+     "sheet_id": "set.pdf",
+     "status": "unresolved"
+    }
+   ],
+   "schedules": 0,
+   "sheets_read": 1,
+   "source": "sheet_text",
+   "typical": [],
+   "unmatched": []
+  },
+  "status": 200
+ },
+ "test_reconcile_names_the_rooms_no_row_answers_for|POST|reconcile-rooms|1": {
+  "body": {
+   "not_drawn": [
+    {
+     "room": "104",
+     "schedule_sheet_id": "set.pdf#2"
+    }
+   ],
+   "note": "3 drawn room(s) reconciled \u00b7 1 covered by a typical row \u00b7 1 on the plans with no schedule row \u00b7 1 scheduled but not drawn on the sheets read",
+   "resolved": [
+    {
+     "bbox_norm": [
+      0.122222,
+      0.173875,
+      0.138902,
+      0.194485
+     ],
+     "finishes": [
+      {
+       "cell": {
+        "bbox_norm": [
+         0.255556,
+         0.1628,
+         0.281236,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "CPT-1",
+       "surface": "FLOOR"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.333333,
+         0.1628,
+         0.353582,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "RB-1",
+       "surface": "BASE"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.4,
+         0.1628,
+         0.413831,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "NORTH"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.533333,
+         0.1628,
+         0.547164,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-2",
+       "surface": "SOUTH"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.466667,
+         0.1628,
+         0.480498,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "EAST"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.6,
+         0.1628,
+         0.613831,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "WEST"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.666667,
+         0.1628,
+         0.692347,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "ACT-1",
+       "surface": "CEILING"
+      }
+     ],
+     "name": "OFFICE",
+     "room": "101",
+     "sheet_id": "set.pdf",
+     "status": "resolved"
+    },
+    {
+     "bbox_norm": [
+      0.344444,
+      0.173875,
+      0.361124,
+      0.194485
+     ],
+     "finishes": [
+      {
+       "cell": {
+        "bbox_norm": [
+         0.255556,
+         0.1948,
+         0.281236,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "VCT-1",
+       "surface": "FLOOR"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.333333,
+         0.1948,
+         0.353582,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "RB-1",
+       "surface": "BASE"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.4,
+         0.1948,
+         0.413831,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "NORTH"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.533333,
+         0.1948,
+         0.547164,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "SOUTH"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.466667,
+         0.1948,
+         0.480498,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "EAST"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.6,
+         0.1948,
+         0.613831,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "WEST"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.666667,
+         0.1948,
+         0.692347,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "ACT-1",
+       "surface": "CEILING"
+      }
+     ],
+     "name": "CORRIDOR",
+     "room": "102",
+     "sheet_id": "set.pdf",
+     "status": "resolved"
+    },
+    {
+     "bbox_norm": [
+      0.566667,
+      0.173875,
+      0.583347,
+      0.194485
+     ],
+     "finishes": [
+      {
+       "cell": {
+        "bbox_norm": [
+         0.255556,
+         0.2268,
+         0.309387,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "CPT-1/VCT-1",
+       "surface": "FLOOR"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.333333,
+         0.2268,
+         0.353582,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "RB-1",
+       "surface": "BASE"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.4,
+         0.2268,
+         0.413831,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "NORTH"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.533333,
+         0.2268,
+         0.547164,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "SOUTH"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.466667,
+         0.2268,
+         0.480498,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-2",
+       "surface": "EAST"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.6,
+         0.2268,
+         0.613831,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "WEST"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.666667,
+         0.2268,
+         0.692347,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "ACT-1",
+       "surface": "CEILING"
+      }
+     ],
+     "name": "CONFERENCE",
+     "room": "103",
+     "sheet_id": "set.pdf",
+     "status": "resolved"
+    }
+   ],
+   "schedules": 2,
+   "sheets_read": 2,
+   "source": "sheet_text",
+   "typical": [
+    {
+     "bbox_norm": [
+      0.344444,
+      0.507208,
+      0.361124,
+      0.527818
+     ],
+     "name": "PATIENT",
+     "room": "130",
+     "sheet_id": "set.pdf",
+     "typical_row": "PATIENT ROOMS"
+    }
+   ],
+   "unmatched": [
+    {
+     "bbox_norm": [
+      0.122222,
+      0.507208,
+      0.138902,
+      0.527818
+     ],
+     "name": "STAIR",
+     "reason": "\"STAIR\" is drawn with it but no room-finish row answers for it \u2014 either a room the schedule omits, or a keynote/legend row; LOOK before pricing it",
+     "room": "120",
+     "sheet_id": "set.pdf"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "test_routes_are_agent_only|POST|reconcile-rooms|1": {
+  "body": {
+   "detail": "login required"
+  },
+  "status": 401
+ },
+ "test_routes_are_agent_only|POST|room-finish-schedule|1": {
+  "body": {
+   "detail": "login required"
+  },
+  "status": 401
+ },
+ "test_the_assistant_runs_both_tools|POST|reconcile-rooms|1": {
+  "body": {
+   "not_drawn": [
+    {
+     "room": "104",
+     "schedule_sheet_id": "set.pdf#2"
+    }
+   ],
+   "note": "3 drawn room(s) reconciled \u00b7 1 covered by a typical row \u00b7 1 on the plans with no schedule row \u00b7 1 scheduled but not drawn on the sheets read",
+   "resolved": [
+    {
+     "bbox_norm": [
+      0.122222,
+      0.173875,
+      0.138902,
+      0.194485
+     ],
+     "finishes": [
+      {
+       "cell": {
+        "bbox_norm": [
+         0.255556,
+         0.1628,
+         0.281236,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "CPT-1",
+       "surface": "FLOOR"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.333333,
+         0.1628,
+         0.353582,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "RB-1",
+       "surface": "BASE"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.4,
+         0.1628,
+         0.413831,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "NORTH"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.533333,
+         0.1628,
+         0.547164,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-2",
+       "surface": "SOUTH"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.466667,
+         0.1628,
+         0.480498,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "EAST"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.6,
+         0.1628,
+         0.613831,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "WEST"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.666667,
+         0.1628,
+         0.692347,
+         0.184784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "ACT-1",
+       "surface": "CEILING"
+      }
+     ],
+     "name": "OFFICE",
+     "room": "101",
+     "sheet_id": "set.pdf",
+     "status": "resolved"
+    },
+    {
+     "bbox_norm": [
+      0.344444,
+      0.173875,
+      0.361124,
+      0.194485
+     ],
+     "finishes": [
+      {
+       "cell": {
+        "bbox_norm": [
+         0.255556,
+         0.1948,
+         0.281236,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "VCT-1",
+       "surface": "FLOOR"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.333333,
+         0.1948,
+         0.353582,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "RB-1",
+       "surface": "BASE"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.4,
+         0.1948,
+         0.413831,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "NORTH"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.533333,
+         0.1948,
+         0.547164,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "SOUTH"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.466667,
+         0.1948,
+         0.480498,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "EAST"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.6,
+         0.1948,
+         0.613831,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "WEST"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.666667,
+         0.1948,
+         0.692347,
+         0.216784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "ACT-1",
+       "surface": "CEILING"
+      }
+     ],
+     "name": "CORRIDOR",
+     "room": "102",
+     "sheet_id": "set.pdf",
+     "status": "resolved"
+    },
+    {
+     "bbox_norm": [
+      0.566667,
+      0.173875,
+      0.583347,
+      0.194485
+     ],
+     "finishes": [
+      {
+       "cell": {
+        "bbox_norm": [
+         0.255556,
+         0.2268,
+         0.309387,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "CPT-1/VCT-1",
+       "surface": "FLOOR"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.333333,
+         0.2268,
+         0.353582,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "RB-1",
+       "surface": "BASE"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.4,
+         0.2268,
+         0.413831,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "NORTH"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.533333,
+         0.2268,
+         0.547164,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "SOUTH"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.466667,
+         0.2268,
+         0.480498,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-2",
+       "surface": "EAST"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.6,
+         0.2268,
+         0.613831,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "P-1",
+       "surface": "WEST"
+      },
+      {
+       "cell": {
+        "bbox_norm": [
+         0.666667,
+         0.2268,
+         0.692347,
+         0.248784
+        ],
+        "sheet_id": "set.pdf#2"
+       },
+       "code": "ACT-1",
+       "surface": "CEILING"
+      }
+     ],
+     "name": "CONFERENCE",
+     "room": "103",
+     "sheet_id": "set.pdf",
+     "status": "resolved"
+    }
+   ],
+   "schedules": 2,
+   "sheets_read": 2,
+   "source": "sheet_text",
+   "typical": [
+    {
+     "bbox_norm": [
+      0.344444,
+      0.507208,
+      0.361124,
+      0.527818
+     ],
+     "name": "PATIENT",
+     "room": "130",
+     "sheet_id": "set.pdf",
+     "typical_row": "PATIENT ROOMS"
+    }
+   ],
+   "unmatched": [
+    {
+     "bbox_norm": [
+      0.122222,
+      0.507208,
+      0.138902,
+      0.527818
+     ],
+     "name": "STAIR",
+     "reason": "\"STAIR\" is drawn with it but no room-finish row answers for it \u2014 either a room the schedule omits, or a keynote/legend row; LOOK before pricing it",
+     "room": "120",
+     "sheet_id": "set.pdf"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "test_the_assistant_runs_both_tools|POST|room-finish-schedule|1": {
+  "body": {
+   "finishes": [
+    {
+     "rooms": 4,
+     "rooms_by_surface": {
+      "wall": 4
+     },
+     "surfaces": [
+      "wall"
+     ],
+     "tag": "P-1"
+    },
+    {
+     "rooms": 3,
+     "rooms_by_surface": {
+      "ceiling": 3
+     },
+     "surfaces": [
+      "ceiling"
+     ],
+     "tag": "ACT-1"
+    },
+    {
+     "rooms": 3,
+     "rooms_by_surface": {
+      "base": 3
+     },
+     "surfaces": [
+      "base"
+     ],
+     "tag": "RB-1"
+    },
+    {
+     "rooms": 2,
+     "rooms_by_surface": {
+      "floor": 2
+     },
+     "surfaces": [
+      "floor"
+     ],
+     "tag": "CPT-1"
+    },
+    {
+     "rooms": 2,
+     "rooms_by_surface": {
+      "wall": 2
+     },
+     "surfaces": [
+      "wall"
+     ],
+     "tag": "P-2"
+    },
+    {
+     "rooms": 2,
+     "rooms_by_surface": {
+      "floor": 2
+     },
+     "surfaces": [
+      "floor"
+     ],
+     "tag": "VCT-1"
+    },
+    {
+     "rooms": 1,
+     "rooms_by_surface": {
+      "floor": 1
+     },
+     "surfaces": [
+      "floor"
+     ],
+     "tag": "SC-1"
+    }
+   ],
+   "note": "5 room row(s) in 1 table(s) \u00b7 project not parsed, so no check",
+   "sheet_id": "schedule.pdf",
+   "source": "sheet_text",
+   "source_identity": {
+    "filename": "schedule.pdf",
+    "meaning": "Identity of original bytes only; does not certify OCR, interpretation or complete source coverage.",
+    "page_ordinal": 1,
+    "source_sha256": "<id>",
+    "status": "current_original",
+    "verified_original": true
+   },
+   "tables": [
+    {
+     "headers": [
+      "ROOM",
+      "NAME",
+      "FLOOR",
+      "BASE",
+      "NORTH",
+      "EAST",
+      "SOUTH",
+      "WEST",
+      "CEILING",
+      "REMARKS"
+     ],
+     "rooms": [
+      {
+       "as_written": {
+        "base": "RB-1",
+        "ceiling": "ACT-1",
+        "floor": "CPT-1",
+        "name": "OFFICE",
+        "number": "101",
+        "wall:E": "P-1",
+        "wall:N": "P-1",
+        "wall:S": "P-2",
+        "wall:W": "P-1"
+       },
+       "base": [
+        "RB-1"
+       ],
+       "ceiling": [
+        "ACT-1"
+       ],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.1628,
+         0.353582,
+         0.184784
+        ],
+        "ceiling": [
+         0.666667,
+         0.1628,
+         0.692347,
+         0.184784
+        ],
+        "floor": [
+         0.255556,
+         0.1628,
+         0.281236,
+         0.184784
+        ],
+        "name": [
+         0.1,
+         0.1628,
+         0.132596,
+         0.184784
+        ],
+        "number": [
+         0.044444,
+         0.1628,
+         0.059271,
+         0.184784
+        ],
+        "wall:E": [
+         0.466667,
+         0.1628,
+         0.480498,
+         0.184784
+        ],
+        "wall:N": [
+         0.4,
+         0.1628,
+         0.413831,
+         0.184784
+        ],
+        "wall:S": [
+         0.533333,
+         0.1628,
+         0.547164,
+         0.184784
+        ],
+        "wall:W": [
+         0.6,
+         0.1628,
+         0.613831,
+         0.184784
+        ]
+       },
+       "floor": [
+        "CPT-1"
+       ],
+       "name": "OFFICE",
+       "number": "101",
+       "walls": {
+        "E": [
+         "P-1"
+        ],
+        "N": [
+         "P-1"
+        ],
+        "S": [
+         "P-2"
+        ],
+        "W": [
+         "P-1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "RB-1",
+        "ceiling": "ACT-1",
+        "floor": "VCT-1",
+        "name": "CORRIDOR",
+        "number": "102",
+        "wall:E": "P-1",
+        "wall:N": "P-1",
+        "wall:S": "P-1",
+        "wall:W": "P-1"
+       },
+       "base": [
+        "RB-1"
+       ],
+       "ceiling": [
+        "ACT-1"
+       ],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.1948,
+         0.353582,
+         0.216784
+        ],
+        "ceiling": [
+         0.666667,
+         0.1948,
+         0.692347,
+         0.216784
+        ],
+        "floor": [
+         0.255556,
+         0.1948,
+         0.281236,
+         0.216784
+        ],
+        "name": [
+         0.1,
+         0.1948,
+         0.148391,
+         0.216784
+        ],
+        "number": [
+         0.044444,
+         0.1948,
+         0.059271,
+         0.216784
+        ],
+        "wall:E": [
+         0.466667,
+         0.1948,
+         0.480498,
+         0.216784
+        ],
+        "wall:N": [
+         0.4,
+         0.1948,
+         0.413831,
+         0.216784
+        ],
+        "wall:S": [
+         0.533333,
+         0.1948,
+         0.547164,
+         0.216784
+        ],
+        "wall:W": [
+         0.6,
+         0.1948,
+         0.613831,
+         0.216784
+        ]
+       },
+       "floor": [
+        "VCT-1"
+       ],
+       "name": "CORRIDOR",
+       "number": "102",
+       "walls": {
+        "E": [
+         "P-1"
+        ],
+        "N": [
+         "P-1"
+        ],
+        "S": [
+         "P-1"
+        ],
+        "W": [
+         "P-1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "RB-1",
+        "ceiling": "ACT-1",
+        "floor": "CPT-1/VCT-1",
+        "name": "CONFERENCE",
+        "number": "103",
+        "remarks": "SEE FINISH PLAN",
+        "wall:E": "P-2",
+        "wall:N": "P-1",
+        "wall:S": "P-1/P-2",
+        "wall:W": "P-1"
+       },
+       "base": [
+        "RB-1"
+       ],
+       "ceiling": [
+        "ACT-1"
+       ],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.2268,
+         0.353582,
+         0.248784
+        ],
+        "ceiling": [
+         0.666667,
+         0.2268,
+         0.692347,
+         0.248784
+        ],
+        "floor": [
+         0.255556,
+         0.2268,
+         0.309387,
+         0.248784
+        ],
+        "name": [
+         0.1,
+         0.2268,
+         0.162222,
+         0.248784
+        ],
+        "number": [
+         0.044444,
+         0.2268,
+         0.059271,
+         0.248784
+        ],
+        "remarks": [
+         0.744444,
+         0.2268,
+         0.819529,
+         0.248784
+        ],
+        "wall:E": [
+         0.466667,
+         0.2268,
+         0.480498,
+         0.248784
+        ],
+        "wall:N": [
+         0.4,
+         0.2268,
+         0.413831,
+         0.248784
+        ],
+        "wall:S": [
+         0.533333,
+         0.2268,
+         0.563467,
+         0.248784
+        ],
+        "wall:W": [
+         0.6,
+         0.2268,
+         0.613831,
+         0.248784
+        ]
+       },
+       "floor": [
+        "CPT-1",
+        "VCT-1"
+       ],
+       "name": "CONFERENCE",
+       "number": "103",
+       "remarks": "SEE FINISH PLAN",
+       "walls": {
+        "E": [
+         "P-2"
+        ],
+        "N": [
+         "P-1"
+        ],
+        "S": [
+         "P-1",
+         "P-2"
+        ],
+        "W": [
+         "P-1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "N/A",
+        "ceiling": "N/A",
+        "floor": "SC-1",
+        "name": "STORAGE",
+        "number": "104",
+        "wall:E": "P-1",
+        "wall:N": "P-1",
+        "wall:S": "P-1",
+        "wall:W": "P-1"
+       },
+       "base": [],
+       "ceiling": [],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.2588,
+         0.348151,
+         0.280784
+        ],
+        "ceiling": [
+         0.666667,
+         0.2588,
+         0.681484,
+         0.280784
+        ],
+        "floor": [
+         0.255556,
+         0.2588,
+         0.275804,
+         0.280784
+        ],
+        "name": [
+         0.1,
+         0.2588,
+         0.143467,
+         0.280784
+        ],
+        "number": [
+         0.044444,
+         0.2588,
+         0.059271,
+         0.280784
+        ],
+        "wall:E": [
+         0.466667,
+         0.2588,
+         0.480498,
+         0.280784
+        ],
+        "wall:N": [
+         0.4,
+         0.2588,
+         0.413831,
+         0.280784
+        ],
+        "wall:S": [
+         0.533333,
+         0.2588,
+         0.547164,
+         0.280784
+        ],
+        "wall:W": [
+         0.6,
+         0.2588,
+         0.613831,
+         0.280784
+        ]
+       },
+       "floor": [
+        "SC-1"
+       ],
+       "name": "STORAGE",
+       "number": "104",
+       "walls": {
+        "E": [
+         "P-1"
+        ],
+        "N": [
+         "P-1"
+        ],
+        "S": [
+         "P-1"
+        ],
+        "W": [
+         "P-1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "MATCH EXIST",
+        "ceiling": "EXIST",
+        "floor": "MATCH EXIST",
+        "name": "STAIR",
+        "number": "105",
+        "remarks": "PATCH TO MATCH",
+        "wall:E": "EXIST",
+        "wall:N": "EXIST",
+        "wall:S": "EXIST",
+        "wall:W": "EXIST"
+       },
+       "base": [],
+       "ceiling": [],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.2908,
+         0.393093,
+         0.312784
+        ],
+        "ceiling": [
+         0.666667,
+         0.2908,
+         0.692356,
+         0.312784
+        ],
+        "floor": [
+         0.255556,
+         0.2908,
+         0.315316,
+         0.312784
+        ],
+        "name": [
+         0.1,
+         0.2908,
+         0.126178,
+         0.312784
+        ],
+        "number": [
+         0.044444,
+         0.2908,
+         0.059271,
+         0.312784
+        ],
+        "remarks": [
+         0.744444,
+         0.2908,
+         0.823458,
+         0.312784
+        ],
+        "wall:E": [
+         0.466667,
+         0.2908,
+         0.492356,
+         0.312784
+        ],
+        "wall:N": [
+         0.4,
+         0.2908,
+         0.425689,
+         0.312784
+        ],
+        "wall:S": [
+         0.533333,
+         0.2908,
+         0.559022,
+         0.312784
+        ],
+        "wall:W": [
+         0.6,
+         0.2908,
+         0.625689,
+         0.312784
+        ]
+       },
+       "floor": [],
+       "name": "STAIR",
+       "number": "105",
+       "remarks": "PATCH TO MATCH",
+       "walls": {
+        "E": [],
+        "N": [],
+        "S": [],
+        "W": []
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "status": 200
+ },
+ "test_the_schedule_is_read_from_the_index_with_its_grouped_headers|POST|room-finish-schedule|1": {
+  "body": {
+   "finishes": [
+    {
+     "rooms": 3,
+     "rooms_by_surface": {
+      "ceiling": 3
+     },
+     "surfaces": [
+      "ceiling"
+     ],
+     "tag": "ACT1"
+    },
+    {
+     "rooms": 3,
+     "rooms_by_surface": {
+      "wall": 3
+     },
+     "surfaces": [
+      "wall"
+     ],
+     "tag": "PT1"
+    },
+    {
+     "rooms": 3,
+     "rooms_by_surface": {
+      "base": 3
+     },
+     "surfaces": [
+      "base"
+     ],
+     "tag": "RB1"
+    },
+    {
+     "rooms": 2,
+     "rooms_by_surface": {
+      "floor": 2
+     },
+     "surfaces": [
+      "floor"
+     ],
+     "tag": "CPT2"
+    },
+    {
+     "rooms": 1,
+     "rooms_by_surface": {
+      "floor": 1
+     },
+     "surfaces": [
+      "floor"
+     ],
+     "tag": "LVT2"
+    }
+   ],
+   "note": "3 room row(s) in 1 table(s) \u00b7 project not parsed, so no check",
+   "sheet_id": "schedule.pdf",
+   "source": "plan_index",
+   "source_identity": {
+    "filename": "schedule.pdf",
+    "meaning": "Identity of original bytes only; does not certify OCR, interpretation or complete source coverage.",
+    "page_ordinal": 1,
+    "source_sha256": "<id>",
+    "status": "current_original",
+    "verified_original": true
+   },
+   "tables": [
+    {
+     "headers": [
+      "ROOM NO.",
+      "ROOM NAME",
+      "FLOOR FINISHES MATERIAL",
+      "BASE",
+      "WALL FINISHES N",
+      "CEILING"
+     ],
+     "rooms": [
+      {
+       "as_written": {
+        "base": "RB1",
+        "ceiling": "ACT1",
+        "floor": "CPT2",
+        "name": "CONFERENCE",
+        "number": "200.05",
+        "wall:N": "PT1"
+       },
+       "base": [
+        "RB1"
+       ],
+       "ceiling": [
+        "ACT1"
+       ],
+       "cells_norm": {
+        "base": [
+         0.25,
+         0.3,
+         0.29,
+         0.31
+        ],
+        "ceiling": [
+         0.35,
+         0.3,
+         0.39,
+         0.31
+        ],
+        "floor": [
+         0.2,
+         0.3,
+         0.24,
+         0.31
+        ],
+        "name": [
+         0.15,
+         0.3,
+         0.19,
+         0.31
+        ],
+        "number": [
+         0.1,
+         0.3,
+         0.14,
+         0.31
+        ],
+        "wall:N": [
+         0.3,
+         0.3,
+         0.34,
+         0.31
+        ]
+       },
+       "floor": [
+        "CPT2"
+       ],
+       "name": "CONFERENCE",
+       "number": "200.05",
+       "walls": {
+        "N": [
+         "PT1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "RB1",
+        "ceiling": "ACT1",
+        "floor": "LVT2",
+        "name": "BREAK ROOM",
+        "number": "200Q",
+        "wall:N": "PT1"
+       },
+       "base": [
+        "RB1"
+       ],
+       "ceiling": [
+        "ACT1"
+       ],
+       "cells_norm": {
+        "base": [
+         0.25,
+         0.3,
+         0.29,
+         0.31
+        ],
+        "ceiling": [
+         0.35,
+         0.3,
+         0.39,
+         0.31
+        ],
+        "floor": [
+         0.2,
+         0.3,
+         0.24,
+         0.31
+        ],
+        "name": [
+         0.15,
+         0.3,
+         0.19,
+         0.31
+        ],
+        "number": [
+         0.1,
+         0.3,
+         0.14,
+         0.31
+        ],
+        "wall:N": [
+         0.3,
+         0.3,
+         0.34,
+         0.31
+        ]
+       },
+       "floor": [
+        "LVT2"
+       ],
+       "name": "BREAK ROOM",
+       "number": "200Q",
+       "walls": {
+        "N": [
+         "PT1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "RB1",
+        "ceiling": "ACT1",
+        "floor": "CPT2",
+        "name": "OFFICE",
+        "number": "200.07",
+        "wall:N": "PT1"
+       },
+       "base": [
+        "RB1"
+       ],
+       "ceiling": [
+        "ACT1"
+       ],
+       "cells_norm": {
+        "base": [
+         0.25,
+         0.3,
+         0.29,
+         0.31
+        ],
+        "ceiling": [
+         0.35,
+         0.3,
+         0.39,
+         0.31
+        ],
+        "floor": [
+         0.2,
+         0.3,
+         0.24,
+         0.31
+        ],
+        "name": [
+         0.15,
+         0.3,
+         0.19,
+         0.31
+        ],
+        "number": [
+         0.1,
+         0.3,
+         0.14,
+         0.31
+        ],
+        "wall:N": [
+         0.3,
+         0.3,
+         0.34,
+         0.31
+        ]
+       },
+       "floor": [
+        "CPT2"
+       ],
+       "name": "OFFICE",
+       "number": "200.07",
+       "walls": {
+        "N": [
+         "PT1"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "status": 200
+ },
+ "test_the_schedule_is_read_from_the_index_with_its_grouped_headers|POST|room-finish-schedule|2": {
+  "body": {
+   "finishes": [],
+   "note": "no room finish schedule found in that text (it needs a ROOM/NUMBER column and a FLOOR or BASE column) \u2014 crop to the schedule, or read_sheet_text it",
+   "sheet_id": "set.pdf",
+   "source": "sheet_text",
+   "source_identity": {
+    "filename": "set.pdf",
+    "meaning": "Identity of original bytes only; does not certify OCR, interpretation or complete source coverage.",
+    "page_ordinal": 1,
+    "source_sha256": "<id>",
+    "status": "current_original",
+    "verified_original": true
+   },
+   "tables": []
+  },
+  "status": 200
+ },
+ "test_the_schedule_is_read_with_every_value_cited|POST|room-finish-schedule|1": {
+  "body": {
+   "finishes": [
+    {
+     "rooms": 4,
+     "rooms_by_surface": {
+      "wall": 4
+     },
+     "surfaces": [
+      "wall"
+     ],
+     "tag": "P-1"
+    },
+    {
+     "rooms": 3,
+     "rooms_by_surface": {
+      "ceiling": 3
+     },
+     "surfaces": [
+      "ceiling"
+     ],
+     "tag": "ACT-1"
+    },
+    {
+     "rooms": 3,
+     "rooms_by_surface": {
+      "base": 3
+     },
+     "surfaces": [
+      "base"
+     ],
+     "tag": "RB-1"
+    },
+    {
+     "rooms": 2,
+     "rooms_by_surface": {
+      "floor": 2
+     },
+     "surfaces": [
+      "floor"
+     ],
+     "tag": "CPT-1"
+    },
+    {
+     "rooms": 2,
+     "rooms_by_surface": {
+      "wall": 2
+     },
+     "surfaces": [
+      "wall"
+     ],
+     "tag": "P-2"
+    },
+    {
+     "rooms": 2,
+     "rooms_by_surface": {
+      "floor": 2
+     },
+     "surfaces": [
+      "floor"
+     ],
+     "tag": "VCT-1"
+    },
+    {
+     "rooms": 1,
+     "rooms_by_surface": {
+      "floor": 1
+     },
+     "surfaces": [
+      "floor"
+     ],
+     "tag": "SC-1"
+    }
+   ],
+   "note": "5 room row(s) in 1 table(s) \u00b7 project not parsed, so no check",
+   "sheet_id": "schedule.pdf",
+   "source": "sheet_text",
+   "source_identity": {
+    "filename": "schedule.pdf",
+    "meaning": "Identity of original bytes only; does not certify OCR, interpretation or complete source coverage.",
+    "page_ordinal": 1,
+    "source_sha256": "<id>",
+    "status": "current_original",
+    "verified_original": true
+   },
+   "tables": [
+    {
+     "headers": [
+      "ROOM",
+      "NAME",
+      "FLOOR",
+      "BASE",
+      "NORTH",
+      "EAST",
+      "SOUTH",
+      "WEST",
+      "CEILING",
+      "REMARKS"
+     ],
+     "rooms": [
+      {
+       "as_written": {
+        "base": "RB-1",
+        "ceiling": "ACT-1",
+        "floor": "CPT-1",
+        "name": "OFFICE",
+        "number": "101",
+        "wall:E": "P-1",
+        "wall:N": "P-1",
+        "wall:S": "P-2",
+        "wall:W": "P-1"
+       },
+       "base": [
+        "RB-1"
+       ],
+       "ceiling": [
+        "ACT-1"
+       ],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.1628,
+         0.353582,
+         0.184784
+        ],
+        "ceiling": [
+         0.666667,
+         0.1628,
+         0.692347,
+         0.184784
+        ],
+        "floor": [
+         0.255556,
+         0.1628,
+         0.281236,
+         0.184784
+        ],
+        "name": [
+         0.1,
+         0.1628,
+         0.132596,
+         0.184784
+        ],
+        "number": [
+         0.044444,
+         0.1628,
+         0.059271,
+         0.184784
+        ],
+        "wall:E": [
+         0.466667,
+         0.1628,
+         0.480498,
+         0.184784
+        ],
+        "wall:N": [
+         0.4,
+         0.1628,
+         0.413831,
+         0.184784
+        ],
+        "wall:S": [
+         0.533333,
+         0.1628,
+         0.547164,
+         0.184784
+        ],
+        "wall:W": [
+         0.6,
+         0.1628,
+         0.613831,
+         0.184784
+        ]
+       },
+       "floor": [
+        "CPT-1"
+       ],
+       "name": "OFFICE",
+       "number": "101",
+       "walls": {
+        "E": [
+         "P-1"
+        ],
+        "N": [
+         "P-1"
+        ],
+        "S": [
+         "P-2"
+        ],
+        "W": [
+         "P-1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "RB-1",
+        "ceiling": "ACT-1",
+        "floor": "VCT-1",
+        "name": "CORRIDOR",
+        "number": "102",
+        "wall:E": "P-1",
+        "wall:N": "P-1",
+        "wall:S": "P-1",
+        "wall:W": "P-1"
+       },
+       "base": [
+        "RB-1"
+       ],
+       "ceiling": [
+        "ACT-1"
+       ],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.1948,
+         0.353582,
+         0.216784
+        ],
+        "ceiling": [
+         0.666667,
+         0.1948,
+         0.692347,
+         0.216784
+        ],
+        "floor": [
+         0.255556,
+         0.1948,
+         0.281236,
+         0.216784
+        ],
+        "name": [
+         0.1,
+         0.1948,
+         0.148391,
+         0.216784
+        ],
+        "number": [
+         0.044444,
+         0.1948,
+         0.059271,
+         0.216784
+        ],
+        "wall:E": [
+         0.466667,
+         0.1948,
+         0.480498,
+         0.216784
+        ],
+        "wall:N": [
+         0.4,
+         0.1948,
+         0.413831,
+         0.216784
+        ],
+        "wall:S": [
+         0.533333,
+         0.1948,
+         0.547164,
+         0.216784
+        ],
+        "wall:W": [
+         0.6,
+         0.1948,
+         0.613831,
+         0.216784
+        ]
+       },
+       "floor": [
+        "VCT-1"
+       ],
+       "name": "CORRIDOR",
+       "number": "102",
+       "walls": {
+        "E": [
+         "P-1"
+        ],
+        "N": [
+         "P-1"
+        ],
+        "S": [
+         "P-1"
+        ],
+        "W": [
+         "P-1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "RB-1",
+        "ceiling": "ACT-1",
+        "floor": "CPT-1/VCT-1",
+        "name": "CONFERENCE",
+        "number": "103",
+        "remarks": "SEE FINISH PLAN",
+        "wall:E": "P-2",
+        "wall:N": "P-1",
+        "wall:S": "P-1/P-2",
+        "wall:W": "P-1"
+       },
+       "base": [
+        "RB-1"
+       ],
+       "ceiling": [
+        "ACT-1"
+       ],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.2268,
+         0.353582,
+         0.248784
+        ],
+        "ceiling": [
+         0.666667,
+         0.2268,
+         0.692347,
+         0.248784
+        ],
+        "floor": [
+         0.255556,
+         0.2268,
+         0.309387,
+         0.248784
+        ],
+        "name": [
+         0.1,
+         0.2268,
+         0.162222,
+         0.248784
+        ],
+        "number": [
+         0.044444,
+         0.2268,
+         0.059271,
+         0.248784
+        ],
+        "remarks": [
+         0.744444,
+         0.2268,
+         0.819529,
+         0.248784
+        ],
+        "wall:E": [
+         0.466667,
+         0.2268,
+         0.480498,
+         0.248784
+        ],
+        "wall:N": [
+         0.4,
+         0.2268,
+         0.413831,
+         0.248784
+        ],
+        "wall:S": [
+         0.533333,
+         0.2268,
+         0.563467,
+         0.248784
+        ],
+        "wall:W": [
+         0.6,
+         0.2268,
+         0.613831,
+         0.248784
+        ]
+       },
+       "floor": [
+        "CPT-1",
+        "VCT-1"
+       ],
+       "name": "CONFERENCE",
+       "number": "103",
+       "remarks": "SEE FINISH PLAN",
+       "walls": {
+        "E": [
+         "P-2"
+        ],
+        "N": [
+         "P-1"
+        ],
+        "S": [
+         "P-1",
+         "P-2"
+        ],
+        "W": [
+         "P-1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "N/A",
+        "ceiling": "N/A",
+        "floor": "SC-1",
+        "name": "STORAGE",
+        "number": "104",
+        "wall:E": "P-1",
+        "wall:N": "P-1",
+        "wall:S": "P-1",
+        "wall:W": "P-1"
+       },
+       "base": [],
+       "ceiling": [],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.2588,
+         0.348151,
+         0.280784
+        ],
+        "ceiling": [
+         0.666667,
+         0.2588,
+         0.681484,
+         0.280784
+        ],
+        "floor": [
+         0.255556,
+         0.2588,
+         0.275804,
+         0.280784
+        ],
+        "name": [
+         0.1,
+         0.2588,
+         0.143467,
+         0.280784
+        ],
+        "number": [
+         0.044444,
+         0.2588,
+         0.059271,
+         0.280784
+        ],
+        "wall:E": [
+         0.466667,
+         0.2588,
+         0.480498,
+         0.280784
+        ],
+        "wall:N": [
+         0.4,
+         0.2588,
+         0.413831,
+         0.280784
+        ],
+        "wall:S": [
+         0.533333,
+         0.2588,
+         0.547164,
+         0.280784
+        ],
+        "wall:W": [
+         0.6,
+         0.2588,
+         0.613831,
+         0.280784
+        ]
+       },
+       "floor": [
+        "SC-1"
+       ],
+       "name": "STORAGE",
+       "number": "104",
+       "walls": {
+        "E": [
+         "P-1"
+        ],
+        "N": [
+         "P-1"
+        ],
+        "S": [
+         "P-1"
+        ],
+        "W": [
+         "P-1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "MATCH EXIST",
+        "ceiling": "EXIST",
+        "floor": "MATCH EXIST",
+        "name": "STAIR",
+        "number": "105",
+        "remarks": "PATCH TO MATCH",
+        "wall:E": "EXIST",
+        "wall:N": "EXIST",
+        "wall:S": "EXIST",
+        "wall:W": "EXIST"
+       },
+       "base": [],
+       "ceiling": [],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.2908,
+         0.393093,
+         0.312784
+        ],
+        "ceiling": [
+         0.666667,
+         0.2908,
+         0.692356,
+         0.312784
+        ],
+        "floor": [
+         0.255556,
+         0.2908,
+         0.315316,
+         0.312784
+        ],
+        "name": [
+         0.1,
+         0.2908,
+         0.126178,
+         0.312784
+        ],
+        "number": [
+         0.044444,
+         0.2908,
+         0.059271,
+         0.312784
+        ],
+        "remarks": [
+         0.744444,
+         0.2908,
+         0.823458,
+         0.312784
+        ],
+        "wall:E": [
+         0.466667,
+         0.2908,
+         0.492356,
+         0.312784
+        ],
+        "wall:N": [
+         0.4,
+         0.2908,
+         0.425689,
+         0.312784
+        ],
+        "wall:S": [
+         0.533333,
+         0.2908,
+         0.559022,
+         0.312784
+        ],
+        "wall:W": [
+         0.6,
+         0.2908,
+         0.625689,
+         0.312784
+        ]
+       },
+       "floor": [],
+       "name": "STAIR",
+       "number": "105",
+       "remarks": "PATCH TO MATCH",
+       "walls": {
+        "E": [],
+        "N": [],
+        "S": [],
+        "W": []
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "status": 200
+ },
+ "test_while_the_index_rebuilds_the_schedule_tools_wait_instead_of_reading_the_text|POST|reconcile-rooms|1": {
+  "body": {
+   "index_state": "indexing",
+   "next": "Wait about 30 s and call this tool again with the same arguments. Do not read the schedule from the sheet text meanwhile and do not tell the person a schedule is missing: the index is still reading it.",
+   "note": "The plan index is rebuilding (usually under a minute); its schedules are not available yet.",
+   "progress": {
+    "done": 3,
+    "stage": "grid",
+    "total": 13
+   },
+   "status": "index_building"
+  },
+  "status": 200
+ },
+ "test_while_the_index_rebuilds_the_schedule_tools_wait_instead_of_reading_the_text|POST|reconcile-rooms|2": {
+  "body": {
+   "not_drawn": [
+    {
+     "room": "104",
+     "schedule_sheet_id": "set.pdf#2"
+    },
+    {
+     "room": "105",
+     "schedule_sheet_id": "schedule.pdf"
+    }
+   ],
+   "note": "3 drawn room(s) reconciled \u00b7 1 covered by a typical row \u00b7 1 on the plans with no schedule row \u00b7 2 scheduled but not drawn on the sheets read",
+   "resolved": [
+    {
+     "bbox_norm": [
+      0.122222,
+      0.173875,
+      0.138902,
+      0.194485
+     ],
+     "finishes": [],
+     "name": "OFFICE",
+     "reason": "ambiguous: 2 schedule rows match 101 (room numbers reused across the set?)",
+     "room": "101",
+     "sheet_id": "set.pdf",
+     "status": "unresolved"
+    },
+    {
+     "bbox_norm": [
+      0.344444,
+      0.173875,
+      0.361124,
+      0.194485
+     ],
+     "finishes": [],
+     "name": "CORRIDOR",
+     "reason": "ambiguous: 2 schedule rows match 102 (room numbers reused across the set?)",
+     "room": "102",
+     "sheet_id": "set.pdf",
+     "status": "unresolved"
+    },
+    {
+     "bbox_norm": [
+      0.566667,
+      0.173875,
+      0.583347,
+      0.194485
+     ],
+     "finishes": [],
+     "name": "CONFERENCE",
+     "reason": "ambiguous: 2 schedule rows match 103 (room numbers reused across the set?)",
+     "room": "103",
+     "sheet_id": "set.pdf",
+     "status": "unresolved"
+    }
+   ],
+   "schedules": 3,
+   "sheets_read": 3,
+   "source": "sheet_text",
+   "typical": [
+    {
+     "bbox_norm": [
+      0.344444,
+      0.507208,
+      0.361124,
+      0.527818
+     ],
+     "name": "PATIENT",
+     "room": "130",
+     "sheet_id": "set.pdf",
+     "typical_row": "PATIENT ROOMS"
+    }
+   ],
+   "unmatched": [
+    {
+     "bbox_norm": [
+      0.122222,
+      0.507208,
+      0.138902,
+      0.527818
+     ],
+     "name": "STAIR",
+     "reason": "\"STAIR\" is drawn with it but no room-finish row answers for it \u2014 either a room the schedule omits, or a keynote/legend row; LOOK before pricing it",
+     "room": "120",
+     "sheet_id": "set.pdf"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "test_while_the_index_rebuilds_the_schedule_tools_wait_instead_of_reading_the_text|POST|room-finish-schedule|1": {
+  "body": {
+   "index_state": "indexing",
+   "next": "Wait about 30 s and call this tool again with the same arguments. Do not read the schedule from the sheet text meanwhile and do not tell the person a schedule is missing: the index is still reading it.",
+   "note": "The plan index is rebuilding (usually under a minute); its schedules are not available yet.",
+   "progress": {
+    "done": 3,
+    "stage": "grid",
+    "total": 13
+   },
+   "status": "index_building"
+  },
+  "status": 200
+ },
+ "test_while_the_index_rebuilds_the_schedule_tools_wait_instead_of_reading_the_text|POST|room-finish-schedule|2": {
+  "body": {
+   "finishes": [
+    {
+     "rooms": 4,
+     "rooms_by_surface": {
+      "wall": 4
+     },
+     "surfaces": [
+      "wall"
+     ],
+     "tag": "P-1"
+    },
+    {
+     "rooms": 3,
+     "rooms_by_surface": {
+      "ceiling": 3
+     },
+     "surfaces": [
+      "ceiling"
+     ],
+     "tag": "ACT-1"
+    },
+    {
+     "rooms": 3,
+     "rooms_by_surface": {
+      "base": 3
+     },
+     "surfaces": [
+      "base"
+     ],
+     "tag": "RB-1"
+    },
+    {
+     "rooms": 2,
+     "rooms_by_surface": {
+      "floor": 2
+     },
+     "surfaces": [
+      "floor"
+     ],
+     "tag": "CPT-1"
+    },
+    {
+     "rooms": 2,
+     "rooms_by_surface": {
+      "wall": 2
+     },
+     "surfaces": [
+      "wall"
+     ],
+     "tag": "P-2"
+    },
+    {
+     "rooms": 2,
+     "rooms_by_surface": {
+      "floor": 2
+     },
+     "surfaces": [
+      "floor"
+     ],
+     "tag": "VCT-1"
+    },
+    {
+     "rooms": 1,
+     "rooms_by_surface": {
+      "floor": 1
+     },
+     "surfaces": [
+      "floor"
+     ],
+     "tag": "SC-1"
+    }
+   ],
+   "note": "5 room row(s) in 1 table(s) \u00b7 project not parsed, so no check",
+   "sheet_id": "schedule.pdf",
+   "source": "sheet_text",
+   "source_identity": {
+    "filename": "schedule.pdf",
+    "meaning": "Identity of original bytes only; does not certify OCR, interpretation or complete source coverage.",
+    "page_ordinal": 1,
+    "source_sha256": "<id>",
+    "status": "current_original",
+    "verified_original": true
+   },
+   "tables": [
+    {
+     "headers": [
+      "ROOM",
+      "NAME",
+      "FLOOR",
+      "BASE",
+      "NORTH",
+      "EAST",
+      "SOUTH",
+      "WEST",
+      "CEILING",
+      "REMARKS"
+     ],
+     "rooms": [
+      {
+       "as_written": {
+        "base": "RB-1",
+        "ceiling": "ACT-1",
+        "floor": "CPT-1",
+        "name": "OFFICE",
+        "number": "101",
+        "wall:E": "P-1",
+        "wall:N": "P-1",
+        "wall:S": "P-2",
+        "wall:W": "P-1"
+       },
+       "base": [
+        "RB-1"
+       ],
+       "ceiling": [
+        "ACT-1"
+       ],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.1628,
+         0.353582,
+         0.184784
+        ],
+        "ceiling": [
+         0.666667,
+         0.1628,
+         0.692347,
+         0.184784
+        ],
+        "floor": [
+         0.255556,
+         0.1628,
+         0.281236,
+         0.184784
+        ],
+        "name": [
+         0.1,
+         0.1628,
+         0.132596,
+         0.184784
+        ],
+        "number": [
+         0.044444,
+         0.1628,
+         0.059271,
+         0.184784
+        ],
+        "wall:E": [
+         0.466667,
+         0.1628,
+         0.480498,
+         0.184784
+        ],
+        "wall:N": [
+         0.4,
+         0.1628,
+         0.413831,
+         0.184784
+        ],
+        "wall:S": [
+         0.533333,
+         0.1628,
+         0.547164,
+         0.184784
+        ],
+        "wall:W": [
+         0.6,
+         0.1628,
+         0.613831,
+         0.184784
+        ]
+       },
+       "floor": [
+        "CPT-1"
+       ],
+       "name": "OFFICE",
+       "number": "101",
+       "walls": {
+        "E": [
+         "P-1"
+        ],
+        "N": [
+         "P-1"
+        ],
+        "S": [
+         "P-2"
+        ],
+        "W": [
+         "P-1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "RB-1",
+        "ceiling": "ACT-1",
+        "floor": "VCT-1",
+        "name": "CORRIDOR",
+        "number": "102",
+        "wall:E": "P-1",
+        "wall:N": "P-1",
+        "wall:S": "P-1",
+        "wall:W": "P-1"
+       },
+       "base": [
+        "RB-1"
+       ],
+       "ceiling": [
+        "ACT-1"
+       ],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.1948,
+         0.353582,
+         0.216784
+        ],
+        "ceiling": [
+         0.666667,
+         0.1948,
+         0.692347,
+         0.216784
+        ],
+        "floor": [
+         0.255556,
+         0.1948,
+         0.281236,
+         0.216784
+        ],
+        "name": [
+         0.1,
+         0.1948,
+         0.148391,
+         0.216784
+        ],
+        "number": [
+         0.044444,
+         0.1948,
+         0.059271,
+         0.216784
+        ],
+        "wall:E": [
+         0.466667,
+         0.1948,
+         0.480498,
+         0.216784
+        ],
+        "wall:N": [
+         0.4,
+         0.1948,
+         0.413831,
+         0.216784
+        ],
+        "wall:S": [
+         0.533333,
+         0.1948,
+         0.547164,
+         0.216784
+        ],
+        "wall:W": [
+         0.6,
+         0.1948,
+         0.613831,
+         0.216784
+        ]
+       },
+       "floor": [
+        "VCT-1"
+       ],
+       "name": "CORRIDOR",
+       "number": "102",
+       "walls": {
+        "E": [
+         "P-1"
+        ],
+        "N": [
+         "P-1"
+        ],
+        "S": [
+         "P-1"
+        ],
+        "W": [
+         "P-1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "RB-1",
+        "ceiling": "ACT-1",
+        "floor": "CPT-1/VCT-1",
+        "name": "CONFERENCE",
+        "number": "103",
+        "remarks": "SEE FINISH PLAN",
+        "wall:E": "P-2",
+        "wall:N": "P-1",
+        "wall:S": "P-1/P-2",
+        "wall:W": "P-1"
+       },
+       "base": [
+        "RB-1"
+       ],
+       "ceiling": [
+        "ACT-1"
+       ],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.2268,
+         0.353582,
+         0.248784
+        ],
+        "ceiling": [
+         0.666667,
+         0.2268,
+         0.692347,
+         0.248784
+        ],
+        "floor": [
+         0.255556,
+         0.2268,
+         0.309387,
+         0.248784
+        ],
+        "name": [
+         0.1,
+         0.2268,
+         0.162222,
+         0.248784
+        ],
+        "number": [
+         0.044444,
+         0.2268,
+         0.059271,
+         0.248784
+        ],
+        "remarks": [
+         0.744444,
+         0.2268,
+         0.819529,
+         0.248784
+        ],
+        "wall:E": [
+         0.466667,
+         0.2268,
+         0.480498,
+         0.248784
+        ],
+        "wall:N": [
+         0.4,
+         0.2268,
+         0.413831,
+         0.248784
+        ],
+        "wall:S": [
+         0.533333,
+         0.2268,
+         0.563467,
+         0.248784
+        ],
+        "wall:W": [
+         0.6,
+         0.2268,
+         0.613831,
+         0.248784
+        ]
+       },
+       "floor": [
+        "CPT-1",
+        "VCT-1"
+       ],
+       "name": "CONFERENCE",
+       "number": "103",
+       "remarks": "SEE FINISH PLAN",
+       "walls": {
+        "E": [
+         "P-2"
+        ],
+        "N": [
+         "P-1"
+        ],
+        "S": [
+         "P-1",
+         "P-2"
+        ],
+        "W": [
+         "P-1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "N/A",
+        "ceiling": "N/A",
+        "floor": "SC-1",
+        "name": "STORAGE",
+        "number": "104",
+        "wall:E": "P-1",
+        "wall:N": "P-1",
+        "wall:S": "P-1",
+        "wall:W": "P-1"
+       },
+       "base": [],
+       "ceiling": [],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.2588,
+         0.348151,
+         0.280784
+        ],
+        "ceiling": [
+         0.666667,
+         0.2588,
+         0.681484,
+         0.280784
+        ],
+        "floor": [
+         0.255556,
+         0.2588,
+         0.275804,
+         0.280784
+        ],
+        "name": [
+         0.1,
+         0.2588,
+         0.143467,
+         0.280784
+        ],
+        "number": [
+         0.044444,
+         0.2588,
+         0.059271,
+         0.280784
+        ],
+        "wall:E": [
+         0.466667,
+         0.2588,
+         0.480498,
+         0.280784
+        ],
+        "wall:N": [
+         0.4,
+         0.2588,
+         0.413831,
+         0.280784
+        ],
+        "wall:S": [
+         0.533333,
+         0.2588,
+         0.547164,
+         0.280784
+        ],
+        "wall:W": [
+         0.6,
+         0.2588,
+         0.613831,
+         0.280784
+        ]
+       },
+       "floor": [
+        "SC-1"
+       ],
+       "name": "STORAGE",
+       "number": "104",
+       "walls": {
+        "E": [
+         "P-1"
+        ],
+        "N": [
+         "P-1"
+        ],
+        "S": [
+         "P-1"
+        ],
+        "W": [
+         "P-1"
+        ]
+       }
+      },
+      {
+       "as_written": {
+        "base": "MATCH EXIST",
+        "ceiling": "EXIST",
+        "floor": "MATCH EXIST",
+        "name": "STAIR",
+        "number": "105",
+        "remarks": "PATCH TO MATCH",
+        "wall:E": "EXIST",
+        "wall:N": "EXIST",
+        "wall:S": "EXIST",
+        "wall:W": "EXIST"
+       },
+       "base": [],
+       "ceiling": [],
+       "cells_norm": {
+        "base": [
+         0.333333,
+         0.2908,
+         0.393093,
+         0.312784
+        ],
+        "ceiling": [
+         0.666667,
+         0.2908,
+         0.692356,
+         0.312784
+        ],
+        "floor": [
+         0.255556,
+         0.2908,
+         0.315316,
+         0.312784
+        ],
+        "name": [
+         0.1,
+         0.2908,
+         0.126178,
+         0.312784
+        ],
+        "number": [
+         0.044444,
+         0.2908,
+         0.059271,
+         0.312784
+        ],
+        "remarks": [
+         0.744444,
+         0.2908,
+         0.823458,
+         0.312784
+        ],
+        "wall:E": [
+         0.466667,
+         0.2908,
+         0.492356,
+         0.312784
+        ],
+        "wall:N": [
+         0.4,
+         0.2908,
+         0.425689,
+         0.312784
+        ],
+        "wall:S": [
+         0.533333,
+         0.2908,
+         0.559022,
+         0.312784
+        ],
+        "wall:W": [
+         0.6,
+         0.2908,
+         0.625689,
+         0.312784
+        ]
+       },
+       "floor": [],
+       "name": "STAIR",
+       "number": "105",
+       "remarks": "PATCH TO MATCH",
+       "walls": {
+        "E": [],
+        "N": [],
+        "S": [],
+        "W": []
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "status": 200
+ }
+}

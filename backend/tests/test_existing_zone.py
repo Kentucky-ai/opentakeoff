@@ -1,0 +1,25 @@
+"""Finds in a plan's existing (E) area are not new work (live 2026-12-01, Baker County EOC A101)."""
+import existing_zone
+
+
+def test_finds_nearer_an_existing_label_than_any_new_room_are_left_out(monkeypatch):
+    # page 1000 x 1000 pt: new rooms on the left, "(E) DISPATCH" on the right
+    monkeypatch.setattr(existing_zone, "_labels", lambda source, page: ([(800.0, 500.0)], (1000.0, 1000.0)))
+    monkeypatch.setattr(existing_zone, "_rooms", lambda pid, key, size: [(200.0, 500.0), (500.0, 500.0)])
+    monkeypatch.setattr("page_tools.parse_key", lambda key: ("A.pdf", 1))
+    got = existing_zone.flags("p", "A.pdf#1", [[0.82, 0.5], [0.66, 0.5], [0.3, 0.5]])
+    # deep in the existing area: out; on the boundary (0.66: 140 pt from (E), 160 from a new room): kept; new: kept
+    assert got == [True, False, False]
+
+
+def test_a_sheet_with_no_existing_label_is_untouched(monkeypatch):
+    monkeypatch.setattr(existing_zone, "_labels", lambda source, page: ([], (1000.0, 1000.0)))
+    monkeypatch.setattr("page_tools.parse_key", lambda key: ("A.pdf", 1))
+    assert existing_zone.flags("p", "A.pdf#1", [[0.9, 0.9], [0.1, 0.1]]) == [False, False]
+
+
+def test_existing_labels_are_recognised():
+    for t in ("(E) DISPATCH", "(E)OFFICE", "EXISTING TRAINING", "(EXISTING) LOBBY", "EXIST. STORAGE"):
+        assert existing_zone._EXISTING.match(t), t
+    for t in ("EXISTING", "EXIT", "E101", "ELEC"):
+        assert not existing_zone._EXISTING.match(t), t

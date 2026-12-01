@@ -1,56 +1,35 @@
 {
   "name": "opentakeoff-mcp",
-  "version": "0.9.117",
+  "version": "1.0.0",
   "mcpName": "io.github.Kentucky-ai/opentakeoff",
   "type": "module",
-  "description": "OpenTakeoff MCP server — drive the takeoff engine from your MCP client over stdio.",
+  "description": "OpenTakeoff MCP server \u2014 connect your own AI agent (Claude Code, Codex, Cursor, Claude Desktop, ChatGPT) to the OpenTakeoff app on your computer.",
   "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=20"
   },
-  "scripts": {
-    "dev": "node --import tsx server.ts",
-    "start": "node dist/server.js",
-    "build": "npm run check:protocol-resources && npm run check:wiki && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server-core.js && node scripts/finish-build.mjs",
-    "smoke:dist": "node scripts/smoke-dist.mjs",
-    "mcpb": "npm run build && node scripts/build-mcpb.mjs",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build",
-    "typecheck": "tsc --noEmit",
-    "check:protocol-resources": "node scripts/check-protocol-resources.mjs",
-    "check:wiki": "node scripts/check-wiki.mjs",
-    "check:versions": "node ../scripts/check-version-consistency.mjs",
-    "check:tool-count": "node --import tsx scripts/check-tool-count.mjs",
-    "test": "node --import tsx --test test/arc.test.ts test/assistantBridge.test.ts test/checkers.test.ts test/conformance.test.ts test/constants.test.ts test/context.test.ts test/document.test.ts test/dxf.test.ts test/e2e.test.ts test/estimate.test.ts test/finishSchedule.test.ts test/gate.test.ts test/graphEvalRowsym.test.ts test/labels.test.ts test/mep.test.ts test/overlap.test.ts test/pageSpans.test.ts test/pageTools.test.ts test/parity.test.ts test/proposals.test.ts test/raster.test.ts test/resources.test.ts test/safewrite.test.ts test/scalewarn.test.ts test/scheduleImport.test.ts test/scope.test.ts test/session.test.ts test/splittags.test.ts test/staging.test.ts test/stitches.test.ts test/suites.test.ts test/sweepguard.test.ts test/tools.test.ts test/transitions.test.ts test/twins.test.ts test/view.test.ts test/wiki.test.ts"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "@turf/boolean-contains": "^7.4.0",
-    "@turf/boolean-overlap": "^7.4.0",
-    "@turf/difference": "^7.4.0",
-    "@turf/helpers": "^7.4.0",
-    "fflate": "^0.8.3",
-    "jsts": "^2.12.1",
-    "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^4.10.38",
-    "zod": "^4.6.7"
-  },
-  "optionalDependencies": {
-    "@napi-rs/canvas": "^0.1.100"
-  },
-  "devDependencies": {
-    "@types/node": "^22.19.21",
-    "esbuild": "^0.25.0",
-    "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
-  },
   "bin": {
-    "opentakeoff-mcp": "dist/server.js"
+    "opentakeoff-mcp": "index.js"
   },
-  "main": "dist/server.js",
+  "main": "index.js",
   "files": [
-    "dist",
-    "README.md"
+    "index.js",
+    "app",
+    "README.md",
+    "MIGRATION.md"
   ],
+  "scripts": {
+    "start": "node index.js",
+    "check": "node --check index.js && for f in app/*.js; do node --check $f || exit 1; done && node --check detect.js && node --check symbols.js && node --check linetrace.js",
+    "test": "node --test test/unit/*.test.mjs",
+    "test:e2e": "node --test test/e2e.test.mjs test/os_parity.e2e.test.mjs",
+    "bench": "node ../evals/mcp-workflow-bench/run.mjs",
+    "catalog": "python ../mcp/scripts/catalog_snapshot.py",
+    "build": "node scripts/build-package.mjs",
+    "mcpb": "node scripts/build-package.mjs && node scripts/build-mcpb.mjs",
+    "prepublishOnly": "node scripts/publish-guard.mjs",
+    "parity": "node scripts/os_parity.mjs"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Kentucky-ai/opentakeoff.git",
@@ -67,13 +46,18 @@
     "quantity-takeoff",
     "flooring",
     "ai-agent",
-    "agentic-ai",
     "preconstruction",
-    "construction-management",
-    "project-management"
+    "claude",
+    "codex",
+    "cursor"
   ],
-  "overrides": {
-    "fast-uri": "^3.1.4",
-    "@hono/node-server": "^2.0.5"
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@opendataloader/pdf": "2.5.5",
+    "cacache": "20.0.4",
+    "p-limit": "7.3.3",
+    "pdf-lib": "1.17.1",
+    "pngjs": "^7.0.0",
+    "zod": "^3.24.1"
   }
 }

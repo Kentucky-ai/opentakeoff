@@ -1,0 +1,63 @@
+{
+  "name": "synthetic-two-room-fixes",
+  "note": "Fictional two-room tile job. Turn 1 splits the east strip of room 101 to FT-2; turn 2 fixes the FTB-2 base. Every number is invented; no customer data.",
+  "project": {
+    "name": "Fictional Eval Cafe",
+    "annotations": {
+      "sheets": [],
+      "conditions": [
+        {"id": "c-ft1", "finish_tag": "FT-1", "name": "Fictional porcelain", "measure_kind": "area"},
+        {"id": "c-ft2", "finish_tag": "FT-2", "name": "Fictional quarry", "measure_kind": "area"},
+        {"id": "c-ftb1", "finish_tag": "FTB-1", "name": "Fictional cove base", "measure_kind": "linear"},
+        {"id": "c-ftb2", "finish_tag": "FTB-2", "name": "Fictional quarry base", "measure_kind": "linear"}
+      ],
+      "shapes": [
+        {"id": "f1", "condition_id": "c-ft1", "sheet_id": "s1", "measure_role": "floor_area",
+         "verts_norm": [[0.1, 0.1], [0.5, 0.1], [0.5, 0.4], [0.1, 0.4]], "computed": {"area_sf": 900}, "origin": {"reviewed": false}},
+        {"id": "f2", "condition_id": "c-ft2", "sheet_id": "s1", "measure_role": "floor_area",
+         "verts_norm": [[0.6, 0.1], [0.8, 0.1], [0.8, 0.4], [0.6, 0.4]], "computed": {"area_sf": 300}, "origin": {"reviewed": false}},
+        {"id": "b1", "condition_id": "c-ftb1", "sheet_id": "s1", "measure_role": "linear",
+         "verts_norm": [[0.1, 0.1], [0.5, 0.1], [0.5, 0.4]], "computed": {"perimeter_lf": 120}, "origin": {"reviewed": false}},
+        {"id": "b2", "condition_id": "c-ftb2", "sheet_id": "s1", "measure_role": "linear",
+         "verts_norm": [[0.6, 0.1], [0.8, 0.1]], "computed": {"perimeter_lf": 50}, "origin": {"reviewed": false}}
+      ]
+    }
+  },
+  "answer_key": {
+    "tolerance_pct": 5,
+    "finishes": {
+      "FT-1": {"qty": 780, "unit": "SF"},
+      "FT-2": {"qty": 420, "unit": "SF"},
+      "FTB-1": {"qty": 120, "unit": "LF"},
+      "FTB-2": {"qty": 80, "unit": "LF"}
+    }
+  },
+  "turns": [
+    {
+      "message": "Split the east strip of room 101 off FT-1 and make it FT-2.",
+      "model": [
+        [{"type": "tool_use", "name": "eval_canvas_edit", "input": {"what": "split room 101"}, "id": "t1"}],
+        [{"type": "text", "text": "Split: FT-1 is now 780 SF and FT-2 is 420 SF."}]
+      ],
+      "tools": [
+        {"name": "eval_canvas_edit", "result": {"ok": true, "split": "room 101", "rooms": [{"tag": "FT-1", "area_sf": 780}, {"tag": "FT-2", "area_sf": 420}]},
+         "effect": {"set": [{"id": "f1", "verts_norm": [[0.1, 0.1], [0.45, 0.1], [0.45, 0.4], [0.1, 0.4]], "computed": {"area_sf": 780}}],
+                    "add": [{"id": "f3", "condition_id": "c-ft2", "sheet_id": "s1", "measure_role": "floor_area",
+                             "verts_norm": [[0.45, 0.1], [0.5, 0.1], [0.5, 0.4], [0.45, 0.4]], "computed": {"area_sf": 120},
+                             "origin": {"reviewed": false}}]}}
+      ]
+    },
+    {
+      "message": "Fix FTB-2: run it along the prep kitchen wall too.",
+      "model": [
+        [{"type": "tool_use", "name": "eval_canvas_edit", "input": {"what": "extend FTB-2"}, "id": "t2"}],
+        [{"type": "text", "text": "FTB-2 now runs along the prep kitchen wall: 80 LF."}]
+      ],
+      "tools": [
+        {"name": "eval_canvas_edit", "result": {"ok": true, "runs": [{"tag": "FTB-2", "total_lf": 80}]},
+         "effect": {"add": [{"id": "b3", "condition_id": "c-ftb2", "sheet_id": "s1", "measure_role": "linear",
+                             "verts_norm": [[0.8, 0.1], [0.8, 0.4]], "computed": {"perimeter_lf": 30}, "origin": {"reviewed": false}}]}}
+      ]
+    }
+  ]
+}

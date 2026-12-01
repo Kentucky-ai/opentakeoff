@@ -1,0 +1,536 @@
+{
+ "test_a_schedule_region_read_past_the_page_edge_still_excludes_its_marks|POST|count-takeoff|1": {
+  "body": {
+   "conditions_created": [],
+   "counts": [
+    {
+     "in_notes": 1,
+     "in_schedule": 2,
+     "mark": "P-1",
+     "matches_schedule": false,
+     "schedule_qty": 2,
+     "tags": 0
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 1,
+     "mark": "P-1A",
+     "tags": 0
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-2",
+     "tags": 0
+    }
+   ],
+   "marks_not_on_sheet": [
+    "P-1",
+    "P-1A",
+    "P-2"
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. count_takeoff placed 0 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so.",
+   "proposed_count": 0,
+   "schedule_differences": [
+    "P-1 0 on the plan vs 2 in the schedule"
+   ],
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "none_proposed"
+  },
+  "status": 200
+ },
+ "test_a_schedule_the_index_has_not_mapped_is_not_counted_as_fixtures|POST|count-takeoff|1": {
+  "body": {
+   "conditions_created": [],
+   "counts": [
+    {
+     "in_notes": 0,
+     "in_schedule": 1,
+     "mark": "P-1",
+     "tags": 0
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 1,
+     "mark": "P-1A",
+     "tags": 0
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 1,
+     "mark": "P-2",
+     "tags": 0
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 1,
+     "mark": "P-3",
+     "tags": 0
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 1,
+     "mark": "P-6",
+     "tags": 0
+    }
+   ],
+   "marks_not_on_sheet": [
+    "P-1",
+    "P-1A",
+    "P-2",
+    "P-3",
+    "P-6"
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. count_takeoff placed 0 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so.",
+   "proposed_count": 0,
+   "schedule_listing": "every mark appears once in one column or row: read as the schedule, not counted",
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "none_proposed"
+  },
+  "status": 200
+ },
+ "test_by_default_the_count_tools_place_no_markers_of_their_own|POST|count-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "P-1",
+    "P-1A"
+   ],
+   "counts": [
+    {
+     "already_on_canvas": 0,
+     "condition_id": "cnd-<id>",
+     "in_notes": 1,
+     "in_schedule": 0,
+     "mark": "P-1",
+     "proposed": 0,
+     "tags": 2
+    },
+    {
+     "already_on_canvas": 0,
+     "condition_id": "cnd-<id>",
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-1A",
+     "proposed": 0,
+     "tags": 1
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-2",
+     "tags": 0
+    }
+   ],
+   "marks_not_on_sheet": [
+    "P-2"
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. count_takeoff read the tags (counts below) and placed no markers. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so. Count markers on the canvas come from the symbol sweep only: box ONE instance of each symbol (next to one of its tags) and run propose_symbol_count with that seed under the condition named here; this tool places none of its own.",
+   "proposed_count": 0,
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "none_proposed"
+  },
+  "status": 200
+ },
+ "test_count_conditions_carry_their_schedule_row_and_the_count_is_checked_against_its_qty|POST|count-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "P-1",
+    "P-1A"
+   ],
+   "counts": [
+    {
+     "already_on_canvas": 0,
+     "condition_id": "cnd-<id>",
+     "in_notes": 1,
+     "in_schedule": 0,
+     "mark": "P-1",
+     "matches_schedule": false,
+     "proposed": 2,
+     "schedule_qty": 3,
+     "tags": 2
+    },
+    {
+     "already_on_canvas": 0,
+     "condition_id": "cnd-<id>",
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-1A",
+     "matches_schedule": true,
+     "proposed": 1,
+     "schedule_qty": 1,
+     "tags": 1
+    }
+   ],
+   "marks_not_on_sheet": [],
+   "next": "count_takeoff placed 3 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so.",
+   "proposed_count": 3,
+   "schedule_differences": [
+    "P-1 2 on the plan vs 3 in the schedule"
+   ],
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done"
+  },
+  "status": 200
+ },
+ "test_count_takeoff_opens_a_sheet_not_yet_on_the_canvas|POST|count-takeoff|1": {
+  "body": {
+   "conditions_created": [],
+   "counts": [
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-1",
+     "tags": 0
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-1A",
+     "tags": 0
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-2",
+     "tags": 0
+    }
+   ],
+   "marks_not_on_sheet": [
+    "P-1",
+    "P-1A",
+    "P-2"
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. count_takeoff placed 0 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so.",
+   "proposed_count": 0,
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#3",
+   "status": "none_proposed"
+  },
+  "status": 200
+ },
+ "test_count_takeoff_places_a_marker_on_every_tag_and_nothing_else|POST|count-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "P-1",
+    "P-1A"
+   ],
+   "counts": [
+    {
+     "already_on_canvas": 0,
+     "condition_id": "cnd-<id>",
+     "in_notes": 1,
+     "in_schedule": 0,
+     "mark": "P-1",
+     "proposed": 2,
+     "tags": 2
+    },
+    {
+     "already_on_canvas": 0,
+     "condition_id": "cnd-<id>",
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-1A",
+     "proposed": 1,
+     "tags": 1
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-2",
+     "tags": 0
+    }
+   ],
+   "marks_not_on_sheet": [
+    "P-2"
+   ],
+   "next": "count_takeoff placed 3 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so.",
+   "proposed_count": 3,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done"
+  },
+  "status": 200
+ },
+ "test_count_takeoff_places_a_marker_on_every_tag_and_nothing_else|POST|count-takeoff|2": {
+  "body": {
+   "already_on_canvas": 3,
+   "conditions_created": [],
+   "counts": [
+    {
+     "already_on_canvas": 2,
+     "condition_id": "cnd-<id>",
+     "in_notes": 1,
+     "in_schedule": 0,
+     "mark": "P-1",
+     "proposed": 0,
+     "tags": 2
+    },
+    {
+     "already_on_canvas": 1,
+     "condition_id": "cnd-<id>",
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-1A",
+     "proposed": 0,
+     "tags": 1
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "P-2",
+     "tags": 0
+    }
+   ],
+   "marks_not_on_sheet": [
+    "P-2"
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. count_takeoff placed 0 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so.",
+   "proposed_count": 0,
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "none_proposed"
+  },
+  "status": 200
+ },
+ "test_split_circle_tags_are_read_as_their_mark|POST|count-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "S-1",
+    "HWC-1"
+   ],
+   "counts": [
+    {
+     "already_on_canvas": 0,
+     "condition_id": "cnd-<id>",
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "S-1",
+     "proposed": 2,
+     "tags": 2
+    },
+    {
+     "already_on_canvas": 0,
+     "condition_id": "cnd-<id>",
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "HWC-1",
+     "proposed": 1,
+     "tags": 1
+    },
+    {
+     "in_notes": 0,
+     "in_schedule": 0,
+     "mark": "S-2",
+     "tags": 0
+    }
+   ],
+   "marks_not_on_sheet": [
+    "S-2"
+   ],
+   "next": "count_takeoff placed 3 count marker(s) as pencil awaiting Accept, one per tag drawn on the sheet. Report the count per mark against the schedule. A mark in marks_not_on_sheet is not tagged here: run count_takeoff on the trade's other plan sheets. Existing-to-remain or owner-furnished fixtures: say so.",
+   "proposed_count": 3,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done"
+  },
+  "status": 200
+ },
+ "test_trade_takeoff_finds_the_schedule_and_the_plan_sheet_and_counts_it_in_one_call|POST|trade-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "P-1",
+    "P-1A"
+   ],
+   "descriptions": {
+    "P-1": "WATER CLOSET",
+    "P-1A": "WATER CLOSET - ADA"
+   },
+   "marks": [
+    "P-1",
+    "P-1A"
+   ],
+   "marks_not_tagged": [],
+   "needs_you": [],
+   "next": "trade_takeoff placed 3 count marker(s) as pencil awaiting Accept on 1 sheet(s). Report the totals per mark with the schedule's description, every schedule difference with the number it carries and why (schedule_checks), and every needs_you row / marks_not_tagged (a schedule row the plans never tag: say so; symbol_sweep only if it is drawn as an untagged symbol). Do not count these again by hand.",
+   "proposed_count": 3,
+   "schedules": [
+    {
+     "sheet": "plan.pdf#3",
+     "title": "PLUMBING FIXTURE SCHEDULE"
+    }
+   ],
+   "sheets": [
+    {
+     "counts": {
+      "P-1": 2,
+      "P-1A": 1
+     },
+     "proposed": 3,
+     "sheet_id": "plan.pdf#16"
+    }
+   ],
+   "status": "done",
+   "totals": {
+    "P-1": 2,
+    "P-1A": 1
+   },
+   "trade": "plumbing"
+  },
+  "status": 200
+ },
+ "test_trade_takeoff_finds_the_schedule_and_the_plan_sheet_and_counts_it_in_one_call|POST|trade-takeoff|2": {
+  "body": {
+   "already_on_canvas": 3,
+   "conditions_created": [],
+   "descriptions": {
+    "P-1": "WATER CLOSET",
+    "P-1A": "WATER CLOSET - ADA"
+   },
+   "marks": [
+    "P-1",
+    "P-1A"
+   ],
+   "marks_not_tagged": [],
+   "needs_you": [],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. trade_takeoff placed 0 count marker(s) as pencil awaiting Accept on 1 sheet(s). Report the totals per mark with the schedule's description, every schedule difference with the number it carries and why (schedule_checks), and every needs_you row / marks_not_tagged (a schedule row the plans never tag: say so; symbol_sweep only if it is drawn as an untagged symbol). Do not count these again by hand.",
+   "proposed_count": 0,
+   "schedules": [
+    {
+     "sheet": "plan.pdf#3",
+     "title": "PLUMBING FIXTURE SCHEDULE"
+    }
+   ],
+   "sheets": [
+    {
+     "counts": {
+      "P-1": 2,
+      "P-1A": 1
+     },
+     "proposed": 0,
+     "sheet_id": "plan.pdf#16"
+    }
+   ],
+   "status": "none_proposed",
+   "totals": {
+    "P-1": 2,
+    "P-1A": 1
+   },
+   "trade": "plumbing"
+  },
+  "status": 200
+ },
+ "test_trade_takeoff_never_replays_another_run|POST|trade-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "P-1",
+    "P-1A"
+   ],
+   "descriptions": {
+    "P-1": "WATER CLOSET",
+    "P-1A": "WATER CLOSET - ADA"
+   },
+   "marks": [
+    "P-1",
+    "P-1A"
+   ],
+   "marks_not_tagged": [],
+   "needs_you": [],
+   "next": "trade_takeoff placed 3 count marker(s) as pencil awaiting Accept on 1 sheet(s). Report the totals per mark with the schedule's description, every schedule difference with the number it carries and why (schedule_checks), and every needs_you row / marks_not_tagged (a schedule row the plans never tag: say so; symbol_sweep only if it is drawn as an untagged symbol). Do not count these again by hand.",
+   "proposed_count": 3,
+   "schedules": [
+    {
+     "sheet": "plan.pdf#3",
+     "title": "PLUMBING FIXTURE SCHEDULE"
+    }
+   ],
+   "sheets": [
+    {
+     "counts": {
+      "P-1": 2,
+      "P-1A": 1
+     },
+     "proposed": 3,
+     "sheet_id": "plan.pdf#16"
+    }
+   ],
+   "status": "done",
+   "totals": {
+    "P-1": 2,
+    "P-1A": 1
+   },
+   "trade": "plumbing"
+  },
+  "status": 200
+ },
+ "test_trade_takeoff_never_replays_another_run|POST|trade-takeoff|2": {
+  "body": {
+   "conditions_created": [],
+   "descriptions": {
+    "P-1": "WATER CLOSET",
+    "P-1A": "WATER CLOSET - ADA"
+   },
+   "marks": [
+    "P-1",
+    "P-1A"
+   ],
+   "marks_not_tagged": [],
+   "needs_you": [],
+   "next": "trade_takeoff placed 3 count marker(s) as pencil awaiting Accept on 1 sheet(s). Report the totals per mark with the schedule's description, every schedule difference with the number it carries and why (schedule_checks), and every needs_you row / marks_not_tagged (a schedule row the plans never tag: say so; symbol_sweep only if it is drawn as an untagged symbol). Do not count these again by hand.",
+   "proposed_count": 3,
+   "schedules": [
+    {
+     "sheet": "plan.pdf#3",
+     "title": "PLUMBING FIXTURE SCHEDULE"
+    }
+   ],
+   "sheets": [
+    {
+     "counts": {
+      "P-1": 2,
+      "P-1A": 1
+     },
+     "proposed": 3,
+     "sheet_id": "plan.pdf#16"
+    }
+   ],
+   "status": "done",
+   "totals": {
+    "P-1": 2,
+    "P-1A": 1
+   },
+   "trade": "plumbing"
+  },
+  "status": 200
+ },
+ "test_trade_takeoff_without_a_schedule_says_what_to_do|POST|trade-takeoff|1": {
+  "body": {
+   "next": "No indexed plumbing fixture schedule with marks. Find the schedule (find_schedule / query_table), then call count_takeoff on each plan sheet with its marks.",
+   "proposed_count": 0,
+   "status": "no_schedule",
+   "trade": "plumbing"
+  },
+  "status": 200
+ },
+ "test_trade_takeoff_without_a_schedule_says_what_to_do|POST|trade-takeoff|2": {
+  "body": {
+   "detail": "trade_takeoff counts electrical, lighting, mechanical, plumbing; for another trade read its schedule and call count_takeoff"
+  },
+  "status": 422
+ }
+}

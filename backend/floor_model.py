@@ -1,0 +1,406 @@
+"""Client for the hosted floor model (it33b) — a Kentucky AI hosted model (a paid feature of the signed-in account).
+
+The service finds every floor room on a plan sheet and returns room polygons. This module sends ONE page
+(extracted from the project's source PDF, never the whole set), keeps the job id in the project's annotations
+(``_floor_model_jobs``) with the dependency snapshot taken at start, and turns a finished job into candidate rows
+for ``agent_runtime.candidates.register`` (kind ``floor_model``) so the chat proposes them by candidate ID like
+every other analysis.
+
+Every call goes through Kentucky AI's model routes (``{platform}/api/ka/v1/models/<floor slug>/jobs`` to submit a sheet,
+``/jobs/<id>`` for its status, ``/predict`` for a click; platform contract) with the signed-in account's token; the service holds the model and scopes jobs to the account. This app holds no
+floor-model key. Without hosted models on the account the floor takeoff traces rooms from the wall lines (free, local)
+and says the floor model needs Kentucky AI models.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import time
+from pathlib import Path
+
+import httpx
+
+JOBS_KEY = "_floor_model_jobs"
+JOB_TTL_S = 7 * 24 * 3600
+TIMEOUT_S = 30.0
+MAX_JOBS = 200
+# Bump when the way a finished job becomes candidates changes (rows, _repaired, the candidate contract): a job published
+# by older code is then published afresh instead of returning its old answer (live 2026-10-17, Set G A130: the
+# re-run after the #443 repair returned run 1's answer, the 11,941 SF open gym still withheld).
+# 3: notches/holes on no wall filled (floor_notches, live 2026-10-18 Office AE-102)
+# 4: edges put on the drawn linework, straight (floor_edges, live 2026-10-18 Office AE-102 storefronts)
+# 5: no hatch-snag zigzags, no mid-run vertices, self-crossing corners repaired (floor_edges #527)
+# 6: a straightened room is stored only in a form the candidate contract accepts (touching holes folded in)
+# 7: wall bodies and anything past the exterior walls taken out of the outlines (floor_outside, live 2026-10-19 Office A801)
+# 8: a room whose island hole crosses itself or its outline is repaired, not withheld (live 2026-10-19 Restaurant A120)
+# 9: openings run straight, no bevels; a room stops at its transition line (floor_openings / floor_transitions,
+#    live 2026-10-19 Bank A-121)
+PUBLISH_VERSION = 9
+
+
+NOT_ON_ACCOUNT = ("the floor model is not on this company's Kentucky AI account (add it from the Marketplace); rooms are "
+                  "traced from the wall lines")
+
+
+class FloorModelError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def mode() -> str:
+    """'gateway' (Kentucky AI hosted models on the signed-in account) or 'off'."""
+    try:
+        import kentucky_ai
+        return "gateway" if kentucky_ai.has("hosted_models") else "off"
+    except Exception:   # noqa: BLE001 - an unreadable account reads as off
+        return "off"
+
+
+def configured() -> bool:
+    return mode() != "off" and not not_on_account()
+
+
+# The company's account has no floor model (Kentucky AI answers 404 on its route: it was never added from the
+# Marketplace, or was removed). Not an outage: every floor-model feature shows its "add from Marketplace" state, the
+# takeoff runs its usual fallback, nothing is retried in a loop, and it is said once at debug. Asked again after
+# ABSENT_RECHECK_S, so a model added from the Marketplace is picked up without a restart.
+ABSENT_RECHECK_S = 600.0
+_ABSENT: dict = {"until": 0.0, "logged": False}
+
+
+def not_on_account() -> bool:
+    return time.monotonic() < _ABSENT["until"]
+
+
+def note_absent(status: int = 404) -> None:
+    """Kentucky AI answered 404 on the floor model's own route: the model is not on this account."""
+    _ABSENT["until"] = time.monotonic() + ABSENT_RECHECK_S
+    _AVAILABLE.update(ok=False, until=_ABSENT["until"])
+    if not _ABSENT["logged"]:
+        _ABSENT["logged"] = True
+        logging.getLogger("spline").debug("the floor model is not on this Kentucky AI account (HTTP %s on %s): "
+                                          "floor-model features show 'add from Marketplace'", status, FLOOR_SLUG())
+
+
+# Whether the floor model ANSWERS, not only whether a path to it is set up (2026-11-08: the model's host was taken out
+# for a few days while the gateway stayed configured; every floor takeoff then spent 10 s on a 502, offered "re-run with
+# the floor model", and the assistant got the model-on method). Cached: a probe at most every AVAILABLE_UP_S while it
+# answers and AVAILABLE_DOWN_S while it does not; a failed start marks it down at once (mark_down).
+AVAILABLE_UP_S, AVAILABLE_DOWN_S, AVAILABLE_PROBE_S = 300.0, 120.0, 4.0
+_AVAILABLE: dict = {"ok": None, "until": 0.0}
+
+
+def available(transport=None) -> bool:
+    """configured() and the model answered its health check recently. Never raises."""
+    if not configured():
+        return False
+    if os.getenv("OTP_FLOOR_MODEL_ASSUME_UP", "") == "1":
+        return True
+    now = time.monotonic()
+    if _AVAILABLE["ok"] is not None and now < _AVAILABLE["until"]:
+        return bool(_AVAILABLE["ok"])
+    ok = False
+    try:
+        r = _send(transport, "GET", "", timeout=AVAILABLE_PROBE_S)
+        if r.status_code == 404:
+            note_absent(404)
+            return False
+        js = r.json() if r.status_code == 200 else {}
+        ok = bool(js.get("ok")) and js.get("configured", True) is not False
+    except (httpx.HTTPError, ValueError, FloorModelError):
+        ok = False
+    _AVAILABLE.update(ok=ok, until=now + (AVAILABLE_UP_S if ok else AVAILABLE_DOWN_S))
+    return ok
+
+
+def mark_down() -> None:
+    """A start that failed (502, no answer): the model counts as unavailable until the next probe window."""
+    _AVAILABLE.update(ok=False, until=time.monotonic() + AVAILABLE_DOWN_S)
+
+
+def _client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
+    m = mode()
+    if m == "off":
+        raise FloorModelError(503, "the floor model is not set up on this workspace")
+    import claude
+    import ai_context
+    headers = {"Authorization": "Bearer " + claude.hosted_token(), **ai_context.headers()}
+    return httpx.Client(base_url=f"{claude.hosted_url()}/{FLOOR_SLUG()}", timeout=TIMEOUT_S, transport=transport,
+                        headers=headers)
+
+
+def _send(transport, method: str, path: str, **kw) -> httpx.Response:
+    """One request to the floor model's route. An access token refused as expired (401, or 403 "unauthorized") is
+    refreshed once and the request sent again (_client reads the token on each call); any other answer is returned."""
+    with _client(transport) as c:
+        r = c.request(method, path, **kw)
+    if r.status_code in (401, 403):
+        import ka_account
+        if ka_account.expired_token(r.status_code, r) and ka_account.refreshed_token():
+            with _client(transport) as c:
+                r = c.request(method, path, **kw)
+    return r
+
+
+def FLOOR_SLUG() -> str:   # noqa: N802 - read per call: the company's model list can change
+    import claude
+    return claude.model_slug("floor", "floor-rooms")
+
+
+def _raise(r: httpx.Response) -> None:
+    if r.status_code < 400:
+        return
+    try:
+        err = r.json().get("error") or {}
+    except ValueError:
+        err = {}
+    msg = err.get("message") or f"floor model service returned {r.status_code}"
+    if r.status_code == 429:
+        msg = f"{msg}; try again in {err.get('retry_after_s') or r.headers.get('Retry-After') or 'a while'} s"
+    if r.status_code == 401:
+        msg = "the floor model rejected this workspace's key; an admin needs to check it"
+    if r.status_code == 402:
+        msg = err.get("message") or "this company's AI credits are used up"
+    raise FloorModelError(502 if r.status_code >= 500 else r.status_code, msg)
+
+
+def page_pdf(source_pdf: Path, page: int) -> bytes:
+    """The one page as its own PDF (rotation and crop box kept, so the service's visual frame is the canvas frame)."""
+    import io
+    from pypdf import PdfReader, PdfWriter
+    src = PdfReader(source_pdf)
+    if not 0 <= page < len(src.pages):
+        raise IndexError(f"page {page + 1} of {len(src.pages)}")
+    out = PdfWriter()
+    out.add_page(src.pages[page])
+    try:
+        out.compress_identical_objects(remove_identicals=True, remove_orphans=True)
+    except Exception:  # noqa: BLE001 - deduping decodes every stream; one pypdf cannot decode stays as it is
+        # live 2026-10-19, Restaurant Chili Georgetown A110: a JBIG2 image ("jbig2dec binary is not available") made every
+        # floor takeoff on the sheet a 500. The page goes as copied, a little larger, still byte-identical per call.
+        logging.getLogger("spline").info("page %s of %s sent without object dedupe", page + 1, source_pdf.name, exc_info=True)
+        out = PdfWriter()
+        out.add_page(src.pages[page])
+    # byte-identical every time (pypdf writes no /ID or timestamps): the service dedupes a repeat of the same page + scale
+    # to the finished job instead of running the model again
+    buf = io.BytesIO()
+    out.write(buf)
+    return buf.getvalue()
+
+
+def start(source_pdf: Path, page: int, ppf: float | None, transport=None, project_id: str | None = None) -> dict:
+    """-> the job ({id, status, position, ...}). A new sheet is charged to the account when it ends (status carries
+    ``charged_usd`` then); a page already run is free."""
+    data = page_pdf(source_pdf, page)
+    form = {"page": "0", **({"ppf": f"{ppf:.6f}"} if ppf else {})}
+    t0 = time.monotonic()
+    # the raw page; the service builds the model's form itself
+    r = _send(transport, "POST", "/jobs", content=data, params=form, headers={"Content-Type": "application/pdf"})
+    if r.status_code == 404:
+        note_absent(404)
+        raise FloorModelError(404, NOT_ON_ACCOUNT)
+    _raise(r)
+    out = r.json()
+    if out.get("deduplicated") is False and "charged_usd" in out:   # a service that charges at submission
+        _log(out["charged_usd"], int((time.monotonic() - t0) * 1000), project_id)
+    return out
+
+
+def _log(usd: float, latency_ms: int, project_id: str | None) -> None:
+    """The per-sheet charge into the workspace AI log, so /api/ai-spend shows floor-model credits beside token spend."""
+    import ai_context
+    import ai_log
+    ai_log.log_call(model=MODEL_LOG_NAME, kind="floor_model", project_id=project_id, user=ai_context.USER.get() or None,
+                    latency_ms=latency_ms, usd=float(usd or 0.0))
+
+
+MODEL_LOG_NAME = "it33b"
+
+
+def health(transport=None) -> dict:
+    """What /api/reading/health reports: the mode, and (when on) the model the service runs. Never raises."""
+    m = mode()
+    out = {"mode": m, "model": None, "status": "off" if m == "off" else "unreachable"}
+    if m == "off":
+        out["reason"] = "the floor model needs Kentucky AI hosted models on the signed-in account; rooms are traced from the wall lines"
+        return out
+    if not_on_account():
+        return {**out, "status": "off", "reason": NOT_ON_ACCOUNT}
+    try:
+        r = _send(transport, "GET", "", timeout=5.0)
+        if r.status_code == 404:
+            note_absent(404)
+            return {**out, "status": "off", "reason": NOT_ON_ACCOUNT}
+        js = r.json() if r.status_code == 200 else {}
+    except (httpx.HTTPError, ValueError, FloorModelError):
+        js = {}
+    if m == "gateway" and js and not js.get("configured", True):
+        return {**out, "status": "off", "reason": "the control plane has no floor-model key; rooms are traced from the wall lines"}
+    if js.get("ok"):
+        out.update(status="on", model=js.get("model"),
+                   **{k: js[k] for k in ("pricing", "typical_sheet_credits", "sheet_max_credits") if k in js})
+    else:
+        out["reason"] = "the floor model did not answer its health check; rooms are traced from the wall lines"
+    return out
+
+
+def status(job_id: str, transport=None) -> dict:
+    r = _send(transport, "GET", f"/jobs/{job_id}", params={"frame": "visual_norm"})
+    _raise(r)
+    return r.json()
+
+
+def click(job_id: str, x: float, y: float, transport=None) -> dict:
+    r = _send(transport, "POST", "/predict", json={"job_id": job_id, "x": x, "y": y, "frame": "visual_norm"})
+    _raise(r)
+    return r.json()
+
+
+def remember(ann: dict, job_id: str, sheet_id: str, owner: str, before: dict) -> None:
+    jobs = ann.setdefault(JOBS_KEY, {})
+    now = time.time()
+    for k in [k for k, v in jobs.items() if now - v.get("created", 0) > JOB_TTL_S]:
+        del jobs[k]
+    while len(jobs) >= MAX_JOBS:
+        del jobs[min(jobs, key=lambda k: jobs[k].get("created", 0))]
+    jobs[job_id] = {"sheet_id": sheet_id, "owner": owner, "created": now, "before": before}
+
+
+def job(ann: dict, job_id: str, owner: str) -> dict | None:
+    rec = (ann.get(JOBS_KEY) or {}).get(job_id)
+    return rec if rec and rec.get("owner") == owner else None
+
+
+def publish_once(ann: dict, job_id: str, out: dict) -> bool:
+    """Keep a finished job's published (geometry-free) answer on its record, so later status calls return the same
+    candidate IDs. -> True when the record changed. The caller holds the annotations lock and writes ``ann`` back."""
+    rec = (ann.get(JOBS_KEY) or {}).get(job_id)
+    if rec is None or rec.get("published", {}).get("analysis_id") == out.get("analysis_id"):
+        return False
+    out["publish_version"] = PUBLISH_VERSION
+    rec["published"] = out
+    return True
+
+
+def published_live(ann: dict, rec: dict, project_id: str, owner: str, fetch) -> dict | None:
+    """The job's earlier published answer while every candidate in it is still current (not expired, same source,
+    scale and sheet settings); None sends the caller back to the service to publish afresh. The source/scale check
+    runs once (every room of a job shares its sheet); each candidate is checked for existence, owner and expiry."""
+    out = rec.get("published") or {}
+    ids = [r["candidate_id"] for r in out.get("rooms", []) if r.get("candidate_id")]
+    if not out or not ids or out.get("publish_version") != PUBLISH_VERSION:
+        return None
+    from datetime import datetime, timezone
+    try:
+        first = fetch(project_id, ann, ids[0], owner)            # expiry + source/scale snapshot, once
+        now = datetime.now(timezone.utc).isoformat()
+        for cid in ids[1:]:
+            record = fetch(project_id, ann, cid, owner, fresh=False)
+            if record["expires_at"] <= now or record["dependencies"] != first["dependencies"]:
+                return None
+    except Exception:  # noqa: BLE001 - any stale or missing candidate means publish again
+        return None
+    return {**out, "repeat": True,
+            "repeat_note": "Same finished result and the same candidate IDs as the earlier status call; nothing was re-run "
+                           "or re-registered. Rooms already proposed still show here; check get_annotations for what is pending."}
+
+
+def box(verts) -> list | None:
+    """[x0, y0, x1, y1] of a ring in the visual_norm frame, 4 places."""
+    pts = [p for p in (verts or []) if isinstance(p, (list, tuple)) and len(p) == 2]
+    if not pts:
+        return None
+    return [round(min(p[0] for p in pts), 4), round(min(p[1] for p in pts), 4), round(max(p[0] for p in pts), 4), round(max(p[1] for p in pts), 4)]
+
+
+def rows(feature_collection: dict) -> list[dict]:
+    """GeoJSON (visual_norm frame) -> candidate rows. Rooms with holes are kept as rows with ``holes_norm``, which the
+    candidate contract withholds (and says why) rather than proposing them without their holes."""
+    out = []
+    for f in feature_collection.get("features", []):
+        rings, repaired = _repaired(f["geometry"]["coordinates"])
+        ext = [list(p) for p in rings[0][:-1]] if rings and rings[0][:1] == rings[0][-1:] else [list(p) for p in rings[0]]
+        row = {"verts_norm": ext, "room": "", "area_sf_model": f["properties"].get("area_sf"), "index": f["properties"].get("index"),
+               "source": f["properties"].get("source", "room")}
+        if len(rings) > 1:
+            row["holes_norm"] = [[list(p) for p in r] for r in rings[1:]]
+        if row["source"] == "face":
+            row["note"] = "assembled face the floor model did not keep as a room: check it is floor before proposing"
+        elif repaired:
+            row["note"] = "outline repaired (the model's outline or an island in it crossed itself; area unchanged): check it"
+        out.append(row)
+    return out
+
+
+def _repaired(rings: list) -> tuple[list, bool]:
+    """The model sometimes returns a ring that touches or crosses itself at one point (a pinch at a doorway), or a hole
+    (a casework island) whose own ring crosses itself or touches the room's outline, which the candidate contract rightly
+    refuses. Repair it only when the repair keeps the area (within 1 %) in one piece; else return it as is, so it is
+    withheld with its reason. Live 2026-10-19, Restaurant A120 on a fresh trial upload: the kitchen (1,063 SF) and the dining
+    room (716 SF), 90 % of the floor, were withheld because each one's island hole crossed itself."""
+    try:
+        from shapely.geometry import Polygon
+        from shapely.ops import unary_union
+        from shapely.validation import make_valid
+        poly = Polygon(rings[0], rings[1:])
+        if poly.is_valid or poly.area <= 0:
+            return rings, False
+
+        # make_valid can nest: a GeometryCollection holding a MultiPolygon plus a zero-area LineString (live 2026-10-17,
+        # Set G A130: the 11,941 SF open gym was withheld because only top-level Polygons were looked at)
+        def polygons(g):
+            return [g] if g.geom_type == "Polygon" else [p for part in getattr(g, "geoms", []) for p in polygons(part)]
+
+        def one_piece(g, of):
+            parts = polygons(g)
+            if not parts:
+                return None
+            big = max(parts, key=lambda q: q.area)
+            return big if big.is_valid and of > 0 and abs(big.area / of - 1) <= 0.01 else None
+
+        outline = Polygon(rings[0])
+        outline_parts = polygons(make_valid(outline)) if not outline.is_valid else [outline]
+        if not outline_parts:
+            return rings, False
+        outline_ok = one_piece(unary_union(outline_parts), sum(q.area for q in outline_parts))
+        if outline_ok is None:
+            return rings, False
+        holes = [h for r in rings[1:] for h in polygons(make_valid(Polygon(r)))]
+        if any(not outline_ok.buffer(1e-9).intersects(h) for h in holes):
+            return rings, False                                 # a hole outside its room: withheld
+        hole_area = unary_union(holes).intersection(outline_ok).area if holes else 0.0
+        big = one_piece(outline_ok.difference(unary_union(holes)) if holes else outline_ok, outline_ok.area - hole_area)
+        if big is None:
+            return rings, False
+        return [[list(c) for c in big.exterior.coords]] + [[list(c) for c in r.coords] for r in big.interiors], True
+    except (ValueError, TypeError, ImportError):
+        return rings, False
+
+
+def charged(ann: dict, job_id: str, st: dict, project_id: str | None) -> bool:
+    """Log a finished gateway job's measured charge into the AI log once (status can be polled many times).
+    -> True when it logged now. The caller holds the annotations lock and writes ``ann`` back."""
+    rec = (ann.get(JOBS_KEY) or {}).get(job_id)
+    if rec is None or "charged_usd" not in st or rec.get("charged_usd") is not None:
+        return False
+    rec["charged_usd"] = float(st["charged_usd"] or 0.0)
+    _log(rec["charged_usd"], int(timing(st).get("model_s", 0.0) * 1000), project_id)
+    return True
+
+
+def timing(st: dict) -> dict:
+    """The service's own clock for a job: model run, queue wait and wall seconds, whichever its status carries.
+    Logged with the charge and kept on the run record, so per-sheet floor-model time is visible without the box
+    (2026-10-18: the charge was logged at 0 ms and the app recorded no model time)."""
+    out = {}
+    created, started, finished = (st.get(k) for k in ("created", "started", "finished"))
+    if isinstance(st.get("seconds"), (int, float)):
+        out["model_s"] = round(float(st["seconds"]), 1)
+    elif started and finished:
+        out["model_s"] = round(max(0.0, finished - started), 1)
+    if created and started:
+        out["queue_s"] = round(max(0.0, started - created), 1)
+    if created and finished:
+        out["wall_s"] = round(max(0.0, finished - created), 1)
+    return out

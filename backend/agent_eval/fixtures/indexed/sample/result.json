@@ -1,0 +1,98 @@
+{
+ "schema": "kentucky.indexer.result.v1",
+ "schema_version": "1.1",
+ "drawings": {
+  "pages": {
+   "c55ed277dff9c6b9c8bcc031a714e9480d605df1dc44d547572a8a758744f9d1": {
+    "name": "A101.pdf",
+    "sha256": "c55ed277dff9c6b9c8bcc031a714e9480d605df1dc44d547572a8a758744f9d1",
+    "pages": [
+     {
+      "page": 1,
+      "w": 1224,
+      "h": 792,
+      "has_text": true,
+      "sheet_no": "A101",
+      "scale": null,
+      "shx_labels": 0,
+      "items": [
+       [
+        "OFFICE",
+        0.1,
+        0.1,
+        0.2,
+        0.12
+       ],
+       [
+        "101",
+        0.1,
+        0.13,
+        0.13,
+        0.15
+       ]
+      ],
+      "lines": []
+     }
+    ]
+   }
+  },
+  "graph": {
+   "version": 7,
+   "graph": {
+    "tables": [
+     {
+      "kind": "room_finish"
+     }
+    ],
+    "rooms": [
+     {
+      "number": "101"
+     }
+    ]
+   }
+  },
+  "sheet_index": {
+   "c55ed277dff9c6b9c8bcc031a714e9480d605df1dc44d547572a8a758744f9d1": [
+    {
+     "page": 1,
+     "sheet_no": "A101",
+     "title": "FIRST FLOOR PLAN"
+    }
+   ]
+  },
+  "scale_reads": {
+   "reads": {
+    "c55ed277dff9c6b9c8bcc031a714e9480d605df1dc44d547572a8a758744f9d1:1": {
+     "label": "1/8\" = 1'-0\""
+    }
+   }
+  },
+  "legends": {
+   "version": "fictional",
+   "files": {}
+  },
+  "doors": {
+   "c55ed277dff9c6b9c8bcc031a714e9480d605df1dc44d547572a8a758744f9d1": {
+    "reader_version": 4,
+    "read": {
+     "pages": {}
+    }
+   }
+  }
+ },
+ "record": {
+  "schema": "opentakeoff.project_record.v1",
+  "state": "ready",
+  "entities": {},
+  "links": {}
+ },
+ "job": {
+  "pages": {
+   "drawings": {
+    "native": 1,
+    "scanned": 0,
+    "total": 1
+   }
+  }
+ }
+}

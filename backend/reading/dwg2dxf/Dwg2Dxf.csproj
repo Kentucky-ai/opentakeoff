@@ -1,0 +1,19 @@
+<!-- Ported from clean master-plan @ e019c60 (Apache-2.0). -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- DWG -> DXF for sidecar/cad_to_pdf.py (goal VECTOR_READER.md R3). ACadSharp and .NET are MIT-licensed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <RuntimeFrameworkVersion>8.0.31</RuntimeFrameworkVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ACadSharp" Version="3.8.0" />
+  </ItemGroup>
+</Project>

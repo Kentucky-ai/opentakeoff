@@ -1,0 +1,1096 @@
+/* Takeoff canvas chrome — the bars, rails, tabs, popovers and status strip around the sheet.
+   Same tokens and primitives as the app frame (ui.css): sentence-case captions in the body
+   face, 6px controls, quiet hover fills. Drawing geometry, condition colours, hatches and
+   print never read anything here.
+
+   --cv-r is the canvas control radius. Inline styles that used to hard-code a square corner
+   read it with a 0 fallback, so the Classic look (which never sets it) stays square while
+   every premium look gets the app's rounded controls. */
+
+.premium-workspace, :root:not([data-workspace-look=classic]) { --cv-r: 6px; --cv-r-lg: 12px; }
+
+/* ── captions + labels ──────────────────────────────────────────────────────────── */
+.cv-cap { font: 500 10.5px/1 var(--f-body); color: var(--ink-muted); letter-spacing: 0; text-transform: none; }
+.cv-panel-title { font: 600 12.5px/1.2 var(--f-body); color: var(--ink); }
+.cv-field-label { width: 54px; flex-shrink: 0; font-size: 11.5px; color: var(--ink-muted); }
+
+/* ── controls ───────────────────────────────────────────────────────────────────── */
+.cv-back {
+  display: inline-flex; align-items: center; gap: 3px; padding: 6px 9px 6px 5px; border-radius: var(--cv-r, 0);
+  font: 600 13px/1 var(--f-body); color: var(--ink); text-decoration: none;
+}
+.cv-back:hover { background: var(--paper-shadow); }
+.cv-seg { padding: 2px; }
+.cv-seg button { min-height: 26px; padding: 0 10px; font-size: 12px; }
+.cv-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+  border: 1px solid transparent; border-radius: var(--cv-r, 0); background: transparent; color: var(--ink-muted); cursor: pointer;
+}
+.cv-icon-btn:hover { background: var(--paper-shadow); color: var(--ink); }
+.cv-add-cond {
+  display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px;
+  border: 1px dashed color-mix(in srgb, var(--ink-faint) 40%, var(--ink-muted)); border-radius: var(--cv-r, 0);
+  background: transparent; color: var(--ink-soft); font: 500 12px/1.2 var(--f-body); cursor: pointer;
+}
+.cv-add-cond:hover { border-color: var(--cobalt); color: var(--cobalt); }
+.cv-row-btn {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 2px; width: 100%; padding: 6px 9px; text-align: left;
+  border: 1px solid var(--ink-faint); border-radius: var(--cv-r, 0); background: var(--surface-pop, transparent);
+  font: 500 12px/1.3 var(--f-body); color: var(--ink); cursor: pointer;
+}
+.cv-row-btn:hover { border-color: color-mix(in srgb, var(--ink-faint) 40%, var(--ink-muted)); }
+.cv-popover {
+  background: var(--paper-bright); color: var(--ink); border: 1px solid var(--ink-faint);
+  border-radius: var(--cv-r-lg, 0); box-shadow: var(--shadow-pop);
+}
+.cv-popover p { margin: 0 0 10px; color: var(--ink-soft); }
+.cv-sheet-tab { border-radius: var(--cv-r, 0); }
+.cv-cond-row { transition: background var(--t-fast, .12s) ease; }
+.cv-cond-row:not([data-active]):hover { background: var(--paper-shadow) !important; }
+
+/* ── premium looks: round the remaining inline-styled controls ─────────────────────
+   These rows are built from inline styles that never set a radius, so a class rule
+   reaches them without !important. */
+@media screen {
+  .cv-root.premium-workspace :is(button, select, input:not([type=checkbox]):not([type=range]):not([type=radio]), textarea, summary):not(.ot-chip, .ot-btn, .ot-input, .ot-icon-btn, .ot-seg button) { border-radius: var(--cv-r); }
+  .premium-workspace .cv-menu-face { border-radius: var(--cv-r); }
+  .premium-workspace .cv-cond-edit :is(select, input:not([type=checkbox])) { background: var(--surface-pop); color: var(--ink); }
+  .premium-workspace .cv-cond-edit .ot-btn-sm { min-height: 28px; }
+  .premium-workspace [data-topbar] .cv-scale { padding: 5px 8px !important; font-weight: 500; }
+
+  /* the annotation row's caption, in the same voice as the top bar's */
+  .premium-workspace .annotation-caption { font: 500 11.5px/1 var(--f-body); letter-spacing: 0; text-transform: none; }
+  .premium-workspace .annotation-count { font-family: var(--f-body); font-variant-numeric: tabular-nums; }
+
+  /* status strip: plain words, coordinates keep the mono face (set inline) */
+  .premium-workspace .cv-status { letter-spacing: 0; }
+}
+
+/* app.css sets every <button> in the mono face (the old instrument look). In the premium
+   looks the canvas chrome speaks the body face like the rest of the app; values that are
+   meant to be mono (coordinates, the hover readout) set it inline and still win. */
+@media screen {
+  .cv-root.premium-workspace :is(button, select, input, textarea, summary) { font-family: var(--f-body); }
+}
+
+/* dialog section labels (Add / Duplicate condition, Reconcile) */
+.cv-dlg-label { font: 500 12px/1.3 var(--f-body); color: var(--ink-muted); letter-spacing: 0; text-transform: none; }
+
+/* the Pin control (ReferencePins) inherits the row's font; give it the top bar's size */
+@media screen {
+  .premium-workspace .reference-pin-buttons button { font: 600 12.5px/1 var(--f-body); padding: 6px 10px; min-height: 0; }
+}
+
+/* The tool row: every tool on one line across the top (Select · Measure · Cut · Mark up · Check ·
+   Scale), each group captioned above its tiles. Narrow windows scroll it sideways with arrows. */
+.cv-tool-strip { display: flex; align-items: stretch; min-width: 0; flex: 1 1 auto; }
+/* The row runs the full width of its bar: spare width goes in front of each group's divider, so the
+   groups spread to the end of the bar (and close up again, then scroll, on a narrow window). */
+.cv-tool-strip > .cv-tool-row { flex: 1 1 auto; }
+.cv-tool-row { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 15px 2px 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.cv-tool-row::-webkit-scrollbar { display: none; }
+.cv-root.premium-workspace [data-tool-rail].cv-tool-row { padding: 15px 2px 0; gap: 3px !important; }
+.cv-tool-row > * { flex-shrink: 0; }
+.cv-tool-group { position: relative; align-self: stretch; width: 1px; margin: 0 7px 0 8px; background: var(--ink-faint); }
+.cv-tool-row > .cv-tool-group:not(:first-child) { margin-left: auto; border-left: 8px solid transparent; background-clip: content-box; }
+.cv-tool-row > .cv-tool-group:first-child { width: 0; margin: 0; background: none; }
+/* a group's tiles, its caption centred over them (a caption wider than its one tile overhangs both sides evenly) */
+.cv-tool-set { position: relative; display: flex; align-items: center; gap: 3px; }
+.cv-tool-set > * { flex-shrink: 0; }
+.cv-tool-cap { position: absolute; left: 50%; top: -14px; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  user-select: none; font: 600 11px/1 var(--f-body); color: var(--ink-muted); }
+/* a scrolled row fades out at the edge it continues past, so a group's caption or tile there reads as
+   "more this way" instead of a hard cut */
+.cv-tool-row[data-fade="right"] { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.cv-tool-row[data-fade="left"] { mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); }
+.cv-tool-row[data-fade="both"] { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+.cv-rail-scroll { flex: 0 0 22px; align-self: stretch; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
+.cv-rail-scroll:disabled { opacity: .25; cursor: default; }
+@media screen {
+  .cv-root .cv-tool-set > span:has(> .cv-menu-face) { width: var(--ctl-l); }
+  /* the Mark up flyout tile looks like every other tile: same size and corner, no chevron (the
+     inline display on the chevron span needs !important), a small corner notch marks the flyout */
+  .cv-root .cv-tool-row .cv-menu-face { position: relative; width: var(--ctl-l); height: var(--ctl-l); min-height: 0; padding: 0 !important; justify-content: center; gap: 0 !important; border-radius: var(--r-1) !important; }
+  .cv-root .cv-tool-row .cv-menu-face > span:last-child { display: none !important; }
+  .cv-root .cv-tool-row .cv-menu-face::after { content: ""; position: absolute; right: 3px; bottom: 3px; border: 3px solid transparent; border-right-color: currentColor; border-bottom-color: currentColor; opacity: .6; }
+}
+@media screen and (pointer: fine) {
+  .cv-tool-strip { --ctl-l: 40px; }
+}
+/* below a 1280px window the tiles step down so the whole row (Select … Scale, Annotate, Label)
+   still fits a 1024px window without scrolling a group's caption off the edge */
+@media screen and (pointer: fine) and (max-width: 1279px) {
+  .cv-tool-strip { --ctl-l: 34px; }
+  .cv-tool-group { margin: 0 5px 0 4px; }
+  .cv-tool-row > .cv-tool-group:not(:first-child) { border-left-width: 3px; }
+}
+
+/* Annotate and Label sit at the end of the tool row outside its scroll, so on a narrower window they keep their full
+   width and squeeze the tools themselves off behind the arrows (owner 2026-10-19: "these still hover over things when
+   the window size changes and blocks stuff"). Below 1280px Annotate shows its icon (the name stays its tooltip) and the
+   Label picker narrows; below 1024px it narrows again. */
+@media screen and (max-width: 1279px) {
+  .cv-root .annotation-menu { padding-left: 4px; margin-left: 2px; }
+  .cv-root .annotation-menu .cv-menu-face > span:not(:last-child) { display: none; }
+  .cv-root .annotation-menu .cv-menu-face { padding: 4px 6px; gap: 3px; }
+  .cv-root .cv-label-select { max-width: 104px; }
+}
+@media screen and (max-width: 1023px) {
+  .cv-root .cv-label-select { max-width: 78px; }
+}
+
+/* The side launchers' dock (TakeoffCanvas data-launcher-dock): a strip at the canvas's right edge
+   that #otp-right-rail (styles/app.css) sits over, so Quantities / Schedules / Assistant never
+   cover the drawing. Below 1100px the strip and its launchers slim to icons (the names stay as
+   tooltips and accessible labels). */
+:root:has(.cv-launcher-dock) { --cv-dock-w: 64px; }
+.cv-launcher-dock { flex: 0 0 var(--cv-dock-w); background: var(--paper-bright); border-left: 1px solid var(--ink-faint); }
+body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { width: var(--cv-dock-w); box-shadow: none; border-right: 0; }
+@media screen and (max-width: 1099px) {
+  :root:has(.cv-launcher-dock) { --cv-dock-w: 48px; }
+  body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { min-height: 50px; padding: 8px 2px; }
+  body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) > span:not([class]) { display: none; }
+}
+.cv-root [data-topbar].cv-topbar { scrollbar-width: thin; overscroll-behavior-x: contain; }
+.cv-root [data-topbar] > span:has(> .cv-menu-face[title^="More"]) { position: sticky !important; right: 0; z-index: 12; background: var(--paper-bright); box-shadow: -5px 0 8px var(--paper-bright); }
+/* Narrow workspaces use a bounded drawer rather than pushing its Close/tabs
+   beyond the right edge. The drawing and tool rail stay in their own frame. */
+@media screen and (max-width: 1050px) {
+  .cv-root :is([data-quantities-panel], .cv-issues-panel) { position: absolute; right: 0; top: 0; bottom: 0; max-width: calc(100% - 104px); z-index: 25; box-shadow: var(--shadow-pop); }
+}
+
+/* Keep the plan usable on phones: chrome scrolls sideways instead of consuming
+   most of the drawing height. Side panels start collapsed and can be reopened. */
+@media screen and (max-width: 600px) {
+  .cv-root .cv-topbar > * { flex-shrink: 0; }
+  .cv-root .cv-rail-scroll { min-height: 24px; }
+  .cv-root .cv-topbar .reference-pin-buttons {
+    order: -1;
+    position: sticky;
+    left: 0;
+    z-index: 13;
+    background: var(--paper-bright);
+  }
+  .cv-root :is(button, a[href]) { min-width: 24px; min-height: 24px; }
+  .cv-root .annotation-tool-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    flex-shrink: 0;
+    overscroll-behavior-x: contain;
+  }
+  .cv-root .annotation-tool-row > * { flex-shrink: 0; }
+}
+@keyframes next-step-spin { to { transform: rotate(360deg); } }
+@keyframes plan-index-pulse { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.plan-index-pulse { animation: plan-index-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .plan-index-pulse { animation: none; }
+  [data-next-step] span { animation: none !important; }
+}
+.cv-scale-extras details { border-bottom: 1px solid var(--ink-faint); }
+.cv-scale-extras details:last-child { border-bottom: 0; }
+.cv-scale-extras summary { padding: 9px 0; font: 600 12.5px/1.2 var(--f-body); cursor: pointer; }
+
+/* ── UI rewrite 2026-10-30 (workstream E) ─────────────────────────────────────────────────────────── */
+.cv-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* Undo / Redo + history (audit #15) */
+.cv-history { display: inline-flex; align-items: center; gap: 1px; }
+.cv-history .cv-history-btn { width: var(--ctl-m); height: var(--ctl-m); color: var(--ink); }
+.cv-history .cv-history-btn:disabled { color: var(--text-faint); cursor: default; background: transparent; }
+.cv-history .cv-menu-face { min-width: 24px; min-height: var(--ctl-m); justify-content: center; }
+
+/* The labelled tool row (audit #51): Select · Area · Linear · Count · Scale, then More tools · Mark up · Aids.
+   Every face shows its name; the shortcut rides as a small keycap and in the tooltip. */
+.cv-root .cv-tool-row { padding: 6px 2px; gap: 4px; }
+.cv-root.premium-workspace [data-tool-rail].cv-tool-row { padding: 6px 2px; gap: 4px !important; }
+.cv-tool-primary { display: inline-flex; align-items: center; gap: 4px; }
+.cv-tool-sep { align-self: stretch; width: 1px; margin: 4px 6px; background: var(--ink-faint); flex-shrink: 0; }
+.cv-root .cv-tile, .cv-root .cv-tool-row .cv-menu-face.cv-tile {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: var(--ctl-m); min-width: 0; width: auto;
+  padding: 0 10px 0 8px !important; border: 1px solid var(--ink-faint); border-radius: var(--cv-r, var(--r-1)) !important;
+  background: var(--paper-bright); color: var(--ink); font: 600 var(--fs-s)/1 var(--f-body); white-space: nowrap; flex-shrink: 0; }
+.cv-root .cv-tile:not(:disabled):hover { background: var(--paper-shadow); }
+.cv-root .cv-tile[data-armed], .cv-root .cv-tool-row .cv-menu-face.cv-tile[data-active] { background: var(--cobalt); border-color: var(--cobalt); color: var(--accent-contrast); box-shadow: var(--glow); }
+.cv-root .cv-tile:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+.cv-tile-text { display: inline-flex; align-items: baseline; gap: 5px; }
+.cv-tile-text b { font-weight: 500; font-size: var(--fs-xs); opacity: .85; }
+.cv-tile-key { font: 600 var(--fs-2xs)/1 var(--f-body); padding: 2px 4px; border-radius: var(--r-1); border: 1px solid currentColor; opacity: .55; }
+.cv-root .cv-tool-row .cv-menu-face.cv-tile > span:last-child { display: inline-flex !important; opacity: .6; }
+.cv-root .cv-tool-row .cv-menu-face.cv-tile::after { content: none; }
+.cv-root .cv-tool-set > span:has(> .cv-menu-face) { width: auto; }
+.cv-scale-chip { display: inline-flex; border-radius: var(--cv-r, var(--r-1)); }
+.cv-scale-chip[data-state="unset"] .cv-tile:not([data-active]) { border-color: var(--c-warning); color: var(--c-warning); }
+.cv-scale-chip[data-state="mismatch"] .cv-tile:not([data-active]) { border-color: var(--c-danger); }
+.cv-scale-chip[data-flash] { animation: cv-scale-flash 1.4s ease-out 1; }
+@keyframes cv-scale-flash { 0%, 30% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-positive) 55%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .cv-scale-chip[data-flash] { animation: none; outline: 2px solid var(--c-positive); } }
+.cv-scale-use { display: inline-flex; align-items: center; gap: 5px; height: var(--ctl-m); padding: 0 10px; border: 1px dashed var(--c-positive); border-radius: var(--cv-r, var(--r-1));
+  background: transparent; color: var(--c-positive); font: 600 var(--fs-xs)/1 var(--f-body); cursor: pointer; flex-shrink: 0; }
+.cv-scale-warn { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; font: 700 var(--fs-xs)/1 var(--f-body); color: var(--c-danger); white-space: nowrap; flex-shrink: 0; }
+.cv-menu-field { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.cv-menu-field select { min-height: 30px; padding: 3px 6px; font-size: var(--fs-s); max-width: 170px; }
+.cv-units-seg button { min-height: 26px; padding: 0 8px; font-size: var(--fs-xs); }
+.cv-units-seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper-bright); }
+
+/* Sheet switcher + tabs (audit #79) */
+.cv-sheet-switch { display: inline-flex; align-items: center; gap: 2px; min-width: 0; flex-shrink: 1; }
+.cv-sheet-switch .ot-icon-btn { width: 28px; height: 28px; }
+.cv-sheet-switch-face { display: inline-flex; align-items: baseline; gap: 6px; height: var(--ctl-m); width: var(--sheet-face-w, 320px); max-width: none; min-width: 0; padding: 0 10px;
+  border: 1px solid var(--ink-faint); border-radius: var(--cv-r, var(--r-1)); background: var(--paper-bright); color: var(--ink); cursor: pointer; font: 500 var(--fs-m)/1 var(--f-body); align-items: center; }
+.cv-sheet-switch-face b { font-weight: 700; }
+.cv-sheet-switch-face span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--ink-soft); }
+.cv-sheet-rename { width: var(--sheet-face-w, 320px); min-height: 30px; }
+.cv-sheet-switch-pop { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
+.cv-sheet-switch-list { max-height: min(420px, 60vh); overflow-y: auto; display: flex; flex-direction: column; }
+.cv-sheet-switch-row { display: flex; align-items: baseline; gap: var(--sp-2); min-height: 30px; padding: 6px 8px; border-radius: var(--cv-r, var(--r-1)); cursor: pointer; font-size: var(--fs-s); }
+.cv-sheet-switch-row b { min-width: 52px; font-weight: 700; }
+.cv-sheet-switch-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
+.cv-sheet-switch-row[data-hi] { background: var(--paper-shadow); }
+.cv-sheet-switch-row[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--cobalt); }
+.cv-sheet-switch-row .cv-sheet-switch-tag { flex: 0 0 auto; font-size: var(--fs-xs); padding: 1px 5px; border: 1px solid var(--ink-faint); border-radius: var(--r-1); color: var(--ink-muted); }
+.cv-sheet-switch-row .cv-sheet-switch-tag[data-warn] { color: var(--c-warning); border-color: var(--c-warning); }
+.cv-sheet-switch-empty { padding: var(--sp-3); color: var(--ink-muted); font-size: var(--fs-s); }
+.cv-tab-name { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; max-width: 250px; padding: 4px 2px; border: none; background: none; cursor: pointer;
+  font: 500 var(--fs-s)/1.2 var(--f-body); color: var(--ink-soft); white-space: nowrap; overflow: hidden; }
+.cv-tab-name b { font-weight: 700; color: var(--ink); }
+.cv-tab-name span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.cv-tab-name[aria-current="page"] { color: var(--ink); }
+.cv-tab-level { font-size: var(--fs-2xs); padding: 1px 4px; border: 1px solid var(--ink-faint); border-radius: var(--r-1); color: var(--ink-muted); }
+.cv-tab-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: none; border-radius: var(--cv-r, var(--r-1));
+  background: none; color: var(--ink-muted); cursor: pointer; flex-shrink: 0; }
+.cv-tab-icon:hover { background: var(--paper-shadow); color: var(--ink); }
+.cv-tab-icon[aria-pressed="true"] { color: var(--cobalt); }
+
+/* Floating cards over the drawing — scale, calibrate, viewport, check (audit #11, #12, #49). Above the armed tool's own bar and
+   its HUD pill (42): the first measure click on an unscaled sheet opens "Set the scale" under the Linear tool's Straight / Curve
+   bar, which covered the card's title, its "Use 1/4" = 1'-0"" button and the Standard scale list (sweep-05, 2026-11-20). */
+/* docked bottom-right (the sheet's title-block corner), not top-centre where the dimension strings are: the "Check a
+   dimension" card sat on the very string being clicked (drywall trade check 2026-11-21) */
+.cv-float-zone { position: absolute; bottom: 76px; right: 16px; align-items: flex-end; z-index: 44; display: flex; flex-direction: column; gap: var(--sp-2); pointer-events: none; }
+.cv-float-card { pointer-events: auto; width: min(420px, calc(100vw - 48px)); padding: var(--sp-3); background: var(--paper-bright); color: var(--ink);
+  border: 1px solid var(--ink-faint); border-radius: var(--cv-r-lg, 0); box-shadow: var(--shadow-pop); font: 400 var(--fs-s)/1.45 var(--f-body); }
+.cv-float-card p { margin: var(--sp-1) 0 var(--sp-2); color: var(--ink-soft); }
+.cv-float-head { display: flex; align-items: center; gap: var(--sp-2); }
+.cv-float-head b { flex: 1; font-size: var(--fs-m); }
+.cv-float-head .ot-icon-btn { width: 26px; height: 26px; }
+.cv-float-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.cv-float-select { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-s); color: var(--ink-muted); }
+.cv-float-select select, .cv-float-select input { min-height: 30px; padding: 3px 6px; font-size: var(--fs-s); }
+.cv-float-len { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0 var(--sp-2); font-size: var(--fs-s); }
+.cv-float-len input { width: 120px; min-height: 30px; padding: 3px 6px; }
+.cv-float-sub { font-size: var(--fs-xs); color: var(--ink-muted); font-weight: 500; }
+.ot-btn-primary .cv-float-sub { color: inherit; opacity: .88; }   /* "from the plan" on the Use button read teal on teal */
+.cv-float-warn { color: var(--c-warning) !important; display: flex; gap: 6px; align-items: flex-start; }
+.cv-float-ok { color: var(--c-positive) !important; }
+.cv-cal-compare dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 var(--sp-2); }
+.cv-cal-compare dt { color: var(--ink-muted); }
+.cv-cal-compare dd { margin: 0; font-weight: 600; }
+
+/* Selection bar beside the selection (audit #51) */
+.cv-selbar { position: absolute; z-index: 11; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+  background: var(--paper-bright); border: 1px solid var(--ink-faint); border-radius: var(--cv-r-lg, 0); box-shadow: var(--shadow-pop); white-space: nowrap; }
+.cv-selbar-what { padding: 0 8px; font: 600 var(--fs-s)/1 var(--f-body); color: var(--ink); max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.cv-selbar button { display: inline-flex; align-items: center; gap: 5px; height: 30px; min-width: 30px; padding: 0 8px; border: none; border-radius: var(--cv-r, var(--r-1));
+  background: transparent; color: var(--ink); font: 500 var(--fs-s)/1 var(--f-body); cursor: pointer; justify-content: center; }
+.cv-selbar button:hover, .cv-selbar button:focus-visible { background: var(--paper-shadow); }
+.cv-selbar .cv-selbar-icon { padding: 0; width: 30px; }
+.cv-selbar button[data-danger] { color: var(--c-danger); }
+
+/* Corner cluster (audit #52, #56) */
+.cv-corner-btn { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--ink-faint);
+  border-radius: var(--cv-r, 0); background: var(--paper-bright); color: var(--ink); cursor: pointer; }
+.cv-corner-btn:hover { background: var(--paper-shadow); }
+.cv-float-btn { box-shadow: var(--shadow-1); }
+
+/* Shortcuts overlay (audit #52) */
+.cv-keys { width: min(860px, calc(100vw - 32px)); max-height: 86vh; overflow-y: auto; outline: none; }
+.cv-keys-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-4); padding: var(--sp-3) var(--sp-4); }
+.cv-keys-grid h3 { margin: 0 0 var(--sp-2); font: 600 var(--fs-s)/1.2 var(--f-body); color: var(--ink-muted); }
+.cv-keys-grid dl { margin: 0; display: flex; flex-direction: column; gap: 5px; }
+.cv-keys-grid dl > div { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-s); }
+.cv-keys-grid dt { flex: 0 0 auto; min-width: 92px; }
+.cv-keys-grid dd { margin: 0; color: var(--ink-soft); }
+.cv-keys-grid kbd { height: 22px; min-width: 22px; font-size: var(--fs-xs); }
+.cv-keys-foot { margin: 0; padding: 0 var(--sp-4) var(--sp-4); font-size: var(--fs-xs); color: var(--ink-muted); }
+
+/* Canvas loading / empty / error states (audit #54) */
+.cv-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2);
+  padding: var(--sp-6); text-align: center; color: var(--ink-muted); font: 400 var(--fs-m)/1.5 var(--f-body); }
+.cv-state b { color: var(--ink); font-size: var(--fs-l); }
+.cv-state > span { max-width: 460px; }
+.cv-state-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
+.cv-state-spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--ink-faint); border-top-color: var(--cobalt); animation: cv-spin .9s linear infinite; }
+@keyframes cv-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cv-state-spin { animation-duration: 3s; } }
+
+/* Sheet gallery (audit #48, #13): a card opens, its checkbox selects; Compact is the default density */
+.sheet-preview-grid[data-size="small"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-3); }
+.sheet-preview-grid[data-size="small"] [data-preview-well] { height: 150px !important; padding-top: var(--sp-6); }
+.sg-card { position: relative; border: 1px solid var(--ink-faint); background: var(--paper-bright); cursor: pointer; box-shadow: var(--shadow-1); }
+.sg-card:hover { border-color: color-mix(in srgb, var(--cobalt) 45%, var(--ink-faint)); }
+.sg-card[data-selected] { border: 1.5px solid var(--cobalt); box-shadow: var(--shadow-2); }
+.sg-card [data-preview-well]:focus-visible { outline: 2px solid var(--cobalt); outline-offset: -2px; }
+.sg-check { position: absolute; top: 8px; left: 8px; z-index: 2; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; padding: 0;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 40%, transparent); border-radius: var(--r-1); background: var(--paper-bright); color: var(--accent-contrast);
+  font: 700 var(--fs-s)/1 var(--f-mono); cursor: pointer; }
+.sg-check[aria-checked="true"] { background: var(--cobalt); border-color: var(--cobalt); }
+.sg-preview { position: absolute; right: 8px; top: 8px; z-index: 2; height: 26px; padding: 0 12px; border: 1px solid var(--ink-faint); border-radius: var(--r-1);
+  background: var(--paper-bright); color: var(--ink); cursor: pointer; font: 600 var(--fs-xs)/1 var(--f-body); opacity: 0; }
+.sg-card:is(:hover, :focus-within) .sg-preview, .sg-preview:focus-visible { opacity: 1; }
+@media (pointer: coarse) { .sg-preview { opacity: 1; } }
+.sg-scale { font: 600 var(--fs-xs)/1.3 var(--f-body); white-space: nowrap; padding: 1px 6px; border-radius: var(--r-1); border: 1px solid currentColor; }
+.sg-scale[data-state="set"] { color: var(--c-positive); }
+.sg-scale[data-state="unset"], .sg-scale[data-state="unconfirmed"] { color: var(--c-warning); }
+.sg-empty { padding: var(--sp-8) var(--sp-4); text-align: center; color: var(--ink-muted); font-size: var(--fs-m); line-height: 1.7; }
+.sg-empty b { color: var(--ink); }
+.ssb-level { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.ssb-level input { min-height: 30px; min-width: 240px; padding: 0 var(--sp-2); border: 1px solid var(--ink-faint); border-radius: var(--r-1); background: var(--paper-bright); color: var(--ink); font: inherit; }
+.ssb-scale-plan { padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--ink-faint); background: var(--paper-bright); font-size: var(--fs-s); }
+.ssb-scale-plan p { margin: var(--sp-1) 0 var(--sp-2); color: var(--ink-muted); }
+.ssb-scale-plan ul { list-style: none; margin: 0 0 var(--sp-2); padding: 0; max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.ssb-scale-plan label { display: flex; align-items: baseline; gap: var(--sp-2); min-height: 26px; }
+.ssb-scale-plan label span { color: var(--ink-soft); }
+.ssb-scale-plan label em { margin-left: auto; font-style: normal; color: var(--ink-muted); }
+.ssb-scale-actions { display: flex; gap: var(--sp-2); }
+
+/* Condition rail rows and the settings summary (audit #53, #56) */
+.cv-cond-num { flex-shrink: 0; min-width: 18px; padding: 0 3px; border: 1px solid var(--ink-faint); border-radius: var(--r-1);
+  font: 600 var(--fs-2xs)/15px var(--f-body); font-variant-numeric: tabular-nums; text-align: center; color: var(--text-faint); }
+.cv-cond-num[data-hot] { color: var(--ink-muted); }
+.cv-cond-num[data-pinned] { color: var(--cobalt); border-color: var(--cobalt); }
+.cv-row-icon { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+  border: 1px solid transparent; border-radius: var(--cv-r, 0); background: none; color: var(--ink-muted); cursor: pointer; }
+.cv-row-icon:hover, .cv-row-icon:focus-visible { background: var(--paper-shadow); color: var(--ink); }
+.cv-row-icon[aria-pressed="true"], .cv-row-icon[data-on] { color: var(--cobalt); }
+.cv-row-icon[data-danger]:hover { color: var(--c-danger); }
+/* a row's hide / pin / delete show on the active row, on hover and on keyboard focus; a hidden or pinned row keeps its
+   state icon visible, so the tag keeps its width the rest of the time */
+.cv-cond-row:not(:hover):not(:focus-within):not([data-active]) .cv-row-icon:not([aria-pressed="true"]):not([data-on]) { display: none; }
+.cv-cond-row[data-hidden] .cv-cond-num::after { content: " hidden"; font-weight: 500; }
+.cv-cond-settings { border-top: 1px solid var(--ink-faint); padding: var(--sp-2) 10px; flex-shrink: 0; }
+.cv-cond-summary { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font: 400 var(--fs-xs)/1.35 var(--f-body); color: var(--ink-muted); }
+.cv-cond-summary[data-compact] { padding: var(--sp-1) 0; }
+.cv-cond-summary-swatch { flex-shrink: 0; border-radius: 4px; overflow: hidden; line-height: 0; }
+.cv-cond-summary-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cv-cond-summary-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-cond-summary-text b { font-size: var(--fs-s); font-weight: 600; color: var(--ink); }
+.cv-cond-summary-origin { color: var(--cobalt); }
+.cv-swatch { width: 24px; height: 24px; padding: 0; border-radius: var(--r-1); border: 1px solid var(--ink-faint); background: var(--swatch); cursor: pointer;
+  font-size: var(--fs-xs); line-height: 1; color: var(--c-danger); }
+.cv-swatch[data-fill] { background: color-mix(in srgb, var(--swatch) 55%, var(--paper-bright)); }
+.cv-swatch[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+/* Add condition (audit #57) */
+.cv-add-dialog { width: min(480px, calc(100vw - 32px)); max-height: 88vh; overflow-y: auto; display: flex; flex-direction: column; }
+.cv-add-head { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--ink-faint); }
+.cv-add-head strong { font: 600 var(--fs-l)/1.2 var(--f-body); }
+.cv-add-close { width: 28px; height: 28px; font-size: var(--fs-xl); line-height: 1; }
+.cv-add-fields { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-2); }
+.cv-add-measure { display: flex; flex-direction: column; gap: var(--sp-1); }
+.cv-add-seg { display: inline-flex; align-self: flex-start; }
+.cv-add-seg button { min-height: 30px; padding: 0 var(--sp-3); font-size: var(--fs-s); }
+.cv-add-seg button[aria-checked="true"] { background: var(--ink); color: var(--paper-bright); }
+.cv-add-unit { font-family: var(--f-mono); font-size: var(--fs-xs); }
+.cv-add-hint { font-size: var(--fs-xs); color: var(--ink-muted); line-height: 1.45; }
+.cv-add-swatches { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.cv-add-swatch { width: 24px; height: 24px; padding: 0; border-radius: var(--r-1); border: 1px solid var(--ink-faint); background: var(--swatch); cursor: pointer; position: relative; }
+.cv-add-swatch[aria-checked="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.cv-add-swatch[data-used]::after { content: ""; position: absolute; right: 2px; bottom: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--paper-bright); border: 1px solid var(--ink); }
+.cv-add-section { display: flex; flex-direction: column; min-height: 0; flex-shrink: 0; border-top: 1px solid var(--ink-faint); }
+.cv-add-section-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-1); }
+.cv-add-filter { flex: 1; min-width: 0; min-height: 30px; padding: 4px 8px; font-size: var(--fs-s); }
+.cv-add-list { overflow-y: auto; min-height: 0; max-height: 190px; padding: 0 var(--sp-2) var(--sp-2); }
+.cv-add-empty { padding: var(--sp-1) 10px var(--sp-2); font-size: var(--fs-s); color: var(--ink-muted); line-height: 1.45; }
+.cv-add-row { display: flex; width: 100%; align-items: baseline; gap: var(--sp-2); min-height: 30px; padding: 6px 10px; border: 1px solid transparent; border-radius: var(--cv-r, 6px); background: transparent; cursor: pointer; text-align: left; font: 400 var(--fs-s)/1.3 var(--f-body); color: var(--ink); }
+.cv-add-row:hover, .cv-add-row:focus-visible { background: var(--surface-pop); border-color: var(--ink-faint); }
+.cv-add-row b { font-weight: 600; }
+.cv-add-row-sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); font-size: var(--fs-xs); }
+.cv-add-row-qty { font-size: var(--fs-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.cv-add-disclosure { display: flex; align-items: center; gap: var(--sp-2); width: 100%; padding: 10px var(--sp-4); border: none; background: none; cursor: pointer; text-align: left; font-family: var(--f-body); }
+.cv-add-foot { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-4); flex-shrink: 0; border-top: 1px solid var(--ink-faint); }
+/* "Your <trade> conditions" — the company's saved conditions, one click each (lib/conditionLibrary.js) */
+.cv-lib { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2); border: 1px solid var(--ink-faint); border-radius: var(--cv-r, 6px); background: var(--paper-bright); }
+.cv-lib-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-1); }
+.cv-lib-list { max-height: 220px; padding: 0; }
+.cv-lib-row { align-items: center; }
+.cv-lib-row:disabled { cursor: default; opacity: .55; }
+/* a long tag shortens with an ellipsis; the unit and price stay on the row */
+.cv-lib-row b { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-lib-row .cv-add-unit { flex-shrink: 0; }
+.cv-lib-swatch { width: 12px; height: 12px; flex-shrink: 0; border-radius: 3px; background: var(--swatch); border: 1px solid var(--ink-faint); }
+.cv-lib-price { flex-shrink: 0; font-size: var(--fs-xs); color: var(--ink-muted); }
+.cv-lib-price.is-priced { color: var(--c-positive, #2f7d54); }
+.cv-lib-more { align-self: flex-start; margin: var(--sp-1) 10px 0; }
+.cv-lib-others { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) 0; }
+.cv-lib-chip { min-height: 24px; padding: 0 var(--sp-2); font-size: var(--fs-xs); }
+.cv-lib-or { margin-top: var(--sp-1); }
+.cv-lib-keep { display: flex; align-items: center; gap: var(--sp-2); cursor: pointer; }
+
+/* ── canvas header rows (UI rewrite 2026-10-30) ──────────────────────────────────────
+   Row 1: project · estimate · history/edit … review · save · menus. Every control is one height (--ctl-m) on one
+   centre line. Row 3: the Sheets button, the open-sheet tabs on a single scrolling line, and the sheet stepper. */
+.cv-root [data-topbar] :is(.cv-back, .cv-est-chip, .cv-menu-face, .rv-suggest-main, .rv-suggest-more) { height: var(--ctl-m); min-height: var(--ctl-m); box-sizing: border-box; }
+.cv-root [data-topbar] .cv-history .cv-history-btn { height: var(--ctl-m); }
+.cv-est-chip {
+  display: inline-flex; align-items: stretch; flex-shrink: 0; overflow: hidden; text-decoration: none;
+  border: 1px solid var(--ink-faint); border-radius: var(--cv-r, var(--r-1)); background: var(--surface-pop, var(--paper-bright));
+  font: 600 13px/1 var(--f-body); color: var(--ink);
+}
+.cv-est-chip:hover { border-color: var(--cobalt); }
+.cv-est-chip:focus-visible { outline: none; box-shadow: var(--ring); }
+.cv-est-word { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; }
+.cv-est-amt {
+  display: inline-flex; align-items: center; padding: 0 10px; border-left: 1px solid var(--ink-faint);
+  font: 700 var(--fs-s)/1 var(--f-mono); color: var(--cobalt); background: color-mix(in srgb, var(--cobalt) 9%, transparent);
+}
+.cv-est-chip[data-warn] { border-color: color-mix(in srgb, var(--c-warning) 55%, var(--ink-faint)); }
+.cv-est-chip[data-warn] .cv-est-amt { color: var(--c-warning); background: color-mix(in srgb, var(--c-warning) 11%, transparent); border-left-color: inherit; }
+
+.cv-sheet-row {
+  display: flex; align-items: center; gap: var(--sp-3); padding: 6px 14px; min-width: 0; flex-shrink: 0;
+  border-bottom: 1px solid var(--ink-faint); background: var(--paper-bright);
+}
+.cv-sheets-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; flex-shrink: 0;
+  border: 1px solid var(--ink-faint); border-radius: var(--cv-r, var(--r-1)); background: var(--surface-pop, transparent);
+  font: 600 12.5px/1 var(--f-body); color: var(--ink); cursor: pointer;
+}
+.cv-sheets-btn:hover { border-color: var(--cobalt); color: var(--cobalt); }
+.cv-sheets-btn[aria-pressed="true"] { background: var(--cobalt); border-color: var(--cobalt); color: var(--accent-contrast); }
+.cv-sheet-switch-browse { align-self: flex-start; gap: 6px; }
+.cv-sheet-switch-browse kbd { font: 500 var(--fs-2xs)/1 var(--f-mono); padding: 1px 4px; border: 1px solid var(--ink-faint); border-radius: var(--r-1); }
+
+/* top bar: the two sides grow from zero equally, so the sheet switcher between them sits in the middle of the bar
+   (it drifts only when one side's content is wider than half the spare room) */
+.cv-bar-side { display: inline-flex; align-items: center; gap: var(--sp-2); flex: 1 1 0; min-width: max-content; }
+
+/* the bar measures itself: under ~1250px of bar the save line becomes its check (the words stay in its tooltip)
+   and the sheet name gives up width first */
+[data-topbar].cv-topbar { container: cvbar / inline-size; }
+.cv-save-ok { display: none; }
+@container cvbar (max-width: 1450px) {
+  [data-save-status="ok"] .cv-save-text { display: none; }
+  [data-save-status="ok"] .cv-save-ok { display: inline-flex; }
+  [data-topbar] .cv-sheet-switch { --sheet-face-w: 230px; }
+}
+/* narrower still: the switcher keeps the sheet number (the open tab carries the title) */
+@container cvbar (max-width: 1150px) {
+  [data-topbar] .cv-sheet-switch-face:has(b) > span { display: none; }
+  [data-topbar] .rv-suggest-main .rv-word, [data-topbar] .cv-scale-word { display: none; }
+}
+[data-topbar] > .cv-sheet-switch { flex-shrink: 0; }
+[data-topbar] .cv-sheet-switch-face { max-width: 340px; }
+
+/* open sheets: one line like browser tabs; when they overflow, the edges fade instead of hard-clipping */
+.cv-tab-strip {
+  display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; flex-wrap: nowrap;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; scroll-padding-inline: 24px;
+}
+.cv-tab-strip::-webkit-scrollbar { display: none; }
+.cv-tab-strip[data-overflow] { padding-inline: 16px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); }
+/* tabs share the row like browser tabs: each shrinks (its title ellipsised) before the row scrolls; the active tab
+   keeps its full name */
+.cv-tab-strip .cv-sheet-tab {
+  display: inline-flex; align-items: center; gap: 2px; height: 30px; box-sizing: border-box; padding: 0 2px 0 10px;
+  flex: 0 1 auto; min-width: 104px; max-width: 280px;
+}
+.cv-tab-strip .cv-sheet-tab[data-sheet-tab="active"] { flex-shrink: 0; }
+.cv-tab-strip .cv-sheet-tab .cv-tab-name { flex: 1 1 auto; min-width: 0; }
+.cv-tab-strip .cv-sheet-tab:not([data-sheet-tab="active"]):not(:hover):not(:focus-within) .cv-tab-icon { opacity: .45; }
+.cv-sheet-row-end { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.cv-sheet-row-end:empty { display: none; }
+.cv-sheet-row .cv-menu-face { white-space: nowrap; height: 30px; min-height: 30px; }
+
+/* the sheet's scale on the top bar, beside the sheet switcher */
+.cv-bar-scale { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.cv-bar-scale .cv-tile { height: var(--ctl-m); }
+.cv-bar-scale .cv-menu-face.cv-tile > span:last-child { opacity: .6; }
+
+/* ══ canvas layout 2026-10-30 ════════════════════════════════════════════════════════════════════════════════════════
+   A graphite top bar; the drawing with its controls floating over it in dark glass (tool rail left, label picker
+   bottom-left, view bar bottom-right, the Takeoff / Schedules / Assistant dock bottom-centre, the drawing strip top);
+   the takeoff column on the right on white. Every control is the one the canvas already had — moved, not rebuilt. */
+:root { --cv-glass: rgba(20, 24, 25, .985); --cv-glass-ink: #e9ece9; --cv-glass-mut: #9aa29f; --cv-glass-on: rgba(98, 212, 220, .14);
+  --cv-glass-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 12px 28px rgba(0, 0, 0, .28); --cv-accent: #8ee6ec; --cv-warn: #f5c46b;
+  --cv-hi-06: rgba(255, 255, 255, .06); --cv-hi-08: rgba(255, 255, 255, .08); --cv-hi-1: rgba(255, 255, 255, .1); --cv-hi-12: rgba(255, 255, 255, .12); --cv-hi-14: rgba(255, 255, 255, .14); --cv-hi-2: rgba(255, 255, 255, .2); }
+.cv-root { --cv-col-bg: #fff; }
+/* Dark means dark everywhere (owner, 2026-10-30; replaces pearl glass in the dark looks): the floating controls stay
+   charcoal, one step lighter than the inverted sheet, with a hairline so they read over it */
+:root[data-theme="dark"] { --cv-glass: rgba(36, 41, 43, .97); --cv-glass-shadow: 0 0 0 1px rgba(255, 255, 255, .14), 0 14px 32px rgba(0, 0, 0, .5); }
+.cv-root[data-workspace-look="graphite"], .cv-root[data-workspace-look="hud"] { --cv-col-bg: var(--paper-bright); }
+.cv-kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 4px;
+  font: 600 10.5px/1 var(--f-body); color: inherit; opacity: .7; box-shadow: inset 0 0 0 1px currentColor; }
+
+/* top bar — graphite; the tokens are re-pointed inside it so every control that reads them follows */
+.cv-root [data-topbar].cv-topbar {
+  --ink: #eef0ee; --ink-soft: #cdd3d1; --ink-muted: #a3aba9; --ink-faint: #3d4446; --text-faint: #8a9290;
+  --paper-bright: #2f3537; --paper-cream: #2f3537; --paper-shadow: #3a4144; --surface-pop: #2f3537;
+  --c-positive: #7fcf9c; --c-warning: #f0b24a; --c-danger: #ff8a73; --cobalt: #62d4dc; --tint-08: rgba(98, 212, 220, .12);
+  background: #24292b !important; color: var(--ink); border-bottom: 1px solid #1a1e20 !important;
+  min-height: 52px; padding: 0 10px !important; }
+.cv-root [data-topbar] .cv-back-ic { width: 32px; height: 32px; padding: 0; justify-content: center; color: var(--ink-muted); }
+.cv-root [data-topbar] .cv-back-ic:hover { background: var(--paper-shadow); color: var(--ink); }
+.cv-bar-project { display: inline-flex; flex-direction: column; justify-content: center; line-height: 1.15; min-width: 0; max-width: 260px; }
+.cv-bar-project > b { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-bar-project [data-save-status] { padding: 0 !important; font-size: 11px !important; gap: 4px !important; border: 0 !important; background: none !important; }
+.cv-bar-project [data-save-status] button { padding: 2px 8px !important; font-size: 11px !important; background: var(--c-warning) !important; color: #161a1b !important; }
+.cv-bar-project [data-save-status="note"] button { background: transparent !important; color: inherit !important; box-shadow: inset 0 0 0 1px currentColor; }   /* teammates' unsent work: a calm offer, not a warning */
+.cv-bar-rule { width: 1px; height: 22px; background: var(--ink-faint); margin: 0 4px; flex-shrink: 0; }
+.cv-bar-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: 8px; border: 0;
+  background: transparent; color: var(--ink-soft); font: 500 13px/1 var(--f-body); cursor: pointer; white-space: nowrap; flex-shrink: 0; }
+.cv-bar-btn:hover, .cv-bar-btn[aria-pressed="true"] { background: var(--paper-shadow); color: var(--ink); }
+.cv-root [data-topbar] .rv-suggest-main, .cv-root [data-topbar] .rv-suggest-more { border-style: solid !important; border-color: #62d4dc !important; }
+.cv-root [data-topbar] .rv-suggest-main { background: #62d4dc; color: #0c2a2c; }
+.cv-root [data-topbar] .rv-suggest-main:hover { background: var(--cv-accent); }
+.cv-root [data-topbar] .rv-suggest-more { color: #62d4dc !important; }
+.cv-root [data-topbar] .cv-est-chip { background: var(--paper-bright); border-color: var(--ink-faint); }
+.cv-root [data-topbar] .cv-est-amt { background: transparent; color: var(--ink); border-left-color: var(--ink-faint); }
+.cv-root [data-topbar] .cv-scale-chip[data-state="set"] .cv-tile { color: #b9eccb; }
+
+/* the tool rail — vertical, floating over the drawing's left edge */
+.cv-float-tools { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); z-index: 40; max-height: calc(100% - 120px); }
+.cv-float-tools .annotation-workbench { display: flex; align-items: flex-start; gap: 8px; }
+.cv-root .cv-float-tools .annotation-tool-row { flex-direction: column; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 6px !important;
+  background: var(--cv-glass); color: var(--cv-glass-ink); border-radius: 12px; box-shadow: var(--cv-glass-shadow); border: 0; }
+.cv-root .cv-float-tools .cv-tool-strip { flex-direction: column; flex: 0 0 auto; }
+.cv-root .cv-float-tools [data-tool-rail].cv-tool-row { display: flex !important; flex-direction: column; align-items: center; gap: 2px !important;
+  padding: 0 !important; overflow: visible; mask-image: none; -webkit-mask-image: none; }
+.cv-root .cv-float-tools .cv-rail-scroll { display: none; }
+.cv-root .cv-float-tools .cv-tool-primary { display: flex; flex-direction: column; gap: 2px; }
+.cv-root .cv-float-tools .cv-tool-sep { display: block; width: 22px; height: 1px; margin: 4px auto; background: var(--cv-hi-12); align-self: center; }
+.cv-root .cv-float-tools :is(.cv-tile, .cv-menu-face.cv-tile) {
+  width: 36px !important; height: 36px !important; min-height: 36px !important; padding: 0 !important; justify-content: center !important;
+  background: transparent !important; border: 0 !important; color: var(--cv-glass-ink) !important; box-shadow: none !important; border-radius: 8px !important; }
+.cv-root .cv-float-tools :is(.cv-tile, .cv-menu-face.cv-tile):hover { background: var(--cv-hi-08) !important; }
+.cv-root .cv-float-tools :is(.cv-tile[data-armed], .cv-menu-face.cv-tile[data-active]) { background: var(--cv-glass-on) !important; color: var(--cv-accent) !important; box-shadow: inset 0 0 0 1px rgba(98, 212, 220, .3) !important; }
+.cv-root .cv-float-tools :is(.cv-tile-text, .cv-tile-key) { display: none !important; }
+.cv-root .cv-float-tools .cv-menu-face.cv-tile > span:last-child:not(:first-child) { display: none !important; }
+.cv-root .cv-float-tools .cv-history { flex-direction: column; gap: 2px; }
+.cv-root .cv-float-tools .cv-history :is(button, .cv-menu-face) { color: var(--cv-glass-ink) !important; background: transparent !important; border: 0 !important; width: 36px; }
+.cv-root .cv-float-tools .cv-history button:disabled { opacity: .35; }
+.cv-root .cv-float-tools .annotation-count, .cv-root .cv-float-tools .annotation-hint { font-size: 10.5px; color: var(--cv-glass-mut); text-align: center; max-width: 60px; }
+.cv-root .cv-float-tools :is(.annotation-favorites, .annotation-properties, .annotation-note-editor) {
+  background: var(--paper-cream); border-radius: 12px; box-shadow: var(--shadow-pop); max-width: 520px; }
+
+/* label / phase picker — bottom-left */
+.cv-float-aids { position: absolute; left: 14px; bottom: 14px; z-index: 40; display: flex; align-items: center; gap: 8px;
+  padding: 4px 6px 4px 10px; border-radius: 10px; background: var(--cv-glass); color: var(--cv-glass-ink); box-shadow: var(--cv-glass-shadow); }
+.cv-float-aids:empty { display: none; }
+.cv-float-aids > span { margin: 0 !important; padding: 0 !important; }
+.cv-float-aids .cv-cap { color: var(--cv-glass-mut) !important; font-size: 11.5px; }
+.cv-float-aids select { background: var(--cv-hi-08) !important; color: var(--cv-glass-ink) !important; border: 0 !important; height: 28px; border-radius: 7px; }
+
+/* view bar — zoom, fit, focus, 3D and the flooring views — bottom-right */
+.cv-root .cv-float-view { align-items: center; padding: 4px; border-radius: 10px; background: var(--cv-glass); box-shadow: var(--cv-glass-shadow); z-index: 40; }
+.cv-root .cv-float-view > button { width: 32px !important; height: 32px !important; border: 0 !important; background: transparent !important;
+  color: var(--cv-glass-ink) !important; border-radius: 7px !important; box-shadow: none !important; }
+.cv-root .cv-float-view > button:hover { background: var(--cv-hi-08) !important; }
+.cv-root .cv-float-view > button[name="view-3d"] { width: auto !important; padding: 0 10px !important; }
+.cv-root .cv-float-view > button[aria-pressed="true"], .cv-root .cv-float-view > button[style*="background: var(--cobalt)"] {
+  background: var(--cv-glass-on) !important; color: var(--cv-accent) !important; }
+
+/* the dock — Takeoff · Schedules · Assistant — bottom-centre */
+.cv-dock { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 45; display: flex; align-items: center; gap: 2px;
+  padding: 4px; border-radius: 12px; background: var(--cv-glass); box-shadow: var(--cv-glass-shadow); }
+.cv-dock-btn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 13px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--cv-glass-mut); font: 500 13px/1 var(--f-body); cursor: pointer; white-space: nowrap; }
+.cv-dock-btn:hover { color: var(--cv-glass-ink); background: var(--cv-hi-06); }
+.cv-dock-btn[aria-pressed="true"] { color: var(--cv-glass-ink); background: var(--cv-glass-on); box-shadow: inset 0 0 0 1px rgba(98, 212, 220, .25); }
+.cv-dock-btn:disabled { opacity: .4; cursor: default; }
+.cv-dock-btn .ot-scan-star { color: #62d4dc; }
+.cv-dock-n { font-size: 11.5px; color: var(--cv-glass-mut); }
+.cv-dock-btn:focus-visible, .cv-bar-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px #62d4dc; }
+/* the dock replaces the right-edge launchers on the canvas (Quantities moved into ⋯ → View) */
+body:has(.cv-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { display: none !important; }
+.cv-root:has(.cv-dock) .cv-launcher-dock { display: none; }
+
+/* drawing strip — what you're drawing with */
+.cv-draw-hud { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 42; pointer-events: none; display: flex; align-items: center;
+  gap: 8px; padding: 6px 12px; border-radius: 10px; background: var(--cv-glass); color: var(--cv-glass-ink); box-shadow: var(--cv-glass-shadow);
+  font: 500 12.5px/1 var(--f-body); white-space: nowrap; }
+.cv-draw-sw { width: 14px; height: 14px; border-radius: 4px; border: 2px solid; flex-shrink: 0; }
+.cv-draw-mut { color: var(--cv-glass-mut); }
+.cv-draw-sep { width: 1px; height: 14px; background: var(--cv-hi-14); }
+
+/* the conditions column — on the right, laid out as on the released canvas (owner, 2026-10-30) */
+.cv-root .cv-cond-col { order: 5; background: var(--paper-bright); border-left: 1px solid var(--ink-faint); }
+.cv-col-sub { color: var(--ink-muted); font-weight: 500; }
+/* settings: one label column, every control starting on the same line; swatches in two even rows of ten */
+.cv-cond-col .cv-cond-edit .cv-field-label { width: auto; font-size: 11.5px; color: var(--ink-muted); }
+.cv-cond-col .cv-ce-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; column-gap: 8px; }
+.cv-cond-col .cv-ce-row > :nth-child(2) { justify-self: start; max-width: 100%; }
+.cv-cond-col .cv-ce-row > select { justify-self: stretch !important; width: 100%; }
+.cv-cond-col .cv-swatches { display: grid; grid-template-columns: repeat(10, 13px); gap: 5px 3px; }
+.cv-cond-col .cv-cond-edit .cv-swatch { width: 13px; height: 13px; border-radius: 4px; }
+.cv-cond-col .cv-fill-label { display: flex; align-items: center; gap: 6px; }
+/* the field labels above inputs read like the row labels — plain words, not spaced capitals */
+.cv-cond-col .cv-cond-edit .ot-label { font: 400 11.5px/1.3 var(--f-body); letter-spacing: 0; text-transform: none; color: var(--ink-muted); }
+.cv-cond-col .cv-cond-edit .ot-label > .ot-input { margin-top: 4px; }
+.cv-cond-col .cv-cond-edit .ot-input { min-height: 30px; padding: 4px 8px; font-size: 12.5px; }
+.cv-cond-col .cv-cond-edit .ot-help { font-size: 11px; line-height: 1.4; }
+.cv-cond-col .cv-cond-edit .cv-swatch[aria-pressed="true"] { outline: 0; border: 2px solid var(--ink); }
+.cv-cond-col .cv-cond-edit .cv-swatch[data-none] { font-size: 9px; line-height: 11px; color: var(--c-danger); padding: 0; }
+.cv-ce-foot { display: flex; flex-direction: column; gap: 6px; }
+/* every row shows its hide / pin / delete, quietly, as on the released canvas */
+.cv-cond-col .cv-cond-row .cv-row-icon { display: inline-flex !important; width: 14px; height: 20px; color: var(--ink-faint); }
+.cv-cond-col .cv-cond-row .cv-row-icon svg { width: 11px; height: 11px; }
+.cv-cond-col .cv-cond-row { gap: 4px !important; }
+.cv-cond-col .cv-cond-row .cv-row-icon:is([aria-pressed="true"], [data-on]) { color: var(--cobalt); }
+/* key chips on the dark glass (drawing strip, dock) read light-on-dark */
+:is(.cv-draw-hud, .cv-dock) .cv-kbd { background: var(--cv-hi-12) !important; color: var(--cv-glass-ink) !important; border: 1px solid var(--cv-hi-2) !important; box-shadow: none !important; font: 600 10.5px/1 var(--f-mono, ui-monospace, monospace); }
+
+/* the tool rail, expanded: every tool by name with its shortcut — the menus laid out as groups; it scrolls on its own
+   between the review legend and the label picker */
+.cv-rail-wide { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 36px; height: 26px; margin-top: 2px;
+  border: 0; border-radius: 7px; background: transparent; color: var(--cv-glass-mut); cursor: pointer; font: 500 12px/1 var(--f-body); }
+.cv-rail-wide:hover { background: var(--cv-hi-08); color: var(--cv-glass-ink); }
+.cv-float-tools[data-wide] { top: 64px; bottom: 76px; transform: none; max-height: none; display: flex; }
+.cv-float-tools[data-wide] :is(.annotation-workbench, .annotation-tool-row, .cv-tool-strip) { min-height: 0; max-height: 100%; }
+.cv-root .cv-float-tools[data-wide] .annotation-tool-row { align-items: stretch; width: 252px; padding: 8px !important; }
+.cv-root .cv-float-tools[data-wide] [data-tool-rail].cv-tool-row { align-items: stretch; overflow-y: auto; overflow-x: hidden; min-height: 0; scrollbar-width: thin;
+  scrollbar-color: var(--cv-hi-2) transparent; }
+.cv-root .cv-float-tools[data-wide] :is(.cv-tile, .cv-menu-face.cv-tile) { width: 100% !important; justify-content: flex-start !important; gap: 10px !important; padding: 0 10px !important; height: 32px !important; min-height: 32px !important; }
+.cv-root .cv-float-tools[data-wide] .cv-tile-text { display: inline !important; font: 500 13px/1 var(--f-body); flex: 1; text-align: left; }
+.cv-root .cv-float-tools[data-wide] .cv-tile-key { display: inline-grid !important; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 4px;
+  background: var(--cv-hi-1); color: var(--cv-glass-mut); font: 600 10.5px/1 var(--f-mono, ui-monospace, monospace); }
+.cv-root .cv-float-tools[data-wide] .cv-tool-sep { width: auto; margin: 6px 4px; }
+.cv-root .cv-float-tools[data-wide] .cv-history { flex-direction: row; justify-content: flex-start; }
+.cv-root .cv-float-tools[data-wide] [data-tool-rail] button.cv-rail-wide.cv-rail-wide { width: 100%; justify-content: flex-start; padding: 0 10px; height: 30px; flex-shrink: 0; }
+.cv-pal-group { display: flex; flex-direction: column; gap: 1px; padding: 6px 0 4px; border-top: 1px solid var(--cv-hi-1); margin-top: 4px; }
+.cv-pal-h { padding: 4px 10px 4px; font: 600 11.5px/1.2 var(--f-body); color: var(--cv-glass-ink); letter-spacing: .01em; }
+.cv-pal-sub { padding: 6px 10px 2px; font: 500 10.5px/1.2 var(--f-body); color: var(--cv-glass-mut); text-transform: uppercase; letter-spacing: .05em; }
+.cv-pal-note { margin: 2px 10px; font-size: 11px; line-height: 1.35; color: var(--cv-warn); }
+.cv-pal-div { height: 1px; margin: 4px 10px; background: var(--cv-hi-08); }
+.cv-pal-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 4px 10px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--cv-glass-ink); font: 450 12.5px/1.25 var(--f-body); text-align: left; cursor: pointer; }
+.cv-pal-item:hover:not(:disabled) { background: var(--cv-hi-08); }
+.cv-pal-item:focus-visible { outline: 2px solid #62d4dc; outline-offset: -2px; }
+.cv-pal-item[data-active] { background: var(--cv-glass-on); color: var(--cv-accent); box-shadow: inset 0 0 0 1px rgba(98, 212, 220, .3); }
+.cv-pal-item:disabled { opacity: .38; cursor: default; }
+.cv-pal-ic { display: inline-grid; place-items: center; width: 16px; flex-shrink: 0; color: var(--cv-glass-mut); }
+.cv-pal-item[data-active] .cv-pal-ic { color: inherit; }
+.cv-pal-label { flex: 1; min-width: 0; }
+.cv-pal-n { font: 600 10.5px/1 var(--f-mono, ui-monospace, monospace); color: var(--cv-glass-mut); }
+.cv-pal-lock { display: block; font: 500 9px/1.15 var(--f-body, system-ui); color: var(--cv-glass-mut); white-space: nowrap; }
+.cv-pal-item[data-locked] > .cv-pal-ic, .cv-pal-item[data-locked] > .cv-pal-label { opacity: .55; }
+.cv-pal-check { color: var(--cv-accent); display: inline-flex; }
+.cv-pal-item .cv-kbd { background: var(--cv-hi-1); color: var(--cv-glass-mut); border: 0; box-shadow: none; font: 600 10.5px/1 var(--f-mono, ui-monospace, monospace); }
+/* a menu's own control (curve switch, one-click fill settings) on a light card inside the dark rail, so it keeps its colours */
+.cv-pal-custom { margin: 4px 6px; padding: 8px; border-radius: 8px; background: var(--paper-bright); color: var(--ink); font-size: 12px; }
+/* the expanded list scrolls inside the rail; palette rows out-rank the toolbar's zero-padding button rule and the
+   workspace's light pressed-button face */
+.cv-root .cv-float-tools[data-wide] .cv-tool-strip { flex: 1 1 auto; min-height: 0; display: flex; }
+.cv-root .cv-float-tools[data-wide] [data-tool-rail].cv-tool-row { flex: 1 1 auto; min-height: 0; }
+.cv-root .cv-float-tools[data-wide] [data-tool-rail].cv-tool-row > * { flex-shrink: 0; }
+.cv-root .cv-float-tools [data-tool-rail] button.cv-pal-item.cv-pal-item { gap: 10px !important; padding: 4px 10px !important; min-height: 30px !important; font-size: 12.5px !important;
+  background: transparent !important; border: 0 !important; color: var(--cv-glass-ink) !important; box-shadow: none !important; border-radius: 7px !important; }
+.cv-root .cv-float-tools [data-tool-rail] button.cv-pal-item.cv-pal-item:hover:not(:disabled) { background: var(--cv-hi-08) !important; }
+.cv-root .cv-float-tools [data-tool-rail] button.cv-pal-item.cv-pal-item[data-active] { background: var(--cv-glass-on) !important; color: var(--cv-accent) !important; box-shadow: inset 0 0 0 1px rgba(98, 212, 220, .3) !important; }
+.cv-root .cv-float-tools [data-tool-rail] button.cv-pal-item.cv-pal-item > span { color: inherit !important; }
+.cv-root .cv-float-tools [data-tool-rail] button.cv-pal-item.cv-pal-item > .cv-pal-ic, .cv-root .cv-float-tools [data-tool-rail] button.cv-pal-item.cv-pal-item > .cv-pal-n { color: var(--cv-glass-mut) !important; }
+.cv-root .cv-float-tools [data-tool-rail] button.cv-pal-item.cv-pal-item[data-active] > .cv-pal-ic { color: inherit !important; }
+.cv-root .cv-float-tools [data-tool-rail] button.cv-pal-item.cv-pal-item > .cv-pal-check { color: var(--cv-accent) !important; }
+.cv-root .cv-float-tools[data-wide] .cv-tile[data-armed] .cv-tile-text { color: var(--cv-accent) !important; }
+.cv-root .cv-float-tools [data-tool-rail] button.cv-rail-wide.cv-rail-wide { padding: 0 !important; gap: 6px !important; }
+.cv-root .cv-float-tools[data-wide] [data-tool-rail] button.cv-rail-wide.cv-rail-wide { padding: 0 10px !important; }
+.cv-root .cv-float-tools [data-tool-rail] button.cv-rail-wide.cv-rail-wide { background: transparent !important; border: 0 !important; color: var(--cv-glass-mut) !important; box-shadow: none !important; min-height: 26px !important; }
+.cv-root .cv-float-tools [data-tool-rail] button.cv-rail-wide.cv-rail-wide:hover { background: var(--cv-hi-08) !important; color: var(--cv-glass-ink) !important; }
+.cv-root .cv-float-tools [data-tool-rail] button.cv-rail-wide.cv-rail-wide > span { color: inherit !important; }
+
+/* the tool rail's menus fly out of the rail in the same dark glass — an extension of the bar, not a card beside it.
+   The menu is portalled to <body>, so the tokens are re-pointed on the menu itself and every row follows. */
+[data-tool-menu][data-rail-flyout] {
+  --ink: #e9ece9; --ink-soft: #cdd3d1; --ink-muted: #9aa29f; --ink-faint: var(--cv-hi-1); --text-faint: #8a9290;
+  --paper-bright: #15191a; --paper-cream: rgba(98, 212, 220, .14); --paper-shadow: var(--cv-hi-08); --surface-pop: #262b2d;
+  --cobalt: #62d4dc; --c-positive: var(--cv-accent); --c-danger: #ff8a73; --c-warning: #f0b24a;
+  border: 0 !important; border-radius: 12px !important; padding: 6px !important;
+  box-shadow: 0 0 0 1px var(--cv-hi-06), 0 16px 36px rgba(0, 0, 0, .32) !important;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); scrollbar-width: thin; scrollbar-color: var(--cv-hi-2) transparent; }
+[data-rail-flyout] .cv-menu-item { border-radius: 7px; border-left-color: transparent !important; min-height: 32px; }
+[data-rail-flyout] .cv-menu-item[data-active] { color: var(--cv-accent) !important; font-weight: 500; box-shadow: inset 0 0 0 1px rgba(98, 212, 220, .3); }
+[data-rail-flyout] .cv-menu-item[data-active] .cv-menu-lead { color: var(--cv-accent) !important; }
+[data-rail-flyout] .cv-menu-lead { color: var(--ink-muted) !important; }
+[data-rail-flyout] .cv-menu-section { padding: 10px 10px 4px; font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; color: #8a9290; }
+[data-rail-flyout] .cv-menu-section:first-child { padding-top: 4px; }
+[data-rail-flyout] .cv-menu-divider { margin: 4px 6px; }
+[data-rail-flyout] .ot-kbd { background: var(--cv-hi-1) !important; color: #9aa29f !important; border: 0 !important; box-shadow: none !important; }
+/* a menu's own control (curve switch, one-click fill) keeps its light colours on a card inside the flyout */
+[data-rail-flyout] [role="group"] > .cv-menu-row { margin: 4px; border-radius: 8px; background: #fafbfb;
+  --ink: #161a1b; --ink-soft: #363c3d; --ink-muted: #636b68; --ink-faint: #d3d9d6; --paper-bright: #fff; --paper-cream: #f0f3f2; --paper-shadow: #e3e8e6; --cobalt: #1c7f88; color: #161a1b; }
+/* the undo-history menu on the rail: a history tile, not a bare chevron */
+.cv-root .cv-float-tools .cv-history .cv-history-menu { height: 30px; padding: 0 !important; border-radius: 8px; color: var(--cv-glass-mut) !important; }
+.cv-root .cv-float-tools .cv-history .cv-history-menu:hover { background: var(--cv-hi-08) !important; color: var(--cv-glass-ink) !important; }
+.cv-root .cv-float-tools .cv-history .cv-history-menu > span:last-child { display: none; }
+[data-tool-menu][data-rail-flyout] { --paper-bright: #1b1f20; backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* the app navigation put away on the canvas: the bar's first control brings it back */
+.cv-nav-show { display: none; }
+body[data-canvas-nav-hidden] .cv-root .cv-nav-show { display: inline-grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border: 0; border-radius: 7px;
+  background: transparent; color: var(--ink-soft); cursor: pointer; }
+body[data-canvas-nav-hidden] .cv-root .cv-nav-show:hover { background: var(--paper-shadow); color: var(--ink); }
+
+/* the suggestion legend joins the floating controls: dark glass, centred over the drawing instead of pinned in a
+   corner. Same keys, same lens toggle, same Review; the tokens are re-pointed so the swatches and buttons follow. */
+.cv-root .rv-legend { left: 50%; top: 12px; transform: translateX(-50%); max-width: calc(100% - 140px); z-index: 41;
+  --ink: #e9ece9; --ink-soft: #cdd3d1; --ink-muted: #9aa29f; --ink-faint: var(--cv-hi-14); --paper-bright: #1b1f20; --paper-shadow: var(--cv-hi-08);
+  --cobalt: #62d4dc; --c-warning: #f0b24a;
+  background: var(--cv-glass) !important; color: var(--cv-glass-ink); border: 0 !important; border-radius: 10px !important; box-shadow: var(--cv-glass-shadow) !important;
+  padding: 5px 6px 5px 12px !important; gap: 12px !important; font: 500 12px/1.2 var(--f-body) !important; flex-wrap: nowrap; }
+.cv-root .rv-legend .ot-btn { text-transform: none !important; letter-spacing: 0 !important; font: 500 12px/1 var(--f-body) !important; min-height: 26px !important;
+  padding: 0 10px !important; border-radius: 7px !important; background: var(--cv-hi-08) !important; border: 0 !important; color: var(--cv-glass-ink) !important; box-shadow: none !important; }
+.cv-root .rv-legend .ot-btn:hover { background: var(--cv-hi-14) !important; }
+.cv-root .rv-legend .rv-legend-toggle[aria-pressed="true"] { background: var(--cv-glass-on) !important; color: var(--cv-accent) !important; box-shadow: inset 0 0 0 1px rgba(98, 212, 220, .3) !important; }
+.cv-root .rv-legend > .ot-btn:last-child:not(.rv-legend-toggle) { background: #62d4dc !important; color: #0f2a2c !important; font-weight: 600 !important; }
+/* the expanded tool rail no longer has to clear a corner legend */
+.cv-float-tools[data-wide] { top: 14px; }
+/* the label picker in the status bar, sized to the strip */
+.cv-status-label > span { margin-left: 0 !important; gap: 6px !important; }
+.cv-status-label :is(.cv-cap, .cv-cluster-cap) { font-size: 11px; opacity: .7; }
+/* the drawing strip holds the top centre while a tool is armed; the suggestion legend steps down below it */
+.cv-draw-qty { color: var(--cv-accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.cv-root:has(.cv-draw-hud) .rv-legend { top: 56px; }
+/* the Suggestions menu's face says when the lens is on (kept work dimmed) */
+.rv-suggest[data-lens] .cv-menu-face { background: rgba(98, 212, 220, .18) !important; border-style: solid !important; }
+/* the Suggestions menu stays a menu's width; its notes wrap */
+[data-tool-menu][aria-label="Review OpenTakeoff's suggestions"] { max-width: min(360px, calc(100vw - 16px)) !important; }
+
+/* frosted in the dark looks */
+:root[data-theme="dark"] :is(.cv-float-tools .annotation-tool-row, .cv-dock, .cv-float-view, .cv-draw-hud, .cv-float-aids) {
+  backdrop-filter: blur(16px) saturate(1.25); -webkit-backdrop-filter: blur(16px) saturate(1.25); }
+
+/* larger rail icons (owner's cofounder, 2026-10-30): 40px tiles, 20px icons; the expanded rail and flyouts match */
+.cv-root .cv-float-tools :is(.cv-tile, .cv-menu-face.cv-tile) { width: 40px !important; height: 40px !important; min-height: 40px !important; border-radius: 9px !important; }
+.cv-root .cv-float-tools :is(.cv-tile, .cv-menu-face.cv-tile) svg { width: 20px !important; height: 20px !important; }
+.cv-root .cv-float-tools .cv-history :is(button, .cv-menu-face) { width: 40px; height: 36px; }
+.cv-root .cv-float-tools .cv-history svg { width: 19px !important; height: 19px !important; }
+.cv-root .cv-float-tools[data-wide] :is(.cv-tile, .cv-menu-face.cv-tile) { height: 36px !important; min-height: 36px !important; }
+.cv-root .cv-float-tools[data-wide] :is(.cv-tile, .cv-menu-face.cv-tile) svg { width: 18px !important; height: 18px !important; }
+.cv-root .cv-float-tools .cv-pal-ic svg, [data-rail-flyout] .cv-menu-lead svg { width: 18px; height: 18px; }
+
+/* ── every floating layer on the canvas is the same glass (2026-10-30) ──────────────────────────────────────────
+   The selected shape's bar, the suggestion card, the review panel and the canvas's toasts wear the rail and dock's
+   glass — charcoal in every look — instead of light cards with their own borders. Tokens are
+   re-pointed from the glass variables, so everything inside (buttons, selects, links, warnings) follows both looks. */
+:root { --cv-glass-solid: #15191a; --cv-cobalt: #62d4dc; --cv-danger: #ff8a73; --cv-pos: #7fcf9c; --cv-scheme: dark; }
+:is(.cv-root .cv-selbar, .cv-root .rv-card, .cv-root .rv-mode, body:has(.cv-dock) .ot-toast) {
+  --ink: var(--cv-glass-ink); --ink-soft: var(--cv-glass-ink); --ink-muted: var(--cv-glass-mut); --ink-secondary: var(--cv-glass-mut);
+  --text-faint: var(--cv-glass-mut); --ink-faint: var(--cv-hi-12); --pm-hair: var(--cv-hi-1);
+  --paper-bright: var(--cv-glass-solid); --paper-cream: var(--cv-hi-06); --paper-shadow: var(--cv-hi-08); --surface-pop: var(--cv-glass-solid);
+  --cobalt: var(--cv-cobalt); --c-warning: var(--cv-warn); --c-danger: var(--cv-danger); --c-positive: var(--cv-pos);
+  --tint-08: var(--cv-glass-on); --tint-14: var(--cv-glass-on); --accent-fill: var(--cv-cobalt); --accent-fill-hover: var(--cv-cobalt);
+  --ot-btn-primary-bg: var(--cv-cobalt); --accent-fill-ink: var(--cv-glass-solid);
+  color-scheme: var(--cv-scheme);
+  background: var(--cv-glass) !important; color: var(--cv-glass-ink) !important; border: 0 !important;
+  box-shadow: var(--cv-glass-shadow) !important; border-radius: 12px !important;
+}
+:root[data-theme="dark"] :is(.cv-root .cv-selbar, .cv-root .rv-card, .cv-root .rv-mode, body:has(.cv-dock) .ot-toast) {
+  backdrop-filter: blur(16px) saturate(1.25); -webkit-backdrop-filter: blur(16px) saturate(1.25); }
+.cv-root .rv-card[data-band="review"] { box-shadow: inset 3px 0 0 var(--cv-warn), var(--cv-glass-shadow) !important; }
+body:has(.cv-dock) .ot-toast { border-left: 0 !important; box-shadow: inset 3px 0 0 var(--tone), var(--cv-glass-shadow) !important; }
+.cv-root .rv-card :is(select, .rv-select) { background: var(--cv-hi-08); color: var(--cv-glass-ink); border: 0; border-radius: 7px; }
+
+/* lanes: the bottom row is the dock and the view bar; the suggestion card sits just above it; toasts sit above the
+   dock, and above the card while one is open — nothing floats over anything else */
+.cv-root .rv-card { bottom: 72px !important; }
+body:has(.cv-dock) .ot-toaster { bottom: var(--cv-toast-bottom, calc(var(--status-h) + 76px)); }
+/* the next-step card sits on the same line: a toast rises above it instead of covering it */
+body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toast-bottom, calc(var(--status-h) + 76px)) + 84px); }
+/* the suggestion card never runs under the rail or past the review panel */
+.cv-root .rv-card { max-width: calc(100% - 28px); }
+/* the top bar's save status: its action is the ordinary teal one, its "waiting on you" said by a flag in the bar's ink */
+.cv-root [data-topbar] [data-save-status] { border-color: transparent !important; background: transparent !important; color: var(--ink-muted) !important; }
+.cv-root [data-topbar] [data-save-status] button { background: var(--cobalt) !important; color: #0f2a2c !important; border-radius: 6px !important; }
+.cv-root [data-topbar] [data-save-status="ask"] svg { color: #f0b24a; }
+.cv-root [data-topbar] [data-save-status="note"] button { background: transparent !important; color: inherit !important; box-shadow: inset 0 0 0 1px var(--ink-faint); }   /* teammates' unsent work: a calm offer, never the primary */
+
+/* ══ layout v2 (owner, 2026-10-30): panel tabs on the right edge, tools along the bottom, view controls on the left ══ */
+
+/* the panel bar: the dock's floating glass pill, upright, a step off the drawing's right edge — the side of whatever
+   panel is open there, as main's launchers were (owner, 2026-10-30). Each button is its icon over its name, the name
+   read normally; the condition count is a small badge on the icon. */
+.cv-root .cv-dock { position: absolute !important; left: auto !important; right: calc(10px + var(--cv-ref-right, 0px)) !important; top: 50% !important; bottom: auto !important;
+  transform: translateY(-50%) !important; flex-direction: column !important; align-items: stretch !important; gap: 2px !important;
+  padding: 5px !important; border-radius: 12px !important; z-index: 45; }
+.cv-root .cv-dock .cv-dock-btn { position: relative; flex-direction: column !important; justify-content: center !important; gap: 6px !important;
+  width: 64px; height: 58px !important; padding: 0 !important; border-radius: 9px !important; font: 600 11px/1 var(--f-body) !important; }
+.cv-root .cv-dock .cv-dock-btn svg { width: 18px; height: 18px; flex-shrink: 0; }
+.cv-root .cv-dock .cv-dock-btn .cv-kbd { display: none !important; }
+.cv-root .cv-dock .cv-dock-n { position: absolute !important; top: 6px; right: 9px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px;
+  display: inline-grid; place-items: center; background: var(--cv-hi-12); color: var(--cv-glass-ink); font: 700 9px/1 var(--f-mono); }
+.cv-root { --cv-dock-w: 0px; }    /* the docked Schedules no longer leaves room for the old launcher rail: the tabs are in the flow */
+.cv-root .ps-panel:not(.ps-floating) { margin-right: 0 !important; }
+
+/* the tools: one bar along the bottom, centred; its menus open upward (components/ToolMenu.jsx) */
+/* prompts and review bars centred along the bottom (Symbol sweep's "All sheets…", the copy and split hints) sit ABOVE that
+   bar: at bottom:20px they were drawn under it and could not be clicked */
+.cv-root { --cv-bar-bottom: 80px; }
+.cv-root .cv-float-tools { top: auto !important; bottom: 14px !important; left: 50% !important; transform: translateX(-50%) !important; max-height: none; }
+.cv-root .cv-float-tools .annotation-tool-row { flex-direction: row !important; align-items: center !important; padding: 6px 8px !important; }
+.cv-root .cv-float-tools :is(.cv-tool-strip, [data-tool-rail].cv-tool-row, .cv-tool-primary, .cv-history) { flex-direction: row !important; align-items: center !important; }
+.cv-root .cv-float-tools .cv-tool-sep { width: 1px !important; height: 24px !important; margin: 0 6px !important; }
+.cv-root .cv-float-tools .cv-rail-wide { width: 32px !important; height: 40px !important; margin-top: 0 !important; }
+.cv-root .cv-float-tools .cv-rail-wide svg { transform: rotate(-90deg); }
+.cv-root .cv-float-tools[data-wide] .cv-rail-wide svg { transform: rotate(90deg); }
+.cv-root .cv-float-tools[data-wide] { top: auto !important; bottom: 14px !important; }
+.cv-root .cv-float-tools[data-wide] .annotation-tool-row { width: auto !important; }
+.cv-root .cv-float-tools[data-wide] [data-tool-rail].cv-tool-row { overflow: visible !important; }
+.cv-root .cv-float-tools[data-wide] :is(.cv-tile, .cv-menu-face.cv-tile) { width: 40px !important; height: 40px !important; min-height: 40px !important; padding: 0 !important; justify-content: center !important; }
+.cv-root .cv-float-tools[data-wide] :is(.cv-tile-text, .cv-tile-key) { display: none !important; }
+.cv-root .cv-float-tools[data-wide] .cv-rail-wide > span { display: none; }
+/* the expanded tools: every tool by name, in a panel that rises from the bar */
+.cv-pal-pop { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); width: 300px; max-height: min(62vh, 560px);
+  overflow-y: auto; padding: 6px 8px; border-radius: 12px; background: var(--cv-glass); box-shadow: var(--cv-glass-shadow);
+  scrollbar-width: thin; scrollbar-color: var(--cv-hi-2) transparent; }
+.cv-pal-pop .cv-pal-group:first-child { border-top: 0; margin-top: 0; }
+
+/* the view controls: a vertical bar on the left of the drawing */
+.cv-root .cv-float-view { left: 14px !important; right: auto !important; top: 50% !important; bottom: auto !important; transform: translateY(-50%);
+  flex-direction: column !important; }
+.cv-root .cv-float-view > button[name="view-3d"] { width: 32px !important; padding: 0 !important; }
+
+/* the bottom lane: the suggestion card sits above the tool bar */
+.cv-root .rv-card { bottom: 80px !important; }
+
+/* ── the tool tray (owner, 2026-10-30): ⋯ grows the bar upward into a wide, low tray joined to it by a trapezoid neck —
+   one shape, not a list over the drawing. Each section is its own short column (five rows, then it wraps sideways). */
+.cv-root .cv-float-tools .cv-pal-pop {
+  position: absolute; left: 50%; bottom: calc(100% + 16px); transform: translateX(-50%); z-index: 2;
+  width: max-content; max-width: calc(100vw - 140px); max-height: none; overflow-x: auto; overflow-y: hidden;
+  display: flex; align-items: flex-start; gap: 0; padding: 12px 10px 10px; border-radius: 16px;
+  background: var(--cv-glass); box-shadow: var(--cv-glass-shadow); scrollbar-width: thin; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-group { flex: 0 0 auto; margin: 0; padding: 0 10px; border-top: 0; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-group + .cv-pal-group { border-left: 1px solid var(--cv-hi-08); }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-h { padding: 0 8px 6px; font: 600 10.5px/1.2 var(--f-body); color: var(--cv-glass-mut); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-items { display: grid; grid-template-rows: repeat(5, auto); grid-auto-flow: column; grid-auto-columns: max-content; column-gap: 2px; }
+.cv-root .cv-float-tools .cv-pal-pop [data-tool-rail] button.cv-pal-item,
+.cv-root .cv-float-tools .cv-pal-pop button.cv-pal-item.cv-pal-item { min-height: 30px !important; padding: 4px 10px 4px 8px !important; white-space: nowrap; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-custom { max-width: 260px; }
+/* the neck: a trapezoid from the bar's full width up to the tray, in the same glass */
+.cv-root .cv-float-tools:has(.cv-pal-pop)::before { content: ""; position: absolute; left: -34px; right: -34px; bottom: calc(100% - 1px); height: 18px;
+  background: var(--cv-glass); clip-path: polygon(0 0, 100% 0, calc(100% - 34px) 100%, 34px 100%); pointer-events: none; }
+.cv-root .cv-float-tools:has(.cv-pal-pop) .annotation-tool-row { border-top-left-radius: 4px !important; border-top-right-radius: 4px !important; }
+.cv-root .cv-float-tools .cv-tile-tray[aria-expanded="true"] { background: var(--cv-glass-on) !important; color: var(--cv-accent) !important; }
+
+/* the tray as tiles: three rows per section, icon over a short name, the shortcut a small key in the corner */
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-items { grid-template-rows: repeat(3, 58px); grid-auto-columns: 66px; column-gap: 2px; row-gap: 2px; }
+.cv-root .cv-float-tools .cv-pal-pop button.cv-pal-item.cv-pal-item { position: relative; flex-direction: column; justify-content: center; gap: 6px !important;
+  width: 66px; min-height: 58px !important; height: 58px; padding: 6px 4px 5px !important; text-align: center; white-space: normal; border-radius: 9px !important; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-ic { width: auto; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-ic svg { width: 19px; height: 19px; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-label { flex: 0 0 auto; font: 500 10.5px/1.15 var(--f-body); color: inherit;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-item .cv-kbd { position: absolute; top: 4px; right: 4px; height: 14px; min-width: 14px; padding: 0 3px; font-size: 8.5px; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-item .cv-pal-check { display: none; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-item .cv-pal-n { position: absolute; top: 4px; left: 5px; font-size: 9px; }
+.cv-root .cv-float-tools .cv-pal-pop [data-tool-rail] button.cv-pal-item[aria-pressed="true"],
+.cv-root .cv-float-tools .cv-pal-pop button.cv-pal-item.cv-pal-item[aria-pressed="true"] { background: var(--cv-glass-on) !important; color: var(--cv-accent) !important; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-h { padding: 0 4px 7px; text-align: left; }
+
+/* a selection's right-click menu, at the pointer */
+.cv-root .cv-selmenu { position: absolute; z-index: 60; min-width: 220px; padding: 6px; border-radius: 12px; background: var(--paper-bright); color: var(--ink); }
+.cv-root .cv-selmenu .cv-menu-item[data-danger] { color: var(--c-danger) !important; }
+.cv-root .cv-selmenu .cv-menu-item[data-danger] .cv-menu-lead { color: var(--c-danger) !important; }
+
+/* the armed tool's own settings, under the drawing strip */
+.cv-tool-opts { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 42; display: flex; flex-direction: column; gap: 8px;
+  min-width: 300px; padding: 10px 12px; border-radius: 12px; background: var(--cv-glass); color: var(--cv-glass-ink); box-shadow: var(--cv-glass-shadow);
+  --ink: var(--cv-glass-ink); --ink-soft: var(--cv-glass-ink); --ink-muted: var(--cv-glass-mut); --ink-faint: var(--cv-hi-12); --cobalt: var(--cv-cobalt);
+  --paper-bright: var(--cv-glass-solid); --paper-shadow: var(--cv-hi-08); --paper-cream: var(--cv-hi-06); font-size: 12px; }
+.cv-tool-opts :is(select, button) { color: var(--cv-glass-ink); }
+/* the card floats over the plan: its glass passes clicks through to the sheet, only its own controls take them
+   (trade check 2026-11-21: corners clicked under the card were swallowed, so a traced wall lost two vertices) */
+.cv-tool-opts { pointer-events: none; }
+.cv-tool-opts :is(button, select, input, label, a, [role="radiogroup"], [role="group"] > *) { pointer-events: auto; }
+
+/* ── the status strip (owner, 2026-10-30): the tool, then Trade and Label as quiet text dropdowns; on the right where the
+   pointer is and what is on the sheet. Scale and saving live in the top bar and are not repeated here. */
+.cv-root .cv-status { gap: 18px !important; font: 500 12px/1 var(--f-body) !important; }
+.cv-root .cv-status .cv-status-tool { color: var(--status-acc); font-weight: 600; min-width: 64px; }
+.cv-root .cv-status [data-work-package-switcher] label, .cv-root .cv-status .cv-status-label .cv-cap {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--status-fg) !important; opacity: .6; font: 500 12px/1 var(--f-body) !important; }
+.cv-root .cv-status [data-work-package-switcher] label { opacity: 1; }
+.cv-root .cv-status [data-work-package-switcher] label { color: color-mix(in srgb, var(--status-fg) 60%, transparent) !important; }
+.cv-root .cv-status :is(select.cv-status-select, select.cv-label-select) {
+  appearance: none; -webkit-appearance: none; height: 22px; padding: 0 20px 0 8px !important; border: 0 !important; border-radius: 6px !important;
+  background: rgba(255, 255, 255, .07) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a3aba9' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 7px center !important;
+  color: var(--status-fg) !important; font: 500 12px/1 var(--f-body) !important; cursor: pointer; max-width: 170px; }
+.cv-root .cv-status :is(select.cv-status-select, select.cv-label-select):hover { background-color: rgba(255, 255, 255, .12) !important; }
+.cv-root .cv-status :is(select.cv-status-select, select.cv-label-select) option { color: #161a1b; background: #fff; }
+.cv-root .cv-status .cv-status-right { margin-left: auto; display: flex; align-items: center; gap: 18px; color: color-mix(in srgb, var(--status-fg) 60%, transparent); }
+.cv-root .cv-status .cv-status-coord { font: 500 11px/1 var(--f-mono); min-width: 140px; text-align: right; }
+/* tray fits between the view bar and the panel bar: narrower tiles, shortcuts in the tooltip, not in the corner */
+.cv-root .cv-float-tools .cv-pal-pop { max-width: calc(100% + 520px); }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-items { grid-auto-columns: 60px; }
+.cv-root .cv-float-tools .cv-pal-pop button.cv-pal-item.cv-pal-item { width: 60px; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-group { padding: 0 7px; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-item .cv-kbd { display: none !important; }
+/* smaller tray tiles (owner): 52 × 48, 16px icons, 10px names */
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-items { grid-template-rows: repeat(3, 48px); grid-auto-columns: 54px; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-items:has([data-locked]) { grid-template-rows: repeat(3, minmax(48px, auto)); }
+.cv-root .cv-float-tools .cv-pal-pop button.cv-pal-item.cv-pal-item { width: 54px; height: 48px; min-height: 48px !important; gap: 4px !important; padding: 5px 3px 4px !important; }
+/* a locked tile also carries its "Needs Plan Indexer" line: it grows to hold it instead of running into the tray edge */
+.cv-root .cv-float-tools .cv-pal-pop button.cv-pal-item.cv-pal-item[data-locked] { height: auto; min-height: 66px !important; padding-bottom: 8px !important; }
+.cv-root .cv-float-tools .cv-pal-pop button.cv-pal-item[data-locked] .cv-pal-lock { white-space: normal; text-align: center; max-width: 100%; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-ic svg { width: 16px; height: 16px; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-label { font-size: 10px; line-height: 1.1; }
+.cv-root .cv-float-tools .cv-pal-pop { padding: 10px 8px 8px; }
+.cv-root .cv-float-tools .cv-pal-pop .cv-pal-h { font-size: 10px; padding-bottom: 5px; }
+
+/* the top bar's right end is the bar's own graphite (it carried a lighter surface of its own) */
+.cv-root [data-topbar] [data-bar-end] { background: transparent !important; }
+/* ⋯: two columns, half the height — sections never split from their first row */
+[data-tool-menu][aria-label="More"] { column-count: 2; column-gap: 8px; width: min(560px, calc(100vw - 16px)) !important; max-height: min(78vh, 640px) !important; }
+[data-tool-menu][aria-label="More"] > * { break-inside: avoid; }
+[data-tool-menu][aria-label="More"] .cv-menu-section { break-after: avoid; }
+.cv-look-row { display: flex; align-items: center; gap: 4px; }
+.cv-look-row > span { flex: 1; color: var(--ink); }
+.cv-look-row button { border: 1px solid var(--ink-faint); background: transparent; color: var(--ink-soft); border-radius: 6px; padding: 4px 8px; font: 500 12px/1 var(--f-body); cursor: pointer; }
+.cv-look-row button[aria-checked="true"] { background: var(--cobalt); border-color: var(--cobalt); color: var(--paper-bright); }
+[data-tool-menu][aria-label="More"] .cv-menu-section:is(:nth-child(1)) { margin-top: 0; }
+
+/* Cut: the armed tool's shape, target and what the cut will take, under the drawing strip */
+.cv-cut-opts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.cv-cut-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cv-cut-mode { display: inline-flex; border: 1px solid var(--ink-faint); border-radius: var(--r-1); overflow: hidden; }
+.cv-cut-mode button { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 0 10px; border: 0; background: transparent; color: inherit; font-size: 12px; cursor: pointer; }
+.cv-cut-mode button[data-on] { background: var(--cobalt); color: var(--accent-contrast); }
+.cv-cut-target { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.cv-cut-note { font-size: 12px; opacity: .8; }
+.cv-cut-target select { min-height: 26px; padding: 0 4px; background: transparent; border: 1px solid var(--ink-faint); border-radius: var(--r-1); }
+.cv-cut-target select { color-scheme: dark; }
+/* markup notes and revision flags on the inverted sheet: the scene paints them white for print, the dark looks show them dark */
+:root[data-theme="dark"] .cv-root svg path[fill="#ffffff"] { fill: #15191a; }
+:root[data-theme="dark"] .cv-root svg text[fill="#172033"] { fill: #eef0ee; }
+
+/* ── a markup tool's options (colour, weight, line, head; a note's editor) ride above the bottom bar as one strip of the
+   bar's glass. The workbench around them is the bar's frame only: it used to paint the page colour and stack the options
+   beside the bar, a white block that pushed the bar up and covered the bottom of the drawing (2026-10-31). */
+.cv-root .cv-float-tools .annotation-workbench { background: transparent !important; border: 0 !important; display: block !important; position: relative; }
+.cv-root .cv-float-tools :is(.annotation-favorites, .annotation-properties, .annotation-note-editor) {
+  position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); z-index: 3;
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 220px);
+  padding: 8px 12px !important; border-radius: 12px; background: var(--cv-glass) !important; color: var(--cv-glass-ink); box-shadow: var(--cv-glass-shadow) !important;
+  --ink: var(--cv-glass-ink); --ink-soft: var(--cv-glass-ink); --ink-muted: var(--cv-glass-mut); --ink-faint: var(--cv-hi-12); --cobalt: var(--cv-cobalt);
+  --paper-bright: var(--cv-glass-solid); --paper-shadow: var(--cv-hi-08); --paper-cream: var(--cv-hi-06); font-size: 12px; }
+.cv-root .cv-float-tools :is(.annotation-favorites, .annotation-properties, .annotation-note-editor) :is(select, input:not([type=checkbox]), textarea) {
+  background: var(--cv-hi-08) !important; color: var(--cv-glass-ink) !important; border: 1px solid var(--cv-hi-12) !important; border-radius: 6px; }
+.cv-root .cv-float-tools :is(.annotation-favorites, .annotation-properties, .annotation-note-editor) select option { color: #161a1b; background: #fff; }
+.cv-root .cv-float-tools .annotation-properties > * { flex: 0 0 auto; margin: 0 !important; }
+.cv-root .cv-float-tools .annotation-properties .annotation-hint { max-width: 180px; font-size: 11px; color: var(--cv-glass-mut); text-align: left; }
+/* two option strips at once (favourites + properties): the second sits above the first */
+.cv-root .cv-float-tools .annotation-favorites ~ .annotation-properties,
+.cv-root .cv-float-tools .annotation-properties ~ .annotation-note-editor { bottom: calc(100% + 62px); }
+/* the Markups list opens on the drawing's left: the view controls step out to its right instead of sitting on top of it */
+.cv-root:has(.cv-markup-panel) .cv-float-view { left: 348px !important; }
+/* the tool tray and a markup's option strip rise from the same place: while the tray is open it is the only one */
+.cv-root .cv-float-tools:has(.cv-pal-pop) :is(.annotation-favorites, .annotation-properties, .annotation-note-editor) { display: none !important; }
+.cv-root .cv-float-tools .cv-pal-pop { z-index: 5; }
+
+/* ══ top bar never slides (owner 2026-10-31: "condense this bar so it doesn't need to slide and fix the overlapping
+   issue on the right"). Long names give way instead of pushing the bar into a sideways scroll, where the pinned ⋯ /
+   bell cluster slid over "Review N suggestions". The project name and the sheet title shrink with an ellipsis; words
+   that repeat what the icon says drop first. ══ */
+.cv-root [data-topbar] .cv-bar-side[data-side="left"] { min-width: 0; flex-shrink: 1; }
+.cv-root [data-topbar] .cv-bar-project { flex: 0 1 auto; min-width: 64px; max-width: 220px; }
+.cv-root [data-topbar] > .cv-sheet-switch { flex: 0 1 auto; min-width: 110px; }
+.cv-root [data-topbar] .cv-sheet-switch-face { max-width: 320px; }
+.cv-root [data-topbar] .cv-scale-use { white-space: nowrap; flex-shrink: 0; }
+.cv-root [data-topbar] .cv-bar-btn .cv-kbd { display: none; }
+@container cvbar (max-width: 1700px) {
+  [data-topbar] .rv-suggest-main .rv-word, [data-topbar] .cv-scale-word { display: none; }
+  [data-topbar] .cv-sheet-switch-face { max-width: 260px; }
+}
+@container cvbar (max-width: 1450px) {
+  [data-topbar] .cv-bar-btn .cv-bar-btn-word { display: none; }
+  [data-topbar] .cv-bar-project { max-width: 170px; }
+  [data-topbar] .cv-sheet-switch-face { max-width: 210px; }
+  [data-topbar] .cv-est-label { display: none; }
+}
+@container cvbar (max-width: 1200px) {
+  [data-topbar] .cv-bar-project { max-width: 130px; }
+  [data-topbar] .cv-scale-use .cv-scale-use-word { display: none; }
+}
+
+/* one width for every sheet: stepping with ‹ › never moves the arrows (a long title ellipsises, the chevron sits right) */
+.cv-sheet-switch-face > span { flex: 1 1 auto; text-align: left; }
+.cv-sheet-switch-face > svg:last-child { margin-left: auto; flex: none; }
+@container cvbar (max-width: 1150px) { [data-topbar] .cv-sheet-switch { --sheet-face-w: 150px; } }
+/* an untitled page's Name it takes its room from the face, so the group's width (and the arrows) stay put */
+.cv-sheet-nameit { width: 72px; justify-content: center; flex: none; }
+.cv-sheet-switch:has(.cv-sheet-nameit) .cv-sheet-switch-face { width: calc(var(--sheet-face-w, 320px) - 76px); }
+
+/* A widened side panel slides OVER the top bar (owner 2026-11-01: "just let the panel slide over the top bar"): below
+   this width the bar stops shrinking and its right end runs under the panel, instead of its controls piling onto each
+   other. Desktop only — a phone's bar keeps fitting its screen. */
+@media (min-width: 1000px) {
+  .cv-root [data-topbar].cv-topbar { min-width: 956px; flex-shrink: 0; overflow: visible !important; }
+  /* the left group (back, project, Sheets) never gives up its own width: it shrank to 0 px under a wide right side
+     (a team's roster) and slid beneath the sheet switcher (NOTICE run, every panel width). What does not fit runs on
+     to the right, under the panel. */
+  .cv-root [data-topbar] .cv-bar-side[data-side="left"] { min-width: max-content; flex-shrink: 0; }
+  .cv-root [data-topbar] .cv-bar-side[data-side="right"] { flex-shrink: 0; }
+  /* the ⋯ cluster rides with the bar (under the panel too), not pinned over its neighbours at the visible edge */
+  .cv-root [data-topbar] > span:has(> .cv-menu-face[title^="More"]) { position: static !important; box-shadow: none; }
+  .cv-root [data-topbar] [data-bar-end] { position: static !important; }
+}
+
+/* phase 5: with the reference pane (or the Layers panel) open, the dock sits on the primary canvas's right edge, not over the pane */
+.cv-lib-keep input { accent-color: var(--cv-cobalt, var(--cobalt)); }
+/* a phone is narrower than the dock: it scrolls sideways inside the screen instead of running off the left edge */
+.cv-dock { max-width: calc(100% - 16px); overflow-x: auto; scrollbar-width: none; }
+/* a phone: the top bar scrolls sideways. Its left group (back, project name) was squeezed to nothing with its content spilling over the
+   sheet picker, so it keeps its own width, keeps a short, ellipsised project name, and the bar scrolls past it */
+@media (max-width: 480px) {
+  .cv-root [data-topbar] .cv-bar-side[data-side] { flex-shrink: 0; min-width: min-content; }
+  .cv-root [data-topbar] .cv-bar-project { flex: 0 0 auto; min-width: 0; max-width: 104px; }   /* the title truncates with an ellipsis (its <b> already does) */
+  /* the bell and More cluster rides with the bar instead of sitting pinned over the scale chip (as the wide layout already does) */
+  .cv-root [data-topbar] [data-bar-end], .cv-root [data-topbar] > span:has(> .cv-menu-face[title^="More"]) { position: static !important; box-shadow: none; }
+}
+/* a phone: the bottom tool row and the status bar are wider than the screen. The row stays inside it and scrolls sideways, so every
+   tool is reachable (Select was cut off at the left edge); the status bar scrolls too instead of clipping Trade / Label */
+@media (max-width: 480px) {
+  .cv-root .cv-float-tools { max-width: calc(100% - 16px); }
+  .cv-root .cv-float-tools .annotation-workbench { max-width: 100%; min-width: 0; }
+  .cv-root .cv-float-tools .annotation-tool-row { max-width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .cv-root .cv-status { overflow-x: auto !important; scrollbar-width: none; }
+}
+
+
+
+/* One sheet open: the row carries only Reference and Layers (they used to appear only with a second tab, so a schedule
+   could not be kept beside the plan until another sheet was opened first) */
+.cv-sheet-row[data-single] { justify-content: flex-end; padding-top: 3px; padding-bottom: 3px; }
+.cv-sheet-row[data-single] .cv-tab-strip { display: none; }
+
+/* Review suggestions sits beside the panel bar, never under it: at right: 12px the upright dock (z-index 45, 74px wide, 10px
+   off the edge) covered the list's quantity column (doors trade check 2026-11-21, AI door takeoff review). */
+.cv-root:has(.cv-dock) .rv-mode { right: calc(92px + var(--cv-ref-right, 0px)); }
+
+/* the condition editor opens with the essentials (name, price, measure) — colours, hatch, pitch, finish type and subfloor sit
+   behind "More settings" (novice pass, coordinator decision 5) */
+.cv-cond-more > summary { cursor: pointer; font-weight: 600; font-size: 12px; color: var(--ink-soft); padding: 2px 0; }
+.cv-cond-more[open] > summary { color: var(--ink); }
+/* Report tab (components/ReportTab.jsx) — the open-source takeoff report inside the Quantities panel */
+.rpt{padding:8px 10px;font-size:11.5px;color:var(--ink)}.rpt-bar,.rpt-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+.rpt button{padding:3px 8px;border:1px solid var(--ink-faint);background:var(--paper-bright);color:var(--ink);cursor:pointer;font-size:11.5px}.rpt button:disabled{opacity:.5;cursor:default}
+.rpt select{font-size:11.5px;padding:2px 4px}.rpt-pop{border:1px solid var(--ink-faint);background:var(--paper-bright);padding:8px;margin-bottom:6px;display:flex;flex-direction:column;gap:3px}
+.rpt-pop-head{display:flex;gap:6px;margin-bottom:4px}.rpt-pop-sec{margin-top:6px;font:9.5px var(--f-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-muted)}
+.rpt-col{display:flex;gap:6px;align-items:center}.rpt-tpl,.rpt-tpl-new{display:flex;gap:4px;align-items:center}.rpt-tpl button:first-child{flex:1;text-align:left}.rpt-tpl-new input{flex:1;min-width:0}
+.rpt-hint{color:var(--ink-muted);font-size:11px;margin:4px 0}.rpt-msg{color:var(--cobalt);margin:4px 0}
+.rpt-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.rpt-table th,.rpt-table td{padding:3px 4px;border-bottom:1px solid var(--ink-faint);text-align:right;white-space:nowrap}
+.rpt-table th:first-child,.rpt-table td:first-child{text-align:left}.rpt-table th{font-size:10.5px;color:var(--ink-muted);font-weight:600}.rpt-table th.is-accent{color:var(--cobalt)}
+.rpt-table tfoot td{font-weight:700;border-top:1.5px solid var(--ink)}.rpt-swatch{display:inline-block;width:8px;height:8px;margin-right:5px;border-radius:2px}.rpt-group h4{margin:8px 0 2px;font-size:11.5px}
+.rpt-body{overflow-x:auto}
+/* Sync with Google Drive / OneDrive (components/CloudSyncDialog.jsx) */
+.cloud-sync{max-width:620px;padding:16px 18px;font-size:12.5px;color:var(--ink)}.cloud-sync header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.cloud-sync header button,.cloud-sync .cs-quiet{border:0;background:none;color:var(--ink-muted);cursor:pointer}
+.cs-hint{color:var(--ink-muted);line-height:1.5}.cs-off{border:1px dashed var(--ink-faint);padding:8px 10px;line-height:1.5}
+.cs-provider,.cs-link{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--ink-faint)}.cs-provider input{flex:1;min-width:200px;padding:4px 6px}
+.cloud-sync button:not(.cs-quiet){padding:4px 10px;border:1px solid var(--ink-faint);background:var(--paper-bright);color:var(--ink);cursor:pointer}.cs-who{color:var(--cobalt)}
+.cs-msg{color:var(--cobalt)}.cs-msg.is-bad{color:var(--c-danger)}
+/* draggable view controls and side panel dock (hooks/useDragTop.js — OpenTakeoff #647): drag up/down, double-click resets */
+.cv-root .cv-float-view[data-dragged], .cv-root .cv-dock[data-dragged] { top: var(--drag-top) !important; transform: none !important; }
+.cv-root .cv-float-view { touch-action: none; }
+.cv-root .cv-float-view[data-dragging], .cv-root .cv-dock[data-dragging] { cursor: grabbing; z-index: 60; user-select: none; }

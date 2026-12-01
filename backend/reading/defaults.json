@@ -1,0 +1,13 @@
+{
+  "version": 9,
+  "modes": {
+    "vectorgrid": "on",
+    "ocr": "on",
+    "ink": "on",
+    "visible": "on",
+    "dwg": "on",
+    "rooms": "on",
+    "linear": "on",
+    "symbol_legend": "on"
+  }
+}

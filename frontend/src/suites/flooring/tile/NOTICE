@@ -1,0 +1,18 @@
+OpenTakeoff Premium tile layout engine (frontend/src/lib/tile/)
+
+The pattern generators, cell classification, origin optimizer, tile counts, cut sheet, grout bags,
+offcut reuse, interior bands, wall unwrap / origin / corners / summarizer, overlay primitives,
+wall elevation layout, developed elevation, layout signature and QA in this directory are ported
+from Kevin N. Murphy's tile-patterning work on OpenTakeoff:
+
+  knmurphy/opentakeoff, branch feat/tile-patterning @ db6faf4 (2026-08-29), web/src/lib/
+  OpenTakeoff — Copyright 2026 Kentucky AI and the OpenTakeoff contributors
+  Author of the ported engine: Kevin N. Murphy <knmurphy@users.noreply.github.com>
+
+Licensed under the Apache License, Version 2.0 (LICENSE-APACHE-2.0 in this directory). The port
+transpiled TypeScript to JavaScript and kept every comment; each ported file carries a header
+naming its source path, and every change Premium made inside a ported file is marked "Premium:".
+Kevin's own tests run against the port in scripts/tile_kevin/ (scripts/test_tile_kevin.mjs).
+
+tileJob.js, tileLayout.worker.js and tileWorkerClient.js are Premium's own: they plug the engine
+into Premium's conditions, the shared wall model (lib/wallModel.js) and the waste ladder.

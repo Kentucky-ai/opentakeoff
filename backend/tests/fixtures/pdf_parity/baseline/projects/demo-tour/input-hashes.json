@@ -1,0 +1,10 @@
+{
+  "decisions.json": "714c2ba80dc4f3e13fea2887049b6b2698b1cf69fa909a7c909fc01f996779da",
+  "model.json": "7372b215cfa0c11f13d6834ba847d0084257de6838c35d7201e1d402601cbf6b",
+  "pdf_parity_cases.json": "2b2804944229327a9253bb58e6f0f317f4cba8120cfdc6cd56808176ee94cbdc",
+  "project.json": "5d1ef6dffee3ae4de8e07f8e76a3126321e6002f5b558402beab1145f073aefc",
+  "source/A2.01-FINISH-PLAN.pdf": "9b8761a8f18e47169504b1c132117e7c4d793baabb15e734e72cabf27470719d",
+  "takeoff_canvas/annotations.json": "86036395f68fa83ccf61faccd2b437a6a2fa14cfd14e75c0bb4daaafa1eec9b6",
+  "takeoff_capture_state.json": "9957c21bf7a6d80a75d89893f00ac56e9e36caeb5e7120c7dee836912bc07ca9",
+  "takeoff_labels.jsonl": "78c3125b81da39808ba26dc4169b111791fc2cde4644bef80bd0f20bc3d03d2c"
+}

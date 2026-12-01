@@ -1,0 +1,73 @@
+[
+  {
+    "body": {
+      "condition": "RB-1",
+      "propose": false,
+      "source_condition": "CPT-1"
+    },
+    "gate": "base",
+    "method": "POST",
+    "name": "derived-base",
+    "path": "/canvas/derive-base"
+  },
+  {
+    "body": {
+      "condition_a": "CPT-1",
+      "condition_b": "LVT-1",
+      "condition_id": "cnd-000005",
+      "propose": false
+    },
+    "gate": "transitions",
+    "method": "POST",
+    "name": "derived-transitions",
+    "path": "/canvas/derive-transitions"
+  },
+  {
+    "body": {
+      "seed": {
+        "rect": [
+          0,
+          0,
+          1,
+          1
+        ]
+      },
+      "sheet_id": "frame.pdf"
+    },
+    "gate": "symbols",
+    "method": "POST",
+    "name": "symbol-counts",
+    "path": "/canvas/symbol-sweep"
+  },
+  {
+    "body": {
+      "propose": false,
+      "sheet_id": "frame.pdf",
+      "skip_taken": false,
+      "whole_sheet": true
+    },
+    "gate": "rooms",
+    "method": "POST",
+    "name": "detected-rooms",
+    "path": "/canvas/agent-detect-rooms"
+  },
+  {
+    "body": {
+      "seed_norm": [
+        0.5,
+        0.5
+      ],
+      "sheet_id": "frame.pdf"
+    },
+    "gate": "trace",
+    "method": "POST",
+    "name": "traced-ring",
+    "path": "/canvas/agent-trace-room"
+  },
+  {
+    "gate": "wall_model",
+    "method": "GET",
+    "name": "wall-model",
+    "path": "/canvas/wall-model"
+  }
+]

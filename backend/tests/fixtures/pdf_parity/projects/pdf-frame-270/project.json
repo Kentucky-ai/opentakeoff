@@ -1,0 +1,14 @@
+{
+  "id": "pdf-frame-270",
+  "name": "Synthetic PDF frame 270",
+  "modules": {},
+  "source_files": [
+    {
+      "name": "frame.pdf",
+      "kind": "plan",
+      "bytes": 1250,
+      "sha256": "06364211181e7775716535d0376a29001a1a4cdfc635fbadea7c038eadfa7c02"
+    }
+  ],
+  "updated_at": "2026-10-13T01:20:58.647383+00:00"
+}

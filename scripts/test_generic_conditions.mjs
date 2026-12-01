@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { genericConditionSpec, volumeFromArea, editedParameterMetadata } from '../frontend/src/lib/genericConditions.js';
+import { policyFor, preferredTool, toolAllowed, roleAllowed } from '../frontend/src/lib/measurePolicy.js';
+const line = genericConditionSpec(' Paint ', 'linear', 'height_ft = 8\ncoats = 2');
+assert.deepEqual(line, { trade: 'paint', measure_kind: 'linear', params: { height_ft: 8, coats: 2 }, buildup: [] });
+assert.equal(preferredTool({ flooringType: line, recentRole: 'floor_area', sessionTool: 'rect' }), 'linear');
+assert.equal(toolAllowed(line, 'count'), false);
+assert.equal(toolAllowed(line, 'linear'), true);
+assert.equal(toolAllowed(line, 'select'), true);
+assert.equal(toolAllowed(line, 'deduct'), true); // erasing geometry stays available
+const volume = genericConditionSpec('concrete', 'volume', 'depth_ft = 0.5');
+assert.equal(policyFor(volume).unit, 'CY (area × depth)');
+assert.equal(roleAllowed(volume, 'floor_area'), true);
+assert.equal(roleAllowed(volume, 'surface_area'), false);
+for (const kind of ['count', 'each']) assert.equal(preferredTool({ flooringType: genericConditionSpec('devices', kind, '') }), 'count');
+assert.equal(toolAllowed({ flooring_type: 'base' }, 'area'), false);
+for (const text of ['area_sf = 8', 'height_ft = -1', 'height_ft = Infinity', 'bad-name = 2', 'coats = 2\ncoats = 3']) assert.throws(() => genericConditionSpec('paint', 'area', text));
+assert.throws(() => genericConditionSpec('', 'area', ''));
+assert.equal(volumeFromArea(100, .5, { dimension: 'length', unit: 'ft', origin: 'user' }), 100 * .5 / 27);
+assert.equal(volumeFromArea(100, .5, { dimension: 'length', unit: 'm', origin: 'user' }), null);
+assert.equal(volumeFromArea(100, .5, { dimension: 'length', unit: 'ft', origin: 'user', state: 'stale' }), null);
+assert.equal(volumeFromArea(100, .5, { dimension: 'length', unit: 'ft', origin: 'inferred' }), null);
+assert.equal(volumeFromArea(100, undefined), null);
+console.log('generic condition creation: typed parameters, legacy policy, drawing and erasing controls passed');
+const cited = { dimension: 'length', unit: 'ft', origin: 'source', state: 'stale', source_refs: [{ file: 'owned-spec.pdf' }] };
+assert.deepEqual(editedParameterMetadata(cited, true), cited);
+assert.deepEqual(editedParameterMetadata(cited, false), { dimension: 'length', unit: 'ft', origin: 'user', state: 'resolved' });
+assert.equal(cited.source_refs.length, 1);

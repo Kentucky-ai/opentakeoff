@@ -1,0 +1,79 @@
+/* The Kentucky AI account: first run, the sidebar chip, the Marketplace and Settings › Account & AI. */
+.ka-chip { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; margin-bottom: 6px; border: 1px solid var(--ink-faint, #ddd);
+  border-radius: 9px; background: transparent; color: var(--ink, inherit); font: 12.5px/1.3 var(--f-body, system-ui); text-align: left; cursor: pointer; min-width: 0; }
+.ka-chip:hover { background: var(--surface-hover, rgba(0,0,0,.04)); }
+.ka-chip .ka-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--ink-faint, #bbb); }
+.ka-chip[data-state="signed_in"] .ka-dot { background: var(--c-positive); }
+.ka-chip[data-state="offline"] .ka-dot { background: var(--c-warning); }
+.ka-chip[data-state="not_allowed"] .ka-dot { background: var(--c-danger); }
+.ka-chip .ka-chip-text { display: flex; flex-direction: column; min-width: 0; }
+.ka-chip .ka-chip-text b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ka-chip .ka-chip-text span { color: var(--ink-muted, #666); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ka-chip.is-rail { justify-content: center; padding: 8px 0; }
+
+.ka-firstrun-backdrop { position: fixed; inset: 0; background: rgba(15, 15, 12, .45); display: grid; place-items: center; z-index: 900; padding: 16px; }
+.ka-firstrun { background: var(--paper-cream, #fff); color: var(--ink, #1d1d1b); border-radius: 16px; max-width: 460px; width: 100%; padding: 28px 28px 22px;
+  box-shadow: 0 24px 60px rgba(0,0,0,.25); }
+.ka-firstrun h2 { margin: 10px 0 6px; font: 600 21px/1.25 var(--f-display, var(--f-body, system-ui)); }
+.ka-firstrun p { margin: 0 0 14px; color: var(--ink-muted, #555); font: 14px/1.5 var(--f-body, system-ui); }
+.ka-firstrun .ka-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; }
+.ka-firstrun ul { margin: 0 0 6px; padding-left: 18px; color: var(--ink-muted, #555); font: 13.5px/1.6 var(--f-body, system-ui); }
+
+
+.aa-choices { display: flex; flex-direction: column; gap: 8px; }
+.aa-choice { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; border: 1px solid var(--ink-faint, #ddd); border-radius: 10px; padding: 12px 14px;
+  cursor: pointer; font: 13.5px/1.5 var(--f-body, system-ui); }
+.aa-choice[data-on="true"] { border-color: var(--accent, #2563eb); background: var(--accent-soft, rgba(37, 99, 235, .05)); }
+.aa-choice b { display: block; font-weight: 600; }
+.aa-choice span { color: var(--ink-muted, #555); }
+.aa-sub { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.aa-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.aa-row .ot-input, .aa-row select { flex: 1 1 200px; min-width: 0; }
+.aa-kv { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 4px 12px; font: 13.5px/1.6 var(--f-body, system-ui); }
+.aa-kv dt { color: var(--ink-muted, #666); }
+.aa-kv dd { margin: 0; color: var(--ink, #222); min-width: 0; overflow-wrap: anywhere; }
+.locked-cta { display: inline-flex; align-items: center; gap: 6px; }
+
+.aa-usage-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font: 14px/1.45 var(--f-body, system-ui); }
+.aa-usage-row input { margin-top: 3px; }
+.ka-firstrun .aa-usage { margin-top: 4px; }
+
+/* Marketplace = the portal pane */
+.mk-pane { display: flex; flex-direction: column; gap: 0; padding: 0; max-width: none; margin: 0; height: 100%; min-height: 0; }
+.mk-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--ink-faint, #e3e0d8); background: var(--paper-cream, #fff); }
+.mk-bar-title { flex: 1; font: 600 14px/1 var(--f-body, system-ui); color: var(--ink-muted, #555); }
+.mk-note { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 14px; background: var(--status-bg, #eaf4f5); color: var(--ink, #222); border-bottom: 1px solid var(--ink-faint, #e3e0d8); font: 14px/1.4 var(--f-body, system-ui); }
+.mk-body { position: relative; flex: 1; min-height: 0; background: var(--paper-cream, #fff); color: var(--ink, #222); }
+.mk-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.mk-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px; font: 15px/1.5 var(--f-body, system-ui); }
+
+/* Settings › Account & AI › Connect your own AI agent: one card per assistant, the technical setup under Advanced */
+/* three equal cards, same slots in the same places: title, one line, status, then the button and one link at the bottom */
+.aa-connect { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+@media (max-width: 900px) { .aa-connect { grid-template-columns: minmax(0, 1fr); } }
+.aa-connect-card { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--ink-faint, #ddd); border-radius: 10px; padding: 14px 16px; min-width: 0;
+  background: var(--paper-bright, transparent); }
+.aa-connect-card h3 { margin: 0; font: 600 15px/1.3 var(--f-body, system-ui); color: var(--ink, inherit); }
+.aa-connect-what { margin: 0; font: 13.5px/1.5 var(--f-body, system-ui); color: var(--ink-muted, #555); }
+/* fixed rows: the one-line description and the status take the same height in every card, so they line up across */
+.aa-connect-card > .aa-connect-what { min-height: 3em; }
+.aa-connect-card > .aa-status { min-height: 2.9em; }
+.aa-card-foot { margin-top: auto; padding-top: 4px; display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.aa-card-foot > .ot-btn { width: 100%; justify-content: center; }
+.aa-card-foot > .aa-linkbtn { align-self: center; text-align: center; }
+.aa-steps-note { list-style: none; margin-left: -20px; color: var(--ink-muted, #555); font-size: 12.5px; }
+.aa-cmd { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--paper-cream, rgba(127,127,127,.08)); font: 12px/1.45 var(--f-mono, ui-monospace, monospace);
+  white-space: pre-wrap; word-break: break-all; max-height: 120px; overflow: auto; }
+.aa-status { display: flex; align-items: flex-start; gap: 8px; margin: 0; font: 500 13px/1.45 var(--f-body, system-ui); color: var(--ink, inherit); }
+.aa-status-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; margin-top: 5px; background: var(--ink-faint, #bbb); }
+.aa-status[data-tone="positive"] .aa-status-dot { background: var(--c-positive); }
+.aa-status[data-tone="positive"] { color: var(--c-positive); }
+.aa-status[data-tone="warning"] .aa-status-dot { background: var(--c-warning); }
+.aa-steps { margin: 0; padding-left: 20px; font: 13.5px/1.55 var(--f-body, system-ui); color: var(--ink, inherit); }
+.aa-steps li + li { margin-top: 4px; }
+.aa-steps code { font-size: 12.5px; overflow-wrap: anywhere; }
+.aa-linkbtn { background: none; border: 0; padding: 4px 0; color: var(--ink-muted, #555); font: 13px/1.4 var(--f-body, system-ui); text-decoration: underline; cursor: pointer; text-align: left; }
+.aa-linkbtn:hover { color: var(--ink, inherit); }
+.aa-linkbtn:disabled { opacity: .6; cursor: default; }
+.aa-advanced { border-top: 1px solid var(--ink-faint, #ddd); padding-top: 10px; }
+.aa-advanced > summary { cursor: pointer; font: 600 13.5px/1.4 var(--f-body, system-ui); color: var(--ink-muted, #555); }

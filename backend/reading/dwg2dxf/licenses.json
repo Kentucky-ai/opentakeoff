@@ -1,0 +1,74 @@
+{
+  "sdk": "8.0.425",
+  "runtime": "8.0.31",
+  "source": "https://api.nuget.org/v3/index.json",
+  "packages": [
+    {
+      "package": "ACadSharp",
+      "version": "3.8.0",
+      "license": "MIT",
+      "restore_content_hash": "XXyrcCaLvWZbswq8Y5lOobtDPgL1SugD17SzpYqEgwSaePo3yTgovFYkEgz7+cX8LWFqcGfCKpUQL+3n8WPdQA==",
+      "archive_sha512": "UTVXEbBMJO4mgeaA9DSC9rH/Fv92QvxL4TU8sBaFMUt60gczfhfdCSpkFTeTEYeos9rXqHAW4I5Z142WvITEIA==",
+      "nuspec_sha256": "2f474f0ec6841f5d0b7e3585d7cfbb74ba0dcb3f3200ee3b951df75470135122"
+    },
+    {
+      "package": "Microsoft.AspNetCore.App.Runtime.linux-arm64",
+      "version": "8.0.31",
+      "license": "MIT",
+      "restore_content_hash": "I6NegWJVfEcn3W+P+igwxeKMlWM53J6v4MvP2HISGJlrk9EnYbWbwnBGMmXBLXVD+T7X29/ZHYV25zc+wFNKag==",
+      "archive_sha512": "7Gq7oIx+qc9M6Om1fGuJUPb1crlZ6YXx8dKYSG1Ly7WB3UbqV0CnyH7VA1s64Dx00QVHTsOIBWPnBhqub+6eGA==",
+      "nuspec_sha256": "dc227b84482e11ff2a6c29a4ce1bfb27e3a987c4e31afaf5d5c9c9e3a87a01fb"
+    },
+    {
+      "package": "Microsoft.AspNetCore.App.Runtime.linux-x64",
+      "version": "8.0.31",
+      "license": "MIT",
+      "restore_content_hash": "PxW/ok/xSyo7a44fouRuhJFCPaquBjlqvXGnHGJDbG5cYPS1RltV8zQjy2vz0X34ImBKWOq0K3E7JpUnIqrj+A==",
+      "archive_sha512": "dJzphqP88n9+LwzDYLKU5x3JdzgPIu47g4WV5eGTd/H6Zfc9mlb1/58azGjUrTX33+SLFtCzGm0fmd+KnliP1g==",
+      "nuspec_sha256": "07c72ea8bd0addc4df9b6c653dd6034e1527a0d7f04bf348d8e2f9610ea505e3"
+    },
+    {
+      "package": "Microsoft.NET.ILLink.Tasks",
+      "version": "8.0.31",
+      "license": "MIT",
+      "restore_content_hash": "OJdAGATV2QoVWL11zlDLEluA06q8rK+cgZR47ohrO8V+Qj5z9dlvN7bG9/0e5t0IOe+yD8tREC0bpsEgDGrzIQ==",
+      "archive_sha512": "IJZNYlvt7fSK2NBdHV03ethT05+zls4Z3IpfdHCL6NqkZwSp2jwwHUzSmPFMOC//e5XKxoYDPlDNI49pPg6IvQ==",
+      "nuspec_sha256": "659cafe18c710517b2cab4864aa3521ba757d3bbf0ea6a2d56718f5268eefa44"
+    },
+    {
+      "package": "Microsoft.NETCore.App.Host.linux-arm64",
+      "version": "8.0.31",
+      "license": "MIT",
+      "restore_content_hash": "rQi334XjmqY/Rta0J5orSH33sm/l+ZWM1mcFQ225OJ6UHkj37HNo4sMVevhzbRqIbusMoAY4CuVaWphrXYeCTA==",
+      "archive_sha512": "pkzoJx5uBEsOsSb2hmEmRf1CwME5+Qeut2ZT/Z2jotCGBp1fZsEgP9fe82+QTwHDyPxr3Y5aHvcSDpgd7qILJQ==",
+      "nuspec_sha256": "a26711ba3596a9297a1d20755aee4e14e5067e2343f746a4e42529ff73bdecd9"
+    },
+    {
+      "package": "Microsoft.NETCore.App.Runtime.linux-arm64",
+      "version": "8.0.31",
+      "license": "MIT",
+      "restore_content_hash": "DtOG6TPStz6PpRSwfVQff1z6FeLJLYaWpBrPmOu724W0DP7zbmcIvt51mKSMBTUpETfW0mQ5FGaGB3ztgjE8Vg==",
+      "archive_sha512": "CECd0hR9BAtAvvLV7fluqpx/TvIu2rcY7LGx6OZ5/ns66n5Tbz5yDSTrKR+C15ExIpz9D/zg4TnZwOqauQm5NQ==",
+      "nuspec_sha256": "82bb5f521825a6b21e043d328c61af976bcabf0e2609a50b6eac7f84106e15d0"
+    },
+    {
+      "package": "Microsoft.NETCore.App.Runtime.linux-x64",
+      "version": "8.0.31",
+      "license": "MIT",
+      "restore_content_hash": "9tbbBEOAGsjz0t1vHWXKlH4zUxPUFzt5mH1PkqJrhj8j6N3JOPwTO38PYYYktYADMUiPy4yDApmdsmQpDi18Tw==",
+      "archive_sha512": "x8+6KJjRkEDmhWeBzEA7wRLS0z4Bn4uvsTs8XZ6EcLWCbpHe2ezqc8yj28rLk3AbTaoAIaYeB356x6k9F3Si8g==",
+      "nuspec_sha256": "3e590e687c171ff389d9acb91ce7e298e37eaa90cc5165498dc1453a34baa271"
+    }
+  ],
+  "notices": {
+    "notices/ACadSharp-LICENSE.txt": "3ca5f3195b1f3056543596f7bb413bb143484c53ca9def699af8f7964f509190",
+    "notices/Microsoft.NET.ILLink.Tasks-license.txt": "d7a68596ab69b06f51ca278a6545148e4269a9381c26d597c13df5d88e08cf5b",
+    "notices/Microsoft.NET.ILLink.Tasks-third-party-notices.txt": "b60b2912da28eaa6518593c9e2efb5334ee062d3c42e80d8fdfa806b3dc52977",
+    "notices/Microsoft.NETCore.App.Host.linux-arm64-license.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+    "notices/Microsoft.NETCore.App.Host.linux-arm64-third-party-notices.txt": "97c1a7b3da6a4c6ad516448719f45114b41a4d4c5aa300a944476e2e4f5da438",
+    "notices/Microsoft.NETCore.App.Runtime.linux-arm64-license.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+    "notices/Microsoft.NETCore.App.Runtime.linux-arm64-third-party-notices.txt": "97c1a7b3da6a4c6ad516448719f45114b41a4d4c5aa300a944476e2e4f5da438",
+    "notices/Microsoft.NETCore.App.Runtime.linux-x64-license.txt": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+    "notices/Microsoft.NETCore.App.Runtime.linux-x64-third-party-notices.txt": "97c1a7b3da6a4c6ad516448719f45114b41a4d4c5aa300a944476e2e4f5da438"
+  }
+}

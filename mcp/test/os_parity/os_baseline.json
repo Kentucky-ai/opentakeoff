@@ -1,0 +1,509 @@
+{
+ "source": "Kentucky-ai/opentakeoff@2950ae40",
+ "results": [
+  {
+   "tool": "load_plan",
+   "isError": false,
+   "picked": {
+    "page_count": 1,
+    "sheet": "sample-plan.pdf",
+    "sheet_number": "A-101"
+   }
+  },
+  {
+   "tool": "load_plan",
+   "isError": false,
+   "picked": {
+    "page_count": 3,
+    "sheets": [
+     "sample-plan.pdf",
+     "sample-finish-plan.pdf",
+     "sample-finish-plan.pdf#2"
+    ]
+   }
+  },
+  {
+   "tool": "sheet_info",
+   "isError": false,
+   "picked": {
+    "width_px": 2448,
+    "height_px": 1584,
+    "detected_scale": "1/4\" = 1'-0\"",
+    "scale_set": false
+   }
+  },
+  {
+   "tool": "set_scale",
+   "isError": false,
+   "picked": {
+    "upp": 0.03,
+    "label": "1/4\" = 1'-0\""
+   }
+  },
+  {
+   "tool": "set_scale",
+   "isError": false,
+   "picked": {
+    "upp": 0.06,
+    "label": "1/8\" = 1'-0\""
+   }
+  },
+  {
+   "tool": "set_scale",
+   "isError": false,
+   "picked": {
+    "upp": 0.06
+   }
+  },
+  {
+   "tool": "sheet_graph",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "find_schedule",
+   "isError": false,
+   "picked": {
+    "found": true
+   }
+  },
+  {
+   "tool": "resolve_tag",
+   "isError": false,
+   "picked": {
+    "status": "unresolved"
+   }
+  },
+  {
+   "tool": "read_sheet_text",
+   "isError": false,
+   "picked": {
+    "has_office": true
+   }
+  },
+  {
+   "tool": "find_text",
+   "isError": false,
+   "picked": {
+    "hits": 2
+   }
+  },
+  {
+   "tool": "sheet_context",
+   "isError": false,
+   "picked": {
+    "has_text": true
+   }
+  },
+  {
+   "tool": "get_sheet_vectors",
+   "isError": false,
+   "picked": {
+    "some": true
+   }
+  },
+  {
+   "tool": "view_sheet",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "propose_takeoff",
+   "isError": false,
+   "picked": {
+    "has_id": true
+   }
+  },
+  {
+   "tool": "measure_polygon",
+   "isError": false,
+   "picked": {
+    "area_sf": 438.58,
+    "perimeter_lf": 86.67
+   }
+  },
+  {
+   "tool": "measure_polygon",
+   "isError": false,
+   "picked": {
+    "area_sf": 438.58
+   }
+  },
+  {
+   "tool": "measure_polygon",
+   "isError": false,
+   "picked": {
+    "area_sf": 438.58
+   }
+  },
+  {
+   "tool": "measure_line",
+   "isError": false,
+   "picked": {
+    "length_lf": 27.22
+   }
+  },
+  {
+   "tool": "measure_surface",
+   "isError": false,
+   "picked": {
+    "length_lf": 27.22,
+    "wall_sf": 245
+   }
+  },
+  {
+   "tool": "place_count",
+   "isError": false,
+   "picked": {
+    "ea_total": 2
+   }
+  },
+  {
+   "tool": "list_shapes",
+   "isError": false,
+   "picked": {
+    "shapes": 6
+   }
+  },
+  {
+   "tool": "takeoff_summary",
+   "isError": false,
+   "picked": {
+    "conditions": 5
+   }
+  },
+  {
+   "tool": "edit_shape",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "cut_out",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "derive_base",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "derive_transitions",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "one_click",
+   "isError": false,
+   "picked": {
+    "area_sf": 437.98
+   }
+  },
+  {
+   "tool": "detect_rooms",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "scope_duplicates",
+   "isError": false,
+   "picked": {
+    "collisions": 3
+   }
+  },
+  {
+   "tool": "scope_merge",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "symbol_sweep",
+   "isError": true,
+   "picked": {},
+   "text": "{\"error\":\"No vector segments sit fully inside the seed rect — marquee tightly around one whole symbol instance (segments crossing the rect edge don't count as the symbol).\"}"
+  },
+  {
+   "tool": "count_marks",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "sweep_schedule_row",
+   "isError": true,
+   "picked": {},
+   "text": "{\"error\":\"Schedule row \\\"RB-1\\\" (MATERIAL SCHEDULE on sample-finish-plan.pdf#2) cannot be geometrically anchored — its tag is not drawn on any plan sheet, and a fingerprint is never guessed from text alone. If the marker is drawn untagged, marquee one instance with symbol_sweep {scope: \\\"set\\\"}.\"}"
+  },
+  {
+   "tool": "edit_condition",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "edit_materials",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "propose_condition_edit",
+   "isError": false,
+   "picked": {
+    "has_id": true
+   }
+  },
+  {
+   "tool": "withdraw_condition_edit",
+   "isError": false,
+   "picked": {
+    "withdrawn": true
+   }
+  },
+  {
+   "tool": "duplicate_condition",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "split_condition",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "annotate",
+   "isError": false,
+   "picked": {
+    "has_id": true
+   }
+  },
+  {
+   "tool": "list_annotations",
+   "isError": false,
+   "picked": {
+    "some": true
+   }
+  },
+  {
+   "tool": "edit_annotation",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "link_annotation",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "mark_verdict",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "delete_verdict",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "create_rfi",
+   "isError": false,
+   "picked": {
+    "has_id": true
+   }
+  },
+  {
+   "tool": "list_rfis",
+   "isError": false,
+   "picked": {
+    "some": true
+   }
+  },
+  {
+   "tool": "resolve_rfi",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "delete_rfi",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "set_pricing",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "set_estimate_settings",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "estimate_summary",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "apply_rules",
+   "isError": true,
+   "picked": {},
+   "text": "{\"error\":\"No rules in this session — rules ride import_takeoff from a canvas file (an estimator's taught corrections, #88). Minting new rules is the canvas's job; this verb only re-runs what a human already taught.\"}"
+  },
+  {
+   "tool": "compare_sheets",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "stitch_sheets",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "align_stitch",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "list_stitches",
+   "isError": true,
+   "picked": {},
+   "text": "MCP error -32602: Structured content does not match the tool's output schema: data/stitches/0/seam_check must NOT have additional properties, data/stitches/0/seam_check must NOT have additional properties, data/stitches/0/seam_check must NOT have additional properties, data/stitches/0/seam_check mus"
+  },
+  {
+   "tool": "open_suite",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "ceiling_takeoff",
+   "isError": true,
+   "picked": {},
+   "text": "MCP error -32602: Structured content does not match the tool's output schema: data must NOT have additional properties, data must NOT have additional properties, data must NOT have additional properties, data must NOT have additional properties, data must NOT have additional properties, data must NO"
+  },
+  {
+   "tool": "roof_takeoff",
+   "isError": true,
+   "picked": {},
+   "text": "MCP error -32602: Structured content does not match the tool's output schema: data must NOT have additional properties, data must NOT have additional properties, data must NOT have additional properties, data must NOT have additional properties, data must NOT have additional properties, data must NO"
+  },
+  {
+   "tool": "siding_takeoff",
+   "isError": true,
+   "picked": {},
+   "text": "{\"error\":\"PT-1 has no wall faces — measure_polygon each elevation face under it.\"}"
+  },
+  {
+   "tool": "soffit_takeoff",
+   "isError": true,
+   "picked": {},
+   "text": "MCP error -32602: Structured content does not match the tool's output schema: data must NOT have additional properties, data must NOT have additional properties, data must NOT have additional properties, data must NOT have additional properties, data must NOT have additional properties, data must NO"
+  },
+  {
+   "tool": "glazing_takeoff",
+   "isError": true,
+   "picked": {},
+   "text": "MCP error -32602: Structured content does not match the tool's output schema: data must NOT have additional properties, data must NOT have additional properties"
+  },
+  {
+   "tool": "plumbing_rollup",
+   "isError": true,
+   "picked": {},
+   "text": "MCP error -32602: Structured content does not match the tool's output schema: data must NOT have additional properties, data must NOT have additional properties, data must NOT have additional properties, data must NOT have additional properties"
+  },
+  {
+   "tool": "electrical_rollup",
+   "isError": true,
+   "picked": {},
+   "text": "MCP error -32602: Structured content does not match the tool's output schema: data must NOT have additional properties, data must NOT have additional properties, data must NOT have additional properties"
+  },
+  {
+   "tool": "delete_shape",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "revise_proposal",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "withdraw_proposal",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "undo_last",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "export_takeoff",
+   "isError": true,
+   "picked": {},
+   "text": "MCP error -32602: Structured content does not match the tool's output schema: data must NOT have additional properties"
+  },
+  {
+   "tool": "export_report",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "export_estimate",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "export_proposal",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "export_marked_pdf",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "export_dxf",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "import_takeoff",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "rotate_page",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "reorder_pages",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "extract_pages",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "merge_documents",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "assistant_open",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "assistant_say",
+   "isError": false,
+   "picked": {}
+  },
+  {
+   "tool": "assistant_listen",
+   "isError": false,
+   "picked": {}
+  }
+ ]
+}

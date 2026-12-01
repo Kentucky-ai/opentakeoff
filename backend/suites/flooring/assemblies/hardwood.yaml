@@ -1,0 +1,17 @@
+# Labor reference for this flooring type. Materials are not templated here: a
+# condition's materials come from the project documents and the company's own
+# library (doc_conditions.py), never from a shipped default.
+flooring_type: hardwood
+label: Hardwood / engineered wood (glue-down)
+components:
+  - { item: glue down wood labor, role: labor, unit: sf, basis: area_sf }
+  - { item: Sand & finish labor (site-finished), role: labor, unit: sf, basis: area_sf }
+variants:
+  sleeper_staple:
+    label: Hardwood on 2x4 sleepers (staple-down)
+    components:
+      - { item: staple down wood labor, role: labor, unit: sf, basis: area_sf }
+  staple_plywood:
+    label: Hardwood staple-down over plywood
+    components:
+      - { item: staple down wood labor, role: labor, unit: sf, basis: area_sf }

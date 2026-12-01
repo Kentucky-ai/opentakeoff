@@ -1,0 +1,2 @@
+# Optional: the hand-off retrieval's embedding re-rank (agent_v2/retrieval.py), used only with OTP_RETRIEVAL_EMBED=1.
+fastembed==0.9.1

@@ -1,0 +1,162 @@
+/* Presence & awareness (stream A, 2026-11-01): avatars, cursors, the roster, follow, spotlight, cursor chat.
+   Identity colours come in as --pr-color (curated palette, white text >= 4.6:1). Tokens only otherwise, so the
+   light, dark and deep-dark looks all follow. Smallest text 12px. */
+
+.pr-avatar {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  border-radius: 50%; background: var(--pr-color, var(--ink-muted)); color: #fff;
+  font-family: var(--f-body); font-weight: 650; letter-spacing: .01em; line-height: 1;
+  box-shadow: 0 0 0 2px var(--paper-cream); user-select: none;
+}
+.pr-avatar[data-ring] { box-shadow: 0 0 0 2px var(--paper-cream), 0 0 0 4px var(--pr-color); }
+.pr-avatar[data-idle] { opacity: .55; }
+.pr-avatar.pr-more { background: var(--paper-shadow); color: var(--ink); font-weight: 600; }
+.pr-stack { display: inline-flex; align-items: center; }
+.pr-stack > .pr-avatar + .pr-avatar { margin-left: -6px; }
+.pr-person { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.pr-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--pr-color); flex: none; box-shadow: 0 0 0 1.5px var(--paper-cream); }
+
+/* ── cursors on the plans ── */
+.pr-cursor {
+  position: absolute; left: 0; top: 0; pointer-events: none; z-index: 20; will-change: transform, opacity;
+  transition: opacity .35s ease; opacity: 0;
+}
+.pr-cursor svg { display: block; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .28)); }
+.pr-cursor-label, .pr-cursor-chat {
+  position: absolute; left: 13px; top: 17px; white-space: nowrap; font-family: var(--f-body);
+  background: var(--pr-color); color: #fff; border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, .18);
+}
+.pr-cursor-label { padding: 2px 7px; font-size: 12px; font-weight: 600; line-height: 16px; }
+.pr-cursor-chat {
+  top: 37px; width: max-content; max-width: 260px; white-space: normal; padding: 5px 9px; font-size: 13px; line-height: 18px;
+  border-top-left-radius: 2px; animation: pr-pop .14s ease-out;
+}
+@keyframes pr-pop { from { transform: scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ── the canvas overlay: follow frame, notices, spotlight, cursor chat ── */
+.pr-frame {
+  position: absolute; inset: 0; pointer-events: none; z-index: 30;
+  box-shadow: inset 0 0 0 3px var(--pr-color); border-radius: 2px;
+}
+.pr-notices {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 31;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;
+  max-width: calc(100% - 32px);
+}
+/* the slot the canvas's "Since you left" strip portals into: no box of its own, so the strip is a stack item */
+.pr-notice-slot { display: contents; }
+.pr-chip {
+  pointer-events: auto; display: inline-flex; align-items: center; gap: 10px; min-height: 34px; max-width: 100%;
+  padding: 4px 6px 4px 8px; border-radius: 999px; font: 500 13px/1.3 var(--f-body);
+  background: var(--paper-cream); color: var(--ink); border: 1px solid var(--ink-faint); box-shadow: var(--shadow-pop);
+}
+.pr-chip[data-tone="follow"] { background: var(--pr-color); color: #fff; border-color: transparent; }
+.pr-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-chip kbd {
+  font: 600 12px/1 var(--f-body); padding: 2px 5px; border-radius: 4px; border: 1px solid currentColor; opacity: .9;
+}
+.pr-chip-btn {
+  flex: none; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--ink-faint);
+  background: var(--surface-pop); color: var(--ink); font: 600 12.5px/1 var(--f-body); cursor: pointer;
+}
+.pr-chip-btn:hover { background: var(--paper-shadow); }
+.pr-chip-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.pr-chip[data-tone="follow"] .pr-chip-btn { background: rgba(255, 255, 255, .18); color: #fff; border-color: rgba(255, 255, 255, .55); }
+.pr-chip[data-tone="follow"] .pr-chip-btn:hover { background: rgba(255, 255, 255, .3); }
+
+.pr-invite {
+  pointer-events: auto; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: center;
+  width: min(380px, 100%); padding: 12px 14px; border-radius: 12px; font-family: var(--f-body);
+  background: var(--paper-cream); color: var(--ink); border: 1px solid var(--ink-faint); box-shadow: var(--shadow-pop);
+  border-left: 4px solid var(--pr-color); animation: pr-pop .16s ease-out;
+}
+.pr-invite b { font-size: 14px; font-weight: 650; }
+.pr-invite p { margin: 0; font-size: 13px; color: var(--ink-soft); }
+.pr-invite-actions { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+
+.pr-chat-input {
+  position: absolute; z-index: 32; pointer-events: auto; display: flex; align-items: center; gap: 6px;
+  padding: 3px 4px 3px 10px; border-radius: 8px; background: var(--pr-color); box-shadow: 0 4px 14px rgba(0, 0, 0, .2);
+}
+.pr-chat-input input {
+  width: 220px; border: 0; outline: 0; background: transparent; color: #fff; font: 500 13px/22px var(--f-body);
+}
+.pr-chat-input input::placeholder { color: rgba(255, 255, 255, .82); }
+.pr-chat-input span { color: rgba(255, 255, 255, .9); font: 500 12px/1 var(--f-body); white-space: nowrap; padding-right: 6px; }
+
+/* ── the roster (canvas top bar and the project head's People) ── */
+.pr-roster-btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 6px; border-radius: 999px;
+  border: 1px solid var(--ink-faint); background: transparent; color: var(--ink); cursor: pointer; font: 500 13px/1 var(--f-body);
+}
+.pr-roster-btn:hover, .pr-roster-btn[aria-expanded="true"] { background: var(--paper-shadow); }
+.pr-roster-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.pr-roster-btn .pr-count { font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.pr-roster-pop {
+  width: min(360px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 120px)); overflow: auto;
+  background: var(--paper-cream); color: var(--ink); border: 1px solid var(--ink-faint); border-radius: 12px;
+  box-shadow: var(--shadow-pop); font-family: var(--f-body); padding: 6px 0;
+}
+.pr-roster-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 14px 6px; }
+.pr-roster-head b { font-size: 14px; font-weight: 650; }
+.pr-roster-head span { font-size: 12px; color: var(--ink-muted); }
+.pr-group { padding: 6px 0 2px; border-top: 1px solid var(--ink-faint); }
+.pr-group:first-of-type { border-top: 0; }
+.pr-group-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 14px;
+  font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted); font-weight: 600;
+}
+.pr-group-head .pr-here { text-transform: none; letter-spacing: 0; color: var(--cobalt); font-weight: 600; }
+.pr-group-head button, .pr-group-head a { text-transform: none; letter-spacing: 0; }
+.pr-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 6px 14px; }
+.pr-row:hover { background: var(--paper-bright); }
+.pr-row-name { display: block; font-size: 14px; font-weight: 550; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font-family: inherit; }
+.pr-row-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+.pr-row-name:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 4px; }
+.pr-row-doing { display: block; font-size: 13px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-row-doing[data-idle] { color: var(--ink-muted); }
+.pr-link {
+  border: 0; background: none; padding: 2px 4px; border-radius: 4px; color: var(--cobalt); cursor: pointer;
+  font: 600 13px/1.2 var(--f-body);
+}
+.pr-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.pr-link:focus-visible { outline: none; box-shadow: var(--ring); }
+.pr-link[aria-pressed="true"] { color: var(--ink); }
+.pr-link:disabled { color: var(--ink-muted); cursor: default; text-decoration: none; }
+.pr-roster-foot { border-top: 1px solid var(--ink-faint); margin-top: 6px; padding: 10px 14px 6px; display: grid; gap: 10px; }
+.pr-switch { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.pr-switch input { margin: 2px 0 0; accent-color: var(--cobalt); width: 16px; height: 16px; flex: none; }
+.pr-switch small { display: block; font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+.pr-empty { padding: 6px 14px 10px; font-size: 13px; color: var(--ink-soft); }
+
+/* ── the author lens ── */
+.pr-lens-pop .pr-row { grid-template-columns: auto 1fr auto; cursor: pointer; }
+.pr-lens-pop .pr-row[aria-checked="true"] { background: var(--tint-select); }
+.pr-lens-count { font-size: 13px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.pr-lens-badge {
+  position: absolute; left: 12px; bottom: 44px; z-index: 31; pointer-events: auto;
+}
+
+/* who added a document, in Documents: their identity dot and first name */
+.ot-doc-by { flex: none; font: 500 13px/1.3 var(--f-body); color: var(--ink-soft); white-space: nowrap; }
+/* activity and comment authors */
+.pr-author { display: inline-flex; align-items: center; gap: 6px; }
+
+/* who is on a sheet: the gallery thumbnail (bottom-right of the paper), the sheet switcher and the open tabs */
+.sg-card [data-preview-well] { position: relative; }
+.sg-presence { position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 3px; border-radius: 999px;
+  background: var(--paper-cream); box-shadow: 0 1px 4px rgba(0, 0, 0, .18); pointer-events: none; display: inline-flex; }
+.cv-sheet-switch-face .pr-stack, .cv-sheet-switch-row .pr-stack { margin-left: 6px; flex: none; }
+.cv-sheet-tab .pr-stack { margin: 0 2px; }
+
+@media (max-width: 600px) {
+  /* a phone: the stack spans the drawing and a chip's words wrap to two lines rather than shrink to "Dana is …" */
+  .pr-notices { left: 16px; right: 16px; transform: none; max-width: none; align-items: stretch; }
+  .pr-chip { font-size: 13px; border-radius: 18px; }
+  .pr-chip-text { white-space: normal; overflow-wrap: anywhere; flex: 1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .pr-chat-input input { width: 160px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pr-cursor, .pr-cursor-chat, .pr-invite { transition: none; animation: none; }
+}

@@ -1,12 +1,9 @@
 // Build the MCP Bundle (.mcpb) — the one-click Claude Desktop install artifact.
 // Stages the published-package surface (dist/ + package.json + README) with its
 // production dependencies and an MCPB manifest, then packs it with the official
-// CLI. Native optionals are deliberately excluded (--omit=optional) so the
-// bundle stays platform-neutral: every tool and text/metadata resource works
-// everywhere; the sheet-image resource degrades gracefully where the optional
-// canvas binary is absent, exactly as on any canvas-less install.
+// CLI. The server has no native dependencies, so the bundle is platform-neutral.
 //
-// Run via: npm run mcpb   (builds dist first; output in dist-mcpb/)
+// Run via: npm run mcpb   (stages dist/ first with scripts/build-package.mjs; output in dist-mcpb/)
 import { cpSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,18 +23,16 @@ const run = (cmd, args, cwd) => {
 }
 
 const pkg = JSON.parse(readFileSync(resolve(packageDir, 'package.json'), 'utf8'))
-if (!existsSync(resolve(packageDir, 'dist', 'server.js'))) {
-  console.error('dist/server.js missing — run `npm run build` first (or use `npm run mcpb`).')
+if (!existsSync(resolve(packageDir, 'dist', 'index.js'))) {
+  console.error('dist/index.js missing — run `npm run build` first (or use `npm run mcpb`).')
   process.exit(1)
 }
 
 rmSync(outDir, { recursive: true, force: true })
 mkdirSync(staging, { recursive: true })
 
-// The published-package surface, verbatim.
-cpSync(resolve(packageDir, 'dist'), resolve(staging, 'dist'), { recursive: true })
-cpSync(resolve(packageDir, 'package.json'), resolve(staging, 'package.json'))
-cpSync(resolve(packageDir, 'README.md'), resolve(staging, 'README.md'))
+// The published-package surface, verbatim (dist/ is what npm publishes).
+cpSync(resolve(packageDir, 'dist'), staging, { recursive: true })
 
 // The MCPB manifest — version tracks package.json, always.
 writeFileSync(resolve(staging, 'manifest.json'), JSON.stringify({
@@ -46,7 +41,7 @@ writeFileSync(resolve(staging, 'manifest.json'), JSON.stringify({
   display_name: 'OpenTakeoff',
   version: pkg.version,
   description: pkg.description,
-  long_description: 'Construction takeoff for AI agents: load plan PDFs, browse the sheet set as resources, set and verify drawing scale, one-click room areas, measure, and export takeoff quantities with provenance. The same measuring engine as the OpenTakeoff web app.',
+  long_description: 'Connect Claude Desktop to the OpenTakeoff app on this computer: every tool the in-app Assistant has, with the same guards (pencil proposals, scale gate, approvals you decide in the app), sheets as resources, exports saved into your job folder, and Kentucky AI vision models and the Plan Indexer. Runs on your own Claude plan; OpenTakeoff charges nothing for it.',
   author: { name: 'Kentucky AI', url: 'https://github.com/Kentucky-ai' },
   repository: { type: 'git', url: 'https://github.com/Kentucky-ai/opentakeoff' },
   homepage: 'https://opentakeoff.kentucky-ai.com',
@@ -55,8 +50,8 @@ writeFileSync(resolve(staging, 'manifest.json'), JSON.stringify({
   keywords: ['construction', 'takeoff', 'estimating', 'blueprints', 'measurement'],
   server: {
     type: 'node',
-    entry_point: 'dist/server.js',
-    mcp_config: { command: 'node', args: ['${__dirname}/dist/server.js'], env: {} },
+    entry_point: 'index.js',
+    mcp_config: { command: 'node', args: ['${__dirname}/index.js'], env: {} },
   },
   compatibility: { runtimes: { node: '>=20' } },
 }, null, 2) + '\n')

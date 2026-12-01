@@ -1,0 +1,2384 @@
+[
+  {
+    "name": "flat stub",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125
+        }
+      ]
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "stub",
+      "stub": true,
+      "currency": "USD",
+      "flat": 1.0,
+      "items": {},
+      "by_role": {},
+      "note": "Placeholder prices \u2014 every unit is $1.00, so each extended cost just mirrors its quantity. Enter finish prices and labor rates below, or ask your admin to connect a price list, before trusting the total."
+    },
+    "expected": {
+      "source": "stub",
+      "stub": true,
+      "currency": "USD",
+      "note": "Placeholder prices \u2014 every unit is $1.00, so each extended cost just mirrors its quantity. Enter finish prices and labor rates below, or ask your admin to connect a price list, before trusting the total.",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 1.0,
+          "extended": 103.13,
+          "matched_by": "stub",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": 1.0,
+          "extended": 117.38,
+          "matched_by": "stub",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "unit_price": 1.0,
+          "extended": 2.13,
+          "matched_by": "stub",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        }
+      ],
+      "totals": {
+        "labor_cost": 103.13,
+        "material_cost": 119.51,
+        "hard_material_cost": 121.9,
+        "travel_cost": 0.0,
+        "travel_mileage_cost": 0.0,
+        "travel_lodging_cost": 0.0,
+        "travel_rt_miles": 0.0,
+        "travel_rooms": 0,
+        "travel_lodging_applies": false,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 30.0,
+        "material_margin_pct": 30.0,
+        "labor_bid": 147.33,
+        "hard_material_bid": 174.14,
+        "material_bid": 174.14,
+        "tax_rate_pct": 6.0,
+        "tax": 10.45,
+        "freight_rate_pct": 2.0,
+        "freight": 2.39,
+        "overhead_pct": 0.0,
+        "overhead": 0.0,
+        "contingency_pct": 0.0,
+        "contingency": 0.0,
+        "bond_pct": 0.0,
+        "bond": 0.0,
+        "round_to": 0.0,
+        "rounding_adj": 0.0,
+        "cost": 225.03,
+        "bid_total": 331.92,
+        "blended_margin_pct": 32.2,
+        "lm_margin_pct": 30.0,
+        "by_finish": {
+          "X": 222.64
+        },
+        "by_role": {
+          "labor": 103.13,
+          "finish": 117.38,
+          "adhesive": 2.13
+        },
+        "unpriced": 0,
+        "tbd": 0,
+        "line_count": 3,
+        "labor_only": false
+      },
+      "alternates": []
+    }
+  },
+  {
+    "name": "keyed feed",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125
+        }
+      ]
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "items": {
+        "widget labor": 2.125,
+        "widget": 3.375,
+        "adhesive": 4.625
+      }
+    },
+    "expected": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "note": "",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 2.125,
+          "extended": 219.15,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": 3.375,
+          "extended": 396.16,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "unit_price": 4.625,
+          "extended": 9.85,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        }
+      ],
+      "totals": {
+        "labor_cost": 219.15,
+        "material_cost": 406.01,
+        "hard_material_cost": 414.13,
+        "travel_cost": 0.0,
+        "travel_mileage_cost": 0.0,
+        "travel_lodging_cost": 0.0,
+        "travel_rt_miles": 0.0,
+        "travel_rooms": 0,
+        "travel_lodging_applies": false,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 30.0,
+        "material_margin_pct": 30.0,
+        "labor_bid": 313.07,
+        "hard_material_bid": 591.61,
+        "material_bid": 591.61,
+        "tax_rate_pct": 6.0,
+        "tax": 35.5,
+        "freight_rate_pct": 2.0,
+        "freight": 8.12,
+        "overhead_pct": 0.0,
+        "overhead": 0.0,
+        "contingency_pct": 0.0,
+        "contingency": 0.0,
+        "bond_pct": 0.0,
+        "bond": 0.0,
+        "round_to": 0.0,
+        "rounding_adj": 0.0,
+        "cost": 633.28,
+        "bid_total": 940.18,
+        "blended_margin_pct": 32.6,
+        "lm_margin_pct": 30.0,
+        "by_finish": {
+          "X": 625.16
+        },
+        "by_role": {
+          "labor": 219.15,
+          "finish": 396.16,
+          "adhesive": 9.85
+        },
+        "unpriced": 0,
+        "tbd": 0,
+        "line_count": 3,
+        "labor_only": false
+      },
+      "alternates": []
+    }
+  },
+  {
+    "name": "overrides",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125
+        }
+      ],
+      "labor_rate_overrides": {
+        "widget labor": 5.25
+      },
+      "finish_price_overrides": {
+        "widget": 6.125
+      }
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "items": {
+        "widget labor": 2.125,
+        "widget": 3.375,
+        "adhesive": 4.625
+      }
+    },
+    "expected": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "note": "",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 5.25,
+          "extended": 541.43,
+          "matched_by": "override",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": 6.125,
+          "extended": 718.95,
+          "matched_by": "override",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "unit_price": 4.625,
+          "extended": 9.85,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        }
+      ],
+      "totals": {
+        "labor_cost": 541.43,
+        "material_cost": 728.8,
+        "hard_material_cost": 743.38,
+        "travel_cost": 0.0,
+        "travel_mileage_cost": 0.0,
+        "travel_lodging_cost": 0.0,
+        "travel_rt_miles": 0.0,
+        "travel_rooms": 0,
+        "travel_lodging_applies": false,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 30.0,
+        "material_margin_pct": 30.0,
+        "labor_bid": 773.47,
+        "hard_material_bid": 1061.96,
+        "material_bid": 1061.96,
+        "tax_rate_pct": 6.0,
+        "tax": 63.72,
+        "freight_rate_pct": 2.0,
+        "freight": 14.58,
+        "overhead_pct": 0.0,
+        "overhead": 0.0,
+        "contingency_pct": 0.0,
+        "contingency": 0.0,
+        "bond_pct": 0.0,
+        "bond": 0.0,
+        "round_to": 0.0,
+        "rounding_adj": 0.0,
+        "cost": 1284.81,
+        "bid_total": 1899.15,
+        "blended_margin_pct": 32.3,
+        "lm_margin_pct": 30.0,
+        "by_finish": {
+          "X": 1270.23
+        },
+        "by_role": {
+          "labor": 541.43,
+          "finish": 718.95,
+          "adhesive": 9.85
+        },
+        "unpriced": 0,
+        "tbd": 0,
+        "line_count": 3,
+        "labor_only": false
+      },
+      "alternates": []
+    }
+  },
+  {
+    "name": "unmatched",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125
+        }
+      ]
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "items": {
+        "widget labor": 2.125
+      }
+    },
+    "expected": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "note": "",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 2.125,
+          "extended": 219.15,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": null,
+          "extended": null,
+          "matched_by": "unmatched",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "unit_price": null,
+          "extended": null,
+          "matched_by": "unmatched",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        }
+      ],
+      "totals": {
+        "labor_cost": 219.15,
+        "material_cost": 0.0,
+        "hard_material_cost": 0.0,
+        "travel_cost": 0.0,
+        "travel_mileage_cost": 0.0,
+        "travel_lodging_cost": 0.0,
+        "travel_rt_miles": 0.0,
+        "travel_rooms": 0,
+        "travel_lodging_applies": false,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 30.0,
+        "material_margin_pct": 30.0,
+        "labor_bid": 313.07,
+        "hard_material_bid": 0.0,
+        "material_bid": 0.0,
+        "tax_rate_pct": 6.0,
+        "tax": 0.0,
+        "freight_rate_pct": 2.0,
+        "freight": 0.0,
+        "overhead_pct": 0.0,
+        "overhead": 0.0,
+        "contingency_pct": 0.0,
+        "contingency": 0.0,
+        "bond_pct": 0.0,
+        "bond": 0.0,
+        "round_to": 0.0,
+        "rounding_adj": 0.0,
+        "cost": 219.15,
+        "bid_total": 313.07,
+        "blended_margin_pct": 30.0,
+        "lm_margin_pct": 30.0,
+        "by_finish": {
+          "X": 219.15
+        },
+        "by_role": {
+          "labor": 219.15
+        },
+        "unpriced": 2,
+        "tbd": 0,
+        "line_count": 3,
+        "labor_only": false
+      },
+      "alternates": []
+    }
+  },
+  {
+    "name": "addons",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125
+        }
+      ],
+      "addons": [
+        {
+          "id": "sup",
+          "name": "Supervision",
+          "qty": 3.5,
+          "unit": "hr",
+          "unit_cost": 7.25
+        },
+        {
+          "id": "freight",
+          "name": "Delivery",
+          "qty": 1,
+          "unit_cost": 9.5,
+          "section": "material"
+        },
+        {
+          "id": "unknown",
+          "name": "Allowance",
+          "qty": 2
+        }
+      ]
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "items": {
+        "widget labor": 2.125,
+        "widget": 3.375,
+        "adhesive": 4.625
+      }
+    },
+    "expected": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "note": "",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 2.125,
+          "extended": 219.15,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": 3.375,
+          "extended": 396.16,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "unit_price": 4.625,
+          "extended": 9.85,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "ADD-sup",
+          "scope_item_ref": null,
+          "finish_tag": "",
+          "item": "Supervision",
+          "role": "labor",
+          "unit": "hr",
+          "qty": 3.5,
+          "unit_price": 7.25,
+          "extended": 25.38,
+          "matched_by": "addon",
+          "needs_qty": false,
+          "price_tbd": false,
+          "addon": true,
+          "note": ""
+        },
+        {
+          "id": "ADD-freight",
+          "scope_item_ref": null,
+          "finish_tag": "",
+          "item": "Delivery",
+          "role": "sundry",
+          "unit": "ls",
+          "qty": 1.0,
+          "unit_price": 9.5,
+          "extended": 9.5,
+          "matched_by": "addon",
+          "needs_qty": false,
+          "price_tbd": false,
+          "addon": true,
+          "note": ""
+        },
+        {
+          "id": "ADD-unknown",
+          "scope_item_ref": null,
+          "finish_tag": "",
+          "item": "Allowance",
+          "role": "labor",
+          "unit": "ls",
+          "qty": 2.0,
+          "unit_price": null,
+          "extended": null,
+          "matched_by": "addon_unpriced",
+          "needs_qty": false,
+          "price_tbd": false,
+          "addon": true,
+          "note": ""
+        }
+      ],
+      "totals": {
+        "labor_cost": 244.53,
+        "material_cost": 415.51,
+        "hard_material_cost": 423.82,
+        "travel_cost": 0.0,
+        "travel_mileage_cost": 0.0,
+        "travel_lodging_cost": 0.0,
+        "travel_rt_miles": 0.0,
+        "travel_rooms": 0,
+        "travel_lodging_applies": false,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 30.0,
+        "material_margin_pct": 30.0,
+        "labor_bid": 349.33,
+        "hard_material_bid": 605.45,
+        "material_bid": 605.45,
+        "tax_rate_pct": 6.0,
+        "tax": 36.33,
+        "freight_rate_pct": 2.0,
+        "freight": 8.31,
+        "overhead_pct": 0.0,
+        "overhead": 0.0,
+        "contingency_pct": 0.0,
+        "contingency": 0.0,
+        "bond_pct": 0.0,
+        "bond": 0.0,
+        "round_to": 0.0,
+        "rounding_adj": 0.0,
+        "cost": 668.35,
+        "bid_total": 991.11,
+        "blended_margin_pct": 32.6,
+        "lm_margin_pct": 30.0,
+        "by_finish": {
+          "X": 625.16
+        },
+        "by_role": {
+          "labor": 244.53,
+          "finish": 396.16,
+          "adhesive": 9.85,
+          "sundry": 9.5
+        },
+        "unpriced": 1,
+        "tbd": 0,
+        "line_count": 6,
+        "labor_only": false
+      },
+      "alternates": []
+    }
+  },
+  {
+    "name": "travel and lodging",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125
+        }
+      ],
+      "travel": {
+        "one_way_miles": 150,
+        "deployments": 2,
+        "crew": 5,
+        "days": 3.25
+      }
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "items": {
+        "widget labor": 2.125,
+        "widget": 3.375,
+        "adhesive": 4.625
+      }
+    },
+    "expected": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "note": "",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 2.125,
+          "extended": 219.15,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": 3.375,
+          "extended": 396.16,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "unit_price": 4.625,
+          "extended": 9.85,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        }
+      ],
+      "totals": {
+        "labor_cost": 219.15,
+        "material_cost": 406.01,
+        "hard_material_cost": 414.13,
+        "travel_cost": 1584.6,
+        "travel_mileage_cost": 750.0,
+        "travel_lodging_cost": 834.6,
+        "travel_rt_miles": 600.0,
+        "travel_rooms": 3,
+        "travel_lodging_applies": true,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 30.0,
+        "material_margin_pct": 30.0,
+        "labor_bid": 313.07,
+        "hard_material_bid": 591.61,
+        "material_bid": 2176.21,
+        "tax_rate_pct": 6.0,
+        "tax": 35.5,
+        "freight_rate_pct": 2.0,
+        "freight": 8.12,
+        "overhead_pct": 0.0,
+        "overhead": 0.0,
+        "contingency_pct": 0.0,
+        "contingency": 0.0,
+        "bond_pct": 0.0,
+        "bond": 0.0,
+        "round_to": 0.0,
+        "rounding_adj": 0.0,
+        "cost": 2217.88,
+        "bid_total": 2524.78,
+        "blended_margin_pct": 12.2,
+        "lm_margin_pct": 30.0,
+        "by_finish": {
+          "X": 625.16
+        },
+        "by_role": {
+          "labor": 219.15,
+          "finish": 396.16,
+          "adhesive": 9.85
+        },
+        "unpriced": 0,
+        "tbd": 0,
+        "line_count": 3,
+        "labor_only": false
+      },
+      "alternates": []
+    }
+  },
+  {
+    "name": "legacy travel",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125
+        }
+      ],
+      "travel": {
+        "miles": 67.5
+      }
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "items": {
+        "widget labor": 2.125,
+        "widget": 3.375,
+        "adhesive": 4.625
+      }
+    },
+    "expected": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "note": "",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 2.125,
+          "extended": 219.15,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": 3.375,
+          "extended": 396.16,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "unit_price": 4.625,
+          "extended": 9.85,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        }
+      ],
+      "totals": {
+        "labor_cost": 219.15,
+        "material_cost": 406.01,
+        "hard_material_cost": 414.13,
+        "travel_cost": 84.38,
+        "travel_mileage_cost": 84.38,
+        "travel_lodging_cost": 0.0,
+        "travel_rt_miles": 67.5,
+        "travel_rooms": 0,
+        "travel_lodging_applies": false,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 30.0,
+        "material_margin_pct": 30.0,
+        "labor_bid": 313.07,
+        "hard_material_bid": 591.61,
+        "material_bid": 675.99,
+        "tax_rate_pct": 6.0,
+        "tax": 35.5,
+        "freight_rate_pct": 2.0,
+        "freight": 8.12,
+        "overhead_pct": 0.0,
+        "overhead": 0.0,
+        "contingency_pct": 0.0,
+        "contingency": 0.0,
+        "bond_pct": 0.0,
+        "bond": 0.0,
+        "round_to": 0.0,
+        "rounding_adj": 0.0,
+        "cost": 717.66,
+        "bid_total": 1024.56,
+        "blended_margin_pct": 30.0,
+        "lm_margin_pct": 30.0,
+        "by_finish": {
+          "X": 625.16
+        },
+        "by_role": {
+          "labor": 219.15,
+          "finish": 396.16,
+          "adhesive": 9.85
+        },
+        "unpriced": 0,
+        "tbd": 0,
+        "line_count": 3,
+        "labor_only": false
+      },
+      "alternates": []
+    }
+  },
+  {
+    "name": "markups and round",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125
+        }
+      ],
+      "labor_margin_pct": 25,
+      "material_margin_pct": 33.3333,
+      "tax_rate_pct": 7,
+      "freight_rate_pct": 3.5,
+      "overhead_pct": 4,
+      "contingency_pct": 2,
+      "bond_pct": 1.5,
+      "round_to": 50
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "items": {
+        "widget labor": 2.125,
+        "widget": 3.375,
+        "adhesive": 4.625
+      }
+    },
+    "expected": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "note": "",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 2.125,
+          "extended": 219.15,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": 3.375,
+          "extended": 396.16,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "unit_price": 4.625,
+          "extended": 9.85,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        }
+      ],
+      "totals": {
+        "labor_cost": 219.15,
+        "material_cost": 406.01,
+        "hard_material_cost": 420.22,
+        "travel_cost": 0.0,
+        "travel_mileage_cost": 0.0,
+        "travel_lodging_cost": 0.0,
+        "travel_rt_miles": 0.0,
+        "travel_rooms": 0,
+        "travel_lodging_applies": false,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 25.0,
+        "material_margin_pct": 33.3333,
+        "labor_bid": 292.2,
+        "hard_material_bid": 630.33,
+        "material_bid": 630.33,
+        "tax_rate_pct": 7.0,
+        "tax": 44.12,
+        "freight_rate_pct": 3.5,
+        "freight": 14.21,
+        "overhead_pct": 4.0,
+        "overhead": 25.57,
+        "contingency_pct": 2.0,
+        "contingency": 12.79,
+        "bond_pct": 1.5,
+        "bond": 15.08,
+        "round_to": 50.0,
+        "rounding_adj": 29.91,
+        "cost": 639.37,
+        "bid_total": 1050.0,
+        "blended_margin_pct": 39.1,
+        "lm_margin_pct": 30.7,
+        "by_finish": {
+          "X": 625.16
+        },
+        "by_role": {
+          "labor": 219.15,
+          "finish": 396.16,
+          "adhesive": 9.85
+        },
+        "unpriced": 0,
+        "tbd": 0,
+        "line_count": 3,
+        "labor_only": false
+      },
+      "alternates": []
+    }
+  },
+  {
+    "name": "labor only",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125
+        }
+      ],
+      "labor_only": true
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "items": {
+        "widget labor": 2.125,
+        "widget": 3.375,
+        "adhesive": 4.625
+      }
+    },
+    "expected": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "note": "",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 2.125,
+          "extended": 219.15,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": null,
+          "extended": null,
+          "matched_by": "by_owner",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": true
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "unit_price": null,
+          "extended": null,
+          "matched_by": "by_owner",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": true
+        }
+      ],
+      "totals": {
+        "labor_cost": 219.15,
+        "material_cost": 0.0,
+        "hard_material_cost": 0.0,
+        "travel_cost": 0.0,
+        "travel_mileage_cost": 0.0,
+        "travel_lodging_cost": 0.0,
+        "travel_rt_miles": 0.0,
+        "travel_rooms": 0,
+        "travel_lodging_applies": false,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 30.0,
+        "material_margin_pct": 30.0,
+        "labor_bid": 313.07,
+        "hard_material_bid": 0.0,
+        "material_bid": 0.0,
+        "tax_rate_pct": 6.0,
+        "tax": 0.0,
+        "freight_rate_pct": 2.0,
+        "freight": 0.0,
+        "overhead_pct": 0.0,
+        "overhead": 0.0,
+        "contingency_pct": 0.0,
+        "contingency": 0.0,
+        "bond_pct": 0.0,
+        "bond": 0.0,
+        "round_to": 0.0,
+        "rounding_adj": 0.0,
+        "cost": 219.15,
+        "bid_total": 313.07,
+        "blended_margin_pct": 30.0,
+        "lm_margin_pct": 30.0,
+        "by_finish": {
+          "X": 219.15
+        },
+        "by_role": {
+          "labor": 219.15
+        },
+        "unpriced": 0,
+        "tbd": 0,
+        "line_count": 3,
+        "labor_only": true
+      },
+      "alternates": []
+    }
+  },
+  {
+    "name": "owner furnished",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "owner_furnished": true
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125
+        }
+      ]
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "items": {
+        "widget labor": 2.125,
+        "widget": 3.375,
+        "adhesive": 4.625
+      }
+    },
+    "expected": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "note": "",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 2.125,
+          "extended": 219.15,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": null,
+          "extended": null,
+          "matched_by": "by_owner",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": true
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "unit_price": 4.625,
+          "extended": 9.85,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        }
+      ],
+      "totals": {
+        "labor_cost": 219.15,
+        "material_cost": 9.85,
+        "hard_material_cost": 10.05,
+        "travel_cost": 0.0,
+        "travel_mileage_cost": 0.0,
+        "travel_lodging_cost": 0.0,
+        "travel_rt_miles": 0.0,
+        "travel_rooms": 0,
+        "travel_lodging_applies": false,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 30.0,
+        "material_margin_pct": 30.0,
+        "labor_bid": 313.07,
+        "hard_material_bid": 14.35,
+        "material_bid": 14.35,
+        "tax_rate_pct": 6.0,
+        "tax": 0.86,
+        "freight_rate_pct": 2.0,
+        "freight": 0.2,
+        "overhead_pct": 0.0,
+        "overhead": 0.0,
+        "contingency_pct": 0.0,
+        "contingency": 0.0,
+        "bond_pct": 0.0,
+        "bond": 0.0,
+        "round_to": 0.0,
+        "rounding_adj": 0.0,
+        "cost": 229.2,
+        "bid_total": 328.28,
+        "blended_margin_pct": 30.2,
+        "lm_margin_pct": 30.0,
+        "by_finish": {
+          "X": 229.0
+        },
+        "by_role": {
+          "labor": 219.15,
+          "adhesive": 9.85
+        },
+        "unpriced": 0,
+        "tbd": 0,
+        "line_count": 3,
+        "labor_only": false
+      },
+      "alternates": []
+    }
+  },
+  {
+    "name": "TBD and missing quantity",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "price_tbd": true
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "needs_qty": true
+        }
+      ]
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "items": {
+        "widget labor": 2.125,
+        "widget": 3.375,
+        "adhesive": 4.625
+      }
+    },
+    "expected": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "note": "",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 2.125,
+          "extended": 219.15,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": null,
+          "extended": null,
+          "matched_by": "tbd",
+          "needs_qty": false,
+          "price_tbd": true
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": null,
+          "unit_price": 4.625,
+          "extended": null,
+          "matched_by": "item",
+          "needs_qty": true,
+          "price_tbd": false,
+          "by_owner": false
+        }
+      ],
+      "totals": {
+        "labor_cost": 219.15,
+        "material_cost": 0.0,
+        "hard_material_cost": 0.0,
+        "travel_cost": 0.0,
+        "travel_mileage_cost": 0.0,
+        "travel_lodging_cost": 0.0,
+        "travel_rt_miles": 0.0,
+        "travel_rooms": 0,
+        "travel_lodging_applies": false,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 30.0,
+        "material_margin_pct": 30.0,
+        "labor_bid": 313.07,
+        "hard_material_bid": 0.0,
+        "material_bid": 0.0,
+        "tax_rate_pct": 6.0,
+        "tax": 0.0,
+        "freight_rate_pct": 2.0,
+        "freight": 0.0,
+        "overhead_pct": 0.0,
+        "overhead": 0.0,
+        "contingency_pct": 0.0,
+        "contingency": 0.0,
+        "bond_pct": 0.0,
+        "bond": 0.0,
+        "round_to": 0.0,
+        "rounding_adj": 0.0,
+        "cost": 219.15,
+        "bid_total": 313.07,
+        "blended_margin_pct": 30.0,
+        "lm_margin_pct": 30.0,
+        "by_finish": {
+          "X": 219.15
+        },
+        "by_role": {
+          "labor": 219.15
+        },
+        "unpriced": 0,
+        "tbd": 1,
+        "line_count": 3,
+        "labor_only": false
+      },
+      "alternates": []
+    }
+  },
+  {
+    "name": "TBD with quote",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "price_tbd": true
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "needs_qty": true
+        }
+      ],
+      "finish_price_overrides": {
+        "widget": 6.25
+      }
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "items": {
+        "widget labor": 2.125,
+        "widget": 3.375,
+        "adhesive": 4.625
+      }
+    },
+    "expected": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "note": "",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 2.125,
+          "extended": 219.15,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": 6.25,
+          "extended": 733.63,
+          "matched_by": "override",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": null,
+          "unit_price": 4.625,
+          "extended": null,
+          "matched_by": "item",
+          "needs_qty": true,
+          "price_tbd": false,
+          "by_owner": false
+        }
+      ],
+      "totals": {
+        "labor_cost": 219.15,
+        "material_cost": 733.63,
+        "hard_material_cost": 748.3,
+        "travel_cost": 0.0,
+        "travel_mileage_cost": 0.0,
+        "travel_lodging_cost": 0.0,
+        "travel_rt_miles": 0.0,
+        "travel_rooms": 0,
+        "travel_lodging_applies": false,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 30.0,
+        "material_margin_pct": 30.0,
+        "labor_bid": 313.07,
+        "hard_material_bid": 1069.0,
+        "material_bid": 1069.0,
+        "tax_rate_pct": 6.0,
+        "tax": 64.14,
+        "freight_rate_pct": 2.0,
+        "freight": 14.67,
+        "overhead_pct": 0.0,
+        "overhead": 0.0,
+        "contingency_pct": 0.0,
+        "contingency": 0.0,
+        "bond_pct": 0.0,
+        "bond": 0.0,
+        "round_to": 0.0,
+        "rounding_adj": 0.0,
+        "cost": 967.45,
+        "bid_total": 1446.21,
+        "blended_margin_pct": 33.1,
+        "lm_margin_pct": 30.0,
+        "by_finish": {
+          "X": 952.78
+        },
+        "by_role": {
+          "labor": 219.15,
+          "finish": 733.63
+        },
+        "unpriced": 0,
+        "tbd": 0,
+        "line_count": 3,
+        "labor_only": false
+      },
+      "alternates": []
+    }
+  },
+  {
+    "name": "alternates",
+    "model": {
+      "project_id": "golden",
+      "scope_items": [
+        {
+          "id": "s",
+          "finish_tag": "X"
+        }
+      ],
+      "estimate_lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125
+        }
+      ],
+      "alternates": [
+        {
+          "id": "alt",
+          "label": "ALT 1",
+          "description": "Additional supervision"
+        }
+      ],
+      "addons": [
+        {
+          "id": "sup",
+          "name": "Supervision",
+          "qty": 2,
+          "unit_cost": 7.25,
+          "alternate": "alt"
+        }
+      ]
+    },
+    "settings": {
+      "home_base_address": "",
+      "mileage_rate": 1.25,
+      "lodging_threshold_mi": 120,
+      "guys_per_room": 2,
+      "room_rate": 80,
+      "room_tax_pct": 7,
+      "sqft_per_crew_day": 0.0,
+      "default_crew": 1,
+      "productivity_by_type": {},
+      "company_name": "",
+      "company_contact": "",
+      "company_address": "",
+      "company_phone": "",
+      "company_email": "",
+      "warranty_text": "",
+      "standard_inclusions": [],
+      "standard_exclusions": [],
+      "proposal_valid_days": 30.0,
+      "default_waste_pct": 0.0,
+      "company_logo": ""
+    },
+    "pricing": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "items": {
+        "widget labor": 2.125,
+        "widget": 3.375,
+        "adhesive": 4.625
+      }
+    },
+    "expected": {
+      "source": "golden fictitious",
+      "stub": false,
+      "currency": "USD",
+      "note": "",
+      "lines": [
+        {
+          "id": "L",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget labor",
+          "role": "labor",
+          "unit": "sf",
+          "qty": 103.125,
+          "unit_price": 2.125,
+          "extended": 219.15,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "M",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Widget",
+          "role": "finish",
+          "unit": "sf",
+          "qty": 117.375,
+          "unit_price": 3.375,
+          "extended": 396.16,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        },
+        {
+          "id": "A",
+          "scope_item_ref": "s",
+          "finish_tag": "X",
+          "item": "Adhesive",
+          "role": "adhesive",
+          "unit": "gal",
+          "qty": 2.125,
+          "unit_price": 4.625,
+          "extended": 9.85,
+          "matched_by": "item",
+          "needs_qty": false,
+          "price_tbd": false,
+          "by_owner": false
+        }
+      ],
+      "totals": {
+        "labor_cost": 219.15,
+        "material_cost": 406.01,
+        "hard_material_cost": 414.13,
+        "travel_cost": 0.0,
+        "travel_mileage_cost": 0.0,
+        "travel_lodging_cost": 0.0,
+        "travel_rt_miles": 0.0,
+        "travel_rooms": 0,
+        "travel_lodging_applies": false,
+        "travel_room_night": 85.6,
+        "labor_margin_pct": 30.0,
+        "material_margin_pct": 30.0,
+        "labor_bid": 313.07,
+        "hard_material_bid": 591.61,
+        "material_bid": 591.61,
+        "tax_rate_pct": 6.0,
+        "tax": 35.5,
+        "freight_rate_pct": 2.0,
+        "freight": 8.12,
+        "overhead_pct": 0.0,
+        "overhead": 0.0,
+        "contingency_pct": 0.0,
+        "contingency": 0.0,
+        "bond_pct": 0.0,
+        "bond": 0.0,
+        "round_to": 0.0,
+        "rounding_adj": 0.0,
+        "cost": 633.28,
+        "bid_total": 940.18,
+        "blended_margin_pct": 32.6,
+        "lm_margin_pct": 30.0,
+        "by_finish": {
+          "X": 625.16
+        },
+        "by_role": {
+          "labor": 219.15,
+          "finish": 396.16,
+          "adhesive": 9.85
+        },
+        "unpriced": 0,
+        "tbd": 0,
+        "line_count": 3,
+        "labor_only": false
+      },
+      "alternates": [
+        {
+          "id": "alt",
+          "label": "ALT 1",
+          "description": "Additional supervision",
+          "kind": "add",
+          "sign": "add",
+          "total": 20.71,
+          "delta": {
+            "labor_cost": 14.5,
+            "material_cost": 0.0,
+            "hard_material_cost": 0.0,
+            "labor_bid": 20.71,
+            "hard_material_bid": 0.0,
+            "tax": 0.0,
+            "freight": 0.0,
+            "cost": 14.5,
+            "bid_total": 20.71
+          },
+          "lines": [
+            {
+              "finish_tag": "",
+              "item": "Supervision",
+              "role": "labor",
+              "unit": "ls",
+              "section": "labor",
+              "base_qty": 0.0,
+              "alt_qty": 2.0,
+              "delta_qty": 2.0,
+              "unit_price": 7.25,
+              "delta_cost": 14.5,
+              "unpriced": false,
+              "by_owner": false,
+              "addon": true
+            }
+          ],
+          "unpriced": 0,
+          "notes": [],
+          "registered": true
+        }
+      ]
+    }
+  }
+]

@@ -1,0 +1,89 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# SOURCEBOOK VENDOR TEMPLATE  (copy to <vendor>.yaml, then delete these comments)
+# ─────────────────────────────────────────────────────────────────────────────
+# The Sourcebook is the DOLLAR-FREE product catalog behind the "Spec a product"
+# picker on a condition's build-up row (served by GET /api/sourcebook). Each file
+# here is one vendor. `load_sourcebook()` globs `*.yaml` — this `.yaml.example`
+# file is intentionally NOT loaded (wrong extension), so it can't corrupt the data.
+#
+# RULES (all enforced by backend/tests/test_sourcebook.py):
+#   • DOLLAR-FREE. No price / cost / usd / $ anywhere. Prices live only in the
+#     gitignored catalog feed (backend/data/*_catalog.json).
+#   • `key` is a stable unique id `vendor/slug` — NEVER reuse one across files.
+#   • `kind` MUST be one of: mortar | grout | adhesive | sheet_good | fastener | lumber
+#     | primer | self_leveler | membrane | base | transition | prep | moisture_barrier
+#     | trim | seam_tape | sundry
+#     (Prep-layer products — primers, self-levelers, base, transitions — apply under/around
+#      most finishes, so tag them with the FULL flooring_types list so the picker offers them
+#      on every condition. Products sold by the piece/linear foot (base, transitions) use the
+#      right `unit` (lf/ea) and simply omit coverage/trowels — the estimator sets quantity.)
+#   • `flooring_types` values MUST be FlooringType enum values (model.py): carpet_tile,
+#     carpet, lvt, vct, sheet_vinyl, rubber, ceramic, porcelain, stone, hardwood,
+#     epoxy, polished_concrete, base, stairs, transition, other, unknown.
+#   • Coverage is `sf per purchase unit`. It lives ONLY inside `trowels[]` rows
+#     (min/max = the TDS range; the app applies the conservative MIN, estimator
+#     overrides on the row). A single-rate product = ONE row with min == max.
+#   • Tile MORTARS carry a `tier`: good | better | best (the good/better/best ladder
+#     the picker sorts by). Non-mortars omit `tier`.
+#   • VERIFIED products cite `tds_edition: "<YYYY-MM-DD>"`. UNVERIFIED products use
+#     `tds_edition: unverified` AND a `note:` saying what still needs checking.
+#   • `datasheet_url` (optional) — a stable link to the manufacturer TDS / cut sheet.
+#     This feeds the job SUBMITTAL PACKAGE (the product's sheet travels with any job that
+#     uses it). Prefer a manufacturer PDF; else the official product page. Must be http(s).
+#
+# NOTE: the loader is @lru_cache'd — after editing a real file, RESTART the backend
+# (uvicorn --reload does NOT re-glob mid-request) or the change won't show.
+
+vendor: Example Vendor
+products:
+  # ── multi-rate product: coverage is a TDS trowel table ──────────────────────
+  - key: examplevendor/premium_mortar
+    name: Example Premium Mortar
+    kind: mortar
+    tier: better                    # good | better | best  (mortars only)
+    unit: bag
+    package: 50 lb bag
+    flooring_types: [ceramic, porcelain, stone]
+    default_for: [porcelain]        # optional — sorts first in the picker for these types
+    tds_edition: "2024-01-15"
+    datasheet_url: https://www.examplevendor.com/tds/premium-mortar.pdf
+    trowels:
+      - { notch: '1/4"x1/4"x1/4" sq', min: 85, max: 95 }
+      - { notch: '1/2"x1/2"x1/2" sq', min: 40, max: 50, note: large-format }
+
+  # ── single-rate product: one trowels[] row with min == max ──────────────────
+  - key: examplevendor/psa_adhesive
+    name: Example PSA Adhesive
+    kind: adhesive
+    unit: gal
+    package: 4 gal pail
+    flooring_types: [lvt, vct]
+    tds_edition: "2024-01-15"
+    trowels:
+      - { notch: '1/16" U-notch', min: 200, max: 200, note: nonporous substrate }
+
+  # ── bag grout: coverage is COMPUTED from tile size + joint (no trowels[]) ────
+  - key: examplevendor/color_grout
+    name: Example Color Grout
+    kind: grout
+    unit: bag
+    package: 25 lb bag
+    flooring_types: [ceramic, porcelain, stone]
+    tds_edition: "2024-01-15"
+    bags:
+      - { label: 10 lb, lbs: 10 }
+      - { label: 25 lb, lbs: 25 }
+    # coverage = grout_coverage_sf_per_bag(...) from these defaults; estimator overrides
+    grout_defaults: { tile_l_in: 12, tile_w_in: 24, tile_t_in: 0.375, joint_in: 0.125, bag_lbs: 25 }
+
+  # ── unverified product: carried STARTING data, flagged to verify ────────────
+  - key: examplevendor/new_membrane
+    name: Example Waterproof Membrane
+    kind: sheet_good
+    unit: roll
+    package: roll
+    flooring_types: [ceramic, porcelain, stone]
+    tds_edition: unverified
+    note: coverage carried from vendor sell sheet — verify vs data sheet before relying
+    trowels:
+      - { notch: 'standard roll', min: 320, max: 320, note: verify }

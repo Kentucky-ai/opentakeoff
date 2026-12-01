@@ -1,0 +1,148 @@
+// Review mode (audit #25): careful review as fast as Keep all. A queue of every suggestion grouped by condition —
+// count, flagged count and quantity per group — and a walker: ← / → step to the previous / next suggestion (the
+// canvas selects it and zooms to it, opening its sheet when needed), ↵ keeps it and ⌫ dismisses it, each moving on
+// to the next. "Dismiss all on this sheet" and the sheet keep sit in the footer. Opened from the Suggestions menu,
+// the legend, a sheet's pending badge, or a link: /projects/:id/canvas?review=<conditionId>[&sheet=<key>] opens it
+// filtered to that condition (the estimate's "N suggestions waiting — Review" link).
+//
+// Presentation and keys only; the queue is lib/suggestions.reviewQueue and every action is the canvas's own Keep /
+// Dismiss path, so the saved result is exactly what clicking the shape would save.
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Icon } from "../brand/icons.jsx";
+import { qtyText, reviewRowLabel } from "../lib/suggestions.js";
+import { proposalMeasure } from "../lib/proposalReview.js";
+import { REVIEW, plural } from "../lib/vocabulary.js";
+import "../styles/review.css";
+import { tx, appLocale } from "../i18n/index.js";
+import { Tx } from "../i18n/Tx.jsx";
+
+const fmtQty = (s) => {
+  const m = proposalMeasure(s);
+  if (m.qty == null) return "";
+  return m.unit === "EA" ? "1 EA" : `${Math.round(m.qty).toLocaleString(appLocale())} ${m.unit}`;
+};
+
+// keys typed into a field, a menu or a dialog are theirs, never the walker's
+const ownedElsewhere = (t) => !!(t && t.closest && (t.closest("input, select, textarea, [contenteditable=true], [role=menu], [role=dialog], [role=listbox]")));
+
+export default function ReviewModePanel({ queue, currentId, startId = "", sheetLabel = (k) => k, multiSheet = false, filter = null, flaggedOf = () => false, note = null, onUndo,
+  hereKeep = 0, onStep, onKeep, onDismiss, onKeepHere, onDismissHere, onClearFilter, onClose }) {
+  const items = queue.items;
+  const idx = items.findIndex((s) => s.id === currentId);
+  const [collapsed, setCollapsed] = useState(() => new Set());
+  const listRef = useRef(null);
+  const live = useRef({});
+  live.current = { items, idx, onStep, onKeep, onDismiss, onClose };
+
+  // the walk starts once, on the link's sheet (startId) or the first suggestion — and only when nothing in the queue is
+  // selected already; after that the selection is the estimator's. A queue emptied by the last answer says so.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || !items.length) return;
+    started.current = true;
+    if (idx < 0) onStep(startId && items.some((s) => s.id === startId) ? startId : items[0].id);
+  }, [idx, items, onStep, startId]);
+
+  useEffect(() => {
+    const step = (d) => {
+      const { items: it, idx: i } = live.current;
+      if (!it.length) return;
+      const n = i < 0 ? 0 : (i + d + it.length) % it.length;
+      live.current.onStep(it[n].id);
+    };
+    // the one after the answered item (or before it at the end of the queue)
+    const following = () => {
+      const { items: it, idx: i } = live.current;
+      return (it[i + 1] || it[i - 1] || null)?.id || null;
+    };
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || ownedElsewhere(e.target)) return;
+      const { items: it, idx: i } = live.current;
+      const cur = i >= 0 ? it[i] : null;
+      let handled = true;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") step(1);
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") step(-1);
+      else if (e.key === "Enter" && cur) live.current.onKeep([cur.id], following());
+      else if ((e.key === "Backspace" || e.key === "Delete") && cur) live.current.onDismiss([cur.id], following());
+      else if (e.key === "Escape") live.current.onClose();
+      else handled = false;
+      if (handled) { e.preventDefault(); e.stopImmediatePropagation(); }
+    };
+    // capture: the walker owns these keys while it is open (the canvas would nudge the selection with the arrows)
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  useEffect(() => {
+    const row = listRef.current?.querySelector('[aria-current="true"]');
+    row?.scrollIntoView?.({ block: "nearest" });
+  }, [currentId]);
+
+  const curGroup = idx >= 0 ? items[idx].condition_id : "";
+  const sheets = useMemo(() => new Set(items.map((s) => s.sheet_id)).size, [items]);
+  const cur = idx >= 0 ? items[idx] : null;
+  const next = cur ? (items[idx + 1] || items[idx - 1] || null)?.id || null : null;
+  const toggle = (id) => setCollapsed((c) => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+
+  return (
+    <section className="rv-mode" role="region" aria-label={tx("Review suggestions")} data-review-mode onPointerDown={(e) => e.stopPropagation()}>
+      <div className="rv-mode-head">
+        <span className="rv-q" aria-hidden style={{ color: "var(--cobalt)" }}>?</span>
+        <h2>{REVIEW.review}{" "}{tx("suggestions")}</h2>
+        <button type="button" className="ot-icon-btn" aria-label={tx("Close review")} title={tx("Close review (Esc)")} onClick={onClose}><Icon name="close" size={14} /></button>
+      </div>
+      <div className="rv-mode-sub" aria-live="polite">
+        {items.length
+          ? tx("{{plural}}{{v1}} · {{plural2}} — none in the estimate until kept", { plural: plural(items.length, "suggestion"), v1: sheets > 1 ? " " + tx("on {{sheets}} sheets", { sheets }) : "", plural2: plural(queue.groups.length, "condition") })
+          : tx("Nothing left to review here.")}
+        {filter && (
+          <> · <b>{filter.tag}</b>{" "}{tx("only")}{" "}<button type="button" className="rv-link" onClick={onClearFilter}>{tx("show all")}</button></>
+        )}
+      </div>
+      {/* the last answer, with its undo — in the panel, so a receipt never covers the card on the plan */}
+      {note && (
+        <div className="rv-mode-note" role="status">
+          <span>{note}</span>
+          {onUndo && <button type="button" className="rv-link" onClick={onUndo}>{tx("Undo")}</button>}
+        </div>
+      )}
+      <div className="rv-mode-nav">
+        <button type="button" className="ot-btn ot-btn-sm" aria-label={tx("Previous suggestion")} title={tx("Previous (←)")} disabled={!items.length}
+          onClick={() => items.length && onStep(items[idx <= 0 ? items.length - 1 : idx - 1].id)}><Icon name="chevronLeft" size={13} /></button>
+        <span className="rv-mode-pos">{items.length ? `${idx + 1} / ${items.length}` : "0 / 0"}</span>
+        <button type="button" className="ot-btn ot-btn-sm" aria-label={tx("Next suggestion")} title={tx("Next (→)")} disabled={!items.length}
+          onClick={() => items.length && onStep(items[(idx + 1) % items.length].id)}><Icon name="chevronRight" size={13} /></button>
+        <span style={{ flex: 1 }} />
+        {/* Keep / Dismiss for this one live on its card beside it on the drawing (and ↵ / ⌫ here); all-on-the-sheet lives in
+            the top bar's Suggestions control — the panel is the list and the way through it, nothing repeated */}
+      </div>
+      <div className="rv-mode-list" ref={listRef}>
+        {queue.groups.map((g) => {
+          const shut = collapsed.has(g.id) && g.id !== curGroup;
+          return (
+            <div key={g.id} className="rv-group">
+              <button type="button" className="rv-group-head" aria-expanded={!shut} onClick={() => toggle(g.id)}
+                title={`${g.tag}: ${plural(g.items.length, "suggestion")}${g.flagged ? tx(", {{flagged}} flagged", { flagged: g.flagged }) : ""}`}>
+                <Icon name={shut ? "chevronRight" : "chevronDown"} size={12} />
+                <span className="rv-swatch" style={{ borderColor: g.color || undefined }} aria-hidden />
+                <span className="rv-group-tag">{g.tag} <span style={{ color: "var(--ink-muted)", fontWeight: 400 }}>· {g.items.length}{g.flagged ? " " + tx("· {{flagged}} flagged", { flagged: g.flagged }) : ""}</span></span>
+                <span className="rv-group-qty">{qtyText(g.qty)}</span>
+              </button>
+              {!shut && g.items.map((s, k) => {
+                const flagged = flaggedOf(s);
+                return (
+                  <button key={s.id} type="button" className="rv-row" data-band={flagged ? "review" : undefined}
+                    aria-current={s.id === currentId ? "true" : undefined} onClick={() => onStep(s.id)}>
+                    <span className="rv-row-what">{reviewRowLabel(s, g.tag, k + 1, sheetLabel(s.sheet_id))}</span>
+                    <span className="rv-row-qty">{fmtQty(s)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+      <p className="rv-mode-help"><Tx k={"← → step and zoom · ↵ <0/> · ⌫ <1/> · Esc close"} c={[REVIEW.keep.toLowerCase(), REVIEW.dismiss.toLowerCase()]} /></p>
+    </section>
+  );
+}

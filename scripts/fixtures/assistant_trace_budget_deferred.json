@@ -1,0 +1,424 @@
+[
+{
+"kind": "tool",
+"tool": "floor_takeoff"
+},
+{
+"kind": "done_tool",
+"tool": "floor_takeoff",
+"ok": true,
+"summary": "floor_takeoff \u2014 done"
+},
+{
+"kind": "tool",
+"tool": "get_sheet_image"
+},
+{
+"kind": "done_tool",
+"tool": "get_sheet_image",
+"ok": true,
+"summary": "get_sheet_image \u2014 looked at sheet#8 (full page) +overlay"
+},
+{
+"kind": "tool",
+"tool": "search_drawings"
+},
+{
+"kind": "done_tool",
+"tool": "search_drawings",
+"ok": true,
+"summary": "search_drawings \u2014 \u201cFLOOR\u201d \u2014 40 hit(s) on 6 sheet(s)"
+},
+{
+"kind": "tool",
+"tool": "read_room_finish_schedule"
+},
+{
+"kind": "done_tool",
+"tool": "read_room_finish_schedule",
+"ok": true,
+"summary": "read_room_finish_schedule \u2014 26 of 27 room row(s) shown from this source crop; follow next_"
+},
+{
+"kind": "tool",
+"tool": "get_annotations"
+},
+{
+"kind": "done_tool",
+"tool": "get_annotations",
+"ok": true,
+"summary": "get_annotations \u2014 read the canvas summary (sheets, conditions, shape counts)"
+},
+{
+"kind": "tool",
+"tool": "query_table"
+},
+{
+"kind": "done_tool",
+"tool": "query_table",
+"ok": true,
+"summary": "query_table \u2014 27 result(s); incomplete coverage; 2 source region(s) unresolved; review the"
+},
+{
+"kind": "tool",
+"tool": "read_sheet_text"
+},
+{
+"kind": "done_tool",
+"tool": "read_sheet_text",
+"ok": true,
+"summary": "read_sheet_text \u2014 sheet#8 \u2014 90 hit(s)"
+},
+{
+"kind": "tool",
+"tool": "get_sheet_image"
+},
+{
+"kind": "done_tool",
+"tool": "get_sheet_image",
+"ok": true,
+"summary": "get_sheet_image \u2014 looked at sheet#8 (crop)"
+},
+{
+"kind": "tool",
+"tool": "get_sheet_image"
+},
+{
+"kind": "done_tool",
+"tool": "get_sheet_image",
+"ok": false,
+"summary": "get_sheet_image \u2014 not run: execution deadline spent; this operation did not run"
+},
+{
+"kind": "say",
+"text": "Still working on it: continuing the same task."
+},
+{
+"kind": "tool",
+"tool": "get_sheet_image"
+},
+{
+"kind": "done_tool",
+"tool": "get_sheet_image",
+"ok": true,
+"summary": "get_sheet_image \u2014 looked at sheet#8 (crop)"
+},
+{
+"kind": "tool",
+"tool": "add_condition"
+},
+{
+"kind": "done_tool",
+"tool": "add_condition",
+"ok": true,
+"summary": "add_condition \u2014 CPT1 \u2192 cnd-\u2026"
+},
+{
+"kind": "tool",
+"tool": "add_condition"
+},
+{
+"kind": "done_tool",
+"tool": "add_condition",
+"ok": true,
+"summary": "add_condition \u2014 CPT2 \u2192 cnd-\u2026"
+},
+{
+"kind": "tool",
+"tool": "add_condition"
+},
+{
+"kind": "done_tool",
+"tool": "add_condition",
+"ok": true,
+"summary": "add_condition \u2014 LVT1 \u2192 cnd-\u2026"
+},
+{
+"kind": "tool",
+"tool": "add_condition"
+},
+{
+"kind": "done_tool",
+"tool": "add_condition",
+"ok": true,
+"summary": "add_condition \u2014 LVT2 \u2192 cnd-\u2026"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": false,
+"summary": "revise_proposal \u2014 not run: tool or operation budget spent; this call did not run"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": false,
+"summary": "revise_proposal \u2014 not run: tool or operation budget spent; this call did not run"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": false,
+"summary": "revise_proposal \u2014 not run: tool or operation budget spent; this call did not run"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": false,
+"summary": "revise_proposal \u2014 not run: tool or operation budget spent; this call did not run"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": false,
+"summary": "revise_proposal \u2014 not run: tool or operation budget spent; this call did not run"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": false,
+"summary": "revise_proposal \u2014 not run: tool or operation budget spent; this call did not run"
+},
+{
+"kind": "say",
+"text": "Still working on it: continuing the same task."
+},
+{
+"kind": "say",
+"text": "Remaining six reassignments."
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+},
+{
+"kind": "tool",
+"tool": "revise_proposal"
+},
+{
+"kind": "done_tool",
+"tool": "revise_proposal",
+"ok": true,
+"summary": "revise_proposal \u2014 revised shp-\u2026 (still pencil)"
+}
+]

@@ -1,0 +1,80 @@
+[package]
+name = "opentakeoff-desktop"
+version = "1.0.0"
+description = "OpenTakeoff desktop shell: runs Premium's local server (OTP_LOCAL=1) and shows it in a window"
+edition = "2021"
+rust-version = "1.89"
+license = "LicenseRef-Proprietary"
+publish = false
+default-run = "opentakeoff"
+
+[lib]
+name = "otp_desktop"
+path = "src/lib.rs"
+
+# The desktop app (Tauri window, menu, single instance). Needs the platform webview to build.
+[[bin]]
+name = "opentakeoff"
+path = "src/main.rs"
+required-features = ["shell"]
+
+# Headless launcher: the same backend-launch code without a window (smoke tests, troubleshooting).
+[[bin]]
+name = "otp-launcher"
+path = "src/bin/otp_launcher.rs"
+
+[features]
+default = ["shell"]
+shell = [
+  "dep:tauri",
+  "dep:tauri-build",
+  "dep:tauri-plugin-single-instance",
+  "dep:tauri-plugin-opener",
+  "dep:tauri-plugin-dialog",
+]
+# In-app updates from GitHub Releases. Off until the updater signing key exists (see desktop/README.md).
+updater = ["shell", "dep:tauri-plugin-updater"]
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true, features = [] }
+
+[dependencies]
+dirs = "6"
+getrandom = "0.2"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+serde = { version = "1", features = ["derive"] }
+notify-rust = "4"
+semver = "1"
+serde_json = "1"
+# "unstable": child webviews (the Kentucky AI portal is shown inside the window, see src/portal.rs)
+tauri = { version = "2", optional = true, features = ["unstable"] }
+tauri-plugin-dialog = { version = "2", optional = true }
+tauri-plugin-opener = { version = "2", optional = true }
+tauri-plugin-single-instance = { version = "2", optional = true }
+tauri-plugin-updater = { version = "2", optional = true }
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Linux only: the portal pane is a GTK overlay child (Tauri lays child webviews out in a vertical box and ignores their position).
+# The same gtk version Tauri's webview already uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

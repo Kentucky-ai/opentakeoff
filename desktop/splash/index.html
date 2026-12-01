@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenTakeoff</title>
+<link rel="stylesheet" href="splash.css">
+</head>
+<body>
+<main>
+  <img class="mark" src="mark.svg" alt="" width="56" height="56">
+  <h1>OpenTakeoff</h1>
+  <section id="busy">
+    <div class="spinner" aria-hidden="true"></div>
+    <p id="status" role="status">Starting…</p>
+  </section>
+  <section id="failed" hidden>
+    <h2>OpenTakeoff could not start</h2>
+    <p id="message"></p>
+    <p class="log" id="log-line" hidden>Server log: <code id="log"></code></p>
+    <details id="detail-box" hidden>
+      <summary>Last lines of the log</summary>
+      <pre id="detail"></pre>
+    </details>
+    <p class="hint">Quit OpenTakeoff (menu → Quit) and open it again after fixing the problem. The log file has the full details;
+      menu → Show logs folder opens it.</p>
+  </section>
+</main>
+<script src="splash.js"></script>
+</body>
+</html>

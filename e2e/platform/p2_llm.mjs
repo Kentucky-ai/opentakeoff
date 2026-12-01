@@ -1,0 +1,23 @@
+// an LLM (Claude Sonnet 5.5) removed then added in the Marketplace pane: the app's stack, the AI model choice, MCP list_models
+import { open, step, pane, paneClick, stack, kaTool, until, api, SHOTS, APP } from "./lib.mjs";
+const slug = "claude-sonnet-5-5", name = "Claude Sonnet 5.5";
+const { ctx, page } = await open();
+const has = async () => (await stack()).models.some((m) => m.id === slug);
+const mcpHas = async () => JSON.stringify((await kaTool("list_models")).body).includes(slug);
+const settingsHas = async () => { await page.goto(APP + "/settings#account-ai"); await page.getByTestId("account-ai").waitFor({ timeout: 30000 });
+  await page.waitForTimeout(1500); return (await page.getByTestId("account-ai").innerText()).includes(name); };
+step(`start: stack ${await has()} | MCP list_models ${await mcpHas()} | Settings AI ${await settingsHas()}`);
+let fr = await pane(page, `/ka/models/hosted/${slug}/`);
+await page.screenshot({ path: `${SHOTS}/p2-llm-0-pane.png` });
+step("remove clicked: " + await paneClick(page, fr, `Remove ${name} from My models`, "Remove"));
+let r = await until(async () => !(await has()), 30000, 500);
+step(`removed: app stack drops it after ${r.s}s; MCP list_models ${await mcpHas()}; Settings AI lists it: ${await settingsHas()}`);
+await page.screenshot({ path: `${SHOTS}/p2-llm-1-settings-removed.png` });
+fr = await pane(page, `/ka/models/hosted/${slug}/`);
+step("add clicked: " + await paneClick(page, fr, `Add ${name} to My models`));
+r = await until(has, 30000, 500);
+step(`added: app stack has it after ${r.s}s; MCP list_models ${await mcpHas()}; Settings AI lists it: ${await settingsHas()}`);
+await page.screenshot({ path: `${SHOTS}/p2-llm-2-settings-added.png` });
+const set = await api("PUT", "/api/settings/assistant-provider", { provider: "kentucky", model: slug });
+step("Assistant model set: " + JSON.stringify(set.body).slice(0, 200));
+await ctx.close();

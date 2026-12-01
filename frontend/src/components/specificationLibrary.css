@@ -1,0 +1,15 @@
+.spec-library { margin: 0; }
+.spec-library > summary { padding: 18px 22px; cursor: pointer; font: 600 16px/1.3 var(--f-body); color: var(--ink); }
+.spec-library > summary:hover { color: var(--accent, var(--ink)); }
+.spec-library-body { padding: 0 16px 16px; }
+.spec-library-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+.spec-library-controls select { max-width: 100%; padding: 6px; margin-left: 6px; }
+.spec-library-sources { list-style: none; padding: 0; }
+.spec-library-source, .spec-library-reader, .spec-library-clause { border-top: 1px solid var(--border, #ddd); padding: 14px 0; overflow-wrap: anywhere; }
+.spec-library-reader ul { padding-left: 22px; }
+.spec-library-reader li { margin: 8px 0; }
+.spec-library-reader pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.spec-library-clause a { margin-right: 14px; }
+.spec-requirement-reason { display: block; }
+.spec-requirement-reason textarea { display: block; width: 100%; max-width: 650px; box-sizing: border-box; margin-top: 8px; padding: 10px; resize: vertical; }
+@media (max-width: 600px) { .spec-library { margin: 12px; } .spec-library-controls label { width: 100%; } }

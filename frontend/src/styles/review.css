@@ -1,0 +1,161 @@
+/* AI review on the canvas (UI rewrite 2026-10-30, workstream C — audit #2, #3, #23–#26, #60–#62).
+   Suggested work is dashed cobalt with a "?" everywhere it appears; kept work is solid. Flagged suggestions
+   ("Needs review") carry the warning tone. Tokens only. */
+
+.rv-suggest { display: inline-flex; align-items: stretch; }
+.rv-suggest-main, .rv-suggest-more {
+  display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 28px; padding: 0 var(--sp-3);
+  border: 1px dashed var(--cobalt); background: transparent; color: var(--cobalt); cursor: pointer;
+  font: 600 var(--fs-s)/1 var(--f-body); white-space: nowrap; border-radius: var(--r-1);
+}
+.rv-suggest-main { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: none; }
+.rv-suggest-main:hover, .rv-suggest-more:hover { background: var(--tint-08); }
+.rv-suggest-main:focus-visible, .rv-suggest-more:focus-visible { outline: none; box-shadow: var(--ring); }
+/* the "suggested" mark in the interface is the same as on the plan: a small dashed outline (no "?" — owner, 2026-10-30) */
+.rv-q {
+  display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1.5px dashed currentColor;
+  font-size: 0; line-height: 0; color: transparent; flex-shrink: 0; box-shadow: none;
+}
+.rv-q { border-color: var(--cobalt); }
+.rv-flag-count { color: var(--c-warning); font-weight: 700; }
+
+/* ── selection card ───────────────────────────────────────────────────────── */
+.rv-card {
+  position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 9;   /* clear of the toasts */
+  display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3);
+  width: min(680px, calc(100% - 32px)); background: var(--paper-bright); color: var(--ink);
+  border: 1px dashed var(--cobalt); border-radius: var(--r-1); box-shadow: var(--shadow-pop); font: var(--fs-s)/1.4 var(--f-body);
+}
+.rv-card[data-band="review"] { border-color: var(--c-warning); border-style: solid; }
+.rv-card-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; min-width: 0; }
+.rv-card-by { display: inline-flex; align-items: center; gap: 6px; color: var(--cobalt); font-weight: 700; white-space: nowrap; }
+.rv-band {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-1);
+  font: 600 var(--fs-xs)/1.3 var(--f-body); border: 1px solid var(--ink-faint); color: var(--ink-soft); white-space: nowrap;
+}
+.rv-band[data-band="supported"] { color: var(--c-positive); border-color: color-mix(in srgb, var(--c-positive) 55%, transparent); }
+.rv-band[data-band="review"] { color: var(--ink); background: color-mix(in srgb, var(--c-warning) 22%, transparent); border-color: var(--c-warning); }
+.rv-band[data-band="unchecked"] { color: var(--ink-soft); }
+.rv-card-reason { flex: 1 1 220px; min-width: 0; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-card-flags { margin: 0; color: var(--ink); font-size: var(--fs-xs); }
+.rv-card-flags b { color: var(--c-warning); }
+.rv-card-body { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.rv-card-qty { font: var(--fs-xs)/1.3 var(--f-mono); color: var(--ink-soft); flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-card-actions { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
+.rv-kbd { font: 10px/1 var(--f-mono); opacity: .75; margin-left: 2px; }
+.rv-select { font: var(--fs-xs) var(--f-body); padding: 4px 6px; max-width: 170px; border: 1px solid var(--ink-faint);
+  background: var(--paper-bright); color: var(--ink); border-radius: var(--r-1); min-height: 28px; }
+.rv-link { border: 0; background: none; color: var(--cobalt); cursor: pointer; font: 600 var(--fs-xs)/1.3 var(--f-body); padding: 4px 2px; text-decoration: underline dotted; }
+.rv-link:focus-visible { outline: none; box-shadow: var(--ring); }
+
+/* ── legend + "show only suggestions" ────────────────────────────────────── */
+.rv-legend {
+  position: absolute; left: 12px; top: 12px; z-index: 8; display: flex; align-items: center; gap: var(--sp-3); max-width: calc(100% - 400px); flex-wrap: wrap;
+  padding: 6px var(--sp-2) 6px var(--sp-3); background: var(--paper-bright); color: var(--ink);
+  border: 1px solid var(--ink-faint); border-radius: var(--r-1); box-shadow: var(--shadow-1); font: var(--fs-xs)/1.3 var(--f-body);
+}
+.rv-legend-key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rv-legend-key svg { flex-shrink: 0; }
+.rv-legend-toggle { min-height: 26px; }
+.rv-legend-toggle[aria-pressed="true"] { background: var(--cobalt); border-color: var(--cobalt); color: var(--paper-bright); }
+
+/* ── review mode ─────────────────────────────────────────────────────────── */
+.rv-mode {
+  position: absolute; right: 12px; top: 12px; z-index: 10; width: 352px; max-height: calc(100% - 96px);
+  display: flex; flex-direction: column; background: var(--paper-bright); color: var(--ink);
+  border: 1px solid var(--cobalt); border-radius: var(--r-1); box-shadow: var(--shadow-pop); font: var(--fs-s)/1.4 var(--f-body);
+}
+.rv-mode-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--ink-faint); }
+.rv-mode-head h2 { margin: 0; flex: 1; font: 700 var(--fs-m)/1.3 var(--f-body); }
+.rv-mode-sub { padding: 6px var(--sp-3); color: var(--ink-soft); font-size: var(--fs-xs); border-bottom: 1px solid var(--ink-faint); }
+.rv-mode-nav { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--ink-faint); }
+.rv-mode-nav .ot-btn { padding-inline: 8px; }
+.rv-mode-note { display: flex; align-items: center; gap: var(--sp-2); padding: 4px var(--sp-3); background: var(--tint-08); font-size: var(--fs-xs); }
+.rv-mode-note span { flex: 1; min-width: 0; }
+.rv-mode-pos { font: 600 var(--fs-xs)/1 var(--f-mono); color: var(--ink-soft); min-width: 56px; text-align: center; }
+.rv-mode-list { overflow-y: auto; flex: 1 1 auto; min-height: 0; padding: 4px 0; }
+.rv-group { border-bottom: 1px solid var(--rule-soft, var(--ink-faint)); }
+.rv-group-head {
+  display: flex; align-items: center; gap: var(--sp-2); width: 100%; padding: 6px var(--sp-3); border: 0; background: none;
+  color: var(--ink); cursor: pointer; text-align: left; font: 600 var(--fs-s)/1.3 var(--f-body);
+}
+.rv-group-head:focus-visible { outline: none; box-shadow: var(--ring); }
+.rv-swatch { width: 12px; height: 12px; border-radius: 2px; border: 1.5px dashed var(--ink-muted); flex-shrink: 0; }
+.rv-group-tag { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-group-qty { font: var(--fs-xs)/1 var(--f-mono); color: var(--ink-soft); white-space: nowrap; }
+.rv-row {
+  display: flex; align-items: center; gap: var(--sp-2); width: 100%; padding: 4px var(--sp-3) 4px 32px; border: 0; background: none;
+  color: var(--ink); cursor: pointer; text-align: left; font: var(--fs-xs)/1.3 var(--f-body); min-height: 26px;
+}
+.rv-row:hover { background: var(--tint-08); }
+.rv-row[aria-current="true"] { background: var(--tint-14); box-shadow: inset 3px 0 0 var(--cobalt); }
+.rv-row[data-band="review"] .rv-row-what::after { content: " · needs review"; color: var(--c-warning); font-weight: 600; }
+.rv-row:focus-visible { outline: none; box-shadow: var(--ring); }
+.rv-row-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-row-qty { font-family: var(--f-mono); color: var(--ink-soft); white-space: nowrap; }
+.rv-mode-foot { display: flex; gap: var(--sp-1); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--ink-faint); }
+.rv-mode-help { padding: 0 var(--sp-3) var(--sp-2); color: var(--ink-muted); font-size: var(--fs-2xs); }
+
+/* ── announcement ────────────────────────────────────────────────────────── */
+.rv-announce {
+  position: absolute; left: 50%; top: 60px; transform: translateX(-50%); z-index: 11; display: flex; align-items: center; gap: var(--sp-2);   /* below the legend row */
+  max-width: min(720px, calc(100% - 32px)); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); background: var(--paper-bright);
+  color: var(--ink); border: 1px dashed var(--cobalt); border-left: 4px solid var(--cobalt); border-radius: var(--r-1); box-shadow: var(--shadow-pop);
+  font: var(--fs-s)/1.4 var(--f-body);
+}
+.rv-announce-msg { flex: 1; min-width: 0; }
+.rv-announce-msg small { display: block; color: var(--ink-soft); font-size: var(--fs-xs); }
+
+/* ── rail ─────────────────────────────────────────────────────────────────── */
+.rv-rail-suggested { display: block; color: var(--cobalt); font-size: 10.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-rail-hidden {
+  display: flex; align-items: center; gap: var(--sp-2); width: calc(100% - 16px); margin: 6px 8px; padding: 6px var(--sp-2);
+  border: 1px dashed var(--cobalt); background: transparent; color: var(--cobalt); cursor: pointer; text-align: left;
+  font: 600 var(--fs-xs)/1.35 var(--f-body); border-radius: var(--r-1);
+}
+.rv-rail-hidden:focus-visible { outline: none; box-shadow: var(--ring); }
+
+/* ── keep-all summary (dialog body) ──────────────────────────────────────── */
+.rv-summary { display: flex; flex-direction: column; gap: var(--sp-2); font: var(--fs-s)/1.45 var(--f-body); }
+.rv-summary table { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); }
+.rv-summary th, .rv-summary td { padding: 3px 6px; text-align: left; border-bottom: 1px solid var(--ink-faint); vertical-align: top; }
+.rv-summary td.num { font-family: var(--f-mono); text-align: right; white-space: nowrap; }
+.rv-summary-scroll { max-height: 260px; overflow-y: auto; border: 1px solid var(--ink-faint); border-radius: var(--r-1); }
+.rv-summary-flag { padding: var(--sp-2); border: 1px solid var(--c-warning); background: color-mix(in srgb, var(--c-warning) 14%, transparent); border-radius: var(--r-1); }
+.rv-summary-flag label { display: flex; gap: var(--sp-2); align-items: flex-start; cursor: pointer; }
+
+/* sheet chips / gallery cards: pending badge */
+.rv-badge {
+  display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; min-height: 16px; border-radius: 8px; white-space: nowrap; flex-shrink: 0; cursor: pointer;
+  border: 1px dashed var(--cobalt); color: var(--cobalt); background: var(--paper-bright); font: 700 10px/1 var(--f-mono);
+}
+
+.ot-peek-version { font-size: var(--fs-2xs); color: var(--ink-muted); }
+
+/* chat review card (components/assistant/ReviewCards.jsx): grouped rows, buttons always visible (audit #62) */
+.rv-chat-group { display: flex; flex-direction: column; }
+.rv-chat-group-head { display: flex; align-items: center; gap: var(--sp-2); padding: 6px 0 2px; font-size: var(--fs-s); }
+.rv-chat-group-head > span:not(.rv-swatch) { color: var(--ink-muted); font-size: var(--fs-xs); }
+.rv-chat-group-head > .rv-chat-group-qty { margin-left: auto; font-family: var(--f-mono); color: var(--ink); }
+.rv-chat-locate { border: 0; background: none; padding: 0; color: inherit; cursor: pointer; text-align: left; font: inherit; }
+.rv-chat-locate:hover .as-review-what { color: var(--cobalt); text-decoration: underline dotted; }
+.rv-chat-locate:focus-visible { outline: none; box-shadow: var(--ring); }
+.as-review-list li .as-review-acts.rv-always { opacity: 1; }
+
+/* symbol sweep (components/SweepReviewPanel.jsx): tiles are buttons — click locates, the toggle leaves one out */
+.rv-tile { position: relative; padding: 0; border: 0; background: none; cursor: pointer; line-height: 0; }
+.rv-tile:focus-visible { outline: none; box-shadow: var(--ring); }
+.rv-tile[aria-pressed="true"] svg { outline: 2px solid var(--cobalt); outline-offset: 1px; }
+.rv-tile[data-out] svg { opacity: .35; }
+.rv-tile[data-out]::after { content: "×"; position: absolute; right: 2px; top: 2px; font: 700 11px/1 var(--f-mono); color: var(--c-danger); }
+
+/* the assistant's estimate changes: Keep / Dismiss (components/EstimateChangesCard.jsx), in the chat and the review list */
+.as-link-card.ec-card { display: block; padding: 10px 12px; margin-bottom: 12px; }
+.ec-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.ec-head small, .ec-note { color: var(--ink-muted); font-size: 12px; }
+.ec-rows { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
+.ec-row { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
+.ec-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ec-change { font-size: 12px; color: var(--ink-muted); }
+.ec-row-act, .ec-act { display: flex; gap: 6px; flex-shrink: 0; }
+

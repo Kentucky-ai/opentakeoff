@@ -1,0 +1,14 @@
+{
+  "id": "pdf-frame-90",
+  "name": "Synthetic PDF frame 90",
+  "modules": {},
+  "source_files": [
+    {
+      "name": "frame.pdf",
+      "kind": "plan",
+      "bytes": 1249,
+      "sha256": "5810bd47d8dbe756e8d59bde358a19257526449a507701fd73454afed2ac613f"
+    }
+  ],
+  "updated_at": "2026-10-13T01:20:58.628095+00:00"
+}

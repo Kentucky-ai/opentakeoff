@@ -1,0 +1,2722 @@
+{
+  "accepted": {
+    "scope_items": [
+      {
+        "alternate_measures": [],
+        "alternate_only": false,
+        "assembly_ref": null,
+        "building_id": "",
+        "buildup": [
+          {
+            "alternate": "",
+            "basis": "area_sf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "Carpet Tile — install labor",
+            "key": "bld0-000000",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "labor",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "",
+            "src": "recipe",
+            "sundry": false,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "sf",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          },
+          {
+            "alternate": "",
+            "basis": "area_sf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "Modular Carpet Tile — field",
+            "key": "bld0-000001",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "finish",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "24x24 · loop · quarter-turn",
+            "src": "recipe",
+            "sundry": false,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "sf",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          },
+          {
+            "alternate": "",
+            "basis": "area_sf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "Releasable Pressure Adhesive",
+            "key": "bld0-000002",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "adhesive",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "",
+            "src": "recipe",
+            "sundry": false,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "gal",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          },
+          {
+            "alternate": "",
+            "basis": "area_sf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "Substrate prep / skim",
+            "key": "bld0-000003",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "prep",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "",
+            "src": "recipe",
+            "sundry": false,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "sf",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          },
+          {
+            "alternate": "",
+            "basis": "perimeter_lf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "Vinyl Cove Base 4in",
+            "key": "bld0-000004",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "base",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "coved · 4in",
+            "src": "recipe",
+            "sundry": false,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "lf",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          },
+          {
+            "alternate": "",
+            "basis": "perimeter_lf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "Base adhesive",
+            "key": "bld0-000005",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "sundry",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "",
+            "src": "recipe",
+            "sundry": true,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "tube",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          }
+        ],
+        "exclude_reason": "",
+        "excluded": false,
+        "finish_tag": "CPT-1",
+        "flooring_type": "carpet_tile",
+        "id": "SI-2cf6bff8e3",
+        "install": "",
+        "labor_class": "",
+        "measure": {
+          "area_sf": 303.49,
+          "band_lf": null,
+          "count": null,
+          "joint_lf": null,
+          "landing_sf": null,
+          "membrane_plans": [],
+          "nosing_lf": null,
+          "params": {},
+          "perimeter_lf": null,
+          "risers": null,
+          "roll_net_sf": null,
+          "roll_order_lf": null,
+          "roll_order_sf": null,
+          "roll_pattern_tags": null,
+          "roll_plan": null,
+          "roll_plan_note": "",
+          "seam_lf": null,
+          "source": "canvas",
+          "stair_sf": null,
+          "steps": null,
+          "stringer_lf": null,
+          "substrate": "",
+          "tile_net_sf": null,
+          "tile_order_pieces": null,
+          "tile_order_sf": null,
+          "tile_piece_sf": null,
+          "tile_pieces": null,
+          "tile_plan": null,
+          "tile_plan_note": "",
+          "treads": null,
+          "volume_cy": null,
+          "wall_sf": null
+        },
+        "measure_by": [
+          {
+            "area_sf": 303.49,
+            "count": null,
+            "floor": "Unassigned",
+            "perimeter_lf": null,
+            "room": "Unassigned",
+            "volume_cy": null,
+            "wall_sf": null
+          }
+        ],
+        "product_ref": null,
+        "reviewed": false,
+        "room_ids": [],
+        "source_file": "frame.pdf",
+        "source_page": 1,
+        "source_sheet": "",
+        "spec_line_refs": [],
+        "status": "present",
+        "surface": "floor",
+        "trade": "",
+        "wood_spec": null
+      },
+      {
+        "alternate_measures": [],
+        "alternate_only": false,
+        "assembly_ref": null,
+        "building_id": "",
+        "buildup": [
+          {
+            "alternate": "",
+            "basis": "area_sf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "LVT — install labor",
+            "key": "bld1-000000",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "labor",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "",
+            "src": "recipe",
+            "sundry": false,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "sf",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          },
+          {
+            "alternate": "",
+            "basis": "area_sf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "Luxury Vinyl Plank — field",
+            "key": "bld1-000001",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "finish",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "7x48 · plank · dryback",
+            "src": "recipe",
+            "sundry": false,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "sf",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          },
+          {
+            "alternate": "",
+            "basis": "area_sf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "Pressure-Sensitive Adhesive",
+            "key": "bld1-000002",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "adhesive",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "",
+            "src": "recipe",
+            "sundry": false,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "gal",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          },
+          {
+            "alternate": "",
+            "basis": "area_sf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "Acoustic Underlayment",
+            "key": "bld1-000003",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "prep",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "",
+            "src": "recipe",
+            "sundry": false,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "sf",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          },
+          {
+            "alternate": "",
+            "basis": "area_sf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "Substrate prep / skim",
+            "key": "bld1-000004",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "prep",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "",
+            "src": "recipe",
+            "sundry": false,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "sf",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          },
+          {
+            "alternate": "",
+            "basis": "perimeter_lf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "Vinyl Cove Base 4in",
+            "key": "bld1-000005",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "base",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "straight · 4in",
+            "src": "recipe",
+            "sundry": false,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "lf",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          },
+          {
+            "alternate": "",
+            "basis": "perimeter_lf",
+            "basis_from": "",
+            "basis_qty": null,
+            "cost_category": "",
+            "cost_code": "",
+            "cost_item_ref": "",
+            "coverage": null,
+            "coverage_max": null,
+            "coverage_min": null,
+            "deduct_alternates": [],
+            "formula_inputs": [],
+            "grout": null,
+            "hours": null,
+            "item": "Base adhesive",
+            "key": "bld1-000006",
+            "manual_qty": null,
+            "need": "",
+            "needs_product": false,
+            "product_key": "",
+            "productivity_ref": "",
+            "qty_formula": "",
+            "role": "sundry",
+            "roll_profile": null,
+            "seam_factor": null,
+            "source": null,
+            "spec": "",
+            "src": "recipe",
+            "sundry": true,
+            "surface_labor": "",
+            "trowel": "",
+            "unit": "tube",
+            "waste_by": "",
+            "waste_note": "",
+            "waste_pct": 0.0,
+            "waste_src": "",
+            "waste_suggested": null
+          }
+        ],
+        "exclude_reason": "",
+        "excluded": false,
+        "finish_tag": "LVT-1",
+        "flooring_type": "lvt",
+        "id": "SI-04c772fcb3",
+        "install": "",
+        "labor_class": "",
+        "measure": {
+          "area_sf": 301.97,
+          "band_lf": null,
+          "count": null,
+          "joint_lf": null,
+          "landing_sf": null,
+          "membrane_plans": [],
+          "nosing_lf": null,
+          "params": {},
+          "perimeter_lf": null,
+          "risers": null,
+          "roll_net_sf": null,
+          "roll_order_lf": null,
+          "roll_order_sf": null,
+          "roll_pattern_tags": null,
+          "roll_plan": null,
+          "roll_plan_note": "",
+          "seam_lf": null,
+          "source": "canvas",
+          "stair_sf": null,
+          "steps": null,
+          "stringer_lf": null,
+          "substrate": "",
+          "tile_net_sf": null,
+          "tile_order_pieces": null,
+          "tile_order_sf": null,
+          "tile_piece_sf": null,
+          "tile_pieces": null,
+          "tile_plan": null,
+          "tile_plan_note": "",
+          "treads": null,
+          "volume_cy": null,
+          "wall_sf": null
+        },
+        "measure_by": [
+          {
+            "area_sf": 301.97,
+            "count": null,
+            "floor": "Unassigned",
+            "perimeter_lf": null,
+            "room": "Unassigned",
+            "volume_cy": null,
+            "wall_sf": null
+          }
+        ],
+        "product_ref": null,
+        "reviewed": false,
+        "room_ids": [],
+        "source_file": "frame.pdf",
+        "source_page": 1,
+        "source_sheet": "",
+        "spec_line_refs": [],
+        "status": "present",
+        "surface": "floor",
+        "trade": "",
+        "wood_spec": null
+      }
+    ],
+    "shapes": [
+      {
+        "computed": {
+          "area_sf": 303.49,
+          "perimeter_lf": 69.83
+        },
+        "condition_id": "cnd-000000",
+        "id": "room-0",
+        "measure_role": "floor_area",
+        "sheet_id": "frame.pdf",
+        "verts_norm": [
+          [
+            0.1,
+            0.2
+          ],
+          [
+            0.5,
+            0.2
+          ],
+          [
+            0.5,
+            0.8
+          ],
+          [
+            0.1,
+            0.8
+          ]
+        ]
+      },
+      {
+        "computed": {
+          "area_sf": 301.97,
+          "perimeter_lf": 69.65
+        },
+        "condition_id": "cnd-000001",
+        "id": "room-1",
+        "measure_role": "floor_area",
+        "sheet_id": "frame.pdf",
+        "verts_norm": [
+          [
+            0.502,
+            0.2
+          ],
+          [
+            0.9,
+            0.2
+          ],
+          [
+            0.9,
+            0.8
+          ],
+          [
+            0.502,
+            0.8
+          ]
+        ]
+      }
+    ]
+  },
+  "assistant_images": {
+    "assistant-0": {
+      "image": "assistant-0.png",
+      "meta": {
+        "crop": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "grid_ppf": 10,
+        "img_px": [
+          1100,
+          644
+        ],
+        "overlay": true,
+        "page": 1,
+        "page_pt": [
+          465.06,
+          271.91
+        ],
+        "pages": 1,
+        "rotation": 180,
+        "sheet": "frame.pdf",
+        "text_legibility": {
+          "instruction": "This reference-size estimate does not certify legibility. Prefer native text/cells. For raster dimensions use a tight crop, compare every digit and retain uncertainty if unclear; an overview is not verified dimension evidence.",
+          "reference_font_pt": 8,
+          "reference_text_height_px": 18.92,
+          "small_text_risk": false
+        }
+      },
+      "pixels_sha256": "75da3783a5954fdfc15674a9b05b454de61a80c89c722466ddbe1f434096e1aa",
+      "size": [
+        1100,
+        644
+      ],
+      "thumbnail": "assistant-0.thumb.png"
+    },
+    "assistant-1": {
+      "image": "assistant-1.png",
+      "meta": {
+        "crop": [
+          0.1,
+          0.2,
+          0.65,
+          0.75
+        ],
+        "grid_ppf": 10,
+        "img_px": [
+          1100,
+          644
+        ],
+        "overlay": true,
+        "page": 1,
+        "page_pt": [
+          465.06,
+          271.91
+        ],
+        "pages": 1,
+        "rotation": 180,
+        "sheet": "frame.pdf",
+        "text_legibility": {
+          "instruction": "This reference-size estimate does not certify legibility. Prefer native text/cells. For raster dimensions use a tight crop, compare every digit and retain uncertainty if unclear; an overview is not verified dimension evidence.",
+          "reference_font_pt": 8,
+          "reference_text_height_px": 34.4,
+          "small_text_risk": false
+        }
+      },
+      "pixels_sha256": "126afa83641c00fd2ddcd4a7dbe716cdf30d8c6edd67720bf26a2a3281af7290",
+      "size": [
+        1100,
+        644
+      ],
+      "thumbnail": "assistant-1.thumb.png"
+    }
+  },
+  "build_estimate": {
+    "estimate_lines": [
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": 303.49,
+        "basis": "area_sf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "CPT-1",
+        "flooring_type": "carpet_tile",
+        "hours": null,
+        "id": "EL-0001",
+        "item": "Carpet Tile — install labor",
+        "needs_qty": false,
+        "notes": [],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": 303.49,
+        "qty_note": "",
+        "rationale": "Carpet Tile — install labor for CPT-1. Qty from floor area → order 303.49 sf. Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "labor",
+        "scope_item_ref": "SI-2cf6bff8e3",
+        "sundry": false,
+        "unit": "sf",
+        "waste_pct": 0.0
+      },
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": 303.49,
+        "basis": "area_sf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "CPT-1",
+        "flooring_type": "carpet_tile",
+        "hours": null,
+        "id": "EL-0002",
+        "item": "Modular Carpet Tile — field",
+        "needs_qty": false,
+        "notes": [],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": 303.49,
+        "qty_note": "",
+        "rationale": "finish material for CPT-1. Qty from floor area → order 303.49 sf. Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "finish",
+        "scope_item_ref": "SI-2cf6bff8e3",
+        "sundry": false,
+        "unit": "sf",
+        "waste_pct": 0.0
+      },
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": 303.49,
+        "basis": "area_sf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "CPT-1",
+        "flooring_type": "carpet_tile",
+        "hours": null,
+        "id": "EL-0003",
+        "item": "Releasable Pressure Adhesive",
+        "needs_qty": true,
+        "notes": [
+          "sold per gal, measured in SF: state how many SF one gal covers (the row's coverage) before this line is ordered or priced — no gal count is figured from the SF; or look up the manufacturer's published coverage (the assistant's find_manufacturer_coverage)"
+        ],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": null,
+        "qty_note": "",
+        "rationale": "adhesive to set the finish for CPT-1. Qty from floor area → order 303.49 gal. Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "adhesive",
+        "scope_item_ref": "SI-2cf6bff8e3",
+        "sundry": false,
+        "unit": "gal",
+        "waste_pct": 0.0
+      },
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": 303.49,
+        "basis": "area_sf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "CPT-1",
+        "flooring_type": "carpet_tile",
+        "hours": null,
+        "id": "EL-0004",
+        "item": "Substrate prep / skim",
+        "needs_qty": false,
+        "notes": [],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": 303.49,
+        "qty_note": "",
+        "rationale": "substrate prep for CPT-1. Qty from floor area → order 303.49 sf. Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "prep",
+        "scope_item_ref": "SI-2cf6bff8e3",
+        "sundry": false,
+        "unit": "sf",
+        "waste_pct": 0.0
+      },
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": null,
+        "basis": "perimeter_lf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "CPT-1",
+        "flooring_type": "carpet_tile",
+        "hours": null,
+        "id": "EL-0005",
+        "item": "Vinyl Cove Base 4in",
+        "needs_qty": true,
+        "notes": [],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": null,
+        "qty_note": "",
+        "rationale": "wall base for CPT-1. Quantity pending — needs a perimeter measure (carry as an allowance or take it off on the canvas). Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "base",
+        "scope_item_ref": "SI-2cf6bff8e3",
+        "sundry": false,
+        "unit": "lf",
+        "waste_pct": 0.0
+      },
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": null,
+        "basis": "perimeter_lf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "CPT-1",
+        "flooring_type": "carpet_tile",
+        "hours": null,
+        "id": "EL-0006",
+        "item": "Base adhesive",
+        "needs_qty": true,
+        "notes": [],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": null,
+        "qty_note": "",
+        "rationale": "sundry materials for CPT-1. Quantity pending — needs a perimeter measure (carry as an allowance or take it off on the canvas). Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "sundry",
+        "scope_item_ref": "SI-2cf6bff8e3",
+        "sundry": true,
+        "unit": "tube",
+        "waste_pct": 0.0
+      },
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": 301.97,
+        "basis": "area_sf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "LVT-1",
+        "flooring_type": "lvt",
+        "hours": null,
+        "id": "EL-0007",
+        "item": "LVT — install labor",
+        "needs_qty": false,
+        "notes": [],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": 301.97,
+        "qty_note": "",
+        "rationale": "LVT — install labor for LVT-1. Qty from floor area → order 301.97 sf. Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "labor",
+        "scope_item_ref": "SI-04c772fcb3",
+        "sundry": false,
+        "unit": "sf",
+        "waste_pct": 0.0
+      },
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": 301.97,
+        "basis": "area_sf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "LVT-1",
+        "flooring_type": "lvt",
+        "hours": null,
+        "id": "EL-0008",
+        "item": "Luxury Vinyl Plank — field",
+        "needs_qty": false,
+        "notes": [],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": 301.97,
+        "qty_note": "",
+        "rationale": "finish material for LVT-1. Qty from floor area → order 301.97 sf. Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "finish",
+        "scope_item_ref": "SI-04c772fcb3",
+        "sundry": false,
+        "unit": "sf",
+        "waste_pct": 0.0
+      },
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": 301.97,
+        "basis": "area_sf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "LVT-1",
+        "flooring_type": "lvt",
+        "hours": null,
+        "id": "EL-0009",
+        "item": "Pressure-Sensitive Adhesive",
+        "needs_qty": true,
+        "notes": [
+          "sold per gal, measured in SF: state how many SF one gal covers (the row's coverage) before this line is ordered or priced — no gal count is figured from the SF; or look up the manufacturer's published coverage (the assistant's find_manufacturer_coverage)"
+        ],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": null,
+        "qty_note": "",
+        "rationale": "adhesive to set the finish for LVT-1. Qty from floor area → order 301.97 gal. Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "adhesive",
+        "scope_item_ref": "SI-04c772fcb3",
+        "sundry": false,
+        "unit": "gal",
+        "waste_pct": 0.0
+      },
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": 301.97,
+        "basis": "area_sf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "LVT-1",
+        "flooring_type": "lvt",
+        "hours": null,
+        "id": "EL-0010",
+        "item": "Acoustic Underlayment",
+        "needs_qty": false,
+        "notes": [],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": 301.97,
+        "qty_note": "",
+        "rationale": "substrate prep for LVT-1. Qty from floor area → order 301.97 sf. Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "prep",
+        "scope_item_ref": "SI-04c772fcb3",
+        "sundry": false,
+        "unit": "sf",
+        "waste_pct": 0.0
+      },
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": 301.97,
+        "basis": "area_sf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "LVT-1",
+        "flooring_type": "lvt",
+        "hours": null,
+        "id": "EL-0011",
+        "item": "Substrate prep / skim",
+        "needs_qty": false,
+        "notes": [],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": 301.97,
+        "qty_note": "",
+        "rationale": "substrate prep for LVT-1. Qty from floor area → order 301.97 sf. Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "prep",
+        "scope_item_ref": "SI-04c772fcb3",
+        "sundry": false,
+        "unit": "sf",
+        "waste_pct": 0.0
+      },
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": null,
+        "basis": "perimeter_lf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "LVT-1",
+        "flooring_type": "lvt",
+        "hours": null,
+        "id": "EL-0012",
+        "item": "Vinyl Cove Base 4in",
+        "needs_qty": true,
+        "notes": [],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": null,
+        "qty_note": "",
+        "rationale": "wall base for LVT-1. Quantity pending — needs a perimeter measure (carry as an allowance or take it off on the canvas). Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "base",
+        "scope_item_ref": "SI-04c772fcb3",
+        "sundry": false,
+        "unit": "lf",
+        "waste_pct": 0.0
+      },
+      {
+        "alternate": "",
+        "attic_stock": false,
+        "base_qty": null,
+        "basis": "perimeter_lf",
+        "cost_category": "",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage": null,
+        "finish_tag": "LVT-1",
+        "flooring_type": "lvt",
+        "hours": null,
+        "id": "EL-0013",
+        "item": "Base adhesive",
+        "needs_qty": true,
+        "notes": [],
+        "owner_furnished": false,
+        "parent_item": "",
+        "price_tbd": false,
+        "product_key": "",
+        "productivity_ref": "",
+        "qty": null,
+        "qty_note": "",
+        "rationale": "sundry materials for LVT-1. Quantity pending — needs a perimeter measure (carry as an allowance or take it off on the canvas). Cost = this quantity × the rate-card unit cost (joined at pricing; estimator owns the markup).",
+        "recipe": "_manual",
+        "role": "sundry",
+        "scope_item_ref": "SI-04c772fcb3",
+        "sundry": true,
+        "unit": "tube",
+        "waste_pct": 0.0
+      }
+    ]
+  },
+  "cases": {
+    "derived-base": {
+      "condition": "RB-1",
+      "note": "Measured only — nothing was written. 1 base run(s) totalling 0.0 LF net are ready to propose:true.",
+      "ok": true,
+      "pending_review": false,
+      "proposed": 0,
+      "rooms": [
+        {
+          "casework_lf": 0.0,
+          "door_lf": 2.5,
+          "glass_lf": 0.0,
+          "glazing": [
+            {
+              "at": [
+                0.2676,
+                0.2
+              ],
+              "cut": true,
+              "kind": "line",
+              "lf": 16.1
+            },
+            {
+              "at": [
+                0.473,
+                0.2
+              ],
+              "cut": true,
+              "kind": "door",
+              "lf": 2.5
+            },
+            {
+              "at": [
+                0.5,
+                0.4906
+              ],
+              "cut": true,
+              "kind": "open",
+              "lf": 16.3
+            },
+            {
+              "at": [
+                0.127,
+                0.8
+              ],
+              "cut": true,
+              "kind": "line",
+              "lf": 34.9
+            }
+          ],
+          "gross_lf": 0,
+          "hug_runs": [],
+          "line_lf": 51.0,
+          "net_lf": 0.0,
+          "open_lf": 16.3,
+          "openings_lf": 0.0,
+          "outside_lf": 0.0,
+          "sheet_id": "frame.pdf",
+          "skipped_open_lf": 69.83,
+          "sliver_lf": 0.0,
+          "source_shape_id": "room-0",
+          "wall_hug": true
+        }
+      ],
+      "shape_ids": [],
+      "source_condition": "CPT-1",
+      "total_lf": 0.0,
+      "withheld": []
+    },
+    "derived-transitions": {
+      "actor": "agent:mcp",
+      "between": [
+        "CPT-1",
+        "LVT-1"
+      ],
+      "condition": "TR-1",
+      "doorways": 0,
+      "note": "Measured only — nothing was written. 0 butt joint(s) totalling 0 LF are ready to propose:true.",
+      "proposed": 0,
+      "runs": [],
+      "shape_ids": [],
+      "skipped": [],
+      "sticks": 0,
+      "total_lf": 0,
+      "withheld": [
+        {
+          "at": [
+            0.5,
+            0.5
+          ],
+          "between_shape_ids": [
+            "room-0",
+            "room-1"
+          ],
+          "detail": "CPT-1 and LVT-1 run 16.3 LF apart across 1.1\" of wall — adjacent rooms, not a butt joint. If a door opens here the transition is a threshold AT the door, which this cannot see.",
+          "gap_in": 1.1,
+          "length_lf": 16.3,
+          "reason": "wall_separated",
+          "sheet_id": "frame.pdf"
+        }
+      ],
+      "withheld_lf": 16.3
+    },
+    "detected-rooms": {
+      "calibrated": true,
+      "note": "text layer present but no room-number labels matched — locate rooms with find_text/get_sheet_image and trace_room seeds",
+      "rooms": [],
+      "sheet": "frame.pdf",
+      "skipped": {
+        "bubbles": 0,
+        "duplicates": 0,
+        "implausible": 0,
+        "label_count": 0,
+        "traced": 0,
+        "withheld": 0
+      }
+    },
+    "symbol-counts": {
+      "note": "Precise uses the shared manual geometry-only review; placements carry no tag reading.",
+      "seed": {
+        "affine": true,
+        "center_norm": [
+          0.605513,
+          0.402523
+        ],
+        "engine": "v2",
+        "length_px": 2901.5,
+        "rect_norm": [
+          0,
+          0,
+          1,
+          1
+        ],
+        "segments": 16,
+        "sheet_id": "frame.pdf",
+        "thin": false
+      },
+      "sheets": [
+        {
+          "candidates": {
+            "considered": 126,
+            "dropped": 0
+          },
+          "matches": [],
+          "note": "Shared manual Precise geometry review applied; drawn tags are not read — identify equipment from the drawing.",
+          "seg_count": 16,
+          "sheet_id": "frame.pdf",
+          "source": true,
+          "windows": 1,
+          "withheld": []
+        }
+      ],
+      "totals": {
+        "dropped": 0,
+        "matches": 0,
+        "sheets": 1,
+        "sheets_with_matches": 0,
+        "with_seed": 1,
+        "withheld": 0
+      }
+    },
+    "traced-ring": {
+      "calibrated": true,
+      "note": "the flood never closed — an open-plan boundary or an unenclosed seed. Draw this space with the manual playbook; a window-shaped rectangle would be a wrong number with confidence behind it",
+      "seed_norm": [
+        0.5,
+        0.5
+      ],
+      "sheet": "frame.pdf",
+      "source": "vector",
+      "status": "leak",
+      "window": [
+        0.005442816825695473,
+        0,
+        0.9945571831743045,
+        1
+      ]
+    },
+    "wall-model": {
+      "decisions": [],
+      "mentions": [],
+      "profiles": [],
+      "project_id": "pdf-frame-180",
+      "schema": "spline.wall_model.v1",
+      "skipped_sheets": [],
+      "stick_ft": 8.2021,
+      "totals": {
+        "bandLf": 0,
+        "benchSf": 0,
+        "curbSf": 0,
+        "grossSf": 0,
+        "measuredSf": 0,
+        "nicheReturnSf": 0,
+        "openingsSf": 0,
+        "ponySf": 0,
+        "tiledSf": 0,
+        "trimLf": 0
+      },
+      "units": "ft",
+      "walls": [],
+      "warnings": []
+    }
+  },
+  "estimate_summary": {
+    "alternates": [],
+    "by_finish": {
+      "CPT-1": 910.47,
+      "LVT-1": 1207.88
+    },
+    "by_role": {
+      "finish": 605.46,
+      "labor": 605.46,
+      "prep": 907.43
+    },
+    "currency": "USD",
+    "needs_attention": [
+      {
+        "finish_tag": "CPT-1",
+        "item": "Releasable Pressure Adhesive",
+        "qty": null,
+        "unit": "gal",
+        "why": "needs quantity"
+      },
+      {
+        "finish_tag": "CPT-1",
+        "item": "Vinyl Cove Base 4in",
+        "qty": null,
+        "unit": "lf",
+        "why": "needs quantity"
+      },
+      {
+        "finish_tag": "CPT-1",
+        "item": "Base adhesive",
+        "qty": null,
+        "unit": "tube",
+        "why": "needs quantity"
+      },
+      {
+        "finish_tag": "LVT-1",
+        "item": "Pressure-Sensitive Adhesive",
+        "qty": null,
+        "unit": "gal",
+        "why": "needs quantity"
+      },
+      {
+        "finish_tag": "LVT-1",
+        "item": "Vinyl Cove Base 4in",
+        "qty": null,
+        "unit": "lf",
+        "why": "needs quantity"
+      },
+      {
+        "finish_tag": "LVT-1",
+        "item": "Base adhesive",
+        "qty": null,
+        "unit": "tube",
+        "why": "needs quantity"
+      }
+    ],
+    "needs_attention_count": 6,
+    "note": "Placeholder prices — every unit is $1.00, so each extended cost just mirrors its quantity. Enter finish prices and labor rates below, or ask your admin to connect a price list, before trusting the total.",
+    "source": "stub",
+    "stub": true,
+    "totals": {
+      "bid_total": 3201.71,
+      "blended_margin_pct": 32.9,
+      "by_category": {
+        "equipment": 0.0,
+        "labor": 605.46,
+        "material": 1512.89,
+        "other": 0.0,
+        "subcontract": 0.0,
+        "travel": 0.0
+      },
+      "by_cost_code": {
+        "Unassigned": 2118.35
+      },
+      "cost": 2148.61,
+      "crew_days": 0.0,
+      "freight": 30.26,
+      "labor_bid": 864.95,
+      "labor_cost": 605.46,
+      "labor_hours": 0.0,
+      "labor_only": false,
+      "line_count": 13,
+      "lm_margin_pct": 30.0,
+      "margin_excl_tax_pct": 30.0,
+      "material_bid": 2204.49,
+      "material_cost": 1512.89,
+      "tax": 132.27,
+      "travel_cost": 0.0
+    }
+  },
+  "priced_lines": {
+    "alternates": [],
+    "costbook_revision": "17602aaa0e6aee1e535ef9a6268dd9ff2395766fcc25073011aa96e8976cae5a",
+    "currency": "USD",
+    "default_markup_stack": [
+      {
+        "categories": [
+          "material"
+        ],
+        "id": "freight",
+        "kind": "cost",
+        "name": "Materials handling",
+        "rate_pct": 2.0
+      },
+      {
+        "categories": [
+          "labor",
+          "material",
+          "equipment",
+          "subcontract",
+          "other"
+        ],
+        "id": "escalation",
+        "kind": "cost",
+        "name": "Escalation",
+        "rate_pct": 0.0
+      },
+      {
+        "categories": [
+          "labor"
+        ],
+        "id": "labor_margin",
+        "kind": "margin",
+        "name": "Labor margin",
+        "rate_pct": 30.0
+      },
+      {
+        "categories": [
+          "material"
+        ],
+        "id": "material_margin",
+        "kind": "margin",
+        "name": "Material margin",
+        "rate_pct": 30.0
+      },
+      {
+        "categories": [
+          "equipment"
+        ],
+        "id": "equipment_margin",
+        "kind": "margin",
+        "name": "Equipment margin",
+        "rate_pct": 0.0
+      },
+      {
+        "categories": [
+          "subcontract"
+        ],
+        "id": "subcontract_margin",
+        "kind": "margin",
+        "name": "Subcontract margin",
+        "rate_pct": 0.0
+      },
+      {
+        "basis": "sell",
+        "categories": [
+          "material"
+        ],
+        "id": "tax",
+        "kind": "tax",
+        "name": "Sales tax",
+        "rate_pct": 6.0
+      },
+      {
+        "basis": "cost",
+        "categories": [
+          "labor",
+          "material",
+          "equipment",
+          "subcontract",
+          "other"
+        ],
+        "id": "overhead",
+        "kind": "sell",
+        "name": "Overhead",
+        "rate_pct": 0.0
+      },
+      {
+        "basis": "cost",
+        "categories": [
+          "labor",
+          "material",
+          "equipment",
+          "subcontract",
+          "other"
+        ],
+        "id": "contingency",
+        "kind": "sell",
+        "name": "Contingency",
+        "rate_pct": 0.0
+      },
+      {
+        "basis": "total",
+        "categories": [
+          "labor",
+          "material",
+          "equipment",
+          "subcontract",
+          "other",
+          "travel"
+        ],
+        "id": "profit",
+        "kind": "sell",
+        "name": "Profit",
+        "rate_pct": 0.0
+      },
+      {
+        "basis": "total",
+        "categories": [
+          "labor",
+          "material",
+          "equipment",
+          "subcontract",
+          "other",
+          "travel"
+        ],
+        "id": "bond",
+        "kind": "sell",
+        "name": "Bond",
+        "rate_pct": 0.0
+      },
+      {
+        "id": "round",
+        "kind": "round",
+        "name": "Round up",
+        "round_to": 0.0
+      }
+    ],
+    "legacy_markup_stack": [
+      {
+        "categories": [
+          "material"
+        ],
+        "id": "freight",
+        "kind": "cost",
+        "name": "Materials handling",
+        "rate_pct": 2.0
+      },
+      {
+        "categories": [
+          "labor"
+        ],
+        "id": "labor_margin",
+        "kind": "margin",
+        "name": "Labor margin",
+        "rate_pct": 30.0
+      },
+      {
+        "categories": [
+          "material"
+        ],
+        "id": "material_margin",
+        "kind": "margin",
+        "name": "Material margin",
+        "rate_pct": 30.0
+      },
+      {
+        "basis": "sell",
+        "categories": [
+          "material"
+        ],
+        "id": "tax",
+        "kind": "tax",
+        "name": "Sales tax",
+        "rate_pct": 6.0
+      },
+      {
+        "basis": "cost",
+        "categories": [
+          "labor",
+          "material",
+          "equipment",
+          "subcontract",
+          "other"
+        ],
+        "id": "overhead",
+        "kind": "sell",
+        "name": "Overhead",
+        "rate_pct": 0.0
+      },
+      {
+        "basis": "cost",
+        "categories": [
+          "labor",
+          "material",
+          "equipment",
+          "subcontract",
+          "other"
+        ],
+        "id": "contingency",
+        "kind": "sell",
+        "name": "Contingency",
+        "rate_pct": 0.0
+      },
+      {
+        "basis": "total",
+        "categories": [
+          "labor",
+          "material",
+          "equipment",
+          "subcontract",
+          "other",
+          "travel"
+        ],
+        "id": "bond",
+        "kind": "sell",
+        "name": "Bond",
+        "rate_pct": 0.0
+      },
+      {
+        "id": "round",
+        "kind": "round",
+        "name": "Round up",
+        "round_to": 0.0
+      }
+    ],
+    "lines": [
+      {
+        "by_owner": false,
+        "cost_category": "labor",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": 303.49,
+        "finish_tag": "CPT-1",
+        "hours": null,
+        "id": "EL-0001",
+        "item": "Carpet Tile — install labor",
+        "item_reason": "Labor for carpet tile (the condition's type); the product reads carpet",
+        "line_key": "SI-2cf6bff8e3::carpet tile — install labor::labor",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": false,
+        "price_tbd": false,
+        "qty": 303.49,
+        "review_sig": "Carpet Tile — install labor|303.4900|sf|1.0000",
+        "role": "labor",
+        "scope_item_ref": "SI-2cf6bff8e3",
+        "sell": 433.56,
+        "takeoff_qty": 303.49,
+        "taxable": true,
+        "unit": "sf",
+        "unit_price": 1.0,
+        "vendor": ""
+      },
+      {
+        "by_owner": false,
+        "cost_category": "material",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": 303.49,
+        "finish_tag": "CPT-1",
+        "hours": null,
+        "id": "EL-0002",
+        "item": "Modular Carpet Tile — field",
+        "line_key": "SI-2cf6bff8e3::modular carpet tile — field::finish",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": false,
+        "price_tbd": false,
+        "qty": 303.49,
+        "review_sig": "Modular Carpet Tile — field|303.4900|sf|1.0000",
+        "role": "finish",
+        "scope_item_ref": "SI-2cf6bff8e3",
+        "sell": 442.23,
+        "takeoff_qty": 303.49,
+        "taxable": true,
+        "unit": "sf",
+        "unit_price": 1.0,
+        "vendor": ""
+      },
+      {
+        "by_owner": false,
+        "cost_category": "material",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage_needed": true,
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": null,
+        "finish_tag": "CPT-1",
+        "hours": null,
+        "id": "EL-0003",
+        "item": "Releasable Pressure Adhesive",
+        "line_key": "SI-2cf6bff8e3::releasable pressure adhesive::adhesive",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": true,
+        "price_tbd": false,
+        "qty": null,
+        "review_sig": "Releasable Pressure Adhesive||gal|1.0000",
+        "role": "adhesive",
+        "scope_item_ref": "SI-2cf6bff8e3",
+        "takeoff_qty": null,
+        "taxable": true,
+        "unit": "gal",
+        "unit_price": 1.0,
+        "vendor": ""
+      },
+      {
+        "by_owner": false,
+        "cost_category": "material",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": 303.49,
+        "finish_tag": "CPT-1",
+        "hours": null,
+        "id": "EL-0004",
+        "item": "Substrate prep / skim",
+        "line_key": "SI-2cf6bff8e3::substrate prep / skim::prep",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": false,
+        "price_tbd": false,
+        "qty": 303.49,
+        "review_sig": "Substrate prep / skim|303.4900|sf|1.0000",
+        "role": "prep",
+        "scope_item_ref": "SI-2cf6bff8e3",
+        "sell": 442.23,
+        "takeoff_qty": 303.49,
+        "taxable": true,
+        "unit": "sf",
+        "unit_price": 1.0,
+        "vendor": ""
+      },
+      {
+        "by_owner": false,
+        "cost_category": "material",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": null,
+        "finish_tag": "CPT-1",
+        "hours": null,
+        "id": "EL-0005",
+        "item": "Vinyl Cove Base 4in",
+        "line_key": "SI-2cf6bff8e3::vinyl cove base 4in::base",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": true,
+        "price_tbd": false,
+        "qty": null,
+        "review_sig": "Vinyl Cove Base 4in||lf|1.0000",
+        "role": "base",
+        "scope_item_ref": "SI-2cf6bff8e3",
+        "takeoff_qty": null,
+        "taxable": true,
+        "unit": "lf",
+        "unit_price": 1.0,
+        "vendor": ""
+      },
+      {
+        "by_owner": false,
+        "cost_category": "material",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": null,
+        "finish_tag": "CPT-1",
+        "hours": null,
+        "id": "EL-0006",
+        "item": "Base adhesive",
+        "line_key": "SI-2cf6bff8e3::base adhesive::sundry",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": true,
+        "price_tbd": false,
+        "qty": null,
+        "review_sig": "Base adhesive||tube|1.0000",
+        "role": "sundry",
+        "scope_item_ref": "SI-2cf6bff8e3",
+        "takeoff_qty": null,
+        "taxable": true,
+        "unit": "tube",
+        "unit_price": 1.0,
+        "vendor": ""
+      },
+      {
+        "by_owner": false,
+        "cost_category": "labor",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": 301.97,
+        "finish_tag": "LVT-1",
+        "hours": null,
+        "id": "EL-0007",
+        "item": "LVT — install labor",
+        "item_reason": "Labor for LVT (the condition's type); the product reads LVT",
+        "line_key": "SI-04c772fcb3::lvt — install labor::labor",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": false,
+        "price_tbd": false,
+        "qty": 301.97,
+        "review_sig": "LVT — install labor|301.9700|sf|1.0000",
+        "role": "labor",
+        "scope_item_ref": "SI-04c772fcb3",
+        "sell": 431.39,
+        "takeoff_qty": 301.97,
+        "taxable": true,
+        "unit": "sf",
+        "unit_price": 1.0,
+        "vendor": ""
+      },
+      {
+        "by_owner": false,
+        "cost_category": "material",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": 301.97,
+        "finish_tag": "LVT-1",
+        "hours": null,
+        "id": "EL-0008",
+        "item": "Luxury Vinyl Plank — field",
+        "line_key": "SI-04c772fcb3::luxury vinyl plank — field::finish",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": false,
+        "price_tbd": false,
+        "qty": 301.97,
+        "review_sig": "Luxury Vinyl Plank — field|301.9700|sf|1.0000",
+        "role": "finish",
+        "scope_item_ref": "SI-04c772fcb3",
+        "sell": 440.01,
+        "takeoff_qty": 301.97,
+        "taxable": true,
+        "unit": "sf",
+        "unit_price": 1.0,
+        "vendor": ""
+      },
+      {
+        "by_owner": false,
+        "cost_category": "material",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "coverage_needed": true,
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": null,
+        "finish_tag": "LVT-1",
+        "hours": null,
+        "id": "EL-0009",
+        "item": "Pressure-Sensitive Adhesive",
+        "line_key": "SI-04c772fcb3::pressure-sensitive adhesive::adhesive",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": true,
+        "price_tbd": false,
+        "qty": null,
+        "review_sig": "Pressure-Sensitive Adhesive||gal|1.0000",
+        "role": "adhesive",
+        "scope_item_ref": "SI-04c772fcb3",
+        "takeoff_qty": null,
+        "taxable": true,
+        "unit": "gal",
+        "unit_price": 1.0,
+        "vendor": ""
+      },
+      {
+        "by_owner": false,
+        "cost_category": "material",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": 301.97,
+        "finish_tag": "LVT-1",
+        "hours": null,
+        "id": "EL-0010",
+        "item": "Acoustic Underlayment",
+        "line_key": "SI-04c772fcb3::acoustic underlayment::prep",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": false,
+        "price_tbd": false,
+        "qty": 301.97,
+        "review_sig": "Acoustic Underlayment|301.9700|sf|1.0000",
+        "role": "prep",
+        "scope_item_ref": "SI-04c772fcb3",
+        "sell": 440.01,
+        "takeoff_qty": 301.97,
+        "taxable": true,
+        "unit": "sf",
+        "unit_price": 1.0,
+        "vendor": ""
+      },
+      {
+        "by_owner": false,
+        "cost_category": "material",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": 301.97,
+        "finish_tag": "LVT-1",
+        "hours": null,
+        "id": "EL-0011",
+        "item": "Substrate prep / skim",
+        "line_key": "SI-04c772fcb3::substrate prep / skim::prep",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": false,
+        "price_tbd": false,
+        "qty": 301.97,
+        "review_sig": "Substrate prep / skim|301.9700|sf|1.0000",
+        "role": "prep",
+        "scope_item_ref": "SI-04c772fcb3",
+        "sell": 440.01,
+        "takeoff_qty": 301.97,
+        "taxable": true,
+        "unit": "sf",
+        "unit_price": 1.0,
+        "vendor": ""
+      },
+      {
+        "by_owner": false,
+        "cost_category": "material",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": null,
+        "finish_tag": "LVT-1",
+        "hours": null,
+        "id": "EL-0012",
+        "item": "Vinyl Cove Base 4in",
+        "line_key": "SI-04c772fcb3::vinyl cove base 4in::base",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": true,
+        "price_tbd": false,
+        "qty": null,
+        "review_sig": "Vinyl Cove Base 4in||lf|1.0000",
+        "role": "base",
+        "scope_item_ref": "SI-04c772fcb3",
+        "takeoff_qty": null,
+        "taxable": true,
+        "unit": "lf",
+        "unit_price": 1.0,
+        "vendor": ""
+      },
+      {
+        "by_owner": false,
+        "cost_category": "material",
+        "cost_code": "",
+        "cost_item_ref": "",
+        "crew_days": 0.0,
+        "crew_id": "",
+        "extended": null,
+        "finish_tag": "LVT-1",
+        "hours": null,
+        "id": "EL-0013",
+        "item": "Base adhesive",
+        "line_key": "SI-04c772fcb3::base adhesive::sundry",
+        "match_reason": "Placeholder $1.00 a unit: no price source has this item",
+        "matched_by": "stub",
+        "needs_qty": true,
+        "price_tbd": false,
+        "qty": null,
+        "review_sig": "Base adhesive||tube|1.0000",
+        "role": "sundry",
+        "scope_item_ref": "SI-04c772fcb3",
+        "takeoff_qty": null,
+        "taxable": true,
+        "unit": "tube",
+        "unit_price": 1.0,
+        "vendor": ""
+      }
+    ],
+    "note": "Placeholder prices — every unit is $1.00, so each extended cost just mirrors its quantity. Enter finish prices and labor rates below, or ask your admin to connect a price list, before trusting the total.",
+    "placeholder_lines": [
+      {
+        "finish_tag": "CPT-1",
+        "id": "EL-0001",
+        "in_total": true,
+        "item": "Carpet Tile — install labor"
+      },
+      {
+        "finish_tag": "CPT-1",
+        "id": "EL-0002",
+        "in_total": true,
+        "item": "Modular Carpet Tile — field"
+      },
+      {
+        "finish_tag": "CPT-1",
+        "id": "EL-0003",
+        "in_total": false,
+        "item": "Releasable Pressure Adhesive"
+      },
+      {
+        "finish_tag": "CPT-1",
+        "id": "EL-0004",
+        "in_total": true,
+        "item": "Substrate prep / skim"
+      },
+      {
+        "finish_tag": "CPT-1",
+        "id": "EL-0005",
+        "in_total": false,
+        "item": "Vinyl Cove Base 4in"
+      },
+      {
+        "finish_tag": "CPT-1",
+        "id": "EL-0006",
+        "in_total": false,
+        "item": "Base adhesive"
+      },
+      {
+        "finish_tag": "LVT-1",
+        "id": "EL-0007",
+        "in_total": true,
+        "item": "LVT — install labor"
+      },
+      {
+        "finish_tag": "LVT-1",
+        "id": "EL-0008",
+        "in_total": true,
+        "item": "Luxury Vinyl Plank — field"
+      },
+      {
+        "finish_tag": "LVT-1",
+        "id": "EL-0009",
+        "in_total": false,
+        "item": "Pressure-Sensitive Adhesive"
+      },
+      {
+        "finish_tag": "LVT-1",
+        "id": "EL-0010",
+        "in_total": true,
+        "item": "Acoustic Underlayment"
+      },
+      {
+        "finish_tag": "LVT-1",
+        "id": "EL-0011",
+        "in_total": true,
+        "item": "Substrate prep / skim"
+      },
+      {
+        "finish_tag": "LVT-1",
+        "id": "EL-0012",
+        "in_total": false,
+        "item": "Vinyl Cove Base 4in"
+      },
+      {
+        "finish_tag": "LVT-1",
+        "id": "EL-0013",
+        "in_total": false,
+        "item": "Base adhesive"
+      }
+    ],
+    "pricing_method": "separate",
+    "rev": 2,
+    "source": "stub",
+    "stub": true,
+    "stub_lines": 13,
+    "totals": {
+      "bid_total": 3201.71,
+      "blended_margin_pct": 32.9,
+      "bond": 0.0,
+      "bond_pct": 0.0,
+      "by_category": {
+        "equipment": 0.0,
+        "labor": 605.46,
+        "material": 1512.89,
+        "other": 0.0,
+        "subcontract": 0.0,
+        "travel": 0.0
+      },
+      "by_cost_code": {
+        "Unassigned": 2118.35
+      },
+      "by_finish": {
+        "CPT-1": 910.47,
+        "LVT-1": 1207.88
+      },
+      "by_role": {
+        "finish": 605.46,
+        "labor": 605.46,
+        "prep": 907.43
+      },
+      "contingency": 0.0,
+      "contingency_pct": 0.0,
+      "cost": 2148.61,
+      "crew_days": 0.0,
+      "equipment_margin_pct": 0.0,
+      "escalation_pct": 0.0,
+      "freight": 30.26,
+      "freight_rate_pct": 2.0,
+      "hard_material_bid": 2204.49,
+      "hard_material_cost": 1543.15,
+      "labor_bid": 864.95,
+      "labor_cost": 605.46,
+      "labor_hours": 0.0,
+      "labor_margin_pct": 30.0,
+      "labor_only": false,
+      "line_count": 13,
+      "lm_margin_pct": 30.0,
+      "margin_excl_tax_pct": 30.0,
+      "material_bid": 2204.49,
+      "material_cost": 1512.89,
+      "material_margin_pct": 30.0,
+      "overhead": 0.0,
+      "overhead_pct": 0.0,
+      "pricing_engine": "legacy",
+      "profit_pct": 0.0,
+      "round_to": 0.0,
+      "rounding": "per_line",
+      "rounding_adj": 0.0,
+      "subcontract_margin_pct": 0.0,
+      "tax": 132.27,
+      "tax_rate_pct": 6.0,
+      "tbd": 0,
+      "travel_cost": 0.0,
+      "travel_lodging_applies": false,
+      "travel_lodging_cost": 0.0,
+      "travel_mileage_cost": 0.0,
+      "travel_room_night": 0.0,
+      "travel_rooms": 0,
+      "travel_rt_miles": 0.0,
+      "unpriced": 0
+    }
+  },
+  "text_tools": {
+    "frame.pdf": {
+      "find_text": {
+        "101": {
+          "count": 1,
+          "hits": [
+            {
+              "bbox_norm": [
+                0.693099,
+                0.811984,
+                0.768418,
+                0.918101
+              ],
+              "center_norm": [
+                0.730758,
+                0.865043
+              ],
+              "text": "ROOM 101 FINISH LVT-1 / BASE DOOR SCALE A2.01"
+            }
+          ],
+          "page": 1,
+          "q": "101",
+          "sheet": "frame.pdf"
+        },
+        "A2.01": {
+          "count": 1,
+          "hits": [
+            {
+              "bbox_norm": [
+                0.417441,
+                0.622751,
+                0.515767,
+                0.711183
+              ],
+              "center_norm": [
+                0.466604,
+                0.666967
+              ],
+              "text": "BASE DOOR SCALE A2.01 / ROOM 101 FINISH LVT-1"
+            }
+          ],
+          "page": 1,
+          "q": "A2.01",
+          "sheet": "frame.pdf"
+        },
+        "BASE": {
+          "count": 1,
+          "hits": [
+            {
+              "bbox_norm": [
+                0.783424,
+                0.622751,
+                0.883819,
+                0.711183
+              ],
+              "center_norm": [
+                0.833622,
+                0.666967
+              ],
+              "text": "BASE DOOR SCALE A2.01 / ROOM 101 FINISH LVT-1"
+            }
+          ],
+          "page": 1,
+          "q": "BASE",
+          "sheet": "frame.pdf"
+        },
+        "DOOR": {
+          "count": 1,
+          "hits": [
+            {
+              "bbox_norm": [
+                0.660075,
+                0.622751,
+                0.772963,
+                0.711183
+              ],
+              "center_norm": [
+                0.716519,
+                0.666967
+              ],
+              "text": "BASE DOOR SCALE A2.01 / ROOM 101 FINISH LVT-1"
+            }
+          ],
+          "page": 1,
+          "q": "DOOR",
+          "sheet": "frame.pdf"
+        },
+        "FINISH": {
+          "count": 1,
+          "hits": [
+            {
+              "bbox_norm": [
+                0.532527,
+                0.811984,
+                0.680546,
+                0.918101
+              ],
+              "center_norm": [
+                0.606536,
+                0.865043
+              ],
+              "text": "ROOM 101 FINISH LVT-1 / BASE DOOR SCALE A2.01"
+            }
+          ],
+          "page": 1,
+          "q": "FINISH",
+          "sheet": "frame.pdf"
+        },
+        "LVT": {
+          "count": 1,
+          "hits": [
+            {
+              "bbox_norm": [
+                0.437159,
+                0.811984,
+                0.519974,
+                0.918101
+              ],
+              "center_norm": [
+                0.478566,
+                0.865043
+              ],
+              "text": "ROOM 101 FINISH LVT-1 / BASE DOOR SCALE A2.01"
+            }
+          ],
+          "page": 1,
+          "q": "LVT",
+          "sheet": "frame.pdf"
+        },
+        "ROOM": {
+          "count": 1,
+          "hits": [
+            {
+              "bbox_norm": [
+                0.780971,
+                0.811984,
+                0.921449,
+                0.918101
+              ],
+              "center_norm": [
+                0.85121,
+                0.865043
+              ],
+              "text": "ROOM 101 FINISH LVT-1 / BASE DOOR SCALE A2.01"
+            }
+          ],
+          "page": 1,
+          "q": "ROOM",
+          "sheet": "frame.pdf"
+        },
+        "SCALE": {
+          "count": 1,
+          "hits": [
+            {
+              "bbox_norm": [
+                0.526228,
+                0.622751,
+                0.649614,
+                0.711183
+              ],
+              "center_norm": [
+                0.587921,
+                0.666967
+              ],
+              "text": "BASE DOOR SCALE A2.01 / ROOM 101 FINISH LVT-1"
+            }
+          ],
+          "page": 1,
+          "q": "SCALE",
+          "sheet": "frame.pdf"
+        }
+      },
+      "read_sheet_text": {
+        "crop": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "line_count": 2,
+        "lines": [
+          {
+            "bbox": [
+              0.397016,
+              0.811984,
+              0.921449,
+              0.918101
+            ],
+            "text": "LVT-1 FINISH 101 ROOM"
+          },
+          {
+            "bbox": [
+              0.417441,
+              0.622751,
+              0.883819,
+              0.711183
+            ],
+            "text": "A2.01 SCALE DOOR BASE"
+          }
+        ],
+        "page": 1,
+        "page_pt": [
+          465.06,
+          271.91
+        ],
+        "pages": 1,
+        "rotation": 180,
+        "sheet": "frame.pdf",
+        "truncated": false
+      }
+    },
+    "search_drawings": {
+      "101": {
+        "count": 1,
+        "files_total": 1,
+        "hits": [
+          {
+            "bbox_norm": [
+              0.693099,
+              0.811984,
+              0.768418,
+              0.918101
+            ],
+            "sheet_id": "frame.pdf",
+            "text": "ROOM 101 FINISH LVT-1"
+          }
+        ],
+        "no_text_pages": [],
+        "pages_indexed": 0,
+        "pages_searched": 1,
+        "pages_total": 1,
+        "partial": false,
+        "q": "101",
+        "sheets": [
+          {
+            "count": 1,
+            "file": "frame.pdf",
+            "page": 1,
+            "sheet_id": "frame.pdf",
+            "sheet_no": "",
+            "shown": 1,
+            "title": ""
+          }
+        ],
+        "truncated": false
+      },
+      "A2.01": {
+        "count": 1,
+        "files_total": 1,
+        "hits": [
+          {
+            "bbox_norm": [
+              0.417441,
+              0.622751,
+              0.515767,
+              0.711183
+            ],
+            "sheet_id": "frame.pdf",
+            "text": "BASE DOOR SCALE A2.01"
+          }
+        ],
+        "no_text_pages": [],
+        "pages_indexed": 0,
+        "pages_searched": 1,
+        "pages_total": 1,
+        "partial": false,
+        "q": "A2.01",
+        "sheets": [
+          {
+            "count": 1,
+            "file": "frame.pdf",
+            "page": 1,
+            "sheet_id": "frame.pdf",
+            "sheet_no": "",
+            "shown": 1,
+            "title": ""
+          }
+        ],
+        "truncated": false
+      },
+      "BASE": {
+        "count": 1,
+        "files_total": 1,
+        "hits": [
+          {
+            "bbox_norm": [
+              0.783424,
+              0.622751,
+              0.883819,
+              0.711183
+            ],
+            "sheet_id": "frame.pdf",
+            "text": "BASE DOOR SCALE A2.01"
+          }
+        ],
+        "no_text_pages": [],
+        "pages_indexed": 0,
+        "pages_searched": 1,
+        "pages_total": 1,
+        "partial": false,
+        "q": "BASE",
+        "sheets": [
+          {
+            "count": 1,
+            "file": "frame.pdf",
+            "page": 1,
+            "sheet_id": "frame.pdf",
+            "sheet_no": "",
+            "shown": 1,
+            "title": ""
+          }
+        ],
+        "truncated": false
+      },
+      "DOOR": {
+        "count": 1,
+        "files_total": 1,
+        "hits": [
+          {
+            "bbox_norm": [
+              0.660075,
+              0.622751,
+              0.772963,
+              0.711183
+            ],
+            "sheet_id": "frame.pdf",
+            "text": "BASE DOOR SCALE A2.01"
+          }
+        ],
+        "no_text_pages": [],
+        "pages_indexed": 0,
+        "pages_searched": 1,
+        "pages_total": 1,
+        "partial": false,
+        "q": "DOOR",
+        "sheets": [
+          {
+            "count": 1,
+            "file": "frame.pdf",
+            "page": 1,
+            "sheet_id": "frame.pdf",
+            "sheet_no": "",
+            "shown": 1,
+            "title": ""
+          }
+        ],
+        "truncated": false
+      },
+      "FINISH": {
+        "count": 1,
+        "files_total": 1,
+        "hits": [
+          {
+            "bbox_norm": [
+              0.532527,
+              0.811984,
+              0.680546,
+              0.918101
+            ],
+            "sheet_id": "frame.pdf",
+            "text": "ROOM 101 FINISH LVT-1"
+          }
+        ],
+        "no_text_pages": [],
+        "pages_indexed": 0,
+        "pages_searched": 1,
+        "pages_total": 1,
+        "partial": false,
+        "q": "FINISH",
+        "sheets": [
+          {
+            "count": 1,
+            "file": "frame.pdf",
+            "page": 1,
+            "sheet_id": "frame.pdf",
+            "sheet_no": "",
+            "shown": 1,
+            "title": ""
+          }
+        ],
+        "truncated": false
+      },
+      "LVT": {
+        "count": 1,
+        "files_total": 1,
+        "hits": [
+          {
+            "bbox_norm": [
+              0.437159,
+              0.811984,
+              0.519974,
+              0.918101
+            ],
+            "sheet_id": "frame.pdf",
+            "text": "ROOM 101 FINISH LVT-1"
+          }
+        ],
+        "no_text_pages": [],
+        "pages_indexed": 0,
+        "pages_searched": 1,
+        "pages_total": 1,
+        "partial": false,
+        "q": "LVT",
+        "sheets": [
+          {
+            "count": 1,
+            "file": "frame.pdf",
+            "page": 1,
+            "sheet_id": "frame.pdf",
+            "sheet_no": "",
+            "shown": 1,
+            "title": ""
+          }
+        ],
+        "truncated": false
+      },
+      "ROOM": {
+        "count": 1,
+        "files_total": 1,
+        "hits": [
+          {
+            "bbox_norm": [
+              0.780971,
+              0.811984,
+              0.921449,
+              0.918101
+            ],
+            "sheet_id": "frame.pdf",
+            "text": "ROOM 101 FINISH LVT-1"
+          }
+        ],
+        "no_text_pages": [],
+        "pages_indexed": 0,
+        "pages_searched": 1,
+        "pages_total": 1,
+        "partial": false,
+        "q": "ROOM",
+        "sheets": [
+          {
+            "count": 1,
+            "file": "frame.pdf",
+            "page": 1,
+            "sheet_id": "frame.pdf",
+            "sheet_no": "",
+            "shown": 1,
+            "title": ""
+          }
+        ],
+        "truncated": false
+      },
+      "SCALE": {
+        "count": 1,
+        "files_total": 1,
+        "hits": [
+          {
+            "bbox_norm": [
+              0.526228,
+              0.622751,
+              0.649614,
+              0.711183
+            ],
+            "sheet_id": "frame.pdf",
+            "text": "BASE DOOR SCALE A2.01"
+          }
+        ],
+        "no_text_pages": [],
+        "pages_indexed": 0,
+        "pages_searched": 1,
+        "pages_total": 1,
+        "partial": false,
+        "q": "SCALE",
+        "sheets": [
+          {
+            "count": 1,
+            "file": "frame.pdf",
+            "page": 1,
+            "sheet_id": "frame.pdf",
+            "sheet_no": "",
+            "shown": 1,
+            "title": ""
+          }
+        ],
+        "truncated": false
+      }
+    }
+  }
+}

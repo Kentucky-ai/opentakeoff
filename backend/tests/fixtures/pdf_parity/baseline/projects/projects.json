@@ -1,0 +1,27 @@
+{
+  "demo-tour": {
+    "cases": 6,
+    "estimate_lines": 30,
+    "exports": 6
+  },
+  "pdf-frame-0": {
+    "cases": 6,
+    "estimate_lines": 13,
+    "exports": 6
+  },
+  "pdf-frame-180": {
+    "cases": 6,
+    "estimate_lines": 13,
+    "exports": 6
+  },
+  "pdf-frame-270": {
+    "cases": 6,
+    "estimate_lines": 13,
+    "exports": 6
+  },
+  "pdf-frame-90": {
+    "cases": 6,
+    "estimate_lines": 13,
+    "exports": 6
+  }
+}

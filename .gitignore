@@ -1,59 +1,83 @@
-# Dependencies
-node_modules/
-**/node_modules/
-
-# Build output
-web/dist/
-**/dist/
-
-# Python (optional AI sandbox)
+# Python
+backend/.venv/
 __pycache__/
 *.pyc
-.venv/
-venv/
-server/.venv/
+backend/.env
 
-# Local env / secrets — never commit
+# Vendor pricing — runtime overlay only; dollars NEVER committed (any repo)
+backend/pricing.local.json
+backend/pricing.local.csv
+backend/pricing.cache.json
+
+# Materials catalogs — vendor price books built by scripts/import_*.py; prices
+# NEVER committed (same rule as pricing). Rebuilt locally + shipped via rsync.
+backend/data/*_catalog.json
+
+# Node
+frontend/node_modules
+mcp/node_modules
+e2e/node_modules
+backend/static/
+
+# Workspace is its own git repo (the audit trail) — not tracked by the code repo
+workspace/
+
+# Brand toolkit working copy
+brand/uploads/
+.DS_Store
+backend/.venv/
+.pytest_cache/
+
+# Local dev venv (this session)
+.venv-dev/
+
+# Written by scripts/deploy-studio.sh so /api/health can report the served
+# commit; never a repo artifact.
+backend/DEPLOYED_COMMIT
+
+# Deployment secrets: only *.example files are tracked
+deploy/*.env
+deploy/docker-compose.yml
+deploy/Caddyfile
 .env
 .env.*
 !.env.example
-
-# Netlify CLI local state (never commit; the root netlify.toml IS committed)
-.netlify/
-**/.netlify/
-
-# Editor / OS
-.DS_Store
-.vscode/*
-!.vscode/mcp.json
-.idea/
-*.log
-
-# Agent/browser session artifacts (Playwright MCP traces, verification screenshots)
-.playwright-mcp/
-.playwright-smoke/
-/*.png
 .claude/
 
-# node_modules symlinks too — the dir patterns above match only real directories,
-# which is how a worktree convenience symlink once got committed
-**/node_modules
+# Control plane local venv / test artifacts
+controlplane/.venv/
+controlplane/.coverage
+controlplane/htmlcov/
 
-# MCP compiled dist (published to npm, never committed)
+# Runtime billing state
+billing.sqlite3*
+
+# scratch copies from refactor parity checks — never commit
+pd-orig-*
+# Real plan corpus: local measurement only; never redistribute these bytes.
+evals/pdfs
+mcp/test/reading-source/fixtures/*.png
+evals/local-results/
+# Local builds of the pinned CAD sidecar; only its sources are versioned.
+backend/reading/dwg2dxf/bin/
+backend/reading/dwg2dxf/obj/
+backend/reading/dwg2dxf/publish/
+
+# Local interpreter links are development artifacts too.
+backend/.venv
+scripts/premium_stages/grid_spike/dist/
+
+controlplane/.venv
+
+# opentakeoff-mcp: the staged npm package and the Claude Desktop bundle (mcp/scripts/build-package.mjs, build-mcpb.mjs)
 mcp/dist/
-
-# MCPB bundle build output (release artifact, never committed)
 mcp/dist-mcpb/
+# evals/mcp-workflow-bench/run.mjs default output
+evals/mcp-workflow-bench/out/
+# private leak-scan names (scripts/leak_scan.sh)
+scripts/leak_patterns.local
+# electrical_cache.py writes its ink cache next to the source it reads; under the test fixtures that is a test-run byproduct
+backend/tests/fixtures/index/electrical/
 
-# Smithery-only MCPB build output (see scripts/build-smithery-mcpb.mjs), never committed
-mcp/dist-smithery/
-
-# Voice model artifacts (~45 MB) — staged by web/scripts/fetch-voice-model.mjs
-# into public/ for same-origin serving; never committed (RFC #59)
-web/public/models/
-
-# Coverage output (npm run test:coverage)
-**/coverage/
-
-# Standalone public OCR fixture benchmark build
-web/dist-ocr-codes/
+# the door detector weights (fetched, never committed): backend/door_detect.py, desktop/scripts/assemble-resources.*
+/models/

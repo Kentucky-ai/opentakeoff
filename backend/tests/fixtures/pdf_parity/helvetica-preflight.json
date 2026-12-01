@@ -1,0 +1,360 @@
+{
+  "legacy_version": "1.28.2",
+  "reportlab_version": "4.4.9",
+  "compared": 44,
+  "matched": 36,
+  "rows": [
+    {
+      "label": "LVT-1",
+      "size": 7.5,
+      "width": 20.422499924898148,
+      "reportlab_width": 20.4225,
+      "delta": 7.5101851848558e-08,
+      "passed": true
+    },
+    {
+      "label": "LVT-1",
+      "size": 8.5,
+      "width": 23.145499914884567,
+      "reportlab_width": 23.1455,
+      "delta": 8.511543114764208e-08,
+      "passed": true
+    },
+    {
+      "label": "LVT-1",
+      "size": 11,
+      "width": 29.952999889850616,
+      "reportlab_width": 29.953,
+      "delta": 1.1014938294806598e-07,
+      "passed": true
+    },
+    {
+      "label": "LVT-1",
+      "size": 13,
+      "width": 35.398999869823456,
+      "reportlab_width": 35.399,
+      "delta": 1.3017654509894783e-07,
+      "passed": true
+    },
+    {
+      "label": "CPT-1 \u00b7 1,250 SF",
+      "size": 7.5,
+      "width": 56.272499710321426,
+      "reportlab_width": 58.3575,
+      "delta": 2.0850002896785753,
+      "passed": false
+    },
+    {
+      "label": "CPT-1 \u00b7 1,250 SF",
+      "size": 8.5,
+      "width": 63.77549967169762,
+      "reportlab_width": 66.13850000000001,
+      "delta": 2.363000328302391,
+      "passed": false
+    },
+    {
+      "label": "CPT-1 \u00b7 1,250 SF",
+      "size": 11,
+      "width": 82.53299957513809,
+      "reportlab_width": 85.59100000000001,
+      "delta": 3.058000424861916,
+      "passed": false
+    },
+    {
+      "label": "CPT-1 \u00b7 1,250 SF",
+      "size": 13,
+      "width": 97.53899949789047,
+      "reportlab_width": 101.153,
+      "delta": 3.6140005021095334,
+      "passed": false
+    },
+    {
+      "label": "Rubber base \u2014 4 inch",
+      "size": 7.5,
+      "width": 62.947499603033066,
+      "reportlab_width": 74.61749999999999,
+      "delta": 11.670000396966927,
+      "passed": false
+    },
+    {
+      "label": "Rubber base \u2014 4 inch",
+      "size": 8.5,
+      "width": 71.34049955010414,
+      "reportlab_width": 84.5665,
+      "delta": 13.226000449895864,
+      "passed": false
+    },
+    {
+      "label": "Rubber base \u2014 4 inch",
+      "size": 11,
+      "width": 92.32299941778183,
+      "reportlab_width": 109.439,
+      "delta": 17.116000582218163,
+      "passed": false
+    },
+    {
+      "label": "Rubber base \u2014 4 inch",
+      "size": 13,
+      "width": 109.10899931192398,
+      "reportlab_width": 129.337,
+      "delta": 20.22800068807601,
+      "passed": false
+    },
+    {
+      "label": "90 SF",
+      "size": 7.5,
+      "width": 20.009999871253967,
+      "reportlab_width": 20.01,
+      "delta": 1.2874603427803777e-07,
+      "passed": true
+    },
+    {
+      "label": "90 SF",
+      "size": 8.5,
+      "width": 22.67799985408783,
+      "reportlab_width": 22.678,
+      "delta": 1.4591217123438582e-07,
+      "passed": true
+    },
+    {
+      "label": "90 SF",
+      "size": 11,
+      "width": 29.347999811172485,
+      "reportlab_width": 29.348000000000003,
+      "delta": 1.8882751717796964e-07,
+      "passed": true
+    },
+    {
+      "label": "90 SF",
+      "size": 13,
+      "width": 34.68399977684021,
+      "reportlab_width": 34.684000000000005,
+      "delta": 2.2315979464337943e-07,
+      "passed": true
+    },
+    {
+      "label": "Transition at doorway",
+      "size": 7.5,
+      "width": 71.69249966740608,
+      "reportlab_width": 71.69250000000001,
+      "delta": 3.325939275100609e-07,
+      "passed": true
+    },
+    {
+      "label": "Transition at doorway",
+      "size": 8.5,
+      "width": 81.25149962306023,
+      "reportlab_width": 81.25150000000001,
+      "delta": 3.769397807218411e-07,
+      "passed": true
+    },
+    {
+      "label": "Transition at doorway",
+      "size": 11,
+      "width": 105.14899951219559,
+      "reportlab_width": 105.14900000000002,
+      "delta": 4.878044279621463e-07,
+      "passed": true
+    },
+    {
+      "label": "Transition at doorway",
+      "size": 13,
+      "width": 124.26699942350388,
+      "reportlab_width": 124.26700000000001,
+      "delta": 5.764961343857067e-07,
+      "passed": true
+    },
+    {
+      "label": "verify slab depression",
+      "size": 7.5,
+      "width": 72.52499967813492,
+      "reportlab_width": 72.525,
+      "delta": 3.2186508747145126e-07,
+      "passed": true
+    },
+    {
+      "label": "verify slab depression",
+      "size": 8.5,
+      "width": 82.19499963521957,
+      "reportlab_width": 82.195,
+      "delta": 3.6478041920418036e-07,
+      "passed": true
+    },
+    {
+      "label": "verify slab depression",
+      "size": 11,
+      "width": 106.36999952793121,
+      "reportlab_width": 106.37,
+      "delta": 4.7206879116856726e-07,
+      "passed": true
+    },
+    {
+      "label": "verify slab depression",
+      "size": 13,
+      "width": 125.70999944210052,
+      "reportlab_width": 125.71,
+      "delta": 5.578994688448802e-07,
+      "passed": true
+    },
+    {
+      "label": "A-160 p.2",
+      "size": 7.5,
+      "width": 32.519999742507935,
+      "reportlab_width": 32.52,
+      "delta": 2.5749206855607554e-07,
+      "passed": true
+    },
+    {
+      "label": "A-160 p.2",
+      "size": 8.5,
+      "width": 36.85599970817566,
+      "reportlab_width": 36.856,
+      "delta": 2.9182434246877165e-07,
+      "passed": true
+    },
+    {
+      "label": "A-160 p.2",
+      "size": 11,
+      "width": 47.69599962234497,
+      "reportlab_width": 47.696000000000005,
+      "delta": 3.776550343559393e-07,
+      "passed": true
+    },
+    {
+      "label": "A-160 p.2",
+      "size": 13,
+      "width": 56.36799955368042,
+      "reportlab_width": 56.368,
+      "delta": 4.463195821813315e-07,
+      "passed": true
+    },
+    {
+      "label": "436 SF",
+      "size": 7.5,
+      "width": 24.179999828338623,
+      "reportlab_width": 24.18,
+      "delta": 1.716613766689079e-07,
+      "passed": true
+    },
+    {
+      "label": "436 SF",
+      "size": 8.5,
+      "width": 27.40399980545044,
+      "reportlab_width": 27.404000000000003,
+      "delta": 1.9454956401432355e-07,
+      "passed": true
+    },
+    {
+      "label": "436 SF",
+      "size": 11,
+      "width": 35.46399974822998,
+      "reportlab_width": 35.464,
+      "delta": 2.5177001816700795e-07,
+      "passed": true
+    },
+    {
+      "label": "436 SF",
+      "size": 13,
+      "width": 41.91199970245361,
+      "reportlab_width": 41.912000000000006,
+      "delta": 2.9754639285783924e-07,
+      "passed": true
+    },
+    {
+      "label": "8.4 m\u00b2",
+      "size": 7.5,
+      "width": 21.254999935626984,
+      "reportlab_width": 21.255,
+      "delta": 6.437301536266204e-08,
+      "passed": true
+    },
+    {
+      "label": "8.4 m\u00b2",
+      "size": 8.5,
+      "width": 24.088999927043915,
+      "reportlab_width": 24.089000000000002,
+      "delta": 7.295608739354975e-08,
+      "passed": true
+    },
+    {
+      "label": "8.4 m\u00b2",
+      "size": 11,
+      "width": 31.173999905586243,
+      "reportlab_width": 31.174,
+      "delta": 9.441375681262798e-08,
+      "passed": true
+    },
+    {
+      "label": "8.4 m\u00b2",
+      "size": 13,
+      "width": 36.841999888420105,
+      "reportlab_width": 36.842,
+      "delta": 1.1157989376897604e-07,
+      "passed": true
+    },
+    {
+      "label": "gc fixes curb",
+      "size": 7.5,
+      "width": 42.09749981760979,
+      "reportlab_width": 42.097500000000004,
+      "delta": 1.8239021670751754e-07,
+      "passed": true
+    },
+    {
+      "label": "gc fixes curb",
+      "size": 8.5,
+      "width": 47.71049979329109,
+      "reportlab_width": 47.7105,
+      "delta": 2.0670891132112956e-07,
+      "passed": true
+    },
+    {
+      "label": "gc fixes curb",
+      "size": 11,
+      "width": 61.742999732494354,
+      "reportlab_width": 61.743,
+      "delta": 2.675056478551596e-07,
+      "passed": true
+    },
+    {
+      "label": "gc fixes curb",
+      "size": 13,
+      "width": 72.96899968385696,
+      "reportlab_width": 72.96900000000001,
+      "delta": 3.1614304418781103e-07,
+      "passed": true
+    },
+    {
+      "label": "RIVERSIDE DENTAL CLINIC",
+      "size": 7.5,
+      "width": 98.76749977469444,
+      "reportlab_width": 98.7675,
+      "delta": 2.25305555545674e-07,
+      "passed": true
+    },
+    {
+      "label": "RIVERSIDE DENTAL CLINIC",
+      "size": 8.5,
+      "width": 111.9364997446537,
+      "reportlab_width": 111.93650000000001,
+      "delta": 2.5534630765378097e-07,
+      "passed": true
+    },
+    {
+      "label": "RIVERSIDE DENTAL CLINIC",
+      "size": 11,
+      "width": 144.85899966955185,
+      "reportlab_width": 144.859,
+      "delta": 3.3044815950233897e-07,
+      "passed": true
+    },
+    {
+      "label": "RIVERSIDE DENTAL CLINIC",
+      "size": 13,
+      "width": 171.19699960947037,
+      "reportlab_width": 171.197,
+      "delta": 3.905296352968435e-07,
+      "passed": true
+    }
+  ]
+}

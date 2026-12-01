@@ -1,0 +1,266 @@
+{
+ "about": "Leak-scan lines reviewed by eye and allowed (scripts/leak_scan.sh): each is a fictional example price. An entry is a path and the sha256 of that line's exact text; editing the line, or a new price anywhere, trips the scan again, and a private name on a listed line still fails. Prices quoted from live sessions were replaced with fictional ones before listing. Approved by the owner, 2026-11-20 (34 lines) and 2026-11-21 (21 lines from merged sweeps).",
+ "approved": "owner, 2026-11-20 (34 lines); owner, 2026-11-21 (21 lines from merged sweeps)",
+ "lines": [
+  {
+   "path": "backend/agent_runtime/estimate_changes.py",
+   "sha256": "26c8544b1a2b2dcf0bb681e4141f59359d831b54e7e03b54a53025e60d545ac6",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "backend/assistant.py",
+   "sha256": "ac03bcd2665d313e16337ba80b2451ad24b8388098ca9ccc766dd4f1a30f2cd5",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "backend/modules/estimator_guide/pipeline.py",
+   "sha256": "87fa9324192c1be93c4761edc4062ad69680fd0c566dfe4f4594b17b0334dc1d",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "backend/price_sources.py",
+   "sha256": "dc08ea10a38b589809823dc65d98563025dd14aed7ac971700ef5c6a3d94e29b",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "backend/price_sources.py",
+   "sha256": "880730f2d65cbdbefeec17479127ace9e98ac7cf832a7613bcfc8d4cf30694e4",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "backend/pricing.py",
+   "sha256": "abce12cce89fd5156f6dd5fe312a900918db144a275f7839ba2c1cc35c7ee65b",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "backend/pricing.py",
+   "sha256": "6a33dc7ae133d3e3152e543d30da13c6cfe9033ea9ce8de32c5ec493e7981d90",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "backend/stated_changes.py",
+   "sha256": "a359192fb4f71be98fa2f6ec7d651ac8ae5fe0b4c954afc63b77c44495788192",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "backend/tests/test_agent_efficiency.py",
+   "sha256": "68f8d9b8d58b58a44e093735bfa3c08320911f7bde08dfa08cc6dbcf19ebf27f",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_assistant_answer_checks.py",
+   "sha256": "72d851b7a6f0629a2aba4ab3788984336de6b9888f43c899d34d9b35a17797c1",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_assistant_answer_checks.py",
+   "sha256": "b7b1e790de3203cbd3109715ec32a03b9c9eb3bcc7cbc10fdeeb08ffaf25135c",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_assistant_answer_checks.py",
+   "sha256": "23734e47c0288eb1a39aca813c80ac4ef48fde7fe3688b0f38e606699e4974f2",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_base_waste_packs.py",
+   "sha256": "23663a31bc80f83c1c3a4dacd1d852d7b915f9babd08daaa68c7cdd100900ff6",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_elevation_fields.py",
+   "sha256": "b931d84ceba2f8ca3474052f59f43f5d300ad71cd66782714bc24387e98c44d2",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_estimate_changes_batch.py",
+   "sha256": "5992f0821f2ec648311c5b8c72546b3a9b219eb16eb883412629c046aec5716b",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_mailboxes.py",
+   "sha256": "d9bce9ff79bfe7b5e482b15822a44a810fd626a6a246b9c07647ee58a1422411",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_mailboxes.py",
+   "sha256": "c3c0f26ea8ad61b273fafc24943f58de7cbf196285e45329fcc4294d199fc2f1",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_mailboxes.py",
+   "sha256": "fb28b904e1296311185b181a4d3cb9001300fabd0b972d6934b2f2a7f3fc3306",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_price_edits_follow_the_person.py",
+   "sha256": "7d8ef490fe04aa43b5a721510468acef7ce8d6c3f6952ced2a172241670d6bb8",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_price_edits_follow_the_person.py",
+   "sha256": "30c9c7fc6473e8d532d462d18551974dbb2dc18a96093c3021cea5880ee8a79e",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_priced_record_ui.py",
+   "sha256": "859e074409bd8494aa6480064218a7000331cd04954755ccb061a5c6c008f958",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_prices_before_accept.py",
+   "sha256": "6be0970f1b576fd9370748d12aeb51f5807971498736d4655973d4bfe40ba667",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_prices_before_accept.py",
+   "sha256": "eeb4810be352e4721f021c19b49156d22a906b6fc710b56866c913d74a81b91a",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_prices_before_accept.py",
+   "sha256": "ee2de28bd2e2b3df749bc7752faf2333aa6f85504f01f48e286118449dad4459",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_prices_before_accept.py",
+   "sha256": "3258e56f5e8c361e3f70b22d0ccadbe8edf888ae2e8b4ad3aa817a307a1fcaa4",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_tile_base_new_project.py",
+   "sha256": "c41bc38466f8000c3cca6009eefe3492afb09a0701c8be684a762c3c4128b8de",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_turn_ledger.py",
+   "sha256": "3d34422a3434210c6a15066db22996fe5df9140a52188f8d71962a4b4c01f53b",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_turn_ledger.py",
+   "sha256": "0e1a6ccec3fed842a9d91f5d3b43e280487d787f465a226bd3c86b239035733f",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_unbacked_takeoff_claims.py",
+   "sha256": "ac06baaa931c3459c77fd6880c2d761e0c5f62f98988114a3f7185f5353219fd",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/turn_ledger.py",
+   "sha256": "5d2c8440840cc4f1422a587457cdad1b7d4b65791d9f3bafe5333ba10db970e4",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "frontend/src/lib/estimateGrid.js",
+   "sha256": "f379abc0bafc0c408dad1cafeb28df983b14c189cc62be9cd45044a59b142b2e",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "scripts/test_assemblies.mjs",
+   "sha256": "63bfcadf5368ef57bf7617f14fa2ad10be4580cb590ed50b9f6d1567235d00fe",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "scripts/test_proposal_review.mjs",
+   "sha256": "defd8a6c4729782558718dbef6645ec36f80b9bdb5db9dbe99c54367f45485d0",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/costbook.py",
+   "sha256": "ea867457808090514bef42cb8bef60f111fdf0b8ba2ab6539982679edde65ba3",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "backend/costbook.py",
+   "sha256": "87d1bbdcf810ebd681e37294908ce4b911fd4a188f5cc32501f8735b887e8898",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "backend/costbook_imports.py",
+   "sha256": "faec1dfc119f5267c3db712945130ad625a3f663f0d7a74e6560b5e2d3f8c59e",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "backend/costbook_review.py",
+   "sha256": "33a0e3330aade83d69b50a77b2bd16d31c4f0e59159b96cc7a4f0a1e55a1579a",
+   "reason": "fictional example price in a review message naming a unit written in the price cell"
+  },
+  {
+   "path": "backend/modules/estimator_guide/pipeline.py",
+   "sha256": "d7b137e35827ed089873708a898d7dae7ba520fbaa1e851ec599849019761750",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "backend/tests/fixtures/cost_imports/make_fixtures.py",
+   "sha256": "f095ea16f8d02579fc844dd99874e8125e68a39364745525c18ea124d462f8ff",
+   "reason": "fictional vendor quote line in a test fixture (fictional item code)"
+  },
+  {
+   "path": "backend/tests/fixtures/cost_imports/make_fixtures.py",
+   "sha256": "dd46901b65e3934d208861fec3610f4444109620b14e1d190cacaf073aed7e1c",
+   "reason": "fictional vendor quote line in a test fixture (fictional item code)"
+  },
+  {
+   "path": "backend/tests/fixtures/cost_imports/tile_quote_pasted.txt",
+   "sha256": "fc192fd8a82cdf8139bc58f38004d2b4ae7ccb09280e3bcb0978a018efcfbeb9",
+   "reason": "fictional vendor quote line in a test fixture (fictional item code)"
+  },
+  {
+   "path": "backend/tests/fixtures/cost_imports/tile_quote_pasted.txt",
+   "sha256": "d43b240bf8e9f0dd5313af1a5f3c96a6ef69971a813aa38446fec4d6090c8513",
+   "reason": "fictional vendor quote line in a test fixture (fictional item code)"
+  },
+  {
+   "path": "backend/tests/test_agent_core.py",
+   "sha256": "9fd4bca8f4fff2892e56f82fdbe888b5905107139ad978777bb0ebe0666f1017",
+   "reason": "fictional example price in a scripted test reply (fictional item code)"
+  },
+  {
+   "path": "backend/tests/test_cost_import_fixtures.py",
+   "sha256": "c7d297624032b5dd6df4bf9c7d9e65ba17454778132f98ead596c1ef52e2e712",
+   "reason": "fictional vendor quote line in a test (fictional item code)"
+  },
+  {
+   "path": "backend/tests/test_cost_import_fixtures.py",
+   "sha256": "d57fc60a5b6ca5b5fe91454e9270be99bf928eaaee2b1c6f50420d5bde015d9c",
+   "reason": "fictional vendor quote line in a test (fictional item code)"
+  },
+  {
+   "path": "backend/tests/test_estimate_hand_computed.py",
+   "sha256": "8a359cbe22bc9f105afe8a8ed3d8143edc5e753ade84787dbb919b09b38d727b",
+   "reason": "fictional example price in a hand-computed test or its comment"
+  },
+  {
+   "path": "backend/tests/test_estimate_hand_computed.py",
+   "sha256": "28f541154bacf0e4ef4f3e4be4815036c3a835708ad260ed34baf7535e5a40a5",
+   "reason": "fictional example price in a hand-computed test or its comment"
+  },
+  {
+   "path": "backend/tests/test_price_edits_follow_the_person.py",
+   "sha256": "ca7cb018b1b5e6c086479217f389da0d45636e40bef8ffcd309ba403c6de6e65",
+   "reason": "fictional example price in a hand-computed test or its comment"
+  },
+  {
+   "path": "backend/tests/test_price_edits_follow_the_person.py",
+   "sha256": "21fba58253c527da057126f9cc06296c0fb7eaa7a92cbd4874ccb43b204b26d3",
+   "reason": "fictional example price in a hand-computed test or its comment"
+  },
+  {
+   "path": "e2e/cost-import-formats-files.py",
+   "sha256": "c0bdc8a7b1eea717b65f411acb7faabc41451a9247f287b1f878ac580344214b",
+   "reason": "fictional vendor quote line in a test fixture (fictional item code)"
+  },
+  {
+   "path": "frontend/src/components/CostImportWizard.jsx",
+   "sha256": "4efc30f4568211780e6d7ca1a88fceedec2f3940c3b68fc1fc52fe8113c31ae4",
+   "reason": "fictional example price in the paste box placeholder (fictional item code)"
+  },
+  {
+   "path": "scripts/test_estimate_grid.mjs",
+   "sha256": "ea48dacda113fc51bbe50a4f1abb132b7f0229f05c2baa97d0476a22dd0f7e60",
+   "reason": "fictional example price in a hand-computed test or its comment"
+  }
+ ]
+}

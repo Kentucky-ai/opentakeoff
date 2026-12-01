@@ -1,0 +1,7 @@
+# Labor reference for this flooring type. Materials are not templated here: a
+# condition's materials come from the project documents and the company's own
+# library (doc_conditions.py), never from a shipped default.
+flooring_type: lvt
+label: Luxury vinyl tile / plank (glue-down)
+components:
+  - { item: Luxury Vinyl Tile Labor, role: labor, unit: sf, basis: area_sf }

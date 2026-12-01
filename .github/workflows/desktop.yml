@@ -1,0 +1,149 @@
+name: Desktop shell (Tauri)
+
+# The desktop shell in desktop/: Rust unit tests and the headless launcher smoke on Windows, macOS and Linux, and
+# (dispatch only, bundle=true) unsigned installers per OS as build artifacts.
+#
+# Budget (CI is capped at $75/month; macOS minutes cost the most): nothing runs on push or on draft PRs. It runs when
+# a PR touching desktop/ is marked ready for review, or by hand (workflow_dispatch).
+
+on:
+  pull_request:
+    types: [ready_for_review]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+    inputs:
+      bundle:
+        description: 'Also assemble resources and build unsigned installers (slow, large artifacts)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shell:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4.4.0
+      - name: Linux webview libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.8.1
+        with:
+          workspaces: desktop/src-tauri
+      - uses: actions/setup-python@v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Backend dependencies (for the launcher smoke)
+        run: python -m pip install -r backend/requirements.txt
+      - name: Unit tests (no window)
+        working-directory: desktop/src-tauri
+        run: cargo test --no-default-features
+      - name: Release scripts and the Python lock (wheels for every target)
+        if: runner.os == 'Linux'
+        run: |
+          python -m unittest desktop/scripts/test_release_plan.py desktop/scripts/test_make_update_manifest.py desktop/scripts/test_lock_inputs.py desktop/scripts/test_check_artifacts.py desktop/scripts/test_build_cache.py
+          python -m pip install --quiet packaging
+          python desktop/scripts/check_lock_wheels.py
+      - name: Shell builds (window, menu, plugins, updater)
+        working-directory: desktop/src-tauri
+        run: cargo build --bin opentakeoff --features updater
+      - name: Launcher smoke against the real backend
+        working-directory: desktop/src-tauri
+        run: |
+          OTP_DESKTOP_PYTHON="$(python -c 'import sys; print(sys.executable)')"
+          export OTP_DESKTOP_PYTHON
+          OTP_DESKTOP_E2E=1 cargo test --no-default-features --test e2e_backend -- --nocapture
+
+  bundle:
+    if: github.event_name == 'workflow_dispatch' && inputs.bundle
+    needs: shell
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, script: 'desktop/scripts/assemble-resources.sh', bundles: 'deb,appimage' }
+          - { os: windows-latest, script: 'pwsh desktop/scripts/assemble-resources.ps1', bundles: 'msi,nsis' }
+          - { os: macos-latest, script: 'desktop/scripts/assemble-resources.sh', bundles: 'app,dmg' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Free disk space (Linux)
+        # The AppImage step ran out of disk on ubuntu-22.04 (linuxdeploy failed with 67 MB free): drop preinstalled
+        # toolchains this build never uses.
+        if: runner.os == 'Linux'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h /
+      - uses: actions/checkout@v4.4.0
+      - name: Linux webview libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev \
+            libharfbuzz0b libfontconfig1 libfreetype6 libfribidi0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2.8.1
+        with:
+          workspaces: desktop/src-tauri
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - uses: astral-sh/setup-uv@v6.8.0
+      - name: Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Assemble resources
+        run: ${{ matrix.script }}
+      - name: Build unsigned installers
+        working-directory: desktop/src-tauri
+        run: |
+          configs=(--config tauri.bundle.conf.json)
+          if [ -f ../build/tauri.appimage-libs.conf.json ]; then configs+=(--config ../build/tauri.appimage-libs.conf.json); fi
+          cargo tauri build "${configs[@]}" --bundles ${{ matrix.bundles }}
+      - name: Collect the installers (never the loose .app)
+        # The artifact used to be the whole bundle/ folder, loose OpenTakeoff.app included. upload-artifact zips without
+        # hidden folders, symlinks or permissions, so the downloaded app crashed on start (PIL/.dylibs, libtiff missing).
+        # The macOS build ships as its .dmg, which keeps everything.
+        run: |
+          B=desktop/src-tauri/target/release/bundle
+          mkdir -p dist
+          case "${{ runner.os }}" in
+            Linux)   cp "$B"/appimage/*.AppImage "$B"/deb/*.deb dist/ ;;
+            Windows) cp "$B"/msi/*.msi "$B"/nsis/*-setup.exe dist/ ;;
+            macOS)   cp "$B"/dmg/*.dmg dist/ ;;
+          esac
+          ls -la dist
+          "$(command -v python3 || command -v python)" desktop/scripts/check_artifacts.py dist
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: opentakeoff-desktop-${{ runner.os }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7

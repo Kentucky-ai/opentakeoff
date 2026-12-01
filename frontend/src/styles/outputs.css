@@ -1,0 +1,111 @@
+/* Readiness panel, Outputs area, proposal preview and the Bid tab's Build → Preview → Send steps
+   (UI rewrite 2026-10-30, workstream A: audit #6, #7, #38, #39, #72, #73, #74, #75). Tokens only. */
+
+/* ── readiness ─────────────────────────────────────────────────────────── */
+.rd-dialog { width: min(680px, 100%); display: flex; flex-direction: column; gap: 16px; }
+.rd-head { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.rd-head-text { flex: 1; min-width: 0; }
+.rd-state { display: inline-flex; align-items: center; gap: var(--sp-2); margin: 6px 0 0; font: 500 14px/1.45 var(--f-body); color: var(--ink-soft); }
+.rd-state::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--tone, var(--cobalt)); flex-shrink: 0; }
+.rd-state.is-block { --tone: var(--c-danger); }
+.rd-state.is-warn { --tone: var(--c-warning); }
+.rd-state.is-ready { --tone: var(--c-positive); }
+.rd-loading { display: flex; align-items: center; gap: var(--sp-2); color: var(--ink-muted); font: var(--fs-m)/1.4 var(--f-body); padding: var(--sp-3) 0; }
+.rd-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--ink-faint); border-top-color: var(--cobalt); animation: rd-spin .8s linear infinite; flex-shrink: 0; }
+@keyframes rd-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rd-spinner { animation: none; } }
+.rd-group { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rd-group-title { margin: 0; font: 600 12px/1.3 var(--f-body); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-muted); }
+.rd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.rd-item { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--ink-faint);
+  border-left: 3px solid var(--tone, var(--ink-faint)); border-radius: var(--r-1); background: var(--paper-bright); }
+.rd-item.is-block { --tone: var(--c-danger); }
+.rd-item.is-warn { --tone: var(--c-warning); }
+.rd-item-body { flex: 1; min-width: 0; font: var(--fs-m)/1.45 var(--f-body); color: var(--ink-soft); overflow-wrap: anywhere; }
+.rd-item-body b { color: var(--ink); font-weight: 600; }
+.rd-tag { display: inline-block; margin-right: var(--sp-1); font: 600 12px/1 var(--f-body); letter-spacing: .04em; text-transform: uppercase; color: var(--tone); }
+.rd-fix { flex-shrink: 0; align-self: center; }
+.rd-gaps { width: 100%; border-collapse: collapse; font: 13px/1.45 var(--f-body); }
+.rd-gaps th, .rd-gaps td { text-align: left; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--ink-faint); vertical-align: top; }
+.rd-gaps th { font: 600 12px/1.3 var(--f-body); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-muted); }
+.rd-faint { color: var(--ink-muted); }
+.rd-fill { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rd-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+/* the dialog's buttons stay in reach however long the list of open items is */
+.rd-dialog { padding-bottom: 0; }
+.rd-dialog .rd-actions { position: sticky; bottom: 0; background: var(--paper-cream); padding: var(--sp-3) 0 var(--sp-5);
+  border-top: 1px solid var(--ink-faint); margin-top: auto; }
+.rd-note { margin: 0; font: 13px/1.45 var(--f-body); color: var(--ink-muted); }
+
+/* the workspace's one readiness list (ReadinessChecks): the pre-download dialog, Proposal › Send, the Estimate's block */
+.rc { display: flex; flex-direction: column; gap: 16px; }
+.rc-group { display: flex; flex-direction: column; }
+.rc-h { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font: 600 14px/1.3 var(--f-body); color: var(--ink); }
+.rc-count { margin-left: auto; font: 500 13px/1.3 var(--f-body); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.rc-list { list-style: none; margin: 0; padding: 0; }
+.rc-item { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 0; border-bottom: 1px solid var(--set-rule, var(--ink-faint)); }
+.rc-item[data-blocking] { box-shadow: inset 2px 0 0 var(--set-needs, var(--c-warning)); padding-left: 12px; }
+.rc-item > .ot-btn { flex-shrink: 0; }
+.rc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font: 400 14px/1.4 var(--f-body); color: var(--ink); }
+.rc-text b { font-weight: 500; }
+.rc-text small { font-size: 13px; line-height: 1.45; color: var(--ink-muted); }
+.rc-ack { flex-direction: row; align-items: flex-start; gap: 10px; cursor: pointer; }
+.rc-ack > input { margin-top: 3px; flex-shrink: 0; width: 16px; height: 16px; accent-color: var(--set-accent, var(--cobalt)); }
+.rc-ack > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rc-n { margin-left: 8px; font: 600 13px/1 var(--f-body); color: var(--set-needs, var(--c-warning)); font-variant-numeric: tabular-nums; }
+.rc-ready { display: flex; align-items: center; gap: 8px; margin: 0; font: 500 14px/1.4 var(--f-body); color: var(--ink); }
+@media (max-width: 560px) { .rc-item { flex-wrap: wrap; } .rc-item > .ot-btn { margin-left: 26px; } }
+.rd-summary { display: flex; flex-direction: column; gap: var(--sp-3); }
+
+/* ── Bid tab steps ─────────────────────────────────────────────────────── */
+.bid-steps { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin: 0 0 var(--sp-2); padding: 0; list-style: none; }
+.bid-steps a { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: 0 var(--sp-3); border: 1px solid var(--ink-faint);
+  border-radius: var(--r-1); color: var(--ink); text-decoration: none; font: 600 var(--fs-s)/1 var(--f-body); background: var(--paper-bright); }
+.bid-steps a:hover { border-color: var(--ink-muted); }
+.bid-steps a:focus-visible { outline: none; box-shadow: var(--ring); }
+.bid-step-n { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 50%;
+  background: var(--ink); color: var(--paper-bright); font-size: var(--fs-xs); }
+.bid-step { scroll-margin-top: calc(var(--topbar-h, 56px) + var(--sp-6)); display: flex; flex-direction: column; gap: var(--sp-5); }
+.bid-step-head { display: flex; align-items: baseline; gap: var(--sp-3); flex-wrap: wrap; border-bottom: 1px solid var(--ink-faint); padding-bottom: var(--sp-2); }
+.bid-step-head h2 { margin: 0; font: 600 var(--fs-xl)/1.2 var(--f-display); }
+.bid-step-head p { margin: 0; color: var(--ink-muted); font: var(--fs-m)/1.4 var(--f-body); }
+
+/* a field that saves on blur says so */
+.save-mark { font: 500 var(--fs-xs)/1 var(--f-body); color: var(--ink-muted); margin-left: var(--sp-2); }
+.save-mark.is-saved { color: var(--c-positive); }
+.save-mark.is-error { color: var(--c-danger); }
+.field-scope { font: 600 var(--fs-2xs)/1 var(--f-body); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted);
+  border: 1px solid var(--ink-faint); border-radius: var(--r-1); padding: 3px 5px; margin-left: var(--sp-2); }
+
+/* proposal sections (builder) */
+.pb-sections { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-2) var(--sp-4); }
+.pb-toggle { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; font: var(--fs-m)/1.3 var(--f-body); color: var(--ink); }
+.pb-toggle input { width: 16px; height: 16px; }
+.pb-toggle.is-fixed { color: var(--ink-muted); }
+
+/* ── preview ───────────────────────────────────────────────────────────── */
+.pv-frame { width: 100%; height: min(78vh, 980px); border: 1px solid var(--ink-faint); border-radius: var(--r-1); background: var(--paper-bright); }
+.pv-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.pv-bar .ot-spacer { flex: 1; }
+
+/* ── Outputs ───────────────────────────────────────────────────────────── */
+.out-primary { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--sp-3); }
+.out-doc { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--ink-faint); border-radius: var(--r-1); background: var(--paper-bright); }
+.out-doc h3 { margin: 0; font: 600 var(--fs-l)/1.25 var(--f-body); color: var(--ink); }
+.out-doc p { margin: 0; flex: 1; font: var(--fs-s)/1.45 var(--f-body); color: var(--ink-muted); }
+.out-doc .ot-btn { align-self: flex-start; }
+.out-more { display: grid; gap: var(--sp-3); }
+.out-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.out-row > strong { min-width: 110px; font: 600 var(--fs-s)/1.3 var(--f-body); color: var(--ink); }
+
+/* ── send ──────────────────────────────────────────────────────────────── */
+.send-attach { display: flex; flex-direction: column; gap: var(--sp-2); }
+.send-override { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--c-danger); border-radius: var(--r-1); }
+.send-why { margin: 0; font: 13px/1.45 var(--f-body); color: var(--ink-muted); }
+.send-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font: 14px/1.5 var(--f-body); color: var(--ink); }
+.info-card { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--ink-faint);
+  border-left: 4px solid var(--cobalt); border-radius: var(--r-1); background: var(--paper-bright); font: var(--fs-m)/1.45 var(--f-body); color: var(--ink-soft); }
+.info-card > div { flex: 1; min-width: 200px; }
+
+/* the header table's column heads read at 12 px inside a module, where a legacy rule sets every th to 10.5 px mono */
+.spline-premium .spline-module-content .rd-gaps th, .rd-dialog .rd-gaps th { font: 600 12px/1.3 var(--f-body) !important; letter-spacing: .04em !important; text-transform: uppercase !important; color: var(--ink-muted); }

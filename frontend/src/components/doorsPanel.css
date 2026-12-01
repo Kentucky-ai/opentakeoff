@@ -1,0 +1,71 @@
+/* The Doors panel: the canvas's dark glass, like Schedules and the Assistant. */
+.ds-panel { position: fixed; top: 96px; right: 96px; bottom: 90px; width: min(380px, calc(100vw - 32px)); z-index: 40; display: flex; flex-direction: column; min-height: 0; overflow: hidden; color: var(--cv-glass-ink, var(--ink)); background: var(--cv-glass, var(--paper-cream)); border: 1px solid var(--ink-faint); border-radius: 12px; box-shadow: 0 14px 40px rgb(0 0 0 / .35); font: 14px/1.4 var(--f-body); backdrop-filter: blur(14px); }
+.ds-head { position: relative; padding: 10px 40px 8px 14px; }
+.ds-head h2 { margin: 0 0 3px; font-size: 16px; font-weight: 600; }
+.ds-head p { margin: 0; font-size: 13px; color: var(--ink-muted); }
+.ds-head p b { color: var(--cv-glass-ink, var(--ink)); font-weight: 600; }
+.ds-x { position: absolute; right: 8px; top: 6px; border: 0; background: none; color: var(--ink-muted); font-size: 18px; cursor: pointer; }
+.ds-tabs { display: flex; gap: 4px; padding: 0 14px 8px; border-bottom: 1px solid var(--ink-faint); flex: none; }
+.ds-tabs button { border: 1px solid var(--ink-faint); background: none; color: inherit; font-size: 12.5px; padding: 4px 10px; border-radius: 7px; cursor: pointer; }
+.ds-tabs button[aria-selected="true"] { border-color: var(--accent-fill); color: var(--accent-fill); }
+.ds-body { overflow: auto; flex: 1; min-height: 0; }
+.ds-ask { padding: 11px 14px; border-bottom: 1px solid var(--ink-faint); border-left: 3px solid var(--c-warning, #e8a44f); }
+.ds-ask.done { border-left-color: var(--accent-fill); opacity: .75; }
+.ds-ask p { margin: 0 0 6px; font-size: 13.5px; }
+.ds-acts { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.ds-acts button { border: 0; padding: 0; background: none; color: var(--accent-fill); font-size: 12.5px; cursor: pointer; }
+.ds-acts button:hover { text-decoration: underline; }
+.ds-done { font: 11.5px var(--f-mono); color: var(--ink-muted); }
+.ds-empty { padding: 18px 14px; margin: 0; color: var(--ink-muted); font-size: 13px; }
+.ds-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ds-table th { position: sticky; top: 0; text-align: left; font: 400 11px var(--f-mono); color: var(--ink-muted); padding: 7px 8px; background: var(--cv-glass-solid, var(--paper-cream)); border-bottom: 1px solid var(--ink-faint); }
+.ds-table td { padding: 6px 8px; border-bottom: 1px solid var(--ink-faint); white-space: nowrap; }
+.ds-table td:nth-child(2) { white-space: normal; }
+.ds-table tr { cursor: pointer; }
+.ds-table tr:hover td, .ds-table tr.hot td { background: var(--cv-hi-06, rgb(127 127 127 / .12)); }
+.ds-mark { font: 700 13px var(--f-mono); border-left: 3px solid; }
+.ds-chip { display: inline-block; padding: 1px 6px; border-radius: 4px; color: #fff; font: 700 11px var(--f-mono); white-space: nowrap; }
+.ds-warn { color: var(--c-warning, #e8a44f); font-weight: 700; }
+.ds-set { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--ink-faint); }
+.ds-set b { font-weight: 600; }
+.ds-set p { margin: 2px 0; font-size: 13px; color: var(--ink-soft); }
+.ds-set small { font: 11.5px var(--f-mono); color: var(--ink-muted); }
+.ds-elev { display: block; max-height: 170px; width: 100%; color: inherit; font-family: var(--f-mono); }
+.ds-reopen { position: fixed; right: 300px; top: 62px; z-index: 40; padding: 6px 12px; color: var(--cv-glass-ink, var(--ink)); background: var(--cv-glass, var(--paper-cream)); border: 1px solid var(--ink-faint); border-radius: 8px; font: 500 12.5px var(--f-body); cursor: pointer; }
+.ds-reading { font: 400 12px var(--f-body); color: var(--ink-muted); }
+@media (max-width: 760px) {
+  .ds-panel { left: 16px; right: 16px; width: auto; z-index: 51; }
+  .ds-reopen { left: 16px; right: 16px; }
+}
+/* Door review lives inside the shared Schedules workspace. */
+.dw-review { padding: 12px 16px; border-bottom: 1px solid var(--ink-faint); overflow: auto; max-height: 52%; flex: 0 1 auto; min-height: 110px; font: 12px/1.5 var(--f-body); }
+.dw-review > header { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+.dw-review > header strong { font-size: 16px; }
+.dw-review > header span, .dw-review dt { color: var(--ink-muted); }
+.dw-picker { display: flex; gap: 10px; align-items: center; }
+.dw-picker select { min-width: 0; flex: 1; padding: 5px; color: inherit; background: var(--paper-cream); border: 1px solid var(--ink-faint); }
+.dw-opening { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(130px, 1fr); gap: 12px; margin-top: 10px; }
+.dw-elevation { min-width: 0; }
+.dw-elevation figure { margin: 0 0 8px; }
+.dw-elevation img { display: block; width: 100%; max-height: 260px; object-fit: contain; background: white; }
+.dw-elevation figcaption { margin-top: 5px; color: var(--ink-muted); font-size: 11px; }
+.dw-opening dl { margin: 0; }
+.dw-opening dd { margin: 0 0 8px; overflow-wrap: anywhere; }
+.dw-actions { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1; }
+.dw-review button { cursor: pointer; font: inherit; color: inherit; background: var(--paper-bright); border: 1px solid var(--ink-faint); border-radius: 4px; padding: 4px 7px; }
+.dw-sets { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+.dw-sets button { border-left: 5px solid var(--door-color); }
+.dw-sets button[aria-pressed="true"] { outline: 2px solid var(--door-color); outline-offset: 1px; }
+.dw-hardware h4 { margin: 10px 0 4px; }
+.dw-hardware ul { margin: 6px 0; padding-left: 20px; }
+.dw-questions { margin-top: 12px; }
+.dw-questions summary { cursor: pointer; font-weight: 600; }
+@container (max-width: 400px) { .dw-opening { grid-template-columns: minmax(0, 1fr); } }
+/* Without the Plan Indexer: the doors drawn on the sheet (the free open-source door reader), a floating card. */
+.dw-free { position: fixed; top: 96px; right: 96px; max-height: calc(100vh - 190px); width: min(340px, calc(100vw - 32px)); z-index: 40; overflow: auto; color: var(--cv-glass-ink, var(--ink)); background: var(--cv-glass, var(--paper-cream)); border: 1px solid var(--ink-faint); border-radius: 12px; box-shadow: 0 14px 40px rgb(0 0 0 / .35); padding: 10px 14px; font: 14px/1.4 var(--f-body); backdrop-filter: blur(14px); }
+.dw-free header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.dw-free-x { border: 0; background: none; color: var(--ink-muted); font-size: 18px; cursor: pointer; }
+.dw-free-list { margin: 6px 0; padding-left: 0; list-style: none; }
+.dw-free-list li button { border: 0; background: none; color: inherit; text-align: left; padding: 3px 0; cursor: pointer; font-size: 13px; }
+.dw-free-list li[aria-current="true"] button { color: var(--accent-fill); font-weight: 600; }
+@media (max-width: 600px) { .dw-free { right: 16px; left: 16px; width: auto; } }

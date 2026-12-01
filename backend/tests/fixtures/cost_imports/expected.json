@@ -1,0 +1,162 @@
+{
+  "vendor": "Northgate Floor Supply (fictional)",
+  "materials": [
+    {
+      "code": "NG-CT-2424",
+      "name": "Carpet tile 24x24, loop pile",
+      "unit": "sy",
+      "unit_cost": 21.4
+    },
+    {
+      "code": "NG-CT-1836",
+      "name": "Carpet plank 18x36, cut/loop",
+      "unit": "sy",
+      "unit_cost": 24.95
+    },
+    {
+      "code": "NG-CT-ADH",
+      "name": "Pressure-sensitive tile adhesive, 4 gal",
+      "unit": "pail",
+      "unit_cost": 118.0
+    },
+    {
+      "code": "NG-LVT-0748",
+      "name": "LVT plank 7x48, 20 mil wear",
+      "unit": "sf",
+      "unit_cost": 3.25
+    },
+    {
+      "code": "NG-LVT-1224",
+      "name": "LVT tile 12x24, 12 mil wear",
+      "unit": "sf",
+      "unit_cost": 2.89
+    },
+    {
+      "code": "NG-RB-4",
+      "name": "Rubber base 4\" coved, 120' roll",
+      "unit": "lf",
+      "unit_cost": 1.62
+    },
+    {
+      "code": "NG-VCT-12",
+      "name": "VCT 12x12 standard",
+      "unit": "sf",
+      "unit_cost": 1.18
+    },
+    {
+      "code": "NG-SHT-6",
+      "name": "Sheet vinyl 6' wide, heat-weld",
+      "unit": "sy",
+      "unit_cost": 38.5
+    },
+    {
+      "code": "NG-PCH-50",
+      "name": "Patching compound, 50 lb bag",
+      "unit": "bag",
+      "unit_cost": 32.75
+    },
+    {
+      "code": "NG-SLU-50",
+      "name": "Self-leveling underlayment, 50 lb",
+      "unit": "bag",
+      "unit_cost": 41.15
+    },
+    {
+      "code": "RT-P-1224",
+      "name": "Porcelain tile 12x24 matte",
+      "unit": "sf",
+      "unit_cost": 4.85
+    },
+    {
+      "code": "RT-P-0636",
+      "name": "Porcelain wall tile 6x36",
+      "unit": "sf",
+      "unit_cost": 6.1
+    },
+    {
+      "code": "RT-TS-50",
+      "name": "Polymer-modified thinset, 50 lb",
+      "unit": "bag",
+      "unit_cost": 27.4
+    },
+    {
+      "code": "RT-GR-25",
+      "name": "Sanded grout, 25 lb",
+      "unit": "bag",
+      "unit_cost": 22.15
+    },
+    {
+      "code": "RT-MEM-200",
+      "name": "Crack isolation membrane, 200 SF roll",
+      "unit": "roll",
+      "unit_cost": 1460.0
+    }
+  ],
+  "labor_hourly": [
+    {
+      "name": "Floor installer - journeyman",
+      "base_wage": 34.5,
+      "burden_pct": 28,
+      "fringe": 9.25
+    },
+    {
+      "name": "Floor installer - apprentice",
+      "base_wage": 22.0,
+      "burden_pct": 28,
+      "fringe": 6.1
+    },
+    {
+      "name": "Tile setter",
+      "base_wage": 36.75,
+      "burden_pct": 30,
+      "fringe": 9.8
+    },
+    {
+      "name": "Tile finisher / helper",
+      "base_wage": 24.4,
+      "burden_pct": 30,
+      "fringe": 6.4
+    }
+  ],
+  "labor_unit": [
+    {
+      "name": "Install LVT plank, glue-down",
+      "unit": "sf",
+      "unit_cost": 1.85
+    },
+    {
+      "name": "Install carpet tile",
+      "unit": "sy",
+      "unit_cost": 6.75
+    },
+    {
+      "name": "Install rubber base 4\"",
+      "unit": "lf",
+      "unit_cost": 1.1
+    },
+    {
+      "name": "Install porcelain tile 12x24 floor",
+      "unit": "sf",
+      "unit_cost": 6.4
+    },
+    {
+      "name": "Floor prep / skim coat",
+      "unit": "sf",
+      "unit_cost": 0.95
+    }
+  ],
+  "labor_crew_day": [
+    {
+      "name": "Tile crew (2 setters + 1 helper)",
+      "day_rate": 1480.0,
+      "hours_per_day": 8,
+      "hourly": 185.0
+    },
+    {
+      "name": "Resilient crew (1 journeyman + 1 apprentice)",
+      "day_rate": 1120.0,
+      "hours_per_day": 8,
+      "hourly": 140.0
+    }
+  ]
+}

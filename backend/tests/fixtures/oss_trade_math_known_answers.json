@@ -1,0 +1,1910 @@
+{
+ "divergence": "parseCeilingModule '24 x 48' (no unit) is null here: the open-source app read it as 24 ft x 48 ft; a tile side outside 0.5-10 ft is asked about, never guessed (2026-11-20 trades sweep).",
+ "source": "Kentucky-ai/opentakeoff web/src/lib/suiteMath.ts",
+ "cases": {
+  "parsePitch": [
+   {
+    "raw": "6/12",
+    "out": 6
+   },
+   {
+    "raw": "4:12",
+    "out": 4
+   },
+   {
+    "raw": "8 in 12",
+    "out": 8
+   },
+   {
+    "raw": "6in12",
+    "out": 6
+   },
+   {
+    "raw": "0.25in12",
+    "out": 0.25
+   },
+   {
+    "raw": 7,
+    "out": 7
+   },
+   {
+    "raw": "2",
+    "out": 2
+   },
+   {
+    "raw": 0,
+    "out": 0
+   },
+   {
+    "raw": "0",
+    "out": 0
+   },
+   {
+    "raw": "1/4 per ft",
+    "out": 0.25
+   },
+   {
+    "raw": "1/4\" per foot",
+    "out": 0.25
+   },
+   {
+    "raw": "2%",
+    "out": 0.24
+   },
+   {
+    "raw": "22.5 deg",
+    "out": 4.971
+   },
+   {
+    "raw": "22.5°",
+    "out": 4.971
+   },
+   {
+    "raw": "1:48",
+    "out": 0.25
+   },
+   {
+    "raw": "1/4:12",
+    "out": 0.25
+   },
+   {
+    "raw": "flat",
+    "out": null
+   },
+   {
+    "raw": "1/4",
+    "out": null
+   },
+   {
+    "raw": "steep",
+    "out": null
+   },
+   {
+    "raw": -2,
+    "out": null
+   },
+   {
+    "raw": 50,
+    "out": null
+   },
+   {
+    "raw": "90 deg",
+    "out": null
+   },
+   {
+    "raw": "3/8 per ft",
+    "out": 0.375
+   },
+   {
+    "raw": "12/12",
+    "out": 12
+   },
+   {
+    "raw": "45 deg",
+    "out": 12
+   },
+   {
+    "raw": "1.5%",
+    "out": 0.18
+   },
+   {
+    "raw": "10.5/12",
+    "out": 10.5
+   },
+   {
+    "raw": "  5 / 12 ",
+    "out": 5
+   },
+   {
+    "raw": "1 in 4",
+    "out": 3
+   }
+  ],
+  "roofQuantities": [
+   {
+    "inp": {
+     "pitch": 6,
+     "plan_sf": 1000,
+     "edges": {
+      "eave": 100,
+      "rake": 40,
+      "ridge": 30,
+      "hip": 20,
+      "valley": 10
+     },
+     "ice_water": {
+      "eave_ft": 3
+     }
+    },
+    "out": {
+     "pitch": "6/12",
+     "slope_factor": 1.118,
+     "hip_valley_factor": 1.0607,
+     "plan_sf": 1000,
+     "sloped_sf": 1118.03,
+     "squares": 11.18,
+     "waste_pct": 15,
+     "waste_source": "suite allowance (hips or valleys present) — override with your standard",
+     "squares_with_waste": 12.86,
+     "edges_plan_lf": {
+      "eave": 100,
+      "rake": 40,
+      "ridge": 30,
+      "hip": 20,
+      "valley": 10
+     },
+     "edges_true_lf": {
+      "eave": 100,
+      "rake": 44.72,
+      "ridge": 30,
+      "hip": 21.21,
+      "valley": 10.61
+     },
+     "drip_edge_lf": 144.72,
+     "starter_lf": 100,
+     "ridge_cap_lf": 51.21,
+     "underlayment_sf": 1118.03,
+     "ice_water_sf": 300,
+     "not_figured": [
+      "ice & water in valleys (pass ice_water.valley_ft)"
+     ]
+    }
+   },
+   {
+    "inp": {
+     "pitch": 4,
+     "plan_sf": 500,
+     "edges": {
+      "eave": 50,
+      "rake": 20,
+      "ridge": 25,
+      "hip": 0,
+      "valley": 0
+     }
+    },
+    "out": {
+     "pitch": "4/12",
+     "slope_factor": 1.0541,
+     "hip_valley_factor": 1.0274,
+     "plan_sf": 500,
+     "sloped_sf": 527.05,
+     "squares": 5.27,
+     "waste_pct": 10,
+     "waste_source": "suite allowance (no hips or valleys) — override with your standard",
+     "squares_with_waste": 5.8,
+     "edges_plan_lf": {
+      "eave": 50,
+      "rake": 20,
+      "ridge": 25,
+      "hip": 0,
+      "valley": 0
+     },
+     "edges_true_lf": {
+      "eave": 50,
+      "rake": 21.08,
+      "ridge": 25,
+      "hip": 0,
+      "valley": 0
+     },
+     "drip_edge_lf": 71.08,
+     "starter_lf": 50,
+     "ridge_cap_lf": 25,
+     "underlayment_sf": 527.05,
+     "not_figured": [
+      "ice & water at eaves (pass ice_water.eave_ft from the spec or code)"
+     ]
+    }
+   },
+   {
+    "inp": {
+     "pitch": 4,
+     "plan_sf": 500,
+     "edges": {
+      "eave": 50,
+      "rake": 20,
+      "ridge": 25,
+      "hip": 0,
+      "valley": 0
+     },
+     "waste_pct": 7
+    },
+    "out": {
+     "pitch": "4/12",
+     "slope_factor": 1.0541,
+     "hip_valley_factor": 1.0274,
+     "plan_sf": 500,
+     "sloped_sf": 527.05,
+     "squares": 5.27,
+     "waste_pct": 7,
+     "waste_source": "stated",
+     "squares_with_waste": 5.64,
+     "edges_plan_lf": {
+      "eave": 50,
+      "rake": 20,
+      "ridge": 25,
+      "hip": 0,
+      "valley": 0
+     },
+     "edges_true_lf": {
+      "eave": 50,
+      "rake": 21.08,
+      "ridge": 25,
+      "hip": 0,
+      "valley": 0
+     },
+     "drip_edge_lf": 71.08,
+     "starter_lf": 50,
+     "ridge_cap_lf": 25,
+     "underlayment_sf": 527.05,
+     "not_figured": [
+      "ice & water at eaves (pass ice_water.eave_ft from the spec or code)"
+     ]
+    }
+   },
+   {
+    "inp": {
+     "pitch": 9,
+     "plan_sf": 2412.5,
+     "edges": {
+      "eave": 180.25,
+      "rake": 0,
+      "ridge": 61.4,
+      "hip": 88.2,
+      "valley": 22.7
+     },
+     "ice_water": {
+      "eave_ft": 6,
+      "valley_ft": 3
+     }
+    },
+    "out": {
+     "pitch": "9/12",
+     "slope_factor": 1.25,
+     "hip_valley_factor": 1.1319,
+     "plan_sf": 2412.5,
+     "sloped_sf": 3015.63,
+     "squares": 30.16,
+     "waste_pct": 15,
+     "waste_source": "suite allowance (hips or valleys present) — override with your standard",
+     "squares_with_waste": 34.68,
+     "edges_plan_lf": {
+      "eave": 180.25,
+      "rake": 0,
+      "ridge": 61.4,
+      "hip": 88.2,
+      "valley": 22.7
+     },
+     "edges_true_lf": {
+      "eave": 180.25,
+      "rake": 0,
+      "ridge": 61.4,
+      "hip": 99.84,
+      "valley": 25.69
+     },
+     "drip_edge_lf": 180.25,
+     "starter_lf": 180.25,
+     "ridge_cap_lf": 161.24,
+     "underlayment_sf": 3015.63,
+     "ice_water_sf": 1158.58,
+     "not_figured": []
+    }
+   },
+   {
+    "inp": {
+     "pitch": 0.25,
+     "plan_sf": 5703.97,
+     "edges": {
+      "eave": 326.75,
+      "rake": 0,
+      "ridge": 0,
+      "hip": 0,
+      "valley": 0
+     }
+    },
+    "out": {
+     "pitch": "0.25/12",
+     "slope_factor": 1.0002,
+     "hip_valley_factor": 1.0001,
+     "plan_sf": 5703.97,
+     "sloped_sf": 5705.21,
+     "squares": 57.05,
+     "waste_pct": 10,
+     "waste_source": "suite allowance (no hips or valleys) — override with your standard",
+     "squares_with_waste": 62.76,
+     "edges_plan_lf": {
+      "eave": 326.75,
+      "rake": 0,
+      "ridge": 0,
+      "hip": 0,
+      "valley": 0
+     },
+     "edges_true_lf": {
+      "eave": 326.75,
+      "rake": 0,
+      "ridge": 0,
+      "hip": 0,
+      "valley": 0
+     },
+     "drip_edge_lf": 326.75,
+     "starter_lf": 326.75,
+     "ridge_cap_lf": 0,
+     "underlayment_sf": 5705.21,
+     "not_figured": [
+      "ice & water at eaves (pass ice_water.eave_ft from the spec or code)"
+     ]
+    }
+   },
+   {
+    "inp": {
+     "pitch": 12,
+     "plan_sf": 1200,
+     "edges": {
+      "eave": 80,
+      "rake": 60,
+      "ridge": 40,
+      "hip": 0,
+      "valley": 0
+     },
+     "waste_pct": 12.5,
+     "ice_water": {
+      "eave_ft": 3
+     }
+    },
+    "out": {
+     "pitch": "12/12",
+     "slope_factor": 1.4142,
+     "hip_valley_factor": 1.2247,
+     "plan_sf": 1200,
+     "sloped_sf": 1697.06,
+     "squares": 16.97,
+     "waste_pct": 12.5,
+     "waste_source": "stated",
+     "squares_with_waste": 19.09,
+     "edges_plan_lf": {
+      "eave": 80,
+      "rake": 60,
+      "ridge": 40,
+      "hip": 0,
+      "valley": 0
+     },
+     "edges_true_lf": {
+      "eave": 80,
+      "rake": 84.85,
+      "ridge": 40,
+      "hip": 0,
+      "valley": 0
+     },
+     "drip_edge_lf": 164.85,
+     "starter_lf": 80,
+     "ridge_cap_lf": 40,
+     "underlayment_sf": 1697.06,
+     "ice_water_sf": 240,
+     "not_figured": []
+    }
+   }
+  ],
+  "sidingQuantities": [
+   {
+    "inp": {
+     "walls": [
+      {
+       "id": "w",
+       "ring": [
+        [
+         0,
+         0
+        ],
+        [
+         30,
+         0
+        ],
+        [
+         30,
+         10
+        ],
+        [
+         0,
+         10
+        ]
+       ],
+       "sheet": "A"
+      }
+     ],
+     "openings": [
+      {
+       "id": "win",
+       "ring": [
+        [
+         20,
+         3
+        ],
+        [
+         23,
+         3
+        ],
+        [
+         23,
+         7
+        ],
+        [
+         20,
+         7
+        ]
+       ],
+       "sides": 4,
+       "sheet": "A"
+      },
+      {
+       "id": "door",
+       "ring": [
+        [
+         10,
+         3
+        ],
+        [
+         13,
+         3
+        ],
+        [
+         13,
+         10
+        ],
+        [
+         10,
+         10
+        ]
+       ],
+       "sides": 3,
+       "sheet": "A"
+      }
+     ],
+     "outside_corner_lf": 20,
+     "exposure_in": 8,
+     "piece_length_ft": 12
+    },
+    "out": {
+     "walls": [
+      {
+       "id": "w",
+       "gross_sf": 300,
+       "starter_lf": 27
+      }
+     ],
+     "openings": [
+      {
+       "id": "win",
+       "sf": 12,
+       "sides": 4,
+       "trim_lf": 14
+      },
+      {
+       "id": "door",
+       "sf": 21,
+       "sides": 3,
+       "trim_lf": 17
+      }
+     ],
+     "gross_sf": 300,
+     "openings_sf": 33,
+     "net_sf": 267,
+     "squares": 2.67,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "order_sf": 293.7,
+     "order_squares": 2.94,
+     "starter_lf": 27,
+     "opening_trim_lf": 31,
+     "outside_corner_lf": 20,
+     "inside_corner_lf": 0,
+     "pieces": 37,
+     "piece": "8\" reveal × 12' piece, waste included"
+    }
+   },
+   {
+    "inp": {
+     "walls": [
+      {
+       "id": "wall",
+       "ring": [
+        [
+         10,
+         10
+        ],
+        [
+         40,
+         10
+        ],
+        [
+         40,
+         20
+        ],
+        [
+         10,
+         20
+        ]
+       ],
+       "sheet": "A"
+      },
+      {
+       "id": "gable",
+       "ring": [
+        [
+         10,
+         10
+        ],
+        [
+         40,
+         10
+        ],
+        [
+         25,
+         2.5
+        ]
+       ],
+       "sheet": "A"
+      }
+     ],
+     "openings": [],
+     "exposure_in": 4,
+     "piece_length_ft": 12
+    },
+    "out": {
+     "walls": [
+      {
+       "id": "wall",
+       "gross_sf": 300,
+       "starter_lf": 30
+      },
+      {
+       "id": "gable",
+       "gross_sf": 112.5,
+       "starter_lf": 0
+      }
+     ],
+     "openings": [],
+     "gross_sf": 412.5,
+     "openings_sf": 0,
+     "net_sf": 412.5,
+     "squares": 4.13,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "order_sf": 453.75,
+     "order_squares": 4.54,
+     "starter_lf": 30,
+     "opening_trim_lf": 0,
+     "outside_corner_lf": 0,
+     "inside_corner_lf": 0,
+     "pieces": 114,
+     "piece": "4\" reveal × 12' piece, waste included"
+    }
+   },
+   {
+    "inp": {
+     "walls": [
+      {
+       "id": "wall_plus_gable",
+       "ring": [
+        [
+         10,
+         20
+        ],
+        [
+         40,
+         20
+        ],
+        [
+         40,
+         10
+        ],
+        [
+         25,
+         2.5
+        ],
+        [
+         10,
+         10
+        ]
+       ],
+       "sheet": "A"
+      }
+     ],
+     "openings": [],
+     "exposure_in": 4,
+     "piece_length_ft": 12
+    },
+    "out": {
+     "walls": [
+      {
+       "id": "wall_plus_gable",
+       "gross_sf": 412.5,
+       "starter_lf": 30
+      }
+     ],
+     "openings": [],
+     "gross_sf": 412.5,
+     "openings_sf": 0,
+     "net_sf": 412.5,
+     "squares": 4.13,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "order_sf": 453.75,
+     "order_squares": 4.54,
+     "starter_lf": 30,
+     "opening_trim_lf": 0,
+     "outside_corner_lf": 0,
+     "inside_corner_lf": 0,
+     "pieces": 114,
+     "piece": "4\" reveal × 12' piece, waste included"
+    }
+   },
+   {
+    "inp": {
+     "walls": [
+      {
+       "id": "fl1",
+       "ring": [
+        [
+         0,
+         10
+        ],
+        [
+         30,
+         10
+        ],
+        [
+         30,
+         20
+        ],
+        [
+         0,
+         20
+        ]
+       ],
+       "sheet": "A"
+      },
+      {
+       "id": "fl2",
+       "ring": [
+        [
+         0,
+         0
+        ],
+        [
+         30,
+         0
+        ],
+        [
+         30,
+         10
+        ],
+        [
+         0,
+         10
+        ]
+       ],
+       "sheet": "A"
+      }
+     ],
+     "openings": []
+    },
+    "out": {
+     "walls": [
+      {
+       "id": "fl1",
+       "gross_sf": 300,
+       "starter_lf": 30
+      },
+      {
+       "id": "fl2",
+       "gross_sf": 300,
+       "starter_lf": 0
+      }
+     ],
+     "openings": [],
+     "gross_sf": 600,
+     "openings_sf": 0,
+     "net_sf": 600,
+     "squares": 6,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "order_sf": 660,
+     "order_squares": 6.6,
+     "starter_lf": 30,
+     "opening_trim_lf": 0,
+     "outside_corner_lf": 0,
+     "inside_corner_lf": 0
+    }
+   },
+   {
+    "inp": {
+     "walls": [
+      {
+       "id": "w30",
+       "ring": [
+        [
+         0,
+         0
+        ],
+        [
+         30,
+         0
+        ],
+        [
+         30,
+         10
+        ],
+        [
+         0,
+         10
+        ]
+       ],
+       "sheet": "A"
+      },
+      {
+       "id": "w10",
+       "ring": [
+        [
+         10,
+         5
+        ],
+        [
+         20,
+         5
+        ],
+        [
+         20,
+         10
+        ],
+        [
+         10,
+         10
+        ]
+       ],
+       "sheet": "A"
+      }
+     ],
+     "openings": []
+    },
+    "out": {
+     "walls": [
+      {
+       "id": "w30",
+       "gross_sf": 300,
+       "starter_lf": 30
+      },
+      {
+       "id": "w10",
+       "gross_sf": 50,
+       "starter_lf": 10
+      }
+     ],
+     "openings": [],
+     "gross_sf": 350,
+     "openings_sf": 0,
+     "net_sf": 350,
+     "squares": 3.5,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "order_sf": 385,
+     "order_squares": 3.85,
+     "starter_lf": 40,
+     "opening_trim_lf": 0,
+     "outside_corner_lf": 0,
+     "inside_corner_lf": 0
+    }
+   },
+   {
+    "inp": {
+     "walls": [
+      {
+       "id": "n",
+       "ring": [
+        [
+         0,
+         0
+        ],
+        [
+         42.5,
+         0
+        ],
+        [
+         42.5,
+         9.25
+        ],
+        [
+         0,
+         9.25
+        ]
+       ],
+       "sheet": "A201"
+      },
+      {
+       "id": "s",
+       "ring": [
+        [
+         0,
+         0
+        ],
+        [
+         42.5,
+         0
+        ],
+        [
+         42.5,
+         9.25
+        ],
+        [
+         0,
+         9.25
+        ]
+       ],
+       "sheet": "A202"
+      }
+     ],
+     "openings": [
+      {
+       "id": "d1",
+       "ring": [
+        [
+         5,
+         2.25
+        ],
+        [
+         8,
+         2.25
+        ],
+        [
+         8,
+         9.25
+        ],
+        [
+         5,
+         9.25
+        ]
+       ],
+       "sides": 3,
+       "sheet": "A201"
+      },
+      {
+       "id": "w1",
+       "ring": [
+        [
+         15,
+         3
+        ],
+        [
+         18.5,
+         3
+        ],
+        [
+         18.5,
+         7
+        ],
+        [
+         15,
+         7
+        ]
+       ],
+       "sides": 4,
+       "sheet": "A202"
+      }
+     ],
+     "inside_corner_lf": 9.25,
+     "outside_corner_lf": 37,
+     "waste_pct": 12,
+     "exposure_in": 7,
+     "piece_length_ft": 12
+    },
+    "out": {
+     "walls": [
+      {
+       "id": "n",
+       "gross_sf": 393.13,
+       "starter_lf": 39.5
+      },
+      {
+       "id": "s",
+       "gross_sf": 393.13,
+       "starter_lf": 42.5
+      }
+     ],
+     "openings": [
+      {
+       "id": "d1",
+       "sf": 21,
+       "sides": 3,
+       "trim_lf": 17
+      },
+      {
+       "id": "w1",
+       "sf": 14,
+       "sides": 4,
+       "trim_lf": 15
+      }
+     ],
+     "gross_sf": 786.26,
+     "openings_sf": 35,
+     "net_sf": 751.26,
+     "squares": 7.51,
+     "waste_pct": 12,
+     "waste_source": "stated",
+     "order_sf": 841.41,
+     "order_squares": 8.41,
+     "starter_lf": 82,
+     "opening_trim_lf": 32,
+     "outside_corner_lf": 37,
+     "inside_corner_lf": 9.25,
+     "pieces": 121,
+     "piece": "7\" reveal × 12' piece, waste included"
+    }
+   }
+  ],
+  "soffitQuantities": [
+   {
+    "inp": {
+     "eave_lf": 100,
+     "rake_plan_lf": 40,
+     "overhang_in": 12,
+     "rake_overhang_in": 6,
+     "pitch": 6,
+     "outside_corners": 4,
+     "vent": {
+      "attic_sf": 1500,
+      "ratio": 150,
+      "nfa_in2_per_lf": 9
+     }
+    },
+    "out": {
+     "overhang_in": 12,
+     "eave_soffit_sf": 100,
+     "rake_soffit_sf": 22.36,
+     "corner_sf": 4,
+     "soffit_sf": 126.36,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "soffit_order_sf": 139,
+     "fascia_lf": 144.72,
+     "wall_receiver_lf": 144.72,
+     "vent": {
+      "attic_sf": 1500,
+      "ratio": "1/150",
+      "required_nfa_in2": 1440,
+      "intake_share": 0.5,
+      "intake_nfa_in2": 720,
+      "vented_soffit_lf": 80
+     },
+     "not_figured": []
+    }
+   },
+   {
+    "inp": {
+     "eave_lf": 180.25,
+     "rake_plan_lf": 0,
+     "overhang_in": 18,
+     "waste_pct": 5
+    },
+    "out": {
+     "overhang_in": 18,
+     "eave_soffit_sf": 270.38,
+     "rake_soffit_sf": 0,
+     "corner_sf": 0,
+     "soffit_sf": 270.38,
+     "waste_pct": 5,
+     "waste_source": "stated",
+     "soffit_order_sf": 283.89,
+     "fascia_lf": 180.25,
+     "wall_receiver_lf": 180.25,
+     "not_figured": []
+    }
+   },
+   {
+    "inp": {
+     "eave_lf": 64,
+     "rake_plan_lf": 52,
+     "overhang_in": 16,
+     "vent": {
+      "attic_sf": 1800,
+      "ratio": 300,
+      "intake_share": 0.6
+     }
+    },
+    "out": {
+     "overhang_in": 16,
+     "eave_soffit_sf": 85.33,
+     "rake_soffit_sf": 0,
+     "corner_sf": 0,
+     "soffit_sf": 85.33,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "soffit_order_sf": 93.87,
+     "fascia_lf": 116,
+     "wall_receiver_lf": 64,
+     "vent": {
+      "attic_sf": 1800,
+      "ratio": "1/300",
+      "required_nfa_in2": 864,
+      "intake_share": 0.6,
+      "intake_nfa_in2": 518.4
+     },
+     "not_figured": [
+      "rake soffit (pass rake_overhang_in)",
+      "true rake length (pass pitch; rake fascia below is plan length)"
+     ]
+    }
+   }
+  ],
+  "ceilingQuantities": [
+   {
+    "inp": {
+     "area_sf": 600,
+     "perimeter_lf": 100,
+     "module_w_ft": 2,
+     "module_l_ft": 2,
+     "hanger_spacing_ft": 4
+    },
+    "out": {
+     "tile_sf": 4,
+     "main_spacing_ft": 4,
+     "tiles": 150,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "tiles_order": 165,
+     "main_runner_lf": 150,
+     "main_runners": 13,
+     "main_piece_ft": 12,
+     "main_piece_source": "suite allowance — override with the product's length",
+     "cross_tees_long": 75,
+     "cross_tee_long_ft": 4,
+     "cross_tees_short": 75,
+     "cross_tee_short_ft": 2,
+     "wall_angle_lf": 100,
+     "hangers": 38,
+     "hanger_spacing_ft": 4,
+     "not_figured": [
+      "border tiles: counted by area, but each cut border tile uses a whole tile",
+      "perimeter hangers, and seismic splay wires and struts where the spec calls for them"
+     ]
+    }
+   },
+   {
+    "inp": {
+     "area_sf": 600,
+     "perimeter_lf": 100,
+     "module_w_ft": 2,
+     "module_l_ft": 4,
+     "waste_pct": 5,
+     "main_piece_ft": 10
+    },
+    "out": {
+     "tile_sf": 8,
+     "main_spacing_ft": 4,
+     "tiles": 75,
+     "waste_pct": 5,
+     "waste_source": "stated",
+     "tiles_order": 79,
+     "main_runner_lf": 150,
+     "main_runners": 15,
+     "main_piece_ft": 10,
+     "main_piece_source": "stated",
+     "cross_tees_long": 75,
+     "cross_tee_long_ft": 4,
+     "cross_tees_short": 0,
+     "cross_tee_short_ft": 0,
+     "wall_angle_lf": 100,
+     "not_figured": [
+      "hanger wires (pass hanger_spacing_ft from the spec)",
+      "border tiles: counted by area, but each cut border tile uses a whole tile",
+      "perimeter hangers, and seismic splay wires and struts where the spec calls for them"
+     ]
+    }
+   },
+   {
+    "inp": {
+     "area_sf": 500,
+     "perimeter_lf": 100,
+     "module_w_ft": 2,
+     "module_l_ft": 2
+    },
+    "out": {
+     "tile_sf": 4,
+     "main_spacing_ft": 4,
+     "tiles": 125,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "tiles_order": 138,
+     "main_runner_lf": 125,
+     "main_runners": 11,
+     "main_piece_ft": 12,
+     "main_piece_source": "suite allowance — override with the product's length",
+     "cross_tees_long": 63,
+     "cross_tee_long_ft": 4,
+     "cross_tees_short": 63,
+     "cross_tee_short_ft": 2,
+     "wall_angle_lf": 100,
+     "not_figured": [
+      "hanger wires (pass hanger_spacing_ft from the spec)",
+      "border tiles: counted by area, but each cut border tile uses a whole tile",
+      "perimeter hangers, and seismic splay wires and struts where the spec calls for them"
+     ]
+    }
+   },
+   {
+    "inp": {
+     "area_sf": 601,
+     "perimeter_lf": 0,
+     "module_w_ft": 2,
+     "module_l_ft": 2
+    },
+    "out": {
+     "tile_sf": 4,
+     "main_spacing_ft": 4,
+     "tiles": 151,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "tiles_order": 166,
+     "main_runner_lf": 150.25,
+     "main_runners": 13,
+     "main_piece_ft": 12,
+     "main_piece_source": "suite allowance — override with the product's length",
+     "cross_tees_long": 76,
+     "cross_tee_long_ft": 4,
+     "cross_tees_short": 76,
+     "cross_tee_short_ft": 2,
+     "wall_angle_lf": 0,
+     "not_figured": [
+      "hanger wires (pass hanger_spacing_ft from the spec)",
+      "border tiles: counted by area, but each cut border tile uses a whole tile",
+      "perimeter hangers, and seismic splay wires and struts where the spec calls for them"
+     ]
+    }
+   },
+   {
+    "inp": {
+     "area_sf": 1834.6,
+     "perimeter_lf": 212.4,
+     "module_w_ft": 2,
+     "module_l_ft": 4,
+     "hanger_spacing_ft": 4
+    },
+    "out": {
+     "tile_sf": 8,
+     "main_spacing_ft": 4,
+     "tiles": 230,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "tiles_order": 253,
+     "main_runner_lf": 458.65,
+     "main_runners": 39,
+     "main_piece_ft": 12,
+     "main_piece_source": "suite allowance — override with the product's length",
+     "cross_tees_long": 230,
+     "cross_tee_long_ft": 4,
+     "cross_tees_short": 0,
+     "cross_tee_short_ft": 0,
+     "wall_angle_lf": 212.4,
+     "hangers": 115,
+     "hanger_spacing_ft": 4,
+     "not_figured": [
+      "border tiles: counted by area, but each cut border tile uses a whole tile",
+      "perimeter hangers, and seismic splay wires and struts where the spec calls for them"
+     ]
+    }
+   },
+   {
+    "inp": {
+     "area_sf": 600,
+     "perimeter_lf": 100,
+     "module_w_ft": 1.968503937007874,
+     "module_l_ft": 1.968503937007874
+    },
+    "out": {
+     "tile_sf": 3.875,
+     "main_spacing_ft": 3.937,
+     "tiles": 155,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "tiles_order": 171,
+     "main_runner_lf": 152.4,
+     "main_runners": 13,
+     "main_piece_ft": 12,
+     "main_piece_source": "suite allowance — override with the product's length",
+     "cross_tees_long": 78,
+     "cross_tee_long_ft": 3.937,
+     "cross_tees_short": 78,
+     "cross_tee_short_ft": 1.9685,
+     "wall_angle_lf": 100,
+     "not_figured": [
+      "hanger wires (pass hanger_spacing_ft from the spec)",
+      "border tiles: counted by area, but each cut border tile uses a whole tile",
+      "perimeter hangers, and seismic splay wires and struts where the spec calls for them"
+     ]
+    }
+   },
+   {
+    "inp": {
+     "area_sf": 600,
+     "perimeter_lf": 100,
+     "module_w_ft": 1.968503937007874,
+     "module_l_ft": 3.937007874015748
+    },
+    "out": {
+     "tile_sf": 7.75,
+     "main_spacing_ft": 3.937,
+     "tiles": 78,
+     "waste_pct": 10,
+     "waste_source": "suite allowance — override with your standard",
+     "tiles_order": 86,
+     "main_runner_lf": 152.4,
+     "main_runners": 13,
+     "main_piece_ft": 12,
+     "main_piece_source": "suite allowance — override with the product's length",
+     "cross_tees_long": 78,
+     "cross_tee_long_ft": 3.937,
+     "cross_tees_short": 0,
+     "cross_tee_short_ft": 0,
+     "wall_angle_lf": 100,
+     "not_figured": [
+      "hanger wires (pass hanger_spacing_ft from the spec)",
+      "border tiles: counted by area, but each cut border tile uses a whole tile",
+      "perimeter hangers, and seismic splay wires and struts where the spec calls for them"
+     ]
+    }
+   }
+  ],
+  "parseCeilingModule": [
+   {
+    "text": "2x2",
+    "metric": false,
+    "out": {
+     "w_ft": 2,
+     "l_ft": 2
+    }
+   },
+   {
+    "text": "2' x 4'",
+    "metric": false,
+    "out": {
+     "w_ft": 2,
+     "l_ft": 4
+    }
+   },
+   {
+    "text": "4×2",
+    "metric": false,
+    "out": {
+     "w_ft": 2,
+     "l_ft": 4
+    }
+   },
+   {
+    "text": "600x1200",
+    "metric": true,
+    "out": {
+     "w_ft": 1.968503937007874,
+     "l_ft": 3.937007874015748
+    }
+   },
+   {
+    "text": "600x600",
+    "metric": true,
+    "out": {
+     "w_ft": 1.968503937007874,
+     "l_ft": 1.968503937007874
+    }
+   },
+   {
+    "text": "two by two",
+    "metric": false,
+    "out": null
+   },
+   {
+    "text": "24 x 48",
+    "metric": false,
+    "out": null
+   }
+  ],
+  "glazingOpening": [
+   {
+    "inp": {
+     "id": "f",
+     "ring": [
+      [
+       0,
+       0
+      ],
+      [
+       12,
+       0
+      ],
+      [
+       12,
+       8
+      ],
+      [
+       0,
+       8
+      ]
+     ],
+     "bays": 3,
+     "rows": 2,
+     "sightline_in": 2,
+     "sealant_sides": 2
+    },
+    "out": {
+     "id": "f",
+     "width_ft": 12,
+     "height_ft": 8,
+     "rectangular": true,
+     "frame_sf": 96,
+     "lites": 6,
+     "lite_dlo": "45.33\" × 45\"",
+     "glass_sf": 85,
+     "vertical_mullion_lf": 16,
+     "horizontal_mullion_lf": 12,
+     "perimeter_lf": 40,
+     "sealant_lf": 80,
+     "mullions": [
+      [
+       [
+        4,
+        0
+       ],
+       [
+        4,
+        8
+       ]
+      ],
+      [
+       [
+        8,
+        0
+       ],
+       [
+        8,
+        8
+       ]
+      ],
+      [
+       [
+        0,
+        4
+       ],
+       [
+        12,
+        4
+       ]
+      ]
+     ]
+    }
+   },
+   {
+    "inp": {
+     "id": "sf2",
+     "ring": [
+      [
+       3,
+       1
+      ],
+      [
+       23.5,
+       1
+      ],
+      [
+       23.5,
+       11
+      ],
+      [
+       3,
+       11
+      ]
+     ],
+     "bays": 5,
+     "rows": 3,
+     "sightline_in": 2.5,
+     "sealant_sides": 1
+    },
+    "out": {
+     "id": "sf2",
+     "width_ft": 20.5,
+     "height_ft": 10,
+     "rectangular": true,
+     "frame_sf": 205,
+     "lites": 15,
+     "lite_dlo": "46.2\" × 36.67\"",
+     "glass_sf": 176.46,
+     "vertical_mullion_lf": 40,
+     "horizontal_mullion_lf": 41,
+     "perimeter_lf": 61,
+     "sealant_lf": 61,
+     "mullions": [
+      [
+       [
+        7.1,
+        1
+       ],
+       [
+        7.1,
+        11
+       ]
+      ],
+      [
+       [
+        11.2,
+        1
+       ],
+       [
+        11.2,
+        11
+       ]
+      ],
+      [
+       [
+        15.3,
+        1
+       ],
+       [
+        15.3,
+        11
+       ]
+      ],
+      [
+       [
+        19.4,
+        1
+       ],
+       [
+        19.4,
+        11
+       ]
+      ],
+      [
+       [
+        3,
+        4.333333333333334
+       ],
+       [
+        23.5,
+        4.333333333333334
+       ]
+      ],
+      [
+       [
+        3,
+        7.666666666666667
+       ],
+       [
+        23.5,
+        7.666666666666667
+       ]
+      ]
+     ]
+    }
+   },
+   {
+    "inp": {
+     "id": "tight",
+     "ring": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       0
+      ],
+      [
+       1,
+       1
+      ],
+      [
+       0,
+       1
+      ]
+     ],
+     "bays": 4,
+     "rows": 4,
+     "sightline_in": 4,
+     "sealant_sides": 2
+    },
+    "out": {
+     "id": "tight",
+     "width_ft": 1,
+     "height_ft": 1,
+     "rectangular": true,
+     "frame_sf": 1,
+     "lites": 16,
+     "lite_dlo": "sightlines exceed the opening",
+     "glass_sf": 0,
+     "vertical_mullion_lf": 3,
+     "horizontal_mullion_lf": 3,
+     "perimeter_lf": 4,
+     "sealant_lf": 8,
+     "mullions": [
+      [
+       [
+        0.25,
+        0
+       ],
+       [
+        0.25,
+        1
+       ]
+      ],
+      [
+       [
+        0.5,
+        0
+       ],
+       [
+        0.5,
+        1
+       ]
+      ],
+      [
+       [
+        0.75,
+        0
+       ],
+       [
+        0.75,
+        1
+       ]
+      ],
+      [
+       [
+        0,
+        0.25
+       ],
+       [
+        1,
+        0.25
+       ]
+      ],
+      [
+       [
+        0,
+        0.5
+       ],
+       [
+        1,
+        0.5
+       ]
+      ],
+      [
+       [
+        0,
+        0.75
+       ],
+       [
+        1,
+        0.75
+       ]
+      ]
+     ]
+    }
+   }
+  ],
+  "electricalRollup": [
+   {
+    "inp": {
+     "runs": [
+      {
+       "tag": "E-BR",
+       "conduit_lf": 100,
+       "conductors": 3,
+       "sets": 1,
+       "slack_pct": 10
+      }
+     ],
+     "devices": [
+      {
+       "tag": "E-DUP",
+       "ea": 12
+      }
+     ],
+     "fixtures": [
+      {
+       "tag": "E-FIX-A",
+       "ea": 8,
+       "whip_ft": 6
+      }
+     ],
+     "coupling_every_ft": 10,
+     "strap_every_ft": 8
+    },
+    "out": {
+     "runs": [
+      {
+       "tag": "E-BR",
+       "conduit_lf": 100,
+       "conductors": 3,
+       "sets": 1,
+       "slack_pct": 10,
+       "wire_lf": 330,
+       "couplings": 10,
+       "straps": 13
+      }
+     ],
+     "devices": [
+      {
+       "tag": "E-DUP",
+       "ea": 12,
+       "boxes": 12,
+       "plates": 12
+      }
+     ],
+     "fixtures": [
+      {
+       "tag": "E-FIX-A",
+       "ea": 8,
+       "whip_ft": 6,
+       "whip_lf": 48
+      }
+     ],
+     "totals": {
+      "conduit_lf": 100,
+      "wire_lf": 330,
+      "couplings": 10,
+      "straps": 13,
+      "boxes": 12,
+      "whip_lf": 48
+     }
+    }
+   },
+   {
+    "inp": {
+     "runs": [
+      {
+       "tag": "E-BR-20A",
+       "conduit_lf": 412.37,
+       "conductors": 3,
+       "sets": 2,
+       "slack_pct": 15
+      },
+      {
+       "tag": "E-FEED-P1",
+       "conduit_lf": 85.5,
+       "conductors": 4,
+       "sets": 1,
+       "slack_pct": 5
+      }
+     ],
+     "devices": [
+      {
+       "tag": "E-DUP",
+       "ea": 41
+      },
+      {
+       "tag": "E-SW",
+       "ea": 17
+      }
+     ],
+     "fixtures": [
+      {
+       "tag": "E-FIX-A",
+       "ea": 36,
+       "whip_ft": 6
+      },
+      {
+       "tag": "E-FIX-B",
+       "ea": 4,
+       "whip_ft": 8.5
+      }
+     ],
+     "coupling_every_ft": 10,
+     "strap_every_ft": 10
+    },
+    "out": {
+     "runs": [
+      {
+       "tag": "E-BR-20A",
+       "conduit_lf": 412.37,
+       "conductors": 3,
+       "sets": 2,
+       "slack_pct": 15,
+       "wire_lf": 2845.35,
+       "couplings": 42,
+       "straps": 42
+      },
+      {
+       "tag": "E-FEED-P1",
+       "conduit_lf": 85.5,
+       "conductors": 4,
+       "sets": 1,
+       "slack_pct": 5,
+       "wire_lf": 359.1,
+       "couplings": 9,
+       "straps": 9
+      }
+     ],
+     "devices": [
+      {
+       "tag": "E-DUP",
+       "ea": 41,
+       "boxes": 41,
+       "plates": 41
+      },
+      {
+       "tag": "E-SW",
+       "ea": 17,
+       "boxes": 17,
+       "plates": 17
+      }
+     ],
+     "fixtures": [
+      {
+       "tag": "E-FIX-A",
+       "ea": 36,
+       "whip_ft": 6,
+       "whip_lf": 216
+      },
+      {
+       "tag": "E-FIX-B",
+       "ea": 4,
+       "whip_ft": 8.5,
+       "whip_lf": 34
+      }
+     ],
+     "totals": {
+      "conduit_lf": 497.87,
+      "wire_lf": 3204.45,
+      "couplings": 51,
+      "straps": 51,
+      "boxes": 58,
+      "whip_lf": 250
+     }
+    }
+   }
+  ],
+  "plumbingRollup": [
+   {
+    "inp": {
+     "fixtures": [
+      {
+       "tag": "P-WC1",
+       "counted": 4,
+       "schedule_qty": 4
+      },
+      {
+       "tag": "P-LAV1",
+       "counted": 3,
+       "schedule_qty": 4
+      },
+      {
+       "tag": "P-MOP",
+       "counted": 0,
+       "schedule_qty": 2
+      },
+      {
+       "tag": "P-DF",
+       "counted": 1
+      }
+     ],
+     "pipes": [
+      {
+       "tag": "P-CW-3/4",
+       "lf": 95,
+       "hanger_every_ft": 8,
+       "fittings_per_100_lf": 5,
+       "insulate": true
+      },
+      {
+       "tag": "P-SAN-4",
+       "lf": 40
+      }
+     ]
+    },
+    "out": {
+     "pipes": [
+      {
+       "tag": "P-CW-3/4",
+       "lf": 95,
+       "hangers": 12,
+       "hanger_every_ft": 8,
+       "fittings_allowance": 5,
+       "fittings_per_100_lf": 5,
+       "insulation_lf": 95
+      },
+      {
+       "tag": "P-SAN-4",
+       "lf": 40
+      }
+     ],
+     "fixtures": [
+      {
+       "tag": "P-WC1",
+       "counted": 4,
+       "schedule_qty": 4,
+       "status": "match",
+       "carried": 4
+      },
+      {
+       "tag": "P-LAV1",
+       "counted": 3,
+       "schedule_qty": 4,
+       "status": "mismatch",
+       "carried": 3
+      },
+      {
+       "tag": "P-MOP",
+       "counted": 0,
+       "schedule_qty": 2,
+       "status": "not_tagged",
+       "carried": 2
+      },
+      {
+       "tag": "P-DF",
+       "counted": 1,
+       "status": "no_schedule_qty",
+       "carried": 1
+      }
+     ],
+     "needs_you": [
+      "P-LAV1: plans count 3, schedule QTY 4 — carried the plan count; confirm",
+      "P-MOP: schedule QTY 2 but no tags counted on the plans — carried the schedule QTY; confirm"
+     ],
+     "totals": {
+      "pipe_lf": 135,
+      "hangers": 12,
+      "fixtures": 10
+     },
+     "not_figured": [
+      "P-SAN-4: hangers (pass hanger_every_ft from the spec)"
+     ]
+    }
+   },
+   {
+    "inp": {
+     "fixtures": [],
+     "pipes": [
+      {
+       "tag": "P-HW-1/2",
+       "lf": 212.75,
+       "hanger_every_ft": 6,
+       "insulate": true
+      }
+     ]
+    },
+    "out": {
+     "pipes": [
+      {
+       "tag": "P-HW-1/2",
+       "lf": 212.75,
+       "hangers": 36,
+       "hanger_every_ft": 6,
+       "insulation_lf": 212.75
+      }
+     ],
+     "fixtures": [],
+     "needs_you": [],
+     "totals": {
+      "pipe_lf": 212.75,
+      "hangers": 36,
+      "fixtures": 0
+     },
+     "not_figured": []
+    }
+   }
+  ]
+ }
+}

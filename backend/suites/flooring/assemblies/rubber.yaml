@@ -1,0 +1,7 @@
+# Labor reference for this flooring type. Materials are not templated here: a
+# condition's materials come from the project documents and the company's own
+# library (doc_conditions.py), never from a shipped default.
+flooring_type: rubber
+label: Rubber flooring (tile / sheet / fitness, glue-down)
+components:
+  - { item: Rubber Tile Labor, role: labor, unit: sf, basis: area_sf }

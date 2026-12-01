@@ -1,0 +1,30 @@
+/* The Stack Shelf above the Marketplace pane (components/market/StackShelf.jsx). App tokens only, so light and dark follow the theme. */
+.sshelf { border-bottom: 1px solid var(--ink-faint, #e3e0d8); background: var(--paper-cream, #fff); color: var(--ink, #222); font: 13px/1.45 var(--f-body, system-ui); flex: none; }
+.sshelf-muted { color: var(--ink-muted, #666); }
+.sshelf-using { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--accent-soft, rgba(30,120,130,.08)); }
+.sshelf-using + .sshelf-offer { border-top: 1px solid var(--ink-faint, #e3e0d8); }
+.sshelf-using-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.sshelf-tick { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--c-positive, #2a7a4b); color: #fff; flex: none; }
+.sshelf-unlocks { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; color: var(--c-positive, #2a7a4b); font-size: 12px; }
+.sshelf-unlocks li { display: inline-flex; align-items: center; gap: 4px; }
+.sshelf-x { border: 0; background: transparent; color: var(--ink-muted, #666); cursor: pointer; padding: 4px; border-radius: 6px; line-height: 0; }
+.sshelf-x:hover { background: var(--surface-hover, rgba(0,0,0,.06)); color: var(--ink, #222); }
+.sshelf-offer { padding: 10px 14px 10px; }
+.sshelf-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.sshelf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
+.sshelf-card { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--ink-faint, #d8d8d2); border-radius: 12px; background: var(--paper-bright, var(--paper-cream, #fff)); min-width: 0; }
+.sshelf-card[data-featured="true"] { border-color: var(--accent, #1e7882); box-shadow: 0 0 0 3px var(--accent-soft, rgba(30,120,130,.1)); }
+.sshelf-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.sshelf-card h3 { margin: 0; font: 600 14.5px/1.3 var(--f-display, var(--f-body, system-ui)); }
+.sshelf-badge { padding: 1px 8px; border-radius: 99px; background: var(--accent, #1e7882); color: var(--accent-fill-ink, #fff); font-size: 11px; font-weight: 600; }
+.sshelf-tag { padding: 1px 7px; border-radius: 99px; border: 1px solid var(--ink-faint, #d8d8d2); color: var(--ink-muted, #666); font-size: 11px; }
+.sshelf-items { margin: 0; font-weight: 600; }
+.sshelf-tagline { margin: 0; color: var(--ink-muted, #666); font-size: 12.5px; }
+.sshelf-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 6px; }
+.sshelf-price { font-size: 12px; color: var(--ink-muted, #666); }
+.sshelf-price b { color: var(--ink, #222); font-size: 15px; }
+.sshelf-inuse { display: inline-flex; align-items: center; gap: 5px; color: var(--c-positive, #2a7a4b); font-weight: 600; }
+.sshelf-fine { margin: 8px 0 0; color: var(--ink-muted, #666); font-size: 11.5px; }
+.sshelf-error { margin: 8px 0 0; color: var(--c-danger, #a33a2b); }
+.sshelf-card-step { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--accent, #1e7882); border-radius: 12px; background: var(--accent-soft, rgba(30,120,130,.08)); }
+.sshelf-card-step > div { flex: 1; min-width: 220px; }

@@ -1,0 +1,36 @@
+/* AI rooms (FloorModelPanel.jsx): a toolbar button that never shrinks away, and a card portalled to <body>. */
+.fm-trigger { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap; height: 32px; padding: 0 11px;
+  border: 1px solid var(--ink-faint); border-radius: var(--ot-r-sm, 6px); background: var(--paper-bright); color: var(--ink);
+  font: 600 12.5px var(--f-body); cursor: pointer; }
+.fm-trigger:hover { border-color: var(--ink-muted); }
+.fm-trigger[aria-expanded="true"], .fm-trigger.is-running { border-color: var(--cobalt); color: var(--cobalt); }
+.fm-trigger-time { font: 11px var(--f-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.fm-trigger.is-running .fm-trigger-time { color: var(--cobalt); }
+.fm-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--cobalt); animation: fm-pulse 1.4s ease-in-out infinite; }
+@keyframes fm-pulse { 50% { opacity: .35; } }
+
+.fm-card { position: fixed; z-index: 400; background: var(--paper-bright); color: var(--ink); border: 1px solid var(--ink-faint);
+  border-radius: 10px; box-shadow: var(--shadow-2); padding: 14px 16px 16px; font: 13.5px/1.5 var(--f-body); }
+.fm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fm-head strong { font-size: 15px; }
+.fm-x { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-muted); }
+.fm-x:hover { background: var(--paper-shadow); color: var(--ink); }
+.fm-lede { margin: 6px 0 12px; color: var(--ink-muted); }
+.fm-status { padding: 10px 12px; border: 1px solid var(--ink-faint); border-radius: 8px; background: var(--paper-cream); }
+.fm-status.is-done { border-color: var(--cobalt); }
+.fm-status.is-bad { border-color: var(--c-danger); }
+.fm-line { display: flex; align-items: baseline; gap: 10px; }
+.fm-state { font-weight: 600; flex: 1; min-width: 0; }
+.fm-status.is-bad .fm-state { color: var(--c-danger); }
+.fm-time { font: 12px var(--f-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.fm-bar { position: relative; height: 5px; margin-top: 10px; border-radius: 3px; background: var(--ink-faint); overflow: hidden; }
+.fm-bar span { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--cobalt); border-radius: inherit; transition: width .4s ease; }
+.fm-bar.is-running span { width: 35%; animation: fm-run 1.6s ease-in-out infinite; }
+@keyframes fm-run { 0% { left: -35%; } 100% { left: 100%; } }
+.fm-note { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-muted); }
+.fm-actions { display: flex; gap: 8px; margin-top: 12px; }
+.fm-fine { margin: 8px 0 0; font-size: 12px; color: var(--ink-muted); }
+@media (prefers-reduced-motion: reduce) {
+  .fm-dot, .fm-bar.is-running span { animation: none; }
+  .fm-bar.is-running span { left: 0; width: 100%; opacity: .5; }
+}

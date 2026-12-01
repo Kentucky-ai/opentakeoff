@@ -1,0 +1,49 @@
+/* Toasts and dialogs (components/Toaster.jsx, components/DialogHost.jsx) — UI rewrite 2026-10-30.
+   Tokens only: tone colours from --c-*, type from --fs-*, spacing from --sp-*. */
+
+.ot-toaster {
+  position: fixed; left: 50%; bottom: calc(var(--status-h) + var(--sp-3)); transform: translateX(-50%);
+  z-index: 1200; display: flex; flex-direction: column; gap: var(--sp-2); pointer-events: none;
+  width: min(560px, calc(100vw - 32px));
+}
+.ot-toaster-stack { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ot-toast {
+  --tone: var(--cobalt);
+  pointer-events: auto; display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
+  background: var(--surface-pop); color: var(--ink); font: var(--fs-m)/1.4 var(--f-body);
+  border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--ink-faint));
+  border-left: 4px solid var(--tone); border-radius: var(--r-1); box-shadow: var(--shadow-2);
+  animation: ot-toast-in var(--t) var(--ease);
+}
+.ot-toast.is-warn { --tone: var(--c-warning); }
+.ot-toast.is-danger { --tone: var(--c-danger); }
+.ot-toast.is-positive { --tone: var(--c-positive); }
+.ot-toast-ico { color: var(--tone); display: flex; flex-shrink: 0; }
+.ot-toast-msg { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ot-toast-act {
+  flex-shrink: 0; border: 1px solid var(--ink); background: transparent; color: var(--ink);
+  font: 600 13px/1 var(--f-body); padding: 7px 12px; min-height: 30px; border-radius: var(--r-1); cursor: pointer;   /* 13 px: the action is read, not decoded (G3) */
+}
+.ot-toast-act:hover { background: var(--ink); color: var(--paper-bright); }
+.ot-toast-x { flex-shrink: 0; border: 0; background: transparent; color: var(--ink-muted); width: 24px; height: 24px;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: var(--r-1); }
+.ot-toast-x:hover { background: var(--paper-shadow); color: var(--ink); }
+.ot-toast-act:focus-visible, .ot-toast-x:focus-visible { outline: none; box-shadow: var(--ring); }
+@keyframes ot-toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ot-toast { animation: none; } }
+
+.ot-dialog-scrim {
+  position: fixed; inset: 0; z-index: 1300; background: var(--scrim);
+  display: flex; align-items: center; justify-content: center; padding: var(--sp-4);
+}
+.ot-dialog {
+  width: min(480px, 100%); max-height: calc(100vh - 32px); overflow: auto;
+  background: var(--paper-cream); color: var(--ink); border: var(--rule-soft); border-radius: var(--r-1);
+  box-shadow: var(--shadow-2); padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3);
+}
+.ot-dialog-title { margin: 0; font: 600 var(--fs-l)/1.3 var(--f-display); }
+.ot-dialog-body { font: var(--fs-m)/1.5 var(--f-body); color: var(--ink-soft); }
+.ot-dialog-field { display: flex; flex-direction: column; gap: var(--sp-1); font: var(--fs-s)/1.3 var(--f-body); color: var(--ink-muted); }
+.ot-dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-2); }
+.ot-btn.is-danger { background: var(--c-danger); border-color: var(--c-danger); color: #fff; }

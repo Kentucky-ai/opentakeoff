@@ -1,0 +1,186 @@
+# Paths left out of the public build (scripts/public_build.py). The public, open-source repository is made only from
+# scripts/public_build.sh output (RELEASING.md). Reader files are classified in scripts/reader_classification.txt.
+
+# the Plan Indexer stand-in: the readers the app no longer carries
+backend/indexer_standin/
+# tests of the readers themselves (they run in the private repository against the stand-in)
+mcp/test/reading-source/
+# fixtures derived from real third-party plans (docs/STRIP_REPORT.md section 6)
+backend/tests/fixtures/campaign/
+backend/tests/fixtures/grids/
+backend/tests/fixtures/plan_views/
+backend/tests/fixtures/scale/
+backend/tests/fixtures/walls/
+backend/tests/fixtures/index/electrical/
+backend/tests/fixtures/pdf_parity/corpus/A2.01-FINISH-PLAN.pdf
+backend/reading/ink_glyphs.json
+
+# reader tests (they test the stand-in's readers or the Node page pass) and reader dev tools
+backend/tests/test_reading_pdf.py
+backend/tests/test_scale_fixes.py
+backend/tests/test_reading_ocr.py
+backend/tests/test_reading_ink.py
+backend/tests/test_reading_ink_assets.py
+backend/tests/test_plan_index_progress.py
+backend/tests/test_plan_index_parallel.py
+backend/tests/test_plan_index_files_parallel.py
+backend/tests/test_plan_index_stall_logs.py
+backend/tests/test_doors_placed_pipeline.py
+backend/tests/test_doors_placed_parallel.py
+backend/tests/test_doors_placed_sheets.py
+backend/tests/test_doors_placed_marks.py
+backend/tests/test_walls_placed.py
+backend/tests/test_walls_placed_alongside.py
+backend/tests/test_walls_placed_headers_shared_gap.py
+backend/tests/test_legend_index.py
+backend/tests/test_plan_scale_ordered.py
+backend/tests/test_standin_graph.py
+scripts/reading_selftest.py
+scripts/drawing_links_corpus.py
+scripts/pdf_parity_tools.py
+scripts/pdf_default_parity.py
+scripts/evals/
+scripts/test_table_fallbacks.mjs
+scripts/test_reading_table_confidence.mjs
+scripts/test_reading_runtime.mjs
+scripts/test_plan_index_progress.mjs
+scripts/test_general_engine_port.mjs
+mcp/scripts/runtime-check.mjs
+frontend/src/lib/vectorGridAdapter.ts
+# tests on fixtures derived from real plans (section 6)
+scripts/test_grouped_fixture_schedule.mjs
+scripts/test_precise_source_parity.mjs
+e2e/canvas-floor-live.mjs
+backend/tests/test_table_row_context.py
+scripts/test_building_prefixed_schedule_keys.mjs
+scripts/test_reading_adapter.mjs
+
+# the door, wall, window and casework readers' own tests and tools (the readers are in the stand-in)
+backend/tests/test_door_reader.py
+backend/tests/test_wall_reader.py
+backend/tests/test_wall_reader_speed.py
+backend/tests/test_wall_panels_real_sheet.py
+backend/tests/test_window_reader.py
+backend/tests/test_pdfdoc_parse_speed.py
+scripts/door_reader_eval.py
+scripts/door_reader_rescore.py
+scripts/wall_reader_eval.py
+scripts/window_reader_eval.py
+scripts/window_scorer_train.py
+scripts/standin_app.py
+backend/tests/test_page_sort.py
+# tests that read real third-party plans (their fixtures are private, section 6 of docs/STRIP_REPORT.md)
+backend/tests/test_campaign_real_sheets.py
+backend/tests/test_framing_legend_real_pages.py
+backend/tests/test_framing_legend_real_pages_round2.py
+backend/tests/test_grids.py
+backend/tests/test_plan_views_span_titleblock.py
+backend/tests/test_plan_views_title_case.py
+backend/tests/test_real_drawing_notes.py
+backend/tests/test_real_drawing_notes_ui.py
+backend/tests/test_doors_walls_graded.py
+backend/tests/test_geometry_real_plan.py
+backend/tests/test_special_geometry_real_plan.py
+backend/tests/test_pdfdoc_release.py
+backend/tests/test_drawing_source_links_real.py
+# real (public-government) plan sheets in the MCP workflow bench, from the base branch
+evals/mcp-workflow-bench/plan-set/roseburg/
+evals/mcp-workflow-bench/plan-set/porterville/
+evals/mcp-workflow-bench/plan-set/stcloud/
+backend/tests/test_door_swings.py
+
+# client and project names (public_build.py rewrites them; never published)
+scripts/client_names.tsv
+
+# internal planning and test-run records (owner rule: no internal docs in public). The public tree gets its own
+# RELEASING.md from scripts/public_overlay/.
+RELEASING.md
+docs/STRIP_REPORT.md
+docs/E2E_SWEEP_STATUS.md
+docs/PHASE5_*.md
+docs/COST_LABOR_IMPORT.md
+docs/plans/
+docs/pending/
+docs/evidence/
+docs/pass2/
+docs/trade-tests/
+docs/mail-ingestion/
+docs/screenshots/
+docs/design/evidence/
+scripts/mail_report.py
+scripts/build-mac.sh
+scripts/schedule_benchmark/
+# its scorers (they read the private benchmark above)
+scripts/score_schedule_trades.mjs
+scripts/compare_schedule_scores.py
+
+# The Team plan's server code (owner, 2026-12-01): the Postgres multi-user workspace store and every feature built on it
+# (live updates, presence, members, comments, notifications, sheet claims and locks, history, proposals, QA, durable
+# jobs, replica mode, the Team upgrade). Hosted Team workspaces run Kentucky AI's build of this repository. The
+# open-source app is single-user (files mode); public code reaches collab.team only through collab/team_gate.py, and
+# collab/solo_api.py answers the Team routes there (files-mode answers, else 404 "Team is a paid plan").
+backend/collab/team/
+# Team tests: they need Postgres or test collab.team itself
+backend/tests/test_action_leases.py
+backend/tests/test_collab_activity.py
+backend/tests/test_collab_apply.py
+backend/tests/test_collab_awareness.py
+backend/tests/test_collab_catchup.py
+backend/tests/test_collab_comments.py
+backend/tests/test_collab_describe_guard.py
+backend/tests/test_collab_edit_flags.py
+backend/tests/test_collab_history.py
+backend/tests/test_collab_import.py
+backend/tests/test_collab_live.py
+backend/tests/test_collab_notifications.py
+backend/tests/test_collab_ops_api.py
+backend/tests/test_collab_presence.py
+backend/tests/test_collab_qa.py
+backend/tests/test_collab_quiet_notifications.py
+backend/tests/test_collab_record.py
+backend/tests/test_collab_redo_and_gone_condition.py
+backend/tests/test_collab_review_fixes.py
+backend/tests/test_collab_routes.py
+backend/tests/test_collab_sheet_labels.py
+backend/tests/test_collab_sheet_locks.py
+backend/tests/test_collab_simulator.py
+backend/tests/test_collab_soak.py
+backend/tests/test_collab_store.py
+backend/tests/test_collab_upgrade.py
+backend/tests/test_estimate_proposal_rows.py
+backend/tests/test_estimate_proposals.py
+backend/tests/test_http_operation_receipts.py
+backend/tests/test_job_checkpoints.py
+backend/tests/test_learning_agent.py
+backend/tests/test_learning_events.py
+backend/tests/test_learning_execution.py
+backend/tests/test_learning_memory.py
+backend/tests/test_mention_unsubscribe.py
+backend/tests/test_replica_process_recovery.py
+backend/tests/test_replica_workspace.py
+backend/tests/test_assisted_drywall_live.py
+backend/tests/test_drywall_proposal_live_guard.py
+backend/tests/test_learning_patterns.py
+backend/tests/test_learning_workflows.py
+backend/tests/sim/
+# Team tools and their browser checks
+scripts/collab_diff.py
+scripts/collab_import.py
+scripts/import_replica_workspace.py
+scripts/test_activitylinks.mjs
+e2e/action-lease.py
+e2e/action-locks.mjs
+# recordings of the private real-plan fixtures (campaign/): used only by the private tests above
+backend/tests/fixtures/served_answers/0242d586716eb0ec3c63781ef00cd479a99ff3b1eb956df695dff52e985df6b8.json
+backend/tests/fixtures/served_answers/4dd7bd2e6a5a0c5ec1131c861396ea52636bc0d4b3b6eefb54b09ee3081b1884.json
+backend/tests/fixtures/served_answers/93bc178fb1019125d2705274c7b228e8dd1f18aeac8763ffb9d820b1e27d61fb.json
+backend/tests/test_other_real_pdf_notes.py
+backend/tests/test_drawing_corpus_conventions.py
+# internal notes and the mail model's training/eval tools (they read the private mail corpus); the trained weights stay public: free mail reading needs them
+docs/INDEXER_API_GAPS.md
+scripts/train_mail_model.py
+scripts/mail_eval.py
+scripts/mail_bars.py
+scripts/mail_report.py
+# an internal retest report, not for the public tree
+MICHAEL_FIXES_REPORT.md

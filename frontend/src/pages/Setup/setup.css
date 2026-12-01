@@ -1,0 +1,554 @@
+/* ══ Company setup — the setup sheets, Settings › Company, the dashboard Setup checklist, New project ══════════════
+   Built on the set (styles/set.css, components/set/*): the SetSheet layout on the drafting grid, hairline rules, the
+   status marks, 36 px rows, teal as the only accent, amber for "needs you". Tokens only; every look (light, dark,
+   deep dark) resolves through them. Motion 120–180 ms on --set-ease; nothing moves under reduced motion. */
+
+/* ── the page ───────────────────────────────────────────────────────────────────────────────────────────────────── */
+.setup-page { min-height: 100%; display: flex; flex-direction: column; }
+.spline-premium .spline-module-content > .setup-page { padding: 0 !important; max-width: none; }
+.setup-top {
+  display: flex; align-items: center; gap: 16px; min-height: 44px; padding: 6px 32px 6px 16px;
+  border-bottom: 1px solid var(--set-rule); background: var(--set-page);
+  position: sticky; top: 0; z-index: 5; padding-inline: max(16px, calc((100% - 1320px) / 2 + 16px)) max(32px, calc((100% - 1320px) / 2 + 32px));
+}
+.setup-top-label { font: 600 12px/1.2 var(--f-body); letter-spacing: .06em; text-transform: uppercase; color: var(--set-label); }
+.setup-top-progress { font: 500 13px/1 var(--f-body); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.setup-top-note { font-weight: 400; }
+@media (max-width: 900px) { .setup-top-note { display: none; } }
+.setup-top-exit { margin-left: auto; }
+.setup-top { position: sticky; }
+.setup-top-rule { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; pointer-events: none; }
+.setup-top-rule::after {
+  content: ""; position: absolute; inset: 0; background: var(--set-accent); transform-origin: left center;
+  transform: scaleX(var(--setup-done, 0)); transition: transform var(--set-t-slow) var(--set-ease);
+}
+@media (prefers-reduced-motion: reduce) { .setup-top-rule::after { transition: none; } }
+.setup-page .set-sheet { flex: 1; }
+.setup-page .set-sheet-grid { max-width: 1320px; margin: 0 auto; padding-top: 28px; }
+/* the decision gets the width: a slimmer index and preview inside the app shell */
+.setup-page .set-sheet[data-preview] .set-sheet-grid { grid-template-columns: 196px minmax(0, 1fr) minmax(260px, 320px); gap: 0 36px; }
+.setup-page .set-sheet-main { max-width: 680px; }
+/* ONE index on every sheet (e2e: on Import the marks jumped beside the names and the column was wider): the same
+   196 px column with or without a preview, and it stays in view under the sticky setup bar while a long sheet scrolls
+   (e2e: the bar clipped "02 Trades"); the preview card sticks below the bar too */
+.setup-page .set-sheet .set-sheet-grid { grid-template-columns: 196px minmax(0, 1fr); gap: 0 36px; }
+.setup-page .set-sheet-index { position: sticky; top: 72px; align-self: start; z-index: 1; }
+.setup-page .set-sheet-preview { top: 72px; }
+/* a sheet whose table needs the room (Labor): a slimmer preview, and it moves under the sheet before the table cramps */
+.setup-page .setup-sheet-roomy.set-sheet[data-preview] .set-sheet-grid { grid-template-columns: 196px minmax(0, 1fr) 264px; }
+@container set-sheet (max-width: 1120px) {
+  .setup-page .setup-sheet-roomy.set-sheet[data-preview] .set-sheet-grid { grid-template-columns: 196px minmax(0, 1fr); }
+  .setup-page .setup-sheet-roomy.set-sheet[data-preview] .set-sheet-preview { grid-column: 2; position: static; margin-top: 28px; max-width: 680px; }
+}
+/* a sheet that is one wide table (Conditions): no preview card, the table takes the width (e2e: names wrapped) */
+.setup-page .setup-sheet-full .set-sheet-main { max-width: 920px; }
+@container set-sheet (max-width: 1040px) { .setup-page .set-sheet[data-preview] .set-sheet-grid { grid-template-columns: 196px minmax(0, 1fr); } }
+@container set-sheet (max-width: 680px) { .setup-page .set-sheet[data-preview] .set-sheet-grid { grid-template-columns: minmax(0, 1fr); } }
+.setup-loading { display: grid; grid-template-columns: 216px minmax(0, 640px); gap: 40px; padding: 28px 32px 0 16px; max-width: 1320px; margin: 0 auto; width: 100%; box-sizing: border-box; }
+.setup-loading::before { content: ""; height: 360px; border-right: 1px solid var(--set-rule); }
+.setup-denied { max-width: 560px; margin: 64px auto; padding: 0 16px; display: flex; flex-direction: column; gap: 16px; align-items: flex-start; }
+@media (max-width: 760px) {
+  .setup-top { padding: 6px 16px; }
+  .setup-loading { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  .setup-loading::before { display: none; }
+}
+
+/* the sheet index: the step marks read at a glance; the current sheet carries the teal edge (set.css) */
+.setup-sheet .set-sheet-main { gap: 22px; }
+.setup-sheet .set-sheet-body { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.setup-sheet .set-sheet-title:focus, .setup-sheet .set-sheet-title:focus-visible { outline: none; }
+.setup-sheet .set-sheet-preview-body { display: flex; flex-direction: column; gap: 14px; }
+
+/* the footer: Back on the left, the hint, then Skip and the ONE next action */
+.setup-sheet .set-sheet-foot { flex-wrap: wrap; min-height: 52px; }
+.setup-sheet .set-sheet-foot > :last-child { margin-left: 0; }
+.setup-foot-hint { flex: 1; min-width: 0; font: 400 13px/1.3 var(--f-body); color: var(--ink-muted); }
+.setup-foot-go { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+.setup-next { min-width: 168px; justify-content: center; }
+.setup-next svg { transition: transform var(--set-t-fast) var(--set-ease); }
+.setup-next:hover:not(:disabled) svg { transform: translateX(2px); }
+
+/* ── fields ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
+.setup-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; border-radius: 6px; transition: box-shadow var(--set-t-slow, 180ms) var(--set-ease, ease-out); }
+/* a readiness link landed on this field (Settings › Company ?field=…): a teal rule round it for a moment */
+.setup-field[data-landed] { box-shadow: 0 0 0 2px var(--set-accent), 0 0 0 8px var(--set-select); }
+@media (prefers-reduced-motion: reduce) { .setup-field { transition: none; } }
+.setup-label { font: 600 13px/1.3 var(--f-body); color: var(--ink); letter-spacing: 0; text-transform: none; }
+span.setup-label { display: block; }
+.setup-opt { margin-left: 8px; font: 400 13px/1 var(--f-body); color: var(--ink-muted); }
+.setup-help { margin: 0; font: 400 13px/1.45 var(--f-body); color: var(--ink-muted); }
+.setup-help-tight { margin-top: -12px; }
+.setup-error { margin: 0; font: 500 13px/1.4 var(--f-body); color: var(--set-error); }
+.setup-p { margin: 0; font: 400 14px/1.55 var(--f-body); color: var(--ink-soft); max-width: 60ch; }
+.setup-input-lg { font-size: 16px; min-height: 40px; }
+.setup-input-code { max-width: 96px; font-family: var(--f-mono); text-transform: uppercase; letter-spacing: .04em; }
+.setup-row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+@container set-sheet (max-width: 680px) { .setup-row-2 { grid-template-columns: minmax(0, 1fr); } }
+.setup-fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.setup-fieldset > legend { padding: 0; margin-bottom: 8px; }
+.setup-inline { display: flex; gap: 8px; flex-wrap: wrap; }
+.setup-code { font: 400 13px/1 var(--f-mono); user-select: all; }
+.setup-mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.setup-muted { color: var(--ink-muted); }
+.setup-linkbtn { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: var(--set-accent); text-decoration: underline; text-underline-offset: 2px; }
+.setup-skeleton { display: flex; flex-direction: column; gap: 14px; }
+
+/* a number with its unit after it */
+.setup-unit { position: relative; display: flex; align-items: center; width: 100%; }
+.setup-unit .ot-input { width: 100%; padding-right: 44px; font-variant-numeric: tabular-nums; text-align: right; }
+.setup-unit-mark { position: absolute; right: 10px; font: 400 13px/1 var(--f-body); color: var(--ink-muted); pointer-events: none; }
+.setup-unit-wrap { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.decimal-input-error { display: block; margin-top: 4px; }
+.setup-num { text-align: right; font-variant-numeric: tabular-nums; max-width: 112px; margin-left: auto; }
+
+/* segmented toggle (aria-pressed buttons) */
+.setup-seg-wrap { display: flex; flex-direction: column; gap: 8px; }
+.setup-seg { display: inline-flex; align-self: flex-start; flex-wrap: wrap; border: 1px solid var(--set-rule); border-radius: var(--set-r); overflow: hidden; background: var(--set-sheet); }
+.setup-seg > button {
+  min-height: 34px; padding: 0 14px; border: 0; border-left: 1px solid var(--set-rule); background: transparent; color: var(--ink-soft);
+  font: 500 13px/1 var(--f-body); cursor: pointer; transition: background var(--set-t-fast) var(--set-ease), color var(--set-t-fast) var(--set-ease);
+}
+.setup-seg > button:first-child { border-left: 0; }
+.setup-seg > button:hover { background: var(--set-hover); color: var(--ink); }
+.setup-seg > button[aria-pressed="true"] { background: var(--set-select-strong); color: var(--set-accent); font-weight: 600; box-shadow: inset 0 -2px 0 var(--set-accent); }
+.setup-seg > button:focus-visible { outline: 2px solid var(--set-accent); outline-offset: -2px; }
+
+/* radio cards: hairline rows, the choice inked in teal */
+.setup-choices { display: grid; gap: 0; border: 1px solid var(--set-rule); border-radius: var(--set-r-lg); overflow: hidden; background: var(--set-sheet); }
+.setup-choices[data-columns="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.setup-choice {
+  position: relative; display: flex; gap: 14px; align-items: flex-start; padding: 16px 18px; cursor: pointer;
+  border-top: 1px solid var(--set-rule); transition: background var(--set-t-fast) var(--set-ease);
+}
+.setup-choice:first-child { border-top: 0; }
+.setup-choice:hover { background: var(--set-hover); }
+.setup-choice[data-on] { background: var(--set-select); box-shadow: inset 3px 0 0 var(--set-accent); }
+.setup-choice[data-disabled] { cursor: default; }
+/* dimmed by colour, not opacity: the "Not available yet. …" explanation inside it must stay readable (WCAG 1.4.3, a11y pass 2) */
+.setup-choice[data-disabled] .setup-choice-title { color: var(--ink-muted); }
+.setup-choice[data-disabled] .setup-choice-mark { border-style: dashed; }
+.setup-choice[data-disabled]:hover { background: transparent; }
+.setup-choice > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.setup-choice-mark { flex-shrink: 0; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; border: 1.5px solid var(--ink-muted); box-sizing: border-box; transition: border-color var(--set-t-fast) var(--set-ease); }
+.setup-choice[data-on] .setup-choice-mark { border: 5px solid var(--set-accent); }
+.setup-choice:has(input:focus-visible) { outline: 2px solid var(--set-accent); outline-offset: -2px; }
+.setup-choice-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.setup-choice-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 600 14.5px/1.3 var(--f-body); color: var(--ink); }
+.setup-choice-body { font: 400 13px/1.5 var(--f-body); color: var(--ink-muted); }
+.setup-badge {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: 1px solid currentColor; border-radius: 3px;
+  font: 600 12px/1 var(--f-body); letter-spacing: .06em; text-transform: uppercase; color: var(--set-accent);
+}
+.setup-choice[data-disabled] .setup-badge { color: var(--ink-muted); }
+
+/* ── G-001 regions ──────────────────────────────────────────────────────────────────────────────────────────────── */
+.setup-regions { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); border: 1px solid var(--set-rule); border-radius: var(--set-r-lg); overflow: hidden; background: var(--set-rule); gap: 1px; }
+.setup-region { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 11px 14px; background: var(--set-sheet); cursor: pointer; transition: background var(--set-t-fast) var(--set-ease); }
+.setup-region:hover { background: var(--set-hover); }
+.setup-region[data-on] { background: var(--set-select); box-shadow: inset 0 -2px 0 var(--set-accent); }
+.setup-region > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.setup-region:has(input:focus-visible) { outline: 2px solid var(--set-accent); outline-offset: -2px; z-index: 1; }
+.setup-region-name { font: 600 14px/1.3 var(--f-body); color: var(--ink); }
+/* the selected tile reads in ink on the tint with the teal rule under it (teal on the tint was 4.3:1) */
+.setup-region[data-on] .setup-region-name { color: var(--ink); }
+.setup-region[data-on] .setup-region-meta { color: var(--ink-soft); }
+.setup-region-meta { font: 400 13px/1.2 var(--f-body); font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+
+/* ── previews ───────────────────────────────────────────────────────────────────────────────────────────────────── */
+.setup-preview-stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.setup-preview-stack .set-tb { border: 1px solid var(--set-rule); border-radius: var(--set-r); }
+.setup-preview-stack .set-fields { margin: 0; }
+.setup-preview-stack .set-fields > dd[data-wrap] { white-space: normal; justify-content: flex-end; text-align: right; }
+.setup-preview-cap { margin: 0; font: 600 13px/1.3 var(--f-body); color: var(--ink); }
+.setup-note { margin: 0; font: 400 13px/1.5 var(--f-body); color: var(--ink-muted); }
+.setup-note .set-mark { margin-right: 6px; }
+.setup-num-text { font-variant-numeric: tabular-nums; font-weight: 600; }
+.setup-note b { color: var(--ink-soft); font-weight: 600; }
+.setup-big { display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--set-rule); }
+.setup-big-label { font: 500 13px/1.3 var(--f-body); color: var(--ink-muted); }
+.setup-big-value { font: 600 30px/1.1 var(--f-body); letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.setup-big-value small { font-size: 14px; font-weight: 500; color: var(--ink-muted); margin-left: 2px; }
+.setup-big-sub { font: 400 13px/1.4 var(--f-body); color: var(--ink-muted); }
+.setup-mini-list { list-style: none; margin: 0; padding: 0; }
+.setup-mini-list > li { display: flex; justify-content: space-between; gap: 12px; min-height: 30px; align-items: center; border-bottom: 1px solid var(--set-rule); font: 400 13px/1.3 var(--f-body); }
+.setup-steps-mini { margin: 0; padding: 0; list-style: none; counter-reset: s; display: flex; flex-direction: column; }
+.setup-steps-mini > li {
+  counter-increment: s; position: relative; padding: 10px 0 10px 34px; border-bottom: 1px solid var(--set-rule);
+  font: 400 13px/1.45 var(--f-body); color: var(--ink-muted);
+}
+.setup-steps-mini > li::before { content: counter(s, decimal-leading-zero); position: absolute; left: 0; top: 11px; font: 400 12px/1.3 var(--f-mono); color: var(--ink-muted); }
+.setup-steps-mini > li b { color: var(--ink); font-weight: 600; }
+.setup-steps-mini > li[data-on]::before { color: var(--set-accent); }
+.setup-steps-mini > li[data-on] b { color: var(--set-accent); }
+
+/* a callout: amber for "needs you", teal for done — a rule on the left, never a coloured card */
+.setup-callout { display: flex; flex-direction: column; gap: 10px; padding: 10px 0 10px 14px; border-left: 2px solid var(--set-rule); }
+.setup-callout[data-tone="needs"] { border-left-color: var(--set-needs); }
+.setup-callout[data-tone="done"] { border-left-color: var(--set-accent); }
+.setup-callout p { margin: 0; font: 400 13px/1.5 var(--f-body); color: var(--ink-soft); }
+.setup-callout-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.setup-inline-action { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--set-rule); border-bottom: 1px solid var(--set-rule); }
+.setup-inline-action > span { flex: 1 1 280px; font: 400 13px/1.5 var(--f-body); color: var(--ink-muted); }
+
+/* services (AI, email): honest state with a working next step */
+.setup-services { padding-top: 4px; }
+.setup-services .set-h { margin-bottom: 8px; }
+.setup-services ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.setup-services li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: baseline; font: 400 13px/1.5 var(--f-body); color: var(--ink-muted); }
+.setup-services li b { display: block; font-weight: 600; color: var(--ink); }
+.setup-services-text { display: block; }
+
+/* ── G-002 trades ───────────────────────────────────────────────────────────────────────────────────────────────── */
+.trade-picker { display: flex; flex-direction: column; gap: 18px; }
+.trade-picker-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.trade-picker-count { font: 500 13px/1 var(--f-body); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.trade-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.trade-chip {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px 0 10px; box-sizing: border-box;
+  border: 1px solid var(--set-rule); border-radius: var(--set-r); background: var(--set-sheet); color: var(--ink-soft);
+  font: 500 13px/1 var(--f-body); cursor: pointer; transition: background var(--set-t-fast) var(--set-ease), border-color var(--set-t-fast) var(--set-ease), color var(--set-t-fast) var(--set-ease);
+}
+span.trade-chip { cursor: default; }
+.trade-chip:hover { background: var(--set-hover); color: var(--ink); }
+.trade-chip[aria-pressed="true"] { border-color: var(--set-accent); background: var(--set-select); color: var(--ink); }
+.trade-chip:focus-visible { outline: 2px solid var(--set-accent); outline-offset: 2px; }
+.trade-chip-box {
+  display: inline-grid; place-items: center; width: 14px; height: 14px; border: 1.25px solid var(--ink-muted); border-radius: 3px; box-sizing: border-box;
+  transition: background var(--set-t-fast) var(--set-ease), border-color var(--set-t-fast) var(--set-ease);
+}
+.trade-chip[aria-pressed="true"] .trade-chip-box { background: var(--set-accent); border-color: var(--set-accent); color: var(--paper-bright); }
+.trade-preview { display: flex; flex-direction: column; gap: 18px; }
+.trade-preview-block { display: flex; flex-direction: column; gap: 4px; animation: setup-in var(--set-t-slow) var(--set-ease); }
+.trade-preview-name { margin: 0 0 4px; display: flex; align-items: center; gap: 8px; font: 600 14px/1.3 var(--f-body); color: var(--ink); }
+.trade-preview-block .set-fields { grid-template-columns: minmax(90px, 34%) minmax(0, 1fr); }
+.trade-preview-block .set-fields > dd { white-space: normal; text-align: right; line-height: 1.4; }
+@keyframes setup-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+/* ── G-003 / settings actions ───────────────────────────────────────────────────────────────────────────────────── */
+.setup-actions-list { display: flex; flex-direction: column; border: 1px solid var(--set-rule); border-radius: var(--set-r-lg); overflow: hidden; background: var(--set-sheet); }
+.setup-action {
+  display: flex; flex-direction: column; gap: 3px; padding: 14px 16px; border: 0; border-top: 1px solid var(--set-rule); background: transparent;
+  text-align: left; text-decoration: none; color: var(--ink); cursor: pointer; font: inherit; transition: background var(--set-t-fast) var(--set-ease);
+}
+.setup-action:first-child { border-top: 0; }
+.setup-action:hover { background: var(--set-hover); }
+.setup-action b { font: 600 14px/1.3 var(--f-body); }
+.setup-action span { font: 400 13px/1.45 var(--f-body); color: var(--ink-muted); }
+.setup-action:focus-visible { outline: 2px solid var(--set-accent); outline-offset: -2px; }
+
+/* ── G-004 import ───────────────────────────────────────────────────────────────────────────────────────────────── */
+.price-import { display: flex; flex-direction: column; gap: 16px; }
+.price-import-drop {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 168px; padding: 24px;
+  border: 1px dashed color-mix(in srgb, var(--ink) 28%, transparent); border-radius: var(--set-r-lg); color: var(--ink-soft); cursor: pointer;
+  text-align: center; transition: border-color var(--set-t-fast) var(--set-ease), background-color var(--set-t-fast) var(--set-ease);
+}
+.price-import-drop:hover, .price-import-drop[data-over] { border-color: var(--set-accent); background-color: var(--set-select); }
+.price-import-drop:focus-visible { outline: 2px solid var(--set-accent); outline-offset: 2px; }
+.price-import-title { font: 600 15px/1.3 var(--f-body); color: var(--ink); }
+.price-import-sub { font: 400 13px/1.4 var(--f-body); color: var(--ink-muted); }
+.price-import-how { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font: 400 13px/1.5 var(--f-body); color: var(--ink-muted); }
+.price-import-how b { color: var(--ink-soft); }
+
+/* ── G-005 conditions ───────────────────────────────────────────────────────────────────────────────────────────── */
+.cond-groups { display: flex; flex-direction: column; gap: 22px; }
+.cond-group { display: flex; flex-direction: column; gap: 6px; }
+.cond-group-head { display: flex; align-items: center; gap: 12px; min-height: 32px; flex-wrap: wrap; }
+.cond-group-all { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.cond-group-name { font: 600 14px/1.3 var(--f-body); color: var(--ink); }
+.cond-group-n { font: 400 13px/1 var(--f-body); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.cond-group-trade { max-width: 220px; min-height: 30px; margin-left: auto; }
+.cond-group .set-table td:not([data-code]) { white-space: normal; }
+.cond-group-filed { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font: 400 13px/1.3 var(--f-body); color: var(--ink-muted); white-space: nowrap; }
+.cond-group-how { margin-top: -2px; }
+.cond-measure { min-height: 28px; max-width: 200px; }
+.setup-empty { display: flex; flex-direction: column; gap: 10px; padding: 28px; border: 1px solid var(--set-rule); border-radius: var(--set-r-lg); }
+.setup-drawing { display: block; margin-bottom: 8px; }
+.setup-drawing path { fill: none; stroke: color-mix(in srgb, var(--ink) 34%, transparent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.setup-empty p { margin: 0; font: 400 13.5px/1.5 var(--f-body); color: var(--ink-soft); }
+
+/* ── G-006 labor ────────────────────────────────────────────────────────────────────────────────────────────────── */
+.labor-table td { padding: 4px 4px; }
+.labor-table th { white-space: normal; height: auto; padding: 6px 4px; line-height: 1.25; vertical-align: bottom; }
+.labor-table th:first-child { padding-left: 0; }
+.labor-table .setup-num { padding-inline: 6px; appearance: textfield; -moz-appearance: textfield; }
+.labor-table .setup-num::-webkit-inner-spin-button, .labor-table .setup-num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* the worker's name gets the room (e2e: "Roof" / "Elect" clipped); numbers are fixed, narrow columns */
+.labor-table td:first-child .ot-input { width: 100%; min-width: 0; }
+.labor-table .setup-num { max-width: 100%; width: 100%; }
+.labor-table td { overflow: visible !important; }
+.team-table td { padding: 4px 6px; overflow: visible !important; }
+.team-table td:first-child { padding-left: 0; }
+.team-table .ot-input { width: 100%; min-width: 0; min-height: 32px; }
+.labor-table td:first-child { padding-left: 0; }
+.labor-table .ot-input { min-height: 32px; }
+.labor-table td[data-num]:nth-last-child(2) { font-weight: 600; }
+/* a phone: each worker is a small block — the name across, then wage · burden · fringe side by side with their labels,
+   then the loaded rate (e2e4: Burden and Fringe were cut off at 390) */
+@container set-sheet (max-width: 560px) {
+  .setup-page .set-table-wrap:has(> .labor-table) { --set-table-min: 0px !important; overflow: visible; }
+  .labor-table, .labor-table tbody { display: block; width: 100%; }
+  .labor-table colgroup, .labor-table thead { display: none; }
+  .labor-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 6px 8px; padding: 10px 0; border-bottom: 1px solid var(--set-rule); }
+  .labor-table td { display: block; padding: 0 !important; border: 0 !important; height: auto !important; text-align: left !important; }
+  .labor-table tr[aria-selected="true"] > td { background: none !important; box-shadow: none !important; }
+  .labor-table td:first-child { grid-column: 1 / -1; }
+  .labor-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; font: 500 12px/16px var(--f-body); color: var(--ink-muted); }
+  .labor-table td.labor-loaded { grid-column: 1 / 4; display: flex; align-items: baseline; gap: 8px; }
+  .labor-table td.labor-loaded::before { display: inline; margin: 0; }
+}
+
+/* ── G-007 markups: the ordered stack ───────────────────────────────────────────────────────────────────────────── */
+.setup-stack { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--set-rule); }
+.setup-stack-row {
+  display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 52px; padding: 8px 0;
+  border-bottom: 1px solid var(--set-rule);
+}
+.setup-stack-n { font: 400 12px/1 var(--f-mono); color: var(--ink-muted); align-self: start; padding-top: 6px; }
+.setup-stack-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.setup-stack-label { font: 600 13.5px/1.3 var(--f-body); color: var(--ink); }
+.setup-stack-note { font: 400 13px/1.4 var(--f-body); color: var(--ink-muted); }
+.setup-stack-input { display: flex; align-items: center; gap: 12px; }
+.setup-stack-amt { min-width: 96px; text-align: right; font: 500 13px/1 var(--f-body); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.setup-stack-row[data-off] .setup-stack-label { color: var(--ink-soft); font-weight: 500; }
+@container set-sheet (max-width: 680px) {
+  .setup-stack-row { grid-template-columns: 24px minmax(0, 1fr); }
+  .setup-stack-input, .setup-stack-row > .ot-btn { grid-column: 2; justify-self: start; }
+}
+.markup-example-table td:first-child { white-space: normal; }
+.markup-example-total td { border-top: 1px solid var(--ink-muted); }
+
+/* ── G-008 proposal ─────────────────────────────────────────────────────────────────────────────────────────────── */
+.setup-logo-row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.setup-logo { width: 112px; height: 64px; display: grid; place-items: center; border: 1px dashed color-mix(in srgb, var(--ink) 28%, transparent); border-radius: var(--set-r); background: var(--set-sheet); color: var(--ink-muted); font: 500 13px/1 var(--f-body); overflow: hidden; }
+.setup-logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.setup-logo-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex: 1 1 240px; min-width: 0; }
+.setup-logo-actions .setup-help { flex-basis: 100%; }
+.setup-suggest { display: flex; flex-direction: column; gap: 8px; margin-top: -8px; }
+.setup-suggest-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.setup-suggest-chip { min-height: 28px; padding: 0 10px; border: 1px dashed var(--set-rule); border-radius: var(--set-r); background: transparent; color: var(--ink-soft); font: 400 13px/1 var(--f-body); cursor: pointer; }
+.setup-suggest-chip:hover { border-style: solid; border-color: var(--set-accent); color: var(--ink); background: var(--set-select); }
+.setup-suggest-chip:focus-visible { outline: 2px solid var(--set-accent); outline-offset: 2px; }
+.proposal-preview { display: flex; flex-direction: column; gap: 10px; padding: 18px; margin: -16px; min-height: 260px; }
+.proposal-head { display: flex; gap: 14px; align-items: flex-start; }
+.proposal-logo { flex-shrink: 0; width: 84px; height: 48px; display: grid; place-items: center; overflow: hidden; }
+.proposal-logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.proposal-logo[data-missing] { display: flex; gap: 4px; border: 1px dashed var(--set-needs); border-radius: var(--set-r); font: 500 12px/1 var(--f-body); color: var(--set-needs); }
+.proposal-co { display: flex; flex-direction: column; gap: 2px; font: 400 13px/1.4 var(--f-body); color: var(--ink-soft); min-width: 0; }
+.proposal-co b { font: 600 14px/1.3 var(--f-body); color: var(--ink); }
+.proposal-co [data-missing] { color: var(--set-needs); font-style: italic; }
+.proposal-rule { height: 2px; background: var(--ink); margin: 2px 0; }
+.proposal-cap { margin: 4px 0 0; font: 600 12px/1.2 var(--f-body); letter-spacing: .06em; text-transform: uppercase; color: var(--set-label); }
+.proposal-list { margin: 0; padding-left: 16px; font: 400 13px/1.5 var(--f-body); color: var(--ink-soft); }
+.proposal-sec { display: flex; flex-direction: column; gap: 4px; }
+.proposal-text { margin: 0; font: 400 13px/1.5 var(--f-body); color: var(--ink-soft); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.proposal-more { margin: 0; font: 400 13px/1.4 var(--f-body); color: var(--ink-muted); }
+
+/* ── G-009 team, G-010 first bid ────────────────────────────────────────────────────────────────────────────────── */
+.setup-roles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.setup-roles li { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; border-bottom: 1px solid var(--set-rule); font: 400 13px/1.45 var(--f-body); color: var(--ink-muted); }
+.setup-roles b { color: var(--ink); font: 600 13px/1.3 var(--f-body); }
+.setup-open-list { list-style: none; margin: 0; padding: 0; }
+.setup-open-item { display: flex; align-items: center; gap: 10px; min-height: 34px; border-bottom: 1px solid var(--set-rule); color: var(--ink); text-decoration: none; font: 400 13px/1.3 var(--f-body); }
+.setup-open-item:hover { color: var(--set-accent); }
+
+/* ── Settings › Company ─────────────────────────────────────────────────────────────────────────────────────────── */
+.ot-page.is-company { max-width: 1240px; }
+.company-area { margin: 0 -16px; border-top: 1px solid var(--set-rule); }
+.company-area .set-sheet-grid { padding: 24px 16px 32px 0; }
+.company-area .set-sheet-foot { position: sticky; bottom: 0; z-index: 3; background: var(--set-page); padding-bottom: 12px; }
+/* the company sheets are ONE index across the top of the area — Settings keeps its own sections column, so there is
+   never a third navigation column (e2e); the preview sits under the sheet */
+.company-area .set-sheet .set-sheet-grid, .company-area .set-sheet[data-preview] .set-sheet-grid { grid-template-columns: minmax(0, 1fr) !important; padding: 0 16px 32px; }
+.company-area .set-sheet-index { position: sticky; top: 0; z-index: 4; background: var(--set-page); border-bottom: 1px solid var(--set-rule); margin: 0 0 24px; overflow-x: auto; scrollbar-width: thin; }
+.company-area .set-sheet-index .set-index { flex-direction: row; padding: 0; width: auto; }
+.company-area .set-sheet-index .set-index-head { display: none; }
+.company-area .set-sheet-index .set-index-list { flex-direction: row; gap: 2px; }
+.company-area .set-sheet-index .set-index-item { width: auto; white-space: nowrap; min-height: 44px; padding-inline: 8px 10px; column-gap: 8px; }
+/* a sheet index laid across the top: every label whole (never "C…"), the current sheet underlined like a tab */
+.company-area .set-sheet-index .set-index-item { grid-template-columns: max-content max-content auto; }
+.company-area .set-sheet-index .set-index-label { overflow: visible; text-overflow: clip; }
+.company-area .set-sheet-index .set-index-item[aria-current="page"]::before { left: 8px; right: 8px; top: auto; bottom: 0; width: auto; height: 2px; }
+.company-area .set-sheet-main { max-width: 760px; }
+.company-area .set-sheet[data-preview] .set-sheet-preview { grid-column: 1 !important; position: static; margin-top: 28px; max-width: 760px; }
+.setup-switches { display: flex; flex-direction: column; }
+.setup-switch { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--set-rule); cursor: pointer; }
+.setup-switch > input { margin-top: 3px; }
+.setup-switch b { display: block; font: 600 13.5px/1.3 var(--f-body); color: var(--ink); }
+
+/* ── the dashboard Setup checklist ──────────────────────────────────────────────────────────────────────────────── */
+.setup-card { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 16px; border: 1px solid var(--set-rule); border-radius: var(--set-r-lg); background: var(--set-sheet); }
+.setup-card .set-check-list { columns: 2; column-gap: 28px; }
+.setup-card .set-check-list > li { break-inside: avoid; }
+.setup-card-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--set-rule); }
+.setup-card-foot .setup-help { flex: 1 1 260px; }
+@media (max-width: 900px) { .setup-card .set-check-list { columns: 1; } }
+
+/* ── New project ────────────────────────────────────────────────────────────────────────────────────────────────── */
+.np-page { min-height: 100%; }
+.spline-premium .spline-module-content > .np-page { padding: 0 !important; max-width: none; }
+.np-head { max-width: 1120px; margin: 0 auto; padding: 32px 32px 8px; display: flex; flex-direction: column; gap: 8px; }
+.np-crumb { margin: 0; display: flex; gap: 8px; font: 500 13px/1 var(--f-body); color: var(--ink-muted); }
+.np-grid { max-width: 1120px; margin: 0 auto; padding: 16px 32px 48px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); gap: 0 40px; align-items: start; }
+.np-main { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.np-section { display: flex; flex-direction: column; gap: 14px; }
+.np-section .set-h { margin: 0; }
+.np-section-lead { margin-top: -6px; }
+.np-row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.np-drop {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 150px; padding: 20px;
+  border: 1px dashed color-mix(in srgb, var(--ink) 28%, transparent); border-radius: var(--set-r-lg); color: var(--ink-soft); cursor: pointer; text-align: center;
+  background: var(--set-sheet); transition: border-color var(--set-t-fast) var(--set-ease), background var(--set-t-fast) var(--set-ease), min-height var(--set-t) var(--set-ease);
+}
+.np-drop[data-has-files] { min-height: 84px; }
+.np-drop:hover, .np-drop.is-over { border-color: var(--set-accent); background: var(--set-select); }
+.np-drop:focus-visible { outline: 2px solid var(--set-accent); outline-offset: 2px; }
+.np-drop-title { font: 600 15px/1.3 var(--f-body); color: var(--ink); }
+.np-drop-sub { font: 400 13px/1.4 var(--f-body); color: var(--ink-muted); }
+.np-files td[data-wrap] { word-break: break-all; }
+.np-file-x { width: 40px; text-align: right; }
+.np-files-total td { color: var(--ink-muted); font-size: 12px; }
+.np-progress { display: flex; flex-direction: column; gap: 8px; }
+.np-progress-row { display: flex; justify-content: space-between; gap: 12px; font: 400 13px/1.3 var(--f-body); color: var(--ink-soft); }
+.np-progress-pct { display: inline-flex; gap: 10px; align-items: center; font-variant-numeric: tabular-nums; }
+.np-foot { justify-content: flex-end; }
+.np-foot > :last-child { margin-left: 0; }
+.np-aside { position: sticky; top: 24px; }
+.np-chips-skeleton { display: flex; gap: 8px; }
+.np-chips-skeleton .skeleton { height: 30px; border-radius: var(--set-r); }
+@media (max-width: 960px) {
+  .np-grid { grid-template-columns: minmax(0, 1fr); }
+  .np-aside { position: static; margin-top: 28px; }
+}
+@media (max-width: 640px) {
+  .np-head { padding: 20px 16px 4px; }
+  .np-grid { padding: 12px 16px 40px; }
+  .np-row-3 { grid-template-columns: minmax(0, 1fr); }
+  .setup-next { min-width: 0; flex: 1; }
+  .setup-sheet .set-sheet-foot .setup-foot-hint { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trade-preview-block { animation: none; }
+  .setup-next svg, .trade-chip, .setup-choice, .setup-seg > button { transition: none; }
+}
+
+/* legibility (owner's hard rules): the foundation's small captions and field lists read at ≥ 12 / 13 px inside setup */
+.setup-sheet .set-h, .setup-sheet .set-sheet-preview-cap, .np-page .set-h, .np-page .set-sheet-preview-cap, .setup-card .set-h { font-size: 12px; letter-spacing: .04em; }
+.setup-sheet .set-fields > dt, .setup-sheet .set-fields > dd { font-size: 13px; }
+.setup-sheet .set-fields > dd[data-num] { font-family: var(--f-body); font-size: 13.5px; font-weight: 500; }
+.setup-sheet .set-table, .np-page .set-table { font-size: 14px; }
+.setup-sheet .set-table th, .np-page .set-table th { font-size: 12px; letter-spacing: .04em; }
+.setup-sheet .set-table td[data-num], .np-page .set-table td[data-num] { font-size: 13px; }
+.setup-sheet .set-table td[data-code], .np-page .set-table td[data-code] { font-size: 12.5px; }
+.setup-sheet .set-sheet-no { font-size: 12px; }
+.setup-card .set-check-detail, .setup-card .set-check-sum { font-size: 13px; }
+.setup-card .set-check-next { font-size: 12px; }
+.setup-sheet .set-index-label { font-size: 14px; }
+.setup-sheet .set-sheet-body > .set-h { margin: 12px 0 -4px; }
+.setup-sheet .set-index-num { font-size: 12px; color: var(--ink-muted); }
+/* premiumApp.css forces every table header in the app to 10.5 px mono with !important; setup's tables read at 12 px */
+.spline-premium .spline-module-content :is(.setup-sheet, .np-page) .set-table th {
+  font: 600 12px/1.2 var(--f-body) !important; letter-spacing: .04em !important; color: var(--ink-muted);
+}
+.setup-sheet .set-tb-label { font-size: 12px; letter-spacing: .04em; }
+.setup-sheet .set-index-heading { font-size: 12px; letter-spacing: .04em; }
+.setup-sheet .set-h-n, .np-page .set-h-n { font-size: 12px; color: var(--ink-muted); }
+.setup-sheet .set-mark-n, .setup-card .set-mark-n { font-size: 12px; }
+/* a placeholder imported as "needs price" says so where conditions are made from it (e2e P0-6) */
+.setup-needs { color: var(--set-needs, var(--c-warning)); font-weight: 500; }
+
+/* ── a wide sheet (G-004 Import): the wizard takes the full width — no preview card beside it — and below ~1040 px of
+   sheet the index becomes the top strip so the wizard's columns, choices and dry run are never clipped (e2e P1-1) ── */
+.setup-page .setup-sheet-wide .set-sheet-main, .company-area .setup-sheet-wide .set-sheet-main { max-width: none; }
+.setup-sheet-wide .price-import, .setup-sheet-wide .ciw-embedded { min-width: 0; }
+@container set-sheet (max-width: 1040px) {
+  .setup-sheet-wide .set-sheet-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .setup-sheet-wide .set-sheet-index { border-bottom: 1px solid var(--set-rule); margin-bottom: 20px; overflow-x: auto; }
+  .setup-sheet-wide .set-sheet-index .set-index { flex-direction: row; padding: 0 0 8px; }
+  .setup-sheet-wide .set-sheet-index .set-index-head { display: none; }
+  .setup-sheet-wide .set-sheet-index .set-index-list { flex-direction: row; }
+  .setup-sheet-wide .set-sheet-index .set-index-item { width: auto; white-space: nowrap; grid-template-columns: max-content max-content auto; }
+  .setup-sheet-wide .set-sheet-index .set-index-label { overflow: visible; text-overflow: clip; }
+  .setup-page .setup-sheet-wide .set-sheet-index { position: static; }
+  .setup-sheet-wide .set-sheet-index .set-index-item[aria-current="page"]::before { left: 8px; right: 8px; top: auto; bottom: 0; width: auto; height: 2px; }
+}
+/* names exactly as typed or imported: no contextual "2x4" → "2×4" (e2e P2) */
+:is(.setup-page, .company-area, .setup-page *, .company-area *) { font-feature-settings: "calt" 0; }
+/* in Settings the strip is tabs: the marks say what is done; numbers stay on the setup sheets (one numbered index) */
+.company-area .set-sheet-index .set-index-num { display: none; }
+.company-area .set-sheet-index .set-index-item { grid-template-columns: max-content auto; }
+/* every company sheet stays in view: the strip wraps to a second row on a narrow window instead of scrolling one out of sight */
+.company-area .set-sheet-index { overflow: visible; }
+.company-area .set-sheet-index .set-index-list { flex-wrap: wrap; row-gap: 0; }
+.company-area .set-sheet-index .set-index-item { padding-inline: 7px 9px; }
+/* "Priced with" is one short line; a needs-price or already-saved note sits under the item's name (coordinator review) */
+.cond-group .set-table td.cond-priced { white-space: nowrap; }
+.cond-item-note { display: block; margin-top: 2px; font: 400 13px/1.3 var(--f-body); }
+/* an item already in the company's conditions: in its trade's group, quietly marked (● Saved), updated only when ticked */
+.cond-saved { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-muted); }
+.cond-saved .set-mark { color: var(--ink-muted); }
+.cond-group .set-table tr[data-saved][aria-selected="true"] .cond-saved { color: var(--ink-soft); }
+/* a phone: tag, item and what it measures; "Priced with" was cut off at the edge (a needs-price note stays under the item) */
+@media (max-width: 760px) { .cond-group .set-table :is(th, td):nth-child(5) { display: none; } }
+.cond-group .set-table td[data-wrap] { padding-top: 6px; padding-bottom: 6px; line-height: 1.3; }
+/* the remove control sits inside its own 44 px column; the headers never clip ("Burden %"), G3 */
+.labor-table th { white-space: nowrap; }
+.labor-table td:last-child { text-align: center; }
+.labor-table td:last-child .ot-icon-btn { width: 30px; height: 30px; }
+/* a laptop or narrower (≤ 1040 px of sheet, ≈ 1290 px window with the full sidebar): EVERY sheet takes the index as the
+   same sideways strip at the top, so it is identical from sheet to sheet (e2e: Import alone switched) and the decision
+   gets the width (the labor table, the import wizard); the preview sits under the sheet */
+@container set-sheet (max-width: 1040px) {
+  .setup-page .set-sheet .set-sheet-grid, .setup-page .set-sheet[data-preview] .set-sheet-grid,
+  .setup-page .setup-sheet-roomy.set-sheet[data-preview] .set-sheet-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .setup-page .set-sheet-index { position: static; border-bottom: 1px solid var(--set-rule); margin-bottom: 20px; overflow-x: auto; scrollbar-width: thin; }
+  .setup-page .set-sheet-index .set-index { flex-direction: row; padding: 0 0 8px; }
+  .setup-page .set-sheet-index .set-index-head { display: none; }
+  .setup-page .set-sheet-index .set-index-list { flex-direction: row; }
+  /* every sheet stays in view: the strip wraps to a second row rather than scrolling one half out ("ost data", e2e4) */
+  @media (min-width: 761px) {
+    .setup-page .set-sheet-index { overflow-x: visible; }
+    .setup-page .set-sheet-index .set-index-list { flex-wrap: wrap; row-gap: 0; }
+  }
+  .setup-page .set-sheet-index .set-index-item { width: auto; white-space: nowrap; grid-template-columns: max-content max-content auto; }
+  .setup-page .set-sheet-index .set-index-label { overflow: visible; text-overflow: clip; }
+  .setup-page .set-sheet-index .set-index-item[aria-current="page"]::before { left: 8px; right: 8px; top: auto; bottom: 0; width: auto; height: 2px; }
+  .setup-page .set-sheet[data-preview] .set-sheet-preview, .setup-page .setup-sheet-roomy.set-sheet[data-preview] .set-sheet-preview { grid-column: 1; position: static; margin-top: 28px; max-width: 680px; }
+}
+/* G-005 after Make: what was made and where it shows up, before the sheet moves on */
+.setup-made { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 28px; border: 1px solid var(--set-rule); border-radius: var(--set-r-lg); }
+.setup-made-title { margin: 0; font: 600 18px/1.35 var(--f-body); color: var(--ink); }
+/* the card is as wide as what it says: the counts sit at the end of their rows, not mid-card (e2e4 #14) */
+.setup-made { align-self: flex-start; width: fit-content; max-width: 100%; min-width: min(480px, 100%); box-sizing: border-box; }
+.setup-made .setup-mini-list { align-self: stretch; max-width: none; }
+.setup-made .setup-mini-list > li { font-size: 14px; }
+.cond-table .cond-measure { width: 100%; max-width: 100%; }
+.cond-table td:nth-child(4) { overflow: visible; }
+@media (max-width: 760px) { .cond-group .set-table.cond-table { table-layout: auto; } .cond-table col { width: auto !important; } }
+/* every checkbox on the setup sheets is the app's teal one (e2e: native blue on Conditions) */
+:is(.setup-page, .company-area) input[type="checkbox"] { accent-color: var(--set-accent); }
+.cond-group-all input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+/* the import wizard brought into view under the sticky setup bar sits clear of it (e2e4 #09) */
+.setup-page .ciw-embedded { scroll-margin-top: 64px; }
+
+/* a ticked row is the normal state (every item is made by default): no teal wash on every row (e2e4 #13) — the box
+   says it, and an unticked row recedes */
+.setup-page .cond-table tbody tr[aria-selected="true"] > td { background: transparent; }
+.setup-page .cond-table tbody tr[aria-selected="true"] > td:first-child { box-shadow: none; }
+.setup-page .cond-table tbody tr[aria-selected="false"] > td:not([data-check]) { color: var(--ink-muted); }
+.setup-page .cond-table tbody tr:hover > td { background: var(--set-hover); }
+/* General: on every project, shown checked and fixed */
+.trade-chip.trade-chip-fixed { border-color: color-mix(in srgb, var(--set-accent) 45%, var(--set-rule)); background: var(--set-select); color: var(--ink); }
+.trade-chip.trade-chip-fixed small { margin-left: 6px; font-size: 12px; color: var(--ink-muted); }
+/* two boxes side by side: plans (the sheet index) and the spec book (the spec index); stacked on a phone */
+.np-drops { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 720px) { .np-drops { grid-template-columns: 1fr; } }
+.np-drop-kind { align-self: flex-start; font: 600 11px/1 var(--f-body); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
+.np-drop[data-has-files] .np-drop-kind { align-self: center; }
+.np-file-role { color: var(--ink-muted); white-space: nowrap; }
+
+/* the proposal format choice (ProposalSheet): one radio row per template */
+.setup-format-list { display: grid; gap: 6px; margin: 4px 0 6px; }
+.setup-format { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.setup-format input { margin-top: 3px; }

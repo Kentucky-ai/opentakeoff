@@ -1,0 +1,184 @@
+"""Restore from a backup, inside the running app: a "Download everything" zip (workspace_export.py) put back without a command line.
+
+Two steps, like the project import. PREVIEW stages the upload (every file's size and sha256 checked against the zip's
+manifest, by the same code ``scripts/workspace_import.py`` uses) and says what is in it: each project, whether this
+workspace already has that project, and the company data (settings, libraries, contacts, inbox…). Nothing is written to the
+workspace. COMMIT puts back what the person picked, and NEVER overwrites:
+
+  * a project whose id this workspace does not have comes back as it was;
+  * a project it already has is skipped, or, if the person chooses, restored as a COPY under a new id and a name ending
+    "(restored copy)";
+  * a company file or folder is restored only when this workspace has none of its own; one it has is kept as it is and listed.
+
+Seats and their passwords are not restored (the export removes the password hashes): people are added in Team. Hosted
+workspaces (Postgres) are restored by the operator; this is the local app's route.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import time
+import uuid
+from pathlib import Path
+
+import config
+import workspace_export
+
+_TOKEN = re.compile(r"^[a-f0-9]{32}$")
+_STAGE_TTL_S = 6 * 3600
+# top-level entries that are never company data to restore: seats, bookkeeping, staging, projects themselves
+_NOT_COMPANY = {"projects", "otp_users.json", ".workspace_import.json", "import_staging", "restore_staging", ".export-staging"}
+COPY_SUFFIX = " (restored copy)"
+
+
+class RestoreError(ValueError):
+    """Said to the person as it is."""
+
+
+def stage_root() -> Path:
+    return Path(config.WORKSPACE_DIR) / "restore_staging"
+
+
+def gc() -> None:
+    now = time.time()
+    root = stage_root()
+    for d in root.iterdir() if root.is_dir() else []:
+        try:
+            if now - d.stat().st_mtime > _STAGE_TTL_S:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            continue
+
+
+def staged(token: str) -> Path:
+    if not _TOKEN.match(token or "") or not (stage_root() / token / "ws").is_dir():
+        raise RestoreError("That restore has expired. Choose the backup again.")
+    return stage_root() / token / "ws"
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _project_rows(ws: Path, have: set[str]) -> list[dict]:
+    rows = []
+    for d in sorted((ws / "projects").iterdir()) if (ws / "projects").is_dir() else []:
+        rec = _read_json(d / "project.json")
+        if not d.is_dir() or not isinstance(rec, dict):
+            continue
+        sources = [f for f in rec.get("source_files") or [] if isinstance(f, dict)]
+        rows.append({"id": d.name, "name": str(rec.get("name") or d.name), "gc": str(rec.get("gc") or ""),
+                     "plans": sum(1 for f in sources if f.get("kind") != "attachment"), "updated_at": rec.get("updated_at") or "",
+                     "archived": bool(rec.get("archived")), "has_estimate": (d / "model.json").is_file(),
+                     "exists_here": d.name in have})
+    return rows
+
+
+def _company_rows(ws: Path, current: Path) -> list[dict]:
+    rows = []
+    for p in sorted(ws.iterdir()):
+        if p.name in _NOT_COMPANY or p.name.startswith(".index_cache") or p.name == ".reading":
+            continue          # caches the app rebuilds
+        rows.append({"name": p.name, "kind": "folder" if p.is_dir() else "file", "exists_here": (current / p.name).exists()})
+    return rows
+
+
+def preview(zip_path: Path) -> dict:
+    """Stage and verify the upload; say what it holds. Nothing is written to the workspace itself."""
+    from collab.config import enabled
+    if enabled():
+        raise RestoreError("This workspace is hosted: its backups are restored by the operator, not from Settings.")
+    gc()
+    token = uuid.uuid4().hex
+    dest = stage_root() / token
+    try:
+        summary = workspace_export.import_export(zip_path, dest / "ws")
+    except (workspace_export.WorkspaceImportError, OSError, ValueError, KeyError) as e:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise RestoreError(f"Couldn't read this backup: {e}") from None
+    except Exception:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise RestoreError("Couldn't read this backup: it is not a complete \"Download everything\" zip.") from None
+    ws = dest / "ws"
+    current = Path(config.WORKSPACE_DIR)
+    have = {p.name for p in (current / "projects").iterdir()} if (current / "projects").is_dir() else set()
+    return {"token": token, "created": summary.get("export_created"), "files": summary.get("files"), "bytes": summary.get("bytes"),
+            "projects": _project_rows(ws, have), "company": _company_rows(ws, current)}
+
+
+def cancel(token: str) -> None:
+    if _TOKEN.match(token or ""):
+        shutil.rmtree(stage_root() / token, ignore_errors=True)
+
+
+def _copy_as_new(src: Path, name: str, rec: dict) -> Path:
+    import store
+    new_id = store.new_id(name)
+    dest = Path(store.PROJECTS_DIR) / new_id
+    shutil.copytree(src, dest, ignore=shutil.ignore_patterns("index", "*.lock", "*.tmp"))
+    rec = {**rec, "id": new_id, "name": (name[:200 - len(COPY_SUFFIX)] + COPY_SUFFIX)}
+    rec.pop("share_token", None)
+    (dest / "project.json").write_text(json.dumps(rec, indent=2))
+    import main
+    import metering
+    doc = _read_json(main._ann_path(new_id))
+    if isinstance(doc, dict):
+        # the copy's takeoff is stamped with ITS id through the one write seam (the revision moves on, nothing else changes);
+        # putting a project's own takeoff back lands no new AI work
+        with main._ANN_LOCK, metering.exempt("archive import"):
+            main._write_annotations(new_id, doc)
+    return dest
+
+
+def commit(token: str, projects: dict[str, str], company: list[str]) -> dict:
+    """``projects``: {project id in the backup: "restore" | "copy"} (anything else is skipped); ``company``: the company
+    entries to restore (only those this workspace lacks). Returns what was done, per item."""
+    import store
+    ws = staged(token)
+    current = Path(config.WORKSPACE_DIR)
+    proj_dir = Path(store.PROJECTS_DIR)
+    proj_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    for pid, mode in projects.items():
+        src = ws / "projects" / pid
+        rec = _read_json(src / "project.json")
+        if not store.is_safe_id(pid) or not src.is_dir() or not isinstance(rec, dict):
+            results.append({"id": pid, "ok": False, "action": "skipped", "error": "That project is not in the backup."})
+            continue
+        name = str(rec.get("name") or pid)
+        exists = (proj_dir / pid).exists()
+        try:
+            if mode == "copy":
+                dest = _copy_as_new(src, name, rec)
+                results.append({"id": pid, "ok": True, "action": "copied", "project_id": dest.name, "name": json.loads(
+                    (dest / "project.json").read_text())["name"]})
+            elif mode == "restore" and not exists:
+                shutil.copytree(src, proj_dir / pid, ignore=shutil.ignore_patterns("*.lock", "*.tmp"))
+                results.append({"id": pid, "ok": True, "action": "restored", "project_id": pid, "name": name})
+            elif mode == "restore":
+                results.append({"id": pid, "ok": False, "action": "kept yours", "name": name,
+                                "error": "This workspace already has that project; it was not touched. Restore it as a copy to have both."})
+            else:
+                results.append({"id": pid, "ok": True, "action": "skipped", "name": name})
+        except OSError as e:
+            results.append({"id": pid, "ok": False, "action": "failed", "name": name, "error": f"Couldn't restore it: {e.strerror or e}"})
+    company_results = []
+    for entry in company:
+        if entry in _NOT_COMPANY or entry.startswith(".index_cache") or "/" in entry or "\\" in entry or entry.startswith(".."):
+            company_results.append({"name": entry, "ok": False, "action": "skipped"})
+            continue
+        src = ws / entry
+        if not src.exists():
+            company_results.append({"name": entry, "ok": False, "action": "skipped", "error": "Not in the backup."})
+        elif (current / entry).exists():
+            company_results.append({"name": entry, "ok": False, "action": "kept yours",
+                                    "error": "This workspace already has its own; it was not touched."})
+        else:
+            shutil.copytree(src, current / entry) if src.is_dir() else shutil.copy2(src, current / entry)
+            company_results.append({"name": entry, "ok": True, "action": "restored"})
+    cancel(token)
+    return {"projects": results, "company": company_results}

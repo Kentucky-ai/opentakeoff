@@ -1,0 +1,7 @@
+# Test-only. Never included by requirements.txt or the runtime Dockerfile.
+# Exact reviewed unmodified MPL-2.0 library; see THIRD-PARTY-NOTICES.md.
+hypothesis==6.155.0
+sortedcontainers==2.4.0
+# The mail corpus (tests/mailcorpus) labels bid dates with IANA zones; Windows has no zone database of its own.
+# (The app itself falls back to built-in US rules: mail_ingest/when.py.) Apache-2.0.
+tzdata==2026.1; sys_platform == "win32"

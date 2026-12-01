@@ -1,0 +1,316 @@
+// The suite screen's canvas side (owner 2026-12-01: one screen every computer-vision model plugs into). For the
+// active trade's suite this loads the reads and the answers, builds the SuiteView (lib/cvSuite.js adapters), draws the
+// items on the plan in their type's colour, boxes the schedule / legend rows on their sheet (the plan, or the split
+// pane below it) and renders the panel (CvSuitePanel). The canvas hands in how to fly to a spot, the split view, and how
+// to add count / linear / area takeoff.
+//
+//   doors    free: the open-source Doors suite (GET canvas/door-suite/docs + /sheet, the open-source readers on this
+//            computer; lib/os/doorSuite.ts buildDoorSuite in the browser)
+//   windows, walls, floors   the company's Kentucky AI plan models (GET plan-models/<kind>; POST …/run reads a sheet,
+//            billed per sheet by the platform). Linking needs the Plan Indexer; without Kentucky AI models the suite
+//            does not show (no upsell), as the Door Suite did.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api.js";
+import { evidenceFocus } from "../lib/planEvidence.js";
+import { usePaidFeatures } from "../hooks/useKentuckyExtensions.js";
+import PaidFeatureLocked, { paidFeatureOf } from "./PaidFeatureLocked.jsx";
+import CvSuitePanel from "./CvSuitePanel.jsx";
+import { doorsSuite, doorsView, modelView, MISSING, suiteTakeoff } from "../lib/cvSuite.js";
+export { suiteTakeoff };
+import { tx } from "../i18n/index.js";
+
+export const isDoorsTrade = (pkg) => !!pkg && /door/i.test(`${pkg.suite_id || ""} ${pkg.trade || ""} ${pkg.label || ""}`);
+export const isWallsTrade = (pkg) => !!pkg && /drywall|framing|partition|\bwalls?\b/i.test(`${pkg.suite_id || ""} ${pkg.trade || ""} ${pkg.label || ""}`);
+const bare = (k) => String(k || "").replace(/#1$/, "");
+
+/** The suites a trade opens: Doors & Windows → doors and windows; drywall / framing → walls. (No floors model yet, owner
+ *  2026-12-01: the floors adapter in lib/cvSuite.js is ready for one; flooring opens no suite.) */
+export function suitesFor(pkg) {
+  return [...(isDoorsTrade(pkg) ? ["doors", "windows"] : []), ...(isWallsTrade(pkg) ? ["walls"] : [])];
+}
+
+function useAnswers(projectId, kind, on) {
+  const [answers, setAnswers] = useState({});
+  useEffect(() => {
+    setAnswers({});
+    if (!projectId || !on) return undefined;
+    let live = true;
+    api.suiteAnswers(projectId, kind).then((r) => { if (live) setAnswers(r?.answers || {}); }).catch(() => {});
+    return () => { live = false; };
+  }, [projectId, kind, on]);
+  const put = useCallback((id, value) => {
+    setAnswers((prev) => { const n = { ...prev }; if (value) n[id] = value; else delete n[id]; return n; });
+    api.planModelAnswer(projectId, kind, id, value || "").catch(() => {});
+  }, [projectId, kind]);
+  return [answers, put];
+}
+
+/** One suite on the canvas. `kind` doors | windows | walls | floors; `sheet` the sheet open on the canvas. */
+export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k }) {
+  const features = usePaidFeatures();
+  const paid = kind !== "doors";
+  const on = !!active && !!projectId && (!paid || !!features.hosted_models);   // a free account sees no paid suite
+  const [answers, putAnswer] = useAnswers(projectId, kind, on);
+  const [tab, setTab] = useState("review");
+  const [sel, setSel] = useState(null);
+  const [hover, setHover] = useState(null);
+  const [panel, setPanel] = useState(true);
+  const [error, setError] = useState("");
+  const [locked, setLocked] = useState(null);
+  // walls: taken off as centreline or as faces (front and back), kept per project on this computer
+  const modeKey = `otp.wallTakeoffMode:${projectId}`;
+  const [wallMode, setWallModeState] = useState(() => { try { return localStorage.getItem(modeKey) === "faces" ? "faces" : "centreline"; } catch { return "centreline"; } });
+  const setWallMode = (m) => { setWallModeState(m); try { localStorage.setItem(modeKey, m); } catch { /* private window */ } };
+  useEffect(() => { setSel(null); setTab("review"); setPanel(true); setError(""); setLocked(null); }, [projectId, kind, on]);
+
+  // doors: the set-wide read and each sheet's read
+  const [docs, setDocs] = useState(null);
+  const [reads, setReads] = useState({});
+  const asked = useRef(new Set());
+  useEffect(() => {
+    setDocs(null); setReads({}); asked.current = new Set();
+    if (!on || kind !== "doors") return undefined;
+    let live = true;
+    setDocs({ status: "reading" });
+    api.doorSuiteDocs(projectId).then((d) => { if (live) setDocs({ status: "done", ...d }); })
+      .catch((e) => { if (live) setDocs({ status: "failed", error: e?.message || "" }); });
+    return () => { live = false; };
+  }, [projectId, kind, on]);
+  useEffect(() => {
+    const key = bare(sheet);
+    if (!on || kind !== "doors" || !key || docs?.status !== "done" || asked.current.has(key)) return;
+    asked.current.add(key);
+    setReads((m) => ({ ...m, [key]: { status: "reading" } }));
+    api.doorSuiteSheet(projectId, key).then((r) => setReads((m) => ({ ...m, [key]: { status: "done", ...r } })))
+      .catch((e) => setReads((m) => ({ ...m, [key]: { status: "failed", error: e?.message || "" } })));
+  }, [projectId, kind, on, sheet, docs?.status]);
+  // the suite works on the PLAN sheet: a sheet with no doors (the schedule, opened beside it) keeps the last plan
+  const [planKey, setPlanKey] = useState(null);
+  const here = bare(sheet);
+  const hereHas = reads[here]?.status === "done" && reads[here].doors?.length > 0;
+  useEffect(() => { if (hereHas && planKey !== here) setPlanKey(here); }, [hereHas, here, planKey]);
+  const doorKey = kind === "doors" ? (hereHas ? here : planKey && reads[planKey] ? planKey : here) : null;
+
+  // models: the stored reads, counted and linked
+  const [suite, setSuite] = useState(null);
+  const [running, setRunning] = useState({});
+  const load = useCallback(async () => {
+    if (!on || kind === "doors") { setSuite(null); return; }
+    try { setSuite(await api.planModelSuite(projectId, kind)); setError(""); }
+    catch (e) { if (paidFeatureOf(e)) setLocked(paidFeatureOf(e)); else setError(tx("This suite could not be loaded. Try again.")); }
+  }, [projectId, kind, on]);
+  useEffect(() => { load(); }, [load]);
+  const run = useCallback(async (key) => {
+    if (!key) return;
+    setRunning((m) => ({ ...m, [key]: { status: "running" } }));
+    try {
+      const reply = await api.runPlanModel(projectId, kind, key);
+      setRunning((m) => ({ ...m, [key]: { status: "done", reply } }));
+      await load();
+    } catch (e) {
+      if (paidFeatureOf(e)) setLocked(paidFeatureOf(e));
+      setRunning((m) => ({ ...m, [key]: { status: "error", error: e?.message || tx("The model could not read this sheet.") } }));
+    }
+  }, [projectId, kind, load]);
+  useEffect(() => { if (suite && Object.keys(answers).length) load(); }, [answers]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rowsSheetLabel = (k) => (k ? labelOf(k) : "");
+  const hereLabel = labelOf(here);   // the sheet number arrives after the first read: the view follows it
+  const view = useMemo(() => {
+    if (!on) return null;
+    if (kind === "doors") {
+      const rd = doorKey ? reads[doorKey] : null;
+      const docsBusy = !docs || docs.status === "reading";
+      const status = docs?.status === "failed" ? { busy: true, text: tx("The door schedule could not be read: {{e}}", { e: docs.error }) }
+        : rd?.status === "failed" ? { busy: true, text: tx("Couldn't read this sheet's doors: {{e}}", { e: rd.error }) }
+          : !rd || rd.status === "reading" ? { busy: true, text: tx("Reading the doors on this sheet…") }
+            : docsBusy ? { docsBusy: true, note: tx("Reading the door schedule and the hardware spec in the loaded files…") }
+              : { note: !docs.schedule ? tx("No door schedule found in the loaded files: doors are counted from the plan alone.")
+                : !docs.sets?.length ? tx("No spec section 08 71 00 loaded: hardware sets come from the schedule. Add the project manual PDF to see their items.") : null };
+      const v = doorsSuite({ docs, read: rd ? { ...rd, sheet: doorKey } : null, answers, sheetLabel: labelOf(doorKey) });
+      return { ...doorsView({ view: v, docs, read: rd ? { ...rd, sheet: doorKey } : null, answers, sheetLabel: labelOf(doorKey || here), scheduleLabel: rowsSheetLabel(docs?.schedule?.key), status }), sheet: doorKey };
+    }
+    const r = running[here];
+    const status = r?.status === "running" ? { busy: true, text: kind === "walls" ? tx("Finding walls…") : kind === "floors" ? tx("Finding floors…") : tx("Finding windows…") } : {};
+    return { ...modelView({ kind, suite, sheet: here, sheetLabel: labelOf(here), answers, status, labelOf, wallMode }), sheet: here };
+  }, [on, kind, doorKey, reads, docs, answers, suite, running, here, hereLabel, wallMode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const answer = (id, a) => putAnswer(id, a);
+  const undo = (id) => putAnswer(id, "");
+  const check = (key, v) => {
+    const id = `check:${key}`;
+    if (!v || answers[id] === v) { putAnswer(id, ""); if (v === "Needs a look" || !v) putAnswer(`note:${key}`, ""); }
+    else putAnswer(id, v);
+  };
+  const note = (key, text) => putAnswer(`note:${key}`, (text || "").slice(0, 500));
+  const selRow = sel && view ? view.items.find((x) => x.id === sel)?.mark || null : null;
+  return { kind, projectId, wallMode, setWallMode, open: on, view, answers, answer, undo, check, note, tab, setTab, sel, setSel, hover, setHover, selRow,
+    panel, setPanel, error, locked, run, running, reads, docs, doorKey, suite, reload: load, models: !!features.hosted_models,
+    indexer: !!features.plan_indexer };
+}
+
+// ── on the plan ─────────────────────────────────────────────────────────────────────────────────────────────────────
+/** The suite's items on one panel of the canvas, and its schedule / legend rows when that panel is their sheet. */
+export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = false, interactive = true, onPickRow }) {
+  if (!s?.open || !s.view || !w || !h) return null;
+  const k = 1 / (scale || 1);
+  const key = bare(panelKey);
+  const out = [];
+  if (bare(s.view.sheet) === key) {
+    for (const it of s.view.items) {
+      const p = it.plan;
+      if (!p) continue;
+      const sel = s.sel === it.id || (!!it.mark && it.mark === s.hover);
+      const dash = it.asked ? `${6 * k} ${4 * k}` : undefined;
+      const stroke = { fill: "none", stroke: it.color, strokeWidth: (sel ? 4 : 2.6) * k, strokeOpacity: 0.9, strokeDasharray: dash, strokeLinecap: "round" };
+      const X = (q) => q[0] * w, Y = (q) => q[1] * h;
+      let shape = null, at = null, r = 10 * k;
+      if (p.kind === "door") {
+        const paths = p.leaves.map((l, j) => {
+          const R = Math.hypot(X(l.tip) - X(l.hinge), Y(l.tip) - Y(l.hinge));
+          const cross = (X(l.tip) - X(l.hinge)) * (Y(l.end) - Y(l.hinge)) - (Y(l.tip) - Y(l.hinge)) * (X(l.end) - X(l.hinge));
+          return <path key={j} d={`M${X(l.hinge)},${Y(l.hinge)} L${X(l.tip)},${Y(l.tip)} A${R},${R} 0 0 ${cross > 0 ? 1 : 0} ${X(l.end)},${Y(l.end)}`} />;
+        });
+        paths.push(<path key="jamb" d={`M${X(p.jamb[0])},${Y(p.jamb[0])} L${X(p.jamb[1])},${Y(p.jamb[1])}`} />);
+        if (p.box) paths.push(<path key="box" strokeDasharray={`${2 * k} ${4 * k}`} d={`M${p.box.map((v) => `${X(v)},${Y(v)}`).join(" L")} Z`} />);
+        shape = <g style={stroke}>{paths}</g>;
+        at = [X(p.at), Y(p.at)];
+        r = Math.max((Math.abs(X(p.reach) - X(p.at)) + Math.abs(Y(p.reach) - Y(p.at))) * 0.75, 10 * k);
+      } else if (p.kind === "box") {
+        const [x0, y0, x1, y1] = p.box;
+        shape = <rect x={x0 * w} y={y0 * h} width={(x1 - x0) * w} height={(y1 - y0) * h} style={{ ...stroke, fill: it.color, fillOpacity: sel ? 0.3 : 0.1 }} />;
+        at = [((x0 + x1) / 2) * w, ((y0 + y1) / 2) * h];
+        r = Math.max(Math.hypot((x1 - x0) * w, (y1 - y0) * h) / 2, 10 * k);
+      } else if (p.kind === "line" || p.kind === "area") {
+        const pts = p.points.map((q) => `${X(q)},${Y(q)}`).join(" ");
+        // a wall the model outlined is drawn as its outline (the model's own shape) with its whole centreline network on it
+        // (every branch), else as its centreline
+        shape = p.kind === "line" && p.outline ? <g>
+          <polygon points={p.outline.map((q) => `${X(q)},${Y(q)}`).join(" ")} style={{ ...stroke, strokeWidth: (sel ? 3 : 1.4) * k, fill: it.color, fillOpacity: s.view.added ? 0.08 : sel ? 0.4 : 0.2, strokeOpacity: s.view.added ? 0.35 : 0.9 }} />
+          {!s.view.added && (p.branches || [p.points]).map((b, j) => <polyline key={j} points={b.map((q) => `${X(q)},${Y(q)}`).join(" ")} style={{ ...stroke, strokeDasharray: undefined, strokeWidth: (sel ? 3 : 2) * k, strokeOpacity: 0.95 }} />)}
+        </g>
+          : p.kind === "line" ? <polyline points={pts} style={{ ...stroke, strokeWidth: (sel ? 6 : 4) * k, strokeOpacity: 0.75 }} />
+          : <polygon points={pts} style={{ ...stroke, fill: it.color, fillOpacity: sel ? 0.3 : 0.14 }} />;
+        const xs = p.points.map(X), ys = p.points.map(Y);
+        at = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+        r = 10 * k;
+      }
+      const pick = (e) => { e.stopPropagation(); s.setSel(it.id); s.setPanel(true); };
+      out.push(
+        // once a sheet's walls are in the estimate their takeoff lines are under this layer: it lets the pointer through so
+        // the lines' points can be grabbed and dragged (Michael 2026-12-01: "I can't move, extend or clean up wall points")
+        <g key={it.id} data-cv-item={it.id} opacity={it.out ? 0.3 : 1} style={{ pointerEvents: interactive && !(s.view.added && p.kind === "line") ? "auto" : "none" }}>
+          {shape}
+          {s.view.added && p.kind === "line" ? null : p.kind === "line" || p.kind === "area"
+            ? <g style={{ cursor: "pointer" }} onPointerDown={(e) => e.stopPropagation()} onClick={pick}>{p.kind === "line" && !p.outline
+              ? <polyline points={p.points.map((q) => `${X(q)},${Y(q)}`).join(" ")} fill="none" stroke="transparent" strokeWidth={14 * k} style={{ pointerEvents: "stroke" }} />
+              : <polygon points={(p.outline || p.points).map((q) => `${X(q)},${Y(q)}`).join(" ")} fill="transparent" style={{ pointerEvents: "all" }} />}<title>{it.label}</title></g>
+            : <circle cx={at[0]} cy={at[1]} r={r} fill="transparent" stroke="none" style={{ pointerEvents: "all", cursor: "pointer" }}
+              onPointerDown={(e) => e.stopPropagation()} onClick={pick}><title>{it.label}</title></circle>}
+          {it.mark && at && r * (scale || 1) > 16 && (
+            <text x={at[0]} y={at[1] - r * 0.9} textAnchor="middle" fontSize={11 * k} fontWeight={700} fontFamily="JetBrains Mono, monospace"
+              fill={it.color} stroke={darkMode ? "#0b0e14" : "#ffffff"} strokeWidth={3 * k} paintOrder="stroke" style={{ pointerEvents: "none" }}>{it.mark}</text>
+          )}
+        </g>,
+      );
+    }
+  }
+  if (s.view.rows?.sheet && bare(s.view.rows.sheet) === key) out.push(<g key="rows">{suiteRowBoxes(s, { w, h }, scale, onPickRow)}</g>);
+  return out.length ? <g data-cv-overlay={s.kind}>{out}</g> : null;
+}
+
+/** The schedule / legend rows boxed in their type's colour (dashed amber: nothing found for the row). */
+export function suiteRowBoxes(s, img, scale, onPickRow) {
+  if (!s?.view?.rows || !img?.w) return null;
+  const k = 1 / (scale || 1);
+  return s.view.rows.list.filter((r) => r.box).map((r) => {
+    const sel = r.key === s.selRow, hot = r.key === s.hover;
+    const [x0, y0, x1, y1] = r.box;
+    const x = x0 * img.w - 3 * k, y = y0 * img.h - 1.5 * k, w = (x1 - x0) * img.w + 6 * k, h = (y1 - y0) * img.h + 3 * k;
+    return <rect key={`row-${r.key}`} data-cv-row={r.key} x={x} y={y} width={w} height={h} fill={r.color} fillOpacity={sel ? 0.28 : hot ? 0.2 : 0.1}
+      stroke={r.placed ? r.color : MISSING} strokeWidth={(sel ? 3 : 1.6) * k} strokeOpacity={0.9} strokeDasharray={r.placed ? undefined : `${5 * k} ${3 * k}`}
+      style={{ pointerEvents: "all", cursor: "pointer" }} onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); onPickRow?.(r.key); }}
+      onPointerEnter={() => s.setHover(r.key)} onPointerLeave={() => s.setHover(null)}><title>{r.label}</title></rect>;
+  });
+}
+
+// ── the panel ───────────────────────────────────────────────────────────────────────────────────────────────────────
+// i18n: translate values
+const COACH = { d1: "Every door is read from the drawing itself: its swing and leaf are traced on the plan, colored by hardware set.",
+  d2: "Each door is matched to the door schedule by its tag, and the hardware sets to spec section 08 71 00. Anything the documents leave open shows up under To review.",
+  d3: "Answer those in one click, then add the doors to your estimate: openings, frames and door leaves count separately." };
+
+/** The panel for one suite, wired to the canvas. `canvas`: {onFocus(focus), compare: {on, toggle, focusRow}, onAdd(view)}. */
+export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
+  const [coach, setCoach] = useState(() => { try { return localStorage.getItem(`ot-suite-coach-${s.kind}`) !== "seen"; } catch { return true; } });
+  if (!s.open || !s.view) return null;
+  if (!s.panel) return <button type="button" className="cv-chip" onClick={() => s.setPanel(true)}>{s.view.title}</button>;
+  const v = s.view;
+  const flyTo = (box, title) => { const f = evidenceFocus([{ sheet_id: v.sheet, bbox_norm: box, text: title }], title, v.kind === "doors" ? "Door" : "Find"); if (f) canvas.onFocus(f); };
+  const itemBox = (it) => {
+    const p = it?.plan;
+    if (!p) return null;
+    if (p.kind === "door") return p.bbox;
+    if (p.kind === "box") return p.box;
+    // a wall: its whole outline (all its branches), not one centreline (Michael 2026-12-01: Show on plan boxed text
+    // beside the wall, on a rotated sheet whose line sat 90 degrees off)
+    const all = p.outline || (p.branches ? p.branches.flat() : p.points);
+    const xs = all.map((q) => q[0]), ys = all.map((q) => q[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  };
+  const flying = useRef(false);
+  const showItem = (id) => { const it = v.items.find((x) => x.id === id); const b = itemBox(it); if (b) { flying.current = true; flyTo(b.map((n, i) => Math.min(1, Math.max(0, n + (i < 2 ? -0.01 : 0.01)))), it.label); } s.setSel(id); };
+  // picking a find on the plan drops an earlier highlight (a decision's box stayed pinned while walls were clicked
+  // through, Michael 2026-12-01); "Show on plan" frames its own find instead
+  useEffect(() => { if (flying.current) { flying.current = false; return; } if (s.sel != null) canvas.clearFocus?.(); }, [s.sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  const showRow = (key) => {
+    const r = v.rows?.list.find((x) => x.key === key);
+    if (!r?.box || !v.rows.sheet) return;
+    if (canvas.compare?.on) { canvas.compare.focusRow(r.box); return; }
+    const f = evidenceFocus([{ sheet_id: v.rows.sheet, bbox_norm: r.box, text: r.label }], r.label, "Schedule");
+    if (f) canvas.onFocus(f);
+  };
+  const pickRow = (key) => {
+    const it = v.items.find((x) => x.mark === key && !x.out) || v.items.find((x) => x.mark === key);
+    if (it) showItem(it.id); else if (!canvas.compare?.on) showRow(key);
+    const r = v.rows?.list.find((x) => x.key === key);
+    if (canvas.compare?.on && r?.box) canvas.compare.focusRow(r.box);
+  };
+  const run = v.kind !== "doors" && s.running[bare(sheet)];
+  const readHere = v.kind !== "doors" && (s.suite?.sheets || []).includes(bare(sheet));
+  const model = s.suite?.model || {};
+  const extra = v.kind === "doors" ? null : (
+    <div className="ds-compare" data-testid="cv-run">
+      {model.available === false && model.reason === "not_added" ? <span className="ds-muted">{model.message}</span>
+        : run?.status !== "running" && <button type="button" className="ds-btn ds-btn-plain" onClick={() => s.run(bare(sheet))}
+          title={tx("Runs your company's Kentucky AI model on this sheet. It is billed per sheet; reading the result again is free.")}>
+          {readHere ? tx("Find again on this sheet") : v.kind === "walls" ? tx("Find walls on this sheet") : v.kind === "floors" ? tx("Find floors on this sheet") : tx("Find windows on this sheet")}</button>}
+      {run?.status === "error" && <span className="ds-warn">{run.error}</span>}
+      {run?.status === "done" && run.reply?.status !== "ok" && <span className="ds-muted">{run.reply?.message}</span>}
+    </div>
+  );
+  return <CvSuitePanel view={v} projectId={s.projectId} tab={s.tab} onTab={(t) => { s.setTab(t); s.setSel(null); }} sel={s.sel}
+    onSelect={(id) => { s.setSel(id); if (id == null) s.setTab("all"); }} answers={s.answers} onAnswer={s.answer} onUndo={s.undo}
+    onShowItem={showItem} onShowRow={showRow} onShowType={v.kind === "doors" ? canvas.onShowDoorType : null}
+    onAdd={() => canvas.onAdd(s)} onClose={() => s.setPanel(false)}
+    compareOn={!!canvas.compare?.on} canCompare={!!(v.rows?.sheet && v.rows.list.length)} onCompare={canvas.compare?.toggle}
+    selRow={s.selRow} hoverRow={s.hover} onHoverRow={s.setHover} onPickRow={pickRow} checks={s.answers} onCheck={s.check} onNote={s.note}
+    extra={<>{s.error && <p className="ds-warn" role="alert">{s.error}</p>}{extra}</>}
+    locked={s.locked ? <PaidFeatureLocked feature={s.locked.feature || "hosted_models"} detail={s.locked} compact /> : null}
+    switcher={switcher}
+    onWallMode={v.kind === "walls" ? s.setWallMode : null}
+    coach={v.kind === "doors" && coach ? [tx(COACH.d1), tx(COACH.d2), tx(COACH.d3)] : null}
+    onDismissCoach={() => { setCoach(false); try { localStorage.setItem(`ot-suite-coach-${s.kind}`, "seen"); } catch { /* private mode */ } }} />;
+}
+
+// i18n: translate values
+const SUITE_NAMES = { doors: "Doors", windows: "Windows", walls: "Walls" };
+
+/** The suites a trade opens, one at a time: a row of buttons in the panel's header. */
+export function SuiteSwitcher({ kinds, value, onChange }) {
+  if (!kinds || kinds.length < 2) return null;
+  return <div className="ds-tabs cv-switch" role="group" aria-label={tx("Suite")} style={{ padding: 0 }}>
+    {kinds.map((k) => <button key={k} type="button" aria-pressed={k === value} className={k === value ? "on" : ""} onClick={() => onChange(k)}>{tx(SUITE_NAMES[k])}</button>)}
+  </div>;
+}

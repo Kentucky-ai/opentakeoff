@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {isolatedSeed,learnLegend,inlineQuestions} from '../frontend/src/lib/reading/symbolExtras.mjs';
+const segs=[];
+for(const y of [50,100,150,200,250])segs.push(30,y,50,y,50,y,50,y+20,50,y+20,30,y+20,30,y+20,30,y,30,y,50,y+20,50,y,30,y+20);
+const captions=['LIGHT FIXTURE','FLOOR DRAIN','EXIT SIGN','RECEPTACLE','SWITCH'];
+const spans=[{str:'SYMBOL LEGEND',x0:20,y0:10,x1:180,y1:22},...[50,100,150,200,250].map((y,i)=>({str:captions[i],x0:80,y0:y+4,x1:180,y1:y+16}))];
+const learned=learnLegend(segs,spans);
+assert.equal(learned.status,'ok');assert.deepEqual(learned.glyphs.map(g=>g.caption),captions);
+assert.equal(learned.counted,false);assert.equal(learnLegend([],[]).status,'no_rows');
+assert.equal(isolatedSeed(segs,[40,60],'off'),null);
+const isolated=isolatedSeed([...segs,50,60,350,60],[40,60],'on');assert.ok(isolated&&isolated.rect[1][0]<60);
+const hatch=[];for(const x of [40,200])for(let i=0;i<50;i++)hatch.push(x,40+i,x+30,70+i);
+const sheet={segs:hatch,meta:new Uint8Array(hatch.length/4)};
+const questions=inlineQuestions(sheet,sheet,[[35,35],[75,125]],{excludeCenter:[55,79.5]});
+assert.equal(questions.length,1);assert.equal(questions[0].counted,false);assert.equal(questions[0].state,'open');
+assert.deepEqual(inlineQuestions(sheet,{...sheet},[[35,35],[75,125]]),[]);
+console.log('symbol extras: five default-rule legend rows, isolated point seed, inline question and scale refusal passed');

@@ -1,0 +1,19 @@
+/* Decisions (DecisionsPanel.jsx): the "Apply to estimate" preview under an answer that differs from what the estimate
+   carries. The question itself is styled with the project workspace (pages/project/workspace.css, .qn-*). */
+.decision-apply { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--set-rule, var(--ink-faint));
+  border-radius: 8px; box-shadow: inset 2px 0 0 var(--set-needs, var(--c-warning)); font-size: 14px; color: var(--ink); }
+.decision-apply p { margin: 0; }
+.decision-muted { color: var(--ink-muted); font-size: 13px; }
+.decision-moves { margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink-soft); }
+.decision-lines { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.decision-lines th, .decision-lines td { padding: 4px 16px 4px 0; text-align: right; border-bottom: 1px solid var(--set-rule, var(--ink-faint)); }
+.decision-lines th:first-child { text-align: left; font-weight: 500; }
+.decision-lines thead th { font: 600 12px/1.2 var(--f-body); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-muted); }
+
+/* a question raised by hand (the empty state's Add a question) */
+.qn-add { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; max-width: 720px; margin: 0 0 20px; padding: 20px; border: 1px solid var(--set-rule); border-radius: var(--set-r-lg, 10px); background: var(--set-sheet); }
+.qn-add-f { display: flex; flex-direction: column; gap: 6px; min-width: 0; font: 500 13px/18px var(--f-body); color: var(--ink-soft); }
+.qn-add-f .ot-input { width: 100%; }
+.qn-add .is-wide { grid-column: 1 / -1; }
+.qn-add-act { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 640px) { .qn-add { grid-template-columns: minmax(0, 1fr); padding: 16px; } }

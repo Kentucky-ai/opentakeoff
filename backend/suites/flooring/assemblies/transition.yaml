@@ -1,0 +1,7 @@
+# Labor reference for this flooring type. Materials are not templated here: a
+# condition's materials come from the project documents and the company's own
+# library (doc_conditions.py), never from a shipped default.
+flooring_type: transition
+label: Transition strips & reducers (metal / resilient)
+components:
+  - { item: Transition install labor, role: labor, unit: lf, basis: perimeter_lf }

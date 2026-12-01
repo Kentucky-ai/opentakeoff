@@ -1,0 +1,134 @@
+[
+ {
+  "doc": "pricelist_typed.pdf (digital)",
+  "want": 15,
+  "rows": 15,
+  "prices": 15,
+  "exact": 15,
+  "staged": 15,
+  "s": 0.0,
+  "sheet": "Text, page 1",
+  "err": ""
+ },
+ {
+  "doc": "small ruled list (digital)",
+  "want": 3,
+  "rows": 3,
+  "prices": 3,
+  "exact": 3,
+  "staged": 3,
+  "s": 0.0,
+  "sheet": "Text, page 1",
+  "err": ""
+ },
+ {
+  "doc": "tile_quote_scanned.pdf",
+  "want": 5,
+  "rows": 5,
+  "prices": 5,
+  "exact": 4,
+  "staged": 5,
+  "s": 8.1,
+  "sheet": "Scanned text, page 1 (OCR)",
+  "err": ""
+ },
+ {
+  "doc": "tile_quote_photo.png",
+  "want": 5,
+  "rows": 5,
+  "prices": 5,
+  "exact": 5,
+  "staged": 5,
+  "s": 10.1,
+  "sheet": "Scanned text, page 1 (OCR)",
+  "err": ""
+ },
+ {
+  "doc": "tile_quote_photo rotated 90",
+  "want": 5,
+  "rows": 5,
+  "prices": 5,
+  "exact": 5,
+  "staged": 5,
+  "s": 34.6,
+  "sheet": "Scanned text, page 1 (OCR)",
+  "err": ""
+ },
+ {
+  "doc": "tile_quote_photo rotated 180",
+  "want": 5,
+  "rows": 5,
+  "prices": 5,
+  "exact": 5,
+  "staged": 5,
+  "s": 24.5,
+  "sheet": "Scanned text, page 1 (OCR)",
+  "err": ""
+ },
+ {
+  "doc": "tile_quote_photo rotated 270",
+  "want": 5,
+  "rows": 5,
+  "prices": 5,
+  "exact": 5,
+  "staged": 5,
+  "s": 13.9,
+  "sheet": "Scanned text, page 1 (OCR)",
+  "err": ""
+ },
+ {
+  "doc": "small ruled list scan 200dpi pdf",
+  "want": 3,
+  "rows": 3,
+  "prices": 3,
+  "exact": 3,
+  "staged": 3,
+  "s": 7.6,
+  "sheet": "Scanned text, page 1 (OCR)",
+  "err": ""
+ },
+ {
+  "doc": "small ruled list photo 200dpi jpg",
+  "want": 3,
+  "rows": 3,
+  "prices": 3,
+  "exact": 3,
+  "staged": 3,
+  "s": 12.3,
+  "sheet": "Scanned text, page 1 (OCR)",
+  "err": ""
+ },
+ {
+  "doc": "pricelist_typed scan 200dpi",
+  "want": 15,
+  "rows": 15,
+  "prices": 15,
+  "exact": 13,
+  "staged": 15,
+  "s": 14.3,
+  "sheet": "Scanned text, page 1 (OCR)",
+  "err": ""
+ },
+ {
+  "doc": "pricelist_typed scan 150dpi",
+  "want": 15,
+  "rows": 15,
+  "prices": 15,
+  "exact": 11,
+  "staged": 15,
+  "s": 14.3,
+  "sheet": "Scanned text, page 1 (OCR)",
+  "err": ""
+ },
+ {
+  "doc": "pricelist_typed photo 1.5deg skew blur",
+  "want": 15,
+  "rows": 0,
+  "prices": 0,
+  "exact": 0,
+  "staged": 0,
+  "s": 15.4,
+  "sheet": "Scanned text, page 1 (OCR)",
+  "err": ""
+ }
+]

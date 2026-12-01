@@ -1,0 +1,36 @@
+/* PaidFeatureLocked.jsx: a Kentucky AI paid feature that is not added, in place of what it would show. */
+.pf-locked { display: grid; gap: 10px; margin: 12px; padding: 16px 18px; border: 1px solid var(--ink-faint); border-left: 3px solid var(--accent-fill, #62d4dc);
+  border-radius: 10px; background: var(--paper-cream); color: var(--ink); font: 13.5px/1.5 var(--f-body); }
+.pf-locked.is-compact { margin: 8px 0; padding: 10px 12px; gap: 6px; }
+.pf-locked-head { display: flex; align-items: center; gap: 8px; }
+.pf-locked-head h2 { flex: 1; margin: 0; font: 600 15px/1.3 var(--f-body); }
+.pf-locked.is-compact .pf-locked-head h2 { font-size: 13.5px; }
+.pf-locked p { margin: 0; color: var(--ink-soft); }
+.pf-locked-note { font-size: 12.5px; }
+.pf-locked-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pf-locked-actions a.ot-btn { text-decoration: none; }
+.pf-locked-x { background: none; border: 0; padding: 0 4px; font-size: 18px; line-height: 1; color: var(--ink-muted); cursor: pointer; }
+.pf-locked-x:focus-visible { outline: none; box-shadow: var(--ring); }
+/* the canvas card slot (NextStepCard, zIndex 60): under every dialog overlay (.ot-overlay; the canvas dialogs sit at 60 too and come later in the page), never over an open dialog */
+/* bottom: clear of the canvas tool bar (40px tall, 48px up) — at 84px it covered the bar's top edge, on a phone its
+   tools (decision f, flooring trade check 2026-11-21) */
+.pf-locked-float { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 55; width: min(440px, calc(100vw - 32px)); box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.pf-locked-float .pf-locked { margin: 0; }
+/* The canvas float zone, one rule for every card in it (Pass 2): a card's body lets a sheet click through and only its
+   controls take clicks (hvac); while a tool is armed (.cv-root[data-placing]) it fades to 40% and is back on a control;
+   the docked double-count card wins the slot (this note hides); an open suggestion card keeps its text and this note
+   stacks above it (masonry). Stop indexing lives in the status bar, not here (novice, intake.css .ot-readprog). */
+/* same rule as the double-count card: the body lets a sheet click through, the controls keep theirs */
+.pf-locked-float { pointer-events: none; }
+.pf-locked-float :is(button, input, textarea, select, a, label, [role="button"]) { pointer-events: auto; }
+.cv-root[data-placing] .pf-locked-float { opacity: .4; transition: opacity .12s; }
+.cv-root[data-placing] .pf-locked-float:has(:is(button, input, textarea, select, a, label, [role="button"]):hover) { opacity: 1; }
+/* a double-count warning on the canvas is the person's work: the card never sits over its "Why both stay" field */
+body:has(.qq-card) .pf-locked-float { display: none; }
+/* an open suggestion card keeps its text: the note stacks above it (the card sits at bottom: 72px, about 120px tall) */
+body:has(.cv-root .rv-card) .pf-locked-float { bottom: 236px; }
+/* "Add …" for a team member who may use but not add paid features: greyed out, the tooltip says who can */
+.pf-add-off { display: inline-flex; cursor: not-allowed; }
+.pf-add-off > .ot-btn:disabled { pointer-events: none; }
+/* the short inline "Add Plan Indexer" note (PlanIndexerNote) */
+.pf-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; font: 13px/1.45 var(--f-body); color: var(--ink-soft); }

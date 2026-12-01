@@ -1,0 +1,87 @@
+// The canvas half of Decisions evidence (lib/decisionFocus.js holds the math):
+// a panel overlay that dims the sheet outside the cited region and paints the
+// question's highlights, and a bar to step through every cited spot of the
+// question — the in-app version of the bid-decisions sheet viewer.
+import { Link } from "react-router";
+import { tx } from "../i18n/index.js";
+
+const EDGE = "#e8590c";                 // crop_cite.py orange edge
+const FILL = "rgba(255, 214, 10, .38)"; // crop_cite.py yellow fill
+
+// Drawn inside a panel's own <g> (image-pixel space, the sourceFlash layer's
+// convention), so it pans and zooms with the sheet. Other spots of the same
+// question on this sheet are outlined dashed so the walk has context.
+export function DecisionFocusOverlay({ focus, panelKey, w, h, scale }) {
+  if (!focus || !w || !h) return null;
+  const spot = focus.spots[focus.i];
+  if (!spot || spot.sheet_id !== panelKey) return null;
+  const [x0, y0, x1, y1] = spot.box.map((v, k) => v * (k % 2 ? h : w));
+  const px = (b) => ({ x: b[0] * w, y: b[1] * h, width: (b[2] - b[0]) * w, height: (b[3] - b[1]) * h });
+  const sw = 3 / (scale || 1);
+  if (focus.kind === "Scope" || focus.kind === "Review") {
+    // Scope: where the tag is defined, in cobalt. Review (the quantity review: a possible double count or a QA flag):
+    // the spot boxed in the warning colour; the drawing stays readable around it.
+    const tone = focus.kind === "Review" ? "var(--c-warning)" : "var(--cobalt)";
+    // A Scope-tab citation: where the tag is defined, boxed in OpenTakeoff's cobalt
+    // (the colour the tag reads in on its row), no dimming. Tokens go through
+    // style, not the stroke/fill attributes, so var() resolves per look.
+    const inside = (b) => b[0] >= spot.box[0] && b[1] >= spot.box[1] && b[2] <= spot.box[2] && b[3] <= spot.box[3];
+    return (
+      <g data-decision-focus="1" data-scope-focus="1" data-evidence-sheet={panelKey} style={{ pointerEvents: "none" }}>
+        {spot.hl.filter((b) => !inside(b)).map((b, j) => <rect key={`h${j}`} {...px(b)} strokeWidth={sw * 0.5} strokeDasharray={`${6 / (scale || 1)} ${4 / (scale || 1)}`} style={{ fill: "none", stroke: tone }} />)}
+        <rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} strokeWidth={sw} strokeDasharray={focus.kind === "Review" ? `${10 / (scale || 1)} ${6 / (scale || 1)}` : undefined}
+          style={{ fill: focus.kind === "Review" ? "none" : "color-mix(in srgb, var(--cobalt) 14%, transparent)", stroke: tone }} />
+      </g>
+    );
+  }
+  const source = focus.kind === 'Schedule' || focus.kind === 'Source';
+  // Only a decision's other spots are context for this one. A schedule or source walk steps through separate
+  // tables, so outlining the rest on the sheet buried the one picked (owner 2026-10-24).
+  const others = source ? [] : focus.spots.filter((s, j) => j !== focus.i && s.sheet_id === panelKey);
+  return (
+    <g data-decision-focus="1" data-evidence-sheet={panelKey} style={{ pointerEvents: "none" }}>
+      <path d={`M0 0H${w}V${h}H0Z M${x0} ${y0}V${y1}H${x1}V${y0}Z`} fill={source ? "none" : "rgba(13, 21, 38, .30)"} fillRule="evenodd" />
+      {others.map((s, j) => <rect key={`o${j}`} {...px(s.box)} fill="none" stroke={EDGE} strokeWidth={sw * 0.6} strokeDasharray={`${8 / (scale || 1)} ${6 / (scale || 1)}`} />)}
+      {spot.hl.map((b, j) => <rect key={`h${j}`} {...px(b)} fill={source ? "rgba(255, 214, 10, .18)" : FILL} stroke={EDGE} strokeWidth={source ? sw : sw * 0.5} />)}
+      {!source && <rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} fill="none" stroke={EDGE} strokeWidth={sw} />}
+    </g>
+  );
+}
+
+export function DecisionFocusBar({ focus, projectId, missing, onStep, onRecenter, onClose, onSearch }) {
+  if (!focus) return null;
+  const search = focus.kind === "Search";   // a Find in drawings walk (lib/planSearch.js)
+  const scope = focus.kind === "Scope";     // a Scope-tab citation (lib/docSources.js focusForScope)
+  const review = focus.kind === "Review";   // the quantity review walk (components/CanvasQualityLayer.jsx)
+  const edge = scope ? "var(--cobalt)" : review ? "var(--c-warning)" : EDGE;
+  const spot = focus.spots[focus.i];
+  const n = focus.spots.length;
+  const btn = { border: "1px solid var(--ink-faint)", background: "var(--paper-bright)", color: "var(--ink)", cursor: "pointer", fontFamily: "var(--f-mono)", fontSize: 11, padding: "4px 9px", borderRadius: 0 };
+  return (
+    <div data-decision-bar="1"
+      onPointerDown={(e) => { if (e.button === 0) e.stopPropagation(); }}
+      onDoubleClick={(e) => e.stopPropagation()}
+      style={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 30, maxWidth: "min(760px, calc(100% - 32px))",
+        background: "var(--paper-cream)", border: `2px solid ${edge}`, boxShadow: "var(--shadow-pop)", padding: "8px 10px", display: "flex", alignItems: "center", gap: 10 }}>
+      <div style={{ minWidth: 0, flex: 1 }}>
+        {review ? <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-secondary)" }}>{focus.title} · {focus.i + 1}{" "}{tx("of")}{" "}{n}</div>
+        : <div style={{ fontFamily: "var(--f-mono)", fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: edge }}>
+          {search ? tx("Find in drawings · match {{v1}}/{{n}}", { v1: focus.i + 1, n }) : scope ? tx("Scope · where the tag is defined") : <>{focus.kind === "Schedule" ? tx("Schedule") : focus.kind === "Source" ? tx("Source") : tx("Decision{{v1}}", { v1: focus.n ? ` Q${focus.n}` : "" })}{" "}{tx("· evidence")}{" "}{focus.i + 1}/{n}{spot?.opt ? " " + tx("· option {{opt}}", { opt: spot.opt }) : ""}</>}
+        </div>}
+        <div title={spot?.title || focus.title} style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{spot?.title || focus.title}</div>
+        <div style={{ fontSize: 11.5, color: "var(--ink-soft)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {missing ? <span style={{ color: "var(--c-danger)" }}>{tx("This sheet is not in the project’s source set (")}{spot?.sheet_id}).</span>
+            : [spot?.label, spot?.ref].filter(Boolean).join(" · ") || spot?.sheet_id}
+        </div>
+      </div>
+      {n > 1 && <button style={btn} onClick={() => onStep(-1)} title={search ? tx("Previous match") : tx("Previous cited spot")}>◀</button>}
+      {n > 1 && <button style={btn} onClick={() => onStep(1)} title={search ? tx("Next match") : tx("Next cited spot")}>▶</button>}
+      <button style={btn} onClick={onRecenter} title={search ? tx("Zoom back to the match") : tx("Zoom back to the cited region")}>{search ? tx("Match") : tx("Region")}</button>
+      {search
+        ? (onSearch && <button style={btn} onClick={onSearch} title={tx("Back to the search results")}>{tx("Results ↩")}</button>)
+        : scope ? <Link to={`/projects/${encodeURIComponent(projectId)}#scope`} style={{ ...btn, textDecoration: "none" }} title={tx("Back to the Scope list")}>{tx("Scope ↩")}</Link>
+        : (focus.kind !== "Source" && focus.kind !== "Schedule" && !review && <Link to={`/projects/${encodeURIComponent(projectId)}#decisions`} style={{ ...btn, textDecoration: "none" }} title={tx("Back to the Decisions list")}>{tx("Decisions ↩")}</Link>)}
+      <button style={btn} onClick={onClose} title={search ? tx("Close the search walk") : tx("Close the evidence view")}>✕</button>
+    </div>
+  );
+}

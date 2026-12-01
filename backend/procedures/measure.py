@@ -1,0 +1,523 @@
+"""Step 4, the only step that reads drawings: each adapter runs a trade's existing server tool (or model) and returns
+the measured items in one shape, whatever tool made them.
+
+Item {id, sheet_id, kind: area | linear | count, verts (page fractions), qty {sf | lf | ea | cy}, shape_id?,
+      condition_id?, condition_tag?, label?, candidate_id?, system?, size?, code?, new (landed this run), via}
+
+A tool that answers "running" (a first read of a large set, the floor model still working) is collected again with
+the same arguments inside the run's wait cap, Stop honoured between calls; past the cap the step says still_running."""
+from __future__ import annotations
+
+import logging
+import re
+import time
+
+from project_record.schema import canonical
+
+from .platform import ToolFailed
+
+log = logging.getLogger("spline.procedures")
+
+WAIT_S = 120.0
+POLL_S = 15.0
+MAX_MARKS = 60
+
+_AREA_ROLES = {"floor_area", "area", "surface_area", "ceiling_area", "wall_area"}
+_LINE_ROLES = {"linear", "length", "base", "transition", "line", "perimeter"}
+
+
+class StillRunning(Exception):
+    def __init__(self, tool, result):
+        super().__init__(tool)
+        self.tool, self.result = tool, result
+
+
+def kind_of(shape: dict) -> str:
+    role = str(shape.get("measure_role") or "")
+    if role == "count" or len(shape.get("verts_norm") or []) == 1:
+        return "count"
+    if role in _LINE_ROLES:
+        return "linear"
+    if role in _AREA_ROLES:
+        return "area"
+    return "linear" if len(shape.get("verts_norm") or []) == 2 else "area"
+
+
+def qty_of(shape: dict, kind: str) -> dict:
+    c = shape.get("computed") or {}
+    if kind == "count":
+        return {"ea": float(c.get("count") or 1)}
+    if kind == "linear":
+        v = c.get("length_lf") or c.get("lf") or c.get("net_lf") or c.get("perimeter_lf")
+        out = {"lf": float(v)} if isinstance(v, (int, float)) else {}
+        if isinstance(c.get("area_sf"), (int, float)):
+            out["sf"] = float(c["area_sf"])     # a wall surface run: LF x height
+        return out
+    v = c.get("area_sf") or c.get("sf")
+    out = {"sf": float(v)} if isinstance(v, (int, float)) else {}
+    if isinstance(c.get("perimeter_lf"), (int, float)):
+        out["perimeter_lf"] = float(c["perimeter_lf"])
+    return out
+
+
+def items_from_shapes(ann: dict, shapes: list, before: set, via: str) -> list[dict]:
+    conds = {c.get("id"): c for c in ann.get("conditions") or [] if isinstance(c, dict)}
+    out = []
+    for s in shapes:
+        k = kind_of(s)
+        c = conds.get(s.get("condition_id")) or {}
+        out.append({"id": s.get("id"), "sheet_id": s.get("sheet_id"), "kind": k, "verts": s.get("verts_norm") or [],
+                    "qty": qty_of(s, k), "shape_id": s.get("id"), "condition_id": s.get("condition_id"),
+                    "condition_tag": c.get("finish_tag") or c.get("tag") or c.get("name") or "",
+                    "condition_trade": str(c.get("trade") or ""), "label": s.get("label") or "",
+                    "height_ft": s.get("height_ft"), "deduct": s.get("measure_role") == "deduct",
+                    "condition_depth_ft": (c.get("params") or {}).get("depth_ft") if isinstance(c.get("params"), dict) else None,
+                    "reviewed": (s.get("origin") or {}).get("reviewed", True),
+                    "meta": {k2: s.get(k2) for k2 in ("derived", "sweep") if s.get(k2)},
+                    "new": s.get("id") not in before, "via": via})
+    return out
+
+
+def _keys(sheet):
+    return {sheet, sheet.removesuffix("#1"), sheet if sheet.endswith("#1") else sheet + "#1"}
+
+
+def shape_ids(ann: dict) -> set:
+    return {s.get("id") for s in ann.get("shapes") or [] if isinstance(s, dict)}
+
+
+def trade_shapes(run, ann: dict, sheets: list, before: set) -> list:
+    """The shapes this run landed (any sheet: job-wide tools land where the tags are) plus the trade's shapes already on
+    the selected sheets (already_on_canvas)."""
+    trade_conds = {c.get("id") for c in ann.get("conditions") or [] if isinstance(c, dict) and run.condition_is_trade(c)}
+    keys = set().union(*(_keys(s) for s in sheets)) if sheets else set()
+    out = []
+    for s in ann.get("shapes") or []:
+        if not isinstance(s, dict):
+            continue
+        if s.get("id") not in before or (s.get("sheet_id") in keys and s.get("condition_id") in trade_conds):
+            out.append(s)
+    return out
+
+
+def poll(run, name: str, args: dict) -> dict:
+    """The tool's result, collected again while it says running / queued, inside the run's wait cap."""
+    started = time.monotonic()
+    res = run.platform.tool(name, args)
+    while isinstance(res, dict) and res.get("status") in ("running", "queued"):
+        waited = time.monotonic() - started
+        if waited + run.poll_s > run.wait_s or run.stopped():
+            raise StillRunning(name, res)
+        run.progress("measure", state="running", tool=name, waited_s=round(waited))
+        run.platform.sleep(run.poll_s)
+        res = run.platform.tool(name, args)
+    return res if isinstance(res, dict) else {"value": res}
+
+
+def _note(run, name, args, res):
+    keep = {k: res.get(k) for k in ("status", "proposed_count", "next") if res.get(k) is not None}
+    run.tool_results.append({"tool": name, "args": args, **keep})
+    for key in ("refused", "errors"):
+        for row in res.get(key) or []:
+            getattr(run, key).append(row if isinstance(row, dict) else {"why": str(row)})
+    for row in res.get("needs_you") or []:
+        run.tool_needs.append(row if isinstance(row, dict) else {"why": str(row)})
+
+
+def _call(run, name, args):
+    try:
+        res = poll(run, name, args)
+    except ToolFailed as error:
+        run.errors.append({"step": "measure", "tool": name, "why": str(error)[:400]})
+        return None
+    _note(run, name, args, res)
+    return res
+
+
+# ── adapters ────────────────────────────────────────────────────────────────
+
+def m_floor_takeoff(run, args):
+    before = shape_ids(run.platform.canvas())
+    for sheet in run.sheets:
+        if run.stopped():
+            return []
+        _call(run, "floor_takeoff", {"sheet_id": sheet})
+    ann = run.platform.canvas()
+    keys = set().union(*(_keys(s) for s in run.sheets)) if run.sheets else set()
+    shapes = [s for s in ann.get("shapes") or [] if isinstance(s, dict) and s.get("sheet_id") in keys
+              and s.get("measure_role") == "floor_area"]
+    return items_from_shapes(ann, shapes, before, "floor_takeoff")
+
+
+def _has_rooms(ann: dict, sheet: str) -> bool:
+    keys = _keys(sheet)
+    return any(isinstance(s, dict) and s.get("sheet_id") in keys and s.get("measure_role") == "floor_area"
+               for s in ann.get("shapes") or [])
+
+
+def m_tool_sheet(run, args):
+    before = shape_ids(run.platform.canvas())
+    for sheet in run.sheets:
+        if run.stopped():
+            return []
+        if args.get("rooms_first") and not _has_rooms(run.platform.canvas(), sheet):
+            # the tool works from the rooms on the plan: the floors come first, as pencil, and say so
+            run.measure_notes.append(f"{run.record.sheet_label(sheet)} had no rooms yet: the floors came first, as pencil")
+            _call(run, "floor_takeoff", {"sheet_id": sheet})
+        _call(run, args["tool"], {"sheet_id": sheet, **(args.get("args") or {})})
+    ann = run.platform.canvas()
+    return items_from_shapes(ann, trade_shapes(run, ann, run.sheets, before), before, args["tool"])
+
+
+def m_tool_job(run, args):
+    before = shape_ids(run.platform.canvas())
+    res = _call(run, args["tool"], dict(args.get("args") or {}))
+    ann = run.platform.canvas()
+    items = items_from_shapes(ann, trade_shapes(run, ann, run.sheets, before), before, args["tool"])
+    if res is not None:
+        run.measured_without_shapes.update(_unplaced_totals(res))
+    return items
+
+
+def _unplaced_totals(res: dict) -> dict:
+    """Quantities a tool measured without drawing (ceilings by type with no aligned RCP)."""
+    out = {}
+    for kind, row in (res.get("ceilings_by_type") or {}).items():
+        if isinstance(row, dict) and row.get("sf"):
+            out[str(kind)] = {"sf": float(row["sf"]), "rooms": row.get("rooms")}
+    return out
+
+
+def m_trade_takeoff(run, args):
+    before = shape_ids(run.platform.canvas())
+    res = _call(run, "trade_takeoff", {"trade": args.get("trade") or run.spec.condition_trade})
+    if res is not None and res.get("status") == "no_schedule":
+        return m_count_marks(run, {})        # the count fallback in code: the record's marks, every plan sheet
+    ann = run.platform.canvas()
+    return items_from_shapes(ann, trade_shapes(run, ann, run.sheets, before), before, "trade_takeoff")
+
+
+def marks(run) -> list[dict]:
+    out = []
+    for c in run.scope_codes():
+        if not c.get("rows") and not c.get("legends"):
+            continue
+        out.append({"mark": c["label"], "description": (c.get("description") or "")[:160]})
+    return out[:MAX_MARKS]
+
+
+def m_count_marks(run, args):
+    want = marks(run)
+    before = shape_ids(run.platform.canvas())
+    if not want:
+        run.measure_notes.append("no scheduled marks of this trade in the record to count")
+        return []
+    for sheet in run.sheets:
+        if run.stopped():
+            return []
+        try:
+            run.platform.tool("open_sheet", {"sheet_id": sheet})
+        except ToolFailed:
+            pass
+        _call(run, "count_takeoff", {"sheet_id": sheet, "trade": run.spec.condition_trade or run.spec.name,
+                                     "marks": want})
+    ann = run.platform.canvas()
+    return items_from_shapes(ann, trade_shapes(run, ann, run.sheets, before), before, "count_takeoff")
+
+
+def m_legend_symbols(run, args):
+    """Each legend symbol of the trade, counted on the selected plans from its own legend drawing (the symbol sweep's
+    seed is the legend swatch itself). Read-only: the matches come back as items, proposed in step 8."""
+    items = []
+    for lg in run.scope_legends(("symbol",)):
+        if run.stopped():
+            break
+        box = ((lg.get("facts") or {}).get("swatch") or {}).get("bbox_norm")
+        if not box or not lg.get("sheet_ids"):
+            continue
+        args_ = {"sheet_id": lg["sheet_ids"][0], "seed": {"rect": box}, "sheet_ids": list(run.sheets) or None}
+        args_ = {k: v for k, v in args_.items() if v}
+        res = _call(run, "symbol_sweep", args_)
+        if not res:
+            continue
+        code = (lg.get("facts") or {}).get("code") or ""
+        for row in res.get("sheets") or []:
+            for i, m in enumerate(row.get("matches") or []):
+                items.append({"id": f"sym:{lg['id']}:{row.get('sheet_id')}:{i}", "sheet_id": row.get("sheet_id"),
+                              "kind": "count", "verts": [m.get("at_norm")], "qty": {"ea": 1.0}, "code": code,
+                              "legend_id": lg["id"], "label": (lg.get("facts") or {}).get("description") or code,
+                              "score": m.get("score"), "new": True, "via": "symbol_sweep"})
+            for w in row.get("withheld") or []:
+                run.withheld.append({"sheet_id": row.get("sheet_id"), "code": code, "at": w.get("at_norm"),
+                                     "why": w.get("reason") or "near-match, not counted"})
+    return items
+
+
+def _network_system(net: dict) -> str:
+    return str(net.get("system") or net.get("system_hint") or "").strip()
+
+
+def m_systems(run, args):
+    """Drawn networks of each selected sheet, each mapped to a scope code by its system (the legend's linetype the
+    network reader already matched, else the tags beside it), measured whole; candidates proposed in step 8."""
+    keys = {canonical(c["label"]): c for c in run.scope_codes()}
+    words = {canonical(w): c for c in run.scope_codes() for w in re.findall(r"[A-Z0-9]{1,6}", (c.get("label") or "").upper())}
+    items = []
+    for sheet in run.sheets:
+        if run.stopped():
+            break
+        listed = _call(run, "list_systems", {"sheet_id": sheet})
+        if not listed:
+            continue
+        picks, unknown = [], []
+        for net in listed.get("networks") or []:
+            sys_ = canonical(_network_system(net))
+            code = keys.get(sys_) or words.get(sys_)
+            if code is not None:
+                picks.append({"id": int(net["id"]), "system": code["label"]})
+            elif float(net.get("length_ft") or 0) >= float(run.spec.params.get("min_unknown_ft", 20.0)):
+                unknown.append(net)
+        for net in unknown[:10]:
+            run.unassigned_networks.append({"sheet_id": sheet, "network": net.get("id"), "length_ft": net.get("length_ft"),
+                                            "hint": _network_system(net), "bbox": net.get("bbox_norm")})
+        if not picks:
+            continue
+        measured = _call(run, "measure_systems", {"sheet_id": sheet, "picks": picks[:60]})
+        cands = {str(c.get("network")): c.get("candidate_id") for c in (measured or {}).get("candidates") or []}
+        for i, r in enumerate((measured or {}).get("runs") or []):
+            items.append({"id": f"run:{sheet}:{i}", "sheet_id": sheet, "kind": "linear", "verts": r.get("points_norm") or [],
+                          "qty": {"lf": float(r.get("length_ft") or 0)}, "system": r.get("system") or "",
+                          "size": r.get("size") or "", "candidate_id": r.get("candidate_id") or cands.get(str(r.get("network"))),
+                          "network": r.get("network"), "new": True, "via": "measure_systems"})
+    return items
+
+
+def m_canvas(run, args):
+    """The trade's shapes already on the selected sheets (drawn by a person or another tool): the generic area / linear
+    / volume measure for a trade with no detector (roof facets, slabs, paving)."""
+    ann = run.platform.canvas()
+    items = items_from_shapes(ann, trade_shapes(run, ann, run.sheets, shape_ids(ann)), shape_ids(ann), "canvas")
+    if not items:
+        run.measure_notes.append(f"no {run.spec.label} shapes on the selected sheets yet: there is no detector for this "
+                                 "trade; draw the areas or runs on the canvas under its conditions, then run it again")
+    return items
+
+
+_POUR_ORDER = (("footing_strip", r"STRIP|CONT\w*\s*(FTG|FOOT)|WALL\s*(FTG|FOOT)|PERIM"), ("pad", r"\bPAD|PIER|ISOLATED|SPREAD|COLUMN\s*(FTG|FOOT|PAD)"),
+               ("wall", r"WALL|CORE|SHEAR|STEM"), ("footing", r"FOOT|FTG|FOUND"), ("slab", r"SLAB|SOG|DECK|FLOOR|PAV|WALK|APRON"))
+
+
+def m_pours(run, args):
+    """Concrete: the slab / footing / pad / wall outlines of the selected sheets from their vectors (detect_pours), landed
+    as pencil under the run's concrete conditions by what each condition is called (a slab condition takes slabs, a footing one
+    footings and strips...); a kind with no condition of its own goes to the run's only concrete condition, else it is named
+    in the measure notes. Then the generic shapes of the trade, so drawn pours are counted too."""
+    ann = run.platform.canvas()
+    before = shape_ids(ann)
+    conds = [c for c in ann.get("conditions") or [] if isinstance(c, dict) and run.condition_is_trade(c)]
+    assign, default = [], (conds[0]["id"] if len(conds) == 1 else None)
+    for kind, rx in _POUR_ORDER:
+        for c in conds:
+            label = " ".join(str(c.get(k) or "") for k in ("finish_tag", "tag", "name"))
+            if re.search(rx, label, re.I) and not any(a["condition_id"] == c["id"] for a in assign):
+                assign.append({"kind": kind, "condition_id": c["id"]})
+                break
+    have = {a["kind"] for a in assign}
+    if "pad" in have and "footing" not in have:       # an isolated footing ring is a pad as much as a footing: one condition takes both
+        assign.append({"kind": "footing", "condition_id": next(a["condition_id"] for a in assign if a["kind"] == "pad")})
+    elif "footing" in have and "pad" not in have:
+        assign.append({"kind": "pad", "condition_id": next(a["condition_id"] for a in assign if a["kind"] == "footing")})
+    found: dict = {}
+    for sheet in run.sheets:
+        if run.stopped():
+            return []
+        a = {"sheet_id": sheet}
+        if assign or default:
+            a.update(propose=True, assign=assign, **({"condition_id": default} if default else {}))
+        res = _call(run, "detect_pours", a)
+        for k, n in ((res or {}).get("found") or {}).items():
+            found[k] = found.get(k, 0) + int(n)
+        for row in (res or {}).get("not_proposed") or []:
+            if row.get("reason") == "no condition_id for it":
+                run.measure_notes.append(f"{run.record.sheet_label(sheet)}: a {row['kind'].replace('_', ' ')} outline ({row['sf']} SF) was found "
+                                         "but no concrete condition takes it: add one named for it, then run again")
+    pours = {k: n for k, n in found.items() if k in ("slab", "footing", "pad", "footing_strip", "wall")}
+    if not pours and not conds:
+        run.measure_notes.append("no slab, footing or pad outline found on the selected sheets and no concrete condition: "
+                                 "draw the pours under a concrete condition, then run it again")
+    ann = run.platform.canvas()
+    items = items_from_shapes(ann, trade_shapes(run, ann, run.sheets, before), before, "detect_pours")
+    if not items and not run.measure_notes:
+        run.measure_notes.append("nothing outlined: the selected sheets draw no closed slab, footing or pad outline the detector can read "
+                                 "(a scanned sheet, or edges drawn open): draw the pours under a concrete condition")
+    return items
+
+
+def m_composite(run, args):
+    out = []
+    for name, sub in args.get("parts") or []:
+        out += ADAPTERS[name](run, sub)
+    seen, uniq = set(), []
+    for it in out:
+        if it["id"] not in seen:
+            seen.add(it["id"])
+            uniq.append(it)
+    return uniq
+
+
+ADAPTERS = {"floor_takeoff": m_floor_takeoff, "tool_sheet": m_tool_sheet, "tool_job": m_tool_job,
+            "trade_takeoff": m_trade_takeoff, "count_marks": m_count_marks, "legend_symbols": m_legend_symbols,
+            "systems": m_systems, "canvas": m_canvas, "pours": m_pours, "composite": m_composite}
+
+
+def measure(run) -> list[dict]:
+    hook = run.options.get("measure")
+    if callable(hook):
+        return list(hook(run) or [])
+    return measure_with_models(run, lambda: ADAPTERS[run.spec.measure](run, run.spec.measure_args))
+
+
+# ── the company's own models (owner 2026-12-01: "any model that's added is what should be used") ─────────────────────
+# A trade whose finds one of the company's Kentucky AI plan models reads: with that model in My models the takeoff reads
+# the plans with it (the same read the Walls / Windows suite panels show, plan_models.run), linked to the set's wall
+# types / window schedule (project_record.model_suites), instead of tracing linework. Without it: the trade's own tool.
+MODEL_FOR_TRADE = {"framing": "walls", "walls": "walls", "doors_windows": "windows", "glazing": "windows"}
+
+
+class NeedsModelOk(Exception):
+    """A paid model would read the sheets and the person has not approved its cost this turn."""
+
+    def __init__(self, kind: str, status: dict, sheets: int):
+        super().__init__(kind)
+        self.kind, self.status, self.sheets = kind, status, sheets
+
+
+def company_model(run) -> tuple[str, dict] | None:
+    kind = MODEL_FOR_TRADE.get(run.spec.name)
+    if not kind or run.options.get("company_models") == "off":
+        return None
+    try:
+        import plan_models
+        st = plan_models.status(kind)
+    except Exception:  # noqa: BLE001 - no platform client, signed out: the trade's own tool
+        return None
+    return (kind, st) if st.get("available") else None
+
+
+def m_plan_model(run, kind: str) -> list[dict]:
+    """Run the company's plan model on each selected sheet (one call per sheet, billed by the platform; a sheet it read
+    before is read again) and turn its linked finds into items: a wall run under its wall type (code = the type), a
+    window under its schedule mark."""
+    import plan_models
+    import store
+    from project_record import model_suites
+    noun = plan_models.spec(kind)["noun"]
+    for sheet in run.sheets:
+        if run.stopped():
+            return []
+        try:
+            res = plan_models.run(run.project_id, sheet, kind)
+        except plan_models.ModelError as e:
+            run.errors.append({"step": "measure", "tool": plan_models.slug(kind), "why": f"{run.record.sheet_label(sheet)}: {e}"})
+            continue
+        run.tool_results.append({"tool": plan_models.slug(kind), "args": {"sheet_id": sheet}, "status": res.get("status"),
+                                 **({"found": res["found"]} if "found" in res else {})})
+        if res.get("status") != "ok":
+            run.measure_notes.append(f"{run.record.sheet_label(sheet)}: {res.get('message') or res.get('status')}")
+    run.measure_notes.append(f"Read with your company's {noun} (Kentucky AI, billed per sheet), not traced from linework")
+    run.read_by_model = kind
+    suite = model_suites.build(store.PROJECTS_DIR / run.project_id, kind)
+    keys = set().union(*(_keys(s) for s in run.sheets)) if run.sheets else set()
+    items = []
+    if kind == "walls":
+        for w in suite.get("walls") or []:
+            if w["sheet"] not in keys or w.get("left_out") or w.get("kind") == "existing_poche" or not w.get("points"):
+                continue
+            # each branch of the wall's network its own run (a T or a row of offices is several lines on the canvas), the
+            # wall's whole length split by branch; a wall read before the network keeps its one line
+            import plan_models as _pm
+            lines = w.get("branches") or [w["points"]]
+            total = float(w.get("length_ft") or 0)
+            drawn = [_pm.polyline_length(b) for b in lines]
+            for bi, (line, d) in enumerate(zip(lines, drawn)):
+                items.append({"id": w["id"] if len(lines) == 1 else f"{w['id']}:b{bi}", "sheet_id": w["sheet"], "kind": "linear", "verts": line,
+                              "qty": {"lf": round(total * d / sum(drawn), 2) if sum(drawn) else total / len(lines)}, "code": w.get("type"),
+                              "label": f"{w.get('type') or w.get('kind', 'wall').replace('_', ' ')} · {round((w.get('score') or 0) * 100)}%",
+                              "new": True, "via": noun, "model_kind": w.get("kind") or "wall"})
+    else:
+        for w in suite.get("windows") or []:
+            if w["sheet"] not in keys or w.get("left_out") or not w.get("box"):
+                continue
+            b = w["box"]
+            items.append({"id": w["id"], "sheet_id": w["sheet"], "kind": "count", "verts": [[(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]],
+                          "qty": {"ea": 1}, "code": w.get("mark"),
+                          "label": f"{w.get('mark') or w.get('kind', 'window')} · {round((w.get('score') or 0) * 100)}%",
+                          "new": True, "via": noun, "model_kind": w.get("kind") or "window"})
+    return _drop_existing(run, items, noun)
+
+
+def _drop_existing(run, items: list[dict], noun: str) -> list[dict]:
+    """Finds in the sheet's existing / no-work area (existing_zone) are not new work: left off and said."""
+    import existing_zone
+    keep = []
+    for sheet in sorted({i["sheet_id"] for i in items}):
+        mine = [i for i in items if i["sheet_id"] == sheet]
+        flags = existing_zone.flags(run.project_id, sheet, [existing_zone.centre(i["verts"]) for i in mine])
+        keep += [i for i, f in zip(mine, flags) if not f]
+        if any(flags):
+            run.measure_notes.append(f"{run.record.sheet_label(sheet)}: {sum(flags)} {noun} find(s) in the existing (E) area "
+                                     "left out (not new work)")
+    return keep
+
+
+def _window_marks(run) -> set:
+    try:
+        import store
+        from project_record import model_suites
+        return {canonical(t["mark"]) for t in model_suites.build(store.PROJECTS_DIR / run.project_id, "windows").get("types") or []}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def _door_model(run) -> dict | None:
+    """The company's door detector when this trade's own tool runs it (doors and windows): {title, price_usd, model}."""
+    if MODEL_FOR_TRADE.get(run.spec.name) != "windows" or run.options.get("company_models") == "off":
+        return None
+    try:
+        import door_detect
+        if not door_detect.status().get("available"):
+            return None
+        return door_detect.priced()
+    except Exception:  # noqa: BLE001 - no platform client, signed out: no door model
+        return None
+
+
+def measure_with_models(run, own) -> list[dict]:
+    cm = company_model(run)
+    door = _door_model(run)
+    if cm is None and door is None:
+        return own()
+    kind, st = cm if cm is not None else ("doors", {})
+    # the quote names every paid model the takeoff runs: the plan model and, for doors and windows, the door detector
+    # the doors tool runs too (live 2026-12-01: a windows quote of $1 ran $2 of models)
+    paid = ([{"title": st.get("title") or f"{kind[:-1]} model", "price_usd": st.get("price_usd"), "model": st.get("model")}]
+            if cm is not None else []) + ([door] if door else [])
+    try:   # an unknown price is never auto-approved
+        each = sum(float(p["price_usd"]) for p in paid) if all(p.get("price_usd") not in (None, "") for p in paid) else None
+    except (TypeError, ValueError):
+        each = None
+    cost = each * len(run.sheets) if each is not None else None
+    auto = cost is not None and cost <= float(run.options.get("auto_usd") or 0)
+    if not (run.options.get("models_ok") or auto):
+        raise NeedsModelOk(kind, {**st, "title": " and ".join(p["title"] for p in paid), "price_usd": each,
+                                  "model": ", ".join(str(p.get("model") or "") for p in paid)}, len(run.sheets))
+    if cm is None:
+        return own()
+    if kind == "walls":
+        return m_plan_model(run, kind)
+    # doors and windows: the trade's own tool for the doors (with the door model where the company has it), the window
+    # model for the windows; the tool's window counts give way to the model's
+    items = own()
+    marks = _window_marks(run)
+    keep = [it for it in items if not (marks and canonical(it.get("code") or it.get("condition_tag") or "") in marks)]
+    return keep + m_plan_model(run, kind)

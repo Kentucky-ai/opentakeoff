@@ -1,0 +1,402 @@
+{
+  "as_of": "2026-10-13",
+  "complete": true,
+  "documents": {
+    "A2.01-FINISH-PLAN.pdf": {
+      "drawings": 12,
+      "pages": 1,
+      "words": 53
+    },
+    "frame-crop-0.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-crop-180.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-crop-270.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-crop-90.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-inherited-0.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-inherited-180.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-inherited-270.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-inherited-90.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-origin-0.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-origin-180.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-origin-270.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-origin-90.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-plain-0.pdf": {
+      "drawings": 4,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-plain-180.pdf": {
+      "drawings": 4,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-plain-270.pdf": {
+      "drawings": 4,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-plain-90.pdf": {
+      "drawings": 4,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-unit-0.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-unit-180.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-unit-270.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "frame-unit-90.pdf": {
+      "drawings": 5,
+      "pages": 1,
+      "words": 8
+    },
+    "room-finish-schedule.pdf": {
+      "drawings": 1,
+      "pages": 1,
+      "words": 66
+    },
+    "room-plan-set.pdf": {
+      "drawings": 5,
+      "pages": 2,
+      "words": 93
+    },
+    "shx-plan.pdf": {
+      "drawings": 9,
+      "pages": 1,
+      "words": 3
+    },
+    "symbol-plan.pdf": {
+      "drawings": 47,
+      "pages": 1,
+      "words": 0
+    }
+  },
+  "engine": "pymupdf",
+  "engine_version": "1.28.2",
+  "projects": {
+    "demo-tour": {
+      "cases": 6,
+      "estimate_lines": 30,
+      "exports": 6
+    },
+    "pdf-frame-0": {
+      "cases": 6,
+      "estimate_lines": 13,
+      "exports": 6
+    },
+    "pdf-frame-180": {
+      "cases": 6,
+      "estimate_lines": 13,
+      "exports": 6
+    },
+    "pdf-frame-270": {
+      "cases": 6,
+      "estimate_lines": 13,
+      "exports": 6
+    },
+    "pdf-frame-90": {
+      "cases": 6,
+      "estimate_lines": 13,
+      "exports": 6
+    }
+  },
+  "provenance": {
+    "git_commit": "f02b2dc06e1d092c9412c2832c261b67a3b88e9d",
+    "packages": {
+      "numpy": "2.5.4",
+      "pillow": "12.3.0",
+      "pypdf": "6.20.1",
+      "weasyprint": "70.0"
+    },
+    "python": "3.12.14 (main, Aug 25 2026, 14:00:49) [Clang 22.1.3 ]"
+  },
+  "schema": 1,
+  "text_widths": [
+    {
+      "label": "LVT-1",
+      "size": 7.5,
+      "width": 20.422499924898148
+    },
+    {
+      "label": "LVT-1",
+      "size": 8.5,
+      "width": 23.145499914884567
+    },
+    {
+      "label": "LVT-1",
+      "size": 11,
+      "width": 29.952999889850616
+    },
+    {
+      "label": "LVT-1",
+      "size": 13,
+      "width": 35.398999869823456
+    },
+    {
+      "label": "CPT-1 · 1,250 SF",
+      "size": 7.5,
+      "width": 56.272499710321426
+    },
+    {
+      "label": "CPT-1 · 1,250 SF",
+      "size": 8.5,
+      "width": 63.77549967169762
+    },
+    {
+      "label": "CPT-1 · 1,250 SF",
+      "size": 11,
+      "width": 82.53299957513809
+    },
+    {
+      "label": "CPT-1 · 1,250 SF",
+      "size": 13,
+      "width": 97.53899949789047
+    },
+    {
+      "label": "Rubber base — 4 inch",
+      "size": 7.5,
+      "width": 62.947499603033066
+    },
+    {
+      "label": "Rubber base — 4 inch",
+      "size": 8.5,
+      "width": 71.34049955010414
+    },
+    {
+      "label": "Rubber base — 4 inch",
+      "size": 11,
+      "width": 92.32299941778183
+    },
+    {
+      "label": "Rubber base — 4 inch",
+      "size": 13,
+      "width": 109.10899931192398
+    },
+    {
+      "label": "90 SF",
+      "size": 7.5,
+      "width": 20.009999871253967
+    },
+    {
+      "label": "90 SF",
+      "size": 8.5,
+      "width": 22.67799985408783
+    },
+    {
+      "label": "90 SF",
+      "size": 11,
+      "width": 29.347999811172485
+    },
+    {
+      "label": "90 SF",
+      "size": 13,
+      "width": 34.68399977684021
+    },
+    {
+      "label": "Transition at doorway",
+      "size": 7.5,
+      "width": 71.69249966740608
+    },
+    {
+      "label": "Transition at doorway",
+      "size": 8.5,
+      "width": 81.25149962306023
+    },
+    {
+      "label": "Transition at doorway",
+      "size": 11,
+      "width": 105.14899951219559
+    },
+    {
+      "label": "Transition at doorway",
+      "size": 13,
+      "width": 124.26699942350388
+    },
+    {
+      "label": "verify slab depression",
+      "size": 7.5,
+      "width": 72.52499967813492
+    },
+    {
+      "label": "verify slab depression",
+      "size": 8.5,
+      "width": 82.19499963521957
+    },
+    {
+      "label": "verify slab depression",
+      "size": 11,
+      "width": 106.36999952793121
+    },
+    {
+      "label": "verify slab depression",
+      "size": 13,
+      "width": 125.70999944210052
+    },
+    {
+      "label": "A-160 p.2",
+      "size": 7.5,
+      "width": 32.519999742507935
+    },
+    {
+      "label": "A-160 p.2",
+      "size": 8.5,
+      "width": 36.85599970817566
+    },
+    {
+      "label": "A-160 p.2",
+      "size": 11,
+      "width": 47.69599962234497
+    },
+    {
+      "label": "A-160 p.2",
+      "size": 13,
+      "width": 56.36799955368042
+    },
+    {
+      "label": "436 SF",
+      "size": 7.5,
+      "width": 24.179999828338623
+    },
+    {
+      "label": "436 SF",
+      "size": 8.5,
+      "width": 27.40399980545044
+    },
+    {
+      "label": "436 SF",
+      "size": 11,
+      "width": 35.46399974822998
+    },
+    {
+      "label": "436 SF",
+      "size": 13,
+      "width": 41.91199970245361
+    },
+    {
+      "label": "8.4 m²",
+      "size": 7.5,
+      "width": 21.254999935626984
+    },
+    {
+      "label": "8.4 m²",
+      "size": 8.5,
+      "width": 24.088999927043915
+    },
+    {
+      "label": "8.4 m²",
+      "size": 11,
+      "width": 31.173999905586243
+    },
+    {
+      "label": "8.4 m²",
+      "size": 13,
+      "width": 36.841999888420105
+    },
+    {
+      "label": "gc fixes curb",
+      "size": 7.5,
+      "width": 42.09749981760979
+    },
+    {
+      "label": "gc fixes curb",
+      "size": 8.5,
+      "width": 47.71049979329109
+    },
+    {
+      "label": "gc fixes curb",
+      "size": 11,
+      "width": 61.742999732494354
+    },
+    {
+      "label": "gc fixes curb",
+      "size": 13,
+      "width": 72.96899968385696
+    },
+    {
+      "label": "RIVERSIDE DENTAL CLINIC",
+      "size": 7.5,
+      "width": 98.76749977469444
+    },
+    {
+      "label": "RIVERSIDE DENTAL CLINIC",
+      "size": 8.5,
+      "width": 111.9364997446537
+    },
+    {
+      "label": "RIVERSIDE DENTAL CLINIC",
+      "size": 11,
+      "width": 144.85899966955185
+    },
+    {
+      "label": "RIVERSIDE DENTAL CLINIC",
+      "size": 13,
+      "width": 171.19699960947037
+    }
+  ],
+  "tolerances": {
+    "frame_pt": 1e-06,
+    "path_pt": 0.25,
+    "performance_ratio": 1.5,
+    "render_mean": 0.00784313725490196,
+    "render_region": 0.03137254901960784,
+    "render_region_fraction": 0.005,
+    "text_box_pt": 0.5
+  }
+}

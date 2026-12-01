@@ -1,0 +1,216 @@
+{
+ "test_apply_moves_only_pencil_rooms_with_one_floor_code|POST|plan-finishes|1": {
+  "body": {
+   "moved": 1,
+   "next": "mixed rooms hold two floor codes: split them along the finish change before booking rooms with none have no code printed inside: ask, or leave them for the person",
+   "ok": true,
+   "rows": [
+    {
+     "action": "assign",
+     "base": [
+      "RB-9"
+     ],
+     "condition_id": "c-cpt",
+     "current": "UNASSIGNED FLOOR",
+     "floor": [
+      "CPT-9"
+     ],
+     "hatch": null,
+     "moved": true,
+     "paint": [
+      "PTL-9"
+     ],
+     "pencil": true,
+     "rooms": [
+      {
+       "name": "OFFICE",
+       "tag": "B301"
+      }
+     ],
+     "shape_id": "office",
+     "sheet_id": "plan.pdf#10",
+     "source": "tag",
+     "wall_tile": []
+    },
+    {
+     "action": "mixed",
+     "base": [],
+     "condition_id": null,
+     "current": "UNASSIGNED FLOOR",
+     "floor": [
+      "CPT-9",
+      "LVT-9"
+     ],
+     "hatch": null,
+     "moved": false,
+     "paint": [],
+     "pencil": true,
+     "rooms": [],
+     "shape_id": "merged",
+     "sheet_id": "plan.pdf#10",
+     "source": "tag",
+     "wall_tile": []
+    },
+    {
+     "action": "assign",
+     "base": [
+      "RB-9"
+     ],
+     "condition_id": "c-cpt",
+     "current": "UNASSIGNED FLOOR",
+     "floor": [
+      "CPT-9"
+     ],
+     "hatch": null,
+     "moved": false,
+     "paint": [
+      "PTL-9"
+     ],
+     "pencil": false,
+     "rooms": [
+      {
+       "name": "OFFICE",
+       "tag": "B301"
+      }
+     ],
+     "shape_id": "accepted",
+     "sheet_id": "plan.pdf#10",
+     "source": "tag",
+     "wall_tile": []
+    },
+    {
+     "action": "none",
+     "base": [],
+     "condition_id": null,
+     "current": "UNASSIGNED FLOOR",
+     "floor": [],
+     "hatch": null,
+     "moved": false,
+     "paint": [],
+     "pencil": true,
+     "rooms": [],
+     "shape_id": "empty",
+     "sheet_id": "plan.pdf#10",
+     "source": "",
+     "wall_tile": []
+    }
+   ],
+   "summary": {
+    "assign": 2,
+    "check": 0,
+    "mixed": 1,
+    "none": 1,
+    "not_in_scope": 0,
+    "ok": 0
+   }
+  },
+  "status": 200
+ },
+ "test_the_tag_box_inside_a_room_gives_its_floor_base_and_paint|POST|plan-finishes|1": {
+  "body": {
+   "moved": 0,
+   "next": "mixed rooms hold two floor codes: split them along the finish change before booking rooms with none have no code printed inside: ask, or leave them for the person",
+   "ok": true,
+   "rows": [
+    {
+     "action": "assign",
+     "base": [
+      "RB-9"
+     ],
+     "condition_id": "c-cpt",
+     "current": "UNASSIGNED FLOOR",
+     "floor": [
+      "CPT-9"
+     ],
+     "hatch": null,
+     "moved": false,
+     "paint": [
+      "PTL-9"
+     ],
+     "pencil": true,
+     "rooms": [
+      {
+       "name": "OFFICE",
+       "tag": "B301"
+      }
+     ],
+     "shape_id": "office",
+     "sheet_id": "plan.pdf#10",
+     "source": "tag",
+     "wall_tile": []
+    },
+    {
+     "action": "mixed",
+     "base": [],
+     "condition_id": null,
+     "current": "UNASSIGNED FLOOR",
+     "floor": [
+      "CPT-9",
+      "LVT-9"
+     ],
+     "hatch": null,
+     "moved": false,
+     "paint": [],
+     "pencil": true,
+     "rooms": [],
+     "shape_id": "merged",
+     "sheet_id": "plan.pdf#10",
+     "source": "tag",
+     "wall_tile": []
+    },
+    {
+     "action": "assign",
+     "base": [
+      "RB-9"
+     ],
+     "condition_id": "c-cpt",
+     "current": "UNASSIGNED FLOOR",
+     "floor": [
+      "CPT-9"
+     ],
+     "hatch": null,
+     "moved": false,
+     "paint": [
+      "PTL-9"
+     ],
+     "pencil": false,
+     "rooms": [
+      {
+       "name": "OFFICE",
+       "tag": "B301"
+      }
+     ],
+     "shape_id": "accepted",
+     "sheet_id": "plan.pdf#10",
+     "source": "tag",
+     "wall_tile": []
+    },
+    {
+     "action": "none",
+     "base": [],
+     "condition_id": null,
+     "current": "UNASSIGNED FLOOR",
+     "floor": [],
+     "hatch": null,
+     "moved": false,
+     "paint": [],
+     "pencil": true,
+     "rooms": [],
+     "shape_id": "empty",
+     "sheet_id": "plan.pdf#10",
+     "source": "",
+     "wall_tile": []
+    }
+   ],
+   "summary": {
+    "assign": 2,
+    "check": 0,
+    "mixed": 1,
+    "none": 1,
+    "not_in_scope": 0,
+    "ok": 0
+   }
+  },
+  "status": 200
+ }
+}

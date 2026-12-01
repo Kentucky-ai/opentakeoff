@@ -1,0 +1,1100 @@
+{
+ "test_a_later_turn_does_not_silently_redraw_a_face|POST|elevation-wall-area|1": {
+  "body": {
+   "code": "WT-1",
+   "condition_id": "wt1",
+   "next": "1 WT-1 tag(s); the tile is drawn in 1 view(s): INTERIOR ELEVATION @ TEST WALL: 131.0 SF in 3 face(s); 131.0 SF in all. Each view's field is the drawn coursing up to the line its edge courses stop at (top of tile, top of base, an opening), at the view's own scale; it supersedes the candidate rectangles. Propose EVERY view's faces in one call: regions = each face's verts_norm as given (label the view, citation sheet and view), propose:true. 1 more field(s) of the same coursing have no WT-1 tag (untagged_fields): read the legend or finish plan and say whether each is this finish. Report every view and its SF; never carry one view as the whole finish. If WT-1's faces cannot be closed to the tile line the views dimension (open edges, a face lower than the dimensioned height) or none is found, do not stop: in the SAME turn take WT-1 off the floor plan's rooms with wall_finish_takeoff {sheet_id: the plan sheet with the rooms, only_codes: ['WT-1']}. It runs the tile round each room at the height that room's interior elevations dimension. Say you did and cite the elevation dimension. A finish on one wall only (tile behind a mirror) is measured here, never as a plan run.",
+   "sheet_id": "elev.pdf",
+   "tags": [
+    {
+     "at": "<volatile>",
+     "candidates": [],
+     "field": {
+      "bounds_norm": [
+       0.03333,
+       0.36364,
+       0.51667,
+       0.61364
+      ],
+      "coursing": {
+       "along": "level",
+       "lines": 13,
+       "spacing_in": 12.0
+      },
+      "faces": [
+       {
+        "height_ft": 4.9,
+        "sf": 49.0,
+        "verts_norm": [
+         [
+          0.033333,
+          0.613636
+         ],
+         [
+          0.2,
+          0.613636
+         ],
+         [
+          0.2,
+          0.545455
+         ],
+         [
+          0.166667,
+          0.545455
+         ],
+         [
+          0.166667,
+          0.409091
+         ],
+         [
+          0.2,
+          0.409091
+         ],
+         [
+          0.2,
+          0.363636
+         ],
+         [
+          0.033333,
+          0.363636
+         ]
+        ],
+        "width_ft": 10.0
+       },
+       {
+        "height_ft": 5.071,
+        "sf": 71.0,
+        "verts_norm": [
+         [
+          0.2,
+          0.613636
+         ],
+         [
+          0.433333,
+          0.613636
+         ],
+         [
+          0.433333,
+          0.363636
+         ],
+         [
+          0.2,
+          0.363636
+         ],
+         [
+          0.2,
+          0.409091
+         ],
+         [
+          0.233333,
+          0.409091
+         ],
+         [
+          0.233333,
+          0.545455
+         ],
+         [
+          0.2,
+          0.545455
+         ]
+        ],
+        "width_ft": 14.0
+       },
+       {
+        "height_ft": 5.5,
+        "sf": 11.0,
+        "verts_norm": [
+         [
+          0.483333,
+          0.613636
+         ],
+         [
+          0.516667,
+          0.613636
+         ],
+         [
+          0.516667,
+          0.363636
+         ],
+         [
+          0.483333,
+          0.363636
+         ]
+        ],
+        "width_ft": 2.0
+       }
+      ],
+      "openings_sf": 12.0,
+      "printed_dims": [
+       "5'-6\""
+      ],
+      "scale": "1/4\" = 1'-0\"",
+      "scale_from": "the view title",
+      "total_sf": 131.0,
+      "view": "INTERIOR ELEVATION @ TEST WALL"
+     }
+    }
+   ],
+   "untagged_fields": [
+    {
+     "bounds_norm": [
+      0.63333,
+      0.43182,
+      0.76667,
+      0.61364
+     ],
+     "printed_dims": [],
+     "scale": "1/4\" = 1'-0\"",
+     "total_sf": 32.0,
+     "view": "INTERIOR ELEVATION @ OTHER WALL"
+    }
+   ],
+   "written": false
+  },
+  "status": 200
+ },
+ "test_a_later_turn_does_not_silently_redraw_a_face|POST|elevation-wall-area|2": {
+  "body": {
+   "actor": "agent:mcp",
+   "captured": 6,
+   "note": "Each face is one wall-SF run (its width along the floor line at the height that gives its area), pencil for the person's Accept. Verify on get_sheet_image.",
+   "ok": true,
+   "pending_review": true,
+   "proposed": 3,
+   "proposed_count": 3,
+   "refused": [],
+   "regions": [
+    {
+     "height_ft": 4.9,
+     "index": 0,
+     "label": "Test wall",
+     "max_off_in": 0.0,
+     "sf": 49.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 10.0
+    },
+    {
+     "height_ft": 5.071,
+     "index": 1,
+     "label": "Test wall",
+     "max_off_in": 0.0,
+     "sf": 71.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 14.0
+    },
+    {
+     "height_ft": 5.5,
+     "index": 2,
+     "label": "Test wall",
+     "max_off_in": 0.0,
+     "sf": 11.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 2.0
+    }
+   ],
+   "rev": 1,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "shapes_total": 3,
+   "status": "done",
+   "tol_in": 8.0,
+   "total_sf": 131.0
+  },
+  "status": 200
+ },
+ "test_a_later_turn_does_not_silently_redraw_a_face|POST|elevation-wall-area|3": {
+  "body": {
+   "condition_id": "wt1",
+   "note": "Nothing to propose: every outline was refused.",
+   "refused": [
+    {
+     "existing": [
+      {
+       "label": "Test wall",
+       "sf": 49.0,
+       "shape_id": "shp-<id>",
+       "status": "pending"
+      }
+     ],
+     "index": 0,
+     "label": "Test wall left",
+     "why": "WT-1 already has a face here: a later turn does not re-draw it. Leave it, or, when the drawing shows it is wrong, pass replaces (its shape_id) and reason to revise it in place"
+    }
+   ],
+   "regions": [],
+   "sheet_id": "elev.pdf",
+   "total_sf": 0,
+   "written": false
+  },
+  "status": 200
+ },
+ "test_a_later_turn_does_not_silently_redraw_a_face|POST|elevation-wall-area|4": {
+  "body": {
+   "condition_id": "wt1",
+   "note": "Nothing to propose: every outline was refused.",
+   "refused": [
+    {
+     "index": 0,
+     "label": "",
+     "replaces": "shp-<id>",
+     "why": "a face is re-drawn only with the reason: what the drawing shows that the face missed"
+    }
+   ],
+   "regions": [],
+   "sheet_id": "elev.pdf",
+   "total_sf": 0,
+   "written": false
+  },
+  "status": 200
+ },
+ "test_a_later_turn_does_not_silently_redraw_a_face|POST|elevation-wall-area|5": {
+  "body": {
+   "note": "Each face is one wall-SF run (its width along the floor line at the height that gives its area), pencil for the person's Accept. Verify on get_sheet_image. Name each revised face, its SF before and after and the reason in your reply.",
+   "ok": true,
+   "proposed": 0,
+   "proposed_count": 0,
+   "refused": [],
+   "regions": [
+    {
+     "height_ft": 4.0,
+     "index": 0,
+     "label": "",
+     "max_off_in": 0.0,
+     "replaces": "shp-<id>",
+     "sf": 32.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 8.0
+    }
+   ],
+   "revised": [
+    {
+     "reason": "the tile stops at the 5'-6\" line left of the window",
+     "sf_after": 32.0,
+     "sf_before": 49.0,
+     "shape_id": "shp-<id>"
+    }
+   ],
+   "shape_ids": [],
+   "status": "none_proposed",
+   "tol_in": 8.0,
+   "total_sf": 32.0
+  },
+  "status": 200
+ },
+ "test_a_retried_proposal_answers_with_what_it_wrote|POST|elevation-wall-area|1": {
+  "body": {
+   "code": "WT-1",
+   "condition_id": "wt1",
+   "next": "1 WT-1 tag(s); the tile is drawn in 1 view(s): INTERIOR ELEVATION @ TEST WALL: 131.0 SF in 3 face(s); 131.0 SF in all. Each view's field is the drawn coursing up to the line its edge courses stop at (top of tile, top of base, an opening), at the view's own scale; it supersedes the candidate rectangles. Propose EVERY view's faces in one call: regions = each face's verts_norm as given (label the view, citation sheet and view), propose:true. 1 more field(s) of the same coursing have no WT-1 tag (untagged_fields): read the legend or finish plan and say whether each is this finish. Report every view and its SF; never carry one view as the whole finish. If WT-1's faces cannot be closed to the tile line the views dimension (open edges, a face lower than the dimensioned height) or none is found, do not stop: in the SAME turn take WT-1 off the floor plan's rooms with wall_finish_takeoff {sheet_id: the plan sheet with the rooms, only_codes: ['WT-1']}. It runs the tile round each room at the height that room's interior elevations dimension. Say you did and cite the elevation dimension. A finish on one wall only (tile behind a mirror) is measured here, never as a plan run.",
+   "sheet_id": "elev.pdf",
+   "tags": [
+    {
+     "at": "<volatile>",
+     "candidates": [],
+     "field": {
+      "bounds_norm": [
+       0.03333,
+       0.36364,
+       0.51667,
+       0.61364
+      ],
+      "coursing": {
+       "along": "level",
+       "lines": 13,
+       "spacing_in": 12.0
+      },
+      "faces": [
+       {
+        "height_ft": 4.9,
+        "sf": 49.0,
+        "verts_norm": [
+         [
+          0.033333,
+          0.613636
+         ],
+         [
+          0.2,
+          0.613636
+         ],
+         [
+          0.2,
+          0.545455
+         ],
+         [
+          0.166667,
+          0.545455
+         ],
+         [
+          0.166667,
+          0.409091
+         ],
+         [
+          0.2,
+          0.409091
+         ],
+         [
+          0.2,
+          0.363636
+         ],
+         [
+          0.033333,
+          0.363636
+         ]
+        ],
+        "width_ft": 10.0
+       },
+       {
+        "height_ft": 5.071,
+        "sf": 71.0,
+        "verts_norm": [
+         [
+          0.2,
+          0.613636
+         ],
+         [
+          0.433333,
+          0.613636
+         ],
+         [
+          0.433333,
+          0.363636
+         ],
+         [
+          0.2,
+          0.363636
+         ],
+         [
+          0.2,
+          0.409091
+         ],
+         [
+          0.233333,
+          0.409091
+         ],
+         [
+          0.233333,
+          0.545455
+         ],
+         [
+          0.2,
+          0.545455
+         ]
+        ],
+        "width_ft": 14.0
+       },
+       {
+        "height_ft": 5.5,
+        "sf": 11.0,
+        "verts_norm": [
+         [
+          0.483333,
+          0.613636
+         ],
+         [
+          0.516667,
+          0.613636
+         ],
+         [
+          0.516667,
+          0.363636
+         ],
+         [
+          0.483333,
+          0.363636
+         ]
+        ],
+        "width_ft": 2.0
+       }
+      ],
+      "openings_sf": 12.0,
+      "printed_dims": [
+       "5'-6\""
+      ],
+      "scale": "1/4\" = 1'-0\"",
+      "scale_from": "the view title",
+      "total_sf": 131.0,
+      "view": "INTERIOR ELEVATION @ TEST WALL"
+     }
+    }
+   ],
+   "untagged_fields": [
+    {
+     "bounds_norm": [
+      0.63333,
+      0.43182,
+      0.76667,
+      0.61364
+     ],
+     "printed_dims": [],
+     "scale": "1/4\" = 1'-0\"",
+     "total_sf": 32.0,
+     "view": "INTERIOR ELEVATION @ OTHER WALL"
+    }
+   ],
+   "written": false
+  },
+  "status": 200
+ },
+ "test_a_retried_proposal_answers_with_what_it_wrote|POST|elevation-wall-area|2": {
+  "body": {
+   "actor": "agent:mcp",
+   "captured": 6,
+   "note": "Each face is one wall-SF run (its width along the floor line at the height that gives its area), pencil for the person's Accept. Verify on get_sheet_image.",
+   "ok": true,
+   "operation_id": "elev-op-1",
+   "pending_review": true,
+   "proposed": 3,
+   "proposed_count": 3,
+   "refused": [],
+   "regions": [
+    {
+     "height_ft": 4.9,
+     "index": 0,
+     "label": "",
+     "max_off_in": 0.0,
+     "sf": 49.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 10.0
+    },
+    {
+     "height_ft": 5.071,
+     "index": 1,
+     "label": "",
+     "max_off_in": 0.0,
+     "sf": 71.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 14.0
+    },
+    {
+     "height_ft": 5.5,
+     "index": 2,
+     "label": "",
+     "max_off_in": 0.0,
+     "sf": 11.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 2.0
+    }
+   ],
+   "replayed": false,
+   "rev": 1,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "shapes_total": 3,
+   "status": "done",
+   "tol_in": 8.0,
+   "total_sf": 131.0
+  },
+  "status": 200
+ },
+ "test_a_retried_proposal_answers_with_what_it_wrote|POST|elevation-wall-area|3": {
+  "body": {
+   "actor": "agent:mcp",
+   "ok": true,
+   "operation_id": "elev-op-1",
+   "pending_review": true,
+   "proposed": 3,
+   "proposed_count": 3,
+   "replayed": true,
+   "rev": 1,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "shapes_total": 3,
+   "status": "done"
+  },
+  "status": 200
+ },
+ "test_an_accepted_face_is_not_redrawn_and_a_face_is_withdrawn_only_with_a_reason|POST|elevation-wall-area|1": {
+  "body": {
+   "code": "WT-1",
+   "condition_id": "wt1",
+   "next": "1 WT-1 tag(s); the tile is drawn in 1 view(s): INTERIOR ELEVATION @ TEST WALL: 131.0 SF in 3 face(s); 131.0 SF in all. Each view's field is the drawn coursing up to the line its edge courses stop at (top of tile, top of base, an opening), at the view's own scale; it supersedes the candidate rectangles. Propose EVERY view's faces in one call: regions = each face's verts_norm as given (label the view, citation sheet and view), propose:true. 1 more field(s) of the same coursing have no WT-1 tag (untagged_fields): read the legend or finish plan and say whether each is this finish. Report every view and its SF; never carry one view as the whole finish. If WT-1's faces cannot be closed to the tile line the views dimension (open edges, a face lower than the dimensioned height) or none is found, do not stop: in the SAME turn take WT-1 off the floor plan's rooms with wall_finish_takeoff {sheet_id: the plan sheet with the rooms, only_codes: ['WT-1']}. It runs the tile round each room at the height that room's interior elevations dimension. Say you did and cite the elevation dimension. A finish on one wall only (tile behind a mirror) is measured here, never as a plan run.",
+   "sheet_id": "elev.pdf",
+   "tags": [
+    {
+     "at": "<volatile>",
+     "candidates": [],
+     "field": {
+      "bounds_norm": [
+       0.03333,
+       0.36364,
+       0.51667,
+       0.61364
+      ],
+      "coursing": {
+       "along": "level",
+       "lines": 13,
+       "spacing_in": 12.0
+      },
+      "faces": [
+       {
+        "height_ft": 4.9,
+        "sf": 49.0,
+        "verts_norm": [
+         [
+          0.033333,
+          0.613636
+         ],
+         [
+          0.2,
+          0.613636
+         ],
+         [
+          0.2,
+          0.545455
+         ],
+         [
+          0.166667,
+          0.545455
+         ],
+         [
+          0.166667,
+          0.409091
+         ],
+         [
+          0.2,
+          0.409091
+         ],
+         [
+          0.2,
+          0.363636
+         ],
+         [
+          0.033333,
+          0.363636
+         ]
+        ],
+        "width_ft": 10.0
+       },
+       {
+        "height_ft": 5.071,
+        "sf": 71.0,
+        "verts_norm": [
+         [
+          0.2,
+          0.613636
+         ],
+         [
+          0.433333,
+          0.613636
+         ],
+         [
+          0.433333,
+          0.363636
+         ],
+         [
+          0.2,
+          0.363636
+         ],
+         [
+          0.2,
+          0.409091
+         ],
+         [
+          0.233333,
+          0.409091
+         ],
+         [
+          0.233333,
+          0.545455
+         ],
+         [
+          0.2,
+          0.545455
+         ]
+        ],
+        "width_ft": 14.0
+       },
+       {
+        "height_ft": 5.5,
+        "sf": 11.0,
+        "verts_norm": [
+         [
+          0.483333,
+          0.613636
+         ],
+         [
+          0.516667,
+          0.613636
+         ],
+         [
+          0.516667,
+          0.363636
+         ],
+         [
+          0.483333,
+          0.363636
+         ]
+        ],
+        "width_ft": 2.0
+       }
+      ],
+      "openings_sf": 12.0,
+      "printed_dims": [
+       "5'-6\""
+      ],
+      "scale": "1/4\" = 1'-0\"",
+      "scale_from": "the view title",
+      "total_sf": 131.0,
+      "view": "INTERIOR ELEVATION @ TEST WALL"
+     }
+    }
+   ],
+   "untagged_fields": [
+    {
+     "bounds_norm": [
+      0.63333,
+      0.43182,
+      0.76667,
+      0.61364
+     ],
+     "printed_dims": [],
+     "scale": "1/4\" = 1'-0\"",
+     "total_sf": 32.0,
+     "view": "INTERIOR ELEVATION @ OTHER WALL"
+    }
+   ],
+   "written": false
+  },
+  "status": 200
+ },
+ "test_an_accepted_face_is_not_redrawn_and_a_face_is_withdrawn_only_with_a_reason|POST|elevation-wall-area|2": {
+  "body": {
+   "actor": "agent:mcp",
+   "captured": 6,
+   "note": "Each face is one wall-SF run (its width along the floor line at the height that gives its area), pencil for the person's Accept. Verify on get_sheet_image.",
+   "ok": true,
+   "pending_review": true,
+   "proposed": 3,
+   "proposed_count": 3,
+   "refused": [],
+   "regions": [
+    {
+     "height_ft": 4.9,
+     "index": 0,
+     "label": "Test wall",
+     "max_off_in": 0.0,
+     "sf": 49.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 10.0
+    },
+    {
+     "height_ft": 5.071,
+     "index": 1,
+     "label": "Test wall",
+     "max_off_in": 0.0,
+     "sf": 71.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 14.0
+    },
+    {
+     "height_ft": 5.5,
+     "index": 2,
+     "label": "Test wall",
+     "max_off_in": 0.0,
+     "sf": 11.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 2.0
+    }
+   ],
+   "rev": 1,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "shapes_total": 3,
+   "status": "done",
+   "tol_in": 8.0,
+   "total_sf": 131.0
+  },
+  "status": 200
+ },
+ "test_an_accepted_face_is_not_redrawn_and_a_face_is_withdrawn_only_with_a_reason|POST|elevation-wall-area|3": {
+  "body": {
+   "condition_id": "wt1",
+   "note": "Nothing to propose: every outline was refused.",
+   "refused": [
+    {
+     "index": 0,
+     "label": "",
+     "replaces": "shp-<id>",
+     "why": "the person kept that face: suggest the fix with correct_accepted_shapes or tell them the new measure; it is not re-drawn"
+    }
+   ],
+   "regions": [],
+   "sheet_id": "elev.pdf",
+   "total_sf": 0,
+   "written": false
+  },
+  "status": 200
+ },
+ "test_step_one_faces_land_as_given_with_their_sf|POST|elevation-wall-area|1": {
+  "body": {
+   "code": "WT-1",
+   "condition_id": "wt1",
+   "next": "1 WT-1 tag(s); the tile is drawn in 1 view(s): INTERIOR ELEVATION @ TEST WALL: 131.0 SF in 3 face(s); 131.0 SF in all. Each view's field is the drawn coursing up to the line its edge courses stop at (top of tile, top of base, an opening), at the view's own scale; it supersedes the candidate rectangles. Propose EVERY view's faces in one call: regions = each face's verts_norm as given (label the view, citation sheet and view), propose:true. 1 more field(s) of the same coursing have no WT-1 tag (untagged_fields): read the legend or finish plan and say whether each is this finish. Report every view and its SF; never carry one view as the whole finish. If WT-1's faces cannot be closed to the tile line the views dimension (open edges, a face lower than the dimensioned height) or none is found, do not stop: in the SAME turn take WT-1 off the floor plan's rooms with wall_finish_takeoff {sheet_id: the plan sheet with the rooms, only_codes: ['WT-1']}. It runs the tile round each room at the height that room's interior elevations dimension. Say you did and cite the elevation dimension. A finish on one wall only (tile behind a mirror) is measured here, never as a plan run.",
+   "sheet_id": "elev.pdf",
+   "tags": [
+    {
+     "at": "<volatile>",
+     "candidates": [],
+     "field": {
+      "bounds_norm": [
+       0.03333,
+       0.36364,
+       0.51667,
+       0.61364
+      ],
+      "coursing": {
+       "along": "level",
+       "lines": 13,
+       "spacing_in": 12.0
+      },
+      "faces": [
+       {
+        "height_ft": 4.9,
+        "sf": 49.0,
+        "verts_norm": [
+         [
+          0.033333,
+          0.613636
+         ],
+         [
+          0.2,
+          0.613636
+         ],
+         [
+          0.2,
+          0.545455
+         ],
+         [
+          0.166667,
+          0.545455
+         ],
+         [
+          0.166667,
+          0.409091
+         ],
+         [
+          0.2,
+          0.409091
+         ],
+         [
+          0.2,
+          0.363636
+         ],
+         [
+          0.033333,
+          0.363636
+         ]
+        ],
+        "width_ft": 10.0
+       },
+       {
+        "height_ft": 5.071,
+        "sf": 71.0,
+        "verts_norm": [
+         [
+          0.2,
+          0.613636
+         ],
+         [
+          0.433333,
+          0.613636
+         ],
+         [
+          0.433333,
+          0.363636
+         ],
+         [
+          0.2,
+          0.363636
+         ],
+         [
+          0.2,
+          0.409091
+         ],
+         [
+          0.233333,
+          0.409091
+         ],
+         [
+          0.233333,
+          0.545455
+         ],
+         [
+          0.2,
+          0.545455
+         ]
+        ],
+        "width_ft": 14.0
+       },
+       {
+        "height_ft": 5.5,
+        "sf": 11.0,
+        "verts_norm": [
+         [
+          0.483333,
+          0.613636
+         ],
+         [
+          0.516667,
+          0.613636
+         ],
+         [
+          0.516667,
+          0.363636
+         ],
+         [
+          0.483333,
+          0.363636
+         ]
+        ],
+        "width_ft": 2.0
+       }
+      ],
+      "openings_sf": 12.0,
+      "printed_dims": [
+       "5'-6\""
+      ],
+      "scale": "1/4\" = 1'-0\"",
+      "scale_from": "the view title",
+      "total_sf": 131.0,
+      "view": "INTERIOR ELEVATION @ TEST WALL"
+     }
+    }
+   ],
+   "untagged_fields": [
+    {
+     "bounds_norm": [
+      0.63333,
+      0.43182,
+      0.76667,
+      0.61364
+     ],
+     "printed_dims": [],
+     "scale": "1/4\" = 1'-0\"",
+     "total_sf": 32.0,
+     "view": "INTERIOR ELEVATION @ OTHER WALL"
+    }
+   ],
+   "written": false
+  },
+  "status": 200
+ },
+ "test_step_one_faces_land_as_given_with_their_sf|POST|elevation-wall-area|2": {
+  "body": {
+   "actor": "agent:mcp",
+   "captured": 6,
+   "note": "Each face is one wall-SF run (its width along the floor line at the height that gives its area), pencil for the person's Accept. Verify on get_sheet_image.",
+   "ok": true,
+   "pending_review": true,
+   "proposed": 3,
+   "proposed_count": 3,
+   "refused": [],
+   "regions": [
+    {
+     "height_ft": 4.9,
+     "index": 0,
+     "label": "Test wall",
+     "max_off_in": 0.0,
+     "sf": 49.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 10.0
+    },
+    {
+     "height_ft": 5.071,
+     "index": 1,
+     "label": "Test wall",
+     "max_off_in": 0.0,
+     "sf": 71.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 14.0
+    },
+    {
+     "height_ft": 5.5,
+     "index": 2,
+     "label": "Test wall",
+     "max_off_in": 0.0,
+     "sf": 11.0,
+     "view": "INTERIOR ELEVATION @ TEST WALL",
+     "width_ft": 2.0
+    }
+   ],
+   "rev": 1,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "shapes_total": 3,
+   "status": "done",
+   "tol_in": 8.0,
+   "total_sf": 131.0
+  },
+  "status": 200
+ },
+ "test_the_route_reports_every_view_and_the_total_not_one_box|POST|elevation-wall-area|1": {
+  "body": {
+   "code": "WT-1",
+   "condition_id": "wt1",
+   "next": "1 WT-1 tag(s); the tile is drawn in 1 view(s): INTERIOR ELEVATION @ TEST WALL: 131.0 SF in 3 face(s); 131.0 SF in all. Each view's field is the drawn coursing up to the line its edge courses stop at (top of tile, top of base, an opening), at the view's own scale; it supersedes the candidate rectangles. Propose EVERY view's faces in one call: regions = each face's verts_norm as given (label the view, citation sheet and view), propose:true. 1 more field(s) of the same coursing have no WT-1 tag (untagged_fields): read the legend or finish plan and say whether each is this finish. Report every view and its SF; never carry one view as the whole finish. If WT-1's faces cannot be closed to the tile line the views dimension (open edges, a face lower than the dimensioned height) or none is found, do not stop: in the SAME turn take WT-1 off the floor plan's rooms with wall_finish_takeoff {sheet_id: the plan sheet with the rooms, only_codes: ['WT-1']}. It runs the tile round each room at the height that room's interior elevations dimension. Say you did and cite the elevation dimension. A finish on one wall only (tile behind a mirror) is measured here, never as a plan run.",
+   "sheet_id": "elev.pdf",
+   "tags": [
+    {
+     "at": "<volatile>",
+     "candidates": [],
+     "field": {
+      "bounds_norm": [
+       0.03333,
+       0.36364,
+       0.51667,
+       0.61364
+      ],
+      "coursing": {
+       "along": "level",
+       "lines": 13,
+       "spacing_in": 12.0
+      },
+      "faces": [
+       {
+        "height_ft": 4.9,
+        "sf": 49.0,
+        "verts_norm": [
+         [
+          0.033333,
+          0.613636
+         ],
+         [
+          0.2,
+          0.613636
+         ],
+         [
+          0.2,
+          0.545455
+         ],
+         [
+          0.166667,
+          0.545455
+         ],
+         [
+          0.166667,
+          0.409091
+         ],
+         [
+          0.2,
+          0.409091
+         ],
+         [
+          0.2,
+          0.363636
+         ],
+         [
+          0.033333,
+          0.363636
+         ]
+        ],
+        "width_ft": 10.0
+       },
+       {
+        "height_ft": 5.071,
+        "sf": 71.0,
+        "verts_norm": [
+         [
+          0.2,
+          0.613636
+         ],
+         [
+          0.433333,
+          0.613636
+         ],
+         [
+          0.433333,
+          0.363636
+         ],
+         [
+          0.2,
+          0.363636
+         ],
+         [
+          0.2,
+          0.409091
+         ],
+         [
+          0.233333,
+          0.409091
+         ],
+         [
+          0.233333,
+          0.545455
+         ],
+         [
+          0.2,
+          0.545455
+         ]
+        ],
+        "width_ft": 14.0
+       },
+       {
+        "height_ft": 5.5,
+        "sf": 11.0,
+        "verts_norm": [
+         [
+          0.483333,
+          0.613636
+         ],
+         [
+          0.516667,
+          0.613636
+         ],
+         [
+          0.516667,
+          0.363636
+         ],
+         [
+          0.483333,
+          0.363636
+         ]
+        ],
+        "width_ft": 2.0
+       }
+      ],
+      "openings_sf": 12.0,
+      "printed_dims": [
+       "5'-6\""
+      ],
+      "scale": "1/4\" = 1'-0\"",
+      "scale_from": "the view title",
+      "total_sf": 131.0,
+      "view": "INTERIOR ELEVATION @ TEST WALL"
+     }
+    }
+   ],
+   "untagged_fields": [
+    {
+     "bounds_norm": [
+      0.63333,
+      0.43182,
+      0.76667,
+      0.61364
+     ],
+     "printed_dims": [],
+     "scale": "1/4\" = 1'-0\"",
+     "total_sf": 32.0,
+     "view": "INTERIOR ELEVATION @ OTHER WALL"
+    }
+   ],
+   "written": false
+  },
+  "status": 200
+ }
+}

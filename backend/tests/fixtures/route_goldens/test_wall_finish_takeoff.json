@@ -1,0 +1,1107 @@
+{
+ "test_a_one_wall_tile_is_named_with_its_plan_side_and_never_run_round_the_room|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "PWT-9"
+   ],
+   "needs_you": [
+    {
+     "room": "101",
+     "why": "walls  from the room's tag box on the plan (no room finish schedule): whole perimeter"
+    },
+    {
+     "room": "101",
+     "why": "wall height 8 ft from the RCP (A141A: ceiling 8'-0\" at room 101); the schedule gives none"
+    },
+    {
+     "code": "PWT-8",
+     "elevation_sheet": "A261A",
+     "one_wall": true,
+     "room": "101",
+     "why": "PWT-8 on the S wall (the right side of the room on this plan) only (A261A): measure it on the elevation with elevation_wall_area code PWT-8; a plan run would guess its width and height"
+    },
+    {
+     "room": "101",
+     "why": "PWT-9 wall tile to 4 ft on every wall, from the interior elevations (A261A)"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 1 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "PWT8",
+    "PWT9"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 1,
+   "shape_ids": [
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "PWT-9": 160.0
+   },
+   "wall_sf_gross_by_finish": {
+    "PWT-9": 160.0
+   }
+  },
+  "status": 200
+ },
+ "test_a_rerun_that_adds_nothing_says_already_placed|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "GWB-01",
+    "P-01"
+   ],
+   "needs_you": [
+    {
+     "room": "102",
+     "why": "schedule WALL reads 'SEE INT. ELEVATIONS' (no finish code): measure it on the interior elevations (elevation_wall_area)"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 2 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 2,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "GWB-01": 400.0,
+    "P-01": 400.0
+   },
+   "wall_sf_gross_by_finish": {
+    "GWB-01": 400.0,
+    "P-01": 400.0
+   }
+  },
+  "status": 200
+ },
+ "test_a_rerun_that_adds_nothing_says_already_placed|POST|wall-finish-takeoff|2": {
+  "body": {
+   "already_on_canvas": [
+    {
+     "code": "GWB-01",
+     "room": "101",
+     "shape_id": "shp-<id>",
+     "status": "pending"
+    },
+    {
+     "code": "P-01",
+     "room": "101",
+     "shape_id": "shp-<id>",
+     "status": "pending"
+    }
+   ],
+   "conditions_created": [],
+   "needs_you": [
+    {
+     "room": "102",
+     "why": "schedule WALL reads 'SEE INT. ELEVATIONS' (no finish code): measure it on the interior elevations (elevation_wall_area)"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. wall_finish_takeoff placed 0 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 0,
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "already_placed",
+   "wall_sf_by_finish": {},
+   "wall_sf_gross_by_finish": {}
+  },
+  "status": 200
+ },
+ "test_a_room_name_matches_without_case_or_punctuation|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "WT5"
+   ],
+   "from_codes": {
+    "WT5": {
+     "citation": "ID206 detail 09: 6'-8\" OR TO NEAREST COURSE, ALL 4 WALLS"
+    }
+   },
+   "needs_you": [
+    {
+     "room": "F104",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F105",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 2 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "WT5"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 2,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "WT5": 460.0
+   },
+   "wall_sf_gross_by_finish": {
+    "WT5": 460.0
+   }
+  },
+  "status": 200
+ },
+ "test_a_room_the_schedule_already_gives_the_code_keeps_the_schedule_run|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "P-01"
+   ],
+   "from_codes": {
+    "P-01": {
+     "citation": ""
+    }
+   },
+   "needs_you": [
+    {
+     "room": "102",
+     "why": "schedule WALL reads 'SEE INT. ELEVATIONS' (no finish code): measure it on the interior elevations (elevation_wall_area)"
+    },
+    {
+     "room": "scope",
+     "why": "measured only P01 as asked; not touched: GWB-01"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 2 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "P01"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 2,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "P-01": 520.0
+   },
+   "wall_sf_gross_by_finish": {
+    "P-01": 520.0
+   }
+  },
+  "status": 200
+ },
+ "test_a_schedule_with_no_heights_takes_the_ceiling_height_the_rcp_prints|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "GWB-01",
+    "P-01"
+   ],
+   "needs_you": [
+    {
+     "room": "101",
+     "why": "ceiling height 10 ft from the RCP (A111: 3 of 3 ceiling tags read 10'-0\" A.F.F.); the schedule gives none: check any room with its own ceiling tag"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 2 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 2,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "GWB-01": 400.0,
+    "P-01": 400.0
+   },
+   "wall_sf_gross_by_finish": {
+    "GWB-01": 400.0,
+    "P-01": 400.0
+   }
+  },
+  "status": 200
+ },
+ "test_a_sheet_without_rooms_says_run_floor_takeoff_first|POST|wall-finish-takeoff|1": {
+  "body": {
+   "next": "No room shapes on this sheet yet: run floor_takeoff first, then wall_finish_takeoff.",
+   "proposed_count": 0,
+   "sheet_id": "plan.pdf#16",
+   "status": "no_rooms"
+  },
+  "status": 200
+ },
+ "test_codes_that_match_no_room_list_the_sheets_rooms_and_a_retry_by_shape_id_lands|POST|wall-finish-takeoff|1": {
+  "body": {
+   "needs_you": [
+    {
+     "room": "F104",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F105",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "MEN'S TOILET, WOMEN'S TOILET",
+     "why": "WT5: no room on this sheet by that number or name"
+    },
+    {
+     "room": "WT5",
+     "why": "WT5: no rooms matched [\"MEN'S TOILET\", \"WOMEN'S TOILET\"]; nothing placed for it"
+    }
+   ],
+   "next": "Call wall_finish_takeoff again with codes[].rooms set to the shape_id values from sheet_rooms for the rooms the documents name (the plan's room tags are not readable on this sheet).",
+   "proposed_count": 0,
+   "sheet_id": "plan.pdf#16",
+   "sheet_rooms": [
+    {
+     "centre": [
+      0.125,
+      0.53
+     ],
+     "label": "F104",
+     "name": "F104",
+     "sf": 60.0,
+     "shape_id": "shp-<id>"
+    },
+    {
+     "centre": [
+      0.225,
+      0.53
+     ],
+     "label": "F105",
+     "name": "F105",
+     "sf": 60.0,
+     "shape_id": "shp-<id>"
+    }
+   ],
+   "status": "codes_unmatched",
+   "unmatched_codes": [
+    {
+     "code": "WT5",
+     "rooms": [
+      "MEN'S TOILET",
+      "WOMEN'S TOILET"
+     ]
+    }
+   ]
+  },
+  "status": 200
+ },
+ "test_codes_that_match_no_room_list_the_sheets_rooms_and_a_retry_by_shape_id_lands|POST|wall-finish-takeoff|2": {
+  "body": {
+   "needs_you": [
+    {
+     "room": "F104",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F105",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "WT5",
+     "why": "WT5: no rooms matched 'wet'; nothing placed for it"
+    }
+   ],
+   "next": "Call wall_finish_takeoff again with codes[].rooms set to the shape_id values from sheet_rooms for the rooms the documents name (the plan's room tags are not readable on this sheet).",
+   "proposed_count": 0,
+   "sheet_id": "plan.pdf#16",
+   "sheet_rooms": [
+    {
+     "centre": [
+      0.125,
+      0.53
+     ],
+     "label": "F104",
+     "name": "F104",
+     "sf": 60.0,
+     "shape_id": "shp-<id>"
+    },
+    {
+     "centre": [
+      0.225,
+      0.53
+     ],
+     "label": "F105",
+     "name": "F105",
+     "sf": 60.0,
+     "shape_id": "shp-<id>"
+    }
+   ],
+   "status": "codes_unmatched",
+   "unmatched_codes": [
+    {
+     "code": "WT5",
+     "rooms": "wet"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "test_codes_that_match_no_room_list_the_sheets_rooms_and_a_retry_by_shape_id_lands|POST|wall-finish-takeoff|3": {
+  "body": {
+   "conditions_created": [
+    "WT5"
+   ],
+   "from_codes": {
+    "WT5": {
+     "citation": "ID206 detail 09: 6'-8\" OR TO NEAREST COURSE, ALL 4 WALLS"
+    }
+   },
+   "needs_you": [
+    {
+     "room": "F104",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F105",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 2 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "WT5"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 2,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "WT5": 460.0
+   },
+   "wall_sf_gross_by_finish": {
+    "WT5": 460.0
+   }
+  },
+  "status": 200
+ },
+ "test_each_room_takes_its_own_ceiling_height_from_the_rcp|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "PTL-9"
+   ],
+   "needs_you": [
+    {
+     "room": "101",
+     "why": "PTL-8 is the schedule's accent wall paint: take its walls off from the plan callouts and the interior elevations"
+    },
+    {
+     "room": "101",
+     "why": "walls PTL-9 from the room's tag box on the plan (no room finish schedule): whole perimeter"
+    },
+    {
+     "room": "101",
+     "why": "wall height 8 ft from the RCP (A141A: ceiling 8'-0\" at room 101); the schedule gives none"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 1 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 1,
+   "shape_ids": [
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "PTL-9": 320.0
+   },
+   "wall_sf_gross_by_finish": {
+    "PTL-9": 320.0
+   }
+  },
+  "status": 200
+ },
+ "test_each_schedule_wall_code_gets_a_wall_surface_run_around_its_room|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "GWB-01",
+    "P-01"
+   ],
+   "needs_you": [
+    {
+     "room": "102",
+     "why": "schedule WALL reads 'SEE INT. ELEVATIONS' (no finish code): measure it on the interior elevations (elevation_wall_area)"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 2 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 2,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "GWB-01": 400.0,
+    "P-01": 400.0
+   },
+   "wall_sf_gross_by_finish": {
+    "GWB-01": 400.0,
+    "P-01": 400.0
+   }
+  },
+  "status": 200
+ },
+ "test_each_schedule_wall_code_gets_a_wall_surface_run_around_its_room|POST|wall-finish-takeoff|2": {
+  "body": {
+   "already_on_canvas": [
+    {
+     "code": "GWB-01",
+     "room": "101",
+     "shape_id": "shp-<id>",
+     "status": "pending"
+    },
+    {
+     "code": "P-01",
+     "room": "101",
+     "shape_id": "shp-<id>",
+     "status": "pending"
+    }
+   ],
+   "conditions_created": [],
+   "needs_you": [
+    {
+     "room": "102",
+     "why": "schedule WALL reads 'SEE INT. ELEVATIONS' (no finish code): measure it on the interior elevations (elevation_wall_area)"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. wall_finish_takeoff placed 0 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 0,
+   "shape_ids": [],
+   "sheet_id": "plan.pdf#16",
+   "status": "already_placed",
+   "wall_sf_by_finish": {},
+   "wall_sf_gross_by_finish": {}
+  },
+  "status": 200
+ },
+ "test_page_one_spelled_with_or_without_its_number_is_the_same_sheet|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "WT5"
+   ],
+   "from_codes": {
+    "WT5": {
+     "citation": "ID206 detail 09: 6'-8\" OR TO NEAREST COURSE, ALL 4 WALLS"
+    }
+   },
+   "needs_you": [
+    {
+     "room": "F104",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F105",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F106",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F107",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F108",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 5 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "WT5"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 5,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "WT5": 1200.0
+   },
+   "wall_sf_gross_by_finish": {
+    "WT5": 1200.0
+   }
+  },
+  "status": 200
+ },
+ "test_paint_above_the_wall_tile_starts_at_the_tile_top|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "PWT-9",
+    "PTL-9"
+   ],
+   "needs_you": [
+    {
+     "room": "101",
+     "why": "walls PTL-9 from the room's tag box on the plan (no room finish schedule): whole perimeter"
+    },
+    {
+     "room": "101",
+     "why": "wall height 8 ft from the RCP (A141A: ceiling 8'-0\" at room 101); the schedule gives none"
+    },
+    {
+     "room": "101",
+     "why": "PWT-9 wall tile to 4 ft on every wall, from the interior elevations (A261A)"
+    },
+    {
+     "room": "101",
+     "why": "PTL-9 paint above the 4 ft wall tile: 4 ft of wall to the 8 ft ceiling"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 2 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 2,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "PTL-9": 160.0,
+    "PWT-9": 160.0
+   },
+   "wall_sf_gross_by_finish": {
+    "PTL-9": 160.0,
+    "PWT-9": 160.0
+   }
+  },
+  "status": 200
+ },
+ "test_wall_tile_books_to_the_flooring_bid_and_its_door_comes_off_from_the_swing|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "TL-9"
+   ],
+   "from_codes": {
+    "TL-9": {
+     "citation": ""
+    }
+   },
+   "needs_you": [
+    {
+     "room": "101",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "openings",
+     "why": "no door schedule in the plan index: door openings are not deducted"
+    },
+    {
+     "room": "openings",
+     "why": "1 door(s) in 1 room(s) read off the door swings (no schedule row placed them): width from the swing, height carried at 7'-0\"; confirm"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 1 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "TL9"
+   ],
+   "openings": {
+    "rooms_with_openings": 1,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 1,
+   "shape_ids": [
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "TL-9": 148.0
+   },
+   "wall_sf_gross_by_finish": {
+    "TL-9": 160.0
+   }
+  },
+  "status": 200
+ },
+ "test_wall_tile_the_schedule_does_not_list_lands_as_wall_surface_from_its_codes|POST|wall-finish-takeoff|1": {
+  "body": {
+   "needs_you": [
+    {
+     "room": "F104",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F105",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F106",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F107",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F108",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F110",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    }
+   ],
+   "next": "No room on this sheet has schedule wall finish codes. If the documents give the wall finish elsewhere (an enlarged plan, an interior elevation, a finish note), call wall_finish_takeoff again with codes:[{code, height_ft, rooms, citation}]; otherwise say so.",
+   "proposed_count": 0,
+   "sheet_id": "plan.pdf#16",
+   "status": "nothing_to_place"
+  },
+  "status": 200
+ },
+ "test_wall_tile_the_schedule_does_not_list_lands_as_wall_surface_from_its_codes|POST|wall-finish-takeoff|2": {
+  "body": {
+   "conditions_created": [
+    "WT5"
+   ],
+   "from_codes": {
+    "WT5": {
+     "citation": "ID206 detail 09: 6'-8\" OR TO NEAREST COURSE, ALL 4 WALLS"
+    }
+   },
+   "needs_you": [
+    {
+     "room": "F104",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F105",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F106",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F107",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F108",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F110",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 5 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "WT5"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 5,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "WT5": 1200.0
+   },
+   "wall_sf_gross_by_finish": {
+    "WT5": 1200.0
+   }
+  },
+  "status": 200
+ },
+ "test_wet_rooms_are_the_restrooms_and_a_name_that_matches_nothing_is_said|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "WT5"
+   ],
+   "from_codes": {
+    "WT5": {
+     "citation": "ID206 detail 09: 6'-8\" OR TO NEAREST COURSE, ALL 4 WALLS"
+    }
+   },
+   "needs_you": [
+    {
+     "room": "F104",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F105",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F106",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F107",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F108",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F110",
+     "why": "no room finish schedule row with WALL finishes for this room, and no wall paint in its tag box on the plan"
+    },
+    {
+     "room": "F199",
+     "why": "WT1: no room on this sheet by that number or name"
+    },
+    {
+     "room": "WT1",
+     "why": "WT1: no rooms matched ['F199']; nothing placed for it"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 5 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "only_codes": [
+    "WT1",
+    "WT5"
+   ],
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 5,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "sheet_rooms": [
+    {
+     "centre": [
+      0.125,
+      0.53
+     ],
+     "label": "F104",
+     "name": "F104",
+     "sf": 60.0,
+     "shape_id": "shp-<id>"
+    },
+    {
+     "centre": [
+      0.225,
+      0.53
+     ],
+     "label": "F105",
+     "name": "F105",
+     "sf": 60.0,
+     "shape_id": "shp-<id>"
+    },
+    {
+     "centre": [
+      0.325,
+      0.53
+     ],
+     "label": "F106",
+     "name": "F106",
+     "sf": 60.0,
+     "shape_id": "shp-<id>"
+    },
+    {
+     "centre": [
+      0.425,
+      0.53
+     ],
+     "label": "F107",
+     "name": "F107",
+     "sf": 60.0,
+     "shape_id": "shp-<id>"
+    },
+    {
+     "centre": [
+      0.525,
+      0.53
+     ],
+     "label": "F108",
+     "name": "F108",
+     "sf": 60.0,
+     "shape_id": "shp-<id>"
+    },
+    {
+     "centre": [
+      0.85,
+      0.2
+     ],
+     "label": "F110",
+     "name": "F110",
+     "sf": 400.0,
+     "shape_id": "shp-<id>"
+    }
+   ],
+   "status": "partial",
+   "unmatched_codes": [
+    {
+     "code": "WT1",
+     "rooms": [
+      "F199"
+     ]
+    }
+   ],
+   "wall_sf_by_finish": {
+    "WT5": 1200.0
+   },
+   "wall_sf_gross_by_finish": {
+    "WT5": 1200.0
+   }
+  },
+  "status": 200
+ },
+ "test_with_no_height_in_the_documents_the_walls_carry_the_labelled_allowance|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "PTL-9"
+   ],
+   "needs_you": [
+    {
+     "room": "101",
+     "why": "PTL-8 is the schedule's accent wall paint: take its walls off from the plan callouts and the interior elevations"
+    },
+    {
+     "room": "101",
+     "why": "walls PTL-9 from the room's tag box on the plan (no room finish schedule): whole perimeter"
+    },
+    {
+     "allowance_ft": 9.0,
+     "room": "101",
+     "why": "no wall height in the documents (schedule or RCP): carried the 9'-0\" allowance; confirm it or call wall_finish_takeoff with codes[].height_ft from the elevations"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 1 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 1,
+   "shape_ids": [
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "PTL-9": 360.0
+   },
+   "wall_sf_gross_by_finish": {
+    "PTL-9": 360.0
+   }
+  },
+  "status": 200
+ },
+ "test_without_a_room_finish_schedule_the_rooms_tag_box_gives_its_wall_paint|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "PTL-9"
+   ],
+   "needs_you": [
+    {
+     "room": "101",
+     "why": "PTL-8 is the schedule's accent wall paint: take its walls off from the plan callouts and the interior elevations"
+    },
+    {
+     "room": "101",
+     "why": "walls PTL-9 from the room's tag box on the plan (no room finish schedule): whole perimeter"
+    },
+    {
+     "room": "101",
+     "why": "ceiling height 9 ft from the RCP (A041A ceiling tags); the schedule gives none: check any room with its own ceiling tag"
+    },
+    {
+     "room": "openings",
+     "why": "door/window openings could not be read (FileNotFoundError): runs are gross"
+    }
+   ],
+   "next": "wall_finish_takeoff placed 1 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 0,
+    "schedules": [],
+    "stats": {},
+    "tag_sheet": null,
+    "unplaced_rows": []
+   },
+   "proposed_count": 1,
+   "shape_ids": [
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf#16",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "PTL-9": 360.0
+   },
+   "wall_sf_gross_by_finish": {
+    "PTL-9": 360.0
+   }
+  },
+  "status": 200
+ }
+}

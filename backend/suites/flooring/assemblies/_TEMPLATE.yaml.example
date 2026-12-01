@@ -1,0 +1,29 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# LABOR REFERENCE TEMPLATE  (copy to <flooring_type>.yaml, delete these comments)
+# ─────────────────────────────────────────────────────────────────────────────
+# A recipe is the labor reference for ONE flooring_type. It drives two things:
+#   1. GET /api/recipe-defaults/{ft} — the labor lines a new condition starts with.
+#   2. run_takeoff() — explodes a scope item's measure into estimate lines.
+# Materials are never templated here: they come from the project documents and
+# the company's own library.
+#
+# The filename stem MUST equal a FlooringType enum value (model.py): lvt,
+# carpet_tile, carpet, vct, sheet_vinyl, rubber, ceramic, porcelain, stone,
+# hardwood, epoxy, polished_concrete, base, stairs, transition, other, unknown.
+# `load_recipes()` globs `*.yaml` — this `.yaml.example` is NOT loaded.
+#
+# Component fields:
+#   item   — the labor line's label; the bid sheet joins the company's rate on it
+#   role   — labor
+#   unit   — sf | lf | ea | sy | step
+#   basis  — area_sf | perimeter_lf | wall_sf | count | steps | manual
+#
+# Special keys: `same_as: <flooring_type>` aliases a whole recipe (ceramic → porcelain);
+#               `variants: {name: {label, components: [...]}}` for install-specific labor.
+#
+# NOTE: load_recipes() is @lru_cache'd — RESTART the backend after editing.
+
+flooring_type: example_type
+label: Human-readable finish label
+components:
+  - { item: Install labor, role: labor, unit: sf, basis: area_sf }

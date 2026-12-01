@@ -1,0 +1,112 @@
+{
+ "test_the_route_asks_for_the_elevation_scale_and_an_area_condition|POST|elevation-wall-area|1": {
+  "body": {
+   "detail": "RB-1 is a linear condition; a wall face is wall SF: use an area condition"
+  },
+  "status": 422
+ },
+ "test_the_route_asks_for_the_elevation_scale_and_an_area_condition|POST|elevation-wall-area|2": {
+  "body": {
+   "detail": "elevations.pdf has no scale yet: an elevation is measured at its own printed scale (the view title's, e.g. 1/2\" = 1'-0\"). Offer the person the scale (set_scale after their yes), then call this again."
+  },
+  "status": 422
+ },
+ "test_the_route_finds_then_proposes_the_face_as_pencil_wall_sf|POST|elevation-wall-area|1": {
+  "body": {
+   "detail": "login required"
+  },
+  "status": 401
+ },
+ "test_the_route_finds_then_proposes_the_face_as_pencil_wall_sf|POST|elevation-wall-area|2": {
+  "body": {
+   "code": "WT-1",
+   "condition_id": "wt1",
+   "next": "1 WT-1 tag(s) on the sheet, 1 face candidate(s); no drawn tile coursing was found where they point. Look at each on get_sheet_image before proposing: a candidate is the drawn rectangle around the tag's leader end, and the tiled face may run past it or stop lower (a finish-limit line, a dimension). Then call again with regions [{verts_norm, label, citation}] and propose:true; corners go on the elevation's lines (get_sheet_vectors). If WT-1's faces cannot be closed to the tile line the views dimension (open edges, a face lower than the dimensioned height) or none is found, do not stop: in the SAME turn take WT-1 off the floor plan's rooms with wall_finish_takeoff {sheet_id: the plan sheet with the rooms, only_codes: ['WT-1']}. It runs the tile round each room at the height that room's interior elevations dimension. Say you did and cite the elevation dimension. A finish on one wall only (tile behind a mirror) is measured here, never as a plan run.",
+   "sheet_id": "elevations.pdf",
+   "tags": [
+    {
+     "at": "<volatile>",
+     "candidates": [
+      {
+       "from": "the tag's leader",
+       "height_ft": 6.0,
+       "sf": 120.0,
+       "verts_norm": [
+        [
+         0.066667,
+         0.6
+        ],
+        [
+         0.733333,
+         0.6
+        ],
+        [
+         0.733333,
+         0.9
+        ],
+        [
+         0.066667,
+         0.9
+        ]
+       ],
+       "width_ft": 20.0
+      }
+     ]
+    }
+   ],
+   "written": false
+  },
+  "status": 200
+ },
+ "test_the_route_finds_then_proposes_the_face_as_pencil_wall_sf|POST|elevation-wall-area|3": {
+  "body": {
+   "actor": "agent:mcp",
+   "captured": 2,
+   "note": "Each face is one wall-SF run (its width along the floor line at the height that gives its area), pencil for the person's Accept. Verify on get_sheet_image.",
+   "ok": true,
+   "pending_review": true,
+   "proposed": 1,
+   "proposed_count": 1,
+   "refused": [
+    {
+     "index": 1,
+     "label": "guess",
+     "off_corners": [
+      {
+       "index": 0,
+       "nearest": [
+        0.4,
+        0.1
+       ],
+       "off_in": 48.0,
+       "vertex": [
+        0.4,
+        0.3
+       ]
+      }
+     ],
+     "why": "corner(s) more than 8 in from any line drawn on the elevation"
+    }
+   ],
+   "regions": [
+    {
+     "height_ft": 6.0,
+     "index": 0,
+     "label": "103 Men - North",
+     "max_off_in": 0.0,
+     "sf": 120.0,
+     "width_ft": 20.0
+    }
+   ],
+   "rev": 1,
+   "shape_ids": [
+    "shp-<id>"
+   ],
+   "shapes_total": 1,
+   "status": "done",
+   "tol_in": 8.0,
+   "total_sf": 120.0
+  },
+  "status": 200
+ }
+}

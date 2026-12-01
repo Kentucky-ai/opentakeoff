@@ -1,0 +1,214 @@
+/* The suite screen (CvSuitePanel.jsx): the open-source Doors suite's panel CSS (web/src/components/doorsSuitePanel.css),
+   each rule scoped under .cv-panel (Premium's own .ds- classes live elsewhere); docked as a flex column beside the plan. */
+.cv-panel.ds-panel {
+  /* undo Premium's floating door card (doorsPanel.css .ds-panel: fixed, rounded, shadowed): this one sits in the row */
+  position: relative; inset: auto; z-index: 2; border-radius: 0; box-shadow: none; backdrop-filter: none; border-top: 0; border-bottom: 0; border-right: 0;
+  align-self: stretch; height: auto;
+  order: 30; flex: 0 0 392px; width: 392px; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column; overflow: hidden; background: var(--paper-cream); color: var(--ink);
+  border-left: 1px solid var(--ink-faint); font-family: var(--f-body); font-size: var(--fs-m);
+}
+.cv-panel .ds-head { padding: 14px 16px 12px; border-bottom: 1px solid var(--ink-faint); display: flex; flex-direction: column; gap: 8px; }
+.cv-panel .ds-title-row { display: flex; align-items: center; gap: 8px; }
+.cv-panel .ds-title-row h2 { margin: 0; font-size: var(--fs-l); font-weight: 700; flex: 1; }
+.cv-panel .ds-x { width: 32px; height: 32px; border: 1px solid var(--ink-faint); background: transparent; color: var(--ink); font-size: 18px; line-height: 1; cursor: pointer; }
+.cv-panel .ds-summary { margin: 0; line-height: 1.5; color: var(--ink-secondary); }
+.cv-panel .ds-summary strong { color: var(--ink); }
+.cv-panel .ds-warn { color: var(--c-warning) !important; }
+.cv-panel .ds-ok { color: var(--c-positive) !important; }
+.cv-panel .ds-muted { color: var(--ink-muted); }
+.cv-panel .ds-status, .cv-panel .ds-note { margin: 0; font-size: var(--fs-s); color: var(--ink-muted); }
+.cv-panel .cv-bar { height: 5px; background: var(--ink-faint); overflow: hidden; }
+.cv-panel .cv-bar > div { height: 100%; background: var(--c-positive); transition: width var(--t, 160ms); }
+.cv-panel .ds-coach { margin: 12px 16px 0; padding: 12px 14px; border: 1px solid var(--cobalt); background: var(--tint-08); display: flex; flex-direction: column; gap: 8px; }
+.cv-panel .ds-coach strong { font-size: var(--fs-s); letter-spacing: .02em; }
+.cv-panel .ds-coach ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; line-height: 1.45; font-size: var(--fs-s); }
+.cv-panel .ds-coach .ds-btn { align-self: flex-start; }
+.cv-panel .ds-tabs { display: flex; gap: 6px; padding: 12px 16px 0; flex-wrap: wrap; }
+.cv-panel .ds-tabs button { padding: 7px 10px; border: 1px solid var(--ink-faint); background: transparent; color: var(--ink-secondary); font: inherit; font-size: var(--fs-s); font-weight: 600; cursor: pointer; min-height: 32px; }
+.cv-panel .ds-tabs button.on { border-color: var(--cobalt); color: var(--ink); background: var(--tint-14); }
+.cv-panel .ds-body { flex: 1; overflow: auto; padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+.cv-panel .ds-q { padding: 12px; border: 1px solid var(--ink-faint); background: var(--paper-bright); display: flex; flex-direction: column; gap: 8px; }
+.cv-panel .ds-q p { margin: 0; line-height: 1.45; }
+.cv-panel .ds-why { font-size: var(--fs-s); color: var(--ink-muted); }
+.cv-panel .ds-tag { align-self: flex-start; padding: 2px 8px; border: 1px solid currentColor; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .03em; text-transform: uppercase; }
+.cv-panel .ds-tag-withheld { color: var(--ink-secondary); }
+.cv-panel .ds-tag-untagged, .cv-panel .ds-tag-unplaced { color: var(--cobalt); }
+.cv-panel .ds-tag-hardware, .cv-panel .ds-tag-pair, .cv-panel .ds-tag-ambiguous { color: var(--c-warning); }
+.cv-panel .ds-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cv-panel .ds-btn { min-height: 32px; padding: 6px 10px; border: 1px solid var(--ink-faint); background: var(--paper-bright); color: var(--ink); font: inherit; font-size: var(--fs-s); cursor: pointer; }
+.cv-panel .ds-btn:disabled { opacity: .5; cursor: default; }
+.cv-panel .ds-btn-primary { background: var(--accent-fill, var(--cobalt)); border-color: var(--accent-fill, var(--cobalt)); color: var(--accent-fill-ink, #fff); font-weight: 600; }
+.cv-panel .ds-btn-primary:hover:not(:disabled) { background: var(--accent-fill-hover, var(--cobalt-deep)); }
+.cv-panel .ds-btn-ghost { background: transparent; border-color: var(--cobalt); font-weight: 600; }
+.cv-panel .ds-link { margin-left: auto; padding: 6px 2px; border: 0; background: transparent; color: var(--cobalt); text-decoration: underline; font: inherit; font-size: var(--fs-s); cursor: pointer; }
+.cv-panel .ds-sub { margin: 6px 0 0; font-size: var(--fs-2xs); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
+.cv-panel .ds-answered { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--ink-faint); font-size: var(--fs-s); }
+.cv-panel .ds-answered span { flex: 1; color: var(--ink-secondary); }
+.cv-panel .ds-done { margin: 0; padding: 12px; border: 1px solid var(--c-positive); }
+.cv-panel .ds-table { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
+.cv-panel .ds-table th { text-align: left; font-weight: 500; color: var(--ink-muted); padding: 4px 4px 6px; }
+.cv-panel .ds-table td { padding: 6px 4px; border-top: 1px solid var(--ink-faint); }
+.cv-panel .ds-table tr.ds-out td { opacity: .55; }
+.cv-panel .ds-row-btn { display: inline-flex; align-items: center; gap: 7px; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; padding: 2px 0; }
+.cv-panel .ds-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; flex: none; }
+.cv-panel .ds-mono { font-family: var(--f-mono); }
+.cv-panel .ds-card { display: flex; flex-direction: column; gap: 10px; }
+.cv-panel .ds-card > .ds-btn:first-child { align-self: flex-start; }
+.cv-panel .ds-card-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cv-panel .ds-card-title h3 { margin: 0; font-size: var(--fs-l); }
+.cv-panel .ds-card-title .ds-muted { margin-left: auto; font-size: var(--fs-s); }
+.cv-panel .ds-counts-as { margin: 0; padding: 8px 10px; background: var(--tint-08); font-size: var(--fs-s); }
+.cv-panel .ds-card-grid { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.cv-panel .ds-elev { color: var(--ink); flex: none; }
+.cv-panel .ds-card-grid dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; flex: 1; min-width: 170px; font-size: var(--fs-s); }
+.cv-panel .ds-card-grid dt { color: var(--ink-muted); }
+.cv-panel .ds-card-grid dd { margin: 0; }
+.cv-panel .ds-set-line { margin: 0; padding: 6px 10px; border-left: 4px solid; font-size: var(--fs-s); line-height: 1.45; }
+.cv-panel .ds-source { margin: 0; font-size: var(--fs-xs); color: var(--ink-muted); }
+.cv-panel .ds-set { padding: 10px 12px; border: 1px solid var(--ink-faint); border-left-width: 5px; display: flex; flex-direction: column; gap: 6px; background: var(--paper-bright); }
+.cv-panel .ds-set p { margin: 0; font-size: var(--fs-s); line-height: 1.45; }
+.cv-panel .ds-set-head { display: flex; gap: 4px; align-items: baseline; flex-wrap: wrap; }
+.cv-panel .ds-right { margin-left: auto; }
+.cv-panel .ds-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.cv-panel .ds-chip { padding: 3px 8px; border: 1px solid var(--ink-faint); background: transparent; color: var(--ink); font-family: var(--f-mono); font-size: var(--fs-xs); cursor: pointer; }
+.cv-panel .ds-foot { padding: 10px 16px; border-top: 1px solid var(--ink-faint); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cv-panel .ds-foot span { flex: 1; min-width: 150px; font-size: var(--fs-s); color: var(--ink-secondary); }
+.cv-panel.ds-panel button:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
+
+.cv-panel .ds-compare { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: var(--fs-s); }
+.cv-panel .ds-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cv-panel .ds-srow { border: 1px solid var(--ink-faint); background: var(--paper-bright); padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+.cv-panel .ds-srow.hot { border-color: var(--ink-muted); }
+.cv-panel .ds-srow.sel { border-color: var(--cobalt); box-shadow: inset 3px 0 0 var(--cobalt); }
+.cv-panel .ds-srow-main { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-s); text-align: left; cursor: pointer; padding: 2px 0; min-height: 28px; }
+.cv-panel .ds-small { font-size: var(--fs-xs); margin-left: auto; }
+.cv-panel .ds-checks { display: flex; gap: 6px; }
+.cv-panel .ds-chk { min-height: 30px; padding: 4px 10px; border: 1px solid var(--ink-faint); background: transparent; color: var(--ink-secondary); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+.cv-panel .ds-chk.ok { background: var(--c-positive); border-color: var(--c-positive); color: var(--paper-bright, #fff); }
+.cv-panel .ds-chk.look { background: var(--c-warning); border-color: var(--c-warning); color: var(--paper-bright, #fff); }
+.cv-panel .ds-note-in { padding: 6px 8px; border: 1px solid var(--ink-faint); background: var(--paper-cream); color: var(--ink); font: inherit; font-size: var(--fs-s); }
+
+/* Find more doors: the switch and, beside it, one line on what it is doing or found */
+.cv-panel .ds-find { align-items: flex-start; }
+.cv-panel .ds-find-line { flex: 1 1 180px; min-width: 0; }
+
+/* Premium: the model's confidence on each find, a mark that never wraps (WT-1), and the chip that reopens a closed panel */
+.cv-panel .ds-srow-main b { white-space: nowrap; }
+.cv-panel .ds-conf { white-space: nowrap; font: 600 11px var(--f-mono, monospace); padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; margin-left: 6px; }
+.cv-panel .ds-conf-high { color: #30a46c; } .cv-panel .ds-conf-medium { color: #c7891d; } .cv-panel .ds-conf-low { color: #e5484d; }
+.cv-chip { position: fixed; right: 16px; bottom: 72px; z-index: 40; padding: 8px 14px; border: 1px solid var(--ink-faint); background: var(--paper-cream); color: var(--ink); font: 600 13px var(--f-body); cursor: pointer; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
+@media (max-width: 760px) { .cv-panel.ds-panel { left: auto; right: auto; width: 100%; flex-basis: auto; } }
+
+/* ── The suite panel, roomier (owner 2026-12-01: "this UI looks cramped ... these were supposed to have great UI for whatever
+   model is called"). Wider column, one row of tabs as a segmented control, rounded controls, cards with an accent by kind. ── */
+.cv-panel.ds-panel { flex: 0 0 clamp(420px, 31vw, 520px); width: clamp(420px, 31vw, 520px); }
+.cv-panel .ds-head { padding: 18px 20px 16px; gap: 12px; }
+.cv-panel .ds-title-row h2 { font-size: 20px; letter-spacing: -.01em; line-height: 1.25; }
+.cv-panel .ds-x { border-radius: 8px; width: 34px; height: 34px; }
+.cv-panel .ds-x:hover { background: var(--tint-08); }
+.cv-panel .ds-summary { font-size: var(--fs-m); line-height: 1.55; }
+.cv-panel .cv-bar { height: 6px; border-radius: 999px; }
+.cv-panel .cv-bar > div { border-radius: 999px; }
+.cv-panel .ds-btn { border-radius: 8px; min-height: 36px; padding: 7px 14px; font-weight: 600; white-space: nowrap; }
+.cv-panel .ds-btn:hover:not(:disabled):not(.ds-btn-primary) { background: var(--tint-08); }
+.cv-panel .ds-head .ds-compare { gap: 8px 12px; }
+.cv-panel .ds-head .ds-compare .ds-muted { font-size: var(--fs-s); }
+.cv-panel .ds-tabs { flex-wrap: nowrap; overflow-x: auto; gap: 2px; margin: 14px 20px 0; padding: 4px; background: var(--tint-08);
+  border-radius: 10px; scrollbar-width: none; }
+.cv-panel .ds-tabs::-webkit-scrollbar { display: none; }
+.cv-panel .ds-tabs button { flex: 1 0 auto; border: 0; border-radius: 7px; background: transparent; white-space: nowrap; min-height: 34px;
+  padding: 6px 12px; color: var(--ink-secondary); }
+.cv-panel .ds-tabs button:hover:not(.on) { color: var(--ink); }
+.cv-panel .ds-tabs button.on { background: var(--paper-bright); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
+.cv-panel .ds-tabs.cv-switch { margin: 0; }
+.cv-panel .ds-body { padding: 16px 20px 22px; gap: 12px; }
+.cv-panel .ds-q { border-radius: 12px; padding: 14px 16px; gap: 10px; border: 1px solid var(--ink-faint); border-left: 4px solid var(--cobalt);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
+.cv-panel .ds-q[data-question="plan_only"], .cv-panel .ds-q[data-question="low"], .cv-panel .ds-q[data-question="check"],
+.cv-panel .ds-q[data-question="hardware"], .cv-panel .ds-q[data-question="pair"], .cv-panel .ds-q[data-question="ambiguous"] { border-left-color: var(--c-warning); }
+.cv-panel .ds-q[data-question="scheduled"], .cv-panel .ds-q[data-question="unplaced"], .cv-panel .ds-q[data-question="withheld"] { border-left-color: var(--ink-muted); }
+.cv-panel .ds-q p { font-size: var(--fs-m); line-height: 1.5; }
+.cv-panel .ds-tag { border: 0; border-radius: 999px; padding: 3px 10px; background: var(--tint-14); color: var(--ink-secondary); }
+.cv-panel .ds-actions { gap: 8px; }
+.cv-panel .ds-link { text-underline-offset: 3px; }
+.cv-panel .ds-coach { margin: 14px 20px 0; border-radius: 12px; padding: 14px 16px; }
+.cv-panel .ds-srow { border-radius: 10px; padding: 8px 12px; }
+.cv-panel .ds-chk, .cv-panel .ds-chip, .cv-panel .ds-note-in { border-radius: 7px; }
+.cv-panel .ds-answered, .cv-panel .ds-done, .cv-panel .ds-set, .cv-panel .ds-counts-as { border-radius: 10px; }
+.cv-panel .ds-foot { padding: 12px 20px; }
+
+/* ── Results first (owner 2026-12-01: "it just looks so smushed ... I just don't know what this is"): three numbers, one
+   row of actions, and a picture of the plan beside every find and question. ── */
+.cv-panel .cv-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cv-panel .cv-stat { padding: 10px 12px; border-radius: 10px; background: var(--paper-bright); border: 1px solid var(--ink-faint);
+  display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cv-panel .cv-stat b { font-size: 26px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+.cv-panel .cv-stat span { font-size: var(--fs-xs); line-height: 1.3; color: var(--ink-muted); }
+.cv-panel .cv-stat-warn { border-color: var(--c-warning); background: color-mix(in srgb, var(--c-warning) 8%, var(--paper-bright)); }
+.cv-panel .cv-stat-warn b { color: var(--c-warning); }
+.cv-panel .cv-stat-ok b { color: var(--c-positive); }
+.cv-panel .cv-what { margin: 0; font-size: var(--fs-s); color: var(--ink-secondary); }
+.cv-panel .cv-addrow { display: flex; align-items: center; gap: 12px; }
+.cv-panel .cv-addrow .ds-btn-primary { flex: 1 1 auto; min-height: 42px; font-size: var(--fs-m); }
+.cv-panel .cv-addrow .ds-muted { flex: 0 1 auto; font-size: var(--fs-s); text-align: right; }
+.cv-panel .cv-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cv-panel .cv-tools:empty { display: none; }
+.cv-panel .cv-tools > .ds-compare { display: contents; }
+.cv-panel .cv-tools .ds-btn { min-height: 34px; font-size: var(--fs-s); }
+
+.cv-panel .cv-thumb { position: relative; display: inline-block; flex: none; overflow: hidden; border-radius: 8px; background: #fff;
+  border: 1px solid var(--ink-faint); }
+.cv-panel .cv-thumb img { width: 100%; height: 100%; object-fit: fill; display: block; }
+.cv-panel .cv-thumb { align-self: center; }
+.cv-panel .cv-thumb-wait { position: absolute; inset: 0; background: linear-gradient(90deg, var(--tint-08), var(--tint-14), var(--tint-08));
+  background-size: 200% 100%; animation: cv-shimmer 1.2s linear infinite; }
+@keyframes cv-shimmer { to { background-position: -200% 0; } }
+.cv-panel .cv-thumb-box { position: absolute; border: 2.5px solid; border-radius: 3px; box-shadow: 0 0 0 2px rgb(255 255 255 / .7); pointer-events: none; }
+.cv-panel .cv-thumb-missing { display: grid; place-items: center; font-weight: 700; font-size: 22px; color: var(--c-warning);
+  border-style: dashed; border-color: var(--c-warning); background: transparent; }
+.cv-panel .cv-thumb-btn { padding: 0; border: 0; background: transparent; cursor: zoom-in; border-radius: 8px; }
+.cv-panel .cv-q-main { display: flex; gap: 14px; align-items: flex-start; }
+.cv-panel .cv-q-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
+
+.cv-panel .cv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cv-panel .cv-item-btn { width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--ink-faint);
+  border-radius: 12px; background: var(--paper-bright); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.cv-panel .cv-item-btn:hover { border-color: var(--cobalt); box-shadow: 0 2px 8px rgb(0 0 0 / .08); }
+.cv-panel .cv-item-out .cv-item-btn { opacity: .55; }
+.cv-panel .cv-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cv-panel .cv-item-title { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.cv-panel .cv-item-sub { font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-panel .cv-pill { flex: none; padding: 3px 9px; border-radius: 999px; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .02em; }
+.cv-panel .cv-pill-ok { color: var(--c-positive); background: color-mix(in srgb, var(--c-positive) 12%, transparent); }
+.cv-panel .cv-pill-warn { color: var(--c-warning); background: color-mix(in srgb, var(--c-warning) 14%, transparent); }
+.cv-panel .cv-pill-out { color: var(--ink-muted); background: var(--tint-08); }
+.cv-panel .cv-card-thumb { align-self: stretch; }
+.cv-panel .cv-card-thumb { width: 100%; }
+.cv-panel .cv-card-thumb .cv-thumb { max-height: 260px; }
+.cv-panel .cv-thumb-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible;
+  filter: drop-shadow(0 0 1.5px rgb(255 255 255 / .9)); }
+.cv-panel .ds-card { padding: 4px 2px; }
+.cv-panel .ds-card > * { margin-left: 0; }
+.cv-panel .ds-card .ds-card-title, .cv-panel .ds-card .ds-card-grid, .cv-panel .ds-card .ds-source, .cv-panel .ds-card > .ds-actions,
+.cv-panel .ds-card .ds-set-line { padding: 0 4px; }
+/* the whole panel scrolls as one (the header no longer eats the height a find's card needs), and the header is compact */
+.cv-panel.ds-panel { overflow-y: auto; overscroll-behavior: contain; }
+.cv-panel .ds-body { flex: none; overflow: visible; }
+.cv-panel .ds-tabs:not(.cv-switch) { position: sticky; top: 0; z-index: 3; box-shadow: 0 0 0 6px var(--paper-cream); }
+.cv-panel .cv-stat { padding: 8px 10px; }
+.cv-panel .cv-stat b { font-size: 22px; }
+.cv-panel .ds-head { gap: 10px; padding-bottom: 14px; }
+.cv-panel .ds-head .ds-note { font-size: var(--fs-xs); }
+.cv-panel .cv-elev { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+.cv-panel .ds-card-grid:has(.cv-elev) { flex-direction: column; align-items: stretch; }
+.cv-panel .ds-tabs:not(.cv-switch) { background: linear-gradient(var(--tint-08), var(--tint-08)), var(--paper-cream); box-shadow: 0 0 0 8px var(--paper-cream); }
+.cv-panel .cv-mode { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 10px; background: var(--tint-08); }
+.cv-panel .cv-mode span { padding: 0 8px 0 6px; font-size: var(--fs-s); color: var(--ink-muted); }
+.cv-panel .cv-mode button { flex: 1; min-height: 32px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-secondary);
+  font: inherit; font-size: var(--fs-s); font-weight: 600; cursor: pointer; }
+.cv-panel .cv-mode button.on { background: var(--paper-bright); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
+.cv-panel .cv-height { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-s); }
+.cv-panel .cv-height input { width: 72px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--ink-faint); border-radius: 7px; background: var(--paper-bright);
+  color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; }
+.cv-panel .cv-height small { flex: 1 1 100%; font-size: var(--fs-xs); }

@@ -1,0 +1,20 @@
+# Desktop-only adjustments on top of backend/requirements*.txt, applied when desktop/requirements.lock is compiled
+# (desktop/scripts/lock-python.sh). desktop/scripts/check_lock_wheels.py proves every target installs from wheels.
+#
+# The bundle targets Windows x64, Linux x86_64/aarch64 and macOS 14+ on Apple silicon and Intel (tauri.conf.json
+# bundle.macOS.minimumSystemVersion). On macOS some current wheels need a newer system or no longer ship for Intel:
+#
+# * onnxruntime (OCR for scanned price lists and quote photos, via rapidocr-onnxruntime 1.4.4, which needs
+#   >=1.7): releases from 1.25 on publish no macOS x86_64 wheels; Intel Macs take 1.23.2 (cp312, macOS 13+).
+onnxruntime==1.23.2 ; sys_platform == 'darwin' and platform_machine == 'x86_64' and python_version < '3.14'
+onnxruntime>=1.32.0 ; sys_platform != 'darwin' or platform_machine != 'x86_64'
+# * cryptography: releases after 48.0.1 publish no macOS x86_64 wheels (48.0.1 is universal2, macOS 10.9+).
+cryptography==48.0.1 ; sys_platform == 'darwin' and platform_machine == 'x86_64' and python_version < '3.14'
+cryptography>=50.0.2 ; sys_platform != 'darwin' or platform_machine != 'x86_64'
+# * opencv-python (rapidocr): 5.1 wheels need macOS 15; 5.0.0.93 runs on macOS 14 on both architectures.
+opencv-python==5.0.0.93 ; sys_platform == 'darwin' and python_version < '3.14'
+opencv-python>=5.1.0.95 ; sys_platform != 'darwin'
+#
+# Each pin has a complement so the other platforms keep the newest release (the resolver would otherwise be free
+# to share the older pin across platforms). (The bundle ships CPython 3.12. The python_version bound only keeps the universal resolve solvable: fastembed
+# needs onnxruntime>=1.24.2 on 3.14.)

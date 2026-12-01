@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {symbolLinework,computeCanvasSweep} from '../frontend/src/lib/canvasSweep.ts';
+const shape=(x,y)=>[x,y,x+20,y,x+20,y,x+20,y+20,x+20,y+20,x,y+20,x,y+20,x,y,x,y,x+20,y+20,x+20,y+20,x+27,y+24];
+const seed=shape(40,40),hidden=shape(140,40),n=seed.length/4;
+const source=[...seed,...hidden,0,0,0,0],meta=[...Array(n).fill(0),...Array(n).fill(2),0],lum=meta.map((_,i)=>i);
+const visible=symbolLinework(source,meta,lum);
+assert.deepEqual(visible.segs,seed);assert.deepEqual(visible.lum,lum.slice(0,n));
+assert.equal(visible.meta.length,n);assert.equal(source.length,seed.length+hidden.length+4);
+const result=computeCanvasSweep({segs:source,meta,rect:[[38,38],[69,66]],spans:[]});
+assert.equal(result.ok,true);assert.equal(result.matches.length,0,'invisible repeat is not a counted symbol');
+console.log('Precise ignores invisible clip paths and zero segments while retaining channel alignment.');

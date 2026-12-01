@@ -1,0 +1,67 @@
+// Recheck the isolated real-plan audit project. The fixture server owns authentication;
+// never run this against a customer tenant. No email, submission or paid AI calls.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+const { chromium } = await import(process.env.OTP_PLAYWRIGHT_MODULE || '../frontend/node_modules/@playwright/test/index.mjs');
+const cfg = JSON.parse(fs.readFileSync(process.env.OTP_CONTRACTOR_CONFIG, 'utf8'));
+assert(['localhost', '127.0.0.1'].includes(new URL(cfg.base).hostname));
+const id = process.env.OTP_CONTRACTOR_PROJECT;
+assert(id, 'Set OTP_CONTRACTOR_PROJECT to the isolated AUDIT project');
+const out = process.env.OTP_CONTRACTOR_EVIDENCE || '/tmp/contractor-workflows';
+fs.mkdirSync(out, { recursive: true });
+const browser = await chromium.launch({ executablePath: '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
+const context = await browser.newContext({ viewport: { width: 1600, height: 1100 } });
+await context.addCookies([{ name: 'spline_session', value: cfg.cookie, url: cfg.base }]);
+const page = await context.newPage();
+page.setDefaultTimeout(20000);
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+const get = async endpoint => { const res = await context.request.get(`${cfg.base}/api/projects/${id}${endpoint}`); assert(res.ok(), `${endpoint}: ${res.status()}`); return res.json(); };
+try {
+  const project = await get('');
+  assert(project.name.startsWith('AUDIT'), 'Only the fictional walkthrough project is allowed');
+  const ann = await get('/canvas/annotations');
+  const terrazzo = ann.conditions.find(c => c.finish_tag === 'TZ-1');
+  assert.equal(terrazzo.flooring_type, 'terrazzo');
+  assert.equal(terrazzo.labor_class, 'epoxy');
+  assert.equal(terrazzo.buildup.filter(r => r.role === 'labor').length, 2);
+  assert(!terrazzo.buildup.some(r => /mortar|grout/.test(r.item)));
+  assert(terrazzo.buildup.some(r => r.unit === 'lf' && r.basis === 'manual'));
+  await page.goto(`${cfg.base}/projects/${id}#estimate`);
+  const first = page.getByRole('button', { name: 'Open Epoxy terrazzo placement labor in the inspector', exact: true });
+  await first.click();
+  const main = await page.locator('.eg-main').boundingBox(), inspector = await page.locator('.eg-insp').boundingBox();
+  assert(main.x + main.width <= inspector.x, 'Inspector must not cover the grid');
+  await page.screenshot({ path: path.join(out, 'desktop-inspector.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.getByRole('dialog').getAttribute('aria-modal'), 'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await page.setViewportSize({ width: 1600, height: 1100 });
+  await page.goto(`${cfg.base}/projects/${id}#proposal/send`);
+  // Acknowledge each actual current warning; this fixture explicitly carries test assumptions.
+  await page.getByRole('heading', { name: 'Readiness', exact: true }).waitFor();
+  const checks = page.locator('[data-section="gate"] input[type=checkbox]');
+  for (let i = 0; i < await checks.count(); i++) await checks.nth(i).check();
+  const client = page.getByRole('button', { name: 'Client copy', exact: true });
+  await client.waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Client copy' && !b.disabled));
+  const download = page.waitForEvent('download');
+  await client.click();
+  const file = await download;
+  await file.saveAs(path.join(out, 'test-proposal.pdf'));
+  assert.equal(await page.getByRole('button', { name: 'Download proposal', exact: true }).count(), 0, 'No second download confirmation');
+  // Simulate a failed readiness refresh, not a fabricated response. A stale green checklist must not export.
+  let unexpected = false;
+  page.on('download', () => { unexpected = true; });
+  await page.route('**/client-readiness', route => route.abort());
+  await client.click();
+  await page.getByText('The server check did not load', { exact: false }).waitFor();
+  assert.equal(unexpected, false);
+  assert.equal(await page.getByRole('button', { name: 'Download proposal', exact: true }).count(), 0);
+  await page.screenshot({ path: path.join(out, 'failed-refresh-stays-draft.png') });
+  await page.unroute('**/client-readiness');
+  assert.deepEqual(errors, []);
+  console.log('PASS: explicit terrazzo, separate labor and manual purchasing, desktop/mobile inspector, one-click reviewed export, failed refresh blocks client export');
+} finally { await browser.close(); }

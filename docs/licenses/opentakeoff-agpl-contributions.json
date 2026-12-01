@@ -1,0 +1,54 @@
+{
+ "generated_by": "scripts/check_provenance.py",
+ "opentakeoff": "scripts/provenance_opentakeoff.json",
+ "contributions": [
+  {
+   "path": "frontend/src/lib/netroom.js",
+   "windows": 5,
+   "sources": [
+    {
+     "path": "web/src/lib/netroom.js",
+     "windows": 5,
+     "commits": [
+      {
+       "sha": "0074c37f84538ed208bfb5bac5d3b93c62f1d0ee",
+       "author": "Kevin N. Murphy"
+      },
+      {
+       "sha": "5759d68ad946a5f91d788995ec707af10c5ea6ae",
+       "author": "Kevin N. Murphy"
+      }
+     ]
+    }
+   ],
+   "notice": {
+    "source": "web/src/lib/netroom.js",
+    "author": "Kevin N. Murphy",
+    "commit": "0074c37f84538ed208bfb5bac5d3b93c62f1d0ee, 5759d68ad946a5f91d788995ec707af10c5ea6ae",
+    "licence": "AGPL-3.0-only"
+   }
+  },
+  {
+   "path": "frontend/src/pages/TakeoffCanvas.jsx",
+   "windows": 7,
+   "sources": [
+    {
+     "path": "web/src/pages/TakeoffCanvas.jsx",
+     "windows": 7,
+     "commits": [
+      {
+       "sha": "dc7d36a670e7c39c39aa2e01252ffb24939857c1",
+       "author": "Kevin N. Murphy"
+      }
+     ]
+    }
+   ],
+   "notice": {
+    "source": "web/src/pages/TakeoffCanvas.jsx",
+    "author": "Kevin N. Murphy",
+    "commit": "dc7d36a670e7c39c39aa2e01252ffb24939857c1",
+    "licence": "AGPL-3.0-only"
+   }
+  }
+ ]
+}

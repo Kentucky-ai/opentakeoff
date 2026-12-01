@@ -1,0 +1,22 @@
+/* ToolMenu rows (ToolMenu.jsx). One layout for every toolbar dropdown: a lead column for the icon,
+   the label, then count, shortcut and check mark trailing. Hover and keyboard focus share one look;
+   the armed item keeps its cobalt edge. Custom rows (sliders, pickers) use .cv-menu-row so their
+   padding and type match the plain rows. */
+.cv-menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 7px 12px 7px 10px;
+  border: 0; border-left: 2px solid transparent; background: transparent; text-align: left; cursor: pointer;
+  font: 400 var(--fs-m)/1.25 var(--f-body);
+}
+.cv-menu-item[data-active] { background: var(--paper-cream); border-left-color: var(--cobalt); font-weight: 600; }
+.cv-menu-item:not(:disabled):hover { background: var(--paper-shadow); }
+.cv-menu-item:focus-visible { outline: none; background: var(--paper-shadow); box-shadow: inset 0 0 0 1px var(--cobalt); }
+.cv-menu-item:disabled { opacity: .38; cursor: default; }
+.cv-menu-lead { display: inline-flex; flex: 0 0 17px; justify-content: center; }
+.cv-menu-label { flex: 1; min-width: 0; }
+.cv-menu-count { font: var(--fs-xs) var(--f-mono); color: var(--ink-muted); }
+.cv-menu-check { display: inline-flex; flex: 0 0 15px; justify-content: center; color: var(--c-positive); }
+.cv-menu-section { padding: 10px 12px 4px; font: 600 var(--fs-xs)/1.2 var(--f-body); color: var(--ink-muted); }
+.cv-menu-section:first-child { padding-top: 6px; }
+.cv-menu-divider { height: 1px; margin: 4px 0; background: var(--ink-faint); }
+.cv-menu-note { padding: 6px 12px 8px; font-size: var(--fs-xs); line-height: 1.4; color: var(--ink-muted); }
+.cv-menu-row { padding: 6px 12px; font: 400 var(--fs-s)/1.25 var(--f-body); color: var(--ink); }

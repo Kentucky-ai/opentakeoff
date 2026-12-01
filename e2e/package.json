@@ -1,0 +1,25 @@
+{
+  "name": "opentakeoff-collaboration-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "canvas": "node canvas-live.mjs",
+    "seats": "node canvas-seats.mjs",
+    "reopen": "node canvas-reopen.mjs",
+    "index-progress": "node index-progress.mjs",
+    "estimate": "node estimate-live.mjs",
+    "estimate-fields": "node estimate-live-fields.mjs",
+    "presence": "node presence.mjs",
+    "comments": "node comments.mjs",
+    "notifications": "node notifications.mjs",
+    "unsubscribe": "node mention-unsubscribe.mjs",
+    "history": "node history.mjs",
+    "proposals": "node estimate-proposals.mjs",
+    "locks": "node action-locks.mjs",
+    "replicas": "node replicas.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1",
+    "axe-core": "4.10.2"
+  }
+}

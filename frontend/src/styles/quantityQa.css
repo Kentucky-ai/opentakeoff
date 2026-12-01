@@ -1,0 +1,128 @@
+/* Quantity QA on the canvas and the Overview: the double-count warning, the review panel, QA pins and the queue.
+   Tokens only; type 12px minimum, 13–14px for reading; one teal primary per surface. */
+
+.qq-layer { position: absolute; inset: 0; pointer-events: none; z-index: 21; }   /* above teammates' cursors: a warning is never covered by a name tag */
+.qq-hl { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.qq-hl-region { fill: color-mix(in srgb, var(--c-warning) 26%, transparent); stroke: var(--c-warning); stroke-width: 2; stroke-dasharray: 6 4;
+  animation: qq-pulse 1.6s ease-in-out 2; }
+.qq-hl-line { fill: none; stroke: var(--c-warning); stroke-width: 6; stroke-linecap: round; opacity: .75; }
+.qq-hl-point { fill: color-mix(in srgb, var(--c-warning) 30%, transparent); stroke: var(--c-warning); stroke-width: 2; }
+@keyframes qq-pulse { 50% { fill: color-mix(in srgb, var(--c-warning) 42%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .qq-hl-region { animation: none; } }
+
+.qq-card { position: absolute; pointer-events: auto; width: min(372px, calc(100% - 24px)); padding: 12px 14px 12px;
+  background: var(--paper-cream); color: var(--ink); border: 1px solid var(--ink-faint); border-left: 3px solid var(--c-warning);
+  border-radius: var(--cv-r-lg, 0); box-shadow: var(--shadow-pop); font: 400 13px/1.45 var(--f-body); animation: qq-in .16s var(--ease, ease) both; }
+@keyframes qq-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .qq-card { animation: none; } }
+/* docked in the canvas's float zone with the scale cards (bottom-right), never over the sheet by the overlap */
+.qq-card.is-docked { position: relative; left: auto; top: auto; }
+/* the docked card sits over the lower middle of the sheet: a click on its body goes through to the sheet (a Count click
+   used to land on it and do nothing); its own buttons, inputs and links still take clicks */
+.qq-card.is-docked { pointer-events: none; }
+.qq-card.is-docked :is(button, input, textarea, select, a, label, [role="button"]) { pointer-events: auto; }
+/* a tool is armed: the card fades so the sheet under it shows, and is back to full strength on a control */
+.cv-root[data-placing] .qq-card.is-docked { opacity: .4; transition: opacity .12s; }
+.cv-root[data-placing] .qq-card.is-docked:has(:is(button, input, textarea, select, a, label, [role="button"]):hover) { opacity: 1; }
+.qq-card-head { display: flex; align-items: flex-start; gap: 8px; }
+.qq-card-head svg { flex-shrink: 0; color: var(--c-warning); margin-top: 1px; }
+.qq-card-title { flex: 1; font: 600 14px/1.35 var(--f-body); color: var(--ink); }
+.qq-card-sub { margin: 4px 0 0 26px; color: var(--ink-secondary); font-size: 13px; }
+.qq-card-sub b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.qq-card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0 26px; }
+.qq-card-note { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0 26px; }
+.qq-card-note label { font-size: 12px; color: var(--ink-secondary); }
+.qq-input { width: 100%; min-height: 32px; padding: 5px 8px; font: 400 13px/1.4 var(--f-body); color: var(--ink); background: var(--surface-pop);
+  border: 1px solid var(--ink-faint); border-radius: var(--r-1, 2px); box-sizing: border-box; }
+.qq-input:focus-visible { outline: none; box-shadow: var(--ring); border-color: var(--cobalt); }
+textarea.qq-input { min-height: 54px; resize: vertical; }
+.qq-x { margin: -4px -6px 0 0; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  border: none; background: transparent; color: var(--ink-secondary); cursor: pointer; border-radius: var(--r-1, 2px); }
+.qq-x:hover, .qq-x:focus-visible { background: var(--paper-shadow); color: var(--ink); }
+
+/* the chip that opens review mode, bottom-left of the drawing */
+.qq-chips { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; pointer-events: auto; }
+.qq-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--ink-faint);
+  border-radius: 999px; background: var(--paper-cream); color: var(--ink); font: 500 13px/1 var(--f-body); cursor: pointer; box-shadow: var(--shadow-1, none); }
+.qq-chip:hover, .qq-chip:focus-visible { background: var(--paper-shadow); }
+.qq-chip[aria-pressed="true"] { border-color: var(--cobalt); box-shadow: var(--ring); }
+.qq-chip-n { font-variant-numeric: tabular-nums; font-weight: 600; }
+.qq-chip svg { color: var(--c-warning); }
+.qq-chip[data-tone="qa"] svg { color: var(--cobalt); }
+
+/* review mode: a bounded panel over the drawing's lower left */
+.qq-panel { position: absolute; left: 66px; bottom: 82px; width: min(400px, calc(100% - 78px)); max-height: min(58vh, 520px); display: flex; flex-direction: column;
+  pointer-events: auto; background: var(--paper-cream); color: var(--ink); border: 1px solid var(--ink-faint); border-radius: var(--cv-r-lg, 0);
+  box-shadow: var(--shadow-pop); font: 400 13px/1.45 var(--f-body); }
+.qq-panel-head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 0 10px; border-bottom: 1px solid var(--ink-faint); }
+.qq-tab { height: 34px; padding: 0 10px; border: none; border-bottom: 2px solid transparent; background: transparent; color: var(--ink-secondary);
+  font: 600 13px/1 var(--f-body); cursor: pointer; margin-bottom: -1px; }
+.qq-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--cobalt); }
+.qq-tab-n { margin-left: 6px; font-variant-numeric: tabular-nums; color: var(--ink-secondary); font-weight: 500; }
+.qq-panel-head .qq-x { margin-left: auto; margin-top: -6px; }
+.qq-panel-sum { padding: 8px 12px; color: var(--ink-secondary); font-size: 13px; border-bottom: 1px solid var(--ink-faint); }
+.qq-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; }
+.qq-row { padding: 10px 12px; border-bottom: 1px solid var(--ink-faint); }
+.qq-row:last-child { border-bottom: none; }
+.qq-row[data-focus] { background: var(--tint-select); }
+.qq-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.qq-swatch { flex-shrink: 0; width: 10px; height: 10px; border-radius: 2px; align-self: center; border: 1px solid color-mix(in srgb, var(--ink) 25%, transparent); }
+.qq-row-title { flex: 1; min-width: 0; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qq-qty { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.qq-row-meta { margin-top: 2px; color: var(--ink-secondary); font-size: 13px; }
+.qq-row-note { margin-top: 4px; color: var(--ink-soft); font-size: 13px; }
+.qq-row-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.qq-status { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-secondary); white-space: nowrap; }
+.qq-status[data-tone="needs"] { color: var(--c-warning); }
+.qq-status[data-tone="danger"] { color: var(--c-danger); }
+.qq-status[data-tone="ok"] { color: var(--c-positive); }
+.qq-empty { padding: 16px 12px; color: var(--ink-secondary); font-size: 13px; }
+.qq-more { display: block; width: 100%; padding: 9px 12px; border: none; border-top: 1px solid var(--ink-faint); background: transparent; color: var(--cobalt);
+  font: 600 13px/1 var(--f-body); text-align: left; cursor: pointer; }
+.qq-more:hover, .qq-more:focus-visible { background: var(--paper-shadow); }
+.qq-sev { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap;
+  border: 1px solid var(--ink-faint); color: var(--ink-secondary); }
+.qq-sev[data-sev="high"] { color: var(--c-danger); border-color: color-mix(in srgb, var(--c-danger) 45%, transparent); }
+.qq-sev[data-sev="medium"] { color: var(--c-warning); border-color: color-mix(in srgb, var(--c-warning) 45%, transparent); }
+
+/* QA pins on shapes */
+.qq-pin { position: absolute; transform: translate(-50%, -100%); pointer-events: auto; display: inline-flex; align-items: center; gap: 4px; height: 26px;
+  padding: 0 8px 0 6px; border: 1px solid var(--ink-faint); border-radius: 13px 13px 13px 3px; background: var(--paper-cream); color: var(--ink);
+  font: 600 12px/1 var(--f-body); box-shadow: var(--shadow-pop); cursor: pointer; white-space: nowrap; }
+.qq-pin svg { color: var(--cobalt); }
+.qq-pin[data-sev="high"] svg { color: var(--c-danger); }
+.qq-pin[data-state="resolved"] svg { color: var(--c-positive); }
+.qq-pin:focus-visible { outline: none; box-shadow: var(--ring); }
+
+/* the flag form */
+.qq-form { display: grid; gap: 8px; margin-top: 10px; }
+.qq-form-row { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 8px; }
+.qq-form-row > span { font-size: 13px; color: var(--ink-secondary); }
+.qq-seg { display: inline-flex; border: 1px solid var(--ink-faint); border-radius: var(--r-1, 2px); overflow: hidden; }
+.qq-seg button { height: 30px; padding: 0 12px; border: none; border-right: 1px solid var(--ink-faint); background: var(--surface-pop); color: var(--ink);
+  font: 500 13px/1 var(--f-body); cursor: pointer; }
+.qq-seg button:last-child { border-right: none; }
+.qq-seg button[aria-pressed="true"] { background: var(--tint-select); font-weight: 600; }
+.qq-err { color: var(--c-danger); font-size: 13px; }
+
+/* Overview: Quantity checks */
+.qq-ov { display: flex; flex-direction: column; gap: 10px; }
+.qq-ov-dc { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--ink-faint); border-left: 3px solid var(--c-warning);
+  background: var(--paper-cream); }
+.qq-ov-dc[data-clear] { border-left-color: var(--c-positive); }
+.qq-ov-dc > svg { flex-shrink: 0; color: var(--c-warning); }
+.qq-ov-dc[data-clear] > svg { color: var(--c-positive); }
+.qq-ov-dc-text { flex: 1; min-width: 0; font-size: 14px; color: var(--ink); }
+.qq-ov-dc-text small { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-secondary); }
+.qq-ov .qq-list { border: 1px solid var(--ink-faint); background: var(--paper-cream); max-height: 420px; }
+.qq-ov-head { display: flex; align-items: center; gap: 8px; }
+.qq-ov-head h3 { margin: 0; flex: 1; font: 600 14px/1.3 var(--f-body); color: var(--ink); }
+@media (max-width: 700px) {   /* the tool bar spans the phone's width: the chips and the panel sit above it */
+  .qq-layer { z-index: 46; }   /* above the zoom column (40) and the tool dock (45): the phone's floating zoom and dock columns would cover an open panel */
+  .qq-chips { bottom: 72px; }
+  .qq-panel { left: 12px; width: calc(100% - 24px); bottom: 116px; max-height: 46vh; }
+  .qq-card { left: 12px !important; width: calc(100% - 24px); }
+}
+@media (max-width: 520px) {
+  .qq-form-row { grid-template-columns: 1fr; gap: 4px; }
+}

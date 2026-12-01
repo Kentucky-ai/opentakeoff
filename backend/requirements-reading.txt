@@ -1,0 +1,12 @@
+# Permissive deterministic readers; pinned and tested as one runtime.
+# Backend dev and the desktop bundle run Python 3.12: rapidocr-onnxruntime 1.4.4 (requirements-reading.txt) has no
+# build for Python 3.13+. This line makes `pip install` stop right here on 3.13+, naming the reason, instead of
+# failing on that package later. It points at a local path that never exists: nothing is downloaded.
+opentakeoff-backend-needs-python-3-12 @ file:///OpenTakeoff-backend-needs-Python-3.12/rapidocr-onnxruntime-1.4.4-has-no-Python-3.13-build/see-README-Quickstart ; python_version >= "3.13"
+pypdfium2==5.14.0
+pdfplumber==0.11.10
+fonttools==4.66.1
+numpy==2.5.3
+shapely==2.2.0
+rapidocr_onnxruntime==1.4.4
+tqdm==4.70.1  # rapidocr_onnxruntime dependency; exact version carries the reviewed MPL-2.0 AND MIT library exception

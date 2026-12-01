@@ -1,0 +1,291 @@
+{
+ "test_a_slow_painter_trim_read_answers_running_then_the_result|POST|painter-trim-takeoff|1": {
+  "body": {
+   "elapsed_s": "<volatile>",
+   "next": "painter_trim_takeoff is still reading the door tags (first read of this set). Call painter_trim_takeoff again with the same arguments in about 20 s to collect it; do not count the trim another way meanwhile.",
+   "proposed_count": 0,
+   "status": "running"
+  },
+  "status": 200
+ },
+ "test_a_slow_painter_trim_read_answers_running_then_the_result|POST|painter-trim-takeoff|2": {
+  "body": {
+   "casing": {
+    "items": [],
+    "lf": 0
+   },
+   "conditions_created": [
+    "DOOR-PT",
+    "FRAME-PT"
+   ],
+   "door_leaves": {
+    "ea": 1,
+    "items": [
+     {
+      "h_ft": 7.0,
+      "mark": "101",
+      "sf": 42.0,
+      "source": {
+       "kind": "schedule",
+       "ref": "door schedule row 101",
+       "sheet": "sched.pdf"
+      },
+      "w_ft": 3.0,
+      "why": "door finish 'SHOP PRIMED FIELD PAINTED'"
+     }
+    ],
+    "sf": 42.0
+   },
+   "door_tags": {
+    "door_symbol": "circle",
+    "marks": 2,
+    "room_symbol": "box",
+    "tags_found": 1
+   },
+   "finish_not_stated": [],
+   "frames": {
+    "ea": 1,
+    "items": [
+     {
+      "lf": 17.0,
+      "mark": "101",
+      "source": {
+       "kind": "schedule",
+       "ref": "door schedule row 101",
+       "sheet": "sched.pdf"
+      },
+      "why": "frame finish 'PRIMED AND PAINTED'"
+     }
+    ],
+    "lf": 17.0
+   },
+   "next": "painter_trim_takeoff placed 2 count marker(s) as pencil awaiting Accept, one per painted door leaf / frame / casing at its door tag. Report EA, leaf SF and frame/casing LF with each row's citation, every finish_not_stated row (the schedule does not say paint or stain: ask), and every not_located row (counted from the schedule, not tagged on the plan).",
+   "not_located": [],
+   "proposed_count": 2,
+   "schedules": [
+    {
+     "rows": 2,
+     "sheet": "sched.pdf",
+     "title": "DOOR SCHEDULE"
+    }
+   ],
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf",
+   "status": "done",
+   "window_trim": {
+    "items": [],
+    "lf": 0
+   }
+  },
+  "status": 200
+ },
+ "test_painter_trim_takeoff_counts_painted_leaves_and_frames_at_the_door_tag|POST|painter-trim-takeoff|1": {
+  "body": {
+   "casing": {
+    "items": [],
+    "lf": 0
+   },
+   "conditions_created": [
+    "DOOR-PT",
+    "FRAME-PT"
+   ],
+   "door_leaves": {
+    "ea": 1,
+    "items": [
+     {
+      "h_ft": 7.0,
+      "mark": "101",
+      "sf": 42.0,
+      "source": {
+       "kind": "schedule",
+       "ref": "door schedule row 101",
+       "sheet": "sched.pdf"
+      },
+      "w_ft": 3.0,
+      "why": "door finish 'SHOP PRIMED FIELD PAINTED'"
+     }
+    ],
+    "sf": 42.0
+   },
+   "door_tags": {
+    "door_symbol": "circle",
+    "marks": 2,
+    "room_symbol": "box",
+    "tags_found": 1
+   },
+   "finish_not_stated": [],
+   "frames": {
+    "ea": 1,
+    "items": [
+     {
+      "lf": 17.0,
+      "mark": "101",
+      "source": {
+       "kind": "schedule",
+       "ref": "door schedule row 101",
+       "sheet": "sched.pdf"
+      },
+      "why": "frame finish 'PRIMED AND PAINTED'"
+     }
+    ],
+    "lf": 17.0
+   },
+   "next": "painter_trim_takeoff placed 2 count marker(s) as pencil awaiting Accept, one per painted door leaf / frame / casing at its door tag. Report EA, leaf SF and frame/casing LF with each row's citation, every finish_not_stated row (the schedule does not say paint or stain: ask), and every not_located row (counted from the schedule, not tagged on the plan).",
+   "not_located": [],
+   "proposed_count": 2,
+   "schedules": [
+    {
+     "rows": 2,
+     "sheet": "sched.pdf",
+     "title": "DOOR SCHEDULE"
+    }
+   ],
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf",
+   "status": "done",
+   "window_trim": {
+    "items": [],
+    "lf": 0
+   }
+  },
+  "status": 200
+ },
+ "test_painter_trim_takeoff_counts_painted_leaves_and_frames_at_the_door_tag|POST|painter-trim-takeoff|2": {
+  "body": {
+   "casing": {
+    "items": [],
+    "lf": 0
+   },
+   "conditions_created": [],
+   "door_leaves": {
+    "ea": 1,
+    "items": [
+     {
+      "h_ft": 7.0,
+      "mark": "101",
+      "sf": 42.0,
+      "source": {
+       "kind": "schedule",
+       "ref": "door schedule row 101",
+       "sheet": "sched.pdf"
+      },
+      "w_ft": 3.0,
+      "why": "door finish 'SHOP PRIMED FIELD PAINTED'"
+     }
+    ],
+    "sf": 42.0
+   },
+   "door_tags": {
+    "door_symbol": "circle",
+    "marks": 2,
+    "room_symbol": "box",
+    "tags_found": 1
+   },
+   "finish_not_stated": [],
+   "frames": {
+    "ea": 1,
+    "items": [
+     {
+      "lf": 17.0,
+      "mark": "101",
+      "source": {
+       "kind": "schedule",
+       "ref": "door schedule row 101",
+       "sheet": "sched.pdf"
+      },
+      "why": "frame finish 'PRIMED AND PAINTED'"
+     }
+    ],
+    "lf": 17.0
+   },
+   "next": "NOTHING WAS PROPOSED by this run: say so plainly, with the reason. painter_trim_takeoff placed 0 count marker(s) as pencil awaiting Accept, one per painted door leaf / frame / casing at its door tag. Report EA, leaf SF and frame/casing LF with each row's citation, every finish_not_stated row (the schedule does not say paint or stain: ask), and every not_located row (counted from the schedule, not tagged on the plan).",
+   "not_located": [],
+   "proposed_count": 0,
+   "schedules": [
+    {
+     "rows": 2,
+     "sheet": "sched.pdf",
+     "title": "DOOR SCHEDULE"
+    }
+   ],
+   "shape_ids": [],
+   "sheet_id": "plan.pdf",
+   "status": "none_proposed",
+   "window_trim": {
+    "items": [],
+    "lf": 0
+   }
+  },
+  "status": 200
+ },
+ "test_wall_finish_takeoff_deducts_the_door_from_both_rooms|POST|wall-finish-takeoff|1": {
+  "body": {
+   "conditions_created": [
+    "GWB-01",
+    "P-01"
+   ],
+   "needs_you": [],
+   "next": "wall_finish_takeoff placed 3 wall-surface run(s) as pencil awaiting Accept (room perimeter x ceiling height per schedule WALL code, less the door/window openings into each room). Report net and gross wall SF per finish, the openings placed against the schedule rows, every unplaced row and every needs_you row; open sides of merged areas are included. For the painter's door leaves, frames and trim run painter_trim_takeoff.",
+   "openings": {
+    "rooms_with_openings": 2,
+    "schedules": [
+     {
+      "kind": "door",
+      "rows": 2,
+      "sheet": "sched.pdf",
+      "title": "DOOR SCHEDULE"
+     }
+    ],
+    "stats": {
+     "door": {
+      "door_symbol": "circle",
+      "marks": 2,
+      "placed": 1,
+      "room_symbol": "box",
+      "schedule_rows": 2,
+      "symbols": {
+       "box": 2,
+       "circle": 1
+      },
+      "tag_sheet": "plan.pdf",
+      "tags_found": 1,
+      "unplaced": 1,
+      "unplaced_tags": 0
+     }
+    },
+    "tag_sheet": "plan.pdf",
+    "unplaced_rows": [
+     {
+      "kind": "door",
+      "mark": "102",
+      "ref": "door schedule row 102",
+      "why": "no door tag found on the plans"
+     }
+    ]
+   },
+   "proposed_count": 3,
+   "shape_ids": [
+    "shp-<id>",
+    "shp-<id>",
+    "shp-<id>"
+   ],
+   "sheet_id": "plan.pdf",
+   "status": "done",
+   "wall_sf_by_finish": {
+    "GWB-01": 1179.0,
+    "P-01": 2338.0
+   },
+   "wall_sf_gross_by_finish": {
+    "GWB-01": 1200.0,
+    "P-01": 2380.0
+   }
+  },
+  "status": 200
+ }
+}

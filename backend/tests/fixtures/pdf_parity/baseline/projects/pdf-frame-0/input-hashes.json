@@ -1,0 +1,10 @@
+{
+  "decisions.json": "1e4efbdc4dc8ffdcb155d932280105de3f836db99dbc7834a10dce2030a64e05",
+  "model.json": "6cd26d9abbe514bbbaf7866011b14fb61b2dad79d3296ba859f4e778064d6044",
+  "pdf_parity_cases.json": "ffb4f016c7b0ff30223c7aa0f2dd68314ebf621015af78722618f76671d4441e",
+  "project.json": "518a2ac1aee0856a37e3a55a8201723d014b1bbf7efc3f17c51adc4b9afb0ba3",
+  "source/frame.pdf": "344fe255eeab24c4956ff17a0db4a681cc2f25cdea85c558186e704d444e2f5c",
+  "takeoff_canvas/annotations.json": "abb65209cbfdd6e0afbc3b911eed829d2e5f276cd8c0091eedd5176c6eaba160",
+  "takeoff_capture_state.json": "2dcc7b5b885a831f13df11764a186541cfbb957ba497d293758cfb699c396fdc",
+  "takeoff_labels.jsonl": "8cd08b768d78d7c45fc9d5fb1b756ef8b6831a1d8ae257d9d3856073edf3c484"
+}

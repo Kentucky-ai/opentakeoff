@@ -1,0 +1,25 @@
+# Labor reference for this flooring type. Materials are not templated here: a
+# condition's materials come from the project documents and the company's own
+# library (doc_conditions.py), never from a shipped default.
+flooring_type: base
+label: Resilient base (rubber / vinyl wall base)
+components:
+  - { item: Vinyl Base Labor, role: labor, unit: lf, basis: perimeter_lf }
+variants:
+  tile:
+    label: Tile base (ceramic cove/bullnose set in thinset)
+    components:
+      - { item: Tile Base Labor, role: labor, unit: lf, basis: perimeter_lf }
+  tile_field_cut:
+    label: Tile base — field-cut from tile + capped with a metal edge
+    components:
+      - { item: Tile Base Labor, role: labor, unit: lf, basis: perimeter_lf }
+  integral_cove:
+    label: Integral cove base (heat-welded sheet flash cove)
+    components:
+      - { item: Integral cove base labor (heat-welded), role: labor, unit: lf, basis: perimeter_lf }
+  terrazzo_cove:
+    label: Integral terrazzo cove (supplier-stated geometry and yield)
+    components:
+      - { item: Terrazzo cove placement labor, role: labor, unit: lf, basis: perimeter_lf }
+      - { item: Terrazzo cove grinding and polishing labor, role: labor, unit: lf, basis: perimeter_lf }
