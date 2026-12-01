@@ -21,7 +21,7 @@
     "i18next": "26.7.2",
     "jsts": "^2.12.1",
     "kdbush": "^4.1.0",
-    "onnxruntime-node": "1.24.3",
+    "onnxruntime-node": "1.31.1",
     "onnxruntime-web": "^1.30.0",
     "pdfjs-dist": "^4.10.38",
     "ppu-paddle-ocr": "6.6.0",
