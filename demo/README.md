@@ -43,6 +43,25 @@ across match lines, reflected ceiling plan) from public Missouri state bid sets,
 with sources and what `main` reads on each today. Use them for PR evidence. See
 [`public-sheets/README.md`](public-sheets/README.md).
 
+## Full sample plansets — complete public bid sets
+
+Three **complete** Missouri public bid sets (the sets the `public-sheets/` pages
+come from) are hosted at <https://opentakeoff-plansets.netlify.app>, because
+they are too large for the repo and the app's host (up to 38 MB each):
+
+| Set | Project | Sheets | Size |
+|---|---|---:|---:|
+| St. Louis Veterans Home, C Wing | U2607-01 | 37 | 9.3 MB |
+| Albany Readiness Center, New Maintenance Building | T2327-01 | 27 | 19.9 MB |
+| Missouri State Fair, New Fire Station | F2405-01 | 55 | 37.8 MB |
+
+In the app, click **Or open a full public planset** under the sample button. Or
+download a set from that page and drag it in. The site sends
+`Access-Control-Allow-Origin: *`, and its `plansets.json` lists the sets, so a set
+can be added there without an app change. Sources and the rights note are in
+[`public-sheets/README.md`](public-sheets/README.md). Each file is the original PDF
+with only its document metadata removed.
+
 ---
 
 > Never commit a real **client** plan here—those are confidential and

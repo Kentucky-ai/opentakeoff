@@ -38,7 +38,7 @@ import * as pdfjsLib from "pdfjs-dist";
 import { runPlanSearch, filesToIndex, pagesToIndex, galleryEscStep, createChangeSignal, needsRead, keysToLookUp, canLookUp, galleryReadView, unreadLine, thumbIndexStep, adoptEntry, galleryCountLine, needsTextPass, createWalkFailures, searchFailedLine, retryWalk } from "../lib/planSearch";
 import { measurePage } from "../lib/pictures";
 import { inOtherModal, otherModalOpen } from "../lib/modalKeys";
-import { fetchSamplePlan } from "../lib/samplePlan.js";
+import { fetchSamplePlan, listSamplePlansets, fetchSamplePlanset, PLANSETS_HOST } from "../lib/samplePlan.js";
 
 // Thumbnails in flight at once. The canvas rasters in its worker pool now, so
 // the main thread's pdf.js is mostly idle while the gallery is up; two keeps
@@ -246,6 +246,9 @@ export default function PlanNavigator({
   const [pages, setPages] = useState({});   // file -> numPages (as discovered)
   const [sel, setSel] = useState([]);
   const [sampleBusy, setSampleBusy] = useState(false);
+  const [plansets, setPlansets] = useState(null);      // full public bid sets, listed on demand
+  const [plansetBusy, setPlansetBusy] = useState("");  // id of the set being fetched
+  const [plansetErr, setPlansetErr] = useState("");
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveErr, setDriveErr] = useState("");
   const [addMenu, setAddMenu] = useState(false);
@@ -276,6 +279,22 @@ export default function PlanNavigator({
       onAddFiles([await fetchSamplePlan()]);
     } catch {
       setSampleBusy(false);
+    }
+  };
+
+  const showPlansets = () => {
+    setPlansetErr("");
+    if (plansets) { setPlansets(null); return; }
+    listSamplePlansets().then(setPlansets).catch((e) => setPlansetErr(String(e?.message || e)));
+  };
+  const loadPlanset = async (set) => {
+    if (plansetBusy || !onAddFiles) return;
+    setPlansetBusy(set.id); setPlansetErr("");
+    try {
+      onAddFiles([await fetchSamplePlanset(set)]);
+    } catch (e) {
+      setPlansetErr(String(e?.message || e));
+      setPlansetBusy("");
     }
   };
 
@@ -1171,6 +1190,26 @@ export default function PlanNavigator({
                 </button>
                 <div style={{ fontFamily: "var(--f-body)", fontSize: 12.5, color: "var(--ink-muted)", marginTop: 11, lineHeight: 1.6 }}>
                   {uiText("A real medical-center ")}<strong style={{ color: "var(--ink)" }}>{uiText("floor finish plan")}</strong> {uiText("— its scale is read off the sheet; pick a finish and trace a flooring takeoff in seconds.")}</div>
+                <div style={{ marginTop: 12, fontFamily: "var(--f-body)", fontSize: 12.5, color: "var(--ink-muted)" }}>
+                  <button type="button" onClick={showPlansets} aria-expanded={!!plansets}
+                    style={{ border: "none", background: "transparent", padding: 0, color: "var(--cobalt)", cursor: "pointer", fontSize: 12.5, textDecoration: "underline", fontFamily: "var(--f-body)" }}>
+                    {uiText(plansets ? "Hide full sample plansets" : "Or open a full public planset")}</button>
+                  {plansets && (
+                    <div style={{ margin: "10px auto 0", maxWidth: 460, textAlign: "left", display: "grid", gap: 8 }}>
+                      {plansets.map((s) => (
+                        <button key={s.id} type="button" onClick={() => loadPlanset(s)} disabled={!!plansetBusy}
+                          style={{ textAlign: "left", padding: "9px 12px", border: "1px solid var(--ink-faint)", background: "var(--paper-bright)", color: "var(--ink)", cursor: plansetBusy ? "default" : "pointer", opacity: plansetBusy && plansetBusy !== s.id ? 0.55 : 1, fontFamily: "var(--f-body)" }}>
+                          <div style={{ fontWeight: 700, fontSize: 13 }}>{s.title}</div>
+                          <div style={{ fontFamily: "var(--f-mono)", fontSize: 10.5, color: "var(--text-faint)", marginTop: 2 }}>
+                            {plansetBusy === s.id ? uiText("Downloading…") : `${s.sheets} ${uiText("sheets")} · ${s.mb} MB · ${s.project}`}</div>
+                        </button>
+                      ))}
+                      <a href={PLANSETS_HOST} target="_blank" rel="noopener" style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+                        {uiText("Download them directly")}</a>
+                    </div>
+                  )}
+                  {plansetErr && <div role="alert" style={{ color: "var(--c-danger)", marginTop: 6 }}>{plansetErr}</div>}
+                </div>
                 {onConnect && (
                   <div style={{ marginTop: 14, fontFamily: "var(--f-body)", fontSize: 12.5, color: "var(--ink-muted)" }}>
                     {uiText("Working with Claude, Codex or Cursor?")}{uiText(" ")}
