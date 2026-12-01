@@ -29,7 +29,7 @@
     "react-data-grid": "7.0.0-beta.61",
     "react-dom": "^19.3.0",
     "react-i18next": "17.1.13",
-    "react-router": "^8.4.0",
+    "react-router": "^8.5.1",
     "robust-predicates": "^3.0.3",
     "three": "0.186.1"
   },
