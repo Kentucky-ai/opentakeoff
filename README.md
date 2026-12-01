@@ -46,9 +46,12 @@ computer.
 
 ## Models that read the drawings
 
-Turn on a model and it finds things on your plans for you, reads the schedules and legends that go with them, and
-hands you a screen built for that trade. Finds land as suggestions: nothing is counted until you keep it, and anything
-in a plan's existing (E) area is left out of the new work.
+OpenTakeoff has a **model marketplace**, and we ship new models to it constantly. Add a model once, and the whole
+team and your AI agent can call it. Each model finds things on your plans for you, reads the schedules and legends
+that go with them, and hands you a screen built for what it found. Finds land as suggestions: nothing is counted
+until you keep it, and anything in a plan's existing (E) area is left out of the new work.
+
+Here are three of them:
 
 ### Walls
 
@@ -70,6 +73,9 @@ and leaves count separately, and each door's card shows its schedule row, its el
 
 Each window boxed in its **mark's colour** and matched to the window schedule: size, sill and head, how it opens, and
 how sure the model is. A low-confidence find is asked about, never quietly counted.
+
+**…and more every week.** Browse every model, with pictures of what each one gives you, in the
+[Kentucky AI marketplace](https://app.kentucky-ai.com).
 
 <details>
 <summary><b>See them in the real app</b></summary>
@@ -159,7 +165,7 @@ Plans, projects and prices stay on your computer. Nothing leaves it unless you s
 - estimates, bids, proposals, RFIs, exports, projects and libraries, including importing price lists, labour rates,
   vendor quotes and material lists (PDF too);
 - connecting Gmail or Outlook, and reading and sending mail;
-- the door finder, which reads doors from the drawing's own linework;
+- the door finder, which reads doors from the drawing's own linework, free and open source;
 - the MCP server for your own AI agent.
 
 **Pay as you go on a [Kentucky AI](https://app.kentucky-ai.com) account.** The account is free to create. You keep a
@@ -168,7 +174,7 @@ card on file and set a monthly limit.
 | Feature | What it adds |
 | --- | --- |
 | **Plan Indexer** | Reads what the plans say and draw: sheet numbers and titles, search, printed scales, schedules, legends, room tags, callouts, revisions and spec books |
-| **Drawing models** | The wall, window and door detectors above, billed per sheet. Every run tells you the price first |
+| **Model marketplace** | A growing library of models that read drawings, with new ones shipping all the time. Add one and your whole team and your AI agent can use it. Billed per use, and every run tells you the price first |
 | **AI models** | The Assistant and automatic takeoffs, on the language model you choose (Claude, GPT, Gemini, DeepSeek, Kimi and more) |
 | **Job mail** | Reads job mail from your connected mailbox: triage and auto-import of bid invites |
 | **Teams** | Real-time project sharing through the Kentucky AI relay |
