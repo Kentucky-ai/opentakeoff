@@ -43,7 +43,7 @@ numpy<3
 # import: an uploaded DXF is drawn into a vector PDF by cad_to_pdf.py, whose
 # drawing add-on needs Pillow.
 ezdxf==1.4.4
-pillow==12.3.0
+pillow==13.0.0
 
 boto3>=1.35,<2  # shared R2 workspace files in explicit replica mode
 psutil==7.2.2  # BSD-3; process trees, memory and pid checks on Windows/macOS (platform_compat.py)
