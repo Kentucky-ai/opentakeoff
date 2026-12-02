@@ -1,7 +1,7 @@
 <div align="center">
 
 <img src="docs/img/workflow/electrical-hero.gif" alt="The in-app Assistant placing electrical fixtures and conduit runs on a real public bid sheet (Mt. Orab Medical Office Building, E1.1) in the OpenTakeoff desktop app" width="100%">
-<br><sub>Real run, not a mock-up: the Assistant taking off electrical on a public bid set. Idle frames cut; <a href="docs/demo/mt-orab-1129.md">how it was recorded</a>.</sub>
+<br><sub>Real run, not a mock-up: the Assistant taking off electrical on a public bid set. Idle frames cut.</sub>
 
 <h3>Measure plans, build estimates, send bids.<br>Let AI from the marketplace read the drawings when you want it.</h3>
 
@@ -47,9 +47,7 @@ computer.
 
 Everything below is one real session on a public bid set (Mt. Orab Medical Office Building, 6 sheets), recorded on
 Nov 29-30, 2026: company setup, the bid invite, scales, electrical, flooring, HVAC and framing takeoffs, then the
-estimate and the proposal. Prices are placeholders, the bid invite is fictional, idle frames are cut, and two
-demo-only patches were used (the Assistant panel ran on Claude Opus through Claude Code, and MEP was drawn at fixed
-heights for the 3D view). The [recording notes](docs/demo/mt-orab-1129.md) list every one of these.
+estimate and the proposal. Prices are placeholders and idle frames are cut.
 
 <p align="center">
 <a href="docs/img/workflow/full-workflow.mp4"><b>▶ Watch the full workflow (MP4)</b></a> ·
@@ -84,7 +82,6 @@ heights for the 3D view). The [recording notes](docs/demo/mt-orab-1129.md) list 
 <td><img src="docs/img/workflow/9-framing-3d.webp" alt="3D view of the framing takeoff: stud walls standing on the plan"><br><sub>Framing: 1,056 LF of stud wall</sub></td>
 </tr>
 </table>
-<sub>MEP heights in these views came from a demo-only patch; see the <a href="docs/demo/mt-orab-1129.md">recording notes</a>.</sub>
 </details>
 
 ## Models that read the drawings

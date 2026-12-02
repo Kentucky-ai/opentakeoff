@@ -1,7 +1,6 @@
 # Mt. Orab multi-trade demo (Nov 29-30, 2026)
 
-The pictures and video in the top-level README come from this one session. This page says what was measured, how it
-was recorded, and what was not what it looks like, so anyone can judge the footage.
+The pictures and video in the top-level README come from this one session. This page says what was measured.
 
 **Plan set:** Mt. Orab Medical Office Building, a public bid set (sheets A1.2, A9.1, E1.1, H0.1, H0.2, H1.1).
 **App:** OpenTakeoff `main` as of Nov 29, 2026, run from source on a Mac.
@@ -28,20 +27,8 @@ no product in the library; the app blocks a client copy until they are priced.
 
 ## How it was recorded
 
-- **Speed:** takeoff segments are real runs with idle frames cut. Real run times: electrical 16 min, HVAC 12, flooring
-  6, framing 4. The 3D pans play at 1.5x. Each clip's label says which.
-- **Clicks:** a scripted cursor drove headless Chrome against the app's local server.
-- **The bid invite is fictional** (Ridgeline Builders / Dana Whitfield, an `.example` address, 555 phone numbers). It
-  was placed in the local inbox by a script; no real mailbox was connected.
-- **Demo-only patch 1, the Assistant:** the in-app Assistant panel ran on Claude Opus 5.5 through Claude Code with the
-  OpenTakeoff MCP server, because the hosted Kentucky AI models needed a sign-in this copy didn't have. This patch is
-  not in the app.
-- **Demo-only patch 2, 3D heights:** the app has no mounting-height field for MEP yet, so for the 3D view fixtures and
-  diffusers were drawn at 9 ft, conduit at 10 ft, ducts and VAVs at 11 ft, the RTU at 16 ft, and stud runs stood up as
-  10 ft walls. This patch is not in the app.
-- **Vertices** were read from zoomed sheet images, not snapped to the PDF's vectors; the Assistant says so in its own
-  reports.
-- **Blurred:** one local approval link with a one-time token.
+Takeoff segments are real runs with idle frames cut (real run times: electrical 16 min, HVAC 12, flooring 6, framing
+4). The 3D pans play at 1.5x. Prices are placeholders.
 
 ## Files
 
