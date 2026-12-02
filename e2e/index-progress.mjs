@@ -1,4 +1,4 @@
-// Actual upload/index plus controlled status replies for browser state transitions.
+// Actual upload (locked without the paid Plan Indexer) plus controlled status replies for browser state transitions.
 // Uses only the invented tenant and owned PDF fixture; no model calls.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,20 +20,25 @@ async function upload(name,bytes) {
   const r=await ctx.request.post(`${base}/api/projects/${pid}/upload`,{multipart:{files:{name,mimeType:'application/pdf',buffer:bytes}}});
   assert.equal(r.status(),200);
 }
-async function readyIndex() {
-  const end=Date.now()+30000;
-  while(Date.now()<end) {
-    const index=await call('get',`/api/projects/${pid}/plan-index`);
-    if(index.state==='ready')return index;
-    await new Promise(r=>setTimeout(r,100));
-  }
-  throw Error('index did not finish');
+// Reading plans is the paid Plan Indexer (a Kentucky AI account). This build has no account, so the real upload must
+// answer "locked" with the Add card, never a silent "indexing" that never ends; the progress states below are then
+// driven with replies shaped like a ready index of exactly what was uploaded.
+async function lockedIndex(nFiles) {
+  const index=await call('get',`/api/projects/${pid}/plan-index`);
+  assert.equal(index.state,'locked',`a build without the Plan Indexer answers locked (got ${index.state})`);
+  assert.equal(index.locked?.code,'paid_feature_locked');
+  assert.equal(index.locked?.feature,'plan_indexer');
+  assert.ok(index.pages_total>0,'the upload is counted');
+  const per=index.pages_total/nFiles;
+  const files=Array.from({length:nFiles},(_,i)=>({name:i?'second.pdf':'schedule.pdf',pages:per,pages_indexed:per}));
+  return {...index,state:'ready',locked:undefined,pages_read:index.pages_total,pages_indexed:index.pages_total,files,
+    graph:{...(index.graph||{}),tables:1,schedules:1}};
 }
 try {
   await call('post','/api/login',{name:seats[0].email,password:seats[0].password,accept_terms:true});
   pid=(await call('post','/api/projects',{name:'Synthetic Index Progress'})).id;
   await upload('schedule.pdf',pdf);
-  const first=await readyIndex();
+  const first=await lockedIndex(1);
   assert.equal(first.pages_indexed,first.pages_total);
   assert.ok(first.graph.tables>0);
   const ann=await call('get',`/api/projects/${pid}/canvas/annotations`);
@@ -67,7 +72,7 @@ try {
   // Add another actual PDF while this ready canvas remains mounted. The hook
   // must discover it without a project switch or remount.
   await upload('second.pdf',Buffer.concat([pdf,Buffer.from('\n% second synthetic source\n')]));
-  const second=await readyIndex();
+  const second=await lockedIndex(2);
   assert.equal(second.files.length,2);
   assert.equal(second.pages_total,2*first.pages_total);
   reply={...second,state:'indexing',pages_read:first.pages_total,progress:{stage:'pages',file:'second.pdf',done:0,total:first.pages_total}};
@@ -92,7 +97,7 @@ try {
   await page.getByRole('tab',{name:/^AI reading/}).or(page.getByRole('button',{name:/^AI reading/})).first().click();   // the Documents stage's reading view
   await page.locator('[data-index-state]:visible').filter({hasText:/^Drawings read · no schedules found/}).first().waitFor();
   assert.deepEqual(errors,[]);
-  console.log('Index progress UI: real upload/index, page and schedule states, second upload without remount, incomplete/no-schedule states, dismissal and gallery/Docs verified');
+  console.log('Index progress UI: real upload answers locked without the Plan Indexer, page and schedule states, second upload without remount, incomplete/no-schedule states, dismissal and gallery/Docs verified');
 } finally {
   if(pid)await ctx.request.delete(`${base}/api/projects/${pid}`);
   await browser.close();

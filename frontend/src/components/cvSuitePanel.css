@@ -157,7 +157,7 @@
 .cv-panel .cv-tools > .ds-compare { display: contents; }
 .cv-panel .cv-tools .ds-btn { min-height: 34px; font-size: var(--fs-s); }
 
-.cv-panel .cv-thumb { position: relative; display: inline-block; flex: none; overflow: hidden; border-radius: 8px; background: #fff;
+.cv-panel .cv-thumb { position: relative; display: inline-block; flex: none; overflow: hidden; border-radius: 8px; background: var(--paper-bright, #fff);
   border: 1px solid var(--ink-faint); }
 .cv-panel .cv-thumb img { width: 100%; height: 100%; object-fit: fill; display: block; }
 .cv-panel .cv-thumb { align-self: center; }

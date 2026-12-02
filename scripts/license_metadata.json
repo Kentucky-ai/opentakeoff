@@ -111,6 +111,16 @@
   },
   {
     "ecosystem": "python",
+    "package": "reportlab",
+    "version": "5.1.0",
+    "reported": "BSD License",
+    "license": "BSD-3-Clause",
+    "sha256": "ef831761646313921375fc2cb888e8eeaf7da213d0b92852c10c42f3a0b4d138",
+    "reason": "Bundled ReportLab copyright and three redistribution clauses are BSD-3-Clause.",
+    "source": "https://www.reportlab.com/"
+  },
+  {
+    "ecosystem": "python",
     "package": "pypdfium2",
     "version": "5.14.0",
     "reported": "BSD-3-Clause, Apache-2.0, dependency licenses",

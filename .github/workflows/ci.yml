@@ -69,9 +69,13 @@ jobs:
           python-version: "3.12"
       # Full public OpenTakeoff history: the post-relicense (AGPL) part of the
       # allowlist and the third-party groups are recomputed from it on every run.
+      # Premium only: it audits this code's origins against the public repository's history, which in the public
+      # repository is this code itself (the paid-code check below runs in both).
       - name: Clone public OpenTakeoff history
+        if: github.repository != 'Kentucky-ai/opentakeoff'
         run: git clone --quiet https://github.com/Kentucky-ai/opentakeoff.git "$RUNNER_TEMP/opentakeoff"
-      - run: python scripts/check_provenance.py --opentakeoff "$RUNNER_TEMP/opentakeoff"
+      - if: github.repository != 'Kentucky-ai/opentakeoff'
+        run: python scripts/check_provenance.py --opentakeoff "$RUNNER_TEMP/opentakeoff"
       # The Plan Indexer's own code stays out of this repository: the app reaches it only through its API
       # (scripts/paid_code_removed.txt lists what was removed; any of it tracked again, or imported, fails here)
       - name: No paid Plan Indexer code
@@ -119,7 +123,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ready == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40   # the suite outgrew 20 (cancelled at 91%, nothing failing, 2026-12-01)
     services:
       postgres:
         image: postgres:17-bookworm
@@ -290,7 +294,9 @@ jobs:
   # that have one. Like the MCP parity test, it fails when a feature is missing or refuses on a free account.
   ui-parity:
     needs: changes
-    if: needs.changes.outputs.ready == 'true'
+    # Premium only: it compares this app on a free account with the open-source app, which in the public repository
+    # is this app itself
+    if: needs.changes.outputs.ready == 'true' && github.repository != 'Kentucky-ai/opentakeoff'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

@@ -106,6 +106,8 @@ docs/pass2/
 docs/trade-tests/
 docs/mail-ingestion/
 docs/screenshots/
+# an internal run report against the paid platform (production hosts, its screenshots stay private)
+docs/E2E_PLATFORM.md
 docs/design/evidence/
 scripts/mail_report.py
 scripts/build-mac.sh

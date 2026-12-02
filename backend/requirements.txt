@@ -13,7 +13,7 @@ python-multipart==0.0.32
 pyyaml==6.0.3
 pypdf>=6.21.0,<8  # (pdfdoc._read_inline_image covers pypdf 6 and 7's inline-image reader) apply_configuration(stream_parsing_work_maximum_count=…) used by the dense-sheet export test
 pypdfium2>=5.9.0  # PDF-2 reader; PDFium BSD-3, wrapper Apache-2.0/BSD-3
-reportlab>=4.4,<6  # BSD-3; base-14 AFM metrics and PDF-4 overlays
+reportlab==5.1.0  # BSD-3 (the version the desktop lock ships; the licence check reviews exact versions); base-14 AFM metrics and PDF-4 overlays
 pymupdf>=1.28.2,<2   # rollback engine only (OTP_PDF_ENGINE=pymupdf/shadow, confined to pdfdoc.py) until PDF-6; 2.0 rewrote find_tables and pulls in an ONNX layout stack
 shapely>=2.2.0    # wall-fills room tier (wall_fills.py) — exact polygon geometry off the painted walls
 cryptography>=42   # the Kentucky AI sign-in and mailbox tokens, encrypted at rest (ka_account.py, sealed_store.py)
@@ -43,7 +43,7 @@ numpy<3
 # import: an uploaded DXF is drawn into a vector PDF by cad_to_pdf.py, whose
 # drawing add-on needs Pillow.
 ezdxf==1.4.4
-pillow==12.3.0
+pillow==13.0.0
 
 boto3>=1.35,<2  # shared R2 workspace files in explicit replica mode
 psutil==7.2.2  # BSD-3; process trees, memory and pid checks on Windows/macOS (platform_compat.py)

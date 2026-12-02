@@ -19,11 +19,11 @@
         "type": "stdio"
       },
       "environmentVariables": [
-        { "name": "OPENTAKEOFF_URL", "description": "The app's address when it is not on this computer's usual port (normally found automatically)", "isRequired": false },
-        { "name": "OPENTAKEOFF_AGENT_TOKEN", "description": "The agent token from Settings → Account & AI → Connect your own AI agent (normally read from ~/.opentakeoff/mcp.json)", "isRequired": false, "isSecret": true },
-        { "name": "OPENTAKEOFF_KA_KEY", "description": "A Kentucky AI Marketplace API key for the Kentucky AI tools when you cannot sign in", "isRequired": false, "isSecret": true },
-        { "name": "OPENTAKEOFF_MCP_STAGED_TOOLS", "description": "0 lists every tool at once instead of staging them", "isRequired": false },
-        { "name": "OPENTAKEOFF_KA_POLL_S", "description": "How often the company's Kentucky AI tool catalogue is checked, in seconds (default 300)", "isRequired": false }
+        { "name": "OPENTAKEOFF_URL", "description": "The app's address when it is not on this computer's usual port (normally found automatically)" },
+        { "name": "OPENTAKEOFF_AGENT_TOKEN", "description": "The agent token from Settings → Account & AI → Connect your own AI agent (normally read from ~/.opentakeoff/mcp.json)", "isSecret": true },
+        { "name": "OPENTAKEOFF_KA_KEY", "description": "A Kentucky AI Marketplace API key for the Kentucky AI tools when you cannot sign in", "isSecret": true },
+        { "name": "OPENTAKEOFF_MCP_STAGED_TOOLS", "description": "0 lists every tool at once instead of staging them" },
+        { "name": "OPENTAKEOFF_KA_POLL_S", "description": "How often the company's Kentucky AI tool catalogue is checked, in seconds (default 300)" }
       ]
     }
   ]
