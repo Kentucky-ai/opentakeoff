@@ -23,6 +23,7 @@ from canvas_fingerprint import condition_fingerprint
 from modules import demo_tour
 
 ROOT = Path(__file__).resolve().parents[2]
+SAMPLE_SHA = "75f867ad6695d27a7ace1211e9d692045bf8c56dfd7a90d1b2f8588c4d8759ac"   # the City of Porterville's download
 PRICES = [("R-100", "Fictional TPO membrane", "sf", 1.85, 1.10, "roofing"),
           ("R-120", "Fictional coping cap", "lf", 9.50, 6.25, "roofing"),
           ("R-130", "Fictional roof drain", "ea", 285.0, 120.0, "roofing"),
@@ -84,9 +85,11 @@ def test_a_roofing_and_electrical_company_gets_its_own_finished_sample(client):
     assert all(any(s["condition_id"] == c["id"] for s in ann["shapes"]) for c in conds)
     # each trade on its own sheet: a roof plan and a power plan (e2e round 3, P0-2), not the flooring sample's rooms
     sheet_of = {c["trade"]: {s["sheet_id"] for s in ann["shapes"] if s["condition_id"] == c["id"]} for c in conds}
-    assert sheet_of == {"roofing": {"R1.01-ROOF-PLAN.pdf"}, "electrical": {"E1.01-POWER-PLAN.pdf"}}
-    assert [f["name"] for f in record["source_files"]] == ["R1.01-ROOF-PLAN.pdf", "E1.01-POWER-PLAN.pdf"]
-    assert ann["sheet_tabs"] == ["R1.01-ROOF-PLAN.pdf", "E1.01-POWER-PLAN.pdf"]
+    roof, power = demo_tour.sheet_key(demo_tour.ROOF_PAGE), demo_tour.sheet_key(demo_tour.ELEC_PAGE)
+    assert sheet_of == {"roofing": {roof}, "electrical": {power}}
+    assert [f["name"] for f in record["source_files"]] == [demo_tour.SAMPLE_PDF], "one real plan set, not drawn sheets"
+    assert ann["sheet_tabs"] == [roof, power]
+    assert ann["sheet_names"][roof].startswith("A3-121") and ann["sheet_names"][power].startswith("A3-111")
 
     # finished: every condition is in the estimate (stamped as sent, by the canvas's own rule) …
     assert all(c.get("committed_fp") == condition_fingerprint(c, ann["shapes"]) for c in conds)
@@ -149,7 +152,7 @@ def test_no_trades_picked_offers_no_sample(client):
 # rooms (a TPO roof hatched over the waiting room, drains inside rooms) with the EMT conduit re-using the coping's LF.
 PLACEHOLDER_DRAIN = ("R-125", "Fictional drain placeholder", "ea", 1.0, 1.0, "roofing")
 NEEDS_PRICE = ("E-300", "Fictional LED troffer", "ea", None, 62.0, "electrical")
-ROOF_EDGE = [(110, 110), (820, 110), (820, 250), (1080, 250), (1080, 600), (110, 600)]
+ROOF_EDGE = demo_tour._ROOF_OUTLINE
 
 
 def _inside(pt, poly):
@@ -191,21 +194,29 @@ def test_the_sample_opens_finished_priced_reviewed_and_drawn_for_its_trades(clie
     for c in conds.values():
         roles = {s["measure_role"] for s in shapes(c["finish_tag"])}
         assert roles == {{"area": "floor_area", "linear": "linear", "count": "count"}[c["measure_kind"]]}, c["finish_tag"]
-    # the roof, at the printed 1/8" = 1'-0" (9 pt to the foot): the membrane covers the whole roof — the main roof and the
-    # low roof (e2e round 4: it was hatched on the main roof only) — the coping runs the roof edge, the drains sit inside
-    ft = lambda pt: pt / 9
-    roof, low = shapes("R-100")
-    assert roof["computed"]["area_sf"] == pytest.approx(ft(710) * ft(490), abs=0.01)
-    assert low["computed"]["area_sf"] == pytest.approx(ft(260) * ft(350), abs=0.01)
+    # the roof of A3-121, at its printed 1/4" = 1'-0" (18 pt to the foot): the membrane covers the whole roof (the main
+    # roof and the porch roof, one outline), the coping runs its edge, the vents sit inside it
+    ft = lambda pt: pt / 18
+    ring = ROOF_EDGE + ROOF_EDGE[:1]
+    twice = abs(sum(ax * by - bx * ay for (ax, ay), (bx, by) in zip(ring, ring[1:])))
+    roof_sf = twice / 2 / 18 ** 2
+    assert roof_sf == pytest.approx(331134 / 324, abs=0.5)
+    (roof,) = shapes("R-100")
+    assert roof["computed"]["area_sf"] == pytest.approx(roof_sf, abs=0.01)
     edge = shapes("R-120")[0]
     assert all(_on_edge((x * demo_tour.PAGE_W, y * demo_tour.PAGE_H), ROOF_EDGE) for x, y in edge["verts_norm"])
-    assert edge["computed"]["perimeter_lf"] == pytest.approx(ft(710 + 140 + 260 + 350 + 970 + 490), abs=0.01)
+    assert edge["computed"]["perimeter_lf"] == pytest.approx(ft(689 + 502 + 592 + 152 + 97 + 350), abs=0.01)
     drains = [pt(s) for s in shapes("R-130")]
     assert len(drains) == 4 and all(_inside(p, ROOF_EDGE) and not _on_edge(p, ROOF_EDGE, 20) for p in drains)
-    # electrical: the receptacles sit on the walls; the conduit is its own run, not the coping's
-    walls_x, walls_y = (110, 420, 760, 1080), (110, 360, 600)
+    # electrical, on A3-111: each receptacle is counted at a receptacle label printed there; the conduit is its own run
+    import pdfdoc as fitz
+    doc = fitz.open(str(demo_tour.SAMPLE_DIR / demo_tour.SAMPLE_PDF))
+    try:
+        labels = [w[:4] for w in doc[demo_tour.ELEC_PAGE - 1].get_text("words") if w[4] in ("AFI", "GFI", "240V", "MW")]
+    finally:
+        doc.close()
     for x, y in (pt(s) for s in shapes("E-100")):
-        assert min(abs(x - w) for w in walls_x) <= 8 or min(abs(y - w) for w in walls_y) <= 8, (x, y)
+        assert any(x0 - 4 <= x <= x1 + 4 and y0 - 4 <= y <= y1 + 4 for x0, y0, x1, y1 in labels), (x, y)
     conduit = shapes("E-200")[0]["computed"]["perimeter_lf"]
     assert conduit != edge["computed"]["perimeter_lf"]
     # every condition its own geometry and quantity
@@ -215,7 +226,7 @@ def test_the_sample_opens_finished_priced_reviewed_and_drawn_for_its_trades(clie
     measured = {si["finish_tag"]: si["measure"] for si in model["scope_items"]}
     assert measured["E-200"]["perimeter_lf"] == pytest.approx(conduit)
     assert measured["R-120"]["perimeter_lf"] == pytest.approx(edge["computed"]["perimeter_lf"])
-    assert measured["R-100"]["area_sf"] == pytest.approx(ft(710) * ft(490) + ft(260) * ft(350), abs=0.02)
+    assert measured["R-100"]["area_sf"] == pytest.approx(roof_sf, abs=0.02)
 
     # finished: every line priced from a real price, every line reviewed, nothing blocking, the header filled
     priced = client.get("/api/projects/demo-tour/priced-estimate").json()
@@ -248,14 +259,15 @@ def test_another_trade_gets_a_plain_building_sheet_of_its_own(client):
               ("P-200", "Fictional floor drain", "ea", 95.0, 60.0, "plumbing")])
     assert client.post("/api/demo/reset").json()["ok"]
     ann = client.get("/api/projects/demo-tour/canvas/annotations").json()
-    assert {s["sheet_id"] for s in ann["shapes"]} == {"A1.01-PLUMBING-PLAN.pdf"}
-    assert (store.PROJECTS_DIR / "demo-tour" / "source" / "A1.01-PLUMBING-PLAN.pdf").is_file()
+    assert {s["sheet_id"] for s in ann["shapes"]} == {demo_tour.sheet_key(demo_tour.FLOOR_PAGE)}   # A3-101, the floor plan
+    assert (store.PROJECTS_DIR / "demo-tour" / "source" / demo_tour.SAMPLE_PDF).is_file()
 
 
 def test_the_sample_sheets_print_their_scale_file_under_their_discipline_and_draw_only_what_is_counted(client):
     """e2e round 4: the sample's sheets read "No scale printed" (Scale custom), the roof plan filed under "Resource",
     four roof drains were drawn but no condition counted them, the TPO covered only one of the two roofs and the polyiso
-    only the other, and the projects list said "2 plan sets · 2 sheets"."""
+    only the other, and the projects list said "2 plan sets · 2 sheets". The sample is now one real 40-sheet set."""
+    import hashlib
     import pdfdoc as fitz
     import scale_labels
     from project_record import inventory
@@ -265,28 +277,31 @@ def test_the_sample_sheets_print_their_scale_file_under_their_discipline_and_dra
               PLACEHOLDER_DRAIN, *PRICES[4:]])
     assert client.post("/api/demo/reset").json()["ok"]
     record = store.get_project("demo-tour")
-    assert all(f.get("pages") == 1 for f in record["source_files"]), "single-sheet files of one plan set"
+    (src,) = record["source_files"]
+    shipped = (demo_tour.SAMPLE_DIR / demo_tour.SAMPLE_PDF).read_bytes()
+    assert src["pages"] == 40 and src["sha256"] == hashlib.sha256(shipped).hexdigest() == SAMPLE_SHA, "the city's file, unaltered"
     ann = client.get("/api/projects/demo-tour/canvas/annotations").json()
     conds = {c["finish_tag"]: c for c in ann["conditions"]}
     assert {"R-100", "R-110", "R-120"} <= set(conds) and not any(c["measure_kind"] == "count" for c in conds.values()
                                                                  if c["trade"] == "roofing")
-    # membrane and insulation each cover both roofs, the same two areas
+    # membrane and insulation each cover the whole roof, the same outline
     covers = {tag: sorted(json.dumps(s["verts_norm"]) for s in ann["shapes"] if s["condition_id"] == conds[tag]["id"])
               for tag in ("R-100", "R-110")}
-    assert len(covers["R-100"]) == 2 and covers["R-100"] == covers["R-110"]
-    source = store.PROJECTS_DIR / "demo-tour" / "source"
-    for sheet in ann["sheets"]:
-        doc = fitz.open(source / sheet["sheet_id"])
-        text = doc[0].get_text()
+    assert len(covers["R-100"]) == 1 and covers["R-100"] == covers["R-110"]
+    doc = fitz.open(str(store.PROJECTS_DIR / "demo-tour" / "source" / demo_tour.SAMPLE_PDF))
+    try:
+        for sheet in ann["sheets"]:
+            page = int(sheet["sheet_id"].rsplit("#", 1)[1])
+            text = doc[page - 1].get_text()
+            # the printed scale is the scale the sheet is set to
+            assert scale_labels.scales_in(text) == ['1/4" = 1\'-0"'], text
+            assert sheet["units_per_px"] == pytest.approx(scale_labels.label_upp('1/4" = 1\'-0"'))
+            number = ann["sheet_names"][sheet["sheet_id"]].split(" ", 1)[0]
+            assert number in text, (number, "the sheet's own number, as printed")
+            disc = inventory.identity({"number": number, "title": "", "discipline": sheetmeta_disc(number)})["discipline"]
+            assert disc == "architectural", (number, disc)   # this set files its roof and MEP plans under A3
+    finally:
         doc.close()
-        # the printed scale is the scale the sheet is set to
-        assert scale_labels.scales_in(text) == ['1/8" = 1\'-0"'], text
-        assert sheet["units_per_px"] == pytest.approx(scale_labels.label_upp('1/8" = 1\'-0"'))
-        number, title = sheet["sheet_id"].split("-", 1)[0], "ROOF PLAN" if sheet["sheet_id"].startswith("R") else "POWER PLAN"
-        disc = inventory.identity({"number": number, "title": title, "discipline": sheetmeta_disc(number)})["discipline"]
-        assert disc == ("architectural" if number.startswith("R") else "electrical"), (number, disc)
-        if number.startswith("R"):
-            assert "RD" not in text.split(), "no drain is drawn that no condition counts"
 
 
 def sheetmeta_disc(number):
@@ -314,11 +329,11 @@ def test_readiness_names_a_condition_drawn_after_its_send(client):
     assert after["status"] == "warn" and cond["finish_tag"] in after["detail"] and "changed on the canvas" in after["detail"]
 
 
-def _pdf_words(path):
+def _pdf_words(path, page=1):
     import pdfdoc as fitz
     doc = fitz.open(str(path))
     try:
-        return [(w[4], w[:4]) for w in doc[0].get_text("words")]
+        return [(w[4], w[:4]) for w in doc[page - 1].get_text("words")]
     finally:
         doc.close()
 
@@ -343,26 +358,50 @@ def test_the_sample_opens_its_assistant_on_a_recorded_answer_whose_every_citatio
     conv = client.get(f"/api/assistant/conversations/{convs[0]['id']}", params={"project_id": "demo-tour"}).json()
     conv = conv.get("conversation", conv)
     turns = conv["turns"]
-    assert len(turns) == 2 and all(t["reply"].startswith("*Recorded sample answer") for t in turns)
+    assert len(turns) == 3 and all(t["reply"].startswith("*Recorded sample answer") for t in turns)
+    assert [t["ask"] for t in turns] == ["What floor finishes does the finish schedule call for?",
+                                         "How many doors and windows are there, and what sizes?",
+                                         "What's on the takeoff, and how much of each?"]
     assert "Try it on your own plans" in turns[-1]["reply"]
     src = store.PROJECTS_DIR / "demo-tour" / "source"
     ann = client.get("/api/projects/demo-tour/canvas/annotations").json()
     shapes = {s["sheet_id"]: [] for s in ann["shapes"]}
     for s in ann["shapes"]:
         shapes[s["sheet_id"]].append(s)
+    import hashlib
+    sha = hashlib.sha256((src / demo_tour.SAMPLE_PDF).read_bytes()).hexdigest()
+    words = {}
     for t in turns:
         cites = t["steps"][0]["link"]["citations"]
         assert cites and all(c["row_key"] in t["reply"] for c in cites)          # each one is clickable in the text
         for c in cites:
-            if c["column"] in ("Sheet", "Scale"):                                 # the title block / scale note it names
-                words = _pdf_words(src / c["sheet_id"])
-                want = c["row_key"] if c["column"] == "Sheet" else "SCALE:"
-                assert any(w == want and _covers(c["bbox_norm"], r) for w, r in words), (c, want)
-            else:                                                                  # a quantity: a shape of its condition inside
+            assert c["source_sha256"] == sha                                       # checked, not warned
+            file, page = c["sheet_id"].rsplit("#", 1)
+            assert file == demo_tour.SAMPLE_PDF
+            if c["column"] == "Quantity":                                          # a shape of its condition inside
                 cond = next(k for k in ann["conditions"] if (k.get("label") or k.get("finish_tag")) == c["row_key"])
                 mine = [s for s in shapes[c["sheet_id"]] if s["condition_id"] == cond["id"]]
                 b = c["bbox_norm"]
                 assert any(all(b[0] <= x <= b[2] and b[1] <= y <= b[3] for x, y in s["verts_norm"]) for s in mine)
+                continue
+            # a schedule row: the value it quotes is printed inside the box it opens on, on A3-101
+            assert int(page) == demo_tour.FLOOR_PAGE
+            on = words.setdefault(page, _pdf_words(src / file, int(page)))
+            want = c["text"].split(" × ")[0].split()[0]
+            assert any(w == want and _covers(c["bbox_norm"], r) for w, r in on), (c, want)
+            name = c["row_key"].split()[-1]                                        # the room name, or the door/window no.
+            assert any(w == name and _covers(c["bbox_norm"], r) for w, r in on), (c, name)
+    # what the schedules say, read by hand off the printed A3-101 (the index's read has to match it)
+    finish = {(c["row_key"], c["text"]) for c in turns[0]["steps"][0]["link"]["citations"]}
+    assert {("LIVING", "LVT"), ("BATH", "CT"), ("BEDROOM 1", "CPT"), ("BEDROOM 2", "CPT"), ("W.I.C.", "CPT"),
+            ("CL", "LVT")} <= finish, finish
+    assert "Every ceiling is GWB." in turns[0]["reply"] and "no base is scheduled" in turns[0]["reply"]
+    open_ = {c["row_key"]: c["text"].replace(" ", "") for c in turns[1]["steps"][0]["link"]["citations"]}   # as printed: 3' - 0"
+    assert {k: v for k, v in open_.items() if k.startswith("Door")} == {
+        "Door 1": "3'-0\"", "Door 2": "2'-8\"", "Door 3": "3'-0\"", "Door 4": "5'-0\"", "Door 5": "3'-0\"",
+        "Door 6": "2'-8\"", "Door 7": "2'-8\"", "Door 8": "5'-0\""}, open_
+    assert sorted(k for k in open_ if k.startswith("Window")) == [f"Window {n}" for n in range(1, 9)], open_
+    assert "**8 doors**" in turns[1]["reply"] and "**8 windows**" in turns[1]["reply"]
     # rebuilt fresh: still one recorded conversation, never a pile of them
     assert client.post("/api/demo/reset").json()["ok"]
     again = client.get("/api/assistant/conversations", params={"project_id": "demo-tour"}).json()

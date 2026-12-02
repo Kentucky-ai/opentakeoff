@@ -28,6 +28,18 @@ function publish(view) {
   return current;
 }
 
+// Another person signed in, or no one is: the last answer was someone else's card and "may add a card" (e2e 2026-12-02: a
+// member saw the owner's "Add a card" after the owner signed out). Ask again for whoever is signed in now.
+let person;
+try {
+  window.addEventListener("otp:account", (e) => {
+    const a = e.detail || {};
+    const who = `${a.state}|${a.profile?.email || a.profile?.sub || a.profile?.name || ""}`;
+    if (person !== undefined && who !== person && current.loaded) refreshBilling(true);
+    person = who;
+  });
+} catch { /* no window (tests) */ }
+
 /** The last answer, without asking again. */
 export const billingNow = () => current;
 

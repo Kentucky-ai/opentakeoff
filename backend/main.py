@@ -145,6 +145,17 @@ async def _request_reading_memo(request, call_next):
 log = logging.getLogger("spline")
 
 
+# The sample project's plan set comes with its Plan Indexer result (modules/demo_tour.py): a request about the sample reads
+# what is stored for it without the account's Plan Indexer. Nothing is sent or billed for it (plan_reading.sample_project).
+@app.middleware("http")
+async def _sample_project_reading(request: Request, call_next):
+    import plan_reading
+    if not plan_reading.is_sample_request(request.url.path, request.query_params.get("project_id") or ""):
+        return await call_next(request)
+    with plan_reading.sample_project():
+        return await call_next(request)
+
+
 # Vite output under /assets is content-hashed (index-<hash>.js) — safe to cache
 # forever, but ONLY a real 200 asset. index.html is the mutable pointer to those hashes and must always
 # revalidate, or long-lived tabs keep running bundles from before the last deploy. A failed or missing
