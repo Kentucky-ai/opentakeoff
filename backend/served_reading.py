@@ -109,6 +109,10 @@ def _job(project_dir: Path, sha: str) -> str:
             raise NotIndexed("The Plan Indexer's copy of this plan set expired. Index the set again to read its text.")
         raise NotIndexed("This plan set is not indexed yet. The Plan Indexer reads it first; try again when the index "
                          "is ready.")
+    import plan_indexer_client as pic
+    if ready[-1]["uid"] == pic.SAMPLE_UID:
+        raise NotIndexed("The sample project reads only what its saved index holds. Upload your own plans to read more "
+                         "from them.")
     return str(ready[-1]["uid"])
 
 

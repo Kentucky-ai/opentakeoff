@@ -176,3 +176,27 @@ def test_the_pane_is_opened_without_the_platforms_own_shelf(platform, client):  
     plain = client.post("/api/portal/open", json={"next": "/ka/", "app": "opentakeoff"}).json()
     assert "shelf" not in plain["url"]                                    # only when asked
     assert client.post("/api/portal/open", json={"next": "/ka/", "shelf": "on"}).json()["url"].count("shelf") == 0
+
+
+def test_billing_passes_on_the_first_set_offer_and_who_adds_the_card():
+    b = ka_stacks.billing_of({"billing": {"card_on_file": False, "problem": None, "first_set_free": {"usd": "10.00", "drawing_pages": 200},
+                                          "can_add": False, "owner_name": "<b>Olive</b> Owner"}})
+    assert b["first_set_free"] == {"usd": "10.00", "drawing_pages": 200} and b["can_add"] is False and b["owner_name"] == "Olive Owner"
+    used = ka_stacks.billing_of({"billing": {"card_on_file": True, "first_set_free": None, "can_add": True}})
+    assert "first_set_free" not in used and used["can_add"] is True
+    odd = ka_stacks.billing_of({"billing": {"card_on_file": True, "first_set_free": {"usd": "free", "drawing_pages": True}}})
+    assert "first_set_free" not in odd and "can_add" not in odd                 # an older platform or junk: not said
+
+
+def test_a_member_asks_the_owner_once_and_is_told_it_was_sent(platform, client):  # noqa: F811
+    platform.stacks_on = True
+    sign_in(client, platform)                                            # pat: a member
+    body = {"kind": "indexer", "what": "Riverside bid set", "pages": 84, "cost": "$4.20"}
+    r = client.post("/api/marketplace/ask-owner", json=body)
+    assert r.status_code == 200 and r.json() == {"sent": True, "owner_name": "Olive Owner"}
+    assert platform.owner_asks == [{"user": "pat", **body}]
+    again = client.post("/api/marketplace/ask-owner", json={"kind": "nonsense", "pages": "lots"})
+    assert again.status_code == 429 and again.json()["detail"]["code"] == "already_asked"
+    platform.users["pat"]["can_add_paid"] = True
+    platform.owner_asks.clear()
+    assert client.post("/api/marketplace/ask-owner", json=body).status_code == 400

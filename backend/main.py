@@ -145,6 +145,17 @@ async def _request_reading_memo(request, call_next):
 log = logging.getLogger("spline")
 
 
+# The sample project's plan set comes with its Plan Indexer result (modules/demo_tour.py): a request about the sample reads
+# what is stored for it without the account's Plan Indexer. Nothing is sent or billed for it (plan_reading.sample_project).
+@app.middleware("http")
+async def _sample_project_reading(request: Request, call_next):
+    import plan_reading
+    if not plan_reading.is_sample_request(request.url.path, request.query_params.get("project_id") or ""):
+        return await call_next(request)
+    with plan_reading.sample_project():
+        return await call_next(request)
+
+
 # Vite output under /assets is content-hashed (index-<hash>.js) — safe to cache
 # forever, but ONLY a real 200 asset. index.html is the mutable pointer to those hashes and must always
 # revalidate, or long-lived tabs keep running bundles from before the last deploy. A failed or missing
@@ -22299,6 +22310,21 @@ async def reset_demo(request: Request, _: None = Depends(require_auth)) -> dict:
         await run_in_threadpool(commit_and_stamp)
     except Exception:
         log.warning("demo reset: commit failed for %s", pid, exc_info=True)
+
+    def seed_chat():
+        # the Assistant panel opens on a recorded, cited conversation about the sample (modules/demo_tour.py), with the
+        # first plan set's offer when the platform makes one
+        try:
+            import ka_account
+            got = (ka_account.billing_known() or {}).get("first_set_free") or {}   # what is known: never asks, never caches
+            free = f"${float(got['usd']):,.2f}".removesuffix(".00") if got.get("usd") else ""
+        except Exception:  # noqa: BLE001 - signed out or offline: no offer named
+            free = ""
+        demo_tour.seed_sample_chat(_assistant_user_key(current_user(request)), _read_annotations(pid), free)
+    try:
+        await run_in_threadpool(seed_chat)
+    except Exception:
+        log.warning("demo reset: sample conversation not written for %s", pid, exc_info=True)
     return {"ok": True, "project_id": pid, **out}
 
 

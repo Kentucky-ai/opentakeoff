@@ -7,7 +7,8 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AddFeatureAction } from "../PaidFeatureLocked.jsx";
-import { AddCardButton } from "../AddCardCard.jsx";
+import { AddCardButton, AskOwnerButton } from "../AddCardCard.jsx";
+import { useBilling } from "../../lib/billing.js";
 import { attachRefusal, b64Bytes, MAX_IMAGES, MAX_PDF_BYTES } from "../../lib/assistantFrame.js";
 import { routeComposerFile } from "../../lib/assistantIntake.js";
 import { api } from "../../api.js";
@@ -399,7 +400,7 @@ const Composer = forwardRef(function Composer({ busy, disabled: offline, noKey =
           <span className="as-rec-dot" />{" "}{tx("Hands-free on · Stop")}</button>}
         <span className="as-toolbar-gap" />
         {noKey?.needsCard ? (
-          <AddCardButton className="as-send-key" />
+          <CardAction />
         ) : noKey ? (
           <AddFeatureAction feature="hosted_models" className="as-send-key" label={tx("Add Kentucky AI models")} />
         ) : busy ? (
@@ -411,5 +412,14 @@ const Composer = forwardRef(function Composer({ busy, disabled: offline, noKey =
     </div>
   );
 });
+
+// Send's place while no card is on file. A teammate who may not add the card asks the owner instead (e2e 2026-12-02: a
+// member was offered "Add a card"); billing is asked only here, where a card is missing.
+function CardAction() {
+  const billing = useBilling();
+  return billing?.can_add === false
+    ? <AskOwnerButton kind="assistant" ownerName={billing.owner_name} className="as-send-key" />
+    : <AddCardButton className="as-send-key" />;
+}
 
 export default Composer;

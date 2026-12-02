@@ -315,6 +315,8 @@ function makeApi(sendRequest = req) {
   marketplaceStacks: () => sendRequest("/marketplace/stacks"),
   // whether the company has a card on file (null: not known), the Plan Indexer's prices and a typical bid package's price
   marketplaceBilling: (fresh = false) => sendRequest(`/marketplace/billing${fresh ? "?fresh=true" : ""}`),
+  // a teammate who may not add a card asks the company owner by email (what, pages, price); 429 already_asked within the hour
+  askOwnerForCard: (body) => sendRequest("/marketplace/ask-owner", { method: "POST", body: JSON.stringify(body) }),
   addMarketplaceStack: (key) => sendRequest(`/marketplace/stacks/${encodeURIComponent(key)}/add`, { method: "POST" }),
   // Connect your own AI agent (backend mcp_api.py): the per-install agent token the opentakeoff MCP server uses
   desktopUsage: () => sendRequest("/desktop/usage"),

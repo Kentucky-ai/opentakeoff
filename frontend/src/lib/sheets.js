@@ -93,7 +93,10 @@ export const MIN_SHEET_NO_FRAC = 0.0075;
 // building 1), "001-FP-400"; without it the reader took the sheet's view bubble ("B4", "F7"), a key plan's room or its
 // sheet count instead. After a building's number the sheet's own number has at least two digits (a legend's wall tag
 // "0B4B" does not). Two levels of decimal are allowed ("A7.5.1").
-const SHEET_NO_RE = /^(?:\d{1,4}[-.]?[A-Z]{1,3}(?:[-.][A-Z]|[-. ]?)\d{2,3}|[A-Z]{1,3}(?:[-.][A-Z]|[-. ]?)\d{1,3})(\.\d{1,2}){0,2}[A-Z]?(-\d{1,2})?$/;
+// A sheet type or group may follow the discipline before the sheet's own number: "A3-101" (architectural, plans group 3,
+// sheet 101), "T24-301" (Title 24 energy), "S3-201" (the City of Porterville's ADU set, 2026-12-02: none of its A, T or
+// S sheets was read). After the group the number has at least two digits ("A3-1" stays a sheet A3, part 1).
+const SHEET_NO_RE = /^(?:\d{1,4}[-.]?[A-Z]{1,3}(?:[-.][A-Z]|[-. ]?)\d{2,3}|[A-Z]{1,3}\d{1,2}[-.]\d{2,3}|[A-Z]{1,3}(?:[-.][A-Z]|[-. ]?)\d{1,3})(\.\d{1,2}){0,2}[A-Z]?(-\d{1,2})?$/;
 // a DRAWING NO printed after a long project code in one item ("<code>-D-ATCT- A100", Plan Indexer fix 13)
 const PREFIX_CODE_RE = /^(?=.{6,})(?=[A-Z0-9._-]*[-_])[A-Z0-9]+(?:[-_.][A-Z0-9]+)*[-_.]?$/;
 export function prefixedSheetNumber(text) {

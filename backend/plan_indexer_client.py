@@ -756,6 +756,8 @@ def index_plans(project_id: str, project_dir: Path, files: list[dict], pages_pat
     if not live:
         return None
     try:
+        if project_id == SAMPLE_PROJECT_ID:
+            return _sample_job(project_id, project_dir, live, led, key, graph_path, index_version)
         if STANDIN is not None:
             return _standin_job(project_id, project_dir, live, led, key, graph_path, index_version, context)
         kentucky_ai.require(FEATURE)
@@ -950,6 +952,29 @@ def _standin_job(project_id, project_dir, live, led, key, graph_path, index_vers
     return _read_graph(Path(graph_path)) if wrote.get("graph") else None
 
 
+# The sample project (modules/demo_tour.py): its plan set's Plan Indexer result ships with the app. It is stored from there
+# (again when an app update changed where a part is kept), never sent to the Plan Indexer, never billed; its ledger names no
+# real job (SAMPLE_UID), so nothing is ever asked of the service about it (refresh_record, served_reading._job).
+SAMPLE_PROJECT_ID = "demo-tour"
+SAMPLE_UID = "sample"
+
+
+def _sample_job(project_id, project_dir, live, led, key, graph_path, index_version):
+    got = led["sets"].get(key) or {}
+    if got.get("state") == "ready" and Path(graph_path).exists() and all(_pages_stored(project_dir, f["sha256"]) for f in live):
+        return None
+    from modules import demo_tour
+    body = demo_tour.index_result()
+    if not body:
+        led["sets"] = {key: {"state": "error", "at": time.time(), "message": "the sample project's index is missing"}}
+        _save_ledger(project_dir, led)
+        return None
+    wrote = store_result(project_id, project_dir, body, graph_path=Path(graph_path), index_version=index_version)
+    led["sets"] = {key: {"state": "ready", "uid": SAMPLE_UID, "at": time.time(), "wrote": wrote}}
+    _save_ledger(project_dir, led)
+    return _read_graph(Path(graph_path)) if wrote.get("graph") else None
+
+
 def _key_after(project_dir: Path, key: str, wrote: dict) -> str:
     """The set's key once the result's documents[] split an upload: the set indexed is the project's files as they now
     are, so the next pass finds it indexed and asks nothing again."""
@@ -982,6 +1007,8 @@ def refresh_record(project_dir: Path, parts: set[str] | None = None, payload: di
     if not ready:
         return None
     key, entry = ready[-1]
+    if entry.get("uid") == SAMPLE_UID:
+        return None    # the sample's index is the one it ships with: its stored record keeps serving
     body = {k: (payload or {})[k] for k in ("schedule_review", "corrections", "canvas") if k in (payload or {})}
     if REFRESH_STANDIN is not None:
         return _standin_refresh(project_dir, parts, body)
