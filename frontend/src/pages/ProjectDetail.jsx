@@ -1573,7 +1573,10 @@ export default function ProjectDetail() {
           ui-project-navigation, ui-project-stability; docs/PROJECT_UI_STABILITY.md). A notice wins the line while one
           is open; the progress stays mounted (hidden) throughout so its end is still announced. On Documents the
           stage's own reading card is the progress (no "36 of 65" twice), and the end is not toasted over the sheet grid. */}
-      <div className="pw-notices" data-status-band data-empty={notices.length ? undefined : ""} style={{ height: 49, boxSizing: "border-box", flexShrink: 0 }}>
+      {/* On Documents the line can only ever hold a notice (the stage shows its own reading card): with none it folds
+          away instead of leaving an empty band under the tabs (launch review 2026-12-02). */}
+      <div className={`pw-notices${active === "documents" && !notices.length ? " is-folded" : ""}`} data-status-band data-empty={notices.length ? undefined : ""}
+        style={{ height: active === "documents" && !notices.length ? 0 : 49, boxSizing: "border-box", flexShrink: 0 }}>
         {notices.length > 0 && <StatusSlot notices={notices} />}
         {docs.length > 0 && <div className="pw-progress" hidden={active === "documents" || notices.length > 0} style={{ padding: 0, border: 0, flex: 1, minWidth: 0 }}>
           <PlanIndexProgress index={planIndex} projectId={id} projectName={project.name} quietWhenReady compact

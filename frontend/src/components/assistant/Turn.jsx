@@ -33,6 +33,7 @@ import SourcePeek, { usePeek } from "../SourcePeek.jsx";
 import { ChangeSetCard, QuestionCard } from "./ReviewCards.jsx";
 import { AddFeatureAction, SIGNED_OUT_AI } from "../PaidFeatureLocked.jsx";
 import AddCardCard from "../AddCardCard.jsx";
+import { useBilling } from "../../lib/billing.js";
 import { usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
 import { marketplacePath } from "../../lib/kaAccess.js";
 import { marketplaceOpenNow } from "../../lib/marketplace.js";
@@ -294,6 +295,24 @@ function offersByScale(offers) {
 }
 
 const REPORT_REASONS = ["Wrong symbol or item", "Wrong scale or quantity", "Missed an area", "Wrong source sheet", "Didn't do what I asked"];
+
+// A question the Assistant refused for want of a card. Once a card is on file the refusal is history: it says so, and the last
+// one offers to ask again, instead of still asking for a card (launch review 2026-12-02).
+function CardRefusal({ isLast, busy, onRetry }) {
+  const billing = useBilling();
+  if (billing?.card_on_file !== true) return <AddCardCard kind="assistant" compact refresh />;
+  return (
+    <div className="as-error as-error-resolved" role="status">
+      <span className="as-error-ico">{Ico.check(16)}</span>
+      <div>
+        <strong>{tx("Card added")}</strong>
+        <p>{tx("This question was asked before the card was on file, so it was not answered. Nothing was charged.")}</p>
+        {isLast && onRetry && <div className="as-error-actions">
+          <button type="button" className="as-btn" onClick={onRetry} disabled={busy}>{Ico.retry(13)}{" "}{tx("Ask again")}</button></div>}
+      </div>
+    </div>
+  );
+}
 
 function Turn({ turn, details, isLast, busy, jobs, onRetry, onChip, onOpenCanvas, onOpenProject, onDownload, onSettings, canSettings, projectId, conversationId, onOpenCitation, who = "", sheetRefs = null }) {
   const nav = useNavigate();
@@ -573,7 +592,7 @@ function Turn({ turn, details, isLast, busy, jobs, onRetry, onChip, onOpenCanvas
           <QuestionCard key={q.id} {...answerProps(q)} />
         ))}
 
-        {err && turn.error.code === "card_required" && <AddCardCard kind="assistant" compact refresh />}
+        {err && turn.error.code === "card_required" && <CardRefusal isLast={isLast} busy={busy} onRetry={onRetry} />}
         {err && turn.error.code !== "card_required" && (
           <div className={`as-error as-error-${turn.error.code}`} role="alert">
             <span className="as-error-ico">{turn.error.code === "offline" ? Ico.offline(16) : turn.error.code === "key_rejected" ? Ico.key(16) : Ico.warn(16)}</span>

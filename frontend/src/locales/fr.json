@@ -10426,5 +10426,7 @@
  "Windows on {{sheet}}": "Fenêtres sur {{sheet}}",
  "{{n}} wall run(s) are drawn at a length that differs from the model's by more than 2%: check them (the wall's card shows both).": "{{n}} tronçon(s) de mur sont dessinés à une longueur qui diffère de celle du modèle de plus de 2 % : vérifiez-les (la fiche du mur affiche les deux).",
  "Finding more doors with the door model…": "Recherche d’autres portes avec le modèle de portes…",
- "Runs Kentucky AI's door model on this sheet for doors the reader missed (scanned, untagged or unusual swings). It is billed per sheet.": "Exécute le modèle de portes de Kentucky AI sur cette feuille pour les portes que le lecteur a manquées (numérisées, sans étiquette ou à battants inhabituels). Facturé par feuille."
+ "Runs Kentucky AI's door model on this sheet for doors the reader missed (scanned, untagged or unusual swings). It is billed per sheet.": "Exécute le modèle de portes de Kentucky AI sur cette feuille pour les portes que le lecteur a manquées (numérisées, sans étiquette ou à battants inhabituels). Facturé par feuille.",
+ "Card added": "Carte ajoutée",
+ "This question was asked before the card was on file, so it was not answered. Nothing was charged.": "Cette question a été posée avant qu'une carte soit enregistrée, elle n'a donc pas reçu de réponse. Rien n'a été facturé."
 }

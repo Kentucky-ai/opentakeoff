@@ -241,6 +241,8 @@ body:has([data-view3d]) .as-launcher { display: none; }
 .as-error-ico { color: var(--c-danger); padding-top: 1px; }
 .as-error-rate_limited .as-error-ico, .as-error-overloaded .as-error-ico, .as-error-offline .as-error-ico,
 .as-error-network .as-error-ico, .as-error-provider_unreachable .as-error-ico { color: var(--c-warning); }
+.as-error-resolved { border-color: color-mix(in srgb, var(--c-positive) 55%, transparent); background: color-mix(in srgb, var(--c-positive) 8%, var(--paper-cream)); }
+.as-error-resolved .as-error-ico { color: var(--c-positive); }
 .as-error strong { font-size: var(--fs-m); }
 .as-error p { margin: 3px 0 8px; font-size: var(--fs-s); color: var(--ink-soft); line-height: 1.45; }
 .as-error-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

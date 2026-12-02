@@ -134,6 +134,7 @@ a.src-thumb:focus-visible { outline: none; box-shadow: var(--set-focus-ring); }
 .pw-tb-skel .skeleton { flex: 1; margin: 14px 18px; border-radius: var(--set-r); }
 .pw-notices { display: flex; align-items: center; gap: 10px; padding: 8px var(--pw-gutter); border-bottom: 1px solid var(--set-rule); background: var(--set-sheet); }
 .pw-notices .ot-status-slot, .pw-notices > :last-child { flex: 1; min-width: 0; }
+.pw-notices.is-folded { padding-block: 0; border-bottom: 0; overflow: hidden; }
 .pw-progress { padding: 0 var(--pw-gutter); border-bottom: 1px solid var(--set-rule); }
 .pw-progress:empty { display: none; }
 .pw-progress :is(span, p, b, small, strong) { color: var(--ink-soft); font-size: 13px; }

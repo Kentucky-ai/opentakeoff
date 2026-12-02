@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { pollPlanIndex } from "../lib/planIndexPoll.js";
-import { CARD_ADDED } from "../lib/billing.js";
+import { CARD_ADDED, billingNow, refreshBilling } from "../lib/billing.js";
 
 // One source of indexing state per page, shared by the canvas, gallery and
 // processing card. Poll ready projects too: another seat can add a PDF.
@@ -11,7 +11,7 @@ export default function usePlanIndex(projectId, sourceKey = "", enabled = true, 
   const [snapshot, setSnapshot] = useState(null);
   useEffect(() => {
     if (!projectId || !enabled) return undefined;
-    let alive = true, timer, memo = null, running = false, last = null;
+    let alive = true, timer, memo = null, running = false, last = null, askedCard = false;
     const tick = async () => {
       if (document.hidden && memo && !memo.busy) return;
       running = true;
@@ -22,6 +22,15 @@ export default function usePlanIndex(projectId, sourceKey = "", enabled = true, 
         memo = out.memo;
         delay = out.delay;
         if (out.index) { last = out.index; setSnapshot({ key, index: out.index }); }
+        // waiting for a card that is already on file (added on the website, or before the app was opened): ask the
+        // platform once, fresh; a card it reports is treated like one added just now. A change from "no card" is
+        // announced by lib/billing.js itself (CARD_ADDED), so it is not acted on twice here.
+        if (!askedCard && out.index?.locked?.code === "card_required") {
+          askedCard = true;
+          const before = billingNow();
+          const announced = (v) => before.loaded && before.card_on_file !== true && v.card_on_file === true;
+          refreshBilling(true).then((v) => { if (alive && v.card_on_file === true && !announced(v)) onCard(); }).catch(() => {});
+        }
       } catch {
         if (!alive) return;
         memo = null;

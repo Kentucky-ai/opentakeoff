@@ -28,6 +28,9 @@ function publish(view) {
   return current;
 }
 
+/** The last answer, without asking again. */
+export const billingNow = () => current;
+
 export function refreshBilling(fresh = false) {
   pending = api.marketplaceBilling(fresh).then(publish, () => publish({}));
   return pending;
