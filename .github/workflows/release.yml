@@ -215,7 +215,16 @@ jobs:
                    --config "{\"version\":\"$VERSION\",\"bundle\":{\"windows\":{\"wix\":{\"version\":\"${{ needs.plan.outputs.wix_version }}\"}}}}")
           if [ "$SIGNED" = true ]; then configs+=(--config tauri.updater.conf.json); fi
           if [ -f ../build/tauri.appimage-libs.conf.json ]; then configs+=(--config ../build/tauri.appimage-libs.conf.json); fi
-          tauri build --target "${{ matrix.target }}" --features updater --bundles "${{ matrix.bundles }}" "${configs[@]}"
+          # macOS runners sometimes time out detaching the DMG image (hdiutil "timeout for DiskArbitration expired").
+          # Only that error is retried (the compile is cached, so a retry is quick); any other failure fails at once.
+          for attempt in 1 2 3; do
+            # (bash -eo pipefail: the pipeline fails when the build does)
+            if tauri build --target "${{ matrix.target }}" --features updater --bundles "${{ matrix.bundles }}" "${configs[@]}" 2>&1 | tee build.log; then break; fi
+            if [ "$attempt" = 3 ] || ! grep -Eq 'hdiutil: (detach|create)|DiskArbitration|Resource busy' build.log; then exit 1; fi
+            echo "DMG step hit the macOS disk-image timeout; retrying ($attempt)"
+            hdiutil info | awk '/\/dev\/disk/{print $1}' | xargs -n1 hdiutil detach -force 2>/dev/null || true
+            sleep 20
+          done
 
       - name: Collect release files
         run: |
@@ -358,7 +367,16 @@ jobs:
         run: |
           args=(--title "OpenTakeoff $VERSION" --notes-file notes.md --target "$GITHUB_SHA")
           if [ "$CHANNEL" = beta ]; then args+=(--prerelease); else args+=(--latest); fi
-          gh release create "$TAG" dist/* "${args[@]}"
+          # GitHub's API sometimes answers 500 here. Try again; if the release was made before the error, finish its uploads.
+          for attempt in 1 2 3 4; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" dist/* --clobber && break
+            elif gh release create "$TAG" dist/* "${args[@]}"; then
+              break
+            fi
+            [ "$attempt" = 4 ] && exit 1
+            echo "GitHub release call failed; retrying ($attempt)"; sleep $((attempt * 20))
+          done
       - name: Point the beta channel at this build
         if: needs.plan.outputs.channel == 'beta' && needs.plan.outputs.signed == 'true'
         run: |
