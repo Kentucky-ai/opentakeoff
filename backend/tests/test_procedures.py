@@ -985,7 +985,7 @@ def test_a_doors_and_windows_quote_names_every_paid_model_it_runs(monkeypatch):
 
 
 def test_walls_the_model_finds_but_the_documents_do_not_type_are_drawn_with_their_question(monkeypatch):
-    """Live 2026-12-01, Baker County EOC A101: the wall model found 10 exterior walls (the 104.6 LF north wall, tagged C8B,
+    """Live 2026-12-01, an EOC plan A101: the wall model found 10 exterior walls (the 104.6 LF north wall, tagged C8B,
     among them) that the takeoff turned into questions and never drew. They are drawn now, under their printed tag or a
     'no type' condition, and each question points at its shape."""
     from procedures import measure as M

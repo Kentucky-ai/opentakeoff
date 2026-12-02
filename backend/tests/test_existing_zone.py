@@ -1,4 +1,4 @@
-"""Finds in a plan's existing (E) area are not new work (live 2026-12-01, Baker County EOC A101)."""
+"""Finds in a plan's existing (E) area are not new work (live 2026-12-01, an EOC plan A101)."""
 import existing_zone
 
 
@@ -26,7 +26,7 @@ def test_existing_labels_are_recognised():
 
 
 def test_existing_labels_are_placed_on_the_page_as_drawn_on_a_turned_sheet(tmp_path):
-    """Baker County EOC A100 is a /Rotate 90 sheet: the text's place is in the unrotated frame and the finds are on the
+    """an EOC plan A100 is a /Rotate 90 sheet: the text's place is in the unrotated frame and the finds are on the
     page as drawn, so the label is turned onto it (triage 2026-12-02)."""
     import pypdf
     from reportlab.pdfgen import canvas

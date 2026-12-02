@@ -165,7 +165,7 @@ def _mark(row, cells) -> str:
 
 
 # a two-row header the index joined into "<group> <letter>": "DOOR DIMENSIONS W" / "DOOR DIMENSIONS HT", "OPENING SIZE WD"
-# (Baker County EOC A611, triage 2026-12-02: every door read "size not stated", so DR-F 3'-0" and the 6'-0" pairs shared one
+# (an EOC plan A611, triage 2026-12-02: every door read "size not stated", so DR-F 3'-0" and the 6'-0" pairs shared one
 # condition). The door's own size, never the frame's or the rough opening's.
 _DIM_GROUP = ("SIZE", "DIM", "DOOR", "OPENING", "WINDOW", "UNIT", "NOMINAL")
 _DIM_NOT = ("FRAME", "ROUGH", "R.O", "MASONRY", "GLASS", "LITE", "LIGHT", "PANEL")

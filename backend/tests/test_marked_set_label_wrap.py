@@ -70,7 +70,7 @@ def test_an_unbreakable_token_is_left_whole():
 
 
 def test_run_labels_that_would_stack_are_left_off_and_other_labels_never_are():
-    """Triage 2026-12-02, Baker County EOC A101: a wall network added branch by branch stacked "WALL S6B · 0.7 LF" chips
+    """Triage 2026-12-02, an EOC plan A101: a wall network added branch by branch stacked "WALL S6B · 0.7 LF" chips
     over each other on the marked set. A run's label that lands on another run's label is left off (the legend carries
     the totals); a note or an area label is always drawn."""
     doc, page, ctx = _ctx()

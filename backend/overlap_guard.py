@@ -434,7 +434,7 @@ def _is_tag(label: str) -> bool:
 def _is_type_mark(label: str, cond: dict) -> bool:
     """The label names the condition's own TYPE, which every mark of it repeats: window type W1 on each of the three W1
     windows under WN-W1, a fixture type on each fixture. Only a mark that names one opening (door 102) is unique, so only
-    that one is a double count at any distance (triage 2026-12-02, Baker County EOC A101: the three W1 windows the doors &
+    that one is a double count at any distance (triage 2026-12-02, an EOC plan A101: the three W1 windows the doors &
     windows takeoff placed 12 ft apart came back as two possible double counts)."""
     tag = str((cond or {}).get("finish_tag") or (cond or {}).get("name") or "").upper()
     tokens = set(re.findall(r"[A-Z0-9][A-Z0-9.\-]*", tag)) | set(re.findall(r"[A-Z0-9][A-Z0-9.]*", tag.replace("-", " ")))

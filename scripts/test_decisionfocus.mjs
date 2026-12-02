@@ -14,7 +14,7 @@ const ok = (cond, name, detail = "") => {
 };
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
 
-const SHEET = "Urology-Center-Bloomington-Div9-diet.pdf#3";
+const SHEET = "Medical-Office-Div9.pdf#3";
 const Q = {
   id: "Q-abc", title: "LV-1 quantity — measured vs the architect's schedule",
   citations: [{ sheet_id: SHEET, sheet_label: "A100a", bbox_norm: [0.7, 0.1, 0.95, 0.3], ref: "Floor Finish Area Schedule" }],
@@ -56,8 +56,8 @@ console.log("3. ?focus= round trip");
   ok(decodeFocus("not-base64!!") === null && decodeFocus("") === null && decodeFocus(null) === null, "malformed → null (plain canvas)");
   const bad = encodeFocus({ q: "x", spots: [{ sheet_id: SHEET, box: [0.1, 0.1, 0.2, 0.2] }], i: 99 });
   ok(decodeFocus(bad).i === 0, "out-of-range spot index clamps");
-  const href = focusHref("urology-285965", Q, 3, 1);
-  ok(href.startsWith("/projects/urology-285965/canvas?focus="), "focusHref points at the canvas route", href);
+  const href = focusHref("medical-office-1001", Q, 3, 1);
+  ok(href.startsWith("/projects/medical-office-1001/canvas?focus="), "focusHref points at the canvas route", href);
   ok(decodeFocus(new URL("http://x" + href).searchParams.get("focus")).i === 1, "focusHref opens the clicked spot");
   ok(focusHref("p", { id: "q", options: [{ key: "A", citations: [{ ref: "spec" }] }] }, 1) === "", "nothing locatable → no link");
 }
@@ -92,7 +92,7 @@ console.log("5. cropAround / boxInCrop — the evidence thumbnail");
   ok(p && near(p.left + p.width / 2, 50, 0.01) && near(p.top + p.height / 2, 50, 0.01), "box sits centered in its own crop", JSON.stringify(p));
   ok(boxInCrop([0.9, 0.9, 0.95, 0.95], [0, 0, 0.5, 0.5]) === null, "a highlight outside the crop draws nothing");
   const url = cropImageUrl("p1", SHEET, [0.1, 0.2, 0.3, 0.4], 640);
-  ok(url.includes("/api/projects/p1/canvas/sheet-image?") && url.includes("sheet=Urology-Center-Bloomington-Div9-diet.pdf%233") && url.includes("px=640"), "crop URL hits the sheet-image endpoint", url);
+  ok(url.includes("/api/projects/p1/canvas/sheet-image?") && url.includes("sheet=Medical-Office-Div9.pdf%233") && url.includes("px=640"), "crop URL hits the sheet-image endpoint", url);
 }
 
 // triage 2026-12-02: a find the Models panel showed on the plan is not a Decision ("DECISION · S6B" over a wall)

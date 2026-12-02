@@ -45,7 +45,7 @@ TITLE_WORDS = 2                        # this many real words (3+ letters) along
 
 def _round_polygon(items, r) -> bool:
     """A closed outline of >= 6 straight segments whose corners all sit about one radius from its centre: a circle drawn as a
-    polyline (Wabash 1-I113, project-oak A-614: no curve items at all) or a hexagon bubble (TownePlace, TRU A2.06)."""
+    polyline (a multifamily plan (1-I113), project-oak A-614: no curve items at all) or a hexagon bubble (two hotel plans (A2.06))."""
     pts = [it[1] for it in items if it[0] == "l"] + [items[-1][2]] if items and items[-1][0] == "l" else [it[1] for it in items if it[0] == "l"]
     if len(pts) < 6:
         return False

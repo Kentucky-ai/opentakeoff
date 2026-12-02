@@ -334,7 +334,7 @@ def _krow(**cells):
 
 
 def test_joined_dimension_headers_give_the_door_size_not_the_frame():
-    # Baker County EOC A611 (triage 2026-12-02): the index joins the two-row header into "DOOR DIMENSIONS W" / "... HT";
+    # an EOC plan A611 (triage 2026-12-02): the index joins the two-row header into "DOOR DIMENSIONS W" / "... HT";
     # every door read "size not stated" and a 6'-0" pair shared a condition with the 3'-0" singles
     t = {"sheet": "a.pdf#26", "kind": "reference", "title": {"text": "DOOR SCHEDULE"}, "rows": [
         _krow(**{"IDENTIFICATION DOOR NO.": "100A", "FRAME DIMENSIONS W": "6'-4\"", "DOOR DIMENSIONS W": "6'-0\"",

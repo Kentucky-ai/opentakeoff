@@ -88,7 +88,7 @@ KEYNOTE_CODE = re.compile(r"^\d{6}\.[A-Z]\d{2}$")      # a spec-section keynote 
 SYMBOL_KEY = re.compile(r"\b(DOOR\s+(?:MARK|TAG|NUMBER)|WINDOW\s+(?:MARK|TAG|TYPE)|ROOM\s+(?:NAME|NUMBER|TAG)|SHEET\s+(?:NUMBER|NO)|"
                         r"DETAIL\s+(?:NUMBER|NO|MARK)|ELEV(?:ATION)?\.?\s+(?:INDICATOR|NUMBER|MARK)|SECTION\s+(?:CUT|MARK|NUMBER|INDICATOR)|"
                         r"REVISION|KEYNOTE|GRID\s+LINE|NORTH\s+ARROW|MATCH\s*LINE)\b", re.I)
-GLYPH_H = 0.03                 # a "text" line taller than this is a drawn shape the reader took for a letter (Qdoba A9.0: hatch strokes as "I")
+GLYPH_H = 0.03                 # a "text" line taller than this is a drawn shape the reader took for a letter (a restaurant plan (A9.0): hatch strokes as "I")
 # a legend that draws each type as a detail title (Joplin G-111: a circled "A" with "GYPSUM BOARD BOTH SIDES" set beside it)
 # names its types by a bare letter; a bare letter is a grid bubble unless a wall title sits right beside it on its row
 BUBBLE_LABEL = re.compile(r"^[A-Z]{1,2}$")
@@ -426,7 +426,7 @@ def _spaced_text(ln: dict, lines: list, rows: bool = True, loose_ok: bool = Fals
 
 
 def _view_title(ti: dict, lines: list) -> bool:
-    """The title is a drawing's view title (Qdoba A9.0 "1 WALL TYPES / SCALE: 1\"=1'-0\"", Coffee Shop A1.0 "3 PARTITION TYPES /
+    """The title is a drawing's view title (a restaurant plan (A9.0) "1 WALL TYPES / SCALE: 1\"=1'-0\"", Coffee Shop A1.0 "3 PARTITION TYPES /
     1/4\" = 1'-0\""): a scale line right under it and a lone view number on its row to its left. Its drawing sits ABOVE it;
     a block heading's content sits below."""
     x0, y0, x1, y1 = ti["bbox"]
@@ -502,14 +502,14 @@ def _view_captions(ti: dict, lines: list) -> set:
 
 
 def _view_mark(ln: dict, titles: list) -> bool:
-    """The view's own number or letter, set just left of a legend's view title on its row ("1 WALL TYPES", Qdoba A9.0;
+    """The view's own number or letter, set just left of a legend's view title on its row ("1 WALL TYPES", a restaurant plan (A9.0);
     the stacked A / B / C details over "C SPECIAL INTERIOR PARTITION TYPES", New Vista A-101): never a type."""
     cy = _center(ln["bbox"])[1]
     return any(abs(_center(t["bbox"])[1] - cy) < 0.012 and 0 <= t["bbox"][0] - ln["bbox"][2] < 0.03 for t in titles)
 
 
 SCALE_LINE = re.compile(r"\bSCALE\b|\d\s*(?:\"|'')\s*=\s*1'|N\.?T\.?S\.?", re.I)
-# a legend's group heading ("TYPE "D" PARTIAL-HEIGHT WALLS" over D1..D7, Qdoba A9.0): names the group, builds nothing
+# a legend's group heading ("TYPE "D" PARTIAL-HEIGHT WALLS" over D1..D7, a restaurant plan (A9.0)): names the group, builds nothing
 GROUP_HEAD = re.compile(r"^\s*TYPE\s+[\"']?[A-Z0-9]{1,3}[\"']?\s+\S", re.I)
 # a type named inside a caption ("... - TYPE A - 3-5/8\" METAL STUD ..."); gypsum's TYPE 'X' / 'C' and a parenthesised
 # "(TYPE 1)" insulation grade are not types; the caption must speak of a wall, partition or studs
@@ -621,7 +621,7 @@ def legend_types(lines_by_sheet: dict, plan_codes: dict | None = None) -> dict |
                     continue        # a door or room number ("100A", live 2026-10-19 Coffee Shop A-1.0), a fire rating
                                     # ("1HR", Krieg DeVault A001's tag key), an R-value, a leading zero: never a type
                                     # (unless its row names its siblings 1M, 1J: Mayflower A031's 0J non-rated partition)
-                # near a title, and on the title's own side: a drawing sits above its view title (Qdoba A9.0: the
+                # near a title, and on the title's own side: a drawing sits above its view title (a restaurant plan (A9.0): the
                 # fastener notes and blocking details half a page under "1 WALL TYPES" are not types); a block
                 # heading's content sits below it or a legend's height above it (Joplin G-111: the circled letters
                 # 0.27 of the page over "PARTITION TYPE"), never half a page up (New Vista A-101: the plan's TA-03
@@ -635,7 +635,7 @@ def legend_types(lines_by_sheet: dict, plan_codes: dict | None = None) -> dict |
         if dbg:
             print(f"DBG legend {sheet}: {len(labels)} label lines near a title: {[(k, round(ln['bbox'][1], 3), round(ln['bbox'][3] - ln['bbox'][1], 4)) for k, ln in labels]}")
         # a drawn fragment the reader returned as a short label (Burlington A1.1: hatch bits as "D", "8" beside the
-        # tables; Qdoba A9.0: a tall symbol as "11I"): well under, or well over, the height of the legend's own labels
+        # tables; a restaurant plan (A9.0): a tall symbol as "11I"): well under, or well over, the height of the legend's own labels
         if any(DIGIT_LABEL.match(k) for k, _ in labels):
             # a number and the suffix letters set as a column head over it (Publix A2.1: B / BB / F / G / I / P / S head the
             # suffix matrix, "1B" / "1BB" / "1F" the worked examples under them): the suffix is a modifier, not a type
@@ -656,11 +656,11 @@ def legend_types(lines_by_sheet: dict, plan_codes: dict | None = None) -> dict |
             # ...a composed tag has a separator or a size in it ("4D-3"); "7A" beside "8" is a lettered variant of type 7
             # (Holiday Inn A-805: 1A..1D, 6, 7A..7C, 8)
             labels = [(k, ln) for k, ln in labels if DIGIT_LABEL.match(k) or not (k[0].isdigit() and ("-" in k or len(k) > 3))]
-        # detail and section bubbles repeat one caption along a row of details (Qdoba A9.0: nine "A" callouts, each over
+        # detail and section bubbles repeat one caption along a row of details (a restaurant plan (A9.0): nine "A" callouts, each over
         # WALL FRAMING & SHEATHING AS SCHEDULED); a type's bubble is captioned once
         cap = collections.Counter(" ".join(o["text"] for o in beside[id(ln)]).upper() for k, ln in labels if id(ln) in beside)
         labels = [(k, ln) for k, ln in labels if id(ln) not in beside or cap[" ".join(o["text"] for o in beside[id(ln)]).upper()] < 3]
-        # a legend laid out in columns wider than a title's reach (Qdoba A9.0: TYPE "A" / "C" / "D" / "F" groups across the
+        # a legend laid out in columns wider than a title's reach (a restaurant plan (A9.0): TYPE "A" / "C" / "D" / "F" groups across the
         # view, F1..F5 half a page from "WALL TYPES"): a label on an accepted label's row with its caption beside it
         # ...or in an accepted label's column (Holiday Inn A-805: 1A..1D over 7A..7C, the view title with its scale line
         # unread half a page under them); the grid grows row by row and column by column until nothing else aligns
@@ -752,7 +752,7 @@ def legend_types(lines_by_sheet: dict, plan_codes: dict | None = None) -> dict |
             cx, cy = _center(ln["bbox"])
             # the label on its row just left of it, else the nearest label above it in its column (a legend reads label,
             # then its build-up). Nearest by row first, then by the gap to the label's left edge: a legend set in several
-            # columns (Qdoba A9.0: A1..A6 | C1..C4 | D1..D7 on the same rows) keeps each caption with its own column's
+            # columns (a restaurant plan (A9.0): A1..A6 | C1..C4 | D1..D7 on the same rows) keeps each caption with its own column's
             # label, not with the first label of the row. A caption row between the label and the line (Town View G004:
             # the WALL TYPE B.. captions under the A row's sections) closes the label's reach: the line is the next row's
             # ...never a line of another key's block to the right (Mayflower A031: the PARTITION MODIFIER LEGEND's lines

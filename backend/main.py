@@ -21139,7 +21139,7 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     # ── save safety (2026-09-27) ──────────────────────────────────────────────
     # A SUBMITTED / WON / LOST bid's estimate never moves on its own. Opening its canvas (or its
     # Estimate tab) used to auto-send every never-committed condition and reprice the bid that
-    # went out: Urology Bloomington $46.5k → $13.0k on a local copy. Every caller that has not
+    # went out: a submitted bid's total dropped by about 70% on a local copy. Every caller that has not
     # said so on purpose is refused here — the canvas auto-send, the Estimate tab's send on the
     # way in, and a stale browser bundle that predates this rule alike. `dry_run` answers "what
     # would change" without writing; `locked_ok` is the estimator's confirmed Save to estimate,
