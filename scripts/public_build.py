@@ -107,6 +107,8 @@ def _read_text(path: Path) -> str | None:
 def export(dest: Path) -> list[str]:
     pats = private_patterns()
     rules = client_rules()
+    if not rules:
+        raise SystemExit(f"public build: {CLIENTS} is missing or empty; refusing to export without the client-name scrub")
     dest = Path(dest)
     if dest.exists():
         shutil.rmtree(dest)

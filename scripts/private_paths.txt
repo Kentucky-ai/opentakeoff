@@ -186,3 +186,4 @@ scripts/mail_bars.py
 scripts/mail_report.py
 # an internal retest report, not for the public tree
 MICHAEL_FIXES_REPORT.md
+e2e/platform/
