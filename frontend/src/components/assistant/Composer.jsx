@@ -7,7 +7,8 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { AddFeatureAction } from "../PaidFeatureLocked.jsx";
-import { AddCardButton } from "../AddCardCard.jsx";
+import { AddCardButton, AskOwnerButton } from "../AddCardCard.jsx";
+import { useBilling } from "../../lib/billing.js";
 import { attachRefusal, b64Bytes, MAX_IMAGES, MAX_PDF_BYTES } from "../../lib/assistantFrame.js";
 import { routeComposerFile } from "../../lib/assistantIntake.js";
 import { api } from "../../api.js";
@@ -43,6 +44,7 @@ const Composer = forwardRef(function Composer({ busy, disabled: offline, noKey =
   // Without Kentucky AI models nothing can be answered: the composer is off and Send becomes the way to add them (audit
   // #58), instead of a send that fails with a red card and a 503. noKey = { signedOut } when the account has no hosted models.
   const disabled = !!offline || !!noKey;
+  const billing = useBilling();
   const [text, setText] = useState("");
   // @ mentions and / commands (lib/composerTokens.js): the token under the caret, its options, the highlighted one
   const [token, setToken] = useState(null);
@@ -399,7 +401,9 @@ const Composer = forwardRef(function Composer({ busy, disabled: offline, noKey =
           <span className="as-rec-dot" />{" "}{tx("Hands-free on · Stop")}</button>}
         <span className="as-toolbar-gap" />
         {noKey?.needsCard ? (
-          <AddCardButton className="as-send-key" />
+          // a teammate who may not add the card asks the owner instead (e2e 2026-12-02: a member was offered "Add a card")
+          billing?.can_add === false ? <AskOwnerButton kind="assistant" ownerName={billing.owner_name} className="as-send-key" />
+            : <AddCardButton className="as-send-key" />
         ) : noKey ? (
           <AddFeatureAction feature="hosted_models" className="as-send-key" label={tx("Add Kentucky AI models")} />
         ) : busy ? (

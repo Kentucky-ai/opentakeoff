@@ -99,7 +99,7 @@ try {
   await signIn("pat");
   await page.goto(APP + "/library");   // the Assistant runs on a project or the Library
   await page.waitForTimeout(2000);
-  const ask = page.getByTestId("ask-owner");
+  const ask = page.getByTestId("ask-owner").first();   // the card and the composer both offer it
   await openPanel(ask);
   await page.waitForTimeout(600);
   await page.screenshot({ path: join(SHOTS, "04-ask-the-owner.png") });
