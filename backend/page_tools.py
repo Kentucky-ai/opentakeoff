@@ -299,6 +299,7 @@ def _remap_stitch(st, km):
     out = {**st, "members": members}
     if len(members) != len(st.get("members") or []):
         out.pop("seam_check", None)
+        out.pop("seams", None)
         out["aligned"] = False
     return out
 
@@ -364,6 +365,7 @@ def rotate_document(doc: dict, rotations: dict[str, int], dims: dict[str, tuple[
         for st in out["stitches"]:
             if isinstance(st, dict) and st.get("needs_realign"):
                 st.pop("seam_check", None)
+                st.pop("seams", None)
     return out
 
 

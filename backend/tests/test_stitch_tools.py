@@ -123,3 +123,37 @@ def test_stitching_the_same_sheets_again_returns_the_stitch_they_have(client):
     ann = _ann(client)
     assert [s["id"] for s in ann["stitches"]] == [first["stitch_id"]]       # one composite, one tab
     assert ann["sheet_tabs"].count(first["stitch_id"]) == 1
+
+
+def test_a_passed_check_places_the_seam_and_a_realign_rederives_it(client):
+    """#642: a passed seam check stores where the linework meets (st.seams, one per joint) so the canvas and the
+    Marked Set clip there; a withheld check stores none (the overlap midline); moving a member drops the old seam."""
+    _seed(client, two_halves(offset_pt=5))
+    sid = client.post("/api/projects/proj1/canvas/stitches", json={"sheet_ids": ["halves.pdf", "halves.pdf#2"]}).json()["stitch_id"]
+    st = _ann(client)["stitches"][0]
+    assert st["seam_check"]["passed"] is False and "seams" not in st
+    assert isinstance(st["seam_check"].get("seam_coords"), list)
+    # overlap the members 100 px, then join the walls: page 2 moves left 100 px and up 10 px
+    r = client.post(f"/api/projects/proj1/canvas/stitches/{sid}/align", json={
+        "anchor": {"sheet_id": "halves.pdf", "point_norm": [0.875, 0.5]},
+        "moving": {"sheet_id": "halves.pdf#2", "point_norm": [0.0, 0.475]}})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["seam_check"]["passed"] is True, out["seam_check"]
+    st = _ann(client)["stitches"][0]
+    dx = st["members"][1]["dx"]
+    assert dx == pytest.approx(700)
+    assert len(st["seams"]) == 1 and dx <= st["seams"][0] <= 800, st["seams"]
+    assert st["seams"] == out["seam_check"]["seam_coords"]
+    # a nudge that breaks the joint: the check withholds and the seam goes back to the midline
+    r = client.post(f"/api/projects/proj1/canvas/stitches/{sid}/align", json={"nudge": {"sheet_id": "halves.pdf#2", "dx": 0, "dy": 30}})
+    assert r.status_code == 200 and r.json()["seam_check"]["passed"] is False
+    assert "seams" not in _ann(client)["stitches"][0]
+
+
+def test_removing_or_turning_a_member_drops_the_seam():
+    import page_tools
+    st = {"id": "stitch:s", "aligned": True, "seams": [95.0], "seam_check": {"passed": True},
+          "members": [{"key": "a.pdf", "dx": 0, "dy": 0}, {"key": "b.pdf", "dx": 90, "dy": 0}, {"key": "c.pdf", "dx": 180, "dy": 0}]}
+    out = page_tools.remap_document({"stitches": [st]}, {"c.pdf": None})["stitches"][0]
+    assert "seams" not in out and "seam_check" not in out and out["aligned"] is False

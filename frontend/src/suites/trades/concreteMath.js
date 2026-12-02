@@ -26,10 +26,26 @@ export function matRebarLf({ area_sf, perimeter_lf, spacing_x_in, spacing_y_in, 
   return { lf: r2(net + lap), lf_each_way: [r2(ax + edge / 2), r2(ay + edge / 2)], lap_lf: r2(lap) };
 }
 
+export const BAR_STOCK_FT = 20;
+export const M3_PER_CY = 0.764554857984;
+export const KG_PER_LB = 0.45359237;
+export const M2_PER_SF = 0.09290304;
+
+/** A splice length on a bar stock length as the lap % (OpenTakeoff #662): every piece after the first in a run gives up one
+ *  lap, so the LF ordered is net x stock / (stock - lap). 24 in on 20 ft bars -> 11.11%. Throws on a lap not shorter than the bar. */
+export function lapPctFromSplice(lap_in, stock_ft) {
+  const lapFt = lap_in / 12;
+  if (!(lapFt >= 0 && lapFt < stock_ft)) throw new Error(`a ${lap_in} in lap is not shorter than the ${stock_ft} ft bar`);
+  return (stock_ft / (stock_ft - lapFt) - 1) * 100;
+}
+
 /** A pour's quantities.
  *  kind "slab"    : area_sf, perimeter_lf, thickness_in -> CY, edge forms LF, vapor retarder SF, finish SF, mat rebar
  *  kind "footing" : run_lf, width_in, depth_in        -> CY, forms SFCA (both sides), longitudinal bars (bars x run)
  *  kind "pad"     : count, length_ft, width_ft, depth_ft -> CY, forms SFCA (4 sides), mat rebar per pad
+ *  kind "wall"    : area_sf (face), rebar_perimeter_lf, thickness_in, curtains -> CY, forms SFCA (both faces), bars each way
+ *  A slab also takes mesh_roll_width_ft + mesh_lap_in (welded wire SF) and base_depth_in (base course CY); lap_in (+ stock_ft)
+ *  states the lap as a splice length instead of a %.
  *  Rebar is figured only when a bar size and spacing (or bar count for a footing) are given; weight when the size reads. */
 export function concreteQuantities(q) {
   const waste = Number(q.waste_pct) || 0;
@@ -61,26 +77,63 @@ export function concreteQuantities(q) {
     out.count = q.count;
     out.forms_sfca = r2(q.count * 2 * (q.length_ft + q.width_ft) * q.depth_ft);
     out.forms_rule = "all four sides";
+  } else if (q.kind === "wall") {
+    // a cast-in-place wall (OpenTakeoff #662 C-WALL): face area x thickness, formed on both faces (SFCA)
+    cf = q.area_sf * (q.thickness_in / 12);
+    out.area_sf = r2(q.area_sf); out.perimeter_lf = r2(q.perimeter_lf);
+    out.forms_sfca = r2(2 * q.area_sf);
+    out.forms_rule = "both faces of the wall (ends, bulkheads at openings and brick ledges not added)";
   }
   out.net_cy = r3(cf / 27);
   out.order_cy = r2((cf / 27) * (1 + waste / 100));
   const size = q.bar_size != null ? parseBarSize(q.bar_size) : null;
   if (q.bar_size != null && q.bar_size !== "" && size == null) out.not_figured.push(`Bar size "${q.bar_size}" is not one this card reads (#3 to #11).`);
-  const lap = Number(q.lap_pct) || 0;
+  let lap = Number(q.lap_pct) || 0;
+  if (q.lap_in != null) {
+    const stock = Number(q.stock_ft) || BAR_STOCK_FT;
+    lap = lapPctFromSplice(Number(q.lap_in), stock);
+    out.lap_splice = { lap_in: q.lap_in, stock_ft: stock, stock_source: q.stock_ft ? "stated" : "20 ft bar stock (suite allowance)" };
+  }
   if (q.kind === "footing" && q.bars) {
     const net = q.run_lf * q.bars;
     out.rebar = { lf: r2(net * (1 + lap / 100)), lap_lf: r2(net * lap / 100), how: `${q.bars} continuous bar(s) × ${r2(q.run_lf)} LF` };
   } else if (q.kind !== "footing" && q.spacing_x_in && q.spacing_y_in) {
-    const areal = q.kind === "slab" || q.kind === "placement";
+    const areal = q.kind === "slab" || q.kind === "placement" || q.kind === "wall";
     const area = areal ? q.area_sf : q.count * q.length_ft * q.width_ft;
-    const perim = areal ? q.perimeter_lf : q.count * 2 * (q.length_ft + q.width_ft);
+    const perim = q.kind === "wall" ? q.rebar_perimeter_lf : areal ? q.perimeter_lf : q.count * 2 * (q.length_ft + q.width_ft);
+    const curtains = q.kind === "wall" ? Number(q.curtains) || 1 : 1;
     const m = matRebarLf({ area_sf: area, perimeter_lf: perim, spacing_x_in: q.spacing_x_in, spacing_y_in: q.spacing_y_in, lap_pct: lap });
-    out.rebar = { ...m, how: `${r2(area)} SF at ${q.spacing_x_in}" × ${q.spacing_y_in}" each way + edge bars` };
+    out.rebar = { lf: r2(m.lf * curtains), lf_each_way: m.lf_each_way.map((x) => r2(x * curtains)), lap_lf: r2(m.lap_lf * curtains),
+      how: `${r2(area)} SF at ${q.spacing_x_in}" × ${q.spacing_y_in}" each way + edge bars${curtains > 1 ? ` × ${curtains} curtains` : ""}` };
   }
   if (out.rebar && size != null) {
     out.rebar.bar_size = size;
     out.rebar.lb = r2(out.rebar.lf * BAR_LB_PER_FT[size]);
   }
-  if (out.rebar) out.rebar.lap_pct = lap;
+  if (out.rebar) {
+    out.rebar.lap_pct = r2(lap);
+    if (out.lap_splice) out.rebar.pieces = Math.ceil(out.rebar.lf / out.lap_splice.stock_ft - 1e-9);
+  }
+  if (q.kind === "slab") {
+    // under and in the slab (OpenTakeoff #662): welded wire by area with its side lap, a base course by depth
+    const w = q.mesh_roll_width_ft, ml = q.mesh_lap_in;
+    if (w != null && ml != null) {
+      if (!(w > 0 && ml / 12 >= 0 && ml / 12 < w)) throw new Error("welded wire needs a roll width wider than its side lap");
+      out.mesh_sf = r2(q.area_sf * w / (w - ml / 12));
+      out.mesh_rule = `${w} ft rolls, ${ml} in side lap (end laps not added)`;
+    }
+    if (q.base_depth_in) { out.base_cy = r2(q.area_sf * q.base_depth_in / 12 / 27); out.base_depth_in = q.base_depth_in; }
+    out.edge_form_sfca = r2(q.perimeter_lf * q.thickness_in / 12);
+  }
+  return out;
+}
+
+/** The pour in metric (m³, kg, m²) for a metric project's card; the rows stay in the estimate's units. */
+export function concreteMetric(q) {
+  const out = { net_m3: r2(q.net_cy * M3_PER_CY), order_m3: r2(q.order_cy * M3_PER_CY) };
+  if (q.forms_sfca) out.forms_m2 = r2(q.forms_sfca * M2_PER_SF);
+  if (q.base_cy) out.base_m3 = r2(q.base_cy * M3_PER_CY);
+  if (q.mesh_sf) out.mesh_m2 = r2(q.mesh_sf * M2_PER_SF);
+  if (q.rebar?.lb != null) out.rebar_kg = r2(q.rebar.lb * KG_PER_LB);
   return out;
 }

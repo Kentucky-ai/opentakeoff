@@ -23,3 +23,29 @@ def test_existing_labels_are_recognised():
         assert existing_zone._EXISTING.match(t), t
     for t in ("EXISTING", "EXIT", "E101", "ELEC"):
         assert not existing_zone._EXISTING.match(t), t
+
+
+def test_existing_labels_are_placed_on_the_page_as_drawn_on_a_turned_sheet(tmp_path):
+    """Baker County EOC A100 is a /Rotate 90 sheet: the text's place is in the unrotated frame and the finds are on the
+    page as drawn, so the label is turned onto it (triage 2026-12-02)."""
+    import pypdf
+    from reportlab.pdfgen import canvas
+    src = tmp_path / "a.pdf"
+    c = canvas.Canvas(str(src), pagesize=(400, 600))           # unrotated: portrait 400 x 600
+    c.drawString(50, 500, "(E) OFFICE")                          # near the top left of the unrotated page
+    c.save()
+    r = pypdf.PdfReader(str(src))
+    w = pypdf.PdfWriter()
+    for p in r.pages:
+        p.rotate(90)
+        w.add_page(p)
+    turned = tmp_path / "b.pdf"
+    with open(turned, "wb") as f:
+        w.write(f)
+    (labels, size) = existing_zone._labels(turned, 1)
+    assert size == (600.0, 400.0) and len(labels) == 1
+    x, y = labels[0]
+    # unrotated (about 80, 100 from the top) -> drawn: x = 600 - 100 = 500, y = 80
+    assert 470 < x < 520 and 50 < y < 130, labels
+    (flat, size0) = existing_zone._labels(src, 1)
+    assert size0 == (400.0, 600.0) and 60 < flat[0][0] < 130 and 90 < flat[0][1] < 110

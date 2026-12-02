@@ -15,6 +15,7 @@ touched. Agent routes, like every takeoff tool (main._require_agent).
 from __future__ import annotations
 
 import math
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -858,7 +859,7 @@ async def plumbing_rollup(project_id: str, body: PlumbingRollupBody, request: Re
 
 class ConcreteCardBody(BaseModel):
     condition: str
-    kind: str | None = Field(default=None, pattern="^(slab|placement|footing|pad)$")
+    kind: str | None = Field(default=None, pattern="^(slab|placement|footing|pad|wall)$")
     thickness_in: float | None = Field(default=None, gt=0, le=120)
     waste_pct: float | None = Field(default=None, ge=0, le=50)
     bar_size: str | None = Field(default=None, max_length=12)
@@ -871,8 +872,20 @@ class ConcreteCardBody(BaseModel):
     length_ft: float | None = Field(default=None, gt=0, le=100)
     width_ft: float | None = Field(default=None, gt=0, le=100)
     depth_ft: float | None = Field(default=None, gt=0, le=20)
+    # OpenTakeoff #662 (concrete_takeoff, Asish Kumar): cast walls, splice laps on a bar stock, welded wire, base course, metric
+    height_ft: float | None = Field(default=None, gt=0, le=60)
+    curtains: int | None = Field(default=None, ge=1, le=2)
+    lap_in: float | None = Field(default=None, ge=0, le=240)
+    stock_ft: float | None = Field(default=None, gt=0, le=60)
+    mesh_roll_width_ft: float | None = Field(default=None, gt=0, le=20)
+    mesh_lap_in: float | None = Field(default=None, ge=0, le=60)
+    base_depth_in: float | None = Field(default=None, gt=0, le=48)
+    metric: bool = False
     include_pencil: bool = True
     propose: bool = False
+
+
+_WALL_TAG = re.compile(r"^C-?WALL", re.I)
 
 
 @router.post("/api/projects/{project_id}/canvas/concrete-card")
@@ -886,11 +899,13 @@ async def concrete_card(project_id: str, body: ConcreteCardBody, request: Reques
     area = _shapes(ann, cond, body.include_pencil, ("floor_area", "deduct"))
     runs = _shapes(ann, cond, body.include_pencil, ("linear",))
     counted = _shapes(ann, cond, body.include_pencil, ("count",))
+    surface = _shapes(ann, cond, body.include_pencil, ("surface_area",))
     depth_ft = float(((cond.get("params") or {}).get("depth_ft")) or 0) or None
-    kind = body.kind or ("pad" if cond.get("measure_kind") in ("count", "each") or (counted and not area)
+    kind = body.kind or ("pad" if cond.get("measure_kind") in ("count", "each") or (counted and not area and not surface)
+                         else "wall" if surface or (_WALL_TAG.match(str(cond.get("finish_tag") or "")) and runs and not area)
                          else "footing" if runs and not area else "placement" if depth_ft and depth_ft > 1 else "slab")
     needs: list[dict] = []
-    bar = {k: getattr(body, k) for k in ("bar_size", "spacing_x_in", "spacing_y_in", "lap_pct", "bars")}
+    bar = {k: getattr(body, k) for k in ("bar_size", "spacing_x_in", "spacing_y_in", "lap_pct", "bars", "lap_in", "stock_ft")}
     sources: dict[str, Any] = {}
     inp: dict | None = None
     if kind in ("slab", "placement"):
@@ -906,6 +921,35 @@ async def concrete_card(project_id: str, body: ConcreteCardBody, request: Reques
                           "why": "from the section or slab / footing schedule (or the condition's depth); never guessed"})
         if area_sf > 0 and thickness:
             inp = {"kind": kind, "area_sf": area_sf, "perimeter_lf": perimeter, "form_perimeter_lf": form_perimeter, "thickness_in": thickness}
+    elif kind == "wall":
+        # a cast wall (OpenTakeoff #662 C-WALL): surface runs at the wall height, faces traced on an elevation, or plain runs x
+        # height_ft; deducts come off. Rebar edges per face: 2 x (length + height).
+        face_sf, rebar_perim = 0.0, 0.0
+        for s in surface:
+            c = s.get("computed") or {}
+            length = float(c.get("perimeter_lf") or 0) or _run_lf(s, scale)
+            a = float(c.get("area_sf") or 0) or length * float(s.get("height_ft") or 0)
+            face_sf += a
+            rebar_perim += 2 * (length + (a / length if length > 0 else 0))
+        faces = [s for s in area if s.get("measure_role") != "deduct"]
+        face_sf += sum(_plan_sf(s, scale) for s in faces) - sum(_plan_sf(s, scale) for s in area if s.get("measure_role") == "deduct")
+        rebar_perim += sum(_perimeter_lf(s, scale) for s in faces)
+        run_lf = _measure("run", runs, scale)
+        if runs and not body.height_ft:
+            needs.append({"what": "wall height", "why": f"{_label(cond)} is drawn as runs: height_ft from the wall section; never guessed"})
+        elif runs:
+            face_sf += run_lf * body.height_ft
+            rebar_perim += sum(2 * (_run_lf(s, scale) + body.height_ft) for s in runs)
+        face_sf, rebar_perim = max(0.0, _x(cond, face_sf)), _x(cond, rebar_perim)
+        thickness = body.thickness_in or (depth_ft * 12 if depth_ft else None)
+        sources["area_sf"] = _source(cond, surface + area + runs, face_sf, _mnote(cond))
+        if face_sf <= 0 and not (runs and not body.height_ft):
+            needs.append({"what": "wall", "why": f"{_label(cond)} has no wall measured: surface runs, elevation faces, or runs with height_ft"})
+        if not thickness:
+            needs.append({"what": "thickness", "why": "the wall thickness from the section or wall schedule (or the condition's depth); never guessed"})
+        if face_sf > 0 and thickness:
+            inp = {"kind": kind, "area_sf": face_sf, "perimeter_lf": rebar_perim, "rebar_perimeter_lf": rebar_perim,
+                   "thickness_in": thickness, "curtains": body.curtains}
     elif kind == "footing":
         run_lf = _x(cond, _measure("run", runs, scale))
         depth_in = body.depth_in or (depth_ft * 12 if depth_ft else None)
@@ -930,16 +974,424 @@ async def concrete_card(project_id: str, body: ConcreteCardBody, request: Reques
     if inp is None:
         out.update(status="needs_input", next="Give what needs_you names (from the documents or the person) and call again.")
         return _finish(out, None, body.propose, "row")
-    q = concrete.quantities({**inp, "waste_pct": body.waste_pct, **bar})
+    slab_extra = {k: getattr(body, k) for k in ("mesh_roll_width_ft", "mesh_lap_in", "base_depth_in")} if kind == "slab" else {}
+    if (body.mesh_roll_width_ft is None) != (body.mesh_lap_in is None) and kind == "slab":
+        needs.append({"what": "welded wire", "why": "needs both mesh_roll_width_ft and mesh_lap_in (the side lap): not figured"})
+    try:
+        q = concrete.quantities({**inp, "waste_pct": body.waste_pct, **bar, **slab_extra})
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    if body.lap_in is not None and body.lap_pct is not None:
+        needs.append({"what": "lap", "why": f"both lap_pct and lap_in given: the {body.lap_in:g} in splice is used"})
+    if q.get("lap_splice") and body.stock_ft is None:
+        needs.append({"what": "bar stock", "why": "none given: 20 ft bars carried (suite allowance) for the splice count"})
     if body.waste_pct is None:
         needs.append({"what": "pour waste", "why": "none given: 0% carried; the company's or the spec's waste"})
-    if q.get("rebar") and body.lap_pct is None:
+    if q.get("rebar") and body.lap_pct is None and body.lap_in is None:
         needs.append({"what": "lap", "why": "none given: 0% carried; laps per the spec"})
     needs += [{"what": "bar size", "why": t} for t in q["not_figured"]]
+    if body.metric:
+        out["metric"] = concrete.metric(q)
     out.update(quantities=q, next=("Report the CY ordered with its waste, the rebar LF (and weight), forms, vapor retarder and finish, "
                                    "and every needs_you item." + ("" if body.propose else " propose:true writes them as pending rows.")))
     writes = None
     if body.propose:
         writes = [await run_in_threadpool(_propose_rows, project_id, cond["id"], "concrete", "concrete_card", concrete.rows(q),
-                                          {k: v for k, v in {**inp, "waste_pct": body.waste_pct, **bar}.items() if v is not None})]
+                                          {k: v for k, v in {**inp, "waste_pct": body.waste_pct, **bar, **slab_extra}.items() if v is not None})]
+    return _finish(out, writes, body.propose, "row")
+
+
+# ── masonry (OpenTakeoff #663, masonry_takeoff, ported as the masonry card) ─────────────────
+
+class MasonryCardBody(BaseModel):
+    condition: str
+    unit: str | None = Field(default=None, max_length=40)
+    joint_in: float | None = Field(default=None, ge=0, le=1)
+    joint_mm: float | None = Field(default=None, ge=0, le=25)
+    metric: bool = False
+    waste_pct: float | None = Field(default=None, ge=0, le=50)
+    mortar_cf_per_100_units: float | None = Field(default=None, gt=0, le=100)
+    height_ft: float | None = Field(default=None, gt=0, le=100)
+    height_m: float | None = Field(default=None, gt=0, le=30)
+    joint_reinf_spacing_in: float | None = Field(default=None, gt=0, le=96)
+    joint_reinf_spacing_mm: float | None = Field(default=None, gt=0, le=2400)
+    vertical_bar_spacing_in: float | None = Field(default=None, gt=0, le=240)
+    vertical_bar_spacing_mm: float | None = Field(default=None, gt=0, le=6000)
+    grout_spacing_in: float | None = Field(default=None, gt=0, le=240)
+    grout_spacing_mm: float | None = Field(default=None, gt=0, le=6000)
+    grout_cell_area_in2: float | None = Field(default=None, gt=0, le=200)
+    grout_cell_area_mm2: float | None = Field(default=None, gt=0, le=130000)
+    lintel_bearing_in: float | None = Field(default=None, ge=0, le=48)
+    lintel_bearing_mm: float | None = Field(default=None, ge=0, le=1200)
+    view_rotation_deg: float = Field(default=0, ge=-180, le=180)
+    openings_condition: str | None = Field(default="M-OPEN", max_length=200)
+    lintels: list[str] = Field(default_factory=list, max_length=20)
+    bond_beams: str | None = Field(default="M-BB", max_length=200)
+    control_joints: str | None = Field(default="M-CJ", max_length=200)
+    include_pencil: bool = True
+    propose: bool = False
+
+
+def _in_or_mm(body: MasonryCardBody, name: str, factor: float = 25.4) -> float | None:
+    """A length the call states in inches (name_in) or, with metric, in mm (name_mm); inches."""
+    v = getattr(body, f"{name}_in", None)
+    mm = getattr(body, f"{name}_mm", None)
+    return v if v is not None else (mm / factor if mm is not None else None)
+
+
+@router.post("/api/projects/{project_id}/canvas/masonry-card")
+async def masonry_card(project_id: str, body: MasonryCardBody, request: Request) -> dict:
+    """The masonry card's quantities for one wall condition (suites/masonry), as the canvas card figures them."""
+    from suites import masonry
+    _guard(project_id, request)
+    ann = await run_in_threadpool(_annotations, project_id)
+    cond = _pick(ann, body.condition, "condition")
+    scale = _Scale(project_id, ann)
+    n = _multiplier(cond)
+    needs: list[dict] = []
+    face = masonry.parse_unit(body.unit, body.metric) if body.unit else None
+    if not body.unit:
+        needs.append({"what": "unit", "why": ("the unit face from the plans or the wall type, as printed: \"16x8\" (nominal, joint included), "
+                                              "\"400x200\" with metric:true; never guessed")})
+    elif face is None:
+        needs.append({"what": "unit", "why": f"cannot read unit {body.unit!r}: give it as the plans print it, \"16x8\" or \"400x200mm\""})
+    joint = body.joint_in if body.joint_in is not None else (body.joint_mm / 25.4 if body.joint_mm is not None else None)
+    if face and joint:
+        face = {**face, "length_in": face["length_in"] + joint, "height_in": face["height_in"] + joint}
+    if face and face["mm"] and face["length_in"] < 2:
+        needs.append({"what": "unit", "why": f"{body.unit!r} reads as a {face['length_in'] * 25.4:g} mm long unit: if it is in inches, say \"16x8in\" or drop metric"})
+        face = None
+    if face and not face["mm"] and face["length_in"] > 48:
+        needs.append({"what": "unit", "why": f"{body.unit!r} reads as a {face['length_in']:g} in long unit: if it is in mm, say \"400x200mm\" or metric:true"})
+        face = None
+    height = body.height_ft if body.height_ft is not None else (body.height_m / masonry.M_PER_FT if body.height_m is not None else None)
+    spacing = _in_or_mm(body, "joint_reinf_spacing")
+    bar = _in_or_mm(body, "vertical_bar_spacing")
+    gs = _in_or_mm(body, "grout_spacing")
+    ga = body.grout_cell_area_in2 if body.grout_cell_area_in2 is not None else (
+        body.grout_cell_area_mm2 / 645.16 if body.grout_cell_area_mm2 is not None else None)
+    if (gs is None) != (ga is None):
+        needs.append({"what": "grout", "why": "grout needs both the grouted cell spacing and each cell's area (unit data)"})
+    bearing = _in_or_mm(body, "lintel_bearing")
+    follows = spacing is not None or bar is not None or (gs is not None and ga is not None)
+
+    walls = _shapes(ann, cond, body.include_pencil, ("surface_area", "floor_area", "deduct"))
+    gross, finish_open_sf, runs, widths, faces, opens, unscaled = 0.0, 0.0, [], [], [], [], []
+    for s in walls:
+        c = s.get("computed") or {}
+        role = s.get("measure_role")
+        if role == "surface_area":
+            length = float(c.get("perimeter_lf") or 0) or _run_lf(s, scale)
+            h = float(s.get("height_ft") or 0)
+            g = c.get("wall_sf")
+            if g is None:
+                g = float(c["area_sf"]) + float(c.get("openings_sf") or 0) if c.get("area_sf") is not None else length * h
+            g = float(g or 0)
+            h = h or (g / length if length > 0 else 0)
+            gross += g
+            finish_open_sf += float(c.get("openings_sf") or 0)
+            widths += [float(o["w_ft"]) for o in c.get("openings") or [] if isinstance(o, dict) and o.get("w_ft")]
+            runs.append({"length_lf": length, "height_ft": h})
+        elif role == "floor_area":
+            a = _plan_sf(s, scale)
+            gross += a
+            ring = _ring_ft(s, scale)
+            if ring and len(ring) >= 3:
+                faces.append((s.get("sheet_id"), ring))
+            if follows and height:
+                runs.append({"length_lf": a / height, "height_ft": height})
+        else:
+            opens.append(s)
+    open_cond = _find(ann, body.openings_condition) if body.openings_condition and body.openings_condition.lower() != "none" else None
+    if open_cond is not None and open_cond.get("id") != cond.get("id"):
+        opens += _shapes(ann, open_cond, body.include_pencil, ("floor_area", "deduct"))
+    opening_sf = finish_open_sf + sum(_plan_sf(s, scale) for s in opens)
+    full = 0
+    for s in opens:
+        ring = _ring_ft(s, scale)
+        if not ring or len(ring) < 3:
+            unscaled.append(s.get("id"))
+            continue
+        on_sheet = [f for sh, f in faces if sh == s.get("sheet_id")]
+        if masonry.opening_reaches_wall_top(ring, on_sheet, body.view_rotation_deg) is True:
+            full += 1
+        else:
+            widths.append(masonry.opening_width(ring, body.view_rotation_deg))
+    if follows and any(s.get("measure_role") == "floor_area" for s in walls) and not height:
+        needs.append({"what": "height", "why": (f"{_label(cond)} holds a face traced as an area: give height_ft (the wall height from the section) "
+                                                "for the reinforcing, bars and grout that follow it")})
+    if gross <= 0:
+        needs.append({"what": "wall", "why": f"{_label(cond)} has no wall measured: trace surface runs at the wall height, or the faces on an elevation"})
+    sources = {"gross_sf": _source(cond, [s for s in walls if s.get("measure_role") != "deduct"], gross * n, _mnote(cond)),
+               "openings_sf": {"condition": _label(open_cond) or None, "shapes": len(opens), "value": tm.r2(opening_sf * n),
+                               "note": "deducts on the wall condition, the openings condition's areas, and openings a run already carries"}}
+    out: dict[str, Any] = {"tool": "masonry_card", "condition": _label(cond), "sources": sources, "needs_you": needs}
+    if face is None or gross <= 0 or any(x["what"] in ("height", "grout") for x in needs):
+        out.update(status="needs_input", next="Give what needs_you names (from the documents or the person) and call again.")
+        return _finish(out, None, body.propose, "row")
+    try:
+        q = masonry.quantities({"gross_sf": gross * n, "openings_sf": opening_sf * n, "unit_length_in": face["length_in"],
+                                "unit_height_in": face["height_in"], "waste_pct": body.waste_pct,
+                                "mortar_cf_per_100_units": body.mortar_cf_per_100_units,
+                                "runs": [{"length_lf": r["length_lf"] * n, "height_ft": r["height_ft"]} for r in runs],
+                                "joint_reinf_spacing_in": spacing, "vertical_bar_spacing_in": bar,
+                                "grout_spacing_in": gs, "grout_cell_area_in2": ga,
+                                "opening_widths_ft": widths * n, "full_height_openings": full * n, "lintel_bearing_in": bearing})
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    if not q["net_sf"] > 0:
+        needs.append({"what": "openings", "why": f"{_label(cond)} has no wall face left after its openings: check the openings sit on this wall"})
+        out.update(status="needs_input", quantities=q)
+        return _finish(out, None, body.propose, "row")
+    if body.waste_pct is None:
+        needs.append({"what": "unit waste", "why": "none given: the 5% suite allowance is carried; the company's or the spec's waste"})
+    if unscaled:
+        needs.append({"what": "sheet scale", "why": f"{len(unscaled)} opening(s) have no usable scale: their SF is deducted, their lintels are not figured",
+                      "shape_ids": unscaled[:50]})
+    lf = lambda ref: _x(_find(ann, ref), _measure("linear", _shapes(ann, _find(ann, ref), body.include_pencil, ("linear",)), scale)) if ref and _find(ann, ref) else 0.0   # noqa: E731
+    out["bond_beam_lf"], out["control_joint_lf"] = tm.r2(lf(body.bond_beams)), tm.r2(lf(body.control_joints))
+    if body.lintels:
+        counted = 0
+        for ref in body.lintels:
+            lc = _pick(ann, ref, "lintels")
+            counted += int(_x(lc, _measure("count", _shapes(ann, lc, body.include_pencil, ("count",)), scale)))
+        take = len(widths) * n
+        out.update(lintels_counted=counted, openings_taking_lintels=take)
+        if counted != take:
+            needs.append({"what": "lintels", "why": (f"{counted} lintels counted against {take} openings that take one: settle the difference "
+                                                     "(a lintel over a pair of openings, an opening not traced) before the counts go out")})
+    out["quantities"] = q
+    if body.metric:
+        out["metric"] = masonry.metric(q)
+    out["next"] = ("Report net SF, units per SF, the unit count before and with waste (and its source), mortar, reinforcing, grout, "
+                   "lintels, and every needs_you item." + ("" if body.propose else " propose:true writes them as pending rows."))
+    writes = None
+    if body.propose:
+        # the card's own input names: the canvas card reads them back, so it figures the rows this call wrote
+        inputs = {k: v for k, v in {"unit": body.unit, "joint": f"{joint:g} in" if joint else None, "waste_pct": body.waste_pct,
+                                    "mortar_cf_per_100": body.mortar_cf_per_100_units, "joint_reinf_in": spacing,
+                                    "bar_spacing_in": bar, "grout_spacing_in": gs, "grout_cell_in2": ga,
+                                    "lintel_bearing_in": bearing, "height_ft": height}.items() if v is not None}
+        writes = [await run_in_threadpool(_propose_rows, project_id, cond["id"], "masonry", "masonry_card",
+                                          masonry.rows(q, body.unit.strip()), inputs, save_inputs=inputs)]
+    return _finish(out, writes, body.propose, "row")
+
+
+# ── sitework / earthwork (open-source PR #671) ─────────────────────────────
+
+class _Station(BaseModel):
+    station: str | float = Field(max_length=40)
+    cut_sf: float = Field(ge=0, le=1e6)
+    fill_sf: float = Field(ge=0, le=1e6)
+    printed_cut_cy: float | None = Field(default=None, ge=0, le=1e7)
+    printed_fill_cy: float | None = Field(default=None, ge=0, le=1e7)
+
+
+class EarthworkBody(BaseModel):
+    condition: str
+    mode: str | None = Field(default=None, pattern="^(sections|trench|slab_paving|footing)$")
+    stations: list[_Station] | None = Field(default=None, max_length=2000)
+    h_scale: str | None = Field(default=None, max_length=40)
+    v_scale: str | None = Field(default=None, max_length=40)
+    eg_condition: str | None = Field(default=None, max_length=80)
+    fg_condition: str | None = Field(default=None, max_length=80)
+    swell_pct: float | None = Field(default=None, ge=0, le=100)
+    shrink_pct: float | None = Field(default=None, ge=0, le=100)
+    max_gap_ft: float | None = Field(default=None, gt=0, le=10000)
+    width_ft: float | None = Field(default=None, gt=0, le=50)
+    depth_ft: float | None = Field(default=None, gt=0, le=50)
+    bedding_in: float | None = Field(default=None, ge=0, le=60)
+    pipe_od_in: float | None = Field(default=None, ge=0, le=240)
+    thickness_in: float | None = Field(default=None, gt=0, le=120)
+    base_thickness_in: float | None = Field(default=None, ge=0, le=60)
+    tons_per_cy: float | None = Field(default=None, gt=0, le=5)
+    working_space_ft: float | None = Field(default=None, ge=0, le=20)
+    excavation_depth_ft: float | None = Field(default=None, gt=0, le=50)
+    include_pencil: bool = True
+    propose: bool = False
+
+
+def _num_in(v) -> float | None:
+    if v in (None, ""):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _section_line_ft(project_id: str, ann: dict, shape: dict, typed: tuple[float, float] | None) -> dict:
+    """A section line in feet, [(x_ft, elevation_ft)] with elevation UP (lib/calibration.js lineFeet): the typed section
+    scales (feet per paper inch over 144 baseline px per inch), else the sheet's horizontal & vertical axis scales, else
+    its one scale. {"error"} when there is none."""
+    import sheet_image
+    from agent_runtime import calibration as cal
+    pts = shape.get("verts_norm") or []
+    if len(pts) < 2:
+        return {"error": "The line has fewer than two points."}
+    sheet = shape.get("sheet_id")
+    try:
+        w, h, _rot = sheet_image.sheet_page_pt(store.PROJECTS_DIR / project_id / "source", sheet)
+    except (FileNotFoundError, IndexError, ValueError):
+        return {"error": "the sheet's page could not be read"}
+    row = next((s for s in ann.get("sheets") or [] if s.get("sheet_id") == sheet), None) or {}
+    if typed:
+        ux, uy, how = typed[0] / 144, typed[1] / 144, "typed"
+    else:
+        ctx = cal.context(row)
+        if ctx.get("support") == "orthogonal_axes":
+            ux, uy, how = float(ctx["axes"]["units_per_px_x"]), float(ctx["axes"]["units_per_px_y"]), "axes"
+        else:
+            ux = uy = cal.shape_upp(row, shape)
+            how = "uniform"
+    if not (ux > 0 and uy > 0):
+        return {"error": "the sheet has no scale"}
+    return {"points": [(float(x) * w * 2 * ux, -float(y) * h * 2 * uy) for x, y in pts], "how": how}
+
+
+@router.post("/api/projects/{project_id}/canvas/earthwork-takeoff")
+async def earthwork_takeoff(project_id: str, body: EarthworkBody, request: Request) -> dict:
+    """The Sitework card's quantities for one condition (suites/sitework), as the canvas card figures them: an input the
+    call leaves out is the one the card keeps on the condition (trade_inputs), so the two agree."""
+    from suites import sitework
+    _guard(project_id, request)
+    ann = await run_in_threadpool(_annotations, project_id)
+    cond = _pick(ann, body.condition, "condition")
+    ti = cond.get("trade_inputs") or {}
+    scale = _Scale(project_id, ann)
+    tag = str(cond.get("finish_tag") or "").upper()
+    mode = body.mode or ti.get("kind") or (("footing" if ("FTG" in tag or "FOOT" in tag) else "trench") if cond.get("measure_kind") == "linear"
+                                           else "slab_paving" if tag.startswith("PV-") else "sections")
+    if mode not in sitework.KINDS:
+        mode = "sections"
+    pick = lambda given, key: given if given is not None else _num_in(ti.get(key))     # noqa: E731
+    needs: list[dict] = []
+    sources: dict[str, Any] = {}
+    out: dict[str, Any] = {"tool": "earthwork_takeoff", "condition": _label(cond), "mode": mode, "sources": sources, "needs_you": needs}
+    q = None
+    used: dict[str, Any] = {}
+    if mode == "sections":
+        card_rows = [r for r in ti.get("stations") or [] if isinstance(r, dict)
+                     and any(str(r.get(k) if r.get(k) is not None else "").strip() for k in ("station", "cut_sf", "fill_sf", "printed_cut_cy", "printed_fill_cy"))]
+        typed_rows = ([s.model_dump(exclude_none=True) for s in body.stations] if body.stations is not None else
+                      [{"station": str(r.get("station") or "").strip(), **{k: _num_in(r.get(k)) for k in ("cut_sf", "fill_sf", "printed_cut_cy", "printed_fill_cy")}}
+                       for r in card_rows])
+        bad = []
+        for i, r in enumerate(typed_rows):
+            raw = card_rows[i] if body.stations is None else {}
+            unread = [k for k in ("cut_sf", "fill_sf", "printed_cut_cy", "printed_fill_cy")
+                      if str(raw.get(k) if raw.get(k) is not None else "").strip() and r.get(k) is None]
+            negative = [k for k in ("cut_sf", "fill_sf", "printed_cut_cy", "printed_fill_cy") if (r.get(k) or 0) < 0]
+            if unread or negative or r.get("cut_sf") is None or r.get("fill_sf") is None:
+                bad.append(r)
+                needs.append({"what": "end areas", "why": f"station {r.get('station') or '?'}: "
+                              + (f"{raw[unread[0]]!r} is not a number" if unread else "an area or CY below 0" if negative
+                                 else "both cut and fill end areas (0 where none)")})
+        typed_rows = [dict(r, source="typed") for r in typed_rows if r not in bad]
+        # traced: EW-EG / EW-FG lines labelled with their station
+        hx = (body.h_scale if body.h_scale is not None else str(ti.get("h_scale") or "")).strip()
+        vx = (body.v_scale if body.v_scale is not None else str(ti.get("v_scale") or "")).strip()
+        fx, fy = (sitework.parse_scale_ft_per_in(hx) if hx else None), (sitework.parse_scale_ft_per_in(vx) if vx else None)
+        egc = _find(ann, body.eg_condition or ti.get("eg_condition") or sitework.EG_TAG)
+        fgc = _find(ann, body.fg_condition or ti.get("fg_condition") or sitework.FG_TAG)
+        eg, fg = _shapes(ann, egc, body.include_pencil, ("linear",)), _shapes(ann, fgc, body.include_pencil, ("linear",))
+        traced, lines, blocked = [], [], False
+        if eg or fg:
+            if (hx and fx is None) or (vx and fy is None) or bool(hx) != bool(vx):
+                needs.append({"what": "section scales", "why": f"horizontal {hx or '(none)'!r} and vertical {vx or '(none)'!r}: give both as printed (1\"=10', 1:120) or neither"})
+                blocked = True
+            else:
+                typed = (fx, fy) if fx else None
+                groups: dict[float, dict] = {}
+                for role, shapes in (("eg", eg), ("fg", fg)):
+                    for s in shapes:
+                        lab = str(s.get("label") or "").strip()
+                        ft = sitework.parse_station(lab)
+                        if ft is None:
+                            needs.append({"what": "station label", "why": f"a {role.upper()} line ({s.get('id')}) is labelled {lab!r}: give it its station (14+50)"})
+                            blocked = True
+                            continue
+                        g = groups.setdefault(round(ft, 2), {"station": lab, "eg": [], "fg": []})
+                        g[role].append(s)
+                for key in sorted(groups):
+                    g = groups[key]
+                    if len(g["eg"]) != 1 or len(g["fg"]) != 1:
+                        needs.append({"what": "section lines", "why": f"station {g['station']}: {len(g['eg'])} existing-ground and {len(g['fg'])} proposed-grade lines (one of each)"})
+                        blocked = True
+                        continue
+                    a = await run_in_threadpool(_section_line_ft, project_id, ann, g["eg"][0], typed)
+                    b = await run_in_threadpool(_section_line_ft, project_id, ann, g["fg"][0], typed)
+                    err = a.get("error") or b.get("error") or (None if a["how"] == b["how"] else "its two lines are on sheets with different scales")
+                    area = None if err else sitework.section_areas(a["points"], b["points"])
+                    if err or area.get("error"):
+                        needs.append({"what": "section lines", "why": f"station {g['station']}: {err or area['error']}"})
+                        blocked = True
+                        continue
+                    lines.append({"station": g["station"], "scale": a["how"], **area})
+                    traced.append({"station": g["station"], "cut_sf": area["cut_sf"], "fill_sf": area["fill_sf"], "source": "traced"})
+        sources.update(typed_stations=len(typed_rows), traced_stations=lines)
+        allst = typed_rows + traced
+        if not blocked and not bad and len(allst) < 2:
+            needs.append({"what": "stations", "why": "two stations or more: typed end areas, or EW-EG / EW-FG lines labelled with the station"})
+        if not blocked and not bad and len(allst) >= 2:
+            res = sitework.average_end_area(allst, pick(body.max_gap_ft, "max_gap_ft"), pick(body.swell_pct, "swell_pct"), pick(body.shrink_pct, "shrink_pct"))
+            if res.get("errors"):
+                needs += [{"what": "stations", "why": e} for e in res["errors"]]
+            else:
+                q = res
+                needs += [{"what": "station gap", "why": f"no volume between {s['from_station']} and {s['to_station']}: {s['reason']} (a missing station?)"}
+                          for s in res["skipped_segments"]]
+                if pick(body.shrink_pct, "shrink_pct") is None and res["totals"]["fill_ccy"] > 0:
+                    needs.append({"what": "shrink", "why": "none given: 0% carried; the geotechnical report's shrink"})
+                used = {"stations": len(allst), "max_gap_ft": pick(body.max_gap_ft, "max_gap_ft"), "swell_pct": pick(body.swell_pct, "swell_pct"),
+                        "shrink_pct": pick(body.shrink_pct, "shrink_pct"), "h_scale": hx or None, "v_scale": vx or None}
+    elif mode in ("trench", "footing"):
+        runs = _shapes(ann, cond, body.include_pencil, ("linear",))
+        run = _x(cond, _measure("run", runs, scale))
+        sources["run_lf"] = _source(cond, runs, run, _mnote(cond))
+        wk, dk = ("tr_width_ft", "tr_depth_ft") if mode == "trench" else ("ftg_width_ft", "ftg_depth_ft")
+        w, d = pick(body.width_ft, wk), pick(body.depth_ft, dk)
+        if run <= 0:
+            needs.append({"what": "run", "why": f"{_label(cond)} has no measured run: draw it as a line"})
+        if not (w and d):
+            needs.append({"what": "width and depth", "why": "from the trench detail" if mode == "trench" else "from the footing schedule or section"})
+        if run > 0 and w and d:
+            if mode == "trench":
+                used = {"tr_width_ft": w, "tr_depth_ft": d, "bedding_in": pick(body.bedding_in, "bedding_in") or 0,
+                        "pipe_od_in": pick(body.pipe_od_in, "pipe_od_in") or 0, "swell_pct": pick(body.swell_pct, "swell_pct") or 0}
+                q = sitework.trench_quantities(run, w, d, used["bedding_in"], used["pipe_od_in"], used["swell_pct"])
+            else:
+                used = {"ftg_width_ft": w, "ftg_depth_ft": d, "working_space_ft": pick(body.working_space_ft, "working_space_ft") or 0,
+                        "excavation_depth_ft": pick(body.excavation_depth_ft, "excavation_depth_ft")}
+                q = sitework.footing_quantities(run, w, d, used["working_space_ft"], used["excavation_depth_ft"])
+            if q.get("error"):
+                needs.append({"what": "dimensions", "why": q["error"]})
+                q = None
+    else:
+        area = _shapes(ann, cond, body.include_pencil, ("floor_area", "deduct"))
+        area_sf = max(0.0, _x(cond, _measure("area", area, scale)))
+        perim = _x(cond, sum(_perimeter_lf(s, scale) for s in area if s.get("measure_role") != "deduct"))
+        sources["area_sf"] = _source(cond, area, area_sf, _mnote(cond))
+        if area_sf <= 0:
+            needs.append({"what": "area", "why": f"{_label(cond)} has no measured area"})
+        else:
+            used = {"thickness_in": pick(body.thickness_in, "thickness_in"), "base_thickness_in": pick(body.base_thickness_in, "base_thickness_in"),
+                    "tons_per_cy": pick(body.tons_per_cy, "tons_per_cy")}
+            q = sitework.slab_paving_quantities(area_sf, perim, used["thickness_in"], used["base_thickness_in"], used["tons_per_cy"])
+            if not used["thickness_in"]:
+                needs.append({"what": "thickness", "why": "from the paving section: volume and edge forms not figured"})
+            if used["base_thickness_in"] and not used["tons_per_cy"]:
+                needs.append({"what": "tons per CY", "why": "the aggregate's (supplier or spec): subbase tons not figured"})
+    if q is None:
+        out.update(status="needs_input", next="Give what needs_you names (from the documents or the person) and call again.")
+        return _finish(out, None, body.propose, "row")
+    out.update(quantities=q, next=("Report cut and fill SEPARATELY (never one netted figure), the export or import, and every needs_you item."
+                                   if mode == "sections" else "Report the quantities and every needs_you item.")
+               + ("" if body.propose else " propose:true writes them as pending rows."))
+    writes = None
+    if body.propose:
+        save = {"kind": mode, **{k: v for k, v in used.items() if k not in ("stations",)}}
+        writes = [await run_in_threadpool(_propose_rows, project_id, cond["id"], "sitework", "earthwork_takeoff", sitework.rows(mode, q),
+                                          {k: v for k, v in {"mode": mode, **used}.items() if v is not None}, save)]
     return _finish(out, writes, body.propose, "row")

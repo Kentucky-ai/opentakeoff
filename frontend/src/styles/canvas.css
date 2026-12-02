@@ -1094,3 +1094,9 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 .cv-root .cv-float-view[data-dragged], .cv-root .cv-dock[data-dragged] { top: var(--drag-top) !important; transform: none !important; }
 .cv-root .cv-float-view { touch-action: none; }
 .cv-root .cv-float-view[data-dragging], .cv-root .cv-dock[data-dragging] { cursor: grabbing; z-index: 60; user-select: none; }
+
+/* A located count's pulse (OpenTakeoff #660): the ring grows out from the selected count's halo and fades, three times.
+   Reduced motion never mounts it (focusSuggestion); app.css's reduced-motion rule would end it at once anyway. */
+.cv-count-locate { transform-box: fill-box; transform-origin: center; pointer-events: none;
+  animation: cvCountLocate .9s ease-out 3 forwards; }
+@keyframes cvCountLocate { from { transform: scale(1); opacity: 1; } to { transform: scale(3.2); opacity: 0; } }

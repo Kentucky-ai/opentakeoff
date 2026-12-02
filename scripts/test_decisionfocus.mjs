@@ -95,5 +95,18 @@ console.log("5. cropAround / boxInCrop — the evidence thumbnail");
   ok(url.includes("/api/projects/p1/canvas/sheet-image?") && url.includes("sheet=Urology-Center-Bloomington-Div9-diet.pdf%233") && url.includes("px=640"), "crop URL hits the sheet-image endpoint", url);
 }
 
+// triage 2026-12-02: a find the Models panel showed on the plan is not a Decision ("DECISION · S6B" over a wall)
+{
+  const fs = await import("node:fs");
+  const bar = fs.readFileSync(new URL("../frontend/src/components/DecisionFocus.jsx", import.meta.url), "utf8");
+  const canvas = fs.readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "utf8");
+  const assert = (await import("node:assert/strict")).default;
+  assert(/focus\.kind === "Find" \|\| focus\.kind === "Door" \? tx\("On the plan"\)/.test(bar), "a model find is labelled On the plan, not Decision");
+  assert(/focus\.kind !== "Find" && focus\.kind !== "Door" && !review && <Link/.test(bar), "no Decisions ↩ on a model find");
+  assert(/if \(selectedIds\.length && \(decisionFocus\?\.kind === "Find" \|\| decisionFocus\?\.kind === "Door"\)\) setDecisionFocus\(null\);/.test(canvas),
+    "picking a takeoff on the plan lets go of a find's frame (added walls take the click)");
+  console.log("model find focus: ok");
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall green");
 process.exit(failed ? 1 : 0);

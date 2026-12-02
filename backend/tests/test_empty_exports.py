@@ -49,3 +49,23 @@ def test_an_agent_is_told_nothing_to_export_not_ready(client, monkeypatch):
     assert out["nothing_to_export"] is True
     out = agent_tools.run_tool("full", "export_takeoff", {"format": "xlsx", "prices": "bid"}, "http://testserver", "t")["json"]
     assert out["ok"] is True and "ready" in out["note"] and "nothing_to_export" not in out
+
+
+def test_quantities_with_no_price_are_unpriced_not_nothing(client, monkeypatch):
+    """Triage 2026-12-02: a takeoff with quantities and no prices was "nothing to export"; it is an unpriced file, and the
+    quantities-only export is named."""
+    import httpx
+    import takeoff_export
+    assert takeoff_export.empty_reason({"prices": "bid", "lines": [{"qty": 10, "extended": None}]}).startswith(
+        "no estimate line has a price yet")
+    assert takeoff_export.empty_reason({"prices": "none", "lines": [{"qty": 10}]}) == ""     # quantities only: never empty
+
+    def loopback(name, method, path, base_url, token, **kw):
+        return httpx.Response(200, content=b"Condition,Quantity\nWALL S6B,330\n", headers={
+            "content-disposition": 'attachment; filename="Fictional Estimate.csv"',
+            "x-otp-empty": "no estimate line has a price yet: the totals are $0"})
+    monkeypatch.setattr(agent_tools, "_loopback", loopback)
+    out = agent_tools.run_tool("full", "export_takeoff", {"format": "csv", "prices": "bid"}, "http://testserver", "t")["json"]
+    assert out["ok"] is False and out.get("unpriced") is True and "nothing_to_export" not in out, out
+    assert 'prices "none"' in out["note"]
+    assert "quantities only" in out["note"] and "Nothing to export" not in out["note"]

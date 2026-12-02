@@ -573,8 +573,10 @@ export default function SheetGallery({
                       ? <span data-thumb-failed style={{ color: "var(--ink-muted)", fontFamily: "var(--f-body)", fontSize: "var(--fs-s)" }}>{tx("No preview ·")}{" "}<button type="button" data-thumb-retry onClick={(e) => { e.stopPropagation(); retryThumb(key); }} style={{ background: "none", border: "none", padding: 0, color: "var(--cobalt)", textDecoration: "underline", cursor: "pointer", font: "inherit" }}>{tx("Try again")}</button>{" "}{tx("· click opens the sheet")}</span>
                       : <div className="skeleton" data-thumb-pending style={{ width: "86%", height: "78%", background: "var(--paper-shadow)" }} />}
                 </div>
-                <div data-preview-caption style={{ padding: "8px 10px", display: "flex", alignItems: "baseline", gap: 8 }}>
-                  <span style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "baseline", gap: 8, overflow: "hidden" }} title={(titleOf(key) ? `${labelOf(key)} · ${titleOf(key)}` : key) + (indexed[key]?.identity?.note ? ` (${indexed[key].identity.note})` : "")}>
+                {/* the number and title keep at least ~12 characters; the chips (scale, open, suggestions) wrap below them
+                    instead of squeezing the title to one letter (triage 2026-12-02: "G001 PR…", "A100 O…") */}
+                <div data-preview-caption style={{ padding: "8px 10px", display: "flex", alignItems: "baseline", flexWrap: "wrap", columnGap: 8, rowGap: 4 }}>
+                  <span data-caption-title style={{ flex: "1 1 auto", minWidth: "min(100%, 14em)", display: "flex", alignItems: "baseline", gap: 8, overflow: "hidden" }} title={(titleOf(key) ? `${labelOf(key)} · ${titleOf(key)}` : key) + (indexed[key]?.identity?.note ? ` (${indexed[key].identity.note})` : "")}>
                     <strong style={{ fontFamily: "var(--f-mono)", fontSize: 12.5, color: "var(--ink)", whiteSpace: "nowrap", flexShrink: 0 }}>{labelOf(key)}</strong>
                     {titleOf(key) && <span data-sheet-title style={{ fontFamily: "var(--f-body)", fontSize: 11.5, color: "var(--ink-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titleOf(key)}</span>}
                   </span>
@@ -593,7 +595,7 @@ export default function SheetGallery({
                   {scales[key] && scaleOrigins[key]?.confirmed === false
                     ? <span className="sg-scale" data-state="unconfirmed" title={tx("An agent set this scale; check a dimension and confirm it on the sheet before the numbers go out")}>{tx("Scale · confirm")}</span>
                     : scales[key] ? <span className="sg-scale" data-state="set" title={tx("Scale set")}>{tx("Scale ✓")}</span>
-                    : <span className="sg-scale" data-state="unset" title={detectedScales[key] ? tx("Not scaled yet — the plan notes {{label}}", { label: detectedScales[key].label }) : tx("Not scaled yet — no printed scale found")}>
+                    : <span className="sg-scale" data-state="unset" title={detectedScales[key] ? tx("Not scaled yet — the plan notes {{label}}. To set many at once, tick the sheets (or Select all) and use Use detected scales…", { label: detectedScales[key].label }) : tx("Not scaled yet — no printed scale found")}>
                         {tx("Unscaled")}{detectedScales[key] ? " " + tx("· plan {{label}}", { label: detectedScales[key].label }) : ""}</span>}
                 </div>
               </div>

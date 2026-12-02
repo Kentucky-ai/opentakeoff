@@ -3,7 +3,7 @@
 // Every expected number below is hand-figured from a fictional 60' x 40' slab, a 200 LF footing and four pads.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { concreteQuantities, matRebarLf, parseBarSize } from "../frontend/src/suites/trades/concreteMath.js";
+import { concreteMetric, concreteQuantities, lapPctFromSplice, matRebarLf, parseBarSize } from "../frontend/src/suites/trades/concreteMath.js";
 import { conditionSuite, figureCondition, planRowWrites, invalidInputs, concreteRows } from "../frontend/src/suites/trades/tradeSuites.js";
 
 test("bar sizes read from #4, 4, No. 5; nothing else", () => {
@@ -102,4 +102,64 @@ test("a footing strip drawn as an area (ring with a hole): ready-mix is proposed
   const pad = concreteQuantities({ kind: "placement", area_sf: 24, perimeter_lf: 20, form_perimeter_lf: 20, thickness_in: 24, waste_pct: 0 });
   assert.equal(pad.forms_sfca, 40); assert.equal(pad.net_cy, 1.778);   // 20 LF x 2 ft: all four sides
   assert.equal(concreteQuantities({ kind: "slab", area_sf: 100, perimeter_lf: 40, thickness_in: 6 }).forms_rule, "one face (the slab edge)");
+});
+
+// ── what OpenTakeoff #662 (concrete_takeoff, Asish Kumar) adds: cast walls, splice laps, welded wire, base course, metric ──
+test("a cast-in-place wall: face x thickness, both faces formed, bars each way on its curtains (the #662 example)", () => {
+  const w = concreteQuantities({ kind: "wall", area_sf: 160, perimeter_lf: 56, rebar_perimeter_lf: 56, thickness_in: 8, waste_pct: 0,
+    bar_size: "#5", spacing_x_in: 18, spacing_y_in: 18, lap_pct: 0 });
+  assert.equal(w.net_cy, 3.951);                 // 20 x 8 ft x 8/12 = 106.67 CF / 27 (#662: 3.95)
+  assert.equal(w.forms_sfca, 320);               // both faces (#662: 320)
+  assert.equal(w.rebar.lf, 241.33);              // 160 / 1.5 x 2 = 213.33 (#662's count) + one edge bar per side 2 x (20 + 8) / 2
+  assert.equal(w.rebar.lb, 251.71);              // 241.33 x 1.043
+  const two = concreteQuantities({ kind: "wall", area_sf: 160, perimeter_lf: 56, rebar_perimeter_lf: 56, thickness_in: 8, spacing_x_in: 18, spacing_y_in: 18, curtains: 2 });
+  assert.equal(two.rebar.lf, 482.66);             // two curtains: 2 x 241.33
+  assert.deepEqual(concreteRows(w).map((r) => r.row), ["concrete", "rebar", "forms"]);
+  assert.match(concreteRows(w)[2].how, /^2 × 160 SF face: both faces/);
+});
+
+test("splice laps on a bar length, welded wire, base course, edge form contact, metric (the #662 slab)", () => {
+  assert.equal(Math.round(lapPctFromSplice(24, 20) * 100) / 100, 11.11);     // 20 / (20 - 2) - 1
+  assert.throws(() => lapPctFromSplice(240, 20), /not shorter/);
+  const q = concreteQuantities({ kind: "slab", area_sf: 1000, perimeter_lf: 130, thickness_in: 5, waste_pct: 5, bar_size: "#4",
+    spacing_x_in: 12, spacing_y_in: 12, lap_in: 24, mesh_roll_width_ft: 5, mesh_lap_in: 6, base_depth_in: 4 });
+  assert.equal(q.net_cy, 15.432); assert.equal(q.order_cy, 16.2);           // #662: 15.43 / 16.2
+  assert.equal(q.rebar.lf, 2294.44);             // (2000 + 65 edge bars) x 20 / 18 (#662 without edge bars: 2222.22)
+  assert.equal(q.rebar.pieces, 115);
+  assert.equal(q.mesh_sf, 1111.11);              // 1000 x 5 / 4.5 (#662: 1111.11)
+  assert.equal(q.base_cy, 12.35);                // 1000 x 4/12 / 27 (#662: 12.35)
+  assert.equal(q.edge_form_sfca, 54.17);         // 130 x 5/12 (#662: 54.17)
+  const m = concreteMetric(q);
+  assert.equal(m.order_m3, 12.39); assert.equal(m.rebar_kg, Math.round(q.rebar.lb * 0.45359237 * 100) / 100);
+  const rows = concreteRows(q);
+  assert.deepEqual(rows.map((r) => r.row), ["concrete", "rebar", "edge_forms", "vapor_retarder", "finish", "mesh", "base"]);
+  assert.match(rows[1].how, /24 in splices on 20 ft bars/);
+  assert.throws(() => concreteQuantities({ kind: "slab", area_sf: 100, perimeter_lf: 40, thickness_in: 5, mesh_roll_width_ft: 0.4, mesh_lap_in: 6 }), /wider than its side lap/);
+});
+
+test("the card: a C-WALL condition is a wall; runs need a height; nothing is guessed", () => {
+  const cw = { id: "cw", finish_tag: "C-WALL-1", trade: "concrete", measure_kind: "volume", buildup: [] };
+  const surf = [{ id: "s", condition_id: "cw", measure_role: "surface_area", height_ft: 8, computed: { area_sf: 160, perimeter_lf: 20 } }];
+  const fig = figureCondition(cw, [cw], surf, { thickness_in: "8", waste_pct: "0", bar_size: "#5", spacing_x_in: "18", spacing_y_in: "18", lap_pct: "0" });
+  assert.equal(fig.kind, "wall"); assert.equal(fig.rows.find((r) => r.row === "forms").qty, 320); assert.equal(fig.rows.find((r) => r.row === "rebar").qty, 241.33);
+  assert.match(figureCondition(cw, [cw], surf, {}).needs[0], /Wall thickness/);
+  const runs = [{ id: "r", condition_id: "cw", measure_role: "linear", computed: { perimeter_lf: 20 } }];
+  assert.match(figureCondition(cw, [cw], runs, { thickness_in: "8" }).needs[0], /wall height/);
+  assert.equal(figureCondition(cw, [cw], runs, { thickness_in: "8", height_ft: "8", waste_pct: "0" }).quantities.net_cy, 3.951);
+  const slab2 = figureCondition(slab, [slab], shapes, { waste_pct: "5", mesh_roll_width_ft: "5" });
+  assert.ok(slab2.needs.some((n) => /roll width and the side lap/.test(n)) && !slab2.rows.some((r) => r.row === "mesh"));
+  const split = figureCondition(slab, [slab], shapes, { waste_pct: "5", spacing_x_in: "12", spacing_y_in: "12", lap_in: "24", lap_pct: "10" });
+  assert.ok(split.needs.some((n) => /splice is used/.test(n)) && split.needs.some((n) => /20 ft bars carried/.test(n)));
+  assert.match(figureCondition(slab, [slab], shapes, { lap_in: "240", spacing_x_in: "12", spacing_y_in: "12", stock_ft: "20" }).needs[0], /not shorter/);
+  assert.ok(invalidInputs({ curtains: "3" }).length && invalidInputs({ base_depth_in: "0" }).length);
+  const metric = figureCondition(slab, [slab], shapes, { waste_pct: "5" }, { metric: true });
+  assert.ok(metric.facts.some((f) => /^Metric: 22\.2 m³ net/.test(f)), metric.facts.join(" | "));
+});
+
+test("a C-WALL drawn as a plan footprint keeps its placement: never formed as a face", () => {
+  const cw = { id: "cf", finish_tag: "C-WALL-9", trade: "concrete", measure_kind: "volume", params: { depth_ft: 8 }, buildup: [] };
+  const plan = [{ id: "p", condition_id: "cf", measure_role: "floor_area", computed: { area_sf: 20 * (8 / 12), perimeter_lf: 2 * (20 + 8 / 12) } }];
+  const fig = figureCondition(cw, [cw], plan, { waste_pct: "0" });
+  assert.equal(fig.kind, "placement"); assert.equal(fig.quantities.net_cy, 3.951);   // 20 ft x 8 in footprint x 8 ft
+  assert.equal(fig.quantities.forms_sfca, 330.67);                                    // 41.33 LF of edge x 8 ft: both faces and ends
 });

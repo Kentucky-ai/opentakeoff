@@ -185,7 +185,7 @@ _group("floor_model_status", R, coverage=Coverage.SEARCH,
 _group("floor_model_click", R, coverage=Coverage.REGION,
        prerequisites=("project_access", "own_floor_model_job", "source_revision", "calibration_dependencies"))
 # the trade suites (trade_suites_api.py): figure from shapes already taken off; propose:true writes pending build-up rows
-_group("roof_accessories siding_takeoff soffit_fascia_takeoff glazing_takeoff ceiling_grid electrical_rollup plumbing_rollup concrete_card",
+_group("roof_accessories siding_takeoff soffit_fascia_takeoff glazing_takeoff ceiling_grid electrical_rollup plumbing_rollup concrete_card masonry_card earthwork_takeoff",
        R, P, coverage=Coverage.OPERATION, prerequisites=("project_access", "existing_condition"))
 _group("derive_base", R, coverage=Coverage.SEARCH,
        prerequisites=("project_access", "source_floor_shapes", "physical_scale"), conditional=_propose)

@@ -1,9 +1,10 @@
 """Drawing-level revision compare and slip-sheet carry-forward (revisions P1).
 
 Premium's own implementation of the behaviour OpenTakeoff ships as its visual
-revision overlay and slip-sheet (#579): no OpenTakeoff source is copied here
-(that code post-dates the AGPL relicensing; THIRD-PARTY-NOTICES.md). Design and
-verification: docs/design/REVISION_OVERLAY.md.
+revision overlay and slip-sheet (#579). The ink-level takeoff test, the revision
+cloud, the rescaled re-issue, the text-layer diff and the revision delta ledger
+port OpenTakeoff #677 (Pallavi Kumari, AGPL-3.0, credited in
+THIRD-PARTY-NOTICES.md). Design and verification: docs/design/REVISION_OVERLAY.md.
 
 Pure geometry: no FastAPI, no file IO, no model call. ``main.py`` reads the
 segments (``sheet_image.extract_sheet_vectors``) or renders the pages
@@ -40,10 +41,16 @@ GRID_PX = 25.0           # spatial grid cell for the line match
 COVER_TOL_PX = 1.5       # a line lying this close along the other sheet's linework is not a change
 MIN_PIECE_PX = 3.0       # a leftover stretch of a mostly-covered line shorter than this is noise, not a change
 
-# A count marker has no area; it is tested as a small disc this wide (canvas px)
+# Markups: a note's anchor is tested as a small disc this wide, a stroke as a band this wide (canvas px)
 COUNT_RADIUS_PX = 6.0
-# A linear run is tested as a band this wide around its centreline
 LINEAR_BAND_PX = 2.0
+# Takeoff shapes are tested against the changed INK of a region (its changed lines, its hot raster cells), not its box:
+# a slab inside the box of a long changed dashed line is not on the change (OpenTakeoff #677). A count mark is a
+# marker drawn ~8 pt across, so ink within 16 px of its point touches it; a run within 6 px of changed ink; a polygon
+# whose outline or inside holds changed ink (or lies within 4 px of it).
+COUNT_HIT_PX = 16.0
+LINEAR_HIT_PX = 6.0
+POLY_HIT_PX = 4.0
 
 # Auto vector/raster choice: a sheet with no linework, or one mostly covered by
 # placed pictures with little linework (a scan wrapper: the image plus its
@@ -140,6 +147,44 @@ def auto_align(base: list, incoming: list, page_w: float, page_h: float) -> dict
             return {"dx": dx, "dy": dy, "scale": 1.0, "rotation": 0.0, "confidence": 0.8,
                     "method": "auto_linework", "details": f"aligned by prominent border lines (dx={dx:.1f}, dy={dy:.1f})"}
     return {**identity(), "details": "default zero offset"}
+
+
+def auto_align_rescaled(base: list, incoming: list, al: dict) -> dict:
+    """A re-issue plotted at another size (a half-size set, a re-plot to another paper): the two drawing extents keep
+    their proportions (within 2 %) but differ in size by more than 3 %. The uniform scale and offset that lay one
+    extent on the other are kept only when more of the linework coincides under them than under ``al`` (a sheet that
+    grew on two sides by an added detail is not a re-plot). Returns ``al`` unchanged otherwise."""
+    eb, ei = segments_extent(base), segments_extent(incoming)
+    if not eb or not ei or ei["width"] <= 50 or ei["height"] <= 50:
+        return al
+    sx, sy = eb["width"] / ei["width"], eb["height"] / ei["height"]
+    if abs(sx - sy) > 0.02 or abs(sx - 1.0) <= 0.03:
+        return al
+    s = (sx + sy) / 2
+    cand = {"dx": eb["minX"] - ei["minX"] * s, "dy": eb["minY"] - ei["minY"] * s, "scale": s, "rotation": 0.0,
+            "confidence": 0.85, "method": "auto_frame",
+            "details": f"aligned by the drawing frame at another plot size (scale {s:.3f})"}
+    before, after = match_count(base, incoming, al), match_count(base, incoming, cand)
+    if after <= before or after < 8:
+        return al
+    return cand
+
+
+def match_count(base: list, incoming: list, al: dict, sample: int = 1500) -> int:
+    """How many of a sample of the incoming lines land on a base line under ``al`` (1 px endpoints)."""
+    a = normalize_alignment(al)
+    idx: dict = {}
+    for s in base:
+        k = canonical(*s)
+        idx.setdefault((round(k[0]), round(k[1])), []).append(k)
+    n = 0
+    for s in incoming[::max(1, len(incoming) // sample)]:
+        x0, y0 = apply(a, s[0], s[1])
+        x1, y1 = apply(a, s[2], s[3])
+        k = canonical(x0, y0, x1, y1)
+        n += any(segments_match(b, k, MATCH_TOL_PX) for gx in (round(k[0]) - 1, round(k[0]), round(k[0]) + 1)
+                 for gy in (round(k[1]) - 1, round(k[1]), round(k[1]) + 1) for b in idx.get((gx, gy), ()))
+    return n
 
 
 def refine_alignment(base: list, incoming: list, al: dict, *, reach: float = 4.0, step: float = 0.5,
@@ -489,12 +534,14 @@ def _gap(a, b) -> tuple[float, float]:
 
 
 def cluster(items: list[tuple[tuple, str]], dist: float = CLUSTER_PX, pad: float = HULL_PAD_PX,
-            prefix: str = "crg") -> list[dict]:
+            prefix: str = "crg", keep: str | None = None) -> list[dict]:
     """Changed segments grouped into regions: a grid union-find joins segments
     whose boxes are within ``dist``, then groups whose boxes are within
     ``dist`` merge until none are. A group with both kinds is "modified".
     Linear in the segment count for a typical addendum (5 000 changed lines
-    stay interactive)."""
+    stay interactive). ``keep`` names the key each region keeps its own items
+    under ("segments" for changed lines, "cells" for hot raster cells): the
+    takeoff test reads that ink, not the region's box."""
     if not items:
         return []
     boxes = [(min(s[0], s[2]), min(s[1], s[3]), max(s[0], s[2]), max(s[1], s[3])) for s, _ in items]
@@ -525,7 +572,8 @@ def cluster(items: list[tuple[tuple, str]], dist: float = CLUSTER_PX, pad: float
                             parent[rj] = ri
     groups: dict[int, dict] = {}
     for i, (seg, kind) in enumerate(items):
-        g = groups.setdefault(find(i), {"box": list(boxes[i]), "kinds": set(), "n": 0, "first": i})
+        g = groups.setdefault(find(i), {"box": list(boxes[i]), "kinds": set(), "n": 0, "first": i, "items": []})
+        g["items"].append(seg)
         b = boxes[i]
         g["box"] = [min(g["box"][0], b[0]), min(g["box"][1], b[1]), max(g["box"][2], b[2]), max(g["box"][3], b[3])]
         g["kinds"].add(kind)
@@ -543,6 +591,7 @@ def cluster(items: list[tuple[tuple, str]], dist: float = CLUSTER_PX, pad: float
                                 max(h["box"][2], g["box"][2]), max(h["box"][3], g["box"][3])]
                     h["kinds"] |= g["kinds"]
                     h["n"] += g["n"]
+                    h["items"] += g["items"]
                     changed = True
                     break
             else:
@@ -553,9 +602,31 @@ def cluster(items: list[tuple[tuple, str]], dist: float = CLUSTER_PX, pad: float
         kinds = g["kinds"]
         typ = "modified" if len(kinds) > 1 else next(iter(kinds))
         box = [round(v, 3) for v in g["box"]]
-        regions.append({"id": f"{prefix}-{k}", "type": typ, "bounds": box, "hull": bbox_polygon(box, pad),
-                        "segment_count": g["n"]})
+        reg = {"id": f"{prefix}-{k}", "type": typ, "bounds": box, "hull": bbox_polygon(box, pad), "segment_count": g["n"]}
+        if keep:
+            reg[keep] = [tuple(v) for v in g["items"]]
+            if keep == "segments" and typ == "added" and is_revision_cloud(g["items"], box):
+                reg["cloud"] = True
+        regions.append(reg)
     return regions
+
+
+def is_revision_cloud(segs: list, bounds) -> bool:
+    """A cluster of added lines that is a revision cloud: many short arc chords chained round a perimeter with the
+    inside empty. A takeoff inside a cloud is on the change even where no changed line touches it (OpenTakeoff #677)."""
+    if len(segs) < 12:
+        return False
+    w, h = bounds[2] - bounds[0], bounds[3] - bounds[1]
+    if w < 30 or h < 30:
+        return False
+    margin = max(12.0, min(w, h) * 0.18)
+    total, near = 0.0, 0
+    for s in segs:
+        total += math.hypot(s[2] - s[0], s[3] - s[1])
+        mx, my = (s[0] + s[2]) / 2, (s[1] + s[3]) / 2
+        if min(abs(mx - bounds[0]), abs(bounds[2] - mx), abs(my - bounds[1]), abs(bounds[3] - my)) <= margin:
+            near += 1
+    return total / len(segs) <= 40 and total >= 2 * (w + h) * 0.7 and near / len(segs) >= 0.65
 
 
 def diff_vector(base: list, incoming: list, alignment: dict | None = None, tol: float = MATCH_TOL_PX,
@@ -606,7 +677,7 @@ def diff_vector(base: list, incoming: list, alignment: dict | None = None, tol: 
             unchanged += acov
         if removed:
             removed, _ = trim_covered(removed, ins)
-    regions = cluster([(s, "removed") for s in removed] + [(s, "added") for s in added])
+    regions = cluster([(s, "removed") for s in removed] + [(s, "added") for s in added], keep="segments")
     return {"method": "vector", "unchanged": unchanged, "removed": removed, "added": added,
             "regions": regions,
             "stats": {"base_count": len(bs), "incoming_count": len(ins), "unchanged_count": len(unchanged),
@@ -710,7 +781,7 @@ def diff_raster(base_px: bytes | list, inc_px: bytes | list, width: int, height:
         x1, y1 = min(width, x0 + bin_size), min(height, y0 + bin_size)
         items.append(((x0 * to_canvas, y0 * to_canvas, x1 * to_canvas, y1 * to_canvas), "modified"))
         centres.append(((x0 + x1) / 2 * to_canvas, (y0 + y1) / 2 * to_canvas, n))
-    regions = cluster(items, dist=0.5 * to_canvas, pad=2.0 * to_canvas, prefix="crg-r")
+    regions = cluster(items, dist=0.5 * to_canvas, pad=2.0 * to_canvas, prefix="crg-r", keep="cells")
     for reg in regions:   # segment_count = changed pixels under the region
         x0, y0, x1, y1 = reg["bounds"]
         reg["segment_count"] = sum(n for cx, cy, n in centres if x0 <= cx <= x1 and y0 <= cy <= y1)
@@ -760,41 +831,77 @@ def match_sheet_sets(base: list[dict], incoming: list[dict]) -> dict:
 
 # ── shapes against changed regions ───────────────────────────────────────────
 
-def shape_geometry(shape: dict, w_px: float, h_px: float):
-    """The shapely geometry a shape occupies on its sheet, in canvas px:
-    polygons (with holes) as areas, linear runs as a thin band, counts as a
-    small disc. Every kind is tested: a base or wall run along a moved wall
-    must be flagged as surely as the room it bounds."""
+def _shape_kind(shape: dict, pts: list) -> str:
+    role = shape.get("measure_role") or ""
+    if role == "count" or len(pts) == 1:
+        return "count"
+    if role in ("linear", "surface_area", "wall") or len(pts) == 2 or shape.get("open"):
+        return "linear"
+    return "area"
+
+
+def shape_geometry(shape: dict, w_px: float, h_px: float, pad: bool = False):
+    """The shapely geometry a shape occupies on its sheet, in canvas px: polygons (with holes) as areas, linear runs
+    (2-point runs included) as a band, count marks (1-vertex marks included) as a disc. Every kind is tested: a base or
+    wall run along a moved wall must be flagged as surely as the room it bounds. ``pad`` widens each kind by the
+    distance at which changed ink touches it (COUNT_HIT_PX, LINEAR_HIT_PX, POLY_HIT_PX)."""
     from shapely.geometry import LineString, MultiPoint, Point, Polygon
     verts = shape.get("verts_norm") or []
     pts = [(float(p[0]) * w_px, float(p[1]) * h_px) for p in verts if isinstance(p, (list, tuple)) and len(p) >= 2]
     if not pts:
         return None
-    role = shape.get("measure_role") or ""
-    if role == "count" or len(pts) == 1:
-        return (MultiPoint(pts) if len(pts) > 1 else Point(pts[0])).buffer(COUNT_RADIUS_PX)
-    if role in ("linear", "surface_area", "wall") or len(pts) == 2 or shape.get("open"):
-        return LineString(pts).buffer(LINEAR_BAND_PX)
+    kind = _shape_kind(shape, pts)
+    if kind == "count":
+        return (MultiPoint(pts) if len(pts) > 1 else Point(pts[0])).buffer(COUNT_HIT_PX if pad else COUNT_RADIUS_PX)
+    if kind == "linear":
+        return LineString(pts).buffer(LINEAR_HIT_PX if pad else LINEAR_BAND_PX)
     holes = [[(float(p[0]) * w_px, float(p[1]) * h_px) for p in h] for h in shape.get("verts_norm_holes") or []
              if isinstance(h, list) and len(h) >= 3]
     poly = Polygon(pts, holes or None)
     if not poly.is_valid:
         poly = poly.buffer(0)
-    return poly
+    return poly.buffer(POLY_HIT_PX) if pad else poly
 
 
-def regions_hit(shape: dict, regions: list[dict], w_px: float, h_px: float) -> list[dict]:
-    from shapely.geometry import Polygon
-    geom = shape_geometry(shape, w_px, h_px)
+def region_ink(region: dict):
+    """What a takeoff must touch to be on a region: its changed lines (vector), its hot cells (raster), else its
+    outline (a text change, a revision cloud — a cloud encloses its change)."""
+    from shapely.geometry import MultiLineString, Polygon, box
+    from shapely.ops import unary_union
+    if region.get("cloud") or region.get("text"):
+        return Polygon(region["hull"])
+    segs = region.get("segments")
+    if segs:
+        lines = [((s[0], s[1]), (s[2], s[3])) for s in segs if (s[0], s[1]) != (s[2], s[3])]
+        if lines:
+            return MultiLineString(lines)
+    cells = region.get("cells")
+    if cells:
+        return unary_union([box(*c) for c in cells])
+    return Polygon(region["hull"])
+
+
+def region_inks(regions: list[dict]) -> list:
+    """region_ink for each region, prepared once for a sheet's many shapes."""
+    from shapely.prepared import prep
+    return [prep(region_ink(r)) for r in regions]
+
+
+def regions_hit(shape: dict, regions: list[dict], w_px: float, h_px: float, inks: list | None = None) -> list[dict]:
+    """The changed regions whose ink the shape touches (see shape_geometry / region_ink). A region that only frames
+    the shape — the box of a long changed line running round it — is not a hit."""
+    geom = shape_geometry(shape, w_px, h_px, pad=True)
     if geom is None or geom.is_empty:
         return []
+    if inks is None:
+        inks = region_inks(regions)
     gx0, gy0, gx1, gy1 = geom.bounds
     out = []
-    for r in regions:
+    for r, ink in zip(regions, inks):
         b = r["bounds"]
         if b[0] - HULL_PAD_PX > gx1 or b[2] + HULL_PAD_PX < gx0 or b[1] - HULL_PAD_PX > gy1 or b[3] + HULL_PAD_PX < gy0:
             continue
-        if geom.intersects(Polygon(r["hull"])):
+        if ink.intersects(geom):
             out.append({"id": r["id"], "type": r["type"], "bounds": r["bounds"]})
     return out
 
@@ -857,6 +964,7 @@ def carry_shapes(shapes: Iterable[dict], base_key: str, inc_key: str, regions: l
     suggestions replacing the original)."""
     al = normalize_alignment(alignment)
     out = {"carried": [], "flagged": 0, "clean": 0, "skipped": []}
+    inks = region_inks(regions)
     for s in shapes:
         if not isinstance(s, dict) or s.get("sheet_id") != base_key:
             continue
@@ -867,7 +975,7 @@ def carry_shapes(shapes: Iterable[dict], base_key: str, inc_key: str, regions: l
         if not s.get("verts_norm"):
             out["skipped"].append({"id": s.get("id"), "reason": "no geometry"})
             continue
-        hits = regions_hit(s, regions, *base_px)
+        hits = regions_hit(s, regions, *base_px, inks=inks)
         cp = {k: v for k, v in s.items()}
         cp["sheet_id"] = inc_key
         cp["verts_norm"] = carry_vertices(s["verts_norm"], al, base_px, inc_px)
@@ -941,3 +1049,429 @@ def to_px_segments(flat: list, w_px: float, h_px: float) -> list[tuple]:
 def is_scan(vec: dict) -> bool:
     segs = int(vec.get("seg_total") or 0)
     return segs == 0 or (float(vec.get("image_frac") or 0) >= SCAN_IMAGE_FRAC and segs < SCAN_MAX_SEGS)
+
+
+# ── text layer (OpenTakeoff #677) ────────────────────────────────────────────
+# The linework compare and the pixel supplement say WHERE a note, a tag or a date changed; the page's own text says
+# WHAT it changed from and to. Two PDF writers split one printed line into different runs ("07/16/2025" as "07/" +
+# "16/2025"), so runs are joined into printed lines first and compared without their spaces: re-chunked text is no
+# change. Runs are {str, x0, y0, x1, y1, rot?} in a sheet's canvas px; nothing here reads a file.
+
+TEXT_POS_TOL_PX = 28.0    # the same line re-issued within this distance (canvas px) is the same place
+TEXT_JOIN_PAD_PX = 18.0   # a text change this close to a changed region belongs to it
+
+
+def coalesce_text_lines(runs: list[dict]) -> list[dict]:
+    """Text runs → printed lines {text, x0, y0, x1, y1, rot}: runs on one baseline (per quarter-turn rotation) and of
+    one height join, split where the gap is over 1.2 text heights; a faux-bold duplicate run is dropped."""
+    by_rot: dict[int, list] = {}
+    for r in runs or []:
+        t = str(r.get("str") or "").strip()
+        if not t:
+            continue
+        try:
+            box = [float(r["x0"]), float(r["y0"]), float(r["x1"]), float(r["y1"])]
+        except (KeyError, TypeError, ValueError):
+            continue
+        rot = int(round(float(r.get("rot") or 0) / 90.0)) * 90 % 360
+        by_rot.setdefault(rot, []).append((t, box))
+    lines = []
+    for rot, items in by_rot.items():
+        def axis(b):
+            x0, y0, x1, y1 = b
+            if rot == 90:
+                return y0, y1, (x0 + x1) / 2, max(1.0, x1 - x0)
+            if rot == 270:
+                return -y1, -y0, (x0 + x1) / 2, max(1.0, x1 - x0)
+            if rot == 180:
+                return -x1, -x0, (y0 + y1) / 2, max(1.0, y1 - y0)
+            return x0, x1, (y0 + y1) / 2, max(1.0, y1 - y0)
+        it = sorted(((t, b, axis(b)) for t, b in items), key=lambda v: (v[2][2], v[2][0]))
+        rows: list[list] = []
+        for v in it:
+            if rows:
+                ref = rows[-1][0][2]
+                if abs(v[2][2] - ref[2]) <= 0.35 * min(ref[3], v[2][3]) and abs(ref[3] - v[2][3]) <= 0.4 * max(ref[3], v[2][3]):
+                    rows[-1].append(v)
+                    continue
+            rows.append([v])
+        for row in rows:
+            row.sort(key=lambda v: v[2][0])
+            text, box, prev = row[0][0], list(row[0][1]), row[0]
+            for cur in row[1:]:
+                h = max(prev[2][3], cur[2][3])
+                gap = cur[2][0] - prev[2][1]
+                if cur[0] == prev[0] and gap < -0.5 * (prev[2][1] - prev[2][0]):
+                    continue
+                if gap <= 1.2 * h:
+                    text += (" " if gap > 0.12 * h else "") + cur[0]
+                    box = [min(box[0], cur[1][0]), min(box[1], cur[1][1]), max(box[2], cur[1][2]), max(box[3], cur[1][3])]
+                else:
+                    lines.append({"text": " ".join(text.split()), "x0": box[0], "y0": box[1], "x1": box[2], "y1": box[3], "rot": rot})
+                    text, box = cur[0], list(cur[1])
+                prev = cur
+            lines.append({"text": " ".join(text.split()), "x0": box[0], "y0": box[1], "x1": box[2], "y1": box[3], "rot": rot})
+    return [ln for ln in lines if ln["text"]]
+
+
+def _text_key(t: str) -> str:
+    return "".join(t.split())
+
+
+def diff_text(base_runs: list[dict], inc_runs: list[dict], alignment: dict | None = None,
+              pos_tol: float = TEXT_POS_TOL_PX) -> dict:
+    """Printed lines of two sheets compared in the BASE frame (the incoming moved through the alignment): the same
+    text at the same place is unchanged; other text at the same place is retyped ("modified", before → after);
+    the rest is removed or added. → {unchanged_count, items: [{id, type, before?, after?, bounds}]}."""
+    al = normalize_alignment(alignment)
+    bl = coalesce_text_lines(base_runs)
+    il = []
+    for ln in coalesce_text_lines(inc_runs):
+        (ax, ay), (bx, by) = apply(al, ln["x0"], ln["y0"]), apply(al, ln["x1"], ln["y1"])
+        il.append({**ln, "x0": min(ax, bx), "y0": min(ay, by), "x1": max(ax, bx), "y1": max(ay, by)})
+    centre = lambda l: ((l["x0"] + l["x1"]) / 2, (l["y0"] + l["y1"]) / 2)
+    near = lambda a, b, pad: a["x0"] - pad <= b["x1"] and a["x1"] + pad >= b["x0"] and a["y0"] - pad <= b["y1"] and a["y1"] + pad >= b["y0"]
+    grid: dict = {}
+    cell = 200.0
+    for j, ln in enumerate(il):
+        cx, cy = centre(ln)
+        grid.setdefault((int(cx // cell), int(cy // cell)), []).append(j)
+
+    def candidates(ln):
+        cx, cy = centre(ln)
+        gx, gy = int(cx // cell), int(cy // cell)
+        reach = 1 + int(max(ln["x1"] - ln["x0"], ln["y1"] - ln["y0"]) // cell)
+        for x in range(gx - reach - 1, gx + reach + 2):
+            for y in range(gy - reach - 1, gy + reach + 2):
+                yield from grid.get((x, y), ())
+
+    bm, im = [False] * len(bl), [False] * len(il)
+    unchanged = 0
+    items_mod: list = []
+    same_boxes: list = []
+    for same_text in (True, False):
+        for i, b in enumerate(bl):
+            if bm[i]:
+                continue
+            bc = centre(b)
+            best, bj = math.inf, -1
+            for j in candidates(b):
+                if im[j]:
+                    continue
+                inc = il[j]
+                if same_text and _text_key(b["text"]) != _text_key(inc["text"]):
+                    continue
+                d = math.dist(bc, centre(inc))
+                if (d <= pos_tol or near(b, inc, 10 if same_text else 8)) and d < best:
+                    best, bj = d, j
+            if bj < 0:
+                continue
+            bm[i], im[bj] = True, True
+            if same_text:
+                unchanged += 1
+                inc = il[bj]
+                same_boxes.append([min(b["x0"], inc["x0"]), min(b["y0"], inc["y0"]), max(b["x1"], inc["x1"]), max(b["y1"], inc["y1"])])
+            else:
+                inc = il[bj]
+                items_mod.append((b, inc))
+    items = []
+    for b, inc in items_mod:
+        items.append({"type": "modified", "before": b["text"], "after": inc["text"],
+                      "bounds": [min(b["x0"], inc["x0"]), min(b["y0"], inc["y0"]), max(b["x1"], inc["x1"]), max(b["y1"], inc["y1"])]})
+    items += [{"type": "removed", "before": b["text"], "bounds": [b["x0"], b["y0"], b["x1"], b["y1"]]} for b, m in zip(bl, bm) if not m]
+    items += [{"type": "added", "after": t["text"], "bounds": [t["x0"], t["y0"], t["x1"], t["y1"]]} for t, m in zip(il, im) if not m]
+    for k, it in enumerate(items, 1):
+        it["id"] = f"txt-{k}"
+        it["bounds"] = [round(v, 3) for v in it["bounds"]]
+    return {"unchanged_count": unchanged, "items": items, "base_lines": len(bl), "incoming_lines": len(il),
+            "unchanged_boxes": same_boxes}
+
+
+def drop_text_noise(regions: list[dict], unchanged_boxes: list, pad: float = 6.0) -> tuple[list, int]:
+    """Pixel-only regions (``ink``) centred on text the page's text says is unchanged — the same words re-split into
+    other runs, re-kerned, re-rendered — are noise, not edits (OpenTakeoff #677). The pixel compare's cells (~40 canvas
+    px) are coarser than a line of text, so a blob is judged by its centre and by being mostly that text's band.
+    A retyped line is never dropped (it has a text change); nor is shading beside text. → (kept, dropped)."""
+    if not unchanged_boxes:
+        return regions, 0
+    from shapely.geometry import Point, box
+    from shapely.ops import unary_union
+    same = unary_union([box(b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad) for b in unchanged_boxes])
+    kept, dropped = [], 0
+    for r in regions:
+        b = r["bounds"]
+        rb = box(*b)
+        if (r.get("ink") and not r.get("text_changes") and same.contains(Point((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
+                and same.intersection(rb).area >= 0.4 * max(rb.area, 1e-9)):
+            dropped += 1
+            continue
+        kept.append(r)
+    return kept, dropped
+
+
+def attach_text_changes(regions: list[dict], items: list[dict], pad: float = TEXT_JOIN_PAD_PX) -> list[dict]:
+    """Each text change joins the changed region it lies on (``text_changes``); one that lies on none becomes its own
+    region (``text: True``), so a retyped tag with no linework change is still a change a takeoff can sit on."""
+    out = [dict(r) for r in regions]
+    n = 0
+    for it in items:
+        b = it["bounds"]
+        near = [r for r in out if not r.get("text") and b[0] - pad <= r["bounds"][2] and b[2] + pad >= r["bounds"][0]
+                and b[1] - pad <= r["bounds"][3] and b[3] + pad >= r["bounds"][1]]
+        if near:
+            hit = near[0]
+            # the pixel compare splits one retyped line into blobs: the blobs that show this one change are one region
+            for other in [r for r in near[1:] if r.get("ink") and hit.get("ink")]:
+                hb, ob = hit["bounds"], other["bounds"]
+                hit["bounds"] = [min(hb[0], ob[0]), min(hb[1], ob[1]), max(hb[2], ob[2]), max(hb[3], ob[3])]
+                hit["hull"] = bbox_polygon(hit["bounds"], HULL_PAD_PX)
+                hit["cells"] = list(hit.get("cells") or []) + list(other.get("cells") or [])
+                hit["segment_count"] = (hit.get("segment_count") or 0) + (other.get("segment_count") or 0)
+                hit["text_changes"] = list(hit.get("text_changes") or []) + list(other.get("text_changes") or [])
+                out.remove(other)
+            hit["text_changes"] = list(hit.get("text_changes") or []) + [it]
+            continue
+        n += 1
+        box = [round(v, 3) for v in b]
+        out.append({"id": f"crg-t-{n}", "type": it["type"], "bounds": box, "hull": bbox_polygon(box, HULL_PAD_PX),
+                    "segment_count": 0, "text": True, "text_changes": [it]})
+    return out
+
+
+# ── revision delta ledger (OpenTakeoff #677) ─────────────────────────────────
+# Which drawing change moved which takeoff quantity, for one earlier sheet (base) and the sheet that re-issues it.
+# "before" is what the takeoff counted on the earlier issue, "after" what the estimate counts now for the same takeoff
+# on the revised sheet. A takeoff is one LINE: a shape kept on the earlier sheet, the same shape moved by the
+# slip-sheet (same id), or the suggestion that replaced it once kept (origin.carried.from_shape names the original).
+# A carried suggestion still waiting for review does not count yet: its original keeps counting where it was, so the
+# line's after is the original's quantity until the person keeps it (status "review"). Before anything is carried
+# onto the revised sheet nothing is measured there: an entry's quantity is EXPOSURE (at risk), not a delta.
+# Per sheet and unit, delta = attributed + unattributed: each line is attributed to the first change it touches, and a
+# quantity that moved where the drawing did not is named in an "unattributed" entry. Read-only: nothing here writes.
+
+LEDGER_UNITS = ("SF", "LF", "EA")
+
+
+def shape_quantity(shape: dict) -> tuple:
+    """(quantity, unit) one shape contributes, unrounded: counts EA, walls their net SF, areas SF (a deduct
+    negative), runs LF; (None, "") with nothing measured (no scale)."""
+    c = shape.get("computed") or {}
+    role = shape.get("measure_role") or "floor_area"
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    if role == "count":
+        n = c.get("count")
+        return (float(n) if num(n) and n > 0 else 1.0), "EA"
+    if role == "surface_area":
+        for k in ("wall_sf_net", "wall_sf"):
+            if num(c.get(k)) and c[k] > 0:
+                return float(c[k]), "SF"
+    if role != "linear" and num(c.get("area_sf")) and c["area_sf"] > 0:
+        return float(c["area_sf"]) * (-1 if role == "deduct" else 1), "SF"
+    for k in ("length_lf", "perimeter_lf"):
+        if num(c.get(k)) and c[k] > 0:
+            return float(c[k]), "LF"
+    return None, ""
+
+
+def _r2(v):
+    return None if v is None else round(v + 0.0, 2) + 0.0
+
+
+def _canon_key(k) -> str:
+    return str(k or "").removesuffix("#1")
+
+
+def build_ledger(regions: list[dict], shapes: list[dict], conditions: list[dict], base: str, incoming: str,
+                 alignment: dict, base_px: tuple, inc_px: tuple, *, scale_differs: bool = False) -> dict:
+    al = normalize_alignment(alignment)
+    (bw, bh), (iw, ih) = base_px, inc_px
+    conds = {c.get("id"): c for c in conditions or [] if isinstance(c, dict)}
+    b_key, i_key = _canon_key(base), _canon_key(incoming)
+
+    def cond_name(cid):
+        c = conds.get(cid) or {}
+        return c.get("name") or c.get("finish_tag") or c.get("label") or cid or ""
+
+    def in_base_frame(s):   # an incoming-sheet shape laid on the base sheet through the alignment
+        cp = dict(s)
+        cp["verts_norm"] = uncarry_vertices(s.get("verts_norm") or [], al, base_px, inc_px)
+        if s.get("verts_norm_holes"):
+            cp["verts_norm_holes"] = [uncarry_vertices(h, al, base_px, inc_px) for h in s["verts_norm_holes"]]
+        return cp
+
+    lines: dict = {}
+
+    def line(key, s):
+        if key not in lines:
+            lines[key] = {"key": key, "shape_id": s.get("id"), "condition_id": s.get("condition_id"),
+                          "condition": cond_name(s.get("condition_id")), "label": s.get("label") or "",
+                          "measure_role": s.get("measure_role") or "floor_area", "unit": "", "before": None,
+                          "after": None, "state": "", "geoms": [], "pending_id": None, "proposed": None,
+                          "before_recorded": True}
+        return lines[key]
+
+    measured = False
+    pend = []
+    for s in shapes or []:
+        if not isinstance(s, dict) or not s.get("verts_norm"):
+            continue
+        sheet = _canon_key(s.get("sheet_id"))
+        o = s.get("origin") or {}
+        c = o.get("carried") if isinstance(o.get("carried"), dict) else None
+        q, unit = shape_quantity(s)
+        if sheet == b_key:
+            if o.get("reviewed") is False:
+                continue                               # a suggestion on the earlier sheet: decided where it was drawn
+            ln = line(s.get("id"), s)
+            ln.update(before=q, unit=unit or ln["unit"], state="on_earlier")
+            ln["geoms"].append(s)
+        elif sheet == i_key:
+            measured = True
+            from_base = c is not None and _canon_key(c.get("from_sheet")) == b_key
+            if o.get("reviewed") is False:
+                pend.append((s, q, unit, from_base))
+                continue
+            key = (c.get("from_shape") or s.get("id")) if from_base else s.get("id")
+            ln = line(key, s)
+            ln.update(after=q, unit=unit or ln["unit"], shape_id=s.get("id"), condition_id=s.get("condition_id"),
+                      condition=cond_name(s.get("condition_id")), label=s.get("label") or ln["label"])
+            ln["geoms"].append(in_base_frame(s))
+            if from_base:
+                rec = c.get("before") if isinstance(c.get("before"), dict) else None
+                if rec is not None and (rec.get("qty") is None or isinstance(rec.get("qty"), (int, float))):
+                    ln["before"] = rec.get("qty")
+                    ln["unit"] = ln["unit"] or rec.get("unit") or ""
+                elif ln["before"] is None:
+                    ln["before"], ln["before_recorded"] = q, False    # carried before the ledger kept the quantity
+                ln["state"] = "replaced" if c.get("from_shape") else "moved"
+            else:
+                ln["state"] = "new"
+    for s, q, unit, from_base in pend:
+        orig = (s.get("origin") or {}).get("replaces_shape_id")
+        if from_base and orig in lines:
+            ln = lines[orig]
+            ln.update(pending_id=s.get("id"), proposed=q, state="review")
+            ln["geoms"].append(in_base_frame(s))
+    for ln in lines.values():
+        if ln["state"] == "on_earlier":
+            # not carried (or its suggestion dismissed): it keeps counting from the earlier sheet
+            ln["after"] = ln["before"] if measured else None
+        elif ln["state"] == "review":
+            ln["after"] = ln["before"]
+        if ln["state"] == "new" and ln["before"] is None:
+            ln["before"] = 0.0
+        if not measured:
+            ln["after"] = None
+
+    inks = region_inks(regions)
+    touched: dict[int, list] = {}
+    owner: dict = {}
+    for key, ln in lines.items():
+        hit_idx = set()
+        for g in ln["geoms"]:
+            for h in regions_hit(g, regions, bw, bh, inks=inks):
+                hit_idx.add(h["id"])
+        for i, r in enumerate(regions):
+            if r["id"] in hit_idx:
+                touched.setdefault(i, []).append(key)
+                owner.setdefault(key, i)
+
+    def delta(ln):
+        if ln["after"] is None or ln["before"] is None:
+            return None
+        return ln["after"] - ln["before"]
+
+    def line_out(ln, shared=False):
+        d = delta(ln)
+        out = {k: ln[k] for k in ("key", "shape_id", "condition_id", "condition", "label", "measure_role", "unit", "state")}
+        out.update(before=_r2(ln["before"]), after=_r2(ln["after"]), delta=_r2(d), shared=shared)
+        if ln["pending_id"]:
+            out.update(pending_id=ln["pending_id"], proposed=_r2(ln["proposed"]))
+        if not ln["before_recorded"]:
+            out["before_recorded"] = False
+        return out
+
+    def sums(keys):
+        out = []
+        for unit in LEDGER_UNITS:
+            ls = [lines[k] for k in keys if lines[k]["unit"] == unit]
+            if not ls:
+                continue
+            before = sum(l["before"] or 0.0 for l in ls)
+            after = sum(l["after"] or 0.0 for l in ls) if measured else None
+            out.append({"unit": unit, "before": _r2(before), "after": _r2(after),
+                        "delta": _r2(after - before) if measured else None, "exposure": _r2(0.0 if measured else before)})
+        return out
+
+    entries = []
+    for i, r in enumerate(regions):
+        keys = touched.get(i, [])
+        own = [k for k in keys if owner.get(k) == i]
+        ls = [lines[k] for k in keys]
+        reasons = []
+        kinds = {_shape_kind(l["geoms"][0], l["geoms"][0].get("verts_norm") or [0]) for l in ls if l["geoms"]}
+        if "count" in kinds:
+            reasons.append("count")
+        if "linear" in kinds:
+            reasons.append("linear")
+        if "area" in kinds:
+            reasons.append("cloud" if r.get("cloud") else "area")
+        if r.get("text_changes"):
+            reasons.append("text")
+        if scale_differs and ls:
+            reasons.append("scale")
+        if not ls:
+            reasons.append("no_takeoff")
+        q = sums(own)
+        if not ls:
+            status = "no_takeoff"
+        elif not measured:
+            status = "exposure"
+        elif any(lines[k]["state"] == "review" for k in keys):
+            status = "review"
+        elif any(abs(delta(lines[k]) or 0.0) >= 0.01 for k in keys):
+            status = "changed"
+        else:
+            status = "unchanged"
+        kind = ("cloud" if r.get("cloud") else "text" if r.get("text") else "ink" if r.get("ink")
+                else "mixed" if r.get("text_changes") else "linework")
+        x0, y0, x1, y1 = r["bounds"]
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        ix, iy = invert(al, cx, cy)
+        entries.append({
+            "id": r["id"], "key": f"{r['type']}:{round(cx / bw * 200)}:{round(cy / bh * 200)}", "kind": kind,
+            "change_type": r["type"], "segment_count": r.get("segment_count") or 0,
+            "bounds_norm": [round(x0 / bw, 5), round(y0 / bh, 5), round(x1 / bw, 5), round(y1 / bh, 5)],
+            "at_incoming": [round(min(1.0, max(0.0, ix / iw)), 5), round(min(1.0, max(0.0, iy / ih)), 5)],
+            "text_changes": [{k: t.get(k) for k in ("type", "before", "after") if t.get(k) is not None}
+                             for t in r.get("text_changes") or []][:20],
+            "lines": [line_out(lines[k], shared=owner.get(k) != i) for k in keys],
+            "quantities": q, "status": status, "reasons": reasons})
+
+    unattributed = [k for k, ln in lines.items() if k not in owner and measured and abs(delta(ln) or 0.0) >= 0.01]
+    if unattributed:
+        entries.append({"id": "unattributed", "key": "unattributed", "kind": "unattributed",
+                        "change_type": "unattributed", "segment_count": 0, "bounds_norm": None, "at_incoming": None,
+                        "text_changes": [], "lines": [line_out(lines[k]) for k in unattributed],
+                        "quantities": sums(unattributed), "status": "unattributed", "reasons": ["unattributed"]})
+    recon = []
+    for unit in LEDGER_UNITS:
+        ls = [l for l in lines.values() if l["unit"] == unit]
+        if not ls:
+            continue
+        before = sum(l["before"] or 0.0 for l in ls)
+        if not measured:
+            recon.append({"unit": unit, "before": _r2(before), "after": None, "delta": None, "attributed": None,
+                          "unattributed": None, "reconciles": True, "exposure": _r2(before)})
+            continue
+        after = sum(l["after"] or 0.0 for l in ls)
+        attr = sum(delta(l) or 0.0 for k, l in lines.items() if l["unit"] == unit and k in owner)
+        unat = sum(delta(l) or 0.0 for k, l in lines.items() if l["unit"] == unit and k not in owner)
+        d = after - before
+        recon.append({"unit": unit, "before": _r2(before), "after": _r2(after), "delta": _r2(d), "attributed": _r2(attr),
+                      "unattributed": _r2(unat), "reconciles": abs(_r2(attr) + _r2(unat) - _r2(d)) <= 0.011,
+                      "exposure": 0.0})
+    unmeasured = sorted(k for k, l in lines.items() if not l["unit"])
+    return {"base": base, "incoming": incoming, "measured": measured, "entries": entries, "reconciliation": recon,
+            "lines": len(lines), "pending": sum(1 for l in lines.values() if l["state"] == "review"),
+            "unmeasured": unmeasured[:50], "scale_differs": bool(scale_differs)}

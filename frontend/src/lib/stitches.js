@@ -66,10 +66,18 @@ export function sanitizeStitches(raw, maxMembers) {
       members: normalizeMembers(members),
       ...typeof s.aligned === "boolean" ? { aligned: s.aligned } : {},
       ...s.seam_check && typeof s.seam_check === "object" ? { seam_check: s.seam_check } : {},
+      // #642: where each seam sits along the chain axis (stitch px), one per
+      // joint, as the seam check verified it. Anything else is dropped and the
+      // seam falls back to the page-overlap midline — never a wedge.
+      ...validSeams(s.seams, members.length) ? { seams: s.seams.slice() } : {},
       ...typeof s.created_at === "string" ? { created_at: s.created_at } : {}
     });
   }
   return out;
+}
+function validSeams(seams, memberCount) {
+  return Array.isArray(seams) && seams.length > 0 && seams.length < memberCount &&
+    seams.every((v) => v === null || typeof v === "number" && Number.isFinite(v));
 }
 /** The stitch that already joins exactly these sheets (any order), or undefined: Stitch on the same sheets again opens
 * it rather than making a second, empty composite that takeoff could then be split across. */
@@ -192,14 +200,23 @@ export function alignMembers(members, dims, anchor, moving) {
   };
 }
 /** Per-member VISIBLE boxes (stitch-local): where members overlap along the
-* dominant chain axis, the overlap splits at its midline — each member shows
-* its own half, so the neighbor's margin/border strip near the match line is
+* dominant chain axis, the overlap splits at a seam — each member shows its
+* own side, so the neighbor's margin/border strip near the match line is
 * covered instead of overpainting the plan. Purely visual (canvas clipping);
-* quantities never read pixels. Parallel to `members`. */
-export function seamClips(members, dims) {
+* quantities never read pixels. Parallel to `members`.
+*
+* Where the seam sits (#642): an explicit `opts.seams[k]` for joint k (the
+* position the seam check verified, persisted on the stitch); else, with
+* `opts.inkBounds`, the page-overlap midline pulled into the corridor where
+* the two members' linework meets; else the midline. A seam is always kept
+* inside the page overlap, so a stale or hand-edited value can never hide
+* ink beyond it. `opts` may also be the seams array itself. */
+export function seamClips(members, dims, opts) {
   const boxes = memberBoxes(members, dims);
   const clips = boxes.map((b) => ({ ...b }));
   if (boxes.length < 2) return clips;
+  const explicitSeams = Array.isArray(opts) ? opts : Array.isArray(opts?.seams) ? opts.seams : [];
+  const inkBounds = opts && !Array.isArray(opts) ? opts.inkBounds : undefined;
   // dominant axis: the one with more center spread
   const cxs = boxes.map((b) => (b.x0 + b.x1) / 2), cys = boxes.map((b) => (b.y0 + b.y1) / 2);
   const spread = (a) => Math.max(...a) - Math.min(...a);
@@ -207,17 +224,107 @@ export function seamClips(members, dims) {
   const order = boxes.map((_, i) => i).sort((a, b) => horizontal ? boxes[a].x0 - boxes[b].x0 : boxes[a].y0 - boxes[b].y0);
   for (let k = 0; k + 1 < order.length; k++) {
     const i = order[k], j = order[k + 1];
-    if (horizontal && boxes[j].x0 < boxes[i].x1) {
-      const seam = (boxes[j].x0 + boxes[i].x1) / 2;
+    const lo = horizontal ? boxes[j].x0 : boxes[j].y0, hi = horizontal ? boxes[i].x1 : boxes[i].y1;
+    if (!(lo < hi)) continue;                      // butt fit or gap: no overlap to split
+    const seam = seamWithin(lo, hi, explicitSeams[k], inkBounds, members[i], members[j], horizontal);
+    if (horizontal) {
       clips[i].x1 = Math.min(clips[i].x1, seam);
       clips[j].x0 = Math.max(clips[j].x0, seam);
-    } else if (!horizontal && boxes[j].y0 < boxes[i].y1) {
-      const seam = (boxes[j].y0 + boxes[i].y1) / 2;
+    } else {
       clips[i].y1 = Math.min(clips[i].y1, seam);
       clips[j].y0 = Math.max(clips[j].y0, seam);
     }
   }
   return clips;
+}
+// The seam for one joint: [lo, hi] is the page overlap along the chain axis.
+function seamWithin(lo, hi, explicit, inkBounds, mA, mB, horizontal) {
+  let seam = (lo + hi) / 2;
+  if (typeof explicit === "number" && Number.isFinite(explicit)) seam = explicit;
+  else if (inkBounds) {
+    const bA = inkBounds[mA.key], bB = inkBounds[mB.key];
+    if (bA && bB) {
+      const inkMaxA = horizontal ? bA.x1 + mA.dx : bA.y1 + mA.dy;
+      const inkMinB = horizontal ? bB.x0 + mB.dx : bB.y0 + mB.dy;
+      if (inkMinB <= inkMaxA) seam = Math.max(inkMinB, Math.min(inkMaxA, seam));
+    }
+  }
+  return Math.max(lo, Math.min(hi, seam));
+}
+// The seam's choice inside the ink corridor [lo, hi] (#642): each member's
+// segments that reach into the corridor, as [from, to, length] along the
+// chain axis in the stitch frame — less any line the neighbour draws in the
+// same place (quantized 2 px by midpoint and length), which is not lost when
+// the seam hides this member's copy.
+function segKey(x0, y0, x1, y1) {
+  return `${Math.round((x0 + x1) / 4)},${Math.round((y0 + y1) / 4)},${Math.round(Math.hypot(x1 - x0, y1 - y0) / 2)}`;
+}
+function seamSpans(data, m, otherData, other, horizontal, lo, hi) {
+  const segs = data?.segs ?? data, os = otherData?.segs ?? otherData;
+  const out = [];
+  if (!segs) return out;
+  const near = [];
+  const off = horizontal ? m.dx : m.dy;
+  for (let s = 0; s + 3 < segs.length; s += 4) {
+    const a = (horizontal ? segs[s] : segs[s + 1]) + off, b = (horizontal ? segs[s + 2] : segs[s + 3]) + off;
+    if (Math.max(a, b) < lo || Math.min(a, b) > hi) continue;
+    const len = Math.hypot(segs[s + 2] - segs[s], segs[s + 3] - segs[s + 1]);
+    if (Number.isFinite(len) && len > 0) near.push([s, Math.min(a, b), Math.max(a, b), len]);
+  }
+  if (!near.length) return out;
+  const keys = new Set();
+  if (os) for (let s = 0; s + 3 < os.length; s += 4) keys.add(segKey(os[s] + other.dx, os[s + 1] + other.dy, os[s + 2] + other.dx, os[s + 3] + other.dy));
+  for (const [s, a, b, len] of near) {
+    const x0 = segs[s] + m.dx, y0 = segs[s + 1] + m.dy, x1 = segs[s + 2] + m.dx, y1 = segs[s + 3] + m.dy;
+    const mx = Math.round((x0 + x1) / 4), my = Math.round((y0 + y1) / 4), l = Math.round(len / 2);
+    let dup = false;
+    for (let i = -1; i <= 1 && !dup; i++) for (let j = -1; j <= 1 && !dup; j++) for (let k = -1; k <= 1 && !dup; k++) dup = keys.has(`${mx + i},${my + j},${l + k}`);
+    if (!dup) out.push([a, b, len]);
+  }
+  return out;
+}
+// Ink a member loses with the seam at `seam`: its linework beyond it (the
+// leading member, `beyond`) or before it (the trailing one).
+function inkPast(spans, seam, beyond) {
+  let total = 0;
+  for (const [lo, hi, len] of spans) {
+    const span = hi - lo;
+    const part = beyond ? Math.max(0, hi - Math.max(lo, seam)) : Math.max(0, Math.min(hi, seam) - lo);
+    total += span > 0 ? len * part / span : (beyond ? lo > seam : lo < seam) ? len : 0;
+  }
+  return total;
+}
+/** Each member's drawing-ink bounds in its OWN frame (image px), from its
+* segments, ignoring strokes that lie wholly within the page margin (sheet
+* border, title-block frame: 3% of the sheet, 20..72 px) so the border does
+* not stretch the box to the paper's edge. A member whose every stroke is
+* margin ink falls back to all of it; a member with no segments is absent.
+* `memberSegs[key]` is {segs} or the flat segs array itself (#642). */
+export function computeMemberInkBounds(memberSegs, dims) {
+  const out = {};
+  for (const [key, val] of Object.entries(memberSegs || {})) {
+    const segs = val?.segs ?? val;
+    if (!segs || !(segs.length >= 4)) continue;
+    const d = dims?.[key];
+    const w = d?.w ?? Infinity, h = d?.h ?? Infinity;
+    const margin = Number.isFinite(w) && Number.isFinite(h) ? Math.max(20, Math.min(72, w * .03, h * .03)) : 0;
+    const n = segs.length >> 2;
+    const bound = (skipMargin) => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let s = 0; s < n; s++) {
+        const ax = segs[s * 4], ay = segs[s * 4 + 1], bx = segs[s * 4 + 2], by = segs[s * 4 + 3];
+        if (![ax, ay, bx, by].every(Number.isFinite)) continue;
+        if (skipMargin && margin > 0 && (ax <= margin && bx <= margin || ax >= w - margin && bx >= w - margin ||
+          ay <= margin && by <= margin || ay >= h - margin && by >= h - margin)) continue;
+        x0 = Math.min(x0, ax, bx); x1 = Math.max(x1, ax, bx);
+        y0 = Math.min(y0, ay, by); y1 = Math.max(y1, ay, by);
+      }
+      return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null;
+    };
+    const b = bound(true) || bound(false);
+    if (b) out[key] = b;
+  }
+  return out;
 }
 // ── vector-geometry merge (snap grid / one-click mask inputs) ──────────────
 // The stitch key gets ONE merged geometry set: each member's extracted
@@ -344,8 +451,8 @@ export function mergeSegs(perMember) {
 * extent plus each member's offset and VISIBLE (seam-clipped) box, all in
 * stitch-local image px. Same seam rule as the canvas — overlapping members
 * split at the midline, so ink never double-draws at the match line. */
-export function stitchPagePlan(members, dims) {
-  const clips = seamClips(members, dims);
+export function stitchPagePlan(members, dims, opts) {
+  const clips = seamClips(members, dims, opts);
   return {
     extent: stitchExtent(members, dims),
     members: members.map((m, i) => ({
@@ -413,7 +520,8 @@ export function stitchLayoutSig(groupKeys, stitches) {
   for (const k of groupKeys) {
     if (!isStitchKey(k)) continue;
     const st = stitches.find((s) => s.id === k);
-    if (st) parts.push(st.id + "=" + st.members.map((m) => `${m.key}@${m.dx.toFixed(2)},${m.dy.toFixed(2)}`).join(";"));
+    if (st) parts.push(st.id + "=" + st.members.map((m) => `${m.key}@${m.dx.toFixed(2)},${m.dy.toFixed(2)}`).join(";") +
+      (Array.isArray(st.seams) ? "~" + st.seams.map((v) => (typeof v === "number" ? v.toFixed(2) : "-")).join(",") : ""));
   }
   return parts.join("|");
 }
@@ -438,7 +546,13 @@ export function checkSeamLinework(members, dims, memberSegs, upp, opts) {
   // long-segment max rotation 0.04°-0.14°, so 0.50" and 0.25° sit above real CAD noise.
   const toleranceIn = opts?.tolerance_in ?? .5;
   const rotToleranceDeg = opts?.rot_tolerance_deg ?? .25;
-  const clips = seamClips(members, dims);
+  // #642: the seam the check grades is the one the canvas draws — an explicit
+  // seam per joint (opts.seams, or opts.seam_coord for the first), else where
+  // the members' linework meets (ink bounds), else the page-overlap midline
+  const explicitSeams = Array.isArray(opts?.seams) ? opts.seams
+    : typeof opts?.seam_coord === "number" && Number.isFinite(opts.seam_coord) ? [opts.seam_coord] : undefined;
+  const inkBounds = computeMemberInkBounds(memberSegs, dims);
+  const clips = seamClips(members, dims, { seams: explicitSeams, inkBounds });
   const boxes = memberBoxes(members, dims);
   if (members.length < 2) {
     return {
@@ -456,7 +570,8 @@ export function checkSeamLinework(members, dims, memberSegs, upp, opts) {
       sample_count: 0,
       withheld_reasons: [],
       discrepancies: [],
-      note: "Single member — no seam to check."
+      note: "Single member — no seam to check.",
+      seam_coords: []
     };
   }
   const cxs = boxes.map((b) => (b.x0 + b.x1) / 2);
@@ -473,6 +588,9 @@ export function checkSeamLinework(members, dims, memberSegs, upp, opts) {
     const segsA = memberSegs[mA.key];
     const segsB = memberSegs[mB.key];
     const seamMatched = [];
+    // the seam this joint is drawn at (clips), and the page overlap it may move within
+    const drawnSeam = horizontal ? (clips[ai].x1 + clips[bi].x0) / 2 : (clips[ai].y1 + clips[bi].y0) / 2;
+    const overlapLo = horizontal ? boxes[bi].x0 : boxes[bi].y0, overlapHi = horizontal ? boxes[ai].x1 : boxes[ai].y1;
     if (!segsA || !segsB) {
       seamStats.push({
         k,
@@ -480,7 +598,8 @@ export function checkSeamLinework(members, dims, memberSegs, upp, opts) {
         bKey: mB.key,
         count: 0,
         maxIn: 0,
-        rotDeg: 0
+        rotDeg: 0,
+        seamCoord: drawnSeam
       });
       continue;
     }
@@ -652,6 +771,10 @@ export function checkSeamLinework(members, dims, memberSegs, upp, opts) {
         let dang = Math.abs(sa.ang - sb.ang);
         if (dang > Math.PI / 2) dang = Math.PI - dang;
         if (dang > .08) continue;
+        // #642: periodic dashes (grid lines) never pair — their dash phase
+        // drifts between split views; walls and true crossings carry the grade
+        if (isPeriodicDash(sa, dcA) || isPeriodicDash(sb, dcB)) continue;
+        const isParallel = horizontal ? Math.abs(sa.ang) > Math.PI / 4 : Math.abs(sa.ang) <= Math.PI / 4;
         const cos = Math.cos(sa.ang), sin = Math.sin(sa.ang);
         const ta0 = sa.x0 * cos + sa.y0 * sin;
         const ta1 = sa.x1 * cos + sa.y1 * sin;
@@ -662,6 +785,18 @@ export function checkSeamLinework(members, dims, memberSegs, upp, opts) {
         const minB = Math.min(tb0, tb1);
         const maxB = Math.max(tb0, tb1);
         const overlap = Math.min(maxA, maxB) - Math.max(minA, minB);
+        // #642: a line PARALLEL to the seam (a match-line graphic, a wall
+        // running along the joint) pairs only with a counterpart of the same
+        // length (15%), overlapping it along the seam (70%) and not shifted
+        // along it — a match line drawn on one sheet alone must never pair
+        // with an unrelated line on the other and grade as a wall miss
+        if (isParallel) {
+          const lo = Math.min(sa.len, sb.len), hi = Math.max(sa.len, sb.len);
+          if (hi - lo > Math.max(3, lo * .15)) continue;
+          if (overlap < lo * .7) continue;
+          const alongShift = Math.abs((sb.mx - sa.mx) * cos + (sb.my - sa.my) * sin);
+          if (alongShift > Math.max(5, lo * .15)) continue;
+        }
         // 1. Direct counterpart matching in overlap corridor
         const minLen = Math.min(sa.len, sb.len);
         if (overlap >= minLen * .5 && Math.abs(sa.len - sb.len) <= Math.max(5, sa.len * .35)) {
@@ -808,13 +943,43 @@ export function checkSeamLinework(members, dims, memberSegs, upp, opts) {
     const seamMaxIn = seamMatched.reduce((m, x) => Math.max(m, x.miss_in), 0);
     const seamAngs = seamMatched.map((m) => m.angle_err).sort((a, b) => a - b);
     const seamRotDeg = seamAngs.length ? +(seamAngs[Math.floor(seamAngs.length / 2)] * 180 / Math.PI).toFixed(2) : 0;
+    // #642: where this joint's linework verifiably meets — the median of the
+    // matched pairs' positions along the chain axis, kept inside the page
+    // overlap; an explicit seam stands as given; no pairs → the drawn seam
+    const explicit = explicitSeams?.[k];
+    let verified = drawnSeam;
+    if (!(typeof explicit === "number" && Number.isFinite(explicit)) && seamMatched.length && overlapLo < overlapHi) {
+      const along = seamMatched.map((m) => horizontal ? m.at[0] : m.at[1]).sort((a, b) => a - b);
+      verified = Math.max(overlapLo, Math.min(overlapHi, along[Math.floor(along.length / 2)]));
+      // and inside the corridor where both members' ink reaches, when there is
+      // one — at whichever of the corridor's ends or the verified position
+      // hides the least ink (each member's linework past the seam on its
+      // neighbour's side is covered by the neighbour's paper)
+      const bA = inkBounds[mA.key], bB = inkBounds[mB.key];
+      if (bA && bB) {
+        const inkMaxA = horizontal ? bA.x1 + mA.dx : bA.y1 + mA.dy, inkMinB = horizontal ? bB.x0 + mB.dx : bB.y0 + mB.dy;
+        if (inkMinB <= inkMaxA) {
+          verified = Math.max(inkMinB, Math.min(inkMaxA, verified));
+          const spansA = seamSpans(segsA, mA, segsB, mB, horizontal, inkMinB, inkMaxA);
+          const spansB = seamSpans(segsB, mB, segsA, mA, horizontal, inkMinB, inkMaxA);
+          const hidden = (sc) => inkPast(spansA, sc, true) + inkPast(spansB, sc, false);
+          let best = verified, bestCost = hidden(verified);
+          for (const c of [inkMinB, inkMaxA]) {
+            const cc = Math.max(overlapLo, Math.min(overlapHi, c)), cost = hidden(cc);
+            if (cost < bestCost - 1e-6) { best = cc; bestCost = cost; }
+          }
+          verified = best;
+        }
+      }
+    }
     seamStats.push({
       k,
       aKey: mA.key,
       bKey: mB.key,
       count: seamMatched.length,
       maxIn: +seamMaxIn.toFixed(2),
-      rotDeg: seamRotDeg
+      rotDeg: seamRotDeg,
+      seamCoord: +verified.toFixed(1)
     });
   }
   const sampleCount = allMatched.length;
@@ -878,6 +1043,7 @@ export function checkSeamLinework(members, dims, memberSegs, upp, opts) {
     sample_count: sampleCount,
     withheld_reasons: withheldReasons,
     discrepancies: discrepancies.slice(0, 20),
-    note
+    note,
+    seam_coords: seamStats.map((st) => st.seamCoord)
   };
 }

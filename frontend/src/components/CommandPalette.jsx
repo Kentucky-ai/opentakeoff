@@ -65,6 +65,8 @@ export default function CommandPalette({ open, onClose, onStartTour }) {
     // on a takeoff canvas: search every sheet's text (the canvas owns the dialog)
     if (/^\/projects\/[^/]+\/canvas/.test(loc.pathname)) {
       cmds.unshift({ id: "find", group: tx("Actions"), icon: "search", label: tx("Find in drawings"), hint: tx("A tag, room or note on every sheet · ⌘F"), run: () => window.dispatchEvent(new Event("otp:plan-search-open")) });
+      // Focus: the same action as the canvas's F and corner button (hide the chrome, zoom to the selection — OpenTakeoff #678)
+      cmds.push({ id: "canvas-focus", group: tx("Actions"), icon: "focus", label: tx("Focus mode"), hint: tx("Hide the chrome and zoom to the selection · F"), run: () => window.dispatchEvent(new Event("otp:canvas-focus")) });
       cmds.push({ id: "canvas-keys", group: tx("Actions"), icon: "keyboard", label: tx("Keyboard shortcuts"), hint: tx("Over the drawing · ?"), run: () => window.dispatchEvent(new Event("otp:canvas-shortcuts")) });
       if (getAssistantContext()?.planView) cmds.unshift({ id: "assistant", group: tx("Actions"), icon: "robot", label: tx("Open the assistant"), hint: tx("Ask about the open plans"), run: () => window.dispatchEvent(new Event("spline:ask-open")) });
     }

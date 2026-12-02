@@ -183,6 +183,8 @@ licence that AGPL-3.0 cannot take in.
 | `frontend/src/lib/os/oneclick.ts` | `web/src/lib/oneclick.ts` | Kevin N. Murphy | `16cbbbec6b94be716e3be977dbb5f8e3824b5e48` | AGPL-3.0-only |
 | `frontend/src/lib/os/sheetName.ts` | `web/src/lib/sheetName.ts` | Kevin N. Murphy | `b6200d728f11c1dba884ae07f84628a3e7a3e0fe` | AGPL-3.0-only |
 | `frontend/src/lib/os/stitches.ts` | `web/src/lib/stitches.ts` | Pallavi Kumari | `f15ff0fd742271660d45bd80b6fcdc45494955a3` | AGPL-3.0-only |
+| `frontend/src/lib/os/detectRooms.ts` | `web/src/lib/detectRooms.ts` (PR #656: letter-prefixed room numbers) | Odalo Eguabor | `38499b2c4a3654e9b4f5d05bc3dd334ab7d7f593` | AGPL-3.0-only |
+| `scripts/os_tests/detectRooms.test.ts` | `web/test/detectRooms.test.ts` (PR #656) | Odalo Eguabor | `38499b2c4a3654e9b4f5d05bc3dd334ab7d7f593` | AGPL-3.0-only |
 | `frontend/src/lib/os/sheetTree.ts` | `web/src/lib/sheetTree.ts` | Kevin N. Murphy | `b6200d728f11c1dba884ae07f84628a3e7a3e0fe` | AGPL-3.0-only |
 | `frontend/src/lib/osreport/reportColumns.js` | `web/src/lib/reportColumns.js` | Kevin N. Murphy, Rudy Mizrahi Celekli | `a990b43048ce9abef648e42347d66856a5d6e0ee`, `ac433297b4d5c4c0b0d3638c13cb6ed4a14091a8` | AGPL-3.0-only |
 | `frontend/src/lib/pageTransforms.js` | `web/src/lib/pageTransforms.ts` | Michael Edlin, Pallavi Kumari | `fe6c5b68c02d536c7c6b0dfb54f4e897cc91d906`, `008b3c83368cd90730b4b47aa04b981bfaab539e` | AGPL-3.0-only |
@@ -191,6 +193,9 @@ licence that AGPL-3.0 cannot take in.
 | `frontend/src/lib/stitches.js` | `web/src/lib/stitches.ts` | Pallavi Kumari | `f15ff0fd742271660d45bd80b6fcdc45494955a3` | AGPL-3.0-only |
 | `scripts/test_stitches_oss.mjs` | `web/test/stitches.test.ts` | Pallavi Kumari | `f15ff0fd742271660d45bd80b6fcdc45494955a3` | AGPL-3.0-only |
 | `scripts/test_splitview.mjs` | `web/test/splitView.test.ts` | Kevin N. Murphy | `dc7d36a670e7c39c39aa2e01252ffb24939857c1` | AGPL-3.0-only |
+| `backend/revision_compare.py` | `web/src/lib/revisionDiff.ts`, `web/src/lib/slipsheet.ts`, `web/src/lib/revisionLedger.ts` (PR #677, ported to Python) | Pallavi Kumari | `d6f5b55a62ef7d8edb5343fcaa266fee46f34b2d` | AGPL-3.0-only |
+| `backend/tests/test_revision_ledger.py` | `web/test/revisionLedger.test.ts` (PR #677) | Pallavi Kumari | `d6f5b55a62ef7d8edb5343fcaa266fee46f34b2d` | AGPL-3.0-only |
+| `frontend/src/lib/revisionLedger.js` | `web/src/lib/revisionLedger.ts` (PR #677: `ledgerToCsv`) | Pallavi Kumari | `d6f5b55a62ef7d8edb5343fcaa266fee46f34b2d` | AGPL-3.0-only |
 
 ## Resolved package evidence
 

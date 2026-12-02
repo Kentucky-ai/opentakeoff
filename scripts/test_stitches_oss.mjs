@@ -7,7 +7,7 @@
 // the geometry merge keep hidden ink out of snap/mask inputs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isStitchKey, mintStitchId, sanitizeStitches, normalizeMembers, autoButt, stitchExtent, memberBoxes, memberAtPoint, alignMembers, seamClips, mergePoints, mergeSegs, stitchAlive, stitchLayoutSig, stitchPagePlan, memberEmbed, checkSeamLinework } from "../frontend/src/lib/stitches.js";
+import { isStitchKey, mintStitchId, sanitizeStitches, normalizeMembers, autoButt, stitchExtent, memberBoxes, memberAtPoint, alignMembers, seamClips, mergePoints, mergeSegs, stitchAlive, stitchLayoutSig, stitchPagePlan, memberEmbed, checkSeamLinework, computeMemberInkBounds } from "../frontend/src/lib/stitches.js";
 const MAX = 4;
 const dims = {
   A: {
@@ -891,4 +891,163 @@ test("mergeSegs: preserves optional lum, layerOf/layerIds, and remaps subpaths a
   assert.equal(merged.subpaths[2].i1, 4);
   assert.equal(merged.subpaths[2].x0, 120);
   assert.equal(merged.subpaths[2].x1, 140);
+});
+
+// ── #642 (OpenTakeoff PR #652): match lines held out of wall pairing; the seam
+// sits where the linework meets ────────────────────────────────────────────
+test("seamClips: explicit seams override default page overlap midline (#642)", () => {
+  const members = [{ key: "A", dx: 0, dy: 0 }, { key: "B", dx: 80, dy: 0 }];
+  const testDims = { A: { w: 100, h: 80 }, B: { w: 60, h: 80 } };
+  // Default midpoint would be (80 + 100) / 2 = 90; explicit seam: 85
+  const clips = seamClips(members, testDims, [85]);
+  assert.equal(clips[0].x1, 85);
+  assert.equal(clips[1].x0, 85);
+  // the same through the options form, and through the page plan the marked set uses
+  assert.equal(seamClips(members, testDims, { seams: [85] })[0].x1, 85);
+  assert.equal(stitchPagePlan(members, testDims, { seams: [85] }).members[1].clip.x0, 85);
+});
+
+test("seamClips: inkBounds shifts seam to match line when sheet B draws nothing left of match line (#642)", () => {
+  // A: [0..5000], B: [2050..7050]; page overlap [2050..5000], midline 3525.
+  // B draws nothing left of its match line at local x 1200 (stitch 3250); A draws up to 3300.
+  const members = [{ key: "A", dx: 0, dy: 0 }, { key: "B", dx: 2050, dy: 0 }];
+  const testDims = { A: { w: 5000, h: 3000 }, B: { w: 5000, h: 3000 } };
+  const inkBounds = { A: { x0: 200, y0: 200, x1: 3300, y1: 2800 }, B: { x0: 1200, y0: 200, x1: 4800, y1: 2800 } };
+  const clips = seamClips(members, testDims, { inkBounds });
+  assert.ok(clips[0].x1 <= 3300);
+  assert.ok(clips[1].x0 >= 3250);
+  assert.equal(clips[0].x1, clips[1].x0);
+  // no ink bounds → the midline, exactly as before
+  assert.equal(seamClips(members, testDims)[0].x1, 3525);
+});
+
+test("seamClips: a seam is always kept inside the page overlap; null / NaN seams fall back (#642)", () => {
+  const members = [{ key: "A", dx: 0, dy: 0 }, { key: "B", dx: 80, dy: 0 }];
+  const testDims = { A: { w: 100, h: 80 }, B: { w: 60, h: 80 } };
+  assert.equal(seamClips(members, testDims, [10])[0].x1, 80);       // clamped up to the overlap's start
+  assert.equal(seamClips(members, testDims, [500])[1].x0, 100);     // clamped down to its end
+  for (const bad of [[null], [NaN], [Infinity], ["85"], []]) assert.equal(seamClips(members, testDims, bad)[0].x1, 90);
+  // butt fit: nothing to split whatever the seam says
+  const butt = autoButt(["A", "B"], dims);
+  assert.deepEqual(seamClips(butt, dims, [50]), memberBoxes(butt, dims));
+  // vertical chain uses y
+  const v = [{ key: "A", dx: 0, dy: 0 }, { key: "C", dx: 0, dy: 70 }];
+  const vd = { A: { w: 100, h: 80 }, C: { w: 100, h: 40 } };
+  assert.equal(seamClips(v, vd, [74])[0].y1, 74);
+  assert.equal(seamClips(v, vd, [74])[1].y0, 74);
+});
+
+test("computeMemberInkBounds: page-margin borders ignored, all-margin sheets fall back, empty members absent (#642)", () => {
+  const d = { A: { w: 1000, h: 800 }, B: { w: 1000, h: 800 } };
+  const border = [5, 5, 995, 5, 995, 5, 995, 795, 995, 795, 5, 795, 5, 795, 5, 5];
+  const b = computeMemberInkBounds({ A: { segs: [...border, 200, 300, 600, 300] }, B: border, C: [] }, d);
+  assert.deepEqual(b.A, { x0: 200, y0: 300, x1: 600, y1: 300 });
+  assert.deepEqual(b.B, { x0: 5, y0: 5, x1: 995, y1: 795 });        // only margin ink: the border itself
+  assert.equal(b.C, undefined);
+  assert.deepEqual(computeMemberInkBounds({ A: [1, 2, NaN, 4, 10, 20, 30, 40] }, {}).A, { x0: 10, y0: 20, x1: 30, y1: 40 });
+});
+
+test("checkSeamLinework: match line graphic parallel to seam (with no counterpart or shifted 54 px along seam) is excluded from wall pairing (#642)", () => {
+  const members = [{ key: "A", dx: 0, dy: 0 }, { key: "B", dx: 80, dy: 0 }];
+  const testDims = { A: { w: 100, h: 100 }, B: { w: 100, h: 100 } };
+  const upp = 0.05555555555555555; // 1/8" = 1'-0"
+  const segsA = [
+    70, 50, 95, 50, // crossing wall (matches B at 5, 50)
+    90, 10, 90, 90, // match line graphic on Sheet A: length 80
+  ];
+  const segsB = [
+    5, 50, 30, 50, // crossing wall (exact alignment with A's crossing wall)
+    12, 64, 12, 94, // line on Sheet B: length 30, shifted 54 px along the seam in Y
+  ];
+  const result = checkSeamLinework(members, testDims, { A: new Float32Array(segsA), B: new Float32Array(segsB) }, upp);
+  assert.equal(result.passed, true);
+  assert.equal(result.withheld, false);
+  assert.equal(result.max_in, 0); // only the real crossing wall paired
+  assert.equal(result.sample_count, 1);
+  assert.ok(Array.isArray(result.seam_coords));
+  assert.equal(result.seam_coords.length, 1);
+  assert.ok(result.seam_coords[0] >= 80 && result.seam_coords[0] <= 100, `seam inside the overlap (${result.seam_coords[0]})`);
+});
+
+test("checkSeamLinework: genuine displaced wall parallel to seam is detected and withheld (#642)", () => {
+  const members = [{ key: "A", dx: 0, dy: 0 }, { key: "B", dx: 80, dy: 0 }];
+  const testDims = { A: { w: 100, h: 100 }, B: { w: 100, h: 100 } };
+  const upp = 0.05555555555555555; // 1.5 px = 1 inch
+  const segsA = [70, 50, 95, 50, 90, 20, 90, 80];
+  const segsB = [5, 50, 30, 50, 14.5, 20, 14.5, 80];   // +80 = 94.5: 4.5 px = 3" off
+  const result = checkSeamLinework(members, testDims, { A: new Float32Array(segsA), B: new Float32Array(segsB) }, upp);
+  assert.equal(result.passed, false);
+  assert.equal(result.withheld, true);
+  assert.equal(result.max_in, 3);
+  assert.ok(result.withheld_reasons[0].includes('exceeds 0.50" tolerance'));
+});
+
+test("checkSeamLinework: seam_coords falls back to page overlap midline when a member has no linework (#642)", () => {
+  const members = [{ key: "A", dx: 0, dy: 0 }, { key: "B", dx: 80, dy: 0 }];
+  const testDims = { A: { w: 100, h: 100 }, B: { w: 100, h: 100 } };
+  const result = checkSeamLinework(members, testDims, { A: new Float32Array([10, 10, 50, 10]) }, 0.05555555555555555);
+  assert.equal(result.passed, false);
+  assert.equal(result.withheld, true);
+  assert.deepEqual(result.seam_coords, [90]);
+  // a single member has no joint: no seams
+  assert.deepEqual(checkSeamLinework([members[0]], testDims, {}, 0.05).seam_coords, []);
+});
+
+test("checkSeamLinework: an explicit seam stands, and grades the joint drawn there (#642)", () => {
+  const members = [{ key: "A", dx: 0, dy: 0 }, { key: "B", dx: 80, dy: 0 }];
+  const testDims = { A: { w: 100, h: 100 }, B: { w: 100, h: 100 } };
+  const segs = { A: new Float32Array([70, 50, 95, 50]), B: new Float32Array([5, 50, 30, 50]) };
+  assert.deepEqual(checkSeamLinework(members, testDims, segs, 0.0555, { seam_coord: 86 }).seam_coords, [86]);
+  assert.deepEqual(checkSeamLinework(members, testDims, segs, 0.0555, { seams: [93] }).seam_coords, [93]);
+});
+
+test("checkSeamLinework: periodic dashes (grid lines) never pair (#642)", () => {
+  const members = [{ key: "A", dx: 0, dy: 0 }, { key: "B", dx: 80, dy: 0 }];
+  const testDims = { A: { w: 100, h: 200 }, B: { w: 100, h: 200 } };
+  // a crossing wall, plus a dashed grid line along the seam whose dashes are shifted 2 px on B
+  const dashesA = [], dashesB = [];
+  for (let y = 20; y < 180; y += 30) { dashesA.push(90, y, 90, y + 12); dashesB.push(10, y + 2, 10, y + 14); }
+  const r = checkSeamLinework(members, testDims, { A: [70, 100, 95, 100, ...dashesA], B: [5, 100, 30, 100, ...dashesB] }, 0.0555);
+  assert.equal(r.sample_count, 1);
+  assert.equal(r.max_in, 0);
+  assert.equal(r.passed, true);
+});
+
+test("sanitizeStitches keeps a valid seams list and drops anything else (#642)", () => {
+  const base = { id: "stitch:s", name: "S", members: [{ key: "a.pdf", dx: 0, dy: 0 }, { key: "b.pdf", dx: 90, dy: 0 }] };
+  assert.deepEqual(sanitizeStitches([{ ...base, seams: [95.5] }], MAX)[0].seams, [95.5]);
+  assert.deepEqual(sanitizeStitches([{ ...base, seams: [null] }], MAX)[0].seams, [null]);
+  for (const bad of [[], [1, 2], ["95"], [NaN], [Infinity], "95", 95, null, { 0: 95 }]) {
+    const out = sanitizeStitches([{ ...base, seams: bad }], MAX);
+    assert.equal(out.length, 1, "a bad seams value never drops the stitch");
+    assert.equal("seams" in out[0], false, `seams ${JSON.stringify(bad)} dropped`);
+  }
+});
+
+test("stitchLayoutSig re-keys the render when the seam moves (#642)", () => {
+  const st = { id: "stitch:x", members: [{ key: "a.pdf", dx: 0, dy: 0 }, { key: "b.pdf", dx: 90, dy: 0 }] };
+  const a = stitchLayoutSig(["stitch:x"], [st]);
+  const b = stitchLayoutSig(["stitch:x"], [{ ...st, seams: [95] }]);
+  const c = stitchLayoutSig(["stitch:x"], [{ ...st, seams: [96] }]);
+  assert.notEqual(a, b);
+  assert.notEqual(b, c);
+});
+
+test("checkSeamLinework: on a large page overlap the verified seam sits where the linework meets, hiding no ink (#642)", () => {
+  // A and B are 400 px sheets, B placed at 150: the pages overlap on [150, 400], midline 275.
+  // A draws its walls up to the match line at 200 and a cross wall at 205 that B draws too;
+  // B draws nothing left of the match line.
+  const members = [{ key: "A", dx: 0, dy: 0 }, { key: "B", dx: 150, dy: 0 }];
+  const testDims = { A: { w: 400, h: 300 }, B: { w: 400, h: 300 } };
+  const A = [], B = [];
+  for (const y of [60, 120, 180, 240]) { A.push(40, y, 200, y); B.push(50, y, 230, y); }
+  A.push(205, 40, 205, 260); B.push(55, 40, 55, 260);
+  const r = checkSeamLinework(members, testDims, { A, B }, 1 / 18);
+  assert.equal(r.passed, true, r.note);
+  assert.deepEqual(r.seam_coords, [200]);
+  const clips = seamClips(members, testDims, r.seam_coords);
+  assert.equal(clips[0].x1, 200);
+  assert.equal(clips[1].x0, 200);
+  // the old rule split at 275 and covered B's walls on [200, 275] with A's empty paper
+  assert.equal(seamClips(members, testDims)[0].x1, 275);
 });

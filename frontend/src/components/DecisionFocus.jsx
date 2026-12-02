@@ -66,7 +66,11 @@ export function DecisionFocusBar({ focus, projectId, missing, onStep, onRecenter
       <div style={{ minWidth: 0, flex: 1 }}>
         {review ? <div style={{ fontSize: 12, fontWeight: 600, color: "var(--ink-secondary)" }}>{focus.title} · {focus.i + 1}{" "}{tx("of")}{" "}{n}</div>
         : <div style={{ fontFamily: "var(--f-mono)", fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: edge }}>
-          {search ? tx("Find in drawings · match {{v1}}/{{n}}", { v1: focus.i + 1, n }) : scope ? tx("Scope · where the tag is defined") : <>{focus.kind === "Schedule" ? tx("Schedule") : focus.kind === "Source" ? tx("Source") : tx("Decision{{v1}}", { v1: focus.n ? ` Q${focus.n}` : "" })}{" "}{tx("· evidence")}{" "}{focus.i + 1}/{n}{spot?.opt ? " " + tx("· option {{opt}}", { opt: spot.opt }) : ""}</>}
+          {search ? tx("Find in drawings · match {{v1}}/{{n}}", { v1: focus.i + 1, n }) : scope ? tx("Scope · where the tag is defined") : <>{focus.kind === "Schedule" ? tx("Schedule") : focus.kind === "Source" ? tx("Source")
+            // a find the Models panel showed on the plan (walls, windows, doors) is not a Decision (triage 2026-12-02:
+            // "DECISION · S6B" over a wall picked in the Walls panel)
+            : focus.kind === "Find" || focus.kind === "Door" ? tx("On the plan")
+              : tx("Decision{{v1}}", { v1: focus.n ? ` Q${focus.n}` : "" })}{" "}{tx("· evidence")}{" "}{focus.i + 1}/{n}{spot?.opt ? " " + tx("· option {{opt}}", { opt: spot.opt }) : ""}</>}
         </div>}
         <div title={spot?.title || focus.title} style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{spot?.title || focus.title}</div>
         <div style={{ fontSize: 11.5, color: "var(--ink-soft)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -80,7 +84,7 @@ export function DecisionFocusBar({ focus, projectId, missing, onStep, onRecenter
       {search
         ? (onSearch && <button style={btn} onClick={onSearch} title={tx("Back to the search results")}>{tx("Results ↩")}</button>)
         : scope ? <Link to={`/projects/${encodeURIComponent(projectId)}#scope`} style={{ ...btn, textDecoration: "none" }} title={tx("Back to the Scope list")}>{tx("Scope ↩")}</Link>
-        : (focus.kind !== "Source" && focus.kind !== "Schedule" && !review && <Link to={`/projects/${encodeURIComponent(projectId)}#decisions`} style={{ ...btn, textDecoration: "none" }} title={tx("Back to the Decisions list")}>{tx("Decisions ↩")}</Link>)}
+        : (focus.kind !== "Source" && focus.kind !== "Schedule" && focus.kind !== "Find" && focus.kind !== "Door" && !review && <Link to={`/projects/${encodeURIComponent(projectId)}#decisions`} style={{ ...btn, textDecoration: "none" }} title={tx("Back to the Decisions list")}>{tx("Decisions ↩")}</Link>)}
       <button style={btn} onClick={onClose} title={search ? tx("Close the search walk") : tx("Close the evidence view")}>✕</button>
     </div>
   );

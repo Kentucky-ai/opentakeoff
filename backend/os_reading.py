@@ -349,6 +349,34 @@ def page(project_id: str, sheet: str) -> dict | None:
     return None
 
 
+_PAGE_MEMO: dict[tuple, dict | None] = {}
+
+
+def page_text_runs(project_id: str, sheet: str) -> dict | None:
+    """One page's text runs (spans, width_px, height_px) as the open-source reader reads them, for the revision
+    compare's text diff (revision_api). From the file's full read when it is cached; else that one page is read
+    (page_from = page_to), so comparing two sheets of a big addendum never waits on the whole set. Free: the same
+    open-source reader, nothing paid."""
+    key = norm_key(sheet)
+    name, _, num = key.partition("#")
+    page_no = int(num or 1)
+    for f in files(project_id):
+        if f["name"] != name:
+            continue
+        full = _read(_cache_dir(project_id) / f"file-{f['sha256']}.json")
+        if full is not None and full.get("name") == f["name"] and full.get("v") == _PAGES_V:
+            return next((p for p in full["pages"] if int(p.get("page") or 0) == page_no), None)
+        memo = (f["sha256"], page_no)
+        if memo not in _PAGE_MEMO:
+            got = run("read", {"files": [{"path": f["path"], "name": f["name"], "page_from": page_no, "page_to": page_no}],
+                               "graph": False})
+            if len(_PAGE_MEMO) > 64:
+                _PAGE_MEMO.clear()
+            _PAGE_MEMO[memo] = next((p for p in got.get("pages") or [] if int(p.get("page") or 0) == page_no), None)
+        return _PAGE_MEMO[memo]
+    return None
+
+
 def graph(project_id: str) -> dict:
     """The set's sheet graph (open-source sheetgraph.ts buildSheetGraph), boxes in image px (2 px per PDF point)."""
     fs = files(project_id)

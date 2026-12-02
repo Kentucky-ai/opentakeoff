@@ -326,3 +326,38 @@ def test_a_slow_painter_trim_read_answers_running_then_the_result(plan, monkeypa
     assert first["status"] == "running" and first["proposed_count"] == 0 and "again" in first["next"]
     monkeypatch.setattr(et, "WAIT_S", 60.0)
     assert client.post(url, json={}, headers=HDR).json()["status"] == "done"
+
+
+def _krow(**cells):
+    """A row keyed by its door number as the index keys it (the header "IDENTIFICATION DOOR NO." is no mark head)."""
+    return {**_row(**cells), "key": cells["IDENTIFICATION DOOR NO."]}
+
+
+def test_joined_dimension_headers_give_the_door_size_not_the_frame():
+    # Baker County EOC A611 (triage 2026-12-02): the index joins the two-row header into "DOOR DIMENSIONS W" / "... HT";
+    # every door read "size not stated" and a 6'-0" pair shared a condition with the 3'-0" singles
+    t = {"sheet": "a.pdf#26", "kind": "reference", "title": {"text": "DOOR SCHEDULE"}, "rows": [
+        _krow(**{"IDENTIFICATION DOOR NO.": "100A", "FRAME DIMENSIONS W": "6'-4\"", "DOOR DIMENSIONS W": "6'-0\"",
+                "DOOR DIMENSIONS HT": "7'-0\"", "DOOR IDENTITY TYPE": "FG 2", "GLASS TYPE": "GL-4"}),
+        _krow(**{"IDENTIFICATION DOOR NO.": "101", "DOOR DIMENSIONS W": "3'-0\"", "DOOR DIMENSIONS HT": "7'-0\"",
+                "DOOR IDENTITY TYPE": "FG, W5"}),
+        _krow(**{"IDENTIFICATION DOOR NO.": "102", "DOOR DIMENSIONS W": "-", "DOOR DIMENSIONS HT": "",
+                "DOOR IDENTITY TYPE": "F"})]}
+    rows, _ = wo.schedule_rows({"tables": [t]})
+    by = {r["mark"]: r for r in rows}
+    assert (by["100A"]["w_ft"], by["100A"]["h_ft"]) == (6.0, 7.0) and by["100A"]["size_text"] == "6'-0\" x 7'-0\""
+    assert (by["101"]["w_ft"], by["101"]["h_ft"]) == (3.0, 7.0)
+    assert by["102"]["w_ft"] is None and by["102"]["h_ft"] is None      # a blank or dashed cell is no size, never a guess
+    # a frame's or a rough opening's width alone is not the door's
+    assert wo._size({"FRAME DIMENSIONS W": "3'-4\"", "ROUGH OPENING W": "3'-6\""})[0] is None
+
+
+def test_joined_dimension_headers_group_doors_by_size():
+    import doors_windows_takeoff as dwt
+    t = {"sheet": "a.pdf#26", "kind": "reference", "title": {"text": "DOOR SCHEDULE"}, "rows": [
+        _krow(**{"IDENTIFICATION DOOR NO.": "105", "DOOR DIMENSIONS W": "3'-0\"", "DOOR DIMENSIONS HT": "7'-0\"", "DOOR IDENTITY TYPE": "F"}),
+        _krow(**{"IDENTIFICATION DOOR NO.": "106C", "DOOR DIMENSIONS W": "3'-6\"", "DOOR DIMENSIONS HT": "7'-0\"", "DOOR IDENTITY TYPE": "FG"})]}
+    rows, _ = wo.schedule_rows({"tables": [t]})
+    keys = sorted(dwt.door_group_key(r) for r in rows)
+    assert keys == [("F", "3'-0\" x 7'-0\""), ("FG", "3'-6\" x 7'-0\"")]
+    assert dwt.condition_tag("DR", keys[0]) == "DR-F 3-0x7-0"

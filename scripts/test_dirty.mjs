@@ -162,3 +162,13 @@ console.log(`\ntest_dirty: ${pass} passed`);
   const w = conditionFingerprint({ id: "w", trade: "siding", finish_tag: "SD-WALL" }, []);
   assert.match(a, /\|sdfeed\|/); assert.doesNotMatch(b, /sdfeed/); assert.doesNotMatch(w, /sdfeed/);
 }
+
+// the Sitework card's section lines (EW-EG / EW-FG) follow the same rule (suites/sitework.is_feeder)
+{
+  const { conditionFingerprint } = await import("../frontend/src/lib/dirty.js");
+  assert.match(conditionFingerprint({ id: "e", trade: "sitework", finish_tag: "EW-EG" }, []), /\|swfeed\|/);
+  assert.match(conditionFingerprint({ id: "e", finish_tag: "ew-fg" }, []), /\|swfeed\|/);
+  assert.doesNotMatch(conditionFingerprint({ id: "e", trade: "sitework", finish_tag: "EW-EG", buildup: [{ unit_cost: 4 }] }, []), /swfeed/);
+  assert.doesNotMatch(conditionFingerprint({ id: "c", trade: "sitework", finish_tag: "EW-CUT" }, []), /swfeed/);
+  assert.doesNotMatch(conditionFingerprint({ id: "e", trade: "electrical", finish_tag: "EW-EG" }, []), /swfeed/);
+}

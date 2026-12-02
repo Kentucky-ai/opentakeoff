@@ -526,3 +526,140 @@ def test_a_rerun_does_not_put_back_rows_an_answered_decision_left_out(ws):
     assert "underlayment" not in rows and "starter" not in rows and "covering" in rows
     held = out["proposed"][0]["held"]
     assert {h["row"] for h in held if h.get("row")} == {"underlayment", "starter"} and "Q-1" in held[0]["why"]
+
+
+# ── masonry card (OpenTakeoff #663 masonry_takeoff, Asish Kumar) ────────────────────────────────────────────────────
+# The #612 finish line: a 30 x 10 ft wall (a surface run), one 3 x 4 ft opening under M-OPEN, 16 x 8 in units.
+
+MAS_CONDS = [{"id": "mw", "finish_tag": "M-WALL-1", "trade": "masonry", "measure_kind": "area"},
+             {"id": "mo", "finish_tag": "M-OPEN", "trade": "masonry", "measure_kind": "area"},
+             {"id": "ml", "finish_tag": "M-LINTEL-1", "trade": "masonry", "measure_kind": "count"},
+             {"id": "bb", "finish_tag": "M-BB", "trade": "masonry", "measure_kind": "linear"},
+             {"id": "cj", "finish_tag": "M-CJ", "trade": "masonry", "measure_kind": "linear"}]
+MAS_SHAPES = [
+    {"id": "run", "condition_id": "mw", "sheet_id": SHEET, "measure_role": "surface_area", "height_ft": 10,
+     "computed": {"area_sf": 300, "perimeter_lf": 30}},
+    {"id": "op", "condition_id": "mo", "sheet_id": SHEET, "measure_role": "floor_area", "verts_norm": _norm(rect(5, 3, 8, 7))},
+    {"id": "bb1", "condition_id": "bb", "measure_role": "linear", "computed": {"perimeter_lf": 20}},
+    {"id": "cj1", "condition_id": "cj", "measure_role": "linear", "computed": {"perimeter_lf": 5}},
+    *[{"id": f"l{k}", "condition_id": "ml", "measure_role": "count", "computed": {"count": 1}} for k in range(2)]]
+MAS_BODY = {"condition": "M-WALL-1", "unit": "16x8", "mortar_cf_per_100_units": 8, "joint_reinf_spacing_in": 16,
+            "vertical_bar_spacing_in": 32, "grout_spacing_in": 32, "grout_cell_area_in2": 24, "lintel_bearing_in": 8}
+
+
+def test_masonry_card_the_612_finish_line_and_pending_rows(ws):
+    client, tmp = ws
+    _write(tmp, MAS_CONDS, MAS_SHAPES)
+    out = _post(client, "masonry-card", MAS_BODY).json()
+    q = out["quantities"]
+    assert q["gross_sf"] == 300 and q["net_sf"] == 288                       # 300 - 12
+    assert q["units_per_sf"] == 1.125 and q["unit_count"] == 324              # 144 / 128; 288 x 1.125
+    assert q["unit_count_order"] == 341 and "allowance" in q["waste_source"]   # 324 x 1.05 = 340.2
+    assert q["mortar_cf"] == 25.92                                            # 324 / 100 x 8
+    assert q["joint_reinforcement_lf"] == 210                                 # joints at 16 ... 112 in of 120: 7 x 30 LF
+    assert q["vertical_bar_lf"] == 112.5 and q["grout_cf"] == 18.75           # 300 / (32/12); 300 x 12/32 x 24 / 144
+    assert q["lintels"]["lengths_ft"] == [4.33]                               # 3 ft + 2 x 8 in
+    assert out["bond_beam_lf"] == 20 and out["control_joint_lf"] == 5
+    assert out["status"] == "report_only" and "buildup" not in _cond(tmp, "mw")
+    assert any(n["what"] == "unit waste" for n in out["needs_you"])
+    out = _post(client, "masonry-card", {**MAS_BODY, "propose": True}).json()
+    rows = {r["source"]["row"]: r for r in _cond(tmp, "mw")["buildup"]}
+    assert set(rows) == {"units", "mortar", "joint_reinforcement", "vertical_bars", "grout"}
+    assert rows["units"]["manual_qty"] == 341 and rows["units"]["unit"] == "ea" and rows["units"]["role"] == "finish"
+    assert rows["units"]["item"] == "Masonry units 16x8 (order count, waste included)"
+    assert all(r["origin"]["reviewed"] is False for r in rows.values())
+    assert _cond(tmp, "mw")["trade_inputs"]["unit"] == "16x8"                 # the canvas card reads what this call used
+    _post(client, "masonry-card", {**MAS_BODY, "propose": True})
+    assert len(_cond(tmp, "mw")["buildup"]) == 5                               # a re-run never duplicates
+    bigger = _post(client, "masonry-card", {**MAS_BODY, "unit": "12x8"}).json()["quantities"]
+    assert bigger["unit_count"] == 432 and bigger["mortar_cf"] == 34.56        # every number follows the unit
+
+
+def test_masonry_card_needs_you_instead_of_a_guess(ws):
+    client, tmp = ws
+    _write(tmp, MAS_CONDS, MAS_SHAPES)
+    none = _post(client, "masonry-card", {"condition": "M-WALL-1", "propose": True}).json()
+    assert none["status"] == "needs_input" and none["needs_you"][0]["what"] == "unit" and none["proposed_count"] == 0
+    odd = _post(client, "masonry-card", {"condition": "M-WALL-1", "unit": "big"}).json()
+    assert odd["status"] == "needs_input" and "cannot read unit" in odd["needs_you"][0]["why"]
+    mm = _post(client, "masonry-card", {"condition": "M-WALL-1", "unit": "400x200"}).json()
+    assert mm["status"] == "needs_input" and "mm" in mm["needs_you"][0]["why"]   # 400 in long: never taken as inches
+    half = _post(client, "masonry-card", {"condition": "M-WALL-1", "unit": "16x8", "grout_spacing_in": 32}).json()
+    assert half["status"] == "needs_input" and half["needs_you"][-1]["what"] == "grout"
+    checked = _post(client, "masonry-card", {"condition": "M-WALL-1", "unit": "16x8", "lintel_bearing_in": 8, "lintels": ["M-LINTEL-1"]}).json()
+    assert checked["lintels_counted"] == 2 and checked["openings_taking_lintels"] == 1
+    assert any("2 lintels counted against 1" in n["why"] for n in checked["needs_you"])
+    assert "buildup" not in _cond(tmp, "mw")
+    assert client.post("/api/projects/p1/canvas/masonry-card", json={"condition": "M-WALL-1", "unit": "16x8", "waste_pct": -1},
+                       headers=HDR).status_code == 422
+
+
+def test_masonry_card_metric_and_an_elevation_face(ws):
+    client, tmp = ws
+    _write(tmp, MAS_CONDS, MAS_SHAPES)
+    out = _post(client, "masonry-card", {"condition": "M-WALL-1", "unit": "400x200", "metric": True, "mortar_cf_per_100_units": 8,
+                                          "lintel_bearing_mm": 203.2}).json()
+    assert out["quantities"]["unit_count"] == 335                            # 288 x 144 / (15.748 x 7.874) = 334.4
+    m = out["metric"]
+    assert m["net_m2"] == 26.76 and m["mortar_m3"] == 0.76 and m["lintel_lengths_m"] == [1.32] and m["unit_length_mm"] == 400
+    # a face traced on an elevation (30 x 10 ft) with a door to its top and a window under brick: one lintel
+    conds = [dict(MAS_CONDS[0], id="mf", finish_tag="M-WALL-2"), MAS_CONDS[1]]
+    shapes = [{"id": "f", "condition_id": "mf", "sheet_id": SHEET, "measure_role": "floor_area", "verts_norm": _norm(rect(10, 10, 40, 20))},
+              {"id": "d", "condition_id": "mo", "sheet_id": SHEET, "measure_role": "floor_area", "verts_norm": _norm(rect(15, 10, 18, 20))},
+              {"id": "w", "condition_id": "mo", "sheet_id": SHEET, "measure_role": "floor_area", "verts_norm": _norm(rect(25, 13, 28, 17))}]
+    _write(tmp, conds, shapes)
+    need = _post(client, "masonry-card", {"condition": "M-WALL-2", "unit": "16x8", "joint_reinf_spacing_in": 16}).json()
+    assert need["status"] == "needs_input" and need["needs_you"][0]["what"] == "height"
+    out = _post(client, "masonry-card", {"condition": "M-WALL-2", "unit": "16x8", "height_ft": 10, "joint_reinf_spacing_in": 16,
+                                          "lintel_bearing_in": 8}).json()
+    q = out["quantities"]
+    assert abs(q["gross_sf"] - 300) < 0.01 and abs(q["net_sf"] - 258) < 0.01  # 300 - 30 (door) - 12 (window)
+    assert q["joint_reinforcement_lf"] == 210 and q["lintels"]["count"] == 1 and q["full_height_openings"]["count"] == 1
+    # the joint is added to an actual size: 15-5/8 x 7-5/8 + 3/8 = 16 x 8
+    actual = _post(client, "masonry-card", {"condition": "M-WALL-2", "unit": "15-5/8 x 7-5/8", "joint_in": 0.375}).json()
+    assert actual["quantities"]["units_per_sf"] == 1.125
+
+
+# ── concrete card: what OpenTakeoff #662 (concrete_takeoff, Asish Kumar) adds ─────────────────────────────────────
+
+def test_concrete_card_cast_wall_and_the_662_slab_extras(ws):
+    client, tmp = ws
+    conds = [{"id": "cw", "finish_tag": "C-WALL-1", "trade": "concrete", "measure_kind": "volume"},
+             {"id": "cr", "finish_tag": "C-WALL-2", "trade": "concrete", "measure_kind": "volume"},
+             {"id": "sg", "finish_tag": "C-SOG-1", "trade": "concrete", "measure_kind": "volume", "params": {"depth_ft": 5 / 12}}]
+    shapes = [{"id": "s", "condition_id": "cw", "measure_role": "surface_area", "height_ft": 8, "computed": {"area_sf": 160, "perimeter_lf": 20}},
+              {"id": "r", "condition_id": "cr", "measure_role": "linear", "computed": {"perimeter_lf": 20}},
+              {"id": "a", "condition_id": "sg", "measure_role": "floor_area", "computed": {"area_sf": 1000, "perimeter_lf": 130}}]
+    _write(tmp, conds, shapes)
+    out = _post(client, "concrete-card", {"condition": "C-WALL-1", "thickness_in": 8, "waste_pct": 0, "bar_size": "#5",
+                                           "spacing_x_in": 18, "spacing_y_in": 18, "lap_pct": 0}).json()
+    q = out["quantities"]
+    assert out["kind"] == "wall" and q["net_cy"] == 3.951 and q["forms_sfca"] == 320          # 160 x 8/12 / 27; both faces
+    assert q["rebar"]["lf"] == 241.33                    # 160 / 1.5 x 2 = 213.33 (#662) + one edge bar per side: 2 x (20 + 8) / 2
+    runs = _post(client, "concrete-card", {"condition": "C-WALL-2", "thickness_in": 8}).json()
+    assert runs["status"] == "needs_input" and runs["needs_you"][0]["what"] == "wall height"
+    runs = _post(client, "concrete-card", {"condition": "C-WALL-2", "thickness_in": 8, "height_ft": 8, "waste_pct": 0, "metric": True}).json()
+    assert runs["quantities"]["net_cy"] == 3.951 and runs["metric"]["net_m3"] == 3.02                    # 3.951 x 0.7646
+    nothick = _post(client, "concrete-card", {"condition": "C-WALL-1", "propose": True}).json()
+    assert nothick["status"] == "needs_input" and nothick["needs_you"][0]["what"] == "thickness"
+    slab = _post(client, "concrete-card", {"condition": "C-SOG-1", "waste_pct": 5, "bar_size": "#4", "spacing_x_in": 12, "spacing_y_in": 12,
+                                            "lap_in": 24, "mesh_roll_width_ft": 5, "mesh_lap_in": 6, "base_depth_in": 4, "metric": True,
+                                            "propose": True}).json()
+    q = slab["quantities"]
+    assert q["net_cy"] == 15.432 and q["order_cy"] == 16.2                                  # 1000 x 5/12 / 27; x 1.05
+    assert q["rebar"]["lap_pct"] == 11.11 and q["rebar"]["lf"] == 2294.44                   # (2000 + 65 edge) x 20 / 18
+    assert q["rebar"]["pieces"] == 115 and q["mesh_sf"] == 1111.11 and q["base_cy"] == 12.35 and q["edge_form_sfca"] == 54.17
+    assert any(n["what"] == "bar stock" for n in slab["needs_you"]) and slab["metric"]["order_m3"] == 12.39
+    rows = {r["source"]["row"]: r for r in _cond(tmp, "sg")["buildup"]}
+    assert rows["mesh"]["manual_qty"] == 1111.11 and rows["base"]["unit"] == "cy" and "24 in splices on 20 ft bars" in rows["rebar"]["spec"]
+    assert client.post("/api/projects/p1/canvas/concrete-card", json={"condition": "C-SOG-1", "lap_in": 240, "spacing_x_in": 12,
+                                                                     "spacing_y_in": 12, "stock_ft": 20}, headers=HDR).status_code == 422
+
+
+def test_a_c_wall_drawn_as_a_plan_footprint_keeps_its_placement(ws):
+    client, tmp = ws
+    conds = [{"id": "cf", "finish_tag": "C-WALL-9", "trade": "concrete", "measure_kind": "volume", "params": {"depth_ft": 8}}]
+    shapes = [{"id": "p", "condition_id": "cf", "measure_role": "floor_area", "computed": {"area_sf": 20 * 8 / 12, "perimeter_lf": 2 * (20 + 8 / 12)}}]
+    _write(tmp, conds, shapes)
+    out = _post(client, "concrete-card", {"condition": "C-WALL-9", "waste_pct": 0}).json()
+    assert out["kind"] == "placement" and out["quantities"]["net_cy"] == 3.951 and out["quantities"]["forms_sfca"] == 330.67

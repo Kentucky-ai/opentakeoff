@@ -1128,6 +1128,24 @@ def test_siding_openings_and_corner_runs_feed_the_card_and_stay_out_of_the_bid(c
     assert items["SD-OSC"]["excluded"] is False
 
 
+def test_sitework_section_lines_feed_the_card_and_stay_out_of_the_bid(client):
+    """The Sitework card's EW-EG / EW-FG section lines (open-source PR #671 port) are measured to feed its cross sections:
+    measure only, like the siding feeders; the EW-CUT condition the rows land on stays a bid line."""
+    import canvas_fingerprint
+    c, root = client
+    ann = {"conditions": [{"id": "x", "finish_tag": "EW-CUT", "trade": "sitework", "measure_kind": "volume"},
+                          {"id": "e", "finish_tag": "EW-EG", "trade": "sitework", "measure_kind": "linear"},
+                          {"id": "f", "finish_tag": "EW-FG", "trade": "sitework", "measure_kind": "linear"}],
+           "shapes": [{"id": "s1", "condition_id": "e", "measure_role": "linear", "computed": {"perimeter_lf": 33.4}},
+                      {"id": "s2", "condition_id": "f", "measure_role": "linear", "computed": {"perimeter_lf": 33.4}}]}
+    assert put_ann(c, ann).status_code == 200
+    assert c.post("/api/projects/p1/canvas/commit").status_code == 200
+    items = {s["finish_tag"]: s for s in json.loads((root / "p1/model.json").read_text())["scope_items"]}
+    assert items["EW-EG"]["excluded"] and items["EW-FG"]["exclude_reason"].startswith("measure only")
+    assert "|swfeed|" in canvas_fingerprint.condition_fingerprint(ann["conditions"][1], [])
+    assert "swfeed" not in canvas_fingerprint.condition_fingerprint(ann["conditions"][0], [])
+
+
 def test_a_siding_feeders_fingerprint_moves_once_so_an_old_estimate_brings_it_out_of_the_bid():
     import canvas_fingerprint
     feeder = {"id": "o", "finish_tag": "SD-OPEN", "trade": "siding"}

@@ -9,10 +9,17 @@
 //               included — and the compare re-runs;
 //   Carry       the slip-sheet dialog: takeoffs move to the new sheet; those crossing changed linework wait as
 //               suggestions in "Check after revision" (nothing is changed silently).
+//   Ledger      which change moved which takeoff quantity (OpenTakeoff #677, built on the server with the compare):
+//               before → after per takeoff, exposure until the new sheet is measured, per unit delta = attributed +
+//               unattributed; the estimator approves an entry with an approval seal at the change (undoable), and
+//               exports it as CSV. Read-only otherwise: nothing in the takeoff changes here.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../brand/icons.jsx";
 import { api } from "../api.js";
 import { colourScanCompare, earlierIssues, overlayMatrix, parseColor, regionView, revisionMarkupChecks, revisionReviewItems, twoPointAlignment } from "../lib/revisionView.js";
+import { approvalForEntry, entryApproval, entrySummary, ledgerCsv, ledgerQty, REASON_LABEL, signed, STATUS_LABEL } from "../lib/revisionLedger.js";
+import { applyAlignment } from "../lib/revisionView.js";
+import { downloadText } from "../lib/totals.js";
 import SlipSheetDialog from "./SlipSheetDialog.jsx";
 import "./revisionOverlay.css";
 import { tx, appLocale } from "../i18n/index.js";
@@ -45,7 +52,8 @@ function loadImage(src) {
 }
 
 export default function RevisionOverlay({ projectId, sheetKey, pageRevisions, labelOf = (k) => k, shapes = [], conditions = [],
-  markups = [], readOnly = false, onClose, onCarried, onShowShape, onMarkupChecked }) {
+  markups = [], readOnly = false, onClose, onCarried, onShowShape, onMarkupChecked,
+  approvals = [], units = "imperial", onApproveEntry, onLiftApproval }) {
   const issues = useMemo(() => earlierIssues(pageRevisions, sheetKey), [pageRevisions, sheetKey]);
   const [base, setBase] = useState(issues[0]?.key || "");
   const incoming = sheetKey;
@@ -60,6 +68,8 @@ export default function RevisionOverlay({ projectId, sheetKey, pageRevisions, la
   const [view, setView] = useState({ s: 1, x: 0, y: 0 });
   const [fit, setFit] = useState(1);                    // display px per base canvas px at view.s = 1
   const [slip, setSlip] = useState(false);
+  const [tab, setTab] = useState("regions");            // side panel: changed regions, or the delta ledger
+  const [showQuiet, setShowQuiet] = useState(false);    // ledger: list the changes that touch no takeoff too
   const viewRef = useRef(null);
   const lineRef = useRef(null);
   const drag = useRef(null);
@@ -190,6 +200,33 @@ export default function RevisionOverlay({ projectId, sheetKey, pageRevisions, la
   const markupChecks = useMemo(() => revisionMarkupChecks(markups, { sheetId: incoming }), [markups, incoming]);
   const regions = data?.regions || [];
   const col = tokens();
+  const ledger = data?.ledger || null;
+  const pair = { base, incoming };
+  const entries = ledger?.entries || [];
+  const busyEntries = entries.filter((e) => e.lines?.length || e.kind === "unattributed");
+  const quietEntries = entries.filter((e) => !e.lines?.length && e.kind !== "unattributed");
+  // the takeoffs of the selected ledger entry, drawn in the earlier sheet's frame (one on the new sheet through the alignment)
+  const entryShapes = useMemo(() => {
+    const e = tab === "ledger" ? entries.find((x) => x.id === sel) : null;
+    if (!e || !bpx || !ipx || !W) return [];
+    const ids = new Set(e.lines.flatMap((l) => [l.shape_id, l.key, l.pending_id].filter(Boolean)));
+    return shapes.filter((s) => ids.has(s.id) && s.verts_norm?.length && (one(s.sheet_id) === one(base) || one(s.sheet_id) === one(incoming)))
+      .map((s) => {
+        const onNew = one(s.sheet_id) === one(incoming);
+        const pts = s.verts_norm.map(([x, y]) => {
+          if (!onNew) return [x * W, y * H];
+          const [bx, by] = applyAlignment(al, x * ipx[0], y * ipx[1]);
+          return [(bx / bpx[0]) * W, (by / bpx[1]) * H];
+        });
+        return { s, pts, color: onNew ? col.added : col.warn };
+      });
+  }, [tab, entries, sel, shapes, base, incoming, al, bpx?.[0], bpx?.[1], ipx?.[0], ipx?.[1], W, H]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const locale = appLocale();
+  const qty = (v, unit) => { const q = ledgerQty(v, unit, units); return q.value == null ? "—" : `${q.value.toLocaleString(locale)} ${q.unit}`; };
+  const exportLedger = () => {
+    const name = `${filePage(incoming).replace(/[^\w.-]+/g, "_")}_revision_ledger.csv`;
+    downloadText(name, ledgerCsv(ledger, { labelOf, approvals, units }), "text/csv");
+  };
   const fileOf = (k) => String(k).split("#")[0];
 
   if (!issues.length) {
@@ -242,11 +279,20 @@ export default function RevisionOverlay({ projectId, sheetKey, pageRevisions, la
                 <>
                   <canvas ref={lineRef} aria-label={tx("Changed linework: removed red, added cobalt, unchanged grey")} />
                   <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
-                    {baseShapes.map((s) => (
-                      <polygon key={s.id} points={s.verts_norm.map(([x, y]) => `${x * W},${y * H}`).join(" ")}
-                        fill={s.verts_norm.length > 2 && s.measure_role !== "linear" ? col.warn : "none"} fillOpacity={0.08}
-                        stroke={col.warn} strokeWidth={1.5 / view.s} strokeDasharray={`${4 / view.s} ${3 / view.s}`} />
-                    ))}
+                    {[...baseShapes.map((s) => ({ s, pts: s.verts_norm.map(([x, y]) => [x * W, y * H]), color: col.warn })),
+                      ...entryShapes].map(({ s, pts, color }) => {
+                      // count marks (1-vertex marks too) as the disc the compare tests, runs (2-point runs too) as a line
+                      const line = { stroke: color, strokeWidth: 1.5 / view.s, strokeDasharray: `${4 / view.s} ${3 / view.s}` };
+                      if (s.measure_role === "count" || pts.length === 1) {
+                        return <g key={`${color}-${s.id}`} data-shape-kind="count">{pts.map(([x, y], i) => (
+                          <circle key={i} cx={x} cy={y} r={Math.max(3 / view.s, 16 * fit)} fill={color} fillOpacity={0.15} {...line} />))}</g>;
+                      }
+                      if (["linear", "surface_area", "wall"].includes(s.measure_role) || pts.length === 2 || s.open) {
+                        return <polyline key={`${color}-${s.id}`} data-shape-kind="run" points={pts.map((p) => p.join(",")).join(" ")}
+                          fill="none" {...line} strokeWidth={2.5 / view.s} />;
+                      }
+                      return <polygon key={`${color}-${s.id}`} points={pts.map((p) => p.join(",")).join(" ")} fill={color} fillOpacity={0.08} {...line} />;
+                    })}
                   </svg>
                   {regions.map((r, i) => (
                     <div key={r.id} className={`rvo-region${sel === r.id ? " is-sel" : ""}`}
@@ -270,8 +316,84 @@ export default function RevisionOverlay({ projectId, sheetKey, pageRevisions, la
             </div>
           )}
         </div>
-        <aside className="rvo-side">
+        <aside className={`rvo-side${tab === "ledger" ? " rvo-side-wide" : ""}`}>
           {err && <p className="rvo-err" role="alert">{err}</p>}
+          <div className="rvo-seg rvo-tabs" role="tablist" aria-label={tx("Side panel")}>
+            <button role="tab" aria-selected={tab === "regions"} aria-pressed={tab === "regions"} onClick={() => setTab("regions")}>{tx("Changes")}</button>
+            <button role="tab" aria-selected={tab === "ledger"} aria-pressed={tab === "ledger"} onClick={() => setTab("ledger")} data-testid="rv-ledger-tab">
+              {tx("Delta ledger")}{" "}<span className="rvo-n">{busyEntries.filter((e) => e.kind !== "unattributed").length}</span></button>
+          </div>
+          {tab === "ledger" && (
+            <section className="rvo-ledger" data-testid="rv-ledger">
+              {!ledger && <p className="rvo-muted">{busy ? tx("Comparing the sheets…") : tx("No ledger for this pair.")}</p>}
+              {ledger && !ledger.measured && <p className="rvo-note">{tx("Nothing is carried onto the new sheet yet: the quantities below are at risk, not changes. Carry the takeoffs forward (Changes → Slip-sheet…) to measure the difference.")}</p>}
+              {ledger && ledger.pending > 0 && <p className="rvo-note">{tx("{{n}} takeoffs wait for your review in Check after revision; until you keep them, the originals keep counting and their change shows as 0.", { n: ledger.pending })}</p>}
+              {ledger?.unmeasured?.length > 0 && <p className="rvo-note">{tx("{{n}} takeoffs have no quantity yet (no scale on their sheet): they are listed but left out of the totals.", { n: ledger.unmeasured.length })}</p>}
+              {ledger && ledger.reconciliation.length > 0 && (
+                <table className="rvo-recon" aria-label={tx("Reconciliation")}>
+                  <thead><tr><th>{tx("Unit")}</th><th>{tx("Before")}</th><th>{tx("After")}</th><th>{tx("Change")}</th><th>{tx("From changes")}</th><th>{tx("Elsewhere")}</th><th aria-label={tx("Reconciles")} /></tr></thead>
+                  <tbody>
+                    {ledger.reconciliation.map((r) => {
+                      const v = (x) => { const q = ledgerQty(x, r.unit, units); return q.value == null ? "—" : q.value.toLocaleString(locale); };
+                      const d = (x) => { const q = ledgerQty(x, r.unit, units); return q.value == null ? "—" : signed(q.value, locale); };
+                      return (
+                        <tr key={r.unit} data-unit={r.unit}>
+                          <td>{ledgerQty(0, r.unit, units).unit}</td><td>{v(r.before)}</td><td>{v(r.after)}</td><td><strong>{d(r.delta)}</strong></td>
+                          <td>{d(r.attributed)}</td><td className={Math.abs(r.unattributed || 0) >= 0.01 ? "rvo-flag" : ""}>{d(r.unattributed)}</td>
+                          <td title={r.reconciles ? tx("change = from changes + elsewhere") : tx("does not add up — check the takeoffs on this sheet")}>{r.reconciles ? "✓" : "⚠"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+              {ledger && (
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <button className="ot-btn ot-btn-sm" onClick={exportLedger} disabled={!ledger.entries.length}>{tx("Export CSV")}</button>
+                  {quietEntries.length > 0 && <label className="rvo-muted"><input type="checkbox" checked={showQuiet} onChange={(e) => setShowQuiet(e.target.checked)} />{" "}{tx("show the {{n}} changes that touch no takeoff", { n: quietEntries.length })}</label>}
+                </div>
+              )}
+              {ledger && !busyEntries.length && <p className="rvo-muted">{data?.shapes_on_base ? tx("No change touches a takeoff on these sheets.") : tx("The earlier sheet has no takeoffs.")}</p>}
+              <ul className="rvo-entries">
+                {(showQuiet ? entries : busyEntries).slice(0, 80).map((e) => {
+                  const n = entries.indexOf(e) + 1;
+                  const ap = entryApproval(approvals, pair, e);
+                  const st = STATUS_LABEL(), rs = REASON_LABEL();
+                  return (
+                    <li key={e.id} className={`rvo-entry${sel === e.id ? " is-sel" : ""}`} data-status={e.status} data-entry={e.key}>
+                      <button className="rvo-entry-head" aria-pressed={sel === e.id} onClick={() => { setSel(e.id); setMode("changes"); if (e.bounds_norm) zoomTo(e.bounds_norm); }}>
+                        <span className="rvo-n">{e.kind === "unattributed" ? "Σ" : n}</span>
+                        <span className="rvo-entry-sum">{entrySummary(e)}</span>
+                        <span className={`rvo-chip rvo-st-${e.status}`}>{st[e.status] || e.status}</span>
+                      </button>
+                      {e.lines.length > 0 && (
+                        <ul className="rvo-lines">
+                          {e.lines.slice(0, 12).map((l) => (
+                            <li key={l.key}>
+                              <span className="rvo-line-name">{l.condition || l.shape_id}{l.label ? ` · ${l.label}` : ""}{l.shared ? <span className="rvo-muted">{" "}{tx("(also in another change)")}</span> : null}</span>
+                              <span className="rvo-line-q">{qty(l.before, l.unit)}{" → "}{ledger.measured ? qty(l.after, l.unit) : "?"}
+                                {l.delta != null && Math.abs(l.delta) >= 0.01 && <strong>{" "}{signed(ledgerQty(l.delta, l.unit, units).value, locale)}</strong>}</span>
+                              {l.pending_id && <button className="rvo-link" onClick={() => onShowShape?.(l.pending_id)}>{tx("review the suggestion")}{l.proposed != null ? ` (${qty(l.proposed, l.unit)})` : ""}</button>}
+                            </li>
+                          ))}
+                          {e.lines.length > 12 && <li className="rvo-muted">{tx("{{n}} more", { n: e.lines.length - 12 })}</li>}
+                        </ul>
+                      )}
+                      <div className="rvo-entry-foot">
+                        <span className="rvo-muted">{(e.reasons || []).map((r) => rs[r] || r).join(" · ")}</span>
+                        {!readOnly && (ap
+                          ? <button className="ot-btn ot-btn-sm rvo-approved" onClick={() => onLiftApproval?.(ap.id)} title={tx("Approved — click to take the approval back (⌘Z also undoes it)")}>{tx("✓ Approved")}</button>
+                          : <button className="ot-btn ot-btn-sm" onClick={() => onApproveEntry?.(approvalForEntry(e, pair))} disabled={!onApproveEntry}
+                              title={tx("Record that you checked this change: an approval seal goes on the new sheet at the change")}>{tx("Approve")}</button>)}
+                        {readOnly && ap && <span className="rvo-approved">{tx("✓ Approved")}</span>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+          {tab === "regions" && <>
           <section>
             <div className="rvo-legend" aria-label={tx("Legend")}>
               <span><i style={{ background: col.removed }} />{tx("removed")}</span>
@@ -301,7 +423,7 @@ export default function RevisionOverlay({ projectId, sheetKey, pageRevisions, la
               {regions.slice(0, 60).map((r, i) => (
                 <li key={r.id}><button aria-pressed={sel === r.id} onClick={() => { setSel(r.id); setMode("changes"); zoomTo(r.bounds_norm); }}>
                   <span className="rvo-n">{i + 1}</span><span className={`rvo-kind-${r.type}`}>{r.type}</span>
-                  <span className="rvo-muted" data-ink-region={r.ink ? "true" : undefined}>{r.ink ? tx("text or shading") : data.method === "raster" ? `${r.segment_count} px` : `${r.segment_count} lines`}</span>
+                  <span className="rvo-muted" data-ink-region={r.ink ? "true" : undefined}>{r.text_changes?.length ? entrySummary({ kind: r.text ? "text" : "ink", text_changes: r.text_changes }) : r.ink ? tx("text or shading") : r.cloud ? tx("Revision cloud") : data.method === "raster" ? `${r.segment_count} px` : `${r.segment_count} lines`}</span>
                   {r.shape_ids.length > 0 && <span className="rvo-flag" style={{ marginLeft: "auto" }}>{r.shape_ids.length}{" "}{tx("takeoff")}{r.shape_ids.length === 1 ? "" : "s"}</span>}
                 </button></li>
               ))}
@@ -348,6 +470,7 @@ export default function RevisionOverlay({ projectId, sheetKey, pageRevisions, la
               ))}
             </ul>
           </section>
+          </>}
           {data?.notes?.length > 0 && <section className="rvo-muted">{data.notes.map((n, i) => <p key={i} style={{ margin: "0 0 4px" }}>{n}</p>)}</section>}
         </aside>
       </div>

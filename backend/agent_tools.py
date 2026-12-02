@@ -2329,7 +2329,10 @@ TOOLS: list[dict[str, Any]] = [
                         "of takeoffs the addendum may have invalidated — report it with the sheet numbers; a shape "
                         "not hit sits on unchanged linework. Read-only: carrying takeoffs onto the new sheet is the "
                         "estimator's slip-sheet in the canvas, never this tool. Misaligned sets (most linework "
-                        "differs) say so in notes; pass alignment then."),
+                        "differs) say so in notes; pass alignment then. `ledger` ties each change to the takeoff "
+                        "quantity it moves: per entry the takeoffs touched with before / after / delta (exposure "
+                        "while nothing is carried onto the new sheet yet), retyped text before → after, and per unit "
+                        "delta = attributed + unattributed."),
         "input_schema": _obj({
             "sheet_a": {"type": "string", "description": "the EARLIER sheet key \"file.pdf#page\" (the base)"},
             "sheet_b": {"type": "string", "description": "the revised sheet key that re-issues it"},
@@ -4458,6 +4461,18 @@ def _view_sheet_compare(data: Any, args: dict) -> Any:
         out["regions_omitted"] = len(regions) - len(keep)
     out["summary"] = (f"{len(regions)} changed region(s); {len(data.get('hits') or [])} of "
                       f"{data.get('shapes_on_base', 0)} takeoff shape(s) on {data.get('base')} cross changed linework")
+    led = data.get("ledger")
+    if isinstance(led, dict):   # which change moved which quantity (OpenTakeoff #677): the entries that touch a takeoff
+        entries = [e for e in led.get("entries") or [] if e.get("lines")]
+        out["ledger"] = {"measured": led.get("measured"), "pending": led.get("pending"),
+                         "reconciliation": led.get("reconciliation"),
+                         "entries": [{"id": e.get("id"), "kind": e.get("kind"), "status": e.get("status"),
+                                      "reasons": e.get("reasons"), "text_changes": e.get("text_changes"),
+                                      "quantities": e.get("quantities"),
+                                      "lines": [{k: l.get(k) for k in ("shape_id", "condition", "unit", "before", "after", "delta", "state")}
+                                                for l in (e.get("lines") or [])[:20]]} for e in entries[:30]]}
+        if len(entries) > 30:
+            out["ledger"]["entries_omitted"] = len(entries) - 30
     return out
 
 
@@ -5143,13 +5158,21 @@ def _run_tool(project_id: str, name: str, args: dict | None, base_url: str, toke
             from urllib.parse import urlencode
             path = f"{path}?{urlencode(params)}"
         empty = resp.headers.get("x-otp-empty", "")
+        # quantities with no price yet are still a takeoff (triage 2026-12-02: "the estimate export says nothing to export
+        # until there are prices"): said as unpriced, with the quantities-only file named, never as "nothing"
+        unpriced = empty.startswith("no estimate line has a price yet")
         return {"json": {
             "ok": not empty, "filename": filename or "download", "bytes": len(resp.content),
             "download_path": path,
             **({"excluded_pending_shapes": int(resp.headers["x-spline-excluded-pending-shapes"])}
                if resp.headers.get("x-spline-excluded-pending-shapes", "").isdigit() else {}),
             # an empty file is not a deliverable (QA: an empty estimate and a $0 bid sheet were announced "ready")
-            **({"nothing_to_export": True, "reason": empty,
+            **({"unpriced": True, "reason": empty,
+                "note": ("The file holds every quantity but no line has a price yet, so its totals are $0: do not call it "
+                         "a priced estimate. For the quantities alone, export_takeoff with prices \"none\" (Takeoff data, "
+                         "quantities only) is ready to give the estimator; to price it, apply assemblies or a price list "
+                         "in the Library.")} if unpriced else
+               {"nothing_to_export": True, "reason": empty,
                 "note": (f"Nothing to export yet: {empty}. Do not tell the estimator a file is ready; say what is "
                          "missing and what to do next.")} if empty else
                {"note": ("The file rendered. Tell the estimator it is ready and give them this path to "

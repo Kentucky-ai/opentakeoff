@@ -499,3 +499,20 @@ def test_siding_openings_drawn_inside_the_wall_face_are_not_a_double_count():
     assert og.find_overlaps([face, window], conds, SHEETS) == []
     assert og.find_overlaps([face, rect("w2", wall2, 0, 0, 40, 11)], conds, SHEETS)          # the face traced twice
     assert og.find_overlaps([window, rect("o2", opn2, 5, 3, 9, 8)], conds, SHEETS)           # one opening traced twice
+
+
+def test_a_type_mark_every_mark_repeats_is_not_a_double_count_at_any_distance():
+    """Triage 2026-12-02, Baker County EOC A101: the doors & windows takeoff labels each window with its type (W1) under
+    WN-W1; the three W1 windows 12 ft apart came back as two possible double counts. A label naming the condition's own
+    type is not one opening's mark; a door number still is."""
+    WIN = {"id": "c-w1", "finish_tag": "WN-W1", "trade": "doors_windows", "measure_kind": "count"}
+    DOOR = {"id": "c-df", "finish_tag": "DR-F 3-0x7-0", "trade": "doors_windows", "measure_kind": "count"}
+    conds = [*CONDS, WIN, DOOR]
+    at = lambda sid, cond, x, label: {**mark(sid, cond, x, 10), "label": label}                           # noqa: E731
+    assert og.find_overlaps([at("a", WIN, 10, "W1"), at("b", WIN, 22, "W1"), at("c", WIN, 40, "W1")], conds, SHEETS) == []
+    doors = og.find_overlaps([at("d", DOOR, 10, "102"), at("e", DOOR, 40, "102")], conds, SHEETS)
+    assert [(p["possible"], p["tag"]) for p in doors] == [("same_tag", "102")]
+    # two W1 marks on one spot are still caught by distance
+    assert og.find_overlaps([at("f", WIN, 10, "W1"), at("g", WIN, 10.2, "W1")], conds, SHEETS)
+    assert og._is_type_mark("W1", WIN) and og._is_type_mark("E-100", {"finish_tag": "E-100"})
+    assert not og._is_type_mark("102", DOOR) and not og._is_type_mark("100A", {"finish_tag": "DR-FG 2 6-0x7-0"})

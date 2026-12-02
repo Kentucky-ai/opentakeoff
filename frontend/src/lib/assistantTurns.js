@@ -129,6 +129,8 @@ export const STEP = {
   roof_takeoff: "Reading the roof plan: roof areas, edges and drains",
   roof_accessories: "Figuring squares, drip edge, starter and ridge cap",
   concrete_card: "Figuring the pour CY, rebar, forms, vapor retarder and finish",
+  masonry_card: "Figuring the masonry units, mortar, reinforcing, grout and lintels",
+  earthwork_takeoff: "Figuring cut and fill by average end area, trenches, paving and footings",
   siding_takeoff: "Figuring siding area, trim and starter from the elevations",
   soffit_fascia_takeoff: "Figuring soffit and fascia",
   glazing_takeoff: "Figuring glass, lites and mullions",

@@ -194,15 +194,28 @@ def _stitch_index(ann: dict) -> dict:
                 break
             ms.append({"key": key, "dx": float(dx), "dy": float(dy)})
         else:
-            out[sid] = {"name": e.get("name") or "Stitched sheets", "members": ms}
+            seams = e.get("seams")
+            ok = (isinstance(seams, list) and 0 < len(seams) < len(ms)
+                  and all(v is None or (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v))
+                          for v in seams))
+            out[sid] = {"name": e.get("name") or "Stitched sheets", "members": ms,
+                        **({"seams": [None if v is None else float(v) for v in seams]} if ok else {})}
     return out
 
 
-def _stitch_seam_clips(boxes: list[tuple]):
+def _stitch_seam_clips(boxes: list[tuple], seams: list | None = None):
     """Per-member visible boxes: where members overlap along the dominant
-    chain axis, the overlap splits at its midline — same rule as the canvas
+    chain axis, the overlap splits at a seam — same rule as the canvas
     (lib/stitches.js seamClips), so ink never double-draws at the match line.
+    The seam is the stitch's verified one for that joint (`seams[k]`, #642:
+    where the linework meets), kept inside the page overlap, else the midline.
     boxes = [(x0, y0, x1, y1)] in stitch-local px; returns the clipped copies."""
+    seams = seams or []
+
+    def at(k, lo, hi):
+        v = seams[k] if k < len(seams) else None
+        v = v if isinstance(v, (int, float)) and math.isfinite(v) else (lo + hi) / 2
+        return max(lo, min(hi, v))
     clips = [list(b) for b in boxes]
     if len(boxes) < 2:
         return clips
@@ -213,11 +226,11 @@ def _stitch_seam_clips(boxes: list[tuple]):
     for k in range(len(order) - 1):
         i, j = order[k], order[k + 1]
         if horizontal and boxes[j][0] < boxes[i][2]:
-            seam = (boxes[j][0] + boxes[i][2]) / 2
+            seam = at(k, boxes[j][0], boxes[i][2])
             clips[i][2] = min(clips[i][2], seam)
             clips[j][0] = max(clips[j][0], seam)
         elif not horizontal and boxes[j][1] < boxes[i][3]:
-            seam = (boxes[j][1] + boxes[i][3]) / 2
+            seam = at(k, boxes[j][1], boxes[i][3])
             clips[i][3] = min(clips[i][3], seam)
             clips[j][1] = max(clips[j][1], seam)
     return clips
@@ -327,6 +340,7 @@ class _PageCtx:
         self.W = page.rect.width
         self.H = page.rect.height
         self._m = page.derotation_matrix if page.rotation else None
+        self._run_boxes = []      # the run labels already on this page (label(avoid=True))
 
     def pt(self, x, y):
         p = fitz.Point(x, y)
@@ -369,9 +383,13 @@ class _PageCtx:
             lines[-1] = lines[-1].rstrip(" ,;.") + " ..."
         return lines or [""]
 
-    def label(self, x, y, s, size=7, color=INK, border=None):
+    def label(self, x, y, s, size=7, color=INK, border=None, avoid=False):
         """Text chip with a translucent white halo, centered on (x, y). Long text
-        wraps into a block (see _wrap) instead of running off across the drawing."""
+        wraps into a block (see _wrap) instead of running off across the drawing.
+        ``avoid``: a run's label that would land on another run's label is left off (the
+        sheet's legend carries every condition's total): a wall network taken off branch by
+        branch stacked dozens of "WALL S6B · 0.7 LF" chips over each other (triage
+        2026-12-02, Baker County EOC A101). Returns whether the label was drawn."""
         lines = self._wrap(s, size)
         lh = size * 1.28
         w = max(fitz.get_text_length(ln, fontname="helv", fontsize=size) for ln in lines)
@@ -379,6 +397,10 @@ class _PageCtx:
         pad = 2.6
         x0, y0 = x - w / 2 - pad, y - h / 2 - pad
         x1, y1 = x + w / 2 + pad, y + h / 2 + pad
+        if avoid:
+            if any(x0 < b[2] and b[0] < x1 and y0 < b[3] and b[1] < y1 for b in self._run_boxes):
+                return False
+            self._run_boxes.append((x0, y0, x1, y1))
         ring = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
         sh = self.page.new_shape()
         sh.draw_polyline([self.pt(*c) for c in ring] + [self.pt(*ring[0])])
@@ -388,6 +410,7 @@ class _PageCtx:
         for i, ln in enumerate(lines):
             lw = fitz.get_text_length(ln, fontname="helv", fontsize=size)
             self.text(x - lw / 2, y0 + pad + lh * i + size * 0.92, ln, size=size, color=color)
+        return True
 
 
 def _hatch_tiled(ctx: _PageCtx, poly, spec, color):
@@ -491,6 +514,34 @@ def _hatch(ctx: _PageCtx, poly, hatch, color):
             sh.commit()
 
 
+WHITE_RING = (1, 1, 1)
+COUNT_DIAMETER_MIN_PT, COUNT_DIAMETER_MAX_PT = 1.0, 288.0   # frontend/src/lib/countDisplay.js
+
+
+def count_diameter_pt(cond: dict | None) -> float | None:
+    """A condition's optional count ring diameter in PDF points (display only), or None for the standard pin.
+    The same rule as the canvas (lib/countDisplay.js countDiameterPt): a real number from 1 to 288 pt, else the pin."""
+    v = (cond or {}).get("count_diameter_pt")
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        return None
+    return float(v) if COUNT_DIAMETER_MIN_PT <= v <= COUNT_DIAMETER_MAX_PT else None
+
+
+def _along(pts, t: float):
+    """The point a fraction ``t`` of the way along a polyline."""
+    segs = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    total = sum(segs)
+    if total <= 0:
+        return pts[0]
+    goal = total * t
+    for (a, b), d in zip(zip(pts, pts[1:]), segs):
+        if goal <= d and d > 0:
+            f = goal / d
+            return (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)
+        goal -= d
+    return pts[-1]
+
+
 def _draw_shape(ctx: _PageCtx, s: dict, cond: dict | None):
     verts = s.get("verts_norm") or []
     pts = [(float(x) * ctx.W, float(y) * ctx.H) for x, y in verts]
@@ -502,6 +553,20 @@ def _draw_shape(ctx: _PageCtx, s: dict, cond: dict | None):
 
     if role == "count":
         x, y = pts[0]
+        ring = count_diameter_pt(cond)
+        if ring is not None:
+            # the condition's paper-space ring (OpenTakeoff #660): the same printed size the canvas draws, hollow so
+            # the symbol it counts shows through; a white underlay keeps it legible on dark linework
+            r = ring / 2
+            sh = ctx.page.new_shape()
+            sh.draw_circle(ctx.pt(x, y), r)
+            sh.finish(color=WHITE_RING, width=min(2.5, r / 2))
+            sh.commit()
+            sh = ctx.page.new_shape()
+            sh.draw_circle(ctx.pt(x, y), r)
+            sh.finish(color=color, width=min(1.2, r / 3))
+            sh.commit()
+            return
         sh = ctx.page.new_shape()
         sh.draw_circle(ctx.pt(x, y), 5)
         sh.finish(color=color, fill=color, fill_opacity=0.22, width=1.4)
@@ -522,8 +587,10 @@ def _draw_shape(ctx: _PageCtx, s: dict, cond: dict | None):
         sh.finish(color=color, width=2.0, stroke_opacity=0.9, closePath=False,
                   dashes="[6 3] 0" if role == "surface_area" else None)
         sh.commit()
-        mx, my = pts[len(pts) // 2]
-        ctx.label(mx, my - 9, label, border=color)
+        # the label at the middle of the run's length (a two-point run's "middle vertex" was its end), left off where
+        # another run's label already sits
+        mx, my = _along(pts, 0.5)
+        ctx.label(mx, my - 9, label, border=color, avoid=True)
         return
 
     # closed shapes: floor_area / deduct
@@ -1396,7 +1463,7 @@ def build_marked_set(record: dict, source_dir: Path, ann: dict,
                     h_px = spage.rect.height * _STITCH_PX_PER_PT
                     members.append((spage, mf, mp, m["dx"], m["dy"], w_px, h_px))
                     boxes.append((m["dx"], m["dy"], m["dx"] + w_px, m["dy"] + h_px))
-                clips = _stitch_seam_clips(boxes)
+                clips = _stitch_seam_clips(boxes, st.get("seams"))
                 ext_w = max(b[2] for b in boxes) / _STITCH_PX_PER_PT
                 ext_h = max(b[3] for b in boxes) / _STITCH_PX_PER_PT
                 page = out.new_page(width=ext_w, height=ext_h)

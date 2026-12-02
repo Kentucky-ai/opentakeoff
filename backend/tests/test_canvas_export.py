@@ -767,3 +767,114 @@ def test_export_an_imported_svg_stamp(client, tmp_path):
     subs = canvas_export.svg_path_segments("M0 0L10 0L10 10Z M2 2Q5 0 8 2")
     assert [[s[0] for s in sub] for sub in subs] == [["L", "L", "L"], ["C"]]
     assert canvas_export.svg_path_segments("M0 0L10") == [] and canvas_export.svg_path_segments("") == []
+
+
+# ── count rings in paper space (OpenTakeoff #660) ──────────────────────────
+def _count_circles(page):
+    """(radius, stroke width, filled?) of every circle-like drawing on a page: four Bézier curves around one centre."""
+    out = []
+    for d in page.get_drawings():
+        curves = [it for it in d["items"] if it[0] == "c"]
+        if len(curves) == 4:
+            r = d["rect"]
+            out.append((round((r.x1 - r.x0) / 2, 2), round(d.get("width") or 0, 2), d.get("fill") is not None))
+    return out
+
+
+def test_count_diameter_rule_matches_the_canvas():
+    f = canvas_export.count_diameter_pt
+    assert f({"count_diameter_pt": 36}) == 36.0
+    assert f({"count_diameter_pt": 1}) == 1.0 and f({"count_diameter_pt": 288}) == 288.0
+    for bad in (None, 0, -4, 0.5, 289, float("nan"), float("inf"), "36", True):
+        assert f({"count_diameter_pt": bad}) is None, bad
+    assert f({}) is None and f(None) is None
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_count_ring_is_printed_at_its_paper_size(tmp_path, monkeypatch, dark):
+    """A ring condition prints hollow rings of exactly its diameter in points (white underlay + condition colour); a
+    condition without one keeps the standard filled 5 pt pin; the quantity is unchanged."""
+    monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
+    proj = _write_project(tmp_path, "pr", "Ring QA", pages=1)
+    conds = [{"id": "ta", "finish_tag": "TA", "color": "#16a34a", "measure_kind": "count", "count_diameter_pt": 36},
+             {"id": "sa", "finish_tag": "sa", "color": "#2563eb", "measure_kind": "count"}]
+    shapes = [{"id": f"t{i}", "sheet_id": "A-160.pdf", "condition_id": "ta", "measure_role": "count",
+               "verts_norm": [[0.2 + 0.1 * i, 0.3]], "computed": {"count": 1}} for i in range(3)]
+    shapes.append({"id": "s0", "sheet_id": "A-160.pdf", "condition_id": "sa", "measure_role": "count",
+                   "verts_norm": [[0.5, 0.7]], "computed": {"count": 1}})
+    _write_ann(proj, {"schema": "spline.takeoff_canvas.v1", "project_id": "pr",
+                      "sheets": [{"sheet_id": "A-160.pdf", "units_per_px": 0.05}],
+                      "conditions": conds, "shapes": shapes, "markups": []})
+    r = TestClient(main.app).get("/api/projects/pr/canvas/export" + ("?dark=1" if dark else ""))
+    assert r.status_code == 200
+    out = fitz.open(stream=r.content, filetype="pdf")
+    circles = _count_circles(out[1])
+    rings = [c for c in circles if c[0] == 18.0]
+    assert len(rings) == 6                              # 3 counts × (underlay + coloured ring)
+    assert all(not filled for _, _, filled in rings)    # hollow: the printed symbol shows through
+    assert sorted({w for _, w, _ in rings}) == [1.2, 2.5]
+    assert any(c[0] == 5.0 and c[2] for c in circles)   # the unset condition keeps its pin
+    legend = out[0].get_text()
+    assert "3 EA" in legend and "1 EA" in legend
+
+
+def test_count_ring_ignores_a_bad_stored_size(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
+    proj = _write_project(tmp_path, "pb", "Ring QA", pages=1)
+    _write_ann(proj, {"schema": "spline.takeoff_canvas.v1", "project_id": "pb",
+                      "sheets": [{"sheet_id": "A-160.pdf", "units_per_px": 0.05}],
+                      "conditions": [{"id": "c", "finish_tag": "X", "color": "#16a34a", "count_diameter_pt": -3}],
+                      "shapes": [{"id": "s", "sheet_id": "A-160.pdf", "condition_id": "c", "measure_role": "count",
+                                  "verts_norm": [[0.5, 0.5]], "computed": {"count": 1}}], "markups": []})
+    r = TestClient(main.app).get("/api/projects/pb/canvas/export")
+    assert r.status_code == 200
+    circles = _count_circles(fitz.open(stream=r.content, filetype="pdf")[1])
+    assert any(c[0] == 5.0 and c[2] for c in circles) and not any(c[0] == 1.5 for c in circles)
+
+
+def test_stitch_seam_clips_honor_the_verified_seam():
+    """#642: the Marked Set clips each member at the seam the canvas draws — the stitch's verified seam (where the
+    linework meets), kept inside the page overlap; absent, null or non-finite → the overlap midline as before."""
+    from canvas_export import _stitch_seam_clips
+    boxes = [(0, 0, 2000, 1400), (1800, 0, 3800, 1400)]           # 200 px overlap, midline 1900
+    assert _stitch_seam_clips(boxes)[0][2] == 1900
+    clips = _stitch_seam_clips(boxes, [1850.0])
+    assert clips[0][2] == 1850 and clips[1][0] == 1850
+    assert _stitch_seam_clips(boxes, [100.0])[0][2] == 1800        # clamped into the overlap
+    assert _stitch_seam_clips(boxes, [9999.0])[1][0] == 2000
+    for bad in ([None], [float("nan")], [float("inf")], []):
+        assert _stitch_seam_clips(boxes, bad)[0][2] == 1900
+    vertical = [(0, 0, 1000, 800), (0, 700, 1000, 1500)]
+    assert _stitch_seam_clips(vertical, [760.0])[0][3] == 760 and _stitch_seam_clips(vertical, [760.0])[1][1] == 760
+
+
+def test_stitch_index_keeps_only_valid_seams():
+    from canvas_export import _stitch_index
+    members = [{"key": "a.pdf", "dx": 0, "dy": 0}, {"key": "b.pdf", "dx": 90, "dy": 0}]
+    ok = _stitch_index({"stitches": [{"id": "stitch:a", "members": members, "seams": [95]}]})
+    assert ok["stitch:a"]["seams"] == [95.0]
+    for bad in ([], [1, 2], ["95"], [float("nan")], [True], "95", 95, None):
+        out = _stitch_index({"stitches": [{"id": "stitch:a", "members": members, "seams": bad}]})
+        assert "stitch:a" in out and "seams" not in out["stitch:a"], bad
+
+
+def test_stitch_composite_page_with_a_verified_seam(client, tmp_path):
+    """The composite still renders whole with a seam off the midline, and a corrupt seam never takes it down."""
+    proj = tmp_path / "p1"
+    ann = json.loads((proj / "takeoff_canvas" / "annotations.json").read_text())
+    sid = "stitch:seamed"
+    for seams in ([1850.0], ["bad"], [None]):
+        ann["stitches"] = [{"id": sid, "name": "A-160 pair", "seams": seams, "members": [
+            {"key": "A-160.pdf", "dx": 0, "dy": 0},
+            {"key": "A-160.pdf#2", "dx": 1800, "dy": 0},
+        ]}]
+        ann["shapes"] = [{"id": "st1", "sheet_id": sid, "condition_id": "c1", "measure_role": "floor_area",
+                          "verts_norm": [[0.4, 0.2], [0.6, 0.2], [0.6, 0.5], [0.4, 0.5]],
+                          "computed": {"area_sf": 436.0, "perimeter_lf": 90.0}}]
+        ann["markups"] = []
+        _write_ann(proj, ann)
+        r = client.get("/api/projects/p1/canvas/export")
+        assert r.status_code == 200, r.text
+        out = fitz.open(stream=r.content, filetype="pdf")
+        assert out.page_count == 2 and abs(out[1].rect.width - 1900) < 1
+        assert "436 SF" in out[1].get_text()

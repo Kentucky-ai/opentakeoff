@@ -150,5 +150,8 @@ def condition_fingerprint(cond: dict, shapes: list[dict]) -> str:
     from suites import siding as _siding     # twin of lib/dirty.js: a siding feeder is out of the bid until a row prices it
     if _siding.is_feeder(cond) and not any(_siding.priced_row(r) for r in cond.get("buildup") or [] if isinstance(r, dict)):
         out.append("sdfeed")
+    from suites import sitework as _sitework   # twin of lib/dirty.js: the Sitework card's EW-EG / EW-FG section lines, the same rule
+    if _sitework.is_feeder(cond) and not any(_siding.priced_row(r) for r in cond.get("buildup") or [] if isinstance(r, dict)):
+        out.append("swfeed")
     out += [f"S[{';'.join(sorted(mine))}]", f"B[{';'.join(sorted(rows))}]"]
     return "|".join(out)

@@ -105,6 +105,10 @@ export function conditionFingerprint(cond, shapes) {
     // a siding feeder (openings, corner runs) with no priced row feeds the card and stays out of the bid (suites/siding.is_feeder)
     ...(String(cond.trade || "").toLowerCase() === "siding" && ["SD-OPEN", "SD-OSC", "SD-ISC"].includes(String(cond.finish_tag || "").toUpperCase().split(/\s+/).join(" "))
       && !(cond.buildup || []).some((r) => r && (r.cost_item_ref || r.productivity_ref || (r.unit_cost != null && r.unit_cost !== ""))) ? ["sdfeed"] : []),
+    // the Sitework card's section lines (EW-EG / EW-FG, suites/sitework.is_feeder) feed its cross sections the same way
+    ...(["", "general", "sitework", "earthwork", "site", "civil", "grading"].includes(String(cond.trade || "").trim().toLowerCase())
+      && ["EW-EG", "EW-FG"].includes(String(cond.finish_tag || "").toUpperCase().split(/\s+/).filter(Boolean).join(" "))
+      && !(cond.buildup || []).some((r) => r && (r.cost_item_ref || r.productivity_ref || (r.unit_cost != null && r.unit_cost !== ""))) ? ["swfeed"] : []),
     `S[${mine}]`,
     `B[${bu}]`,
   ].join("|");

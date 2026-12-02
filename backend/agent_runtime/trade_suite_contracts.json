@@ -2,7 +2,7 @@
  "tools": [
   {
    "name": "concrete_card",
-   "description": "Concrete order quantities in ONE call from a pour condition already drawn (the canvas concrete card): kind slab (area x thickness: CY with waste, slab edge forms LF, vapor retarder and finish SF), placement (a footing / pad drawn as an area: CY, forms SFCA), footing (a run: width_in x depth_in, forms both sides, bars continuous) or pad (counted: length_ft x width_ft x depth_ft). Rebar LF from bar spacing both ways (area / spacing each way + an edge bar per side) plus lap_pct, weight from the bar size (ASTM A615). Thickness / depth from the section or schedule (else the condition's depth), never guessed: a missing one is needs_you. propose:true writes pending rows; a row the condition already carries is held.",
+   "description": "Concrete order quantities in ONE call from a pour condition already drawn (the canvas concrete card): kind slab (area x thickness: CY with waste, slab edge forms LF, vapor retarder and finish SF), placement (a footing / pad drawn as an area: CY, forms SFCA), footing (a run: width_in x depth_in, forms both sides, bars continuous), pad (counted: length_ft x width_ft x depth_ft) or wall (cast in place: face area or run x height_ft, x thickness_in; forms both faces SFCA; bars each way on 1-2 curtains). A slab also takes welded wire (mesh_roll_width_ft + mesh_lap_in) and a base course (base_depth_in). Rebar LF from bar spacing both ways (area / spacing each way + an edge bar per side) plus lap_pct, weight from the bar size (ASTM A615). Thickness / depth from the section or schedule (else the condition's depth), never guessed: a missing one is needs_you. propose:true writes pending rows; a row the condition already carries is held.",
    "input_schema": {
     "type": "object",
     "properties": {
@@ -16,9 +16,10 @@
        "slab",
        "placement",
        "footing",
-       "pad"
+       "pad",
+       "wall"
       ],
-      "description": "default from the condition: counted = pad, a run = footing, deeper than 1 ft = placement, else slab"
+      "description": "default from the condition: counted = pad, surface runs (or runs under a C-WALL tag) = wall, a run = footing, deeper than 1 ft = placement, else slab"
      },
      "thickness_in": {
       "type": "number",
@@ -82,6 +83,52 @@
       "exclusiveMinimum": 0,
       "maximum": 20
      },
+     "height_ft": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 60,
+      "description": "kind wall drawn as plain runs: the wall height from the section"
+     },
+     "curtains": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2,
+      "description": "kind wall: bar curtains (faces), default 1"
+     },
+     "lap_in": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 240,
+      "description": "the lap as a splice length (structural notes) instead of lap_pct: LF x stock / (stock - lap)"
+     },
+     "stock_ft": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 60,
+      "description": "bar length for lap_in; absent = 20 ft, reported as an allowance"
+     },
+     "mesh_roll_width_ft": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 20,
+      "description": "slab welded wire: roll width (with mesh_lap_in)"
+     },
+     "mesh_lap_in": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 60,
+      "description": "slab welded wire: side lap"
+     },
+     "base_depth_in": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 48,
+      "description": "slab base course depth: base CY"
+     },
+     "metric": {
+      "type": "boolean",
+      "description": "a metric project: the reply adds m3, kg and m2 (rows stay in the estimate's units)"
+     },
      "include_pencil": {
       "type": "boolean",
       "description": "default true: pending (pencil) shapes count too; their number is reported per source"
@@ -113,6 +160,379 @@
     "length_ft",
     "width_ft",
     "depth_ft",
+    "height_ft",
+    "curtains",
+    "lap_in",
+    "stock_ft",
+    "mesh_roll_width_ft",
+    "mesh_lap_in",
+    "base_depth_in",
+    "metric",
+    "include_pencil",
+    "propose"
+   ],
+   "kind": "pencil",
+   "timeout": 60.0
+  },
+  {
+   "name": "masonry_card",
+   "description": "Unit masonry in ONE call from a masonry wall condition already drawn (the canvas masonry card): surface runs at the wall height or faces traced on an elevation, less the openings (deducts on the wall, an M-OPEN condition's areas, openings a run already carries). unit is the face as the plans print it (\"16x8\" nominal, joint included; or the actual size with joint_in; \"400x200\" mm with metric). Returns net SF, units per SF, the unit count before and with waste (5% suite allowance unless waste_pct), mortar from mortar_cf_per_100_units, joint reinforcement LF (bed joints below the top at joint_reinf_spacing_in), vertical bar LF, grout CF (cell spacing and cell area), lintel lengths (opening width + lintel_bearing_in each side; an opening to the wall top takes none), M-BB / M-CJ LF as traced, and a lintel count check (lintels). A missing unit or rate is needs_you, never guessed. propose:true writes pending rows.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "condition": {
+      "type": "string",
+      "description": "the masonry wall condition (one wall type: veneer and structural walls are separate)"
+     },
+     "unit": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "unit face: \"16x8\", \"8x2-2/3\", \"400x200mm\""
+     },
+     "joint_in": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "mortar joint when unit is the ACTUAL size"
+     },
+     "joint_mm": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 25
+     },
+     "metric": {
+      "type": "boolean",
+      "description": "a bare unit reads in mm, *_mm inputs are accepted and the reply adds m2 / m3 / m"
+     },
+     "waste_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 50,
+      "description": "the company's waste %; absent = the suite allowance, reported as an allowance"
+     },
+     "mortar_cf_per_100_units": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 100
+     },
+     "height_ft": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 100,
+      "description": "wall height for faces traced as areas"
+     },
+     "height_m": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 30
+     },
+     "joint_reinf_spacing_in": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 96
+     },
+     "joint_reinf_spacing_mm": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 2400
+     },
+     "vertical_bar_spacing_in": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 240
+     },
+     "vertical_bar_spacing_mm": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 6000
+     },
+     "grout_spacing_in": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 240
+     },
+     "grout_spacing_mm": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 6000
+     },
+     "grout_cell_area_in2": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 200
+     },
+     "grout_cell_area_mm2": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 130000
+     },
+     "lintel_bearing_in": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 48
+     },
+     "lintel_bearing_mm": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1200
+     },
+     "view_rotation_deg": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180,
+      "description": "the elevation's ground line from the sheet's horizontal (90 = drawn on its side)"
+     },
+     "openings_condition": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "default M-OPEN; \"none\" for the wall's own deducts only"
+     },
+     "lintels": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 20,
+      "description": "M-LINTEL-<type> count conditions to check against the openings"
+     },
+     "bond_beams": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "default M-BB"
+     },
+     "control_joints": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "default M-CJ"
+     },
+     "include_pencil": {
+      "type": "boolean",
+      "description": "default true: pending (pencil) shapes count too; their number is reported per source"
+     },
+     "propose": {
+      "type": "boolean",
+      "description": "false (default) figures and reports only; true writes the quantities as pending build-up rows on the condition (Accept lands them in the estimate; a re-run updates its own rows)"
+     }
+    },
+    "required": [
+     "condition"
+    ],
+    "additionalProperties": false
+   },
+   "method": "POST",
+   "path": "/api/projects/{project_id}/canvas/masonry-card",
+   "body": [
+    "condition",
+    "unit",
+    "joint_in",
+    "joint_mm",
+    "metric",
+    "waste_pct",
+    "mortar_cf_per_100_units",
+    "height_ft",
+    "height_m",
+    "joint_reinf_spacing_in",
+    "joint_reinf_spacing_mm",
+    "vertical_bar_spacing_in",
+    "vertical_bar_spacing_mm",
+    "grout_spacing_in",
+    "grout_spacing_mm",
+    "grout_cell_area_in2",
+    "grout_cell_area_mm2",
+    "lintel_bearing_in",
+    "lintel_bearing_mm",
+    "view_rotation_deg",
+    "openings_condition",
+    "lintels",
+    "bond_beams",
+    "control_joints",
+    "include_pencil",
+    "propose"
+   ],
+   "kind": "pencil",
+   "timeout": 60.0
+  },
+  {
+   "name": "earthwork_takeoff",
+   "description": "Sitework / earthwork quantities in ONE call from a sitework condition (the canvas Sitework card). mode sections: average end area over cross-section stations, (A1 + A2) / 2 x L / 27 per pair, cut and fill kept SEPARATE (never netted), each station's end areas typed (stations, as the section sheet prints them, with printed_cut_cy / printed_fill_cy checked within 1 CY) or traced (an EW-EG existing-ground line and an EW-FG proposed-grade line labelled with the station, measured on h_scale / v_scale as printed, e.g. 1\"=10' and 1\"=5', else the sheet's own scales); swell_pct makes the export loose CY, shrink_pct makes compacted fill bank CY; a gap longer than max_gap_ft (default 500) is reported, not figured. mode trench (a run: width_ft, depth_ft, bedding_in, pipe_od_in: excavation, bedding, backfill, spoil), slab_paving (an area: thickness_in, base_thickness_in, tons_per_cy: SY, CY, subbase CY / tons, edge forms SFCA) or footing (a run: width_ft, depth_ft, working_space_ft, excavation_depth_ft: excavation, concrete, forms, backfill). An input left out is the one the card keeps on the condition; nothing is guessed (needs_you). propose:true writes pending rows.",
+   "input_schema": {
+    "type": "object",
+    "properties": {
+     "condition": {
+      "type": "string",
+      "description": "the sitework condition (EW-CUT, TR-SEWER, PV-ASPHALT ...)"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "sections",
+       "trench",
+       "slab_paving",
+       "footing"
+      ],
+      "description": "default: the card's, else a run = trench (footing when the tag says FTG), PV- area = slab_paving, else sections"
+     },
+     "stations": {
+      "type": "array",
+      "maxItems": 2000,
+      "description": "typed stations; absent = the card's station table",
+      "items": {
+       "type": "object",
+       "properties": {
+        "station": {
+         "anyOf": [
+          {
+           "type": "string",
+           "maxLength": 40
+          },
+          {
+           "type": "number",
+           "minimum": 0
+          }
+         ],
+         "description": "14+50, 14+50.00 or 1450"
+        },
+        "cut_sf": {
+         "type": "number",
+         "minimum": 0
+        },
+        "fill_sf": {
+         "type": "number",
+         "minimum": 0
+        },
+        "printed_cut_cy": {
+         "type": "number",
+         "minimum": 0
+        },
+        "printed_fill_cy": {
+         "type": "number",
+         "minimum": 0
+        }
+       },
+       "required": [
+        "station",
+        "cut_sf",
+        "fill_sf"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "h_scale": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "the section's horizontal scale as printed (1\"=10', 1:120)"
+     },
+     "v_scale": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "the section's vertical scale as printed (1\"=5')"
+     },
+     "eg_condition": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "existing-ground line condition, default EW-EG"
+     },
+     "fg_condition": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "proposed-grade line condition, default EW-FG"
+     },
+     "swell_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+     },
+     "shrink_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+     },
+     "max_gap_ft": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 10000
+     },
+     "width_ft": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 50
+     },
+     "depth_ft": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 50
+     },
+     "bedding_in": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 60
+     },
+     "pipe_od_in": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 240
+     },
+     "thickness_in": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 120
+     },
+     "base_thickness_in": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 60
+     },
+     "tons_per_cy": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 5
+     },
+     "working_space_ft": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 20
+     },
+     "excavation_depth_ft": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 50
+     },
+     "include_pencil": {
+      "type": "boolean",
+      "description": "default true: pending (pencil) shapes count too; their number is reported per source"
+     },
+     "propose": {
+      "type": "boolean",
+      "description": "false (default) figures and reports only; true writes the quantities as pending build-up rows on the condition (Accept lands them in the estimate; a re-run updates its own rows)"
+     }
+    },
+    "required": [
+     "condition"
+    ],
+    "additionalProperties": false
+   },
+   "method": "POST",
+   "path": "/api/projects/{project_id}/canvas/earthwork-takeoff",
+   "body": [
+    "condition",
+    "mode",
+    "stations",
+    "h_scale",
+    "v_scale",
+    "eg_condition",
+    "fg_condition",
+    "swell_pct",
+    "shrink_pct",
+    "max_gap_ft",
+    "width_ft",
+    "depth_ft",
+    "bedding_in",
+    "pipe_od_in",
+    "thickness_in",
+    "base_thickness_in",
+    "tons_per_cy",
+    "working_space_ft",
+    "excavation_depth_ft",
     "include_pencil",
     "propose"
    ],

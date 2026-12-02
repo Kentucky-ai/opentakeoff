@@ -35,6 +35,13 @@ INK_MAX_SHIFT_PX = 1.5        # the pixel supplement runs only on pages that lie
 INK_MAX_REGION_FRAC = 0.25   # a "change" over a quarter of the page is a re-plot, not an edit
 INK_MAX_REGIONS = 12
 SCALE_TOL = 0.005
+TEXT_MAX_CHANGES = 40         # more retyped lines than this on one sheet is a re-typeset sheet (or a misalignment), not edits
+TEXT_MAX_FRAC = 0.5
+TEXT_MAX_LINES = 5000
+# the carry reads each pair's text as the overlay did (a retyped tag flags the takeoff on it, re-split text does not)
+# for a sheet or a few; a whole re-issued set carries on its linework and pixels alone (~0.4 s a page read otherwise)
+CARRY_TEXT_MAX_PAIRS = 24
+REGION_PRIVATE = ("segments", "cells")   # the ink a region's takeoff test reads: kept server-side, not sent
 
 
 def _main():
@@ -225,8 +232,89 @@ def _add_ink_regions(d: dict, src: Path, base: str, incoming: str, al: dict, bas
                      "(a retyped tag, note or number): found by comparing the pages' pixels, check each on the sheet")
 
 
+def _text_runs(project_id: str, src: Path, key: str, px) -> tuple[list, bool]:
+    """A page's text runs in its canvas px → (runs, truncated). Without the Plan Indexer: the open-source reader on
+    this computer (os_reading, free); with it: the Plan Indexer's page text, as every other text read of the app
+    (sheet-lines) chooses. A scan has none: []."""
+    import os_reading
+    w, h = px
+    if os_reading.use():
+        p = os_reading.page_text_runs(project_id, key)
+        if not p:
+            return [], False
+        pw, ph = float(p.get("width_px") or 0), float(p.get("height_px") or 0)
+        if pw <= 0 or ph <= 0:
+            return [], False
+        return [{"str": r.get("str"), "x0": r["x0"] / pw * w, "y0": r["y0"] / ph * h, "x1": r["x1"] / pw * w,
+                 "y1": r["y1"] / ph * h, "rot": r.get("rot") or 0}
+                for r in p.get("spans") or [] if r.get("source", "text") == "text" and str(r.get("str") or "").strip()], False
+    import sheet_image
+    got = sheet_image.extract_sheet_text(src, key, max_lines=TEXT_MAX_LINES)
+    runs = []
+    for ln in got.get("lines") or []:
+        b = ln.get("bbox") if isinstance(ln, dict) else None
+        if isinstance(b, (list, tuple)) and len(b) == 4 and str(ln.get("text") or "").strip():
+            runs.append({"str": ln["text"], "x0": b[0] * w, "y0": b[1] * h, "x1": b[2] * w, "y1": b[3] * h})
+    return runs, bool(got.get("truncated"))
+
+
+def _recount_ink(d: dict, notes: list) -> None:
+    """The pixel supplement's note and count after the text left noise out or joined a retyped line's blobs."""
+    left = sum(1 for r in d["regions"] if r.get("ink"))
+    if "ink_regions" in d["stats"]:
+        d["stats"]["ink_regions"] = left
+    for i, n in enumerate(notes):
+        if "in text or shading that has no linework change" in n:
+            notes[i] = (f"{left} change{'s' if left != 1 else ''} in text or shading that has no linework change"
+                        + n.split("has no linework change", 1)[1]) if left else ""
+    notes[:] = [n for n in notes if n]
+
+
+def _add_text_changes(d: dict, project_id: str, src: Path, base: str, incoming: str, al: dict, base_px, inc_px,
+                      notes: list) -> None:
+    """What the page TEXT says changed (OpenTakeoff #677): a retyped date, tag or note, before → after, joined to the
+    region that shows it (or its own region when no linework or ink shows it). Text re-split into other runs by
+    another PDF writer is no change. Never costs the compare its linework answer."""
+    try:
+        br, bt = _text_runs(project_id, src, base, base_px)
+        ir, it = _text_runs(project_id, src, incoming, inc_px)
+    except Exception:   # noqa: BLE001 — the text is a supplement: a reader that cannot run here leaves the linework answer
+        notes.append("the sheets' text could not be compared here; only drawn changes are listed")
+        return
+    if not br or not ir:
+        return          # a scan (or a page with no text layer): nothing to compare, the pixels already did
+    t = rc.diff_text(br, ir, al)
+    items = t["items"]
+    d["regions"], quiet = rc.drop_text_noise(d["regions"], t["unchanged_boxes"]) if not items or len(items) <= TEXT_MAX_CHANGES else (d["regions"], 0)
+    if quiet:
+        _recount_ink(d, notes)
+        notes.append(f"{quiet} pixel change{'s' if quiet != 1 else ''} on text that reads the same on both sheets "
+                     "(re-split or re-rendered, not retyped) left out")
+    if not items:
+        return
+    if len(items) > TEXT_MAX_CHANGES or len(items) > TEXT_MAX_FRAC * max(t["base_lines"], t["incoming_lines"], 1):
+        notes.append("the sheets' text differs almost everywhere (re-typeset, or the sheets are misaligned): text "
+                     "changes are not listed — check the sheet by eye")
+        return
+    d["regions"] = rc.attach_text_changes(d["regions"], items)
+    d["stats"]["text_changes"] = len(items)
+    _recount_ink(d, notes)
+    if bt or it:
+        notes.append("a sheet has more text than one read returns; text past the cap is not compared")
+    notes.append(f"{len(items)} text change{'s' if len(items) != 1 else ''} (retyped, added or removed text) read from "
+                 "the sheets' text: each is listed with its region")
+
+
+def _scale_differs(ann: dict, base: str, incoming: str, al: dict) -> bool:
+    brec, irec = _sheet_rec(ann, base), _sheet_rec(ann, incoming)
+    bupp = float((brec or {}).get("units_per_px") or 0)
+    iupp = float((irec or {}).get("units_per_px") or 0)
+    expect = bupp * float(al.get("scale") or 1.0) if bupp else 0.0
+    return bool(expect and iupp and abs(iupp - expect) / expect > SCALE_TOL)
+
+
 def compare(project_id: str, base: str, incoming: str, alignment: dict | None = None, mode: str = "auto",
-            segments: bool = False, ann: dict | None = None) -> dict:
+            segments: bool = False, ann: dict | None = None, ledger: bool = False, text: bool = True) -> dict:
     """The compare both the overlay and compare_sheets read. Regions and hits are in the BASE sheet's frame."""
     if _same_key(base, incoming):
         raise HTTPException(422, "pick two different sheets to compare")
@@ -249,6 +337,12 @@ def compare(project_id: str, base: str, incoming: str, alignment: dict | None = 
     if al is None:
         al = (rc.refine_alignment(bsegs, isegs, rc.auto_align(bsegs, isegs, *base_px)) if not scan
               else {**rc.identity(), "details": "scan: no linework to align on"})
+        if not scan and al.get("method") != "auto_frame":
+            # a re-issue plotted at another size: its frame is the earlier one's, scaled (OpenTakeoff #677)
+            cand = rc.auto_align_rescaled(bsegs, isegs, al)
+            if cand is not al:
+                tight = rc.refine_similarity(bsegs, isegs, cand)
+                al = {**tight, "details": cand["details"] + ("; settled on the linework" if tight.get("refined") else "")}
     if method == "vector" and user_aligned and al.get("method") == "manual_two_point" and not scan:
         al = rc.refine_similarity(bsegs, isegs, al)
     if method == "vector":
@@ -263,6 +357,8 @@ def compare(project_id: str, base: str, incoming: str, alignment: dict | None = 
             al = {**al, **d["alignment"], "method": "auto_ink", "confidence": 0.6}
         notes.append(f"raster compare at {d['dpi']} dpi: changed pixels, not lines — scans and re-plots show noise; "
                      "check each region on the sheet")
+    if text and mode == "auto":
+        _add_text_changes(d, project_id, src, base, incoming, al, base_px, inc_px, notes)
     # most of one sheet's linework (or ink) unmatched is a misalignment until shown otherwise, whatever aligned it
     st = d["stats"]
     if method == "vector":
@@ -276,10 +372,11 @@ def compare(project_id: str, base: str, incoming: str, alignment: dict | None = 
         ann = _main()._read_annotations(project_id)
     conds = {c.get("id"): c for c in ann.get("conditions") or [] if isinstance(c, dict)}
     hits, region_shapes = [], {}
+    inks = rc.region_inks(d["regions"])
     for s in ann.get("shapes") or []:
         if not isinstance(s, dict) or not _same_key(s.get("sheet_id"), base) or not s.get("verts_norm"):
             continue
-        hit = rc.regions_hit(s, d["regions"], *base_px)
+        hit = rc.regions_hit(s, d["regions"], *base_px, inks=inks)
         if not hit:
             continue
         c = conds.get(s.get("condition_id")) or {}
@@ -295,10 +392,16 @@ def compare(project_id: str, base: str, incoming: str, alignment: dict | None = 
     out = {"base": base, "incoming": incoming, "method": method,
            "alignment": {k: al.get(k) for k in ("dx", "dy", "scale", "rotation", "confidence", "method", "details")},
            "page_px": {"base": [round(bw, 2), round(bh, 2)], "incoming": [round(inc_px[0], 2), round(inc_px[1], 2)]},
-           "regions": [{**r, "bounds_norm": [round(r["bounds"][0] / bw, 5), round(r["bounds"][1] / bh, 5),
-                                             round(r["bounds"][2] / bw, 5), round(r["bounds"][3] / bh, 5)],
+           "regions": [{**{k: v for k, v in r.items() if k not in REGION_PRIVATE},
+                        "bounds_norm": [round(r["bounds"][0] / bw, 5), round(r["bounds"][1] / bh, 5),
+                                        round(r["bounds"][2] / bw, 5), round(r["bounds"][3] / bh, 5)],
                         "shape_ids": region_shapes.get(r["id"], [])} for r in d["regions"]],
-           "stats": d["stats"], "shapes_on_base": on_base, "hits": hits, "notes": notes}
+           "stats": d["stats"], "shapes_on_base": on_base, "hits": hits, "notes": notes,
+           # the carry reads the regions' own ink (apply); the route drops it (REGION_PRIVATE)
+           "_regions": d["regions"]}
+    if ledger:
+        out["ledger"] = rc.build_ledger(d["regions"], ann.get("shapes") or [], ann.get("conditions") or [], base, incoming,
+                                        al, base_px, inc_px, scale_differs=_scale_differs(ann, base, incoming, al))
     if method == "raster":
         out["dpi"] = d["dpi"]
     if segments and method == "vector":
@@ -311,7 +414,8 @@ def compare(project_id: str, base: str, incoming: str, alignment: dict | None = 
 @router.get("/api/projects/{project_id}/canvas/sheet-compare")
 def sheet_compare(project_id: str, base: str, incoming: str, dx: float | None = None, dy: float | None = None,
                   scale: float | None = None, rotation: float | None = None, mode: str = "auto",
-                  segments: bool = False, align_method: str = "manual", _: None = Depends(require_auth)) -> dict:
+                  segments: bool = False, align_method: str = "manual", ledger: bool = True,
+                  _: None = Depends(require_auth)) -> dict:
     """Visual revision compare of two sheets (base = the earlier issue). Alignment is in the base sheet's canvas
     pixels (2 per point) and maps incoming → base; omitted, the sheets are aligned by drawing frame."""
     _require(project_id)
@@ -319,7 +423,9 @@ def sheet_compare(project_id: str, base: str, incoming: str, dx: float | None = 
     if any(v is not None for v in (dx, dy, scale, rotation)):
         al = {"dx": dx or 0.0, "dy": dy or 0.0, "scale": scale or 1.0, "rotation": rotation or 0.0,
               "confidence": 1.0, "method": align_method if align_method in ("manual", "manual_two_point") else "manual"}
-    return compare(project_id, base, incoming, al, mode, segments)
+    out = compare(project_id, base, incoming, al, mode, segments, ledger=ledger)
+    out.pop("_regions", None)
+    return out
 
 
 # ── slip-sheet ───────────────────────────────────────────────────────────────
@@ -513,7 +619,7 @@ def apply(project_id: str, body: ApplyBody, user: dict) -> dict:
                           "note": "no takeoffs or markups on the earlier sheet"})
             continue
         cmp = compare(project_id, p.base, p.incoming, p.alignment.model_dump() if p.alignment else None, "auto",
-                      ann=snapshot)
+                      ann=snapshot, text=len(body.pairs) <= CARRY_TEXT_MAX_PAIRS)
         runs.append((p, cmp))
     now = datetime.now(timezone.utc).isoformat()
     ts36 = _b36(int(datetime.now(timezone.utc).timestamp() * 1000))
@@ -532,7 +638,7 @@ def apply(project_id: str, body: ApplyBody, user: dict) -> dict:
             bpx, ipx = tuple(cmp["page_px"]["base"]), tuple(cmp["page_px"]["incoming"])
             base_key = next((s.get("sheet_id") for s in shapes if isinstance(s, dict) and _same_key(s.get("sheet_id"), p.base)), p.base)
             pool = [s for s in shapes if isinstance(s, dict) and s.get("id") not in waiting]
-            carried = rc.carry_shapes(pool, base_key, p.incoming, cmp["regions"], al, bpx, ipx)
+            carried = rc.carry_shapes(pool, base_key, p.incoming, cmp["_regions"], al, bpx, ipx)
             _flag_cut_groups(carried["carried"])
             run_id = f"slip-{ts36}-{uuid.uuid4().hex[:8]}"
             # scale: the new sheet measures at the base sheet's scale × the alignment's scale
@@ -577,6 +683,8 @@ def apply(project_id: str, body: ApplyBody, user: dict) -> dict:
                 trail = {"from_sheet": p.base, "to_sheet": p.incoming, "run_id": run_id, "ts": now, "by": actor,
                          "alignment": {k: al.get(k) for k in ("dx", "dy", "scale", "rotation", "method")},
                          "method": cmp["method"]}
+                bq, bu = rc.shape_quantity(orig)
+                trail["before"] = {"qty": None if bq is None else round(bq, 4), "unit": bu}   # the ledger's "before"
                 if not hits and not scale_off:
                     # the same takeoff on the re-issued sheet: moved in place, its id, review state and seals kept
                     orig["sheet_id"] = p.incoming

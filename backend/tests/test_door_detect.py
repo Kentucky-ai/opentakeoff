@@ -470,3 +470,50 @@ def test_without_the_persons_ok_the_doors_takeoff_never_runs_the_paid_door_model
     dm = r.json()["door_model"]
     assert dm["ran"] is False and dm["needs_ok"] and "approves its cost" in dm["note"]
     assert not any(c[2].endswith("/predict") for c in ka.calls)
+
+
+# ── triage 2026-12-02, Baker County EOC A100 (a /Rotate 90 sheet at 1/8"): the model saw 48 doors, 47 already read ───────
+
+def test_the_readers_unrotated_boxes_are_turned_onto_the_drawn_page():
+    import door_detect
+    b = [0.1, 0.2, 0.3, 0.5]                              # fractions of the unrotated page
+    assert door_detect.turn_box_norm(b, 0) == b
+    assert door_detect.turn_box_norm(b, 90) == pytest.approx([0.5, 0.1, 0.8, 0.3])      # (u, v) -> (1 - v, u)
+    assert door_detect.turn_box_norm(b, 180) == pytest.approx([0.7, 0.5, 0.9, 0.8])
+    assert door_detect.turn_box_norm(b, 270) == pytest.approx([0.2, 0.7, 0.5, 0.9])     # (u, v) -> (v, 1 - u)
+    for r in (0, 90, 180, 270):                                                         # a box stays a box
+        x0, y0, x1, y1 = door_detect.turn_box_norm(b, r)
+        assert x0 < x1 and y0 < y1
+    # four turns are the identity
+    t = b
+    for _ in range(4):
+        t = door_detect.turn_box_norm(t, 90)
+    assert t == pytest.approx(b)
+
+
+def test_the_platform_wrapped_answer_reads_the_models_subtypes_under_endpoint(monkeypatch):
+    """The platform answers with its slug as "model" and the model's own description under endpoint.model: the subtypes
+    must still be read (A100: v2's single swings were fused as the v1 detector's doorway strips)."""
+    import sys
+    import door_detect
+
+    def wrapped(path, body):
+        return httpx.Response(200, json={"model": "kai-door-detector", "classes": list(core.SETTINGS["model"]["classes"]),
+                                          "doors": [{"subtype": "single_swing", "bbox_pt": [0, 0, 60, 60], "conf": 0.96, "cls_id": 7},
+                                                    {"subtype": "double_swing", "bbox_pt": [100, 0, 220, 60], "conf": 0.9, "cls_id": 0}],
+                                          "openings": [{"subtype": "cased_opening", "bbox_pt": [300, 0, 400, 20], "conf": 0.74, "cls_id": 6}],
+                                          "boxes": [], "endpoint": {"model": {"version": "r12-e01-v1", "subtypes": V2_SUBTYPES}}})
+    monkeypatch.setitem(sys.modules, "kentucky_ai", FakeKA(predict=wrapped))
+    out = door_detect.predict(b"png", 20)
+    assert out["classes"] == V2_SUBTYPES
+    assert [out["classes"][b[5]] for b in out["boxes"]] == ["single_swing", "double_swing", "cased_opening"]
+    assert door_detect.v2_settings(out["classes"])["fusion"]["class_minimums"]["0"] == door_detect.V2_MIN_SCORE
+
+
+def test_find_more_doors_says_how_many_the_model_saw_and_how_many_were_already_found(client, tmp_path, monkeypatch):
+    import door_detect
+    _platform(monkeypatch, FakeKA(predict=_v2_predict))
+    _seed(client, tmp_path, index=False)
+    _not_indexed(monkeypatch)
+    out = client.post("/api/projects/proj1/canvas/more-doors", params={"sheet": "plan.pdf"}, headers=HDR).json()
+    assert out["detector_boxes"] >= len(out["doors"]) and out["already_found"] == out["detector_boxes"] - len(out["doors"]), out

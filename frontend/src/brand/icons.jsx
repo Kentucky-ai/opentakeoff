@@ -136,8 +136,10 @@ export const icons = {
   // flip selection — a shape and its filled mirror image about a dashed axis
   flipH: (s) => <I size={s}><path d="M9 6 L 3 18 H 9 Z" /><path d="M15 6 L 21 18 H 15 Z" fill="currentColor" stroke="none" /><path d="M12 3 V 5.5 M12 8 V 10.5 M12 13 V 15.5 M12 18 V 20.5" /></I>,
   flipV: (s) => <I size={s}><path d="M6 9 L 18 3 V 9 Z" /><path d="M6 15 L 18 21 V 15 Z" fill="currentColor" stroke="none" /><path d="M3 12 H 5.5 M8 12 H 10.5 M13 12 H 15.5 M18 12 H 20.5" /></I>,
-  // focus mode — corner brackets closing in on the sheet (chrome collapsed)
-  focus: (s) => <I size={s}><path d="M4 9 V 4 H 9 M15 4 H 20 V 9 M20 15 V 20 H 15 M9 20 H 4 V 15" /><line x1="9" y1="12" x2="15" y2="12" /></I>,
+  // focus mode — four arrows closing in on a solid selection (chrome collapsed, zoomed to what is selected). Deliberately
+  // nothing like `fit` (corner brackets, the whole sheet) or `target` (a ring and ticks): the two sat side by side as
+  // near-identical bracket glyphs (OpenTakeoff #676)
+  focus: (s) => <I size={s}><rect x="9.5" y="9.5" width="5" height="5" fill="currentColor" stroke="none" /><path d="M12 2.5 V 7 M9.8 4.8 L 12 7 L 14.2 4.8 M12 21.5 V 17 M9.8 19.2 L 12 17 L 14.2 19.2 M2.5 12 H 7 M4.8 9.8 L 7 12 L 4.8 14.2 M21.5 12 H 17 M19.2 9.8 L 17 12 L 19.2 14.2" /></I>,
 };
 
 export function Icon({ name, size = 18 }) {

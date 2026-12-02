@@ -38,6 +38,7 @@ import { historyLabel, entryLabel, historyKey, conditionEditEntry, foldCondition
 // Geometry math reads tfRef (always current), so drawing stays accurate.
 
 import { isPricedRow } from "../suites/trades/tradeSuites.js";
+import { isSiteworkFeeder } from "../suites/trades/siteworkMath.js";
 import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import * as pdfjsLib from "pdfjs-dist";
@@ -104,6 +105,7 @@ import { mintTwin, variantTag, localCount, familyView,
   propagateRowPatch, propagateRowAdd, propagateRowRemove, rebaseChildren,
   markRowLocal, dropRowLocal, followFamily, splitFromFamily, promoteOnDelete } from "../lib/variants.js";
 import { RENDER_SCALE, MAX_GROUP, STANDARD_SCALES, parseSheetKey, scaleFromLabel } from "../lib/sheets.js";
+import { reviewSubset, subsetBounds, subsetFrame as subsetFrame_ } from "../lib/reviewSubset.js";
 import { wordsToMarks, wordsToItems, wordsInRect, IMAGE_PX_TRANSFORM, scaleFromSuggestion, scaleFromIndexRow, indexedLabelsOf, scheduleTablesFromReply, planFromReconcileReply, mergePlans, wordsToTextRuns } from "../lib/servedPlanText.js";
 // NET ENGINE (OpenTakeoff #330/#334 port): One-Click on a vector sheet reads
 // the WALLS — rooms are faces of the wall network (lib/netroom.js), not a
@@ -290,7 +292,7 @@ import { scheduleBindings, roomsForBinder } from "../lib/scheduleRoomBindings.mj
 import { filterRoomProposals } from "../lib/roomProposalOverlap.mjs";
 import { conditionSurfaceHeight, editedParameterMetadata } from "../lib/genericConditions.js";
 import { wallsAtOtherHeight, heightOfferLabel } from "../lib/wallHeight.js";
-import { resolveCalibration, ringFeet, calibrationExtras, validateRegions, REGION_SCHEMA } from "../lib/calibration.js";
+import { resolveCalibration, ringFeet, lineFeet, calibrationExtras, validateRegions, REGION_SCHEMA } from "../lib/calibration.js";
 import RegionalCalibration from "../components/RegionalCalibration.jsx";
 import DrywallProposalEvidence from "../suites/drywall/ProposalEvidence.jsx";
 import AxisCalibration from "../components/AxisCalibration.jsx";
@@ -382,7 +384,8 @@ import { isSuiteOn } from "../lib/suites.js";
 import StampPanel from "../components/StampPanel.jsx";
 import "../styles/premiumWorkspace.css";
 import "../styles/canvas.css";
-import { getFocusMode, toggleFocusMode, onFocusModeChange, isCompactViewport } from "../lib/focusMode.js";
+import { getFocusMode, setFocusMode, onFocusModeChange, isCompactViewport, focusTarget, focusTransform } from "../lib/focusMode.js";
+import { countDiameterPt, countRadiusPx, parseCountDiameter } from "../lib/countDisplay.js";
 import { setShellSlot } from "../lib/shellSlot.js";
 // what the top bar folds into ⋯ when the row doesn't fit, in order (each cluster lands in ⋯ under
 // its own caption, same handlers); compact faces come after the last. Project and Sheets never fold.
@@ -1452,7 +1455,10 @@ export default function TakeoffCanvas() {
   const [reviewOpened, setReviewOpened] = useState(() => new URLSearchParams(window.location.search).has("review"));   // suggested-only conditions join the list once review has been opened
   const [onlySuggestions, setOnlySuggestions] = useState(false);   // the legend's lens: kept work dimmed
   const [reviewFocus, setReviewFocus] = useState(null);           // { id, n } the shape the walker / chat asked to frame
+  const [locatePulse, setLocatePulse] = useState(null);           // { id, n } a located count's brief pulse (OpenTakeoff #660)
   const [reviewHover, setReviewHover] = useState(null);           // a chat row under the pointer: its shape glows
+  const [reviewTicks, setReviewTicks] = useState([]);             // review mode's ticked subset (ids; lib/reviewSubset.js)
+  const [subsetFrame, setSubsetFrame] = useState(null);           // { n, opened } "Show on plan" asked to frame the ticked group
   const [announce, setAnnounce] = useState(null);                 // { shapes, rows, conditions, sheets:Set } — arrived work, announced once
   const [splitArm, setSplitArm] = useState(null);                 // { id, a? } splitting a suggested room: the two clicks across it
   const [repairOf, setRepairOf] = useState(null);                 // { id, sheet, condId } a suggestion being redone with the repair tools
@@ -1608,6 +1614,7 @@ export default function TakeoffCanvas() {
   // stays reachable: hotkeys (1–9, G), and the ✎ reveal on the conditions rail.
   const [focusMode, setFocusModeState] = useState(getFocusMode);
   useEffect(() => onFocusModeChange(setFocusModeState), []);
+  const focusActionRef = useRef(null);   // Focus: hide the chrome and frame the work in hand (focusAction, below)
   const [showCondEdit, setShowCondEdit] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);          // the "?" shortcuts overlay (audit #52)
   const [loadNonce, setLoadNonce] = useState(0);            // Try again on a sheet that failed to open (audit #54)
@@ -2124,7 +2131,7 @@ export default function TakeoffCanvas() {
     if (!st) return [{ drawKey: p.key, x: p.xOffset, y: 0, w: p.img.w, h: p.img.h, clip: null }];
     const dims = panelSourceDimsRef.current.get(p.key);
     if (!dims) return [];   // members not resolved yet — the render effect paints nothing until phase A lands
-    const clips = seamClips(st.members, dims);
+    const clips = seamClips(st.members, dims, st.seams);   // #642: the verified seam, else the overlap midline
     return st.members.map((m, i) => ({
       drawKey: `${p.key}::${m.key}`,
       x: p.xOffset + m.dx, y: m.dy,
@@ -2152,6 +2159,8 @@ export default function TakeoffCanvas() {
   // bottom-to-top paint order (see ROLE_TIER) — the renderer maps this
   // ascending; the click and hover pickers scan it reversed.
   const stackedShapes = [...visibleShapes].sort((a, b) => tierOf(a) - tierOf(b));
+  // the widest count ring's radius in sheet px (count_diameter_pt, lib/countDisplay.js) — the render cull's margin
+  const ringReachPx = conditions.reduce((m, c) => Math.max(m, (countDiameterPt(c) || 0) * RENDER_SCALE / 2), 0);
   // does any shape carry a phase/area label? Gates the By-label view and the
   // by-label export sections. Read defensively (shapeLabelValue) because the
   // labels UI is a separate PR — until it lands this is always false and every
@@ -2634,6 +2643,20 @@ export default function TakeoffCanvas() {
   const cvRowsKey = cvSuite?.open ? `${suiteKind}|${cvSuite.view?.rows?.sheet || ""}|${(cvSuite.view?.rows?.list || []).filter((r) => r.box).length}` : "";
   useEffect(() => { if (cvRowsKey) cvFocusRows(); }, [cvRowsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const cvPanelOn = !!(cvSuite?.open && cvSuite.panel && view === "canvas");
+  // the Models panel (doors, windows, walls on this sheet) opens on any trade: from the canvas dock, and from the right-edge
+  // launcher where the dock is not shown (triage 2026-12-02: the dock hides the launchers, so walls were unreachable
+  // without a drywall / framing package)
+  // a find the Models panel framed ("Show on plan") lets go once the person picks a takeoff on the plan: with a sheet's
+  // walls added, their clicks select the takeoff lines, not the panel's finds, and the frame stayed pinned over them
+  // (triage 2026-12-02, Michael's "DECISION · S6B" box)
+  useEffect(() => {
+    if (selectedIds.length && (decisionFocus?.kind === "Find" || decisionFocus?.kind === "Door")) setDecisionFocus(null);
+  }, [selectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleModels = () => {
+    if (cvPanelOn) { cvSuite?.setPanel?.(false); setSuiteForced(null); return; }
+    const k = suiteKind || "doors";
+    setSuiteForced(k); setSuiteChoice(k); cvSuite?.setPanel?.(true);
+  };
   // otp:open-suite {projectId, kind, sheetId}: the takeoff's result opens the suite, then its legend / schedule in the split
   const cvOpenRef = useRef(null);
   useEffect(() => {
@@ -2904,7 +2927,9 @@ export default function TakeoffCanvas() {
     // roll goods, and any condition whose build-up carries a sheet-membrane roll profile (lib/membranes.js)
     const roll = new Set(conditions.filter((c) => isRollType(c.flooring_type) || membraneRows(c).length).map((c) => c.id));
     // …and every Surface run: the wall model (lib/wallModel.js) unwraps them in feet
-    const need = [...new Set(shapes.filter((s) => s.measure_role === "surface_area" || (["floor_area", "surface_area"].includes(s.measure_role || "floor_area") && roll.has(s.condition_id))).map((s) => s.sheet_id))]
+    const feeders = new Set(conditions.filter(isSiteworkFeeder).map((c) => c.id));   // the Sitework card's section lines, in feet
+    const need = [...new Set(shapes.filter((s) => s.measure_role === "surface_area" || (["floor_area", "surface_area"].includes(s.measure_role || "floor_area") && roll.has(s.condition_id))
+      || feeders.has(s.condition_id)).map((s) => s.sheet_id))]
       .filter((k) => k && !sheetDims[k] && !isStitchKey(k) && !dimsAskedRef.current.has(k));
     if (!need.length) return;
     need.forEach((k) => dimsAskedRef.current.add(k));
@@ -3076,7 +3101,7 @@ export default function TakeoffCanvas() {
         // seam-clipped so hidden ink near the match line neither offers snap
         // targets nor walls off the one-click mask (lib/stitches.js).
         if (m.stitch) {
-          const clips = seamClips(m.stitch.members, m.dims);
+          const clips = seamClips(m.stitch.members, m.dims, m.stitch.seams);
           Promise.all(m.sources.map((s) => s.pageObj.getOperatorList().then((ol) => ({ s, g: extractVectorGeometry(ol, s.viewport.transform, pdfjsLib.OPS) })))).then((parts) => {
             if (stale()) return;
             const byIdx = parts.map(({ s, g }, i) => ({
@@ -4382,7 +4407,7 @@ export default function TakeoffCanvas() {
       if (lower === "a" && tool === "runpick" && netPick?.last) { e.preventDefault(); if (!e.repeat) likeThis(); return; }   // All like this
       if (viewRef.current === "gallery") return;
       if (lower === "g") { setView("gallery"); return; }
-      if (lower === "f") { toggleFocusMode(); return; }   // focus mode — collapse/restore the chrome
+      if (lower === "f") { focusActionRef.current?.(); return; }   // focus mode — collapse the chrome and frame the selection / restore
       if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomBy(1.25); return; }
       if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomBy(0.8); return; }
       if (e.key === "0") { e.preventDefault(); fitView(); return; }
@@ -4822,7 +4847,14 @@ export default function TakeoffCanvas() {
     // wall line crosses it, when it misses by more than 0.50", or when there is no scale to grade it in inches
     const memberSegs = stitchMemberSegsRef.current.get(st.id);
     const check = memberSegs ? checkSeamLinework(res.members, dims, memberSegs, scales[st.id] || 0) : null;
-    setStitches((list) => list.map((s) => (s.id === st.id ? { ...s, members: res.members, aligned: true, ...(check ? { seam_check: check } : {}) } : s)));
+    // #642: a passed check also says where the linework meets — the seam moves there (a large page overlap no
+    // longer blanks a band beside the match line). Any other outcome drops the old placement's seam: midline.
+    const seams = check?.passed && check.seam_coords?.length ? check.seam_coords : null;
+    setStitches((list) => list.map((s) => {
+      if (s.id !== st.id) return s;
+      const { seams: _stale, ...rest } = s;
+      return { ...rest, members: res.members, aligned: true, ...(check ? { seam_check: check } : {}), ...(seams ? { seams } : {}) };
+    }));
     setTool("select");
     setCommitMsg(check?.passed ? tx("Match line joined — {{note}}", { note: check.note })
       : check ? tx("Match line moved, but check it before tracing — {{note}}", { note: check.note })
@@ -7359,15 +7391,20 @@ export default function TakeoffCanvas() {
     // that window builds roleless; when the roles arrive the key changes and
     // the next click rebuilds WITH them instead of serving the stale mask.
     const roles = segRolesRef.current.get(key) || null;
-    const ck = `${key}|${upp}|${roles ? "L" : ""}`;
+    // feet per BITMAP px (uppFor divides out a hi-res render factor) — the
+    // unit the crossed-lattice hatch tier measures in; it rides the key too
+    const ftPerPx = uppFor(key) || 0;
+    const ck = `${key}|${upp}|${ftPerPx}|${roles ? "L" : ""}`;
     let mo = maskCacheRef.current.get(ck);
     if (!mo) {
       const segs = vectorSegsRef.current.get(key);
       const dims = panelImgs[key];
       if (!segs || !segs.length || !dims?.w) return null;
       const doors = doorChordOpts(upp);
+      // ftPerPx: the calibration also arms the feet-true crossed-lattice
+      // hatch tier (#653 — a 2'×2' ceiling grid reads as a pattern, not walls)
       mo = buildMask(segs, dims.w, dims.h, MASK_MAX_DIM, segMetaRef.current.get(key),
-                     { ...(doors ? { doorChords: doors } : {}), ...(roles ? { roles } : {}) });
+                     { ...(doors ? { doorChords: doors } : {}), ...(roles ? { roles } : {}), ...(ftPerPx > 0 ? { ftPerPx } : {}) });
       maskCacheRef.current.set(ck, mo);
     }
     return mo;
@@ -11625,6 +11662,10 @@ export default function TakeoffCanvas() {
   // records), so Ctrl+Z puts the condition's rows back as they were. Keys are minted once, so the diff and the state agree.
   // A shape's outline in FEET on its sheet's scale (null without a scale): what the siding and glazing cards figure from.
   const tradeRingFt = (s) => ringFeet(s, measurementDims(s.sheet_id), calibrationFor(s.sheet_id));   // a viewport scale where the sheet has one
+  // the Sitework card's section lines (open-source PR #671): a ground line in feet on the section's two scales, typed on the
+  // card ({ x, y } feet per paper inch) or the sheet's own; a stitched composite has no paper inch of its own
+  const tradeLineFt = (s, typed) => (typed && isStitchKey(s.sheet_id) ? { error: tx("Type the section scales on an unstitched sheet, or leave them blank to use the sheet's.") }
+    : lineFeet(s, measurementDims(s.sheet_id, sheetDims[s.sheet_id] || panelByKey(s.sheet_id)?.img), calibrationFor(s.sheet_id), typed));
   // the Roofing card's edge roles live on the conditions (one condition per role): an edge with no build-up is measure
   // only and stays out of the bid (roofing trade check 2026-11-21)
   const setEdgeRole = (condId, role) => setConditions((cs) => cs.map((c) => {
@@ -12513,6 +12554,12 @@ export default function TakeoffCanvas() {
   const focusSuggestion = (id, { select = true } = {}) => {
     const s = shapes.find((x) => x.id === id);
     if (!s) return;
+    // Show on plan on a hidden condition shows the condition (OpenTakeoff #660): framing an invisible measurement looked
+    // like a miss, and a hidden shape cannot ride in a selection (toggleCondHidden prunes it). View state only.
+    if (hiddenConds.has(s.condition_id)) setHiddenConds((prev) => (prev.has(s.condition_id) ? new Set([...prev].filter((x) => x !== s.condition_id)) : prev));
+    // a located count pulses briefly so the eye finds it; not with reduced motion (the halo stays either way)
+    const still = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    setLocatePulse(s.measure_role === "count" && !still ? { id, n: Date.now() } : null);
     if (select) {
       if (tool !== "select" && !poly.length) setTool("select");
       setSelectedIds([id]);
@@ -12632,10 +12679,10 @@ export default function TakeoffCanvas() {
   };
   const openReview = (condId = "", sheet = "") => {
     const r = { condId, sheet };
-    setReview(r); setReviewOpened(true); setAnnounce(null); setView("canvas");
+    setReview(r); setReviewOpened(true); setAnnounce(null); setView("canvas"); setReviewTicks([]); setSubsetFrame(null);
     syncReviewUrl(r);
   };
-  const closeReview = () => { setReview(null); setReviewNote(""); syncReviewUrl(null); };
+  const closeReview = () => { setReview(null); setReviewNote(""); syncReviewUrl(null); setReviewTicks([]); setSubsetFrame(null); };
   const reviewQ = useMemo(() => (review ? reviewQueue(lensShapes, scopeConds, { condId: review.condId }) : { groups: [], items: [] }), [review, lensShapes, scopeConds]);
   const reviewStart = useMemo(() => {
     const want = review?.sheet || (review ? new URLSearchParams(window.location.search).get("sheet") : "") || "";
@@ -12654,6 +12701,33 @@ export default function TakeoffCanvas() {
     if (n) setReviewNote(tx("Kept {{reviewName}} — it's in the estimate.", { reviewName: reviewName(ids) }));
     if (nextId) focusSuggestion(nextId); else setSelectedIds([]);
   };
+  // ── a reviewed subset (PR #667): the ticked group, shown together and kept in one step ─────────────────────────
+  // Read against the queue, so a suggestion kept, dismissed or filtered away leaves the group on its own; only the
+  // ticked suggestions are ever passed to Keep, and Keep is the one path every suggestion takes (the agent-scale gate,
+  // corrections, one Undo entry for the batch).
+  const tickedSubset = useMemo(() => reviewSubset(reviewQ.items, reviewTicks), [reviewQ, reviewTicks]);
+  const tickedIds = useMemo(() => new Set(review ? tickedSubset.locatable.map((s) => s.id) : []), [review, tickedSubset]);
+  const showTicked = () => {
+    const keys = tickedSubset.sheetIds;
+    if (!keys.length || keys.length > MAX_GROUP) return;
+    setReviewFocus(null);
+    // a ticked suggestion on a hidden condition would frame an empty spot: showing the group shows its conditions
+    const conds = new Set(tickedSubset.locatable.map((x) => x.condition_id));
+    setHiddenConds((prev) => ([...conds].some((c) => prev.has(c)) ? new Set([...prev].filter((c) => !conds.has(c))) : prev));
+    setSubsetFrame({ n: Date.now(), opened: false });
+  };
+  const keepTicked = (ids) => {
+    const want = new Set(ids || []);
+    const list = tickedSubset.locatable.filter((s) => want.has(s.id) && isSuggestion(s));
+    if (!list.length) return;
+    const n = acceptBinderShapes(list, { quiet: true });
+    if (!n) return;   // held (an agent scale to confirm first): the ticks stay for the retry
+    setReviewNote(n === 1 ? tx("Kept 1 ticked suggestion — the rest stay suggested.")
+      : tx("Kept {{n}} ticked suggestions — the rest stay suggested.", { n: n.toLocaleString(appLocale()) }));
+    setReviewTicks([]); setSubsetFrame(null);
+    if (selectedIds.some((sid) => want.has(sid))) setSelectedIds([]);
+  };
+  useEffect(() => { setReviewTicks([]); setSubsetFrame(null); }, [review?.condId]);
   const reviewDismiss = (ids, nextId) => {
     const n = rejectProposals(ids);
     if (n) setReviewNote(tx("Dismissed {{reviewName}}.", { reviewName: reviewName(ids) }));
@@ -12769,6 +12843,12 @@ export default function TakeoffCanvas() {
       action: { label: tx("Review"), onClick: () => openReview() } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [announceText]);
+  // the locate pulse is a one-off: cleared after it has run, so a later render never replays it
+  useEffect(() => {
+    if (!locatePulse) return undefined;
+    const t = setTimeout(() => setLocatePulse(null), 3200);
+    return () => clearTimeout(t);
+  }, [locatePulse]);
   // a chat row's glow fades on its own
   useEffect(() => {
     if (!reviewHover) return undefined;
@@ -12795,6 +12875,29 @@ export default function TakeoffCanvas() {
     setReviewFocus(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewFocus, panels, status]);
+  // Frame the ticked group together ("Show on plan"): open its sheets (side by side when there are several), then fit
+  // the box around every ticked suggestion once each of those panels has a bitmap.
+  useEffect(() => {
+    const f = subsetFrame;
+    if (!f) return;
+    const keys = tickedSubset.sheetIds;
+    if (!keys.length || keys.length > MAX_GROUP) { setSubsetFrame(null); return; }
+    if (keys.some((k) => !panelKeySet.has(k))) {
+      if (!f.opened) { setSubsetFrame({ ...f, opened: true }); openSheets(keys, keys.length > 1); }
+      return;
+    }
+    const el = containerRef.current;
+    if (status !== "ready" || !el || keys.some((k) => !panels.some((pp) => pp.key === k && pp.img?.w))) return;
+    // the free part of the canvas: clear of the zoom column on the left and of the review panel wherever it docks (it
+    // sits left of the conditions dock and the side tabs, so a fixed width put the group under it), above the tool bar
+    const r = el.getBoundingClientRect();
+    const pr = el.ownerDocument.querySelector("[data-review-mode]")?.getBoundingClientRect();
+    const left = 56, right = pr?.width ? Math.max(0, r.right - pr.left) + 8 : 0;
+    const t = subsetFrame_(subsetBounds(tickedSubset.locatable, panels), r.width - left - right, r.height - 120, { margin: 56 });
+    if (t) setTfNow({ ...t, x: t.x + left });
+    setSubsetFrame(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subsetFrame, panels, status]);
   // the suggestion a repair is redoing gives way once the corrected room is drawn (audit #26)
   const repairSeenRef = useRef(null);
   useEffect(() => {
@@ -13194,6 +13297,32 @@ export default function TakeoffCanvas() {
   // ── view: zoom keys and buttons, sheet names, the switcher and sheet stepping (audit #52, #79) ──
   const zoomBy = (factor) => { const el = containerRef.current; if (!el) return; const r = el.getBoundingClientRect(); zoomAround(r.width / 2, r.height / 2, factor); };
   const fitView = () => { if (stage.w) fitToView(stage.w, stage.h); };
+  // Focus (OpenTakeoff #678) — the corner button, F, the View menu and the ⌘K palette all come here. Off → on hides the
+  // chrome, then frames, in order: the selected shape(s) (they fill the view), the selected markup (centred), everything
+  // the active condition placed on the open sheets, else the whole sheet. On → off only restores the chrome, so a
+  // selection can never keep anyone in focus mode. The view is figured after the chrome is gone (two frames), or it
+  // would frame the old, smaller drawing area.
+  const focusAim = useMemo(() => focusTarget({ selectedIds, selectedMarkupId, shapes, markups, activeCond, openSheets: panelKeySet, hiddenConds }),
+    [selectedIds, selectedMarkupId, shapes, markups, activeCond, panelKeySet, hiddenConds]);
+  function focusAction() {
+    if (getFocusMode()) { setFocusMode(false); return; }
+    const aim = focusAim;
+    setFocusMode(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = containerRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const t = focusTransform(aim, panels, r.width, r.height, { minScale: MIN_SCALE, maxScale: MAX_SCALE });
+      if (t) setTfNow(t); else fitView();
+    }));
+  }
+  focusActionRef.current = focusAction;
+  // the ⌘K palette's Focus mode (components/CommandPalette.jsx) — the palette lives in the Shell, so it asks by event
+  useEffect(() => {
+    const onFocus = () => focusActionRef.current?.();
+    window.addEventListener("otp:canvas-focus", onFocus);
+    return () => window.removeEventListener("otp:canvas-focus", onFocus);
+  }, []);
   const sheetOrder = sheets.flatMap((s) => Array.from({ length: Math.max(1, s.pages || pagesByFileRef.current.get(s.name) || (s.name === active ? pageCount : 1)) }, (_, i) => (i ? `${s.name}#${i + 1}` : s.name)));
   const indexedByKey = Object.fromEntries((planIndex?.sheets || []).map((s) => [s.sheet_id, s]));
   suiteLabelRef.current = (k) => nameOf(k).number || sheetBaseLabel(k);
@@ -13956,7 +14085,7 @@ export default function TakeoffCanvas() {
               </div>) },
             { id: "readout", label: tx("Readout"), checked: showReadout, stayOpen: true, onSelect: () => setShowReadout(v => !v) },
             { id: "counter", label: tx("Live counter"), checked: showCounter, stayOpen: true, onSelect: () => setShowCounter(v => !v) },
-            { id: "focus", icon: "focus", label: focusMode ? tx("Leave focus mode") : tx("Focus mode"), shortcut: "F", onSelect: toggleFocusMode },
+            { id: "focus", icon: "focus", label: focusMode ? tx("Leave focus mode") : tx("Focus mode"), shortcut: "F", onSelect: focusAction },
             { id: "shortcuts", icon: "keyboard", label: tx("Keyboard shortcuts"), shortcut: "?", onSelect: () => setKeysOpen(true) },
             { id: "final", icon: "risk", label: finalizing ? tx("Final review — running…") : tx("Final review"), disabled: finalizing || !aiReady, title: !aiReady ? (kaView.signed_in ? tx("Add Kentucky AI models in the Marketplace first") : tx("Sign in to Kentucky AI to use AI features")) : tx("End of the takeoff: an AI review of the finished conditions, takeoffs and RFIs against the standards and warranty requirements"), onSelect: finalParse },
             { section: "Drawing style" },
@@ -14187,14 +14316,14 @@ export default function TakeoffCanvas() {
                         <span className="cv-cond-num" data-hot={hot || undefined} data-pinned={(hot && pinnedPal) || undefined}
                           title={hot ? tx("Press {{v1}} to make it active", { v1: hIdx + 1 }) : tx("Pin it to give it a 1–9 key")}>{(pinnedPal && hIdx >= 0 ? hIdx : conditions.indexOf(c)) + 1}</span>
                         {depth > 0 && <span aria-hidden style={{ fontSize: "var(--fs-2xs)", color: "var(--text-faint)", flexShrink: 0, lineHeight: 1 }}>↳</span>}
-                        <span data-cond-tag="" title={c.finish_tag} style={{ flex: "1 0 auto", maxWidth: "62%", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12.5, fontWeight: on ? 700 : 500 }}>{c.finish_tag}</span>
+                        <span data-cond-tag="" title={c.finish_tag} style={{ flex: "1 1 auto", minWidth: "3.5em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12.5, fontWeight: on ? 700 : 500 }}>{c.finish_tag}</span>
                         {c.variant_of && nLocal > 0 && (
                           <span title={tx("{{nLocal}} build-up row{{v1}} no longer follow{{v2}} the family", { nLocal, v1: nLocal === 1 ? "" : "s", v2: nLocal === 1 ? "s" : "" })}
                             style={{ fontFamily: "var(--f-mono)", fontSize: 9, color: "var(--cobalt)", border: "1px solid var(--cobalt)", borderRadius: 3, padding: "0 3px", flexShrink: 0 }}>{nLocal}</span>
                         )}
                         {/* one figure on the row, as on the released canvas: everything measured, kept or suggested; the
                             tooltip says how much of it is still a suggestion (audit #4) */}
-                        <span title={split.suggested ? `${qtyText} · ${split.suggested}` : qtyText || undefined} style={{ flex: "0 1 auto", fontSize: 11, color: "var(--ink-muted)", fontVariantNumeric: "tabular-nums", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>
+                        <span data-cond-qty="" title={split.suggested ? `${qtyText} · ${split.suggested}` : qtyText || undefined} style={{ flex: "0 0 auto", maxWidth: "48%", fontSize: 11, color: "var(--ink-muted)", fontVariantNumeric: "tabular-nums", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>
                           {split.suggested ? qtyParts(railQtyAll(c.id), c) : qtyText}
                         </span>
                       </>
@@ -14438,6 +14567,27 @@ export default function TakeoffCanvas() {
                   <span style={{ color: "var(--ink-muted)" }}>/12{Number(aCond.pitch_rise) > 0 ? ` · ×${pitchFactor(aCond.pitch_rise).toFixed(3)}` : ""}</span></span>
                 </div>
               )}
+              {/* count ring (OpenTakeoff #660): a printed size, so the ring sits over the symbol at every zoom and in the
+                  marked set. Display only — the counted point, the quantity and the review state never read it. Committed
+                  on blur / Enter; a value outside 1–288 pt is refused and the saved one put back. Blank = the standard pin. */}
+              {(aCond.measure_kind === "count" || shapes.some((s) => s.condition_id === aCond.id && s.measure_role === "count")) && (
+                <div className="cv-ce-row"
+                  title={tx("Count ring — the diameter on the printed sheet, in points (72 points = 1 inch). Rings stay that size on the sheet at every zoom and in the marked set. Blank = the standard pin. Display only: quantities and review are unchanged.")}>
+                  <span className="cv-field-label">{tx("Count ring")}</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                    <input type="number" name="condition-count-diameter" min="1" max="288" step="1" placeholder={tx("pin")} aria-label={tx("Count ring diameter in points")}
+                      key={`ring-${aCond.id}-${aCond.count_diameter_pt ?? ""}`} defaultValue={countDiameterPt(aCond) ?? ""}
+                      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                      onBlur={(e) => {
+                        const got = parseCountDiameter(e.target.value);
+                        if (got.error) { e.target.value = String(countDiameterPt(aCond) ?? ""); setCommitMsg(tx("A count ring is 1 to 288 points across (72 points = 1 inch). Left blank, counts show the standard pin.")); return; }
+                        if ((got.value ?? null) !== countDiameterPt(aCond)) updateCond({ count_diameter_pt: got.value ?? null });
+                      }}
+                      style={{ width: 52, padding: "3px 5px", borderRadius: "var(--cv-r, 0)", border: "1px solid var(--ink-faint)", fontSize: "var(--fs-s)" }} />
+                    <span style={{ color: "var(--ink-muted)" }}>{tx("pt")}{countDiameterPt(aCond) ? (units === "metric" ? ` · ${+(countDiameterPt(aCond) * 25.4 / 72).toFixed(1)} mm` : ` · ${+(countDiameterPt(aCond) / 72).toFixed(2)} in`) : ""}</span>
+                  </span>
+                </div>
+              )}
               {!aCond.trade && <div className="cv-ce-row">
               <span className="cv-field-label">{tx("Finish")}</span>
               <select value={`${aCond.flooring_type || "unknown"}|${aCond.labor_class || ""}`} aria-label={tx("Finish type")}
@@ -14533,7 +14683,7 @@ export default function TakeoffCanvas() {
               </div>}
               {/* the trade suites' quantities from what this condition measured (suites/trades): roof accessories, soffit,
                   ACT grid, MEP rollups; rows land in the build-up beside the materials below */}
-              <TradeQuantities key={`trade-${aCond.id}`} cond={aCond} conditions={conditions} shapes={shapes} metric={units === "metric"} onAddSupportRow={addSupportRow} onUpdateBuildupRow={updateBuildupRow} onApplyRows={applyTradeRows} onSetEdgeRole={setEdgeRole} ringFt={tradeRingFt} onSaveInputs={(trade_inputs) => updateCond({ trade_inputs })} />
+              <TradeQuantities key={`trade-${aCond.id}`} cond={aCond} conditions={conditions} shapes={shapes} metric={units === "metric"} onAddSupportRow={addSupportRow} onUpdateBuildupRow={updateBuildupRow} onApplyRows={applyTradeRows} onSetEdgeRole={setEdgeRole} ringFt={tradeRingFt} lineFt={tradeLineFt} onSaveInputs={(trade_inputs) => updateCond({ trade_inputs })} />
               {/* the condition's own waste %, on the card (trade check 2026-11-21: waste could only be changed in the docked
                   materials editor). Blank or a new number makes it this condition's own; the chip below says where it came from. */}
               {finishRow && wasteSourceOf(aCond).level !== "layout" && (
@@ -14683,7 +14833,8 @@ export default function TakeoffCanvas() {
           <CanvasDock takeoffOpen={conditionsShown(railOpen, schedulesDocked) && !cvPanelOn} conditionCount={conditions.length}
             onTakeoff={() => { if (cvPanelOn) { cvSuite.setPanel(false); setRailOpen(true); return; } const next = conditionsClick(railOpen, schedulesDocked); setRailOpen(next.railOpen); if ("schedulesOpen" in next) setSchedulesOpen(next.schedulesOpen); }}
             schedules={schedulesOn} schedulesOpen={schedulesOpen} onSchedules={() => setSchedulesOpen((v) => !v)} schedulesAvailable={openTabs.length > 0}
-            compare={sheetKey && earlierIssues(revisionLineage, sheetKey).length > 0} compareOpen={showCompare} onCompare={() => setShowCompare((v) => !v)} />
+            compare={sheetKey && earlierIssues(revisionLineage, sheetKey).length > 0} compareOpen={showCompare} onCompare={() => setShowCompare((v) => !v)}
+            models={openTabs.length > 0} modelsOpen={cvPanelOn} onModels={toggleModels} />
         )}
         {view === "canvas" && splitView && !show3d && (
           <div data-split-reference style={{ position: "absolute", zIndex: 6, ...(splitView.orientation === "v"
@@ -14821,7 +14972,8 @@ export default function TakeoffCanvas() {
                 const cullEl = containerRef.current;
                 const win = stackedShapes.length >= CULL_MIN_SHAPES && cullEl ? cullWindow(tfRef.current, cullEl.clientWidth, cullEl.clientHeight) : null;
                 paintedWindowRef.current = win;
-                if (win) pShapes = cullShapes(pShapes, win, p.img.w, p.img.h, p.xOffset, (s) => selSet.has(s.id) || s.id === reviewHover, 24 / tf.scale);
+                // a paper-size count ring reaches past its point: the margin covers the widest one so a ring at the edge still paints
+                if (win) pShapes = cullShapes(pShapes, win, p.img.w, p.img.h, p.xOffset, (s) => selSet.has(s.id) || s.id === reviewHover || tickedIds.has(s.id), Math.max(24 / tf.scale, ringReachPx));
                 const dn = (vn) => vn.map(([x, y]) => [x * p.img.w, y * p.img.h]);
                 const label = labelFor(p);
                 return (
@@ -14848,7 +15000,8 @@ export default function TakeoffCanvas() {
                       const flag = prov && isFlagged(s);
                       const warn = flag && !sel ? { stroke: "var(--c-warning)" } : undefined;   // a token: SVG attributes can't read CSS vars
                       const lens = (onlySuggestions && !prov) || lensDims(authorLens, shapeAuthors.authors, s.id) ? 0.18 : 1;
-                      const glow = prov && reviewHover === s.id;
+                      // a ticked suggestion (review mode's subset) wears the same halo as a hovered chat row, for as long as it is ticked
+                      const glow = prov && (reviewHover === s.id || tickedIds.has(s.id));
                       const qBadge = (x, y) => (
                         // only a flagged suggestion carries a marker (amber "!": its own record says look first); a plain
                         // suggestion is said by its dashed outline alone — a "?" on every shape was noise (owner, 2026-10-30)
@@ -14859,16 +15012,45 @@ export default function TakeoffCanvas() {
                       );
                       const halo = (el) => glow ? <g key="halo" opacity={0.55}>{el}</g> : null;
                       if (s.measure_role === "count") {
-                        const [cx, cy] = pts[0], r = 7 / z;
-                        if (prov) {
+                        const [cx, cy] = pts[0];
+                        // count_diameter_pt (OpenTakeoff #660): a hollow ring at its PRINTED size (lib/countDisplay.js),
+                        // drawn in sheet space so it stays over the symbol it counts at every zoom; unset = the pin
+                        const ringPt = countDiameterPt(cond);
+                        const r = ringPt === null ? 7 / z : countRadiusPx(cond, z, RENDER_SCALE);
+                        // the selected count keeps a halo and its code · EA beside it, and a locate pulses it briefly
+                        const selCue = s.id === selectedId ? (() => {
+                          const hr = Math.max(r + 8 / z, 17 / z);
                           return (
-                            <g key={s.id} opacity={lens} data-suggested>
-                              {halo(<circle cx={cx} cy={cy} r={r * 2.4} fill="none" stroke={DS.selection.color} strokeWidth={3 / z} />)}
-                              <circle cx={cx} cy={cy} r={r * 1.3} fill="none" stroke={sel ? DS.selection.color : col} strokeWidth={(sel ? 3 : 2) / z} strokeDasharray={`${3 / z} ${2 / z}`} style={warn} />
+                            <g key="sel" style={{ pointerEvents: "none" }} data-count-halo>
+                              {locatePulse?.id === s.id && <circle key={locatePulse.n} className="cv-count-locate" cx={cx} cy={cy} r={hr} fill="none" stroke={DS.selection.color} strokeWidth={2.5 / z} />}
+                              <circle cx={cx} cy={cy} r={hr} fill="none" stroke="#fff" strokeWidth={6 / z} />
+                              <circle cx={cx} cy={cy} r={hr} fill="none" stroke={DS.selection.color} strokeWidth={3 / z} />
+                              <text x={cx + hr + 6 / z} y={cy - hr - 2 / z} fontSize={12 / z} fontWeight={700} fill={DS.selection.color} stroke="#fff" strokeWidth={4 / z} paintOrder="stroke">{describeShape(s)}</text>
+                            </g>
+                          );
+                        })() : null;
+                        if (ringPt !== null) {
+                          return (
+                            <g key={s.id} opacity={lens} data-suggested={prov || undefined} data-count-ring={ringPt}>
+                              {halo(<circle cx={cx} cy={cy} r={r + 6 / z} fill="none" stroke={DS.selection.color} strokeWidth={3 / z} />)}
+                              <circle cx={cx} cy={cy} r={r} fill="none" stroke="#fff" strokeWidth={Math.min(5 / z, r / 2)} />
+                              <circle cx={cx} cy={cy} r={r} fill="none" stroke={col} strokeWidth={Math.min(2.5 / z, r / 3)} strokeDasharray={prov ? `${3 / z} ${2 / z}` : undefined} style={warn} />
                               {flag && <text x={cx} y={cy + 3.6 / z} textAnchor="middle" fontSize={10.5 / z} fontWeight={800} style={{ fill: "var(--c-warning)" }}>!</text>}
+                              {selCue}
                             </g>
                           );
                         }
+                        if (prov) {
+                          return (
+                            <g key={s.id} opacity={lens} data-suggested data-review-ticked={tickedIds.has(s.id) || undefined}>
+                              {halo(<circle cx={cx} cy={cy} r={r * 2.4} fill="none" stroke={DS.selection.color} strokeWidth={3 / z} />)}
+                              <circle cx={cx} cy={cy} r={r * 1.3} fill="none" stroke={sel ? DS.selection.color : col} strokeWidth={(sel ? 3 : 2) / z} strokeDasharray={`${3 / z} ${2 / z}`} style={warn} />
+                              {flag && <text x={cx} y={cy + 3.6 / z} textAnchor="middle" fontSize={10.5 / z} fontWeight={800} style={{ fill: "var(--c-warning)" }}>!</text>}
+                              {selCue}
+                            </g>
+                          );
+                        }
+                        if (selCue) return <g key={s.id} opacity={lens}><rect x={cx - r} y={cy - r} width={r * 2} height={r * 2} rx={2 / z} fill={col + "cc"} stroke={DS.selection.color} strokeWidth={3 / z} />{selCue}</g>;
                         return <rect key={s.id} x={cx - r} y={cy - r} width={r * 2} height={r * 2} rx={2 / z} fill={col + "cc"} stroke={sel ? DS.selection.color : "#fff"} strokeWidth={(sel ? 3 : 1.5) / z} opacity={lens} />;
                       }
                       if (s.measure_role === "surface_area" || s.measure_role === "linear") {
@@ -14885,7 +15067,7 @@ export default function TakeoffCanvas() {
                           if (span > 36) mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
                         }
                         return (
-                          <g key={s.id} opacity={lens} data-suggested={prov || undefined}>
+                          <g key={s.id} opacity={lens} data-suggested={prov || undefined} data-review-ticked={tickedIds.has(s.id) || undefined}>
                             {halo(<polyline points={line} fill="none" stroke={DS.selection.color} strokeWidth={9 / z} strokeLinecap="round" strokeLinejoin="round" />)}
                             <polyline points={line} fill="none" stroke={sel ? DS.selection.color : col} strokeWidth={w} strokeDasharray={dash} strokeLinecap="round" strokeLinejoin="round" style={warn} />
                             {mid && qBadge(mid[0], mid[1])}
@@ -14918,7 +15100,7 @@ export default function TakeoffCanvas() {
                         const ringD = (ring) => `M${dn(ring).map((q) => q.join(",")).join("L")}Z`;
                         const d = ringD(s.verts_norm) + s.verts_norm_holes.map(ringD).join("");
                         return (
-                          <g key={s.id} opacity={lens} data-suggested={prov || undefined}>
+                          <g key={s.id} opacity={lens} data-suggested={prov || undefined} data-review-ticked={tickedIds.has(s.id) || undefined}>
                             {halo(<path d={d} fill="none" stroke={DS.selection.color} strokeWidth={8 / z} />)}
                             <path d={d} fillRule="evenodd" {...areaFill} stroke={sel ? DS.selection.color : col} strokeWidth={prov && !sel ? 2.2 / z : sw} strokeDasharray={prov ? `${8 / z} ${5 / z}` : "0"} style={warn} />
                             {areaBadge}
@@ -14927,7 +15109,7 @@ export default function TakeoffCanvas() {
                       }
                       const ring = pts.map((q) => q.join(",")).join(" ");
                       return (
-                        <g key={s.id} opacity={lens} data-suggested={prov || undefined}>
+                        <g key={s.id} opacity={lens} data-suggested={prov || undefined} data-review-ticked={tickedIds.has(s.id) || undefined}>
                           {halo(<polygon points={ring} fill="none" stroke={DS.selection.color} strokeWidth={8 / z} />)}
                           <polygon points={ring} {...areaFill} stroke={ded ? "#b03a26" : (sel ? DS.selection.color : col)} strokeWidth={prov && !sel ? 2.2 / z : sw} strokeDasharray={ded ? `${6 / z} ${4 / z}` : prov ? `${8 / z} ${5 / z}` : "0"} style={warn} />
                           {areaBadge}
@@ -15849,9 +16031,11 @@ export default function TakeoffCanvas() {
             className="cv-float-view" style={{ position: "absolute", right: 14, bottom: 14, display: "flex", flexDirection: "row", gap: 2, ...viewDrag.props.style }}>
             <button type="button" className="cv-corner-btn" onClick={() => zoomBy(1.25)} aria-label={tx("Zoom in")} title={tx("Zoom in (+)")}><Icon name="zoomIn" size={16} /></button>
             <button type="button" className="cv-corner-btn" onClick={() => zoomBy(0.8)} aria-label={tx("Zoom out")} title={tx("Zoom out (−)")}><Icon name="zoomOut" size={16} /></button>
-            <button type="button" className="cv-corner-btn" onClick={fitView} aria-label={tx("Fit sheet to view")} title={tx("Fit the sheet (0)")}><Icon name="fit" size={16} /></button>
-            <button onClick={toggleFocusMode}
-              title={focusMode ? tx("Focus mode on (F) — restore the top bar and sheet tabs") : tx("Focus mode (F) — hide the top bar and sheet tabs")}
+            <button type="button" className="cv-corner-btn" onClick={fitView} aria-label={tx("Fit sheet to view")} title={tx("Fit the sheet — show the whole sheet in the window (0)")}><Icon name="fit" size={16} /></button>
+            <button onClick={focusAction}
+              title={focusMode ? tx("Focus mode on (F) — restore the top bar and sheet tabs")
+                : focusAim.kind !== "sheet" ? tx("Focus mode (F) — hide the top bar and sheet tabs and zoom to the selection, or to where the active condition is placed")
+                : tx("Focus mode (F) — hide the top bar and sheet tabs and fit the sheet; select a shape first to zoom to it")}
               aria-pressed={focusMode} aria-label={tx("Focus mode")}
               style={{ width: 34, height: 34, borderRadius: "var(--cv-r, 0)", border: `1px solid ${focusMode ? "var(--cobalt)" : "var(--ink-faint)"}`, background: focusMode ? "var(--cobalt)" : "var(--paper-bright)", color: focusMode ? "var(--paper-bright)" : "var(--ink)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>
               <Icon name="focus" size={15} />
@@ -15954,7 +16138,8 @@ export default function TakeoffCanvas() {
             onKeep={readOnly ? () => {} : reviewKeep} onDismiss={readOnly ? () => {} : reviewDismiss}
             onKeepHere={keepHere} onDismissHere={dismissHere}
             note={reviewNote} onUndo={readOnly ? null : () => { undoShapeCommand(); setReviewNote(""); }}
-            onClearFilter={() => { const r = { condId: "" }; setReview(r); syncReviewUrl(r); }} onClose={closeReview} />
+            onClearFilter={() => { const r = { condId: "" }; setReview(r); syncReviewUrl(r); }} onClose={closeReview}
+            checked={reviewTicks} onCheck={setReviewTicks} onShowChecked={showTicked} onKeepChecked={keepTicked} maxSheets={MAX_GROUP} readOnly={readOnly} />
         )}
         {/* the suggestions key, lens and Review live in the top bar's Suggestions menu; a read-only seat has no such
             menu, so it keeps this on-plan legend */}
@@ -16695,11 +16880,7 @@ export default function TakeoffCanvas() {
         <Icon name="takeoffs" size={20} /><span>{tx("Quantities")}</span>{visibleShapes.length > 0 && <span className="ps-launcher-count">{visibleShapes.length}</span>}</button>}
       {view === "canvas" && !focusMode && !quick && !show3d && openTabs.length > 0 && <button type="button" className="ps-launcher" aria-label={tx("Find with models")}
         aria-pressed={!!cvPanelOn} title={tx("Doors, windows and walls on this sheet: the free door finder and your company's models, with the schedule beside the plan")}
-        onClick={() => {
-          if (cvPanelOn) { cvSuite?.setPanel?.(false); setSuiteForced(null); return; }
-          const k = suiteKind || "doors";
-          setSuiteForced(k); setSuiteChoice(k); cvSuite?.setPanel?.(true);
-        }}><Icon name="sparkle" size={20} /><span>{tx("Models")}</span></button>}
+        onClick={toggleModels}><Icon name="sparkle" size={20} /><span>{tx("Models")}</span></button>}
       {view === "canvas" && schedulesOn && openTabs.length > 0 && !show3d && <button type="button" className="ps-launcher" aria-label={tx("Schedules")} aria-pressed={schedulesOpen}
         title={tx("Schedules — jump to and box the source table on the plan")} onClick={() => {
           setSchedulesOpen(v => !v);
@@ -16862,6 +17043,9 @@ export default function TakeoffCanvas() {
         <RevisionOverlay projectId={id} sheetKey={sheetKey} pageRevisions={revisionLineage} shapes={shapes} conditions={conditions}
           readOnly={readOnly} labelOf={(k) => nameOf(k)?.full || tabLabel(k)} onClose={() => setShowCompare(false)}
           markups={markups} onMarkupChecked={(mid) => setMarkups((ms) => ms.map((m) => (m.id === mid ? markupChecked(m, authUser?.name || "") : m)))}
+          approvals={approvals} units={units}
+          onApproveEntry={readOnly ? undefined : (rec) => dispatchApproval({ type: "add", approvals: [{ ...rec, by: authUser?.name || "" }] })}
+          onLiftApproval={readOnly ? undefined : (aid) => dispatchApproval({ type: "delete", ids: [aid] })}
           onShowShape={(sid) => { setShowCompare(false); focusSuggestion(sid); }} />
       )}
       {cloudSyncOpen && <CloudSyncDialog projectId={id} projectName={projectName} hooks={cloudHooks} onClose={() => setCloudSyncOpen(false)} />}

@@ -111,6 +111,11 @@ console.log("walls and floors (LF, SF)");
   ok(w.summary.countText === "2 wall runs · 100 LF" && w.add.label === "Add 100 LF to estimate", "wall runs and LF; Add N LF to estimate (no faces read: no mode switch)", w.summary.countText);
   ok(w.rows.tab === "Legend" && w.rows.sheet === "a.pdf#3" && w.rows.list.find((r) => r.key === "WT-2").color === MISSING, "the wall-type legend boxed per type; a type with no run dashed amber");
   ok(w.items[0].plan.outline?.length === 4 && !w.items[1].plan.outline, "a wall the model outlined is drawn as its outline");
+  // triage 2026-12-02: a wall typed only by the set's default note is said apart from a tagged one ("34 match the wall
+  // type legend" was S6B laid on every untagged interior wall)
+  ok(w.summary.matched === 1 && w.summary.matchedText === "typed: 0 by their tag, 1 by the default note (WT-1)", "typed by tag vs by the default note", w.summary.matchedText);
+  const tagged = modelView({ kind: "walls", suite: { ...walls, walls: walls.walls.map((x) => ({ ...x, via: x.type ? "tag" : x.via })) }, sheet: "a.pdf", sheetLabel: "A101" });
+  ok(tagged.summary.matchedText === "match the wall type legend", "all typed by their tag: the plain wording");
   const m = suiteTakeoff({ kind: "walls", view: { ...w, sheet: "a.pdf" } });
   ok(m.length === 2 && m[0].measure === "linear" && m[0].tag === "WALL WT-1" && m[1].tag === "WALL UNTYPED", "a linear run per wall, on its type's condition");
   ok(!m.some((x) => x.lengthOff) && !w.card("wall:a.pdf:1").details.some(([k]) => k === "Drawn line"),

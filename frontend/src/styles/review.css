@@ -93,6 +93,19 @@
 .rv-row:focus-visible { outline: none; box-shadow: var(--ring); }
 .rv-row-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-row-qty { font-family: var(--f-mono); color: var(--ink-soft); white-space: nowrap; }
+/* a reviewed subset (PR #667): tick boxes beside the groups and rows, and the ticked group's actions */
+.rv-subset { display: flex; flex-direction: column; gap: 4px; padding: 6px var(--sp-3); border-bottom: 1px solid var(--ink-faint); font-size: var(--fs-xs); }
+.rv-subset-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.rv-subset-count { flex: 1 1 auto; min-width: 0; color: var(--ink-soft); }
+.rv-subset .ot-btn { display: inline-flex; align-items: center; gap: 4px; }
+.rv-subset .ot-btn:disabled { cursor: default; opacity: .5; }
+.rv-subset-note { margin: 0; color: var(--ink-muted); font-size: var(--fs-2xs); }
+.rv-check-row { display: flex; align-items: center; }
+.rv-check-row > .rv-check { flex-shrink: 0; width: 14px; height: 14px; margin: 0 0 0 var(--sp-3); accent-color: var(--cobalt); cursor: pointer; }
+.rv-check-row > .rv-check-item { margin-left: 28px; }
+.rv-check-row > .rv-group-head { padding-left: var(--sp-2); }
+.rv-check-row > .rv-row { min-width: 0; padding-left: var(--sp-2); }
+.rv-check-row[data-ticked="true"] { background: var(--tint-08); }
 .rv-mode-foot { display: flex; gap: var(--sp-1); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--ink-faint); }
 .rv-mode-help { padding: 0 var(--sp-3) var(--sp-2); color: var(--ink-muted); font-size: var(--fs-2xs); }
 

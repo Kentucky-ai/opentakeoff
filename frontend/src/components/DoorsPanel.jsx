@@ -200,6 +200,8 @@ function MoreDoors({ doors, sheet, onFocus }) {
     {run?.status === "done" && run.reply?.status !== "ok" && <p role="status">{run.reply?.message || "The door model did not run on this sheet."}</p>}
     {run?.status === "done" && run.reply?.status === "ok" && <>
       <p className="ds-summary" data-testid="more-doors-count"><strong>{list.length ? plural(list.length, "more door") : "No more doors"}</strong> {tx("found by the door model")}</p>
+      {/* what it saw, not only what it adds (triage 2026-12-02: "1 door on A100" was 48 seen, 47 already found) */}
+      {run.reply.detector_boxes > 0 && <p className="ps-muted" data-testid="more-doors-seen">{tx("The door model saw {{n}} doors on this sheet; {{m}} of them were already found, so only the new ones are listed.", { n: run.reply.detector_boxes, m: run.reply.already_found ?? (run.reply.detector_boxes - list.length) })}</p>}
       {run.reply.note && list.length > 0 && <p className="ps-muted">{run.reply.note}</p>}
       {list.length > 0 && <ol className="dw-free-list">{list.map((d, i) => <li key={i} aria-current={picked === `${sheet}:m${i}` ? "true" : undefined}>
         <button type="button" onClick={() => show(d, i)} title={tx("Show on plan")}>{`Found door ${i + 1} · ${d.kind} · ${Math.round(d.score * 100)}%`}</button></li>)}</ol>}

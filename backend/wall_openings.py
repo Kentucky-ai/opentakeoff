@@ -164,15 +164,35 @@ def _mark(row, cells) -> str:
     return key if re.fullmatch(r"[A-Z0-9][A-Z0-9.\-/]{0,7}", key) else ""
 
 
+# a two-row header the index joined into "<group> <letter>": "DOOR DIMENSIONS W" / "DOOR DIMENSIONS HT", "OPENING SIZE WD"
+# (Baker County EOC A611, triage 2026-12-02: every door read "size not stated", so DR-F 3'-0" and the 6'-0" pairs shared one
+# condition). The door's own size, never the frame's or the rough opening's.
+_DIM_GROUP = ("SIZE", "DIM", "DOOR", "OPENING", "WINDOW", "UNIT", "NOMINAL")
+_DIM_NOT = ("FRAME", "ROUGH", "R.O", "MASONRY", "GLASS", "LITE", "LIGHT", "PANEL")
+_DIM_W, _DIM_H = ("W", "WD", "WDTH", "WIDTH"), ("H", "HT", "HGT", "HEIGHT")
+
+
+def _dim(cells, which: tuple) -> str:
+    """The cell under a joined dimension header ending in one of ``which`` (the column's last word), else ''."""
+    for head, text in cells.items():
+        words = re.findall(r"[A-Z.]+", str(head).upper())
+        if (len(words) >= 2 and words[-1].rstrip(".") in which and text and text not in ("-", "--")
+                and any(w.startswith(_DIM_GROUP) for w in words[:-1])
+                and not any(x in str(head).upper() for x in _DIM_NOT)):
+            return text
+    return ""
+
+
 def _size(cells) -> tuple[float | None, float | None, str]:
-    w = feet(_pick(cells, "WIDTH")) or feet(_pick(cells, "SIZE", " W", exclude=("H", "T"))) or feet(cells.get("DOOR SIZE W", ""))
-    h = feet(_pick(cells, "HEIGHT")) or feet(cells.get("DOOR SIZE H", ""))
+    w = feet(_pick(cells, "WIDTH")) or feet(_pick(cells, "SIZE", " W", exclude=("H", "T"))) or feet(cells.get("DOOR SIZE W", "")) \
+        or feet(_dim(cells, _DIM_W))
+    h = feet(_pick(cells, "HEIGHT")) or feet(cells.get("DOOR SIZE H", "")) or feet(_dim(cells, _DIM_H))
     if not (w and h):
         pair = next((size_pair(v) for k, v in cells.items() if "SIZE" in k and size_pair(v)), None)
         if pair:
             w, h = pair
-    text = " x ".join(x for x in (_pick(cells, "WIDTH") or cells.get("DOOR SIZE W", ""),
-                                  _pick(cells, "HEIGHT") or cells.get("DOOR SIZE H", "")) if x) or _pick(cells, "SIZE")
+    text = " x ".join(x for x in (_pick(cells, "WIDTH") or cells.get("DOOR SIZE W", "") or _dim(cells, _DIM_W),
+                                  _pick(cells, "HEIGHT") or cells.get("DOOR SIZE H", "") or _dim(cells, _DIM_H)) if x) or _pick(cells, "SIZE")
     return w, h, text
 
 

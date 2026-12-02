@@ -33,7 +33,7 @@ GROUPS["measurement"].add("detect_pours")      # slab / footing / pad outlines f
 GROUPS["measurement"].add("takeoff_method")
 # the trade suites' quantity tools over shapes already taken off (trade_suites_api.py, 2026-11-20)
 GROUPS["measurement"].update(("roof_accessories", "siding_takeoff", "soffit_fascia_takeoff", "glazing_takeoff", "ceiling_grid",
-                              "electrical_rollup", "plumbing_rollup", "concrete_card"))
+                              "electrical_rollup", "plumbing_rollup", "concrete_card", "masonry_card", "earthwork_takeoff"))
 # phase 5 canvas tools: stitched sheets for a floor split at a match line
 GROUPS["measurement"].update(("stitch_sheets", "align_stitch"))
 # the person's own keep / delete / send-back of named shapes, as one approval card (2026-11-06)

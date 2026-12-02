@@ -66,6 +66,20 @@ export const HATCH_OVERLAP_FRAC = 0.5; // successive rows must overlap tangentia
 export const ROW_EPS = 1.5;            // mask px — collinear/dashed pieces merge into one row
 export const WIDE_PROTECT_RATIO = 2;   // heavier-pen member of a hairline family stays hard (wall overprint)
 export const SPAN_PROTECT_RATIO = 3;   // a row spanning ≫ the run's median row is a wall riding the rhythm, not hatch
+// Crossed-lattice tier (#653): a 2'×2' lay-in ceiling grid pitches at 2 ft,
+// which at plan scales sits above HATCH_MAX_PITCH (1/4" on a 36" sheet: ~42
+// mask px), so every grid line stayed hard and a click inside a reflected
+// ceiling plan trapped in one tile. With the sheet calibrated, a family pitched
+// up to this cap softens ONLY where it sits exactly on its lattice and a
+// perpendicular lattice of the same pen runs through it (see
+// classifyHatchSegs); a parallel rhythm with nothing crossing it — the
+// demising walls the narrow cap protects — stays hard. 40/18 ft = 2.22 ft: the
+// 2 ft module plus raster slop. Feet-true only, so buildMask passes it only
+// when the sheet is calibrated (opts.ftPerPx); a 3 ft or 4 ft bay grid stays
+// hard.
+export const HATCH_LATTICE_MAX_PITCH_FT = 40 / 18;
+export const LATTICE_MIN_RUN = 4;      // rows — a lattice run needs fewer rows: the crossing is the evidence
+export const LATTICE_MIN_CROSSINGS = 2; // perpendicular lattice rows that must cross a stroke
 export const HATCH_BOUND_FRAC = 0.7;   // ≥ this soft-bounded fraction ⇒ PREDOMINANTLY hatch (tile-grid cell): escalate unbounded
 export const HATCH_ESCALATE_FRAC = 0.35; // MODERATE band [this, HATCH_BOUND_FRAC): grow-but-verify escalation (OT #32 — real hatch-lined rooms top out ~0.63, so 0.70 alone never fired). This is the Balanced-preset value; see escalationParams.
 export const HATCH_GROWTH_MAX = 2.5;     // grow-but-verify cap: reject a walls-only escalation that balloons past this × the strict area (a misclassified wall would leak or overgrow). Balanced-preset value.
@@ -370,7 +384,18 @@ export function extractVectorGeometry(opList, transform, OPS) {
 // keep closing gaps); clip-only paths are soft outright (invisible ink). Two
 // wall guards inside a family: the EXTREMAL rows stay hard (tile/hatch edges
 // coincide with walls), and heavier-pen members stay hard (wall overprint).
-export function classifyHatchSegs(segs, meta, ws) {
+// A row sitting OFF the run's rhythm (both neighbouring gaps outside the pitch
+// band) stays hard too: that is a same-pen wall line riding inside the pattern
+// (a partition between two hatched rooms), not a hatch row.
+//
+// latticeCapPx (mask px, optional, > 0 arms it): the crossed-lattice tier. A
+// second search, over LANES of rows pitched up to this cap, holds a row
+// PENDING when it sits exactly on its lattice (onLattice); a pending stroke
+// softens only when at least LATTICE_MIN_CROSSINGS rows of a perpendicular
+// pending family drawn with the same pen run straight THROUGH it (a grid line
+// ending ON a wall is not a crossing). Rows the narrow pass softened stay
+// soft. Without it (0, the default) the result is exactly the single-cap pass.
+export function classifyHatchSegs(segs, meta, ws, latticeCapPx = 0) {
   const n = segs.length >> 2;
   const soft = new Uint8Array(n);
   if (!meta || !n) return soft;
@@ -412,8 +437,37 @@ export function classifyHatchSegs(segs, meta, ws) {
     }
   }
   const median = (arr) => { const a = arr.slice().sort((x, y) => x - y); return a[a.length >> 1]; };
+  const lattice = Number.isFinite(latticeCapPx) && latticeCapPx > 0;
+  const pending = lattice ? new Uint8Array(n) : null;
+  const families = [];                                  // lattice families: axes + pending pieces sorted by d
+  // a row whose gaps to BOTH neighbours fall outside the pitch band is off the
+  // pattern's rhythm — a wall line riding the run, never hatch
+  const offRhythm = (rows, k, med) =>
+    Math.abs(rows[k].d - rows[k - 1].d - med) > med * HATCH_PITCH_TOL &&
+    Math.abs(rows[k + 1].d - rows[k].d - med) > med * HATCH_PITCH_TOL;
+  // the crossed-lattice tier asks more of a row than the band does: rows at
+  // exactly ±p and a third at ±2p (interior), or — the last row before the
+  // bounding wall, whose gap to the wall is shorter than p — three rows at
+  // p, 2p, 3p on the other side (clipped edge). CAD grids are exact, so a
+  // row's tolerance is ROW_EPS; a wall face a fraction of a module off the
+  // pattern never qualifies.
+  const onLattice = (R, k, p) => {
+    const at = (m) => {
+      const want = R[k].d + m * p;
+      let lo = 0, hi = R.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (Math.abs(R[mid].d - want) <= ROW_EPS) return true;
+        if (R[mid].d < want) lo = mid + 1; else hi = mid - 1;
+      }
+      return false;
+    };
+    const pUp = R[k + 1].d - R[k].d, pDn = R[k].d - R[k - 1].d;
+    if (at(1) && at(-1) && (at(2) || at(-2))) return true;
+    return (at(1) && at(2) && at(3) && pDn <= p + ROW_EPS) || (at(-1) && at(-2) && at(-3) && pUp <= p + ROW_EPS);
+  };
   for (const members of clusters) {
-    if (members.length < HATCH_MIN_RUN) continue;
+    if (members.length < (lattice ? LATTICE_MIN_RUN : HATCH_MIN_RUN)) continue;
     let sum = 0; for (const s of members) sum += s.ang;
     const th = (sum / members.length) * Math.PI / 180;
     const dxu = Math.cos(th), dyu = Math.sin(th);      // along the family
@@ -433,39 +487,127 @@ export function classifyHatchSegs(segs, meta, ws) {
       else { rows.push(row); row = { d: r.d, t0: r.t0, t1: r.t1, segs: [r.s] }; }
     }
     rows.push(row);
-    // maximal RUNS of rows: pitched within cap AND stacking tangentially
-    let runStart = 0;
-    const flushRun = (a, b) => {                        // rows[a..b] inclusive
-      const count = b - a + 1;
-      if (count < HATCH_MIN_RUN) return;
+    // judge one lane of rows (see runs below): regular pitch, guards, soften
+    const fam = { ang: 0, dxu, dyu, nxu, nyu, pieces: [] };
+    const flushRun = (R) => {                           // one lane's rows, in d order
+      const a = 0, b = R.length - 1;
       const gaps = [];
-      for (let k = a + 1; k <= b; k++) gaps.push(rows[k].d - rows[k - 1].d);
+      for (let k = a + 1; k <= b; k++) gaps.push(R[k].d - R[k - 1].d);
       const med = median(gaps);
       if (!med) return;
+      // the lattice pass: feet-true cap; rows the narrow pass already
+      // softened are left as they are (see the piece loop below)
+      if (tier === "lattice" && med > latticeCapPx) return;
       let reg = 0; for (const g of gaps) if (Math.abs(g - med) <= med * HATCH_PITCH_TOL) reg++;
       if (reg / gaps.length < HATCH_MIN_REGULAR) return;
       const widths = [];
-      for (let k = a; k <= b; k++) for (const s of rows[k].segs) widths.push(s.w);
+      for (let k = a; k <= b; k++) for (const s of R[k].segs) widths.push(s.w);
       const modalW = Math.max(1, median(widths));
       // hatch rows span a room; a wall at the family's angle spans the wing.
       // A row much longer than the run's median is a wall riding the pattern's
       // rhythm — softening it would let the escalated fill breach the room.
       const spans = [];
-      for (let k = a; k <= b; k++) spans.push(rows[k].t1 - rows[k].t0);
+      for (let k = a; k <= b; k++) spans.push(R[k].t1 - R[k].t0);
       const medSpan = Math.max(1, median(spans));
       for (let k = a + 1; k < b; k++) {                 // extremal rows stay hard
-        if (rows[k].t1 - rows[k].t0 > SPAN_PROTECT_RATIO * medSpan) continue;
-        for (const s of rows[k].segs)
-          if (s.w < WIDE_PROTECT_RATIO * modalW) soft[s.i] = 1;
+        if (R[k].t1 - R[k].t0 > SPAN_PROTECT_RATIO * medSpan) continue;
+        if (offRhythm(R, k, med)) continue;
+        if (tier === "lattice" && !onLattice(R, k, med)) continue;
+        for (const s of R[k].segs)
+          if (s.w < WIDE_PROTECT_RATIO * modalW) {
+            if (tier === "lattice") {
+              // every lattice row can CROSS another family; only rows the
+              // narrow pass left hard are pending promotion themselves
+              if (!soft[s.i]) pending[s.i] = 1;
+              fam.pieces.push({ i: s.i, row: R[k], d: R[k].d, w: s.w, t0: Math.min(s.x1 * dxu + s.y1 * dyu, s.x2 * dxu + s.y2 * dyu), t1: Math.max(s.x1 * dxu + s.y1 * dyu, s.x2 * dxu + s.y2 * dyu) });
+            } else soft[s.i] = 1;
+          }
       }
     };
-    for (let k = 1; k < rows.length; k++) {
-      const gap = rows[k].d - rows[k - 1].d;
-      const ov = Math.min(rows[k].t1, rows[k - 1].t1) - Math.max(rows[k].t0, rows[k - 1].t0);
-      const need = HATCH_OVERLAP_FRAC * Math.min(rows[k].t1 - rows[k].t0, rows[k - 1].t1 - rows[k - 1].t0);
-      if (gap > HATCH_MAX_PITCH || ov < need) { flushRun(runStart, k - 1); runStart = k; }
+    // The narrow pass takes maximal RUNS of consecutive rows — pitched within
+    // the cap AND each stacking tangentially on the one before.
+    const runs = (cap, minRun) => {
+      let a = 0;
+      for (let k = 1; k <= rows.length; k++) {
+        const brk = k === rows.length || rows[k].d - rows[k - 1].d > cap || (() => {
+          const ov = Math.min(rows[k].t1, rows[k - 1].t1) - Math.max(rows[k].t0, rows[k - 1].t0);
+          return ov < HATCH_OVERLAP_FRAC * Math.min(rows[k].t1 - rows[k].t0, rows[k - 1].t1 - rows[k - 1].t0);
+        })();
+        if (brk) { if (k - a >= minRun) flushRun(rows.slice(a, k)); a = k; }
+      }
+    };
+    // The lattice pass takes LANES instead: a row that does not stack on its
+    // d-neighbour may still continue an earlier lane it does stack on. Two
+    // rooms gridded side by side, out of phase (each grid laid out from its
+    // own wall), interleave in d (A, B, A, B…) and never overlap their
+    // neighbour — as consecutive runs neither room ever formed one. A row
+    // stacking on several lanes (a wall spanning both rooms) joins each. Lanes
+    // are looser than runs, which is why only the lattice pass uses them: its
+    // rows must also sit exactly on the lattice and be crossed by another.
+    const lanes = (cap, minRun) => {
+      const stacks = (r, q) => Math.min(r.t1, q.t1) - Math.max(r.t0, q.t0) >= HATCH_OVERLAP_FRAC * Math.min(r.t1 - r.t0, q.t1 - q.t0);
+      const all = [];
+      let open = [];
+      for (let k = 0; k < rows.length; k++) {
+        const r = rows[k];
+        open = open.filter((L) => r.d - L[L.length - 1].d <= cap);
+        let joined = false;
+        for (const L of open) if (stacks(r, L[L.length - 1])) { L.push(r); joined = true; }
+        if (joined) continue;
+        // a new lane opens on the row(s) just before it that it stacks on —
+        // the wall the second room's grid starts from closes that lane too
+        let j = k - 1;
+        while (j >= 0 && r.d - rows[j].d <= cap) j--;
+        const L = [];
+        for (let q = j + 1; q < k; q++) if (stacks(r, rows[q])) L.push(rows[q]);
+        L.push(r);
+        all.push(L); open.push(L);
+      }
+      for (const L of all) if (L.length >= minRun) flushRun(L);
+    };
+    let tier = "hatch";
+    runs(HATCH_MAX_PITCH, HATCH_MIN_RUN);
+    if (lattice) {
+      tier = "lattice";
+      fam.ang = sum / members.length;
+      lanes(latticeCapPx, LATTICE_MIN_RUN);
+      if (fam.pieces.length) { fam.pieces.sort((p, q) => p.d - q.d); families.push(fam); }
     }
-    flushRun(runStart, rows.length - 1);
+  }
+  if (lattice && families.length > 1) {
+    // a pending stroke softens when ≥ LATTICE_MIN_CROSSINGS rows of a
+    // perpendicular lattice family, same pen, run straight through it —
+    // strictly inside the stroke's own span, and extending past it on both
+    // sides (a grid row that merely ENDS on a wall does not count)
+    const M = 1;                                        // mask px — a crossing, not a touch
+    const promote = [];
+    for (const A of families) for (const pa of A.pieces) {
+      const i = pa.i;
+      if (!pending[i]) continue;
+      const x1 = segs[i * 4] * ws, y1 = segs[i * 4 + 1] * ws, x2 = segs[i * 4 + 2] * ws, y2 = segs[i * 4 + 3] * ws;
+      let crossings = 0;
+      for (const B of families) {
+        if (B === A) continue;
+        const dAng = Math.abs(((A.ang - B.ang) % 180 + 180) % 180 - 90);
+        if (dAng > HATCH_ANGLE_TOL) continue;
+        const da = x1 * B.nxu + y1 * B.nyu, db = x2 * B.nxu + y2 * B.nyu;
+        const d0 = Math.min(da, db) + M, d1 = Math.max(da, db) - M;
+        const t = ((x1 + x2) / 2) * B.dxu + ((y1 + y2) / 2) * B.dyu;
+        const P = B.pieces;
+        let lo = 0, hi = P.length;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (P[mid].d < d0) lo = mid + 1; else hi = mid; }
+        let lastRow = -1;
+        for (let r = lo; r < P.length && P[r].d <= d1; r++) {
+          const p = P[r];
+          if (p.row === lastRow || p.w !== pa.w || !(p.t0 < t - M && p.t1 > t + M)) continue;
+          lastRow = p.row;
+          if (++crossings >= LATTICE_MIN_CROSSINGS) break;
+        }
+        if (crossings >= LATTICE_MIN_CROSSINGS) break;
+      }
+      if (crossings >= LATTICE_MIN_CROSSINGS) promote.push(i);
+    }
+    for (const i of promote) soft[i] = 1;               // decided on the pending state alone, so order-free
   }
   return soft;
 }
@@ -820,7 +962,12 @@ export function buildMask(segs, imgW, imgH, maxDim = MASK_MAX_DIM, meta = null, 
     m2.set(meta); m2.set(chords.meta, meta.length);
     meta = m2;
   }
-  const soft = meta ? classifyHatchSegs(segs, meta, ws) : null;
+  // #653: the crossed-lattice tier is feet-true, so it runs only when the
+  // caller states the calibration (opts.ftPerPx = feet per IMAGE px, the
+  // canvas's units_per_px); mask px per ft = ws / ftPerPx.
+  const ftPerPx = Number(opts.ftPerPx);
+  const latticeCapPx = ftPerPx > 0 && Number.isFinite(ftPerPx) ? HATCH_LATTICE_MAX_PITCH_FT * ws / ftPerPx : 0;
+  const soft = meta ? classifyHatchSegs(segs, meta, ws, latticeCapPx) : null;
   // #98 wall-weight: a second, independent reason a segment can be soft. OR'd
   // rather than replacing — a segment softened for either reason is soft, and
   // the same escalating flood decides whether crossing it was justified.

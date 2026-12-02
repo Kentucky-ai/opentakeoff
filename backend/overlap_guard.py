@@ -431,6 +431,16 @@ def _is_tag(label: str) -> bool:
     return bool(label) and bool(_TAG.match(label))
 
 
+def _is_type_mark(label: str, cond: dict) -> bool:
+    """The label names the condition's own TYPE, which every mark of it repeats: window type W1 on each of the three W1
+    windows under WN-W1, a fixture type on each fixture. Only a mark that names one opening (door 102) is unique, so only
+    that one is a double count at any distance (triage 2026-12-02, Baker County EOC A101: the three W1 windows the doors &
+    windows takeoff placed 12 ft apart came back as two possible double counts)."""
+    tag = str((cond or {}).get("finish_tag") or (cond or {}).get("name") or "").upper()
+    tokens = set(re.findall(r"[A-Z0-9][A-Z0-9.\-]*", tag)) | set(re.findall(r"[A-Z0-9][A-Z0-9.]*", tag.replace("-", " ")))
+    return bool(label) and label in tokens
+
+
 def _compare(a: _Item, b: _Item, same_tag: bool = False) -> dict | None:
     """The overlap of two same-family items, measured in each one's own calibration; None below the noise floor."""
     if a.kind == "area":
@@ -635,7 +645,7 @@ def find_overlaps(shapes: list[dict], conditions: list[dict], sheets: dict | Non
                 # a schedule tag (101, 106A, D-3), not a word every mark of a model carries: the door detector labels
                 # each of its marks "check", and every pair of them came back a possible double count (Michael
                 # 2026-12-01: "1,033 possible double counts" after accepting 46 doors)
-                if _is_tag(_label(it)) and it.cond.get("id") is not None:
+                if _is_tag(_label(it)) and not _is_type_mark(_label(it), it.cond) and it.cond.get("id") is not None:
                     by_tag.setdefault((it.cond.get("id"), _label(it)), []).append(i)
             for idx in by_tag.values():
                 for x in range(len(idx)):

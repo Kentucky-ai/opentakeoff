@@ -111,3 +111,24 @@ export function ringFeet(shape, dims, sheet = {}) {
   if (!(upp > 0)) return null;
   return pts.map(([x, y]) => [x * dims.w * upp, y * dims.h * upp]);
 }
+
+// A traced line's points in feet for the Sitework card's cross sections: [[x_ft, elevation_ft], ...] with the elevation UP
+// (the page's y runs down). `typed` is the section's printed scales as feet per paper inch ({ x, y }, e.g. 1"=10' and
+// 1"=5'), read against `dims` in baseline pixels (72 x 2 per paper inch); without it the sheet's own calibration: its
+// horizontal & vertical axis scales, else its one scale (no vertical exaggeration). { error } when there is no usable scale.
+export const BASELINE_PX_PER_IN = 144;
+export function lineFeet(shape, dims, sheet = {}, typed = null) {
+  const pts = shape?.verts_norm;
+  if (!Array.isArray(pts) || pts.length < 2) return { error: "The line has fewer than two points." };
+  if (!dims?.w || !dims?.h) return { error: "The sheet's size is not known yet: open the sheet once." };
+  let ux, uy, how;
+  if (typed) {
+    ux = typed.x / BASELINE_PX_PER_IN; uy = typed.y / BASELINE_PX_PER_IN; how = "typed";
+  } else {
+    const r = resolveCalibration(sheet, "linear", shape);
+    if (r.status !== "resolved") return { error: r.reason || "The sheet has no scale." };
+    ux = r.axis_upp?.x ?? r.upp; uy = r.axis_upp?.y ?? r.upp; how = r.axis_upp ? "axes" : "uniform";
+  }
+  if (!(ux > 0 && uy > 0)) return { error: "The sheet has no scale." };
+  return { points: pts.map(([x, y]) => [x * dims.w * ux, -y * dims.h * uy]), how };
+}

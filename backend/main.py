@@ -14125,7 +14125,10 @@ async def _door_model_finds(project_id, sheet, res, shapes, conds, created, requ
         except door_detect.DoorDetectError as e:
             per.append({"sheet_id": s_id, "status": "error", "why": str(e)})
             continue
+        # "found" is the doors NEW to the sheet's door read; "seen" is every door the model saw there (triage 2026-12-02:
+        # "the detector finds 1 door on A100" was 48 seen, 47 already in the read, 1 new)
         per.append({"sheet_id": s_id, "status": r["status"], "found": len(r.get("doors") or []),
+                    **({"seen": r["detector_boxes"], "already_found": r.get("already_found", 0)} if "detector_boxes" in r else {}),
                     **({"why": r["message"]} if r.get("message") else {})})
         finds += [(s_id, d) for d in r.get("doors") or []]
     out = {"ran": True, "model": door_detect.slug(), "sheets": per, "found": len(finds),
@@ -14174,8 +14177,10 @@ async def _door_model_finds(project_id, sheet, res, shapes, conds, created, requ
                        # the agent-shapes sweep allow-list (_AGENT_SWEEP_KEYS): method and score only; the kind rides in method
                        "sweep": {"method": f"door_model:{d['kind']}", "score": float(d["score"])}})
     out["placed"] = len(keep)
-    out["note"] = (f"The door model found {len(keep)} more door(s) that the plan's door read does not have; they are pencil "
-                   f"suggestions under {DOOR_MODEL_TAG} labelled 'check' — ask the person to check each one.")
+    seen = sum(int(x.get("seen") or 0) for x in per)
+    out["note"] = ((f"The door model saw {seen} door(s); " if seen else "The door model ")
+                   + f"{'it ' if seen else ''}found {len(keep)} more door(s) that the plan's door read does not have (the rest were already "
+                   f"read); they are pencil suggestions under {DOOR_MODEL_TAG} labelled 'check' — ask the person to check each one.")
     return out
 
 
@@ -21388,10 +21393,12 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
                                     "scope_item": target, "measure_only": True,
                                     "finish_tag": target.finish_tag if target is not None else cond["finish_tag"]})
         # a roof edge measured only to feed the Roofing card (an edge role and no build-up) is not a bid line
-        from suites import siding as _siding
+        from suites import siding as _siding, sitework as _sitework
+        # the Sitework card's EW-EG / EW-FG section lines feed its cross sections the same way
         t["measure_only"] = t["measure_only"] and (
             (bool(cond.get("edge_role")) and (bool(cond.get("measure_only")) or not (cond.get("buildup") or [])))
-            or (_siding.is_feeder(cond) and not any(_siding.priced_row(r) for r in cond.get("buildup") or [] if isinstance(r, dict))))
+            or ((_siding.is_feeder(cond) or _sitework.is_feeder(cond))
+                and not any(_siding.priced_row(r) for r in cond.get("buildup") or [] if isinstance(r, dict))))
         if cond.get("id") and cond["id"] not in t["cond_ids"]:
             t["cond_ids"].append(cond["id"])
         if wall_record := authored_walls.get(s.get("id")):

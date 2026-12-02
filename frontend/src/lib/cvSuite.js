@@ -234,6 +234,10 @@ export function modelView({ kind, suite, sheet, sheetLabel, answers = {}, status
     : kind === "floors" ? tx("{{n}} floor areas · {{sf}}", { n: counted.length, sf: sfText(counted.reduce((s, x) => s + (here.find((y) => y.id === x.id)?.area_sf || 0), 0)) })
       : tx("{{n}} windows ({{s}} storefront)", { n: counted.length, s: counted.filter((x) => here.find((y) => y.id === x.id)?.kind === "storefront").length });
   const linked = counted.filter((x) => x.mark).length;
+  // walls: how many carry their own tag and how many only the set's default type note (triage 2026-12-02: "34 match the
+  // wall type legend" was S6B laid on every untagged interior wall by the note, which read as 34 tagged walls)
+  const byNote = kind === "walls" ? counted.filter((x) => x.mark && here.find((y) => y.id === x.id)?.via === "note").length : 0;
+  const noteType = byNote ? (types.find((t) => t.default_for === "interior")?.label || "") : "";
   // the schedule (windows) or the wall-type legend (walls) the rows are boxed on: the sheet most of them sit on
   const sheetOf = (t) => (kind === "windows" ? t.row_sheet : t.legend_sheet) || null;
   const rowSheets = types.map(sheetOf).filter(Boolean);
@@ -250,7 +254,9 @@ export function modelView({ kind, suite, sheet, sheetLabel, answers = {}, status
   return {
     kind, title: kind === "walls" ? tx("Walls on {{sheet}}", { sheet: sheetLabel }) : kind === "floors" ? tx("Floors on {{sheet}}", { sheet: sheetLabel }) : tx("Windows on {{sheet}}", { sheet: sheetLabel }), status,
     summary: { countText, matched: linked, matchedText: suite?.linking === "no_index" ? tx("linked (the Plan Indexer links them)")
-      : kind === "windows" ? tx("match the window schedule") : kind === "walls" ? tx("match the wall type legend") : tx("match the finish schedule") },
+      : kind === "windows" ? tx("match the window schedule")
+        : kind === "walls" ? (byNote ? tx("typed: {{t}} by their tag, {{n}} by the default note ({{type}})", { t: linked - byNote, n: byNote, type: noteType || tx("default type") }) : tx("match the wall type legend"))
+          : tx("match the finish schedule") },
     wallMode: hasFaces ? (facesMode ? "faces" : "centreline") : null, added: !!answers[`added:${sheet || ""}`],
     wallHeight, heightFrom, wallSf: wallHeight ? Math.round(wallLf(false) * wallHeight) : null,
     add: { n: addN, label: kind === "walls" && hasFaces ? (facesMode ? tx("Add {{n}} LF of wall faces", { n: addN }) : tx("Add {{n}} LF of wall centreline", { n: addN }))

@@ -67,3 +67,38 @@ def test_an_unbreakable_token_is_left_whole():
     ctx.label(0.5 * ctx.W, 0.5 * ctx.H, code, size=8)
     assert code in " ".join(page.get_text().split())
     doc.close()
+
+
+def test_run_labels_that_would_stack_are_left_off_and_other_labels_never_are():
+    """Triage 2026-12-02, Baker County EOC A101: a wall network added branch by branch stacked "WALL S6B · 0.7 LF" chips
+    over each other on the marked set. A run's label that lands on another run's label is left off (the legend carries
+    the totals); a note or an area label is always drawn."""
+    doc, page, ctx = _ctx()
+    x, y = 0.5 * ctx.W, 0.5 * ctx.H
+    assert ctx.label(x, y, "WALL S6B · 12.9 LF", avoid=True) is True
+    assert ctx.label(x + 6, y + 3, "WALL S6B · 0.7 LF", avoid=True) is False       # on top of the first: left off
+    assert ctx.label(x + 400, y, "WALL S8A · 59 LF", avoid=True) is True           # clear of it: drawn
+    assert ctx.label(x, y, "a note", size=8) is True                                # never avoided
+    printed = page.get_text()
+    assert "12.9 LF" in printed and "0.7 LF" not in printed and "59 LF" in printed and "a note" in printed
+    doc.close()
+
+
+def test_a_run_is_labelled_at_the_middle_of_its_length():
+    assert canvas_export._along([(0, 0), (100, 0)], 0.5) == (50, 0)
+    assert canvas_export._along([(0, 0), (10, 0), (10, 90)], 0.5) == (10, 40)
+    assert canvas_export._along([(5, 5), (5, 5)], 0.5) == (5, 5)
+
+
+def test_branch_runs_of_one_wall_on_the_marked_set_do_not_pile_up(tmp_path):
+    """Thirty short runs side by side (one wall network's branches): far fewer chips than runs, none overlapping."""
+    doc, page, ctx = _ctx()
+    cond = {"id": "c", "finish_tag": "WALL S6B", "color": "#7b3fe4"}
+    for i in range(30):
+        y = 0.4 + i * 0.002
+        canvas_export._draw_shape(ctx, {"measure_role": "linear", "verts_norm": [[0.40, y], [0.42, y]],
+                                        "computed": {"length_ft": 5.0}}, cond)
+    boxes = ctx._run_boxes
+    assert 1 <= len(boxes) < 30
+    assert not any(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3] for i, a in enumerate(boxes) for b in boxes[i + 1:])
+    doc.close()

@@ -1393,7 +1393,7 @@ def model_view(reply: dict, limit: int) -> str | None:
 # analyze() reads every plan sheet's tags and door swings: about a minute on the demo set (2026-10-25), paid again by every
 # call and every copy of the project (the demo's visitors). The result is kept under the project's index folder, keyed by
 # the source files, the sheet numbers, the scales and the sheet asked for.
-RESULT_VERSION = "2026-10-29-trades-hands-1"   # hardware set contents, install items, existing parts, turned tags
+RESULT_VERSION = "2026-12-02-joined-dimension-heads"   # door sizes under joined "DOOR DIMENSIONS W / HT" headers (was: hardware set contents, install items, existing parts, turned tags)
 
 
 def result_key(project_dir, numbers: dict, sheet: str, scales: dict) -> str:

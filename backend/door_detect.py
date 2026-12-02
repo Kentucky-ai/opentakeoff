@@ -198,7 +198,10 @@ def predict(png: bytes, px_per_ft: float) -> dict:
     out = (js.get("outputs") or js) if isinstance(js, dict) else {}
     if not isinstance(out, dict):
         raise DoorDetectError(502, "the door detector returned an invalid answer")
-    model = out.get("model") if isinstance(out.get("model"), dict) else {}
+    # the model's own description: "model" in its raw answer; the platform's answer puts its slug there and the model's
+    # dict under endpoint.model (live 2026-12-02, A100: subtypes unread, v2's single swings fused as v1 doorway strips)
+    ep = out.get("endpoint") if isinstance(out.get("endpoint"), dict) else {}
+    model = out.get("model") if isinstance(out.get("model"), dict) else ep.get("model") if isinstance(ep.get("model"), dict) else {}
     classes = [str(c) for c in model.get("subtypes") or [] if isinstance(c, str)] or list(core.SETTINGS["model"]["classes"])
     items = [d for k in ("doors", "openings") for d in (out.get(k) or []) if isinstance(d, dict)]
     if isinstance(out.get("doors"), list):            # v2: the model's own doors and cased openings, stall false finds removed
@@ -307,10 +310,13 @@ def model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> di
             raise DoorDetectError(404, f"{sheet_key}: the file has {doc.page_count} page(s)")
         pg = doc[page - 1]
         W, H = pg.rect.width, pg.rect.height
+        rotation = int(getattr(pg, "rotation", 0) or 0) % 360
     if W * z * H * z > MAX_PIXELS:
         raise DoorDetectError(422, "This sheet is too large at its scale for the door detector; check the scale.")
     reader_boxes = [core.reader_box((d["at_norm"][0] * W, d["at_norm"][1] * H), d.get("width_in") or 36, ppf) for d in reader]
-    reader_boxes += [[b[0] * W, b[1] * H, b[2] * W, b[3] * H] for b in drawn or []]
+    # the open-source reader's boxes are fractions of the UNROTATED page; the render (and the detector's boxes) is the page
+    # as drawn: turned onto it first, else on a /Rotate 90 sheet (Baker County EOC A100) no reader door met its own find
+    reader_boxes += [[c[0] * W, c[1] * H, c[2] * W, c[3] * H] for c in (turn_box_norm(b, rotation) for b in drawn or [])]
     png = pdfdoc.render_png(source, page, scale=z)
     t0 = time.monotonic()
     js = predict(png, pxf)
@@ -331,11 +337,25 @@ def model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> di
              len(reader), len(doors), time.monotonic() - t0)
     return {"status": "ok", "sheet_id": sheet_key, "doors": doors, "reader_doors": len(reader_boxes), "agreed": len(fused["agreed"]),
             "fused_with": "plan_indexer" if reader else ("open_source_reader" if drawn is not None else "none"),
-            "detector_boxes": len(det), "model": slug(), **({"left_out_existing": existing} if existing else {}),
+            "detector_boxes": len(det), "already_found": len(det) - len(fused["added"]), "model": slug(), **({"left_out_existing": existing} if existing else {}),
             **({"charged_credits": js["charged_credits"]} if "charged_credits" in js else {}),
             "note": ("Doors from the door model (no Plan Indexer read of this sheet to compare with): each is a suggestion to check."
                      if alone else "Doors the door reader did not find drawn on this sheet, from the door model: each is a suggestion to check."
                      if drawn is not None else "Doors the Plan Indexer's door read does not have, from the door model: each is a suggestion to check.")}
+
+
+def turn_box_norm(box, rotation: int) -> list:
+    """A box in fractions of the unrotated page -> the same box in fractions of the page as drawn (its /Rotate applied,
+    pdfdoc._rotation_about: 90 maps (u, v) to (1 - v, u), 180 to (1 - u, 1 - v), 270 to (v, 1 - u))."""
+    x0, y0, x1, y1 = (float(v) for v in box)
+    r = int(rotation or 0) % 360
+    if r == 90:
+        return [1 - y1, x0, 1 - y0, x1]
+    if r == 180:
+        return [1 - x1, 1 - y1, 1 - x0, 1 - y0]
+    if r == 270:
+        return [y0, 1 - x1, y1, 1 - x0]
+    return [x0, y0, x1, y1]
 
 
 def _drawn_door_boxes(project_id: str, sheet_key: str, fpp: float) -> list | None:

@@ -7,11 +7,16 @@
 //
 // Presentation and keys only; the queue is lib/suggestions.reviewQueue and every action is the canvas's own Keep /
 // Dismiss path, so the saved result is exactly what clicking the shape would save.
+//
+// A reviewed subset (PR #667): each row and each condition carries a tick box. The ticked group is shown together on the
+// plan ("Show on plan") and kept in one step ("Keep N ticked", one Undo for the batch); stepping through rows to inspect
+// one never changes what is ticked. lib/reviewSubset.js says what a tick set holds.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../brand/icons.jsx";
 import { qtyText, reviewRowLabel } from "../lib/suggestions.js";
 import { proposalMeasure } from "../lib/proposalReview.js";
 import { REVIEW, plural } from "../lib/vocabulary.js";
+import { reviewSubset, toggleSubset } from "../lib/reviewSubset.js";
 import "../styles/review.css";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
@@ -26,7 +31,8 @@ const fmtQty = (s) => {
 const ownedElsewhere = (t) => !!(t && t.closest && (t.closest("input, select, textarea, [contenteditable=true], [role=menu], [role=dialog], [role=listbox]")));
 
 export default function ReviewModePanel({ queue, currentId, startId = "", sheetLabel = (k) => k, multiSheet = false, filter = null, flaggedOf = () => false, note = null, onUndo,
-  hereKeep = 0, onStep, onKeep, onDismiss, onKeepHere, onDismissHere, onClearFilter, onClose }) {
+  hereKeep = 0, onStep, onKeep, onDismiss, onKeepHere, onDismissHere, onClearFilter, onClose,
+  checked = null, onCheck = null, onShowChecked = null, onKeepChecked = null, maxSheets = 4, readOnly = false }) {
   const items = queue.items;
   const idx = items.findIndex((s) => s.id === currentId);
   const [collapsed, setCollapsed] = useState(() => new Set());
@@ -83,6 +89,11 @@ export default function ReviewModePanel({ queue, currentId, startId = "", sheetL
   const cur = idx >= 0 ? items[idx] : null;
   const next = cur ? (items[idx + 1] || items[idx - 1] || null)?.id || null : null;
   const toggle = (id) => setCollapsed((c) => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  // the ticked subset, read against the queue: a kept or dismissed suggestion leaves it on its own
+  const ticks = Array.isArray(checked) && onCheck ? checked : null;
+  const tickSet = useMemo(() => new Set(ticks || []), [ticks]);
+  const subset = useMemo(() => reviewSubset(items, ticks || []), [items, ticks]);
+  const tooManySheets = subset.sheetIds.length > maxSheets;
 
   return (
     <section className="rv-mode" role="region" aria-label={tx("Review suggestions")} data-review-mode onPointerDown={(e) => e.stopPropagation()}>
@@ -116,11 +127,39 @@ export default function ReviewModePanel({ queue, currentId, startId = "", sheetL
         {/* Keep / Dismiss for this one live on its card beside it on the drawing (and ↵ / ⌫ here); all-on-the-sheet lives in
             the top bar's Suggestions control — the panel is the list and the way through it, nothing repeated */}
       </div>
+      {ticks && items.length > 0 && (
+        <div className="rv-subset" role="group" aria-label={tx("Ticked suggestions")} data-review-subset>
+          <div className="rv-subset-row">
+            {subset.rows.length
+              ? <span className="rv-subset-count" role="status">{tx("{{n}} ticked", { n: subset.rows.length.toLocaleString(appLocale()) })}</span>
+              : <span className="rv-subset-count">{tx("Tick suggestions to review them as a group.")}</span>}
+            {subset.rows.length < items.length && <button type="button" className="rv-link" onClick={() => onCheck(items.map((s) => s.id))}>{tx("Tick all {{n}}", { n: items.length.toLocaleString(appLocale()) })}</button>}
+            {subset.rows.length > 0 && <button type="button" className="rv-link" onClick={() => onCheck([])}>{tx("Clear ticks")}</button>}
+          </div>
+          {subset.rows.length > 0 && (
+            <div className="rv-subset-row">
+              <button type="button" className="ot-btn ot-btn-sm" disabled={!subset.locatable.length || tooManySheets} onClick={onShowChecked}
+                title={tooManySheets ? tx("Show on plan opens up to {{n}} sheets side by side — tick fewer sheets.", { n: maxSheets }) : tx("Frame the ticked suggestions together on the plan")}>
+                <Icon name="focus" size={13} />{tx("Show on plan")}</button>
+              {!readOnly && <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" disabled={!subset.keepIds.length} onClick={() => onKeepChecked(subset.keepIds)}
+                title={tx("Keep only the ticked suggestions; the rest stay suggested. Undo brings the whole group back.")}>
+                <Icon name="check" size={13} />{tx("Keep {{n}} ticked", { n: subset.keepIds.length.toLocaleString(appLocale()) })}</button>}
+            </div>
+          )}
+          {tooManySheets && <p className="rv-subset-note">{tx("Show on plan opens up to {{n}} sheets side by side — tick fewer sheets.", { n: maxSheets })}</p>}
+          {subset.locatable.length < subset.rows.length && <p className="rv-subset-note">{tx("Ticked suggestions without a place on a sheet cannot be shown or kept from here.")}</p>}
+        </div>
+      )}
       <div className="rv-mode-list" ref={listRef}>
         {queue.groups.map((g) => {
           const shut = collapsed.has(g.id) && g.id !== curGroup;
+          const nTicked = ticks ? g.items.reduce((n, s) => n + (tickSet.has(s.id) ? 1 : 0), 0) : 0;
           return (
             <div key={g.id} className="rv-group">
+              <div className="rv-check-row">
+              {ticks && <input type="checkbox" className="rv-check" checked={nTicked > 0 && nTicked === g.items.length}
+                ref={(el) => { if (el) el.indeterminate = nTicked > 0 && nTicked < g.items.length; }}
+                aria-label={tx("Tick every {{tag}} suggestion", { tag: g.tag })} onChange={() => onCheck(toggleSubset(ticks, g.items.map((s) => s.id)))} />}
               <button type="button" className="rv-group-head" aria-expanded={!shut} onClick={() => toggle(g.id)}
                 title={`${g.tag}: ${plural(g.items.length, "suggestion")}${g.flagged ? tx(", {{flagged}} flagged", { flagged: g.flagged }) : ""}`}>
                 <Icon name={shut ? "chevronRight" : "chevronDown"} size={12} />
@@ -128,14 +167,24 @@ export default function ReviewModePanel({ queue, currentId, startId = "", sheetL
                 <span className="rv-group-tag">{g.tag} <span style={{ color: "var(--ink-muted)", fontWeight: 400 }}>· {g.items.length}{g.flagged ? " " + tx("· {{flagged}} flagged", { flagged: g.flagged }) : ""}</span></span>
                 <span className="rv-group-qty">{qtyText(g.qty)}</span>
               </button>
+              </div>
               {!shut && g.items.map((s, k) => {
                 const flagged = flaggedOf(s);
-                return (
+                const what = reviewRowLabel(s, g.tag, k + 1, sheetLabel(s.sheet_id));
+                const row = (
                   <button key={s.id} type="button" className="rv-row" data-band={flagged ? "review" : undefined}
                     aria-current={s.id === currentId ? "true" : undefined} onClick={() => onStep(s.id)}>
-                    <span className="rv-row-what">{reviewRowLabel(s, g.tag, k + 1, sheetLabel(s.sheet_id))}</span>
+                    <span className="rv-row-what">{what}</span>
                     <span className="rv-row-qty">{fmtQty(s)}</span>
                   </button>
+                );
+                if (!ticks) return row;
+                return (
+                  <div key={s.id} className="rv-check-row" data-ticked={tickSet.has(s.id) || undefined}>
+                    <input type="checkbox" className="rv-check rv-check-item" checked={tickSet.has(s.id)} aria-label={tx("Tick {{what}}", { what })}
+                      onChange={() => onCheck(toggleSubset(ticks, [s.id]))} />
+                    {row}
+                  </div>
                 );
               })}
             </div>

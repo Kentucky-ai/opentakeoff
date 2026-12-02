@@ -261,7 +261,8 @@ const CanvasQualityLayer = forwardRef(function CanvasQualityLayer({ projectId, p
 
       {(nOpen > 0 || liveQa.length > 0 || review) && (
         <div className="qq-chips" {...stop}>
-          {(nOpen > 0 || review === "overlaps") && <button type="button" className="qq-chip" aria-pressed={review === "overlaps"} onClick={() => (review === "overlaps" ? closeReview() : setReview("overlaps"))}>
+          {(nOpen > 0 || review === "overlaps") && <button type="button" className="qq-chip" aria-pressed={review === "overlaps"} onClick={() => (review === "overlaps" ? closeReview() : setReview("overlaps"))}
+            title={tx("Two takeoffs of the same work cover the same ground (overlapping areas, runs along one line, counts at one spot), so it may be in the estimate twice. Show each one, then remove or trim the newer, or mark it intentional.")}>
             <Icon name="warning" size={15} /><span className="qq-chip-n">{nOpen}</span>{" "}{tx("possible double count")}{nOpen === 1 ? "" : "s"}</button>}
           {collab && (liveQa.length > 0 || review === "qa") && <button type="button" className="qq-chip" data-tone="qa" aria-pressed={review === "qa"} onClick={() => (review === "qa" ? closeReview() : setReview("qa"))}>
             <Icon name="flag" size={15} /><span className="qq-chip-n">{liveQa.length}</span>{" "}{tx("QA flag")}{liveQa.length === 1 ? "" : "s"}</button>}
@@ -277,6 +278,7 @@ const CanvasQualityLayer = forwardRef(function CanvasQualityLayer({ projectId, p
           </div>
           {review === "overlaps" && <>
             <div className="qq-panel-sum">{nOpen ? overlapSummary(dc.summary, money) : dc ? tx("No possible double counts. Every measurement covers its own ground.") : tx("Checking the takeoff…")}</div>
+            {nOpen > 0 && <p className="qq-panel-why" data-testid="double-count-why">{tx("Two takeoffs of the same work cover the same ground (overlapping areas, runs along one line, counts at one spot), so it may be in the estimate twice. Show each one, then remove or trim the newer, or mark it intentional.")}</p>}
             <ul className="qq-list">
               {open.map((p) => {
                 const row = overlapRow(p, me);
