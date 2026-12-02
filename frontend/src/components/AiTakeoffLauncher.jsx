@@ -391,7 +391,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   if (!open && !running) return card || null;
   return (
     <>
-      <button ref={btnRef} type="button" className={`ait-trigger${running ? " is-running" : ""}${run && !running && run.state === "done" ? " is-done" : ""}`}
+      <button ref={btnRef} type="button" data-tour="ai-takeoff" className={`ait-trigger${running ? " is-running" : ""}${run && !running && run.state === "done" ? " is-done" : ""}`}
         aria-expanded={open} aria-haspopup="dialog" onClick={() => { setOpen((o) => !o); if (run && !open) setView(running ? "run" : view); }}
         title={running ? tx("AI takeoff: {{title}}", { title: progress.title }) : tx("AI takeoff: choose a trade and sheets, see the scope, run it")} data-testid="ai-takeoff">
         {running ? <ScanStar size={13} working /> : <ScanStar size={13} />}

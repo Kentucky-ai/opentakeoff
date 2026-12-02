@@ -46,7 +46,7 @@ export default function PlanIndexChip({ projectId, index: idx, onOpenSheet, onOp
 
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" data-plan-index={idx.state} onClick={() => setOpen((v) => !v)} aria-expanded={open}
+      <button type="button" data-tour="plan-index" data-plan-index={idx.state} onClick={() => setOpen((v) => !v)} aria-expanded={open}
         title={busy
           ? tx("The Plan Indexer is reading every sheet: sheet numbers, scales, text and schedules. Search and the gallery use it as soon as it's done.")
           : status.locked ? tx("Without the Plan Indexer the sheets are named from the file and page, and nothing on them is read")

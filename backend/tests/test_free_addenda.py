@@ -99,7 +99,12 @@ def test_signed_out_compare_the_slip_sheet_and_the_takeoff_flags_all_work(ws, si
     (pair,) = plan.json()["pairs"]
     assert pair["status"] == "paired" and pair["base"] == BID and pair["source"] == "addendum"
     cmp = c.get("/api/projects/p1/canvas/sheet-compare", params={"base": BID, "incoming": ADD, "segments": True})
-    assert cmp.status_code == 200 and cmp.json()["method"] == "vector" and len(cmp.json()["regions"]) == 1
+    assert cmp.status_code == 200 and cmp.json()["method"] == "vector"
+    # one linework change (the east wall); the text-layer diff may also report the retitled sheet, and nothing else
+    ink = [g for g in cmp.json()["regions"] if not g.get("text")]
+    words = [t for g in cmp.json()["regions"] if g.get("text") for t in g["text_changes"]]
+    assert len(ink) == 1, cmp.json()["regions"]
+    assert all(t["after"] == "LEVEL 1 FLOOR PLAN - ADD 1" for t in words), words
     before = _ann(tmp)
     r = _apply(c)
     assert r.status_code == 200, r.text

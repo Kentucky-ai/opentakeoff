@@ -19,7 +19,7 @@ for (const [label, viewport] of [['desktop', { width: 1366, height: 850 }], ['ph
   await page.waitForTimeout(900);
   assert.equal(await page.locator('.ot-toast:has-text("New here?")').count(), 0, `${label}: the tour offer is gone once the tour runs`);
   let steps = 0;
-  for (; steps < 12; steps++) {
+  for (; steps < 30; steps++) {
     const card = page.locator('[data-tour-card]');
     assert(await card.count(), `${label}: a callout for step ${steps + 1}`);
     const box = await card.boundingBox();

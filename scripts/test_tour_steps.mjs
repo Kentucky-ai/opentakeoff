@@ -40,3 +40,13 @@ for (const s of steps) {
 const order = steps.map((s) => /#([a-z-]+)/.exec(s.path)?.[1]).filter(Boolean);
 assert.deepEqual([...new Set(order)], ["overview", "documents", "estimate", "questions", "proposal"]);
 console.log(`tour: ${steps.length} steps, every tab and spotlight current`);
+// The tour teaches what makes an automated takeoff good (2026-12-02): the Marketplace where the AI is turned on, the Plan
+// Indexer that reads every sheet first, an AI takeoff run, labels (keep / fix / dismiss what it suggests) and the Assistant.
+// The first two sit on the dashboard, so the tour without a sample project still teaches them.
+const titled = (re) => steps.find((s) => re.test(s.title));
+for (const [re, what] of [[/Marketplace/, "the Marketplace"], [/Plan Indexer/, "the Plan Indexer"], [/AI takeoff/, "an AI takeoff run"], [/^Labels/, "labels"], [/Assistant/, "the Assistant"], [/automated takeoff/, "why the AI pieces matter"]]) {
+  assert.ok(titled(re), `the tour has a step on ${what}`);
+}
+assert.equal(titled(/Marketplace/).path, '"/"', "the Marketplace step is on the dashboard (it survives the tour without a sample)");
+assert.equal(titled(/automated takeoff/).path, '"/"', "the why-step is on the dashboard");
+console.log("tour: teaches the Marketplace, Plan Indexer, AI takeoff, labels and the Assistant");
