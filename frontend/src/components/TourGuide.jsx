@@ -7,7 +7,7 @@
 // A step's `target` is a selector, or a list of selectors tried in order (the canvas folds Export under ⋯ on a laptop,
 // so that step names both). The card sits BESIDE its target, never over it (UX audit #43: tour cards covered the
 // toolbar they described): right, left, below or above, whichever side has room, else the corner farthest from it.
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 import { tx } from "../i18n/index.js";
@@ -55,6 +55,10 @@ export function placeCard(rect, vw, vh, w = CARD_W, h = CARD_H, pad = 8) {
 export default function TourGuide({ steps, active, onClose }) {
   const [i, setI] = useState(0);
   const [rect, setRect] = useState(null);     // target rect (viewport px) or null → centered card
+  // the card's real height: a step with a long body is taller than CARD_H, and placing it by CARD_H pushed it off the
+  // bottom of the screen or over its target (2026-12-02, the Labels step)
+  const cardRef = useRef(null);
+  const [cardH, setCardH] = useState(CARD_H);
   const loc = useLocation();
   const nav = useNavigate();
   const step = active ? steps[i] : null;
@@ -95,7 +99,12 @@ export default function TourGuide({ steps, active, onClose }) {
         done = true;
         if (offScreen(rectOf(el))) { try { el.scrollIntoView({ block: "center", inline: "center" }); } catch { /* older */ } timer = setTimeout(() => measure(el), 0); }
         else { measure(el); }
-      } else if (tries++ < 240) timer = setTimeout(find, 16);
+      } else if (tries++ < 240) {
+        // not on screen yet: after ~0.6 s drop the previous step's spotlight (it lit the wrong control while a step whose
+        // target never shows, e.g. Suggested with none, waited out its retries) and keep looking
+        if (tries === 40) setRect(null);
+        timer = setTimeout(find, 16);
+      }
       else setRect(null);   // never showed up → centered explainer
     };
     find();
@@ -115,6 +124,11 @@ export default function TourGuide({ steps, active, onClose }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [active, steps.length, finish]);
 
+  useLayoutEffect(() => {
+    const h = cardRef.current?.offsetHeight;
+    if (h && Math.abs(h - cardH) > 1) setCardH(h);
+  });
+
   if (!step) return null;
   const last = i === steps.length - 1;
   const pad = 8;
@@ -123,7 +137,7 @@ export default function TourGuide({ steps, active, onClose }) {
   // Card placement: beside the spotlight (placeCard); centered when the step has no target on screen.
   let cardStyle;
   if (rect) {
-    const at = placeCard(rect, vw, vh, CARD_W, CARD_H, pad);
+    const at = placeCard(rect, vw, vh, CARD_W, Math.min(cardH, vh - 2 * EDGE), pad);
     cardStyle = { position: "fixed", top: at.top, left: at.left, width: CARD_W, maxHeight: vh - 2 * EDGE, overflowY: "auto" };
   } else {
     cardStyle = { position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)", width: CARD_W };
@@ -141,7 +155,7 @@ export default function TourGuide({ steps, active, onClose }) {
       ) : (
         <div style={{ position: "fixed", inset: 0, background: DIM }} onClick={finish} />
       )}
-      <div role="dialog" aria-modal="false" aria-labelledby="ot-tour-title" data-tour-card style={{ ...cardStyle, zIndex: 9001, background: "var(--paper-cream)", color: "var(--ink)", border: "1px solid var(--ink-faint)", borderRadius: 14, boxShadow: "var(--shadow-2)", padding: "18px 18px 14px" }}>
+      <div ref={cardRef} role="dialog" aria-modal="false" aria-labelledby="ot-tour-title" data-tour-card style={{ ...cardStyle, zIndex: 9001, background: "var(--paper-cream)", color: "var(--ink)", border: "1px solid var(--ink-faint)", borderRadius: 14, boxShadow: "var(--shadow-2)", padding: "18px 18px 14px" }}>
         <div style={{ display: "flex", gap: 4, marginBottom: 12 }} aria-hidden="true">
           {steps.map((_, n) => <span key={n} style={{ flex: 1, height: 3, borderRadius: 2, background: n <= i ? "var(--cobalt)" : "var(--ink-faint)" }} />)}
         </div>

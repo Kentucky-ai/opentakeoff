@@ -40,7 +40,7 @@ export default function CanvasDock({ takeoffOpen, onTakeoff, conditionCount = 0,
         <Icon name="takeoff" size={15} /><span>{tx("Schedules")}</span>
       </button>}
       {/* doors, windows and walls on this sheet, on any trade (the free door finder and the company's models) */}
-      {models && <button type="button" className="cv-dock-btn" data-testid="dock-models" aria-pressed={!!modelsOpen} onClick={onModels}
+      {models && <button type="button" className="cv-dock-btn" data-testid="dock-models" data-tour="dock-models" aria-pressed={!!modelsOpen} onClick={onModels}
         title={tx("Doors, windows and walls on this sheet: the free door finder and your company's models, with the schedule beside the plan")}>
         <Icon name="sparkle" size={15} /><span>{tx("Models")}</span>
       </button>}
