@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: CLA Assistant
-        if: (github.event.comment.body == 'recheck' || github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA') || github.event_name == 'pull_request_target'
+        if: (github.event.comment.body == 'recheck' || contains(github.event.comment.body, 'I have read CLA.md and agree to it')) || github.event_name == 'pull_request_target'
         uses: contributor-assistant/github-action@v2.6.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -30,5 +30,6 @@ jobs:
           path-to-signatures: 'signatures/version1/cla.json'
           branch: 'cla-signatures'
           allowlist: 'dependabot[bot],github-actions[bot],renovate[bot]'
-          custom-notsigned-prcomment: 'Thanks for your contribution! Before we can merge it, please read the [Contributor License Agreement](https://github.com/Kentucky-ai/opentakeoff/blob/main/CLA.md) and sign it by posting the comment below. You only need to do this once.'
+          custom-notsigned-prcomment: 'Thanks for your contribution! Before we can merge it, please read the [Contributor License Agreement](https://github.com/Kentucky-ai/opentakeoff/blob/main/CLA.md) and sign it by posting the comment below, exactly as written. You only need to do this once.'
+          custom-pr-sign-comment: 'I have read CLA.md and agree to it for this and my future contributions to OpenTakeoff.'
           custom-allsigned-prcomment: 'Thanks, the CLA is signed. All contributors on this pull request are covered.'

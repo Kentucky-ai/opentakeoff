@@ -5,7 +5,7 @@ Thanks for helping. OpenTakeoff is free software under the GNU AGPL-3.0 (see LIC
 ## Before your first pull request
 
 - **Contributor License Agreement.** The first time you open a pull request, a bot asks you to agree to
-  [CLA.md](CLA.md) by posting one comment. You do it once; it covers all your later contributions. A pull request
+  [CLA.md](CLA.md) by posting one comment (the sentence in CLA.md). You do it once; it covers all your later contributions. A pull request
   can't be merged until it's signed.
 - Don't include customer data, vendor prices, real company or person names, keys or `.env` files.
 
