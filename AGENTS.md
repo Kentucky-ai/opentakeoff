@@ -36,15 +36,23 @@ through the signed-in Kentucky AI account (`backend/kentucky_ai.py`, OAuth). Kee
   `scripts/check_paid_code.py` (CI, `backend/tests/test_paid_code_removed.py`) fails if any of it comes back.
 - The MCP server serves every tool of the open-source server with its own arguments (`mcp/app/oscompat.js`, pinned list
   `mcp/app/os_tools.json`); `docs/MCP_PARITY.md` is the comparison (`npm run parity --prefix mcp -- --os <checkout>`) and
-  `mcp/test/os_parity.e2e.test.mjs` fails when one is missing or refuses on a free account. What still waits on the Plan
-  Indexer's API before the last local paid readers can go is `docs/INDEXER_API_GAPS.md`.
+  `mcp/test/os_parity.e2e.test.mjs` fails when one is missing or refuses on a free account.
 - Free plan reading is the open-source app's own readers (`backend/os_reading.py` over `frontend/src/lib/os`, copied
-  verbatim from Kentucky-ai/opentakeoff); keep them verbatim and Premium's adaptations outside `lib/os`.
+  verbatim from the pre-1.0 open-source app, commit `bcabadca`); keep them verbatim and Premium's adaptations outside `lib/os`.
 - No AI provider keys in the app: in-app AI runs on Kentucky AI models with the sign-in token only (no pasted key). A
   person's own AI subscription works through the MCP server.
 - A paid feature without access raises `kentucky_ai.PaidFeatureLocked`; the API answers 402
   `paid_feature_locked` and the UI shows `PaidFeatureLocked`. Never degrade silently to a smaller answer.
 - Never add API keys, service tokens or private hostnames to the app.
+
+## Docs and pictures
+
+- `docs/README.md` is the index; keep it current when you add or remove a doc.
+- The agent wiki lives in `mcp/app/wiki.js`; after editing it run `node scripts/export_wiki.mjs` to refresh
+  `docs/AGENT_WIKI.md`.
+- README pictures are captures of the real app on public bid sets (`docs/img/workflow/`, `docs/img/app/`), never drawn
+  or generated illustrations. Say how a capture was made (sped up, demo patches, placeholder prices) next to it, as
+  `docs/demo/mt-orab-1129.md` does.
 
 ## Checks
 

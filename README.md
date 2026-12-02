@@ -1,11 +1,12 @@
 <div align="center">
 
-<img src="docs/img/brand/hero.svg" alt="OpenTakeoff: the scan star beside the wordmark, tracing the rooms of a floor plan on their wall faces" width="100%">
+<img src="docs/img/workflow/electrical-hero.gif" alt="The in-app Assistant placing electrical fixtures and conduit runs on a real public bid sheet (Mt. Orab Medical Office Building, E1.1) in the OpenTakeoff desktop app" width="100%">
+<br><sub>Real run, not a mock-up: the Assistant taking off electrical on a public bid set. Idle frames cut; <a href="docs/demo/mt-orab-1129.md">how it was recorded</a>.</sub>
 
 <h3>Measure plans, build estimates, send bids.<br>Let AI from the marketplace read the drawings when you want it.</h3>
 
 <p>
-<a href="https://kentucky-ai.com/download/"><img src="https://img.shields.io/badge/Download_for_Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+<a href="https://kentucky-ai.com/download/"><img src="https://img.shields.io/badge/Download-Windows_·_macOS_·_Linux-0078D4?style=for-the-badge" alt="Download for Windows, macOS or Linux"></a>
 &nbsp;
 <a href="https://app.kentucky-ai.com"><img src="https://img.shields.io/badge/Free_Kentucky_AI_account-1f7f86?style=for-the-badge" alt="Create a free Kentucky AI account"></a>
 &nbsp;
@@ -36,16 +37,55 @@
 
 <br>
 
-<p align="center"><img src="docs/img/app/doors.webp" alt="OpenTakeoff on a real floor plan: every door's swing drawn on the plan in its hardware set's colour, the door schedule open below, the Doors panel with the doors found and matched to the schedule" width="100%"></p>
-<p align="center"><sub>A real plan in the desktop app: every door found, coloured by hardware set, matched to the schedule below.</sub></p>
-
 ## What it does
 
 A **takeoff** is the measuring every construction bid starts with: how much wall, how much floor, how many doors and
 fixtures, on which sheet, at what scale. OpenTakeoff does that job, and the estimate that follows it, on your own
 computer.
 
-<p align="center"><img src="docs/img/brand/how-it-works.svg" alt="How a takeoff runs: open the plan, set the scale, trace rooms on the wall faces, derive base and transitions, deliver a marked-up planset PDF" width="100%"></p>
+## See it run: one bid, five trades
+
+Everything below is one real session on a public bid set (Mt. Orab Medical Office Building, 6 sheets), recorded on
+Nov 29-30, 2026: company setup, the bid invite, scales, electrical, flooring, HVAC and framing takeoffs, then the
+estimate and the proposal. Prices are placeholders, the bid invite is fictional, idle frames are cut, and two
+demo-only patches were used (the Assistant panel ran on Claude Opus through Claude Code, and MEP was drawn at fixed
+heights for the 3D view). The [recording notes](docs/demo/mt-orab-1129.md) list every one of these.
+
+<p align="center">
+<a href="docs/img/workflow/full-workflow.mp4"><b>▶ Watch the full workflow (MP4)</b></a> ·
+<a href="docs/demo/mt-orab-1129.md">What was measured, and how to check it</a>
+</p>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/img/workflow/1-company-setup.webp" alt="Company setup: importing a price list during onboarding"><br><sub><b>1. Set up the company once:</b> trades, price list, labour, markups, letterhead.</sub></td>
+<td width="50%"><img src="docs/img/workflow/2-bid-overview.webp" alt="The project overview: documents, takeoff, estimate and the checks before the bid goes out"><br><sub><b>2. Open the bid:</b> the checks that must pass before it goes out.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/img/workflow/4-electrical-assistant.webp" alt="The Assistant placing electrical fixtures on E1.1, explaining what it withheld"><br><sub><b>3. Take off:</b> the Assistant places shapes and says what it left out and why.</sub></td>
+<td><img src="docs/img/workflow/6-flooring-assistant.webp" alt="Flooring finishes taken off on A9.1, coloured by finish tag"><br><sub><b>4. Every trade:</b> flooring by finish tag on A9.1.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/img/workflow/7-flooring-3d.webp" alt="3D view of the flooring takeoff: each finish a coloured slab"><br><sub><b>5. Check it in 3D:</b> the flooring takeoff stood up over the plan.</sub></td>
+<td><img src="docs/img/workflow/10-proposal.webp" alt="The proposal compose screen with the internal-draft preview and the Assistant's review notes"><br><sub><b>6. Price and propose:</b> the Assistant's review catches open items before anything is sent.</sub></td>
+</tr>
+</table>
+
+<details>
+<summary><b>Every trade in 3D</b></summary>
+<br>
+<table>
+<tr>
+<td width="50%"><img src="docs/img/workflow/5-electrical-3d.webp" alt="3D view of the electrical takeoff: fixtures and conduit runs over the plan"><br><sub>Electrical: fixtures and 1,372.6 LF of conduit</sub></td>
+<td width="50%"><img src="docs/img/workflow/7-flooring-3d.webp" alt="3D view of the flooring takeoff: each finish a coloured slab over the plan"><br><sub>Flooring: nine finishes by tag</sub></td>
+</tr>
+<tr>
+<td><img src="docs/img/workflow/8-hvac-3d.webp" alt="3D view of the HVAC takeoff: duct runs and devices"><br><sub>HVAC: duct and devices</sub></td>
+<td><img src="docs/img/workflow/9-framing-3d.webp" alt="3D view of the framing takeoff: stud walls standing on the plan"><br><sub>Framing: 1,056 LF of stud wall</sub></td>
+</tr>
+</table>
+<sub>MEP heights in these views came from a demo-only patch; see the <a href="docs/demo/mt-orab-1129.md">recording notes</a>.</sub>
+</details>
 
 ## Models that read the drawings
 
@@ -58,21 +98,21 @@ Here are three of them:
 
 ### Walls
 
-<p align="center"><img src="docs/img/readme/walls.svg" alt="Wall detector: every wall traced and coloured by its wall type from the legend, running lengths per type, then switched from centreline to both faces" width="100%"></p>
+<p align="center"><img src="docs/img/app/walls.webp" alt="The Walls panel on a real floor plan: walls coloured by type, 27 found, 16 typed from the legend, every wall listed with its confidence" width="100%"></p>
 
 Every wall run on the sheet, typed from the set's own wall-type legend. Take off the **centreline** or **both faces**,
 set the wall height for wall area, and anything the legend can't type waits for your answer instead of guessing.
 
 ### Doors
 
-<p align="center"><img src="docs/img/readme/doors.svg" alt="Door detector: each swing drawn in its hardware set's colour and matched to the door schedule, then one door's card with its elevation and hardware" width="100%"></p>
+<p align="center"><img src="docs/img/app/doors.webp" alt="OpenTakeoff on a real floor plan: every door's swing in its hardware set's colour, matched to the door schedule" width="100%"></p>
 
 Every swing on the plan in its **hardware set's colour**, matched row by row to the door schedule. Openings, frames
 and leaves count separately, and each door's card shows its schedule row, its elevation and its hardware.
 
 ### Windows
 
-<p align="center"><img src="docs/img/readme/windows.svg" alt="Window detector: windows boxed in their mark's colour on an elevation, matched to the window schedule with size, operation, count and confidence" width="100%"></p>
+<p align="center"><img src="docs/img/app/windows.webp" alt="The Windows panel on a real plan: each window boxed in its mark's colour, matched to the window schedule" width="100%"></p>
 
 Each window boxed in its **mark's colour** and matched to the window schedule: size, sill and head, how it opens, and
 how sure the model is. A low-confidence find is asked about, never quietly counted.
@@ -81,16 +121,12 @@ how sure the model is. A low-confidence find is asked about, never quietly count
 [Kentucky AI marketplace](https://app.kentucky-ai.com).
 
 <details>
-<summary><b>See them in the real app</b></summary>
+<summary><b>Each find has its own card</b></summary>
 <br>
 <table>
 <tr>
-<td width="50%"><img src="docs/img/app/walls.webp" alt="The Walls panel on a real floor plan: walls coloured by type, 27 found, 16 typed from the legend, every wall listed with its confidence"></td>
-<td width="50%"><img src="docs/img/app/windows.webp" alt="The Windows panel on a real plan: each window boxed in its mark's colour, matched to the window schedule"></td>
-</tr>
-<tr>
-<td><img src="docs/img/app/door-card.webp" alt="A door's card: its swing on the plan, the door drawn from its schedule row, size, material, frame, rooms and hardware set"></td>
-<td><img src="docs/img/app/wall-card.webp" alt="A wall's card: its run on the plan, its length and faces, and its wall type cut through from the legend"></td>
+<td width="50%"><img src="docs/img/app/door-card.webp" alt="A door's card: its swing on the plan, the door drawn from its schedule row, size, material, frame, rooms and hardware set"></td>
+<td width="50%"><img src="docs/img/app/wall-card.webp" alt="A wall's card: its run on the plan, its length and faces, and its wall type cut through from the legend"></td>
 </tr>
 </table>
 </details>
@@ -123,7 +159,8 @@ construction, from Kentucky AI and from partners.
 
 ## Your AI agent
 
-<p align="center"><img src="docs/img/readme/agent.svg" alt="A terminal starts the OpenTakeoff MCP server; an agent asks for a wall and drywall takeoff, calls the takeoff tools one by one, and leaves the priced result waiting for review" width="100%"></p>
+<p align="center"><img src="docs/img/workflow/4-electrical-assistant.webp" alt="An agent working on E1.1: the banner reads Your AI agent is working, 241 suggestions wait for review, and the chat lists every tool call" width="100%"></p>
+<p align="center"><sub>241 suggestions waiting as pencil on E1.1: nothing counts until you keep it.</sub></p>
 
 OpenTakeoff's MCP server connects **Claude Code, Codex, Cursor, Claude Desktop, ChatGPT** or any MCP client to the
 OpenTakeoff app on your computer: all 188 of the Assistant's tools, under the same guards. Your agent runs on your own AI
@@ -221,9 +258,10 @@ an "Add" card in its place; it never quietly gives you a smaller answer.
 
 ## Install
 
-**Windows:** [download it from kentucky-ai.com](https://kentucky-ai.com/download/) (or take `OpenTakeoff_*-setup.exe`
-from the [releases](https://github.com/Kentucky-ai/opentakeoff/releases)) and run it. It installs for your user
-only, is signed by Kentucky AI, and updates itself.
+**Windows, macOS (Apple silicon and Intel) and Linux:** [download it from kentucky-ai.com](https://kentucky-ai.com/download/)
+or take the installer for your system from the [latest release](https://github.com/Kentucky-ai/opentakeoff/releases/latest)
+(`-setup.exe` / `.msi`, `.dmg`, `.AppImage` / `.deb`). It updates itself. The Windows build is signed by Kentucky AI;
+the macOS build is waiting on Apple notarization, so macOS may warn the first time you open it.
 
 **Your AI agent:** `npx -y opentakeoff-mcp` (see [above](#your-ai-agent)).
 
@@ -275,7 +313,7 @@ cd backend && python -m pytest -q -n auto           # backend tests
 for f in scripts/test_*.mjs; do node "$f"; done     # node suites
 ```
 
-The animated pictures in this README are drawn by [`scripts/readme_art.py`](scripts/readme_art.py).
+Every picture in this README is a capture of the real app on a public bid set; see [`docs/demo/`](docs/demo/).
 
 ## Contributing
 
