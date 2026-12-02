@@ -389,7 +389,7 @@ class _PageCtx:
         ``avoid``: a run's label that would land on another run's label is left off (the
         sheet's legend carries every condition's total): a wall network taken off branch by
         branch stacked dozens of "WALL S6B · 0.7 LF" chips over each other (triage
-        2026-12-02, Baker County EOC A101). Returns whether the label was drawn."""
+        2026-12-02, an EOC plan A101). Returns whether the label was drawn."""
         lines = self._wrap(s, size)
         lh = size * 1.28
         w = max(fitz.get_text_length(ln, fontname="helv", fontsize=size) for ln in lines)

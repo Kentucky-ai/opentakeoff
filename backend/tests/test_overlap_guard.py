@@ -502,7 +502,7 @@ def test_siding_openings_drawn_inside_the_wall_face_are_not_a_double_count():
 
 
 def test_a_type_mark_every_mark_repeats_is_not_a_double_count_at_any_distance():
-    """Triage 2026-12-02, Baker County EOC A101: the doors & windows takeoff labels each window with its type (W1) under
+    """Triage 2026-12-02, an EOC plan A101: the doors & windows takeoff labels each window with its type (W1) under
     WN-W1; the three W1 windows 12 ft apart came back as two possible double counts. A label naming the condition's own
     type is not one opening's mark; a door number still is."""
     WIN = {"id": "c-w1", "finish_tag": "WN-W1", "trade": "doors_windows", "measure_kind": "count"}

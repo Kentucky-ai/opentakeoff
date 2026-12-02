@@ -315,7 +315,7 @@ def model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> di
         raise DoorDetectError(422, "This sheet is too large at its scale for the door detector; check the scale.")
     reader_boxes = [core.reader_box((d["at_norm"][0] * W, d["at_norm"][1] * H), d.get("width_in") or 36, ppf) for d in reader]
     # the open-source reader's boxes are fractions of the UNROTATED page; the render (and the detector's boxes) is the page
-    # as drawn: turned onto it first, else on a /Rotate 90 sheet (Baker County EOC A100) no reader door met its own find
+    # as drawn: turned onto it first, else on a /Rotate 90 sheet (an EOC plan A100) no reader door met its own find
     reader_boxes += [[c[0] * W, c[1] * H, c[2] * W, c[3] * H] for c in (turn_box_norm(b, rotation) for b in drawn or [])]
     png = pdfdoc.render_png(source, page, scale=z)
     t0 = time.monotonic()

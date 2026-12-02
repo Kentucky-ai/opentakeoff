@@ -254,7 +254,7 @@ def test_long_option_keys_resolve_recommended_and_carried_and_never_collide():
     clean, _w = validate_raise({"title": "Two carries", "citations": cite, "carried": "carry_b",
                                 "options": [{"key": "carry_a", "label": "A"}, {"key": "carry_b", "label": "B"}]})
     assert [o["key"] for o in clean["options"]] == ["CAR", "CA2"] and clean["recommended"] == "CAR" and clean["carried"] == "CA2"
-    # dunkin-floors: the recommended option sent as its key and label; an exact label also resolves
+    # coffee-shop-floors: the recommended option sent as its key and label; an exact label also resolves
     clean, _w = validate_raise({"title": "Palette", "citations": cite, "recommended": "B — Cool palette (C)",
                                 "carried": "Warm palette",
                                 "options": [{"key": "A", "label": "Warm palette"}, {"key": "B", "label": "Cool palette"}]})

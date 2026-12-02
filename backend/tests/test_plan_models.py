@@ -509,7 +509,7 @@ def test_a_wall_that_turns_a_corner_is_measured_along_the_wall_not_by_its_longes
 
 
 def test_a_connected_run_of_walls_is_measured_whole_and_keeps_its_faces():
-    """Michael 2026-12-01, LifeStance A1.0: a T or a row of offices kept ONE skeleton path (~280 ft of wall drawn as a
+    """Michael 2026-12-01, a clinic plan (A1.0): a T or a row of offices kept ONE skeleton path (~280 ft of wall drawn as a
     119 ft line). Every branch is kept; a wall ring around a room gives its outer and inner faces."""
     T = [[0, 0], [600, 0], [600, 12], [306, 12], [306, 300], [294, 300], [294, 12], [0, 12]]      # 24 px/ft, a 6" T
     br, L = plan_models.wall_network(T)

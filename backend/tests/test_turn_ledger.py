@@ -74,7 +74,7 @@ def test_the_diff_names_every_moved_quantity_and_estimate_line():
 
 # ── nothing the person did not ask for is silent ────────────────────────────────────────────────────────────────
 
-DUNKIN_ASK = ("Add room 103 to FT-2, split the dining room so the strip behind the counter is FT-2, carry WT-3 at 7'-6\", "
+COFFEE_SHOP_ASK = ("Add room 103 to FT-2, split the dining room so the strip behind the counter is FT-2, carry WT-3 at 7'-6\", "
               "and take WT-1/WT-2 off the A610 elevations.")
 
 
@@ -120,9 +120,9 @@ def test_a_broad_ask_names_nothing_extra_and_room_work_names_its_follow_on():
 # ── requested vs done ────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_four_asks_one_done_lists_each_with_its_reason():
-    items = tl.requested_items(DUNKIN_ASK)
+    items = tl.requested_items(COFFEE_SHOP_ASK)
     assert [i["codes"] for i in items] == [["FT2"], ["FT2"], ["WT3"], ["WT1", "WT2"]]
-    text, ledger = tl.finish(snap(BEFORE), snap(_after_wall_tile_only()), DUNKIN_ASK, "WT-3 at 7'-6\": 388.4 SF.", [])
+    text, ledger = tl.finish(snap(BEFORE), snap(_after_wall_tile_only()), COFFEE_SHOP_ASK, "WT-3 at 7'-6\": 388.4 SF.", [])
     status = [(r["text"][:12], r["status"]) for r in ledger["requested"]]
     assert status == [("Add room 103", "not_done"), ("split the di", "not_done"), ("carry WT-3 a", "done"),
                       ("take WT-1/WT", "not_done")]
@@ -171,7 +171,7 @@ def test_the_ledger_is_off_with_its_switch(monkeypatch):
 
 def test_a_saved_turn_keeps_its_ledger_bounded():
     import assistant_history
-    text, ledger = tl.finish(snap(BEFORE), snap(_after_wall_tile_only()), DUNKIN_ASK, "WT-3 done.", [])
+    text, ledger = tl.finish(snap(BEFORE), snap(_after_wall_tile_only()), COFFEE_SHOP_ASK, "WT-3 done.", [])
     saved = assistant_history._clean_turn({"id": "t1", "reply": text, "changes": ledger})
     assert [c["asked"] for c in saved["changes"]["changes"]] == ["unrequested", "requested"]
     assert [r["status"] for r in saved["changes"]["requested"]] == ["not_done", "not_done", "done", "not_done"]

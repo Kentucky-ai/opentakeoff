@@ -444,7 +444,7 @@ def _trace_all(skel) -> list[list[tuple[int, int]]]:
 
 def wall_network(outline, holes=None) -> tuple[list[list[list[float]]], float]:
     """Every centreline branch of a wall outline (image px) and the network's length in px (owner 2026-12-01, Michael on
-    LifeStance A1.0: a connected run of walls, a T or a row of offices, kept ONE skeleton path and dropped every other
+    a clinic plan (A1.0): a connected run of walls, a T or a row of offices, kept ONE skeleton path and dropped every other
     branch: ~280 ft of wall drawn as a 119 ft line, the sheet 706 LF against ~1,190 real). The outline minus its holes
     (a wall ring around a room) is rasterised and thinned; every branch is traced; spurs shorter than about a wall's
     thickness at a free end (thinning's artefacts at corners and jambs) are pruned; each free end is carried on half a
@@ -744,7 +744,7 @@ def run(project_id: str, sheet_key: str, kind: str) -> dict:
             branches, faces = [w["points"]], []
             if w.get("outline"):
                 # every branch of the wall's centreline network (a T, a row of offices), measured whole: the model's own
-                # length_ft counts one run and undercounts a connected network (Michael 2026-12-01, LifeStance A1.0)
+                # length_ft counts one run and undercounts a connected network (Michael 2026-12-01, a clinic plan (A1.0))
                 branches, net_px = wall_network(w["outline"], w.get("holes"))
                 faces = wall_faces(w["outline"], w.get("holes"))
                 length = net_px / pxf

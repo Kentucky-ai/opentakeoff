@@ -472,7 +472,7 @@ def test_without_the_persons_ok_the_doors_takeoff_never_runs_the_paid_door_model
     assert not any(c[2].endswith("/predict") for c in ka.calls)
 
 
-# ── triage 2026-12-02, Baker County EOC A100 (a /Rotate 90 sheet at 1/8"): the model saw 48 doors, 47 already read ───────
+# ── triage 2026-12-02, an EOC plan A100 (a /Rotate 90 sheet at 1/8"): the model saw 48 doors, 47 already read ───────
 
 def test_the_readers_unrotated_boxes_are_turned_onto_the_drawn_page():
     import door_detect

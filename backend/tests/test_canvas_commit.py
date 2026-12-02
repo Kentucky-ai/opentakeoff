@@ -731,7 +731,7 @@ def _twin_ann(shower_extra_rows, *, shower_first=False, shower_shape=None):
 
 _MEMBRANE = {"key": "b9", "item": "Mapelastic Aquadefense", "role": "membrane", "unit": "gal",
              "basis": "area_sf", "coverage": 60, "waste_pct": 0.07,
-             "product_key": "summit/mapelastic_aquadefense"}
+             "product_key": "acme/waterproofing_membrane"}
 
 
 def _commit(c, tmp, ann, tag="CT-7"):
