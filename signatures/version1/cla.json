@@ -1,3 +1,52 @@
 {
-   "signedContributors": []
+  "signedContributors": [
+    {
+      "name": "rudycelekli",
+      "id": 47457359,
+      "comment_id": 6366631145,
+      "created_at": "2026-10-23T13:59:39Z",
+      "repoId": 1271800796,
+      "pullRequestNo": 535
+    },
+    {
+      "name": "Pallavikumarimdb",
+      "id": 88898653,
+      "comment_id": 6476795999,
+      "created_at": "2026-10-28T18:06:54Z",
+      "repoId": 1271800796,
+      "pullRequestNo": 575
+    },
+    {
+      "name": "Odalolouis",
+      "id": 96968793,
+      "comment_id": 6966778086,
+      "created_at": "2026-11-18T02:03:32Z",
+      "repoId": 1271800796,
+      "pullRequestNo": 614
+    },
+    {
+      "name": "65monroe",
+      "id": 18543155,
+      "comment_id": 6985194643,
+      "created_at": "2026-11-18T16:47:27Z",
+      "repoId": 1271800796,
+      "pullRequestNo": 659
+    },
+    {
+      "name": "officialasishkumar",
+      "id": 87874775,
+      "comment_id": 7041710209,
+      "created_at": "2026-11-20T14:12:48Z",
+      "repoId": 1271800796,
+      "pullRequestNo": 611
+    },
+    {
+      "name": "dartm31",
+      "id": 179655743,
+      "comment_id": 7139938279,
+      "created_at": "2026-11-24T17:57:00Z",
+      "repoId": 1271800796,
+      "pullRequestNo": 676
+    }
+  ]
 }
