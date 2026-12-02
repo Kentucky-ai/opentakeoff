@@ -1,0 +1,69 @@
+name: 🐞 Bug report
+description: Something measured wrong, showed wrong, crashed or didn't work as the docs say.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Search [existing issues](https://github.com/Kentucky-ai/opentakeoff/issues?q=is%3Aissue) first. **Issues are public:** crop client names, addresses and prices out of screenshots, and only attach plans you have the right to share.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did it happen?
+      options:
+        - Desktop app (Windows)
+        - Desktop app (macOS)
+        - Desktop app (Linux)
+        - Running from source
+        - MCP server (opentakeoff-mcp) with my own AI agent
+        - The in-app Assistant
+        - A Kentucky AI model or the Plan Indexer
+        - Export (bid sheet, proposal, marked set PDF, CSV)
+        - Install or update
+        - Docs
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version and operating system
+      description: The version is in Help → About.
+      placeholder: OpenTakeoff 1.0.5 on Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: I traced room 134 as an area and the estimate showed 0 SF.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a plan and set the scale from the printed note
+        2. Draw an area around room 134
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: numbers
+    attributes:
+      label: Numbers, if it's a quantity bug
+      description: The measured value, the value you expected and how you got it, the sheet's scale, and any waste or multiplier.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots, recording, logs or MCP transcript
+      description: A screenshot of the canvas and the totals, the error text, or the tool call and its reply.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched existing issues and this isn't a duplicate.
+          required: true
+        - label: I removed private information (client names, prices, addresses) from this report.
+          required: true

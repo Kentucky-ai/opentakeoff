@@ -10,7 +10,10 @@
 | Know what's free and what runs on Kentucky AI | [`KENTUCKY_AI_ACCOUNT.md`](KENTUCKY_AI_ACCOUNT.md), [`PLAN_MODELS.md`](PLAN_MODELS.md) |
 | Check the 1.0 app against the 0.9 open-source app | [`MCP_PARITY.md`](MCP_PARITY.md), [`UI_PARITY.md`](UI_PARITY.md) |
 | Move projects in or out | [`WORKSPACE_EXPORT.md`](WORKSPACE_EXPORT.md) |
-| Contribute | [`../CONTRIBUTING.md`](../CONTRIBUTING.md), [`../AGENTS.md`](../AGENTS.md), the [PR template](../.github/pull_request_template.md) |
+| Get help | [`../SUPPORT.md`](../SUPPORT.md) |
+| Open an issue or a pull request | [`../CONTRIBUTING.md`](../CONTRIBUTING.md), the [PR template](../.github/pull_request_template.md) |
+| Know the project's rules | [`../GOVERNANCE.md`](../GOVERNANCE.md), [`../CODE_OF_CONDUCT.md`](../CODE_OF_CONDUCT.md), [`../SECURITY.md`](../SECURITY.md), [`../CLA.md`](../CLA.md) |
+| Work on the code (people and agents) | [`../AGENTS.md`](../AGENTS.md) |
 
 **Before 1.0.** Until Dec 1, 2026 this repository held the browser app (`web/`), its server (`server/`) and the
 takeoff protocol (`protocol/`), with their own guides and wiki. 1.0 replaced them with the desktop app. The old docs

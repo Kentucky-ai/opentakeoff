@@ -316,7 +316,7 @@ Every picture in this README is a capture of the real app on a public bid set; s
 
 Pull requests are welcome. Work on a branch and open a PR; the PR template lists the checks. Keep customer data,
 vendor price books, real company or person names, and credentials out of the repository. See
-[CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). If you find a security issue, please
+[CONTRIBUTING.md](CONTRIBUTING.md) (how to open issues and pull requests), [GOVERNANCE.md](GOVERNANCE.md) (the project's rules), [SUPPORT.md](SUPPORT.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). If you find a security issue, please
 report it privately ([SECURITY.md](SECURITY.md)).
 
 <a href="https://github.com/Kentucky-ai/opentakeoff/graphs/contributors">
