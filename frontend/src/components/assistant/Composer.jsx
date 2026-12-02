@@ -44,7 +44,6 @@ const Composer = forwardRef(function Composer({ busy, disabled: offline, noKey =
   // Without Kentucky AI models nothing can be answered: the composer is off and Send becomes the way to add them (audit
   // #58), instead of a send that fails with a red card and a 503. noKey = { signedOut } when the account has no hosted models.
   const disabled = !!offline || !!noKey;
-  const billing = useBilling();
   const [text, setText] = useState("");
   // @ mentions and / commands (lib/composerTokens.js): the token under the caret, its options, the highlighted one
   const [token, setToken] = useState(null);
@@ -401,9 +400,7 @@ const Composer = forwardRef(function Composer({ busy, disabled: offline, noKey =
           <span className="as-rec-dot" />{" "}{tx("Hands-free on · Stop")}</button>}
         <span className="as-toolbar-gap" />
         {noKey?.needsCard ? (
-          // a teammate who may not add the card asks the owner instead (e2e 2026-12-02: a member was offered "Add a card")
-          billing?.can_add === false ? <AskOwnerButton kind="assistant" ownerName={billing.owner_name} className="as-send-key" />
-            : <AddCardButton className="as-send-key" />
+          <CardAction />
         ) : noKey ? (
           <AddFeatureAction feature="hosted_models" className="as-send-key" label={tx("Add Kentucky AI models")} />
         ) : busy ? (
@@ -415,5 +412,14 @@ const Composer = forwardRef(function Composer({ busy, disabled: offline, noKey =
     </div>
   );
 });
+
+// Send's place while no card is on file. A teammate who may not add the card asks the owner instead (e2e 2026-12-02: a
+// member was offered "Add a card"); billing is asked only here, where a card is missing.
+function CardAction() {
+  const billing = useBilling();
+  return billing?.can_add === false
+    ? <AskOwnerButton kind="assistant" ownerName={billing.owner_name} className="as-send-key" />
+    : <AddCardButton className="as-send-key" />;
+}
 
 export default Composer;
