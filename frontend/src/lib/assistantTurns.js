@@ -511,6 +511,8 @@ export const ERROR_TEXT = {
   unsupported_capability: { title: tx("This model can't read that"), body: tx("The model can't read this kind of content (an attachment, or a drawing image a step returned). Nothing was dropped silently and no request was sent."), retry: true },
   incomplete_model_response: { title: tx("The answer was cut off"), body: tx("Nothing from the unfinished part was saved. Anything done before it is on the canvas."), retry: true, review: true },
   // no_key is the backend's code for "this workspace has no Kentucky AI models"; there is no key of your own to add.
+  // Kentucky AI refused for want of a card (backend chat_runtime): Turn shows the "add a card" card, not a failure
+  card_required: { title: tx("The Assistant runs once a card is on file"), body: tx("Nothing was charged; everything you made is saved.") },
   no_key: { title: tx("Add Kentucky AI models"), body: tx("The assistant runs on Kentucky AI models, and this account doesn't have them yet."), addModels: true },
   key_rejected: { title: tx("Kentucky AI refused this account"), body: tx("Kentucky AI refused the sign-in. Sign in again in Settings › Account & AI."), settings: true },
   // the Kentucky AI sign-in ended (a 401) and the platform failing (a 5xx), in words a person acts on (QA 2026-11-30:

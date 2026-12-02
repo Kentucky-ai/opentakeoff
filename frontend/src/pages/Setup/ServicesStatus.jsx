@@ -13,6 +13,8 @@ import { emailPossible } from "../../components/CompanySetup.jsx";
 import { usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
 import { AddFeatureAction } from "../../components/PaidFeatureLocked.jsx";
 import { marketplacePath } from "../../lib/kaAccess.js";
+import { needsCard, useBilling } from "../../lib/billing.js";
+import { AddCardButton } from "../../components/AddCardCard.jsx";
 import { tx } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
 
@@ -26,20 +28,24 @@ export default function ServicesStatus({ compact = false }) {
     return () => { live = false; };
   }, []);
   const models = !!ka.features?.hosted_models;
+  // added on the account but no card on file: "Added — needs a card", never a green tick (nothing runs yet)
+  const noCard = needsCard(useBilling());
   const rows = [
     {
       id: "ai", label: "AI",
-      status: !ka.loaded ? "progress" : models ? "done" : "needs",
-      text: !ka.loaded ? tx("Checking…") : models ? tx("Runs on Kentucky AI, billed to your company. No key needed.")
+      status: !ka.loaded ? "progress" : models && !noCard ? "done" : "needs",
+      text: !ka.loaded ? tx("Checking…") : models && noCard ? <>{tx("Added — needs a card. It runs on Kentucky AI, billed to your company, once a card is on file.")}{" "}<AddCardButton className="ot-btn ot-btn-sm" /></>
+        : models ? tx("Runs on Kentucky AI, billed to your company. No key needed.")
         : ka.error && !ka.signed_in ? <><Tx k={"Could not reach Kentucky AI. See <0>Account & AI</0>"} c={[<Link to="/settings#account-ai" className="ot-link" />]} />.</>
         : !ka.signed_in ? <><Tx k={"Sign in to Kentucky AI to use AI features (<0>Account & AI</0>). Manual takeoff, pricing and bids work without it."} c={[<Link to="/settings#account-ai" className="ot-link" />]} /></>
         : <>{tx("Your Kentucky AI account has no models yet.")}{" "}<AddFeatureAction feature="hosted_models" className="ot-btn ot-btn-sm" />{" "}{tx("Manual takeoff, pricing and bids work without them.")}</>,
     },
     {
       id: "indexer", label: tx("Plan Indexer"),
-      status: !ka.loaded ? "progress" : ka.features?.plan_indexer ? "done" : "none",
-      text: ka.features?.plan_indexer ? tx("On: every sheet's numbers, titles, scales, legends, schedules and specs are read automatically, and search works across the set.")
-        : <><Tx k={"Page text, search, sheet numbers, printed scales, room finish schedules and drawn doors are read free on this computer. Reading the whole set (sheet titles, every trade's schedules, legends, specs) is the Plan Indexer: 5¢ a drawing page, 3¢ a spec page, $2 minimum per upload. <0>See it in the Marketplace</0>"} c={[<Link to={marketplacePath("plan_indexer")} className="ot-link" />]} />.</>,
+      status: !ka.loaded ? "progress" : ka.features?.plan_indexer ? (noCard ? "needs" : "done") : "none",
+      text: ka.features?.plan_indexer && noCard ? tx("Added — needs a card. Until then sheet numbers, printed scales and page text are read free on this computer.")
+        : ka.features?.plan_indexer ? tx("On: every sheet's numbers, titles, scales, legends, schedules and specs are read automatically, and search works across the set.")
+        : <>{tx("Free on this computer: sheet numbers, printed scales, page text and drawn doors. The Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it.")}{" "}<Link to={marketplacePath("plan_indexer")} className="ot-link">{tx("See it in the Marketplace")}</Link>.</>,
     },
     {
       id: "mail", label: tx("Bid invites by email"),

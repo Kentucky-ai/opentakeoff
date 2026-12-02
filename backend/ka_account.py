@@ -658,6 +658,69 @@ def last_link() -> dict | None:
     return (record or {}).get("link")
 
 
+# ── the company's card (billing) ────────────────────────────────────────────────────────────────────────────────────
+# Whether a card is on file, read from the platform's stacks catalogue (GET /api/ka/app/stacks/ -> billing.card_on_file;
+# ka_stacks.py): the app checks it before it sends anything paid on its own (the automatic Plan Indexer job) and shows the
+# Assistant's "add a card" card instead of an input that would fail. None = not known (signed out, offline, the Marketplace
+# closed, an older platform without the catalogue): the app then does what it did before and the platform answers.
+BILLING_TTL_S = 60.0
+_billing: dict = {"at": 0.0, "value": None}
+
+
+def remember_billing(payload) -> dict | None:
+    """Keep what a catalogue answer said about the card (also called by GET /api/marketplace/stacks)."""
+    import ka_stacks
+    got = ka_stacks.billing_of(payload)
+    value = None if got is None else {**got, "indexer": ka_stacks.indexer_prices(payload), **_typical_job(payload)}
+    with _lock:
+        _billing.update(at=time.monotonic(), value=value)
+    return value
+
+
+def _typical_job(payload) -> dict:
+    """The recommended (or first) stack's typical bid package price, for "about $4 a bid package"."""
+    rows = [s for s in (payload.get("stacks") or []) if isinstance(s, dict)] if isinstance(payload, dict) and isinstance(payload.get("stacks"), list) else []
+    pick = next((s for s in rows if s.get("all_added") is True), None) or next((s for s in rows if s.get("featured") is True), None) or (rows[0] if rows else None)
+    job = pick.get("typical_job") if isinstance(pick, dict) and isinstance(pick.get("typical_job"), dict) else {}
+    import ka_stacks
+    usd = ka_stacks._usd(job.get("usd"))
+    return {"job_usd": usd} if usd else {}
+
+
+def forget_billing() -> None:
+    with _lock:
+        _billing["at"] = 0.0
+
+
+def billing(force: bool = False) -> dict | None:
+    """``{card_on_file, problem, indexer: {drawing_page_usd, spec_page_usd, min_job_usd}, job_usd?}`` or None when not known.
+    Asked at most once a minute (BILLING_TTL_S) unless ``force``; never raises."""
+    try:
+        import kentucky_ai
+        if not kentucky_ai.marketplace_open() or not signed_in():
+            return None
+    except Exception:  # noqa: BLE001
+        return None
+    with _lock:
+        if not force and _billing["at"] and time.monotonic() - _billing["at"] < BILLING_TTL_S:
+            return _billing["value"]
+    try:
+        status, body = authorized("GET", "app/stacks/")
+    except Exception:  # noqa: BLE001 - offline or signed out: not known
+        status, body = 0, None
+    if status != 200:
+        with _lock:
+            _billing.update(at=time.monotonic(), value=None)
+        return None
+    return remember_billing(body)
+
+
+def card_on_file(force: bool = False) -> bool | None:
+    """True / False when the platform said, None when not known."""
+    got = billing(force)
+    return None if got is None else bool(got.get("card_on_file"))
+
+
 def status_view(refresh: bool = False) -> dict:
     """What the app shows: ``state`` signed_in | offline | signed_out | not_allowed, the profile, and first run."""
     record = token_store().load()

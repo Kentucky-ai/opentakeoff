@@ -148,4 +148,11 @@ assert.ok(localNotices()[0].read_at);
   const fin=planIndexStatus({...job,progress:{stage:'indexer',done:26,total:26}});
   assert.equal(fin.finishing,true); assert.match(fin.message,/storing its answer/);
 }
+{ // the Plan Indexer added but no card on file (launch fixes 2026-12-02): the locked card with its code, calm words, never a warning
+  const card = planIndexStatus({state:'locked',pages_total:17,sheets:[{sheet_id:'a.pdf'}],files:[],
+    locked:{code:'card_required',feature:'plan_indexer',quote:{pages:17,usd:'2.00'}}});
+  assert.equal(card.locked.code,'card_required'); assert.equal(card.warning,false); assert.equal(card.busy,false);
+  assert.match(card.title,/add a card/i); assert.match(card.message,/read free/);
+  assert.doesNotMatch(`${card.title} ${card.message}`,/could not|failed|error/i);
+}
 console.log('Plan index presentation: page, table, readiness, unknown-total and failure checks passed');

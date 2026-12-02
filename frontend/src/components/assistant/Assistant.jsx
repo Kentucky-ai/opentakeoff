@@ -17,6 +17,9 @@ import { useProduct } from "../../product.jsx";
 import { api } from "../../api.js";
 import AgentCorrectionPermission from "../AgentCorrectionPermission.jsx";
 import { AddFeatureAction } from "../PaidFeatureLocked.jsx";
+import AddCardCard from "../AddCardCard.jsx";
+import { needsCard, useBilling } from "../../lib/billing.js";
+import { useMarketplaceOpen } from "../../lib/marketplace.js";
 import { refreshKentuckyExtensions, usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
 import { hostedModelsReady } from "../../lib/kaAccess.js";
 import { clampWidth, DEFAULT_W } from "../../lib/assistantFrame.js";
@@ -105,6 +108,10 @@ export default function Assistant() {
   const [modelsRefused, setModelsRefused] = useState(false);
   useEffect(() => { setModelsRefused(false); }, [ka]);
   const keyState = !ka.loaded ? "unknown" : hostedModelsReady(ka) && !modelsRefused ? "ok" : "missing";   // unknown | ok | missing
+  // models added but no card on file (the platform says so): the "add a card" card instead of an input that would fail
+  const billing = useBilling();
+  const marketOpen = useMarketplaceOpen();
+  const cardMissing = keyState === "ok" && needsCard(billing);
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   const [notice, setNotice] = useState("");
   const [speaking, setSpeaking] = useState(false);
@@ -966,7 +973,13 @@ export default function Assistant() {
       <div className="as-scroll" ref={scrollRef} onScroll={onScroll} role="log" aria-live="off" aria-label={tx("Conversation")} aria-busy={busy || undefined}>
         {turns.length === 0 && (
           <div className="as-empty">
-            {noKey ? (
+            {cardMissing || (noKey && ka.signed_in && marketOpen) ? (
+              <div className="as-nokey as-nocard" data-testid="assistant-needs-card">
+                <AddCardCard kind={cardMissing ? "assistant" : "models"} />
+                <p className="as-muted">{tx("Have your own AI subscription? Connect your agent to OpenTakeoff's MCP server instead.")}</p>
+                {projectId && <button type="button" className="as-btn as-btn-quiet" onClick={() => launch({})}>{tx("Open AI takeoff")}</button>}
+              </div>
+            ) : noKey ? (
               <div className="as-nokey">
                 <ScanStar size={40} reach={2.4} rows={15} working className="as-hello-star" title={tx("OpenTakeoff assistant")} />
                 {ka.signed_in ? <>
@@ -1092,7 +1105,7 @@ export default function Assistant() {
         </div>
       )}
 
-      <Composer ref={composerRef} busy={busy && !restoring} disabled={!online} noKey={noKey ? { signedOut: !ka.signed_in } : null} speaking={speaking} holdVoice={!open} dropping={dropping}
+      <Composer ref={composerRef} busy={busy && !restoring} disabled={!online} noKey={noKey ? { signedOut: !ka.signed_in } : cardMissing ? { needsCard: true } : null} speaking={speaking} holdVoice={!open} dropping={dropping}
         placeholder={projectId ? tx("Ask about this project — / for requests, @ for a sheet") : tx("Ask about rates, imports or assemblies…")}
         onSend={({ text, attachments, mentions }) => send({ text, attachments, mentions })} onStop={stop} onNotice={setNotice}
         getMentionSources={projectId ? getMentionSources : null} onEditLast={editLast} editing={editingLast} onPlanFiles={onComposerPlans}

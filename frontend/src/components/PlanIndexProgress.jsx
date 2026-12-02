@@ -10,6 +10,7 @@ import { usePlanIndexProgress } from "../lib/planIndexNotify.js";
 import { useMarketplaceOpen } from "../lib/marketplace.js";
 import { SAMPLE_PROJECT_ID } from "../lib/tourPref.js";
 import PaidFeatureLocked, { AddFeatureAction } from "./PaidFeatureLocked.jsx";
+import { AddCardButton } from "./AddCardCard.jsx";
 import "../styles/intake.css";
 import { tx } from "../i18n/index.js";
 
@@ -73,7 +74,9 @@ export default function PlanIndexProgress({ index: given, compact = false, onOpe
   // No Plan Indexer: nothing is being read, so no bar — the locked card (compact: one "Add Plan Indexer" action)
   if (status.locked) return compact
     ? <div data-index-progress data-phase="locked" className="ot-readprog is-compact" style={{ marginLeft: 12 }} title={status.message}>
-        <AddFeatureAction feature="plan_indexer" className="ot-btn ot-btn-sm" label={tx("Add Plan Indexer")} />
+        {status.locked?.code === "card_required"
+          ? <AddCardButton className="ot-btn ot-btn-sm" label={tx("Plan Indexer: add a card")} />
+          : <AddFeatureAction feature="plan_indexer" className="ot-btn ot-btn-sm" label={tx("Add Plan Indexer")} />}
       </div>
     : <PaidFeatureLocked feature="plan_indexer" detail={status.locked} compact />;
   if (quietWhenReady && quietInBar(status, index)) return null;

@@ -238,7 +238,7 @@ def _text_runs(project_id: str, src: Path, key: str, px) -> tuple[list, bool]:
     (sheet-lines) chooses. A scan has none: []."""
     import os_reading
     w, h = px
-    if os_reading.use():
+    if os_reading.use(project_id):
         p = os_reading.page_text_runs(project_id, key)
         if not p:
             return [], False

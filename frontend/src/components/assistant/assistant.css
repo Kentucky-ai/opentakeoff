@@ -180,6 +180,9 @@ body:has([data-view3d]) .as-launcher { display: none; }
 .as-starter:disabled { opacity: 0.5; cursor: default; }
 
 .as-nokey { border: 1px solid var(--ink-faint); background: var(--paper-cream); padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; }
+/* the add-card card is its own box: no box around it */
+.as-nokey.as-nocard, .as-panel.as-floating .as-nokey.as-nocard { border: 0; background: transparent; padding: 0; }
+.as-nokey.as-nocard > .pf-card { align-self: stretch; }
 .as-nokey-ico { width: 40px; height: 40px; display: grid; place-items: center; background: var(--tint-08); color: var(--cobalt); }
 .as-muted { color: var(--ink-muted); font-size: var(--fs-s); }
 

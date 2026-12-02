@@ -127,7 +127,7 @@ export default function OverviewStage({ id, project, model, priced, docs, indexR
   const openQs = (questions || []).filter((q) => q.status !== "decided" && q.status !== "closed").length;
   const tiles = [
     { id: "documents", label: tx("Documents"), value: !docs ? "No plans yet" : docsFigure || plural(docs, "file"),
-      note: !docs ? tx("Upload the plan set") : idx?.locked ? tx("Named by file and page · add the Plan Indexer to read them") : idx?.busy ? idx.title : (String(idx?.message || "").replace(/^\d+ pages? read\s*·\s*/i, "").replace(/\.$/, "") || idx?.title || ""), tone: !docs ? "muted" : idx?.warning ? "needs" : undefined },
+      note: !docs ? tx("Upload the plan set") : idx?.locked ? (idx.locked.code === "card_required" ? tx("Sheet numbers read free · the Plan Indexer starts once a card is on file") : tx("Sheet numbers read free · the Plan Indexer adds titles and schedules")) : idx?.busy ? idx.title : (String(idx?.message || "").replace(/^\d+ pages? read\s*·\s*/i, "").replace(/\.$/, "") || idx?.title || ""), tone: !docs ? "muted" : idx?.warning ? "needs" : undefined },
     { id: "takeoff", label: tx("Takeoff"), value: scope.length ? `${measured} of ${scope.length} measured` : "Nothing measured",
       note: canvasState?.pending ? tx("{{plural}} waiting on the canvas", { plural: plural(canvasState.pending, "suggestion") }) : unsent.length ? tx("{{plural}} not in the estimate", { plural: plural(unsent.length, "change") }) : scope.length ? tx("Every condition is in the estimate") : tx("Measure on the canvas"),
       tone: canvasState?.pending ? "needs" : !scope.length ? "muted" : undefined },

@@ -48,8 +48,11 @@ function helperWords(failures) {
 function lockedStatus(index) {
   const pages = (index.sheets || []).length || index.pages_total || 0;
   const detail = index.locked && typeof index.locked === "object" ? index.locked : { code: "paid_feature_locked", feature: "plan_indexer", title: tx("Add Plan Indexer") };
-  return { title: detail.title || tx("Add Plan Indexer"), locked: detail,
-    message: detail.message || tx("Sheets are named from the file and page. Add the Plan Indexer to read sheet numbers, titles, scales, text and schedules."),
+  // the Plan Indexer is added but no card is on file (backend plan_index._card_detail): said calmly, read free meanwhile
+  const card = detail.code === "card_required";
+  return { title: card ? tx("Plan Indexer: add a card to start") : detail.title || tx("Add Plan Indexer"), locked: detail,
+    message: card ? tx("Sheet numbers, printed scales and page text are read free on this computer. The Plan Indexer starts once a card is on file.")
+      : detail.message || tx("Sheets are named from the file and page. Add the Plan Indexer to read sheet numbers, titles, scales, text and schedules."),
     note: null, busy: false, warning: false, noSchedules: false, ready: false, failed: [], files: index.files || [], stage: null,
     stages: STAGES.map(s => ({ ...s, state: "todo" })), finishing: false, unit: "pages", stageLabel: null, stageNo: 0,
     stageCount: STAGES.length, determinate: false, done: 0, total: pages, pct: null, overall: null };

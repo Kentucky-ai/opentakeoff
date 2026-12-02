@@ -669,7 +669,7 @@ def test_free_text_diff_names_the_retyped_title_without_the_indexer(ws, monkeypa
     c, tmp = ws
     _set(c, tmp)
     _seed(tmp)
-    monkeypatch.setattr(os_reading, "use", lambda: True)
+    monkeypatch.setattr(os_reading, "use", lambda *a: True)
     monkeypatch.setattr(served_reading, "query", lambda *a, **k: pytest.fail("the free compare must not read the Plan Indexer"))
     out = c.get("/api/projects/p1/canvas/sheet-compare", params={"base": "Bid Set.pdf", "incoming": "ADD1.pdf"}).json()
     texts = [t for r in out["regions"] for t in r.get("text_changes") or []]

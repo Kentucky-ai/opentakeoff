@@ -173,6 +173,16 @@ SIGNED_OUT = "Your Kentucky AI sign-in ended. Sign in again in Settings › Acco
 SERVICE_ERROR = "Kentucky AI had a problem. Try again in a moment; your work is saved."
 
 
+CARD_REQUIRED = ("Kentucky AI runs the Assistant once your company has a card on file. Nothing was charged; everything you "
+                 "made is saved.")
+_NO_CARD = re.compile(r"\b(add|no|need[s]?|without)\s+(a|your|any)?\s*(payment\s+)?card\b", re.I)
+
+
+def _no_card_words(said: str) -> bool:
+    """The platform's 402 says the company has no card yet ("Add a card first."), not a spending limit."""
+    return bool(_NO_CARD.search(said)) and "limit" not in said.lower()
+
+
 def classify_error(e: BaseException) -> tuple[str, str]:
     """(code, plain message) for a failure the panel must explain. The codes are
     the panel's contract: no_key, key_rejected, rate_limited, overloaded,
@@ -188,6 +198,10 @@ def classify_error(e: BaseException) -> tuple[str, str]:
     import kentucky_ai
     if isinstance(e, kentucky_ai.PaidFeatureLocked) and not getattr(e, "signed_in", True):
         return ("signed_out", SIGNED_OUT)
+    if isinstance(e, (kentucky_ai.PaidFeatureLocked, kentucky_ai.PlatformRefused)) and (
+            getattr(e, "code", "") == "card_required"
+            or (getattr(e, "code", "") in ("", "payment_required") and _no_card_words(str(getattr(e, "message", "") or "")))):
+        return ("card_required", CARD_REQUIRED)
     if isinstance(e, kentucky_ai.PaidServiceError):
         said = str(e)
         import re as _re
@@ -239,6 +253,10 @@ def classify_error(e: BaseException) -> tuple[str, str]:
         if code in messages:
             return code,messages[code]
         said = str(detail.get("message") or "").strip() if isinstance(detail, dict) else ""
+        if code == "card_required" or (code in ("", None, "payment_required") and said and _no_card_words(said)):
+            # no card on file yet: not a failure; the panel shows the "add a card" card with its button (launch 2026-12-02:
+            # it read "Something went wrong ... Add a card first" with no way to add one)
+            return ("card_required", CARD_REQUIRED)
         if said:
             # Kentucky AI's own words (its monthly spending limit, a paused model): the app has no trial and no plan to
             # upgrade (platform e2e 2026-11-24: "the trial has ended ... Upgrade" for the company's own $25 limit)

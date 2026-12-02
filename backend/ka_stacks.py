@@ -151,6 +151,31 @@ def billing_of(payload) -> dict | None:
     return {"card_on_file": b["card_on_file"], "problem": _text(b.get("problem"), 200)}
 
 
+def indexer_prices(payload) -> dict:
+    """The Plan Indexer's prices out of the platform's catalogue (its item, in any stack), else its built-in prices
+    (INDEXER_DEFAULT): ``{drawing_page_usd, spec_page_usd, min_job_usd}`` as plain dollar strings."""
+    for raw in (payload.get("stacks") if isinstance(payload, dict) and isinstance(payload.get("stacks"), list) else [])[:MAX_STACKS]:
+        for item in (raw.get("items") if isinstance(raw, dict) and isinstance(raw.get("items"), list) else [])[:MAX_ITEMS]:
+            if isinstance(item, dict) and item.get("kind") not in ("llm", "chat", "model") and item.get("key") == "plan-indexer":
+                return {k: _usd(item.get(k), v) for k, v in INDEXER_DEFAULT.items()}
+    return dict(INDEXER_DEFAULT)
+
+
+def indexer_quote(pages: int, prices: dict | None = None) -> dict:
+    """What indexing ``pages`` drawing pages costs: pages x the drawing-page price, never under the minimum per upload.
+    ``{pages, usd, drawing_page_usd, min_job_usd, minimum}`` (``minimum``: the minimum is what is charged)."""
+    p = {**INDEXER_DEFAULT, **(prices or {})}
+    pages = max(0, int(pages or 0))
+    try:
+        per, low = Decimal(p["drawing_page_usd"]), Decimal(p["min_job_usd"])
+    except (InvalidOperation, ValueError):
+        per, low = Decimal(INDEXER_DEFAULT["drawing_page_usd"]), Decimal(INDEXER_DEFAULT["min_job_usd"])
+    raw = per * pages
+    usd = max(raw, low)
+    return {"pages": pages, "usd": f"{usd.quantize(Decimal('0.01')):f}", "drawing_page_usd": p["drawing_page_usd"],
+            "spec_page_usd": p["spec_page_usd"], "min_job_usd": p["min_job_usd"], "minimum": raw < low}
+
+
 def job_of(payload) -> dict | None:
     j = payload.get("job") if isinstance(payload, dict) else None
     if not isinstance(j, dict):

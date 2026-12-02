@@ -42,6 +42,7 @@ EXTENSIONS = [
      "powers": ["Shared projects", "Live presence"], "path": "/ka/extensions/teams/"},
 ]
 MODELS_PATH = "/ka/models/"
+BILLING_PATH = "/ka/billing/"
 
 # Which app features a model powers, when the platform does not say (by the model's id).
 _FEATURE_HINTS = [
@@ -449,6 +450,7 @@ def marketplace_stacks(request: Request):
         try:
             status, body = ka_account.authorized("GET", "app/stacks/")
             if status == 200:
+                ka_account.remember_billing(body)      # the card check the app makes before anything paid runs on its own
                 found = ka_stacks.normalize(body, _page_path)
                 if found["stacks"]:
                     shelf, source = found, "platform"
@@ -459,6 +461,18 @@ def marketplace_stacks(request: Request):
     have = {str(r.get("id")) for r in kentucky_link.rows() if r.get("id")}
     return {"stacks": ka_stacks.mark_active(shelf["stacks"], have), "billing": shelf["billing"], "job": shelf["job"], "can_add": shelf["can_add"],
             "source": source}
+
+
+@router.get("/api/marketplace/billing")
+def marketplace_billing(request: Request, fresh: bool = False):
+    """Whether the company has a card on file (``card_on_file`` true / false, or null when not known: signed out, offline,
+    the Marketplace closed, a platform without the catalogue), with the Plan Indexer's prices and a typical bid package's
+    price, for the "add a card" cards (Assistant, Documents). ``fresh`` asks the platform now (after the person added a card)."""
+    current_user(request)
+    got = ka_account.billing(force=fresh)
+    if got is None:
+        return {"card_on_file": None, "indexer": ka_stacks.indexer_prices(None), "billing_path": BILLING_PATH}
+    return {**got, "billing_path": BILLING_PATH}
 
 
 @router.post("/api/marketplace/stacks/{key}/add")

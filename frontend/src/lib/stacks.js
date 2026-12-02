@@ -62,3 +62,19 @@ export function addStep({ stack, billing, canAdd }) {
 /** The ids a stack unlocks (backend ka_stacks.unlocks_of), only those the app knows how to word. */
 export const KNOWN_UNLOCKS = ["assistant", "schedules", "find_doors", "search", "shared_projects"];
 export const unlocksOf = (stack) => (stack?.unlocks || []).filter((u) => KNOWN_UNLOCKS.includes(u));
+
+/**
+ * What a surface says about something in My models (item 5 of the launch fixes): "on" (added and a card is on file, or the
+ * platform did not say), "needs_card" (added, but the platform says no card is on file: nothing will run yet), "off".
+ */
+export function addedState(added, billing) {
+  if (!added) return "off";
+  return billing && billing.card_on_file === false ? "needs_card" : "on";
+}
+
+/** The Plan Indexer's quote for a set (backend ka_stacks.indexer_quote) in short strings: {pages, price, drawing, min, minimum}. */
+export function quoteWords(quote) {
+  if (!quote || !Number.isFinite(Number(quote.pages))) return null;
+  return { pages: Number(quote.pages), price: money(usdToCents(quote.usd)), drawing: money(usdToCents(quote.drawing_page_usd)),
+    min: money(usdToCents(quote.min_job_usd)), minimum: !!quote.minimum };
+}

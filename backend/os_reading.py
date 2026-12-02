@@ -39,10 +39,17 @@ class Unavailable(RuntimeError):
     """The open-source readers cannot run on this computer (no Node, or the frontend packages are missing)."""
 
 
-def use() -> bool:
-    """True when the free readers answer: the account has no Plan Indexer. With it, the Plan Indexer answers."""
+def use(project_id: str = "") -> bool:
+    """True when the free readers answer: the account has no Plan Indexer, or (for ``project_id``) the Plan Indexer has not
+    read that project's set and is not reading it: refused (no card), failed or stopped (plan_index.free_reading). A refused
+    paid job never takes the free reading away. Otherwise the Plan Indexer answers."""
     import plan_reading
-    return not plan_reading.allowed()
+    if not plan_reading.allowed():
+        return True
+    if not project_id:
+        return False
+    import plan_index
+    return plan_index.free_reading_for(project_id)
 
 
 def _lock(key: str) -> threading.Lock:

@@ -32,6 +32,7 @@ import { turnCitations, sameCitationRow } from "../../lib/planEvidence.js";
 import SourcePeek, { usePeek } from "../SourcePeek.jsx";
 import { ChangeSetCard, QuestionCard } from "./ReviewCards.jsx";
 import { AddFeatureAction, SIGNED_OUT_AI } from "../PaidFeatureLocked.jsx";
+import AddCardCard from "../AddCardCard.jsx";
 import { usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
 import { marketplacePath } from "../../lib/kaAccess.js";
 import { marketplaceOpenNow } from "../../lib/marketplace.js";
@@ -572,7 +573,8 @@ function Turn({ turn, details, isLast, busy, jobs, onRetry, onChip, onOpenCanvas
           <QuestionCard key={q.id} {...answerProps(q)} />
         ))}
 
-        {err && (
+        {err && turn.error.code === "card_required" && <AddCardCard kind="assistant" compact refresh />}
+        {err && turn.error.code !== "card_required" && (
           <div className={`as-error as-error-${turn.error.code}`} role="alert">
             <span className="as-error-ico">{turn.error.code === "offline" ? Ico.offline(16) : turn.error.code === "key_rejected" ? Ico.key(16) : Ico.warn(16)}</span>
             <div>

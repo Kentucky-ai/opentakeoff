@@ -214,6 +214,8 @@ def status(project_dir: Path, files: list[dict]) -> dict:
     got = led["sets"].get(key) or {}
     if got.get("state") == "ready":
         return {"state": "ready", "feature": FEATURE, "indexed_at": got.get("at")}
+    if got.get("state") == "needs_card":
+        return {"state": "needs_card", "feature": FEATURE, **({"message": got["message"]} if got.get("message") else {})}
     if led.get("locked"):
         meta = kentucky_ai.FEATURES[FEATURE]
         return {"state": "locked", "feature": FEATURE, "title": meta["title"], "message": meta["message"],
@@ -223,6 +225,64 @@ def status(project_dir: Path, files: list[dict]) -> dict:
     if got.get("state") == "stopped":
         return {"state": "stopped", "feature": FEATURE, "message": STOPPED_MESSAGE, "stopped_at": got.get("at")}
     return {"state": "pending", "feature": FEATURE, **({"job": got["uid"]} if got.get("uid") else {})}
+
+
+def _no_card() -> bool:
+    """The platform said the company has no card on file (ka_account.card_on_file; None = not known, then it is sent)."""
+    try:
+        import ka_account
+        return ka_account.card_on_file() is False
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _card_now() -> bool | None:
+    try:
+        import ka_account
+        return ka_account.card_on_file(force=True)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+_ADD_CARD = re.compile(r"\b(add|no|need[s]?|without)\s+(a|your|any)?\s*(payment\s+)?card\b", re.I)
+
+
+def _card_refusal(e: PaidFeatureLocked) -> bool:
+    """A refusal because the company has no card on file (not a missing feature, not the monthly limit)."""
+    if not e.signed_in or e.code == "spend_limit":
+        return False
+    if e.code == "card_required":
+        return True
+    if e.code not in ("", "payment_required"):
+        return False
+    if _ADD_CARD.search(e.message or ""):
+        return True
+    try:
+        import ka_account
+        return ka_account.card_on_file(force=True) is False
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def waiting_for_card(project_dir: Path, files: list[dict]) -> bool:
+    """This set waits for a card: not sent while the platform says no card is on file. After a refusal it is sent again
+    as soon as the platform says a card is on file, or, when the platform does not say, once REFUSED_RETRY_S has passed
+    (so a refused set is not re-sent on every status read)."""
+    live = [f for f in files or [] if not f.get("superseded_by")]
+    got = ledger(project_dir)["sets"].get(set_key(live)) or {} if live else {}
+    if got.get("state") != "needs_card":
+        return False
+    try:
+        import ka_account
+        card = ka_account.card_on_file()
+    except Exception:  # noqa: BLE001 - an unreadable answer reads as unknown
+        card = None
+    if card is True and (not got.get("refused") or got.get("card") is False):
+        return False        # a card is on file now (and, after a refusal, it was not then): send
+    if got.get("refused") and time.time() - float(got.get("at") or 0) < REFUSED_RETRY_S:
+        return True
+    # no card on file: wait. Unknown (a platform that does not say): send as before, once a refusal's pause is over
+    return card is False
 
 
 def mark_locked(project_dir: Path) -> None:
@@ -725,6 +785,12 @@ def index_plans(project_id: str, project_dir: Path, files: list[dict], pages_pat
             led["sets"] = {key: {"state": "pending", "uid": new, "at": time.time()}}
             _save_ledger(project_dir, led)
             return new
+        if not uid and _no_card():
+            # nothing is sent on its own while the company has no card (the platform would refuse it): the free readers keep
+            # answering (plan_index.free_reading) and the summary offers this set's price with "Add a card"
+            led["sets"][key] = {"state": "needs_card", "at": time.time()}
+            _save_ledger(project_dir, led)
+            return None
         if not uid:
             uid = start()
         body = _run_job(project_dir, "auto", live, led, uid, SET_TIMEOUT_S, start,
@@ -742,6 +808,14 @@ def index_plans(project_id: str, project_dir: Path, files: list[dict], pages_pat
         app_events.track("plan_set_indexed")   # the event name only (app_events.py)
         return graph
     except PaidFeatureLocked as e:
+        if _card_refusal(e):
+            # refused for lack of a card: said as "add a card", never as a failure, and the free reading stays
+            # what the platform says about the card right after refusing: only a change from "no card" to "a card" sends
+            # the set again before REFUSED_RETRY_S (a platform that says "card on file" yet refuses is not asked every poll)
+            led["sets"][key] = {"state": "needs_card", "refused": True, "message": e.message[:500], "code": e.code,
+                                "card": _card_now(), "at": time.time()}
+            _save_ledger(project_dir, led)
+            return None
         if kentucky_ai.money_refusal(e):
             # the company has the Plan Indexer; this set would go over its monthly spending limit (or the card failed):
             # said in the platform's words, not sent again until the person indexes again (e2e 2026-11-25: it read
@@ -845,6 +919,8 @@ def clear_wait(project_dir: Path) -> bool:
         if isinstance(entry, dict) and entry.get("state") == "error":
             for key in ("final", "retry_at", "attempts"):
                 waited = entry.pop(key, None) is not None or waited
+        elif isinstance(entry, dict) and entry.get("state") == "needs_card" and entry.pop("refused", None):
+            waited = True       # asked again now; still only sent once the platform says a card is on file
     if waited:
         _save_ledger(project_dir, led)
     return waited

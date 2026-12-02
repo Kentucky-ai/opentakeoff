@@ -18,6 +18,7 @@ import { refreshNow, startSignIn } from "../lib/account.js";
 import { indexLockDetail, indexLocked } from "../lib/planContentGate.js";
 import { toast } from "../lib/toast.js";
 import { marketplaceOpenNow, useMarketplaceOpen } from "../lib/marketplace.js";
+import AddCardCard from "./AddCardCard.jsx";
 import "./paidFeatureLocked.css";
 import "../styles/account.css";
 import { tx } from "../i18n/index.js";
@@ -107,6 +108,8 @@ export default function PaidFeatureLocked({ feature, detail = null, compact = fa
       <span>{key === "hosted_models" ? tx("Kentucky AI models aren't available yet. Connect your own AI agent under Settings › Account & AI.") : tx("This isn't available yet.")}</span>
       {onClose && <button type="button" className="pf-locked-x" aria-label={tx("Close")} onClick={onClose}>×</button>}</p>;
   }
+  // added, but no card on file (backend plan_index._card_detail): this set's price and "Add a card", never an error
+  if (detail?.code === "card_required") return <AddCardCard kind="indexer" quote={detail.quote} compact={compact} className={className} />;
   const info = PAID_FEATURE_INFO[key] || { name: key, title: tx("Add {{key}}", { key }), unlocks: "" };
   const signedIn = typeof detail?.signed_in === "boolean" && !ka.loaded ? detail.signed_in : ka.signed_in;
   // AI signed out says one thing everywhere: sign in to Kentucky AI (there is no key to add)

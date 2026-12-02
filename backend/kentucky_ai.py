@@ -214,6 +214,11 @@ def forget() -> None:
         kentucky_link.forget()
     except Exception:  # noqa: BLE001
         pass
+    try:
+        import ka_account
+        ka_account.forget_billing()     # a refusal (402/403) may mean the card changed: ask again next time
+    except Exception:  # noqa: BLE001
+        pass
     import plan_reading
     plan_reading.forget()
 

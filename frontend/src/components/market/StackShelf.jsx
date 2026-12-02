@@ -11,7 +11,8 @@ import { Icon } from "../../brand/icons.jsx";
 import { SIGNED_IN, refreshNow, useAccount } from "../../lib/account.js";
 import { canAddFeatures } from "../../lib/kaAccess.js";
 import { openPortal } from "../../lib/portal.js";
-import { addStep, activeStack, indexerPrices, money, shelfMode, unlocksOf, usdToCents } from "../../lib/stacks.js";
+import { addStep, addedState, activeStack, indexerPrices, money, shelfMode, unlocksOf, usdToCents } from "../../lib/stacks.js";
+import { openAddCard, useBilling } from "../../lib/billing.js";
 import { usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
 import { tx } from "../../i18n/index.js";
 import "../../styles/stackShelf.css";
@@ -35,10 +36,12 @@ function unlockLabel(id) {
 
 const Tick = () => <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
-function Unlocks({ stack }) {
+function Unlocks({ stack, waiting = false }) {
   const ids = unlocksOf(stack);
   if (!ids.length) return null;
-  return <ul className="sshelf-unlocks" aria-label={tx("What it turns on")}>{ids.map((u) => <li key={u}><Tick />{unlockLabel(u)}</li>)}</ul>;
+  // no card on file: what it will turn on, without the ticks that would say it is on now
+  return <ul className="sshelf-unlocks" data-waiting={waiting ? "true" : undefined} aria-label={waiting ? tx("What it turns on once a card is on file") : tx("What it turns on")}>
+    {ids.map((u) => <li key={u}>{waiting ? null : <Tick />}{unlockLabel(u)}</li>)}</ul>;
 }
 
 function StackCard({ stack, busy, canAdd, onAdd, step }) {
@@ -87,10 +90,11 @@ export default function StackShelf() {
   const [justOn, setJustOn] = useState("");           // a stack added in this visit: its line says "turned on just now"
   const adding = useRef(false);
 
+  const billing = useBilling();
   const load = useCallback(() => api.marketplaceStacks().then((v) => { LAST.view = v; setView(v); return v; }, () => null), []);
   // asked on opening, again when the account's features change (an add made in the portal pane below) and on sign-in
   const featuresKey = JSON.stringify(ka.features || {});
-  useEffect(() => { if (signedIn) load(); }, [signedIn, featuresKey, load]);
+  useEffect(() => { if (signedIn) load(); }, [signedIn, featuresKey, billing.card_on_file, load]);
   // who may add: the platform's own answer (can_add, on the list and per stack) when it sent one, else the account's rule
   const canAdd = signedIn ? canAddFeatures(ka) && view?.can_add !== false : true;
 
@@ -136,13 +140,16 @@ export default function StackShelf() {
   return (
     <section className="sshelf" aria-label={tx("Stacks")} data-mode={mode} data-testid="stack-shelf">
       {(mode === "using" || mode === "both") && on && (
-        <div className="sshelf-using" data-testid="stack-using">
-          <span className="sshelf-tick"><Tick /></span>
+        <div className="sshelf-using" data-testid="stack-using" data-state={addedState(true, view?.billing)}>
+          <span className="sshelf-tick">{addedState(true, view?.billing) === "needs_card" ? <Icon name="lock" size={12} /> : <Tick />}</span>
           <div className="sshelf-using-text">
-            <b>{justOn === on.key ? tx("{{name}} is on. Turned on just now:", { name: on.name }) : tx("Using {{name}}", { name: on.name })}</b>
+            {addedState(true, view?.billing) === "needs_card"
+              ? <b>{tx("{{name}}: added — needs a card", { name: on.name })}</b>
+              : <b>{justOn === on.key ? tx("{{name}} is on. Turned on just now:", { name: on.name }) : tx("Using {{name}}", { name: on.name })}</b>}
             <span className="sshelf-muted"> {on.items.map((i) => i.name).join(" + ")}</span>
-            <Unlocks stack={on} />
+            <Unlocks stack={on} waiting={addedState(true, view?.billing) === "needs_card"} />
           </div>
+          {addedState(true, view?.billing) === "needs_card" && <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" onClick={openAddCard} data-testid="stack-using-add-card">{tx("Add a card")}</button>}
           {stacks.length > 1 && <button type="button" className="ot-btn ot-btn-sm" onClick={() => setExpanded((v) => !v)} aria-expanded={mode === "both"}>{mode === "both" ? tx("Hide other stacks") : tx("Other stacks")}</button>}
           <button type="button" className="sshelf-x" aria-label={tx("Dismiss")} title={tx("Dismiss")} onClick={() => { write(dismissKey(on.key), "1"); setDismissed(on.key); setJustOn(""); }}><Icon name="close" size={13} /></button>
         </div>

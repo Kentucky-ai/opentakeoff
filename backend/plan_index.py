@@ -688,6 +688,8 @@ def _build(project_id: str, project_dir: Path | None = None) -> dict:
                 if pages is not None:
                     entry.update(pages=len(pages), pages_read=len(pages))
                     entry.pop("error", None)
+                elif served["state"] == "needs_card":
+                    entry.pop("error", None)     # not sent for want of a card: nothing failed (the summary offers it)
                 elif not file_error(project_dir, f["sha256"]) and served["state"] == "stopped":
                     entry["error"] = "indexing stopped before this file was read (not charged); index the set again to read it"
                 elif not file_error(project_dir, f["sha256"]) and served["state"] != "pending":
@@ -870,6 +872,45 @@ def indexer_failed(project_dir: Path, files: list[dict]) -> str:
     return f"The Plan Indexer could not read the set ({msg}). It tries again in a minute, or use Index again."
 
 
+# The Plan Indexer's states in which it has not read the set and is not reading it: refused (no card, a missing feature, the
+# monthly limit), failed, stopped, or waiting for a card. The free open-source readers then answer, as without it.
+_NOT_READING = ("needs_card", "locked", "error", "stopped")
+
+
+def free_reading(project_dir: Path, files: list[dict]) -> bool:
+    """True when the free open-source readers (os_reading.py) answer this set: the account has no Plan Indexer, or the Plan
+    Indexer has read none of it: it is not reading it (_NOT_READING), or its job was sent and has not answered yet (pending
+    with a job: the list stays while it reads, never "No drawing sheets yet"). A refused or failed paid job never takes away
+    what is read free (launch blocker 2026-12-02: a set refused for no card read "No drawing sheets yet", lost its sheet
+    numbers, and its scale and page text answered 503). Once the Plan Indexer has read any of the set, it answers, as before."""
+    import plan_reading
+    if not plan_reading.allowed():
+        return True
+    live = [f for f in files or [] if not f.get("superseded_by")]
+    if not live or any(_pages_path(project_dir, f["sha256"]).exists() for f in live if f.get("sha256")):
+        return False
+    try:
+        import plan_indexer_client
+        got = plan_indexer_client.status(project_dir, live)
+        return got["state"] in _NOT_READING or (got["state"] == "pending" and bool(got.get("job")))
+    except Exception:  # noqa: BLE001 - an unreadable ledger: the free readers answer rather than nothing
+        log.warning("plan index: indexer state unreadable for %s", project_dir, exc_info=True)
+        return True
+
+
+def free_reading_for(project_id: str) -> bool:
+    """free_reading() for a project by id (os_reading.use(project_id))."""
+    if not store.is_safe_id(project_id):
+        return False
+    project_dir = store.PROJECTS_DIR / project_id
+    record = store.get_project(project_id) or {}
+    try:
+        files = plan_files(project_dir, record)
+    except Exception:  # noqa: BLE001
+        return False
+    return free_reading(project_dir, files)
+
+
 def is_stale(project_dir: Path, record: dict) -> bool:
     import plan_reading
     if not plan_reading.allowed():
@@ -878,6 +919,8 @@ def is_stale(project_dir: Path, record: dict) -> bool:
     if files and _indexer_stopped(project_dir, files):
         return False   # the person stopped the Plan Indexer (billed per page): never re-run until they index again
     import plan_indexer_client
+    if files and plan_indexer_client.waiting_for_card(project_dir, files):
+        return False   # no card on file: nothing is sent on its own; the summary offers the set's price with "Add a card"
     if files and plan_indexer_client.blocked(project_dir, files):
         # refused for good, or waiting out its back-off: not stale, so a status read never starts another pass (live
         # 2026-11-21: a refused set re-ran on every poll, 122 rejected jobs in two minutes, then 429 for everything)
@@ -1067,6 +1110,23 @@ def _uploaded_pages(project_dir: Path, record: dict, plan_pages: dict) -> dict:
             "pages_drawings": drawings}
 
 
+def _card_detail(pages: int, indexer: dict) -> dict:
+    """The locked card's detail when the Plan Indexer waits for a card: what indexing THIS set costs (ka_stacks.indexer_quote,
+    the platform's own prices when it sent them) and the Billing page where the card is added. Worded in the frontend."""
+    import ka_account
+    import ka_stacks
+    got = None
+    try:
+        got = ka_account.billing()
+    except Exception:  # noqa: BLE001 - the built-in prices then
+        pass
+    quote = ka_stacks.indexer_quote(pages, (got or {}).get("indexer"))
+    return {"code": "card_required", "feature": "plan_indexer", "title": "Index this set with the Plan Indexer",
+            "message": "Add a card to start the Plan Indexer. Sheet numbers, printed scales and page text are read free.",
+            "quote": quote, "billing_path": "/ka/billing/", "signed_in": True,
+            **({"platform_message": indexer["message"]} if indexer.get("message") else {})}
+
+
 def _locked_detail() -> dict:
     import kentucky_ai
     meta = kentucky_ai.FEATURES["plan_indexer"]
@@ -1105,7 +1165,9 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
     totals_known = True
     import plan_reading
     locked = bool(files) and not plan_reading.allowed()
-    hand_scales = _hand_scales(project_dir) if sheets and locked else {}
+    # the free readers answer: no Plan Indexer, or one that refused, failed or waits for a card (free_reading)
+    free_mode = bool(files) and (locked or free_reading(project_dir, files))
+    hand_scales = _hand_scales(project_dir) if sheets and free_mode else {}
     free_pending = False
     # the Plan Indexer refused or failed this set: when it is tried again (doors), on the one back-off
     import plan_indexer_client
@@ -1114,7 +1176,7 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
         pages = _pages_for(project_dir, f["sha256"])
         titles = {}
         try:
-            if sheets and not locked:   # titles only label the per-sheet list (read titles are the Plan Indexer)
+            if sheets and not free_mode:   # titles only label the per-sheet list (read titles are the Plan Indexer)
                 import sheet_index
                 hit = sheet_index.cached_index(project_dir, f["sha256"]) or []
                 titles = {int(p["page"]): p for p in hit}
@@ -1141,7 +1203,7 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
                           **({"reading_degraded": entry["reading_degraded"]} if entry.get("reading_degraded") else {}),
                           **({"superseded_by": f["superseded_by"]} if f.get("superseded_by") else {})})
         if pages is None:
-            if sheets and locked and n:
+            if sheets and free_mode and n:
                 # no reading without the Plan Indexer: each page is listed by its file name and page number, with the
                 # scale the estimator set on the canvas (roofing trade check 2026-11-21: a hand-set 1/8" sheet read
                 # "Scale not read" in Documents)
@@ -1193,10 +1255,17 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
         _resolved_identities(project_id, out_sheets)
         import sheet_names
         sheet_names.apply_to_rows(project_id, out_sheets)   # a name a person gave wins (the canvas shows the same)
+    indexer = _indexer_summary(project_dir, files)
+    card = None
     if not files:
         status = "empty"
     elif locked and not any(f["indexed"] for f in out_files):
         status = "locked"
+    elif free_mode and indexer.get("state") == "needs_card" and plan_indexer_client.waiting_for_card(project_dir, files):
+        # the company has the Plan Indexer but no card: read free, like a set without it, with this set's price and
+        # "Add a card" in place of the refusal (the frontend's locked card, code card_required)
+        status = "locked"
+        card = _card_detail(pages_total, indexer)
     elif not available():
         status = "unavailable"
     elif files and _indexer_stopped(project_dir, files):
@@ -1219,11 +1288,11 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
         "state": status,
         **({"error": st.get("error")} if status == "error" and st.get("error") else {}),
         **({"retry_in": indexer_wait} if status == "error" and indexer_wait else {}),
-        **({"locked": _locked_detail()} if locked else {}),
+        **({"locked": card or _locked_detail()} if locked or card else {}),
         # locked: the free open-source readers stand in for what the open-source app reads (os_reading.py)
         **({"free_reading": {"source": "open_source_reader", "state": "reading" if free_pending else "ready",
                              "reads": ["page text", "search", "sheet numbers", "printed scales", "sheet graph",
-                                       "room-finish schedules", "room labels", "door swings"]}} if locked and sheets else {}),
+                                       "room-finish schedules", "room labels", "door swings"]}} if free_mode and sheets else {}),
         "files": out_files, "files_indexed": sum(1 for f in out_files if f["indexed"]),
         "pages_indexed": pages_indexed, "pages_total": pages_total,
         "pages_read": pages_read, "pages_total_known": totals_known, **uploaded,
@@ -1233,9 +1302,9 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
         "scanned_pages": scanned, "shx_labels": shx,
         **({"titles_unread": titles_unread} if titles_unread else {}),
         **({"unread_pages": unread} if _reading_suffix() else {}),
-        "graph": _graph_summary(_graph(project_dir)) if not locked else None,
-        "indexer": _indexer_summary(project_dir, files),
-        "legends": _legends_summary(project_dir, st) if not locked else None,
+        "graph": _graph_summary(_graph(project_dir)) if not free_mode else None,
+        "indexer": indexer,
+        "legends": _legends_summary(project_dir, st) if not free_mode else None,
         "source_read_recovery": {
             "index_completion_required": False,
             "tools": ["read_sheet_text", "get_sheet_image"],

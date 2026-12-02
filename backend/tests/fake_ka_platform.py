@@ -19,6 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 CLIENT_ID = "opentakeoff"
 
 
+NO_CARD = "Add a card first. Usage is pay as you go: the card is charged as your usage adds up, $25 at a time."
+
 class Platform:
     def __init__(self):
         self.lock = threading.Lock()
@@ -70,6 +72,8 @@ class Platform:
         # featured stacks (the platform's GET /api/ka/app/stacks/ and POST .../<key>/add/): off = 404, as before it exists
         self.stacks_on = False
         self.card_on_file = True
+        # e2e: with this on, paid calls (an Indexer job, a chat) answer 402 while no card is on file, as the platform does
+        self.card_enforced = False
         self.stack_adds: list[str] = []
         # the portal pages (/ka/...): signed-in cookies, single-use portal login links, and how the pages may be framed
         self.portal_sessions: set[str] = set()
@@ -569,6 +573,8 @@ def make_handler(p: Platform):
                     p.stacks_on = q["on"] == "1"
                 if "card" in q:
                     p.card_on_file = q["card"] == "1"
+                if "enforce" in q:
+                    p.card_enforced = q["enforce"] == "1"
                 if q.get("reset") == "1":
                     p.extensions.pop("plan-indexer", None)
                     p.models[:] = [m for m in p.models if m["kind"] != "llm" or m["id"] == "claude-sonnet-5-5"]
@@ -620,6 +626,10 @@ def make_handler(p: Platform):
                     p._kill(entry["family"])
                 p.revoked.append(form.get("token", "")[:6])
                 return self._send(200, {})
+            if p.card_enforced and not p.card_on_file and (path.startswith("/api/ka/v1/indexer/jobs") or path == "/api/ka/v1/chat/completions"):
+                if p.bearer_user(self.headers.get("Authorization", ""))[0] == 200:
+                    self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                    return self._send(402, {"error": {"code": "payment_required", "message": NO_CARD}})
             if path.startswith("/api/ka/v1/indexer/jobs"):
                 return self._index_job("POST", path)
             m = re.fullmatch(r"/api/ka/app/stacks/([A-Za-z0-9._-]+)/add/", path)

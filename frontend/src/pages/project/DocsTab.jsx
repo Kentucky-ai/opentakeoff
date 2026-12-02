@@ -61,7 +61,8 @@ function SourceTable({ fact }) {
 }
 
 // One document's sheets, from the sheet index: number, title, detected scale, Open on canvas. Without the Plan Indexer
-// (state "locked") each page is named from its file and page number, and renaming by hand still works.
+// (state "locked", also while it waits for a card) each page is named from its file and page number with the sheet number
+// the free reader found, and renaming by hand still works.
 function SheetList({ projectId, doc, sheets, state, canEdit = false }) {
   const [q, setQ] = useState("");
   const [given, setGiven] = useState({});   // sheet id -> a title just added here (the plan index catches up on its next read)
@@ -77,7 +78,7 @@ function SheetList({ projectId, doc, sheets, state, canEdit = false }) {
   return (
     <div className="ot-sheetlist" data-sheet-list={doc.name}>
       <div className="ot-sheetlist-head">
-        <span>{mine.length}{" "}{tx("sheet")}{mine.length === 1 ? "" : "s"} · {state === "locked" ? tx("named from the file and page") : tx("{{named}} named from the title block", { named })}</span>
+        <span>{mine.length}{" "}{tx("sheet")}{mine.length === 1 ? "" : "s"} · {state === "locked" ? tx("{{numbered}} numbered from the title block, read free", { numbered: mine.filter(s => s.sheet_no).length }) : tx("{{named}} named from the title block", { named })}</span>
         {mine.length > 12 && <input className="ot-input ot-input-sm" type="search" aria-label={tx("Search the sheets of {{name}}", { name: doc.name })} placeholder={tx("Find a sheet…")} value={q} onChange={e => setQ(e.target.value)} />}
         <span className="ot-spacer" style={{ flex: 1 }} />
         <Link className="ot-btn ot-btn-sm" to={canvasHref(projectId, mine[0]?.sheet_id)}>{tx("Open on canvas")}<Icon name="arrowRight" size={14} /></Link>
@@ -196,8 +197,8 @@ export function ReadingChoices({ projectId, planIndex, estimate, claudeReady, is
   return (
     <div className="ot-readmodes" data-reading-choices>
       <section className="ot-readmode" aria-labelledby="rm-index">
-        <h3 id="rm-index"><Tx k={"Sheet indexing <0>Plan Indexer · no AI</0>"} c={[<span className="ot-chip-tag" />]} /></h3>
-        <p>{tx("With the Plan Indexer it runs by itself on every upload: sheet numbers, titles, drawn scales, searchable text and the schedules across the set.")}</p>
+        <h3 id="rm-index"><Tx k={"Sheet indexing <0>Plan Indexer · 5¢ a drawing page</0>"} c={[<span className="ot-chip-tag" />]} /></h3>
+        <p>{tx("Free on this computer: sheet numbers, printed scales, page text and drawn doors. The Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it.")}</p>
         {idx?.locked ? <PaidFeatureLocked feature="plan_indexer" detail={idx.locked} compact /> : <p data-index-state={planIndex?.state || "none"}><b>{idx ? (idx.busy ? progressWords(idx) : idx.title) : docsCount ? tx("Waiting for the first upload to be read") : tx("Starts when you add the plan set")}</b>
           {idx && !idx.busy && idx.message ? ` · ${idx.message}` : ""}</p>}
         <div><Link to={canvasHref(projectId)} className="ot-btn ot-btn-sm">{tx("Open the plans")}</Link></div>

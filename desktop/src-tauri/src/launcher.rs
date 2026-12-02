@@ -109,6 +109,14 @@ impl fmt::Debug for LaunchSpec {
     }
 }
 
+/// `OTP_MARKETPLACE_OPEN` for the server: "1" (open), unless the shell asked for it closed ("0", "false", "no", "off").
+pub fn marketplace_open_value(inherited: Option<&str>) -> &'static str {
+    match inherited.map(|v| v.trim().to_ascii_lowercase()) {
+        Some(v) if matches!(v.as_str(), "0" | "false" | "no" | "off") => "0",
+        _ => "1",
+    }
+}
+
 impl LaunchSpec {
     pub fn new(runtime: Runtime, paths: &DesktopPaths, secrets: Secrets) -> LaunchSpec {
         LaunchSpec {
@@ -136,6 +144,9 @@ impl LaunchSpec {
             ("PYTHONUNBUFFERED".into(), "1".into()),
             ("PYTHONUTF8".into(), "1".into()),
             ("PYTHONDONTWRITEBYTECODE".into(), if self.runtime.bundled { "1" } else { "0" }.into()),
+            // The Marketplace opened Dec 1 (owner decision): the Plan Indexer, the Assistant and the Marketplace are on in the
+            // desktop app (backend kentucky_ai.marketplace_open). OTP_MARKETPLACE_OPEN=0 in the shell still closes it.
+            ("OTP_MARKETPLACE_OPEN".into(), marketplace_open_value(std::env::var("OTP_MARKETPLACE_OPEN").ok().as_deref()).into()),
         ];
         for (name, value) in self.secrets.env() {
             env.push((name.into(), value.into()));
@@ -577,6 +588,22 @@ mod tests {
         with_mcp.runtime.mcp_bundle = Some(dir.path().join("mcp-server"));
         let env: std::collections::HashMap<_, _> = with_mcp.environment().into_iter().collect();
         assert_eq!(env[&OsString::from("OTP_MCP_BUNDLE_DIR")], dir.path().join("mcp-server").into_os_string());
+    }
+
+    #[test]
+    fn environment_opens_the_marketplace_unless_the_shell_closes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = fake_spec(dir.path(), "");
+        let env: std::collections::HashMap<_, _> = spec.environment().into_iter().collect();
+        let expected = marketplace_open_value(std::env::var("OTP_MARKETPLACE_OPEN").ok().as_deref());
+        assert_eq!(env[&OsString::from("OTP_MARKETPLACE_OPEN")], OsString::from(expected));
+        assert_eq!(marketplace_open_value(None), "1");
+        assert_eq!(marketplace_open_value(Some("")), "1");
+        assert_eq!(marketplace_open_value(Some("1")), "1");
+        assert_eq!(marketplace_open_value(Some("yes")), "1");
+        assert_eq!(marketplace_open_value(Some("0")), "0");
+        assert_eq!(marketplace_open_value(Some(" Off ")), "0");
+        assert_eq!(marketplace_open_value(Some("false")), "0");
     }
 
     #[test]

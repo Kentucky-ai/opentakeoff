@@ -5520,7 +5520,7 @@ def canvas_sheet_words(project_id: str, sheet: str, _: None = Depends(require_au
     if not path.is_file():
         raise HTTPException(status_code=404, detail="source sheet not found")
     import os_reading
-    if os_reading.use():
+    if os_reading.use(project_id):
         # no Plan Indexer: the page's own text runs as the open-source readers read them (os_reading: pdf.js text, image
         # px in the visual frame), free like the rest of the page text — the canvas's room labels, snapping to text and
         # Import from schedule's box read them; a read the browser's on-device OCR kept joins them
@@ -5552,7 +5552,7 @@ def canvas_sheet_text(project_id: str, sheet: str, q: str, limit: int = 200,
         raise HTTPException(status_code=404, detail="not found")
     if store.get_project(project_id) is None:
         raise HTTPException(status_code=404, detail="project not found")
-    if os_reading.use():
+    if os_reading.use(project_id):
         # no Plan Indexer: the open-source MCP's find_text over the page's own text layer, free (os_reading.py)
         try:
             return os_reading.find_text(project_id, sheet, q, limit)
@@ -5590,7 +5590,7 @@ def canvas_plan_search(project_id: str, q: str, limit: int = 300, drawings_only:
     record = store.get_project(project_id)
     if record is None:
         raise HTTPException(status_code=404, detail="project not found")
-    if os_reading.use():
+    if os_reading.use(project_id):
         # no Plan Indexer: the open-source app's own set search (planIndex.ts), free (os_reading.py)
         try:
             return {**os_reading.search(project_id, q, limit),
@@ -6179,7 +6179,7 @@ def reading_find_schedule(project_id: str, title: str = Query("", max_length=200
                           _: None = Depends(require_auth)) -> dict:
     import os_reading
     out = _reading_operation("find-schedule",_reading_context(project_id,sheet_id=sheet_id),{"title":title,"kind":kind,"limit":limit})
-    if os_reading.use():
+    if os_reading.use(project_id):
         # no Plan Indexer: the tables the open-source sheet graph reads (room-finish, finish, equipment; os_reading.py)
         # join what the sheet's own text layer answered, never replacing it
         try:
@@ -6211,7 +6211,7 @@ def reading_name_sheets(project_id: str, max_sheets: int = Query(2000, ge=1, le=
     import os_reading
     # every match is read in page order, then ordered (sheet_order.py) and paged here: a sort after paging would order
     # each page alone
-    if os_reading.use():
+    if os_reading.use(project_id):
         # no Plan Indexer: nothing is indexed to name from, and building the index context alone (it reads the schedule
         # tables off every page's text) cost over a second per call. The open-source title-block reader names the sheets
         # (a light read: size, number, printed scale); the indexed path below answers only where it cannot run.
@@ -6220,7 +6220,7 @@ def reading_name_sheets(project_id: str, max_sheets: int = Query(2000, ge=1, le=
         except os_reading.Unavailable:
             pass
     out = _reading_operation("name-sheets",_reading_context(project_id,max_sheets),{"q":q,"offset":0,"limit":2000})
-    if os_reading.use() and not any(x.get("number") for x in out.get("sheets") or []):
+    if os_reading.use(project_id) and not any(x.get("number") for x in out.get("sheets") or []):
         # no Plan Indexer and nothing named: the open-source title-block number reader (os_reading.py)
         try:
             out = os_reading.name_sheets(project_id, q=q, offset=0, limit=2000)
@@ -6387,7 +6387,7 @@ def get_resolve_tag(project_id: str, tag: str = Query(..., min_length=1, max_len
     import os_reading
     if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
         raise HTTPException(status_code=404, detail="project not found")
-    if not os_reading.use():
+    if not os_reading.use(project_id):
         from project_record import answers
         _record_project(project_id)
         return {**answers.lookup_mark(project_id, tag), "answered_by": "lookup_mark"}
@@ -6606,7 +6606,7 @@ def get_sheet_graph(project_id: str, part: str = "summary", sheet: str = "", q: 
     if part != "summary" and part not in _GRAPH_PARTS:
         raise HTTPException(status_code=400, detail=f"part is summary or one of {', '.join(_GRAPH_PARTS)}")
     import os_reading
-    if os_reading.use():
+    if os_reading.use(project_id):
         return _free_sheet_graph(project_id, part, sheet, q, limit, offset)
     g = plan_index.graph(store.PROJECTS_DIR / project_id)
     if g is None:
@@ -12617,7 +12617,6 @@ def base_door_openings(project_id: str, body: BaseDoorsBody, _: None = Depends(r
     each with its width and source, or why nothing came off. Reads the project record and the door schedule: the Plan
     Indexer's (402 without it). Writes nothing: the canvas puts the answer on its runs (origin.derived.openings_lf)."""
     import base_doors
-    import plan_reading
     import sheet_image
     import wall_openings
     from project_record import storage as record_storage
@@ -12626,7 +12625,8 @@ def base_door_openings(project_id: str, body: BaseDoorsBody, _: None = Depends(r
     project_dir = store.PROJECTS_DIR / project_id
     with project_write_lock(project_id), _ANN_LOCK:
         ann = _read_annotations(project_id)
-    if not plan_reading.allowed():
+    import os_reading
+    if os_reading.use(project_id):     # no Plan Indexer, or none read for this set (refused, failed): the drawn swings
         return _base_door_openings_from_swings(project_id, ann, body.condition_id)
     record = record_storage.ensure_or_empty(project_dir)
     rows, _ = wall_openings.schedule_rows(plan_index.graph(project_dir) or {}, "door")
@@ -18853,7 +18853,7 @@ def canvas_sheet_lines(project_id: str, sheet: str,
     if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
         raise HTTPException(status_code=422, detail="crop must be an ordered page-fraction box")
     import os_reading
-    if os_reading.use():
+    if os_reading.use(project_id):
         # no Plan Indexer: the open-source MCP's read_sheet_text (the page's own text layer), free (os_reading.py)
         try:
             return os_reading.sheet_lines(project_id, sheet, (x0, y0, x1, y1), q=q, max_lines=max_lines)
@@ -19937,7 +19937,7 @@ def plan_scale_suggestion(project_id: str, sheet_id: str, _: None = Depends(requ
     several = scale_warn.printed_scales(project_id, sheet_id)      # "this sheet prints N scales": only with the Plan Indexer
     extra = {**({"not_to_scale": True} if nts else {}), **({"printed_scales": several} if several else {})}
     import os_reading
-    if not got and os_reading.use():
+    if not got and os_reading.use(project_id):
         # no Plan Indexer and no scale read kept: the scale note printed on the sheet, read by the open-source app's
         # detectScale (free, os_reading.py)
         try:
@@ -19985,7 +19985,7 @@ def _printed_scale_labels(project_id: str, sheet_id: str) -> list[str]:
         labels += [x for x in scale_warn.printed_scales(project_id, sheet_id) or [] if x not in labels]
         if not labels:
             import os_reading
-            if os_reading.use():
+            if os_reading.use(project_id):
                 free = os_reading.scale_suggestion(project_id, sheet_id)
                 if free and free.get("label"):
                     labels.append(str(free["label"]))
@@ -20170,10 +20170,10 @@ def _same_scale_sheets(project_id: str, sheet_id: str, label: str) -> list[str]:
     same size, with no confirmed scale yet. [] on any failure."""
     import scale_reads
     import sheet_image
-    import plan_reading
-    if not plan_reading.allowed():
-        # printed scales are read by the Plan Indexer: signed out there is nothing to offer, and no traceback to log on
-        # every scale a person sets (concrete trade check 2026-11-21)
+    import os_reading
+    if os_reading.use(project_id):
+        # printed scales are read by the Plan Indexer: signed out (or a set it has not read) there is nothing to offer, and
+        # no traceback to log on every scale a person sets (concrete trade check 2026-11-21)
         return []
     try:
         summary = plan_index.summary(project_id, sheets=True)
