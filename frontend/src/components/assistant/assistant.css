@@ -746,4 +746,4 @@ button.as-send-key { cursor: pointer; }
 .as-lib-rows { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: var(--fs-s); }
 .as-lib-rows td { padding: 2px 6px 2px 0; border-top: 1px solid var(--line, rgba(0,0,0,.08)); vertical-align: top; }
 .as-lib-rows td[data-num] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.as-banner-sample { justify-content: space-between; flex-wrap: wrap; background: color-mix(in srgb, var(--c-accent, #c96442) 8%, var(--paper-cream)); }
+.as-banner-sample { justify-content: space-between; flex-wrap: wrap; background: color-mix(in srgb, var(--accent) 8%, var(--paper-cream)); }

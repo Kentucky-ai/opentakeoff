@@ -10437,5 +10437,15 @@
  "Finding more doors with the door model…": "Buscando más puertas con el modelo de puertas…",
  "Runs Kentucky AI's door model on this sheet for doors the reader missed (scanned, untagged or unusual swings). It is billed per sheet.": "Ejecuta el modelo de puertas de Kentucky AI en esta hoja para las puertas que el lector no encontró (escaneadas, sin etiqueta o con abatimientos poco comunes). Se cobra por hoja.",
  "Card added": "Tarjeta agregada",
- "This question was asked before the card was on file, so it was not answered. Nothing was charged.": "Esta pregunta se hizo antes de que hubiera una tarjeta registrada, así que no se respondió. No se cobró nada."
+ "This question was asked before the card was on file, so it was not answered. Nothing was charged.": "Esta pregunta se hizo antes de que hubiera una tarjeta registrada, así que no se respondió. No se cobró nada.",
+ "Add a card, first set free": "Añadir una tarjeta, primer juego gratis",
+ "Ask {{who}} to add a card": "Pedir a {{who}} que añada una tarjeta",
+ "Index these {{pages}} pages free: your first plan set is on us": "Indexa estas {{pages}} páginas gratis: tu primer juego de planos corre por nuestra cuenta",
+ "Only {{who}} can add the company's card, or someone they allow on the Team page.": "Solo {{who}} puede añadir la tarjeta de la empresa, o alguien a quien lo permita en la página Equipo.",
+ "Sample project: these answers were recorded from the sample's sheets.": "Proyecto de ejemplo: estas respuestas se grabaron a partir de las hojas del ejemplo.",
+ "Sent. {{who}} gets an email with the price and a link to add the card. This starts by itself once they do.": "Enviado. {{who}} recibe un correo con el precio y un enlace para añadir la tarjeta. Esto empieza solo en cuanto lo haga.",
+ "The request could not be sent.": "No se pudo enviar la solicitud.",
+ "Try it on your own plans": "Pruébalo con tus propios planos",
+ "Your first plan set is on us: up to {{usd}}, about {{pages}} drawing pages, once a card is on file. One per company and card.": "Tu primer juego de planos corre por nuestra cuenta: hasta {{usd}}, unas {{pages}} páginas de planos, una vez que haya una tarjeta registrada. Uno por empresa y tarjeta.",
+ "Your first plan set is on us: up to {{usd}}, once a card is on file. One per company and card.": "Tu primer juego de planos corre por nuestra cuenta: hasta {{usd}}, una vez que haya una tarjeta registrada. Uno por empresa y tarjeta."
 }
