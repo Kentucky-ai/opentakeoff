@@ -312,3 +312,59 @@ def test_readiness_names_a_condition_drawn_after_its_send(client):
     assert saved.status_code == 200, saved.text
     after = check()
     assert after["status"] == "warn" and cond["finish_tag"] in after["detail"] and "changed on the canvas" in after["detail"]
+
+
+def _pdf_words(path):
+    import pdfdoc as fitz
+    doc = fitz.open(str(path))
+    try:
+        return [(w[4], w[:4]) for w in doc[0].get_text("words")]
+    finally:
+        doc.close()
+
+
+def _covers(box, word_rect):
+    x0, y0, x1, y1 = word_rect
+    cx, cy = (x0 + x1) / 2 / demo_tour.PAGE_W, (y0 + y1) / 2 / demo_tour.PAGE_H
+    return box[0] <= cx <= box[2] and box[1] <= cy <= box[3]
+
+
+@pytest.mark.parametrize("trades", [["roofing", "electrical"], ["flooring"]])
+def test_the_sample_opens_its_assistant_on_a_recorded_answer_whose_every_citation_lands_on_what_it_says(client, trades):
+    """Onboarding (2026-12-02): the sample shows what the Assistant answers from plans, cited to the sheet, before a card is
+    on file; a citation that misses its words costs more trust than none, so each one is checked against the PDF."""
+    settings.update_settings(trades_in_scope=trades)
+    if trades != ["flooring"]:
+        _library()
+    assert client.post("/api/demo/reset").json()["ok"]
+    convs = client.get("/api/assistant/conversations", params={"project_id": "demo-tour"}).json()
+    convs = convs.get("conversations", convs) if isinstance(convs, dict) else convs
+    assert [c["title"] for c in convs] == [demo_tour.SAMPLE_CHAT_TITLE]
+    conv = client.get(f"/api/assistant/conversations/{convs[0]['id']}", params={"project_id": "demo-tour"}).json()
+    conv = conv.get("conversation", conv)
+    turns = conv["turns"]
+    assert len(turns) == 2 and all(t["reply"].startswith("*Recorded sample answer") for t in turns)
+    assert "Try it on your own plans" in turns[-1]["reply"]
+    src = store.PROJECTS_DIR / "demo-tour" / "source"
+    ann = client.get("/api/projects/demo-tour/canvas/annotations").json()
+    shapes = {s["sheet_id"]: [] for s in ann["shapes"]}
+    for s in ann["shapes"]:
+        shapes[s["sheet_id"]].append(s)
+    for t in turns:
+        cites = t["steps"][0]["link"]["citations"]
+        assert cites and all(c["row_key"] in t["reply"] for c in cites)          # each one is clickable in the text
+        for c in cites:
+            if c["column"] in ("Sheet", "Scale"):                                 # the title block / scale note it names
+                words = _pdf_words(src / c["sheet_id"])
+                want = c["row_key"] if c["column"] == "Sheet" else "SCALE:"
+                assert any(w == want and _covers(c["bbox_norm"], r) for w, r in words), (c, want)
+            else:                                                                  # a quantity: a shape of its condition inside
+                cond = next(k for k in ann["conditions"] if (k.get("label") or k.get("finish_tag")) == c["row_key"])
+                mine = [s for s in shapes[c["sheet_id"]] if s["condition_id"] == cond["id"]]
+                b = c["bbox_norm"]
+                assert any(all(b[0] <= x <= b[2] and b[1] <= y <= b[3] for x, y in s["verts_norm"]) for s in mine)
+    # rebuilt fresh: still one recorded conversation, never a pile of them
+    assert client.post("/api/demo/reset").json()["ok"]
+    again = client.get("/api/assistant/conversations", params={"project_id": "demo-tour"}).json()
+    again = again.get("conversations", again) if isinstance(again, dict) else again
+    assert len(again) == 1

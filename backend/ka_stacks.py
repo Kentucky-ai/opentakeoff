@@ -148,7 +148,17 @@ def billing_of(payload) -> dict | None:
     b = payload.get("billing") if isinstance(payload, dict) else None
     if not isinstance(b, dict) or not isinstance(b.get("card_on_file"), bool):
         return None                                  # unknown: the add is tried and the platform answers
-    return {"card_on_file": b["card_on_file"], "problem": _text(b.get("problem"), 200)}
+    out = {"card_on_file": b["card_on_file"], "problem": _text(b.get("problem"), 200)}
+    # the first plan set on us (None once the company used it), and whether this person adds the card or asks the owner
+    free = b.get("first_set_free")
+    if isinstance(free, dict) and _usd(free.get("usd")):
+        pages = free.get("drawing_pages")
+        out["first_set_free"] = {"usd": _usd(free.get("usd")),
+                                 "drawing_pages": pages if isinstance(pages, int) and not isinstance(pages, bool) and pages > 0 else None}
+    if isinstance(b.get("can_add"), bool):
+        out["can_add"] = b["can_add"]
+        out["owner_name"] = _text(b.get("owner_name"), 80)
+    return out
 
 
 def indexer_prices(payload) -> dict:

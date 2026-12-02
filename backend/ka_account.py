@@ -715,6 +715,12 @@ def billing(force: bool = False) -> dict | None:
     return remember_billing(body)
 
 
+def billing_known() -> dict | None:
+    """The last billing answer, without asking the platform (None when none is known)."""
+    with _lock:
+        return _billing["value"]
+
+
 def card_on_file(force: bool = False) -> bool | None:
     """True / False when the platform said, None when not known."""
     got = billing(force)

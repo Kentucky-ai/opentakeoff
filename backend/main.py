@@ -22299,6 +22299,21 @@ async def reset_demo(request: Request, _: None = Depends(require_auth)) -> dict:
         await run_in_threadpool(commit_and_stamp)
     except Exception:
         log.warning("demo reset: commit failed for %s", pid, exc_info=True)
+
+    def seed_chat():
+        # the Assistant panel opens on a recorded, cited conversation about the sample (modules/demo_tour.py), with the
+        # first plan set's offer when the platform makes one
+        try:
+            import ka_account
+            got = (ka_account.billing_known() or {}).get("first_set_free") or {}   # what is known: never asks, never caches
+            free = f"${float(got['usd']):,.2f}".removesuffix(".00") if got.get("usd") else ""
+        except Exception:  # noqa: BLE001 - signed out or offline: no offer named
+            free = ""
+        demo_tour.seed_sample_chat(_assistant_user_key(current_user(request)), _read_annotations(pid), free)
+    try:
+        await run_in_threadpool(seed_chat)
+    except Exception:
+        log.warning("demo reset: sample conversation not written for %s", pid, exc_info=True)
     return {"ok": True, "project_id": pid, **out}
 
 

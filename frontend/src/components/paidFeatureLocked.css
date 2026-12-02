@@ -34,3 +34,4 @@ body:has(.cv-root .rv-card) .pf-locked-float { bottom: 236px; }
 .pf-add-off > .ot-btn:disabled { pointer-events: none; }
 /* the short inline "Add Plan Indexer" note (PlanIndexerNote) */
 .pf-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; font: 13px/1.45 var(--f-body); color: var(--ink-soft); }
+.pf-first-free { color: var(--ot-accent, inherit); font-weight: 600; }

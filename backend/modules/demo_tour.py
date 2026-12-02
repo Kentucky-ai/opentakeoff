@@ -848,3 +848,121 @@ def mark_reviewed(actor: dict) -> int:
                                           "fields": {"keys": keys, "reviewed": True, "by": SAMPLE_REVIEWER, "at": at}},
                                 actor=actor)
     return len(keys)
+
+
+# ── the sample's recorded Assistant conversation ───────────────────────────────────────────────────────────────────────
+# Onboarding research (2026-12-02): estimators judge AI on drawings they can check, a citation earns trust only when it
+# lands on what it claims, and a sample must say plainly that it is one. So the sample project opens its Assistant panel
+# on a short conversation RECORDED from the sample's own sheets and takeoff (nothing is asked of a model, nothing is
+# charged): every answer names a sheet or a quantity and links to its exact place on the drawing, and the last answer
+# says how to get the same on your own plans. It is rebuilt with the sample, for the person who opened it.
+SAMPLE_CHAT_TITLE = "Sample: what the Assistant answers from your plans"
+_UNIT = {"floor_area": ("area_sf", "SF"), "linear": ("perimeter_lf", "LF"), "count": ("count", "EA")}
+
+
+def _text_box(x: float, y: float, words: str, size: float) -> list[float]:
+    """The normalised box of a line drawn by insert_text at baseline (x, y): what a citation highlights."""
+    w = len(words) * size * 0.56
+    pad = 3.0
+    return [round(max(0.0, (x - pad) / PAGE_W), 4), round(max(0.0, (y - size - pad) / PAGE_H), 4),
+            round(min(1.0, (x + w + pad) / PAGE_W), 4), round(min(1.0, (y + pad + 2) / PAGE_H), 4)]
+
+
+def _shape_box(verts: list) -> list[float] | None:
+    pts = [p for p in verts or [] if isinstance(p, (list, tuple)) and len(p) == 2]
+    if not pts:
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    pad = 0.012
+    return [round(max(0.0, min(xs) - pad), 4), round(max(0.0, min(ys) - pad), 4),
+            round(min(1.0, max(xs) + pad), 4), round(min(1.0, max(ys) + pad), 4)]
+
+
+def _cite(sheet_id: str, box: list[float], row_key: str, column: str, text: str, title: str) -> dict:
+    return {"project_id": DEMO_ID, "sheet_id": sheet_id, "bbox_norm": box, "row_key": row_key, "column": column,
+            "text": text, "ref": " · ".join(filter(None, [row_key, column, text])), "table_title": title, "section": ""}
+
+
+def _fmt(q: float, unit: str) -> str:
+    return f"{int(round(q)):,} {unit}" if unit == "EA" or q >= 100 else f"{q:,.1f} {unit}"
+
+
+def sample_chat_turns(annotations: dict, first_set_usd: str = "") -> list[dict]:
+    """The recorded turns, from the sample as it was built: its sheets (number, title, printed scale) and its takeoff
+    (each condition's quantity, summed from its own shapes)."""
+    sheets = [s.get("sheet_id") for s in annotations.get("sheets") or [] if s.get("sheet_id")]
+    flooring = sheets == [_PLAN_FILE]
+    sheet_cites, lines = [], []
+    for sid in sheets:
+        if flooring:
+            number, title, scale = "A2.01", "FINISH PLAN", '3/16" = 1\'-0"'
+            words = "A2.01  FINISH PLAN   ·   SCALE: 3/16\" = 1'-0\"   ·   DEMO / SAMPLE"
+            box = _text_box(40, PAGE_H - 46, words, 9)
+            sheet_cites.append(_cite(sid, box, number, "Sheet", f"{number} {title}, scale {scale}", "Title block"))
+        else:
+            number = sid.split("-", 1)[0]
+            title = sid[len(number) + 1:-4].replace("-", " ")
+            scale = _SAMPLE_SCALE_LABEL
+            sheet_cites.append(_cite(sid, _text_box(PAGE_W - 248, PAGE_H - 40, number, 20), number, "Sheet", f"{number} {title}", "Title block"))
+            sheet_cites.append(_cite(sid, _text_box(110, 656, f"SCALE: {scale}", 9), number, "Scale", f"SCALE: {scale}", "View title"))
+        lines.append(f"- **{number}**: {title.title()}, printed scale {scale}")
+    reply1 = ("*Recorded sample answer, from this sample's sheets. Click a sheet number to see where it was read.*\n\n"
+              f"This set has {len(sheets)} sheet{'s' if len(sheets) != 1 else ''}:\n\n" + "\n".join(lines) +
+              "\n\nOn your own plans the Plan Indexer reads every sheet's number, title and printed scale the same way, "
+              "plus schedules, legends, room names, drawn tags and spec sections.")
+
+    by_cond: dict[str, dict] = {}
+    for sh in annotations.get("shapes") or []:
+        role = sh.get("measure_role")
+        if role not in _UNIT or not sh.get("condition_id"):
+            continue
+        key, unit = _UNIT[role]
+        got = by_cond.setdefault(sh["condition_id"], {"q": 0.0, "unit": unit, "first": sh})
+        got["q"] += float((sh.get("computed") or {}).get(key) or 0)
+    qty_cites, qty_lines = [], []
+    for cond in annotations.get("conditions") or []:
+        got = by_cond.get(cond.get("id"))
+        box = _shape_box((got or {}).get("first", {}).get("verts_norm"))
+        if not got or not box or got["q"] <= 0:
+            continue
+        name = cond.get("label") or cond.get("finish_tag") or "Condition"
+        amount = _fmt(got["q"], got["unit"])
+        qty_cites.append(_cite(got["first"]["sheet_id"], box, name, "Quantity", amount, "Takeoff"))
+        qty_lines.append(f"- **{name}**: {amount}")
+    reply2 = ("*Recorded sample answer, from this sample's takeoff. Click a name to see it on the plan.*\n\n"
+              + "\n".join(qty_lines[:9]) +
+              "\n\nEvery number links to the shapes it came from, so you can check it before it goes in a bid.\n\n"
+              "**Try it on your own plans:** upload a plan set, and once the Plan Indexer has read it, ask the Assistant anything "
+              "about the job, like door hardware, finish schedules, spec sections or quantities, with the sheet it came from.")
+    if first_set_usd:
+        reply2 += f" Your first plan set is on us, up to {first_set_usd}, once a card is on file."
+    now = __import__("time").time()
+
+    def turn(n, ask, reply, tool, label, cites):
+        return {"id": f"sample-{n}", "at": now + n, "ask": ask, "reply": reply,
+                "steps": [{"tool": tool, "label": label, "state": "ok", "summary": f"{len(cites)} places on the plans",
+                           "link": {"kind": "citations", "project_id": DEMO_ID, "citations": cites, "partial": False}}]}
+
+    out = [turn(1, "What sheets are in this set, and at what scale?", reply1, "sheet_facts", "Read the sheet titles and scales", sheet_cites)]
+    if qty_lines:
+        out.append(turn(2, "What's on the takeoff, and how much of each?", reply2, "count_facts", "Summed the takeoff by condition", qty_cites))
+    return out
+
+
+def seed_sample_chat(user_key: str, annotations: dict, first_set_usd: str = "") -> str | None:
+    """Store the recorded conversation in the sample project for ``user_key`` (the Assistant panel opens the newest
+    conversation of a project, so the sample opens on it). Returns its id; None when there is nothing to show."""
+    import assistant_history as ah
+    turns = sample_chat_turns(annotations, first_set_usd)
+    if not user_key or not turns:
+        return None
+    conv = ah.create(DEMO_ID, user_key)
+    for t in turns:
+        ah.append_turn(DEMO_ID, user_key, conv["id"], t)
+    p = ah._path(DEMO_ID, conv["id"])
+    data = ah._read(p) or {}
+    if data:
+        data["title"] = SAMPLE_CHAT_TITLE
+        data["sample"] = True
+        ah._write(p, data)
+    return conv["id"]
