@@ -663,3 +663,77 @@ def test_a_c_wall_drawn_as_a_plan_footprint_keeps_its_placement(ws):
     _write(tmp, conds, shapes)
     out = _post(client, "concrete-card", {"condition": "C-WALL-9", "waste_pct": 0}).json()
     assert out["kind"] == "placement" and out["quantities"]["net_cy"] == 3.951 and out["quantities"]["forms_sfca"] == 330.67
+
+
+# ── MCP audit 2026-12-02 ───────────────────────────────────────────────────
+
+def test_a_stated_ceiling_area_without_a_perimeter_leaves_wall_angle_unfigured(ws):
+    """2,456 LF of wall angle came back for a stated 673 SF: the perimeter was the condition's own shapes x its
+    multiplier, a different area from the one stated."""
+    client, tmp = ws
+    _write(tmp, [{"id": "a", "finish_tag": "ACT-1", "trade": "ceiling", "multiplier": 8}],
+           [{"id": "r1", "condition_id": "a", "measure_role": "floor_area", "computed": {"area_sf": 4000, "perimeter_lf": 307}}])
+    out = _post(client, "ceiling-grid", {"condition": "ACT-1", "module": "2x2", "area_sf": 673, "propose": True}).json()
+    assert out["quantities"]["wall_angle_lf"] is None and out["sources"]["perimeter_lf"] == {"not_figured": True}
+    assert any(n["what"] == "ceiling perimeter" for n in out["needs_you"])
+    assert "wall_angle" not in {r["source"]["row"] for r in _cond(tmp, "a")["buildup"]}
+    stated = _post(client, "ceiling-grid", {"condition": "ACT-1", "module": "2x2", "area_sf": 673, "perimeter_lf": 110}).json()
+    assert stated["quantities"]["wall_angle_lf"] == 110
+
+
+@pytest.mark.parametrize("path,body", [("electrical-rollup", {"runs": [{"condition": "W-1"}]}),
+                                       ("electrical-rollup", {"devices": ["W-1"]}),
+                                       ("plumbing-rollup", {"pipes": [{"condition": "W-1"}]})])
+def test_the_rollups_refuse_a_condition_of_another_trade(ws, path, body):
+    client, tmp = ws
+    _write(tmp, [{"id": "w", "finish_tag": "W-1", "trade": "drywall"}],
+           [{"id": "l1", "condition_id": "w", "measure_role": "linear", "computed": {"perimeter_lf": 40}}])
+    r = _post(client, path, body)
+    assert r.status_code == 422 and "drywall condition" in r.text
+
+
+def test_the_rollups_take_a_condition_with_no_trade_of_its_own(ws):
+    client, tmp = ws
+    _write(tmp, [{"id": "br", "finish_tag": "E-BR"}],
+           [{"id": "l1", "condition_id": "br", "measure_role": "linear", "computed": {"perimeter_lf": 40}}])
+    assert _post(client, "electrical-rollup", {"runs": [{"condition": "E-BR"}]}).status_code == 200
+
+
+@pytest.mark.parametrize("tag", ["undefined", "null", " "])
+def test_add_condition_refuses_a_stringified_missing_tag(ws, tag):
+    client, tmp = ws
+    _write(tmp, [], [])
+    r = _post(client, "add-condition", {"tag": tag})
+    assert r.status_code == 422, r.text
+    assert not _ann(tmp)["conditions"]
+
+
+def test_a_bad_sheet_id_names_the_sheet_ids_that_work(ws):
+    client, tmp = ws
+    _write(tmp, [], [])
+    r = _post(client, "room-finish-schedule", {"sheet_id": "nope.pdf#3"})
+    assert r.status_code == 404 and f"sheet ids: {SHEET}" in r.text and f"{SHEET}#1" not in r.text, r.text
+
+
+def test_roof_accessories_with_no_field_condition_says_what_it_needs(ws):
+    # review 2026-12-03: roof_takeoff with no sheet reached this tool and answered a bare 422 "no condition 'RF-FIELD'"
+    client, tmp = ws
+    _write(tmp, [], [])
+    r = _post(client, "roof-accessories", {"pitch": "6/12", "plan_sf": 1000, "edges": {"eave": 100}})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["quantities"]["plan_sf"] == 1000 and out["proposed_count"] == 0
+    why = " ".join(n["why"] for n in out["needs_you"])
+    assert "RF-FIELD" in why and "plan_sf" in why and "RF-EAVE" in why
+    assert _ann(tmp)["conditions"] == []                                   # nothing made for a report
+    r = _post(client, "roof-accessories", {"pitch": "6/12", "propose": True})
+    assert r.status_code == 422 and "measure_polygon" in r.text
+
+
+def test_ceiling_grid_with_no_area_never_sends_back_to_ceiling_takeoff(ws):
+    # review 2026-12-03: ceiling_takeoff with a module runs this grid, whose reply said "run ceiling_takeoff first"
+    client, tmp = ws
+    _write(tmp, [{"id": "a", "finish_tag": "ACT-1", "trade": "ceiling"}], [])
+    out = _post(client, "ceiling-grid", {"condition": "ACT-1", "module": "2x2"}).json()
+    why = out["needs_you"][0]["why"]
+    assert "ceiling_takeoff first" not in why and "measure_polygon" in why and "area_sf" in why

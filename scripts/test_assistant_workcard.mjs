@@ -1,7 +1,7 @@
 // Node tests for the assistant's work card (lib/assistantTurns.js workCard / plan events) and the per-frame event
 // batcher. The card reports real work only: a server-announced plan, or the tool steps that ran, with counts taken
 // from the tools' own links. Run: node scripts/test_assistant_workcard.mjs — exits non-zero on any failure.
-import { newTurn, applyEvent, fromStored, workCard, workSummary, cleanPlan, frameBatcher } from "../frontend/src/lib/assistantTurns.js";
+import { newTurn, applyEvent, fromStored, workCard, workSummary, cleanPlan, frameBatcher, currentActivity, modelStarting } from "../frontend/src/lib/assistantTurns.js";
 
 let failed = 0;
 const ok = (cond, name, detail = "") => {
@@ -67,6 +67,16 @@ console.log("frame batching");
   const nb = frameBatcher((evs) => direct.push(evs.length), null);
   nb.push({}); nb.push({});
   ok(J(direct) === J([1, 1]), "without frames each event applies at once");
+}
+
+console.log("model cold start");
+{
+  const at = (tool, elapsed_s) => currentActivity([{ tool, label: "x", state: "run", elapsed_s }]);
+  ok(!modelStarting(at("find_doors", 5)), "a model run under 20 s shows no note");
+  ok(modelStarting(at("find_doors", 21)), "a door model run past 20 s says the model is starting");
+  ok(modelStarting(at("floor_model_start", 40)), "the room model too");
+  ok(!modelStarting(at("floor_takeoff", 90)), "a long run that uses no model shows no note");
+  ok(!modelStarting(null), "no activity, no note");
 }
 
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }

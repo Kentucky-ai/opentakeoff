@@ -91,3 +91,43 @@ def test_a_sent_bid_refuses_an_agent_write_up_front_and_never_honours_locked_ok(
     r = agent.post(f"/api/projects/{pid}/edit", json={**_addon(pid), "locked_ok": True})
     assert r.status_code == 403 and "locked_ok" in r.text
     assert user.get(f"/api/projects/{pid}/estimate-proposals").json()["total"] == 0
+
+
+def test_set_bid_terms_without_its_list_is_refused_and_a_held_one_applies_at_keep(env):  # noqa: F811
+    # review 2026-12-03: set_bid_terms replied with the whole project document, exclusions still [] and no error
+    user, agent, pid = env
+    r = agent.post(f"/api/projects/{pid}/edit", json={"target": "exclusions", "fields": {}})
+    assert r.status_code == 422 and "complete new exclusions list" in r.text
+    r = agent.post(f"/api/projects/{pid}/edit", json={"target": "exclusion_add", "fields": {"text": " "}})
+    assert r.status_code == 422
+    assert user.post(f"/api/projects/{pid}/edit", json={"target": "exclusions", "fields": {}}).status_code == 422
+    r = agent.post(f"/api/projects/{pid}/edit", json={"target": "exclusions", "fields": {"exclusions": ["Fictional: moisture testing"]}})
+    assert r.status_code == 200 and r.json()["proposal_saved"] is True
+    assert pipeline.load_model(pid).exclusions == []
+    row = user.get(f"/api/projects/{pid}/estimate-proposals").json()["proposals"][0]
+    assert user.post(f"/api/projects/{pid}/estimate-proposals/{row['id']}/review",
+                     json={"accept": True, "proposal_ids": [row["id"]]}).status_code == 200
+    assert pipeline.load_model(pid).exclusions == ["Fictional: moisture testing"]
+
+
+def test_estimate_write_tools_reply_with_what_changed_not_the_project_document():
+    import json
+    import agent_tools
+    for name in ("set_bid_terms", "add_bid_terms", "set_estimating_rule", "set_alternate"):
+        assert agent_tools.BY_NAME[name].get("view") == "estimate_write"
+    big = {"project_id": "p", "scope_items": [{"id": f"s{i}", "notes": "x" * 400} for i in range(200)], "exclusions": []}
+    held = agent_tools._view_estimate_write({**big, "proposal_saved": True, "pending_proposals": ["pr1"], "pending_count": 1},
+                                            {"target": "exclusions", "fields": {"exclusions": ["Fictional line"]}})
+    assert held["state"] == "awaiting_review" and held["applied"] is False and held["proposal_ids"] == ["pr1"]
+    assert held["requested"]["exclusions"] == ["Fictional line"] and held["current_exclusions"] == []
+    assert len(json.dumps(held)) < 2000
+    done = agent_tools._view_estimate_write({**big, "exclusions": ["Fictional line"], "rev": 4},
+                                            {"target": "exclusion_add", "fields": {"text": "Fictional line"}})
+    assert done == {"state": "applied", "applied": True, "requested": {"target": "exclusion_add", "text": "Fictional line"},
+                    "exclusions": ["Fictional line"], "rev": 4}
+    alt = agent_tools._view_estimate_write({"alternates": [{"id": "alt-1", "label": "ALT 1"}], "id": "alt-1", "priced": []},
+                                           {"label": "ALT 1", "kind": "add"})
+    assert alt["state"] == "applied" and alt["alternate"]["label"] == "ALT 1"
+    rule = agent_tools._view_estimate_write({"rules": {"modes": {"transition_sticks": "pooled"}}, "model": big},
+                                            {"rule": "transition_sticks", "mode": "pooled"})
+    assert rule["modes"] == {"transition_sticks": "pooled"} and "model" not in rule

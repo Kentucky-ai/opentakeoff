@@ -1182,10 +1182,21 @@ def pending_note(pending: list[dict], conditions: list[dict]) -> str:
             "the bid until someone keeps them on the canvas.")
 
 
+def unreviewed_note(shapes: list[dict]) -> str:
+    """The legend line when suggestions ARE drawn (include_pencil): the open-source marked set printed the agent's
+    unreviewed shapes and said so. "" when there are none."""
+    n = len(shapes)
+    scale = (" Their sheet scale is not yet confirmed either."
+             if any((s.get("computed") or {}).get("scale_unconfirmed") for s in shapes) else "")
+    return (f"{n} shape{'s' if n != 1 else ''} in this set {'were' if n != 1 else 'was'} traced by an agent and not yet reviewed "
+            "by the estimator: drawn and totalled here, not in the bid until someone keeps them on the canvas." + scale) if n else ""
+
+
 def _legend(out, record: dict, conditions: list[dict], shapes: list[dict],
             marked: list, skipped: list[str],
             prepared_by: str | None = None, dark: bool = False,
-            units: str = "imperial", labels: dict | None = None, pending: list[dict] | None = None):
+            units: str = "imperial", labels: dict | None = None, pending: list[dict] | None = None,
+            unreviewed: list[dict] | None = None):
     ink = INK_DARK if dark else INK
     muted = MUTED_DARK if dark else MUTED
     accent = COBALT_BRIGHT if dark else COBALT
@@ -1243,10 +1254,11 @@ def _legend(out, record: dict, conditions: list[dict], shapes: list[dict],
     sh.commit()
     y += 22
 
-    note = pending_note(pending or [], conditions)
+    note = pending_note(pending or [], conditions) or unreviewed_note(unreviewed or [])
     if note:
-        # dashed box, the canvas's "suggested" look: what this set leaves out, said before any total
-        page.insert_text((LM, y), "SUGGESTED, NOT IN BID", fontsize=8, fontname="hebo", color=accent)   # base-14 fonts have no em dash
+        # dashed box, the canvas's "suggested" look: what this set leaves out (or prints unreviewed), said before any total
+        page.insert_text((LM, y), "SUGGESTED, NOT IN BID" if pending else "NOT YET REVIEWED", fontsize=8, fontname="hebo",
+                         color=accent)   # base-14 fonts have no em dash
         y += 6
         box = fitz.Rect(LM, y, RM, y + 30)
         sh = page.new_shape()
@@ -1288,7 +1300,13 @@ def _legend(out, record: dict, conditions: list[dict], shapes: list[dict],
         ft = cond.get("flooring_type")
         if ft and ft != "unknown":
             sub.append(str(ft))
-        sub.append(_HATCH_LABELS.get(cond.get("hatch") or "solid", "Solid"))
+        elif cond.get("trade") and str(cond["trade"]).strip().lower() not in ("general", "flooring"):
+            from trade_labels import display_name
+            sub.append(display_name(cond["trade"]))
+        # the fill pattern names what a FILLED shape shows; runs and counts carry none (review 2026-12-03: the legend
+        # called framing walls and wall base "Square / tile")
+        if any((s.get("measure_role") or "floor_area") in ("floor_area", "deduct") for s in rows):
+            sub.append(_HATCH_LABELS.get(cond.get("hatch") or "solid", "Solid"))
         mult = float(cond.get("multiplier") or 1)
         if mult != 1:
             sub.append(f"×{_num(mult, 2)}")
@@ -1358,7 +1376,7 @@ def _void_mark(page, dark: bool = False) -> None:
 
 
 def build_marked_set(record: dict, source_dir: Path, ann: dict,
-                     prepared_by: str | None = None, dark: bool = False):
+                     prepared_by: str | None = None, dark: bool = False, include_pencil: bool = False):
     """Render the marked takeoff set. Returns (pdf bytes | None, skipped keys).
 
     prepared_by stamps the legend header ("prepared by ..."). dark renders the
@@ -1379,6 +1397,11 @@ def build_marked_set(record: dict, source_dir: Path, ann: dict,
     # (UI rewrite 2026-10-30, audit #4: canvas, estimate, marked set and proposal agree).
     pending = [s for s in drawn if suggested(s)]
     shapes = [s for s in drawn if not suggested(s)]
+    # include_pencil (the open-source MCP's marked set, run headless with no estimator to keep anything): the
+    # suggestions are drawn and totalled, and the legend says they are unreviewed (MCP audit 2026-12-02, ask 4)
+    unreviewed = pending if include_pencil else []
+    if include_pencil:
+        shapes, pending = drawn, []
     # Voided sheets (voided.py): their marks are drawn under a VOID watermark but never totalled, the rule the estimate commit uses
     import voided
     void_map = voided.voided_map(record)
@@ -1447,7 +1470,7 @@ def build_marked_set(record: dict, source_dir: Path, ann: dict,
         # legend first (it needs the marked-sheet list), then the sheets
         _legend(out, record, conditions, counted, marked, skipped,
                 prepared_by=prepared_by, dark=dark, units=units,
-                labels=legend_labels, pending=pending)
+                labels=legend_labels, pending=pending, unreviewed=unreviewed)
         for fname, p0, _n in marked:
             if fname.startswith(_STITCH_PREFIX):
                 # Stitched composite (OT #200 port): ONE page at the composite

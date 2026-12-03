@@ -209,7 +209,7 @@ export function modelView({ kind, suite, sheet, sheetLabel, answers = {}, status
       cells: [kindWord(x.kind) + (x.via === "note" ? ` · ${tx("by note")}` : ""), measured, pct(x.score) || "—"],
       status: q ? "question" : x.left_out ? "out" : "counted", confidence: x.score, mark: key,
       // a wall: its whole centreline network (every branch of a T or an office row) and its faces (outline and inner
-      // rings), so it is taken off as centreline LF or as faces (Michael 2026-12-01)
+      // rings), so it is taken off as centreline LF or as faces (review 2026-12-01)
       plan: kind === "walls" ? { kind: "line", points: x.points, ...(x.outline ? { outline: x.outline } : {}),
         ...(x.branches?.length ? { branches: x.branches } : {}), ...(x.faces?.length ? { faces: x.faces } : {}) }
         : kind === "floors" ? { kind: "area", points: x.points } : { kind: "box", box: x.box },
@@ -223,7 +223,7 @@ export function modelView({ kind, suite, sheet, sheetLabel, answers = {}, status
     return s + ((faces ? y.faces_ft : null) ?? y.length_ft ?? 0); }, 0);
   const hasFaces = kind === "walls" && here.some((y) => y.faces_ft);
   // the wall height: the person's own answer, else the legend's (a carried default when no height is printed), so wall
-  // area is known and the added walls carry it (Michael 2026-12-01: no height on any wall)
+  // area is known and the added walls carry it (review 2026-12-01: no height on any wall)
   const legendH = kind === "walls" ? types.find((y) => Number(y.height_ft) > 0) : null;
   const wallHeight = kind === "walls" ? (Number(answers.wall_height) > 0 ? Number(answers.wall_height) : legendH ? Number(legendH.height_ft) : null) : null;
   const heightFrom = kind !== "walls" ? null : Number(answers.wall_height) > 0 ? "yours" : !legendH ? "none" : legendH.height_status === "read" ? "legend" : "carried";
@@ -368,7 +368,7 @@ export function suiteTakeoff(s) {
     return out;
   }
   for (const it of v.items) {
-    // a wall the documents do not type still goes in, under WALL UNTYPED (Michael 2026-12-01: with no wall-type legend
+    // a wall the documents do not type still goes in, under WALL UNTYPED (review 2026-12-01: with no wall-type legend
     // linked every wall was a question and "Add to estimate" added nothing); its question stays open in the panel
     if (it.out || (it.status === "question" && v.kind !== "walls")) continue;
     const p = it.plan;

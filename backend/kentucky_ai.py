@@ -27,6 +27,8 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import threading
+import time
 from typing import Any
 from urllib.parse import urlencode
 
@@ -41,9 +43,10 @@ DEFAULT_URL = "https://app.kentucky-ai.com"
 FEATURES: dict[str, dict] = {
     "plan_indexer": {
         "id": "plan-indexer", "title": "Add Plan Indexer",
-        "message": "Reading your plans is the Plan Indexer on your Kentucky AI account: sheet numbers and titles, "
-                   "search, scale reads, legends, schedules, rooms, tags, the project record and spec books. "
-                   "Measuring, counting and markups work without it.",
+        "message": "This read is the Plan Indexer on your Kentucky AI account. Without it the app reads each sheet's "
+                   "own text layer and linework for free: search, tags, schedules, scale notes, the one-call "
+                   "takeoffs, measuring, counting and markups. The Plan Indexer adds scanned sheets, schedule-to-tag "
+                   "linking, rooms, legends, the project record and spec books.",
     },
     "hosted_models": {
         "id": "models", "title": "Sign in to Kentucky AI",
@@ -234,10 +237,10 @@ FREE_SERVICES = {"price_list_reader"}
 
 
 def marketplace_open() -> bool:
-    """The Marketplace is closed until it opens (Dec 1; owner 2026-11-21): no paid feature, free or paid, until then.
-    OTP_MARKETPLACE_OPEN=1 opens it."""
+    """The Marketplace opened Dec 1 (owner 2026-11-21): open unless OTP_MARKETPLACE_OPEN is set to 0/false/no/off.
+    Closed by default, it showed a signed-in company's Plan Indexer and AI models as switched off (2026-12-03)."""
     import os
-    return os.getenv("OTP_MARKETPLACE_OPEN", "").strip().lower() in ("1", "true", "yes", "on")
+    return os.getenv("OTP_MARKETPLACE_OPEN", "").strip().lower() not in ("0", "false", "no", "off")
 
 
 def _off(feature: str) -> bool:
@@ -561,3 +564,32 @@ def flush_usage() -> dict:
         return {"pending": pending, "sent": sent, "refused": refused, **({"error": error} if error else {})}
     finally:
         _FLUSHING.release()
+
+
+_warm_sent: dict[str, float] = {}
+_warm_lock = threading.Lock()
+WARM_EVERY_S = 60.0
+
+
+def warm_model(slug: str) -> bool:
+    """Ask the platform to start waking a hosted model's service (POST /v1/models/<slug>/warm): sent when the app quotes a
+    run of it, so a cold GPU boots while the person reads the quote rather than after they say yes (live 2026-12-02: a
+    first door run waited 214 s on a cold service, the next 6.5 s). Runs and bills nothing; in the background, at most once
+    a minute per model; never raises. Returns whether a request was started."""
+    slug = str(slug or "").strip()
+    if not slug or "/" in slug:
+        return False
+    now = time.monotonic()
+    with _warm_lock:
+        if now - _warm_sent.get(slug, -WARM_EVERY_S) < WARM_EVERY_S:
+            return False
+        _warm_sent[slug] = now
+
+    def send():
+        try:
+            call("hosted_models", "POST", f"/v1/models/{slug}/warm", json_body={}, timeout=15.0)
+        except Exception:  # noqa: BLE001 - an older platform (404) or signed out: the run is only as slow as before
+            log.debug("warm-up of %s not sent", slug, exc_info=True)
+
+    threading.Thread(target=send, name=f"otp-warm-{slug}", daemon=True).start()
+    return True

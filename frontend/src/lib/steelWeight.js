@@ -7,6 +7,16 @@ const LB = new Set(["lb", "lbs", "pound", "pounds"]);
 export const weightUnit = (unit) => { const u = String(unit || "").trim().toLowerCase().replace(/\./g, ""); return TON.has(u) ? "ton" : LB.has(u) ? "lb" : null; };
 export const positiveWeight = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
 
+/** A condition bought by weight: the steel trade, a metals trade, a ton / lb build-up row, or a weight already entered.
+ * A stud wall or a base run is linear too, and never asks for a member weight (E2E 2026-12-03: every framing condition
+ * showed "Member designation W14X30" and "Needs weight"). */
+export function weighed(cond) {
+  const trade = String(cond?.trade || "").toLowerCase();
+  return trade === "structural steel" || /\bmetals?\b|\bsteel\b/.test(trade) && !/\bstud|framing|drywall/.test(trade)
+    || (cond?.buildup || []).some((r) => weightUnit(r?.unit))
+    || positiveWeight(cond?.weight_lb_per_ft) != null || positiveWeight(cond?.each_lb) != null || !!cond?.weight_designation;
+}
+
 /** {is, base} for a build-up row. is: the row is a weight row (ton / lb on LF or EA). base: its quantity in the row's
  * unit (rounded to the hundredth like the engine's carrier quantity), or null when the weight (or the measure) is missing. */
 export function weightRow(row, cond, { lf = 0, ea = 0 } = {}) {

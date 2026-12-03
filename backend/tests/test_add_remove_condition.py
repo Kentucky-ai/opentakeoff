@@ -229,6 +229,21 @@ def test_without_flooring_a_tradeless_condition_is_general(client):
     assert len(conds) == 1 and conds[0]["trade"] == "general" and conds[0]["finish_tag"] == "PT-1"
 
 
+def test_an_agents_flooring_tag_alone_books_the_flooring_trade(client, monkeypatch):
+    # review 2026-12-03: an agent's add_condition LVT-1 / WB-1 (no flooring_type, no trade) landed in General
+    c, _ = client
+    monkeypatch.setattr(config, "AGENT_TOKEN", "test-agent-token")
+    c.cookies.clear()
+    for tag, kind in (("LVT-1", "area"), ("WB-1", "linear")):
+        r = c.post("/api/projects/p1/canvas/add-condition", json={"tag": tag, "measure_kind": kind},
+                   headers={"X-Spline-Agent-Token": "test-agent-token"})
+        assert r.status_code == 200, r.text
+    got = c.get("/api/projects/p1/canvas/annotations", headers={"X-Spline-Agent-Token": "test-agent-token"}).json()
+    by_tag = {x["finish_tag"]: x for x in got.get("conditions", [])}
+    assert by_tag["LVT-1"].get("trade", "") in ("", "flooring") and by_tag["LVT-1"]["flooring_type"] == "lvt"
+    assert by_tag["WB-1"].get("trade", "") in ("", "flooring") and by_tag["WB-1"]["flooring_type"] == "base"
+
+
 @pytest.mark.parametrize('measure_kind',['linear','count','volume'])
 def test_nonflooring_dimensions_never_receive_floor_area_default_lines(client,measure_kind):
     c,_=client
@@ -249,3 +264,18 @@ def test_each_new_condition_wears_its_own_color_and_unassigned_is_gray():
     assert len({c["color"] for c in conds}) == 20
     assert main._cond_color(conds[:3], "UNASSIGNED FLOOR") == main._UNASSIGNED_COLOR
     assert main._cond_color([c for c in conds if c["finish_tag"] != "CPT-4"], "LVT-1") == conds[4]["color"]   # a freed color is reused
+
+
+def test_a_takeoffs_own_condition_named_by_a_flooring_tag_books_flooring(client):
+    # review 2026-12-03: the add_condition route typed an agent's LVT-1 / WB-1, but a takeoff's own conditions
+    # (_add_condition_for: derive_base's target, a trace's tag) still booked General
+    c, _ = client
+    agent = {"name": "agent:mcp", "role": "agent"}
+    for tag, kind in (("LVT-7", "area"), ("WB-7", "linear")):
+        main._add_condition_for("p1", main.AddConditionBody(tag=tag, measure_kind=kind), agent)
+    by_tag = {x["finish_tag"]: x for x in _conds(c)}
+    assert by_tag["LVT-7"].get("trade", "") in ("", "flooring") and by_tag["LVT-7"]["flooring_type"] == "lvt"
+    assert by_tag["WB-7"].get("trade", "") in ("", "flooring") and by_tag["WB-7"]["flooring_type"] == "base"
+    # a person's condition is typed by the canvas, as before
+    main._add_condition_for("p1", main.AddConditionBody(tag="LVT-8", measure_kind="area"), {"name": "Pat", "role": "estimator"})
+    assert {x["finish_tag"]: x for x in _conds(c)}["LVT-8"].get("flooring_type") in (None, "", "unknown")

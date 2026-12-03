@@ -264,6 +264,24 @@ def test_finding_walls_sends_the_wall_models_scale_and_sums_feet(client, monkeyp
     assert s["totals"]["lf"] == 130.0 and s["totals"]["by_kind"] == {"exterior": 100.0, "interior": 30.0}
 
 
+
+def test_a_sheet_too_large_at_the_models_scale_is_read_downscaled_not_refused(client, monkeypatch):
+    """review 2026-12-03: 1/16" and 1/32" sheets passed MAX_PIXELS at the wall model's 24 px/ft and got a 422 with no walls.
+    The render is capped instead; the model is told the px/ft it really gets and feet stay right."""
+    z = 12 / PPF                                                # half the model's 24 px/ft
+    monkeypatch.setattr(plan_models, "MAX_PIXELS", int(1224 * z * 792 * z) + 1)
+
+    def answer(path, body):
+        assert body["inputs"]["px_per_ft"] == pytest.approx(12.0, abs=0.01)
+        return httpx.Response(200, json={"walls": [{"points": [[100 * z, 100 * z], [1000 * z, 100 * z]], "score": 0.9, "class": "exterior", "thickness_px": 6}]})
+    _ka(monkeypatch, FakeKA(answer=answer))
+    _scale(client)
+    r = client.post("/api/projects/proj1/plan-models/walls/run", params={"sheet": "plan.pdf"})
+    assert r.status_code == 200, r.text
+    assert r.json()["found"] == 1
+    s = client.get("/api/projects/proj1/plan-models/walls").json()
+    assert s["walls"][0]["length_ft"] == pytest.approx(100.0, abs=0.1) and s["walls"][0]["thickness_in"] == pytest.approx(6.0, abs=0.1)
+
 def test_no_scale_not_added_signed_out_and_locked_say_so_and_never_call_the_model(client, monkeypatch):
     ka = _ka(monkeypatch, FakeKA(answer=_window_answer))
     r = client.post("/api/projects/proj1/plan-models/windows/run", params={"sheet": "plan.pdf"})
@@ -442,7 +460,7 @@ def test_walls_from_the_real_answer_keep_the_models_length_and_outline_and_drop_
     assert client.post("/api/projects/proj1/plan-models/walls/run", params={"sheet": "plan.pdf"}).json()["found"] == 2
     w = client.get("/api/projects/proj1/plan-models/walls").json()
     a, b = w["walls"]
-    # measured along the wall's own centreline network (Michael 2026-12-01: the model's length_ft undercounts a connected
+    # measured along the wall's own centreline network (review 2026-12-01: the model's length_ft undercounts a connected
     # run); the model's figure kept beside it
     assert a["length_ft"] == pytest.approx(100.0, rel=0.01) and a["thickness_in"] is None   # 562.8 in is an envelope, not a wall
     assert b["length_ft"] == pytest.approx((270 + 180) / PPF, rel=0.03) and b["thickness_in"] == 4.9   # along the corner
@@ -485,7 +503,7 @@ def test_the_wall_run_route_draws_the_l_and_flags_a_length_it_cannot_match(clien
     client.post("/api/projects/proj1/plan-models/walls/run", params={"sheet": "plan.pdf"})
     a, b = client.get("/api/projects/proj1/plan-models/walls").json()["walls"]
     # the L is one run around its corner, measured along it whatever the model's own length says (90 or 160): no "drawn
-    # line shorter or longer than the model's" warning any more (Michael 2026-12-01: it fired on almost every wall)
+    # line shorter or longer than the model's" warning any more (review 2026-12-01: it fired on almost every wall)
     for x in (a, b):
         assert len(x["points"]) == 3 and x["length_ft"] == pytest.approx(90.0, rel=0.03) and "length_matched" not in x
     assert a["model_length_ft"] == 90.0 and b["model_length_ft"] == 160.0
@@ -509,7 +527,7 @@ def test_a_wall_that_turns_a_corner_is_measured_along_the_wall_not_by_its_longes
 
 
 def test_a_connected_run_of_walls_is_measured_whole_and_keeps_its_faces():
-    """Michael 2026-12-01, a clinic plan (A1.0): a T or a row of offices kept ONE skeleton path (~280 ft of wall drawn as a
+    """review 2026-12-01, a clinic plan (A1.0): a T or a row of offices kept ONE skeleton path (~280 ft of wall drawn as a
     119 ft line). Every branch is kept; a wall ring around a room gives its outer and inner faces."""
     T = [[0, 0], [600, 0], [600, 12], [306, 12], [306, 300], [294, 300], [294, 12], [0, 12]]      # 24 px/ft, a 6" T
     br, L = plan_models.wall_network(T)
@@ -533,3 +551,53 @@ def test_a_walls_read_change_never_makes_saved_window_reads_stale(tmp_path):
     w = plan_models.cache_path(tmp_path, "walls")
     w.write_text(_json.dumps({"version": 1, "sheets": {"a.pdf": {"walls": []}}}))
     assert plan_models.cached(tmp_path, "walls") == {}          # an old walls read has no network: read again
+
+
+# ── existing walls only where the sheet says so (review 2026-12-03, a multifamily A101C: 352 LF "existing" on a new building) ──
+def test_an_existing_or_demo_legend_is_read_from_the_sheet_text_and_a_general_note_is_not_one():
+    for text in ("LEGEND\nEXISTING WALL TO REMAIN", "EXISTING PARTITION", "WALL TO BE REMOVED", "DEMOLITION PLAN",
+                 "DEMO KEYNOTES", "(E) WALL", "existing\nconstruction"):
+        assert plan_models.has_existing_legend(text), text
+    for text in ("", "FLOOR PLAN - LEVEL 1", "VERIFY EXISTING CONDITIONS IN FIELD", "DEMOUNTABLE PARTITION", "NEW WALL"):
+        assert not plan_models.has_existing_legend(text), text
+
+
+def _poche_answer(z):
+    def answer(path, body):
+        return httpx.Response(200, json={"walls": [
+            {"points": [[100 * z, 100 * z], [1000 * z, 100 * z]], "score": 0.9, "class": "exterior"},
+            {"points": [[100 * z, 400 * z], [370 * z, 400 * z]], "score": 0.8, "subtype": "existing_poche"}]})
+    return answer
+
+
+def test_a_poched_wall_is_interior_unless_the_sheet_has_an_existing_or_demo_legend(client, monkeypatch, tmp_path):
+    import pdf_fixtures as fitz
+    import store
+    _ka(monkeypatch, FakeKA(answer=_poche_answer(24 / PPF)))
+    _scale(client)
+    r = client.post("/api/projects/proj1/plan-models/walls/run", params={"sheet": "plan.pdf"}).json()
+    assert r["found"] == 2 and r["existing_as_interior"] == 1 and "no existing/demolition legend" in r["existing_note"]
+    s = client.get("/api/projects/proj1/plan-models/walls").json()
+    assert [w["kind"] for w in s["walls"]] == ["exterior", "interior"]
+    assert s["totals"]["existing_lf"] == 0 and s["totals"]["by_kind"] == {"exterior": 100.0, "interior": 30.0}
+    # the same plan with a demolition legend: the model's "existing" stands
+    doc = fitz.Document()
+    page = doc.new_page(width=1224, height=792)
+    page.draw_rect((100, 100, 1100, 700), width=4)
+    page.insert_text((900, 740), "LEGEND: EXISTING WALL TO REMAIN", fontsize=8)
+    doc.save(store.PROJECTS_DIR / "proj1" / "source" / "plan.pdf")
+    r = client.post("/api/projects/proj1/plan-models/walls/run", params={"sheet": "plan.pdf"}).json()
+    assert "existing_as_interior" not in r
+    s = client.get("/api/projects/proj1/plan-models/walls").json()
+    assert [w["kind"] for w in s["walls"]] == ["exterior", "existing_poche"] and s["totals"]["existing_lf"] == 30.0
+
+
+def test_a_wall_read_stored_before_the_rule_gets_it_when_the_panel_is_built(client, monkeypatch):
+    import store
+    pdir = store.PROJECTS_DIR / "proj1"
+    old = {"sheet": "plan.pdf", "walls": [{"points_norm": [[0.1, 0.5], [0.3, 0.5]], "kind": "existing_poche", "score": 0.9,
+                                           "length_ft": 25.0}]}
+    monkeypatch.setattr(plan_models, "cached", lambda project_dir, kind: {"plan.pdf": old} if kind == "walls" else {})
+    s = model_suites.build(pdir, "walls")
+    assert [w["kind"] for w in s["walls"]] == ["interior"] and s["totals"]["existing_lf"] == 0
+    assert old["walls"][0]["kind"] == "existing_poche"                     # the stored read itself is not rewritten

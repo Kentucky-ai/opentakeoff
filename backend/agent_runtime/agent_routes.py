@@ -49,6 +49,7 @@ EXTRA = {
     "GET /api/projects/{x}/canvas/floor-model/{x}/events": "following a floor-model job's progress (floor_auto.py)",
     "PATCH /api/projects/{x}/questions/{x}": "withdrawing or revising the agent's own open question (the questions tools)",
     "DELETE /api/projects/{x}/questions/{x}": "withdrawing the agent's own open question (the questions tools)",
+    "POST /api/projects/{x}/attachments": "MCP upload_documents kind=attachment: a proposal or bid sheet kept for the record, never parsed, free",
 }
 
 # Routes whose other methods the agent must never reach (DELETE /api/projects/{x} deletes the project): a tool spec naming

@@ -27,6 +27,7 @@ GROUPS["measurement"].update(("count_takeoff", "propose_symbol_count", "trade_ta
 GROUPS["measurement"].add("find_doors")       # the door detector on one sheet, free, on this computer (2026-11-21)
 GROUPS["measurement"].add("move_condition_trade")   # a condition to its trade, shapes kept (2026-11-21)
 GROUPS["measurement"].add("roof_takeoff")     # roof plans: one deterministic call (2026-10-27)
+GROUPS["measurement"].add("takeoff")       # the one takeoff entry point: names an object or trade, runs the right model or procedure
 GROUPS["measurement"].add("elevation_wall_area")   # wall finish faces drawn on interior elevations (2026-11-05)
 GROUPS["measurement"].add("trace_open_area")   # big open areas traced from the wall linework (2026-11-06)
 GROUPS["measurement"].add("detect_pours")      # slab / footing / pad outlines from the vectors, for Keep / Dismiss (Pass 2 sitework)

@@ -113,6 +113,7 @@ export const STEP = {
   derive_base: "Working out the base",
   combine_candidates: "Fixing room outlines",
   run_takeoff: "Running the AI takeoff",
+  takeoff: "Running the takeoff: schedule, model, conditions",
   floor_takeoff: "Taking off the floor areas",
   count_takeoff: "Counting the tagged fixtures on the sheet",
   trade_takeoff: "Counting the trade's fixtures on every plan sheet",
@@ -596,9 +597,16 @@ export function groupSteps(steps) {
 // Before any step, the server's turn setup (a "setup" event) is the activity, with its elapsed time.
 export function currentActivity(steps, setup = null) {
   const live = [...(steps || [])].reverse().find((s) => s.tool && s.state === "run");
-  if (live) return { label: live.label, elapsed_s: live.elapsed_s };
+  if (live) return { tool: live.tool, label: live.label, elapsed_s: live.elapsed_s };
   return setup ? { label: setup.label, elapsed_s: setup.elapsed_s } : null;
 }
+
+// Tools that run a Kentucky AI drawing model. Its service sleeps when nobody uses it, so the first run after a quiet
+// spell waits for it to start (measured 2026-12-02: about 3.5 min cold, about 6 s warm). Past MODEL_SLOW_S the work card
+// says so, instead of a bare timer that reads as a hang.
+export const MODEL_TOOLS = new Set(["find_doors", "floor_model_start", "floor_model_click"]);
+export const MODEL_SLOW_S = 20;
+export const modelStarting = (activity) => !!activity && MODEL_TOOLS.has(activity.tool) && (activity.elapsed_s || 0) >= MODEL_SLOW_S;
 
 // How many display rows a trace shows: one per group, one per lone step.
 export const traceLineCount = (steps) => groupSteps(steps).length;

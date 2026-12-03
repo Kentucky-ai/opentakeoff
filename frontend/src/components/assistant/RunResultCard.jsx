@@ -52,13 +52,13 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
     return () => { window.removeEventListener("otp:assistant-wrote", again); window.removeEventListener("otp:canvas-saved", again); window.removeEventListener("focus", again); };
   }, [refresh, projectId]);
 
-  if (!card) return null;
-  const rows = conditionRows(card, tally);
-  const qs = questionTally(questions, card.questions?.ids || []);
-  const items = openItems(card).filter((i) => !hidden.has(i.id) && !answeredChoice(store, who, memKey, i.id));
+  // no early return before the hooks below (React error #300 blanked the page when a card had none)
+  const rows = card ? conditionRows(card, tally) : [];
+  const qs = questionTally(questions, card?.questions?.ids || []);
+  const items = (card ? openItems(card) : []).filter((i) => !hidden.has(i.id) && !answeredChoice(store, who, memKey, i.id));
   const shown = allOpen ? items : items.slice(0, SHOWN);
-  const actions = (card.next_actions || []).map(nextAction).filter(Boolean);
-  const status = card.status || "done";
+  const actions = (card?.next_actions || []).map(nextAction).filter(Boolean);
+  const status = card?.status || "done";
   const anySuggested = rows.some((r) => r.suggested > 0);
 
   // a takeoff read with the company's model: its suite (Walls / Windows) opens on the sheet, the legend / schedule below
@@ -68,10 +68,12 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
     if (window.dispatchEvent(ev)) nav(`/projects/${encodeURIComponent(projectId)}/canvas${a.sheet_id ? `?sheet=${encodeURIComponent(a.sheet_id)}` : ""}`);
   };
   useEffect(() => {   // it opens by itself when the result arrives (once per run in this window: an old card never reopens it)
+    if (!card) return;
     const want = actions.find((x) => x.kind === "open_suite");
     const key = `${projectId}|${card.run_id || ""}|${card.label}|${card.elapsed_s || ""}|${want?.suite || ""}`;
     if (want && !SUITES_OPENED.has(key)) { SUITES_OPENED.add(key); openSuite(want); }
   }); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!card) return null;
   const openSheet = (sheetId) => {
     if (!sheetId) return;
     if (requestOpenSheet(projectId, sheetId)) return;

@@ -687,7 +687,8 @@ def openings_for_sheet(project_dir, sheet: str, floors: list[dict], graph: dict 
     from pathlib import Path
     project_dir = Path(project_dir)
     source = project_dir / "source"
-    graph = graph if graph is not None else (plan_index.graph(project_dir) or {})
+    from free_reading import graph_or_free
+    graph = graph if graph is not None else graph_or_free(project_dir)[0]
     out = {"by_shape": {}, "schedules": [], "tag_sheet": None, "registration": None, "unplaced": [], "needs": [],
            "stats": {}}
     W, H, _rot = sheet_image.sheet_page_pt(source, sheet)
@@ -861,7 +862,8 @@ def painter_takeoff(project_dir, sheet: str = "", floor_sheets: tuple = ()) -> d
     {trim, schedules, sheet, located: {mark: [[x, y], ...]}, stats}."""
     import plan_index
     from pathlib import Path
-    graph = plan_index.graph(Path(project_dir)) or {}
+    from free_reading import graph_or_free
+    graph = graph_or_free(Path(project_dir))[0]
     rows, schedules = schedule_rows(graph, "door")
     wrows, wsched = schedule_rows(graph, "window")
     out = {"trim": painter_trim(rows, wrows), "schedules": schedules + wsched, "rows": len(rows), "sheet": None,

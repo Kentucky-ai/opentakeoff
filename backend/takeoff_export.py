@@ -346,10 +346,49 @@ def estimate_csv(data):
     return csv_export.write(estimate_rows(data))
 
 
+def _line_kind(line) -> str:
+    return (_KIND_NAMES.get(str(line.get("cost_category") or "").lower())
+            or ("Labor" if line.get("role") == "labor" else "Material"))
+
+
+def materials_rows(data):
+    """The Materials tab: each supply line the estimate buys (labor left out), its order quantity and, when priced, its
+    price and cost. An unentered price is an empty cell, never 0."""
+    priced = data["prices"] != "none"
+    cur = data.get("currency") or "USD"
+    head = ["Item", "Condition", "Order quantity", "Unit"] + ([f"Unit price ({cur})", f"Cost ({cur})"] if priced else [])
+    out = [head]
+    for line in data["lines"]:
+        if _line_kind(line) == "Labor":
+            continue
+        row = [proposal_export._client_item(line.get("item")), line.get("finish_tag") or "", line.get("qty"), line.get("unit") or ""]
+        if priced:
+            row += [line.get("unit_price"), line.get("extended")]
+        out.append(row)
+    return out
+
+
+def unpriced_rows(data):
+    """The Unpriced tab: every line that has no price yet (nothing when the file carries no prices or all are priced)."""
+    if data["prices"] == "none":
+        return []
+    holes = [line for line in data["lines"] if line_status(line) in ("Needs a price", "Placeholder price", "Selection pending")]
+    if not holes:
+        return []
+    return [["Condition", "Item", "Type", "Quantity", "Unit", "Status"],
+            *[[line.get("finish_tag") or "", proposal_export._client_item(line.get("item")), _line_kind(line),
+               line.get("qty"), line.get("unit") or "", line_status(line)] for line in holes]]
+
+
 def estimate_xlsx(data):
     book = Workbook()
     book.remove(book.active)
     sheet(book, "Estimate", estimate_rows(data))
+    # the Estimate panel's other tabs (review 2026-12-03: export_estimate described Estimate / Materials / Unpriced)
+    sheet(book, "Materials", materials_rows(data))
+    holes = unpriced_rows(data)
+    if holes:
+        sheet(book, "Unpriced", holes)
     basis = {"none": "Quantities only", "cost": "Direct costs", "bid": "Bid prices (sell)"}[data["prices"]]
     about = [["About this file", ""], ["Prices", basis], ["Currency", data["currency"]],
              ["Units", "Metric (m, m², m³)" if data.get("units") == "metric" else "Imperial (LF, SF, CY)"]]

@@ -505,3 +505,31 @@ def marketplace_stack_add(key: str, request: Request):
     if status in (404, 405):
         return refuse("unavailable", "This stack can't be added from the app yet. Open it in the Marketplace.", 502)
     return refuse("refused", detail or "Kentucky AI could not add this stack.", 400 if status == 400 else 502)
+
+
+@router.post("/api/marketplace/ask-owner")
+async def marketplace_ask_owner(request: Request):
+    """A teammate who may not add a card asks the company owner by email (``POST /api/ka/app/stacks/ask-owner/``): what they
+    wanted to run, its pages and its price go in the email, with a link to Billing. Once an hour per person (429 says so)."""
+    current_user(request)
+    try:
+        raw = await request.json()
+    except Exception:  # noqa: BLE001
+        raw = {}
+    raw = raw if isinstance(raw, dict) else {}
+    kind = raw.get("kind") if raw.get("kind") in ("indexer", "assistant", "models") else "indexer"
+    pages = raw.get("pages") if isinstance(raw.get("pages"), int) and not isinstance(raw.get("pages"), bool) else 0
+    payload = {"kind": kind, "what": ka_stacks._text(raw.get("what"), 120), "pages": max(0, min(pages, 100000)),
+               "cost": ka_stacks._text(raw.get("cost"), 40)}
+    try:
+        status, body = ka_account.authorized("POST", "app/stacks/ask-owner/", payload)
+    except ka_account.AccountError as e:
+        return _error(e)
+    detail = body.get("detail") if isinstance(body, dict) and isinstance(body.get("detail"), str) else ""
+    if status == 200:
+        return {"sent": True, "owner_name": ka_stacks._text(body.get("owner_name"), 80)}
+    if status == 429:
+        return JSONResponse({"detail": {"code": "already_asked", "message": detail or "You already asked within the last hour."}}, status_code=429)
+    if status in (404, 405):
+        return JSONResponse({"detail": {"code": "unavailable", "message": "Ask your company owner to add a card on the Billing page."}}, status_code=502)
+    return JSONResponse({"detail": {"code": "refused", "message": detail or "The request could not be sent."}}, status_code=400 if status == 400 else 502)

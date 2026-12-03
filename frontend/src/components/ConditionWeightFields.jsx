@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api.js";
-import { weightSummary, weightUnit } from "../lib/steelWeight.js";
+import { weighed, weightSummary } from "../lib/steelWeight.js";
 import { tx } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
@@ -12,8 +12,7 @@ export default function ConditionWeightFields({ condition, onChange, lf = 0, ea 
   const [note, setNote] = useState("");
   const linear = condition.measure_kind === "linear";
   const counted = condition.measure_kind === "count" || condition.measure_kind === "each";
-  const steel = condition.trade === "structural steel" || (condition.buildup || []).some((r) => weightUnit(r?.unit));
-  if (!(linear || (counted && steel))) return null;
+  if (!((linear || counted) && weighed(condition))) return null;
   const set = (patch) => onChange(patch);
   const num = (v) => (v === "" ? null : Number(v));
   async function look(designation) {

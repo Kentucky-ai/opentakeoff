@@ -471,6 +471,7 @@ body:has([data-view3d]) .as-launcher { display: none; }
 .as-work-mark { width: 14px; flex: none; display: grid; place-items: center; font: 11px var(--f-mono); }
 .as-work-list li[data-state="done"] .as-work-mark { color: var(--c-positive); }
 .as-work-more { color: var(--ink-muted); font: 10.5px var(--f-mono); padding-left: 22px; }
+.as-work-note { flex-basis: 100%; color: var(--ink-muted); }
 .as-work-foot { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: var(--ink-muted); font: 10.5px var(--f-mono); }
 
 /* ── jump to the newest message when scrolled up during an answer ───────── */
@@ -746,3 +747,4 @@ button.as-send-key { cursor: pointer; }
 .as-lib-rows { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: var(--fs-s); }
 .as-lib-rows td { padding: 2px 6px 2px 0; border-top: 1px solid var(--line, rgba(0,0,0,.08)); vertical-align: top; }
 .as-lib-rows td[data-num] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.as-banner-sample { justify-content: space-between; flex-wrap: wrap; background: color-mix(in srgb, var(--accent) 8%, var(--paper-cream)); }

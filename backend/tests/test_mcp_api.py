@@ -101,6 +101,49 @@ def test_local_app_writes_a_private_discovery_file_that_survives_a_new_port(ws, 
     assert "agent_token" not in json.loads(path.read_text())
 
 
+def test_a_restart_replaces_a_token_the_app_no_longer_accepts_for_the_local_seat(ws, monkeypatch):
+    """Review 2026-12-03: after a restart the discovery file held an agent token the app rejected, so every MCP call got
+    401 until a signed-in person clicked Connect. The local app's start now puts a good token in its place."""
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    monkeypatch.setenv("OTP_LOCAL_PORT", "8765")
+    monkeypatch.setenv("OTP_LOCAL_USER_NAME", "Pat Manager")
+    url = "http://127.0.0.1:8765"
+    mcp_api.publish_discovery(url, "spl_stale-token-the-app-never-minted")
+    mcp_api.publish_on_startup()
+    fresh = mcp_api._discovered_token(url)
+    assert fresh and fresh != "spl_stale-token-the-app-never-minted"
+    assert json.loads(mcp_api.discovery_path().read_text())["agent_token"] == fresh
+    assert ws.get("/api/mcp/whoami", headers=_agent(ws, fresh)).json()["acting_for"] == "Pat Manager"
+    # a good token is left alone across another restart
+    mcp_api.publish_on_startup()
+    assert mcp_api._discovered_token(url) == fresh
+    # disconnected: the token is gone from the file and a restart mints none
+    mcp_api.publish_discovery(url, keep_token=False)
+    mcp_api.publish_on_startup()
+    assert mcp_api._discovered_token(url) == ""
+    # never in the hosted app
+    monkeypatch.delenv("OTP_LOCAL")
+    mcp_api.publish_discovery(url, "spl_stale-again")
+    assert mcp_api._refresh_stale_token(url) is False and mcp_api._discovered_token(url) == "spl_stale-again"
+
+
+def test_the_local_seat_token_alone_re_mints_for_the_mcp_server_and_nothing_else_does(ws, monkeypatch):
+    """The MCP server's re-mint path (mcp/app/client.js remintLocal): POST /api/mcp/connect from loopback with this
+    computer's local seat token, no signed-in browser. A wrong or missing seat token, or an agent token, is refused."""
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    monkeypatch.setenv("OTP_LOCAL_PORT", "8765")
+    monkeypatch.setenv("OTP_LOCAL_USER_NAME", "Pat Manager")
+    monkeypatch.setenv("OTP_LOCAL_TOKEN", "seat-secret-for-tests")
+    ws.cookies.clear()
+    assert ws.post("/api/mcp/connect", headers={"X-OTP-Local-Token": "wrong"}).status_code == 401
+    assert ws.post("/api/mcp/connect").status_code == 401
+    r = ws.post("/api/mcp/connect", headers={"X-OTP-Local-Token": "seat-secret-for-tests"})
+    assert r.status_code == 200, r.text
+    token = r.json()["token"]
+    assert mcp_api._discovered_token("http://127.0.0.1:8765") == token
+    assert ws.post("/api/mcp/connect", headers=_agent(ws, token)).status_code in (401, 403)
+
+
 def _bundle(tmp_path, name="mcp"):
     d = tmp_path / name
     d.mkdir()
@@ -407,6 +450,7 @@ def test_a_priced_ka_call_over_the_owners_setting_asks_first(ws, ka):
     auto_approve_usd_per_call (default $0) the call answers needs_confirmation with the quote and nothing is billed;
     confirmed: true (after the person's yes) runs it."""
     from agent_core import settings
+    settings.write(0)          # the owner set $0 (the default is $25 a call: no asking before spending a dollar)
     ka.tools.append(_tool("tile_counter_predict", "POST", "/api/ka/v1/models/door-finder/predict", title="Tile counter",
                           model={"slug": "tile-counter", "name": "Tile counter", "price_per_call_usd": 0.05}))
     h = _agent(ws, agent_tokens.mint("Sam Estimator"))
@@ -468,6 +512,8 @@ def test_stage_table_covers_known_names():
     assert mcp_api.stage_of("set_bid_terms") == "revise" and mcp_api.stage_of("draft_proposal_email") == "handoff"
     assert mcp_api.stage_of("export_bidsheet") == "handoff"
     assert mcp_api.stage_of("find_schedule") == "setup"
+    # review 2026-12-03: read-only scope_duplicates sat in "revise" beside the edits
+    assert mcp_api.stage_of("scope_duplicates") == "setup" and mcp_api.stage_of("scope_merge") == "revise"
 
 
 def test_only_marketplace_approved_connectors_drive_the_app(ws, monkeypatch):

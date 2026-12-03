@@ -211,6 +211,13 @@ export function distToSeg(px, py, ax, ay, bx, by) {
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
+// the box a count highlights instead of a marker (normalized [x0, y0, x1, y1]): a door model's find, or a plan
+// door's swing measured from the arc drawn on the sheet; null when the count is only its point
+export function countBox(shape) {
+  const b = shape?.sweep?.box_norm || shape?.origin?.sweep?.box_norm;
+  return Array.isArray(b) && b.length === 4 && b.every((v) => Number.isFinite(v)) && b[0] < b[2] && b[1] < b[3] ? b : null;
+}
+
 // does (x,y) image-px hit this shape (within thr px)?
 // #140 — hole-aware: a shape carrying verts_norm_holes (a real cutout) does
 // NOT hit-test true for a point strictly inside one of its holes — clicking
@@ -220,7 +227,12 @@ export function distToSeg(px, py, ax, ay, bx, by) {
 // when the shape carries no holes.
 export function hitShape(shape, x, y, w, h, thr) {
   const pts = shape.verts_norm.map(([nx, ny]) => [nx * w, ny * h]);
-  if (shape.measure_role === "count") return Math.hypot(pts[0][0] - x, pts[0][1] - y) < thr * 2;
+  if (shape.measure_role === "count") {
+    // a find that carries the box it highlights (a door's swing) is hit anywhere inside that box
+    const b = countBox(shape);
+    if (b && x >= b[0] * w - thr && x <= b[2] * w + thr && y >= b[1] * h - thr && y <= b[3] * h + thr) return true;
+    return Math.hypot(pts[0][0] - x, pts[0][1] - y) < thr * 2;
+  }
   if (shape.measure_role === "linear" || shape.measure_role === "surface_area") { for (let i = 1; i < pts.length; i++) if (distToSeg(x, y, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]) < thr) return true; return false; }
   const holes = (shape.verts_norm_holes || []).map((ring) => ring.map(([nx, ny]) => [nx * w, ny * h]));
   if (pointInPoly(x, y, pts) && !holes.some((hpts) => pointInPoly(x, y, hpts))) return true;

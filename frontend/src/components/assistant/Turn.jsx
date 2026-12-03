@@ -8,7 +8,7 @@
 // only with the panel's developer details on (audit #59).
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { errorView, parseView, turnLinks, routeNote, groupSteps, currentActivity, OPEN_SHEET_CHIP, workCard, workSummary, plainSummary, sheetLine, scaleChipOffers } from "../../lib/assistantTurns.js";
+import { errorView, parseView, turnLinks, routeNote, groupSteps, currentActivity, modelStarting, OPEN_SHEET_CHIP, workCard, workSummary, plainSummary, sheetLine, scaleChipOffers } from "../../lib/assistantTurns.js";
 import { openLauncher, plainError } from "../../lib/assistantRun.js";
 import { answeredChoice, browserStore, rememberAnswer } from "../../lib/assistantMemory.js";
 import { evidenceWalk } from "../../lib/planEvidence.js";
@@ -118,6 +118,7 @@ function WorkCard({ turn, ask }) {
         {turn.reconnecting
           ? <span className="as-work-reconnect" role="status">{tx("Reconnecting…")}</span>
           : <span>{activity ? activity.label : turn.draft ? tx("Writing the answer") : tx("Thinking")}{activity?.elapsed_s > 0 ? " " + tx("· {{elapsed_s}} s", { elapsed_s: activity.elapsed_s }) : ""}</span>}
+        {!turn.reconnecting && modelStarting(activity) && <span className="as-work-note" role="status" data-testid="model-starting">{tx("The model is starting up. The first run after a quiet spell can take 2 to 4 minutes; runs after that take seconds.")}</span>}
         {(sheets || card.proposed > 0) && <span>{[sheets, !sheets && card.proposed ? `${card.proposed} suggested` : ""].filter(Boolean).join(" · ")}</span>}
       </footer>
     </section>

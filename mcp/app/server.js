@@ -7,6 +7,7 @@
 // on the agent's machine: finding the app, staged exposure, takeoff:// resources, saving exports into a folder
 // without destroying files it didn't write, putting local files into a project, and Kentucky AI tools that work
 // with the app closed.
+import { apiSafeTool } from "./schemafix.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
   CallToolRequestSchema, ListResourcesRequestSchema, ListResourceTemplatesRequestSchema, ListToolsRequestSchema,
@@ -161,7 +162,7 @@ export function buildServer({ env = process.env, fetchImpl = fetch, client, kent
       _meta: { "opentakeoff/stage": t.stage } })),
     ...(staged ? [{
       name: "open_tool_stage",
-      description: "Enable a stage of this server's tools. Exposure is staged to match the takeoff workflow: \"setup\" (orient: projects, sheets, text, images, schedules) is always on; \"measure\" (takeoffs, analyses, proposals), \"revise\" (edits, conditions, RFIs, estimate changes) and \"handoff\" (verification, estimates, exports) open here on demand. Idempotent, never closes another; the reply lists the tools that just became available.",
+      description: "Enable a stage of this server's tools. Exposure is staged to match the takeoff workflow: \"setup\" (orient and set the project up: projects, sheets, text, images, schedules and the read-only lists, plus the setup writes that come before measuring: a sheet's scale, the project's name and info, page rotation and order, documents, bid terms and the company library) is always on; \"measure\" (takeoffs, analyses, proposals), \"revise\" (edits, conditions, RFIs, estimate changes) and \"handoff\" (verification, estimates, exports) open here on demand. Idempotent, never closes another; the reply lists the tools that just became available.",
       inputSchema: { type: "object", required: ["stage"], properties: { stage: { type: "string", enum: OPENABLE } } },
       annotations: { readOnlyHint: true }, _meta: { "opentakeoff/stage": "setup" },
     }] : []),
@@ -187,7 +188,7 @@ export function buildServer({ env = process.env, fetchImpl = fetch, client, kent
       const def = kaMcpTool(t, kaMcpName(t.name, taken));
       if (isOpen(def._meta["opentakeoff/stage"])) listed.push(def);
     }
-    return listed;
+    return listed.map(apiSafeTool);   // tuple arrays refused by the Anthropic API would drop the tool (app/schemafix.js)
   };
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await toolDefs() }));
@@ -241,12 +242,15 @@ export function buildServer({ env = process.env, fetchImpl = fetch, client, kent
       ...((await kentucky.status()).connected ? {} : { sign_in_offer: "Sign in to Kentucky AI (free) for mailbox, backup, sharing " +
         "and marketplace tools: call kentucky_sign_in, or sign in under Settings → Account & AI in the app. Everything else " +
         "works without an account." }),
-      tools: (() => {
-        // count = every app tool; listed = the ones of the stages open now. Saying only 191 while discover_tools listed 18
-        // read as broken (retest 2026-11-21): the rest open by stage.
-        const listed = catalog.tools.filter((t) => stages.isOpen(t.stage)).length;
-        return { source: catalog.source, count: catalog.tools.length, listed,
-          note: listed < catalog.tools.length ? `${listed} of ${catalog.tools.length} are listed now; the rest open by stage: open_tool_stage("measure" | "revise" | "handoff"), or discover_tools with a query.` : "" };
+      tools: await (async () => {
+        // count = every tool this server serves, the same number discover_tools calls available_count (review
+        // 2026-12-03: this said 200, the app's tools alone, while discover_tools said 243); listed = the stages open now.
+        const all = await toolDefs({ open: false });
+        const listed = (await toolDefs()).length;
+        return { source: catalog.source, count: all.length, listed, app_tools: catalog.tools.length,
+          other_tools: all.length - catalog.tools.length,
+          note: (listed < all.length ? `${listed} of ${all.length} are listed now; the rest open by stage: open_tool_stage("measure" | "revise" | "handoff"), or discover_tools with a query. ` : "") +
+            `app_tools: the app's own agent tools; other_tools: this server's own, the open-source server's tool names and Kentucky AI tools.` };
       })() })),
     open_tool_stage: async ({ stage }) => {
       const res = stages.openStage(stage, [...(await getCatalog()).tools, ...STATIC_TOOLS]);
@@ -256,10 +260,19 @@ export function buildServer({ env = process.env, fetchImpl = fetch, client, kent
     upload_documents: (a) => uploadDocuments(client, a),
     kentucky_status: async () => ok(await kentucky.status()),
     kentucky_sign_in: async ({ wait_s = 300 } = {}) => {
-      let link = null;
-      const res = await kentucky.signIn({ waitMs: wait_s * 1000, onUrl: (u) => { link = u; console.error(`Kentucky AI sign-in: ${u}`); } });
-      await refreshKa();
-      return ok({ ...res, url: link, kentucky_tools: ka.tools.length });
+      // review 2026-12-03: the call waited for the person to finish before answering, so the agent never had the link
+      // to give them (and a wait that ran out answered with no link at all). The link comes back as soon as it exists;
+      // the sign-in finishes in the background (kentucky_status says when).
+      let link = null, linkReady;
+      const haveLink = new Promise((r) => { linkReady = r; });
+      const flow = kentucky.signIn({ waitMs: wait_s * 1000, onUrl: (u) => { link = u; console.error(`Kentucky AI sign-in: ${u}`); linkReady(); } });
+      const first = await Promise.race([haveLink.then(() => null), flow.then((res) => ({ res }), (err) => ({ err }))]);
+      if (first?.err) throw first.err;                         // nothing to open (sign-in unavailable): no link handed out
+      if (first?.res) { await refreshKa(); return ok({ ...first.res, url: link, kentucky_tools: ka.tools.length }); }
+      flow.then(() => refreshKa(), () => {}).catch(() => {});
+      return ok({ signed_in: false, waiting: true, url: link, wait_s,
+        next: `Give the person this link to open in their browser and sign in to Kentucky AI (it stays good for ${wait_s} s). ` +
+          "Then call kentucky_status: it says signed in once they finish." });
     },
     kentucky_sign_out: async () => { const r = await kentucky.signOut(); await refreshKa(); return ok(r); },
     list_kentucky_tools: async ({ refresh = false } = {}) => {

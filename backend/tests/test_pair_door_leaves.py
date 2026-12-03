@@ -18,6 +18,10 @@ import main
     ({"type": "", "size": "3'-0\" x 7'-0\"", "leaves": 2}, 2),    # a schedule row naming two leaves
     ({"type": "HM-1", "size": "3'-0\" x 7'-0\""}, 1),
     ({"type": "PR-1", "size": "3'-0\" x 7'-0\""}, 1),             # a type MARK that starts with PR is not a pair
+    ({"type": "F 2", "size": "6'-0\" x 7'-0\""}, 2),             # a type then its leaf count
+    ({"type": "FG 2", "size": "6'-0\" x 7'-0\""}, 2),
+    ({"type": "F2", "size": "3'-0\" x 7'-0\""}, 1),              # a type named F2 is no count
+    ({"type": "FG, W5", "size": "3'-0\" x 7'-0\""}, 1),
 ])
 def test_a_pair_is_two_leaves(group, leaves):
     assert dwt.leaves_per_door(group) == leaves

@@ -137,7 +137,12 @@ def require_supported(dependencies, role, *, allow_legacy_unconfirmed=False, sha
         return {"upp": matches[0]["units_per_px"], "region_id": matches[0]["id"],
                 "method": {"id": "geometry.contained_region", "version": "1"}}
     if calibration.get("confirmation") == "unconfirmed" and not allow_legacy_unconfirmed:
-        raise HTTPException(422, "Physical calibration needs human confirmation before measured proposals or precision checks")
+        # Who may confirm follows the scale rules (main.set_scale / confirm_scale): a person, or the agent with set_scale
+        # confirm:true, recorded as the agent's (founder 2026-11-28). An agent-set scale nobody confirmed is refused here.
+        raise HTTPException(422, "Physical calibration needs confirmation: an agent set this sheet's scale and nobody confirmed "
+                                 "it. Confirm it (the person on the canvas or scale chip, or the agent with set_scale "
+                                 "confirm:true, recorded as the agent's) before measured proposals, precision checks or "
+                                 "sending to the estimate")
     if calibration.get("support") == "unsupported_regions_or_axes":
         raise HTTPException(422, "Mixed-region or axis calibration is not supported by the current shared ruler; split or review the measurement instead of using the global scale")
 

@@ -337,6 +337,13 @@ def assign(run, item) -> dict:
         if got["status"] in ("booked", "excluded") or got.get("final"):
             return got
         first_pending = first_pending or got
+    if str(run.spec.name).startswith("model:") and item.get("model_kind"):
+        # a catalogue model's find that no schedule row or legend ties to a code: its own class is its type (an RTU, a
+        # supply duct), one condition per class, never a question per find (live 2026-12-03: 7 window finds became 7
+        # "which condition?" questions offering only "Not this trade")
+        cls = str(item.get("code") or item["model_kind"]).replace("_", " ").strip() or run.spec.label
+        return booked(None, "model", 0.75, f"{item.get('via') or 'the model'} classed it as {cls}",
+                      condition_label=cls.upper()[:40], model_class=True)
     if first_pending:
         return first_pending
     return pending("unassigned", f"Which {run.spec.label} condition does this item belong to?",

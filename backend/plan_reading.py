@@ -59,8 +59,29 @@ def manual_tool(name: str):
         _MANUAL.reset(token)
 
 
+# The sample project (modules/demo_tour.py) ships the Plan Indexer's result for its plan set: reading what is stored for it
+# is not a paid read (plan_indexer_client never sends the sample anywhere, served_reading never queries for it), so a
+# request about the sample reads it without the account's Plan Indexer (main.py's _sample_project_reading).
+_SAMPLE = contextvars.ContextVar("plan_reading_sample_project", default=False)
+SAMPLE_PROJECT_ID = "demo-tour"
+
+
+@contextlib.contextmanager
+def sample_project():
+    token = _SAMPLE.set(True)
+    try:
+        yield
+    finally:
+        _SAMPLE.reset(token)
+
+
+def is_sample_request(path: str, project_id: str = "") -> bool:
+    """A request about the sample project: its own routes (/api/projects/demo-tour/…) or one naming it as project_id."""
+    return f"/projects/{SAMPLE_PROJECT_ID}/" in f"{path}/" or project_id == SAMPLE_PROJECT_ID
+
+
 def allowed() -> bool:
-    if os.environ.get(GRANT_ENV) == "1" or _MANUAL.get():
+    if os.environ.get(GRANT_ENV) == "1" or _MANUAL.get() or _SAMPLE.get():
         return True
     now = time.monotonic()
     with _LOCK:

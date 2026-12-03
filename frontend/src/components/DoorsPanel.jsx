@@ -168,7 +168,7 @@ export function DrawnDoorsPanel({ doors, labelOf = k => k, onFocus, onClose }) {
       <p className="ds-summary" data-testid="drawn-door-count"><strong>{drawnDoorCountLine(c)}</strong>{" "}{tx("drawn on this sheet")}
         {c.pairs ? ` · ${plural(c.pairs, "pair")}` : ""}{c.dashed ? " " + tx("· {{dashed}} dashed (existing or to be removed)", { dashed: c.dashed }) : ""}</p>
       {(c.stalls > 0 || c.unsure > 0) && <p className="ps-muted"><Tx k={"Held out of the count: <0/>. They are dashed on the plan."} c={[[c.stalls && plural(c.stalls, "toilet-stall door"), c.unsure && plural(c.unsure, "unsure swing")].filter(Boolean).join(", ")]} /></p>}
-      {!read.reply?.fpp && list.length > 0 && <p className="ps-muted">{tx("Set this sheet's scale to see each door's width as drawn.")}</p>}
+      {!read.reply?.ft_per_pdf_point && list.length > 0 && <p className="ps-muted">{tx("Set this sheet's scale to see each door's width as drawn.")}</p>}
       <ol className="dw-free-list">{list.map((d, i) => {
         const id = `${freeSheet}:${i}`;
         return <li key={id} aria-current={picked === id ? "true" : undefined}>
@@ -195,7 +195,7 @@ function MoreDoors({ doors, sheet, onFocus }) {
     {(!run || run.status === "error" || run.status === "done") && <button type="button" className="ot-btn ot-btn-sm" onClick={() => findMore(sheet)}
       title={tx("Runs Kentucky AI's door model on this sheet for doors the reader missed (scanned, untagged or unusual swings). It is billed per sheet.")}>
       {run?.status === "done" ? "Find more doors again" : "Find more doors"}</button>}
-    {run?.status === "running" && <p role="status">{tx("Finding more doors with the door model…")}</p>}
+    {run?.status === "running" && <><p role="status">{tx("Finding more doors with the door model…")}</p><ModelStartingNote /></>}
     {run?.status === "error" && <p role="alert">{run.error}</p>}
     {run?.status === "done" && run.reply?.status !== "ok" && <p role="status">{run.reply?.message || "The door model did not run on this sheet."}</p>}
     {run?.status === "done" && run.reply?.status === "ok" && <>
@@ -207,6 +207,14 @@ function MoreDoors({ doors, sheet, onFocus }) {
         <button type="button" onClick={() => show(d, i)} title={tx("Show on plan")}>{`Found door ${i + 1} · ${d.kind} · ${Math.round(d.score * 100)}%`}</button></li>)}</ol>}
     </>}
   </div>;
+}
+
+// The door model's service sleeps when unused; the first run after a quiet spell waits minutes for it to start.
+// After 20 s of running, say so rather than leave a spinner that reads as a hang.
+function ModelStartingNote() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 20000); return () => clearTimeout(t); }, []);
+  return slow ? <p className="ps-muted" role="status" data-testid="model-starting">{tx("The model is starting up. The first run after a quiet spell can take 2 to 4 minutes; runs after that take seconds.")}</p> : null;
 }
 
 function SuiteDoorOverlay({ doors, panelKey, w, h, scale, interactive = true }) {

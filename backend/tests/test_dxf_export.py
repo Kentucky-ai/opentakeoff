@@ -276,3 +276,18 @@ def test_the_assistant_exports_the_marked_set(ws):
     assert r.status_code == 200 and r.content[:5] == b"%PDF-"
     whole = client.get("/api/projects/p1/canvas/export", headers=HDR)
     assert whole.status_code == 200 and "marked set" in whole.headers["content-disposition"]
+
+
+def test_include_pencil_draws_the_unreviewed_shapes_and_counts_them(ws):
+    # the open-source MCP's DXF (MCP audit 2026-12-02 ask 4): headless, nobody keeps the agent's shapes, so the OS-shaped
+    # export draws them and says how many are unreviewed; the default export above still leaves them out
+    client, root = ws
+    doc = _ann()
+    doc["conditions"].append({"id": "pending", "finish_tag": "UNREVIEWED-ONLY"})
+    doc["shapes"].append({"id": "p1", "sheet_id": A, "condition_id": "pending", "measure_role": "count",
+                          "verts_norm": [[.7, .7]], "origin": {"reviewed": False, "method": "mcp_agent_v1"}})
+    (root / "p1/takeoff_canvas/annotations.json").write_text(json.dumps(doc))
+    r = client.get("/api/projects/p1/canvas/dxf", params={"sheet": A, "include_pencil": True})
+    assert r.status_code == 200, r.text
+    assert r.headers["X-Spline-Unreviewed-Shapes"] == "1" and r.headers["X-Spline-Excluded-Pending-Shapes"] == "0"
+    assert "UNREVIEWED-ONLY" in r.text

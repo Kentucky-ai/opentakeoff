@@ -59,7 +59,7 @@ const must = (r, what) => {
 async function setScale(app, pid, sheet, scale, ref) {
   if (scale.label) return app.person("POST", `/api/projects/${pid}/canvas/confirm-scale`, { sheet_id: sheet, label: scale.label });
   const ann = await app.person("GET", `/api/projects/${pid}/canvas/annotations`);
-  const row = ann.sheets.find((s) => s.sheet_id === sheet);
+  const row = ann.sheets.find((s) => s.sheet_id === sheet || s.sheet_id === sheet.replace(/#1$/, ""));   // a one-page document's sheet is "x.pdf", not "x.pdf#1"
   if (!row) throw new Error(`${sheet} is not on the canvas`);
   row.units_per_px = scale.upp ?? ref.scale.feet_per_image_px;
   row.scale_origin = { actor: "Local estimator", confirmed: true, selected_label: "custom", via: "bench" };
@@ -128,7 +128,8 @@ async function runSet(app, m, set, { staged, out }) {
 
   // handoff: exports saved into the "job folder", never over a file this server did not write
   const dxf = join(dir, `takeoff-${staged ? "staged" : "flat"}.dxf`);
-  record.dxf = must(await m.call("export_dxf", { project_id: pid, sheet: cfg.sheet, save_to: dxf }), "export_dxf").saved_bytes;
+  const savedDxf = must(await m.call("export_dxf", { project_id: pid, sheet: cfg.sheet, save_to: dxf }), "export_dxf");
+  record.dxf = savedDxf.saved_bytes ?? savedDxf.bytes;   // the OS-shaped export_dxf names it "bytes"
   must(await m.call("export_dxf", { project_id: pid, sheet: cfg.sheet, save_to: dxf }), "export_dxf over its own file");
   const foreign = join(dir, `foreign-${staged ? "staged" : "flat"}.dxf`);
   writeFileSync(foreign, "not ours\n");
@@ -145,7 +146,7 @@ export async function runBench({ out, sets = Object.keys(SETS), strict = true })
   if (existsSync(out)) throw new Error(`${out} already exists; choose a new --out directory`);
   mkdirSync(out, { recursive: true });
   const started = Date.now();
-  const app = await harness.startLocalApp();
+  const app = await harness.startLocalApp({ env: { OTP_REQUIRE_SIGN_IN: "0" } });   // a developer checkout, as the stdio e2e: no Kentucky AI account asked for
   const summary = { bench: "opentakeoff-premium mcp-workflow-bench", sets, modes: {}, pass: true, failures: [], accuracy_notes: [], strict };
   try {
     await app.person("POST", "/api/mcp/connect");

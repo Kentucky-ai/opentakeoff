@@ -400,6 +400,18 @@ def test_a_trade_ceiling_area_prices_its_wall_angle_on_the_room_perimeter(client
     assert [line.qty for line in model.estimate_lines] == [300, 100]
 
 
+def test_a_general_trade_area_with_no_build_up_keeps_its_square_feet(client):
+    # review 2026-12-03: LVT-1 booked to General reached build_estimate with qty null ("needs quantity") although
+    # send_takeoff_to_estimate carried 8,077.7 SF: the commit's outline LF made the area two measures
+    ann = {"conditions": [{"id": "lvt", "finish_tag": "LVT-1", "trade": "general", "measure_kind": "area", "params": {},
+                           "buildup": []}],
+           "shapes": [{"id": "r1", "condition_id": "lvt", "measure_role": "floor_area",
+                       "computed": {"area_sf": 8077.7, "perimeter_lf": 612.4}}]}
+    model = commit(client, ann)
+    [line] = model.estimate_lines
+    assert (line.qty, line.unit, line.recipe, line.needs_qty) == (8077.7, "sf", "_measured", False)
+
+
 def test_a_condition_moved_to_another_trade_keeps_one_estimate_line(client):
     # drywall trade check 2026-11-21: ACT-1's assembly re-filed it under Acoustical ceiling; the old drywall scope item
     # stayed behind with "needs quantity" lines beside the new ones

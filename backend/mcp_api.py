@@ -166,8 +166,43 @@ def publish_on_startup() -> None:
     try:
         if _read_discovery() or os.getenv("OTP_MCP_DISCOVERY", "1") == "1":
             publish_discovery(app_url())
+            _refresh_stale_token(app_url())
     except OSError:
         pass
+
+
+def _token_valid(token: str) -> bool:
+    import agent_tokens
+    try:
+        return bool(token) and agent_tokens.lookup_identity(token) is not None
+    except Exception:  # noqa: BLE001 - an unreadable registry proves nothing; the token is left as it is
+        return True
+
+
+def _refresh_stale_token(url: str) -> bool:
+    """Startup, local app only: when the discovery file holds an agent token for this app that the app no longer
+    accepts (review 2026-12-03: after a restart every MCP call got 401 until a signed-in person clicked Connect), put a
+    good one in its place, for the local seat. A token in the file that this app does accept (another entry's, same
+    workspace) is reused; else one is minted for the local seat. Only a file that already holds a token for this app
+    is touched: a person connected once and never disconnected (Disconnect removes the token, so it stays gone).
+    The file is the app's own, mode 0600, so only this computer's user reads the new token."""
+    import agent_tokens
+    import local_mode
+    if not local_mode.enabled():
+        return False
+    held = _discovered_token(url)
+    if not held or _token_valid(held):
+        return False
+    d = _read_discovery()
+    others = [str(v.get("agent_token")) for v in (d.get("apps") or {}).values() if isinstance(v, dict) and v.get("agent_token")]
+    good = next((t for t in others if t != held and _token_valid(t)), None)
+    if good is None:
+        try:
+            good = agent_tokens.mint(local_mode.user_name())
+        except (ValueError, OSError):
+            return False
+    publish_discovery(url, good)
+    return True
 
 
 # ── install instructions ─────────────────────────────────────────────────────────────────────────────────────────
@@ -659,7 +694,7 @@ def ka_call(body: KaCall, request: Request) -> dict:
     """Run one catalogue tool with the app's sign-in. Billed per use to the company, as in the app.
 
     The owner's spend control applies however a model is called: a call priced above the company's
-    ``auto_approve_usd_per_call`` (agent_core.settings, default $0) answers ``needs_confirmation`` with the quote and
+    ``auto_approve_usd_per_call`` per unit (agent_core.settings, default $25; the monthly spend limit caps the total) answers ``needs_confirmation`` with the quote and
     runs only when called again with ``confirmed: true`` — after the agent asked the person, exactly as the in-app agent
     does. A call at or below the setting runs straight away."""
     from agent_core import catalogue
@@ -668,7 +703,7 @@ def ka_call(body: KaCall, request: Request) -> dict:
     confirmed = args.pop("confirmed", False) is True
     try:
         quote = _ka_quote(body.name, args)
-        if quote and not confirmed and quote["estimate_usd"] > quote["auto_approve_usd_per_call"]:
+        if quote and not confirmed and quote["unit_usd"] > quote["auto_approve_usd_per_call"]:
             return {"tool": body.name, "status": "needs_confirmation", "quote": quote}
         out = catalogue.call(body.name, args)
     except catalogue.ToolCallError as e:
@@ -690,7 +725,7 @@ def _ka_quote(name: str, args: dict) -> dict | None:
     units = _units(entry, args)
     auto = settings.auto_approve_usd()
     estimate = round(usd * units, 4)
-    return {"model": entry.title, "price": entry.price_text(), "units": units, "estimate_usd": estimate,
+    return {"model": entry.title, "price": entry.price_text(), "units": units, "unit_usd": usd, "estimate_usd": estimate,
             "auto_approve_usd_per_call": auto,
             "message": (f"Running {entry.title} costs {entry.price_text()} (about ${estimate:.2f} for this request), "
                         f"billed to your company. That is over the ${auto:.2f} your company's owner lets an agent spend "

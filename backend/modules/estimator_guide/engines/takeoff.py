@@ -1457,6 +1457,10 @@ def run_takeoff(model: WorksheetModel, scenario: str | None = None) -> Worksheet
             # wall-surface runs carry their run length too; the surface is what is bought (beta.2 2026-11-21: FRP-1's
             # 193 SF wall read "Needs quantity" with a blank unit because its 9 runs' LF made it two measures)
             found = [(f, u) for f, u in found if f == "wall_sf"]
+        outline = getattr(m, "outline_lf", None) or 0
+        if outline > 0 and (getattr(m, "area_sf", None) or 0) > 0 and abs((m.perimeter_lf or 0) - outline) < 1e-6:
+            # a trade area's LF is only its outline (kept for a wall angle or edge row): the area is what was measured
+            found = [(f, u) for f, u in found if f != "perimeter_lf"]
         if len(found) != 1:
             return False
         field, unit = found[0]

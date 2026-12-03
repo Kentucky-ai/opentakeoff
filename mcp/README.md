@@ -52,7 +52,8 @@ picked up on the next call without restarting your agent.
 ## Staged tools
 
 188 schemas is a lot of context, so tools come in four stages along the takeoff workflow: **setup** (projects,
-sheets, text, images, schedules, uploads — on at start), **measure** (takeoffs, analyses, proposals, vision models),
+sheets, text, images, schedules, uploads and the read-only lists, plus the project's own setup writes: a sheet's scale,
+the project's name and info, page rotation and order, bid terms, the company library — on at start), **measure** (takeoffs, analyses, proposals, vision models),
 **revise** (conditions, edits, RFIs, estimate changes) and **handoff** (verification, estimates, exports).
 `open_tool_stage {stage}` opens one (instant, idempotent, never closes another; clients that support
 `tools/list_changed` see the tools appear). A call to a closed stage's tool says which stage to open.

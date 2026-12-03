@@ -26,11 +26,12 @@ export default function PurchasingPanel({ id, project }) {
     return next;
   }, [id]);
   useEffect(() => { if (won) refresh().catch((e) => setErr(e.message)); }, [won, refresh]);
+  // bounded (owner: pages must not grow without end): the first fifteen orders, the rest on request; the open PO always shows
+  // (declared before the early return: a hook after it is React error #300)
+  const [limit, setLimit] = useState(15);
   if (!won) return null;
   const orders = data?.orders || [];
   const po = orders.find((o) => o.id === selectedId) || null;
-  // bounded (owner: pages must not grow without end): the first fifteen orders, the rest on request; the open PO always shows
-  const [limit, setLimit] = useState(15);
   const at = orders.findIndex((o) => o.id === selectedId);
   const reach = Math.max(limit, at + 1);
   const draft = po?.status === "draft";

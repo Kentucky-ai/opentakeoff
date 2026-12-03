@@ -333,6 +333,7 @@ def test_a_launcher_run_keeps_the_chosen_sheets_no_twin_swap_and_no_fallback_pic
     out = run("floors", rec, FakePlatform(), lambda r: [], sheets=["set.pdf#3"], strict_sheets=True)
     assert out["status"] == "failed" and out["sheets"] == []                       # never the record's own pick
     assert "none of the chosen sheets is a floor finishes sheet" in out["text"] and "A201 was not used" in out["text"]
+    assert "the floor finishes sheets in this set: A161." in out["text"]    # where to run it instead
 
 
 def test_the_result_card_view_carries_quantities_open_items_and_next_steps_in_plain_words():

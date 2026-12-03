@@ -144,6 +144,11 @@ console.log("8. extractSheetNumber: building-prefixed, labelled and quarter-turn
   // a building's number leads the discipline (Building 607, a mechanical sheet)
   ok(extractSheetNumber({ items: [...body, item("607-M-402", 880, 770, 14, 70), item("B4", 700, 600, 14, 14)] }, vp) === "607-M-402",
     "a building-prefixed number is read whole, not a view bubble beside it");
+  // a sheet group between the discipline and the number (the City of Porterville's ADU set: A3-101, T24-301, S3-201)
+  for (const no of ["A3-101", "T24-301", "S3-201", "A2.101"]) {
+    ok(extractSheetNumber({ items: [...body, item(no, 880, 770, 14, 50), item("B4", 700, 600, 14, 14)] }, vp) === no,
+      `${no}: a grouped sheet number is read whole`);
+  }
   // a labelled number is the sheet's number whatever its shape
   ok(extractSheetNumber({ items: [...body, item("DWG NO.", 820, 775, 6, 30), item("SD230923-11", 856, 775, 6, 50)] }, vp) === "SD230923-11",
     "the value after a DWG NO. label is the number");

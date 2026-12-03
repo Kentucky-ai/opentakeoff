@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { connect, fakeApp } from "./helpers.mjs";
+import { connect, fakeApp, tempHome } from "./helpers.mjs";
 import { snapshot } from "../../app/catalog.js";
 import { GATED_TOOLS, OS_NAMES } from "../../app/oscompat.js";
 // the open-source server's tools the app has no tool of that name for, listed for parity (oscompat.js)
@@ -26,7 +26,7 @@ test("staged: only setup tools at start; each stage opens its tools and says so"
   await m.call("open_tool_stage", { stage: "revise" });
   await m.call("open_tool_stage", { stage: "handoff" });
   const all = (await m.client.listTools()).tools.map((t) => t.name);
-  assert.equal(all.length, 199 + LOCAL.length + OLD);
+  assert.equal(all.length, 200 + LOCAL.length + OLD);
   assert.equal(new Set(all).size, all.length);
 });
 
@@ -69,7 +69,7 @@ test("a closed stage's tool is refused with the move that opens it, and nothing 
 test("flat: every tool listed at once, no open_tool_stage", async () => {
   const m = await connect({ staged: false });
   const names = (await m.client.listTools()).tools.map((t) => t.name);
-  assert.equal(names.length, 199 + LOCAL.length - 1 + OLD);
+  assert.equal(names.length, 200 + LOCAL.length - 1 + OLD);
   assert.ok(!names.includes("open_tool_stage"));
 });
 
@@ -146,6 +146,19 @@ test("an export saves into the job folder with save_to, and never over a file it
   assert.match(without.data.note, /save_to/);
 });
 
+test("export_proposal saves with save_to too", async () => {
+  // review 2026-12-03: export_proposal {save_to} went to the open-source handler, which read only `path`, and saved nothing
+  const app = fakeApp({ answers: { export_proposal: { is_error: false, json: { ok: true, filename: "proposal.pdf", download_path: "/api/projects/p1/proposal" } } },
+    downloads: { "/api/projects/p1/proposal": Buffer.from("fictional proposal") } });
+  const m = await connect({ client: app, staged: false });
+  const dir = join(m.home, "job");
+  mkdirSync(dir);
+  const out = join(dir, "proposal.pdf");
+  const r = await m.call("export_proposal", { project_id: "p1", save_to: out });
+  assert.equal(r.isError, undefined, r.text);
+  assert.equal(readFileSync(out, "utf8"), "fictional proposal");
+});
+
 test("upload_documents checks every path before anything moves", async () => {
   const app = fakeApp();
   const m = await connect({ client: app });
@@ -198,7 +211,7 @@ test("wiki resources read with the app closed; tool-index lists every tool", asy
   const list = (await m.client.listResources()).resources.map((r) => r.uri);
   for (const u of ["takeoff://projects", "takeoff://sheets", "takeoff://wiki", "takeoff://wiki/guards", "takeoff://wiki/tool-index"]) assert.ok(list.includes(u), u);
   const idx = (await m.client.readResource({ uri: "takeoff://wiki/tool-index" })).contents[0].text;
-  assert.equal(idx.split("\n").filter((l) => l.startsWith("| `")).length, 199);
+  assert.equal(idx.split("\n").filter((l) => l.startsWith("| `")).length, 200);
   assert.match((await m.client.readResource({ uri: "takeoff://wiki" })).contents[0].text, /takeoff:\/\/wiki\/workflow/);
   const templates = (await m.client.listResourceTemplates()).resourceTemplates.map((t) => t.uriTemplate);
   assert.ok(templates.includes("takeoff://project/{project_id}/sheet/{sheet_id}/image"));
@@ -232,4 +245,48 @@ test("connection_status reports the app and Kentucky AI without any secret", asy
   assert.equal(r.data.app.connected, true);
   assert.equal(r.data.kentucky_ai.via, "pasted_key");
   assert.ok(!r.text.includes("ka_fictional_secret"));
+});
+
+// review 2026-12-03: connection_status said 200 tools while discover_tools said 243
+test("connection_status counts the same tools discover_tools does, and says what each part is", async () => {
+  const m = await connect({ client: fakeApp() });
+  const st = (await m.call("connection_status")).data.tools;
+  const found = (await m.call("discover_tools", {})).data;
+  assert.equal(st.count, found.available_count);
+  assert.equal(st.app_tools + st.other_tools, st.count);
+  assert.equal(st.listed, (await m.client.listTools()).tools.length);
+});
+
+// review 2026-12-03: kentucky_sign_in waited for the person and answered without the link to give them
+test("kentucky_sign_in answers with the link at once and finishes the sign-in in the background", async () => {
+  const { Kentucky } = await import("../../app/kentucky.js");
+  const ka = new Kentucky({ env: { OPENTAKEOFF_HOME: tempHome() } });
+  let finish;
+  ka.signIn = ({ onUrl }) => { onUrl("https://ka.example.test/oauth/authorize/?state=s"); return new Promise((r) => { finish = r; }); };
+  const m = await connect({ client: fakeApp(), kentucky: ka });
+  const r = await m.call("kentucky_sign_in", { wait_s: 30 });
+  assert.equal(r.isError ?? false, false);
+  assert.equal(r.data.url, "https://ka.example.test/oauth/authorize/?state=s");
+  assert.equal(r.data.waiting, true);
+  assert.match(r.data.next, /kentucky_status/);
+  finish({ signed_in: true });
+  // nothing to open: refused, no link
+  ka.signIn = async () => { throw new Error("Kentucky AI sign-in is unavailable"); };
+  const bad = await m.call("kentucky_sign_in", { wait_s: 30 });
+  assert.equal(bad.isError, true);
+  assert.ok(!/https:/.test(bad.text));
+});
+
+// review 2026-12-03: "setup" was described as orientation only while it holds set_scale, rename_project, rotate_page and
+// add_bid_terms, and read-only list_shapes and scope_duplicates sat under "revise"
+test("the stages say what they hold: setup includes the project's setup writes, and the read-only lists are setup", async () => {
+  const m = await connect();
+  const names = (await m.client.listTools()).tools;
+  for (const n of ["list_shapes", "scope_duplicates", "list_annotations", "list_rfis"]) assert.ok(names.some((t) => t.name === n), n);
+  const open = names.find((t) => t.name === "open_tool_stage").description;
+  assert.match(open, /setup writes/);
+  assert.match(open, /scale/);
+  const { STAGED_INSTRUCTIONS } = await import("../../app/staging.js");
+  assert.match(STAGED_INSTRUCTIONS, /which does write/);
+  for (const w of ["set_scale", "rename_project", "add_bid_terms"]) assert.equal(stageOf.get(w), "setup", w);
 });

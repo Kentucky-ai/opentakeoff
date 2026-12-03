@@ -198,7 +198,7 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
       const pick = (e) => { e.stopPropagation(); s.setSel(it.id); s.setPanel(true); };
       out.push(
         // once a sheet's walls are in the estimate their takeoff lines are under this layer: it lets the pointer through so
-        // the lines' points can be grabbed and dragged (Michael 2026-12-01: "I can't move, extend or clean up wall points")
+        // the lines' points can be grabbed and dragged (review 2026-12-01: "I can't move, extend or clean up wall points")
         <g key={it.id} data-cv-item={it.id} opacity={it.out ? 0.3 : 1} style={{ pointerEvents: interactive && !(s.view.added && p.kind === "line") ? "auto" : "none" }}>
           {shape}
           {s.view.added && p.kind === "line" ? null : p.kind === "line" || p.kind === "area"
@@ -244,8 +244,14 @@ const COACH = { d1: "Every door is read from the drawing itself: its swing and l
 /** The panel for one suite, wired to the canvas. `canvas`: {onFocus(focus), compare: {on, toggle, focusRow}, onAdd(view)}. */
 export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
   const [coach, setCoach] = useState(() => { try { return localStorage.getItem(`ot-suite-coach-${s.kind}`) !== "seen"; } catch { return true; } });
-  if (!s.open || !s.view) return null;
-  if (!s.panel) return <button type="button" className="cv-chip" onClick={() => s.setPanel(true)}>{s.view.title}</button>;
+  // every hook runs before any early return: closing the panel returned before useRef/useEffect below, so React saw
+  // fewer hooks and blanked the page (React error #300, owner 2026-12-02 on closing the doors panel)
+  const flying = useRef(false);
+  // picking a find on the plan drops an earlier highlight (a decision's box stayed pinned while walls were clicked
+  // through, review 2026-12-01); "Show on plan" frames its own find instead
+  useEffect(() => { if (flying.current) { flying.current = false; return; } if (s.sel != null) canvas?.clearFocus?.(); }, [s.sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  // closed, the results are reopened from Schedules (owner 2026-12-02): no chip left floating over the plan
+  if (!s.open || !s.view || !s.panel) return null;
   const v = s.view;
   const flyTo = (box, title) => { const f = evidenceFocus([{ sheet_id: v.sheet, bbox_norm: box, text: title }], title, v.kind === "doors" ? "Door" : "Find"); if (f) canvas.onFocus(f); };
   const itemBox = (it) => {
@@ -253,17 +259,13 @@ export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
     if (!p) return null;
     if (p.kind === "door") return p.bbox;
     if (p.kind === "box") return p.box;
-    // a wall: its whole outline (all its branches), not one centreline (Michael 2026-12-01: Show on plan boxed text
+    // a wall: its whole outline (all its branches), not one centreline (review 2026-12-01: Show on plan boxed text
     // beside the wall, on a rotated sheet whose line sat 90 degrees off)
     const all = p.outline || (p.branches ? p.branches.flat() : p.points);
     const xs = all.map((q) => q[0]), ys = all.map((q) => q[1]);
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   };
-  const flying = useRef(false);
   const showItem = (id) => { const it = v.items.find((x) => x.id === id); const b = itemBox(it); if (b) { flying.current = true; flyTo(b.map((n, i) => Math.min(1, Math.max(0, n + (i < 2 ? -0.01 : 0.01)))), it.label); } s.setSel(id); };
-  // picking a find on the plan drops an earlier highlight (a decision's box stayed pinned while walls were clicked
-  // through, Michael 2026-12-01); "Show on plan" frames its own find instead
-  useEffect(() => { if (flying.current) { flying.current = false; return; } if (s.sel != null) canvas.clearFocus?.(); }, [s.sel]); // eslint-disable-line react-hooks/exhaustive-deps
   const showRow = (key) => {
     const r = v.rows?.list.find((x) => x.key === key);
     if (!r?.box || !v.rows.sheet) return;

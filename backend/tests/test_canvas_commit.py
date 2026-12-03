@@ -1152,3 +1152,23 @@ def test_a_siding_feeders_fingerprint_moves_once_so_an_old_estimate_brings_it_ou
     assert "|sdfeed|" in canvas_fingerprint.condition_fingerprint(feeder, [])
     assert "sdfeed" not in canvas_fingerprint.condition_fingerprint({**feeder, "buildup": [{"unit_cost": 4}]}, [])
     assert "sdfeed" not in canvas_fingerprint.condition_fingerprint({"id": "w", "finish_tag": "SD-WALL", "trade": "siding"}, [])
+
+
+def test_a_shape_labelled_with_a_condition_tag_is_no_room(client):
+    """Review 2026-12-03: the proposal listed WB-1's scope as "- LVT-1": a base run carried its floor's tag as a label,
+    and the label became the By Room bucket. A label that is only a condition's tag names no room."""
+    c, tmp = client
+    ann = {
+        "conditions": [{"id": "c1", "finish_tag": "LVT-1", "color": "#000"},
+                       {"id": "c2", "finish_tag": "WB-1", "color": "#111"}],
+        "shapes": [
+            {"id": "s1", "condition_id": "c1", "measure_role": "floor_area", "label": "BATH 104",
+             "computed": {"area_sf": 60, "perimeter_lf": 30}},
+            {"id": "s2", "condition_id": "c2", "measure_role": "linear", "label": "LVT-1", "computed": {"perimeter_lf": 30}},
+        ],
+    }
+    c.put("/api/projects/p1/canvas/annotations", json=ann)
+    assert c.post("/api/projects/p1/canvas/commit").status_code == 200
+    saved = {s["finish_tag"]: s for s in json.loads((tmp / "p1" / "model.json").read_text())["scope_items"]}
+    assert [b["room"] for b in saved["LVT-1"]["measure_by"]] == ["BATH 104"]
+    assert [b["room"] for b in saved["WB-1"]["measure_by"]] == ["Unassigned"]

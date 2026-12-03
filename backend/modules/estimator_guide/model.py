@@ -309,6 +309,9 @@ class Room(_Tolerant):
 class Measure(_Tolerant):
     area_sf: Optional[float] = None
     perimeter_lf: Optional[float] = None
+    # the part of perimeter_lf that is only a trade area's outline (a ceiling's wall angle, a roof's edge): written by the
+    # canvas commit, so an area with no build-up still reads as measured one way (takeoff.emit_measured)
+    outline_lf: Optional[float] = Field(default=None, exclude_if=lambda value: value is None)
     wall_sf: Optional[float] = None
     volume_cy: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     params: dict[str, float] = Field(default_factory=dict)
@@ -941,6 +944,8 @@ class VendorLineItem(_Tolerant):
     attic_qty: float | None = None  # maintenance material on TOP of the install qty — shown, never merged
     net_qty: float | None = None    # the measured quantity before waste (the build-up's base_qty), when it is in qty's unit
     waste_pct: float | None = None  # …and the one waste percent those lines carry (None when they differ)
+    waste_qty: float | None = None  # the waste on top of net_qty, in qty's unit (net x waste %)
+    rounding_qty: float | None = None  # what whole purchase units / containers add on top of net + waste
     attic_note: str = ""            # …and the spec clause that demands it
     qty_note: str = ""              # how the quantity reads in purchase units ("1 x 8 ft stick")
     key: str = ""                   # stable id — what an estimator's re-route is keyed on

@@ -251,9 +251,9 @@ def _platform(monkeypatch, ka):
     return ka
 
 
-def _takeoff(client):
+def _takeoff(client, **extra):
     client.cookies.clear()          # the Assistant's call: agent header only
-    r = client.post("/api/projects/proj1/canvas/doors-windows-takeoff", json={"sheet_id": "plan.pdf"}, headers=HDR)
+    r = client.post("/api/projects/proj1/canvas/doors-windows-takeoff", json={"sheet_id": "plan.pdf", **extra}, headers=HDR)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -299,9 +299,18 @@ def test_the_doors_takeoff_runs_the_model_in_my_models_and_adds_only_doors_the_p
     assert sorted(round(s["verts_norm"][0][0] * 1224) for s in check) == [364, 763, 1053]   # the three scanned doors
     assert all(s["label"] == "check" and s["origin"]["reviewed"] is False for s in check)     # pencil, awaiting Accept
     assert all(s["origin"]["sweep"]["method"] == "door_model:swing" for s in check)
+    # each find keeps the box the model matched, around its marker, so the canvas can outline the door, not only a dot
+    for s in check:
+        x0, y0, x1, y1 = s["origin"]["sweep"]["box_norm"]
+        x, y = s["verts_norm"][0]
+        assert x0 < x1 and y0 < y1 and x0 - 0.02 <= x <= x1 + 0.02 and y0 - 0.02 <= y <= y1 + 0.02
     again = _takeoff(client)                                              # a second run: the same doors, never twice
     assert again["door_model"]["already_on_canvas"] == 3 and "placed" not in again["door_model"]
     assert len([s for s in _shapes(client)["shapes"] if s["condition_id"] == out["conditions"]["DR-CHECK"]]) == 3
+    # takeoff(doors) asks only="doors": a door read off its swing is tagged "DR 3-0" (no type), still a door
+    doors_only = _takeoff(client, only="doors")
+    assert doors_only["conditions"].get("DR 3-0") == out["conditions"]["DR 3-0"]
+    assert len([s for s in _shapes(client)["shapes"] if s["condition_id"] == out["conditions"]["DR 3-0"]]) == 3
 
 
 def test_without_the_model_the_doors_takeoff_runs_the_plan_read_alone_and_says_why(client, tmp_path, monkeypatch):
@@ -517,3 +526,66 @@ def test_find_more_doors_says_how_many_the_model_saw_and_how_many_were_already_f
     _not_indexed(monkeypatch)
     out = client.post("/api/projects/proj1/canvas/more-doors", params={"sheet": "plan.pdf"}, headers=HDR).json()
     assert out["detector_boxes"] >= len(out["doors"]) and out["already_found"] == out["detector_boxes"] - len(out["doors"]), out
+
+
+# ── 2026-12-02: the first door run waited 214 s on a cold model service, the next 6.5 s ────────────────────────────────
+
+def test_the_quote_starts_waking_the_door_models_service_and_runs_nothing(client, tmp_path, monkeypatch):
+    """When the doors takeoff asks for the person's ok, the app asks the platform to wake the model's service at the same
+    time, so it boots while they read the quote. Nothing is predicted or billed."""
+    class Warming(FakeKA):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            self.warmed = []
+
+        def warm_model(self, slug):
+            self.warmed.append(slug)
+
+    ka = _platform(monkeypatch, Warming(predict=_predict))
+    _seed(client, tmp_path)
+    client.cookies.clear()
+    r = client.post("/api/projects/proj1/canvas/count-takeoff",
+                    json={"sheet_id": "plan.pdf", "trade": "doors", "marks": [{"mark": "101"}]}, headers=ASK)
+    assert r.status_code == 200, r.text
+    assert r.json()["door_model"]["needs_ok"]
+    assert ka.warmed == ["kai-door-detector"]
+    assert not any(c[2].endswith("/predict") for c in ka.calls)
+
+
+def test_a_warm_up_that_fails_never_breaks_the_quote(client, tmp_path, monkeypatch):
+    class Broken(FakeKA):
+        def warm_model(self, slug):
+            raise RuntimeError("platform down")
+
+    _platform(monkeypatch, Broken(predict=_predict))
+    _seed(client, tmp_path)
+    client.cookies.clear()
+    r = client.post("/api/projects/proj1/canvas/count-takeoff",
+                    json={"sheet_id": "plan.pdf", "trade": "doors", "marks": [{"mark": "101"}]}, headers=ASK)
+    assert r.status_code == 200, r.text and r.json()["door_model"]["needs_ok"]
+
+
+def test_warm_model_posts_in_the_background_once_a_minute(monkeypatch):
+    import threading
+    import kentucky_ai
+    sent, done = [], threading.Event()
+
+    def call(feature, method, path, **kw):
+        sent.append((feature, method, path))
+        done.set()
+
+    monkeypatch.setattr(kentucky_ai, "call", call)
+    monkeypatch.setattr(kentucky_ai, "_warm_sent", {})
+    assert kentucky_ai.warm_model("kai-door-detector") is True
+    assert done.wait(5)
+    assert sent == [("hosted_models", "POST", "/v1/models/kai-door-detector/warm")]
+    assert kentucky_ai.warm_model("kai-door-detector") is False        # within the minute: not sent again
+    assert kentucky_ai.warm_model("../tools") is False and kentucky_ai.warm_model("") is False
+
+
+def test_a_bad_box_is_refused_and_a_good_one_is_cleaned():
+    import main
+    assert main._box_norm([0.1, 0.2, 0.3, 0.4]) == [0.1, 0.2, 0.3, 0.4]
+    assert main._box_norm([-0.1, 0.2, 1.4, 0.4]) == [0.0, 0.2, 1.0, 0.4]
+    assert main._box_norm([0.3, 0.2, 0.1, 0.4]) is None
+    assert main._box_norm(None) is None and main._box_norm(["a", 1, 2, 3]) is None

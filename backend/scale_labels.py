@@ -115,3 +115,22 @@ def is_view_title(text: str) -> bool:
 
 # the name the callers used before (plan_scale.py)
 _is_title = is_view_title
+
+
+def provenance(label: str, sheet: str, *, printed: bool, confirmed: bool, by: str | None = None, why: str = "") -> str:
+    """Where a sheet's scale came from and who confirmed it, in one clause the reply repeats as is (UI run 2026-12-03:
+    "set now at 1/4\" and confirmed" never said it was the scale printed on A-101, nor that the Assistant confirmed it):
+    '1/4" = 1'-0", printed on A-101, confirmed by the Assistant (29 of 50 dimension lines agree)'."""
+    dims = ""
+    m = re.search(r"(\d+ of \d+ dimension lines agree)", why or "")
+    if m:
+        dims = f" ({m.group(1)})"
+    who = {"person": "a person", "agent": "the Assistant", "assistant": "the Assistant"}.get(by or "", "the Assistant")
+    if printed and confirmed:
+        return f"{label}, printed on {sheet}, confirmed by {who}{dims}"
+    if printed:
+        return f"{label}, printed on {sheet}, set by the Assistant and not yet confirmed (confirm it on the canvas)"
+    if confirmed:
+        return f"{label} on {sheet}, confirmed by {who}"
+    return (f"{label} on {sheet}, set by the Assistant without a printed scale to check it against, not confirmed "
+            "(check one dimension and confirm it on the canvas)")

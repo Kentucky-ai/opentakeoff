@@ -207,3 +207,18 @@ def test_fill_room_tracer_receives_the_explicit_source_controls(tmp_path, monkey
     body = main.AgentTraceRoomBody(sheet_id='plan.pdf', seed_norm=[.4,.4], engine='fills', **aids)
     main._trace_room_geometry(tmp_path, body, {}, .05, [400,300], None)
     assert seen == aids
+
+
+def test_derive_base_without_the_plan_indexer_falls_back_to_the_wall_hug(ws, monkeypatch):
+    # review 2026-12-03: derive_base returned 402 unless called with openings and fills:false. The fills read the sheet's
+    # words through the Plan Indexer; without it the free wall hug answers (a door the walls leave open is still skipped)
+    import kentucky_ai
+    import main
+
+    def locked(*a, **k):
+        raise kentucky_ai.PaidFeatureLocked("plan_indexer", "Reading your plans is the Plan Indexer")
+    monkeypatch.setattr(main, "_fill_sheet", locked)
+    r = _agent().post("/api/projects/p1/canvas/derive-base", json={"source_condition": "CPT-01", "condition": "RB-1", "fills": True})
+    assert r.status_code == 200, r.text
+    room = r.json()["rooms"][0]
+    assert room.get("openings_from") != "fills" and room["gross_lf"] > 0

@@ -253,8 +253,11 @@ def takeoff_state(project_id: str, model=None) -> str:
                 lines.append("  shape counts: " + json.dumps(shape_breakdown(on, conditions), sort_keys=True))
         if len(sheets) > MAX_SHEETS:
             lines.append(f"...{len(sheets) - MAX_SHEETS} more canvas sheets: get_annotations summary:true.")
-        lines.append("Canvas scale: confirmed = usable for measured proposals; UNCONFIRMED/none = ask the person to "
-                     "calibrate (you cannot); counts need no scale. A printed scale is not a canvas calibration.")
+        lines.append("Canvas scale: confirmed = usable for measured proposals; UNCONFIRMED/none = set_scale with "
+                     "confirm:true ONLY to the scale printed on that sheet (the printed scale column), else ask the person "
+                     "to confirm it; never confirm a guess; counts need no scale. A printed scale is not a canvas "
+                     "calibration until set. Whenever you report a scale, say where it came from and who confirmed it "
+                     "(e.g. 1/4\" = 1'-0\", printed on A101, confirmed by the Assistant).")
     else:
         lines.append("Canvas sheets: none opened on the canvas yet; a sheet must be opened there before candidates or proposals.")
     off_canvas = [sid for sid in index if sid not in {s["sheet_id"] for s in sheets}]

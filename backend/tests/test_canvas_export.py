@@ -696,6 +696,13 @@ def test_suggestions_are_left_out_of_the_marked_set_and_named_in_its_legend(tmp_
     only = {**ann, "shapes": [s for s in ann["shapes"] if s["id"] == "sug"]}
     assert canvas_export.build_marked_set(record, proj / "source", only) == (None, [])
     assert canvas_export.pending_note([], ann["conditions"]) == ""
+    # include_pencil (the open-source MCP's marked set, headless, MCP audit 2026-12-02 ask 4): drawn, totalled, and
+    # labelled not yet reviewed; with only suggestions there is still a set to print
+    pdf, _ = canvas_export.build_marked_set(record, proj / "source", ann, include_pencil=True)
+    legend = " ".join(fitz.open(stream=pdf, filetype="pdf")[0].get_text().split())
+    assert "1,940" in legend and "NOT YET REVIEWED" in legend and "SUGGESTED, NOT IN BID" not in legend
+    assert "1 shape in this set was traced by an agent" in legend
+    assert canvas_export.build_marked_set(record, proj / "source", only, include_pencil=True)[0]
 
 
 def test_legend_reads_a_volume_condition_in_cubic_yards():
@@ -878,3 +885,28 @@ def test_stitch_composite_page_with_a_verified_seam(client, tmp_path):
         out = fitz.open(stream=r.content, filetype="pdf")
         assert out.page_count == 2 and abs(out[1].rect.width - 1900) < 1
         assert "436 SF" in out[1].get_text()
+
+
+def test_legend_names_runs_by_what_they_are_not_a_fill_pattern(client, tmp_path):
+    """Review 2026-12-03: the marked PDF's legend called framing walls and wall base "Square / tile" (their unused grid
+    hatch). A run has no fill: it reads its kind (base, or its trade); a floor keeps its pattern."""
+    proj = _write_project(tmp_path, "p9", "Legend", pages=1)
+    _write_ann(proj, {
+        "schema": "spline.takeoff_canvas.v1", "project_id": "p9", "sheets": [], "markups": [],
+        "conditions": [
+            {"id": "c1", "finish_tag": "LVT-1", "color": "#2563eb", "hatch": "grid", "flooring_type": "lvt"},
+            {"id": "c2", "finish_tag": "WB-1", "color": "#111111", "hatch": "grid", "flooring_type": "base"},
+            {"id": "c3", "finish_tag": "W1", "color": "#aa0000", "hatch": "grid", "trade": "framing"}],
+        "shapes": [
+            {"id": "s1", "sheet_id": "A-160.pdf", "condition_id": "c1", "measure_role": "floor_area",
+             "verts_norm": [[0.1, 0.1], [0.4, 0.1], [0.4, 0.4], [0.1, 0.4]], "computed": {"area_sf": 100.0}},
+            {"id": "s2", "sheet_id": "A-160.pdf", "condition_id": "c2", "measure_role": "linear",
+             "verts_norm": [[0.1, 0.1], [0.4, 0.1]], "computed": {"perimeter_lf": 30.0}},
+            {"id": "s3", "sheet_id": "A-160.pdf", "condition_id": "c3", "measure_role": "linear",
+             "verts_norm": [[0.5, 0.1], [0.8, 0.1]], "computed": {"perimeter_lf": 30.0}}],
+    })
+    r = client.get("/api/projects/p9/canvas/export")
+    assert r.status_code == 200, r.text
+    legend = fitz.open(stream=r.content, filetype="pdf")[0].get_text()
+    assert legend.count("Square / tile") == 1                  # the floor only
+    assert "base · 1 shape" in legend and "Framing · 1 shape" in legend

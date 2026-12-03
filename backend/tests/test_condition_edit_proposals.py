@@ -277,3 +277,20 @@ def test_manual_qty_is_a_proposable_field(ws):
     assert rows["r1"]["origin"]["patch"] == {"manual_qty": 119}
     added = next(x for x in r.json()["buildup"] if x["item"] == "Nosing end caps")
     assert added["manual_qty"] == 10 and added["basis"] == "manual"
+
+
+def test_the_rationale_rides_each_pending_row(ws):
+    # review 2026-12-03: propose_condition_edit dropped its rationale
+    import agent_tools
+    from agent_runtime.validation import normalize_arguments
+    client, tmp = ws
+    r = _propose(client, {"condition_id": "c1", "add": [{"item": "Seam sealer", "role": "sundry", "unit": "ea", "basis": "count"}],
+                          "patch": [{"key": "bld-2", "fields": {"waste_pct": 0.05}}], "rationale": "spec 09 68 13 2.3"})
+    assert r.status_code == 200, r.text
+    assert r.json()["rationale"] == "spec 09 68 13 2.3"
+    rows = _read_cond(tmp)["buildup"]
+    pending = [row for row in rows if (row.get("origin") or {}).get("reviewed") is False]
+    assert len(pending) == 2 and {row["origin"].get("rationale") for row in pending} == {"spec 09 68 13 2.3"}
+    _, notes = normalize_arguments(agent_tools.BY_NAME["propose_condition_edit"]["input_schema"],
+                                   {"condition_id": "c1", "rationale": "x"})
+    assert notes == []

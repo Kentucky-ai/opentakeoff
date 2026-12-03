@@ -58,6 +58,57 @@ class NotIndexed(PaidServiceError):
     """The Plan Indexer has not indexed this page (or the set) yet."""
 
 
+# ── the free text-layer reader (owner 2026-12-03: the Plan Indexer is the upgrade, not the gate) ─────────────────────
+# Without the Plan Indexer on the account, the page-text calls are answered from the sheet's own text layer on this
+# computer (free_reading.py): basic quality, same shapes. OCR stays the Plan Indexer's (scanned sheets).
+FREE_READER = "free_text_layer"
+
+
+def free_for(path: Path | None = None, project_id: str = "") -> bool:
+    """True when the free text-layer reader answers for this project: the account has no Plan Indexer, or (outside the
+    tests' recorded answers) the Plan Indexer refused, failed or was stopped on this project (os_reading.use)."""
+    import plan_reading
+    if not plan_reading.allowed():
+        return True
+    if STANDIN is not None:
+        return False
+    pid = project_id or (_project_dir(Path(path)).name if path is not None else "")
+    if not pid:
+        return False
+    import time
+    now = time.monotonic()
+    hit = _FREE_FOR.get(pid)
+    if hit is not None and now - hit[0] < _FREE_FOR_TTL_S:     # a takeoff asks once per page: the state is read once
+        return hit[1]
+    try:
+        import plan_index
+        value = bool(plan_index.free_reading_for(pid))
+    except Exception:  # noqa: BLE001 - unknown state: the Plan Indexer answers as before
+        value = False
+    if len(_FREE_FOR) > 256:
+        _FREE_FOR.clear()
+    _FREE_FOR[pid] = (now, value)
+    return value
+
+
+_FREE_FOR: dict = {}
+_FREE_FOR_TTL_S = 10.0
+
+
+def reader_for(project_id: str, free: str = FREE_READER) -> str:
+    """The "reader" a tool's reply names: "plan_indexer", or the free reader that answered (``free``)."""
+    return free if free_for(project_id=project_id) else "plan_indexer"
+
+
+def reader_fields(project_id: str, free: str = FREE_READER, note: str = "") -> dict:
+    """{"reader": ..., "reader_note": ...} for a tool reply: the note (only when free) says what the Plan Indexer adds."""
+    reader = reader_for(project_id, free)
+    if reader == "plan_indexer":
+        return {"reader": reader}
+    from free_reading import INDEXER_ADDS
+    return {"reader": reader, "reader_note": (note + " " if note else "") + INDEXER_ADDS}
+
+
 def of_page(page) -> tuple[Path, int]:
     """(source path, 0-based page number) of an open pdfdoc page."""
     source = getattr(page.parent, "source", None)
@@ -109,6 +160,10 @@ def _job(project_dir: Path, sha: str) -> str:
             raise NotIndexed("The Plan Indexer's copy of this plan set expired. Index the set again to read its text.")
         raise NotIndexed("This plan set is not indexed yet. The Plan Indexer reads it first; try again when the index "
                          "is ready.")
+    import plan_indexer_client as pic
+    if ready[-1]["uid"] == pic.SAMPLE_UID:
+        raise NotIndexed("The sample project reads only what its saved index holds. Upload your own plans to read more "
+                         "from them.")
     return str(ready[-1]["uid"])
 
 
@@ -234,11 +289,27 @@ def query(path: Path, page_no: int, reader: str, body: dict | None = None, *, ti
 
 def page_text(path: Path, page_no: int, calls: list[dict], *, timeout_s: float | None = None) -> list:
     """Up to 32 page-text calls on one page: [{fn, ...kwargs}] -> each fn's value."""
+    if free_for(path):
+        return [_free_call(path, page_no, dict(c)) for c in calls]
     out = []
     for i in range(0, len(calls), 32):
         reply = query(path, page_no, "page-text", {"calls": calls[i:i + 32]}, timeout_s=timeout_s)
         out += list((reply or {}).get("results") or [])
     return out
+
+
+def _free_call(path: Path, page_no: int, call: dict):
+    import free_reading as free_text
+    fn = call.pop("fn")
+    if fn == "ocr_page_text":
+        return ""                       # no OCR without the Plan Indexer: a scanned sheet reads as no words
+    if fn == "ocr_spans":
+        return []
+    try:
+        return free_text.call(path, page_no, fn, **call)
+    except LookupError:
+        kentucky_ai.require(FEATURE)    # a read only the Plan Indexer has (its door-swing reader): paid, as before
+        raise
 
 
 def _one(path: Path, page_no: int, fn: str, *, timeout_s: float | None = None, **kw):
@@ -281,12 +352,17 @@ def line_texts(path: Path, page_no: int) -> list:
 
 
 def ocr_floor_codes(path: Path, page_no: int, rooms: list) -> list:
+    if free_for(path):
+        return []                       # OCR is the Plan Indexer's: the free reader reads the text layer only
     reply = query(path, page_no, "page-ocr", {"rooms": rooms})
     return [(str(c), tuple(p)) for c, p in (reply or {}).get("codes") or []]
 
 
 def blocks(path: Path, page_no: int) -> list:
     """The page's get_text("blocks") rows, from the result's page_blocks (fetched from the job when not stored)."""
+    if free_for(path):
+        import free_reading as free_text
+        return free_text.blocks(path, page_no)
     pages = _result_blocks(Path(path))
     if page_no >= len(pages):
         return []
@@ -314,6 +390,9 @@ def page_texts(path: Path) -> list[str]:
     no page text for, is read through extract_sheet_text."""
     import re
     path = Path(path)
+    if free_for(path):
+        import free_reading as free_text
+        return free_text.page_texts(path)
     if STANDIN is not None:
         return STANDIN(path, 0, "page_text", {})
     from modules.estimator_guide import doc_locate
@@ -345,6 +424,9 @@ def page_texts(path: Path) -> list[str]:
 
 
 def page_count(path: Path) -> int:
+    if free_for(path):
+        import free_reading as free_text
+        return free_text.page_count(path)
     return len(_result_blocks(Path(path)))
 
 
@@ -378,6 +460,9 @@ def _visual_size(path: Path, page_no: int) -> tuple[float, float]:
 
 
 def _result_blocks(path: Path) -> list:
+    if free_for(path):
+        import free_reading as free_text
+        return free_text.all_blocks(path)
     if STANDIN is not None:
         return STANDIN(path, 0, "page_blocks", {})
     import sheet_image
@@ -461,6 +546,8 @@ def placed(path: Path, page_no: int, part: str, fpp: float | None = None) -> dic
     path = Path(path)
     if part not in PLACED:
         raise ValueError(part)
+    if free_for(path):                          # the placed doors and walls are the Plan Indexer's read: none free
+        raise kentucky_ai.PaidFeatureLocked(FEATURE, signed_in=kentucky_ai.signed_in_now())
     if STANDIN is not None:
         return STANDIN(path, page_no, f"placed_{part}", {"fpp": fpp})
     kentucky_ai.require(FEATURE)

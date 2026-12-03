@@ -340,6 +340,23 @@ def select_sheets(run) -> None:
         if run.asked and chosen:
             for s in chosen:
                 why.setdefault(s["key"], "the sheet asked for is not one for this trade, so the record's own pick")
+    fallback = FALLBACK_PLAN_TYPES.get(spec.name, ())
+    if not chosen and not strict and fallback:
+        # no sheet of the trade's discipline: the plans the Plan Indexer typed as where this trade's items are drawn
+        # (plumbing fixtures on the enlarged and floor plans: A/B 2026-12-03 found 12 on A401). A trade with its own plans
+        # only (HVAC on HVAC plans, electrical on lighting / power plans) finds none in an architectural set and says so
+        # (owner 2026-12-03: "base it on the indexer's plan types, so HVAC/electrical don't grab architectural
+        # sheets")
+        not_rx = _rx(spec.title_not)
+        rank = {t: i for i, t in enumerate(fallback)}
+        plans = [s for s in current if not s["facts"].get("superseded_by")
+                 and set(s["facts"].get("plan_types") or ()) & set(fallback)
+                 and not (not_rx and any(not_rx.search(t) for t in RecordView.titles(s)))]
+        plans.sort(key=lambda s: min(rank[t] for t in s["facts"]["plan_types"] if t in rank))
+        chosen = plans[: int(run.options.get("max_sheets", MAX_SHEETS))]
+        for s in chosen:
+            kinds = " / ".join(t for t in fallback if t in (s["facts"].get("plan_types") or ()))
+            why.setdefault(s["key"], f"no {spec.label} sheet in this set: the {kinds}, where they are drawn")
     run.sheets = [s["key"] for s in chosen]
     facts = {"sheets": [{"sheet_id": s["key"], "number": s["facts"].get("number"), "title": (RecordView.titles(s) or [""])[0],
                          "discipline": s["facts"].get("discipline"), "levels": s["facts"].get("levels"),
@@ -351,13 +368,63 @@ def select_sheets(run) -> None:
                  [{"kind": "no_sheet", "why": (f"none of the chosen sheets is a {spec.label} sheet" if strict else
                                                f"no current sheet in this plan set is a {spec.label} sheet")
                    + (f" (and {', '.join(r.get('label') or r['sheet'] for r in rejected)} is not: {rejected[0]['why']})"
-                      if rejected else "")}])
+                      if rejected else "")
+                   # the sheets that are, so "on this sheet" on the wrong sheet ends in where to run it (owner 2026-12-02)
+                   + (f"; the {spec.label} sheets in this set: "
+                      + ", ".join(str(s["facts"].get("number") or s["key"]) for s in passing[:8])
+                      if strict and passing else "")}])
     else:
         run.step(1, "sheets", "done", facts, sources, [{"kind": "sheet_rejected", **r} for r in rejected])
 
 
+# where a trade's items are drawn when the set has no sheet of its own discipline (the Plan Indexer's plan types, best
+# first); a trade not listed finds no sheet and says so
+FALLBACK_PLAN_TYPES = {
+    "plumbing_fixtures": ("enlarged plan", "floor plan"),
+    "doors_windows": ("floor plan", "enlarged plan"),
+    "mechanical": ("hvac plan",),
+    "electrical": ("lighting plan", "power plan"),
+}
+
+
+def _say_scales(run, facts: dict) -> None:
+    """Each set scale's provenance as the reply says it (facts[sheet]["said"]): the scale printed on the sheet, and who
+    confirmed it — the reply never says only "set and confirmed" (UI run 2026-12-03, multifamily walls)."""
+    import scale_labels
+    for s, st in facts.items():
+        if st.get("state") in ("set", "set_now") and st.get("label"):
+            st["said"] = scale_labels.provenance(st["label"], run.record.sheet_label(s), printed=bool(st.get("printed")),
+                                                 confirmed=st.get("confirmed", True) is not False,
+                                                 by=st.get("confirmed_by"), why=st.get("why") or "")
+
+
+def _door_scale(run) -> None:
+    """A doors takeoff counts tags with no scale, but the door model and the drawn-door read measure the doors at a known
+    size: the sheet the takeoff runs on gets its printed scale (a printed read its dimensions confirm, never a guess) when
+    it has none, and the run goes on either way (a multifamily A-101, 2026-12-03: "Scale step skipped (counts need no scale)", the
+    door model never ran and the only two markers sat on grid bubbles)."""
+    facts = {}
+    for s in measure_mod.model_sheets(run):
+        try:
+            st = run.platform.scale(s) or {}
+        except Exception as error:   # noqa: BLE001 - the tag count still runs
+            st = {"state": "missing", "error": str(error)[:200]}
+        facts[s] = st
+    _say_scales(run, facts)
+    unresolved = [{"kind": "door_model_needs_scale", "sheet_id": s, "label": run.record.sheet_label(s),
+                   "why": "no scale set or printed that its dimensions confirm: the tags are counted, the door model and "
+                          "the drawn doors need the scale (set it, then run the doors takeoff again)"}
+                  for s, st in facts.items() if st.get("state") == "missing"]
+    run.step(2, "scale", "done" if not unresolved else "partial",
+             {"by_sheet": facts, "why": "the door model and the drawn doors read at the sheet's scale; the tag count needs none"},
+             [], unresolved)
+
+
 def check_scale(run) -> bool:
     if not run.spec.needs_scale:
+        if run.spec.name == "doors_windows" and str(run.options.get("object") or "") != "windows" and run.sheets:
+            _door_scale(run)
+            return True
         run.step(2, "scale", "skipped", {"why": "counts need no scale"})
         return True
     ok, missing, facts = [], [], {}
@@ -370,6 +437,7 @@ def check_scale(run) -> bool:
             st = {"state": "missing", "error": str(error)[:200]}
         facts[s] = st
         (missing if st.get("state") == "missing" else ok).append(s)
+    _say_scales(run, facts)
     for s in missing:
         offer = run.platform.scale_offer(s)
         if offer:
@@ -378,6 +446,15 @@ def check_scale(run) -> bool:
                    "why": "no confirmed scale" + (" (a one-click scale is offered)" if any(
                        (o.get("sheet_id") or o.get("sheet")) in (s, run.record.sheet_label(s)) for o in run.scale_offers) else
                        ": calibrate it on the canvas")} for s in missing]
+    # a printed scale set now but not confirmed by the drawing's dimensions: the run goes on; the person confirms it
+    # (owner 2026-12-03: "set the printed scale but mark it unconfirmed ... don't stop the run for it")
+    unresolved += [{"kind": "scale_unconfirmed", "sheet_id": s, "label": run.record.sheet_label(s),
+                    "why": (f"its scale was set to the printed {facts[s].get('label') or 'scale'}, not yet confirmed: check "
+                            "one dimension on the sheet and confirm the scale before the numbers go out"
+                            if facts[s].get("printed", True) else
+                            f"its scale was set to {facts[s].get('label') or 'a scale'}, which the sheet does not print: not "
+                            "confirmed; check one dimension on the sheet and confirm the scale before the numbers go out")}
+                   for s in ok if facts.get(s, {}).get("state") == "set_now" and facts[s].get("confirmed") is False]
     if not ok:
         run.step(2, "scale", "needs_scale", {"by_sheet": facts}, [], unresolved)
         return False
@@ -471,7 +548,8 @@ def ensure_condition(run, info: dict, created: list, failed: list) -> str | None
     spec = run.spec
     body = {"tag": info["label"]}
     if spec.condition_trade:
-        body.update(trade=spec.condition_trade, measure_kind={"volume": "volume"}.get(spec.measure_kind, spec.measure_kind))
+        mk = info.get("measure_kind") or spec.measure_kind
+        body.update(trade=spec.condition_trade, measure_kind={"volume": "volume"}.get(mk, mk))
     pkg = run.platform.package_id(spec.package_trade or ("flooring" if not spec.condition_trade else ""))
     if pkg:
         body["work_package_id"] = pkg
@@ -604,11 +682,15 @@ def _option_code(run, o: dict) -> str:
     """The code an answer books the item to (its tag), "-" when the answer leaves the item out, "" otherwise."""
     if _LEAVE_OUT.search(str(o.get("label") or "")):
         return "-"
+    if o.get("condition_id") and not o.get("code_id"):
+        return str(o.get("label") or "")      # a condition of this run (a 'no type' one): its tag
     info = run.scope.get(o.get("code_id")) if o.get("code_id") else None
     return str((info or {}).get("label") or "")
 
 
 def _option_condition(run, o: dict) -> str:
+    if o.get("condition_id"):
+        return str(o["condition_id"])
     info = run.scope.get(o.get("code_id")) if o.get("code_id") else None
     return str((info or {}).get("condition_id") or "")
 
@@ -622,8 +704,8 @@ def do_propose(run, q) -> None:
         a = it.get("assignment") or {}
         if a.get("status") == "decision" and it.get("model_kind") and write and not it.get("shape_id"):
             # a wall / window the company's model found that the documents do not type: drawn under its printed tag or a
-            # "no type" condition so the person sees it on the plan, its question kept beside it (live 2026-12-01, Baker
-            # County EOC A101: 10 exterior walls found by the wall model, the 104.6 LF north wall among them, became
+            # "no type" condition so the person sees it on the plan, its question kept beside it (live 2026-12-01, a
+            # clinic A101: 10 exterior walls found by the wall model, the 104.6 LF north wall among them, became
             # questions and were never drawn)
             kind = str(it["model_kind"]).replace("_", " ")
             tag = str(it.get("code") or (f"{kind} wall - no type" if run.read_by_model == "walls" else f"{kind} - no mark")).upper()
@@ -642,6 +724,12 @@ def do_propose(run, q) -> None:
         if not cid and a.get("code_id"):
             info = run.scope.get(a["code_id"])
             cid = ensure_condition(run, info, created, failed) if info and write else (info or {}).get("condition_id")
+        if not cid and a.get("model_class") and write:
+            # a catalogue model's class: its own condition, measured the way its finds are (EA / LF / SF)
+            info = held.setdefault(("class", a["condition_label"]), {
+                "label": a["condition_label"], "measure_kind": {"count": "count", "linear": "linear"}.get(it["kind"], "area"),
+                "description": f"Found by your company's {run.spec.label}"})
+            cid = ensure_condition(run, info, created, failed)
         if not cid:
             continue
         a["condition_id"] = cid
@@ -698,6 +786,8 @@ def do_propose(run, q) -> None:
         if drawn:
             run.measure_notes.append(f"{len(drawn)} find(s) the documents do not type are drawn under a 'no type' condition "
                                      "(or their printed tag); answer their questions to book them")
+            _held_choices(run, held)
+            _held_rows(run, q, drawn, held)
         raised = 0
         for d in run.decisions[: int(run.options.get("max_decisions", MAX_DECISIONS))]:
             opts = [o for o in d["options"] if o.get("label")]
@@ -736,6 +826,58 @@ def do_propose(run, q) -> None:
               "revisions": len(revisions), "conditions_created": created,
               "decisions_raised": run.proposed["decisions"], "refused": run.refused},
              [], [{"kind": "condition_not_created", **f} for f in failed])
+
+
+def _held_choices(run, held: dict) -> None:
+    """The question about a find drawn under a 'no type' condition offers the real choices: the condition it is drawn
+    under first (what the canvas carries), the trade's other conditions of this run and its codes, then "Not this trade"
+    (UI run 2026-12-03, multifamily walls: 25 questions "Which framing and drywall condition does this item belong to?" offered
+    only "Not this trade", while the finds sat under EXTERIOR / INTERIOR WALL - NO TYPE)."""
+    conds = [(info["label"], info["condition_id"]) for key, info in held.items()
+             if isinstance(key, str) and info.get("condition_id")]
+    by_item = {it["id"]: it for it in run.items}
+    for d in run.decisions:
+        it = by_item.get(d.get("item"))
+        if not it or not it.get("held_as"):
+            continue
+        mine = next(((lbl, cid) for lbl, cid in conds if lbl == it["held_as"]), None)
+        others = [c for c in conds if c != mine]
+        opts = ([{"label": mine[0], "condition_id": mine[1]}] if mine else []) + \
+            [{"label": lbl, "condition_id": cid} for lbl, cid in others] + \
+            [o for o in d["options"] if o.get("code_id")] + [{"label": "Not this trade"}]
+        seen, keep = set(), []
+        for o in opts:
+            k = str(o["label"]).upper()
+            if k not in seen:
+                seen.add(k)
+                keep.append(o)
+        if len(keep) > 6:      # the trade's codes give way; "Not this trade" always stays last
+            keep = keep[:5] + [keep[-1]]
+        d["options"] = keep
+        d["carried"] = 0
+
+
+def _held_rows(run, q, drawn: dict, held: dict) -> None:
+    """The finds drawn under a 'no type' condition, summed per condition into the receipt's quantities: the canvas shows
+    EXTERIOR WALL - NO TYPE 200 LF, so the reply says the same, typed or not (UI run 2026-12-03: the reply said the walls
+    were untyped with no quantity while the Conditions panel showed 200 / 188 LF)."""
+    rows: dict = {}
+    cids = {info["label"]: info.get("condition_id") for key, info in held.items() if isinstance(key, str)}
+    for it in run.items:
+        if it.get("id") not in drawn or not it.get("held_as"):
+            continue
+        unit, v = quantities._unit(it["kind"], it.get("qty") or {})
+        cid = cids.get(it["held_as"])
+        row = rows.setdefault((it["held_as"], unit), {"code": it["held_as"], "condition_id": cid, "unit": unit, "qty": 0.0,
+                                                      "items": 0, "held": True,
+                                                      "basis": ["drawn, type not in the documents: a question in Decisions"]})
+        row["qty"] += v
+        row["items"] += 1
+    for row in rows.values():
+        row["qty"] = round(row["qty"], 2)
+    if rows:
+        q.setdefault("rows", [])
+        q["rows"] += list(rows.values())
 
 
 def _key(project_id, spec, sheets):

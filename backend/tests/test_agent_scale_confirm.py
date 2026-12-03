@@ -31,8 +31,9 @@ def _plan_pdf(request):
 
 
 def _agent_confirm(client, sheet, label):
-    """An agent's way in: set_scale confirm:true (the agent allow-list has agent-scale, not the person's confirm-scale)."""
-    return client.post(SET, json={"sheet_id": sheet, "label": label, "confirm": True}, headers=HDR)
+    """An agent's way in: set_scale confirm:true (the agent allow-list has agent-scale, not the person's confirm-scale).
+    These blank test pages print no scale the server can read: the agent says it read the note on the sheet image."""
+    return client.post(SET, json={"sheet_id": sheet, "label": label, "confirm": True, "seen_printed": True}, headers=HDR)
 
 
 def _entry(root, sheet):
@@ -56,7 +57,7 @@ def test_an_agent_confirms_a_scale_and_the_record_says_it_was_the_agent(ws, monk
 
 def test_set_scale_with_confirm_true_is_the_same_confirmation(ws):  # noqa: F811
     client, root = ws
-    r = client.post(SET, json={"sheet_id": "plan.pdf#4", "label": E, "confirm": True}, headers=HDR)
+    r = client.post(SET, json={"sheet_id": "plan.pdf#4", "label": E, "confirm": True, "seen_printed": True}, headers=HDR)
     assert r.status_code == 200, r.text
     assert r.json()["confirmed"] is True and r.json()["confirmed_by"] == "agent"
     assert (_entry(root, "plan.pdf#4")["scale_origin"]["via"], _entry(root, "plan.pdf#4")["scale_origin"]["actor"]) == ("mcp/agent", "agent")
@@ -145,3 +146,40 @@ def test_an_agent_cannot_confirm_a_scale_the_sheet_s_printed_scale_contradicts(w
     # an AI read of the image is not a printed scale: nothing to contradict
     monkeypatch.setattr(scale_reads, "lookup", lambda pid, sid: (True, {"label": Q, "ai": True, "sheet_id": sid}))
     assert client.post(SET, json={"sheet_id": "plan.pdf#9", "label": E, "confirm": True}, headers=HDR).status_code == 200
+
+
+def test_an_agent_confirms_only_a_scale_printed_on_the_sheet_and_says_where_it_came_from(ws, monkeypatch):  # noqa: F811
+    # owner rule 2026-12-03 (UI run, multifamily walls: "set now at 1/4\" and confirmed"): an agent's confirm:true counts, but only
+    # for a scale read printed on the sheet; a guess lands unconfirmed, and the answer says where the scale came from
+    client, root = ws
+    r = client.post(SET, json={"sheet_id": "plan.pdf#10", "label": Q, "confirm": True}, headers=HDR)
+    assert r.status_code == 200, r.text
+    assert r.json()["confirmed"] is False and "no printed scale" in r.json()["not_confirmed"]
+    assert _entry(root, "plan.pdf#10")["scale_origin"]["confirmed"] is False
+    assert "not confirmed" in r.json()["said"]
+    import scale_reads
+    monkeypatch.setattr(scale_reads, "lookup", lambda pid, sid: (True, {"label": Q, "printed": True, "sheet_id": sid}))
+    monkeypatch.setattr(main, "_sheet_numbers_by_key", lambda pid: {"plan.pdf#11": "A101"})
+    r = client.post(SET, json={"sheet_id": "plan.pdf#11", "label": Q, "confirm": True}, headers=HDR)
+    assert r.status_code == 200 and r.json()["confirmed"] is True and r.json()["source"] == "printed"
+    assert r.json()["said"] == '1/4" = 1\'-0", printed on A101, confirmed by the Assistant'
+    origin = _entry(root, "plan.pdf#11")["scale_origin"]
+    assert origin["printed"] is True and origin["source"] == "printed" and origin["actor"] == "agent"
+
+
+def test_the_assistant_confirms_its_own_printed_read_only(monkeypatch):
+    """set_verified_scale (a takeoff's own scale step): a printed read its dimensions confirm lands confirmed; a vision read
+    of the image or a scale measured with no printed label lands unconfirmed, whatever "verified" says."""
+    written = []
+    monkeypatch.setattr(main, "_set_sheet_scale", lambda pid, sid, upp, origin: (written.append(origin) or {"sheet_id": sid}, 1))
+    got = main.set_verified_scale("p1", "s.pdf#3", {"label": Q, "printed": True, "verified": True, "source": "plan",
+                                                     "why": "printed under A-101 GROUND FLOOR PLAN; 29 of 50 dimension lines agree"})
+    assert got["confirmed"] is True and got["printed"] is True and got["confirmed_by"] == "assistant"
+    got = main.set_verified_scale("p1", "s.pdf#3", {"label": Q, "ai": True, "printed": True, "verified": True})
+    assert got["confirmed"] is False and written[-1]["confirmed"] is False
+    got = main.set_verified_scale("p1", "s.pdf#3", {"label": "", "measured_scale": True, "upp": 0.03, "verified": True})
+    assert got["confirmed"] is False and got["printed"] is False
+    import scale_labels
+    said = scale_labels.provenance(Q, "A-101", printed=True, confirmed=True, by="assistant",
+                                   why="printed under A-101 GROUND FLOOR PLAN; 29 of 50 dimension lines agree")
+    assert said == '1/4" = 1\'-0", printed on A-101, confirmed by the Assistant (29 of 50 dimension lines agree)'

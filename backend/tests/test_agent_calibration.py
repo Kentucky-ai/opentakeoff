@@ -89,6 +89,8 @@ def test_canvas_commit_obeys_the_same_calibration_policy_before_scope_writes(pro
     from modules.estimator_guide import pipeline
     pid, ann = project
     ann["sheets"][0].update(metadata)
+    # the gate asks of the shapes being sent (accepted ones): a pencil shape alone no longer holds the send
+    ann["shapes"][0]["origin"]["reviewed"] = True
     main._write_annotations(pid, ann, server_state=True)
     before = pipeline.model_bytes(pid)
     response = TestClient(main.app).post(f"/api/projects/{pid}/canvas/commit")
