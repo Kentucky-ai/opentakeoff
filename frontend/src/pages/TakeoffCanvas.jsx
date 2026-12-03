@@ -331,7 +331,7 @@ import { buildLineIndex, traceSummary, committedTraceOrigin } from "../lib/linet
 import { pageText } from "../lib/shxText.js";   // Symbol Sweep's label masking only (ensureTextSpans: a free manual tool)
 import { buildRuleFromSeed, applyRuleToProject } from "../lib/rules.js";
 import { RASTER_MIN_IMG_FRAC, RASTER_MIN_SEGS, RASTER_RDP_EPS } from "../lib/rastermask.js";
-import { starPath, arrowheadPath, cloudPath, thinStroke, strokePathD, chiselRibbon, buildSnapGrid, nearestSnap, angleSnap, closedMetrics, openLen, pointInPoly, distToSeg, hitShape, ringSelfIntersects } from "../lib/geometry.js";
+import { starPath, arrowheadPath, cloudPath, thinStroke, strokePathD, chiselRibbon, buildSnapGrid, nearestSnap, angleSnap, closedMetrics, openLen, pointInPoly, distToSeg, hitShape, countBox, ringSelfIntersects } from "../lib/geometry.js";
 // Drawing style (draft chrome look) — one resolved token object (DS in JSX,
 // dsRef.current in the imperative movers) replaces the hardcoded cobalt/star
 // literals across the in-progress trace, cursor, and selection chrome.
@@ -2622,9 +2622,11 @@ export default function TakeoffCanvas() {
   const suitePackage = (capabilities?.work_packages || []).find(p => p.id === activeWorkPackageId);
   // a takeoff that read the plans with the company's model opens that suite whatever the trade picker says (otp:open-suite)
   const [suiteForced, setSuiteForced] = useState(null);
-  // opened from the rail or a takeoff's result, every model suite is offered whatever the trade picker says (Michael
+  // opened from the rail or a takeoff's result, every model suite is offered whatever the trade picker says (review
   // 2026-12-01: walls only showed under a Drywall/Framing trade added as a work package)
-  const suiteKinds = [...new Set([...suitesFor(suitePackage), ...(suiteForced ? [suiteForced, "doors", "windows", "walls"] : [])])];
+  // owner 2026-12-02 (an HVAC estimator was shown "3 doors ready to price" on a mechanical demo plan): a model's finds show
+  // only for the model that was run, never the free door finder or another suite alongside it, and they open in Schedules
+  const suiteKinds = [...new Set([...suitesFor(suitePackage), ...(suiteForced ? [suiteForced] : [])])];
   const [suiteChoice, setSuiteChoice] = useState(null);
   const suiteKind = suiteKinds.includes(suiteChoice) ? suiteChoice : suiteKinds[0] || null;
   const suiteLabelRef = useRef(sheetBaseLabel);     // the sheet number when the set prints one (nameOf, defined below)
@@ -2648,14 +2650,18 @@ export default function TakeoffCanvas() {
   // without a drywall / framing package)
   // a find the Models panel framed ("Show on plan") lets go once the person picks a takeoff on the plan: with a sheet's
   // walls added, their clicks select the takeoff lines, not the panel's finds, and the frame stayed pinned over them
-  // (triage 2026-12-02, Michael's "DECISION · S6B" box)
+  // (triage 2026-12-02, the "DECISION · S6B" box)
   useEffect(() => {
     if (selectedIds.length && (decisionFocus?.kind === "Find" || decisionFocus?.kind === "Door")) setDecisionFocus(null);
   }, [selectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
-  const toggleModels = () => {
-    if (cvPanelOn) { cvSuite?.setPanel?.(false); setSuiteForced(null); return; }
-    const k = suiteKind || "doors";
-    setSuiteForced(k); setSuiteChoice(k); cvSuite?.setPanel?.(true);
+  // Schedules holds the schedules read off the drawings AND a model takeoff's results (owner 2026-12-02: no separate
+  // Models tab). The button shows the results when a model has run here, else the schedules.
+  const suiteRan = !!suiteForced && !!cvSuite;
+  const toggleSchedules = () => {
+    if (cvPanelOn) { cvSuite.setPanel(false); return; }
+    if (schedulesOpen) { setSchedulesOpen(false); return; }
+    if (suiteRan) { cvSuite.setPanel(true); return; }
+    setSchedulesOpen(true);
   };
   // otp:open-suite {projectId, kind, sheetId}: the takeoff's result opens the suite, then its legend / schedule in the split
   const cvOpenRef = useRef(null);
@@ -2664,7 +2670,7 @@ export default function TakeoffCanvas() {
       const d = e.detail || {};
       if (d.projectId !== id || !["walls", "windows", "doors"].includes(d.kind)) return;
       e.preventDefault();
-      setSuiteForced(d.kind); setSuiteChoice(d.kind); setView("canvas");
+      setSuiteForced(d.kind); setSuiteChoice(d.kind); setView("canvas"); setSchedulesOpen(false);
       cvOpenRef.current = { kind: d.kind, compare: true };
     };
     window.addEventListener("otp:open-suite", onSuite);
@@ -14832,9 +14838,8 @@ export default function TakeoffCanvas() {
         {view === "canvas" && !show3d && !quick && (
           <CanvasDock takeoffOpen={conditionsShown(railOpen, schedulesDocked) && !cvPanelOn} conditionCount={conditions.length}
             onTakeoff={() => { if (cvPanelOn) { cvSuite.setPanel(false); setRailOpen(true); return; } const next = conditionsClick(railOpen, schedulesDocked); setRailOpen(next.railOpen); if ("schedulesOpen" in next) setSchedulesOpen(next.schedulesOpen); }}
-            schedules={schedulesOn} schedulesOpen={schedulesOpen} onSchedules={() => setSchedulesOpen((v) => !v)} schedulesAvailable={openTabs.length > 0}
-            compare={sheetKey && earlierIssues(revisionLineage, sheetKey).length > 0} compareOpen={showCompare} onCompare={() => setShowCompare((v) => !v)}
-            models={openTabs.length > 0} modelsOpen={cvPanelOn} onModels={toggleModels} />
+            schedules={schedulesOn || suiteRan} schedulesOpen={schedulesOpen || cvPanelOn} onSchedules={toggleSchedules} schedulesAvailable={openTabs.length > 0}
+            compare={sheetKey && earlierIssues(revisionLineage, sheetKey).length > 0} compareOpen={showCompare} onCompare={() => setShowCompare((v) => !v)} />
         )}
         {view === "canvas" && splitView && !show3d && (
           <div data-split-reference style={{ position: "absolute", zIndex: 6, ...(splitView.orientation === "v"
@@ -15012,6 +15017,26 @@ export default function TakeoffCanvas() {
                       );
                       const halo = (el) => glow ? <g key="halo" opacity={0.55}>{el}</g> : null;
                       if (s.measure_role === "count") {
+                        // a find that carries a box (the door model's match, or a plan door's swing measured from its arc)
+                        // is drawn AS that box: the swing shaded in the condition's colour, no circle or dot on top of it
+                        // (owner, 2026-12-02: "these aren't highlighting doors, they're putting a circle on them")
+                        const mb = countBox(s);
+                        if (mb) {
+                          const [[x0, y0], [x1, y1]] = dn([[mb[0], mb[1]], [mb[2], mb[3]]]);
+                          const pad = 2 / z, bw = x1 - x0, bh = y1 - y0;
+                          const isSel = s.id === selectedId;
+                          return (
+                            <g key={s.id} opacity={lens} data-model-box data-suggested={prov || undefined} data-review-ticked={tickedIds.has(s.id) || undefined}>
+                              {halo(<rect x={x0 - 5 / z} y={y0 - 5 / z} width={bw + 10 / z} height={bh + 10 / z} rx={3 / z} fill="none" stroke={DS.selection.color} strokeWidth={3 / z} />)}
+                              <rect x={x0 - pad} y={y0 - pad} width={bw + 2 * pad} height={bh + 2 * pad} rx={2 / z}
+                                fill={col + (prov ? "40" : "66")} stroke={isSel || sel ? DS.selection.color : col}
+                                strokeWidth={(isSel || sel ? 3 : 1.5) / z} strokeDasharray={prov && !isSel ? `${4 / z} ${2.5 / z}` : undefined} style={warn} />
+                              {qBadge(x1 + pad, y0 - pad)}
+                              {isSel && <text x={x1 + 6 / z} y={y0 - 4 / z} fontSize={12 / z} fontWeight={700} fill={DS.selection.color} stroke="#fff" strokeWidth={4 / z} paintOrder="stroke" style={{ pointerEvents: "none" }}>{describeShape(s)}</text>}
+                            </g>
+                          );
+                        }
+                        const marker = (() => {
                         const [cx, cy] = pts[0];
                         // count_diameter_pt (OpenTakeoff #660): a hollow ring at its PRINTED size (lib/countDisplay.js),
                         // drawn in sheet space so it stays over the symbol it counts at every zoom; unset = the pin
@@ -15052,6 +15077,8 @@ export default function TakeoffCanvas() {
                         }
                         if (selCue) return <g key={s.id} opacity={lens}><rect x={cx - r} y={cy - r} width={r * 2} height={r * 2} rx={2 / z} fill={col + "cc"} stroke={DS.selection.color} strokeWidth={3 / z} />{selCue}</g>;
                         return <rect key={s.id} x={cx - r} y={cy - r} width={r * 2} height={r * 2} rx={2 / z} fill={col + "cc"} stroke={sel ? DS.selection.color : "#fff"} strokeWidth={(sel ? 3 : 1.5) / z} opacity={lens} />;
+                        })();
+                        return marker;
                       }
                       if (s.measure_role === "surface_area" || s.measure_role === "linear") {
                         const lpts = s.measure_role === "linear" && s.curved ? flattenCurve(pts) : pts;
@@ -16712,7 +16739,9 @@ export default function TakeoffCanvas() {
        {/* the suite screen (components/CvSuite.jsx), DOCKED in the layout row beside the plan as the open-source app
            docks its Doors suite panel (doorsSuitePanel.css .ds-panel: a flex column at the canvas's right edge) */}
        {view === "canvas" && cvSuite && <CvSuiteDock suite={cvSuite} sheet={sheetKey}
-         switcher={<SuiteSwitcher kinds={cvShownKinds} value={suiteKind} onChange={setSuiteChoice} />}
+         switcher={<>{schedulesOn && <button type="button" className="cv-chip" data-testid="suite-to-schedules"
+           onClick={() => { cvSuite.setPanel(false); setSchedulesOpen(true); }}>{tx("All schedules")}</button>}
+           <SuiteSwitcher kinds={cvShownKinds} value={suiteKind} onChange={setSuiteChoice} /></>}
          canvas={{
            onFocus: (f) => { decisionZoomedRef.current = ""; setDecisionFocus(f); },
            clearFocus: () => setDecisionFocus(null),
@@ -16785,7 +16814,8 @@ export default function TakeoffCanvas() {
          projectName={projectName}
          {...panelHandlers}
        />
-        <PlanSchedules projectId={id} index={planIndex} doorSuite={doorSuite} open={schedulesOn && schedulesOpen && view === "canvas"} labelOf={sheetBaseLabel}
+        <PlanSchedules projectId={id} index={planIndex} doorSuite={doorSuite}
+          modelResults={suiteRan ? { label: cvSuite.view?.title || tx("Model results"), open: () => { setSchedulesOpen(false); cvSuite.setPanel(true); } } : null} open={schedulesOn && schedulesOpen && view === "canvas"} labelOf={sheetBaseLabel}
           sheetTitleOf={(k) => { const n = nameOf(k); return n.number && n.title ? `${n.number} · ${n.title}` : n.full; }}
           takeoff={scheduleTakeoff} onImportRows={rows => { setImportRows(rows); setImportExtra(null); }} onFloatingChange={setSchedulesFloating}
           trades={personTrades({ packages: capabilities?.work_packages, company: companyTrades })}
@@ -16878,13 +16908,8 @@ export default function TakeoffCanvas() {
       {view === "canvas" && !focusMode && !quick && !show3d && <button type="button" className="ps-launcher ps-launcher-qty" aria-label={tx("Quantities")} aria-pressed={takeoffsOpen}
         title={tx("Quantities — the takeoff list for this project")} onClick={toggleTakeoffs}>
         <Icon name="takeoffs" size={20} /><span>{tx("Quantities")}</span>{visibleShapes.length > 0 && <span className="ps-launcher-count">{visibleShapes.length}</span>}</button>}
-      {view === "canvas" && !focusMode && !quick && !show3d && openTabs.length > 0 && <button type="button" className="ps-launcher" aria-label={tx("Find with models")}
-        aria-pressed={!!cvPanelOn} title={tx("Doors, windows and walls on this sheet: the free door finder and your company's models, with the schedule beside the plan")}
-        onClick={toggleModels}><Icon name="sparkle" size={20} /><span>{tx("Models")}</span></button>}
-      {view === "canvas" && schedulesOn && openTabs.length > 0 && !show3d && <button type="button" className="ps-launcher" aria-label={tx("Schedules")} aria-pressed={schedulesOpen}
-        title={tx("Schedules — jump to and box the source table on the plan")} onClick={() => {
-          setSchedulesOpen(v => !v);
-        }}><Icon name="takeoff" size={20} /><span>{tx("Schedules")}</span></button>}
+      {view === "canvas" && (schedulesOn || suiteRan) && openTabs.length > 0 && !show3d && <button type="button" className="ps-launcher" aria-label={tx("Schedules")} aria-pressed={schedulesOpen || cvPanelOn}
+        title={tx("Schedules — jump to and box the source table on the plan")} onClick={toggleSchedules}><Icon name="takeoff" size={20} /><span>{tx("Schedules")}</span></button>}
       </>, rightRail())}
       {view === "gallery" && (
         <SheetGallery

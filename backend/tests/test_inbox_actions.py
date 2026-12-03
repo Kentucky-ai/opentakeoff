@@ -253,8 +253,10 @@ def test_rfq_lines_show_net_waste_and_carpet_in_square_yards(client):
     pid = _rfq_project(client)
     model = client.post(f"/api/projects/{pid}/rfq").json()
     bodies = "\n".join(d["body"] for d in model["vendor_rfq"]["drafts"])
-    assert "LVT-1: Fictional Floors Fictional Plank — 972 sf  (net 900 sf + 72 sf waste at 8%)" in bodies
-    assert "CPT-1: Fictional Mills Fictional Broadloom Carpet — 216 SY  (net 200 SY + 16 SY waste at 8%)" in bodies
+    # net, waste, rounding and attic stock each on its own line (review 2026-12-03)
+    assert "LVT-1: Fictional Floors Fictional Plank — 972 sf\n    net: 900 sf\n    waste: 72 sf (8%)\n    rounding: 0 sf" in bodies
+    assert "CPT-1: Fictional Mills Fictional Broadloom Carpet — 216 SY\n    net: 200 SY\n    waste: 16 SY (8%)" in bodies
+    assert "attic stock: 0 sf (none called for" in bodies
     settings.update_settings(rfq_quantity_breakdown="off", rfq_carpet_unit="SF")
     plain = "\n".join(d["body"] for d in client.post(f"/api/projects/{pid}/rfq").json()["vendor_rfq"]["drafts"])
     assert "Fictional Broadloom Carpet — 1944 sf" in plain and "net" not in plain

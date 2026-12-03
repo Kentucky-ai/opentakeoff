@@ -177,9 +177,10 @@ def _title_bar(words, b, ax, r) -> bool:
     return n >= TITLE_WORDS
 
 
-def read_grids(page) -> list[dict]:
+def read_grids(page, *, keep_bubbles: bool = False) -> list[dict]:
     """[{label, axis ('v' a vertical line, 'h' horizontal), pos (pt across the axis), ext (near, far) along it, drawn, confidence}]
-    in the page's unrotated frame (the frame of its drawings)."""
+    in the page's unrotated frame (the frame of its drawings). ``keep_bubbles``: each grid also carries "bubbles", the
+    (x, y, diameter) of every bubble drawn for it (a grid ballooned at both ends has two)."""
     import pdfdoc
     drawings = pdfdoc.shared_drawings(page)
     bubbles = _bubbles(drawings)
@@ -255,6 +256,7 @@ def read_grids(page) -> list[dict]:
         dup = next((o for o in out if (o["label"] == c["label"] or not c["label"] or not o["label"]) and o["axis"] == c["axis"]
                     and abs(o["pos"] - c["pos"]) <= DEDUPE), None)
         if dup:
+            dup["_bubbles"].append(c["bubble"])
             if not dup["label"] and c["label"]:
                 dup.update(label=c["label"], confidence=conf)
             if c["drawn"] > dup["drawn"]:
@@ -263,12 +265,16 @@ def read_grids(page) -> list[dict]:
             continue
         out.append({"label": c["label"], "axis": c["axis"], "pos": round(c["pos"], 2),
                     "ext": (round(c["ext"][0], 1), round(c["ext"][1], 1)), "drawn": round(c["drawn"], 1), "confidence": conf,
-                    "_b": c["bubble"], "_row": row, "_ext": c["ext"], "_pos": c["pos"], "_drawn": c["drawn"]})
+                    "_b": c["bubble"], "_row": row, "_ext": c["ext"], "_pos": c["pos"], "_drawn": c["drawn"],
+                    "_bubbles": [c["bubble"]]})
     if out and all(g["label"] is None for g in out):
         out = _vote(out, segs, L)
     for g in out:
         for k in ("_b", "_row", "_ext", "_pos", "_drawn"):
             g.pop(k, None)
+        bubbles = g.pop("_bubbles", [])
+        if keep_bubbles:
+            g["bubbles"] = [tuple(round(v, 2) for v in b) for b in bubbles]
     return sorted(out, key=lambda g: (g["axis"], g["pos"]))
 
 

@@ -20,10 +20,28 @@ def _now():
     return datetime.now(timezone.utc)
 
 
-def seat(user):
+def _local_pricing_seat(action, arguments):
+    """The person a shared agent token may ask on a local install, for set_pricing only (review 2026-12-03: set_pricing
+    with the local agent token answered "Protected actions require a personal agent identity"). OTP_LOCAL=1 has one
+    person on this computer (local_mode.identity); a price-only propose_estimate_changes (what set_pricing sends) is
+    still only a REQUEST: the approval card waits for that person's signed-in decision and nothing applies before it.
+    Any other action, or a submitted-bid override, still needs a personal agent identity."""
+    if action != "propose_estimate_changes" or not isinstance(arguments, dict) or arguments.get("locked_ok"):
+        return None
+    changes = arguments.get("changes")
+    if not isinstance(changes, list) or not changes or any(not isinstance(c, dict) or c.get("kind") != "price" for c in changes):
+        return None
+    import local_mode
+    return local_mode.identity() if local_mode.enabled() else None
+
+
+def seat(user, action=None, arguments=None):
     if user.get("role") == "agent":
         name, identity = user.get("on_behalf_of"), user.get("on_behalf_of_id")
         if not name:
+            local = _local_pricing_seat(action, arguments)
+            if local is not None:
+                return seat(local)
             raise HTTPException(403, "Protected actions require a personal agent identity; a shared token cannot obtain approvals")
     else:
         name, identity = user.get("name"), user.get("user_id")
@@ -71,7 +89,7 @@ def _save(project_id, ann):
 
 def _find(ann, approval_id, user):
     record = ann.get(KEY, {}).get(approval_id)
-    if not record or record["owner"] != seat(user):
+    if not record or record["owner"] != seat(user, record.get("action"), record.get("arguments")):
         raise HTTPException(404, "approval not found")
     return record
 
@@ -101,7 +119,7 @@ def authorize(project_id, request: Request, action, arguments, preview, dependen
         return None
     import main
     ann = main._read_annotations(project_id)
-    scope = seat(user)
+    scope = seat(user, action, arguments)
     if arguments.get("locked_ok") and user.get("person_role") != "precon_manager":
         raise HTTPException(403, "Submitted-bid override requires a current personal manager agent identity")
     fingerprint = digest({"action": action, "arguments": arguments, "dependencies": dependencies})

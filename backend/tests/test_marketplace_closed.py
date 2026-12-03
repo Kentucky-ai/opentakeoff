@@ -1,4 +1,5 @@
-"""Marketplace closed until it opens (owner 2026-11-21): no paid feature, free or paid, and the app is told to hide it."""
+"""The Marketplace opened Dec 1 (owner 2026-11-21): open by default; OTP_MARKETPLACE_OPEN=0 closes it (no paid feature,
+free or paid, and the app is told to hide it)."""
 import pytest
 
 import kentucky_ai
@@ -9,9 +10,13 @@ def closed(monkeypatch):
     monkeypatch.setenv("OTP_MARKETPLACE_OPEN", "0")
 
 
-def test_closed_by_default(monkeypatch):
+def test_open_by_default(monkeypatch):
+    """Closed by default, a signed-in company's Plan Indexer and AI models read as switched off (2026-12-03)."""
     monkeypatch.delenv("OTP_MARKETPLACE_OPEN", raising=False)
-    assert kentucky_ai.marketplace_open() is False
+    assert kentucky_ai.marketplace_open() is True
+    for off in ("0", "false", "off"):
+        monkeypatch.setenv("OTP_MARKETPLACE_OPEN", off)
+        assert kentucky_ai.marketplace_open() is False
 
 
 def test_no_feature_while_closed(closed, monkeypatch):

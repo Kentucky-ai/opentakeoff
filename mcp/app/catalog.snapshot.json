@@ -294,7 +294,7 @@
   },
   {
    "available": true,
-   "description": "What is already counted for a count ask (\"count the plumbing fixtures on the second floor\", \"how many C3 in the classrooms\"): canvas conditions and quantities on the sheets the ask points at, the printed tags the record holds by sheet and room, scheduled counts. Writes nothing: when nothing is taken off it says so, and the takeoff (run_takeoff) runs only if the person asks for it. Answers from the project record (every indexed schedule, legend, tag, room, sheet, spec section and condition, linked once with sources); status ok | partial | not_in_record. Recite it with its sources; on not_in_record say so, and use next_read only if the person wants the drawings checked.",
+   "description": "What is already counted for a count ask (\"count the plumbing fixtures on the second floor\", \"how many C3 in the classrooms\"): canvas conditions and quantities on the sheets the ask points at, the printed tags the record holds by sheet and room, scheduled counts. Writes nothing: when nothing is taken off it says so, and the takeoff (takeoff) runs only if the person asks for it. Answers from the project record (every indexed schedule, legend, tag, room, sheet, spec section and condition, linked once with sources); status ok | partial | not_in_record. Recite it with its sources; on not_in_record say so, and use next_read only if the person wants the drawings checked.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -1191,7 +1191,7 @@
   },
   {
    "available": true,
-   "description": "The scale note printed on one sheet (e.g. 1/4\" = 1'-0\") as a SUGGESTION: {suggestion: {label, why, multi?} | null}. Nothing is set: apply it with set_scale {sheet_id, label} after checking a dimension. Free: without the Plan Indexer the open-source scale reader reads the note.",
+   "description": "The scale note printed on one sheet (e.g. 1/4\" = 1'-0\") as a SUGGESTION: {suggestion: {label, why, multi?, found_scales?} | null}. Where the sheet prints several, it suggests the main views' one (under a plan title, else the most printed); found_scales counts each. Nothing is set: apply it with set_scale {sheet_id, label} after checking a dimension. Free: without the Plan Indexer the open-source scale reader reads the note.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -1216,7 +1216,7 @@
   },
   {
    "available": true,
-   "description": "Every door swing DRAWN on one sheet, read from the page's vectors by the open-source door reader (no model, no schedule): each door's normalized bbox, jamb-to-jamb line, single or pair, stall doors apart, dashed (existing or to be removed), its drawn width in feet once the sheet's scale is set, and a confidence with the doubts that lowered it. Free. Matching doors to the door schedule, hardware and placing them is doors_windows_takeoff. Frame: page fractions of the UNROTATED page. Read-only.",
+   "description": "Every door swing DRAWN on one sheet, read from the page's vectors by the open-source door reader (no model, no schedule): each door's normalized bbox, jamb-to-jamb line, single or pair, stall doors apart, dashed (existing or to be removed), its drawn width in feet once the sheet's scale is set, and a confidence with the doubts that lowered it. Free. Matching doors to the door schedule, hardware and placing them is takeoff(doors). Frame: page fractions of the UNROTATED page. Read-only.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -3304,6 +3304,15 @@
    "input_schema": {
     "additionalProperties": false,
     "properties": {
+     "only": {
+      "description": "the takeoff tool's one object: only its markers, on sheet_id",
+      "enum": [
+       "",
+       "doors",
+       "windows"
+      ],
+      "type": "string"
+     },
      "sheet_id": {
       "description": "optional: a plan sheet to read first",
       "type": "string"
@@ -3319,6 +3328,70 @@
    "service": null,
    "source": "app",
    "stage": "measure",
+   "suite": null
+  },
+  {
+   "available": true,
+   "description": "THE takeoff tool, for any trade or object, in one call: \"run a doors takeoff\" -> what: \"doors\"; \"run a HVAC takeoff\" -> what: \"HVAC\"; floor finishes, walls, windows, electrical, sprinkler heads, casework, anything. Say what the person asked for in their words; the app finds the trade, the schedules and legends the Plan Indexer read for it, and the company's model for the object when it has one (a model runs only on the one sheet: the sheet named, or the sheet on screen). Conditions are created and every find placed as pencil for the person to keep or dismiss. Recite the receipt's text; never recount by hand, and never call it again for the same ask in this turn. It WRITES pencil: only for an ask to take off / count / measure / run a takeoff, never for a question about a schedule or what is already taken off.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "levels": {
+      "description": "optional: the levels the person named (Level 2, Roof), for a trade's takeoff",
+      "items": {
+       "maxLength": 60,
+       "type": "string"
+      },
+      "maxItems": 6,
+      "type": "array"
+     },
+     "measure_kind": {
+      "description": "optional: how to measure an ask no trade claims (a generic takeoff)",
+      "enum": [
+       "count",
+       "linear",
+       "area",
+       "volume"
+      ],
+      "type": "string"
+     },
+     "model": {
+      "description": "optional: the slug of one of the company's models in My models to run (find_tools lists them; an unknown slug answers with the list); leave out to let the app pick the model from the words",
+      "maxLength": 120,
+      "type": "string"
+     },
+     "screen_sheet": {
+      "description": "filled in by the app",
+      "maxLength": 300,
+      "type": "string"
+     },
+     "sheets": {
+      "description": "sheets the person named (key \"file.pdf#page\" or number, e.g. A101); empty: the sheet on screen for a model, the trade's own sheets otherwise",
+      "items": {
+       "maxLength": 300,
+       "type": "string"
+      },
+      "maxItems": 12,
+      "type": "array"
+     },
+     "what": {
+      "description": "what to take off, in the person's words: doors, walls, HVAC, floor finishes, ...",
+      "maxLength": 200,
+      "type": "string"
+     }
+    },
+    "required": [
+     "what"
+    ],
+    "type": "object"
+   },
+   "kind": "pencil",
+   "name": "takeoff",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
    "suite": null
   },
   {
@@ -3353,7 +3426,7 @@
   },
   {
    "available": true,
-   "description": "Kentucky AI's door detector on ONE plan sheet (the company's Kentucky AI models, billed per sheet; no Plan Indexer needed). Finds swing doors, cased openings and some sliding/bifold/overhead doors from the page image, including scanned sheets, and places each as a pencil count suggestion under DR-CHECK labelled 'check'. Needs the sheet's scale. Use it to count doors when doors_windows_takeoff is unavailable or to catch doors with no tag; then look at an overlay and have the person accept or delete each.",
+   "description": "Kentucky AI's door detector on ONE plan sheet (the company's Kentucky AI models, billed per sheet; no Plan Indexer needed). Finds swing doors, cased openings and some sliding/bifold/overhead doors from the page image, including scanned sheets, and places each as a pencil count suggestion under DR-CHECK labelled 'check'. Needs the sheet's scale. Use it to count doors when takeoff(doors) is unavailable or to catch doors with no tag; then look at an overlay and have the person accept or delete each.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -3458,6 +3531,10 @@
        "volume"
       ],
       "type": "string"
+     },
+     "only_these": {
+      "description": "true when the person limited the takeoff to sheets (\"on this sheet\", \"just A2.1\"): put those sheets (this sheet = the one on screen) in `sheets`; the run never moves to other sheets, and a sheet that is not one for the trade is answered as such (say why, and which sheets are) instead of taken off elsewhere",
+      "type": "boolean"
      },
      "screen_sheet": {
       "description": "the sheet open on screen: used when no sheet is named and it is a sheet for the trade",
@@ -3858,7 +3935,7 @@
   },
   {
    "available": true,
-   "description": "Set a sheet's scale from the printed scale note you can SEE on the sheet image (get_sheet_image), as a standard label, e.g. '1/8\" = 1\\'-0\"'. Quantities measure at it at once, marked as yours until the person confirms it with one click; a scale the person confirmed is kept. confirm:true confirms it yourself (after you checked it against a dimension on the sheet): the scale then counts as confirmed \u2014 send_takeoff_to_estimate and the exports accept it \u2014 and the canvas and the audit trail record it as the AGENT's confirmation (actor agent, via mcp/agent), never a person's; the person can change it any time. A sheet that is not a page of the project's documents is refused (404); a confirmation that contradicts the scale printed on the sheet is refused naming it, unless override:true. Free on your own subscription; an automatic read of the printed scale is the Plan Indexer, this is not.",
+   "description": "Set a sheet's scale from the printed scale note you can SEE on the sheet image (get_sheet_image), as a standard label, e.g. '1/8\" = 1\\'-0\"'. Quantities measure at it at once, marked as yours until the person confirms it with one click; a scale the person confirmed is kept. confirm:true confirms it yourself \u2014 ONLY a scale printed on the sheet (its printed scale / read_printed_scale), never a guess: a scale the sheet does not print lands unconfirmed (not_confirmed says why). The reply says where the scale came from, as the result's `said` puts it (e.g. 1/4\" = 1'-0\", printed on A101, confirmed by the Assistant). Once confirmed, the scale counts as confirmed \u2014 send_takeoff_to_estimate and the exports accept it \u2014 and the canvas and the audit trail record it as the AGENT's confirmation (actor agent, via mcp/agent), never a person's; the person can change it any time. A sheet that is not a page of the project's documents is refused (404); a confirmation that contradicts the scale printed on the sheet is refused naming it, unless override:true. Free on your own subscription; an automatic read of the printed scale is the Plan Indexer, this is not.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -3872,6 +3949,10 @@
      },
      "override": {
       "description": "with confirm:true only: confirm a scale that contradicts the scale printed on the sheet (refused otherwise, naming it), after a printed dimension showed the print is reduced",
+      "type": "boolean"
+     },
+     "seen_printed": {
+      "description": "with confirm:true only, on a sheet whose printed scale is not read (a scan): true when you read this exact scale note printed on the sheet image yourself; never for a scale you guessed or measured",
       "type": "boolean"
      },
      "sheet_id": {
@@ -4642,6 +4723,11 @@
       },
       "type": "array"
      },
+     "rationale": {
+      "description": "why: the schedule row, spec section or the person's words; shown with each pending row",
+      "maxLength": 1000,
+      "type": "string"
+     },
      "remove": {
       "description": "existing row keys (from get_annotations) to propose removing",
       "items": {
@@ -5085,7 +5171,7 @@
    "scoped": true,
    "service": null,
    "source": "app",
-   "stage": "revise",
+   "stage": "setup",
    "suite": null
   },
   {
@@ -5376,6 +5462,11 @@
    "input_schema": {
     "additionalProperties": false,
     "properties": {
+     "answer": {
+      "description": "the answer as received (the GC's or architect's words); stored as the RFI's answer",
+      "maxLength": 4000,
+      "type": "string"
+     },
      "locked_ok": {
       "description": "true only after the estimator confirms a working-estimate change to a submitted bid",
       "type": "boolean"
@@ -5491,7 +5582,7 @@
   },
   {
    "available": true,
-   "description": "Send the ACCEPTED canvas takeoff to the estimate, as the canvas's Send to estimate does: each condition's accepted shapes are summed into its scope item's quantity (deducts subtract). Proposals still awaiting Accept are not sent. Run it after the person Accepts and before build_estimate; then estimate_summary for the priced totals. dry_run:true reports what would change without writing. A submitted/won/lost bid answers 423 bid_locked: say so; pass locked_ok:true only after the estimator confirms changing a submitted bid.",
+   "description": "Send the ACCEPTED canvas takeoff to the estimate, as the canvas's Send to estimate does: each condition's accepted shapes are summed into its scope item's quantity (deducts subtract). Proposals still awaiting Accept are not sent. Run it after the person Accepts and before build_estimate; then estimate_summary for the priced totals. dry_run:true reports what would change without writing, and never refuses on a scale: would_refuse names the sheets a real send would refuse. Only sheets carrying the accepted shapes being sent need a confirmed scale; scale_confirmed_by says per sheet whether a person or the agent confirmed it. A submitted/won/lost bid answers 423 bid_locked: say so; pass locked_ok:true only after the estimator confirms changing a submitted bid.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -5850,7 +5941,7 @@
   },
   {
    "available": true,
-   "description": "Download committed takeoff quantities as CSV, XLSX or JSON. Submitted bids use saved quantities and prices. prices:none (default) omits financial values; cost uses direct costs; bid uses proposal component prices with shared charges in totals.",
+   "description": "Download committed takeoff quantities as CSV, XLSX or JSON. Submitted bids use saved quantities and prices. prices:none (default) omits financial values; cost uses direct costs; bid uses proposal component prices with shared charges in totals. view:estimate (csv/xlsx) is the Estimate workbook a person reads: Estimate, Materials and, while any line has no price, Unpriced tabs.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -5867,6 +5958,14 @@
        "none",
        "cost",
        "bid"
+      ],
+      "type": "string"
+     },
+     "view": {
+      "description": "data (default): every field; estimate: the Estimate workbook",
+      "enum": [
+       "data",
+       "estimate"
       ],
       "type": "string"
      }
@@ -5891,6 +5990,10 @@
    "input_schema": {
     "additionalProperties": false,
     "properties": {
+     "include_pencil": {
+      "description": "also draw the pending (pencil) shapes, labelled not yet reviewed; default false: kept work only",
+      "type": "boolean"
+     },
      "sheet": {
       "description": "sheet key (\"plan.pdf\", \"plan.pdf#2\") \u2014 get_annotations lists them; omit for every sheet carrying shapes",
       "type": "string"
@@ -5924,6 +6027,10 @@
     "properties": {
      "dark": {
       "description": "negative print (inverted sheets); default false",
+      "type": "boolean"
+     },
+     "include_pencil": {
+      "description": "also draw the pending (pencil) shapes, labelled not yet reviewed; default false: kept work only",
       "type": "boolean"
      },
      "sheet": {
@@ -6143,7 +6250,7 @@
     "additionalProperties": false,
     "properties": {
      "at": {
-      "description": "[x,y] sheet-normalized 0..1 point, origin top-left, y down",
+      "description": "a sheet point [x, y] (page fractions) with sheet_id, when no shape_id",
       "items": {
        "maximum": 1,
        "minimum": 0,
@@ -6158,17 +6265,15 @@
       "type": "string"
      },
      "shape_id": {
-      "description": "a committed shape's id \u2014 the mark anchors to its geometry and records what you checked",
+      "description": "a committed shape's id \u2014 the mark anchors to its geometry and records what you checked. Give this OR sheet_id + at",
       "type": "string"
      },
      "sheet_id": {
-      "description": "an existing sheet key from get_annotations",
+      "description": "an existing sheet key from get_annotations; needed with at, taken from the shape when shape_id is given",
       "type": "string"
      }
     },
-    "required": [
-     "sheet_id"
-    ],
+    "required": [],
     "type": "object"
    },
    "kind": "write",
@@ -10422,5 +10527,5 @@
    "suite": null
   }
  ],
- "total": 199
+ "total": 200
 }

@@ -281,7 +281,7 @@ def test_a_buildup_carpet_line_goes_in_sy_with_net_and_waste_to_its_library_supp
     d = next(d for d in m.vendor_rfq.drafts if "Fictional Floor Supply" in d["body"])
     assert d.get("vendor_email", d.get("to", "quotes@floorsupply.example")) == "quotes@floorsupply.example"
     assert "SY" in d["body"] and " sf" not in d["body"].split("Fictional carpet tile", 1)[1].split("\n", 1)[0]
-    assert "net 29.38 SY" in d["body"] and "waste at 10%" in d["body"]
+    assert "net: 29.38 SY" in d["body"] and "waste: 2.94 SY (10%)" in d["body"]
 
 
 def test_a_conditions_main_material_for_another_trade_goes_to_that_trades_supplier_not_sundries(monkeypatch):
@@ -297,7 +297,7 @@ def test_a_conditions_main_material_for_another_trade_goes_to_that_trades_suppli
     rfq_engine.build_rfq(m)
     d = next(d for d in m.vendor_rfq.drafts if "Fictional 5/8 gypsum board" in d["body"])
     assert d["vendor_key"] == "trade:drywall" and "supplier (assign)" in d["body"].split("\n", 1)[0]
-    assert "No attic stock is called for" in d["body"]
+    assert "attic stock: 0 sf (none called for in the documents reviewed)" in d["body"]
 
 
 def test_the_subject_names_the_trades_the_estimate_carries_not_the_companys(monkeypatch):
@@ -313,3 +313,19 @@ def test_the_subject_names_the_trades_the_estimate_carries_not_the_companys(monk
     takeoff_engine.run_takeoff(m)
     rfq_engine.build_rfq(m)
     assert m.vendor_rfq.drafts and all(d["subject"].endswith("— Roofing") for d in m.vendor_rfq.drafts)
+
+
+def test_an_rfq_line_carries_net_waste_rounding_and_attic_stock_apart():
+    """Review 2026-12-03: draft_rfqs wrote "net, no waste added" and a closing "No attic stock" sentence. Each part of the
+    order quantity is its own field and its own line."""
+    from modules.estimator_guide.model import VendorLineItem
+    it = VendorLineItem(material="Plank", manufacturer="Fictional Floors", qty=1000.0, unit="sf", net_qty=900.0,
+                        waste_pct=0.10, attic_qty=27.0)
+    text = rfq_engine._line(it, True)
+    assert (it.waste_qty, it.rounding_qty) == (90.0, 10.0)
+    assert text.splitlines()[1:] == ["    net: 900 sf", "    waste: 90 sf (10%)", "    rounding: +10 sf to whole purchase units",
+                                     "    attic stock: 27 sf on top of the order quantity (furnished to the owner per the "
+                                     "maintenance material submittal)"]
+    none = VendorLineItem(material="Board", qty=900.0, unit="sf", net_qty=900.0, waste_pct=0.0)
+    assert "    waste: 0 sf (0%)" in rfq_engine._line(none, True) and "no waste added" not in rfq_engine._line(none, True)
+    assert rfq_engine._line(none, False) == "- Board — 900 sf"

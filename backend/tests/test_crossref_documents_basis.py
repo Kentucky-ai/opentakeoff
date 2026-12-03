@@ -63,7 +63,7 @@ def test_legend_only_basis_says_where_and_checks_both_ways():
     assert by["LVT-1"]["documented"] and by["LVT-1"]["measured"] and by["LVT-1"]["check"] == ""
     assert by["RB-1"]["check"] == "nothing_measured"
     assert not by["CPT-9"]["documented"] and by["CPT-9"]["check"] == "not_in_documents"
-    assert x["canvas_only"] == [{"tag": "X-9", "condition_ids": ["c-x"], "shape_count": 1,
+    assert x["canvas_only"] == [{"tag": "X-9", "condition_ids": ["c-x"], "shape_count": 1, "pencil_shape_count": 0,
                                  "rooms": ["Storage"], "check": "not_in_documents"}]
 
 
@@ -71,8 +71,9 @@ def test_canvas_join_counts_rooms_and_never_resums_quantities():
     x = crossref.build_cross_reference(_legend_model(), _ann())
     lvt = next(t for t in x["tags"] if t["tag"] == "LVT-1")
     # both conditions join (the level-split one by its base tag); the deduct and the
-    # pending draft are not shapes on the canvas; the unlabelled one counts as a shape only
-    assert lvt["canvas"] == {"condition_ids": ["c-lvt", "c-lvt2"], "shape_count": 4,
+    # pending draft are not shapes on the canvas (the draft is counted apart: review 2026-12-03, shape_count 0 read as
+    # nothing drawn); the unlabelled one counts as a shape only
+    assert lvt["canvas"] == {"condition_ids": ["c-lvt", "c-lvt2"], "shape_count": 4, "pencil_shape_count": 1,
                              "rooms": ["Corridor 103", "Lobby 101", "Lobby 201"], "room_count": 3}
     assert lvt["room_count"] == 0                   # model rooms: unchanged meaning
     assert lvt["area_sf"] == 3278.1                 # the committed measure, exactly once
@@ -113,3 +114,20 @@ def test_no_canvas_read_still_answers():
     x = crossref.build_cross_reference(_legend_model())
     assert x["basis"]["kind"] == "legend" and x["canvas_only"] == []
     assert all(t["canvas"] is None for t in x["tags"])
+
+
+def test_the_compact_project_model_keeps_each_tags_canvas_counts():
+    # review 2026-12-03: get_project_model showed shape_count 0 for conditions holding (pencil) shapes
+    import agent_tools
+    big = {"tags": [{"tag": "LVT-1", "notes": "x" * 300, "canvas": {"condition_ids": ["c"], "shape_count": 0,
+                                                                     "pencil_shape_count": 3, "rooms": [], "room_count": 0}}],
+           "filler": ["y" * 200] * 400}
+    out = agent_tools._view_project_model(big, {})
+    assert out["tags"][0]["canvas"] == {"shape_count": 0, "pencil_shape_count": 3, "room_count": 0}
+
+
+def test_a_condition_named_undefined_is_flagged_never_deleted():
+    # review 2026-12-03: a condition literally named "undefined" (an earlier client bug) sat among the real tags
+    import agent_tools
+    assert "invalid_tag" in agent_tools._compact_condition({"id": "cnd-8b6bbc25", "finish_tag": "undefined"})
+    assert "invalid_tag" not in agent_tools._compact_condition({"id": "c1", "finish_tag": "LVT-1"})

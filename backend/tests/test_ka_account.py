@@ -506,3 +506,20 @@ def test_mcp_account_gate_honours_sign_in_off(monkeypatch):
     assert connectors.account_refusal() is None
     monkeypatch.setenv("OTP_REQUIRE_SIGN_IN", "1")
     assert connectors.account_refusal() == connectors.SIGN_IN
+
+
+@pytest.mark.parametrize("status", [429, 408, 404, 409])
+def test_a_refresh_answer_that_is_not_a_refusal_keeps_the_sign_in(platform, client, monkeypatch, status):
+    """2026-12-03: an unrecognised answer to a refresh (a rate limit, a proxy's 408 or 404) ended the session and deleted the
+    stored sign-in; the door model then read the person as signed out mid-takeoff. Only a refused refresh signs out."""
+    _sign_in(client, platform)
+    _expire_access()
+    real = ka_account._http
+    monkeypatch.setattr(ka_account, "_http", lambda method, url, **kw: (status, {"detail": "slow down"})
+                        if url == ka_account.endpoints()["token_endpoint"] else real(method, url, **kw))
+    with pytest.raises(ka_account.AccountError) as e:
+        ka_account.access_token()
+    assert e.value.code == "offline"
+    assert ka_account.token_store().load()["refresh_token"]          # still signed in
+    monkeypatch.setattr(ka_account, "_http", real)
+    assert ka_account.access_token().startswith("at_")              # and the next refresh works

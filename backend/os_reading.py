@@ -436,12 +436,67 @@ def detected_scale(project_id: str, sheet: str) -> dict | None:
     return (p or {}).get("detected_scale")
 
 
-def scale_suggestion(project_id: str, sheet: str) -> dict | None:
-    got = detected_scale(project_id, sheet)
-    if not got:
+def printed_scale_notes(p: dict) -> list[dict]:
+    """Every standard scale the page's text prints, [{label, count, plan_views}], most printed first. ``plan_views``
+    counts the notes that sit under a PLAN view title (not a detail, section or elevation): the main views' scale."""
+    import scale_labels
+    lines = _page_lines(p) if p else []
+    titles = [l for l in lines if scale_labels.is_view_title(l["text"])]
+    rows: dict[str, dict] = {}
+    for line in lines:
+        for label in scale_labels.scales_in(line["text"]):
+            row = rows.setdefault(label, {"label": label, "count": 0, "plan_views": 0})
+            row["count"] += 1
+            # the view title this note belongs to: the nearest title line just above it (or on the same line)
+            bx = line["bbox"]
+            near = None
+            if scale_labels.is_view_title(line["text"]):
+                near = line
+            else:
+                best = None
+                for t in titles:
+                    tb = t["bbox"]
+                    dy = bx[1] - tb[3]
+                    overlap = min(bx[2], tb[2]) - max(bx[0], tb[0])
+                    if -0.005 <= dy <= 0.04 and overlap > -0.02 and (best is None or dy < best[0]):
+                        best = (dy, t)
+                near = best[1] if best else None
+            if near is not None and scale_labels.PLAN_TITLE.search(near["text"]) and not scale_labels.NOT_PLAN.search(near["text"]):
+                row["plan_views"] += 1
+    return sorted(rows.values(), key=lambda r: (-r["plan_views"], -r["count"]))
+
+
+def _main_scale(notes: list[dict], detected_label: str | None) -> dict | None:
+    """The main views' scale among the printed notes: one under a plan view title first, else the most printed; a tie goes
+    to the open-source reader's own pick, else the smaller drawing scale (the main views; details are drawn larger)."""
+    if not notes:
         return None
-    return {"label": got["label"], **({"multi": True} if got.get("multi") else {}), "source": SOURCE,
-            "why": "the scale note printed on the sheet (the open-source scale reader)"}
+    import scale_labels
+    top = max((r["plan_views"], r["count"]) for r in notes)
+    tied = [r for r in notes if (r["plan_views"], r["count"]) == top]
+    pick = next((r for r in tied if r["label"] == detected_label), None)
+    return pick or max(tied, key=lambda r: scale_labels.label_upp(r["label"]) or 0)
+
+
+def scale_suggestion(project_id: str, sheet: str) -> dict | None:
+    """The printed scale to suggest: on a sheet that prints several (plans and details, elevations and enlarged plans),
+    the main views' scale, not the first note found (review 2026-12-03: A200C prints 1/8" four times, 1/4" and 1/2" once
+    each, and the suggestion was 1/2"). Every scale found comes back with its count (found_scales)."""
+    p = page(project_id, sheet)
+    got = (p or {}).get("detected_scale")
+    notes = printed_scale_notes(p) if p and p.get("spans") else []
+    main_note = _main_scale(notes, (got or {}).get("label"))
+    if main_note is None and not got:
+        return None
+    label = main_note["label"] if main_note else got["label"]
+    multi = len(notes) > 1 or bool((got or {}).get("multi"))
+    why = "the scale note printed on the sheet (the open-source scale reader)"
+    if len(notes) > 1 and main_note:
+        why = (f"the main views' scale: printed {main_note['count']} of {sum(r['count'] for r in notes)} scale notes"
+               + (f", {main_note['plan_views']} under a plan title" if main_note["plan_views"] else "")
+               + " (the open-source scale reader)")
+    return {"label": label, **({"multi": True} if multi else {}), "source": SOURCE, "why": why,
+            **({"found_scales": notes} if notes else {})}
 
 
 def sheet_numbers(project_id: str) -> dict[str, str]:
@@ -476,10 +531,20 @@ def sheet_lines(project_id: str, sheet: str, crop=(0.0, 0.0, 1.0, 1.0), q: str =
     p = page(project_id, sheet)
     if p is None:
         raise FileNotFoundError(sheet)
-    w, h = float(p["width_px"]), float(p["height_px"])
     x0, y0, x1, y1 = (float(v) for v in crop)
+    out = _page_lines(p, (x0, y0, x1, y1), q)
+    cap = max(1, min(800, int(max_lines or 800)))
+    return {"sheet": norm_key(sheet), "page": p["page"], "crop": [x0, y0, x1, y1], "lines": out[:cap], "count": len(out),
+            "truncated": len(out) > cap, "text": " ".join(l["text"] for l in out[:cap]), "text_source": "ocr" if p.get("ocr") else "text",
+            "no_text_layer": not any(s.get("source", "text") == "text" for s in p["spans"]), "source": SOURCE}
+
+
+def _page_lines(p: dict, crop=(0.0, 0.0, 1.0, 1.0), q: str = "") -> list[dict]:
+    """One page's text runs grouped into printed lines [{text, bbox (page fractions), source}], uncapped."""
+    w, h = float(p["width_px"]), float(p["height_px"])
+    x0, y0, x1, y1 = crop
     runs = []
-    for s in p["spans"]:
+    for s in p.get("spans") or []:
         if not str(s.get("str") or "").strip():
             continue
         cx, cy = (s["x0"] + s["x1"]) / 2 / w, (s["y0"] + s["y1"]) / 2 / h
@@ -507,10 +572,7 @@ def sheet_lines(project_id: str, sheet: str, crop=(0.0, 0.0, 1.0, 1.0), q: str =
         bx = [min(s["x0"] for s in line), min(s["y0"] for s in line), max(s["x1"] for s in line), max(s["y1"] for s in line)]
         out.append({"text": text, "bbox": [round(bx[0] / w, 6), round(bx[1] / h, 6), round(bx[2] / w, 6), round(bx[3] / h, 6)],
                     "source": "ocr" if any(s.get("source") == "ocr" for s in line) else "text"})
-    cap = max(1, min(800, int(max_lines or 800)))
-    return {"sheet": norm_key(sheet), "page": p["page"], "crop": [x0, y0, x1, y1], "lines": out[:cap], "count": len(out),
-            "truncated": len(out) > cap, "text": " ".join(l["text"] for l in out[:cap]), "text_source": "ocr" if p.get("ocr") else "text",
-            "no_text_layer": not any(s.get("source", "text") == "text" for s in p["spans"]), "source": SOURCE}
+    return out
 
 
 def one_click(project_id: str, sheet: str, seeds_px: list, upp: float | None = None, sensitivity: float | None = None) -> dict:
@@ -718,9 +780,19 @@ def doors(project_id: str, sheet: str, fpp: float | None = None) -> dict:
                     "pair": d.get("pair"), "stall": d.get("stall"), "dashed": d.get("dashed"),
                     "leaves": len(d.get("leaves") or []), "width_ft": round(width_ft, 2) if width_ft else None,
                     "confidence": d.get("confidence"), "doubts": d.get("doubts") or []})
-    return {"sheet": key, "doors": out, "count": len(out), "committed": got.get("committed"), "withheld": got.get("withheld"),
-            "arcs": got.get("arcs"), "fpp": got.get("fpp"), "scale_source": got.get("scaleSource"),
-            "frame": "unrotated page fractions", "source": SOURCE}
+    # review 2026-12-03: the reply said "fpp" 0.0556 beside a sheet scale of 0.0278 and "committed": 26 on a read-only
+    # tool. Both numbers were right but named for the reader's internals: the reader works in feet per PDF POINT, the
+    # canvas stores feet per canvas px (2 px per point), and "committed" meant "at or above the reader's confidence
+    # cutoff" — nothing is saved. Named for what they are now, with the sheet's own scale beside the reader's.
+    fpp_read = got.get("fpp")
+    src = got.get("scaleSource")
+    scale = {"ft_per_pdf_point": round(fpp_read, 6) if fpp_read else None,
+             "units_per_px": round(fpp_read / 2.0, 6) if fpp_read else None,
+             "from": {"given": "the sheet's scale", "arcs": "guessed from the door swings (sheet scale not set)"}.get(src, "none"),
+             "note": "units_per_px is feet per canvas px, the sheet scale's own unit; ft_per_pdf_point = 2 x units_per_px"}
+    return {"sheet": key, "doors": out, "count": len(out), "below_cutoff": got.get("withheld") or 0,
+            "arcs": got.get("arcs"), "ft_per_pdf_point": scale["ft_per_pdf_point"], "scale": scale, "scale_source": src,
+            "saved": False, "frame": "unrotated page fractions", "source": SOURCE}
 
 
 # ── the Doors suite (the open-source canvas's doorDocs / doorReads, run here) ─────────────────────────────────────

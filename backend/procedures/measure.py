@@ -171,7 +171,11 @@ def m_tool_sheet(run, args):
 
 def m_tool_job(run, args):
     before = shape_ids(run.platform.canvas())
-    res = _call(run, args["tool"], dict(args.get("args") or {}))
+    call = dict(args.get("args") or {})
+    obj = str(run.options.get("object") or "")
+    if args["tool"] == "doors_windows_takeoff" and obj in ("doors", "windows"):
+        call.update(only=obj, sheet_id=model_sheets(run)[0] if run.sheets else "")   # takeoff(object): one object, one sheet
+    res = _call(run, args["tool"], call)
     ann = run.platform.canvas()
     items = items_from_shapes(ann, trade_shapes(run, ann, run.sheets, before), before, args["tool"])
     if res is not None:
@@ -381,7 +385,11 @@ def measure(run) -> list[dict]:
 # A trade whose finds one of the company's Kentucky AI plan models reads: with that model in My models the takeoff reads
 # the plans with it (the same read the Walls / Windows suite panels show, plan_models.run), linked to the set's wall
 # types / window schedule (project_record.model_suites), instead of tracing linework. Without it: the trade's own tool.
-MODEL_FOR_TRADE = {"framing": "walls", "walls": "walls", "doors_windows": "windows", "glazing": "windows"}
+# which model reads a trade comes from the model registry (plan_models.kind_for_trade: each model names its trade), so a
+# model added there is used by its trade's takeoff with no change here
+def model_for_trade(trade: str) -> str | None:
+    import plan_models
+    return {"walls": "walls", "glazing": "windows"}.get(trade) or plan_models.kind_for_trade(trade)
 
 
 class NeedsModelOk(Exception):
@@ -393,7 +401,12 @@ class NeedsModelOk(Exception):
 
 
 def company_model(run) -> tuple[str, dict] | None:
-    kind = MODEL_FOR_TRADE.get(run.spec.name)
+    kind = model_for_trade(run.spec.name)
+    # the walls trade is wall FINISHES (SF by room, wall_finish_takeoff): the wall model's runs are linear feet, so it
+    # reads that trade only when linear feet were asked for (live 2026-12-03: "wall finishes" ran the wall model and its
+    # 46 runs were refused by the SF conditions; main did the same)
+    if run.spec.name == "walls" and "linear" not in (getattr(run.spec, "measure_kind", ""), run.options.get("measure_kind")):
+        kind = None
     if not kind or run.options.get("company_models") == "off":
         return None
     try:
@@ -412,7 +425,7 @@ def m_plan_model(run, kind: str) -> list[dict]:
     import store
     from project_record import model_suites
     noun = plan_models.spec(kind)["noun"]
-    for sheet in run.sheets:
+    for sheet in model_sheets(run):
         if run.stopped():
             return []
         try:
@@ -424,6 +437,8 @@ def m_plan_model(run, kind: str) -> list[dict]:
                                  **({"found": res["found"]} if "found" in res else {})})
         if res.get("status") != "ok":
             run.measure_notes.append(f"{run.record.sheet_label(sheet)}: {res.get('message') or res.get('status')}")
+        elif res.get("note"):
+            run.measure_notes.append(f"{run.record.sheet_label(sheet)}: {res['note']}")
     run.measure_notes.append(f"Read with your company's {noun} (Kentucky AI, billed per sheet), not traced from linework")
     run.read_by_model = kind
     suite = model_suites.build(store.PROJECTS_DIR / run.project_id, kind)
@@ -444,6 +459,26 @@ def m_plan_model(run, kind: str) -> list[dict]:
                               "qty": {"lf": round(total * d / sum(drawn), 2) if sum(drawn) else total / len(lines)}, "code": w.get("type"),
                               "label": f"{w.get('type') or w.get('kind', 'wall').replace('_', ' ')} · {round((w.get('score') or 0) * 100)}%",
                               "new": True, "via": noun, "model_kind": w.get("kind") or "wall"})
+    elif kind != "windows":
+        # any other model: its finds by shape (a box 1 EA, a line its LF, an area its SF), coded by the model's class
+        # (a catalogue model: each find by its own class's unit, an EA at its centre, an LF along its centreline)
+        mk_of = {"ea": "count", "lf": "linear", "sf": "area"}
+        for f in suite.get("finds") or []:
+            if f["sheet"] not in keys or f.get("left_out"):
+                continue
+            mk = mk_of[next(iter(f["qty"]))]
+            if mk == "count" and f.get("box"):
+                b = f["box"]
+                verts = [[(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]]
+            elif mk == "linear" and (f.get("line") or f.get("points")):
+                verts = f.get("line") or f["points"]
+            elif f.get("points"):
+                verts = f["points"]
+            else:
+                continue
+            items.append({"id": f["id"], "sheet_id": f["sheet"], "kind": mk, "verts": verts, "qty": f["qty"],
+                          "code": f.get("kind"), "label": f"{f.get('kind') or kind} · {round((f.get('score') or 0) * 100)}%",
+                          "new": True, "via": noun, "model_kind": f.get("kind") or kind})
     else:
         for w in suite.get("windows") or []:
             if w["sheet"] not in keys or w.get("left_out") or not w.get("box"):
@@ -481,7 +516,7 @@ def _window_marks(run) -> set:
 
 def _door_model(run) -> dict | None:
     """The company's door detector when this trade's own tool runs it (doors and windows): {title, price_usd, model}."""
-    if MODEL_FOR_TRADE.get(run.spec.name) != "windows" or run.options.get("company_models") == "off":
+    if run.spec.name != "doors_windows" or run.options.get("company_models") == "off":
         return None
     try:
         import door_detect
@@ -492,9 +527,29 @@ def _door_model(run) -> dict | None:
         return None
 
 
+def _warm(slugs) -> None:
+    """Start waking the quoted models' services (kentucky_ai.warm_model); never raises, never waits."""
+    import door_detect
+    for slug in slugs:
+        for one in str(slug or "").split(","):
+            if one.strip():
+                door_detect.warm(one.strip())   # any hosted model's slug: the same platform call
+
+
+def model_sheets(run) -> list[str]:
+    """The one sheet a model runs on: the sheet the takeoff was called on (named in the ask), else the sheet on screen, else
+    the one sheet the takeoff chose first. Never every sheet of the trade (owner 2026-12-03: "ANY MODEL SHOULD ONLY RUN ON
+    THE SHEET ITS CALLED ON")."""
+    sheets = list(run.sheets or [])
+    asked = [k for k in sheets if k in set(run.asked or [])]
+    screen = str(run.options.get("screen_sheet") or "")
+    return asked[:1] or ([screen] if screen else []) or sheets[:1]
+
+
 def measure_with_models(run, own) -> list[dict]:
-    cm = company_model(run)
-    door = _door_model(run)
+    obj = str(run.options.get("object") or "")
+    cm = None if obj == "doors" else company_model(run)       # takeoff(doors): no window model
+    door = None if obj == "windows" else _door_model(run)     # takeoff(windows): no door model
     if cm is None and door is None:
         return own()
     kind, st = cm if cm is not None else ("doors", {})
@@ -506,14 +561,19 @@ def measure_with_models(run, own) -> list[dict]:
         each = sum(float(p["price_usd"]) for p in paid) if all(p.get("price_usd") not in (None, "") for p in paid) else None
     except (TypeError, ValueError):
         each = None
-    cost = each * len(run.sheets) if each is not None else None
-    auto = cost is not None and cost <= float(run.options.get("auto_usd") or 0)
+    # the company's auto-approve amount is per sheet (each sheet is its own model calls): a large set never stops to ask
+    # when every sheet is under it; the monthly spend limit on Kentucky AI caps the total
+    auto = each is not None and each <= float(run.options.get("auto_usd") or 0)
     if not (run.options.get("models_ok") or auto):
+        _warm(p.get("model") for p in paid)   # the services boot while the person reads the quote
         raise NeedsModelOk(kind, {**st, "title": " and ".join(p["title"] for p in paid), "price_usd": each,
-                                  "model": ", ".join(str(p.get("model") or "") for p in paid)}, len(run.sheets))
+                                  "model": ", ".join(str(p.get("model") or "") for p in paid)}, len(model_sheets(run)))
     if cm is None:
         return own()
-    if kind == "walls":
+    if run.spec.name != "doors_windows" or obj == "windows":
+        # a model's finds ARE the takeoff (walls, and any model added for another trade). takeoff(windows): the window
+        # model's finds, each linked to its schedule mark, ARE the windows; the tag markers
+        # beside them were the same windows twice (E2E 2026-12-03 windows-2: 13 kept against 7 tagged)
         return m_plan_model(run, kind)
     # doors and windows: the trade's own tool for the doors (with the door model where the company has it), the window
     # model for the windows; the tool's window counts give way to the model's

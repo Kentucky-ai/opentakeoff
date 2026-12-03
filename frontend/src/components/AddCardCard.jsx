@@ -4,7 +4,12 @@
 //   kind "assistant"  the Assistant: it needs a language model and the Plan Indexer, about what a bid package costs, the monthly limit
 //   kind "models"     the Assistant with no language model added: the same words, with "Add Kentucky AI models"
 // "Add a card" opens the platform's Billing page in the Marketplace pane (lib/billing.js openAddCard), which watches for the card.
+// The company's first pages are free (billing.first_set_free.pages, 50; one per company and card): said here, where the card is asked for.
+// An older platform sends only usd / drawing_pages: its "first plan set on us" words then.
+// A teammate who may not add a card (billing.can_add false: only the owner, or someone they let) gets "Ask <owner>" instead, which
+// emails the owner what this is, its pages and its price, with a link to Billing (POST /api/marketplace/ask-owner).
 import { useEffect, useState } from "react";
+import { api } from "../api.js";
 import { Icon } from "../brand/icons.jsx";
 import { openAddCard, refreshBilling, useBilling } from "../lib/billing.js";
 import { refreshNow } from "../lib/account.js";
@@ -15,6 +20,44 @@ import { tx } from "../i18n/index.js";
 
 export function AddCardButton({ className = "ot-btn ot-btn-primary", label }) {
   return <button type="button" className={className} onClick={openAddCard} data-testid="add-card">{label || tx("Add a card")}</button>;
+}
+
+/** "Ask Dana to add a card": one email to the owner with what this is and its price; once an hour per person. */
+export function AskOwnerButton({ kind = "indexer", quote = null, ownerName = "", className = "ot-btn ot-btn-primary" }) {
+  const [state, setState] = useState({ busy: false, sent: false, error: "" });
+  const who = ownerName || tx("your company owner");
+  const ask = async () => {
+    setState({ busy: true, sent: false, error: "" });
+    const q = quoteWords(quote);
+    try {
+      await api.askOwnerForCard({ kind, what: quote?.name || quote?.file || "", pages: q ? q.pages : 0, cost: q ? q.price : "" });
+      setState({ busy: false, sent: true, error: "" });
+    } catch (e) {
+      if (e?.status === 429) setState({ busy: false, sent: true, error: "" });   // already asked this hour: it is on its way
+      else setState({ busy: false, sent: false, error: e?.message || tx("The request could not be sent.") });
+    }
+  };
+  if (state.sent) {
+    return <p className="pf-locked-note" role="status" data-testid="ask-owner-sent">
+      {tx("Sent. {{who}} gets an email with the price and a link to add the card. This starts by itself once they do.", { who })}</p>;
+  }
+  return (
+    <>
+      <button type="button" className={className} onClick={ask} disabled={state.busy} data-testid="ask-owner">
+        {state.busy ? tx("Sending…") : tx("Ask {{who}} to add a card", { who })}</button>
+      {state.error && <p className="pf-locked-note" role="alert">{state.error}</p>}
+    </>
+  );
+}
+
+function firstSetWords(billing) {
+  const free = billing?.first_set_free;
+  const usd = money(usdToCents(free?.usd));
+  if (!usd) return "";
+  if (free.pages) return tx("Your first {{pages}} pages are free once a card is on file. One per company and card.", { pages: free.pages.toLocaleString() });
+  return free.drawing_pages
+    ? tx("Your first plan set is on us: up to {{usd}}, about {{pages}} drawing pages, once a card is on file. One per company and card.", { usd, pages: free.drawing_pages.toLocaleString() })
+    : tx("Your first plan set is on us: up to {{usd}}, once a card is on file. One per company and card.", { usd });
 }
 
 function assistantWords(billing) {
@@ -31,8 +74,16 @@ export default function AddCardCard({ kind = "indexer", quote = null, compact = 
   const [checking, setChecking] = useState(false);
   const q = quoteWords(quote);
   let title, message;
+  const free = firstSetWords(billing);
+  const freeCents = usdToCents(billing?.first_set_free?.usd);
+  const freePages = billing?.first_set_free?.pages;
+  const onUs = !!(free && q && quote && (freePages ? Number(quote.pages) > 0 && Number(quote.pages) <= freePages
+    : freeCents != null && usdToCents(quote.usd) != null && usdToCents(quote.usd) <= freeCents));
+  const mayAdd = billing?.can_add !== false;   // unknown (an older platform): offer Add a card, the platform answers
   if (kind === "indexer") {
-    title = q ? (q.minimum ? tx("Index these {{pages}} pages: {{price}} (the minimum)", q) : tx("Index these {{pages}} pages: {{price}}", q))
+    title = onUs ? (freePages ? tx("Index these {{pages}} pages free: they are within your free pages", q)
+      : tx("Index these {{pages}} pages free: your first plan set is on us", q))
+      : q ? (q.minimum ? tx("Index these {{pages}} pages: {{price}} (the minimum)", q) : tx("Index these {{pages}} pages: {{price}}", q))
       : tx("Index this set with the Plan Indexer");
     message = tx("The Plan Indexer reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. It starts once a card is on file; nothing is charged until it runs. Sheet numbers, printed scales and page text are read free on this computer meanwhile.");
   } else if (kind === "models") {
@@ -54,9 +105,13 @@ export default function AddCardCard({ kind = "indexer", quote = null, compact = 
         <h2 id={`pf-card-${kind}`}>{title}</h2>
       </div>
       <p>{message}</p>
+      {free && kind !== "models" && <p className="pf-locked-note pf-first-free" data-testid="first-set-free">{free}</p>}
+      {!mayAdd && <p className="pf-locked-note">{tx("Only {{who}} can add the company's card, or someone they allow on the Team page.", { who: billing?.owner_name || tx("your company owner") })}</p>}
       {kind !== "indexer" && <p className="pf-locked-note">{tx("Measuring on the canvas, conditions, estimates and exports work without it.")}</p>}
       <div className="pf-locked-actions">
-        {kind === "models" ? <AddFeatureAction feature="hosted_models" /> : <AddCardButton />}
+        {kind === "models" ? <AddFeatureAction feature="hosted_models" />
+          : mayAdd ? <AddCardButton label={free ? tx("Add a card, first set free") : undefined} />
+          : <AskOwnerButton kind={kind} quote={quote} ownerName={billing?.owner_name} />}
         <button type="button" className="ot-btn" onClick={check} disabled={checking}>{checking ? tx("Checking…") : tx("Check again")}</button>
       </div>
     </section>

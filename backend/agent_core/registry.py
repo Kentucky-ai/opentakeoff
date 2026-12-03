@@ -19,7 +19,7 @@ from agent_core.repair import repair_arguments
 # Asked often enough to be offered on every turn; everything else is found by search (BM25 over the registry) or by
 # the model calling find_tools. Chosen by measurement (agent_eval): these answer most questions in one call.
 CORE = ("lookup_mark", "room_facts", "door_facts", "schedule_facts", "count_facts", "spec_facts", "sheet_facts",
-        "project_facts", "search_record", "estimate_summary", "list_sheet_revisions", "read_project_info")
+        "project_facts", "search_record", "estimate_summary", "list_sheet_revisions", "read_project_info", "takeoff")
 PRESELECT = 5           # tools added per turn from a search of the person's words
 
 FIND_TOOLS = {
@@ -33,11 +33,10 @@ FIND_TOOLS = {
 }
 RUN_MODEL = {
     "name": "run_model",
-    "description": ("Run one of the company's AI models (from find_tools) on sheets, to find or count things. For a takeoff "
-                    "(walls, framing, drywall, doors and windows) call run_takeoff instead: it runs the company's model itself "
-                    "and books every find to its type (wall types, window marks), ready to price. A paid model runs only when the "
-                    "person's message approves its cost; otherwise you get its price to tell the person, then stop and "
-                    "ask. If they already approved the cost, just call it. Results are placed on the canvas as pending "
+    "description": ("Run one of the company's AI models (from find_tools) on sheets, to find or count things outside a "
+                    "takeoff. A takeoff of what a model reads (doors, walls, windows, any takeoff model) is takeoff(what): "
+                    "it runs the model on the sheet and ties every find to its schedule or type. A model under the company's auto-approve "
+                    "amount just runs, without asking; only a costlier one returns its price for you to tell the person. Results are placed on the canvas as pending "
                     "suggestions and totalled by class."),
     "input_schema": {"type": "object", "properties": {
         "model": {"type": "string", "description": "the model's name from find_tools"},
@@ -48,7 +47,6 @@ RUN_MODEL = {
         "required": ["model", "input"]},
 }
 
-# the company's plan models a takeoff uses (procedures.measure.MODEL_FOR_TRADE): their slug -> the takeoff trade
 def _names_sheets(inputs: dict) -> bool:
     """The run names project sheets (A101, a sheet key, the one on screen), not a picture or PDF of its own."""
     from . import sheet_input
@@ -57,7 +55,22 @@ def _names_sheets(inputs: dict) -> bool:
 
 # local tools that call one of the company's paid models; they ask for its cost first (Registry._paid_local_ask)
 PAID_LOCAL_TOOLS = {"find_doors": "kai-door-detector"}
-TAKEOFF_MODELS = {"wall-detector": "framing", "window-detector": "doors_windows"}
+# one takeoff tool (owner 2026-12-03): the chat sees takeoff(what) for any trade or object, never the older tools that each
+# did part of it (the six E2E runs each picked a different one by the words of the ask). They stay for the procedures,
+# the MCP server and the panels. The models it runs come from the one registry (plan_models.takeoff_objects).
+HIDDEN_FROM_CHAT = frozenset({"doors_windows_takeoff", "framing_takeoff", "find_doors", "read_drawn_doors", "run_takeoff",
+                              "trade_takeoff", "ceiling_takeoff", "wall_finish_takeoff",
+                              "painter_trim_takeoff", "floor_takeoff"})
+
+
+def takeoff_models() -> dict:
+    """{model slug: takeoff object} for every model in the registry (a new model is in it with no change here)."""
+    try:
+        import plan_models
+        return {o["slug"]: obj for obj, o in plan_models.takeoff_objects().items()}
+    except Exception:  # noqa: BLE001
+        return {}
+
 
 _APPROVAL = re.compile(r"\b(yes|yep|yeah|sure|ok(ay)?|go ahead|go for it|do it|run it|proceed|approved?|confirm(ed)?|"
                        r"cost is (fine|ok(ay)?|approved)|price is (fine|ok(ay)?)|that'?s fine)\b", re.I)
@@ -67,10 +80,25 @@ _PRICE_QUESTION = re.compile(r"\b(cost|costs|price|priced|charge|how much)\b[^.!
 _FIRM = re.compile(r"\b(approved?|go ahead|confirm(ed)?|cost is (fine|ok(ay)?|approved)|price is (fine|ok(ay)?))\b", re.I)
 
 
+# a refusal anywhere in the message wins over any approval word in it ("No, don't run it" holds "run it"; architecture
+# review 2026-12-03: it read as approval)
+_REFUSAL = re.compile(r"^\s*(no(?!\s+(problem|worries))|nope|nah|stop|cancel|wait|hold on)\b|\b(don'?t|do not|dont|never|not now|no need|"
+                      r"hold off|skip (it|that|the model)|cancel( it| that)?|stop|refuse|decline|not (yet|today|approved)|"
+                      r"too (much|expensive)|without (the|a|any) (model|detector|ai))\b", re.I)
+
+
+def refuses(text: str) -> bool:
+    """The person's message says not to run it: "no", "don't run it", "cancel", "not now", "hold off"."""
+    return bool(_REFUSAL.search(text or ""))
+
+
 def approves(text: str) -> bool:
     """The person's message approves running a paid model: "yes" to a quote, "go ahead", "the cost is approved".
-    A question about the price ("how much would it cost to run it?") is not approval unless it also says so."""
+    A question about the price ("how much would it cost to run it?") is not approval unless it also says so, and a
+    refusal ("No, don't run it") never is."""
     text = text or ""
+    if refuses(text):
+        return False
     if _PRICE_QUESTION.search(text) and not _FIRM.search(text):
         return False
     return bool(_APPROVAL.search(text))
@@ -95,8 +123,12 @@ class Context:
     revisions: dict | None = None                 # estimate revisions read so far (per MCP session; agent_tools)
     passthrough: tuple = ()                       # tool exceptions the caller handles itself (MCP: approvals, conflicts)
     screen_sheet: str = ""                        # the sheet on the person's screen (where.sheet_id): a model run names no sheet
+    screen_label: str = ""                        # its printed number (where.sheet_label, e.g. A101)
+    should_stop: Callable[[], bool] | None = None   # the person pressed Stop: a "running" tool is not called again
 
     def auto_approve_usd(self) -> float:
+        if refuses(self.user_message):
+            return 0.0             # the person said not to run it: no model runs on the auto-approve amount this turn
         if self.auto_approve is not None:
             return float(self.auto_approve)
         from agent_core import settings
@@ -130,7 +162,8 @@ class Registry:
             self.local = {s["name"]: s for s in ctx.local_schemas}
         else:
             import agent_tools
-            self.local = {s["name"]: s for s in agent_tools.schemas(bool(ctx.project_id), project_id=ctx.project_id)}
+            self.local = {s["name"]: s for s in agent_tools.schemas(bool(ctx.project_id), project_id=ctx.project_id)
+                          if s["name"] not in HIDDEN_FROM_CHAT}
         entries, self.meta = ctx.entries()
         self.models = {e.name: e for e in entries if e.kind != "extension"}
         self.extensions = {e.name: e for e in entries if e.kind == "extension"}
@@ -197,6 +230,12 @@ class Registry:
             return self._find(args)
         if name == "run_model":
             return self._run_model(args)
+        if name == "run_takeoff" and isinstance(args, dict) and self.local.get("takeoff"):
+            # every takeoff is takeoff(what): a model's object on one sheet, any other trade on its sheets
+            named = [x for x in args.get("sheets") or [] if isinstance(x, str) and x]
+            name, args = "takeoff", {"what": str(args.get("trade") or "").replace("generic:", ""),
+                                     **({"sheets": named} if named else {}),
+                                     **{k: args[k] for k in ("levels", "measure_kind", "screen_sheet") if args.get(k)}}
         if name in agent_tools.GATED_TOOLS and agent_tools.gate_up():
             return _error(agent_tools.GATE_MESSAGE)
         spec = self.local.get(name)
@@ -221,9 +260,23 @@ class Registry:
         ask = self._paid_local_ask(name)
         if ask:
             return ask
+        # the sheet the person is on is the sheet a takeoff's model runs on when the ask names none (owner 2026-12-03:
+        # "THE AGENT KNOWS WHAT SHEET THE USER IS ON"); filled here, never left to the model to remember
+        screen = self.ctx.screen_sheet
+        if screen and isinstance(args, dict):
+            if name in ("run_takeoff", "takeoff") and not args.get("screen_sheet"):
+                args = {**args, "screen_sheet": screen}
+            if name == "takeoff" and self.ctx.screen_label and isinstance(args.get("sheets"), list):
+                # "A101" when A101 is the sheet on screen is that sheet, whether or not the set's numbers are read (E2E
+                # 2026-12-03: "no sheet numbered A101 in this set" with A101 open)
+                want = re.sub(r"[\s.\-]", "", self.ctx.screen_label).upper()
+                args = {**args, "sheets": [screen if isinstance(x, str) and re.sub(r"[\s.\-]", "", x).upper() == want else x
+                                           for x in args["sheets"]]}
+            elif name in ("doors_windows_takeoff", "framing_takeoff") and not args.get("sheet_id"):
+                args = {**args, "sheet_id": screen}
         approval = agent_tools.MODEL_APPROVAL.set({"approved": bool(self.ctx.approved), "auto_usd": self.ctx.auto_approve_usd()})
         try:
-            res = self.ctx.run_local(name, args)
+            res = self._run_until_done(name, args)
         except agent_tools.ToolError as error:
             if self.ctx.passthrough and isinstance(error, self.ctx.passthrough):
                 raise
@@ -237,6 +290,21 @@ class Registry:
         named = self._named_next(name, res)
         if named:
             res = {**res, "_activate": [*(res.get("_activate") or []), *named]}
+        return res
+
+    RUNNING_CALLS = 10     # a takeoff answering "running" is called again here, up to ~4 min (each call waits ~25 s)
+
+    def _run_until_done(self, name: str, args: dict) -> dict:
+        """A server takeoff that outlasts one request (takeoff_jobs: the door and window takeoff's first read of a set is
+        about 90 s) answers status "running"; it is called again here until it lands, never left to the model, which
+        ended the turn "nothing placed yet" after two to five calls (E2E 2026-12-03, doors and windows)."""
+        res = self.ctx.run_local(name, args)
+        stop = self.ctx.should_stop or (lambda: False)
+        for _ in range(self.RUNNING_CALLS - 1):
+            data = res.get("json") if isinstance(res, dict) else None
+            if res.get("is_error") or not isinstance(data, dict) or data.get("status") != "running" or stop():
+                break
+            res = self.ctx.run_local(name, args)
         return res
 
     def _named_next(self, name: str, res: dict) -> list[str]:
@@ -316,13 +384,14 @@ class Registry:
         inputs = args.get("input") if isinstance(args.get("input"), dict) else {
             k: v for k, v in args.items() if k not in ("model", "confirmed", "input")}
         slug = str((getattr(entry, "model", None) or {}).get("slug") or getattr(entry, "slug", "") or "")
-        if slug in TAKEOFF_MODELS and self.ctx.project_id and _names_sheets(inputs):
+        objects = takeoff_models()
+        if slug in objects and self.ctx.project_id and _names_sheets(inputs):
             # the wall / window model on the project's sheets: run_takeoff runs this same model and books every find to its
             # type (wall types, window marks) under its trade, ready to price; a bare run left them under a generic
             # "<model>: find items" condition (live 2026-12-01, "Run the window detector on A101")
-            return _error(f"{entry.title} on the project's sheets: call run_takeoff with trade "
-                          f"'{TAKEOFF_MODELS[slug]}' and the same sheets instead: it runs {entry.title} itself and books each "
-                          "find to its type. The cost approval carries over.")
+            return _error(f"{entry.title} on the project's sheets: call takeoff with what '{objects[slug]}' "
+                          f"(and the sheet, or none for the sheet on screen) instead: it runs {entry.title} on that sheet and "
+                          "ties each find to its schedule or wall type.")
         from . import sheet_input
         try:   # a picture model on the project's own sheets: each sheet drawn here and sent (checked per sheet below)
             calls = sheet_input.plan(entry, inputs, self.ctx.project_id or "", self.ctx.screen_sheet)
@@ -337,8 +406,8 @@ class Registry:
         units = len(calls) if calls else _units(entry, inputs)
         # the person's own words in this message decide ("yes" to a quote, "the cost is approved"): a model that asks
         # again after the person approved, or forgets confirmed, never blocks the run; without them it never runs,
-        # unless the company's owner set a per-call amount the agent may spend without asking (default $0: always ask)
-        auto = usd > 0 and usd * units <= self.ctx.auto_approve_usd()
+        # unless the call costs no more than the company's per-call auto-approve amount (default $25; the owner may set 0)
+        auto = usd > 0 and usd <= self.ctx.auto_approve_usd()      # per call / per sheet; the monthly limit caps the total
         if usd > 0 and not self.ctx.approved and not auto:
             return {"json": {"status": "needs_confirmation", "model": entry.title, "price": entry.price_text(),
                              "units": units, "estimate_usd": round(units * float(entry.price["usd"]), 2),

@@ -132,3 +132,44 @@ test("the token belongs to the app URL, never another app's", () => {
   assert.equal(tokenFor({ url: "http://127.0.0.1:8765", agent_token: "old" }, "http://127.0.0.1:8765"), "old");   // a file from before apps{}
   assert.equal(tokenFor({ url: "http://127.0.0.1:8765", agent_token: "old" }, "http://127.0.0.1:8773"), "");
 });
+
+// Review 2026-12-03: after an app restart the file's token was refused and only a signed-in Connect fixed it.
+test("a refused token is re-minted by the local app for its local seat, with the local seat token", async () => {
+  const h = home({ url: "http://127.0.0.1:43001", agent_token: "spl_stale" });
+  const connects = [];
+  const fetchImpl = fakeFetch({
+    "127.0.0.1:43001/api/mcp/hello": () => json(HELLO),
+    "127.0.0.1:43001/api/mcp/connect": (init) => {
+      connects.push(init.headers["X-OTP-Local-Token"]);
+      return init.headers["X-OTP-Local-Token"] === "seat-secret" ? json({ connected: true, token: "spl_fresh" }) : json({ detail: "sign in" }, 401);
+    },
+    "127.0.0.1:43001/api/mcp/tools": (init) => init.headers["X-Spline-Agent-Token"] === "spl_fresh"
+      ? json({ tools: [] }) : json({ detail: "invalid agent token" }, 401),
+  });
+  const c = new AppClient({ env: { OPENTAKEOFF_HOME: h, OTP_LOCAL_TOKEN: "seat-secret" }, fetchImpl });
+  assert.deepEqual(await c.tools(), { tools: [] });
+  assert.deepEqual(connects, ["seat-secret"]);
+  // without the seat token the app refuses, and the call says to Connect (asked once for that token, not in a loop)
+  const c2 = new AppClient({ env: { OPENTAKEOFF_HOME: h }, fetchImpl });
+  await assert.rejects(c2.tools(), NotConnected);
+  await assert.rejects(c2.tools(), NotConnected);
+  assert.deepEqual(connects, ["seat-secret", undefined]);
+});
+
+test("no re-mint for a hosted app, an env token, or an install nobody connected", async () => {
+  let asked = 0;
+  const answers = (hello) => fakeFetch({
+    "127.0.0.1:43001/api/mcp/hello": () => json(hello),
+    "otp.example.test/api/mcp/hello": () => json(hello),
+    "127.0.0.1:43001/api/mcp/connect": () => { asked++; return json({ token: "spl_fresh" }); },
+    "otp.example.test/api/mcp/connect": () => { asked++; return json({ token: "spl_fresh" }); },
+    "127.0.0.1:43001/api/mcp/tools": () => json({ detail: "invalid" }, 401),
+    "otp.example.test/api/mcp/tools": () => json({ detail: "invalid" }, 401),
+  });
+  const file = { url: "http://127.0.0.1:43001", agent_token: "spl_stale" };
+  await assert.rejects(new AppClient({ env: { OPENTAKEOFF_HOME: home(file) }, fetchImpl: answers({ ...HELLO, local: false }) }).tools(), NotConnected);
+  await assert.rejects(new AppClient({ env: { OPENTAKEOFF_HOME: home(file), OPENTAKEOFF_AGENT_TOKEN: "spl_env" }, fetchImpl: answers(HELLO) }).tools(), NotConnected);
+  await assert.rejects(new AppClient({ env: { OPENTAKEOFF_HOME: home(), OPENTAKEOFF_URL: "https://otp.example.test", OPENTAKEOFF_AGENT_TOKEN: "" }, fetchImpl: answers(HELLO) }).tools(), NotConnected);
+  await assert.rejects(new AppClient({ env: { OPENTAKEOFF_HOME: home({ url: "http://127.0.0.1:43001" }) }, fetchImpl: answers(HELLO) }).tools(), NotConnected);
+  assert.equal(asked, 0);
+});

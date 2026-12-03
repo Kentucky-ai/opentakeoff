@@ -23,7 +23,7 @@ function useAssistantOpen() {
 }
 
 export default function CanvasDock({ takeoffOpen, onTakeoff, conditionCount = 0, schedules = true, schedulesOpen, onSchedules, schedulesAvailable = true, assistant = true,
-  compare = false, compareOpen = false, onCompare, models = false, modelsOpen = false, onModels }) {
+  compare = false, compareOpen = false, onCompare }) {
   const assistantOpen = useAssistantOpen();
   const dockDrag = useDragTop("otp.canvas.side-tabs-top");   // the side tabs move along the edge (OpenTakeoff #647)
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
@@ -36,13 +36,8 @@ export default function CanvasDock({ takeoffOpen, onTakeoff, conditionCount = 0,
         <Icon name="list" size={15} /><span>{tx("Conditions")}</span>{conditionCount > 0 && <span className="cv-dock-n">{conditionCount}</span>}
       </button>
       {schedules && <button type="button" className="cv-dock-btn" aria-pressed={!!schedulesOpen} onClick={onSchedules} disabled={!schedulesAvailable}
-        title={schedulesAvailable ? tx("Schedules — every schedule read off the drawings") : tx("Open a sheet to see its schedules")}>
+        title={schedulesAvailable ? tx("Schedules — every schedule read off the drawings, and what a drawing model found") : tx("Open a sheet to see its schedules")}>
         <Icon name="takeoff" size={15} /><span>{tx("Schedules")}</span>
-      </button>}
-      {/* doors, windows and walls on this sheet, on any trade (the free door finder and the company's models) */}
-      {models && <button type="button" className="cv-dock-btn" data-testid="dock-models" aria-pressed={!!modelsOpen} onClick={onModels} data-tour="dock-models"
-        title={tx("Doors, windows and walls on this sheet: the free door finder and your company's models, with the schedule beside the plan")}>
-        <Icon name="sparkle" size={15} /><span>{tx("Models")}</span>
       </button>}
       {/* without the Plan Indexer there is no Schedules tab and no upsell in its place: the add-on is a setting picked in
           the Marketplace or when setting up a bid, never a prompt on the canvas (owner 2026-11-21) */}

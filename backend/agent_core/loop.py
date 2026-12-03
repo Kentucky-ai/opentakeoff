@@ -582,8 +582,9 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
     if cards_open:
         reply = _approval_reply(reply, actions, cards=len(cards_open))
     if locked and "plan indexer" not in reply.lower():
-        reply += ("\n\nReading plan content needs the Plan Indexer on your Kentucky AI account (Add Plan Indexer in the "
-                  "Marketplace). Measuring, counting and markups work without it.")
+        reply += ("\n\nPart of this read needs the Plan Indexer on your Kentucky AI account (Add Plan Indexer in the "
+                  "Marketplace): scanned sheets, schedule-to-tag linking, rooms, the project record and spec books. "
+                  "The sheets' own text layer and linework are read free.")
     return {"reply": reply.strip(), "actions": actions, "stopped": False, "suggestions": [], "usage": usage,
             "project_id": opened, "route": {"name": "agent_core", "rounds": usage["rounds"]}}
 
@@ -774,13 +775,30 @@ def chat(project_id, message, history, user: str = "", attachments=None, base_ur
     except Exception:   # noqa: BLE001 - the turn token is minted where tools need it
         log.warning("agent_core: no turn token", exc_info=True)
     ctx = Context(project_id=project_id, base_url=base_url, token=token, attachments=list(attachments or []),
-                  screen_sheet=str(where.get("sheet_id") or "") if isinstance(where, dict) else "")
+                  screen_sheet=str(where.get("sheet_id") or "") if isinstance(where, dict) else "",
+                  screen_label=str(where.get("sheet_label") or "") if isinstance(where, dict) else "",
+                  should_stop=should_stop)
     extra = []
     extra.append("The company's AI models (find_tools, then run_model) read any uploaded sheet, indexed or not: name the "
                  "sheet as the person did (or leave it out for the sheet on their screen) and run_model draws it and sends "
-                 "it. Never look the sheet up in the project record first, and never ask the person for the file. A takeoff the person "
-                 "asks for (walls, framing, doors and windows) is run_takeoff, which uses the company's model when it has one; "
-                 "run_model is for finding or counting things outside a takeoff.")
+                 "it. Never look the sheet up in the project record first, and never ask the person for the file. EVERY takeoff "
+                 "(doors, walls, windows, HVAC, floor finishes, electrical, anything; any wording: take off, count, "
+                 "measure, run a takeoff) is ONE call: takeoff(what) with the person's words. A model's object runs on the "
+                 "sheet the person names or, with none named, the sheet they are on. It reads the schedules and legends, "
+                 "runs the company's model when it has one, ties each find to its schedule, creates the conditions and "
+                 "places pencil for the person to review: recite its text and list what needs review. run_model is for "
+                 "other things outside a takeoff. Models under the company's auto-approve amount run "
+                 "without asking.")
+    try:   # the company's takeoff models, so a model added to My models today is called by name with no other change
+        import plan_models
+        objs = plan_models.takeoff_objects()
+        extra.append("Takeoff models in this company's My models (takeoff(what, model=<slug>) runs one on one sheet): "
+                     + "; ".join(f"{o['noun']} ({o['slug']})" + (f" finds {', '.join(plan_models.spec(k)['classes'][:12])}"
+                                                               if o.get("generic") and plan_models.spec(k).get("classes") else "")
+                                 for k, o in objs.items()) + ". A model's takeoff needs the sheet's scale set; when the "
+                     "receipt says the scale is not set, tell the person to set it (or accept the printed scale offered).")
+    except Exception:  # noqa: BLE001 - no catalogue: the built-in objects still resolve from the words
+        pass
     if isinstance(where, dict) and where.get("sheet_label"):
         extra.append(f"The person is looking at sheet {where['sheet_label']}"
                      + (f" ({where['sheet_id']})." if where.get("sheet_id") else "."))

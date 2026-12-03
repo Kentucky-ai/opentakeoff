@@ -49,10 +49,12 @@ export const gateUp = (env = process.env) => String(env.OPENTAKEOFF_ONE_CLICK ||
 export const isGated = (name, env = process.env) => GATED_TOOLS.includes(name) && gateUp(env);
 const OS_BY_NAME = new Map(OS_TOOLS.map((t) => [t.name, t]));
 
+// review 2026-12-03: the read-only lists (list_shapes, list_annotations, list_rfis, scope_duplicates) sat under "revise",
+// so a session could not look at what was drawn without opening the edit stage; they are setup, with the other reads.
 const STAGE = {
-  setup: "load_plan sheet_info set_scale sheet_graph resolve_tag find_schedule read_sheet_text find_text sheet_context get_sheet_vectors view_sheet assistant_open assistant_listen assistant_say open_suite rotate_page reorder_pages extract_pages merge_documents stitch_sheets align_stitch list_stitches",
+  setup: "load_plan sheet_info set_scale sheet_graph resolve_tag find_schedule read_sheet_text find_text sheet_context get_sheet_vectors view_sheet assistant_open assistant_listen assistant_say open_suite rotate_page reorder_pages extract_pages merge_documents stitch_sheets align_stitch list_stitches list_shapes list_annotations list_rfis scope_duplicates",
   measure: "propose_takeoff one_click detect_rooms measure_polygon cut_out measure_line measure_surface place_count count_marks symbol_sweep sweep_schedule_row derive_base derive_transitions ceiling_takeoff roof_takeoff siding_takeoff soffit_takeoff glazing_takeoff plumbing_rollup electrical_rollup",
-  revise: "list_shapes delete_shape edit_shape edit_materials edit_condition revise_proposal withdraw_proposal propose_condition_edit withdraw_condition_edit scope_duplicates scope_merge duplicate_condition split_condition undo_last annotate list_annotations edit_annotation link_annotation mark_verdict delete_verdict create_rfi list_rfis resolve_rfi delete_rfi set_pricing set_estimate_settings compare_sheets",
+  revise: "delete_shape edit_shape edit_materials edit_condition revise_proposal withdraw_proposal propose_condition_edit withdraw_condition_edit scope_merge duplicate_condition split_condition undo_last annotate edit_annotation link_annotation mark_verdict delete_verdict create_rfi resolve_rfi delete_rfi set_pricing set_estimate_settings compare_sheets",
   handoff: "takeoff_summary export_takeoff export_report import_takeoff apply_rules export_marked_pdf export_dxf estimate_summary export_estimate export_proposal",
 };
 export const osStage = (name) => Object.entries(STAGE).find(([, v]) => v.split(" ").includes(name))?.[0] ?? "setup";
@@ -67,8 +69,10 @@ const READS_BOTH = new Set(["set_scale", "read_sheet_text", "find_text", "get_sh
 // what a merged schema cannot say in `required` (no top-level anyOf in a tool schema): said in the description
 const MERGED_NOTES = {
   set_scale: "Give the sheet and exactly ONE of label, upp, calibrate or use_detected. confirm:true confirms it as yours " +
-    "(there is no separate confirm tool); a confirmation the sheet's printed scale contradicts is refused naming the " +
-    "printed scale, unless you measured a printed dimension that proves a reduced print and pass override:true.",
+    "(there is no separate confirm tool), only for a scale printed on the sheet: a scale it does not print lands " +
+    "unconfirmed (not_confirmed says why); a confirmation the sheet's printed scale contradicts is refused naming the " +
+    "printed scale, unless you measured a printed dimension that proves a reduced print and pass override:true. Say " +
+    "where the scale came from as `said` puts it.",
 };
 
 // where this server's behaviour differs from the open-source wording (the open-source load_plan "replaces the whole
@@ -86,6 +90,9 @@ const OS_DESCRIPTIONS = {
 };
 const OS_EXTRA_PROPS = {
   load_plan: { new_project: { type: "boolean", description: "true = always make a new project, even when one already holds this file" } },
+  get_sheet_vectors: { points: { type: "boolean", description: "false = leave out the flat points (the runs say the same, far smaller); limit pages them" } },
+  // read by the census and named in its own refusals, so listed (review 2026-12-03: a field the schema did not list)
+  count_marks: { sheet: { type: "string", description: "only this sheet (a sheet key or number), counted as a plan whatever its title reads as" } },
 };
 
 /**
@@ -105,7 +112,7 @@ export function osToolDef(name, app, toMcpTool) {
     };
   }
   const def = toMcpTool(app);
-  const props = { ...(osSchema.properties || {}), ...(def.inputSchema.properties || {}) };
+  const props = { ...(osSchema.properties || {}), ...(OS_EXTRA_PROPS[name] || {}), ...(def.inputSchema.properties || {}) };
   const osReq = new Set(osSchema.required || []);
   const appReq = new Set(def.inputSchema.required || []);
   // What both servers require stays required. A field each requires under its own name (the open-source `sheet`, the
@@ -189,6 +196,7 @@ export class OsState {
     this.current = null;           // the open propose_takeoff batch
     this.cedits = new Map();       // condition-edit proposal id → { condition_id, tag, keys, approval }
     this.journal = [];             // this agent's own steps: { tool, pid, shape_ids?, markup?, undo }
+    this.aliases = new Map();      // a shape id edit_shape had to replace → its new id (follow-up calls still resolve)
     this.bridge = null;
     this.env = env;
   }
@@ -203,6 +211,10 @@ export class OsState {
 export async function runOs(name, args, ctx) {
   const a = { ...(args || {}) };
   const st = ctx.state;
+  // an id edit_shape had to replace still names the shape (review 2026-12-03: cut_out on the old id failed)
+  const alias = (id) => { let x = id; for (let i = 0; i < 20 && typeof x === "string" && st.aliases?.has(x); i++) x = st.aliases.get(x); return x; };
+  for (const k of ["shape_id", "parent_shape_id"]) if (typeof a[k] === "string") a[k] = alias(a[k]);
+  if (Array.isArray(a.shape_ids)) a.shape_ids = a.shape_ids.map(alias);
   const sheetMeta = async (pid, sheet) => {
     const key = `${pid}|${sheet}`;
     if (!st.sheets.has(key)) {
@@ -263,6 +275,8 @@ export async function runOs(name, args, ctx) {
     return (s.conditions || []).find((c) => c.id === t || String(c.finish_tag || c.tag || "").toUpperCase() === t.toUpperCase()) || null;
   };
   const conditionId = async (pid, tag, kind) => {
+    // a missing tag used to make a condition named "undefined" (MCP audit 2026-12-02)
+    if (tag == null || !String(tag).trim()) throw new Error("a condition tag is needed (the tag the takeoff is booked under)");
     const hit = await condByTag(pid, tag);
     if (hit) return hit.id;
     const made = await ctx.raw("add_condition", pid, { tag: String(tag).trim(), measure_kind: kind });
@@ -316,6 +330,7 @@ export async function runOs(name, args, ctx) {
     return m.upp;
   };
   const save = async (res, p) => {
+    p = p || a.save_to;     // the app's own name for it (review 2026-12-03: export_proposal {save_to} saved nothing)
     if (!p) return res;
     if (res.is_error) return res;
     const data = res.json || {};
@@ -323,6 +338,46 @@ export async function runOs(name, args, ctx) {
     const bytes = await ctx.client.download(data.download_path);
     const saved = await ctx.save(p, bytes, a.overwrite === true);
     return { ...res, json: { ...data, path: saved.path, saved_to: saved.path, bytes: saved.bytes } };
+  };
+  /** Per-condition quantities from each shape's computed value (SF areas, LF runs, EA counts), accepted and pencil kept
+   *  apart: the open-source takeoff_summary and the report export_report falls back to. */
+  const conditionRows = async (pid) => {
+    const s = await summary(pid);
+    const shapes = await allShapes(pid);
+    const conds = new Map((s.conditions || []).map((c) => [c.id, c]));
+      const rows = new Map();
+      for (const x of shapes) {
+        const c = conds.get(x.condition_id) || {};
+        const row = rows.get(x.condition_id) || { condition_id: x.condition_id, finish_tag: c.finish_tag || x.condition_id, tag: c.finish_tag || x.condition_id,
+          unit: null, accepted: 0, pencil: 0, shapes: 0, pencil_shapes: 0 };
+        const role = x.measure_role || "floor_area";
+        // a pencil shape carries no stored quantity (compact shapes have no computed): figure it from its geometry and the
+        // sheet's scale, the math measure_polygon / measure_line answered with (E2E 2026-12-03: every pencil total read 0)
+        let q = x.computed || {};
+        if (role !== "count" && q.area_sf == null && q.length_lf == null && q.perimeter_lf == null && Array.isArray(x.verts_norm) && x.verts_norm.length > 1) {
+          let m = null;
+          try { m = await sheetMeta(pid, x.sheet_id); } catch { /* a sheet with no page (a stitch): no figure */ }
+          if (m && typeof m.upp === "number") {
+            const v = x.verts_norm.map(([nx, ny]) => [nx * m.W, ny * m.H]);
+            const open = role === "linear" || role === "wall" || role === "surface_area";
+            q = open ? { length_lf: runLen(v, false) * m.upp } : { area_sf: shoelace(v) * m.upp * m.upp, perimeter_lf: runLen(v, true) * m.upp };
+          }
+        }
+        const [unit, v] = role === "count" ? ["EA", Number(q.count ?? 1)] : role === "linear" ? ["LF", Number(q.length_lf ?? q.perimeter_lf ?? 0)]
+          : role === "surface_area" ? ["SF", Number(q.wall_sf ?? q.area_sf ?? 0)] : ["SF", (role === "deduct" ? -1 : 1) * Number(q.area_sf ?? 0)];
+        row.unit = row.unit && row.unit !== unit ? "mixed" : unit;
+        const pencil = x.origin?.reviewed === false;
+        row[pencil ? "pencil" : "accepted"] += Number.isFinite(v) ? v : 0;
+        row.shapes += 1;
+        if (pencil) row.pencil_shapes += 1;
+        rows.set(x.condition_id, row);
+      }
+      for (const c of s.conditions || []) if (!rows.has(c.id)) rows.set(c.id, { condition_id: c.id, finish_tag: c.finish_tag, tag: c.finish_tag, unit: null, accepted: 0, pencil: 0, shapes: 0, pencil_shapes: 0 });
+    // a condition an earlier client bug named "undefined" (a missing tag sent as text) stays the person's data, flagged
+    const badTag = (t) => ["", "undefined", "null", "none"].includes(String(t ?? "").trim().toLowerCase());
+    const flag = (r) => (badTag(conds.get(r.condition_id)?.finish_tag ?? r.finish_tag)
+      ? { invalid_tag: "made by an earlier client bug (a missing tag saved as text): nothing is deleted for you. Move its shapes to the right condition (edit_shape condition), then the person deletes it in the Conditions panel" } : {});
+    return { s, shapes, rows: [...rows.values()].map((r) => ({ ...r, accepted: r2(r.accepted), pencil: r2(r.pencil), total: r2(r.accepted + r.pencil), ...flag(r) })) };
   };
   const answer = (res, extra = {}) => {
     if (res.is_error) return ctx.fail(res.error || JSON.stringify(res.json));
@@ -466,13 +521,14 @@ export async function runOs(name, args, ctx) {
       }
       if (!label) return ctx.fail("set_scale needs one of: label, upp, calibrate, use_detected.");
       const r = await ctx.call("set_scale", pid, { sheet_id: sheet, label, ...(a.confirm === true ? { confirm: true } : {}),
-        ...(a.override === true ? { override: true } : {}) });
+        ...(a.override === true ? { override: true } : {}), ...(a.seen_printed === true ? { seen_printed: true } : {}) });
       if (r.is_error) return ctx.fail(r.error);
       forget(pid, sheet);
       return ctx.ok({ sheet, upp: r.json?.units_per_px ?? null, label: r.json?.label ?? label, source, confirmed: !!r.json?.confirmed,
         ...(r.json?.confirmed_by ? { confirmed_by: r.json.confirmed_by } : {}), ...(r.json?.kept ? { kept: true } : {}),
         ...(r.json?.warning ? { warning: r.json.warning, printed_scales: r.json.printed_scales } : {}),
         ...(r.json?.overrode_printed_scale ? { overrode_printed_scale: r.json.overrode_printed_scale } : {}),
+        ...(r.json?.said ? { said: r.json.said } : {}), ...(r.json?.not_confirmed ? { not_confirmed: r.json.not_confirmed } : {}),
         note: r.json?.detail || "Scale set; the person confirms it on the canvas." });
     }
     case "sheet_graph": {
@@ -521,8 +577,12 @@ export async function runOs(name, args, ctx) {
       const pid = ctx.pid(a);
       const sheet = await sheetId(pid, a.sheet ?? a.sheet_id);
       const crop = (await regionNorm(pid, sheet, a.region)) || a.crop || { x0: 0, y0: 0, x1: 1, y1: 1 };
-      const limit = Math.max(20, Math.min(600, Number(a.limit) || 600));
-      const v = await ctx.raw("get_sheet_vectors", pid, { sheet_id: sheet, crop, max_runs: limit, min_len_ft: 0 });
+      // `limit` pages the points (segments), as the open-source tool documents it; runs have their own cap, max_runs, and
+      // min_width_pt drops thin pen runs (review 2026-12-03: limit capped the runs and min_width_pt was ignored)
+      const maxRuns = Math.max(20, Math.min(600, Number(a.max_runs) || 600));
+      const limit = Math.max(1, Math.min(100000, Number(a.limit) || 20000));
+      const v = await ctx.raw("get_sheet_vectors", pid, { sheet_id: sheet, crop, max_runs: maxRuns, min_len_ft: Number(a.min_len_ft) || 0,
+        ...(a.min_width_pt != null ? { min_width_pt: Number(a.min_width_pt) } : {}) });
       const { W, H } = await sheetMeta(pid, sheet);
       const points = [];
       for (const line of String(v.runs || "").split("\n").filter(Boolean)) {
@@ -532,9 +592,12 @@ export async function runOs(name, args, ctx) {
         else if (axis === "v") points.push(r1(f * W), r1(s * H), r1(f * W), r1(e * H));
       }
       const offset = Math.max(0, Number(a.cursor) || 0);
-      const page = points.slice(offset * 4);
-      return ctx.ok({ sheet, sheet_px: [W, H], region: [r1(crop.x0 * W), r1(crop.y0 * H), r1(crop.x1 * W), r1(crop.y1 * H)], points: page,
-        total: points.length / 4, offset, returned: page.length / 4, dropped: v.capped ? 1 : 0, units_per_px: v.units_per_px ?? null, runs: v.runs, counts: v.counts, capped: !!v.capped });
+      const page = points.slice(offset * 4, (offset + limit) * 4);
+      const next = offset + page.length / 4 < points.length / 4 ? offset + page.length / 4 : null;
+      // points: false leaves the flat points out (the runs say the same, far smaller)
+      return ctx.ok({ sheet, sheet_px: [W, H], region: [r1(crop.x0 * W), r1(crop.y0 * H), r1(crop.x1 * W), r1(crop.y1 * H)],
+        ...(a.points === false ? {} : { points: page, offset, returned: page.length / 4, ...(next != null ? { next_cursor: next } : {}) }),
+        total: points.length / 4, dropped: v.capped ? 1 : 0, units_per_px: v.units_per_px ?? null, runs: v.runs, counts: v.counts, capped: !!v.capped });
     }
     case "sheet_context": {
       const pid = ctx.pid(a);
@@ -630,9 +693,22 @@ export async function runOs(name, args, ctx) {
 
     // ── measure ─────────────────────────────────────────────────────────────────────────────────────────────────
     case "propose_takeoff": {
-      if (a.shapes) return pass();
+      if (a.shapes && a.label === undefined && a.rationale === undefined) return pass();
       const label = String(a.label ?? "").trim();
       const rationale = String(a.rationale ?? "").trim();
+      if (a.shapes) {
+        // the app's shapes with the open-source batch's label and rationale (both listed in this tool's schema): the batch
+        // keeps them and the shapes join it, instead of "not an argument of this tool, dropped" (review 2026-12-03)
+        const pid = ctx.pid(a);
+        const id = `prop-${Math.random().toString(36).slice(2, 10)}`;
+        const { label: _l, rationale: _r, project_id: _p, ...rest } = a;
+        const r = await ctx.call("propose_takeoff", pid, rest);
+        if (r.is_error) return ctx.fail(r.error || JSON.stringify(r.json));
+        st.proposals.set(id, { label: label || "(unnamed batch)", rationale, shape_ids: new Set(), created_at: new Date().toISOString() });
+        st.current = id;
+        recorded(pid, name, r.json?.shape_ids || []);
+        return answer(r, { proposal_id: id, label: label || "(unnamed batch)", rationale });
+      }
       if (!label) return ctx.fail("label is required — name the batch the way the estimator will read it ('Level 2 rooms per finish schedule').");
       if (!rationale) return ctx.fail("rationale is required — say what decided the batch (the schedule row, the sheet, the rule).");
       const id = `prop-${Math.random().toString(36).slice(2, 10)}`;
@@ -786,7 +862,10 @@ export async function runOs(name, args, ctx) {
     case "derive_base": {
       const pid = ctx.pid(a);
       const r = await ctx.call("derive_base", pid, { source_condition: a.source_condition, condition: a.condition, include_pencil: true,
-        ...(a.openings ? { openings: a.openings } : { boundary_only: true }), ...(a.propose === undefined ? {} : { propose: a.propose }) });
+        ...(a.openings ? { openings: a.openings } : { boundary_only: true }),
+        // the open-source tool commits one base run per room (as pencil here); premium's default only measures, so the
+        // runs never reached the canvas (E2E 2026-12-03: 317 LF reported, BASE-1 empty)
+        propose: a.propose === undefined ? true : a.propose });
       if (r.is_error) return ctx.fail(r.error);
       recorded(pid, name, r.json?.shape_ids || (r.json?.rooms || []).map((x) => x.base_shape_id || x.shape_id));
       return ctx.ok({ ...r.json, condition: a.condition, source_condition: a.source_condition });
@@ -794,7 +873,11 @@ export async function runOs(name, args, ctx) {
     case "derive_transitions": {
       const pid = ctx.pid(a);
       const target = a.condition_id || a.condition;
-      const cid = await conditionId(pid, target, "linear");
+      if (target == null || !String(target).trim()) return ctx.fail("derive_transitions needs the transition's condition tag (condition), e.g. \"T-1\".");
+      // the app resolves the tag itself and measures without one; a condition is never minted up front, so a failed or
+      // measure-only call leaves none behind (review 2026-12-03: a 502 still created AUDIT-T1)
+      const hit = await condByTag(pid, target);
+      const cid = hit ? hit.id : String(target).trim();
       const r = await ctx.call("derive_transitions", pid, { condition_a: a.condition_a, condition_b: a.condition_b, condition_id: cid,
         ...(a.max_gap_in !== undefined ? { max_gap_in: a.max_gap_in } : {}), ...(a.min_run_in !== undefined ? { min_run_in: a.min_run_in } : {}) });
       if (r.is_error) return ctx.fail(r.error);
@@ -951,37 +1034,72 @@ export async function runOs(name, args, ctx) {
       const pid = ctx.pid(a);
       const tag = String(a.tag || "").trim();
       if (!tag) return ctx.fail("Pass the schedule row's key, e.g. sweep_schedule_row { tag: \"T1\" }.");
-      // the row: the free sheet graph's schedule tables
+      // the row: the free sheet graph's schedule tables, else the schedules read off the sheets' own text layer
+      // (query_table answers free without the Plan Indexer; MCP audit 2026-12-03: row null on a set with schedules)
       let row = null;
       try { row = await ctx.raw("resolve_tag", pid, { tag }); } catch { row = null; }
+      if (row?.status !== "resolved") {
+        try {
+          const q = await ctx.raw("query_table", pid, { row_key: tag, include_cells: true, limit: 5 });
+          const m = (q?.matches || [])[0];
+          row = m ? { status: "resolved", source: q?.coverage?.reader || q?.reader || "query_table", sheet: m.sheet,
+            table: m.title?.text || null, kind: m.kind || null, key: m.row?.key, cells: m.row?.all_cells || m.row?.cells || {} } : row;
+        } catch { /* no schedule read: the text occurrences still answer */ }
+      }
       const hits = await ctx.raw("search_drawings", pid, { q: tag });
       const onPlans = (hits.hits || []).filter((h) => String(h.text || "").trim().toUpperCase() === tag.toUpperCase());
       if (!onPlans.length) return ctx.fail(`Schedule row "${tag}" cannot be geometrically anchored — its tag is not drawn on any plan sheet. Count it by hand (place_count) or report it.`);
+      const text = onPlans.map((h) => ({ sheet: h.sheet_id, at: h.bbox_norm }));
+      const bySheet = {};
+      for (const h of onPlans) bySheet[h.sheet_id] = (bySheet[h.sheet_id] || 0) + 1;
       const first = onPlans[0];
       const b = first.bbox_norm;
       const pad = Math.max(b[2] - b[0], b[3] - b[1]) * 0.6;
       const seed = { rect: [Math.max(0, b[0] - pad), Math.max(0, b[1] - pad), Math.min(1, b[2] + pad), Math.min(1, b[3] + pad)] };
-      const common = { sheet_id: first.sheet_id, seed, scope: "all", ...(a.rotations !== undefined ? { rotations: a.rotations } : {}),
+      const opts = { ...(a.rotations !== undefined ? { rotations: a.rotations } : {}),
         ...(a.mirror !== undefined ? { mirror: a.mirror } : {}), ...(a.tolerance_px !== undefined ? { tol_px: a.tolerance_px } : {}) };
-      const text = onPlans.map((h) => ({ sheet: h.sheet_id, at: h.bbox_norm }));
+      // Bounded: one sweep per sheet that draws the tag (the anchor sheet first, at most SWEEP_SHEETS), each its own
+      // budget, instead of one sweep over the whole set (MCP audit 2026-12-03: memory_limit at 1.62 GB, no row). A sheet
+      // whose sweep stops is said and the others still answer.
+      const SWEEP_SHEETS = 4;
+      const sheets = [first.sheet_id, ...Object.keys(bySheet).filter((s) => s !== first.sheet_id)].slice(0, SWEEP_SHEETS);
+      const skipped = Object.keys(bySheet).filter((s) => !sheets.includes(s));
+      const target = (s) => (s === first.sheet_id ? { scope: "sheet" } : { scope: "all", sheet_ids: [s], max_sheets: 1 });
+      const rowOut = row?.status === "resolved" ? row : null;
+      const base = { tag, row: rowOut, text_occurrences: text, tags_by_sheet: bySheet,
+        ...(skipped.length ? { not_swept: skipped, not_swept_why: `swept the first ${SWEEP_SHEETS} sheets that draw the tag; run sweep_schedule_row again per sheet for the rest` } : {}) };
       if (a.commit) {
         const condition_id = await conditionId(pid, tag, "count");
-        const r = await ctx.call("propose_symbol_count", pid, { ...common, condition_id, include_seed: true });
-        if (r.is_error) return ctx.fail(r.error);
-        recorded(pid, name, r.json?.shape_ids || []);
-        return ctx.ok({ tag, row: row?.status === "resolved" ? row : null, text_occurrences: text, ...r.json, pending_review: true });
+        const runs = [];
+        for (const s of sheets) {
+          const r = await ctx.call("propose_symbol_count", pid, { sheet_id: first.sheet_id, seed, ...opts, ...target(s), condition_id, include_seed: s === first.sheet_id });
+          runs.push({ sheet: s, ...(r.is_error ? { error: r.error } : r.json) });
+          if (!r.is_error) recorded(pid, name, r.json?.shape_ids || []);
+        }
+        const shape_ids = runs.flatMap((r) => r.shape_ids || []);
+        if (!shape_ids.length && runs.every((r) => r.error)) return ctx.fail(runs[0].error);
+        return ctx.ok({ ...base, shape_ids, proposed: shape_ids.length, sweeps: runs, pending_review: true });
       }
-      const r = await ctx.call("symbol_sweep", pid, common);
-      return ctx.ok({ tag, row: row?.status === "resolved" ? row : null, text_occurrences: text, ...(r.is_error ? { sweep_error: r.error } : { sweep: r.json }) });
+      const sweeps = [];
+      for (const s of sheets) {
+        const r = await ctx.call("symbol_sweep", pid, { sheet_id: first.sheet_id, seed, ...opts, ...target(s) });
+        sweeps.push({ sheet: s, ...(r.is_error ? { sweep_error: r.error } : { sweep: r.json }) });
+      }
+      return ctx.ok({ ...base, sweeps, ...(sweeps.length === 1 ? (sweeps[0].sweep ? { sweep: sweeps[0].sweep } : { sweep_error: sweeps[0].sweep_error }) : {}) });
     }
     case "ceiling_takeoff": {
       if (!a.module && !a.condition && (a.sheet_id || !Object.keys(a).length)) return pass();
+      // the grid derive needs the ceiling condition whose areas are traced (the open-source tool's contract); without one
+      // the call used to reach ceiling_grid with no condition and answer 422 (MCP audit 2026-12-02)
+      if (!a.condition) return ctx.fail("ceiling_takeoff with a module derives the grid from a ceiling condition's traced areas: pass condition "
+        + "(the ACT- tag the lay-in areas are under). For ceilings per room from the plan's rooms, call it with sheet_id only.");
       const pid = ctx.pid(a);
       return answer(await ctx.call("ceiling_grid", pid, { condition: a.condition, ...(a.module ? { module: a.module } : {}),
+        ...(a.area_sf !== undefined ? { area_sf: a.area_sf } : {}), ...(a.perimeter_lf !== undefined ? { perimeter_lf: a.perimeter_lf } : {}),
         ...(ftOf(a.hanger_spacing_ft, a.hanger_spacing_m) ? { hanger_spacing_ft: ftOf(a.hanger_spacing_ft, a.hanger_spacing_m) } : {}),
         ...(ftOf(a.main_piece_ft, a.main_piece_m) ? { main_piece_ft: ftOf(a.main_piece_ft, a.main_piece_m) } : {}),
         ...(a.waste_pct !== undefined ? { waste_pct: a.waste_pct } : {}), ...(a.units === "metric" ? { metric: true } : {}),
-        include_pencil: true, propose: !!a.apply }));
+        include_pencil: true, propose: !!a.apply }), { tool: "ceiling_takeoff", figured_by: "ceiling_grid (the lay-in grid from the condition's ceiling areas)" });
     }
     case "roof_takeoff": {
       if (a.pitch_in_12 !== undefined || a.sheet_id) return pass();
@@ -1043,6 +1161,13 @@ export async function runOs(name, args, ctx) {
 
     // ── revise ──────────────────────────────────────────────────────────────────────────────────────────────────
     case "list_shapes": {
+      // where each shape is, in page fractions (review 2026-12-03: list_shapes gave no positions): its first point and box
+      const where = (x) => {
+        const p = x.verts_norm || [];
+        if (!p.length) return x.box_norm ? { bbox_norm: x.box_norm } : {};
+        const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), f = (n) => +Number(n).toFixed(4);
+        return { at_norm: [f(p[0][0]), f(p[0][1])], bbox_norm: [f(Math.min(...xs)), f(Math.min(...ys)), f(Math.max(...xs)), f(Math.max(...ys))] };
+      };
       const pid = ctx.pid(a);
       const filter = {};
       if (a.sheet) filter.sheet_id = await sheetId(pid, a.sheet);
@@ -1051,7 +1176,7 @@ export async function runOs(name, args, ctx) {
       const tags = new Map((s.conditions || []).map((c) => [c.id, c.finish_tag]));
       const shapes = await allShapes(pid, filter);
       return ctx.ok({ shapes: shapes.map((x) => ({ id: x.id, shape_id: x.id, sheet: x.sheet_id, condition: tags.get(x.condition_id) || x.condition_id, condition_id: x.condition_id,
-        measure_role: x.measure_role, nverts: (x.verts_norm || []).length, ...(x.label ? { label: x.label } : {}), reviewed: x.origin?.reviewed !== false })), count: shapes.length });
+        measure_role: x.measure_role, nverts: (x.verts_norm || []).length, ...where(x), ...(x.label ? { label: x.label } : {}), reviewed: x.origin?.reviewed !== false })), count: shapes.length });
     }
     case "delete_shape": {
       const pid = ctx.pid(a);
@@ -1074,13 +1199,27 @@ export async function runOs(name, args, ctx) {
       const role = a.role || shape.measure_role;
       const changed = [a.verts && "verts", a.condition && "condition", a.role && "role", a.label !== undefined && "label"].filter(Boolean);
       if (shape.origin?.reviewed === false) {
+        if (!changed.length) return ctx.fail("Nothing to change: pass verts, condition, role or label.");
+        // revised in place, as revise_proposal does: the id stays (review 2026-12-03: every edit minted a new id and the
+        // next call on the old one failed)
+        const rev = { shape_id: a.shape_id, ...(a.verts ? { verts_norm: vn } : {}), ...(a.condition ? { condition_id } : {}),
+          ...(a.role ? { measure_role: role } : {}), ...(a.label !== undefined ? { label: a.label } : {}) };
+        const r = await ctx.call("revise_proposal", pid, rev);
+        if (!r.is_error) {
+          return ctx.ok({ shape_id: a.shape_id, changed, measure_role: role, nverts: vn.length, pending_review: true,
+            note: "The pencil shape was revised in place: same id." });
+        }
+        // the revision was refused (e.g. a new corner off the drawn linework): withdrawn and proposed again, as before; the
+        // old id keeps resolving to the new one in this session
         const w = await ctx.call("withdraw_proposal", pid, { shape_ids: [a.shape_id], reason: "edit_shape" });
         if (w.is_error) return ctx.fail(w.error);
         const { ids } = await proposeShapes(pid, name, [{ sheet_id: shape.sheet_id, condition_id, measure_role: role, verts_norm: vn,
           ...((a.label ?? shape.label) ? { label: a.label ?? shape.label } : {}), ...(shape.height_ft ? { height_ft: shape.height_ft } : {}) }]);
         for (const p of st.proposals.values()) if (p.shape_ids.delete(a.shape_id)) p.shape_ids.add(ids[0]);
-        return ctx.ok({ shape_id: ids[0], previous_shape_id: a.shape_id, changed, measure_role: role, nverts: vn.length, pending_review: true,
-          note: "The pencil shape was withdrawn and proposed again with your change: its id changed." });
+        st.aliases.set(a.shape_id, ids[0]);
+        return ctx.ok({ shape_id: ids[0], new_shape_id: ids[0], previous_shape_id: a.shape_id, id_changed: true, changed, measure_role: role,
+          nverts: vn.length, pending_review: true, revise_refused: String(r.error || "").slice(0, 300),
+          note: `NEW ID ${ids[0]}: the in-place revision was refused, so the pencil shape was withdrawn and proposed again. Use ${ids[0]} from now on (${a.shape_id} still resolves to it in this session).` });
       }
       if (!a.verts || a.condition || a.role) return ctx.fail("This shape is accepted work: only its outline can be corrected (verts). A new condition or role is the person's call on the canvas.");
       const ann = await ctx.raw("get_annotations", pid, { summary: true });
@@ -1377,8 +1516,10 @@ export async function runOs(name, args, ctx) {
     }
     case "resolve_rfi":
       await estimateRead(ctx.pid(a));
+      // the answer is stored as the RFI's answer, not only its note (review 2026-12-03: answer read "")
       return answer(await ctx.call("resolve_rfi", ctx.pid(a), { rfi_id: a.rfi_id, status: a.status || "resolved",
-        ...(a.answer || a.resolution_note ? { resolution_note: a.answer || a.resolution_note } : {}) }), { rfi_id: a.rfi_id, response: a.answer });
+        ...(a.answer ? { answer: a.answer } : {}),
+        ...(a.answer || a.resolution_note ? { resolution_note: a.resolution_note || a.answer } : {}) }), { rfi_id: a.rfi_id, response: a.answer });
     case "delete_rfi":
       await estimateRead(ctx.pid(a));
       return answer(await ctx.call("delete_rfi", ctx.pid(a), { rfi_id: a.rfi_id, ...(a.approval_id ? { approval_id: a.approval_id } : {}) }), { rfi_id: a.rfi_id });
@@ -1426,53 +1567,103 @@ export async function runOs(name, args, ctx) {
     // ── handoff ─────────────────────────────────────────────────────────────────────────────────────────────────
     case "takeoff_summary": {
       const pid = ctx.pid(a);
-      const s = await summary(pid);
-      const shapes = await allShapes(pid);
-      const conds = new Map((s.conditions || []).map((c) => [c.id, c]));
-      const rows = new Map();
-      for (const x of shapes) {
-        const c = conds.get(x.condition_id) || {};
-        const row = rows.get(x.condition_id) || { condition_id: x.condition_id, finish_tag: c.finish_tag || x.condition_id, tag: c.finish_tag || x.condition_id,
-          unit: null, accepted: 0, pencil: 0, shapes: 0, pencil_shapes: 0 };
-        const q = x.computed || {};
-        const role = x.measure_role || "floor_area";
-        const [unit, v] = role === "count" ? ["EA", Number(q.count ?? 1)] : role === "linear" ? ["LF", Number(q.length_lf ?? q.perimeter_lf ?? 0)]
-          : role === "surface_area" ? ["SF", Number(q.wall_sf ?? q.area_sf ?? 0)] : ["SF", (role === "deduct" ? -1 : 1) * Number(q.area_sf ?? 0)];
-        row.unit = row.unit && row.unit !== unit ? "mixed" : unit;
-        const pencil = x.origin?.reviewed === false;
-        row[pencil ? "pencil" : "accepted"] += Number.isFinite(v) ? v : 0;
-        row.shapes += 1;
-        if (pencil) row.pencil_shapes += 1;
-        rows.set(x.condition_id, row);
-      }
-      for (const c of s.conditions || []) if (!rows.has(c.id)) rows.set(c.id, { condition_id: c.id, finish_tag: c.finish_tag, tag: c.finish_tag, unit: null, accepted: 0, pencil: 0, shapes: 0, pencil_shapes: 0 });
-      const out = [...rows.values()].map((r) => ({ ...r, accepted: r2(r.accepted), pencil: r2(r.pencil), total: r2(r.accepted + r.pencil) }));
+      const { shapes, rows: out } = await conditionRows(pid);
       return ctx.ok({ conditions: out, shapes: shapes.length, pencil_shapes: out.reduce((n, r) => n + r.pencil_shapes, 0),
         proposals: [...st.proposals.entries()].map(([id, p]) => ({ proposal_id: id, label: p.label, rationale: p.rationale, shapes: p.shape_ids.size, ...(p.withdrawn_at ? { withdrawn: true } : {}), ...(st.current === id ? { current: true } : {}) })),
         note: "Quantities per condition from each shape's computed value: SF for areas, LF for linear runs, EA for counts. 'pencil' is still awaiting the person's review; the estimate prices accepted work." });
     }
-    case "export_takeoff":
-      if (a.format) return pass();
-      return answer(await save(await ctx.call("export_takeoff", ctx.pid(a), { format: "json", prices: "none" }), a.path));
-    case "export_report":
-      return answer(await save(await ctx.call("export_takeoff", ctx.pid(a), { format: "json", prices: "none" }), a.path), a.project_name ? { project_name: a.project_name } : {});
-    case "export_estimate":
-      return answer(await save(await ctx.call("export_takeoff", ctx.pid(a), { format: "xlsx", prices: "bid" }), a.path));
+    case "export_takeoff": {
+      // csv / xlsx are the app's estimate-line files; json (or none) is the open-source canvas file below (review
+      // 2026-12-03: format "json" with a path wrote estimate lines that import_takeoff could not read back)
+      if (a.format && a.format !== "json") return pass();
+      // the open-source tool: the canvas payload itself (conditions, shapes, scales), the file import_takeoff reads back.
+      // It went through the estimate export, which is empty until the takeoff is sent to the estimate, so no file was
+      // written and the reply read ok:false next to a byte count (MCP audit 2026-12-02; os_parity import ENOENT).
+      const pid = ctx.pid(a);
+      const doc = canvasFile(await ctx.raw("get_annotations", pid, {}));
+      const out = a.path || a.save_to;
+      const counts = { conditions: (doc.conditions || []).length, shapes: (doc.shapes || []).length, sheets: (doc.sheets || []).length };
+      if (!out) return ctx.ok(doc);
+      const saved = await ctx.save(out, Buffer.from(JSON.stringify(doc)), a.overwrite === true);
+      return ctx.ok({ ok: true, path: saved.path, saved_to: saved.path, bytes: saved.bytes, ...counts,
+        note: counts.shapes ? "The takeoff file is saved: import_takeoff reads it back." : "Saved, but the takeoff has no shapes yet." });
+    }
+    case "export_report": {
+      const pid = ctx.pid(a);
+      // the open-source report (opentakeoff.report.v1), figured from the shapes with each condition's x N multiplier,
+      // pencil kept apart and labelled unreviewed (MCP audit 2026-12-02 ask 4). Always this document: it used to be the
+      // estimate-line export whenever the estimate had lines, the same bytes as export_takeoff (review 2026-12-03).
+      const { s, shapes, rows } = await conditionRows(pid);
+      const mult = new Map((s.conditions || []).map((c) => [c.id, Math.max(1, Number(c.multiplier) || 1)]));
+      const conditions = rows.map((r) => { const n = mult.get(r.condition_id) || 1;
+        return { ...r, multiplier: n, accepted_net: r2(r.accepted * n), pencil_net: r2(r.pencil * n), total_net: r2(r.total * n) }; });
+      const pencil = conditions.reduce((n, r) => n + r.pencil_shapes, 0);
+      const unconfirmed = (s.sheets || []).filter((x) => x.scale_origin && x.scale_origin.confirmed === false).map((x) => x.sheet_id);
+      const unitSum = (u, k) => r2(conditions.filter((r) => r.unit === u).reduce((n, r) => n + r[k], 0));
+      const sheetsOut = (s.sheets || []).map((x) => ({ sheet_id: x.sheet_id, sheet: x.sheet_id,
+        scale_source: !x.units_per_px ? "none" : !x.scale_origin ? "unrecorded" : x.scale_origin.confirmed === false ? "agent_unconfirmed"
+          : (x.scale_origin.via === "mcp/agent" || x.scale_origin.actor === "agent") ? "agent_confirmed" : "person" }));
+      const report = { schema: "opentakeoff.report.v1", project_id: pid, project_name: a.project_name || s.project_name || null,
+        generated_with: "OpenTakeoff MCP (app)", source: "shapes", sheets: sheetsOut, conditions,
+        totals: { total_sf: unitSum("SF", "total"), total_sf_net: unitSum("SF", "total_net"), lf: unitSum("LF", "total"),
+          lf_net: unitSum("LF", "total_net"), ea: unitSum("EA", "total") },
+        shapes: shapes.length, pencil_shapes: pencil,
+        ...(unconfirmed.length ? { scale_unconfirmed_sheets: unconfirmed } : {}),
+        note: (pencil ? `${pencil} shape(s) are pencil: traced by the agent and not yet reviewed by the estimator. Their quantities are in `
+          + "pencil / pencil_net and in total; the estimate prices only accepted work, so say the report is unreviewed." : "Every shape is accepted.")
+          + (unconfirmed.length ? ` The scale of ${unconfirmed.length} sheet(s) is not yet confirmed by a person: say so with the quantities.` : "") };
+      const outPath = a.path || a.save_to;
+      if (!outPath) return ctx.ok(report);
+      const saved = await ctx.save(outPath, Buffer.from(JSON.stringify(report, null, 1)), a.overwrite === true);
+      return ctx.ok({ ...report, path: saved.path, saved_to: saved.path, bytes: saved.bytes });
+    }
+    case "export_estimate": {
+      // the Estimate workbook (Estimate, Materials and, while anything is unentered, Unpriced tabs), never the takeoff
+      // data file; a file with unpriced lines is still the file (ok, complete:false), an estimate with no lines is an
+      // error naming what to do (review 2026-12-03: "Takeoff data (bid prices).xlsx" with ok:false)
+      const pid = ctx.pid(a);
+      const res = await save(await ctx.call("export_takeoff", pid, { format: "xlsx", prices: "bid", view: "estimate" }), a.path);
+      if (res.is_error) return answer(res);
+      const data = res.json || {};
+      // no lines yet (the takeoff was never sent to the estimate): no file, said plainly; not a tool error, as the
+      // open-source server answers an export on this takeoff (os_parity)
+      if (data.nothing_to_export) return ctx.ok({ ok: false, written: false, nothing_to_export: true, reason: data.reason,
+        note: `No estimate file was written: ${data.reason || "the estimate has no lines yet"}. Keep the takeoff and send it to ` +
+          "the estimate (send_takeoff_to_estimate), then price it (set_pricing), and export again. Do not tell the estimator a file is ready." });
+      let est = null;
+      try { est = await ctx.raw("estimate_summary", pid, {}); } catch { est = null; }
+      const unpriced = est ? Number(est.needs_attention_count ?? 0) : null;
+      const complete = est ? unpriced === 0 && !data.unpriced : !data.unpriced;
+      const { ok: _ok, unpriced: _u, reason: _r, note: _n, ...rest } = data;
+      return ctx.ok({ ...rest, ok: true, tabs: ["Estimate", "Materials", ...(complete ? [] : ["Unpriced"]), "About"],
+        complete, ...(unpriced !== null ? { unpriced } : {}), ...(est?.totals?.bid_total !== undefined ? { total: est.totals.bid_total } : {}),
+        note: complete ? "The priced estimate workbook is saved." : "The estimate workbook is saved; some lines have no price yet, so its total " +
+          "is only priced so far (the Unpriced tab lists them): tell the estimator." });
+    }
     case "export_proposal": {
-      const ext = String(a.path || "").toLowerCase().match(/\.(pdf|html|docx)$/)?.[1];
+      const ext = String(a.path || a.save_to || "").toLowerCase().match(/\.(pdf|html|docx)$/)?.[1];
       return answer(await save(await ctx.call("export_proposal", ctx.pid(a), { format: a.format || ext || "pdf" }), a.path));
     }
     case "export_marked_pdf":
-      return answer(await save(await ctx.call("export_marked_set", ctx.pid(a), {}), a.path));
+      // the open-source marked set drew the agent's unreviewed shapes and said so (headless, nobody is there to keep them)
+      return answer(await save(await ctx.call("export_marked_set", ctx.pid(a), { include_pencil: true }), a.path));
     case "export_dxf": {
       const pid = ctx.pid(a);
       const sheet = a.sheet ? await sheetId(pid, a.sheet) : undefined;
-      return answer(await save(await ctx.call("export_dxf", pid, { ...(sheet ? { sheet } : {}), ...(a.units ? { units: a.units } : {}) }), a.path));
+      return answer(await save(await ctx.call("export_dxf", pid, { ...(sheet ? { sheet } : {}), ...(a.units ? { units: a.units } : {}),
+        include_pencil: true }), a.path));
     }
     case "import_takeoff": {
       const pid = ctx.pid(a);
       let doc;
       try { doc = JSON.parse(await readFile(path.resolve(String(a.path)), "utf8")); } catch (e) { return ctx.fail(`Could not read ${a.path} as a takeoff file: ${e.message}`); }
+      // only a takeoff file: anything else (an estimate-line export, a report) was accepted and added nothing, with no
+      // error (review 2026-12-03)
+      if (!isCanvasFile(doc)) {
+        const got = doc && typeof doc === "object" && !Array.isArray(doc) ? doc.schema : undefined;
+        return ctx.fail(`${path.basename(String(a.path))} is not a takeoff file: expected schema "${TAKEOFF_SCHEMA}"` +
+          `${got ? `, got "${got}"` : " (it has no schema)"}. Nothing was imported. export_takeoff (json, or no format) writes one.`);
+      }
       const conds = Array.isArray(doc.conditions) ? doc.conditions : [];
       const shapes = Array.isArray(doc.shapes) ? doc.shapes : [];
       const have = await allShapes(pid);
@@ -1503,6 +1694,19 @@ export async function runOs(name, args, ctx) {
       return ctx.fail(`${name}: no mapping on this server.`);
   }
 }
+
+export const TAKEOFF_SCHEMA = "opentakeoff.takeoff_canvas.v1";
+const SERVER_KEYS = ["project_id", "rev", "base_rev"];   // stamped by this app's writer, not part of the file
+/** The app's canvas document as the open-source takeoff file (opentakeoff.takeoff_canvas.v1). */
+export function canvasFile(doc) {
+  const out = { schema: TAKEOFF_SCHEMA };
+  for (const [k, v] of Object.entries(doc || {})) if (k !== "schema" && !SERVER_KEYS.includes(k)) out[k] = v;
+  for (const k of ["sheets", "conditions", "shapes"]) if (!Array.isArray(out[k])) out[k] = [];
+  return out;
+}
+/** A takeoff file import_takeoff reads: the open-source schema, or this app's own save of the same canvas. */
+export const isCanvasFile = (doc) => !!doc && typeof doc === "object" && !Array.isArray(doc)
+  && (doc.schema === TAKEOFF_SCHEMA || doc.schema === "spline.takeoff_canvas.v1");
 
 /** Area of A ∩ B (simple polygons, px): scanline integration of the even-odd intervals of both rings. */
 function overlapArea(A, B) {

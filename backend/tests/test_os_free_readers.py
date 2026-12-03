@@ -149,8 +149,8 @@ def test_the_open_source_door_reader_and_scale_read_the_open_source_demo_plan_fr
     assert r.status_code == 200, r.text
     out = r.json()
     assert out["source"] == os_reading.SOURCE and out["scale_source"] == "arcs"
-    assert out["count"] == 81 and out["committed"] == 81 and sum(1 for d in out["doors"] if d["pair"]) == 2
-    assert abs(1 / out["fpp"] - 9) < 0.1                                             # 9 pt per foot
+    assert out["count"] == 81 and "committed" not in out and out["saved"] is False and sum(1 for d in out["doors"] if d["pair"]) == 2
+    assert abs(1 / out["ft_per_pdf_point"] - 9) < 0.1 and abs(out["scale"]["units_per_px"] * 2 - out["ft_per_pdf_point"]) < 1e-5                                            # 9 pt per foot
     assert all(0 <= v <= 1 for d in out["doors"] for v in d["bbox_norm"]) and all(d["width_ft"] for d in out["doors"])
     r = client.get(f"/api/projects/{client.pid}/canvas/plan-scale", params={"sheet_id": "demo.pdf"}, headers=h)
     assert (r.json()["suggestion"] or {}).get("label") == '1/8" = 1\'-0"', r.text
@@ -349,3 +349,124 @@ def test_page_text_and_find_text_are_free_with_no_plan_indexer_read(client, monk
     assert [ln["text"] for ln in r.json()["lines"]] == ["LOBBY"]
     r = client.get(f"/api/projects/{client.pid}/canvas/sheet-lines", params={"sheet": "plan.pdf", "x0": 0.7})
     assert "OFFICE" not in [ln["text"] for ln in r.json()["lines"]]
+
+
+def test_walls_and_drawn_doors_are_not_read_off_a_reflected_ceiling_plan(client, monkeypatch, tmp_path):
+    # review 2026-12-03 (a multifamily set): framing_takeoff read 43 of 65 wall runs off the RCPs, read_drawn_doors counted
+    # doors there too. A sheet whose every plan is a ceiling plan says so; the floor plan is read as before.
+    import plan_views
+    _account(monkeypatch, False)
+    doc = fitz.open()
+    p = doc.new_page(width=1224, height=792)
+    p.draw_rect(fitz.Rect(100, 100, 800, 600))
+    p.insert_text((120, 640), "A1", fontsize=14)
+    p.insert_text((160, 640), "FIRST FLOOR REFLECTED CEILING PLAN", fontsize=14)
+    p.insert_text((160, 656), 'SCALE: 1/4" = 1\'-0"', fontsize=8)
+    for i in range(12):                                  # the small print a sheet carries (notes, room names)
+        p.insert_text((200, 150 + 30 * i), "ACT-1 GYP BD CEILING AT 9'-0\" AFF", fontsize=6)
+    doc.save(tmp_path / "rcp-src.pdf")
+    with open(tmp_path / "rcp-src.pdf", "rb") as fh:
+        assert client.post(f"/api/projects/{client.pid}/upload", files={"files": ("rcp.pdf", fh, "application/pdf")}).status_code == 200
+    r = client.get(f"/api/projects/{client.pid}/canvas/drawn-doors", params={"sheet": "rcp.pdf"}, headers=_agent(client))
+    assert r.status_code == 422 and "reflected ceiling plan" in r.text and "floor plan" in r.text, r.text
+    assert main._ceiling_plan_refusal(client.pid, "rcp.pdf", "walls").startswith("rcp.pdf is a reflected ceiling plan")
+    assert main._ceiling_plan_refusal(client.pid, "plan.pdf", "walls") == ""
+    # a sheet with a floor plan beside its RCP is a floor plan sheet: the main-plan boxes keep the reading to it
+    assert not plan_views.ceiling_plans_only([{"kind": "plan", "title": "REFLECTED CEILING PLAN"},
+                                              {"kind": "plan", "title": "GROUND FLOOR PLAN"}])
+
+
+def test_read_drawn_doors_names_its_scale_in_the_sheet_scales_unit_and_claims_no_save(monkeypatch):
+    """Review 2026-12-03: the reply said fpp 0.0556 beside the sheet's units_per_px 0.0278 and "committed": 26 on a
+    read-only tool. The reader's feet per PDF point is 2 x the canvas units_per_px (2 canvas px per point); both are
+    reported, labelled, and widths use the sheet's own scale when it is set. Nothing claims to be committed."""
+    seen = {}
+
+    def fake_run(mode, job, timeout_s=None):
+        seen.update(job)
+        # one 3'-0" door at 1/4" = 1'-0" (18 pt per foot): jambs 54 pt apart
+        return {"page_pt": [1224, 792], "fpp": job.get("fpp"), "scaleSource": "given", "arcs": 1, "committed": 1, "withheld": 0,
+                "doors": [{"box": [100, 100, 154, 154], "jambLine": [[100, 100], [154, 100]], "confidence": 1}]}
+    monkeypatch.setattr(os_reading, "files", lambda pid: [{"name": "plan.pdf", "path": "/nowhere/plan.pdf"}])
+    monkeypatch.setattr(os_reading, "run", fake_run)
+    upp = 1 / 36                                   # the sheet's stored scale: feet per canvas px at 1/4"
+    out = os_reading.doors("p1", "plan.pdf#1", upp * 2.0)
+    assert abs(seen["fpp"] - 1 / 18) < 1e-9
+    assert out["scale"]["units_per_px"] == round(upp, 6) and out["ft_per_pdf_point"] == round(1 / 18, 6)
+    assert out["scale"]["from"] == "the sheet's scale"
+    assert out["doors"][0]["width_ft"] == 3.0
+    assert "committed" not in out and "fpp" not in out and out["saved"] is False
+
+
+def test_an_rcp_sheet_named_only_in_its_title_block_and_file_is_not_framed(client, monkeypatch, tmp_path):
+    # review 2026-12-03 (a multifamily A104C): the RCP was framed at 2,264 LF because its view titles did not say RCP (a KEY PLAN
+    # in the title block, an unlabelled unit drawing). The sheet's own name (title block, one-page file name) says it;
+    # framing_takeoff refuses before any scale read, Decision or write, propose:false included.
+    import plan_views
+    _account(monkeypatch, False)
+    doc = fitz.open()
+    p = doc.new_page(width=1224, height=792)
+    p.draw_rect(fitz.Rect(100, 100, 800, 600))
+    p.insert_text((120, 640), "1", fontsize=14)
+    p.insert_text((160, 640), "KEY PLAN", fontsize=14)             # left of the title block: read as a plan view
+    p.insert_text((1110, 700), "REFLECTED CEILING PLAN", fontsize=8)  # the title block's sheet name
+    for i in range(12):
+        p.insert_text((200, 150 + 30 * i), "ACT-1 GYP BD CEILING AT 9'-0\" AFF", fontsize=6)
+    doc.save(tmp_path / "rcp2-src.pdf")
+    name = "A104C-BUILDING-C-FIRST-FLOOR-RCP-Rev.1.pdf"
+    with open(tmp_path / "rcp2-src.pdf", "rb") as fh:
+        assert client.post(f"/api/projects/{client.pid}/upload", files={"files": (name, fh, "application/pdf")}).status_code == 200
+    assert main._ceiling_plan_refusal(client.pid, name, "walls").startswith(f"{name} is a reflected ceiling plan")
+
+    async def no_decisions(*a, **k):
+        raise AssertionError("a refused framing run raised a Decision")
+    monkeypatch.setattr(main, "_raise_framing_decisions", no_decisions)
+    r = client.post(f"/api/projects/{client.pid}/canvas/framing-takeoff", json={"sheet_id": name, "propose": False},
+                    headers=_agent(client))
+    assert r.status_code == 422 and "reflected ceiling plan" in r.text, r.text
+    # a floor plan sheet whose title block also names the RCP (FLOOR PLAN AND RCP) is still a floor plan sheet
+    assert not plan_views.ceiling_plans_only([], ("FLOOR PLAN AND REFLECTED CEILING PLAN",))
+    assert plan_views.ceiling_plans_only([{"kind": "plan", "title": "KEY PLAN"}], ("FIRST FLOOR REFLECTED CEILING PLAN",))
+    assert not plan_views.ceiling_plans_only([{"kind": "plan", "title": "FIRST FLOOR PLAN"}], ("REFLECTED CEILING PLAN",))
+    assert main._ceiling_plan_refusal(client.pid, "plan.pdf", "walls") == ""
+
+
+def _rcp_page(path, lines):
+    """One 36x24 sheet with a drawn plan, the given texts placed where a sheet prints them, and a title block strip."""
+    doc = fitz.open()
+    p = doc.new_page(width=2592, height=1728)
+    p.draw_rect(fitz.Rect(150, 150, 2000, 1400))
+    for i in range(12):
+        p.insert_text((300, 250 + 40 * i), "ACT-1 GYP BD CEILING AT 9'-0\" AFF", fontsize=8)
+    for (x, y), text, size in lines:
+        p.insert_text((x, y), text, fontsize=size)
+    doc.save(path)
+
+
+@pytest.mark.parametrize("name, lines", [
+    # Review 2026-12-03, a multifamily set as printed: A104C's view title says RCP; the file name never does
+    ("A104C-FIRST-FLOOR-REFLECTED-CEILING-PLAN-Rev.1.pdf",
+     [((200, 1460), "1", 16), ((240, 1460), "GROUND LEVEL RCP", 16), ((2100, 300), "RCP LEGEND", 10),
+      ((2100, 900), "REFLECTED", 10), ((2380, 1500), "CEILING PLAN", 10)]),
+    # A105C: RCP only in the legend heading, no "... RCP" view title, the file name says REFLECTED-CEILING-PLAN
+    ("A105C-SECOND-AND-THIRD-FLOOR-REFLECTED-CEILING-PLAN-Rev.1.pdf",
+     [((2100, 300), "RCP LEGEND", 10), ((2100, 700), "REFLECTED CEILING GENERAL NOTES", 10),
+      ((2380, 1500), "CEILING PLAN", 10)]),
+])
+def test_multifamily_rcp_sheets_are_not_framed_as_one_page_files_or_inside_a_set(client, monkeypatch, tmp_path, name, lines):
+    import plan_views
+    _account(monkeypatch, False)
+    _rcp_page(tmp_path / "src.pdf", lines)
+    with open(tmp_path / "src.pdf", "rb") as fh:
+        assert client.post(f"/api/projects/{client.pid}/upload", files={"files": (name, fh, "application/pdf")}).status_code == 200
+    assert main._ceiling_plan_refusal(client.pid, name, "walls").startswith(f"{name} is a reflected ceiling plan")
+    # the same sheet as page 2 of a combined set: no file name to go on, only what the sheet prints
+    doc = fitz.open()
+    doc.new_page(width=2592, height=1728).insert_text((2380, 1500), "FIRST FLOOR PLAN", fontsize=10)
+    doc.insert_pdf(fitz.open(tmp_path / "src.pdf"))
+    doc.save(tmp_path / "set.pdf")
+    with open(tmp_path / "set.pdf", "rb") as fh:
+        assert client.post(f"/api/projects/{client.pid}/upload", files={"files": ("multifamily-set.pdf", fh, "application/pdf")}).status_code == 200
+    assert main._ceiling_plan_refusal(client.pid, "multifamily-set.pdf#2", "walls").startswith("multifamily-set.pdf#2 is a reflected ceiling plan")
+    assert main._ceiling_plan_refusal(client.pid, "multifamily-set.pdf#1", "walls") == ""
+    assert plan_views.ceiling_plans_only([], ("A105C SECOND AND THIRD FLOOR REFLECTED CEILING",))

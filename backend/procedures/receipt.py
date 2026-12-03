@@ -53,6 +53,42 @@ def build(run, status: str) -> dict:
     return out
 
 
+def model_view(r: dict, limit: int) -> str | None:
+    """The receipt as the Assistant reads it when the whole dict is over its allowance: the rendered reply (`text`) whole,
+    every quantity row, the scale and where it came from, the counts and the next steps; the bulky parts (each step's
+    facts, every item, per-room detail) stay in the run's result card. The generic sampler cut `text` at 500 characters
+    and kept 4 of 7 quantity rows (UI run 2026-12-03, clinic A101 walls: the reply said the receipt "came back cut down"
+    and never said where its 1/8" scale came from, though the receipt had both). None when it is not a receipt."""
+    import json
+    if not isinstance(r, dict) or not isinstance(r.get("steps"), list) or "procedure" not in r:
+        return None
+    rows = [{k: q.get(k) for k in ("code", "qty", "unit", "order_qty", "waste_pct", "squares", "items", "basis") if q.get(k) is not None}
+            for q in r.get("quantities") or [] if isinstance(q, dict)]
+    extra = [{k: q.get(k) for k in ("code", "what", "qty", "unit", "items") if q.get(k) is not None}
+             for q in r.get("lines") or [] if isinstance(q, dict)]
+    view = {k: r[k] for k in ("procedure", "label", "status", "sheets", "proposed_count", "revised", "already_on_canvas",
+                              "decisions_raised", "suite", "joined") if k in r}
+    view.update(scale=scale_lines(r), quantities=rows, lines=extra,
+                open_items=len(r.get("unresolved") or []), questions=len(r.get("decisions") or []),
+                refused=(r.get("refused") or [])[:10], errors=(r.get("errors") or [])[:10],
+                next_actions=[a.get("text") for a in r.get("next_actions") or [] if isinstance(a, dict) and a.get("text")],
+                text=r.get("text") or render(r),
+                note="The whole receipt, in full: text is the reply to give, every quantity row and the scale are here. "
+                     "Each step's detail and every item are on the run's result card.")
+    dump = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":"), default=str)
+    out = dump(view)
+    if len(out) <= limit:
+        return out
+    # the text carries the same rows and scale as a table: keep it whole, drop the duplicated data first
+    for key in ("lines", "quantities", "refused", "errors"):
+        view.pop(key, None)
+        view["only_in_text"] = [*view.get("only_in_text", []), key]
+        out = dump(view)
+        if len(out) <= limit:
+            return out
+    return None
+
+
 def _sheet_list(r: dict) -> list[str]:
     return [s.get("sheet_id") for s in r.get("sheets") or [] if s.get("sheet_id")]
 
@@ -62,7 +98,9 @@ def _suite(run) -> str:
     the split, each door's swing on the plan; the Windows tab beside it), a plan model's read its own (Walls / Windows)."""
     if getattr(getattr(run, "spec", None), "name", "") == "doors_windows":
         return "doors"
-    return getattr(run, "read_by_model", None) or ""
+    kind = getattr(run, "read_by_model", None) or ""
+    # only the models with a panel of their own (walls, windows, floors): a catalogue model's finds are its conditions
+    return kind if kind in ("walls", "windows", "floors") else ""
 
 
 def next_actions(r: dict) -> list[dict]:
@@ -103,6 +141,14 @@ def next_actions(r: dict) -> list[dict]:
                      "button": "Review the suggestions",
                      "text": "Review the suggestions on the canvas and keep the ones that are right"})
     return acts
+
+
+def scale_lines(r: dict) -> list[str]:
+    """Each sheet's scale as the run used it, with where it came from and who confirmed it (step 2's "said"): '1/4" =
+    1'-0", printed on A-101, confirmed by the Assistant'. Only scales this run set or relied on; none for a count that
+    needed no scale."""
+    by = (_step(r, 2).get("facts") or {}).get("by_sheet") or {}
+    return [str(st["said"]) for st in by.values() if isinstance(st, dict) and st.get("said")]
 
 
 def _qty(v: float, unit: str) -> str:
@@ -207,6 +253,9 @@ def render(r: dict) -> str:
             + (f", {r['revised']} moved to their condition" if r.get("revised") else "")
             + (f", {r['already_on_canvas']} already on the canvas" if r.get("already_on_canvas") else "") + ".")
     lines.append(head)
+    said = scale_lines(r)
+    if said:
+        lines.append("Scale: " + "; ".join(said) + ".")
     rows = r.get("quantities") or []
     extra = r.get("lines") or []
     if rows or extra:
@@ -415,4 +464,4 @@ def view(r: dict) -> dict:
             "scale_offers": [{k: o.get(k) for k in ("sheet_id", "sheet", "label", "why")} for o in r.get("scale_offers") or []][:4],
             "next_actions": [{k: v for k, v in a.items() if k in ("action", "kind", "button", "text", "sheet_id", "scale")}
                              for a in r.get("next_actions") or []],
-            "elapsed_s": r.get("elapsed_s")}
+            "scales": scale_lines(r), "elapsed_s": r.get("elapsed_s")}

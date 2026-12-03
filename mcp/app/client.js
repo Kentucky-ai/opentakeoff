@@ -60,7 +60,7 @@ export class AppClient {
    * request headers (If-None-Match).
    */
   async request(method, path, body, { timeoutMs = API_TIMEOUT_MS, raw = false, form = undefined, full = false, headers: extra = {},
-    retried = false } = {}) {
+    retried = false, reminted = false } = {}) {
     let f = await this.locate();
     // no app or no token last time: look again (the person may have opened the app or clicked Connect since)
     if (!f.url || !f.token) f = await this.locate(true);
@@ -90,6 +90,9 @@ export class AppClient {
         await this.locate(true);
         return this.request(method, path, body, { timeoutMs, raw, form, full, headers: extra, retried: true });
       }
+      if (!reminted && await this.remintLocal(f)) {
+        return this.request(method, path, body, { timeoutMs, raw, form, full, headers: extra, retried: true, reminted: true });
+      }
       throw new NotConnected(`The app at ${f.url} refused this install's agent token (disconnected or replaced). ${OPEN_APP}`);
     }
     if (full && res.status === 304) return { status: 304, etag: res.headers.get("etag"), data: null };
@@ -109,6 +112,38 @@ export class AppClient {
       throw err;
     }
     return full ? { status: res.status, etag: res.headers.get("etag"), data } : data;
+  }
+
+  /**
+   * Review 2026-12-03: after an app restart the discovery file held a token the app rejected, and only a signed-in
+   * person clicking Connect fixed it. When the app is the LOCAL app on this computer (it says local in /api/mcp/hello and
+   * answers on loopback) and a token was there but is refused, ask the app for a new one as the local seat: POST
+   * /api/mcp/connect with this computer's local seat token (OTP_LOCAL_TOKEN, when the app was started with one). The app
+   * itself decides: it answers only loopback callers holding the local seat, and writes the new token to its 0600
+   * discovery file. Never when the token came from OPENTAKEOFF_AGENT_TOKEN (the person chose that token) or when no
+   * token was ever there (nobody connected this install). Once per refused token.
+   */
+  async remintLocal(f) {
+    if (this.remintTried === f?.token || !f?.url || !f.token || !f.hello?.local) return false;
+    if ((this.env.OPENTAKEOFF_AGENT_TOKEN || this.env.SPLINE_AGENT_TOKEN || "").trim()) return false;
+    let host;
+    try { host = new URL(f.url).hostname; } catch { return false; }
+    if (!["127.0.0.1", "localhost", "[::1]", "::1"].includes(host)) return false;
+    this.remintTried = f.token;
+    const local = (this.env.OTP_LOCAL_TOKEN || "").trim();
+    try {
+      const r = await this.fetchImpl(`${f.url}/api/mcp/connect`, {
+        method: "POST", signal: AbortSignal.timeout(API_TIMEOUT_MS),
+        headers: { Accept: "application/json", "X-OTP-Connector": CONNECTOR, ...(local ? { "X-OTP-Local-Token": local } : {}) },
+      });
+      if (!r.ok) return false;
+      const got = await r.json();
+      if (typeof got?.token !== "string" || !got.token) return false;
+      this.found = { ...f, token: got.token };
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   tools() { return this.request("GET", "/api/mcp/tools"); }

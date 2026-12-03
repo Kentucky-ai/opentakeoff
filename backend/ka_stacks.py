@@ -148,7 +148,19 @@ def billing_of(payload) -> dict | None:
     b = payload.get("billing") if isinstance(payload, dict) else None
     if not isinstance(b, dict) or not isinstance(b.get("card_on_file"), bool):
         return None                                  # unknown: the add is tried and the platform answers
-    return {"card_on_file": b["card_on_file"], "problem": _text(b.get("problem"), 200)}
+    out = {"card_on_file": b["card_on_file"], "problem": _text(b.get("problem"), 200)}
+    # the company's free pages (None once used; owner 2026-12-03: "first 50 pages should be free"), and whether this person adds
+    # the card or asks the owner. ``pages`` is the count a newer platform sends; an older one sends only usd / drawing_pages.
+    free = b.get("first_set_free")
+    if isinstance(free, dict) and _usd(free.get("usd")):
+        count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None  # noqa: E731
+        out["first_set_free"] = {"usd": _usd(free.get("usd")), "drawing_pages": count(free.get("drawing_pages"))}
+        if count(free.get("pages")):
+            out["first_set_free"]["pages"] = count(free.get("pages"))
+    if isinstance(b.get("can_add"), bool):
+        out["can_add"] = b["can_add"]
+        out["owner_name"] = _text(b.get("owner_name"), 80)
+    return out
 
 
 def indexer_prices(payload) -> dict:

@@ -1,6 +1,6 @@
 // Steel by weight (frontend twin of backend steel_weight / main._weight_row): lb/ft x LF and lb each x count feed ton and lb
 // rows; no weight means no quantity, never LF or EA read as tons.
-import { weightRow, weightSummary, weightUnit, positiveWeight } from "../frontend/src/lib/steelWeight.js";
+import { weighed, weightRow, weightSummary, weightUnit, positiveWeight } from "../frontend/src/lib/steelWeight.js";
 import { buildupRowQty } from "../frontend/src/lib/totals.js";
 
 let failed = 0;
@@ -34,6 +34,12 @@ ok(weightSummary(beam, { lf: 484.43 }).text === "484.43 LF × 30 lb/ft = 14,533 
 ok(weightSummary({ measure_kind: "linear" }, { lf: 10 }).text === "Needs weight (lb/ft)", "NWD / no weight says so");
 ok(weightSummary({ measure_kind: "count", each_lb: 62.5 }, { ea: 8 }).text === "8 EA × 62.5 lb = 500 lb = 0.25 ton", "counts");
 ok(weightSummary(beam, { lf: 0 }).text === "", "nothing measured, nothing said");
+
+console.log("weighed");
+ok(!weighed({ measure_kind: "linear", trade: "drywall & framing" }) && !weighed({ measure_kind: "linear", trade: "flooring" }), "a stud wall or a base run asks no member weight");
+ok(!weighed({ measure_kind: "linear", trade: "metal stud framing" }), "metal studs are framing, not steel by weight");
+ok(weighed({ measure_kind: "linear", trade: "structural steel" }) && weighed({ measure_kind: "linear", trade: "miscellaneous metals" }), "steel and metals trades do");
+ok(weighed({ measure_kind: "linear", buildup: [{ unit: "ton" }] }) && weighed({ measure_kind: "linear", weight_lb_per_ft: 30 }), "a ton row or a weight already entered does");
 
 if (failed) { console.log(`${failed} FAILED`); process.exit(1); }
 console.log("all steel weight tests passed");

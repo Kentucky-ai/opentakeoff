@@ -91,6 +91,11 @@ def served_notes(project_id: str, sheet_id: str) -> tuple[list[dict], float, flo
             m = page.rotation_matrix
             W, H = float(page.rect.width), float(page.rect.height)
         lines = served_reading.line_texts(path, page_no)
+    except served_reading.NotIndexed:
+        # a set the Plan Indexer has not read yet (or whose copy expired): nothing served to read, so no check. This runs
+        # AFTER a proposal is written; raising here answered a saved proposal as a 503, and agents retried it into
+        # duplicates (hand takeoff on an unindexed set, live 2026-12-03, main the same)
+        return None
     except (FileNotFoundError, IndexError, ValueError, OSError):
         return [], 0.0, 0.0
     out = []

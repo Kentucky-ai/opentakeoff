@@ -967,6 +967,14 @@ export default function Assistant() {
         </div>
       )}
 
+      {projectId === "demo-tour" && (
+        // the sample's answers are recorded (modules/demo_tour.py seed_sample_chat): say so, and offer the real thing on the
+        // person's own plans (onboarding 2026-12-02: estimators judge AI on their own drawings)
+        <div className="as-banner as-banner-sample" data-testid="assistant-sample-banner">
+          <span>{tx("Sample project: these answers were recorded from the sample's sheets.")}</span>
+          <button type="button" className="as-btn as-btn-quiet" onClick={() => nav("/projects/new")}>{tx("Try it on your own plans")}</button>
+        </div>
+      )}
       {!online && <div className="as-banner as-banner-warn">{Ico.offline(14)}{" "}{tx("You're offline. The assistant needs a connection; manual takeoff keeps working.")}</div>}
 
       <div className="ot-sr" role="status" aria-live="polite" aria-atomic="true">{announce}</div>

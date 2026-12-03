@@ -72,6 +72,17 @@ def _pick(ann: dict, ref: str, which: str) -> dict:
     return hit
 
 
+def _pick_trade(ann: dict, ref: str, which: str, trades: tuple[str, ...]) -> dict:
+    """_pick, refusing a condition booked to another trade (MCP audit 2026-12-02: a rollup ran on a wall condition).
+    A condition with no trade of its own is taken as named."""
+    from overlap_guard import trade_of
+    hit = _pick(ann, ref, which)
+    if str(hit.get("trade") or hit.get("work_package_id") or "").strip() and trade_of(hit) not in trades:
+        raise HTTPException(422, f"{which}: {_label(hit)!r} is a {trade_of(hit)} condition, not {' / '.join(trades)}: "
+                                 "pass a condition of this trade")
+    return hit
+
+
 def _label(cond: dict | None) -> str:
     return str((cond or {}).get("finish_tag") or (cond or {}).get("id") or "")
 
@@ -359,20 +370,33 @@ async def roof_accessories(project_id: str, body: RoofAccessoriesBody, request: 
     from suites import roofing
     _guard(project_id, request)
     ann = await run_in_threadpool(_annotations, project_id)
-    field = _pick(ann, body.condition, "condition")
+    field = _find(ann, body.condition)
+    missing_field = []
+    if field is None:
+        # roof_takeoff with no sheet reaches this tool (review 2026-12-03: a bare 422 "no condition 'RF-FIELD'"): it says
+        # what it needs instead. Measuring needs no condition when the plan area is stated; rows land only on one.
+        tags = ", ".join(t for t in (c.get("finish_tag") for c in ann.get("conditions") or []) if t) or "(none)"
+        what = (f"no roof field condition {body.condition!r} (tags: {tags}). Trace the roof's plan area under an area "
+                f"condition {body.condition} (measure_polygon / propose_takeoff with condition {body.condition}) and its "
+                "edges as linear runs under RF-EAVE, RF-RAKE, RF-RIDGE, RF-HIP, RF-VALLEY, or state plan_sf and the edge "
+                "lengths (eave, rake, ridge, hip, valley); roof_takeoff with sheet_id reads the roof plan with the Plan Indexer")
+        if body.propose:
+            raise HTTPException(422, "condition: " + what)
+        missing_field = [{"what": "roof field condition", "why": what}]
     scale = _Scale(project_id, ann)
     pitch = tm.parse_pitch(body.pitch) if body.pitch is not None else _cond_pitch(field)
     if pitch is None:
         return {"status": "needs_pitch", "condition": _label(field), "proposed_count": 0,
                 "needs_you": [{"what": "roof pitch", "why": (f"{body.pitch!r} is not a pitch this tool reads" if body.pitch is not None
-                                                             else "no pitch given and the field condition carries none")}],
+                                                             else "no pitch given and the field condition carries none")}]
+                + missing_field,
                 "next": ("Read the slope callout on the roof plan or sections (6/12, 1/4\" per ft) and call again with pitch; "
                          "none printed: raise an RFI. Never guess a pitch.")}
     shapes = _shapes(ann, field, body.include_pencil, ("floor_area", "deduct"))
     plan_sf = body.plan_sf if body.plan_sf is not None else _x(field, _measure("area", shapes, scale))
     sources: dict[str, Any] = {"plan_sf": {"stated": True, "value": body.plan_sf} if body.plan_sf is not None
                                else _source(field, shapes, plan_sf, _mnote(field))}
-    edges, needs = {}, []
+    edges, needs = {}, list(missing_field)
     for k, tag in roofing.EDGE_TAGS.items():
         stated = getattr(body.edges, k)
         if stated is not None:
@@ -383,12 +407,12 @@ async def roof_accessories(project_id: str, body: RoofAccessoriesBody, request: 
         runs = _shapes(ann, cond, body.include_pencil, ("linear",))
         edges[k] = _x(cond, _measure("linear", runs, scale))
         sources[k] = _source(cond, runs, edges[k], _mnote(cond) if cond else f"no {body.edge_conditions.get(k) or tag} condition: 0 LF")
-    if plan_sf <= 0:
+    if plan_sf <= 0 and field is not None:
         needs.append({"what": "roof area", "why": f"{_label(field)} has no measured roof area"
                       + ("" if body.include_pencil else " (pending shapes were left out: include_pencil)")})
     q = tm.roof_quantities(pitch, plan_sf, edges, body.waste_pct,
                            body.ice_water.model_dump(exclude_none=True) if body.ice_water else None)
-    out = {"tool": "roof_accessories", "condition": _label(field), "quantities": q, "sources": sources, "needs_you": needs,
+    out = {"tool": "roof_accessories", "condition": _label(field) or body.condition, "quantities": q, "sources": sources, "needs_you": needs,
            "next": ("Report squares with waste and its source, sloped SF, drip edge, starter, ridge cap, underlayment"
                     + (", ice & water" if q.get("ice_water_sf") else "") + " and every not_figured item."
                     + ("" if body.propose else " propose:true puts them on the field condition as pending rows."))}
@@ -701,17 +725,30 @@ async def ceiling_grid(project_id: str, body: CeilingGridBody, request: Request)
     scale = _Scale(project_id, ann)
     shapes = _shapes(ann, cond, body.include_pencil, ("floor_area", "deduct"))
     area = body.area_sf if body.area_sf is not None else _x(cond, max(0.0, _measure("area", shapes, scale)))
-    perim = body.perimeter_lf if body.perimeter_lf is not None else _x(cond, sum(
+    # A stated area with no stated perimeter: the condition's shapes are not the area the caller gave (MCP audit
+    # 2026-12-02: 2,456 LF of wall angle for a stated 673 SF), so wall angle is left for the caller to state.
+    perim_unknown = body.area_sf is not None and body.perimeter_lf is None
+    perim = body.perimeter_lf if body.perimeter_lf is not None else 0.0 if perim_unknown else _x(cond, sum(
         _perimeter_lf(s, scale) for s in shapes if s.get("measure_role") != "deduct"))
     try:
         q = tm.ceiling_quantities(area, perim, mod["w_ft"], mod["l_ft"], body.hanger_spacing_ft, body.main_piece_ft,
                                   body.waste_pct)
     except ValueError as e:
         raise HTTPException(422, f"module: {e}") from e
-    needs = [] if area > 0 else [{"what": "ceiling area", "why": f"{_label(cond)} has no measured area: run ceiling_takeoff first"}]
+    # never "run ceiling_takeoff first": ceiling_takeoff with a module IS this grid (review 2026-12-03: a loop). Say what
+    # gives the area: traced ceiling areas under the condition, or the area and perimeter stated
+    needs = [] if area > 0 else [{"what": "ceiling area", "why": (
+        f"{_label(cond)} has no measured area yet. Trace the lay-in areas under it (measure_polygon or propose_takeoff "
+        f"with condition {_label(cond)}; ceiling_takeoff with sheet_id alone reads the plan's rooms with the Plan Indexer), "
+        "or pass area_sf and perimeter_lf as the documents state them, then call again")}]
+    if perim_unknown:
+        q["wall_angle_lf"] = None
+        q.setdefault("not_figured", []).append("wall angle (area_sf was stated: pass perimeter_lf too)")
+        needs.append({"what": "ceiling perimeter", "why": "area_sf was stated without perimeter_lf, so wall angle is not figured"})
     out = {"tool": "ceiling_grid", "condition": _label(cond), "module": mod, "quantities": q, "needs_you": needs,
            "sources": {"area_sf": {"stated": True, "value": body.area_sf} if body.area_sf is not None else _source(cond, shapes, area, _mnote(cond)),
                        "perimeter_lf": {"stated": True, "value": body.perimeter_lf} if body.perimeter_lf is not None
+                       else {"not_figured": True} if perim_unknown
                        else {"from": "the ceiling areas' perimeters", "value": tm.r2(perim)}},
            "next": ("Report tiles and tiles to order with the waste source, main runners, cross tees, hangers, wall angle and "
                     "every not_figured item (a laid-out grid adds border cuts and perimeter hangers).")}
@@ -748,6 +785,10 @@ class ElectricalRollupBody(BaseModel):
     propose: bool = False
 
 
+_ELECTRICAL = ("electrical", "low voltage", "fire alarm")
+_PLUMBING = ("plumbing", "mechanical", "fire sprinkler")
+
+
 @router.post("/api/projects/{project_id}/canvas/electrical-rollup")
 async def electrical_rollup(project_id: str, body: ElectricalRollupBody, request: Request) -> dict:
     from suites import electrical
@@ -765,17 +806,17 @@ async def electrical_rollup(project_id: str, body: ElectricalRollupBody, request
         allowances.append("strap_every_ft 10: override with the spec / code support spacing")
     runs, devs, fixes, conds = [], [], [], {}
     for r in body.runs:
-        c = _pick(ann, r.condition, "runs.condition")
+        c = _pick_trade(ann, r.condition, "runs.condition", _ELECTRICAL)
         shapes = _shapes(ann, c, body.include_pencil, ("linear",))
         conds[_label(c)] = (c, "run")
         runs.append({"tag": _label(c), "conduit_lf": _measure("run", shapes, scale) * _multiplier(c),
                      "conductors": r.conductors, "sets": r.sets, "slack_pct": r.slack_pct})
     for ref in body.devices:
-        c = _pick(ann, ref, "devices")
+        c = _pick_trade(ann, ref, "devices", _ELECTRICAL)
         conds[_label(c)] = (c, "device")
         devs.append({"tag": _label(c), "ea": int(_measure("count", _shapes(ann, c, body.include_pencil, ("count",)), scale)) * _multiplier(c)})
     for f in body.fixtures:
-        c = _pick(ann, f.condition, "fixtures.condition")
+        c = _pick_trade(ann, f.condition, "fixtures.condition", _ELECTRICAL)
         conds[_label(c)] = (c, "fixture")
         if f.whip_ft is None:
             allowances.append(f"{_label(c)}: whip_ft 6 carried: override with the spec's whip length")
@@ -834,12 +875,12 @@ async def plumbing_rollup(project_id: str, body: PlumbingRollupBody, request: Re
     scale = _Scale(project_id, ann)
     pipes, fixtures, conds = [], [], {}
     for p in body.pipes:
-        c = _pick(ann, p.condition, "pipes.condition")
+        c = _pick_trade(ann, p.condition, "pipes.condition", _PLUMBING)
         conds[_label(c)] = c
         pipes.append({"tag": _label(c), "lf": _measure("run", _shapes(ann, c, body.include_pencil, ("linear",)), scale) * _multiplier(c),
                       "hanger_every_ft": p.hanger_every_ft, "fittings_per_100_lf": p.fittings_per_100_lf, "insulate": p.insulate})
     for f in body.fixtures:
-        c = _pick(ann, f.condition, "fixtures.condition")
+        c = _pick_trade(ann, f.condition, "fixtures.condition", _PLUMBING)
         fixtures.append({"tag": _label(c), "schedule_qty": f.schedule_qty,
                          "counted": int(_measure("count", _shapes(ann, c, body.include_pencil, ("count",)), scale)) * _multiplier(c)})
     q = tm.plumbing_rollup(pipes, fixtures)

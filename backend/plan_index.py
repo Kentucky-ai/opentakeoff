@@ -698,7 +698,9 @@ def _build(project_id: str, project_dir: Path | None = None) -> dict:
                                       else "not indexed: the Plan Indexer has not read this file; index the set again")
             # only once the Plan Indexer answered (doors trade check: a refused set has nothing to warm, and every retry
             # of it started a pool)
-            if os.environ.get("OTP_INDEX_PREWARM", "1") != "0" and served["state"] == "ready":
+            # never for the sample (40 sheets read at once while the tour opens; its sheets read on demand)
+            if os.environ.get("OTP_INDEX_PREWARM", "1") != "0" and served["state"] == "ready" \
+                    and project_id != plan_indexer_client.SAMPLE_PROJECT_ID:
                 _start_prewarm(project_id, project_dir,
                                [f for f in files if (project_dir / "source" / f["name"]).exists()])
             legends = context.get("legends") or {}

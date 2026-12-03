@@ -249,9 +249,17 @@ def test_every_page_read_route_answers_locked_and_signed_out(client, tmp_path, m
         "elevation-wall-area": {"sheet_id": "set.pdf", "condition": "WT-1", "propose": False,
                                 "regions": [{"verts_norm": [[0.2, 0.4], [0.5, 0.4], [0.5, 0.6], [0.2, 0.6]]}]},
         "base-door-openings": {},
+        # owner 2026-12-03 (the free reader): the one-call trade takeoffs run on the sheets' own text layer too
+        "trade-takeoff": {"trade": "plumbing"},
+        "painter-trim-takeoff": {"sheet_id": "set.pdf"},
+        "plan-finishes": {},
+        "wall-finish-takeoff": {"sheet_id": "set.pdf"},
+        "ceiling-takeoff": {"sheet_id": "set.pdf"},
+        "roof-takeoff": {"sheet_id": "set.pdf", "pitch_in_12": 6},
     }
     for route, body in calls.items():
         got[route] = client.post(f"{base}/{route}", headers=h, json=body).status_code
+    got["systems"] = client.get(f"{base}/systems", headers=h, params={"sheet": "set.pdf"}).status_code
     paid = {r: s for r, s in got.items() if s == 402}
     assert not paid, f"402 for the Plan Indexer on local page reads: {paid} (all: {got})"
 

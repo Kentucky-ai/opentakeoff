@@ -1,4 +1,4 @@
-// A canvas note as a readable callout (Michael 2026-11-21: agent notes drew as one huge unwrapped orange line across the
+// A canvas note as a readable callout (review 2026-11-21: agent notes drew as one huge unwrapped orange line across the
 // drawing). wrapNote breaks the text into at most `maxLines` lines of about `width` characters, the last one ending in
 // "…" when the note is longer; the full text stays on hover (<title>) and in the side panel.
 export const NOTE_WIDTH_CH = 40;

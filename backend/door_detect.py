@@ -26,6 +26,7 @@ reviews the finds.
 """
 from __future__ import annotations
 
+import threading
 import base64
 import logging
 import os
@@ -67,6 +68,17 @@ def _ka():
         return kentucky_ai
     except ImportError:
         return None
+
+
+def warm(slug_: str | None = None) -> None:
+    """Start waking the door model's service before a run (kentucky_ai.warm_model). Never raises, never waits: a warm-up
+    that cannot be sent leaves the run only as slow as a cold start."""
+    try:
+        fn = getattr(_ka(), "warm_model", None)
+        if fn is not None:
+            fn(slug_ or slug())
+    except Exception:  # noqa: BLE001
+        log.debug("door model warm-up not sent", exc_info=True)
 
 
 def mode() -> str:
@@ -169,7 +181,7 @@ def run_allowed(headers, sheets: int) -> bool:
     except ValueError:
         auto = 0.0
     price = priced().get("price_usd")
-    return price is not None and auto > 0 and price * max(1, sheets) <= auto
+    return price is not None and auto > 0 and price <= auto    # per sheet; the monthly spend limit caps the total
 
 
 def predict(png: bytes, px_per_ft: float) -> dict:
@@ -270,7 +282,53 @@ def v2_settings(classes) -> dict:
     return {**core.SETTINGS, "fusion": fusion}
 
 
+_RUNS: dict = {}
+_RUNS_LOCK = threading.Lock()
+RECENT_S = 600.0     # a sheet's door read is shared this long: the takeoff starts it at once and collects it later
+
+
 def model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> dict:
+    """The door model on one sheet, one paid call shared by every caller in RECENT_S (owner 2026-12-03: "How would doors
+    not just work man there is a fucking model for it": the doors takeoff starts the model on the sheet the moment it is
+    asked, beside the tag read, and the takeoff collects the same read instead of calling again)."""
+    import copy
+    from concurrent.futures import Future
+    import store
+    key = (str(store.PROJECTS_DIR / project_id), sheet_key, bool(fuse_drawn))
+    with _RUNS_LOCK:
+        hit = _RUNS.get(key)
+        if hit and time.monotonic() - hit[0] < RECENT_S:
+            fut, mine = hit[1], False
+        else:
+            fut, mine = Future(), True
+            _RUNS[key] = (time.monotonic(), fut)
+    if not mine:
+        return copy.deepcopy(fut.result())
+    try:
+        res = _model_doors(project_id, sheet_key, fuse_drawn)
+    except BaseException as e:
+        with _RUNS_LOCK:
+            _RUNS.pop(key, None)
+        fut.set_exception(e)
+        raise
+    if not isinstance(res, dict) or res.get("status") not in (None, "ok"):
+        with _RUNS_LOCK:          # a refusal (no scale, not added) is asked again next time, never kept
+            _RUNS.pop(key, None)
+    fut.set_result(res)
+    return copy.deepcopy(res)
+
+
+def start_model_doors(project_id: str, sheet_key: str) -> None:
+    """Start the door model on the sheet in the background (model_doors shares the read); never raises, never waits."""
+    def go():
+        try:
+            model_doors(project_id, sheet_key)
+        except Exception:  # noqa: BLE001 - the takeoff's own call says what went wrong
+            log.info("door model prestart on %s/%s failed", project_id, sheet_key, exc_info=True)
+    threading.Thread(target=go, name="door-model-prestart", daemon=True).start()
+
+
+def _model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> dict:
     """The doors the detector finds on one sheet that the Plan Indexer's door read does not have. Writes nothing.
     ``fuse_drawn``: with no Plan Indexer read of the sheet, fuse with the doors the open-source door reader finds drawn
     on it instead (the canvas's Find more doors, as the open-source Doors suite does: only the doors the reader missed).

@@ -146,6 +146,10 @@ def propose(pid: str, user: dict, route: str, query: str, body: dict, request_he
         raise HTTPException(404, "project not found")
     import main
     main._guard_locked(pid, False)          # a sent bid's estimate stays as sent: refused now, not at Keep
+    if route == "edit":                     # a malformed terms edit is refused now, not saved to change nothing at Keep
+        problem = main._bid_terms_problem(str((body or {}).get("target") or ""), (body or {}).get("fields") or {})
+        if problem:
+            raise HTTPException(422, problem)
     model = _model(pid)
     kind, did, fields, before, summary = _command(route, body, model)
     replay = {k: v for k, v in (body or {}).items() if k != "base_rev"}

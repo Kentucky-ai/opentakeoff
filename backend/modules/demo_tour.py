@@ -2,20 +2,28 @@
 
 The tour walks a first-run user through the real bid flow — measuring on the canvas, conditions, the scope, pricing
 and the proposal. Those steps need a project with a plan and a takeoff to spotlight; a brand-new user has none, so
-`build_demo()` builds a fixed `demo-tour` project from code each time, fresh, and anything poked is wiped next time.
+`build_demo()` builds a fixed `demo-tour` project each time, fresh, and anything poked is wiped next time.
 
-The sample is the COMPANY'S OWN (e2e round 2, P0-1: a roofing + electrical company opened a flooring job — carpet, LVT
-and sheet vinyl — unpriced, with six canvas changes not in the estimate). It is built from the conditions in the
-company's library for the trades it picked (Library › Conditions: tag, measure and what it is priced with), up to three
-per trade, each drawn on its trade's own sheet (a roof plan for roofing, a power plan for electrical, a building outline
-for any other trade) in its own place, so every condition has its own geometry and quantity. Only conditions whose cost
-items all carry a real price are used (never a placeholder or a "needs a price" item — another condition of the trade
-takes its place, or the trade is left out and the first-bid sheet names it: `sample_plan()["unpriced"]`). The takeoff is
-committed to the estimate, stamped as sent and its lines marked reviewed by the sample's fictional estimator, so it
-opens finished: priced, reviewed, the proposal header filled. A picked trade with no condition in the library has no
-faithful sample: it is left out and named (`sample_plan()["missing"]`). With nothing to build from, no sample is offered (and an old one is removed), and the
-first-bid sheet says why. A flooring company with no flooring conditions keeps the built-in flooring sample
-(unpriced, generic descriptors), which no other trade ever sees.
+The drawings are a REAL plan set (owner 2026-12-02: "rebuild it with a real public domain plan set"): the City of
+Porterville's pre-approved ADU Plan 3 (two bedrooms, 806 SF), public set of 02/09/24, 40 sheets, drawn by RRM Design
+Group for the city's program, whose every sheet says the plans "ARE PUBLIC DOMAIN" (data/sample_project/SOURCE.md). The
+file ships byte for byte (the sheets say "no alterations"), with the Plan Indexer's own result for it, read once by the
+Plan Indexer (data/sample_project/README.md): the sample opens indexed (sheets, scales, schedules, rooms, tags, search),
+offline, with nothing sent and nothing billed (``plan_indexer_client`` never sends the sample anywhere).
+
+The takeoff is the COMPANY'S OWN (e2e round 2, P0-1: a roofing + electrical company opened a flooring job). It is built
+from the conditions in the company's library for the trades it picked (Library › Conditions: tag, measure and what it is
+priced with), up to three per trade, each drawn on the real sheet that suits its trade (the roof plan A3-121 for
+roofing, the electrical plan A3-111 for electrical, the floor plan A3-101 for any other trade) along the drawing's own
+rooms, walls, devices and vents, at the sheets' printed 1/4" = 1'-0", so every quantity is the drawing's. Only
+conditions whose cost items all carry a real price are used (never a placeholder or a "needs a price" item — another
+condition of the trade takes its place, or the trade is left out and the first-bid sheet names it:
+`sample_plan()["unpriced"]`). The takeoff is committed to the estimate, stamped as sent and its lines marked reviewed by
+the sample's fictional estimator, so it opens finished. A picked trade with no condition in the library has no faithful
+sample: it is left out and named (`sample_plan()["missing"]`). With nothing to build from, no sample is offered (and an
+old one is removed), and the first-bid sheet says why. A flooring company with no flooring conditions gets the built-in
+flooring takeoff of the finish plan (LVT, carpet and tile as its finish schedule says; unpriced, generic descriptors),
+which no other trade ever sees.
 
 Coordinates trick: a takeoff shape stores `verts_norm` normalised (0..1) to the rendered sheet image. pdf.js renders
 the page such that normalised image coords equal normalised PDF-point coords, so a shape drawn at PDF points with the
@@ -26,23 +34,49 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+from pathlib import Path
 from typing import Any
 
 import store
 
 DEMO_ID = "demo-tour"
-_PLAN_FILE = "A2.01-FINISH-PLAN.pdf"     # the built-in flooring sample's sheet
-PAGE_W, PAGE_H = 1224.0, 792.0        # 17" x 11" landscape @ 72pt/in
-_PT_PER_FT = 20.0                     # 20pt = 1'-0"  → the plan's working scale
-_UPP = 1.0 / _PT_PER_FT               # feet per PDF POINT — the fixture's own quantity math
-# The canvas stores sheet scales as feet per BASELINE-RENDERED px, and the
-# baseline render (frontend lib/sheets RENDER_SCALE) rasters 2.0 px per PDF
-# point — so the STORED scale is _UPP / 2. Storing _UPP un-divided made every
-# FRESH measure on the demo read 2× linear / 4× area (the pre-drawn shapes
-# carry fixture-computed quantities, which masked it). The fixture's own
-# _build_shapes math stays in points × _UPP and is unaffected.
+
+# ── the plan set ────────────────────────────────────────────────────────────────────────────────────────────────────────
+SAMPLE_DIR = Path(__file__).resolve().parents[1] / "data" / "sample_project"
+SAMPLE_PDF = "Porterville ADU Plan 3 - Public Set.pdf"   # the name the Plan Indexer read it under: its sheet keys use it
+SAMPLE_RESULT = "index-result.json.gz"                   # the Plan Indexer's kentucky.indexer.result.v1 for SAMPLE_PDF
+SAMPLE_UID = "sample"                                    # the ledger's job id for it: no job on any service has it
+PAGE_W, PAGE_H = 2592.0, 1728.0                          # every sheet of the set: 36" x 24" landscape @ 72pt/in
+_PT_PER_FT = 18.0                                        # 1/4" = 1'-0", printed under every plan the sample draws on
+_UPP = 1.0 / _PT_PER_FT                                  # feet per PDF POINT — the sample's own quantity math
+# The canvas stores sheet scales as feet per BASELINE-RENDERED px, and the baseline render (frontend lib/sheets
+# RENDER_SCALE) rasters 2.0 px per PDF point — so the STORED scale is _UPP / 2 (stored un-divided, every fresh measure on
+# the sample read 2× linear / 4× area).
 _RENDER_SCALE = 2.0
 _UPP_STORED = _UPP / _RENDER_SCALE
+FLOOR_PAGE, ELEC_PAGE, ROOF_PAGE = 11, 12, 13            # A3-101 floor & finish plans, A3-111 MEP plans, A3-121 roof plans
+
+# Sheets whose number the Plan Indexer did not read (it reads A-101 and AS-103, not A3-101 or T24-301): named by hand
+# from their title blocks, as a person does with Rename (sheet_names.py), so the sample's sheet list is the set's own.
+SHEET_NAMES = {
+    6: "T24-301 Energy Compliance - Plan 3", 7: "T24-302 Energy Compliance - Plan 3", 8: "T24-303 Energy Compliance - Plan 3",
+    10: "A3-100 Perspectives", 11: "A3-101 Floor Plans & Finish Plans", 12: "A3-111 Mechanical, Plumbing & Electrical Plans",
+    13: "A3-121 Roof Plans & Reflected Ceiling Plans - California Ranch",
+    14: "A3-122 Roof Plans & Reflected Ceiling Plans - Agrarian",
+    15: "A3-123 Roof Plans & Reflected Ceiling Plans - Craftsman",
+    16: "A3-124 Roof Plans & Reflected Ceiling Plans - Spanish Colonial",
+    17: "A3-201 Exterior Elevations & Building Sections - California Ranch",
+    18: "A3-202 Exterior Elevations & Building Sections - Agrarian",
+    19: "A3-203 Exterior Elevations & Building Sections - Craftsman",
+    20: "A3-204 Exterior Elevations & Building Sections - Spanish Colonial",
+    28: "S3-201 Foundation & Framing Plan - California Ranch", 29: "S3-202 Foundation & Framing Plan - Agrarian",
+    30: "S3-203 Foundation & Framing Plan - Craftsman", 31: "S3-204 Foundation & Framing Plan - Spanish Colonial",
+}
+
+
+def sheet_key(page: int) -> str:
+    """The canvas / plan index key of a page of the set (plan_index.sheet_key)."""
+    return SAMPLE_PDF if page == 1 else f"{SAMPLE_PDF}#{page}"
 
 
 def _uid(prefix: str, n: int) -> str:
@@ -51,20 +85,20 @@ def _uid(prefix: str, n: int) -> str:
     return f"{prefix}-{n:06d}"
 
 
-# ── the sample bid: a small dental clinic fit-out ────────────────────────────
-# Each room: label, number, rect in PDF points (x0,y0,x1,y1 — fitz top-left
-# origin), and the condition finish_tag it belongs to.
+# ── the built-in flooring takeoff: the finish plan (A3-101, view 1 "GROUND FLOOR FINISH PLAN") ──────────────────────────
+# Each room: its name on the plan, its floor inside the walls' faces in PDF points (top-left origin, read off the drawn
+# walls), and its finish as the FINISH SCHEDULE on the same sheet says: LIVING (the open kitchen, living and hall) and the
+# two closets LVT, the bath CT, both bedrooms and their walk-in closets CPT. The utility room has no finish scheduled.
 _ROOMS = [
-    ("WAITING",       "101", (60,  92, 360, 384), "CPT-1"),
-    ("RECEPTION",     "102", (360, 92, 560, 240), "LVT-1"),
-    ("OPERATORY 1",   "104", (560, 92, 760, 240), "SV-1"),
-    ("OPERATORY 2",   "105", (760, 92, 960, 240), "SV-1"),
-    ("CORRIDOR",      "103", (360, 240, 960, 336), "LVT-1"),
-    ("RESTROOM",      "106", (360, 336, 560, 520), "CT-1"),
-    ("STERILIZATION", "107", (560, 336, 760, 520), "CT-1"),
-    ("FILE / ADMIN",  "108", (760, 336, 960, 520), "CPT-1"),
-    ("BREAK ROOM",    "109", (60,  384, 360, 700), "LVT-1"),
-    ("LAB",           "110", (360, 520, 620, 700), "SV-1"),
+    ("KITCHEN / LIVING",   (357, 125, 591, 574), "LVT-1"),
+    ("HALL",               (591, 328, 773, 390), "LVT-1"),
+    ("CL (laundry)",       (599, 279, 701, 323), "LVT-1"),
+    ("CL",                 (597, 395, 693, 435), "LVT-1"),
+    ("BATH",               (599, 125, 701, 274), "CT-1"),
+    ("BEDROOM 2",          (707, 125, 896, 323), "CPT-1"),
+    ("W.I.C. (bedroom 2)", (778, 328, 896, 390), "CPT-1"),
+    ("BEDROOM 1",          (699, 395, 896, 574), "CPT-1"),
+    ("W.I.C. (bedroom 1)", (597, 440, 693, 525), "CPT-1"),
 ]
 
 # finish_tag → (flooring_type, outline hex, fill hex, hatch)
@@ -72,7 +106,7 @@ _ROOMS = [
 # (LF) base run; TR-1 is a count (EA) of transition strips — so the tour's
 # Area / Linear / Count step has a real example of each on the plan.
 _COND_STYLE = {
-    "CPT-1": ("carpet_tile", "#3f5c7a", "#3f5c7a", "grid"),
+    "CPT-1": ("carpet",      "#3f5c7a", "#3f5c7a", "grid"),
     "LVT-1": ("lvt",         "#c96442", "#c96442", "plank"),
     "SV-1":  ("sheet_vinyl", "#5f8f6a", "#5f8f6a", "solid"),
     "CT-1":  ("ceramic",     "#b08d57", "#b08d57", "hexagon"),
@@ -81,15 +115,16 @@ _COND_STYLE = {
 }
 
 
-def _hexf(h: str) -> tuple[float, float, float]:
-    h = h.lstrip("#")
-    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))  # type: ignore[return-value]
-
-
 # ── supporting-materials build-ups (dollar-free; generic descriptors, no
 # supplier/competitor names per the shipped-terminology rule) ────────────────
 # rows: (item, role, unit, basis, spec)
 _BUILDUPS: dict[str, list[tuple[str, str, str, str, str]]] = {
+    "carpet": [
+        ("Carpet — install labor",       "labor",   "sf",  "area_sf",      "stretch-in"),
+        ("Broadloom Carpet — field",     "finish",  "sf",  "area_sf",      "12ft roll · residential"),
+        ("Carpet Cushion",               "prep",    "sf",  "area_sf",      "7/16in · 8lb"),
+        ("Tack Strip",                   "sundry",  "lf",  "perimeter_lf", ""),
+    ],
     "carpet_tile": [
         ("Carpet Tile — install labor", "labor",   "sf",  "area_sf",      ""),
         ("Modular Carpet Tile — field", "finish",  "sf",  "area_sf",      "24x24 · loop · quarter-turn"),
@@ -179,266 +214,118 @@ def _build_condition(idx: int, tag: str) -> dict[str, Any]:
     }
 
 
-def _norm_rect(x0: float, y0: float, x1: float, y1: float) -> list[list[float]]:
-    """A room rectangle → closed polygon in verts_norm (page-normalised)."""
-    return [[x0 / PAGE_W, y0 / PAGE_H], [x1 / PAGE_W, y0 / PAGE_H],
-            [x1 / PAGE_W, y1 / PAGE_H], [x0 / PAGE_W, y1 / PAGE_H]]
+def _norm_path(pts) -> list[list[float]]:
+    """PDF points → verts_norm (page-normalised)."""
+    return [[round(x / PAGE_W, 6), round(y / PAGE_H, 6)] for (x, y) in pts]
 
 
-# RB-1 base runs (LF) — polylines in PDF points traced along room walls.
+def _rect_pts(r) -> list[tuple[float, float]]:
+    x0, y0, x1, y1 = r
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def _path_len_ft(pts) -> float:
+    return sum(((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5 for (ax, ay), (bx, by) in zip(pts, pts[1:])) * _UPP
+
+
+# The built-in takeoff's base (RB-1, LF) along the LVT rooms' walls, and its transitions (TR-1, EA) at the three doors
+# where the finish changes: the bath (LVT to CT) and the two bedrooms (LVT to CPT). PDF points on A3-101.
 _BASE_RUNS = [
-    [(66, 380), (66, 98), (354, 98)],                 # waiting: two walls
-    [(366, 332), (954, 332)],                          # corridor back wall
-    [(66, 384), (354, 384), (354, 694), (66, 694)],    # break room
+    [(357, 125), (357, 574), (591, 574)],        # living: the west and south walls
+    [(599, 390), (773, 390)],                    # the hall's south wall
 ]
-# TR-1 transition strips (EA) — points at doorway thresholds, in PDF points.
-_COUNT_PTS = [(360, 166), (560, 166), (760, 166), (460, 336), (660, 336)]
-
-
-def _norm_path(pts: list[tuple[float, float]]) -> list[list[float]]:
-    return [[x / PAGE_W, y / PAGE_H] for (x, y) in pts]
-
-
-def _path_len_ft(pts: list[tuple[float, float]]) -> float:
-    total = 0.0
-    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
-        total += ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5
-    return total * _UPP
+_COUNT_PTS = [(675, 276), (737, 325), (730, 392)]
 
 
 def _build_shapes(conditions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     cond_by_tag = {c["finish_tag"]: c for c in conditions}
+    sid = sheet_key(FLOOR_PAGE)
     shapes: list[dict[str, Any]] = []
-    n = 0
-    # one floor_area (SF) per room
-    for (_name, _num, (x0, y0, x1, y1), tag) in _ROOMS:
-        w_ft = (x1 - x0) * _UPP
-        h_ft = (y1 - y0) * _UPP
-        perim_ft = 2 * (w_ft + h_ft)
-        shapes.append({
-            "id": _uid("shp", n), "sheet_id": _PLAN_FILE, "condition_id": cond_by_tag[tag]["id"],
-            "measure_role": "floor_area", "verts_norm": _norm_rect(x0, y0, x1, y1),
-            "computed": {"area_sf": round(w_ft * h_ft, 2), "perimeter_lf": round(perim_ft, 2)},
-        })
-        n += 1
-    # RB-1 linear (LF) base runs
+
+    def add(tag, role, pts, computed):
+        shapes.append({"id": _uid("shp", len(shapes)), "sheet_id": sid, "condition_id": cond_by_tag[tag]["id"],
+                       "measure_role": role, "verts_norm": _norm_path(pts), "computed": computed})
+    for (_name, (x0, y0, x1, y1), tag) in _ROOMS:          # one floor_area (SF) per room
+        w, h = (x1 - x0) * _UPP, (y1 - y0) * _UPP
+        add(tag, "floor_area", _rect_pts((x0, y0, x1, y1)), {"area_sf": round(w * h, 2), "perimeter_lf": round(2 * (w + h), 2)})
     for pts in _BASE_RUNS:
-        shapes.append({
-            "id": _uid("shp", n), "sheet_id": _PLAN_FILE, "condition_id": cond_by_tag["RB-1"]["id"],
-            "measure_role": "linear", "verts_norm": _norm_path(pts),
-            "computed": {"perimeter_lf": round(_path_len_ft(pts), 2), "area_sf": 0},
-        })
-        n += 1
-    # TR-1 count (EA) transition strips
-    for (px, py) in _COUNT_PTS:
-        shapes.append({
-            "id": _uid("shp", n), "sheet_id": _PLAN_FILE, "condition_id": cond_by_tag["TR-1"]["id"],
-            "measure_role": "count", "verts_norm": [[px / PAGE_W, py / PAGE_H]],
-            "computed": {"count": 1},
-        })
-        n += 1
+        add("RB-1", "linear", pts, {"perimeter_lf": round(_path_len_ft(pts), 2), "area_sf": 0})
+    for pt in _COUNT_PTS:
+        add("TR-1", "count", [pt], {"count": 1})
     return shapes
 
 
-def _draw_plan_pdf(path) -> bytes:
-    """The built-in flooring sample's finish plan as a single-page PDF (PyMuPDF): the clinic's rooms and their finish
-    tags. (A company's own sample draws one sheet per trade instead, _draw_trade_sheet.)"""
-    import pdfdoc as fitz
-
-    doc = fitz.open()
-    page = doc.new_page(width=PAGE_W, height=PAGE_H)
-    ink = _hexf("#1f2937")
-    page.draw_rect(fitz.Rect(28, 28, PAGE_W - 28, PAGE_H - 28), color=ink, width=1.4)
-    for (name, num, (x0, y0, x1, y1), tag) in _ROOMS:
-        r = fitz.Rect(x0, y0, x1, y1)
-        _ftype, outline, _fill, _hatch = _COND_STYLE[tag]
-        page.draw_rect(r, color=_hexf(outline), fill=_hexf(outline), fill_opacity=0.10, width=1.1)
-        page.insert_text((x0 + 6, y1 - 8), tag, fontsize=8, color=_hexf(outline))
-        page.insert_textbox(fitz.Rect(x0, (y0 + y1) / 2 - 20, x1, (y0 + y1) / 2 + 20),
-                            f"{name}\n{num}", fontsize=11, align=1, color=ink)
-    page.draw_rect(fitz.Rect(28, PAGE_H - 92, PAGE_W - 28, PAGE_H - 28), color=ink, width=1)
-    page.insert_text((40, PAGE_H - 66), "RIVERSIDE DENTAL CLINIC — TENANT FIT-OUT", fontsize=13, color=ink)
-    page.insert_text((40, PAGE_H - 46), "A2.01  FINISH PLAN   ·   SCALE: 3/16\" = 1'-0\"   ·   DEMO / SAMPLE",
-                     fontsize=9, color=_hexf("#6b7280"))
-    data = doc.tobytes()
-    doc.close()
-    path.write_bytes(data)
-    return data
-
-
 # ── the sample from the company's own conditions ────────────────────────────────────────────────────────────────────
-# e2e round 3 (P0-2): the company's sample was drawn over the flooring sample's clinic rooms (a TPO roof hatched over the
-# waiting room and the operatories, drains inside rooms, the EMT conduit re-using the coping's 150.8 LF). Each trade now
-# gets its own sheet whose drawing suits it: a roof plan for roofing (the roof outline, drains in the roof field,
-# scuppers and edge runs on the perimeter), an electrical plan for electrical (devices on the walls, conduit runs between
-# them), a plain building outline for any other trade. Every condition is drawn in its own place on its trade's sheet,
-# so each carries its own geometry and quantity.
+# e2e round 3 (P0-2): each trade gets the sheet whose drawing suits it, and every condition is drawn in its own place on
+# it, so each carries its own geometry and quantity. On the real set: roofing on the roof plan (A3-121, view 4: the roof
+# outline, its eaves, the four attic vents), electrical on the electrical plan (A3-111, view 1: the floor, the walls, the
+# receptacles at their drawn labels), any other trade on the floor plan (A3-101, view 1: the rooms, the walls, the doors).
 _PER_TRADE = 3                                        # conditions per trade on the sample
-# the trade sheets' scale: 1/8" = 1'-0" (9 pt to the foot), printed on each sheet under its view title so the plan index
-# reads it and the canvas's scale agrees with the drawing (e2e round 4: "No scale printed", Scale custom)
-_SAMPLE_PT_PER_FT = 9.0
-_SAMPLE_SCALE_LABEL = '1/8" = 1\'-0"'
-_SAMPLE_UPP = 1.0 / _SAMPLE_PT_PER_FT
-_SAMPLE_UPP_STORED = _SAMPLE_UPP / _RENDER_SCALE
 # A closed area is stored with the canvas's plan-area role: the canvas's Area tool mints `floor_area` for every trade
-# (lib/measurePolicy.js TOOL_ROLE), it is the platform's one closed-area role, a roof's as a floor's — a sample stored
-# under any other name would be a shape no hand-drawn takeoff has. Runs and counts carry their own roles.
+# (lib/measurePolicy.js TOOL_ROLE), the platform's one closed-area role, a roof's as a floor's. Runs and counts carry
+# their own roles.
 _ROLE = {"area": "floor_area", "volume": "floor_area", "linear": "linear", "count": "count"}
 _BASIS = {"area": "area_sf", "volume": "volume_cy", "linear": "perimeter_lf", "count": "count"}
 
-# Each trade sheet: its number and title, the drawing, and where a trade's 1st / 2nd / 3rd condition of a measure kind
-# is drawn (PDF points, fitz top-left origin). Areas are closed polygons, runs polylines, counts points.
-_ROOF_OUTLINE = [(110, 110), (820, 110), (820, 250), (1080, 250), (1080, 600), (110, 600), (110, 110)]
-_ROOF = {
-    "number": "R1.01", "title": "ROOF PLAN", "kind": "roof",
-    "areas": [
-        [(110, 110), (820, 110), (820, 600), (110, 600)],          # A: the main roof field
-        [(820, 250), (1080, 250), (1080, 600), (820, 600)],        # B: the low roof
-        [(300, 250), (460, 250), (460, 370), (300, 370)],          # C: the mechanical well
-    ],
+_FLOOR_INSIDE = (357, 125, 896, 574)                 # the exterior walls' inside faces, A3-101 view 1
+_FLOOR = {
+    "page": FLOOR_PAGE, "kind": "plain",
+    "areas": [_rect_pts(_FLOOR_INSIDE), _rect_pts(_ROOMS[0][1]), _rect_pts(_ROOMS[7][1])],   # the floor, living, bedroom 1
     "runs": [
-        _ROOF_OUTLINE,                                              # the roof edge, all the way round
-        [(820, 250), (820, 600)],                                   # the step between the main and the low roof
-        [(110, 430), (300, 430), (300, 250)],                       # a curb run in the field
+        _rect_pts(_FLOOR_INSIDE) + [(357, 125)],                         # the exterior walls, all the way round
+        [(595, 125), (595, 326), (704, 326), (704, 125)],                # the bath and laundry walls
+        [(595, 574), (595, 392), (896, 392)],                            # the bedroom wing's walls
     ],
     "counts": [
-        [(220, 520), (640, 520), (640, 190), (960, 520)],           # roof drains, in the roof field
-        [(110, 330), (1080, 430), (500, 600), (950, 600)],          # overflow scuppers, on the edge
-        [(580, 200), (700, 450), (1000, 330)],                      # curbs / penetrations
+        [(351, 336), (675, 276), (737, 325), (837, 390), (730, 392), (615, 393), (696, 482), (645, 580)],   # the 8 doors
+        [((x0 + x1) / 2, (y0 + y1) / 2) for (_n, (x0, y0, x1, y1), _t) in _ROOMS],                         # one per room
+        [(363, 131), (890, 131), (890, 568), (363, 568), (585, 131), (585, 568)],                           # in corners
     ],
 }
-_WALLS = [((420, 110), (420, 600)), ((760, 110), (760, 600)), ((760, 360), (1080, 360))]
-_ROOMS_PLAIN = [("101", (110, 110, 420, 600)), ("102", (420, 110, 760, 600)), ("103", (760, 110, 1080, 360)),
-                ("104", (760, 360, 1080, 600))]
+# A3-111 view 1 is the same floor plan drawn 844.9 pt right and 70.1 pt down (the outside walls' outer edge: 345.1, 113.3
+# on A3-101, 1190.0, 183.4 on A3-111); its receptacles are counted at their drawn labels.
+_DX, _DY = 844.9, 70.1
+
+
+def _shift(pts):
+    return [(round(x + _DX, 1), round(y + _DY, 1)) for (x, y) in pts]
+
+
 _ELEC = {
-    "number": "E1.01", "title": "POWER PLAN", "kind": "electrical",
-    "areas": [
-        [(110, 110), (1080, 110), (1080, 600), (110, 600)],         # the whole floor
-        [(760, 110), (1080, 110), (1080, 600), (760, 600)],         # rooms 103 and 104
-        [(110, 110), (420, 110), (420, 600), (110, 600)],           # room 101
-    ],
-    "runs": [
-        [(150, 580), (124, 580), (124, 124), (1066, 124), (1066, 586), (434, 586)],   # a branch circuit along the walls
-        [(150, 566), (440, 566), (440, 330), (746, 330), (746, 200)],                 # a circuit to the partition wall
-        [(265, 355), (590, 355), (920, 355), (920, 235)],                             # the ceiling devices' run
-    ],
+    "page": ELEC_PAGE, "kind": "electrical",
+    "areas": [_shift(a) for a in _FLOOR["areas"]],
+    "runs": [_shift(r) for r in _FLOOR["runs"]],
     "counts": [
-        [(116, 220), (116, 420), (260, 116), (560, 116), (900, 116), (1074, 480), (900, 594), (560, 594)],  # on the walls
-        [(754, 200), (754, 480), (766, 250), (766, 500), (426, 250), (426, 480)],                           # on partitions
-        [(265, 355), (590, 355), (920, 235), (920, 480)],                                                   # ceiling
+        [(1417, 359), (1643, 426), (1483, 530), (1221, 308), (1599, 429), (1459, 418), (1417, 552), (1318, 626),
+         (1221, 552), (1634, 485), (1723, 557), (1564, 577), (1648, 626), (1571, 295), (1654, 214), (1723, 294)],  # AFI
+        [(1460, 334), (1224, 214), (1278, 214), (1405, 214), (1417, 245), (1417, 321)],                          # GFI
+        [(1463, 372), (1417, 268), (1417, 294)],                                                                 # 240V, MW
     ],
 }
-_PLAIN = {
-    "number": "A1.01", "title": "SAMPLE PLAN", "kind": "plain",
-    "areas": _ELEC["areas"],
+# A3-121 view 4 "ROOF PLAN - CALIFORNIA RANCH": the roof's outer edge (the main roof and the porch roof), read off its
+# drawn roof panels, and the four O'Hagin attic vents its venting table counts (2 lower, 2 upper).
+_ROOF_OUTLINE = [(659, 151), (1348, 151), (1348, 653), (756, 653), (756, 501), (659, 501)]
+_ROOF = {
+    "page": ROOF_PAGE, "kind": "roof",
+    "areas": [_ROOF_OUTLINE, _rect_pts((756, 151, 1348, 653)), _rect_pts((659, 151, 773, 501))],
     "runs": [
-        [(110, 110), (1080, 110), (1080, 600), (110, 600), (110, 110)],   # the outside walls
-        [(420, 110), (420, 600)],                                         # a partition
-        [(760, 110), (760, 600), (760, 360), (1080, 360)],                # the east partitions
+        _ROOF_OUTLINE + [(659, 151)],                                    # the roof edge, all the way round
+        [(756, 653), (1348, 653)],                                       # the south eave
+        [(659, 501), (756, 501), (756, 653)],                            # the porch roof's edge
     ],
     "counts": [
-        [(420, 300), (760, 250), (760, 480), (265, 600), (590, 600)],     # doors, on the walls
-        [(265, 355), (590, 355), (920, 235), (920, 480)],                 # one in each room
-        [(130, 130), (1060, 130), (1060, 580), (130, 580), (400, 130), (780, 580)],  # in the corners
+        [(808, 616), (1011, 194), (1108, 598), (1295, 194)],             # the attic vents
+        [(659, 151), (1348, 151), (1348, 653), (756, 653)],              # downspouts, at the corners
+        [(1011, 402), (1196, 402)],                                      # in the two solar-ready zones
     ],
 }
 _LAYOUT = {"roofing": _ROOF, "electrical": _ELEC}
 
 
-def _sheet_for(trade: str, n_plain: int) -> dict:
-    """The sheet a trade's conditions are drawn on: {file, number, title, kind, areas, runs, counts}."""
-    import trade_catalog
-    base = _LAYOUT.get(trade)
-    if base is not None:
-        return {**base, "file": f"{base['number']}-{base['title'].replace(' ', '-')}.pdf"}
-    label = (trade_catalog.label_for(trade) or "Sample").upper()
-    number = f"A1.{n_plain + 1:02d}"
-    return {**_PLAIN, "number": number, "title": f"{label} PLAN",
-            "file": f"{number}-{''.join(ch if ch.isalnum() else '-' for ch in label)}-PLAN.pdf"}
-
-
-def _draw_trade_sheet(path, sheet: dict) -> bytes:
-    """One trade's sample sheet as a single-page PDF (PyMuPDF): the drawing that suits the trade, its view title with the
-    printed scale (the scale the sample's sheet is set to), and a title block with the sheet's number and title. Only the
-    items the sample counts are drawn as count symbols (`counts_used`, slots in order): e2e round 4 — four roof drains
-    were drawn on the roof plan but no condition counted them."""
-    import pdfdoc as fitz
-
-    doc = fitz.open()
-    page = doc.new_page(width=PAGE_W, height=PAGE_H)
-    ink, grey, wall = _hexf("#1f2937"), _hexf("#6b7280"), _hexf("#475569")
-    page.draw_rect(fitz.Rect(28, 28, PAGE_W - 28, PAGE_H - 28), color=ink, width=1.4)
-
-    def text(x, y, words, size=9, color=ink):
-        page.insert_text((x, y), words, fontsize=size, color=color)
-
-    def line(a, b, color=ink, width=1.0):
-        page.draw_line(fitz.Point(*a), fitz.Point(*b), color=color, width=width)
-
-    def path_(pts, color=ink, width=1.0):
-        for a, b in zip(pts, pts[1:]):
-            line(a, b, color, width)
-
-    kind = sheet["kind"]
-    used = int(sheet.get("counts_used", len(sheet.get("counts") or [])))
-    counted = lambda slot: sheet["counts"][slot] if slot < used else []   # the n-th count condition takes slot n
-    if kind == "roof":
-        path_(_ROOF_OUTLINE, ink, 2.4)
-        line((820, 250), (820, 600), ink, 1.6)                                   # the step to the low roof
-        page.draw_rect(fitz.Rect(300, 250, 460, 370), color=wall, width=1.0)     # the mechanical well
-        path_([(110, 430), (300, 430), (300, 250)], grey, 0.8)                    # the curb run
-        text(330, 320, "MECH. WELL C", 8)
-        text(150, 150, "ROOF AREA A", 11)
-        text(860, 290, "LOW ROOF B", 11)
-        text(400, 100, "ROOF EDGE / COPING (TYP.)", 8, grey)
-        for (x, y) in counted(0):                                                # roof drains: a circle and a cross
-            page.draw_circle(fitz.Point(x, y), 7, color=ink, width=1.0)
-            line((x - 5, y), (x + 5, y), ink, 0.6)
-            line((x, y - 5), (x, y + 5), ink, 0.6)
-            text(x + 9, y - 6, "RD", 7)
-            for (dx, dy) in ((-60, -40), (60, -40)):                             # the slope toward it
-                line((x + dx, y + dy), (x + dx * 0.35, y + dy * 0.35), grey, 0.6)
-        for (x, y) in counted(1):                                                # scuppers, on the edge
-            page.draw_rect(fitz.Rect(x - 5, y - 5, x + 5, y + 5), color=ink, width=1.0)
-            text(x + 7, y - 7, "OS", 7)
-        for (x, y) in counted(2):                                                # curbs
-            page.draw_rect(fitz.Rect(x - 12, y - 9, x + 12, y + 9), color=wall, width=0.9)
-            text(x - 9, y + 3, "CURB", 6)
-    else:
-        page.draw_rect(fitz.Rect(110, 110, 1080, 600), color=ink, width=2.4)
-        for a, b in _WALLS:
-            line(a, b, wall, 1.4)
-        for num, (x0, y0, x1, y1) in _ROOMS_PLAIN:
-            text((x0 + x1) / 2 - 26, (y0 + y1) / 2 + 30, f"ROOM {num}", 10, grey)
-        if kind == "electrical":
-            page.draw_rect(fitz.Rect(126, 572, 160, 590), color=ink, fill=ink, width=0.8)   # the panel
-            text(166, 586, "PANEL LP-1", 8)
-            for (x, y) in counted(0) + counted(1):                                          # receptacles, on the walls
-                page.draw_circle(fitz.Point(x, y), 5, color=ink, width=0.9)
-                line((x - 3, y - 2), (x + 3, y - 2), ink, 0.6)
-                line((x - 3, y + 2), (x + 3, y + 2), ink, 0.6)
-            for (x, y) in counted(2):                                                       # ceiling boxes
-                page.draw_rect(fitz.Rect(x - 6, y - 6, x + 6, y + 6), color=ink, width=0.9)
-                line((x - 6, y - 6), (x + 6, y + 6), ink, 0.6)
-            for run in _ELEC["runs"]:                                                       # conduit
-                path_(run, grey, 0.7)
-        else:
-            for (x, y) in counted(0):                                                       # door openings
-                page.draw_circle(fitz.Point(x, y), 4, color=wall, width=0.8)
-    # the view title and its printed scale, under the drawing (plan_scale reads the note)
-    text(110, 636, sheet["title"], 12)
-    line((110, 641), (300, 641), ink, 0.8)
-    text(110, 656, f"SCALE: {_SAMPLE_SCALE_LABEL}", 9)
-    page.draw_rect(fitz.Rect(28, PAGE_H - 92, PAGE_W - 28, PAGE_H - 28), color=ink, width=1)
-    text(40, PAGE_H - 66, "RIVERSIDE CLINIC — SAMPLE PROJECT", 13)
-    text(40, PAGE_H - 46, "DEMO / SAMPLE   ·   FICTIONAL PLAN FOR THE SAMPLE PROJECT", 9, grey)
-    line((PAGE_W - 260, PAGE_H - 92), (PAGE_W - 260, PAGE_H - 28), ink, 1)
-    text(PAGE_W - 248, PAGE_H - 70, sheet["title"], 11)
-    text(PAGE_W - 248, PAGE_H - 40, sheet["number"], 20)
-    data = doc.tobytes()
-    doc.close()
-    path.write_bytes(data)
-    return data
+def _sheet_for(trade: str) -> dict:
+    """The sheet a trade's conditions are drawn on: {page, file, kind, areas, runs, counts}."""
+    base = _LAYOUT.get(trade, _FLOOR)
+    return {**base, "file": sheet_key(base["page"])}
 
 
 def _trade_id(name) -> str:
@@ -621,12 +508,11 @@ def _library_condition(entry: dict, idx: int, items: dict, assemblies: dict) -> 
     return cond
 
 
-def _poly_area_perim(pts: list[tuple[float, float]]) -> tuple[float, float]:
-    """(area SF, perimeter LF) of a closed polygon in PDF points at the trade sheets' scale."""
+def _poly_area_perim(pts) -> tuple[float, float]:
+    """(area SF, perimeter LF) of a closed polygon in PDF points at the sheets' 1/4" = 1'-0"."""
     ring = list(pts) + [pts[0]]
     twice = sum(ax * by - bx * ay for (ax, ay), (bx, by) in zip(ring, ring[1:]))
-    perim = sum(((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5 for (ax, ay), (bx, by) in zip(ring, ring[1:]))
-    return abs(twice) / 2 * _SAMPLE_UPP ** 2, perim * _SAMPLE_UPP
+    return abs(twice) / 2 * _UPP ** 2, _path_len_ft(ring)
 
 
 def _library_shapes(cond: dict, sheet: dict, slot: int, n0: int) -> list[dict]:
@@ -636,9 +522,8 @@ def _library_shapes(cond: dict, sheet: dict, slot: int, n0: int) -> list[dict]:
     role = _ROLE.get(kind, "floor_area")
     shapes = []
     if role == "floor_area":
-        # a roof's membrane, its insulation, its cover board all cover the whole roof — the main roof and the low roof
-        # (e2e round 4: TPO was hatched on Roof Area A only and the polyiso on Low Roof B only)
-        places = sheet["areas"][:2] if sheet.get("kind") == "roof" else [sheet["areas"][slot % len(sheet["areas"])]]
+        # a roof's covering, its underlayment, its insulation all cover the whole roof (e2e round 4)
+        places = sheet["areas"][:1] if sheet.get("kind") == "roof" else [sheet["areas"][slot % len(sheet["areas"])]]
         for pts in places:
             area, perim = _poly_area_perim(pts)
             shapes.append({"measure_role": role, "verts_norm": _norm_path(pts),
@@ -646,10 +531,10 @@ def _library_shapes(cond: dict, sheet: dict, slot: int, n0: int) -> list[dict]:
     elif role == "linear":
         pts = sheet["runs"][slot % len(sheet["runs"])]
         shapes.append({"measure_role": role, "verts_norm": _norm_path(pts),
-                       "computed": {"perimeter_lf": round(_path_len_ft(pts) * _SAMPLE_UPP / _UPP, 2), "area_sf": 0}})
+                       "computed": {"perimeter_lf": round(_path_len_ft(pts), 2), "area_sf": 0}})
     else:
-        for (px, py) in sheet["counts"][slot % len(sheet["counts"])]:
-            shapes.append({"measure_role": role, "verts_norm": [[px / PAGE_W, py / PAGE_H]], "computed": {"count": 1}})
+        for pt in sheet["counts"][slot % len(sheet["counts"])]:
+            shapes.append({"measure_role": role, "verts_norm": _norm_path([pt]), "computed": {"count": 1}})
     return [{"id": _uid("shp", n0 + i), "sheet_id": sheet["file"], "condition_id": cond["id"], **s}
             for i, s in enumerate(shapes)]
 
@@ -706,37 +591,34 @@ def build_demo(plan: dict | None = None) -> str | None:
 
     # one sheet per trade, in the order of the company's trades (the lead trade's sheet first)
     if flooring:
-        sheets = [{"file": _PLAN_FILE}]
+        sheets = [{"file": sheet_key(FLOOR_PAGE)}]
     else:
-        sheets, by_trade, n_plain = [], {}, 0
+        sheets, by_trade = [], {}
         for entry in plan["entries"]:
             trade = _trade_id(entry.get("trade"))
             if trade not in by_trade:
-                by_trade[trade] = {**_sheet_for(trade, n_plain), "counts_used": 0}
-                n_plain += trade not in _LAYOUT
-                sheets.append(by_trade[trade])
-            if (entry.get("measure_kind") or "area") == "count":
-                by_trade[trade]["counts_used"] += 1
-    source_files = []
-    for sheet in sheets:
-        data = (_draw_plan_pdf(source_dir / sheet["file"]) if flooring
-                else _draw_trade_sheet(source_dir / sheet["file"], sheet))
-        source_files.append({"name": sheet["file"], "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-                             "kind": "plan", "pages": 1})
+                by_trade[trade] = _sheet_for(trade)
+                if by_trade[trade]["file"] not in [s["file"] for s in sheets]:
+                    sheets.append(by_trade[trade])
+    pdf = SAMPLE_DIR / SAMPLE_PDF
+    shutil.copyfile(pdf, source_dir / SAMPLE_PDF)
+    data = pdf.read_bytes()
+    source_files = [{"name": SAMPLE_PDF, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "kind": "plan",
+                     "pages": 40}]
     from datetime import date, timedelta
     import main
     record = {
         "id": DEMO_ID,
-        "name": "SAMPLE — Riverside Dental Clinic" if flooring else "SAMPLE — Riverside Clinic",
+        "name": "SAMPLE — Porterville ADU Plan 3",
         "gc": "Northgate Builders (sample)",
         "gc_attn": "Jordan Sample (fictional)",
         "gc_email": "estimating@northgate.example.invalid",
-        "address": "100 River Road, Anytown",
-        "market": "Anytown, KY",
-        # the proposal header prints in full (a finished job): who designed it, who owns it, the plans' date
-        **({} if flooring else {"architect": "Harbor Design Studio (fictional)",
-                                "building_owner": "Riverside Clinic Group (fictional)",
-                                "plan_date": (date.today() - timedelta(days=21)).isoformat()}),
+        "address": "Porterville, CA (a pre-approved plan, no site)",
+        "market": "Porterville, CA",
+        # the proposal header prints in full (a finished job): who designed it, the plans' date (the set's own)
+        "architect": "RRM Design Group (for the City of Porterville)",
+        "building_owner": "Sample owner (fictional)",
+        "plan_date": "2024-02-09",
         "bid_due_date": (date.today() + timedelta(days=14)).isoformat(),
         "status": "in_review",
         "created_at": store._now(),
@@ -747,6 +629,10 @@ def build_demo(plan: dict | None = None) -> str | None:
         "modules": {"estimator_guide": {"state": "empty"}},
         "ai_settings": {"parser": False, "rfi": True, "risk": True},
         "is_demo": True,
+        "sample_source": {"title": "Porterville ADU Prototypes, Plan 3 (2 bedroom, 806 SF), public set 02/09/24",
+                          "by": "City of Porterville (pre-approved ADU program); drawn by RRM Design Group",
+                          "license": "Public domain, as every sheet says",
+                          "url": SOURCE_URL},
         "sample_trades": ["flooring"] if flooring else sorted({_trade_id(e.get("trade")) for e in plan["entries"]}),
         **({} if flooring else main._company_packages()),
     }
@@ -767,7 +653,9 @@ def build_demo(plan: dict | None = None) -> str | None:
         store._write(DEMO_ID, record)
 
     if flooring:
-        conditions = [_build_condition(i, tag) for i, tag in enumerate(_COND_STYLE.keys())]
+        # only what this house's finish plan uses: no sheet vinyl is scheduled on A3-101
+        used = {t for (_n, _r, t) in _ROOMS} | {"RB-1", "TR-1"}
+        conditions = [_build_condition(i, tag) for i, tag in enumerate(t for t in _COND_STYLE if t in used)]
         shapes = _build_shapes(conditions)
     else:
         book = costbook.load_for_pricing()
@@ -783,10 +671,9 @@ def build_demo(plan: dict | None = None) -> str | None:
             shapes += _library_shapes(cond, by_trade[key[0]], slot, len(shapes))
         from project_scope import assign_condition_packages
         assign_condition_packages(record, conditions)
-    upp = _UPP_STORED if flooring else _SAMPLE_UPP_STORED
     annotations = {
         "units": "imperial",
-        "sheets": [{"sheet_id": s["file"], "units_per_px": upp} for s in sheets],
+        "sheets": [{"sheet_id": s["file"], "units_per_px": _UPP_STORED} for s in sheets],
         "conditions": conditions,
         "shapes": shapes,
         "markups": [],
@@ -794,6 +681,7 @@ def build_demo(plan: dict | None = None) -> str | None:
         "sheet_group": [],
         "last_group": [],
         "sheet_tabs": [s["file"] for s in sheets],
+        "sheet_names": {sheet_key(page): name for page, name in SHEET_NAMES.items()},
         "sheet_levels": {},
         "schema": "spline.takeoff_canvas.v1",
         "project_id": DEMO_ID,
@@ -802,7 +690,25 @@ def build_demo(plan: dict | None = None) -> str | None:
         main._write_annotations(DEMO_ID, annotations)
     else:
         (canvas_dir / "annotations.json").write_text(json.dumps(annotations))
+    # the set opens indexed: the Plan Indexer's result it ships with, stored where the app's readers look
+    # (plan_indexer_client._sample_job; nothing is sent, nothing is billed)
+    import plan_index
+    import plan_reading
+    with plan_reading.sample_project():
+        plan_index.build(DEMO_ID)
     return DEMO_ID
+
+
+SOURCE_URL = ("https://www.ci.porterville.ca.us/departments/community_development/Accessory_Dwelling.php")
+
+
+def index_result() -> dict | None:
+    """The Plan Indexer's result for the sample's plan set (kentucky.indexer.result.v1), as shipped."""
+    import gzip
+    try:
+        return json.loads(gzip.decompress((SAMPLE_DIR / SAMPLE_RESULT).read_bytes()))
+    except (OSError, ValueError, EOFError):
+        return None
 
 
 def stamp_sent() -> int:
@@ -848,3 +754,189 @@ def mark_reviewed(actor: dict) -> int:
                                           "fields": {"keys": keys, "reviewed": True, "by": SAMPLE_REVIEWER, "at": at}},
                                 actor=actor)
     return len(keys)
+
+
+# ── the sample's recorded Assistant conversation ───────────────────────────────────────────────────────────────────────
+# Onboarding research (2026-12-02): estimators judge AI on drawings they can check, a citation earns trust only when it
+# lands on what it claims, and a sample must say plainly that it is one. So the sample project opens its Assistant panel
+# on a short conversation RECORDED from the sample's own index and takeoff (nothing is asked of a model, nothing is
+# charged): the schedules as the Plan Indexer read them on A3-101 (each answer checked against the printed sheet, tests/
+# test_sample_project.py), each fact linked to its cell on the drawing, the takeoff's quantities linked to their shapes,
+# and the last answer says how to get the same on your own plans. It is rebuilt with the sample, for the person who opened it.
+SAMPLE_CHAT_TITLE = "Sample: what the Assistant answers from your plans"
+_UNIT = {"floor_area": ("area_sf", "SF"), "linear": ("perimeter_lf", "LF"), "count": ("count", "EA")}
+_FLOORING = {"LVT": "luxury vinyl tile", "CPT": "carpet", "CT": "ceramic tile"}
+
+
+def _shape_box(verts: list) -> list[float] | None:
+    pts = [p for p in verts or [] if isinstance(p, (list, tuple)) and len(p) == 2]
+    if not pts:
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    pad = 0.006
+    return [round(max(0.0, min(xs) - pad), 4), round(max(0.0, min(ys) - pad), 4),
+            round(min(1.0, max(xs) + pad), 4), round(min(1.0, max(ys) + pad), 4)]
+
+
+def _cite(sheet_id: str, box: list[float], row_key: str, column: str, text: str, title: str) -> dict:
+    return {"project_id": DEMO_ID, "sheet_id": sheet_id, "bbox_norm": [round(float(v), 4) for v in box], "row_key": row_key,
+            "column": column, "text": text, "ref": " · ".join(filter(None, [row_key, column, text])), "table_title": title,
+            "section": ""}
+
+
+def _row_box(row: dict) -> list[float]:
+    boxes = [c["bbox"] for c in (row.get("cells") or {}).values() if isinstance(c, dict) and len(c.get("bbox") or []) == 4]
+    return [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+
+
+def _fmt(q: float, unit: str) -> str:
+    return f"{int(round(q)):,} {unit}" if unit == "EA" or q >= 100 else f"{q:,.1f} {unit}"
+
+
+def _schedules(graph: dict | None) -> dict:
+    """{"room-finish" | "door" | "window": table} of A3-101, as the Plan Indexer read them."""
+    out = {}
+    for t in (graph or {}).get("tables") or []:
+        if t.get("sheet") == sheet_key(FLOOR_PAGE) and t.get("schedule_type") in ("room-finish", "door", "window"):
+            out.setdefault(t["schedule_type"], t)
+    return out
+
+
+def _cell(row: dict, *cols: str) -> str:
+    for c in cols:
+        got = ((row.get("cells") or {}).get(c) or {}).get("text")
+        if got:
+            return str(got).strip()
+    return ""
+
+
+def _finish_turn(t: dict) -> tuple[str, list[dict]] | None:
+    sid, title = t["sheet"], (t.get("title") or {}).get("text") or "FINISH SCHEDULE"
+    by_floor: dict[str, list[str]] = {}
+    cites = []
+    for row in t.get("rows") or []:
+        name, floor = _cell(row, "NAME"), _cell(row, "FLOOR")
+        if not name or not floor:
+            continue
+        if name not in by_floor.setdefault(floor, []):
+            by_floor[floor].append(name)
+        cites.append(_cite(sid, _row_box(row), name, "FLOOR", floor, title))
+    if not by_floor:
+        return None
+    ceilings = {_cell(r, "CEILING") for r in t.get("rows") or []} - {""}
+    bases = {_cell(r, "BASE") for r in t.get("rows") or []} - {""}
+    lines = [f"- **{f}** ({_FLOORING.get(f, f)}): {', '.join(rooms)}" for f, rooms in by_floor.items()]
+    reply = ("*Recorded sample answer, from the Plan Indexer's read of this set. Click a room to see its row on the sheet.*"
+             f"\n\nThe {title} on **A3-101** calls for:\n\n" + "\n".join(lines) +
+             (f"\n\nEvery ceiling is {ceilings.pop()}." if len(ceilings) == 1 else "") +
+             ("" if bases else " The BASE column is blank for every room, so no base is scheduled: ask before you carry one."))
+    return reply, cites
+
+
+def _openings_turn(doors: dict | None, windows: dict | None) -> tuple[str, list[dict]] | None:
+    parts, cites = [], []
+    for t, noun, w, h, rise in ((doors, "Door", "DOOR WIDTH", "", "DOOR HEIGHT"),
+                                (windows, "Window", "SIZE WIDTH", "SIZE HEIGHT", "HEAD HEIGHT")):
+        rows = [r for r in (t or {}).get("rows") or [] if _cell(r, w) and _cell(r, "NO.")]
+        if not rows:
+            continue
+        title = (t.get("title") or {}).get("text") or f"{noun.upper()} SCHEDULE"
+        tall = {_cell(r, rise) for r in rows} - {""}
+        same = (f", all {tall.pop()} {'to the head' if noun == 'Window' else 'high'}" if len(tall) == 1 else "")
+        groups: dict[str, list[str]] = {}
+        for r in rows:
+            size = _cell(r, w) + (f" × {_cell(r, h)}" if h and _cell(r, h) else "")
+            groups.setdefault(size, []).append(f"{noun} {_cell(r, 'NO.')}")
+            cites.append(_cite(t["sheet"], _row_box(r), f"{noun} {_cell(r, 'NO.')}", w, size, title))
+        lines = [f"- {size}{' wide' if noun == 'Door' else ''}: {', '.join(names)}"
+                 for size, names in sorted(groups.items(), key=lambda kv: -len(kv[1]))]
+        parts.append(f"The {title} on **A3-101** lists **{len(rows)} {noun.lower()}s**{same}:\n\n" + "\n".join(lines))
+    if not parts:
+        return None
+    return ("*Recorded sample answer, from the Plan Indexer's read of this set. Click a door or window to see its row.*\n\n"
+            + "\n\n".join(parts)), cites
+
+
+def sample_chat_turns(annotations: dict, first_set_usd: str = "", shas: dict | None = None,
+                      graph: dict | None = None) -> list[dict]:
+    """The recorded turns, from the sample as it was built: the schedules of A3-101 as its index holds them (``graph``,
+    the Plan Indexer's sheet graph) and the takeoff (each condition's quantity, summed from its own shapes). ``shas``: each
+    source file's sha256, so opening a citation checks it against the drawing it was read from."""
+    tables = _schedules(graph)
+    finish = _finish_turn(tables["room-finish"]) if "room-finish" in tables else None
+    openings = _openings_turn(tables.get("door"), tables.get("window"))
+
+    by_cond: dict[str, dict] = {}
+    for sh in annotations.get("shapes") or []:
+        role = sh.get("measure_role")
+        if role not in _UNIT or not sh.get("condition_id"):
+            continue
+        key, unit = _UNIT[role]
+        got = by_cond.setdefault(sh["condition_id"], {"q": 0.0, "unit": unit, "first": sh})
+        got["q"] += float((sh.get("computed") or {}).get(key) or 0)
+    qty_cites, qty_lines = [], []
+    for cond in annotations.get("conditions") or []:
+        got = by_cond.get(cond.get("id"))
+        box = _shape_box((got or {}).get("first", {}).get("verts_norm"))
+        if not got or not box or got["q"] <= 0:
+            continue
+        name = cond.get("label") or cond.get("finish_tag") or "Condition"
+        amount = _fmt(got["q"], got["unit"])
+        if len(qty_lines) < 9:
+            qty_cites.append(_cite(got["first"]["sheet_id"], box, name, "Quantity", amount, "Takeoff"))
+            qty_lines.append(f"- **{name}**: {amount}")
+    reply3 = ("*Recorded sample answer, from this sample's takeoff, measured on the sheets at their printed 1/4\" = 1'-0\". "
+              "Click a name to see it on the plan.*\n\n" + "\n".join(qty_lines) +
+              "\n\nEvery number links to the shapes it came from, so you can check it before it goes in a bid.\n\n"
+              "**Try it on your own plans:** upload a plan set, and once the Plan Indexer has read it, ask the Assistant anything "
+              "about the job, like door hardware, finish schedules, spec sections or quantities, with the sheet it came from.")
+    if str(first_set_usd).endswith(" pages"):
+        reply3 += f" Your first {first_set_usd} are free once a card is on file."
+    elif first_set_usd:
+        reply3 += f" Your first plan set is on us, up to {first_set_usd}, once a card is on file."
+    now = __import__("time").time()
+
+    def turn(n, ask, reply, tool, label, cites):
+        for c in cites:
+            src = c["sheet_id"].split("#", 1)[0]
+            if (shas or {}).get(src):
+                c["source_sha256"] = shas[src]
+        return {"id": f"sample-{n}", "at": now + n, "ask": ask, "reply": reply,
+                "steps": [{"tool": tool, "label": label, "state": "ok", "summary": f"{len(cites)} places on the plans",
+                           "link": {"kind": "citations", "project_id": DEMO_ID, "citations": cites, "partial": False}}]}
+
+    out = []
+    if finish:
+        out.append(turn(len(out) + 1, "What floor finishes does the finish schedule call for?", finish[0], "find_schedule",
+                        "Read the finish schedule on A3-101", finish[1]))
+    if openings:
+        out.append(turn(len(out) + 1, "How many doors and windows are there, and what sizes?", openings[0], "find_schedule",
+                        "Read the door and window schedules on A3-101", openings[1]))
+    if qty_lines:
+        out.append(turn(len(out) + 1, "What's on the takeoff, and how much of each?", reply3, "count_facts",
+                        "Summed the takeoff by condition", qty_cites))
+    return out
+
+
+def seed_sample_chat(user_key: str, annotations: dict, first_set_usd: str = "") -> str | None:
+    """Store the recorded conversation in the sample project for ``user_key`` (the Assistant panel opens the newest
+    conversation of a project, so the sample opens on it). Returns its id; None when there is nothing to show."""
+    import assistant_history as ah
+    import plan_index
+    import plan_indexer_client
+    record = store.get_project(DEMO_ID) or {}
+    shas = {f.get("name"): f.get("sha256") for f in record.get("source_files") or [] if f.get("name") and f.get("sha256")}
+    graph = plan_indexer_client._read_graph(plan_index._graph_path(store.PROJECTS_DIR / DEMO_ID))
+    turns = sample_chat_turns(annotations, first_set_usd, shas, graph)
+    if not user_key or not turns:
+        return None
+    conv = ah.create(DEMO_ID, user_key)
+    for t in turns:
+        ah.append_turn(DEMO_ID, user_key, conv["id"], t)
+    p = ah._path(DEMO_ID, conv["id"])
+    data = ah._read(p) or {}
+    if data:
+        data["title"] = SAMPLE_CHAT_TITLE
+        data["sample"] = True
+        ah._write(p, data)
+    return conv["id"]

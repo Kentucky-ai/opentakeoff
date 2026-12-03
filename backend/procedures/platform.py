@@ -61,12 +61,34 @@ class ServerPlatform(Platform):
             return main._read_annotations(self.project_id)
 
     def scale(self, sheet: str) -> dict:
+        """{"state", "label"?, "confirmed"?, "printed"?, "confirmed_by"?, "why"?}: where the scale came from rides along so
+        the reply can say it ("1/4\" = 1'-0\", printed on A-101, confirmed by the Assistant"), never just "confirmed"."""
         import floor_auto
         import main
         if not floor_auto.scale_missing(self.project_id, sheet):
-            return {"state": "set"}
+            return {"state": "set", **self._origin(sheet)}
         got = main.ensure_verified_scale(self.project_id, sheet)      # a printed / verified read, never a guess
-        return {"state": "set_now", "label": got.get("label")} if got else {"state": "missing"}
+        if not got:
+            return {"state": "missing"}
+        return {"state": "set_now", "label": got.get("label"), "confirmed": got.get("confirmed", True),
+                "printed": bool(got.get("printed", True)), "confirmed_by": got.get("confirmed_by") or None,
+                "why": got.get("why") or ""}
+
+    def _origin(self, sheet: str) -> dict:
+        """What the canvas records of a sheet's set scale: its label, whether it is confirmed and by whom, printed or not."""
+        try:
+            from procedures.measure import _keys
+            entry = next((x for x in self.canvas().get("sheets") or [] if isinstance(x, dict) and x.get("sheet_id") in _keys(sheet)), None)
+        except Exception:   # noqa: BLE001 - provenance is a courtesy
+            entry = None
+        o = (entry or {}).get("scale_origin") if isinstance((entry or {}).get("scale_origin"), dict) else {}
+        if not o:
+            return {}
+        by = ("agent" if o.get("actor") == "agent" or o.get("via") == "mcp/agent" else "assistant" if o.get("actor") == "assistant"
+              else "person") if o.get("confirmed", True) is not False else None
+        printed = bool(o.get("printed")) or o.get("via") in ("verified_read", "printed_unconfirmed")
+        return {"label": o.get("selected_label"), "confirmed": o.get("confirmed", True) is not False, "confirmed_by": by,
+                "printed": printed, "why": str(((o.get("verified") or o.get("read") or {}) if isinstance(o.get("verified") or o.get("read"), dict) else {}).get("why") or "")}
 
     def scale_offer(self, sheet: str) -> dict | None:
         try:

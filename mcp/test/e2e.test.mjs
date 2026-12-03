@@ -38,7 +38,9 @@ test("an agent connected from Settings drives the local app over stdio", { skip,
     assert.equal(status.data.app.connected, true);
     assert.equal(status.data.app.acting_for, "Local estimator");
     assert.equal(status.data.tools.source, "app");
-    assert.equal(status.data.tools.count, snapshot().total);      // the catalog's own count (pinned in unit/catalog.test.mjs)
+    assert.equal(status.data.tools.app_tools, snapshot().total);  // the catalog's own count (pinned in unit/catalog.test.mjs)
+    // every tool this server serves, the number discover_tools gives (review 2026-12-03: 200 here, 243 there)
+    assert.equal(status.data.tools.count, (await m.call("discover_tools", {})).data.available_count);
     assert.ok(!status.text.includes(disc.agent_token));
 
     const pid = (await m.call("create_project", { name: "E2E fictional clinic" })).data.project.id;
@@ -178,13 +180,10 @@ test("Kentucky AI tools come from the platform's catalogue through the app, and 
     assert.deepEqual(listed.data.tools.map((t) => t.name), ["door_finder_predict"]);
     assert.ok((await m.client.listTools()).tools.some((t) => t.name === "door_finder_predict"));
     const img = Buffer.from("89504e470d0a1a0a", "hex");
-    // priced ($0.01) and the owner's auto-approve is the $0 default: quoted first, nothing billed
+    // priced ($0.01), under the default auto-approve ($25 a call; the monthly spend limit caps the total): runs straight away
     const calls = () => platform.state.seen.filter((s) => s.path.endsWith("/predict")).length;
-    const q = await m.call("door_finder_predict", { slug: "door-finder", image: img.toString("base64") });
-    assert.equal(q.data.state, "needs_confirmation", q.text);
-    assert.equal(q.data.quote.estimate_usd, 0.01);
-    assert.equal(calls(), 0);
-    const r = await m.call("door_finder_predict", { slug: "door-finder", image: img.toString("base64"), confirmed: true });
+    const r = await m.call("door_finder_predict", { slug: "door-finder", image: img.toString("base64") });
+    assert.equal(calls(), 1);
     assert.equal(r.isError, undefined, r.text);
     assert.deepEqual(r.data.result.predictions, [{ label: "door-finder", image_bytes: 8 }]);
 
@@ -219,8 +218,10 @@ test("the owner's auto-approve setting decides when a priced Kentucky AI call ne
       body: JSON.stringify({ auto_approve_usd_per_call: 5 }) });
     assert.equal(denied.status, 403);
     assert.match(JSON.stringify(await denied.json()), /account owner/);
-    assert.equal((await m.call("door_finder_predict", { slug: "door-finder", image: img })).data.state, "needs_confirmation");
-    assert.equal(calls(), 0);
+    // the default ($25 a call) runs a $0.01 call straight away, member or owner
+    const first = await m.call("door_finder_predict", { slug: "door-finder", image: img });
+    assert.equal(first.isError, undefined, first.text);
+    assert.equal(calls(), 1);
     // the owner signs in: a $0.05 limit runs a $0.01 call straight away, a $0.005 limit quotes it again
     const { spawnSync } = await import("node:child_process");
     const owner = spawnSync(pythonBin(), ["-c", "import json, os, time, ka_account\nka_account.token_store().save({'access_token': 'ka_e2e_fictional', 'refresh_token': 'rt', 'access_expires_at': time.time() + 86400, 'profile': {'name': 'Fictional Owner', 'can_add_paid': True}, 'profile_at': time.time()})"],
@@ -231,10 +232,10 @@ test("the owner's auto-approve setting decides when a priced Kentucky AI call ne
     const ran = await m.call("door_finder_predict", { slug: "door-finder", image: img });
     assert.equal(ran.isError, undefined, ran.text);
     assert.equal(ran.data.result.predictions[0].label, "door-finder");
-    assert.equal(calls(), 1);
+    assert.equal(calls(), 2);
     assert.equal((await put(0.005)).status, 200);
     assert.equal((await m.call("door_finder_predict", { slug: "door-finder", image: img })).data.state, "needs_confirmation");
-    assert.equal(calls(), 1, "a quote is not a billed call");
+    assert.equal(calls(), 2, "a quote is not a billed call");
   } finally {
     await m?.close();
     await app.stop();

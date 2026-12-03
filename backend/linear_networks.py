@@ -1061,7 +1061,12 @@ def _indexed_texts(pdf_path) -> "list[tuple[int, str]] | None":
     if record is None:
         return None
     sha = next((f.get("sha256") for f in plan_index.plan_files(path.parent.parent, record) if f["name"] == path.name), "")
-    pages = plan_index.pages_for(path.parent.parent, sha)
+    try:
+        pages = plan_index.pages_for(path.parent.parent, sha)
+    except Exception as e:   # noqa: BLE001 - no Plan Indexer: the caller reads the sheets' own text layer (free)
+        if type(e).__name__ != "PaidFeatureLocked":
+            raise
+        return None
     if not pages:
         return None
     return [(int(p["page"]) - 1, " ".join(str(line[0]) for line in p.get("lines") or [])) for p in pages]

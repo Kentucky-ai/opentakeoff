@@ -417,6 +417,7 @@ def complete(state: str, code: str = "", error: str = "", error_description: str
     with _lock:
         token_store().save(record)
     _last_error.clear()
+    forget_billing(person_changed=True)    # a new sign-in may be another person: their card, their role
     set_prefs(first_run_done=True, skipped=False)
     try:
         import app_events
@@ -479,11 +480,11 @@ def _refresh_locked(record: dict) -> dict:
     if status == 403 or body.get("error") in ("access_denied", "unauthorized_client"):
         _end_session("not_allowed", message or NOT_ALLOWED)
         raise AccountError("not_allowed", message or NOT_ALLOWED, status)
-    if status >= 500:
-        _offline_since = _offline_since or time.time()
-        raise AccountError("offline", "Kentucky AI can't be reached right now.", status)
-    _end_session("session_ended", message or "Your Kentucky AI sign-in ended. Sign in again.")
-    raise AccountError("session_ended", message or "Your Kentucky AI sign-in ended. Sign in again.", status)
+    # Anything else (a 429 rate limit, a 408 or 404 from a proxy, a 5xx, no answer) says nothing about the sign-in: it is
+    # kept and asked again next time. Only the refusals above end it (2026-12-03: one unrecognised answer to a refresh
+    # deleted the stored sign-in, and the door model then read the person as signed out mid-takeoff).
+    _offline_since = _offline_since or time.time()
+    raise AccountError("offline", "Kentucky AI can't be reached right now.", status)
 
 
 def access_token(force_refresh: bool = False) -> str:
@@ -687,9 +688,13 @@ def _typical_job(payload) -> dict:
     return {"job_usd": usd} if usd else {}
 
 
-def forget_billing() -> None:
+def forget_billing(person_changed: bool = False) -> None:
+    """Ask the platform again next time; ``person_changed`` (sign-in, sign-out) also drops the last answer, which was
+    someone else's card and role."""
     with _lock:
         _billing["at"] = 0.0
+        if person_changed:
+            _billing["value"] = None
 
 
 def billing(force: bool = False) -> dict | None:
@@ -713,6 +718,12 @@ def billing(force: bool = False) -> dict | None:
             _billing.update(at=time.monotonic(), value=None)
         return None
     return remember_billing(body)
+
+
+def billing_known() -> dict | None:
+    """The last billing answer, without asking the platform (None when none is known)."""
+    with _lock:
+        return _billing["value"]
 
 
 def card_on_file(force: bool = False) -> bool | None:
@@ -766,6 +777,7 @@ def sign_out() -> dict:
         except AccountError:
             pass    # offline: the local copy is gone, which is what signing out promises here
     _last_error.clear()
+    forget_billing(person_changed=True)    # the next person's card and "may add a card" are theirs, not this one's (e2e 2026-12-02)
     set_prefs(first_run_done=True)
     return status_view()
 

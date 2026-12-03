@@ -168,8 +168,8 @@ def _sid(sec: str) -> str:
 
 
 LOCKED = {"code": "paid_feature_locked", "feature": "plan_indexer", "title": "Add Plan Indexer",
-          "message": "Reading your plans is the Plan Indexer on your Kentucky AI account. Measuring, counting and "
-                     "markups work without it."}
+          "message": "This read is the Plan Indexer on your Kentucky AI account. Without it the app reads each "
+                     "sheet's own text layer and linework for free."}
 
 
 def catalogue(added: set[str], owner: str = "Dana Owner", can_add: bool = False) -> dict:

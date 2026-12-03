@@ -622,3 +622,22 @@ def test_an_ambiguous_or_unknown_condition_lists_the_choices(ws, tmp_path):
     unknown = ws.post(PROPOSE, headers=HDR, json={**body, "condition_id": "NOPE-9"})
     assert unknown.status_code == 422 and "c-count" in unknown.text and "RB-1" in unknown.text, unknown.text
     assert ws.get("/api/projects/p1/canvas/annotations", headers=HDR).json()["shapes"] == []
+
+
+def test_a_sweep_stopped_at_its_budget_is_not_called_a_thin_seed(ws, monkeypatch):
+    # MCP audit 2026-12-02: a toilet seed hit memory_limit, the placeholder seed read as thin, and the reply said "thin seed"
+    import bounded_analysis
+    real = bounded_analysis.run
+
+    def stopped(payload, **kw):
+        if payload.get("tool") != "symbol_sweep":
+            return real(payload, **kw)
+        return {"seed": {"thin": True, "segments": 0, "length_px": 0, "measurement_available": False}, "sheets": [],
+                "totals": {"matches": 0, "dropped": 0, "withheld": 0}, "partial": True, "reason": "memory_limit"}
+    monkeypatch.setattr(bounded_analysis, "run", stopped)
+    r = ws.post(PROPOSE, headers=HDR, json={"sheet_id": SHEET, "engine": "v1", "seed": {"rect": _rect(*SYMBOLS[0])},
+                                            "condition_id": "c-count"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["status"] == "stopped" and "memory_limit" in out["refused"] and "thin seed" not in out["refused"]
+    assert out["proposed"] == 0
