@@ -928,6 +928,8 @@ TOOLS: list[dict[str, Any]] = [
                     "curved": {"type": "boolean", "description": "linear only: verts are spline control points"},
                     "label": {"type": "string", "description": "optional phase/area/room label"},
                     "height_ft": {"type": "number", "exclusiveMinimum": 0, "description": "surface_area only: wall height in feet"},
+                    "wall_band": {"type": "object", "description": "linear walls only (set by the walls takeoff): the wall's kind and thickness, drawn as both faces + filled body; still measured on the centreline",
+                                  "properties": {"kind": {"type": "string"}, "thickness_in": {"type": ["number", "null"]}, "width_norm": {"type": "number"}}},
                     "alternate": {"type": "string", "description": "bid alternate id or GC label — this shape is ONLY in that alternate (out of the base bid); create it first with set_alternate"},
                     "deduct_alternates": {"type": "array", "items": {"type": "string"}, "description": "bid alternate ids/labels that DEDUCT this base shape (it stays in the base bid)"},
                 }, ["sheet_id", "condition_id", "verts_norm"]) | {
