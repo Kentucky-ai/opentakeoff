@@ -44,7 +44,8 @@ CHECK = {
                    "and the E-sheet with the legend, e.g. E0/E1) and list every device type it shows: receptacles by type "
                    "(duplex, GFI, IG, quad), switches, junction boxes, special-purpose outlets, motor switches, data. Run "
                    "symbol_sweep per legend type (seed one clear example of each), list_candidates and compare with what "
-                   "the takeoff counted; get_sheet_image overlay:true. FIX: add_condition one condition per device TYPE AND "
+                   "the takeoff counted; get_sheet_image overlay:true. FIX, PLACING FIRST: propose_candidates the sure matches as soon "
+                   "as each sweep is listed (a condition per type), then split by height. add_condition one condition per device TYPE AND "
                    "printed mounting height (a device marked +48\" is its own condition, e.g. 'REC-GFI +48'), "
                    "propose_candidates the sweep's matches into their condition, propose_missed_items (count) a device "
                    "the sweep cannot see, withdraw_proposal markers on no symbol. Resolve the sweep's withheld near-matches "
@@ -112,7 +113,9 @@ TAIL = (" Re-check ONCE with one more overlay after the fixes, then stop. Do not
         "and removed, the final quantities per condition, and the real open questions (carry the likely choice).")
 
 FALLBACK = ("The takeoff saved nothing on this sheet ({why}). This is NOT the answer: do the takeoff yourself in this "
-            "same turn, by hand, on the sheet on screen. ")
+            "same turn, by hand, on the sheet on screen. FIRST get_annotations for this sheet: a room, run or device "
+            "already covered by a shape (accepted or pencil, from any earlier takeoff) is DONE; take off only what no shape "
+            "covers, and say what was already there. ")
 
 RETRY = ("A save was refused ({why}). Retry that save ONCE now with the arguments fixed as the error says; if it is "
          "refused again, place the items another way (propose_missed_items / propose_floor_from_walls / propose_candidates) and carry on.")
@@ -180,6 +183,30 @@ def kind_of(what: str) -> str:
     except Exception:   # noqa: BLE001 - the generic check stands
         pass
     return ""
+
+
+PLACE_WRITES = ("propose_candidates", "propose_missed_items", "propose_floor_from_walls", "propose_takeoff",
+                "propose_symbol_count", "count_takeoff", "roof_takeoff", "floor_takeoff", "framing_takeoff",
+                "doors_windows_takeoff", "trace_open_area", "derive_base")
+PLACE_NUDGE = ("Nothing is placed on the sheet yet and this is a takeoff. Before answering, place what you have: "
+               "propose_candidates the sure symbol_sweep matches (into one condition per type; split by height after), "
+               "propose_missed_items the counts / runs you located, propose_floor_from_walls the areas you traced. If "
+               "shapes from earlier takeoffs already cover everything, say that with their counts. Then answer.")
+
+
+def placed_any(results) -> bool:
+    """Did this turn put (or find already on the sheet) anything for the takeoff: a successful placing write, or a
+    takeoff receipt with proposed / already-present items."""
+    for name, res in results or []:
+        if not isinstance(res, dict) or res.get("is_error"):
+            continue
+        js = _receipt(res)
+        if name in PLACE_WRITES and name not in TAKEOFF_TOOLS:
+            return True
+        if name in TAKEOFF_TOOLS or name.endswith("_takeoff"):
+            if int(js.get("proposed_count") or 0) > 0 or js.get("already") or js.get("existing_count"):
+                return True
+    return False
 
 
 def refused_save(name: str, res: dict) -> str:

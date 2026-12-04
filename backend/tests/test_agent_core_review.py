@@ -87,3 +87,16 @@ def test_electrical_splits_by_printed_height_and_resolves_near_matches():
     step = review.review_step("do an electrical takeoff", {"json": {"status": "done", "proposed_count": 4}})
     assert "printed mounting height" in step and "switches" in step and "near-matches" in step
     assert "mount_height_ft on EVERY device condition" in step
+
+
+def test_fallback_reads_existing_shapes_first():
+    step = review.review_step("do a floor takeoff", {"json": {"status": "not_run"}})
+    assert "FIRST get_annotations" in step and "already covered" in step
+
+
+def test_placed_any():
+    assert not review.placed_any([("takeoff", {"json": {"status": "done", "proposed_count": 0}}),
+                                  ("add_condition", {"json": {"condition_id": "c"}}), ("symbol_sweep", {"json": {}})])
+    assert review.placed_any([("propose_candidates", {"json": {"ok": True}})])
+    assert not review.placed_any([("propose_candidates", {"is_error": True, "json": {}})])
+    assert review.placed_any([("takeoff", {"json": {"proposed_count": 3}})])

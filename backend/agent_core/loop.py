@@ -483,6 +483,7 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
     images = takes_images(model or getattr(client, "model", ""))
     final_round = False
     reviewed: set = set()
+    placed_nudged = False
     retries: dict = {}
     from agent_core import review
     from agent_core.registry import takeoff_ask
@@ -516,6 +517,14 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
             looked = True
             msgs.append({"role": "assistant", "content": said})
             msgs.append({"role": "user", "content": CANNOT_NUDGE})
+            continue
+        if (not calls and tools and reviewed and not placed_nudged and rnd < rounds - 3
+                and not review.placed_any(results)):
+            # never a failed takeoff: a check that ends with nothing placed while it holds sure matches / traced runs
+            # is sent back once to place them (live 2026-12-04, E2.0: 19 conditions made, 0 devices placed)
+            placed_nudged = True
+            msgs.append({"role": "assistant", "content": said or "(no answer)"})
+            msgs.append({"role": "user", "content": review.PLACE_NUDGE})
             continue
         if not calls or not tools or final_round:
             # tools withdrawn ("Answer now"): a model that calls one anyway (DeepSeek, plumbing trade check 2026-11-21) is
