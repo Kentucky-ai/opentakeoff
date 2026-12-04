@@ -1,7 +1,7 @@
 # Contributor License Agreement check.
-# - "cla" runs on every pull request (forks included; it only reads). The organization's own members and bots pass at once;
-#   anyone else passes once they and every other human commit author on the pull request have signed. Signatures are kept on
-#   the branch cla-signatures (signatures/version1/cla.json).
+# - "cla" runs on every pull request (forks included; it only reads). Pull requests from a branch of this repository
+#   (write access) and bots pass at once. A pull request from a fork passes once its author and every other human commit
+#   author have signed. Signatures are kept on the branch cla-signatures (signatures/version1/cla.json).
 # - "sign" runs when someone comments on a pull request: CLA Assistant Lite records the signature on that branch, then the
 #   pull request's "cla" check runs again so it turns green without anyone pressing a button.
 # It runs only in the public repository; in any other copy it does nothing.
@@ -31,13 +31,15 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
           ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           ALLOWLIST: 'dependabot[bot] github-actions[bot] renovate[bot] claude'
         run: |
           set -euo pipefail
-          case "$ASSOCIATION" in
-            OWNER|MEMBER|COLLABORATOR)
-              echo "$AUTHOR is a member of the organization: covered."; exit 0 ;;
-          esac
+          # A branch in this repository can only be pushed by people with write access (the maintainers); org membership
+          # is private, so author_association says CONTRIBUTOR for them and cannot be used.
+          if [ "$HEAD_REPO" = "$REPO" ] || [ "$ASSOCIATION" = OWNER ] || [ "$ASSOCIATION" = MEMBER ] || [ "$ASSOCIATION" = COLLABORATOR ]; then
+            echo "$AUTHOR opened this from a branch of $REPO (write access): covered."; exit 0
+          fi
           signed=$(gh api "repos/$REPO/contents/signatures/version1/cla.json?ref=cla-signatures" --jq '.content' \
             | base64 -d | jq -r '.signedContributors[].name' | tr 'A-Z' 'a-z')
           # Maintainers (CODEOWNERS) who push to a contributor's pull request are covered as members.
