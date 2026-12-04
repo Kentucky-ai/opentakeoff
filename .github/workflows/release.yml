@@ -208,6 +208,36 @@ jobs:
             echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
           } >> "$GITHUB_ENV"
 
+      # Notarisation rejects the bundle unless every bundled Mach-O (python-build-standalone, Node add-ons, ONNX
+      # Runtime, Tcl/Tk) carries our Developer ID signature, hardened runtime and a secure timestamp; tauri build
+      # signs only the app's own executable. Signs from a temporary keychain that is deleted with the runner.
+      - name: macOS sign bundled binaries
+        if: runner.os == 'macOS' && env.APPLE_CERTIFICATE_B64 != ''
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/resources-sign.keychain-db"
+          KC_PASS="$(openssl rand -hex 16)"
+          echo "$APPLE_CERTIFICATE_B64" | base64 --decode > "$RUNNER_TEMP/devid.p12"
+          security create-keychain -p "$KC_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KC_PASS" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/devid.p12" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$KEYCHAIN" > /dev/null
+          rm -f "$RUNNER_TEMP/devid.p12"
+          # codesign only finds identities in the search list, and only trusts them with the Developer ID G2 CA.
+          curl -fsSL -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$KEYCHAIN" || true
+          OLD_LIST="$(security list-keychains -d user | tr -d '"')"
+          # shellcheck disable=SC2086
+          security list-keychains -d user -s "$KEYCHAIN" $OLD_LIST
+          security find-identity -v -p codesigning "$KEYCHAIN"
+          # Sign by fingerprint: the certificate's name is matched exactly (Apple's has a double space).
+          HASH="$(security find-identity -v -p codesigning "$KEYCHAIN" | awk '/Developer ID Application/{print $2; exit}')"
+          [ -n "$HASH" ] || { echo "::error::No valid Developer ID Application identity in the imported certificate"; exit 1; }
+          KEYCHAIN="$KEYCHAIN" desktop/scripts/macos-sign-resources.sh "$HASH"
+          # shellcheck disable=SC2086
+          security list-keychains -d user -s $OLD_LIST
+          security delete-keychain "$KEYCHAIN"
+
       - name: Build
         working-directory: desktop/src-tauri
         run: |
@@ -220,7 +250,7 @@ jobs:
           for attempt in 1 2 3; do
             # (bash -eo pipefail: the pipeline fails when the build does)
             if tauri build --target "${{ matrix.target }}" --features updater --bundles "${{ matrix.bundles }}" "${configs[@]}" 2>&1 | tee build.log; then break; fi
-            if [ "$attempt" = 3 ] || ! grep -Eq 'hdiutil: (detach|create)|DiskArbitration|Resource busy' build.log; then exit 1; fi
+            if [ "$attempt" = 3 ] || ! grep -Eq 'hdiutil: (detach|create)|DiskArbitration|Resource busy|NSURLErrorDomain|Internet connection appears to be offline|timed out' build.log; then exit 1; fi
             echo "DMG step hit the macOS disk-image timeout; retrying ($attempt)"
             hdiutil info | awk '/\/dev\/disk/{print $1}' | xargs -n1 hdiutil detach -force 2>/dev/null || true
             sleep 20
