@@ -81,3 +81,9 @@ def test_condition_height_entry_cites_or_labels():
     assert meta["origin"] == "inferred" and meta["source_refs"][0]["ref"].startswith("ASSUMED")
     with pytest.raises(ValueError):
         condition_height_entry({"id": "c3"}, ConditionHeightBody(condition_id="c3", height_ft=8))
+
+
+def test_electrical_splits_by_printed_height_and_resolves_near_matches():
+    step = review.review_step("do an electrical takeoff", {"json": {"status": "done", "proposed_count": 4}})
+    assert "printed mounting height" in step and "switches" in step and "near-matches" in step
+    assert "mount_height_ft on EVERY device condition" in step

@@ -26,7 +26,7 @@ from agent_core.registry import Context, Registry, approves
 log = logging.getLogger("spline.agent_core")
 
 MAX_ROUNDS = 8
-TAKEOFF_ROUNDS = 22     # a hand-traced takeoff (vectors, propose, overlay check, fix, base) needs ~10-20 steps
+TAKEOFF_ROUNDS = 28     # takeoff + check (legend, sweeps, overlay) + fix + heights + re-check: ~12-25 steps
 MAX_TOKENS = 4096
 RESULT_CHARS = 12000
 SCHEDULE_RESULT_CHARS = 40000

@@ -40,11 +40,17 @@ CHECK = {
                "the inner wall faces with doors crossed on the wall centreline, propose_floor_from_walls them in one batch under "
                "the room's finish condition; withdraw_proposal + re-propose bad rings; then derive_base. Never flood fill, "
                "one-click or auto-detect rooms."),
-    "electrical": ("CHECK the device counts against the sheet: read the legend symbols (find_text 'LEGEND' / symbol "
-                   "names), run symbol_sweep per legend symbol and compare with what the takeoff counted; get_sheet_image "
-                   "overlay:true. FIX: propose_candidates the sweep's symbols that the takeoff missed (one "
-                   "condition per legend symbol), withdraw_proposal markers on no symbol, and report the sweep's withheld "
-                   "near-matches as questions. If A1.0 has no electrical devices, say which sheets do."),
+    "electrical": ("CHECK the device counts against the sheet: read the symbol legend (find_text 'LEGEND' on this sheet "
+                   "and the E-sheet with the legend, e.g. E0/E1) and list every device type it shows: receptacles by type "
+                   "(duplex, GFI, IG, quad), switches, junction boxes, special-purpose outlets, motor switches, data. Run "
+                   "symbol_sweep per legend type (seed one clear example of each), list_candidates and compare with what "
+                   "the takeoff counted; get_sheet_image overlay:true. FIX: add_condition one condition per device TYPE AND "
+                   "printed mounting height (a device marked +48\" is its own condition, e.g. 'REC-GFI +48'), "
+                   "propose_candidates the sweep's matches into their condition, propose_missed_items (count) a device "
+                   "the sweep cannot see, withdraw_proposal markers on no symbol. Resolve the sweep's withheld near-matches "
+                   "by looking at them (list_candidates images): each is another legend type (count it there) or not a "
+                   "device (leave it); report only the ones you could not tell. If this sheet has no electrical devices, "
+                   "say which sheets do."),
     "generic": ("CHECK what the takeoff placed against the sheet: get_sheet_image overlay:true and get_sheet_vectors / "
                 "find_text / symbol_sweep as fits the trade; anything drawn with no takeoff shape is a MISS. FIX: propose "
                 "the misses (areas propose_floor_from_walls, lines / counts propose_missed_items, sweep symbols propose_candidates), withdraw clear false "
@@ -79,8 +85,8 @@ HEIGHTS = {
     "walls": "wall height (wall-type legend, building / wall sections, RCP ceiling heights, 'to deck' / '+6\" above ceiling' notes)",
     "wall_finish": "tile / wainscot height (interior elevations, finish schedule 'to 48\" AFF')",
     "casework": "counter / backsplash / casework height (interior elevations, casework details)",
-    "electrical": "device mounting heights (E-sheet legend and general notes, specs: receptacles, switches, data)",
-    "plumbing": "fixture mounting heights (ADA / mounting notes, fixture schedule, details)",
+    "electrical": "device mounting heights (the +18\"/+48\" printed at each device first, then the E-sheet legend / general notes / specs: receptacles, switches, data); set mount_height_ft on EVERY device condition, switches included",
+    "plumbing": "fixture mounting heights (ADA / mounting notes, fixture schedule, rough-in details); set mount_height_ft on every fixture condition",
 }
 _HEIGHT_WORDS = (
     ("wall_finish", re.compile(r"\b(wall tile|wainscot|frp|wall finish|backsplash tile)\b", re.I)),
