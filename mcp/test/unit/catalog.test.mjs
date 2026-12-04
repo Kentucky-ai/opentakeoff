@@ -7,7 +7,7 @@ import { tempHome, fakeApp } from "./helpers.mjs";
 test("the snapshot names every agent tool once, each with a stage and an object schema", () => {
   const { tools, total } = snapshot();
   assert.equal(tools.length, total);
-  assert.equal(tools.length, 200);
+  assert.equal(tools.length, 202);
   assert.equal(new Set(tools.map((t) => t.name)).size, tools.length);
   for (const t of tools) {
     assert.ok(STAGES.includes(t.stage), t.name);
@@ -51,7 +51,7 @@ test("the catalog comes from the app, is cached, and the cache serves when the a
   assert.equal(closed.tools.length, 3);
   const fresh = await loadCatalog(fakeApp({ down: true }), { OPENTAKEOFF_HOME: tempHome() });
   assert.equal(fresh.source, "snapshot");
-  assert.equal(fresh.tools.length, 200);
+  assert.equal(fresh.tools.length, 202);
 });
 
 test("rename_project renames the project (setup stage, project_id + name); the sheet lists take order", () => {
