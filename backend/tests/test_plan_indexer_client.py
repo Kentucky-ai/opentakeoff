@@ -187,6 +187,28 @@ def test_an_expired_job_marks_the_set_for_a_reindex(project, monkeypatch):
     assert [v["state"] for v in pic.ledger(d)["sets"].values()] == ["expired"]
 
 
+@pytest.mark.parametrize("where", ["refresh", "result"])
+def test_a_job_the_platform_does_not_know_is_not_asked_again(project, monkeypatch, where):
+    """Live 2026-12-03: an app refreshed a job id the platform answered 404 for, every few minutes for half an hour,
+    while the set still showed as indexed. A 404 marks the set expired, so it is not asked again and offers a new read."""
+    d, files = project
+    monkeypatch.setattr(kentucky_ai, "require", lambda f: None)
+    monkeypatch.setattr(kentucky_ai, "call", Service())
+    pic.index_plans("p1", d, files, index_version=1, graph_path=d / "index" / "g.json.gz")
+    calls = []
+
+    def gone(f, m, p, **k):
+        calls.append((m, p))
+        status = 404 if (where == "refresh" or p.endswith("/result")) else 200
+        return httpx.Response(status, json={"error": {"code": "not_found"}} if status == 404 else {"id": "x"},
+                              request=httpx.Request(m, "https://ka.example.test/api/ka" + p))
+    monkeypatch.setattr(kentucky_ai, "call", gone)
+    assert pic.refresh_record(d, {"derive"}, {}) is None
+    assert [v["state"] for v in pic.ledger(d)["sets"].values()] == ["expired"]
+    n = len(calls)
+    assert pic.refresh_record(d, {"derive"}, {}) is None and len(calls) == n     # nothing asks that job again
+
+
 def test_a_file_a_person_typed_is_sent_with_its_role_and_never_resorted(project, monkeypatch):
     d, files = project
     (d / "project.json").write_text(json.dumps({"source_files": [
