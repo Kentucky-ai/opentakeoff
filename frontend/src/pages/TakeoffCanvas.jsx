@@ -13,7 +13,7 @@ import { createStampLibraryWriter } from "../lib/stampSync.js";
 import { useAnnotationWorkbench } from '../components/AnnotationWorkbench.jsx';
 import { markupPatch, applyMarkupPatch } from '../lib/annotationTools.js';
 import { conditionsClick, conditionsShown } from '../lib/dockPanels.js';
-import { doorBoxNear, doorMarkBox, isDoorCondition } from '../lib/doorMarker.js';
+import { doorMarkBox, isDoorCondition, matchTagsToDoors } from '../lib/doorMarker.js';
 import ReferencePins, { PinButton } from "../components/ReferencePins.jsx";
 import RunPickPanel, { runSizeWords, fittingWords } from "../components/RunPickPanel.jsx";
 import { systemConditions, systemFamily, systemWords, takenBy, lineElbows } from "../lib/runSizes.js";
@@ -2707,6 +2707,23 @@ export default function TakeoffCanvas() {
   }, [cvDoors.view, doorSuite.drawn]);
   // a door count placed on its TAG (the schedule's doors, e.g. from an Assistant takeoff) needs the sheet's door boxes to
   // sit on even when the Doors suite was never opened (owner 2026-12-03: "why does it circle the door tags on these")
+  // each door count on a tag -> its own door's box: tags and doors paired one-to-one, nearest first (lib/doorMarker.js)
+  const doorTagBox = useMemo(() => {
+    const bySheet = new Map();
+    for (const s of visibleShapes) {
+      if (s.measure_role !== "count" || !s.sheet_id || !s.verts_norm?.[0] || !isDoorCondition(condByIdAll[s.condition_id])) continue;
+      const k = String(s.sheet_id);
+      if (!bySheet.has(k)) bySheet.set(k, []);
+      bySheet.get(k).push(s);
+    }
+    const m = new Map();
+    for (const [k, ss] of bySheet) {
+      const boxes = doorBoxesBySheet.get(k);
+      if (!boxes?.length) continue;
+      matchTagsToDoors(ss.map((s) => s.verts_norm[0]), boxes).forEach((b, i) => { if (b) m.set(ss[i].id, b); });
+    }
+    return m;
+  }, [visibleShapes, condByIdAll, doorBoxesBySheet]);
   const { readDrawn: readDoorBoxes } = doorSuite;
   useEffect(() => {
     const want = new Set();
@@ -15047,7 +15064,7 @@ export default function TakeoffCanvas() {
                         // the count came from the schedule (placed on the door's tag: moved onto the nearest door read on this
                         // sheet), the drawn-door reader or the door model; a flagged one differs only by its small "!" badge
                         const door = isDoorCondition(cond);
-                        const mb = countBox(s) || (door ? doorBoxNear(s.verts_norm[0], doorBoxesBySheet.get(p.key)) : null);
+                        const mb = countBox(s) || (door ? doorTagBox.get(s.id) || null : null);
                         if (mb && door) {
                           const [x0, y0, x1, y1] = doorMarkBox(mb, p.img.w, p.img.h, 14 / z);
                           const isSel = s.id === selectedId || sel;
@@ -16785,7 +16802,7 @@ export default function TakeoffCanvas() {
        {/* the suite screen (components/CvSuite.jsx), DOCKED in the layout row beside the plan as the open-source app
            docks its Doors suite panel (doorsSuitePanel.css .ds-panel: a flex column at the canvas's right edge) */}
        {view === "canvas" && cvSuite && <CvSuiteDock suite={cvSuite} sheet={sheetKey}
-         switcher={<>{schedulesOn && <button type="button" className="cv-chip" data-testid="suite-to-schedules"
+         switcher={<>{schedulesOn && suiteKind !== "doors" && <button type="button" className="cv-chip" data-testid="suite-to-schedules"
            onClick={() => { cvSuite.setPanel(false); setSchedulesOpen(true); }}>{tx("All schedules")}</button>}
            <SuiteSwitcher kinds={cvShownKinds} value={suiteKind} onChange={setSuiteChoice} /></>}
          canvas={{

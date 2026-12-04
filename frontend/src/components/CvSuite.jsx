@@ -126,8 +126,7 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
         : rd?.status === "failed" ? { busy: true, text: tx("Couldn't read this sheet's doors: {{e}}", { e: rd.error }) }
           : !rd || rd.status === "reading" ? { busy: true, text: tx("Reading the doors on this sheet…") }
             : docsBusy ? { docsBusy: true, note: tx("Reading the door schedule and the hardware spec in the loaded files…") }
-              : { note: !docs.schedule ? tx("No door schedule found in the loaded files: doors are counted from the plan alone.")
-                : !docs.sets?.length ? tx("No spec section 08 71 00 loaded: hardware sets come from the schedule. Add the project manual PDF to see their items.") : null };
+              : {};
       const v = doorsSuite({ docs, read: rd ? { ...rd, sheet: doorKey } : null, answers, sheetLabel: labelOf(doorKey) });
       return { ...doorsView({ view: v, docs, read: rd ? { ...rd, sheet: doorKey } : null, answers, sheetLabel: labelOf(doorKey || here), scheduleLabel: rowsSheetLabel(docs?.schedule?.key), status }), sheet: doorKey };
     }

@@ -262,7 +262,7 @@ export default function CvSuitePanel({
         {s && (
           <div className="cv-stats" data-testid="cv-summary" aria-label={`${s.countText} ${tx("found on this sheet")}`}>
             <div className="cv-stat"><b>{visible.length}</b><span>{tx("found on this sheet")}</span></div>
-            <div className="cv-stat"><b>{s.matched}</b><span>{s.matchedText}</span></div>
+            {s.matchedText && <div className="cv-stat"><b>{s.matched}</b><span>{s.matchedText}</span></div>}
             <div className={`cv-stat ${open.length ? "cv-stat-warn" : "cv-stat-ok"}`}>
               <b>{status.docsBusy ? "…" : open.length}</b><span>{open.length ? tx("need your answer") : tx("nothing left to answer")}</span>
             </div>
@@ -506,7 +506,7 @@ function DoorList({ view, projectId, sel, onShowItem, onShowRow, onReview, onAns
                 <span className="cv-item-text">
                   <span className="cv-item-title"><span className="ds-dot" style={{ background: o.color }} /><b>{o.mark ? tx("Door {{mark}}", { mark: o.mark }) : tx("No number")}</b>
                     <span className="cv-item-sub">{[o.cells[0], o.size].filter(Boolean).join(" · ")}</span></span>
-                  <span className="cv-item-sub">{o.rowText || tx("No schedule row")} · {o.source}</span>
+                  <span className="cv-item-sub">{[o.rowText || (view.summary?.matchedText ? tx("No schedule row") : null), o.source].filter(Boolean).join(" · ")}</span>
                   {o.review === "check" && o.kindTag && <span className="cv-item-sub ds-warn">{o.kindTag}{o.held ? `: ${o.held}` : ""}</span>}
                   {o.review === "out" && o.held && <span className="cv-item-sub">{o.held}</span>}
                 </span>
