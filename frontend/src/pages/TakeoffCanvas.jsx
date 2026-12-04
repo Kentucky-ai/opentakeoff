@@ -2705,6 +2705,17 @@ export default function TakeoffCanvas() {
     for (const k of [...m.keys()]) if (!k.includes("#")) m.set(`${k}#1`, m.get(k));
     return m;
   }, [cvDoors.view, doorSuite.drawn]);
+  // a door count placed on its TAG (the schedule's doors, e.g. from an Assistant takeoff) needs the sheet's door boxes to
+  // sit on even when the Doors suite was never opened (owner 2026-12-03: "why does it circle the door tags on these")
+  const { readDrawn: readDoorBoxes } = doorSuite;
+  useEffect(() => {
+    const want = new Set();
+    for (const s of visibleShapes) {
+      if (s.measure_role !== "count" || !s.sheet_id) continue;
+      if (isDoorCondition(condByIdAll[s.condition_id])) want.add(String(s.sheet_id));
+    }
+    for (const k of want) readDoorBoxes(k);
+  }, [visibleShapes, condByIdAll, readDoorBoxes]);
   const activePackageRef = useRef(activeWorkPackageId);
   activePackageRef.current = activeWorkPackageId;
   const packageFlooringConditions = useMemo(() => flooringPackageRows(conditions, activeWorkPackageId), [conditions, activeWorkPackageId]);
