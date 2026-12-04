@@ -482,6 +482,9 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
     usage = {"input": 0, "output": 0, "rounds": 0}
     images = takes_images(model or getattr(client, "model", ""))
     final_round = False
+    reviewed: set = set()
+    retries: dict = {}
+    from agent_core import review
     from agent_core.registry import takeoff_ask
     rounds = TAKEOFF_ROUNDS if takeoff_ask(message or "") else MAX_ROUNDS
     for rnd in range(rounds):
@@ -523,6 +526,7 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
             emit("say", text=said)
         msgs.append({"role": "assistant", "content": [_block_dict(b) for b in blocks if getattr(b, "type", "") != "reasoning"]})
         out_blocks, quote = [], False
+        nudges: list[str] = []
         for call in calls:
             name, args = call.name, call.input
             looked = looked or name == "find_tools"
@@ -575,7 +579,20 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
                             **(res.get("_card") or {})})
             out_blocks.append({"type": "tool_result", "tool_use_id": call.id, "content": _result_content(res, images),
                                **({"is_error": True} if res.get("is_error") else {})})
-        msgs.append({"role": "user", "content": out_blocks})
+            if rounds == TAKEOFF_ROUNDS and not final_round:
+                # model first, then check and fix (agent_core.review): one check pass per takeoff call, one retry per
+                # refused save; a takeoff that saved nothing falls back to the hand path in this same turn
+                if name in review.TAKEOFF_TOOLS and name not in reviewed:
+                    reviewed.add(name)
+                    step = review.review_step(str(args.get("what") or args.get("trade") or message or ""), res)
+                    if step:
+                        nudges.append(step)
+                        emit("say", text="Checking the takeoff against the sheet")
+                retry = review.refused_save(name, res)
+                if retry and retries.get(name, 0) < 1:
+                    retries[name] = retries.get(name, 0) + 1
+                    nudges.append(retry)
+        msgs.append({"role": "user", "content": out_blocks + [{"type": "text", "text": t} for t in nudges]})
         if rnd == rounds - 2:
             msgs.append({"role": "user", "content": "Answer now from the results you have; no more tool calls."})
             final_round = True

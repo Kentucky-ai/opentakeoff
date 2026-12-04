@@ -1,0 +1,39 @@
+"""Model first, then check and fix: agent_core.review (no sheet data)."""
+from agent_core import review
+
+
+def test_trade_of():
+    assert review.trade_of("do a wall takeoff") == "walls"
+    assert review.trade_of("do a door takeoff") == "doors"
+    assert review.trade_of("do a floor takeoff") == "floors"
+    assert review.trade_of("do an electrical takeoff") == "electrical"
+    assert review.trade_of("count the sprinkler heads") == "generic"
+
+
+def test_check_after_a_placed_takeoff():
+    step = review.review_step("walls", {"json": {"status": "done", "proposed_count": 15}})
+    assert step.startswith("Model first, now check and fix.")
+    assert "get_sheet_vectors" in step and "withdraw_proposal" in step and "Re-check ONCE" in step
+
+
+def test_fallback_when_nothing_saved():
+    for res in ({"json": {"status": "not_run", "proposed_count": 0}}, {"json": {"error": "model off"}, "is_error": True},
+                {"json": {"status": "none_proposed"}}):
+        step = review.review_step("floor", res)
+        assert "saved nothing" in step and "by hand" in step and "Never flood fill" in step
+
+
+def test_no_review_while_waiting():
+    for st in ("needs_model_ok", "still_running", "needs_scale"):
+        assert review.review_step("walls", {"json": {"status": st}}) == ""
+
+
+def test_multi_receipt_counts():
+    res = {"json": {"status": "partial", "receipts": [{"proposed_count": 0}, {"proposed_count": 3}]}}
+    assert review.saved_nothing(res) == ""
+
+
+def test_retry_once_only_for_refused_writes():
+    assert "Retry that save ONCE" in review.refused_save("propose_takeoff", {"is_error": True, "json": {"error": "bad key"}})
+    assert review.refused_save("propose_takeoff", {"json": {"ok": True}}) == ""
+    assert review.refused_save("get_sheet_image", {"is_error": True, "json": {}}) == ""

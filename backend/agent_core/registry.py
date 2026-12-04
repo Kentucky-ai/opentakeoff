@@ -27,7 +27,7 @@ TAKEOFF_KIT = ("takeoff_method", "get_sheet_vectors", "get_sheet_image", "propos
                "revise_proposal", "add_condition", "derive_base", "derive_transitions", "elevation_wall_area",
                "symbol_sweep", "propose_symbol_count", "find_text", "get_wall_model")
 _TAKEOFF_ASK = re.compile(r"\b(take ?off|trace|floor|flooring|base|cove|tile|carpet|lvt|vct|wall finish|electrical|"
-                          r"outlets?|receptacles?|devices?|fixtures?|walls?)\b", re.I)
+                          r"outlets?|receptacles?|devices?|fixtures?|walls?|doors?|frames?|lighting|power)\b", re.I)
 
 
 def takeoff_ask(message: str) -> bool:

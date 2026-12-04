@@ -1545,7 +1545,7 @@ TOOLS: list[dict[str, Any]] = [
                         "the app finds the trade, the schedules and legends the Plan Indexer read for it, and the company's "
                         "model for the object when it has one (a model runs only on the one sheet: the sheet named, or the "
                         "sheet on screen). Conditions are created and every find placed as pencil for the person to keep "
-                        "or dismiss. Recite the receipt's text; never recount by hand, and never call it again for the same "
+                        "or dismiss. Its numbers are the model's: then do the check-and-fix pass the turn asks for (add what it missed, withdraw what is wrong) and report both; never call it again for the same "
                         "ask in this turn. It WRITES pencil: only for an ask to take off / count / measure / run a "
                         "takeoff, never for a question about a schedule or what is already taken off."),
         "input_schema": _obj({

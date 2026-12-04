@@ -1,0 +1,118 @@
+"""Model first, then check and fix (owner 2026-12-03: "it should use the models first then run fixes nothing should
+ever result in a failed takeoff with models and the assistant turned on like ever ever").
+
+After the takeoff tool returns in a takeoff turn, the loop hands the model one CHECK + FIX instruction for the trade:
+compare what the model/procedure placed against the sheet's own evidence, propose what it missed (hand-traced from the
+vectors, never auto-detected), withdraw clear false positives, re-check once, then report. When the takeoff saved
+nothing (error, model off, not run, nothing proposed), the same turn falls back to the hand path instead of stopping.
+Pure functions: no I/O, so tests need no sheet data.
+"""
+from __future__ import annotations
+
+import re
+
+TAKEOFF_TOOLS = ("takeoff", "run_takeoff", "floor_takeoff", "doors_windows_takeoff", "framing_takeoff")
+
+_TRADES = (
+    ("walls", re.compile(r"\b(walls?|partitions?|framing|drywall|studs?)\b", re.I)),
+    ("doors", re.compile(r"\b(doors?|frames?|hardware|openings?)\b", re.I)),
+    ("electrical", re.compile(r"\b(electrical|outlets?|receptacles?|devices?|switch(es)?|lights?|lighting|fixtures?|"
+                              r"power|data|fire alarm|low voltage)\b", re.I)),
+    ("floors", re.compile(r"\b(floors?|flooring|rooms?|carpet|lvt|vct|tile|base|cove|finish(es)?)\b", re.I)),
+)
+
+CHECK = {
+    "walls": ("CHECK the wall runs against the sheet: get_sheet_vectors on the plan area (tight crops, in parallel) and "
+              "get_sheet_image overlay:true; every drawn wall (a pair of parallel face lines or a poche band) with no run "
+              "over it is a MISS. FIX: propose_takeoff each missed wall as a centreline line between its two faces "
+              "(vector endpoints verbatim) under the wall condition the takeoff used (add_condition if none); withdraw_"
+              "proposal runs that sit on no drawn wall (dimension lines, casework, hatch, grid). Count walls through "
+              "glazing; leave out door leaves and openings."),
+    "doors": ("CHECK the door counts against the sheet: find_text the door marks / tags on the sheet and get_sheet_image "
+              "overlay:true; every door swing (leaf + arc) or scheduled mark with no counted marker is a MISS, a marker on "
+              "a cased opening or with no door is a false positive. FIX: propose_symbol_count (or propose_takeoff count) "
+              "a marker at each missed door under its type's condition (add_condition 'DR-<type>' if none); "
+              "withdraw_proposal the false positives. Cased / frameless openings are not doors."),
+    "floors": ("CHECK the rooms against the sheet: find_text the room names / numbers and get_sheet_image overlay:true; "
+               "every labelled room with no floor shape is a MISS, a shape outside the building or over wall bands is "
+               "bad. FIX: get_sheet_vectors on a tight crop per missed room (all in ONE step, in parallel), ring it on "
+               "the inner wall faces with doors crossed on the wall centreline, propose_takeoff them in one batch under "
+               "the room's finish condition; withdraw_proposal + re-propose bad rings; then derive_base. Never flood fill, "
+               "one-click or auto-detect rooms."),
+    "electrical": ("CHECK the device counts against the sheet: read the legend symbols (find_text 'LEGEND' / symbol "
+                   "names), run symbol_sweep per legend symbol and compare with what the takeoff counted; get_sheet_image "
+                   "overlay:true. FIX: propose_symbol_count the symbols the sweep found that the takeoff missed (one "
+                   "condition per legend symbol), withdraw_proposal markers on no symbol, and report the sweep's withheld "
+                   "near-matches as questions. If A1.0 has no electrical devices, say which sheets do."),
+    "generic": ("CHECK what the takeoff placed against the sheet: get_sheet_image overlay:true and get_sheet_vectors / "
+                "find_text / symbol_sweep as fits the trade; anything drawn with no takeoff shape is a MISS. FIX: propose "
+                "the misses (hand-traced from the vectors, symbols counted with propose_symbol_count), withdraw clear false "
+                "positives."),
+}
+
+TAIL = (" Re-check ONCE with one more overlay after the fixes, then stop. Do not duplicate shapes already on the sheet "
+        "(TAKEOFF STATE / the overlay shows them). Report in short: what the model / takeoff found, what the check added "
+        "and removed, the final quantities per condition, and the real open questions (carry the likely choice).")
+
+FALLBACK = ("The takeoff saved nothing on this sheet ({why}). This is NOT the answer: do the takeoff yourself in this "
+            "same turn, by hand, on the sheet on screen. ")
+
+RETRY = ("A save was refused ({why}). Retry that save ONCE now with the arguments fixed as the error says; if it is "
+         "refused again, place the items another way (propose_takeoff / propose_symbol_count) and carry on.")
+
+
+def trade_of(what: str) -> str:
+    for name, rx in _TRADES:
+        if rx.search(what or ""):
+            return name
+    return "generic"
+
+
+def _receipt(res: dict) -> dict:
+    js = res.get("json") if isinstance(res, dict) else None
+    return js if isinstance(js, dict) else {}
+
+
+def saved_nothing(res: dict) -> str:
+    """Why a takeoff result placed nothing ('' when it placed something or is waiting on an approval card)."""
+    if not isinstance(res, dict):
+        return "no result"
+    js = _receipt(res)
+    if res.get("is_error"):
+        return str(js.get("error") or js.get("message") or "the tool failed")[:200]
+    status = str(js.get("status") or "")
+    if status in ("needs_model_ok", "still_running", "needs_scale"):
+        return ""              # an approval card / a running job / a scale ask is its own answer
+    count = js.get("proposed_count")
+    if count is None:
+        count = sum(int((r or {}).get("proposed_count") or 0) for r in (js.get("receipts") or []))
+        if not js.get("receipts") and status in ("done", "ok", "partial"):
+            return ""
+    if int(count or 0) > 0:
+        return ""
+    return status or "nothing proposed"
+
+
+def review_step(what: str, res: dict) -> str:
+    """The CHECK + FIX instruction the loop adds after the takeoff tool's result ('' when none applies)."""
+    if not isinstance(res, dict):
+        return ""
+    status = str(_receipt(res).get("status") or "")
+    if status in ("needs_model_ok", "still_running", "needs_scale"):
+        return ""
+    trade = trade_of(what)
+    why = saved_nothing(res)
+    body = CHECK.get(trade, CHECK["generic"])
+    if why:
+        return FALLBACK.format(why=why) + body.replace("CHECK", "FIND", 1) + TAIL
+    return "Model first, now check and fix. " + body + TAIL
+
+
+def refused_save(name: str, res: dict) -> str:
+    """The one-retry instruction for a refused write ('' for anything else)."""
+    if name not in ("propose_takeoff", "propose_symbol_count", "revise_proposal", "add_condition"):
+        return ""
+    if not (isinstance(res, dict) and res.get("is_error")):
+        return ""
+    js = _receipt(res)
+    return RETRY.format(why=str(js.get("error") or js.get("message") or "refused")[:200])
