@@ -3540,7 +3540,7 @@
   },
   {
    "available": true,
-   "description": "Move a condition to another trade (e.g. from General to flooring, doors_windows, electrical). Its shapes, build-up and review state stay; it joins the project's package for that trade, which is added when the project has none. Use it when a condition landed under the wrong trade.",
+   "description": "Move a condition to another trade (e.g. from General to flooring, doors, windows, electrical). Its shapes, build-up and review state stay; it joins the project's package for that trade, which is added when the project has none. Use it when a condition landed under the wrong trade.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -3549,7 +3549,7 @@
       "type": "string"
      },
      "trade": {
-      "description": "flooring, doors_windows, electrical, plumbing, painting, \u2026",
+      "description": "flooring, doors, windows, electrical, plumbing, painting, \u2026",
       "type": "string"
      }
     },
@@ -3653,7 +3653,7 @@
   },
   {
    "available": true,
-   "description": "Run a trade's whole takeoff as the server's fixed procedure (procedures.engine): sheets from the project record, scale, scope and conditions from the schedules / legends / specs, the trade's measure tool, each item assigned through record links (room tag, hatch, callout, symbol, mark, linetype), quantities with waste in code, reconcile, pencil proposals and decisions. Returns the receipt and its `text`: recite the text; do not recount, re-measure or re-derive its numbers. trade: floors, walls, framing, ceilings, paint, doors_windows, glazing, electrical, low_voltage, plumbing_fixtures, plumbing_piping, mechanical, hvac_ductwork, fire_alarm, fire_sprinkler, roofing, linear_runs, counts, concrete, masonry, steel, insulation, cladding, waterproofing, casework, specialties, signage, site, landscaping, demolition, or generic:<code family or schedule kind> for any other trade. status needs_scale / still_running / none_proposed are answers: say them as the text does. It WRITES pencil proposals: call it only when the person asked for a takeoff in words (take off, measure, place, draw, run the takeoff). A question (\"how many doors are on the schedule\", \"what fixtures are in the restrooms\") or a count of what is already taken off is answered from schedule_facts / count_facts / the record, never by running this. The receipt names the sheet it ran on: say it.",
+   "description": "Run a trade's whole takeoff as the server's fixed procedure (procedures.engine): sheets from the project record, scale, scope and conditions from the schedules / legends / specs, the trade's measure tool, each item assigned through record links (room tag, hatch, callout, symbol, mark, linetype), quantities with waste in code, reconcile, pencil proposals and decisions. Returns the receipt and its `text`: recite the text; do not recount, re-measure or re-derive its numbers. trade: floors, walls, framing, ceilings, paint, doors, windows (doors_windows: both), glazing, electrical, low_voltage, plumbing_fixtures, plumbing_piping, mechanical, hvac_ductwork, fire_alarm, fire_sprinkler, roofing, linear_runs, counts, concrete, masonry, steel, insulation, cladding, waterproofing, casework, specialties, signage, site, landscaping, demolition, or generic:<code family or schedule kind> for any other trade. status needs_scale / still_running / none_proposed are answers: say them as the text does. It WRITES pencil proposals: call it only when the person asked for a takeoff in words (take off, measure, place, draw, run the takeoff). A question (\"how many doors are on the schedule\", \"what fixtures are in the restrooms\") or a count of what is already taken off is answered from schedule_facts / count_facts / the record, never by running this. The receipt names the sheet it ran on: say it.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {

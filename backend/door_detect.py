@@ -29,6 +29,7 @@ from __future__ import annotations
 import threading
 import base64
 import logging
+import math
 import os
 import time
 from pathlib import Path
@@ -184,6 +185,55 @@ def run_allowed(headers, sheets: int) -> bool:
     return price is not None and auto > 0 and price <= auto    # per sheet; the monthly spend limit caps the total
 
 
+OPENING_HALF_FT = 0.5   # a door's box reaches this far either side of its opening line: the wall it sits in
+
+
+PAIR_JAMB_FT = 0.35     # two leaves whose opening lines meet this close at the middle are one pair of doors
+PAIR_OFFSET_FT = 0.35   # ... on one wall: their lines this close across it
+PAIR_SIZE_RATIO = 0.6   # ... and about the same width (the narrower at least this share of the wider)
+
+
+def pair_leaves(leaves: list, px_per_ft: float) -> list:
+    """Two single leaves of one double door: their opening lines (p1-p2) collinear on one wall, about the same width, and
+    meeting end to end where the leaves close on each other. Live 2026-12-03 (Find more doors on a restaurant plan): a
+    pair's two leaves came back as one box; a pair is one opening box spanning both leaves (kind "pair"), never one
+    leaf. ``leaves``: [((p1, p2), box)]. -> [(leaf a, leaf b)], each leaf in one pair at most."""
+    def length(sg):
+        return math.hypot(sg[1][0] - sg[0][0], sg[1][1] - sg[0][1])
+    out, used = [], set()
+    jamb, off = PAIR_JAMB_FT * px_per_ft, PAIR_OFFSET_FT * px_per_ft
+    for i, (sa, ba) in enumerate(leaves):
+        if i in used:
+            continue
+        la = length(sa)
+        if la <= 0:
+            continue
+        ux, uy = (sa[1][0] - sa[0][0]) / la, (sa[1][1] - sa[0][1]) / la
+        for j in range(i + 1, len(leaves)):
+            if j in used:
+                continue
+            sb, bb = leaves[j]
+            lb = length(sb)
+            if lb <= 0 or min(la, lb) < PAIR_SIZE_RATIO * max(la, lb):
+                continue
+            vx, vy = (sb[1][0] - sb[0][0]) / lb, (sb[1][1] - sb[0][1]) / lb
+            if abs(ux * vy - uy * vx) > 0.1:
+                continue                    # not parallel
+            if any(abs((q[0] - sa[0][0]) * uy - (q[1] - sa[0][1]) * ux) > off for q in sb):
+                continue                    # not on the same wall line
+            if min(math.hypot(p[0] - q[0], p[1] - q[1]) for p in sa for q in sb) > jamb:
+                continue                    # their ends do not meet: two doors side by side, a pier between
+            # end to end, not one on top of the other (the same leaf read twice)
+            ta = sorted(((q[0] - sa[0][0]) * ux + (q[1] - sa[0][1]) * uy) for q in sa)
+            tb = sorted(((q[0] - sa[0][0]) * ux + (q[1] - sa[0][1]) * uy) for q in sb)
+            if min(ta[1], tb[1]) - max(ta[0], tb[0]) > jamb:
+                continue
+            out.append((leaves[i], leaves[j]))
+            used.update((i, j))
+            break
+    return out
+
+
 def predict(png: bytes, px_per_ft: float) -> dict:
     """POST /api/ka/v1/models/<slug>/predict -> {"boxes": [[x0, y0, x1, y1, score, class index]], "classes": [...], ...}
     (the model's doors and openings when it lists them, else its raw boxes). Raises DoorDetectError."""
@@ -218,13 +268,31 @@ def predict(png: bytes, px_per_ft: float) -> dict:
     items = [d for k in ("doors", "openings") for d in (out.get(k) or []) if isinstance(d, dict)]
     if isinstance(out.get("doors"), list):            # v2: the model's own doors and cased openings, stall false finds removed
         boxes = []
+        half = OPENING_HALF_FT * float(px_per_ft)       # image px: the answer's coordinates are the render's pixels
+        leaves = []                                     # single leaves on their opening line, for pairing
         for d in items:
             b = d.get("bbox_pt") or d.get("box") or d.get("xyxy")
+            # the door is its opening, jamb to jamb on the wall (p1-p2), not the detector's box, which covers the swing arc
+            # beside it (review 2026-12-03, a multifamily door plan: every door's box sat off its opening, in the room it swings into)
+            p1, p2 = d.get("p1"), d.get("p2")
+            seg = None
+            if all(isinstance(q, list) and len(q) == 2 for q in (p1, p2)):
+                seg = ((float(p1[0]), float(p1[1])), (float(p2[0]), float(p2[1])))
+                b = [min(p1[0], p2[0]) - half, min(p1[1], p2[1]) - half, max(p1[0], p2[0]) + half, max(p1[1], p2[1]) + half]
             if not (isinstance(b, list) and len(b) == 4):
                 continue
             name = str(d.get("subtype") or "")
             cls = classes.index(name) if name in classes else int(d.get("cls_id", -1)) if isinstance(d.get("cls_id"), int) else -1
-            boxes.append([float(v) for v in b] + [float(d.get("conf") or d.get("score") or 0), cls])
+            box = [float(v) for v in b] + [float(d.get("conf") or d.get("score") or 0), cls]
+            if seg is not None and name == "single_swing":
+                leaves.append((seg, box))
+            boxes.append(box)
+        pair_cls = classes.index("double_swing") if "double_swing" in classes else None
+        for (s1, b1), (s2, b2) in pair_leaves(leaves, float(px_per_ft)):
+            pts = [*s1, *s2]
+            boxes = [b for b in boxes if b is not b1 and b is not b2]
+            boxes.append([min(q[0] for q in pts) - half, min(q[1] for q in pts) - half, max(q[0] for q in pts) + half,
+                          max(q[1] for q in pts) + half, max(b1[4], b2[4]), pair_cls if pair_cls is not None else b1[5]])
     else:
         boxes = out.get("boxes")
     if not isinstance(boxes, list) or not all(isinstance(b, list) and len(b) == 6 for b in boxes):
@@ -391,11 +459,19 @@ def _model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> d
     gone = existing_zone.flags(project_id, sheet_key, [d["at_norm"] for d in doors])
     existing = sum(gone)
     doors = [d for d, f in zip(doors, gone) if not f]
+    # a walk-in cooler / freezer box door is the box vendor's, not a building door (live 2026-12-03, as the drawn doors)
+    import doors_windows_takeoff as dwt
+    spots = dwt._walkin_words(project_dir, sheet_key) if doors else []
+    page_ft = [W * fpp, H * fpp]
+    walkin = [d for d in doors if spots and dwt._near_walkin({"at": d["at_norm"], "page_ft": page_ft}, spots)]
+    doors = [d for d in doors if d not in walkin]
     log.info("door detect %s/%s: %d boxes, %d indexed doors, %d found in %.1fs", project_id, sheet_key, len(det),
              len(reader), len(doors), time.monotonic() - t0)
     return {"status": "ok", "sheet_id": sheet_key, "doors": doors, "reader_doors": len(reader_boxes), "agreed": len(fused["agreed"]),
             "fused_with": "plan_indexer" if reader else ("open_source_reader" if drawn is not None else "none"),
             "detector_boxes": len(det), "already_found": len(det) - len(fused["added"]), "model": slug(), **({"left_out_existing": existing} if existing else {}),
+            **({"left_out_walkin": len(walkin), "walkin_note": "walk-in box door(s) (usually by the equipment vendor): not counted"}
+               if walkin else {}),
             **({"charged_credits": js["charged_credits"]} if "charged_credits" in js else {}),
             "note": ("Doors from the door model (no Plan Indexer read of this sheet to compare with): each is a suggestion to check."
                      if alone else "Doors the door reader did not find drawn on this sheet, from the door model: each is a suggestion to check."

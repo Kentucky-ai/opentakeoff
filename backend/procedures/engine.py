@@ -720,7 +720,8 @@ def do_propose(run, q) -> None:
             info = held.setdefault(tag, {"label": tag[:40], "description": "Found by your company's model; its type is a question in Decisions"})
             cid = ensure_condition(run, info, created, failed)
             if cid and len(it.get("verts") or []) >= 1:
-                shape = {"sheet_id": it["sheet_id"], "condition_id": cid, "measure_role": _role(run, it), "verts_norm": it["verts"]}
+                shape = {"sheet_id": it["sheet_id"], "condition_id": cid, "measure_role": _role(run, it), "verts_norm": it["verts"],
+                         **({"wall_band": dict(it["wall_band"])} if it.get("wall_band") else {})}
                 if it.get("label"):
                     shape["label"] = str(it["label"])[:120]
                 it["held_as"] = info["label"]
@@ -753,7 +754,8 @@ def do_propose(run, q) -> None:
         elif it.get("candidate_id"):
             cand_groups.setdefault(cid, []).append(it["candidate_id"])
         elif len(it.get("verts") or []) >= 1:
-            shape = {"sheet_id": it["sheet_id"], "condition_id": cid, "measure_role": _role(run, it), "verts_norm": it["verts"]}
+            shape = {"sheet_id": it["sheet_id"], "condition_id": cid, "measure_role": _role(run, it), "verts_norm": it["verts"],
+                     **({"wall_band": dict(it["wall_band"])} if it.get("wall_band") else {})}
             if it.get("label"):
                 shape["label"] = str(it["label"])[:120]
             new_shapes.append((it, shape))
@@ -799,6 +801,7 @@ def do_propose(run, q) -> None:
                                      "(or their printed tag); answer their questions to book them")
             _held_choices(run, held)
             _held_rows(run, q, drawn, held)
+            _collapse_held(run)
         raised = 0
         for d in run.decisions[: int(run.options.get("max_decisions", MAX_DECISIONS))]:
             opts = [o for o in d["options"] if o.get("label")]
@@ -812,8 +815,9 @@ def do_propose(run, q) -> None:
             body = {"title": receipt_mod._plain(d["title"])[:200], "context": receipt_mod._plain(d["why"]),
                     "options": [{"label": o["label"][:160], "citations": [cite]} for o in opts],
                     "recommended": "A", "carried": "A", "audience": "estimator",
-                    "relates_to": {"sheets": [d["sheet_id"]], "procedures": [run.spec.name], "items": [str(d["item"])],
-                                   **({"shapes": [d["shape_id"]]} if d.get("shape_id") else {}),
+                    "relates_to": {"sheets": [d["sheet_id"]], "procedures": [run.spec.name],
+                                   "items": [str(x) for x in (d.get("items") or [d["item"]])],
+                                   **({"shapes": d.get("shape_ids") or [d["shape_id"]]} if d.get("shape_ids") or d.get("shape_id") else {}),
                                    "option_codes": [_option_code(run, o) for o in opts],
                                    "option_conditions": [_option_condition(run, o) for o in opts]}}
             try:
@@ -868,6 +872,39 @@ def _held_choices(run, held: dict) -> None:
         d["carried"] = 0
 
 
+def _collapse_held(run) -> None:
+    """ONE question per 'no type' condition, not one per run (live 2026-12-03, a restaurant A1.0: 23 wall runs drawn under
+    EXTERIOR / INTERIOR WALL - NO TYPE raised 23 identical "which type" questions). The merged question carries every run's
+    item and shape, so answering it moves them all (decision_apply.plan moves every shape in relates_to.shapes)."""
+    by_item = {it["id"]: it for it in run.items}
+    merged, out = {}, []
+    for d in run.decisions:
+        it = by_item.get(d.get("item"))
+        key = it.get("held_as") if it else None
+        if not key:
+            out.append(d)
+            continue
+        m = merged.get(key)
+        if m is None:
+            m = merged[key] = {**d, "items": [d["item"]], "shape_ids": [d["shape_id"]] if d.get("shape_id") else [],
+                               "_qty": float(quantities._unit(it["kind"], it.get("qty") or {})[1] or 0), "_unit":
+                               quantities._unit(it["kind"], it.get("qty") or {})[0], "_n": 1}
+            out.append(m)
+            continue
+        m["items"].append(d["item"])
+        if d.get("shape_id"):
+            m["shape_ids"].append(d["shape_id"])
+        m["_qty"] += float(quantities._unit(it["kind"], it.get("qty") or {})[1] or 0)
+        m["_n"] += 1
+    for key, m in merged.items():
+        n, qty, unit = m.pop("_n"), m.pop("_qty"), m.pop("_unit")
+        if n > 1:
+            m["title"] = (f"Which type are the {n} runs drawn under {key} ({round(qty):g} {str(unit).upper()})?"
+                          if run.read_by_model == "walls" else f"Which condition do the {n} finds under {key} belong to?")
+            m["why"] = f"{m.get('why') or ''} One answer applies to all {n}; move single runs on the canvas.".strip()
+    run.decisions = out
+
+
 def _held_rows(run, q, drawn: dict, held: dict) -> None:
     """The finds drawn under a 'no type' condition, summed per condition into the receipt's quantities: the canvas shows
     EXTERIOR WALL - NO TYPE 200 LF, so the reply says the same, typed or not (UI run 2026-12-03: the reply said the walls
@@ -892,7 +929,8 @@ def _held_rows(run, q, drawn: dict, held: dict) -> None:
 
 
 def _key(project_id, spec, sheets):
-    return (project_id, spec.name, tuple(sorted(sheets or [])) or ("*",))
+    # a Doors run and a Windows run (one procedure held to each object) are different runs
+    return (project_id, spec.name, spec.condition_trade, tuple(sorted(sheets or [])) or ("*",))
 
 
 def run(project_id: str, trade, sheets=None, user=None, options: dict | None = None) -> dict:
@@ -900,6 +938,15 @@ def run(project_id: str, trade, sheets=None, user=None, options: dict | None = N
     from .trades import resolve
     options = dict(options or {})
     spec = trade if isinstance(trade, TradeSpec) else resolve(str(trade or ""), options.get("measure_kind", ""))
+    if spec is not None and spec.name == "doors_windows":
+        # the Doors or the Windows trade: the run reads that object only and books it to that trade
+        from .trades import doors_windows as _dw
+        import re as _re
+        obj = str(options.get("object") or "") or _dw.object_of(_re.sub(r"[^a-z0-9]+", "_", str(trade or "").lower()).strip("_")
+                                                                   if not isinstance(trade, TradeSpec) else "")
+        if obj in ("doors", "windows"):
+            options["object"] = obj
+            spec = _dw.narrowed(spec, obj)
     if spec is None:
         from .trades import names
         out = {"procedure": str(trade), "status": "unknown_trade", "steps": [], "errors": [

@@ -500,7 +500,9 @@ def read_walls(js, classes: list[str]) -> list[dict]:
 
 # ── a wall's centreline from its outline ────────────────────────────────────────────────────────────────────────────
 MATCH_TOL = 0.02          # a drawn line within 2 % of the model's length_ft is that length
-MAX_SKELETON_CELLS = 600_000
+MAX_SKELETON_CELLS = 1_800_000
+CENTRELINE_VERSION = 2    # architectural T-square rectification + non-room pinhole filtering (2026-12-03)
+_ORTHO_SNAP_TAN = math.tan(math.radians(7.0))   # <= 7 deg from H/V snaps to exact 0/90 deg; true angled walls stay angled
 
 
 def _thin(mask):
@@ -636,68 +638,290 @@ def _trace_all(skel) -> list[list[tuple[int, int]]]:
     return paths
 
 
+def _dist_transform(mask):
+    """Octagonal distance transform in cell units (pure NumPy, ~4% of Euclidean, O(wall half-thickness) steps)."""
+    import numpy as np
+    cur = mask.copy()
+    dist = np.zeros(mask.shape, dtype=np.float32)
+    step = 0
+    while cur.any():
+        dist[cur] += 1.0
+        p = np.pad(cur, 1, constant_values=False)
+        if step % 2 == 0:
+            cur = p[1:-1, 1:-1] & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+        else:
+            cur = (p[1:-1, 1:-1] & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+                   & p[:-2, :-2] & p[:-2, 2:] & p[2:, :-2] & p[2:, 2:])
+        step += 1
+    return dist
+
+
+def _seg_orient(p0, p1) -> str:
+    dx, dy = abs(p1[0] - p0[0]), abs(p1[1] - p0[1])
+    if dx == 0 and dy == 0:
+        return "H"
+    if dy <= dx * _ORTHO_SNAP_TAN:
+        return "H"
+    if dx <= dy * _ORTHO_SNAP_TAN:
+        return "V"
+    return "D"
+
+
+def _is_real_room_hole(hole, thick: float) -> bool:
+    """True only for genuine architectural voids (rooms, closets, shafts), not pinholes or skinny hollow-wall slots."""
+    if not hole or len(hole) < 3:
+        return False
+    ha = polygon_area(hole)
+    hp = polyline_length(list(hole) + [hole[0]])
+    if ha <= 0 or hp <= 0:
+        return False
+    xs = [p[0] for p in hole]
+    ys = [p[1] for p in hole]
+    min_dim = min(max(xs) - min(xs), max(ys) - min(ys))
+    equiv_half_w = 2.0 * ha / hp
+    return (
+        min_dim >= max(2.2 * thick, 10.0)
+        and equiv_half_w >= max(0.85 * thick, 4.0)
+        and ha >= max(6.0 * thick * thick, 150.0)
+    )
+
+
+def _max_chord_dev(pts) -> float:
+    if len(pts) < 3:
+        return 0.0
+    (x0, y0), (x1, y1) = pts[0], pts[-1]
+    dx, dy = x1 - x0, y1 - y0
+    L = math.hypot(dx, dy)
+    if L < 1e-6:
+        return max(math.hypot(x - x0, y - y0) for x, y in pts[1:-1])
+    return max(abs(dy * (x - x0) - dx * (y - y0)) / L for x, y in pts[1:-1])
+
+
+def _clean_branch_polyline(pts, thick: float, r_u: float, r_v: float, deg_u: int, deg_v: int, is_loop: bool):
+    """Remove zigzags, beveled 90 deg corner chamfers, thickness-step jogs, and crooked Y-fork / free-end hooks."""
+    if len(pts) < 2:
+        return pts
+    pts = list(pts)
+    if is_loop and len(pts) >= 2:
+        pts[-1] = pts[0]
+    if not is_loop and len(pts) >= 3:
+        if _max_chord_dev(pts) <= max(0.65 * thick, 0.9 * max(r_u, r_v)):
+            return [pts[0], pts[-1]]
+
+    chamfer_max = max(3.6 * thick, 3.2 * max(r_u, r_v))
+    jog_max = max(0.95 * thick, 1.0 * max(r_u, r_v))
+    for _ in range(8):
+        changed = False
+        clean = [pts[0]]
+        for p in pts[1:]:
+            if math.dist(clean[-1], p) > 1e-6:
+                clean.append(p)
+        if is_loop and len(clean) >= 3:
+            if math.dist(clean[0], clean[-1]) > 1e-6:
+                clean.append(clean[0])
+            else:
+                clean[-1] = clean[0]
+        pts = clean
+        if len(pts) < 3:
+            break
+
+        # Short crooked diagonal hook right at a junction (Y-fork) or free end
+        if not is_loop and len(pts) >= 3:
+            o0, o1 = _seg_orient(pts[0], pts[1]), _seg_orient(pts[1], pts[2])
+            hook_u = max(2.8 * thick, 2.8 * r_u) if deg_u >= 3 else max(2.0 * thick, 2.0 * r_u)
+            if o0 == "D" and o1 in ("H", "V") and math.dist(pts[0], pts[1]) <= hook_u:
+                pts[0] = (pts[0][0], pts[1][1]) if o1 == "H" else (pts[1][0], pts[0][1])
+                pts.pop(1)
+                changed = True
+                if len(pts) < 3:
+                    break
+            o_last, o_prev = _seg_orient(pts[-2], pts[-1]), _seg_orient(pts[-3], pts[-2])
+            hook_v = max(2.8 * thick, 2.8 * r_v) if deg_v >= 3 else max(2.0 * thick, 2.0 * r_v)
+            if o_last == "D" and o_prev in ("H", "V") and math.dist(pts[-2], pts[-1]) <= hook_v:
+                pts[-1] = (pts[-1][0], pts[-2][1]) if o_prev == "H" else (pts[-2][0], pts[-1][1])
+                pts.pop(-2)
+                changed = True
+                if len(pts) < 3:
+                    break
+
+        # Internal triplets: H-D-V beveled corner chamfer or H-short-H / V-short-V thickness jog
+        if len(pts) >= 4:
+            i = 0
+            while i <= len(pts) - 4:
+                a, b, c, d = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
+                o1, o2, o3 = _seg_orient(a, b), _seg_orient(b, c), _seg_orient(c, d)
+                l1, l2, l3 = math.dist(a, b), math.dist(b, c), math.dist(c, d)
+                if o2 == "D" and l2 <= chamfer_max and ((o1 == "H" and o3 == "V") or (o1 == "V" and o3 == "H")):
+                    corner = (0.5 * (c[0] + d[0]), 0.5 * (a[1] + b[1])) if o1 == "H" else (0.5 * (a[0] + b[0]), 0.5 * (c[1] + d[1]))
+                    pts[i + 1:i + 3] = [corner]
+                    changed = True
+                    break
+                if o1 == "H" and o3 == "H" and l2 <= chamfer_max:
+                    y1, y3 = 0.5 * (a[1] + b[1]), 0.5 * (c[1] + d[1])
+                    if abs(y1 - y3) <= jog_max:
+                        ym = (y1 * l1 + y3 * l3) / max(l1 + l3, 1e-6)
+                        pts[i], pts[i + 3] = (a[0], ym), (d[0], ym)
+                        del pts[i + 1:i + 3]
+                        changed = True
+                        break
+                if o1 == "V" and o3 == "V" and l2 <= chamfer_max:
+                    x1, x3 = 0.5 * (a[0] + b[0]), 0.5 * (c[0] + d[0])
+                    if abs(x1 - x3) <= jog_max:
+                        xm = (x1 * l1 + x3 * l3) / max(l1 + l3, 1e-6)
+                        pts[i], pts[i + 3] = (xm, a[1]), (xm, d[1])
+                        del pts[i + 1:i + 3]
+                        changed = True
+                        break
+                i += 1
+
+        # Two-segment beveled corner chain (H - D1 - D2 - V)
+        if not changed and len(pts) >= 5:
+            i = 0
+            while i <= len(pts) - 5:
+                a, b, c, d, e = pts[i], pts[i + 1], pts[i + 2], pts[i + 3], pts[i + 4]
+                o1, o2, o3, o4 = _seg_orient(a, b), _seg_orient(b, c), _seg_orient(c, d), _seg_orient(d, e)
+                if o2 == "D" and o3 == "D" and math.dist(b, d) <= chamfer_max and ((o1 == "H" and o4 == "V") or (o1 == "V" and o4 == "H")):
+                    corner = (0.5 * (d[0] + e[0]), 0.5 * (a[1] + b[1])) if o1 == "H" else (0.5 * (a[0] + b[0]), 0.5 * (d[1] + e[1]))
+                    pts[i + 1:i + 4] = [corner]
+                    changed = True
+                    break
+                i += 1
+
+        # Closed-loop wrap-around corner chamfer
+        if is_loop and not changed and len(pts) >= 5:
+            o_last, o_first = _seg_orient(pts[-2], pts[-1]), _seg_orient(pts[0], pts[1])
+            if o_last == "D" and math.dist(pts[-2], pts[-1]) <= chamfer_max and o_first in ("H", "V"):
+                o_prev = _seg_orient(pts[-3], pts[-2])
+                if (o_prev == "H" and o_first == "V") or (o_prev == "V" and o_first == "H"):
+                    corner = ((0.5 * (pts[0][0] + pts[1][0]), 0.5 * (pts[-3][1] + pts[-2][1])) if o_prev == "H"
+                              else (0.5 * (pts[-3][0] + pts[-2][0]), 0.5 * (pts[0][1] + pts[1][1])))
+                    pts = [corner] + pts[1:-2] + [corner]
+                    changed = True
+
+        # Merge consecutive collinear H-H or V-V segments
+        if not changed and len(pts) >= 3:
+            merged_pts = [pts[0]]
+            for k in range(1, len(pts) - 1):
+                o_a, o_b = _seg_orient(merged_pts[-1], pts[k]), _seg_orient(pts[k], pts[k + 1])
+                if o_a == o_b and o_a in ("H", "V"):
+                    d1 = (pts[k][0] - merged_pts[-1][0]) if o_a == "H" else (pts[k][1] - merged_pts[-1][1])
+                    d2 = (pts[k + 1][0] - pts[k][0]) if o_a == "H" else (pts[k + 1][1] - pts[k][1])
+                    if d1 * d2 > 0:
+                        changed = True
+                        continue
+                merged_pts.append(pts[k])
+            merged_pts.append(pts[-1])
+            pts = merged_pts
+        if not changed:
+            break
+    return pts
+
+
 def wall_network(outline, holes=None) -> tuple[list[list[list[float]]], float]:
-    """Every centreline branch of a wall outline (image px) and the network's length in px (owner 2026-12-01, a review on
-    a clinic plan (A1.0): a connected run of walls, a T or a row of offices, kept ONE skeleton path and dropped every other
-    branch: ~280 ft of wall drawn as a 119 ft line, the sheet 706 LF against ~1,190 real). The outline minus its holes
-    (a wall ring around a room) is rasterised and thinned; every branch is traced; spurs shorter than about a wall's
-    thickness at a free end (thinning's artefacts at corners and jambs) are pruned; each free end is carried on half a
-    thickness (a skeleton stops short of a wall's end). -> ([branch polylines], network length px)."""
+    """Every centreline branch of a wall outline (image px) and the network's length in px (review 2026-12-01, on
+    a clinic plan (A1.0); rectified 2026-12-03 after a centreline review). Non-room pinholes and skinny hollow-wall
+    slots are ignored before thinning; local wall thickness guides spur/loop pruning and X-crossing contraction; orthogonal
+    runs are snapped and coordinate-locked across junctions for crisp 90 deg corners and T-junctions while angled walls stay
+    angled; free ends extend flush along their rectified axis to the wall end-cap. -> ([branch polylines], network length px)."""
     import numpy as np
     from PIL import Image, ImageDraw
     if not outline or len(outline) < 3:
         return [], 0.0
     xs, ys = [p[0] for p in outline], [p[1] for p in outline]
-    area = polygon_area(outline) - sum(polygon_area(h) for h in (holes or []) if len(h) >= 3)
-    perim = polyline_length(list(outline) + [outline[0]]) + sum(polyline_length(list(h) + [h[0]]) for h in (holes or []) if len(h) >= 3)
-    thick = 2 * area / perim if perim and area > 0 else 0
-    if thick <= 0:
+    min_x, min_y = min(xs), min(ys)
+    outer_area = polygon_area(outline)
+    outer_perim = polyline_length(list(outline) + [outline[0]])
+    raw_holes = [h for h in (holes or []) if len(h) >= 3]
+    big_holes = [h for h in raw_holes if polygon_area(h) >= 150.0]
+    area0 = outer_area - sum(polygon_area(h) for h in big_holes)
+    perim0 = outer_perim + sum(polyline_length(list(h) + [h[0]]) for h in big_holes)
+    thick0 = 2.0 * area0 / perim0 if perim0 and area0 > 0 else (2.0 * outer_area / outer_perim if outer_perim else 0.0)
+    if thick0 <= 0:
         line = _centreline(outline)[0]
         return [line], polyline_length(line)
-    w, h = max(xs) - min(xs), max(ys) - min(ys)
-    cell = max(thick / 6.0, 0.5, math.sqrt(max(w * h, 1) / MAX_SKELETON_CELLS))
+
+    real_holes = [h for h in raw_holes if _is_real_room_hole(h, thick0)]
+    area = outer_area - sum(polygon_area(h) for h in real_holes)
+    perim = outer_perim + sum(polyline_length(list(h) + [h[0]]) for h in real_holes)
+    thick = 2.0 * area / perim if perim and area > 0 else thick0
+
+    w, h = max(xs) - min_x, max(ys) - min_y
+    cell = max(thick / 6.0, 0.5, math.sqrt(max(w * h, 1.0) / MAX_SKELETON_CELLS))
     W, H = int(w / cell) + 3, int(h / cell) + 3
-    to = lambda ring: [((x - min(xs)) / cell + 1, (y - min(ys)) / cell + 1) for x, y in ring]  # noqa: E731
+    to = lambda ring: [((x - min_x) / cell + 1.0, (y - min_y) / cell + 1.0) for x, y in ring]  # noqa: E731
     img = Image.new("1", (W, H), 0)
     d = ImageDraw.Draw(img)
     d.polygon(to(outline), fill=1)
-    for hole in holes or []:
-        if len(hole) >= 3:
-            d.polygon(to(hole), fill=0)
-    paths = _trace_all(_thin(np.array(img, dtype=bool)))
+    for hole in real_holes:
+        d.polygon(to(hole), fill=0)
 
-    def junctions(paths_):
-        """Each path end -> its junction: ends on touching cells (a junction thinning leaves a few cells wide) are one."""
+    mask = np.array(img, dtype=bool)
+    dist_px = _dist_transform(mask) * cell
+    paths = _trace_all(_thin(mask))
+    if not paths:
+        line = _centreline(outline)[0]
+        return [line], polyline_length(line)
+
+    def to_xy(rc):
+        return ((rc[1] + 0.5 - 1.0) * cell + min_x, (rc[0] + 0.5 - 1.0) * cell + min_y)
+
+    def local_r_cell(rc) -> float:
+        r, c = rc
+        return max(float(dist_px[r, c]), thick * 0.35) if (0 <= r < H and 0 <= c < W) else thick * 0.5
+
+    def path_len_px(pth) -> float:
+        return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pth, pth[1:])) * cell
+
+    def junctions(paths_, rad: int = 1):
+        """Each path end -> its junction: ends within Chebyshev radius `rad` cells are one junction."""
         cells = {q for pth in paths_ for q in (pth[0], pth[-1])}
         root = {}
+        offs = _N8 if rad == 1 else [(dr, dc) for dr in range(-rad, rad + 1) for dc in range(-rad, rad + 1) if dr or dc]
         for q in cells:
             if q in root:
                 continue
             stack, root[q] = [q], q
             while stack:
                 c = stack.pop()
-                for a, b in _N8:
+                for a, b in offs:
                     n = (c[0] + a, c[1] + b)
                     if n in cells and n not in root:
                         root[n] = q
                         stack.append(n)
         return root
-    spur = max(2.0, 1.25 * thick / cell)      # a free branch shorter than ~a wall's thickness: a thinning artefact
-    for _ in range(3):
+
+    # Stage 1: prune micro-loops and local-thickness corner/pilaster whiskers
+    for _ in range(8):
+        changed = False
         J = junctions(paths)
-        # a tiny loop at a junction (both ends on it, a few cells long): thinning's knot at a corner, not a wall
-        paths = [pth for pth in paths if not (J[pth[0]] == J[pth[-1]] and len(pth) < spur)]
+        new_paths = []
+        for pth in paths:
+            if J[pth[0]] == J[pth[-1]] and path_len_px(pth) < max(2.5 * thick, 3.2 * local_r_cell(pth[0])):
+                changed = True
+                continue
+            new_paths.append(pth)
+        paths = new_paths
         J = junctions(paths)
-        ends = {}
+        deg = {}
         for pth in paths:
             for q in (pth[0], pth[-1]):
-                ends[J[q]] = ends.get(J[q], 0) + 1
-        keep = [pth for pth in paths
-                if not ((ends[J[pth[0]]] == 1) != (ends[J[pth[-1]]] == 1) and len(pth) < spur)]
-        if len(keep) == len(paths):
-            break
+                deg[J[q]] = deg.get(J[q], 0) + 1
+        keep = []
+        for pth in paths:
+            d0, d1 = deg[J[pth[0]]], deg[J[pth[-1]]]
+            if (d0 == 1) != (d1 == 1):
+                j_cell, t_cell = (pth[0], pth[-1]) if d0 > 1 else (pth[-1], pth[0])
+                rj = local_r_cell(j_cell)
+                elen = math.hypot(t_cell[0] - j_cell[0], t_cell[1] - j_cell[1]) * cell
+                if path_len_px(pth) < max(1.45 * thick, 2.1 * rj) or elen < max(1.25 * thick, 1.8 * rj):
+                    changed = True
+                    continue
+            keep.append(pth)
         paths = keep
-    # a junction left with exactly two branches once its spurs are gone (an L's corner) is no junction: the two are one run
+        if not changed:
+            break
+
+    # Merge degree-2 junctions (an L's corner is one continuous run)
     merged = True
     while merged:
         merged = False
@@ -714,28 +938,286 @@ def wall_network(outline, holes=None) -> tuple[list[list[list[float]]], float]:
                 paths = [p_ for k_, p_ in enumerate(paths) if k_ not in idx] + [a + b]
                 merged = True
                 break
-    J = junctions(paths)
-    ends = {}
+
+    # Stage 2: canonical node graph + short junction-bridge contraction (fixes staggered + crossings)
+    J = junctions(paths, rad=2)
+    cluster_cells: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for q, root in J.items():
+        cluster_cells.setdefault(root, []).append(q)
+    root_to_nid, node_xy, node_r = {}, {}, {}
+    for idx_n, (root, qlist) in enumerate(cluster_cells.items()):
+        root_to_nid[root] = idx_n
+        xys = [to_xy(q) for q in qlist]
+        node_xy[idx_n] = (sum(p[0] for p in xys) / len(xys), sum(p[1] for p in xys) / len(xys))
+        node_r[idx_n] = max(local_r_cell(q) for q in qlist)
+
+    edges = []
     for pth in paths:
-        for q in (pth[0], pth[-1]):
-            ends[J[q]] = ends.get(J[q], 0) + 1
-    ends = {q: ends[J[q]] for q in J}
-    out, total = [], 0.0
-    for pth in paths:
-        pts = [((c + 0.5 - 1) * cell + min(xs), (r + 0.5 - 1) * cell + min(ys)) for r, c in pth]
-        line = [[float(x), float(y)] for x, y in _simplify(pts, max(cell * 1.5, thick * 0.25))]
-        if len(line) < 2:
+        u, v = root_to_nid[J[pth[0]]], root_to_nid[J[pth[-1]]]
+        pts = [to_xy(rc) for rc in pth]
+        is_loop = (u == v and len(pth) > 2)
+        if not is_loop:
+            pts[0], pts[-1] = node_xy[u], node_xy[v]
+        edges.append([u, v, pts, is_loop])
+
+    for _ in range(8):
+        deg = {}
+        for u, v, _, _ in edges:
+            deg[u] = deg.get(u, 0) + 1
+            deg[v] = deg.get(v, 0) + 1
+        contracted = False
+        for ei, (u, v, _, is_loop) in enumerate(edges):
+            if is_loop or u == v:
+                continue
+            if deg.get(u, 0) >= 3 and deg.get(v, 0) >= 3:
+                rmax = max(node_r[u], node_r[v])
+                if math.dist(node_xy[u], node_xy[v]) <= max(1.8 * thick, 2.5 * rmax):
+                    mid = (0.5 * (node_xy[u][0] + node_xy[v][0]), 0.5 * (node_xy[u][1] + node_xy[v][1]))
+                    node_xy[u], node_r[u] = mid, rmax
+                    new_edges = []
+                    for ej, (eu, ev, epts, eloop) in enumerate(edges):
+                        if ej == ei:
+                            continue
+                        if eu == v:
+                            eu = u
+                        if ev == v:
+                            ev = u
+                        if eu == u:
+                            epts[0] = mid
+                        if ev == u:
+                            epts[-1] = mid
+                        if eu == ev and not eloop and polyline_length(epts) < max(2.5 * thick, 3.2 * rmax):
+                            continue
+                        new_edges.append([eu, ev, epts, eloop])
+                    edges = new_edges
+                    contracted = True
+                    break
+        if not contracted:
+            break
+
+    deg = {}
+    for u, v, _, _ in edges:
+        deg[u] = deg.get(u, 0) + 1
+        deg[v] = deg.get(v, 0) + 1
+
+    # Stage 3: simplify & rectify each branch (chamfers, thickness jogs, Y-hooks)
+    simp_tol = max(cell * 1.6, thick * 0.35)
+    cleaned_edges = []
+    for u, v, pts, is_loop in edges:
+        if is_loop and len(pts) >= 4:
+            far_i = max(range(1, len(pts) - 1), key=lambda k: math.dist(pts[0], pts[k]))
+            s_pts = _simplify(pts[:far_i + 1], simp_tol)[:-1] + _simplify(pts[far_i:], simp_tol)
+            if math.dist(s_pts[0], s_pts[-1]) > 1e-6:
+                s_pts.append(s_pts[0])
+        else:
+            s_pts = _simplify(pts, simp_tol)
+        c_pts = _clean_branch_polyline(s_pts, thick, node_r[u], node_r[v], deg.get(u, 1), deg.get(v, 1), is_loop)
+        if len(c_pts) >= 2:
+            cleaned_edges.append([u, v, c_pts, is_loop])
+
+    # Stage 4: global atomic segment graph + collinear coordinate locking across shared junctions
+    next_nid = (max(node_xy) + 1) if node_xy else 0
+    atom_xy, atom_orig, atom_r = dict(node_xy), dict(node_xy), dict(node_r)
+    segs = []
+
+    def sample_r(pt) -> float:
+        cc = int(round((pt[0] - min_x) / cell + 1.0 - 0.5))
+        rr = int(round((pt[1] - min_y) / cell + 1.0 - 0.5))
+        return max(float(dist_px[rr, cc]), thick * 0.35) if (0 <= rr < H and 0 <= cc < W) else thick * 0.5
+
+    for u, v, c_pts, is_loop in cleaned_edges:
+        if is_loop and len(c_pts) >= 3:
+            ring = c_pts[:-1] if len(c_pts) >= 4 and math.dist(c_pts[0], c_pts[-1]) <= max(2.5 * thick, 3.0 * cell) else c_pts
+            if len(ring) < 3:
+                continue
+            nids = []
+            for p in ring:
+                nid = next_nid
+                next_nid += 1
+                atom_xy[nid] = atom_orig[nid] = p
+                atom_r[nid] = sample_r(p)
+                nids.append(nid)
+            pairs = [(nids[k], nids[(k + 1) % len(nids)]) for k in range(len(nids))]
+        else:
+            nids = [u]
+            for p in c_pts[1:-1]:
+                nid = next_nid
+                next_nid += 1
+                atom_xy[nid] = atom_orig[nid] = p
+                atom_r[nid] = sample_r(p)
+                nids.append(nid)
+            nids.append(v)
+            pairs = list(zip(nids, nids[1:]))
+        for a, b in pairs:
+            pa, pb = atom_xy[a], atom_xy[b]
+            L = math.dist(pa, pb)
+            if L < 1e-6:
+                continue
+            ori = _seg_orient(pa, pb)
+            val = 0.5 * (pa[1] + pb[1]) if ori == "H" else (0.5 * (pa[0] + pb[0]) if ori == "V" else 0.0)
+            segs.append([a, b, ori, L, val])
+
+    if not segs:
+        line = _centreline(outline)[0]
+        return [line], polyline_length(line)
+
+    parent = list(range(len(segs)))
+
+    def uf_find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def uf_union(a, b):
+        ra, rb = uf_find(a), uf_find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    inc: dict[int, list[int]] = {}
+    for si, (a, b, _, _, _) in enumerate(segs):
+        inc.setdefault(a, []).append(si)
+        inc.setdefault(b, []).append(si)
+
+    for nid, sids in inc.items():
+        tol_lock = max(0.95 * thick, 1.6 * atom_r.get(nid, thick * 0.5))
+        hs = [si for si in sids if segs[si][2] == "H"]
+        vs = [si for si in sids if segs[si][2] == "V"]
+        for i in range(len(hs)):
+            for j in range(i + 1, len(hs)):
+                if abs(segs[hs[i]][4] - segs[hs[j]][4]) <= tol_lock:
+                    uf_union(hs[i], hs[j])
+        for i in range(len(vs)):
+            for j in range(i + 1, len(vs)):
+                if abs(segs[vs[i]][4] - segs[vs[j]][4]) <= tol_lock:
+                    uf_union(vs[i], vs[j])
+
+    grp_num: dict[int, float] = {}
+    grp_den: dict[int, float] = {}
+    for si, (_, _, ori, L, val) in enumerate(segs):
+        if ori in ("H", "V"):
+            r = uf_find(si)
+            grp_num[r] = grp_num.get(r, 0.0) + val * L
+            grp_den[r] = grp_den.get(r, 0.0) + L
+    seg_locked = {si: grp_num[uf_find(si)] / max(grp_den[uf_find(si)], 1e-6)
+                  for si, (_, _, ori, _, _) in enumerate(segs) if ori in ("H", "V")}
+
+    for nid, sids in inc.items():
+        ox, oy = atom_orig[nid]
+        nx, ny = ox, oy
+        hs = [si for si in sids if segs[si][2] == "H"]
+        vs = [si for si in sids if segs[si][2] == "V"]
+        ds = [si for si in sids if segs[si][2] == "D"]
+        if hs:
+            ny = sum(seg_locked[si] * segs[si][3] for si in hs) / sum(segs[si][3] for si in hs)
+        if vs:
+            nx = sum(seg_locked[si] * segs[si][3] for si in vs) / sum(segs[si][3] for si in vs)
+        if hs and not vs and ds:
+            best_d = max(ds, key=lambda si: segs[si][3])
+            pa, pb = atom_orig[segs[best_d][0]], atom_orig[segs[best_d][1]]
+            ddx, ddy = pb[0] - pa[0], pb[1] - pa[1]
+            if abs(ddy) > 1e-3:
+                ix = pa[0] + (ny - pa[1]) * (ddx / ddy)
+                if abs(ix - ox) <= max(1.5 * thick, 2.0 * atom_r.get(nid, thick * 0.5)):
+                    nx = ix
+        elif vs and not hs and ds:
+            best_d = max(ds, key=lambda si: segs[si][3])
+            pa, pb = atom_orig[segs[best_d][0]], atom_orig[segs[best_d][1]]
+            ddx, ddy = pb[0] - pa[0], pb[1] - pa[1]
+            if abs(ddx) > 1e-3:
+                iy = pa[1] + (nx - pa[0]) * (ddy / ddx)
+                if abs(iy - oy) <= max(1.5 * thick, 2.0 * atom_r.get(nid, thick * 0.5)):
+                    ny = iy
+        if math.hypot(nx - ox, ny - oy) <= max(2.2 * thick, 2.8 * atom_r.get(nid, thick * 0.5)):
+            atom_xy[nid] = (nx, ny)
+
+    # Stage 5: flush free-end extension along rectified axis to wall end-cap (clamped inside outline)
+    for nid, sids in inc.items():
+        if len(sids) != 1:
             continue
-        for end, nxt in ((0, 1), (len(line) - 1, len(line) - 2)):   # a free end: on half a thickness, to the wall's end
-            q = pth[0] if end == 0 else pth[-1]
-            if ends.get(q) == 1 and len(paths) >= 1:
-                ex, ey = line[end][0] - line[nxt][0], line[end][1] - line[nxt][1]
-                seg = math.hypot(ex, ey)
-                if seg > 0:
-                    k = (thick / 2) / seg
-                    line[end] = [line[end][0] + ex * k, line[end][1] + ey * k]
+        si = sids[0]
+        a, b = segs[si][0], segs[si][1]
+        other = b if a == nid else a
+        px, py = atom_xy[nid]
+        qx, qy = atom_xy[other]
+        dx, dy = px - qx, py - qy
+        L = math.hypot(dx, dy)
+        if L < 1e-6:
+            continue
+        ux, uy = dx / L, dy / L
+        max_ext = min(max(0.75 * thick, 1.15 * atom_r.get(nid, thick * 0.5)), 1.35 * thick)
+        step_px = max(0.5 * cell, 0.5)
+        dist_hit, cur_d, saw_inside = 0.0, step_px, False
+        while cur_d <= max_ext:
+            cc = int(round((px + ux * cur_d - min_x) / cell + 1.0 - 0.5))
+            rr = int(round((py + uy * cur_d - min_y) / cell + 1.0 - 0.5))
+            if 0 <= rr < H and 0 <= cc < W and mask[rr, cc]:
+                saw_inside, dist_hit = True, cur_d
+            elif saw_inside or cur_d > cell:
+                break
+            cur_d += step_px
+        ext = max(0.0, dist_hit - 0.5 * cell) if saw_inside else (thick * 0.5)
+        atom_xy[nid] = (px + ux * ext, py + uy * ext)
+
+    # Stage 6: re-assemble clean branch polylines and collapse collinear interior vertices
+    live_segs = [(a, b) for a, b, _, _, _ in segs if a != b and math.dist(atom_xy[a], atom_xy[b]) >= max(0.25 * cell, 0.25)]
+    adj: dict[int, list[int]] = {}
+    for ei, (a, b) in enumerate(live_segs):
+        adj.setdefault(a, []).append(ei)
+        adj.setdefault(b, []).append(ei)
+    used = [False] * len(live_segs)
+    raw_branches = []
+
+    def walk_from(start_node, start_ei):
+        chain, cur_n, cur_ei = [start_node], start_node, start_ei
+        while True:
+            used[cur_ei] = True
+            a, b = live_segs[cur_ei]
+            nxt_n = b if a == cur_n else a
+            chain.append(nxt_n)
+            if len(adj.get(nxt_n, [])) != 2 or nxt_n == start_node:
+                break
+            nxt_eis = [e for e in adj[nxt_n] if not used[e]]
+            if not nxt_eis:
+                break
+            cur_n, cur_ei = nxt_n, nxt_eis[0]
+        return chain
+
+    for nid, eis in adj.items():
+        if len(eis) != 2:
+            for ei in eis:
+                if not used[ei]:
+                    raw_branches.append((walk_from(nid, ei), False))
+    for ei in range(len(live_segs)):
+        if not used[ei]:
+            raw_branches.append((walk_from(live_segs[ei][0], ei), True))
+
+    out, total = [], 0.0
+    min_branch_len = max(thick * 0.5, 2.0 * cell)
+    for chain, is_loop in raw_branches:
+        pts = [atom_xy[n] for n in chain]
+        if len(pts) < 2:
+            continue
+        simp = [pts[0]]
+        for k in range(1, len(pts) - 1):
+            a, b, c = simp[-1], pts[k], pts[k + 1]
+            abx, aby, bcx, bcy = b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]
+            lab, lbc = math.hypot(abx, aby), math.hypot(bcx, bcy)
+            if lab < 1e-6 or lbc < 1e-6:
+                continue
+            if abs(abx * bcy - aby * bcx) / (lab * lbc) < 0.005 and (abx * bcx + aby * bcy) / (lab * lbc) > 0.99:
+                continue
+            simp.append(b)
+        simp.append(pts[-1])
+        if is_loop and len(simp) >= 4 and math.dist(simp[0], simp[-1]) < 1e-3:
+            a, b, c = simp[-2], simp[0], simp[1]
+            abx, aby, bcx, bcy = b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]
+            lab, lbc = math.hypot(abx, aby), math.hypot(bcx, bcy)
+            if lab > 1e-6 and lbc > 1e-6 and abs(abx * bcy - aby * bcx) / (lab * lbc) < 0.005 and (abx * bcx + aby * bcy) / (lab * lbc) > 0.99:
+                simp = simp[1:-1] + [simp[1]]
+        line = [[float(x), float(y)] for x, y in simp]
         L = polyline_length(line)
-        if L >= max(thick * 0.5, 2 * cell):
+        if L >= min_branch_len:
             out.append(line)
             total += L
     if not out:
@@ -867,7 +1349,11 @@ def page_pdf(source, page: int) -> bytes:
     w = pypdf.PdfWriter()
     pg = w.add_page(reader.pages[page - 1])
     if (pg.rotation or 0) % 360:
-        pg.transfer_rotation_to_content()
+        try:
+            pg.transfer_rotation_to_content()
+        except Exception:  # noqa: BLE001 - a heavy page (pypdf token limit): send it as stored, the way 1.0.15 did
+            w = pypdf.PdfWriter()
+            w.add_page(pypdf.PdfReader(str(source)).pages[page - 1])
     buf = io.BytesIO()
     w.write(buf)
     return buf.getvalue()
@@ -949,6 +1435,49 @@ def existing_walls_by_legend(walls: list[dict], legend: bool) -> int:
             w["kind"], w["model_kind"] = "interior", "existing_poche"
             n += 1
     return n
+
+
+def refresh_wall_centrelines(project_dir, sheet_key: str, read: dict) -> dict:
+    """Recompute clean rectified centrelines from already-cached wall outlines (zero model call / zero credits) when a
+    saved read predates ``CENTRELINE_VERSION``. Persists the refreshed read in place when a cache file exists."""
+    if not isinstance(read, dict) or read.get("centreline_v") == CENTRELINE_VERSION:
+        return read
+    page_pt = read.get("page_pt")
+    fpp = read.get("fpp")
+    walls_in = read.get("walls") or []
+    if not page_pt or len(page_pt) < 2 or not fpp or not any(w.get("outline_norm") for w in walls_in):
+        return read
+    W, H = float(page_pt[0]), float(page_pt[1])
+    pxf = float((read.get("downscaled") or {}).get("px_per_ft") or MODELS["walls"]["px_per_ft"])
+    z = pxf * float(fpp)
+    Ww, Hh = W * z, H * z
+    if Ww <= 0 or Hh <= 0 or pxf <= 0:
+        return read
+    frac = lambda pts_: [[round(q[0] / Ww, 6), round(q[1] / Hh, 6)] for q in pts_]  # noqa: E731
+    walls_out = []
+    for w in walls_in:
+        on = w.get("outline_norm")
+        if not on or len(on) < 3:
+            walls_out.append(dict(w))
+            continue
+        outline = [[float(p[0]) * Ww, float(p[1]) * Hh] for p in on]
+        fn = w.get("faces_norm") or []
+        holes = [[[float(p[0]) * Ww, float(p[1]) * Hh] for p in ring[:-1]] for ring in fn[1:] if len(ring) >= 4]
+        branches, net_px = wall_network(outline, holes)
+        main_pts = max(branches, key=polyline_length)
+        nw = dict(w)
+        nw["points_norm"] = frac(main_pts)
+        nw["branches_norm"] = [frac(b) for b in branches]
+        nw["length_ft"] = round(net_px / pxf, 2)
+        nw["length_from"] = "network"
+        walls_out.append(nw)
+    out = {**read, "walls": [w for w in walls_out if (w.get("length_ft") or 0) > 0], "centreline_v": CENTRELINE_VERSION}
+    if project_dir is not None and cache_path(project_dir, "walls").exists():
+        try:
+            _store(project_dir, "walls", sheet_key, out)
+        except OSError:
+            pass
+    return out
 
 
 def apply_existing_rule(project_dir, sheet_key: str, read: dict) -> dict:
@@ -1095,6 +1624,7 @@ def run(project_id: str, sheet_key: str, kind: str) -> dict:
                           **({"outline_norm": frac(w["outline"])} if w.get("outline") else {}),
                           **({"thickness_in": round(thick, 1)} if thick and 0 < thick <= 48 else {})})
         read[kind] = [w for w in walls if w["length_ft"] > 0]
+        read["centreline_v"] = CENTRELINE_VERSION
         if any(w["kind"] == "existing_poche" for w in read[kind]):
             try:
                 read["existing_legend"] = has_existing_legend(_sheet_text(source, page))

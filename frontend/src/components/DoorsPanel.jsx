@@ -1,6 +1,7 @@
 // Door selection and hardware groups shared by the plan overlay and schedule workspace.
 // Metadata comes from the cached project record; source elevations use the existing drawing crop viewer.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isDoorsTrade } from "../lib/tradeSuites.js";
 import { api } from "../api.js";
 import { evidenceFocus } from "../lib/planEvidence.js";
 import "./doorsPanel.css";
@@ -14,7 +15,8 @@ import { Tx } from "../i18n/Tx.jsx";
 
 export const setColor = set => hardwareColor(set);
 
-export const isDoorsPackage = pkg => !!pkg && /door/i.test(`${pkg.suite_id || ""} ${pkg.trade || ""} ${pkg.label || ""}`);
+// the Doors trade or the legacy combined Doors & windows (never the Windows trade, which shares the suite id)
+export const isDoorsPackage = isDoorsTrade;
 
 export function useDoorSuite(projectId, active) {
   const [result, setResult] = useState(null);

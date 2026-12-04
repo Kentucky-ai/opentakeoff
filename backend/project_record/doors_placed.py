@@ -47,14 +47,35 @@ def cached_read(project_dir, sheet_key: str) -> dict | None:
     return None
 
 
+def _opening_norm(leaves: list, read: dict) -> list | None:
+    """The door's opening box: each leaf's hinge to its closed end (the arc end away from the open leaf's tip), padded
+    half a foot either side. None when the read does not say which end is closed."""
+    import doors_windows_takeoff as dwt
+    pts = []
+    for lf in leaves:
+        tip, ends = lf.get("tip_norm"), lf.get("ends_norm") or []
+        if not (lf.get("hinge_norm") and tip and len(ends) >= 2):
+            return None
+        closed = max(ends[:2], key=lambda e: (e[0] - tip[0]) ** 2 + (e[1] - tip[1]) ** 2)
+        pts += [lf["hinge_norm"], closed]
+    fpp, pp = read.get("fpp"), read.get("page_pt") or ()
+    if not (fpp and len(pp) == 2 and pp[0] and pp[1]):
+        return None
+    return dwt.opening_box(pts, dwt.OPENING_HALF_FT / fpp / pp[0], dwt.OPENING_HALF_FT / fpp / pp[1])
+
+
 def plan_door_rows(read: dict) -> list[dict]:
     """A sheet's doors in the shape door_swings.doors gives the takeoff, positions already in page fractions."""
     rows = []
     for d in read["doors"]:
         hinges = [x["hinge_norm"] for x in d["leaves"]]
         at = [sum(h[0] for h in hinges) / len(hinges), sum(h[1] for h in hinges) / len(hinges)]
-        rows.append({"at_norm": at, "at": at, "leaves": len(d["leaves"]), "width_in": d["leaves"][0]["width_in"], "tag": d.get("tag"), "kind": "swing",
-                     "hand": "pair" if len(d["leaves"]) == 2 else d["leaves"][0]["hand"]})
+        row = {"at_norm": at, "at": at, "leaves": len(d["leaves"]), "width_in": d["leaves"][0]["width_in"], "tag": d.get("tag"), "kind": "swing",
+               "hand": "pair" if len(d["leaves"]) == 2 else d["leaves"][0]["hand"]}
+        box = _opening_norm(d["leaves"], read)
+        if box:
+            row["opening_norm"] = box
+        rows.append(row)
     rows += [{"at_norm": s["at_norm"], "at": s["at_norm"], "leaves": 1, "width_in": s["width_in"], "tag": s.get("tag"), "kind": "sliding"} for s in read.get("sliders") or []]
     return rows
 
