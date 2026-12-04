@@ -106,7 +106,11 @@ def _sheet(path_str: str, page_no: int, mtime_ns: int, ft_per_pt: float) -> dict
         fills = [g for g in wall_fills.wall_polygons(ink, ft_per_pt)[0] if not g.is_empty]
     except Exception:   # noqa: BLE001 - a sheet with no readable fills is walls from runs only
         fills = []
-    return {"W": W, "H": H, "runs": runs, "fills": fills, "leaves": leaves, "jambs": jambs, "words": words, "segs": segs, "widths": widths,
+    # a swing the reader passed over (Wellington A100, 2026-12-04: the bath door of each mirrored unit, its arc overlapping
+    # the closet door's beside it) is read from the drawn arc itself, on a page the reader did read
+    swings = drawn_swings(segs, ft_per_pt, jambs, widths) if jambs else []
+    return {"W": W, "H": H, "runs": runs, "fills": fills, "leaves": leaves, "jambs": jambs, "swings": swings, "words": words,
+            "segs": segs, "widths": widths,
             "curve": (flags & sheet_image.SEG_CURVE) != 0, "fillonly": (flags & sheet_image.SEG_FILLONLY) != 0,
             "lum": np.asarray(pv.get("lum") or [0] * len(widths), dtype=np.int64)}
 
@@ -265,12 +269,111 @@ def _parts_lines(g):
     return list(g.geoms) if hasattr(g, "geoms") else [g]
 
 
+SWING_R_FT = (1.5, 4.5)      # a drawn swing's radius (the leaf's width)
+SWING_SWEEP_DEG = (75.0, 105.0)
+SWING_FIT = 0.04            # every arc point within this share of the radius of the fitted circle
+
+
+SWING_PEN_MAX = 0.6         # swings are drawn in a light pen: a wall's heavier face strokes never join an arc
+
+
+def drawn_swings(segs, fpp: float, jambs=(), widths=None) -> list:
+    """[(hinge, tip, tip)] page points: each quarter-circle door swing drawn as a chain of short strokes (a flattened curve
+    or a polyline) that no reader jamb in ``jambs`` already has its hinge at. Which tip is the closed leaf is decided
+    against the walls (swing_jamb)."""
+    import numpy as np
+    if fpp <= 0 or len(segs) == 0:
+        return []
+    L = np.hypot(segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1])
+    light = np.ones(len(segs), bool) if widths is None else (np.asarray(widths) <= SWING_PEN_MAX)
+    idx = np.nonzero((L > 1e-6) & (L <= 0.8 / fpp) & light)[0]
+    q = 0.15                                    # stroke ends this close (points) are one point
+    ends: dict = {}
+    for i in idx:
+        for e in (0, 1):
+            ends.setdefault((round(segs[i, 2 * e] / q), round(segs[i, 2 * e + 1] / q)), []).append((int(i), e))
+
+    def links(i, e):
+        x, y = segs[i, 2 * e], segs[i, 2 * e + 1]
+        kx, ky = round(x / q), round(y / q)
+        return [(j, f) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for j, f in ends.get((kx + dx, ky + dy), ())
+                if j != i and math.hypot(segs[j, 2 * f] - x, segs[j, 2 * f + 1] - y) <= q]
+
+    seen, out = set(), []
+    for i in idx:
+        i = int(i)
+        if i in seen:
+            continue
+        chain, tips = [i], []
+        seen.add(i)
+        for e0 in (1, 0):                       # walk each way while the chain runs on from one stroke to one next
+            cur, ce = i, e0
+            while True:
+                nb = links(cur, ce)
+                if len(nb) != 1 or nb[0][0] in seen:
+                    break
+                j, f = nb[0]
+                # an arc turns a little at each stroke: a sharp turn is a leaf, a jamb or a wall corner, not the arc
+                d0 = segs[cur, 2:4] - segs[cur, 0:2] if ce == 1 else segs[cur, 0:2] - segs[cur, 2:4]
+                d1 = segs[j, 2:4] - segs[j, 0:2] if f == 0 else segs[j, 0:2] - segs[j, 2:4]
+                cosang = float(d0 @ d1) / max(float(np.hypot(*d0) * np.hypot(*d1)), 1e-12)
+                if cosang < math.cos(math.radians(35.0)):
+                    break
+                seen.add(j)
+                if e0 == 1:
+                    chain.append(j)
+                else:
+                    chain.insert(0, j)
+                cur, ce = j, 1 - f
+            tips.append((float(segs[cur, 2 * ce]), float(segs[cur, 2 * ce + 1])))
+        if len(chain) < 4:
+            continue
+        pts = np.vstack([segs[chain, 0:2], segs[chain, 2:4]])
+        A = np.c_[2 * pts, np.ones(len(pts))]
+        cx, cy, c = np.linalg.lstsq(A, (pts ** 2).sum(1), rcond=None)[0]
+        r = math.sqrt(max(c + cx * cx + cy * cy, 0.0))
+        if not SWING_R_FT[0] <= r * fpp <= SWING_R_FT[1]:
+            continue
+        if np.abs(np.hypot(pts[:, 0] - cx, pts[:, 1] - cy) - r).max() > SWING_FIT * r:
+            continue
+        t1, t2 = tips
+        sweep = abs((math.degrees(math.atan2(t2[1] - cy, t2[0] - cx) - math.atan2(t1[1] - cy, t1[0] - cx)) + 180) % 360 - 180)
+        if not SWING_SWEEP_DEG[0] <= sweep <= SWING_SWEEP_DEG[1]:
+            continue
+        h = (float(cx), float(cy))
+        if any(min(math.dist(h, a), math.dist(h, b)) < 0.3 * r for a, b in jambs):
+            continue                            # the reader has this door
+        out.append((h, t1, t2))
+    return out
+
+
+def swing_jamb(swing, walls_g, fpp: float):
+    """(hinge, closed tip) of a drawn swing: the closed leaf's line runs across the opening, a wall at both ends and open
+    floor between; the open leaf stands in the room. None when the walls do not say which (a detail, a title mark)."""
+    if walls_g is None or walls_g.is_empty:
+        return None
+    h, t1, t2 = swing
+    near = 4.0 / 12 / fpp
+    ok = []
+    for t in (t1, t2):
+        if walls_g.distance(Point(h)) > near or walls_g.distance(Point(t)) > near:
+            continue
+        ln = LineString([h, t])
+        mid = LineString([ln.interpolate(0.2, normalized=True), ln.interpolate(0.8, normalized=True)])
+        if mid.intersection(walls_g).length > 0.1 * mid.length:
+            continue                            # runs in a wall: not an opening
+        ok.append(t)
+    return (h, ok[0]) if len(ok) == 1 else None
+
+
 def jamb_closures(sh: dict, fpp: float, walls_g=None) -> list:
-    """The free reader's door openings (sh["jambs"]) as door closures, square to the wall, carried a few inches into both
-    jambs so they seal."""
+    """The free reader's door openings (sh["jambs"]), and the drawn swings it passed over (sh["swings"]), as door
+    closures, square to the wall, carried a few inches into both jambs so they seal."""
     out = []
     ext = 3.0 / 12 / fpp
-    for a, b in sh.get("jambs") or []:
+    extra = [j for j in (swing_jamb(s, walls_g, fpp) for s in sh.get("swings") or []) if j is not None]
+    extra = [j for j in extra if FREE_DOOR_FT[0] <= math.dist(*j) * fpp <= FREE_DOOR_FT[1]]
+    for a, b in list(sh.get("jambs") or []) + extra:
         a, b = _on_centerline(*_square_jamb(a, b, walls_g), walls_g, fpp, sh)
         L = math.dist(a, b)
         if L <= 0:
@@ -590,6 +693,9 @@ def _walls(sh: dict, fpp: float, *, open_max_ft=OPEN_MAX_FT):
     from shapely.strtree import STRtree
     tree = STRtree(bands) if bands else None
     walls_g = unary_union(bands + [f for f in fills if not _isolated(f, bands, fpp, tree)]) if bands or fills else Polygon()
+    boxes = jamb_boxes(sh, fpp, pens, walls_g)
+    if boxes:
+        walls_g = unary_union([walls_g] + boxes)
     jclose = jamb_closures(sh, fpp, walls_g)
     closures = door_closures(sh, fpp, pens, walls_g) + jclose + closures
     door_g = unary_union([c["line"].buffer(6.0 / 12 / fpp, cap_style=2) for c in jclose]) if jclose else None
@@ -601,11 +707,17 @@ def _walls(sh: dict, fpp: float, *, open_max_ft=OPEN_MAX_FT):
     # a paired wall the reader did not run (an exterior wall it took for the drawing's frame) casts too, when it is a
     # wall's length and not a pilaster or a jamb
     pieces += [(x["p"], x["q"], x["half"]) for x in pairs if math.dist(x["p"], x["q"]) * fpp >= PAIR_RAY_MIN_FT]
+    # a shorter paired piece (a wall's length, END_MIN_RUN_FT and up) casts for a window only: the exterior wall between a
+    # bedroom's corner and its window is often under 4 ft (Wellington A100, 2026-12-04: four bedrooms and storage rooms
+    # ran out through their windows onto the site)
+    n_full = len(pieces)
+    pieces += [(x["p"], x["q"], x["half"]) for x in pairs if END_MIN_RUN_FT <= math.dist(x["p"], x["q"]) * fpp < PAIR_RAY_MIN_FT]
     tile = 40.0 / fpp
     wtiles = _Tiles(walls_g, tile)
     solid = []
     walls_buf = None                           # walls_g.buffer(1.0), made once on the first gap that needs it
-    for p, q, half in pieces:
+    for k, (p, q, half) in enumerate(pieces):
+        window_only = k >= n_full
         L = math.dist(p, q)
         if L * fpp < END_MIN_RUN_FT:
             continue
@@ -639,11 +751,135 @@ def _walls(sh: dict, fpp: float, *, open_max_ft=OPEN_MAX_FT):
                     and _lines_across(sh, line, half + 1.0 / 12 / fpp) >= 2):
                 solid.append(line.buffer(half, cap_style=2))
                 closures.append({"kind": "window", "line": line, "width_ft": round(dist * fpp, 2), "half": half})
-            elif dist * fpp <= open_max_ft:
+            elif dist * fpp <= open_max_ft and not window_only:
                 closures.append({"kind": "cased_opening", "line": line, "width_ft": round(dist * fpp, 2)})
     if solid:
         walls_g = unary_union([walls_g] + solid)
     return walls_g, closures
+
+
+JAMB_BOX_SF = (0.1, 3.0)    # a closed box in the wall pen this size against a wall band is wall: a jamb return, a stub
+JAMB_BOX_MIN_IN = 3.0       # ...at least this thick (a door leaf is thinner)
+JAMB_BOX_MAX_FT = 2.5       # ...and no longer than this
+JAMB_BOX_SEEDS_MAX = 4000   # more box-sized faces against the walls than this is a hatched or toned plan: not read (time)
+JAMB_BOX_PIECES = 24        # ...drawn in at most this many faces (more is a hatch or a tone, never a box)
+
+
+def jamb_boxes(sh: dict, fpp: float, pens: list, walls_g) -> list:
+    """Wall ends drawn as small closed boxes in the wall pen that no pair of faces reads as a band (a U-shaped jamb
+    return, an L stub where a wall widens at a door): each face the wall-pen strokes and the walls' own outline close
+    around, small, near rectangular, touching the walls and not already in them (Wellington A100, 2026-12-04: the MECH
+    jamb return was read as floor, and the storage room's jamb stub left a gap it escaped through onto the patio)."""
+    import numpy as np
+    from shapely.ops import polygonize
+    if not pens or walls_g is None or walls_g.is_empty:
+        return []
+    import shapely
+    s, w = sh["segs"], sh["widths"]
+    L = np.hypot(s[:, 2] - s[:, 0], s[:, 3] - s[:, 1])
+    keep = ~sh["curve"] & ~sh["fillonly"] & (w > 0) & (L > 0.05)
+    if not keep.any() or keep.sum() > 60000:
+        return []
+    lines = [LineString([(a, b), (c, d)]) for a, b, c, d in s[keep]]
+    pen = np.isin(np.round(w[keep], 3), pens)
+    bd = walls_g.boundary
+    wall_lines = list(getattr(bd, "geoms", [bd]))
+    heavy_lines = [ln for ln, k in zip(lines, pen) if k] + [
+        LineString([c[i], c[i + 1]]) for ln in _flat_lines(wall_lines) for c in [list(ln.coords)] for i in range(len(c) - 1)]
+    from shapely.strtree import STRtree as _T
+
+    hl = np.array(heavy_lines, dtype=object)
+    htree = _T(hl)
+
+    def on_heavy(g) -> float:
+        """Length of g within 0.6 pt of a wall-pen stroke or the walls' outline (a layer line beside a face counts),
+        read every 0.25 pt along it."""
+        L = g.length
+        if L <= 0:
+            return 0.0
+        parts = [x for x in getattr(g, "geoms", [g]) if x.length > 0]
+        pts = np.concatenate([shapely.line_interpolate_point(x, np.arange(0.125, x.length, 0.25)) for x in parts
+                              if x.geom_type in ("LineString", "LinearRing")] or [np.array([], dtype=object)])
+        if not len(pts):
+            return 0.0
+        hit = np.unique(htree.query(pts, predicate="dwithin", distance=0.6)[0])
+        return L * len(hit) / len(pts)
+    lines += wall_lines
+    centers = [Point((x0 + x1) / 2, (y0 + y1) / 2) for _t, x0, y0, x1, y1 in sh["words"]]
+    touch = 1.0 / 12 / fpp
+    out = []
+    from shapely.strtree import STRtree
+    import shapely
+    # snapped to a tenth of a point: a face stroke that stops 0.04 pt short of the walls' outline leaves the box open
+    from shapely.geometry import MultiLineString
+    snapped = shapely.set_precision(MultiLineString([list(ln.coords) for ln in _flat_lines(lines)]), 0.1)
+    faces = np.array([f for f in polygonize(unary_union(snapped)) if f.area * fpp * fpp <= JAMB_BOX_SF[1]], dtype=object)
+    if not len(faces):
+        return []
+    b = shapely.bounds(faces)
+    faces = faces[np.maximum(b[:, 2] - b[:, 0], b[:, 3] - b[:, 1]) * fpp <= JAMB_BOX_MAX_FT]   # a box's pieces are box-sized
+    if not len(faces):
+        return []
+    shapely.prepare(walls_g)
+    touch_m = shapely.dwithin(faces, walls_g, 1.0 / 12 / fpp)
+    inwall = shapely.contains(walls_g, shapely.point_on_surface(faces))   # a face of the wall's own inside
+    seeds = [int(i) for i in np.nonzero(touch_m & ~inwall)[0]]
+    if len(seeds) > JAMB_BOX_SEEDS_MAX:
+        return []                               # a hatch or a tone along the walls: no box read here
+    tree = STRtree(faces)
+    lim = JAMB_BOX_SF[1] / fpp / fpp
+    groups, taken = [], set()
+    # a box drawn with layer lines inside it is several faces: from each face against a wall, the faces sharing a side drawn
+    # in a lighter pen are the same box (a side in the wall pen, or the walls' own outline, parts two things)
+    for i in seeds:
+        if i in taken:
+            continue
+        g, todo, area = [i], [i], faces[i].area
+        taken.add(i)
+        while todo and area <= lim and len(g) <= JAMB_BOX_PIECES:
+            k = todo.pop()
+            for j in tree.query(faces[k], predicate="touches"):
+                j = int(j)
+                if j in taken or inwall[j]:
+                    continue
+                shared = faces[k].boundary.intersection(faces[j].boundary)
+                if shared.length > 0 and on_heavy(shared) < 0.5 * shared.length:
+                    taken.add(j)
+                    g.append(j)
+                    todo.append(j)
+                    area += faces[j].area
+        if area <= lim and len(g) <= JAMB_BOX_PIECES:
+            groups.append([faces[x] for x in g])
+        else:
+            taken.difference_update(g[1:])      # too big to be a box: its faces stay free for another wall's box
+    for g in groups:
+        f = g[0] if len(g) == 1 else unary_union(g)
+        if isinstance(f, Polygon):
+            f = Polygon(f.exterior)             # a layer line's own loop inside the box is box too
+        if not isinstance(f, Polygon) or not JAMB_BOX_SF[0] <= f.area * fpp * fpp <= JAMB_BOX_SF[1]:
+            continue
+        mrr = f.minimum_rotated_rectangle
+        if mrr.area <= 0 or f.area < 0.85 * mrr.area:
+            continue                            # a slanted sliver or a triangle: not a drawn box
+        xs = list(mrr.exterior.coords)
+        e = sorted(math.dist(xs[i], xs[i + 1]) for i in range(2))
+        if e[0] * fpp * 12 < JAMB_BOX_MIN_IN or e[1] * fpp > JAMB_BOX_MAX_FT:
+            continue
+        if walls_g.distance(f) > touch or f.intersection(walls_g).area > 0.5 * f.area:
+            continue
+        if any(f.contains(c) for c in centers):
+            continue                            # a tag box
+        if on_heavy(mrr.exterior) < 0.75 * mrr.exterior.length:
+            continue                            # drawn in lighter pens: casework, a fixture, a symbol against the wall
+        out.append(f)
+    return out
+
+
+def _flat_lines(lines) -> list:
+    out = []
+    for ln in lines:
+        out += [g for g in getattr(ln, "geoms", [ln]) if g.geom_type in ("LineString", "LinearRing") and len(g.coords) >= 2]
+    return out
 
 
 def corner_joins(pieces, fpp) -> list:
@@ -680,6 +916,20 @@ def corner_joins(pieces, fpp) -> list:
     dist = shapely.distance(arr[I], arr[J])
     keep = dist <= np.minimum(cap_in, 1.5 * (h[I] + h[J]))
     I, J = I[keep], J[keep]
+    # two parallel bands side by side, one stepped off the other's line (a furring jog, a wall thickening at a corner):
+    # their caps' hull is a slanted wedge over open floor, not a corner (Wellington A100 unit 116 entry, 2026-12-04: a 3 x 5
+    # in notch cut out of the floor at the furring corner). Collinear pieces and angled meets join as before.
+    u = np.array([((q[0] - p[0]) / max(math.dist(p, q), 1e-9), (q[1] - p[1]) / max(math.dist(p, q), 1e-9))
+                  for p, q, _h in pieces])
+    mid = np.array([((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for p, q, _h in pieces])
+    ui, uj = u[k[I]], u[k[J]]
+    par = np.abs(ui[:, 0] * uj[:, 1] - ui[:, 1] * uj[:, 0]) < 0.17
+    dv = mid[k[J]] - mid[k[I]]
+    off = np.abs(dv[:, 0] * -ui[:, 1] + dv[:, 1] * ui[:, 0])
+    keep = ~(par & (off > 0.5 * np.minimum(h[I], h[J])))
+    I, J = I[keep], J[keep]
+    if not len(I):
+        return []
     pts = np.array([[c.coords[0], c.coords[-1]] for c in caps])
     hulls = shapely.convex_hull(shapely.multipoints(np.concatenate([pts[I], pts[J]], axis=1)))
     return [g for g in hulls if isinstance(g, Polygon) and not g.is_empty]
@@ -1116,6 +1366,61 @@ def trace(path: Path, sheet_id: str, ft_per_pt: float, *, seed_norm=None, label=
     return {"status": "ok", "seed_norm": here, **got,
             **({"excluded_sf": removed} if removed else {}), **({"excludes_not_found": missing} if missing else {}),
             "_poly": poly}
+
+
+ROOMS_MAX = 16              # trace_rooms: at most this many rooms from one call
+ROOM_STEP_FT = 1.0          # ...each next room seeded this far past the middle of the door it lies behind
+
+
+def trace_rooms(path: Path, sheet_id: str, ft_per_pt: float, *, seed_norm=None, label=None, max_rooms=ROOMS_MAX,
+                open_max_ft=OPEN_MAX_FT) -> list:
+    """The room at the seed, then each room behind one of its closed doors (and behind theirs), each its own outline:
+    [trace() result] in the order found, the seed's room first. A room is taken behind a door only when it traces closed,
+    is not outside (a patio, a deck: area.check), and is no larger than the seed's room (so a unit's main room hands back
+    its bedrooms, bath, closets and MECH but not the corridor through its entry door). Cased / frameless openings are not
+    doors: rooms open to each other stay one outline. Wellington A100, 2026-12-04: the Assistant traced a unit one call per
+    room or as one ring; one call now returns each closed room."""
+    import sheet_image
+    first = trace(path, sheet_id, ft_per_pt, seed_norm=seed_norm, label=label, open_max_ft=open_max_ft)
+    if first.get("status") != "ok" or first.get("_poly") is None:
+        return [first]
+    _fname, page_no = sheet_image._parse_key(sheet_id)
+    sh = _sheet(str(path), page_no, path.stat().st_mtime_ns, float(ft_per_pt))
+    W, H, fpp = sh["W"], sh["H"], float(ft_per_pt)
+    out, polys = [first], [first["_poly"]]
+    cap = first["_poly"].area * 1.02
+    queue = list(first.get("openings_crossed") or [])
+    seen_doors = set()
+    while queue and len(out) < max_rooms:
+        o = queue.pop(0)
+        if o.get("kind") != "door":
+            continue
+        a, b = (o["from"][0] * W, o["from"][1] * H), (o["to"][0] * W, o["to"][1] * H)
+        key = (round((a[0] + b[0]) / 2, 0), round((a[1] + b[1]) / 2, 0))
+        if key in seen_doors:
+            continue
+        seen_doors.add(key)
+        L = math.dist(a, b)
+        if L <= 0:
+            continue
+        m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        n = (-(b[1] - a[1]) / L, (b[0] - a[0]) / L)
+        step = ROOM_STEP_FT / fpp
+        for sgn in (1.0, -1.0):
+            p = (m[0] + sgn * n[0] * step, m[1] + sgn * n[1] * step)
+            if any(g.buffer(0.5 / 12 / fpp).contains(Point(p)) for g in polys):
+                continue                        # this side is a room traced already
+            r = trace(path, sheet_id, ft_per_pt, seed_norm=[p[0] / W, p[1] / H], open_max_ft=open_max_ft)
+            g = r.get("_poly")
+            if r.get("status") != "ok" or g is None or r.get("check") or g.area > cap:
+                continue                        # open to the outside, outside itself, or the bigger space past the entry
+            if any(g.intersection(q).area > 0.5 * min(g.area, q.area) for q in polys):
+                continue
+            out.append(r)
+            polys.append(g)
+            queue += list(r.get("openings_crossed") or [])
+            break
+    return out
 
 
 CHAMFER_MAX_IN = 12.0       # a slanted side this short between two square sides is a cut corner, never drawn

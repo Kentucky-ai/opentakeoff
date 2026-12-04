@@ -7415,6 +7415,7 @@ def _open_area_job(project_id: str, body: dict) -> dict:
     if not path.exists():
         raise HTTPException(status_code=404, detail=f"source sheet {sheet!r} not found")
     fpp = 2.0 * upp
+    rooms: list = []
     if body.get("outline_shape_id"):
         shp = next((x for x in ann.get("shapes") or [] if x.get("id") == body["outline_shape_id"]
                     and x.get("sheet_id") == sheet and x.get("measure_role") == "floor_area"), None)
@@ -7428,10 +7429,18 @@ def _open_area_job(project_id: str, body: dict) -> dict:
             # around it, so an alcove open to the hallway comes back as the alcove, not alcove + hallway again (Set E
             # A101 2026-11-08: 74 SF with these lines, 183 SF with Hallway 101 inside without them)
             boundaries += _room_rings_near(ann, sheet, body["seed_norm"], 40 - len(boundaries))
-        t = open_area.trace(path, sheet, fpp, seed_norm=body.get("seed_norm"), label=body.get("label"),
-                            boundaries_norm=boundaries, exclude_labels=body.get("exclude_labels") or [],
-                            exclude_seeds_norm=body.get("exclude_seeds_norm") or [],
-                            open_max_ft=float(body.get("open_max_ft") or open_area.OPEN_MAX_FT))
+        if body.get("rooms_behind_doors") and not boundaries and not body.get("exclude_labels") \
+                and not body.get("exclude_seeds_norm"):
+            # the room at the seed and each room behind its closed doors, each its own outline (Wellington A100,
+            # 2026-12-04: one call per unit, each room handed back alone)
+            rooms = open_area.trace_rooms(path, sheet, fpp, seed_norm=body.get("seed_norm"), label=body.get("label"),
+                                          open_max_ft=float(body.get("open_max_ft") or open_area.OPEN_MAX_FT))
+            t = rooms[0]
+        else:
+            t = open_area.trace(path, sheet, fpp, seed_norm=body.get("seed_norm"), label=body.get("label"),
+                                boundaries_norm=boundaries, exclude_labels=body.get("exclude_labels") or [],
+                                exclude_seeds_norm=body.get("exclude_seeds_norm") or [],
+                                open_max_ft=float(body.get("open_max_ft") or open_area.OPEN_MAX_FT))
     poly = t.pop("_poly", None)
     out = {"status": t["status"], "sheet_id": sheet}
     if poly is None:
@@ -7460,7 +7469,15 @@ def _open_area_job(project_id: str, body: dict) -> dict:
     out.update(area=area, seed_norm=t["seed_norm"])
     regions = [{"index": 0, "verts_norm": t["verts_norm"], "holes_norm": t["holes_norm"], "sf": t["sf"], "_poly": poly}]
     split_lines = body.get("split_lines_norm") or []
-    if body.get("split_by_hatch") or split_lines:
+    if len(rooms) > 1:
+        for i, r in enumerate(rooms[1:], start=1):
+            regions.append({"index": i, "verts_norm": r["verts_norm"], "holes_norm": r["holes_norm"], "sf": r["sf"],
+                            "_poly": r.pop("_poly", None), "labels_inside": r.get("labels_inside") or []})
+        regions[0]["labels_inside"] = t.get("labels_inside") or []
+        out["rooms"] = [{"index": r["index"], "sf": r["sf"], "labels_inside": r["labels_inside"],
+                         "verts_norm": r["verts_norm"], "anchor": anchor(r["verts_norm"])} for r in regions]
+        out["rooms_sf"] = round(sum(r["sf"] for r in regions), 2)
+    elif body.get("split_by_hatch") or split_lines:
         hsheet = body.get("split_hatch_sheet_id") or None
         hpath = (source_dir / Path(sheet_image._parse_key(hsheet)[0]).name) if hsheet else None
         if hpath is not None and not hpath.exists():
@@ -7507,6 +7524,10 @@ def _open_area_job(project_id: str, body: dict) -> dict:
                 skipped.append({"index": r["index"], "sf": r["sf"], "reason": "no condition_id for it"})
                 continue
             lab = str((hit or {}).get("label") or base_label or "open area").strip()
+            if len(regions) > 1 and "labels_inside" in r and not (hit or {}).get("label"):
+                name = next((w for w in r["labels_inside"] if w.isalpha() and len(w) > 1
+                             and w.upper() not in ("UNIT", "TYPE", "ADA", "TYP")), None) or f"room {r['index'] + 1}"
+                lab = f"{base_label} - {name}" if base_label else name
             shapes.append({"sheet_id": sheet, "condition_id": cond, "measure_role": "floor_area", "verts_norm": r["verts_norm"],
                            "label": lab})
             for k, h in enumerate(r.get("holes_norm") or []):

@@ -1075,6 +1075,10 @@ TOOLS: list[dict[str, Any]] = [
             "exclude_labels": {"type": "array", "items": {"type": "string"},
                                "description": "rooms cut out of the area (e.g. 'WALK-IN' for a cooler by others)"},
             "exclude_seeds_norm": {"type": "array", "items": _PT},
+            "rooms_behind_doors": {"type": "boolean", "description": "also hand back each room behind a closed door of the "
+                                   "seed's room (and behind theirs), each its own outline in rooms[] / its own shape on "
+                                   "propose: a dwelling unit in one call (bedrooms, bath, closets, MECH), never the corridor "
+                                   "past its entry door or a patio. Not with boundaries_norm / exclude_*"},
             "stop_at_rooms": {"type": "boolean", "description": "stop at the floor shapes already drawn around the seed: an "
                               "untagged alcove or closet between rooms (floor review enclosed_gap) comes back alone"},
             "open_max_ft": {"type": "number", "minimum": 2, "maximum": 16,
@@ -1093,7 +1097,7 @@ TOOLS: list[dict[str, Any]] = [
             "area_label": {"type": "string", "description": "label for the proposed shape, e.g. '100 DINING - FT-1'"},
         }, ["sheet_id"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/trace-open-area",
-        "body": ("sheet_id", "seed_norm", "label", "outline_shape_id", "boundaries_norm", "exclude_labels", "exclude_seeds_norm", "stop_at_rooms", "open_max_ft",
+        "body": ("sheet_id", "seed_norm", "label", "outline_shape_id", "boundaries_norm", "exclude_labels", "exclude_seeds_norm", "stop_at_rooms", "rooms_behind_doors", "open_max_ft",
                  "split_by_hatch", "split_hatch_sheet_id", "split_lines_norm", "propose", "condition_id", "assign", "area_label"),
         "kind": "pencil", "timeout": 90.0, "result_limit": 16000,
     },

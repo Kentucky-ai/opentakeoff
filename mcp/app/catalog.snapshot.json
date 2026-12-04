@@ -2062,6 +2062,10 @@
      "propose": {
       "type": "boolean"
      },
+     "rooms_behind_doors": {
+      "description": "also hand back each room behind a closed door of the seed's room (and behind theirs), each its own outline in rooms[] / its own shape on propose: a dwelling unit in one call (bedrooms, bath, closets, MECH), never the corridor past its entry door or a patio. Not with boundaries_norm / exclude_*",
+      "type": "boolean"
+     },
      "seed_norm": {
       "description": "a point on the area's open floor (page fractions)",
       "items": {
