@@ -479,6 +479,7 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
     looked = False           # find_tools was called, or the one "look first" nudge was spent
     usage = {"input": 0, "output": 0, "rounds": 0}
     images = takes_images(model or getattr(client, "model", ""))
+    final_round = False
     for rnd in range(MAX_ROUNDS):
         if stopped():
             return {"reply": reply or "Stopped.", "actions": actions, "stopped": True, "suggestions": []}
@@ -486,6 +487,8 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
         kwargs = {"model": model or getattr(client, "model", ""), "max_tokens": MAX_TOKENS, "system": system,
                   "messages": msgs, "tools": [{"name": t["name"], "description": t["description"],
                                                "input_schema": t["input_schema"]} for t in tools]}
+        if final_round:
+            _no_tool_calls(kwargs)   # the gateway refuses a tool history with no tool list (400)
         resp = _create(client, kwargs)
         usage["rounds"] += 1
         if getattr(resp, "usage", None) is not None:
@@ -566,7 +569,7 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
         msgs.append({"role": "user", "content": out_blocks})
         if rnd == MAX_ROUNDS - 2:
             msgs.append({"role": "user", "content": "Answer now from the results you have; no more tool calls."})
-            offered = []
+            final_round = True
         _ = quote
     else:
         reply = ""

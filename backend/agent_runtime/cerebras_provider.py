@@ -292,6 +292,10 @@ class CerebrasStream:
         try:
             self.wire = create()
         except Exception as error:
+            import logging
+            logging.getLogger(__name__).warning("refused payload: tools=%d tool_choice=%r msgs=%d roles=%s", len(self.payload.get("tools") or []),
+                self.payload.get("tool_choice"), len(self.payload.get("messages") or []),
+                ",".join(str(m.get("role")) + ("+tc" if m.get("tool_calls") else "") for m in (self.payload.get("messages") or [])[-6:]))
             refresh = getattr(self.client, "on_token_expired", None)
             if not (refresh is not None and token_expired(error) and refresh()):
                 raise provider_failure(error, f"{self.SERVICE} request failed; no tool calls from this response ran") from None
