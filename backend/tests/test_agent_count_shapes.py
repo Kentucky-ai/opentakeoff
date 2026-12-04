@@ -63,7 +63,7 @@ def test_other_roles_keep_their_vertex_floor(ws, role, n, need):
 def test_sweep_provenance_lands_in_origin(ws):
     sw = {"method": "symbol_sweep", "score": 0.97, "rotation": 90, "mirrored": False,
           "seed_sheet": "A-101.pdf"}
-    r = ws.post(SHAPES, headers=AGENT, json={"shapes": [_count(sweep=sw), _count(sweep={"seed": True, "score": 1})]})
+    r = ws.post(SHAPES, headers=AGENT, json={"shapes": [_count(sweep=sw), _count(sweep={"seed": True, "score": 1}, verts_norm=[[0.61, 0.52]])]})
     assert r.status_code == 200, r.text
     shapes = ws.get("/api/projects/p1/canvas/annotations", headers=AGENT).json()["shapes"]
     assert shapes[0]["origin"]["sweep"] == sw
