@@ -48,6 +48,14 @@ def provider_failure(error, message):
         except Exception:   # noqa: BLE001 - an unreadable body is still a refused request
             code = ""
         category = f"provider_refused_request:{code}" if code in REFUSAL_CODES else "provider_refused_request"
+        # the reason goes to this machine's log only (walkthrough 2026-12-03: a 400 mid floor takeoff with no reason anywhere)
+        try:
+            import logging
+            err = (body or {}).get("error") if isinstance(body, dict) else None
+            reason = (err.get("message") if isinstance(err, dict) else str(err or "")) or ""
+            logging.getLogger(__name__).warning("model request refused (%s) code=%r reason=%.300s", status, code, reason)
+        except Exception:   # noqa: BLE001
+            pass
     failure = ProviderFailure(message, status, category)
     if status == 402 and response is not None:
         # a billing refusal (Kentucky AI's monthly spending limit, a paused model): its own code and words reach the
