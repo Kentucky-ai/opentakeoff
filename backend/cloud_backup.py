@@ -2,8 +2,8 @@
 
 Sync (on by default for a signed-in app whose account has Cloud Backup; Settings → AI & data turns it off): the scheduler
 backs the workspace up nightly AND after changes (once the workspace has been quiet for a look, at most every
-CHANGE_GAP_S). Before the first automatic upload the app shows a one-time notice ("Your workspace now syncs to your
-Kentucky AI account ...", SyncNotice.jsx); nothing is uploaded on a schedule until it has been shown. A run whose content
+CHANGE_GAP_S). Before the first automatic upload the app shows a one-time notice ("Your workspace syncs to your account ...",
+SyncNotice.jsx); nothing is uploaded on a schedule until it has been shown. A run whose content
 is the same as the last backup's (the manifest's per-file sha256) is not uploaded again. An upload that cannot reach
 Kentucky AI stays queued (the spooled zip) and is sent as soon as the account is back online.
 

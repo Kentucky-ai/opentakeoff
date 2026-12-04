@@ -28,7 +28,7 @@ export default function SyncNotice() {
     <div className="ot-sync-notice" data-testid="sync-notice"
       style={{ position: "fixed", right: 16, bottom: 16, maxWidth: 420, zIndex: 800 }}>
       <Notice tone="info" onClose={() => setShow(false)}>
-        {tx("Your workspace now syncs to your Kentucky AI account. You can turn this off in Settings.")}{" "}
+        {tx("Your workspace syncs to your account. You can turn this off in Settings.")}{" "}
         <Link to="/settings#ai" onClick={() => setShow(false)}>{tx("Settings")}</Link>
       </Notice>
     </div>
