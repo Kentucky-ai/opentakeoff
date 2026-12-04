@@ -144,6 +144,19 @@ def normalize(payload, page_path: Callable[[dict], str | None]) -> dict:
     return {"stacks": out, "billing": billing_of(payload), "job": job_of(payload), "can_add": can_add}
 
 
+# Marketplace items offered only in a hosted workspace (hosted_workspace.py): Teams belongs to hosted workspaces, not
+# to the single-user app on someone's own computer.
+HOSTED_ONLY = frozenset({"teams"})
+
+
+def offered(stacks: list[dict], hosted: bool) -> list[dict]:
+    """The stacks this app may offer: outside a hosted workspace a stack that carries a hosted-only item (Teams) is left
+    out whole, so one Add never buys something the app does not show."""
+    if hosted:
+        return stacks
+    return [s for s in stacks if not any(i.get("id") in HOSTED_ONLY for i in s.get("items") or [])]
+
+
 def billing_of(payload) -> dict | None:
     b = payload.get("billing") if isinstance(payload, dict) else None
     if not isinstance(b, dict) or not isinstance(b.get("card_on_file"), bool):

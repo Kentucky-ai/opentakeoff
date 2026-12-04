@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {
   SHEETS, SHEET_IDS, nextSheet, prevSheet, sheetIndexItems, indexIdFor, REGIONS, regionPatch, loadedRate, marginToMarkup, markupToMargin,
   markupErrors, markupPatch, marginAsMarkup, pctDiffers, pctLabel, exampleStepLabel, savedMarkupValue, STACK, checklistItems, CHECKLIST_LABELS, CHECKLIST_SHEET, exclusionSuggestions, guessTrades, toLines,
-  canonicalTrade, savedCondition, splitSaved, setupProgress, savedMarkupBasis,
+  canonicalTrade, savedCondition, splitSaved, setupProgress, savedMarkupBasis, hiddenSheets, sheetShown,
 } from "../frontend/src/lib/setupModel.js";
 
 // ten sheets, G-001…G-010, in the spec's order
@@ -20,12 +20,22 @@ assert.equal(prevSheet("company"), null);
 assert.equal(prevSheet("conditions", ["import"]), "cost_data");
 
 // index marks come from the server; a count rides with "needs"
-const view = { sheets: [{ id: "company", status: "done" }, { id: "cost_data", status: "needs", count: 23 }, { id: "team", status: "none", skipped: true }] };
+const view = { hosted_workspace: true, sheets: [{ id: "company", status: "done" }, { id: "cost_data", status: "needs", count: 23 }, { id: "team", status: "none", skipped: true }] };
 const idx = sheetIndexItems(view);
 assert.equal(idx.length, 9, "one row per counted step: Cost data and Import are one");
 assert.deepEqual(idx[0], { id: "company", number: "01", label: "Company", status: "done", count: undefined });
 assert.equal(idx[2].status, "needs"); assert.equal(idx[2].count, 23); assert.equal(idx[2].label, "Cost data & import");
 assert.deepEqual(idx.map((x) => x.number), ["01", "02", "03", "04", "05", "06", "07", "08", "09"]);
+// the Team sheet is a hosted workspace's only (backend hosted_workspace.py): the desktop app's view, or no view yet, has no Team row
+// and the flow steps over it; a saved team answer in the view is ignored there, not an error
+const local = sheetIndexItems({ ...view, hosted_workspace: false });
+assert.equal(local.length, 8); assert.ok(!local.some((x) => x.id === "team"));
+assert.deepEqual(local.map((x) => x.number), ["01", "02", "03", "04", "05", "06", "07", "08"]);
+assert.ok(!sheetIndexItems(null).some((x) => x.id === "team"));
+assert.deepEqual(hiddenSheets(null), ["team"]); assert.deepEqual(hiddenSheets({ hosted_workspace: true }), []);
+assert.equal(nextSheet("proposal", hiddenSheets({})), "first_bid"); assert.equal(prevSheet("first_bid", hiddenSheets({})), "proposal");
+assert.equal(nextSheet("proposal", hiddenSheets(view)), "team");
+assert.equal(sheetShown("team", {}), false); assert.equal(sheetShown("team", view), true); assert.equal(sheetShown("labor", {}), true);
 assert.equal(indexIdFor("import"), "cost_data"); assert.equal(indexIdFor("labor"), "labor");
 // an import that is done marks the merged row done
 assert.equal(sheetIndexItems({ sheets: [{ id: "cost_data", status: "none" }, { id: "import", status: "done" }] })[2].status, "done");

@@ -38,6 +38,7 @@ export const icons = {
   sun: (s) => <I size={s} round><circle cx="12" cy="12" r="3.8" /><path d="M12 3 V 4.8 M12 19.2 V 21 M3 12 H 4.8 M19.2 12 H 21 M5.6 5.6 L 6.9 6.9 M17.1 17.1 L 18.4 18.4 M5.6 18.4 L 6.9 17.1 M17.1 6.9 L 18.4 5.6" /></I>,
   moon: (s) => <I size={s} round><path d="M19.5 14.5 A 8 8 0 1 1 9.5 4.5 a 6.3 6.3 0 0 0 10 10 Z" /></I>,
   monitor: (s) => <I size={s} round><rect x="3.5" y="4.5" width="17" height="11.5" rx="1.5" /><path d="M9 20 H 15 M12 16 V 20" /></I>,
+  download: (s) => <I size={s} round><path d="M12 4.5 V 15.5 M7.5 11 L 12 15.5 L 16.5 11" /><path d="M4.5 14.5 V 18.5 a1.5 1.5 0 0 0 1.5 1.5 H 18 a1.5 1.5 0 0 0 1.5 -1.5 V 14.5" /></I>,
   upload: (s) => <I size={s} round><path d="M12 15.5 V 4.5 M7.5 9 L 12 4.5 L 16.5 9" /><path d="M4.5 14.5 V 18.5 a1.5 1.5 0 0 0 1.5 1.5 H 18 a1.5 1.5 0 0 0 1.5 -1.5 V 14.5" /></I>,
   chevronUpDown: (s) => <I size={s} round><path d="M8 9.5 L 12 5.5 L 16 9.5 M8 14.5 L 12 18.5 L 16 14.5" /></I>,
   menu: (s) => <I size={s} round><path d="M4 7 H 20 M4 12 H 20 M4 17 H 20" /></I>,

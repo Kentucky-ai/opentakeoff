@@ -994,6 +994,25 @@ def _pages_stored(project_dir: Path, sha: str) -> bool:
     return plan_index._pages_for(project_dir, sha) is not None
 
 
+# The platform no longer has the job: 410 (expired), or 404 for a job id it does not know for this company (a job made
+# under another account or company, or a stale id from an earlier app). Every call here is gated on the company having
+# the Plan Indexer (kentucky_ai.call), so a 404 is the job, not the extension. Live 2026-12-03: an app kept refreshing
+# five such ids for half an hour (404 each time) while its sets showed as indexed.
+GONE = (404, 410)
+
+
+def mark_gone(project_dir: Path, uid: str) -> None:
+    """Mark every set indexed by ``uid`` expired: nothing asks that job again, and the set offers a new read."""
+    led = ledger(project_dir)
+    hit = False
+    for k, v in (led.get("sets") or {}).items():
+        if v.get("uid") == uid and v.get("state") != "expired":
+            led["sets"][k] = {**v, "state": "expired"}
+            hit = True
+    if hit:
+        _save_ledger(project_dir, led)
+
+
 def refresh_record(project_dir: Path, parts: set[str] | None = None, payload: dict | None = None) -> dict | None:
     """Rebuild the project record on the indexed set's job after the person's own inputs changed (schedule review,
     record corrections, takeoff canvas): ``POST /v1/indexer/jobs/{uid}/refresh`` with those documents as they are, then
@@ -1014,13 +1033,15 @@ def refresh_record(project_dir: Path, parts: set[str] | None = None, payload: di
         return _standin_refresh(project_dir, parts, body)
     try:
         r = kentucky_ai.call(FEATURE, "POST", f"/v1/indexer/jobs/{entry['uid']}/refresh", json_body=body, timeout=120)
-        if r.status_code == 410:
-            led["sets"][key] = {**entry, "state": "expired"}
-            _save_ledger(project_dir, led)
+        if r.status_code in GONE:
+            mark_gone(project_dir, entry["uid"])
             return None
         if r.status_code != 200:
             raise PaidServiceError(f"the Plan Indexer answered {r.status_code} to a record refresh")
         got = kentucky_ai.call(FEATURE, "GET", f"/v1/indexer/jobs/{entry['uid']}/result", timeout=120)
+        if got.status_code in GONE:
+            mark_gone(project_dir, entry["uid"])
+            return None
         if got.status_code != 200:
             raise PaidServiceError(f"the Plan Indexer answered {got.status_code} for the refreshed record")
         result = got.json() or {}

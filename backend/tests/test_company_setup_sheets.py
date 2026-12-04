@@ -37,7 +37,9 @@ def _sheet(view, sheet_id):
 def test_a_new_company_has_nothing_done_and_every_route_is_admin_only(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
     v = _admin().get("/api/company/setup").json()
-    assert [s["id"] for s in v["sheets"]] == list(company_setup.SHEETS)
+    # not a hosted workspace (the desktop app): every sheet but Team (hosted_workspace.py)
+    assert v["hosted_workspace"] is False
+    assert [s["id"] for s in v["sheets"]] == [x for x in company_setup.SHEETS if x != "team"]
     for item in ("company", "trades", "prices", "conditions", "labor", "markups", "letterhead", "first_bid"):
         assert _item(v, item)["done"] is False, item
     assert "samples" not in [i["id"] for i in v["checklist"]]
@@ -202,9 +204,12 @@ def test_one_progress_count_and_steps_tick_only_on_real_work(tmp_path, monkeypat
     price import that only had labor prices; Team ticked with nobody added."""
     monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
     import config
+    import hosted_workspace
+    monkeypatch.setattr(hosted_workspace, "enabled", lambda: True)   # the Team sheet is a hosted workspace's
     monkeypatch.setattr(config, "ROSTER", {k: v for k, v in config.ROSTER.items() if v == "precon_manager"})   # a company of one
     c = _admin()
     v = c.get("/api/company/setup").json()
+    assert v["hosted_workspace"] is True and [s["id"] for s in v["sheets"]] == list(company_setup.SHEETS)
     assert v["progress"] == {"done": sum(i["done"] for i in v["checklist"]), "total": len(v["checklist"]), "left": len(v["open"])}
     lib = c.get("/api/library/estimating-setup").json()
     assert sum(s["done"] for s in lib["steps"]) == v["progress"]["done"] and len(lib["steps"]) == v["progress"]["total"]
@@ -242,3 +247,26 @@ def test_one_progress_count_and_steps_tick_only_on_real_work(tmp_path, monkeypat
     assert "default_tax_rate_pct" not in v["saved_markups"]
     settings_mod.update_settings(default_tax_rate_pct=0)
     assert "default_tax_rate_pct" in c.get("/api/company/setup").json()["saved_markups"]
+
+
+def test_outside_a_hosted_workspace_team_is_not_a_step_and_saved_team_answers_still_load(tmp_path, monkeypatch):
+    """The app on someone's own computer is single-user (no seats, roles or "Invite your team"); Team setup is offered in
+    hosted workspaces. The setup view leaves the Team sheet and its checklist item out and does not count them; a team
+    answer saved earlier still loads and still counts once the workspace is hosted."""
+    monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
+    import hosted_workspace
+    monkeypatch.setattr(hosted_workspace, "enabled", lambda: False)
+    settings_mod.update_settings(setup_team="requested", setup_sheet="team",
+                                 setup_team_people=[{"name": "Pat Example", "email": "pat@example.invalid", "role": "estimator"}])
+    c = _admin()
+    v = c.get("/api/company/setup").json()
+    assert v["hosted_workspace"] is False
+    assert "team" not in [s["id"] for s in v["sheets"]] and "team" not in [i["id"] for i in v["checklist"]]
+    assert "team" not in v["open"] and v["resume"] != "team"
+    assert v["progress"]["total"] == len(v["checklist"])
+    lib = c.get("/api/library/estimating-setup").json()
+    assert "team" not in [s.get("id") for s in lib["steps"]] and len(lib["steps"]) == v["progress"]["total"]
+    assert settings_mod.get_settings()["setup_team_people"][0]["email"] == "pat@example.invalid"   # kept, not dropped
+    monkeypatch.setattr(hosted_workspace, "enabled", lambda: True)
+    v = c.get("/api/company/setup").json()
+    assert _item(v, "team")["done"] is True and _sheet(v, "team")["status"] == "done" and v["resume"] == "team"

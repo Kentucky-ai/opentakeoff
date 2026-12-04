@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict
 
+import hosted_workspace
 import ka_account
 import ka_stacks
 import kentucky_link
@@ -37,6 +38,7 @@ EXTENSIONS = [
      "what": "Reads every sheet's schedules, legends and tags once, so Schedules opens on the canvas and the Assistant "
              "can find more doors from the door schedule and the tags across the set.",
      "powers": ["Schedules on the canvas", "Find more doors"], "path": "/ka/extensions/plan-indexer/"},
+    # hosted workspaces only (hosted_workspace.py): GET /api/marketplace leaves it out everywhere else
     {"id": "teams", "name": "Teams", "price": "$10 a seat a month", "unit": "seat", "price_cents": 1000,
      "what": "Work on the same projects together, live, each from their own app: shared projects, presence and comments.",
      "powers": ["Shared projects", "Live presence"], "path": "/ka/extensions/teams/"},
@@ -408,7 +410,11 @@ def marketplace(request: Request):
     can_add = bool(profile.get("can_add_paid")) if acct["state"] in ("signed_in", "offline") else False
     owner = profile.get("owner_name") or "the account owner"
     extensions = []
+    # Teams is kept for hosted workspaces (hosted_workspace.py): elsewhere it is not listed, added or not
+    hidden = set() if hosted_workspace.enabled() else set(ka_stacks.HOSTED_ONLY)
     for ext in EXTENSIONS:
+        if ext["id"] in hidden:
+            continue
         row = by_id.get(ext["id"]) if ext["id"] in link["extensions"] else None
         item = {**ext, "on": row is not None}
         if row is not None and _page_path(row):
@@ -424,7 +430,7 @@ def marketplace(request: Request):
     known = {ext["id"] for ext in EXTENSIONS}
     for r in rows:
         rid = str(r.get("id") or "")
-        if rid and rid not in known and (r.get("kind") == "extension" or r.get("source") == "extension"):
+        if rid and rid not in known and rid not in hidden and (r.get("kind") == "extension" or r.get("source") == "extension"):
             extensions.append({"id": rid, "name": str(r.get("name") or rid), "what": str(r.get("description") or r.get("summary") or ""),
                                "price": _row_price(r), "powers": [], "on": True,
                                **({"path": _page_path(r)} if _page_path(r) else {})})
@@ -459,7 +465,8 @@ def marketplace_stacks(request: Request):
     if shelf is None:
         shelf = ka_stacks.normalize(ka_stacks.BUILTIN, _page_path)
     have = {str(r.get("id")) for r in kentucky_link.rows() if r.get("id")}
-    return {"stacks": ka_stacks.mark_active(shelf["stacks"], have), "billing": shelf["billing"], "job": shelf["job"], "can_add": shelf["can_add"],
+    stacks = ka_stacks.offered(shelf["stacks"], hosted_workspace.enabled())
+    return {"stacks": ka_stacks.mark_active(stacks, have), "billing": shelf["billing"], "job": shelf["job"], "can_add": shelf["can_add"],
             "source": source}
 
 

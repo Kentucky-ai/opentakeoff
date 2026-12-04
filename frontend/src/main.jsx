@@ -32,6 +32,7 @@ import SetupFlow from "./pages/Setup/SetupFlow.jsx";   // /setup/:sheet — comp
 import Library from "./pages/Library.jsx";
 import Marketplace from "./pages/Marketplace.jsx";
 import { loadMarketplaceFlag, useMarketplaceOpen } from "./lib/marketplace.js";
+import { loadHostedWorkspaceFlag } from "./lib/hostedWorkspace.js";
 import { api } from "./api.js";
 import { startSignIn } from "./lib/account.js";
 import AgentApproval from "./pages/AgentApproval.jsx";
@@ -63,7 +64,12 @@ import DialogHost from "./components/DialogHost.jsx";
 import { tx } from "./i18n/index.js";
 
 initTheme();   // index.html set data-theme pre-paint; this keeps it live
-loadMarketplaceFlag(() => api.authConfig());   // Marketplace closed until the server says open
+{
+  const config = api.authConfig();   // one request for both flags
+  config.catch(() => {});
+  loadMarketplaceFlag(() => config);   // Marketplace closed until the server says open
+  loadHostedWorkspaceFlag(() => config);   // Teams (seats, roles, sharing) only in a hosted workspace (lib/hostedWorkspace.js)
+}
 initDrawStyle();      // drawing-style preference — cross-tab sync via `storage`
 initDraftOutline();   // outline-while-drawing preference — same idiom
 installTabKeys();   // every [role=tablist]: one Tab stop, arrow keys between tabs

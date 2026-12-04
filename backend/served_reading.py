@@ -196,13 +196,9 @@ def query_job(project_dir: Path, reader: str, body: dict | None = None, *, timeo
                                  timeout=timeout_s or QUERY_TIMEOUT_S)
         except PaidServiceError as error:
             raise PaidServiceError(f"Kentucky AI could not be reached to read the plan set: {error}") from error
-        if r.status_code == 410:
-            import plan_indexer_client as pic
-            led = pic.ledger(project_dir)
-            for k, v in (led.get("sets") or {}).items():
-                if v.get("uid") == uid:
-                    led["sets"][k] = {**v, "state": "expired"}
-            pic._save_ledger(project_dir, led)
+        import plan_indexer_client as pic
+        if r.status_code in pic.GONE:
+            pic.mark_gone(project_dir, uid)
             raise NotIndexed("The Plan Indexer's copy of this plan set expired. Index the set again to read its text.")
         if r.status_code in (402, 409):
             raise NotIndexed("The Plan Indexer has not finished indexing this plan set. Try again when it is ready.")
@@ -254,13 +250,9 @@ def query(path: Path, page_no: int, reader: str, body: dict | None = None, *, ti
         except PaidServiceError as error:
             raise PaidServiceError(f"Kentucky AI could not be reached to read {sheet_id(path, page_no)}: {error}") \
                 from error
-        if r.status_code == 410:
-            import plan_indexer_client as pic
-            led = pic.ledger(project_dir)
-            for k, v in (led.get("sets") or {}).items():
-                if v.get("uid") == uid:
-                    led["sets"][k] = {**v, "state": "expired"}
-            pic._save_ledger(project_dir, led)
+        import plan_indexer_client as pic
+        if r.status_code in pic.GONE:
+            pic.mark_gone(project_dir, uid)
             raise NotIndexed("The Plan Indexer's copy of this plan set expired. Index the set again to read its text.")
         if r.status_code == 402:
             raise NotIndexed(f"The Plan Indexer has not indexed {sheet_id(path, page_no)}. Index the set again.")

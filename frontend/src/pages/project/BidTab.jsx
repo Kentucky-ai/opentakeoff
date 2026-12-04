@@ -18,7 +18,7 @@ import { DraftInput, DraftSelect, DraftTextarea } from "./DraftField.jsx";
 import { api } from "../../api.js";
 import { Icon } from "../../brand/icons.jsx";
 import { TemplatePick } from "../../components/LibraryPicker.jsx";
-import { OutputsPanel } from "../../components/EstimateExports.jsx";
+import { ExportMenu, OutputsPanel, useOutputActions } from "../../components/EstimateExports.jsx";
 import EstimateVersions from "../../components/EstimateVersions.jsx";
 import SendProposalPanel from "../../components/SendProposalPanel.jsx";
 import EstimateReview from "../../components/EstimateReview.jsx";
@@ -204,6 +204,7 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
   saveList, saveProjectInfo, settings, gate, gateLoading, gateError, refreshGate, checks = [], rsum, onCheck, onOpenReadiness, questions = [], addenda = [],
   conflict, fromPlans, markSubmitted, markWon, markLost, marking, versions = [], exportVersion, exporting, crBusy, downloadConditionReport,
   shareReport, shareUrl, shareCopied, actionBusy, total, section = "", navTick, onGo, currency, acked = new Set(), onAck, downloadProposal, aiReady = false, canEdit = true }) {
+  const outs = useOutputActions(id, exportWithReadiness);   // before any early return: a hook runs on every render
   const [marks, track] = useSaveMarks();
   const [previewKey, setPreviewKey] = useState(0);
   const [fillBusy, setFillBusy] = useState(false);
@@ -472,10 +473,13 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
         <div className="ds-tools">
           {step === "compose" && <>
             <button type="button" className="ot-btn ot-btn-sm pp-full-btn" onClick={() => setFull(true)} disabled={!preview.html}><Icon name="external" size={14} />{tx("Preview")}</button>
+            <button type="button" className="ot-btn ot-btn-sm" data-testid="compose-download-pdf" onClick={() => outs.proposal("pdf")} disabled={!!outs.busy}
+              title={tx("The proposal as the GC will read it. With open items it downloads as an Internal draft.")}><Icon name="download" size={14} />{outs.busy === "proposal-pdf" ? tx("Building…") : tx("Download PDF")}</button>
             <button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("proposal", "send")}>{tx("Continue to Send")}<Icon name="arrowRight" size={14} /></button>
           </>}
           {step === "send" && <button type="button" className="ot-btn ot-btn-sm" onClick={refreshGate} disabled={gateLoading}><Icon name="refresh" size={14} />{gateLoading ? tx("Checking…") : tx("Check again")}</button>}
           {step === "track" && !sent && <button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("proposal", "send")}>{tx("Go to Send")}<Icon name="arrowRight" size={14} /></button>}
+          <ExportMenu projectId={id} exportWithReadiness={exportWithReadiness} onMore={() => { onGo("proposal", "track"); requestAnimationFrame(() => document.getElementById("bid-outputs")?.scrollIntoView({ block: "start" })); }} />
         </div>
       </div>
 

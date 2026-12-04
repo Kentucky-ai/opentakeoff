@@ -10,6 +10,7 @@ import { openExternal, signOut, startSignIn, useAccount } from "../lib/account.j
 import { companyRole, signedInAs } from "../lib/signedInAs.js";
 import { openPortal } from "../lib/portal.js";
 import { useKentuckyExtensions } from "../hooks/useKentuckyExtensions.js";
+import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
 import { needsCard, useBilling } from "../lib/billing.js";
 import { AddCardButton } from "./AddCardCard.jsx";
 import "../styles/account.css";
@@ -27,6 +28,7 @@ function Section({ id, title, sub, children }) {
 
 function AccountCard({ isAdmin, teams }) {
   const view = useKentuckyExtensions();
+  const hosted = useHostedWorkspace();   // the Teams section: a hosted workspace's only (lib/hostedWorkspace.js)
   const a = useAccount();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -59,7 +61,7 @@ function AccountCard({ isAdmin, teams }) {
           <button type="button" className="ot-btn" onClick={() => go("create")}>{tx("Create an account")}</button>
         </div>
       </>)}
-      {view.features?.teams && teams}
+      {hosted && view.features?.teams && teams}
       {err && <Notice tone={retry ? "warn" : "danger"} onClose={() => { setErr(""); setRetry(null); }}>{err}
         {retry && <> <button type="button" className="ot-btn ot-btn-sm" onClick={() => go(retry)}>{tx("Retry")}</button></>}</Notice>}
     </Section>

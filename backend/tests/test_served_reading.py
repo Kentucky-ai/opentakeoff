@@ -53,12 +53,12 @@ def test_a_page_query_goes_to_the_indexing_job_once(project, monkeypatch):
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("status, says", [(402, "has not indexed"), (410, "expired"), (500, "answered 500")])
+@pytest.mark.parametrize("status, says", [(402, "has not indexed"), (404, "expired"), (410, "expired"), (500, "answered 500")])
 def test_a_failed_query_is_said(project, monkeypatch, status, says):
     monkeypatch.setattr(kentucky_ai, "call", _service([], status, {"detail": "x"}))
     with pytest.raises(kentucky_ai.PaidServiceError, match=says):
         sr.native_words(project / "source" / "set.pdf", 0)
-    if status == 410:
+    if status in (404, 410):     # a job the platform does not know (404) is as gone as an expired one: never asked again
         assert [v["state"] for v in pic.ledger(project)["sets"].values()] == ["expired"]
 
 

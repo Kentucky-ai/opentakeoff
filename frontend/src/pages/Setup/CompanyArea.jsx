@@ -10,7 +10,7 @@
 import { useEffect, useMemo } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { SetupChecklist } from "../../components/set/index.js";
-import { checklistItems, sheetIndexItems } from "../../lib/setupModel.js";
+import { checklistItems, hiddenSheets, sheetIndexItems } from "../../lib/setupModel.js";
 import { toast } from "../../lib/toast.js";
 import { api } from "../../api.js";
 import { refreshSetup, setView, useSetup } from "./setupStore.js";
@@ -22,6 +22,8 @@ import { tx } from "../../i18n/index.js";
 
 const SECTIONS = ["company", "trades", "cost_data", "labor", "markups", "proposal", "team"];
 export const COMPANY_SECTIONS = SECTIONS;   // Settings lists these in its one index (pages/Settings.jsx)
+// the sections this workspace offers: no Team outside a hosted workspace (lib/setupModel.js hiddenSheets)
+export const companySections = (view) => SECTIONS.filter((id) => !hiddenSheets(view).includes(id));
 const IN_LIBRARY = { import: "/library?tab=imports&import=items", conditions: "/library?tab=conditions" };
 
 function ChecklistSection({ flow }) {
@@ -45,7 +47,7 @@ export default function CompanyArea() {
   const nav = useNavigate();
   const { view, settings, error } = useSetup(true);
   const want = new URLSearchParams(loc.search).get("section") || "company";
-  const section = [...SECTIONS, "more", "checklist"].includes(want) ? want : "company";
+  const section = [...companySections(view), "more", "checklist"].includes(want) ? want : "company";
   const flow = useMemo(() => {
     const go = (id) => nav({ search: `?section=${id}`, hash: "company" });
     const items = sheetIndexItems(view).filter((x) => SECTIONS.includes(x.id)).map((x, i) => ({ ...x, number: String(i + 1).padStart(2, "0") }));
