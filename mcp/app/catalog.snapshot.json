@@ -1687,6 +1687,79 @@
   },
   {
    "available": true,
+   "description": "The check step's fix for a LINE or COUNT a takeoff missed (a wall, pipe, conduit or footing run; a door, device, fixture or tag no marker covers) when trace_line / symbol_sweep candidates do not cover it: linear = the run's path with every vertex copied verbatim from get_sheet_vectors endpoints (a wall on its centreline between the two faces); count = one point on the symbol or tag. Areas go through propose_floor_from_walls. PENCIL for the person to Accept; check it on a get_sheet_image overlay and withdraw_proposal what landed wrong. Never a guessed coordinate: only points read from the sheet's vectors or text positions.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "shapes": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "condition_id": {
+         "description": "an existing condition id (add_condition first)",
+         "type": "string"
+        },
+        "label": {
+         "description": "what it is, e.g. 'missed: restroom N wall'",
+         "type": "string"
+        },
+        "measure_role": {
+         "enum": [
+          "linear",
+          "count"
+         ],
+         "type": "string"
+        },
+        "sheet_id": {
+         "description": "an existing sheet key",
+         "type": "string"
+        },
+        "verts_norm": {
+         "description": "sheet-normalized [x,y] pairs, each 0..1 (fraction of the sheet image's width/height), origin top-left, y down \u2014 off-sheet vertices are rejected, never clamped",
+         "items": {
+          "items": {
+           "maximum": 1,
+           "minimum": 0,
+           "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+         },
+         "maxItems": 40,
+         "minItems": 1,
+         "type": "array"
+        }
+       },
+       "required": [
+        "sheet_id",
+        "condition_id",
+        "measure_role",
+        "verts_norm"
+       ],
+       "type": "object"
+      },
+      "maxItems": 60,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "shapes"
+    ],
+    "type": "object"
+   },
+   "kind": "pencil",
+   "name": "propose_missed_items",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
+   "suite": null
+  },
+  {
+   "available": true,
    "description": "Before AI takeoff, preview the selected sheets and estimated credits. The reply includes estimated_credits and credits_remaining. Selecting or writing sheets does not charge; each AI provider call consumes fractional credits, including rereads. The selection limits which sheets the turn may write. Tool calls may use additional credits. metered:false identifies a self-hosted workspace. Relay a credit refusal and Billing link; do not retry.",
    "input_schema": {
     "additionalProperties": false,
@@ -3355,7 +3428,7 @@
   },
   {
    "available": true,
-   "description": "THE takeoff tool, for any trade or object, in one call: \"run a doors takeoff\" -> what: \"doors\"; \"run a HVAC takeoff\" -> what: \"HVAC\"; floor finishes, walls, windows, electrical, sprinkler heads, casework, anything. Say what the person asked for in their words; the app finds the trade, the schedules and legends the Plan Indexer read for it, and the company's model for the object when it has one (a model runs only on the one sheet: the sheet named, or the sheet on screen). Conditions are created and every find placed as pencil for the person to keep or dismiss. Recite the receipt's text; never recount by hand, and never call it again for the same ask in this turn. It WRITES pencil: only for an ask to take off / count / measure / run a takeoff, never for a question about a schedule or what is already taken off.",
+   "description": "THE takeoff tool, for any trade or object, in one call: \"run a doors takeoff\" -> what: \"doors\"; \"run a HVAC takeoff\" -> what: \"HVAC\"; floor finishes, walls, windows, electrical, sprinkler heads, casework, anything. Say what the person asked for in their words; the app finds the trade, the schedules and legends the Plan Indexer read for it, and the company's model for the object when it has one (a model runs only on the one sheet: the sheet named, or the sheet on screen). Conditions are created and every find placed as pencil for the person to keep or dismiss. Its numbers are the model's: then do the check-and-fix pass the turn asks for (add what it missed, withdraw what is wrong) and report both; never call it again for the same ask in this turn. It WRITES pencil: only for an ask to take off / count / measure / run a takeoff, never for a question about a schedule or what is already taken off.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -3415,6 +3488,54 @@
    "service": null,
    "source": "app",
    "stage": "setup",
+   "suite": null
+  },
+  {
+   "available": true,
+   "description": "Set a condition's height from the DOCUMENTS with its source: param height_ft for walls / wall tile / wainscot / backsplash / casework (wall-type legend, sections, RCP ceiling heights, 'to deck', interior elevations, finish schedule 'to 48 AFF'), mount_height_ft for devices and fixtures (E-sheet legend / general notes, ADA mounting notes, specs). Find it first with sheet_facts / search_record / spec_facts / schedule_facts / room_facts / find_text. When no document gives it, pass assumed: true with the typical figure and say so as a question (e.g. receptacles 18\" AFF): never leave a height blank.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "assumed": {
+      "description": "true: no document gives it; a labelled typical figure",
+      "type": "boolean"
+     },
+     "condition_id": {
+      "description": "condition id or finish tag",
+      "type": "string"
+     },
+     "height_ft": {
+      "description": "feet (4'-0\" = 4)",
+      "exclusiveMinimum": 0,
+      "maximum": 60,
+      "type": "number"
+     },
+     "param": {
+      "enum": [
+       "height_ft",
+       "mount_height_ft"
+      ],
+      "type": "string"
+     },
+     "source": {
+      "description": "sheet and note, e.g. 'A1.0 wall types: to deck, 14'-0\"'",
+      "maxLength": 200,
+      "type": "string"
+     }
+    },
+    "required": [
+     "condition_id",
+     "height_ft"
+    ],
+    "type": "object"
+   },
+   "kind": "pencil",
+   "name": "set_condition_height",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "revise",
    "suite": null
   },
   {
@@ -10550,5 +10671,5 @@
    "suite": null
   }
  ],
- "total": 200
+ "total": 202
 }
