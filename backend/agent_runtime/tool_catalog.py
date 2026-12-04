@@ -25,7 +25,8 @@ GROUPS["measurement"].update(("list_systems", "get_systems_image", "list_system_
 GROUPS["measurement"].update(("count_takeoff", "propose_symbol_count", "trade_takeoff", "wall_finish_takeoff",
                               "painter_trim_takeoff", "doors_windows_takeoff", "framing_takeoff", "ceiling_takeoff"))
 GROUPS["measurement"].add("find_doors")       # the door detector on one sheet, free, on this computer (2026-11-21)
-GROUPS["measurement"].add("move_condition_trade")   # a condition to its trade, shapes kept (2026-11-21)
+GROUPS["measurement"].add("move_condition_trade")
+GROUPS["measurement"].update(("set_condition_height", "propose_missed_items"))   # the takeoff check step (2026-12-03)   # a condition to its trade, shapes kept (2026-11-21)
 GROUPS["measurement"].add("roof_takeoff")     # roof plans: one deterministic call (2026-10-27)
 GROUPS["measurement"].add("takeoff")       # the one takeoff entry point: names an object or trade, runs the right model or procedure
 GROUPS["measurement"].add("elevation_wall_area")   # wall finish faces drawn on interior elevations (2026-11-05)

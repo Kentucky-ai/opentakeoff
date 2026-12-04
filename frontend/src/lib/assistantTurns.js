@@ -89,6 +89,8 @@ export const STEP = {
   one_click: "Tracing a room",
   detect_rooms: "Finding rooms",
   propose_takeoff: "Adding suggestions to the sheet",
+  propose_missed_items: "Adding what the check found missing",
+  set_condition_height: "Setting a height from the drawings",
   preview_takeoff_sheets: "Checking your takeoff sheets",
   get_agent_operation: "Checking that your work was saved",
   propose_price_edit: "Suggesting a project price for your approval",
