@@ -928,6 +928,8 @@ TOOLS: list[dict[str, Any]] = [
                     "curved": {"type": "boolean", "description": "linear only: verts are spline control points"},
                     "label": {"type": "string", "description": "optional phase/area/room label"},
                     "height_ft": {"type": "number", "exclusiveMinimum": 0, "description": "surface_area only: wall height in feet"},
+                    "wall_band": {"type": "object", "description": "linear walls only (set by the walls takeoff): the wall's kind and thickness, drawn as both faces + filled body; still measured on the centreline",
+                                  "properties": {"kind": {"type": "string"}, "thickness_in": {"anyOf": [{"type": "number"}, {"type": "null"}]}, "width_norm": {"type": "number"}}},
                     "alternate": {"type": "string", "description": "bid alternate id or GC label — this shape is ONLY in that alternate (out of the base bid); create it first with set_alternate"},
                     "deduct_alternates": {"type": "array", "items": {"type": "string"}, "description": "bid alternate ids/labels that DEDUCT this base shape (it stays in the base bid)"},
                 }, ["sheet_id", "condition_id", "verts_norm"]) | {
@@ -944,6 +946,27 @@ TOOLS: list[dict[str, Any]] = [
         }, ["shapes"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/agent-shapes",
         "body": ("shapes",), "kind": "pencil",
+    },
+    {
+        "name": "propose_missed_items",
+        "description": ("The check step's fix for a LINE or COUNT a takeoff missed (a wall, pipe, conduit or footing run; a "
+                        "door, device, fixture or tag no marker covers) when trace_line / symbol_sweep candidates do not "
+                        "cover it: linear = the run's path with every vertex copied verbatim from get_sheet_vectors "
+                        "endpoints (a wall on its centreline between the two faces); count = one point on the symbol or "
+                        "tag. Areas go through propose_floor_from_walls. PENCIL for the person to Accept; check it on a "
+                        "get_sheet_image overlay and withdraw_proposal what landed wrong. Never a guessed coordinate: "
+                        "only points read from the sheet's vectors or text positions."),
+        "input_schema": _obj({
+            "shapes": {"type": "array", "minItems": 1, "maxItems": 60, "items": _obj({
+                "sheet_id": {"type": "string", "description": "an existing sheet key"},
+                "condition_id": {"type": "string", "description": "an existing condition id (add_condition first)"},
+                "measure_role": {"type": "string", "enum": ["linear", "count"]},
+                "verts_norm": {**_VERTS, "minItems": 1, "maxItems": 40},
+                "label": {"type": "string", "description": "what it is, e.g. 'missed: restroom N wall'"},
+            }, ["sheet_id", "condition_id", "measure_role", "verts_norm"])},
+        }, ["shapes"]),
+        "method": "POST", "path": "/api/projects/{project_id}/canvas/agent-shapes",
+        "body": ("shapes",), "kind": "pencil", "handler": "missed_items",
     },
     {
         "name": "preview_takeoff_sheets",
@@ -1543,7 +1566,7 @@ TOOLS: list[dict[str, Any]] = [
                         "the app finds the trade, the schedules and legends the Plan Indexer read for it, and the company's "
                         "model for the object when it has one (a model runs only on the one sheet: the sheet named, or the "
                         "sheet on screen). Conditions are created and every find placed as pencil for the person to keep "
-                        "or dismiss. Recite the receipt's text; never recount by hand, and never call it again for the same "
+                        "or dismiss. Its numbers are the model's: then do the check-and-fix pass the turn asks for (add what it missed, withdraw what is wrong) and report both; never call it again for the same "
                         "ask in this turn. It WRITES pencil: only for an ask to take off / count / measure / run a "
                         "takeoff, never for a question about a schedule or what is already taken off."),
         "input_schema": _obj({
@@ -1564,6 +1587,25 @@ TOOLS: list[dict[str, Any]] = [
         }, ["what"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/run-takeoff",
         "handler": "object_takeoff", "kind": "pencil", "timeout": 300.0, "result_limit": 16000,
+    },
+    {
+        "name": "set_condition_height",
+        "description": ("Set a condition's height from the DOCUMENTS with its source: param height_ft for walls / wall "
+                        "tile / wainscot / backsplash / casework (wall-type legend, sections, RCP ceiling heights, 'to deck', "
+                        "interior elevations, finish schedule 'to 48 AFF'), mount_height_ft for devices and fixtures "
+                        "(E-sheet legend / general notes, ADA mounting notes, specs). Find it first with sheet_facts / "
+                        "search_record / spec_facts / schedule_facts / room_facts / find_text. When no document gives it, "
+                        "pass assumed: true with the typical figure and say so as a question (e.g. receptacles 18\" AFF): "
+                        "never leave a height blank."),
+        "input_schema": _obj({
+            "condition_id": {"type": "string", "description": "condition id or finish tag"},
+            "height_ft": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "feet (4'-0\" = 4)"},
+            "source": {"type": "string", "maxLength": 200, "description": "sheet and note, e.g. 'A1.0 wall types: to deck, 14\'-0\"'"},
+            "assumed": {"type": "boolean", "description": "true: no document gives it; a labelled typical figure"},
+            "param": {"type": "string", "enum": ["height_ft", "mount_height_ft"]},
+        }, ["condition_id", "height_ft"]),
+        "method": "POST", "path": "/api/projects/{project_id}/canvas/condition-height",
+        "body": ("condition_id", "height_ft", "source", "assumed", "param"), "kind": "pencil", "timeout": 30.0,
     },
     {
         "name": "move_condition_trade",
@@ -5856,6 +5898,10 @@ def _h_object_takeoff(project_id, args, base_url, token, attachments):
             if js.get("status") == "needs_model_ok":       # one approval covers every sheet named: ask once
                 return {"json": {"what": what, "object": obj, "sheet_id": sheet, "sheets": sheets, **js}}
             per.append({"sheet_id": sheet, **js})
+        doubles = _double_counts(project_id, sheets, base_url, token)
+        if doubles:
+            for r in per:
+                r["double_counts"] = doubles
         if len(per) == 1:
             return {"json": {"what": what, "object": obj, **per[0]}}
         statuses = {r.get("status") for r in per}
@@ -5885,6 +5931,9 @@ def _h_object_takeoff(project_id, args, base_url, token, attachments):
         if js.get("status") == "needs_model_ok":
             return {"json": {"what": what, "trades": names, **js}}
         receipts.append({"trade": trade, **js})
+    doubles = _double_counts(project_id, keys, base_url, token)
+    if doubles:
+        receipts[0]["double_counts"] = doubles
     if len(receipts) == 1:
         return {"json": {"what": what, **receipts[0]}}
     statuses = {r.get("status") for r in receipts}
@@ -5892,6 +5941,66 @@ def _h_object_takeoff(project_id, args, base_url, token, attachments):
                      "status": statuses.pop() if len(statuses) == 1 else "partial",
                      "proposed_count": sum(int(r.get("proposed_count") or 0) for r in receipts),
                      "text": "\n\n".join(str(r.get("text") or "") for r in receipts if r.get("text"))}}
+
+
+def _h_missed_items(project_id, args, base_url, token, attachments):
+    """propose_missed_items: lines (2+ points) and counts (1 point) only, then the ordinary agent-shapes save."""
+    shapes = []
+    for sh in args.get("shapes") or []:
+        role, verts = sh.get("measure_role"), sh.get("verts_norm") or []
+        if role == "count" and len(verts) != 1:
+            raise ToolError("propose_missed_items: a count is ONE point")
+        if role == "linear" and len(verts) < 2:
+            raise ToolError("propose_missed_items: a line needs 2+ points")
+        if role not in ("count", "linear"):
+            raise ToolError("propose_missed_items: lines and counts only; areas go through propose_floor_from_walls")
+        shapes.append({k: sh[k] for k in ("sheet_id", "condition_id", "measure_role", "verts_norm", "label") if k in sh})
+    out = _json_of(_loopback("propose_missed_items", "POST", f"/api/projects/{project_id}/canvas/agent-shapes",
+                             base_url, token, body={"shapes": shapes}))
+    # each added line's length, so the answer can state it (live 2026-12-04: "the tools didn't report the lengths of
+    # the 2 runs I added" and the interior total had to be estimated)
+    try:
+        import main
+        import math
+        import sheet_image
+        ann = main._read_annotations(project_id)
+        runs = []
+        for sh in shapes:
+            if sh.get("measure_role") != "linear":
+                continue
+            pts = sh.get("verts_norm") or []
+            upp = main.shape_upp(next((x for x in ann.get("sheets") or [] if x.get("sheet_id") == sh.get("sheet_id")), None), sh)
+            if not upp:
+                runs.append({"label": sh.get("label") or "", "lf": None, "why": "sheet has no scale"})
+                continue
+            w, h, _r = sheet_image.sheet_page_pt(main.store.PROJECTS_DIR / project_id / "source", sh.get("sheet_id"))
+            fx, fy = w * 2.0 * upp, h * 2.0 * upp
+            runs.append({"label": sh.get("label") or "", "condition_id": sh.get("condition_id"),
+                         "lf": round(sum(math.hypot((x1 - x0) * fx, (y1 - y0) * fy) for (x0, y0), (x1, y1) in zip(pts, pts[1:])), 2)})
+        if runs and isinstance(out, dict):
+            out["added_lines_lf"] = runs
+            out["added_lf_total"] = round(sum(r["lf"] or 0 for r in runs), 2)
+    except Exception:   # noqa: BLE001 - the save stands; only the reported length is missing
+        logging.getLogger(__name__).warning("propose_missed_items: length report failed", exc_info=True)
+    return {"json": out}
+
+
+def _double_counts(project_id, sheets, base_url, token) -> list:
+    """Coinciding runs / counts (same sheet, same condition) on the takeoff's sheets: [{keep, withdraw, condition_id}],
+    the newer PENCIL one to withdraw (owner UI test 2026-12-04: '17 possible double counts' after a second wall run)."""
+    import canvas_dupes
+    try:
+        ann = _json_of(_loopback("takeoff", "GET", f"/api/projects/{project_id}/canvas/annotations", base_url, token)) or {}
+    except Exception:   # noqa: BLE001 - the check reads the overlay instead
+        return []
+    shapes = [x for x in ann.get("shapes") or [] if isinstance(x, dict) and (not sheets or x.get("sheet_id") in sheets)]
+    by_id = {x.get("id"): x for x in shapes}
+    out = []
+    for older, newer in canvas_dupes.double_counts(shapes):
+        n = by_id.get(newer) or {}
+        if (n.get("origin") or {}).get("reviewed") is False:
+            out.append({"keep": older, "withdraw": newer, "condition_id": n.get("condition_id")})
+    return out[:60]
 
 
 def _sheet_by_number(project_id: str, number: str) -> str | None:
@@ -5943,7 +6052,8 @@ def _h_library_attachments(project_id, args, base_url, token, attachments):
 _HANDLERS = {"library_attachments": _h_library_attachments, "tool_catalog": _h_tool_catalog, "create_project": _h_create_project, "open_project": _h_open_project,
              "attachments": _h_attachments, "start_parse": _h_start_parse, "parse_status": _h_parse_status,
              "quantity_check": _h_quantity_check, "company_setup_draft": _h_company_setup_draft,
-             "run_takeoff": _h_run_takeoff, "takeoff_method": _h_takeoff_method, "object_takeoff": _h_object_takeoff}
+             "run_takeoff": _h_run_takeoff, "takeoff_method": _h_takeoff_method, "object_takeoff": _h_object_takeoff,
+             "missed_items": _h_missed_items}
 
 
 # ── action summaries (what the widget shows above the reply) ─────────────────

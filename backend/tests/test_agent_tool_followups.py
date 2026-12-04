@@ -46,7 +46,7 @@ def test_a_traced_room_can_be_proposed_in_the_same_turn(monkeypatch):
     calls = []
     model = Scripted([[("tool", "trace_room", {})], [("tool", "propose_candidates", {})], [("text", "Proposed C102.")]])
     loop.run("trace C102", [], _ctx({"trace_room": {"status": "ok", "candidate_id": "cand_1"}}, calls), client=model)
-    assert "propose_candidates" not in _offered(model, 0)
+    # a takeoff ask ("trace C102") gets the whole hand-trace kit from step 1 (live walkthrough 2026-12-03)
     assert "propose_candidates" in _offered(model, 1)
     assert calls == ["trace_room", "propose_candidates"]
 

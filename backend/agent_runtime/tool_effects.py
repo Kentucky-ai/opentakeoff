@@ -193,6 +193,9 @@ _group("derive_base", R, coverage=Coverage.SEARCH,
        prerequisites=("project_access", "source_floor_shapes", "physical_scale"), conditional=_propose)
 _group("derive_transitions", R, coverage=Coverage.SEARCH,
        prerequisites=("project_access", "source_conditions", "physical_scale"), conditional=_propose)
+_group("propose_missed_items", R, P, coverage=Coverage.SEARCH,
+       prerequisites=("project_access", "source_sheet", "existing_condition", "overlay_verification"))
+_group("set_condition_height", R, P, coverage=Coverage.OPERATION, prerequisites=("project_access", "existing_condition"))
 _group("propose_takeoff propose_symbol_count", R, P, coverage=Coverage.SEARCH,
        prerequisites=("project_access", "source_sheet", "existing_condition", "overlay_verification"))
 _group("elevation_wall_area", R, P, coverage=Coverage.REGION,

@@ -147,6 +147,7 @@ ALLOWED: tuple[str, ...] = (
     "/api/projects/{x}/canvas/agent-candidates/{x}",
     "/api/projects/{x}/canvas/agent-candidates/{x}/image",
     "/api/projects/{x}/canvas/agent-condition-trade",
+    "/api/projects/{x}/canvas/condition-height",
     "/api/projects/{x}/canvas/agent-detect-rooms",
     "/api/projects/{x}/canvas/agent-markups",
     "/api/projects/{x}/canvas/agent-markups/edit",

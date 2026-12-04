@@ -517,7 +517,7 @@ def build_scope(run) -> None:
             info["condition_id"] = same[0]["id"]
     if not _creates_own_conditions(run.spec) and run.options.get("propose", True):
         for info in scope.values():
-            if info.get("condition_id") or not info["used_here"]:
+            if info.get("condition_id") or not info["used_here"] or not documented(info):
                 continue
             cid = ensure_condition(run, info, created, failed)
             if cid:
@@ -542,6 +542,13 @@ def build_scope(run) -> None:
              unresolved)
 
 
+def documented(info: dict) -> bool:
+    """A code earns a condition of its own only when a schedule row or legend entry of the documents names it: a bare
+    family hit (a catalog / keynote / equipment code such as C-951, F-043, U-900) is not a tag the person would know
+    (UI review 2026-12-04: 26 empty electrical conditions from codes with no row or legend)."""
+    return bool(info.get("rows") or info.get("legends"))
+
+
 def ensure_condition(run, info: dict, created: list, failed: list) -> str | None:
     if info.get("condition_id"):
         return info["condition_id"]
@@ -564,6 +571,7 @@ def ensure_condition(run, info: dict, created: list, failed: list) -> str | None
     cid = res.get("condition_id")
     if cid and not res.get("already"):
         created.append(info["label"])
+        run.__dict__.setdefault("created_conditions", []).append((cid, info["label"], body.get("trade", "")))
     info["condition_id"] = cid
     run._ann = None
     return cid
@@ -758,10 +766,13 @@ def do_propose(run, q) -> None:
             batch = new_shapes[i:i + PROPOSE_BATCH]
             try:
                 res = run.platform.tool("propose_takeoff", {"shapes": [s for _, s in batch]}) or {}
-                ids = res.get("shape_ids") or []
-                run.proposed["shapes"] += int(res.get("proposed") or len(ids))
-                for (it, _), sid in zip(batch, ids):
+                ids = res.get("input_shape_ids") or res.get("shape_ids") or []
+                run.proposed["shapes"] += int(res.get("proposed") or 0) if "proposed" in res else len(ids)
+                dup = {d.get("index") for d in res.get("duplicates") or []}
+                for k, ((it, _), sid) in enumerate(zip(batch, ids)):
                     it["shape_id"] = sid
+                    if k in dup:
+                        it["new"] = False     # already on the canvas: counted as already_on_canvas, not a new proposal
                 for row in res.get("refused") or []:
                     run.refused.append(row if isinstance(row, dict) else {"why": str(row)})
             except Exception as error:   # noqa: BLE001
@@ -975,9 +986,33 @@ def run(project_id: str, trade, sheets=None, user=None, options: dict | None = N
     finally:
         with _ACTIVE_GUARD:
             _ACTIVE.pop(key, None)
+    _drop_empty_created(r)
     out = receipt_mod.build(r, status)
     out["text"] = receipt_mod.render(out)
     return out
+
+
+def _drop_empty_created(r) -> None:
+    """A condition this run created and left with no takeoff is removed at the end: an equipment-schedule code with
+    nothing counted (P-925, U-900...) is not a line the person asked for (UI review 2026-12-04: 24 empty conditions
+    reappeared after every electrical run)."""
+    made = {cid for cid, _tag, _trade in (getattr(r, "created_conditions", None) or []) if cid}
+    if not made:
+        return
+    try:
+        import main
+        pid = r.project_id
+        with main.project_write_lock(pid), main._ANN_LOCK:
+            ann = main._read_annotations(pid)
+            used = {sh.get("condition_id") for sh in ann.get("shapes") or [] if isinstance(sh, dict)}
+            drop = made - used
+            if drop:
+                ann["conditions"] = [c for c in ann.get("conditions") or [] if c.get("id") not in drop]
+                ann["removed_conditions"] = sorted(set(ann.get("removed_conditions") or []) | drop)[-2000:]
+                main._write_annotations(pid, ann)
+        r._ann = None
+    except Exception:   # noqa: BLE001 - an empty condition left over is clutter, never a failed takeoff
+        log.warning("procedures: empty-condition cleanup failed", exc_info=True)
 
 
 def _steps(r: Run) -> str:

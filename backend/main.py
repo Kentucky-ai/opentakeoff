@@ -5205,6 +5205,16 @@ def _save_annotations(project_id: str, body: dict, base_rev, user: dict, prior_d
                     c["buildup"] = kept_rows
         else:
             body.pop("removed_buildup", None)
+        # 2c. A condition the server removed stays removed: remove-condition / a takeoff's empty-condition cleanup
+        #    leaves its id in `removed_conditions`, and a stale tab's copy of it (no shapes under it) is dropped here
+        #    (UI review 2026-12-04: 46 removed conditions came back a minute later from an open canvas).
+        dead_conds = {i for i in (cur_doc.get("removed_conditions") or []) if isinstance(i, str)}
+        dead_conds |= {i for i in (body.get("removed_conditions") or []) if isinstance(i, str)}
+        if dead_conds:
+            body["removed_conditions"] = sorted(dead_conds)[-2000:]
+            held = {sh.get("condition_id") for sh in body.get("shapes") or [] if isinstance(sh, dict)}
+            body["conditions"] = [c for c in body.get("conditions") or []
+                                  if not (isinstance(c, dict) and c.get("id") in dead_conds and c.get("id") not in held)]
         # 3. roll_setup is written by its own endpoint; the panel always sends a
         #    COMPLETE object and nothing client-side sends a clear. A condition
         #    arriving WITHOUT the key is a session that never saw the spec — not
@@ -6797,6 +6807,7 @@ _AGENT_SHAPE_ROLES = {"floor_area", "deduct", "linear", "surface_area", "count"}
 # in the field still send them.
 _AGENT_SHAPE_KEYS = {"sheet_id", "condition_id", "measure_role", "verts_norm",
                      "curved", "label", "height_ft", "raster_traced", "sweep", "trace", "existing_check",
+                     "wall_band",   # a wall run's drawn body (both faces + fill); measured on the centreline
                      # bid-alternate membership (BidAlternate), ids or the GC's labels
                      "alternate", "deduct_alternates",
                      "id", "gid", "origin",
@@ -8076,6 +8087,13 @@ WALL_SURFACE_LINEAR = ("{tag} measures wall surface area (SF at a height), so li
                        "schedule does not list it (enlarged plans, elevations, a finish note).")
 
 
+def _input_ids(n: int, added: list, already: list) -> list:
+    """Per input shape: its new id, or the id of the shape it repeats (in input order)."""
+    dup = {d["index"]: d["same_as"] for d in already}
+    new = iter(s["id"] for s in added)
+    return [dup[i] if i in dup else next(new, None) for i in range(n)]
+
+
 def _wall_band(raw) -> dict | None:
     """A wall run's drawn body: {kind, thickness_in, width_norm} (width as a fraction of the page width). Display only:
     the run's LF stays its centreline's."""
@@ -8126,7 +8144,7 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
         sheet_ids = {sh.get("sheet_id") for sh in ann.get("sheets") or []}
         cond_ids = {c.get("id") for c in ann.get("conditions") or []}
         cond_by_id = {c.get("id"): c for c in ann.get("conditions") or [] if isinstance(c, dict)}
-        added = []
+        added, already_here = [], []
         for i, raw in enumerate(shapes):
             # Only immutable server candidates may supply cutouts. The public
             # coordinate proposal vocabulary continues to refuse this field.
@@ -8208,6 +8226,12 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
             from assisted_walls import edit as validate_wall_edit
             validate_wall_edit(project_id, None, shape, "shape", u,
                                {condition["id"]: condition for condition in ann.get("conditions", [])})
+            if prepared is None:
+                import canvas_dupes
+                same = canvas_dupes.duplicate_of(shape, list(ann.get("shapes") or []) + added)
+                if same:
+                    already_here.append({"index": i, "label": shape.get("label") or "", "same_as": same})
+                    continue
             alt, ded = shape_alts.get(i, ("", []))
             if alt:
                 shape["alternate"] = alt
@@ -8218,6 +8242,11 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
         # estimate has them without a browser canvas ever opening the shapes: send_takeoff_to_estimate sums
         # shape.computed, and an agent-only workflow (propose, the person approves on the review page, send) carried
         # null quantities into the estimate (MCP sweep-15). A sheet without a confirmed scale is marked unavailable.
+        if not added and already_here:
+            return {"ok": True, "proposed": 0, "shape_ids": [], "already_on_canvas": len(already_here),
+                    "input_shape_ids": [d["same_as"] for d in already_here],
+                    "duplicates": already_here[:20], "pending_review": True,
+                    "next": "Nothing proposed: every run / count is already on the canvas under its condition."}
         needy = [shape for shape in added if "computed" not in shape]
         if needy:
             from canvas_metrics import recompute
@@ -8228,7 +8257,9 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
         ann["shapes"] = list(ann.get("shapes") or []) + added
         result = {"ok": True, "proposed": len(added), "shape_ids": [s["id"] for s in added],
                   "pending_review": True, "shapes_total": len(ann["shapes"]),
-                  "rev": int(ann.get("rev") or 0) + 1, "actor": u["name"], **_canvas_live_warning(ann)}
+                  "rev": int(ann.get("rev") or 0) + 1, "actor": u["name"], **_canvas_live_warning(ann),
+                  **({"already_on_canvas": len(already_here), "duplicates": already_here[:20],
+                      "input_shape_ids": _input_ids(len(shapes), added, already_here)} if already_here else {})}
         if op_id:
             result.update(operation_id=op_id, replayed=False)
         if prepared is not None:
@@ -23518,6 +23549,30 @@ class ConditionTradeBody(BaseModel):
     trade: str = Field(..., min_length=2, max_length=60)
 
 
+from condition_height import ConditionHeightBody, condition_height_entry  # noqa: E402
+
+
+@app.post("/api/projects/{project_id}/canvas/condition-height")
+async def agent_condition_height(project_id: str, body: ConditionHeightBody, request: Request,
+                                 _: None = Depends(require_auth)) -> dict:
+    """Set a condition's height from the documents (or a labelled assumption) for the Assistant's check step."""
+    u = _require_agent(request)
+    if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
+        raise HTTPException(404, "project not found")
+    with project_write_lock(project_id), _ANN_LOCK:
+        ann = _read_annotations(project_id)
+        cond = next((c for c in ann.get("conditions") or [] if c.get("id") == body.condition_id
+                     or c.get("finish_tag") == body.condition_id), None)
+        if cond is None:
+            raise HTTPException(404, f"no condition {body.condition_id!r}: get_annotations names them")
+        try:
+            out = condition_height_entry(cond, body, u.get("name", ""))
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        rev = _write_annotations(project_id, ann)
+    return {"ok": True, **out, "rev": rev}
+
+
 @app.post("/api/projects/{project_id}/canvas/agent-condition-trade")
 async def agent_condition_trade(project_id: str, body: ConditionTradeBody, request: Request,
                                 _: None = Depends(require_auth)) -> dict:
@@ -23989,6 +24044,7 @@ def remove_condition_from_schedule(project_id: str, body: RemoveConditionBody,
         if not remove_ids:
             return {"ok": True, "removed": 0, "conditions": len(conds)}
         ann["conditions"] = [c for c in conds if c.get("id") not in remove_ids]
+        ann["removed_conditions"] = sorted(set(ann.get("removed_conditions") or []) | {i for i in remove_ids if i})[-2000:]
         shapes = ann.get("shapes") or []
         dropped_shapes = sum(1 for s in shapes if s.get("condition_id") in remove_ids)
         if dropped_shapes:

@@ -48,6 +48,14 @@ def provider_failure(error, message):
         except Exception:   # noqa: BLE001 - an unreadable body is still a refused request
             code = ""
         category = f"provider_refused_request:{code}" if code in REFUSAL_CODES else "provider_refused_request"
+        # the reason goes to this machine's log only (walkthrough 2026-12-03: a 400 mid floor takeoff with no reason anywhere)
+        try:
+            import logging
+            err = (body or {}).get("error") if isinstance(body, dict) else None
+            reason = (err.get("message") if isinstance(err, dict) else str(err or "")) or ""
+            logging.getLogger(__name__).warning("model request refused (%s) code=%r reason=%.300s", status, code, reason)
+        except Exception:   # noqa: BLE001
+            pass
     failure = ProviderFailure(message, status, category)
     if status == 402 and response is not None:
         # a billing refusal (Kentucky AI's monthly spending limit, a paused model): its own code and words reach the
@@ -284,6 +292,10 @@ class CerebrasStream:
         try:
             self.wire = create()
         except Exception as error:
+            import logging
+            logging.getLogger(__name__).warning("refused payload: tools=%d tool_choice=%r msgs=%d roles=%s", len(self.payload.get("tools") or []),
+                self.payload.get("tool_choice"), len(self.payload.get("messages") or []),
+                ",".join(str(m.get("role")) + ("+tc" if m.get("tool_calls") else "") for m in (self.payload.get("messages") or [])[-6:]))
             refresh = getattr(self.client, "on_token_expired", None)
             if not (refresh is not None and token_expired(error) and refresh()):
                 raise provider_failure(error, f"{self.SERVICE} request failed; no tool calls from this response ran") from None

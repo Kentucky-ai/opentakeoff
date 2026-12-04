@@ -26,6 +26,7 @@ from agent_core.registry import Context, Registry, approves
 log = logging.getLogger("spline.agent_core")
 
 MAX_ROUNDS = 8
+TAKEOFF_ROUNDS = 28     # takeoff + check (legend, sweeps, overlay) + fix + heights + re-check: ~12-25 steps
 MAX_TOKENS = 4096
 RESULT_CHARS = 12000
 SCHEDULE_RESULT_CHARS = 40000
@@ -36,6 +37,7 @@ How to work:
 - If no offered tool fits, call find_tools with what you need (it also lists the company's AI models: detectors and graph models).
 - To run an AI model use run_model. If the person has not approved its cost, it returns the price: tell them the price and ask, then stop. If they approved the cost, call it right away; never ask twice.
 - A request to take off, count or measure something means running the takeoff tool (it places pencil proposals for review); reading a schedule alone is not a takeoff.
+- A floor / base takeoff: when the takeoff tool places no rooms, hand-trace them yourself in this same turn, do not stop to ask: takeoff_method, add_condition per finish tag, get_sheet_vectors on a tight crop per room (all rooms in ONE step, called in parallel), ring on the inner wall faces with doors crossed on the wall centerline, propose_takeoff every room in one batch, get_sheet_image overlay to check, withdraw_proposal + re-propose any bad ring, then derive_base. Never auto-detect or flood fill. Note open questions in the answer, carry the likely choice.
 - A model the company has not added: say so and pass on who can add it (the tool result says who).
 - If a tool says a paid feature is locked (for example the Plan Indexer), tell the person plainly which feature is needed and that it is added in the Marketplace. Never guess the answer instead.
 - Prices and rates are the person's: change one only when they state it, exactly as stated.
@@ -479,13 +481,27 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
     looked = False           # find_tools was called, or the one "look first" nudge was spent
     usage = {"input": 0, "output": 0, "rounds": 0}
     images = takes_images(model or getattr(client, "model", ""))
-    for rnd in range(MAX_ROUNDS):
+    final_round = False
+    reviewed: set = set()
+    placed_nudged = False
+    retries: dict = {}
+    from agent_core import review
+    from agent_core.registry import takeoff_ask
+    rounds = TAKEOFF_ROUNDS if takeoff_ask(message or "") else MAX_ROUNDS
+    for rnd in range(rounds):
         if stopped():
             return {"reply": reply or "Stopped.", "actions": actions, "stopped": True, "suggestions": []}
+        if rnd and rounds == TAKEOFF_ROUNDS and "derive_base" not in offered and any(n == "add_condition" for n, _ in results):
+            # a condition just opened a trade's suite (flooring): its tools (derive_base, transitions) join the kit
+            from agent_core.registry import TAKEOFF_KIT
+            reg = Registry(ctx)
+            offered += [n for n in TAKEOFF_KIT if n in reg.local and n not in offered]
         tools = [reg.schema(n) for n in offered if reg.schema(n) and not (blind and _image_tool(n))]
         kwargs = {"model": model or getattr(client, "model", ""), "max_tokens": MAX_TOKENS, "system": system,
                   "messages": msgs, "tools": [{"name": t["name"], "description": t["description"],
                                                "input_schema": t["input_schema"]} for t in tools]}
+        if final_round:
+            _no_tool_calls(kwargs)   # the gateway refuses a tool history with no tool list (400)
         resp = _create(client, kwargs)
         usage["rounds"] += 1
         if getattr(resp, "usage", None) is not None:
@@ -494,7 +510,7 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
         blocks = list(resp.content or [])
         calls = [b for b in blocks if getattr(b, "type", "") == "tool_use"]
         said = _text(blocks)
-        if (calls == [] and tools and not looked and rnd < MAX_ROUNDS - 2 and says_cannot(said)
+        if (calls == [] and tools and not looked and rnd < rounds - 2 and says_cannot(said)
                 and any(t["name"] == "find_tools" for t in tools)):
             # "I can't create conditions" without a look through find_tools (Pass 2 assistant lane, live): the tool was one
             # find_tools away. One more round, told to look first; the model keeps its own answer if nothing fits.
@@ -502,7 +518,15 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
             msgs.append({"role": "assistant", "content": said})
             msgs.append({"role": "user", "content": CANNOT_NUDGE})
             continue
-        if not calls or not tools:
+        if (not calls and tools and reviewed and not placed_nudged and rnd < rounds - 3
+                and not review.placed_any(results)):
+            # never a failed takeoff: a check that ends with nothing placed while it holds sure matches / traced runs
+            # is sent back once to place them (live 2026-12-04, E2.0: 19 conditions made, 0 devices placed)
+            placed_nudged = True
+            msgs.append({"role": "assistant", "content": said or "(no answer)"})
+            msgs.append({"role": "user", "content": review.PLACE_NUDGE})
+            continue
+        if not calls or not tools or final_round:
             # tools withdrawn ("Answer now"): a model that calls one anyway (DeepSeek, plumbing trade check 2026-11-21) is
             # not obeyed; what it said is the answer, and none is a plain summary below, never a raw tool result
             reply = said
@@ -511,6 +535,7 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
             emit("say", text=said)
         msgs.append({"role": "assistant", "content": [_block_dict(b) for b in blocks if getattr(b, "type", "") != "reasoning"]})
         out_blocks, quote = [], False
+        nudges: list[str] = []
         for call in calls:
             name, args = call.name, call.input
             looked = looked or name == "find_tools"
@@ -563,10 +588,24 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
                             **(res.get("_card") or {})})
             out_blocks.append({"type": "tool_result", "tool_use_id": call.id, "content": _result_content(res, images),
                                **({"is_error": True} if res.get("is_error") else {})})
-        msgs.append({"role": "user", "content": out_blocks})
-        if rnd == MAX_ROUNDS - 2:
+            if rounds == TAKEOFF_ROUNDS and not final_round:
+                # model first, then check and fix (agent_core.review): one check pass per takeoff call, one retry per
+                # refused save; a takeoff that saved nothing falls back to the hand path in this same turn
+                if (name in review.TAKEOFF_TOOLS or name.endswith("_takeoff")) and name not in reviewed:
+                    reviewed.add(name)
+                    asked = str(args.get("what") or args.get("trade") or message or "")
+                    step = review.review_step(asked, res, review.kind_of(asked))
+                    if step:
+                        nudges.append(step)
+                        emit("say", text="Checking the takeoff against the sheet")
+                retry = review.refused_save(name, res)
+                if retry and retries.get(name, 0) < 1:
+                    retries[name] = retries.get(name, 0) + 1
+                    nudges.append(retry)
+        msgs.append({"role": "user", "content": out_blocks + [{"type": "text", "text": t} for t in nudges]})
+        if rnd == rounds - 2:
             msgs.append({"role": "user", "content": "Answer now from the results you have; no more tool calls."})
-            offered = []
+            final_round = True
         _ = quote
     else:
         reply = ""
@@ -627,7 +666,7 @@ def _unclaimed(reply, results, msgs, client, kwargs, usage) -> str:
            "into a proposal, added, kept or deleted. Correct the answer: say plainly what was not done (earlier turns' "
            "results are not this turn's), and offer to do it now. Reply with the corrected answer only.")
     req = {**kwargs, "messages": msgs + [{"role": "assistant", "content": reply}, {"role": "user", "content": ask}]}
-    req.pop("tools", None)
+    _no_tool_calls(req)
     try:
         resp = _create(client, req)
         usage["rounds"] += 1
@@ -665,7 +704,7 @@ def _checked(reply, results, message, msgs, client, kwargs, usage) -> str:
     ask += (" Reply with the corrected answer only, written as your first answer to the person's question: never "
             "mention this check, a draft, an earlier note, a correction or the figures you removed.")
     req = {**kwargs, "messages": msgs + [{"role": "assistant", "content": reply}, {"role": "user", "content": ask}]}
-    req.pop("tools", None)
+    _no_tool_calls(req)
     try:
         resp = _create(client, req)
     except Exception:   # noqa: BLE001 - the check never fails the turn: the reply stands
@@ -706,6 +745,16 @@ def _index_first(project_id, message):
         return None
 
 
+def _no_tool_calls(req: dict) -> None:
+    """A text-only round over a history that holds tool calls: keep the tool list and forbid calling it. Dropping the
+    list makes the Kentucky AI gateway refuse the whole request (400 "tool calling without tools=", live 2026-12-03:
+    every floor takeoff died at its reply-check round)."""
+    if req.get("tools"):
+        req["tool_choice"] = {"type": "none"}
+    else:
+        req.pop("tools", None)
+
+
 def _create(client, kwargs):
     import claude
     from agent_runtime.cerebras_provider import ModelProtocolError, ProviderFailure
@@ -718,7 +767,7 @@ def _create(client, kwargs):
             last = error
             kwargs = {**kwargs, "max_tokens": min(int(kwargs["max_tokens"]) * 2, 16000)}
             if attempt == 1:
-                kwargs.pop("tools", None)
+                _no_tool_calls(kwargs)
                 kwargs["messages"] = kwargs["messages"] + [
                     {"role": "user", "content": "Your last answer was cut off. Answer briefly now from what you have."}]
         except ProviderFailure as error:
