@@ -237,3 +237,58 @@ def test_a_doc_without_row_tombstones_round_trips_without_the_key(ws):
     cur["base_rev"] = cur["rev"]
     assert ws.put(ANN, json=cur).status_code == 200
     assert "removed_buildup" not in _doc(ws)
+
+
+def _tombstone(cid):
+    ann = main._read_annotations("p1")
+    ann["conditions"] = [c for c in ann.get("conditions") or [] if c.get("id") != cid]
+    ann["removed_conditions"] = [cid]
+    main._write_annotations("p1", ann)
+
+
+def test_a_removed_condition_cannot_ride_back_in_from_a_stale_tab(ws):
+    """UI review 2026-12-04: removed conditions came back a minute later from an open canvas tab."""
+    rev = _seed(ws)
+    stale = _doc(ws)
+    stale["conditions"].append({"id": "cnd-2", "finish_tag": "EL-1", "flooring_type": "other"})
+    stale["base_rev"] = rev
+    r = ws.put(ANN, json=stale)
+    assert r.status_code == 200, r.text
+    stale = _doc(ws)                                  # the open tab holds cnd-2
+    _tombstone("cnd-2")                               # remove-condition / a run's empty-condition cleanup
+    stale["base_rev"] = _doc(ws)["rev"]
+    stale.pop("removed_conditions", None)
+    r = ws.put(ANN, json=stale)
+    assert r.status_code == 200, r.text
+    after = _doc(ws)
+    assert [c["id"] for c in after["conditions"]] == ["cnd-1"], "removed stays removed"
+    assert after["removed_conditions"] == ["cnd-2"], "the tombstone persists with the doc"
+
+
+def test_a_tombstoned_condition_with_shapes_under_it_is_kept(ws):
+    rev = _seed(ws)
+    _tombstone("cnd-1")
+    body = {"sheets": [{"sheet_id": "plan.pdf#1", "units_per_px": 0.25}],
+            "conditions": [{"id": "cnd-1", "finish_tag": "CPT-1", "flooring_type": "carpet"}],
+            "shapes": [{"id": "s1", "sheet_id": "plan.pdf#1", "condition_id": "cnd-1", "type": "polygon",
+                        "verts_norm": [[0.1, 0.1], [0.2, 0.1], [0.2, 0.2]]}],
+            "base_rev": _doc(ws)["rev"]}
+    r = ws.put(ANN, json=body)
+    assert r.status_code == 200, r.text
+    assert [c["id"] for c in _doc(ws)["conditions"]] == ["cnd-1"], "a condition a shape still uses is never dropped"
+
+
+def test_a_condition_a_run_created_and_left_empty_is_removed_at_the_end(ws):
+    """24 empty electrical conditions came back on every run (2026-12-04)."""
+    from types import SimpleNamespace
+    from procedures import engine
+    _seed(ws)
+    ann = main._read_annotations("p1")
+    ann["conditions"] += [{"id": "cnd-used", "finish_tag": "EL-A"}, {"id": "cnd-empty", "finish_tag": "P-925"}]
+    ann["shapes"] = [{"id": "s1", "sheet_id": "plan.pdf#1", "condition_id": "cnd-used", "type": "count", "verts_norm": [[0.1, 0.1]]}]
+    main._write_annotations("p1", ann)
+    run = SimpleNamespace(project_id="p1", _ann={}, created_conditions=[("cnd-used", "EL-A", "electrical"), ("cnd-empty", "P-925", "electrical")])
+    engine._drop_empty_created(run)
+    after = main._read_annotations("p1")
+    assert sorted(c["id"] for c in after["conditions"]) == ["cnd-1", "cnd-used"], "only the empty one the run made goes"
+    assert after["removed_conditions"] == ["cnd-empty"] and run._ann is None
