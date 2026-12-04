@@ -15,6 +15,13 @@ def condition_height_entry(cond: dict, body: "ConditionHeightBody", by: str = ""
     documented height is source/resolved (quantities use it); an assumption stays inferred/candidate, labelled, so it
     never passes as the documents' figure (owner 2026-12-03: heights from the documents, never blank)."""
     params = dict(cond.get("params") or {})
+    prior = (cond.get("parameter_metadata") or {}).get(body.param) or {}
+    if body.assumed and prior.get("origin") in ("source", "user") and params.get(body.param):
+        # a height read from the documents (or typed by the person) is never replaced by an assumption (live 2026-12-04:
+        # a second wall run overwrote 10'-0" from A8.0 with an assumed 12'-0")
+        return {"condition_id": cond.get("id"), "finish_tag": cond.get("finish_tag"), body.param: params[body.param],
+                "source": ((prior.get("source_refs") or [{}])[0].get("ref") or ""), "assumed": False,
+                "kept": "a documented height is already set; the assumption was not applied"}
     params[body.param] = round(float(body.height_ft), 4)
     meta = dict(cond.get("parameter_metadata") or {})
     src = (body.source or "").strip() or ("assumed, not in the documents" if body.assumed else "")
