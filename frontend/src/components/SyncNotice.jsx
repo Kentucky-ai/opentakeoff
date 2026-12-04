@@ -1,5 +1,6 @@
 // The one-time notice that this workspace syncs to the Kentucky AI account (backend cloud_backup.py). Sync is on by default
-// for every signed-in account that has accepted the Terms; no automatic upload starts until this notice has been shown, and showing it is what
+// for every signed-in account that has accepted the Terms, and so is using synced workspaces to train Kentucky AI
+// models unless that is turned off (a separate switch); no automatic upload starts until this notice has been shown, and showing it is what
 // records it as shown. Settings → AI & data turns sync off.
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
@@ -28,7 +29,7 @@ export default function SyncNotice() {
     <div className="ot-sync-notice" data-testid="sync-notice"
       style={{ position: "fixed", right: 16, bottom: 16, maxWidth: 420, zIndex: 800 }}>
       <Notice tone="info" onClose={() => setShow(false)}>
-        {tx("Your workspace syncs to your account. You can turn this off in Settings.")}{" "}
+        {tx("Your workspace syncs to your account. Unless you turn it off in Settings, your synced workspace, including projects, plans, takeoffs and corrections, is also used to train and improve Kentucky AI models.")}{" "}
         <Link to="/settings#ai" onClick={() => setShow(false)}>{tx("Settings")}</Link>
       </Notice>
     </div>

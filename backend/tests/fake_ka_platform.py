@@ -91,16 +91,21 @@ class Platform:
         self.request_log: list[tuple[str, str, int]] = []   # (method, path, status) of every answer
         # Plan Indexer jobs: uid -> {"status": queued | running | done | cancelled, "owner": user}
         self.index_jobs: dict[str, dict] = {}
-        # Terms (GET /api/ka/terms, POST /api/ka/terms/accept): None answers 404, as a platform that does not serve them yet
+        # Terms (GET and POST /api/ka/app/terms/): None answers 404, as a platform that does not serve them yet
         self.terms: dict | None = None             # e.g. {"terms_version": "2026-12-v1", "privacy_version": "2026-12-v1"}
         self.terms_accepts: list[dict] = []         # accepted bodies, with who sent them
-        # Workspace sync (/api/ka/v1/sync, free for every signed-in account): the upload protocol of /v1/backups; the platform
+        # Workspace sync (/api/ka/app/workspace-sync/, free for every signed-in account): the upload protocol of /v1/backups; the platform
         # keeps each person's LATEST complete copy. sync_on=False answers 404, as a platform that does not serve it yet.
         self.sync_on = True
         self.syncs: dict[str, dict] = {}           # upload id -> {..., "user"}
         self.sync_latest: dict[str, str] = {}      # user -> id of their latest complete copy
         self.sync_calls: list[tuple[str, str]] = []
         self.sync_terms_required = False            # answer 403 terms_required (the account has not accepted the Terms)
+        self.sync_too_soon: int | None = None       # answer POST with 429 too_soon {retry_after_s}
+        self.sync_max_bytes = 2 * 1024 ** 3         # the free copy's bound (GET answers it as max_bytes)
+        self.training: dict[str, bool] = {}         # user -> training_opt_in, from uploads and POST .../preferences/
+        self.training_posts: list[dict] = []        # preferences bodies, with who sent them
+        self.prefs_on = True                        # False: POST .../preferences/ answers 404
 
     # ── what a browser does on the authorize page ──
     def approve(self, authorize_url: str, user: str | None = None) -> str:
@@ -324,6 +329,8 @@ class Platform:
                     return self._err(413, "too_large", "A single backup can be at most 50 GiB.")
                 if self.backup_refuse:
                     return self._err(402, self.backup_refuse, "refused")
+                if "training_opt_in" in doc:
+                    self.training[user] = bool(doc["training_opt_in"])
                 new = "bk_" + secrets.token_hex(6)
                 self.backups[new] = {"id": new, "filename": doc["filename"], "size": size, "sha256": sha, "state": "uploading",
                                      "kind": "nightly", "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -365,7 +372,7 @@ class Platform:
 
     def sync_route(self, method: str, path: str, headers, body: bytes):
         """(status, body, content-type) for a workspace sync route, or None when `path` is not one."""
-        m = re.fullmatch(r"/api/ka/v1/sync(?:/(latest|[A-Za-z0-9_-]+)(?:/(content|download))?)?", path)
+        m = re.fullmatch(r"/api/ka/app/workspace-sync/?(?:(latest|preferences|[A-Za-z0-9_-]+)/?(?:(content|download)/?)?)?", path)
         if not m:
             return None
         if not self.sync_on:
@@ -380,16 +387,34 @@ class Platform:
             if self.sync_terms_required:
                 return self._err(403, "terms_required", "Accept the current Terms of Service first.")
             sid, sub = m.group(1), m.group(2)
+            if sid == "preferences" and method == "POST":
+                if not self.prefs_on:
+                    return self._err(404, "not_found", "Not found.")
+                doc = json.loads(body or "{}")
+                self.training[user] = bool(doc.get("training_opt_in"))
+                self.training_posts.append({**doc, "user": user})
+                return 200, {"training_opt_in": self.training[user]}, "application/json"
+            if sid is None and method == "GET":
+                latest = self.syncs.get(self.sync_latest.get(user, ""))
+                return 200, {"latest": self._public(latest) if latest else None, "terms_accepted": True, "min_interval_s": 900,
+                             "max_bytes": self.sync_max_bytes}, "application/json"
             if sid is None and method == "POST":
                 doc = json.loads(body or "{}")
                 size, sha = int(doc.get("size") or 0), str(doc.get("sha256") or "")
                 if not doc.get("filename") or size <= 0 or len(sha) != 64:
                     return self._err(400, "bad_request", "filename, size and sha256 are required")
+                if "training_opt_in" in doc:
+                    self.training[user] = bool(doc["training_opt_in"])
+                if self.sync_too_soon is not None:
+                    return 429, {"error": {"code": "too_soon", "message": "One sync per 15 minutes.", "retry_after_s": self.sync_too_soon}}, "application/json"
+                latest = self.syncs.get(self.sync_latest.get(user, ""))
+                if latest is not None and latest["sha256"] == sha:
+                    return 200, self._public(latest), "application/json"      # the same content: nothing to upload
                 for b in self.syncs.values():
                     if b["user"] == user and b["state"] == "uploading" and (b["filename"], b["size"], b["sha256"]) == (doc["filename"], size, sha):
                         return 200, self._public(b), "application/json"
-                if size > self.backup_max_file:
-                    return self._err(413, "too_large", "A single upload can be at most 50 GiB.")
+                if size > self.sync_max_bytes:
+                    return self._err(413, "too_large", "A synced copy can be at most max_bytes.")
                 new = "sy_" + secrets.token_hex(6)
                 self.syncs[new] = {"id": new, "filename": doc["filename"], "size": size, "sha256": sha, "state": "uploading",
                                    "kind": "sync", "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -549,12 +574,12 @@ def make_handler(p: Platform):
                 self._send(404, {"detail": "not found"})
 
         def do_GET(self):  # noqa: N802
-            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/v1/sync", "/api/ka/extensions/cloud-backup")) and self._backup("GET"):
+            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/app/workspace-sync", "/api/ka/extensions/cloud-backup")) and self._backup("GET"):
                 return
             path = urllib.parse.urlsplit(self.path).path
             if path.startswith("/api/ka/v1/indexer/jobs"):
                 return self._index_job("GET", path)
-            if path == "/api/ka/terms":
+            if path == "/api/ka/app/terms/":
                 return self._terms("GET", path)
             if path == "/__test/terms":      # e2e only: ?version=... serves the Terms routes with that version, ?off=1 answers 404
                 q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
@@ -709,16 +734,23 @@ def make_handler(p: Platform):
             status, user = p.bearer_user(self.headers.get("Authorization", ""))
             if status != 200:
                 return self._send(*p.unauthorized())
+            mine = [a for a in p.terms_accepts if a["user"] == user]
+            view = lambda: {**p.terms, "accepted": bool(mine) and mine[-1]["terms_version"] == p.terms["terms_version"],
+                            "accepted_version": mine[-1]["terms_version"] if mine else None, "accepted_at": "2026-12-04T00:00:00Z" if mine else None}
             if method == "GET":
-                return self._send(200, dict(p.terms))
-            p.terms_accepts.append({**self._form(), "user": user})
-            return self._send(201, {"ok": True})
+                return self._send(200, view())
+            doc = self._form()
+            if (doc.get("terms_version"), doc.get("privacy_version")) != (p.terms["terms_version"], p.terms["privacy_version"]):
+                return self._send(409, {"error": {"code": "version_mismatch", "message": "Accept the current version.", **p.terms}})
+            p.terms_accepts.append({**doc, "user": user})
+            mine.append(p.terms_accepts[-1])
+            return self._send(201, view())
 
         def do_POST(self):  # noqa: N802
-            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/v1/sync")) and self._backup("POST"):
+            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/app/workspace-sync")) and self._backup("POST"):
                 return
             path = urllib.parse.urlsplit(self.path).path
-            if path == "/api/ka/terms/accept":
+            if path == "/api/ka/app/terms/":
                 return self._terms("POST", path)
             if path == "/oauth/token/":
                 status, body = p.token(self._form())

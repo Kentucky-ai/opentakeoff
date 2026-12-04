@@ -229,7 +229,7 @@ def forget() -> None:
 # The platform's routes under {platform}/api/ka (contract): nothing else is called. Job-mail ingestion runs in the app,
 # behind its extension entitlement (``mail-ingestion``).
 PLATFORM_ROUTES = ("/v1/indexer/jobs", "/v1/models", "/v1/tools", "/v1/chat/completions", "/v1/mail-ingestion/messages",
-                   "/v1/backups", "/v1/sync", "/extensions/cloud-backup", "/v1/documents/price-list")
+                   "/v1/backups", "/app/workspace-sync", "/extensions/cloud-backup", "/v1/documents/price-list")
 NOT_ON_PLATFORM: set[str] = set()
 # Free services on the platform for every signed-in account, open whether or not the Marketplace is: the price-list reader
 # (price_list_reader.py; importing a price list in any format is free, owner)

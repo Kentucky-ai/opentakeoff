@@ -36,6 +36,8 @@ assert.match(box({ terms: { ...terms, terms_url: "https://example.test/t" }, che
   "the addresses are the server's (config)");
 assert.match(box({ terms, checked: true }), /checked=""/);
 assert.equal(box({ terms: null, checked: false }), "");
+// what agreeing means for the workspace, said under the box in plain words
+assert.match(html, /data-testid="terms-sync-training"[^>]*>Your workspace syncs to your account\. Unless you turn it off in Settings, your synced workspace, including projects, plans, takeoffs and corrections, is also used to train and improve Kentucky AI models\.</);
 
 // the account card: both buttons are disabled until the box is ticked, and the acceptance is recorded before sign-in
 const card = fs.readFileSync(path.join(root, "frontend/src/components/FirstRunAccount.jsx"), "utf8");

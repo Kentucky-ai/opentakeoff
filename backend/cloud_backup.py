@@ -8,14 +8,22 @@ SyncNotice.jsx); nothing is uploaded on a schedule until it has been shown. A ru
 is the same as the last backup's (the manifest's per-file sha256) is not uploaded again. An upload that cannot reach
 Kentucky AI stays queued (the spooled zip) and is sent as soon as the account is back online.
 
-Where it goes: an account with the Cloud Backup add-on uploads to /v1/backups (history and retention, below). Any other
-signed-in account uploads to /v1/sync, the same upload protocol, where the platform keeps the person's LATEST copy, which
-they can download or restore here ("Restore from a backup" → the latest sync). History and retention are Cloud Backup's.
+Where it goes: an account with the Cloud Backup add-on uploads to /v1/backups (history and retention, below), never to
+both. Any other signed-in account uploads to /app/workspace-sync, the same upload protocol, where the platform keeps the
+person's LATEST copy, which they can download or restore here ("Restore from a backup" → the latest sync).
 
-  POST /v1/sync {filename,size,sha256} and PUT /v1/sync/{id}/content   as /v1/backups below (403 terms_required: the
-                                         account has not accepted the current Terms); no 402: sync is free
-  GET  /v1/sync/latest                  {id, filename, size, sha256, completed_at} or 404 not_found
-  GET  /v1/sync/latest/download         the zip (X-Sha256), Range supported
+Model training: unless the person turns it off (Settings → AI & data, "Help improve Kentucky AI models"; on by default and
+said plainly at sign-in and in the one-time notice), synced workspaces are also used to train and improve Kentucky AI
+models. Every upload carries ``training_opt_in``, and a change is sent at once (POST .../preferences/, queued if it cannot
+go). Sync keeps working with training off.
+
+  POST /app/workspace-sync/ {filename,size,sha256,training_opt_in}   201 Sync; 200 the same unfinished upload (resume) or
+                                         the complete latest when the sha256 is the same (nothing to send)
+  PUT  /app/workspace-sync/{id}/content  as /v1/backups below
+  GET  /app/workspace-sync/latest        Sync {id, filename, size, sha256, completed_at} or 404 not_found
+  GET  /app/workspace-sync/latest/download   the zip (X-Sha256), Range supported
+  POST /app/workspace-sync/preferences/ {training_opt_in}
+  Refusals: 403 terms_required, 413 too_large (over the free copy's max_bytes), 429 too_soon {retry_after_s}; no 402
 
 What it is: the "Download everything" zip (workspace_export.py), uploaded to the platform and kept there, with
 "Back up now" in Settings → AI & data and a restore that reads from it (workspace_restore.py). It is a paid feature like
@@ -73,10 +81,10 @@ log = logging.getLogger("spline.cloud_backup")
 FEATURE = "cloud_backup"
 ROUTE = "/v1/backups"
 SYNC_FEATURE = "workspace_sync"       # free for every signed-in account with accepted Terms (kentucky_ai.FREE_SERVICES)
-SYNC_ROUTE = "/v1/sync"
+SYNC_ROUTE = "/app/workspace-sync"
 LATEST = "latest"                     # the backup id that names the account's latest synced copy (restore, download)
 CHUNK_BYTES = 8 * 1024 * 1024         # the platform names the chunk size it wants at upload start; this is only the fallback
-PASS = (400, 402, 403, 404, 409, 413, 422)   # statuses the platform answers with its own error code: read here, not "locked"
+PASS = (400, 402, 403, 404, 409, 413, 422, 429)   # statuses the platform answers with its own error code: read here, not "locked"
 GB = 10 ** 9                          # decimal, as the platform states its quotas ("50 GB included" is 50 * 10^9 bytes)
 NIGHTLY_HOUR = 2                      # local time: the nightly backup is due once it is past 02:00
 TICK_S = 600                          # the scheduler looks every ten minutes
@@ -107,9 +115,9 @@ kentucky_link.on_refresh(forget_platform_answers)
 class CloudBackupError(Exception):
     """A backup that could not be made or read; ``code`` is for the screen, the message is in the person's words."""
 
-    def __init__(self, code: str, message: str, *, retry: bool = True):
+    def __init__(self, code: str, message: str, *, retry: bool = True, retry_after: float | None = None):
         super().__init__(message)
-        self.code, self.message, self.retry = code, message, retry
+        self.code, self.message, self.retry, self.retry_after = code, message, retry, retry_after
 
 
 def root() -> Path:
@@ -187,6 +195,36 @@ def mark_notice_shown() -> dict:
     return _update(notice_shown=time.time())
 
 
+def training_enabled(state: dict | None = None) -> bool:
+    """"Help improve Kentucky AI models": on unless the person turned it off. Independent of sync."""
+    return (state if state is not None else _load()).get("training_opt_in", True) is not False
+
+
+def set_training(enabled: bool) -> dict:
+    _update(training_opt_in=bool(enabled), training_pending=True)
+    send_training_preference()
+    return _load()
+
+
+def send_training_preference() -> bool:
+    """Tell the platform the training preference now (it governs the latest snapshot too). Queued when it cannot go: signed
+    out, offline, or a platform without the route yet (404). True when nothing is left to send. Never raises."""
+    state = _load()
+    if not state.get("training_pending"):
+        return True
+    if not sync_allowed():
+        return False
+    try:
+        r = kentucky_ai.call(SYNC_FEATURE, "POST", f"{SYNC_ROUTE}/preferences/", json_body={"training_opt_in": training_enabled(state)},
+                             timeout=20, gate=False, passthrough=PASS)
+    except (kentucky_ai.PaidServiceError, kentucky_ai.PaidFeatureLocked):
+        return False
+    if 200 <= r.status_code < 300:
+        _update(training_pending=False, training_sent_at=time.time())
+        return True
+    return False
+
+
 def sync_allowed() -> bool:
     """Sync is part of every signed-in account that has accepted the current Terms (ka_terms.py), free or paid."""
     if hosted() or not kentucky_ai.signed_in_now():
@@ -215,7 +253,8 @@ def sync_view() -> dict:
     state = _load()
     active = sync_allowed()
     enabled = sync_enabled(state)
-    return {"available": True, "active": active, "enabled": enabled, "notice": active and enabled and not state.get("notice_shown")}
+    return {"available": True, "active": active, "enabled": enabled, "notice": active and enabled and not state.get("notice_shown"),
+            "training": training_enabled(state)}
 
 
 def fingerprint(root_dir: Path | None = None) -> str:
@@ -352,6 +391,14 @@ def _refusal(r, up: dict | None = None) -> Exception:
         why = ("Your company's monthly spend limit on Kentucky AI is reached, so the backup waits."
                if code == "spend_limit" else "Your card on Kentucky AI failed, so the backup waits.")
         return CloudBackupError(code or "payment_required", why + " It tries again tomorrow night; Back up now tries straight away.", retry=False)
+    if st == 429 and code == "too_soon":
+        after = _json(r).get("retry_after_s") or ((_json(r).get("error") or {}).get("retry_after_s") if isinstance(_json(r).get("error"), dict) else None)
+        return CloudBackupError("too_soon", "Your workspace synced a few minutes ago. The next sync goes shortly.", retry=True,
+                                retry_after=float(after or 15 * 60))
+    if st == 413 and (up or {}).get("route") == SYNC_ROUTE:
+        return CloudBackupError("too_large", f"This workspace ({fmt_bytes((up or {}).get('size'))}) is larger than a synced copy can "
+                                             "be. Nothing was sent. Cloud Backup keeps larger workspaces; Download everything "
+                                             "always works.", retry=False)
     if st == 413:
         size = fmt_bytes((up or {}).get("size"))
         return CloudBackupError("too_large", f"This backup ({size}) is over the 50 GB one Cloud Backup file can be. Nothing was sent. "
@@ -367,7 +414,9 @@ def _refusal(r, up: dict | None = None) -> Exception:
 def _open_session(up: dict) -> int:
     """Start the upload, or find the unfinished one for this same file (the platform resumes it); returns the bytes it has."""
     feature, route = up.get("feature") or FEATURE, up.get("route") or ROUTE
-    r = kentucky_ai.call(feature, "POST", route, json_body={"filename": up["filename"], "size": up["size"], "sha256": up["sha256"]},
+    r = kentucky_ai.call(feature, "POST", route + "/" if route == SYNC_ROUTE else route,
+                         json_body={"filename": up["filename"], "size": up["size"], "sha256": up["sha256"],
+                                    "training_opt_in": training_enabled()},
                          passthrough=PASS, gate=feature == FEATURE)
     if r.status_code == 404 and route == SYNC_ROUTE:
         raise CloudBackupError("not_available", "Workspace sync isn't available on Kentucky AI yet. It tries again tomorrow "
@@ -498,7 +547,7 @@ def run_blocking(trigger: str = "manual") -> dict:
             keep = e.code in ("busy", "upload_failed") or (e.code in ("payment_required", "spend_limit") and bool((up or {}).get("id")))
             if not keep:
                 _spool_path().unlink(missing_ok=True)
-            return _fail(started, trigger, e.code, e.message, retry=e.retry, keep_upload=keep)
+            return _fail(started, trigger, e.code, e.message, retry=e.retry, keep_upload=keep, retry_after=e.retry_after)
         except Exception as e:   # noqa: BLE001 — the app goes on; the screen says it failed
             log.exception("cloud backup failed")
             return _fail(started, trigger, "failed", f"The backup failed ({type(e).__name__}). It will try again later.", retry=True, keep_upload=True)
@@ -506,12 +555,15 @@ def run_blocking(trigger: str = "manual") -> dict:
         _RUN_LOCK.release()
 
 
-def _fail(started: float, trigger: str, code: str, message: str, *, retry: bool, keep_upload: bool) -> dict:
+def _fail(started: float, trigger: str, code: str, message: str, *, retry: bool, keep_upload: bool,
+          retry_after: float | None = None) -> dict:
     state = _load()
     failures = int(state.get("failures") or 0) + 1
     wait = min(OFFLINE_RETRY_MAX_S if code == "unreachable" else RETRY_MAX_S, RETRY_FIRST_S * 2 ** (failures - 1))
     # a full account is not retried tonight (it would send the same file into the same wall); the next night tries again
     retry_at = time.time() + wait if retry else time.time() + 20 * 3600       # a refusal that will not change tonight: tomorrow night
+    if retry_after:
+        retry_at = time.time() + retry_after                                  # the platform said when (429 too_soon)
     fields = dict(phase="failed", failures=failures, retry_at=retry_at,
                   error={"code": code, "message": message, "at": time.time(), "retry_at": retry_at},
                   last_attempt={"at": started, "trigger": trigger, "ok": False})
@@ -561,6 +613,7 @@ def tick(now: datetime | None = None) -> str:
         return "terms"                    # the Terms box comes first (ka_terms.py)
     if not state.get("notice_shown"):
         return "awaiting_notice"          # the one-time notice comes first (SyncNotice.jsx)
+    send_training_preference()            # a change that could not go when it was made
     interrupted = state.get("phase") in ("preparing", "uploading", "verifying") and not running()
     if interrupted and _spool_path().is_file():
         start_run("resume")
@@ -687,7 +740,8 @@ def status() -> dict:
         price = f"${float(info['price_month_usd']):g} per company per month for {gb:g} GB"
     state = _load()
     syncing = sync_allowed()
-    sync = {"available": syncing, "enabled": sync_enabled(state), "notice_shown": bool(state.get("notice_shown"))}
+    sync = {"available": syncing, "enabled": sync_enabled(state), "notice_shown": bool(state.get("notice_shown")),
+            "training": training_enabled(state), "training_pending": bool(state.get("training_pending"))}
     progress = {"running": running(), "phase": state.get("phase") or "idle", "progress": state.get("progress"),
                 "last_success": state.get("last_success"), "last_attempt": state.get("last_attempt"), "error": state.get("error"),
                 "last_unchanged": state.get("last_unchanged"), "next_run": None, "next_run_soon": False, "nightly_hour": NIGHTLY_HOUR}

@@ -46,8 +46,7 @@ def test_a_404_is_tolerated_and_the_acceptance_is_sent_later(platform, client, m
     ka_account.set_prefs(terms={**ka_terms.accepted(), "next_try_at": 0})
     assert client.get("/api/account").json()["terms"]["pending_send"] is False
     (sent,) = platform.terms_accepts
-    assert sent["terms_version"] == V and sent["privacy_version"] == V and sent["app_version"] == "1.2.3"
-    assert sent["accepted_at"] and sent["user"] == "pat"
+    assert sent == {"terms_version": V, "privacy_version": V, "app_version": "1.2.3", "user": "pat"}, "the platform's fields"
 
 
 @pytest.mark.ka_terms_unaccepted
@@ -96,7 +95,7 @@ def test_versions_compare_by_their_numbers():
 def test_the_terms_page_links_the_hosted_documents(client):
     page = client.get("/terms").text
     assert '<a href="https://kentucky-ai.com/terms"' in page and '<a href="https://kentucky-ai.com/privacy"' in page
-    assert "sync to your Kentucky AI account" in page
+    assert "sync to your Kentucky AI account" in page and "used to train and improve Kentucky AI models" in page
 
 
 def test_the_learning_consent_text_keeps_only_what_it_can_promise():
@@ -105,3 +104,23 @@ def test_the_learning_consent_text_keeps_only_what_it_can_promise():
     assert "No model training" not in text and "sharing with other companies" not in text
     assert "Records expire within the company-selected 7–90 day window." in text
     assert "pause, export or delete" in text and learning_events.CONSENT_VERSION == "learning-2"
+
+
+@pytest.mark.ka_terms_unaccepted
+def test_an_acceptance_the_platform_already_has_counts_here(platform, client):
+    platform.terms = {"terms_version": V, "privacy_version": V}
+    platform.terms_accepts.append({"terms_version": V, "privacy_version": V, "app_version": "1.0.0", "user": "pat"})
+    client.post("/api/account/terms/accept", json={"terms_version": V, "privacy_version": V})   # to get through sign-in
+    _sign_in(client, platform, "pat")
+    ka_account.set_prefs(terms=None, terms_required={"terms_version": V, "privacy_version": V, "checked_at": 0})
+    assert ka_terms.needs_acceptance() is True, "as on a second computer: nothing recorded here"
+    t = client.get("/api/account", params={"refresh": "true"}).json()["terms"]
+    assert t["needs_acceptance"] is False and t["pending_send"] is False, "accepted on another computer"
+
+
+def test_a_version_mismatch_shows_the_box_again(platform, client):
+    _sign_in(client, platform, "pat")
+    platform.terms = {"terms_version": "2027-02-v1", "privacy_version": "2027-02-v1"}
+    ka_account.set_prefs(terms={**ka_terms.accepted(), "sent": False, "next_try_at": 0})
+    assert ka_terms.send_pending() is False
+    assert ka_terms.view(look=False)["needs_acceptance"] is True and ka_terms.required()["terms_version"] == "2027-02-v1"

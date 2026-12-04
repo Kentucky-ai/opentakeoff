@@ -4,11 +4,13 @@ The account card (frontend FirstRunAccount.jsx) has one required box, "I agree t
 linked to the hosted pages (``terms_url()`` and ``privacy_url()``, from config). Create account and Sign in stay disabled
 until it is ticked, and ``/api/account/start`` refuses (409 ``terms_required``) until an acceptance is recorded here.
 
-- The required versions come from the platform: ``GET /api/ka/terms`` -> ``{terms_version, privacy_version}``. Until it
+- The required versions come from the platform: ``GET /api/ka/app/terms/`` -> ``{terms_version, privacy_version, accepted,
+  accepted_version, accepted_at}`` (an acceptance the platform already has, from another computer, counts here too). Until it
   answers (offline, or a 404 from a platform that does not serve it yet) the app uses the versions it was built with
   (``DEFAULT_VERSION``) and asks again later. It is asked only when the app is signed in.
 - Accepting records ``{terms_version, privacy_version, app_version, accepted_at}`` on this computer straight away, then
-  sends it with ``POST /api/ka/terms/accept``. A send that does not get through (signed out, offline, 404, any error) stays
+  sends it with ``POST /api/ka/app/terms/`` ``{terms_version, privacy_version, app_version}`` (201; 409 version_mismatch:
+  the required version moved on, so the box is shown again). A send that does not get through (signed out, offline, 404, any error) stays
   queued and is retried on a later look, waiting longer each time.
 - A signed-in app whose recorded acceptance is older than the required version shows the box again (TermsPrompt.jsx),
   once, until it is ticked.
@@ -104,7 +106,7 @@ def refresh_required(force: bool = False) -> dict:
     if not force and time.time() - last < CHECK_S:
         return required()
     try:
-        status, body = ka_account.authorized("GET", "terms")
+        status, body = ka_account.authorized("GET", "app/terms/")
     except ka_account.AccountError:     # offline or signed out just now: look again in a few minutes, not on every call
         ka_account.set_prefs(terms_required={**required(), "checked_at": time.time() - CHECK_S + RETRY_FIRST_S})
         return required()
@@ -113,6 +115,12 @@ def refresh_required(force: bool = False) -> dict:
         tv, pv = _clean(body.get("terms_version")), _clean(body.get("privacy_version"))
         if tv:
             current = {"terms_version": tv, "privacy_version": pv or current["privacy_version"]}
+            acc = accepted()
+            if body.get("accepted") is True and (not acc or newer(tv, acc.get("terms_version", ""))):
+                # accepted on the platform (another computer, the website): recorded here as sent
+                ka_account.set_prefs(terms={"terms_version": tv, "privacy_version": current["privacy_version"],
+                                            "app_version": app_version(), "accepted_at": str(body.get("accepted_at") or ""),
+                                            "sent": True, "from_platform": True})
     # a 404 (the platform does not serve it yet) or another answer: keep what is known, look again after CHECK_S
     ka_account.set_prefs(terms_required={**current, "checked_at": time.time()})
     return current
@@ -128,11 +136,20 @@ def send_pending(force: bool = False) -> bool:
             return False
         if not force and time.time() < float(acc.get("next_try_at") or 0):
             return False
-        body = {k: acc.get(k) for k in ("terms_version", "privacy_version", "app_version", "accepted_at")}
+        body = {k: acc.get(k) for k in ("terms_version", "privacy_version", "app_version")}
         try:
-            status, _ = ka_account.authorized("POST", "terms/accept", body)
+            status, answer = ka_account.authorized("POST", "app/terms/", body)
         except ka_account.AccountError:
-            status = 0
+            status, answer = 0, {}
+        if status == 409:
+            # version_mismatch: the platform requires a newer version than the one ticked here; show the box again
+            err = answer.get("error") if isinstance(answer.get("error"), dict) else {}
+            tv, pv = _clean(err.get("terms_version")), _clean(err.get("privacy_version"))
+            if tv:
+                ka_account.set_prefs(terms_required={"terms_version": tv, "privacy_version": pv or tv, "checked_at": time.time()})
+            ka_account.set_prefs(terms={**acc, "tries": int(acc.get("tries") or 0) + 1, "next_try_at": time.time() + RETRY_FIRST_S,
+                                        "last_status": 409})
+            return False
         if 200 <= status < 300:
             ka_account.set_prefs(terms={**acc, "sent": True, "sent_at": time.time(), "tries": 0, "next_try_at": None})
             return True

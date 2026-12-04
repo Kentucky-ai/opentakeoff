@@ -142,6 +142,16 @@ def cloud_backup_sync_set(body: SyncBody, request: Request) -> dict:
     return cloud_backup.sync_view()
 
 
+@router.post("/api/workspace/cloud-backup/training")
+def cloud_backup_training_set(body: SyncBody, request: Request) -> dict:
+    """Settings → AI & data: "Help improve Kentucky AI models" on or off (on by default; independent of sync). Sent to the
+    platform at once, or queued until it can go."""
+    import cloud_backup
+    _restorer(request)
+    cloud_backup.set_training(body.enabled)
+    return cloud_backup.sync_view()
+
+
 @router.post("/api/workspace/cloud-backup/sync/notice")
 def cloud_backup_sync_notice(request: Request) -> dict:
     """The one-time notice was shown; automatic syncs may start."""

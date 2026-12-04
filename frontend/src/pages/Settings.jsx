@@ -37,6 +37,7 @@ import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
 import { tx, appLocale } from "../i18n/index.js";
 import LanguagePicker from "../components/LanguagePicker.jsx";
 import { Tx } from "../i18n/Tx.jsx";
+import { useAccount } from "../lib/account.js";
 
 const ROLE_LABEL = { precon_manager: tx("Admin"), estimator: tx("Estimator"), lead: tx("Lead"), owner: tx("Owner") };
 const initials = (s) => String(s || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
@@ -226,6 +227,29 @@ function FolderBackupCard() {
   );
 }
 
+// "Help improve Kentucky AI models": its own switch, on by default, independent of sync (backend cloud_backup.py). It says
+// what it does and what turning it off does.
+function TrainingSwitch({ s, onChange }) {
+  const a = useAccount();
+  const privacy = a.terms?.privacy_url || "https://kentucky-ai.com/privacy";
+  if (!s.sync) return null;
+  return (
+    <div data-cloud-training="">
+      <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <input type="checkbox" checked={s.sync.training !== false} onChange={(e) => onChange(e.target.checked)} data-cloud-training-toggle="" />
+        <span>{tx("Help improve Kentucky AI models with my synced workspace")}</span>
+      </label>
+      <p className="ot-help" style={{ marginTop: 2 }} data-cloud-training-help="">
+        {s.sync.training !== false
+          ? tx("On: your synced workspace, including projects, plans, takeoffs and corrections, is used to train and improve Kentucky AI models.")
+          : <Tx k={"Off: nothing synced from now on is used for training. Sync still works. To have data already collected deleted, ask through the <0>Privacy Policy</0>."}
+            c={[<a href={privacy} target="_blank" rel="noopener noreferrer" />]} />}
+        {s.sync.training_pending ? " " + tx("Saved here; it reaches Kentucky AI when it can be sent.") : ""}
+      </p>
+    </div>
+  );
+}
+
 function CloudBackupCard() {
   const [s, setS] = useState(null);
   const [err, setErr] = useState("");
@@ -241,6 +265,11 @@ function CloudBackupCard() {
     setErr("");
     setS((v) => ({ ...v, sync: { ...v.sync, enabled } }));      // the switch moves at once; a failed save puts it back
     try { await api.setCloudSync(enabled); await load(); } catch (e) { setErr(e.message); await load(); }
+  }
+  async function setTraining(enabled) {
+    setErr("");
+    setS((v) => ({ ...v, sync: { ...v.sync, training: enabled } }));
+    try { await api.setCloudTraining(enabled); await load(); } catch (e) { setErr(e.message); await load(); }
   }
   async function backUp() {
     setErr(""); setLocked(null);
@@ -278,6 +307,7 @@ function CloudBackupCard() {
               <span>{tx("Sync this workspace to my Kentucky AI account (nightly and after changes)")}</span>
             </label>
             {!s.sync.enabled && <p className="ot-help" data-cloud-sync-off="">{tx("Sync is off: nothing is uploaded on a schedule. Sync now still sends a copy when you ask.")}</p>}
+            <TrainingSwitch s={s} onChange={setTraining} />
             <button type="button" className="ot-btn" onClick={backUp} disabled={busy} data-cloud-backup-run="">{busy ? tx("Syncing…") : tx("Sync now")}</button>
           </div>
         )}
@@ -319,6 +349,7 @@ function CloudBackupCard() {
         </label>
       )}
       {!readOnly && s.sync && !s.sync.enabled && <p className="ot-help" data-cloud-sync-off="">{tx("Sync is off: nothing is uploaded on a schedule. Back up now still sends a copy when you ask.")}</p>}
+      {!readOnly && <TrainingSwitch s={s} onChange={setTraining} />}
       {!readOnly && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <button type="button" className="ot-btn ot-btn-primary" onClick={backUp} disabled={busy} data-cloud-backup-run="">{busy ? tx("Backing up…") : tx("Back up now")}</button>

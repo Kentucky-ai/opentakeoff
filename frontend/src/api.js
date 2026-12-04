@@ -603,6 +603,7 @@ function makeApi(sendRequest = req) {
   // Workspace sync (cloud_backup.py): on by default with Cloud Backup; the one-time notice and the Settings switch.
   cloudSync: () => sendRequest(`/workspace/cloud-backup/sync`),
   setCloudSync: (enabled) => sendRequest(`/workspace/cloud-backup/sync`, { method: "POST", body: JSON.stringify({ enabled }) }),
+  setCloudTraining: (enabled) => sendRequest(`/workspace/cloud-backup/training`, { method: "POST", body: JSON.stringify({ enabled }) }),
   cloudSyncNoticeShown: () => sendRequest(`/workspace/cloud-backup/sync/notice`, { method: "POST" }),
   restoreCancel: (token) => sendRequest(`/workspace/restore/${token}`, { method: "DELETE" }),
   restoreHeldShapes: (id) => sendRequest(`/projects/${id}/import/restore-held`, { method: "POST" }),
