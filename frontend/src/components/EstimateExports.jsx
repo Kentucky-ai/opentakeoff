@@ -9,13 +9,14 @@
 // they download as an Internal draft, named as one. Internal files (quantities, the marked set, CAD, purchase orders)
 // download directly. owner 2026-10-20: "make sure people can download thier estimates and proposals and takeoffs
 // into pdf, csv whatever format they would use" — every format stays reachable.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api.js";
 import { Icon } from "../brand/icons.jsx";
 import { INTERNAL_PREFIX } from "../lib/clientReadiness.js";
 import { toast } from "../lib/toast.js";
 import Notice from "./Notice.jsx";
+import { ProjectMenu } from "../pages/project/Workspace.jsx";
 import "../styles/outputs.css";
 import { tx } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
@@ -47,15 +48,14 @@ export default function OutputsLink() {
  * document; `run({ internal })` builds the file. Without it (a page outside the project) client files download
  * through the server's own gate (the proposal is an Internal draft while items are open).
  */
-export function OutputsPanel({ projectId, isManager = false, exportWithReadiness, bare = false, extra = null }) {
+/**
+ * The download actions every export button shares (the Files box, the Estimate's and Bid & proposal's Export menus,
+ * Compose's Download PDF), so each file is built and gated one way. Client files go through `exportWithReadiness`
+ * when the page has it (with open items they download as an Internal draft), else straight through the server's gate.
+ */
+export function useOutputActions(projectId, exportWithReadiness) {
   const [busy, setBusy] = useState(""), [error, setError] = useState("");
-  const [prices, setPrices] = useState("none"), [profile, setProfile] = useState("generic"), [preset, setPreset] = useState(null);
-  const [accounts, setAccounts] = useState(""), [types, setTypes] = useState("");
-  const [savedPreset, setSavedPreset] = useState(null);
   const pending = useRef(false);
-  const dirty = !!preset && (JSON.stringify(preset) !== JSON.stringify(savedPreset)
-    || accounts !== mapText(savedPreset?.account_map) || types !== mapText(savedPreset?.cost_type_map));
-
   // an internal file: straight download, its own busy label, the result as a toast
   const direct = async (key, action) => {
     if (pending.current) return;
@@ -70,13 +70,49 @@ export function OutputsPanel({ projectId, isManager = false, exportWithReadiness
     if (exportWithReadiness) { exportWithReadiness(document, run, extra); return; }
     direct(key, () => run({ internal: false }));
   };
+  const proposal = (format) => client(`proposal-${format}`, "proposal", ({ internal, open }) => api.exportProposal(projectId, format, { draft: internal, open }),
+    format === "pdf" ? { htmlFallback: ({ internal, open } = {}) => api.exportProposalHtml(projectId, { draft: internal, open }) } : undefined);
+  const estimate = (format) => client(`estimate-${format}`, "estimate", ({ internal }) => api.exportTakeoff(projectId, format, "bid", { view: "estimate", ...draftOpts(internal) }));
+  const bidSheet = () => client("bidsheet", "bid_sheet", ({ internal }) => api.exportBidSheet(projectId, draftOpts(internal)));
+  const markedSet = () => direct("marked", () => api.downloadMarkedSet(projectId));
+  return { busy, error, setError, direct, client, proposal, estimate, bidSheet, markedSet };
+}
+
+/**
+ * Export ▾ — the main files in one button on the Estimate and the Proposal:
+ * Proposal PDF / Word, Estimate XLSX / CSV, Bid sheet, Marked set, and "Every format…" to the Files box.
+ */
+export function ExportMenu({ projectId, exportWithReadiness, onMore }) {
+  const out = useOutputActions(projectId, exportWithReadiness);
+  useEffect(() => { if (out.error) toast.error(out.error, { key: "outputs" }); }, [out.error]);
+  const items = [
+    { label: tx("Proposal · PDF"), icon: "document", run: () => out.proposal("pdf") },
+    { label: tx("Proposal · Word"), icon: "document", run: () => out.proposal("docx") },
+    "sep",
+    { label: tx("Estimate · Excel (XLSX)"), icon: "list", run: () => out.estimate("xlsx") },
+    { label: tx("Estimate · CSV"), icon: "list", run: () => out.estimate("csv") },
+    "sep",
+    { label: tx("Bid sheet · Excel (XLSX)"), icon: "takeoff", run: out.bidSheet },
+    { label: tx("Marked set · PDF"), icon: "sheets", run: out.markedSet },
+    onMore && "sep",
+    onMore && { label: tx("Every format…"), icon: "external", run: onMore },   // accounting, CAD, by room, purchase orders
+  ];
+  return <ProjectMenu items={items} trigger={{ label: out.busy ? tx("Building…") : tx("Export"), icon: "download", testid: "export-menu",
+    title: tx("Download the proposal, estimate, bid sheet or marked set") }} />;
+}
+
+export function OutputsPanel({ projectId, isManager = false, exportWithReadiness, bare = false, extra = null }) {
+  const { busy, error, setError, direct, client, proposal } = useOutputActions(projectId, exportWithReadiness);
+  const [prices, setPrices] = useState("none"), [profile, setProfile] = useState("generic"), [preset, setPreset] = useState(null);
+  const [accounts, setAccounts] = useState(""), [types, setTypes] = useState("");
+  const [savedPreset, setSavedPreset] = useState(null);
+  const dirty = !!preset && (JSON.stringify(preset) !== JSON.stringify(savedPreset)
+    || accounts !== mapText(savedPreset?.account_map) || types !== mapText(savedPreset?.cost_type_map));
   const button = (key, label, onClick, { primary = false, blocked = false, title } = {}) => (
     <button type="button" className={`ot-btn ot-btn-sm${primary ? " ot-btn-primary" : ""}`} disabled={!!busy || blocked} title={title} onClick={onClick}>
       {busy === key ? tx("Building…") : label}
     </button>
   );
-  const proposal = (format) => client(`proposal-${format}`, "proposal", ({ internal, open }) => api.exportProposal(projectId, format, { draft: internal, open }),
-    format === "pdf" ? { htmlFallback: ({ internal, open } = {}) => api.exportProposalHtml(projectId, { draft: internal, open }) } : undefined);
   const showPreset = (value) => { setPreset(value); setSavedPreset(value); setAccounts(mapText(value.account_map)); setTypes(mapText(value.cost_type_map)); };
   const changeColumn = (i, value) => setPreset((old) => ({ ...old, columns: old.columns.map((col, j) => (j === i ? value : col)) }));
 

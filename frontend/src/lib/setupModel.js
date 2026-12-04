@@ -37,6 +37,15 @@ export const SHEET_IDS = SHEETS.map((s) => s.id);
 export const sheetById = (id) => SHEETS.find((s) => s.id === id) || null;
 export const isSheet = (id) => SHEET_IDS.includes(id);
 
+// Sheets a hosted workspace only offers (backend company_setup.HOSTED_ONLY, hosted_workspace.py): the Team sheet (seats,
+// roles, "Invite your team") is kept for hosted workspaces and is not shown in the app on someone's own computer. The
+// server's setup view says which this is (view.hosted_workspace); until it has, the sheet stays hidden.
+export const HOSTED_ONLY_SHEETS = ["team"];
+/** The sheets this workspace does not offer, as a `skip` list for nextSheet / prevSheet. */
+export const hiddenSheets = (view) => (view?.hosted_workspace === true ? [] : HOSTED_ONLY_SHEETS);
+/** Whether `id` is a sheet this workspace offers. */
+export const sheetShown = (id, view) => isSheet(id) && !hiddenSheets(view).includes(id);
+
 /** The sheet after / before `id` in the flow; `skip` lists sheets that do not apply now (import when no list). */
 export function nextSheet(id, skip = []) {
   const at = SHEET_IDS.indexOf(id);
@@ -58,7 +67,8 @@ const MARK_RANK = { needs: 4, done: 3, progress: 2, none: 1 };
 export const indexIdFor = (id) => (id === "import" ? "cost_data" : id);
 export function sheetIndexItems(view, { hrefFor } = {}) {
   const byId = Object.fromEntries((view?.sheets || []).map((s) => [s.id, s]));
-  const rows = SHEETS.filter((s) => s.id !== "import").map((s) => {
+  const hidden = hiddenSheets(view);
+  const rows = SHEETS.filter((s) => s.id !== "import" && !hidden.includes(s.id)).map((s) => {
     const v = byId[s.id] || {};
     let status = v.skipped && (v.status || "none") === "none" ? "none" : v.status || "none";
     let count = v.count || undefined;

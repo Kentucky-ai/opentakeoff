@@ -33,6 +33,7 @@ import PaidFeatureLocked from "../components/PaidFeatureLocked.jsx";
 import { COMPANY_SECTIONS } from "./Setup/CompanyArea.jsx";
 import { scrollBehavior } from "../lib/motion.js";
 import { storageText } from "../lib/teamStatus.js";
+import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
 import { tx, appLocale } from "../i18n/index.js";
 import LanguagePicker from "../components/LanguagePicker.jsx";
 import { Tx } from "../i18n/Tx.jsx";
@@ -304,6 +305,7 @@ function CloudBackupCard() {
 // A "Download everything" zip put back from here (backend workspace_restore.py): read and checked first, then restored
 // without overwriting anything. A project this workspace already has can be skipped or restored as a copy.
 function RestoreBackupCard() {
+  const hosted = useHostedWorkspace();   // "add your team in Team": only where there is a Team sheet
   const [stage, setStage] = useState("pick");      // pick | reading | review | writing | done
   const [preview, setPreview] = useState(null);
   const [mode, setMode] = useState({});           // project id -> "restore" | "copy" | "skip"
@@ -407,7 +409,7 @@ function RestoreBackupCard() {
               {c.name}{c.kind === "folder" ? "/" : ""} {c.exists_here ? <span className="ot-help">{tx("— you have your own; kept as it is")}</span> : null}
             </label>
           ))}
-          <p className="ot-help">{tx("People and passwords are not restored: add your team in Team.")}</p>
+          {hosted && <p className="ot-help">{tx("People and passwords are not restored: add your team in Team.")}</p>}
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" className="ot-btn ot-btn-primary" disabled={!chosen} onClick={write} data-restore-commit="">{tx("Restore")}{" "}{chosen ? `(${chosen})` : ""}</button>
             <button type="button" className="ot-btn ot-btn-ghost" onClick={cancel}>{tx("Cancel")}</button>
@@ -604,6 +606,8 @@ export default function Settings() {
   const loc = useLocation();
   const nav = useNavigate();
   const isAdmin = isManager;
+  // Teams (the Teams section, the Team sheet) is a hosted workspace's only (lib/hostedWorkspace.js); off in the desktop app
+  const hosted = useHostedWorkspace();
   const tabs = [
     ["account-ai", "Account & AI", "sparkle"],
     ["account", "My account", "user"],
@@ -618,7 +622,7 @@ export default function Settings() {
   const want0 = aaSection ? "account-ai" : raw.startsWith("/") || raw === "team" ? "members" : raw;
   // one "Team" (e2e: Settings listed both Team and Members): on this server's own seats an old #members link opens the
   // company's Team sheet, which says how seats are added
-  const localTeam = want0 === "members" && isAdmin;
+  const localTeam = want0 === "members" && isAdmin && hosted;
   const want = localTeam ? "company" : want0;
   // the company area reads its sheet from ?section=: send #team / #members there, so the Team sheet itself opens
   useEffect(() => {

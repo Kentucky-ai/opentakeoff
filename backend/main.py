@@ -1089,9 +1089,12 @@ def product_info() -> dict:
 @app.get("/api/auth/config")
 def auth_config() -> dict:
     """Public: how this app signs in (email seats, or none in local mode)."""
+    import hosted_workspace
     import kentucky_ai
     # marketplace_open: the app hides the Marketplace, the Indexer and every upsell until it opens (lib/marketplace.js)
-    return {"provider": "local" if local_mode.enabled() else "email", "marketplace_open": kentucky_ai.marketplace_open()}
+    # hosted_workspace: Teams (seats, roles, invites, Share with team) is offered only there (hosted_workspace.py)
+    return {"provider": "local" if local_mode.enabled() else "email", "marketplace_open": kentucky_ai.marketplace_open(),
+            "hosted_workspace": hosted_workspace.enabled()}
 
 
 @app.get("/api/roster")

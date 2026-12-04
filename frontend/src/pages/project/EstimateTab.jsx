@@ -25,6 +25,7 @@ import { EmptySheet } from "./Workspace.jsx";
 import { VoidedNotice } from "../../components/SheetVoid.jsx";
 import { tx, appLocale } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
+import { ExportMenu } from "../../components/EstimateExports.jsx";
 
 export default function EstimateTab(props) {
   if (!props.model || props.running) return <EstimateEmpty {...props} />;
@@ -72,7 +73,7 @@ function EstimateEmpty({ id, running, libState, actionBusy, onEstimateApplied, s
   );
 }
 
-function EstimateStage({ actionBusy, addAlternate, api, buildEstimate, commitAddon, commitAlternate, commitProductivity, commitSettings, commitTravel, deleteAddon, deleteAlternate, distBusy, distMsg, estRules, estView, explodeBusy, flooringOn, getDistance, id, libState, model, priced, pricedBusy, project, saveAddress, setAtticStock, setContainerRounding, setErr, setEstView, setEstimatingRule, setModel, setPriced, setScopeMeasure, settings, showPricing, priceError, uploadTakeoffCsv, flags, questions, section, navTick, onGo, canvasState, onSendUnsent, sending, checks = [], onOpenReadiness }) {
+function EstimateStage({ actionBusy, addAlternate, api, buildEstimate, commitAddon, commitAlternate, commitProductivity, commitSettings, commitTravel, deleteAddon, deleteAlternate, distBusy, distMsg, estRules, estView, explodeBusy, flooringOn, getDistance, id, libState, model, priced, pricedBusy, project, saveAddress, setAtticStock, setContainerRounding, setErr, setEstView, setEstimatingRule, setModel, setPriced, setScopeMeasure, settings, showPricing, priceError, uploadTakeoffCsv, flags, questions, section, navTick, onGo, canvasState, onSendUnsent, sending, checks = [], onOpenReadiness, exportWithReadiness }) {
   // the stage is the grid; markups, bid settings and the library open as drawers beside it (fix round F1, owner 2026-10-31)
   const [drawer, setDrawer] = useState(""), [addRequest, setAddRequest] = useState(() => { const go = continueAdding; continueAdding = false; return go ? { takeoff: false, n: Date.now() } : null; });
   useEffect(() => {
@@ -314,7 +315,7 @@ function EstimateStage({ actionBusy, addAlternate, api, buildEstimate, commitAdd
             <div className="eg-head"><h2 className="eg-title"><span className="eg-title-no" aria-hidden="true">03</span>{tx("Estimate · takeoff as imported")}</h2><span className="pw-spacer" />
               <button type="button" className="ot-btn ot-btn-sm" onClick={() => setEstView("spline")}>{tx("Back to the priced estimate")}</button></div>
             {importedView}</>
-          : <EstimateWorkbench key={id} {...{id, model, project, pricedBusy, priceError, pending, book, canEdit, onEdit, flags, questions, section, navTick, onGo, canvasState, onSendUnsent, sending, locked, menu, readiness, onOpenReadiness, addRequest, commitAddon, deleteAddon}} onRefresh={showPricing}
+          : <EstimateWorkbench key={id} exportMenu={<ExportMenu projectId={id} exportWithReadiness={exportWithReadiness} onMore={() => onGo("proposal", "track")} />} {...{id, model, project, pricedBusy, priceError, pending, book, canEdit, onEdit, flags, questions, section, navTick, onGo, canvasState, onSendUnsent, sending, locked, menu, readiness, onOpenReadiness, addRequest, commitAddon, deleteAddon}} onRefresh={showPricing}
             pricing={editorPricing} current={pricingCurrent} onRate={onRate} highlight={highlightLines} onOpenMarkups={() => setDrawer("markups")} />}
           <Inspector open={drawer === "markups"} onClose={() => setDrawer("")} placement="fixed" eyebrow={tx("Estimate")} title={tx("Markups")} className="es-drawer es-drawer-wide"
             subtitle={tx("Every step of the bid total, in the order it is calculated. The running total ends on the Bid total.")}>

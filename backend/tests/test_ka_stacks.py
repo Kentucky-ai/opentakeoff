@@ -44,6 +44,14 @@ def test_unlocks_follow_the_items():
     assert ka_stacks.normalize({"stacks": [team]}, NO_PAGE)["stacks"][0]["unlocks"] == ["shared_projects"]
 
 
+def test_a_stack_with_teams_is_offered_only_in_a_hosted_workspace():
+    # Teams is offered in hosted workspaces; a stack carrying it is left out whole elsewhere
+    team = stack("t", items=[{"kind": "extension", "key": "teams", "name": "Teams"}])
+    stacks = ka_stacks.normalize({"stacks": [stack("a"), team]}, NO_PAGE)["stacks"]
+    assert [s["key"] for s in ka_stacks.offered(stacks, hosted=False)] == ["a"]
+    assert [s["key"] for s in ka_stacks.offered(stacks, hosted=True)] == ["a", "t"]
+
+
 def test_the_indexer_prices_default_when_the_platform_omits_them():
     s = stack("a", items=[{"kind": "extension", "key": "plan-indexer", "name": "Plan Indexer", "drawing_page_usd": "nope"}])
     item = ka_stacks.normalize({"stacks": [s]}, NO_PAGE)["stacks"][0]["items"][0]

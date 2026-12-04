@@ -33,6 +33,9 @@ from deps import current_user, is_real_manager, require_auth
 router = APIRouter(dependencies=[Depends(require_auth)])
 
 SHEETS = ("company", "trades", "cost_data", "import", "conditions", "labor", "markups", "proposal", "team", "first_bid")
+# Sheets and checklist items offered only in a hosted workspace (hosted_workspace.py): the Team sheet (seats, roles,
+# "Invite your team") is not shown, and not counted, in the app on someone's own computer. Saved team answers are kept.
+HOSTED_ONLY = frozenset({"team"})
 SAMPLE_VENDOR = "Sample price — replace with yours"
 SAMPLE_PROJECTS = {"demo-tour"}
 
@@ -207,6 +210,8 @@ def facts() -> dict:
         out["people"] = sum(1 for role in config.ROSTER.values() if role in ("estimator", "lead", "precon_manager"))
     except Exception:  # noqa: BLE001
         out["people"] = 1
+    import hosted_workspace
+    out["hosted_workspace"] = hosted_workspace.enabled()
     out["saved_markups"] = sorted(k for k in settings_mod.MARKUP_DEFAULTS if settings_mod.saved_value(k) is not None)
     out["markups_saved"] = bool(out["saved_markups"])
     return out
@@ -260,7 +265,12 @@ def sheets(f: dict) -> list[dict]:
         "first_bid": ("done" if f["projects"] else "none", None, f"{f['projects']} project{'' if f['projects'] == 1 else 's'}" if f["projects"] else ""),
     }
     return [{"id": sid, "status": rows[sid][0], "count": rows[sid][1], "detail": rows[sid][2],
-             "saved": sid in saved, "skipped": sid in skipped and rows[sid][0] != "done"} for sid in SHEETS]
+             "saved": sid in saved, "skipped": sid in skipped and rows[sid][0] != "done"} for sid in shown_sheets(f)]
+
+
+def shown_sheets(f: dict) -> tuple[str, ...]:
+    """The sheets this workspace offers: all of SHEETS in a hosted workspace, without the Team sheet elsewhere."""
+    return SHEETS if f.get("hosted_workspace") else tuple(x for x in SHEETS if x not in HOSTED_ONLY)
 
 
 def checklist(f: dict) -> list[dict]:
@@ -300,7 +310,7 @@ def checklist(f: dict) -> list[dict]:
         {"id": "first_bid", "label": "Start your first bid", "done": f["projects"] > 0,
          "detail": "Upload plans or open the sample project", "sheet": "first_bid"},
     ]
-    return out
+    return out if f.get("hosted_workspace") else [i for i in out if i["id"] not in HOSTED_ONLY]
 
 
 def view() -> dict:
@@ -309,7 +319,7 @@ def view() -> dict:
     sh = sheets(f)
     items = checklist(f)
     open_ids = [i["id"] for i in items if not i["done"]]
-    resume = s.get("setup_sheet") if s.get("setup_sheet") in SHEETS else ""
+    resume = s.get("setup_sheet") if s.get("setup_sheet") in shown_sheets(f) else ""
     if not resume:
         resume = next((x["id"] for x in sh if x["status"] != "done" and not x["skipped"] and not x["saved"]), "first_bid")
     dismissed = str(s.get("setup_checklist") or "").startswith("dismissed")
@@ -321,7 +331,7 @@ def view() -> dict:
         "sheets": sh, "checklist": items, "open": open_ids, "resume": resume, "progress": progress,
         "saved_markups": f["saved_markups"],
         "started": bool(_text(s.get("setup_done"))), "finished": str(s.get("setup_done") or "").startswith("20"),
-        "dismissed": dismissed,
+        "dismissed": dismissed, "hosted_workspace": bool(f.get("hosted_workspace")),
         "counts": {k: f[k] for k in ("items", "priced_items", "unpriced_items", "sample_items", "labor_classes",
                                     "labor_items", "conditions", "projects", "people")},
         "kits": sorted(SAMPLE_KITS), "kit_codes": kit_codes(),

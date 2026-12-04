@@ -200,7 +200,9 @@ def test_marketplace_prices_added_extensions_from_the_platform_catalogue(platfor
     assert prices["mail-ingestion"] == "$0.015 per message"
 
 
-def test_marketplace_signed_out_shows_prices_signed_in_shows_the_stack(platform, client):
+def test_marketplace_signed_out_shows_prices_signed_in_shows_the_stack(platform, client, monkeypatch):
+    import hosted_workspace
+    monkeypatch.setattr(hosted_workspace, "enabled", lambda: True)   # Teams is listed in a hosted workspace only
     out = client.get("/api/marketplace").json()
     assert out["account"]["state"] == "signed_out" and out["can_add"] is False
     prices = {e["id"]: e["price"] for e in out["extensions"]}
@@ -217,9 +219,22 @@ def test_marketplace_signed_out_shows_prices_signed_in_shows_the_stack(platform,
     assert m["assistant"]["provider"] == "kentucky"
 
 
+def test_outside_a_hosted_workspace_the_marketplace_does_not_offer_teams(platform, client):
+    """Teams is offered in hosted workspaces. The app on someone's own computer (hosted_workspace.enabled()
+    False, the default) lists no Teams, signed out or signed in, even on an account that has it; the account still says it has it."""
+    out = client.get("/api/marketplace").json()
+    assert [e["id"] for e in out["extensions"]] == ["plan-indexer"]
+    _sign_in(client, platform)
+    m = client.get("/api/marketplace").json()
+    assert "teams" not in {e["id"] for e in m["extensions"]} and "plan-indexer" in {e["id"] for e in m["extensions"]}
+    assert client.get("/api/auth/config").json()["hosted_workspace"] is False
+
+
 def test_any_extension_the_company_added_shows_in_the_stack_even_one_this_app_does_not_know(platform, client, monkeypatch):
     # owner 2026-11-24: anything added in the Marketplace, now or later, shows up in the app ready, with no app update
+    import hosted_workspace
     import kentucky_link
+    monkeypatch.setattr(hosted_workspace, "enabled", lambda: True)
     _sign_in(client, platform)
     real = kentucky_link.rows
     monkeypatch.setattr(kentucky_link, "rows", lambda: real() + [
@@ -386,7 +401,9 @@ def test_model_rows_page_url_and_source_win_over_the_fallbacks(platform, client)
     assert api._model_path({"id": "slug-1", "model_id": "12"}) == "/ka/models/12/"
 
 
-def test_extension_rows_are_not_models_and_carry_their_page(platform, client):
+def test_extension_rows_are_not_models_and_carry_their_page(platform, client, monkeypatch):
+    import hosted_workspace
+    monkeypatch.setattr(hosted_workspace, "enabled", lambda: True)
     _sign_in(client, platform)
     m = client.get("/api/marketplace").json()
     assert {x["id"] for x in m["models"]} == {"claude-sonnet-5-5", "floor-rooms-v3"}       # no extension listed as a model

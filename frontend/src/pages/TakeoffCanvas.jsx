@@ -234,6 +234,7 @@ import { freePlanReading, freePlanReadingAllowed, isPlanIndexerLocked, planConte
 import { notePlanIndexer, notePlanIndexerOnce } from "../components/PaidFeatureLocked.jsx";
 import { useTeamPresence } from "../hooks/useTeamPresence.js";
 import TeamShareButton from "../components/TeamShareButton.jsx";
+import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
 import { DoorOverlay, DrawnDoorsPanel, isDoorsPackage, useDoorSuite } from "../components/DoorsPanel.jsx";
 import { CvSuiteDock, CvSuiteOverlay, SuiteSwitcher, suiteRowBoxes, suitesFor, suiteTakeoff, useCvSuite } from "../components/CvSuite.jsx";
 import OcrReadControl from "../components/OcrReadControl.jsx";
@@ -3747,7 +3748,9 @@ export default function TakeoffCanvas() {
   // ── presence & awareness (stream A): roster, smooth cursors, follow with notice, spotlight, identity colours,
   // the author lens and cursor chat. Awareness is ephemeral; nothing here enters the durable op log.
   // Kentucky AI Teams: a project shared with the team gets its roster, cursors and Follow through the Teams relay (same shape)
-  const teamPresence=useTeamPresence(id,!syncSeed?.collab);
+  // only in a hosted workspace (lib/hostedWorkspace.js): the desktop app offers no Teams; the Teams code itself is kept
+  const hostedWorkspace=useHostedWorkspace();
+  const teamPresence=useTeamPresence(id,hostedWorkspace&&!syncSeed?.collab);
   const teamOn=!syncSeed?.collab&&teamPresence.shared;
   const selfId=authUser?.user_id||(teamOn?(authUser?.email||authUser?.name||"me"):undefined);
   const presenceSheet=focusKey||sheetKey;
@@ -14011,7 +14014,7 @@ export default function TakeoffCanvas() {
           )}
         </span>}
         <div ref={topbarSpacerRightRef} style={{ flex: 1 }} />
-        {!syncSeed?.collab&&<TeamShareButton projectId={id} shared={teamPresence.shared} status={teamPresence.status} pending={teamPresence.pending} notices={teamPresence.notices} storage={teamPresence.storage} toast={toast} />}
+        {hostedWorkspace&&!syncSeed?.collab&&<TeamShareButton projectId={id} shared={teamPresence.shared} status={teamPresence.status} pending={teamPresence.pending} notices={teamPresence.notices} storage={teamPresence.storage} toast={toast} />}
         {collabOn&&<CanvasRoster people={canvasPresence.people} connected={canvasPresence.connected} selfId={selfId} sheetKey={presenceSheet} sheetName={presenceName} following={following}
           onFollow={uid=>{if(!uid)setFollowing(null);else canvasCollab.startFollow(uid);}} onJump={key=>{setFollowing(null);setView("canvas");goToSheet(key);}} collab={canvasCollab}>
           <AuthorLensMenu lens={authorLens} setLens={setAuthorLens} people={lensPeople(shapes,shapeAuthors.authors,shapeAuthors.people)} />

@@ -125,7 +125,7 @@ function PriceItemPicker({ row, book, onPick, projectId }) {
   );
 }
 
-export default function EstimateWorkbench({ id, model, project, pricing, current, pricedBusy, priceError, onRefresh, onRate, onEdit, pending, book,
+export default function EstimateWorkbench({ exportMenu = null, id, model, project, pricing, current, pricedBusy, priceError, onRefresh, onRate, onEdit, pending, book,
   canEdit = true, highlight, flags = new Map(), questions = [], section = "", navTick = 0, onGo, canvasState, onSendUnsent, sending, locked = false,
   commitAddon, deleteAddon, onOpenMarkups, menu = [], readiness = null, onOpenReadiness, addRequest = null }) {
   const location = useLocation();
@@ -682,6 +682,7 @@ export default function EstimateWorkbench({ id, model, project, pricing, current
               line is the one primary */}
           {canEdit && !locked && commitAddon && <button type="button" id="eg-add-line" className={`ot-btn ot-btn-sm ${adding ? "eg-add-toggle" : "ot-btn-primary"}`} aria-expanded={!!adding}
             aria-keyshortcuts={ADD_LINE_KEYS} title={tx("Add line ({{ADD_LINE_KEYS}})", { ADD_LINE_KEYS })} onClick={() => openAdd(addTarget())}><Icon name="plus" size={15} />{tx("Add line")}</button>}
+          {exportMenu}
           <ProjectMenu items={menu.map((item) => typeof item === "object" && item.run ? { ...item, run: () => { setInspecting(false); item.run(); } } : item)} />
         </span>
         {/* what needs you, as chips — one each, never a banner and a button for the same thing */}

@@ -1528,7 +1528,7 @@ export default function ProjectDetail() {
         setContainerRounding={setContainerRounding} setEstimatingRule={setEstimatingRule} setEstView={setEstView} setModel={setModel} setPriced={setPriced} setScopeMeasure={setScopeMeasure}
         settings={settings} showPricing={showPricing} flooringOn={flooringOn} isManager={isManager} setErr={setErr}
         flags={flags} questions={questions} canvasState={canvasState} onSendUnsent={sendUnsent} sending={sending} running={running} docs={docs.length}
-        checks={checks} onOpenReadiness={() => setDrawer(true)} />;
+        checks={checks} onOpenReadiness={() => setDrawer(true)} exportWithReadiness={exportWithReadiness} />;
       case "proposal": return <ProposalStage {...stageProps} exportWithReadiness={exportWithReadiness} isManager={isManager} libState={libState} onStatus={setBidStatus}
         roster={roster} saveList={saveList} saveProjectInfo={saveProjectInfo} fillProjectInfo={fillProjectInfo} settings={settings}
         gate={gate} gateLoading={gateLoading} gateError={gateError} refreshGate={refreshGate} checks={checks} rsum={rsum} onCheck={goToCheck} onOpenReadiness={() => setDrawer(true)}

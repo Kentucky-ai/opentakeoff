@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { useAuth } from "../../auth.jsx";
-import { isSheet, nextSheet, prevSheet, setupProgress, sheetIndexItems, SHEETS } from "../../lib/setupModel.js";
+import { hiddenSheets, isSheet, nextSheet, prevSheet, setupProgress, sheetIndexItems, sheetShown, SHEETS } from "../../lib/setupModel.js";
 import { toast } from "../../lib/toast.js";
 import { markSheet, useSetup } from "./setupStore.js";
 import { SHEET_COMPONENTS } from "./sheets.js";
@@ -23,12 +23,14 @@ export default function SetupFlow() {
   const { isManager } = useAuth() || {};
   const { view, settings, error } = useSetup(!!isManager);
   const current = isSheet(sheet) ? sheet : null;
+  // a sheet this workspace does not offer (the Team sheet outside a hosted workspace): on to the next one
+  const offered = !current || !view || sheetShown(current, view);
   const visited = useRef("");
   useEffect(() => {   // the server remembers the sheet the admin is on, so a later visit resumes here
-    if (!current || !isManager || visited.current === current) return;
+    if (!current || !offered || !isManager || visited.current === current) return;
     visited.current = current;
     markSheet(current, "visit").catch(() => {});
-  }, [current, isManager]);
+  }, [current, offered, isManager]);
   const firstFocus = useRef(true);
   const lastShown = useRef(null);
   useEffect(() => {   // a new sheet starts at the top, its title announced (not on the first load: the name field has focus)
@@ -54,18 +56,19 @@ export default function SetupFlow() {
 
   const flow = useMemo(() => {
     const go = (id) => { if (id) nav(`/setup/${id}`); else nav("/"); };
+    const skips = hiddenSheets(view);
     return {
       mode: "setup", view, settings, indexLabel: "Setup sheets",
       steps: sheetIndexItems(view),
-      select: (id) => go(id), go, prev: (id) => prevSheet(id),
+      select: (id) => go(id), go, prev: (id) => prevSheet(id, skips),
       async done(id, { to } = {}) {
         try { await markSheet(id, "saved"); } catch (e) { toast(e.message, { tone: "danger" }); return; }
-        go(to || nextSheet(id));
+        go(to || nextSheet(id, skips));
       },
       async skip(id) {
         try { await markSheet(id, "skipped"); } catch { /* skipping never blocks */ }
         toast(tx("{{label}} skipped. It stays on your Setup list.", { label: SHEETS.find((s) => s.id === id)?.label }), { tone: "info", key: "setup-skip" });
-        go(nextSheet(id));
+        go(nextSheet(id, skips));
       },
     };
   }, [view, settings, nav]);
@@ -78,6 +81,7 @@ export default function SetupFlow() {
     </div></div>
   );
   if (!current && view) return <Navigate replace to={`/setup/${view.resume || "company"}`} />;
+  if (!offered) return <Navigate replace to={`/setup/${nextSheet(current, hiddenSheets(view)) || "first_bid"}`} />;
   const Sheet = current ? SHEET_COMPONENTS[current] : null;
   // the ONE setup count (company_setup.view progress): the same number as the sidebar, the dashboard checklist,
   // Library › Setup and Settings › Company (e2e P1-3). It counts steps, not sheets, and says which sheets share one.
