@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import re
 
-TAKEOFF_TOOLS = ("takeoff", "run_takeoff", "floor_takeoff", "doors_windows_takeoff", "framing_takeoff")
+TAKEOFF_TOOLS = ("takeoff", "run_takeoff", "floor_takeoff", "doors_windows_takeoff", "framing_takeoff", "roof_takeoff",
+                 "count_takeoff", "trade_takeoff")
 
 _TRADES = (
     ("walls", re.compile(r"\b(walls?|partitions?|framing|drywall|studs?)\b", re.I)),
@@ -24,29 +25,29 @@ _TRADES = (
 CHECK = {
     "walls": ("CHECK the wall runs against the sheet: get_sheet_vectors on the plan area (tight crops, in parallel) and "
               "get_sheet_image overlay:true; every drawn wall (a pair of parallel face lines or a poche band) with no run "
-              "over it is a MISS. FIX: propose_takeoff each missed wall as a centreline line between its two faces "
+              "over it is a MISS. FIX: propose_missed_items (linear) each missed wall as a centreline line between its two faces "
               "(vector endpoints verbatim) under the wall condition the takeoff used (add_condition if none); withdraw_"
               "proposal runs that sit on no drawn wall (dimension lines, casework, hatch, grid). Count walls through "
               "glazing; leave out door leaves and openings."),
     "doors": ("CHECK the door counts against the sheet: find_text the door marks / tags on the sheet and get_sheet_image "
               "overlay:true; every door swing (leaf + arc) or scheduled mark with no counted marker is a MISS, a marker on "
-              "a cased opening or with no door is a false positive. FIX: propose_symbol_count (or propose_takeoff count) "
+              "a cased opening or with no door is a false positive. FIX: propose_missed_items (count) "
               "a marker at each missed door under its type's condition (add_condition 'DR-<type>' if none); "
               "withdraw_proposal the false positives. Cased / frameless openings are not doors."),
     "floors": ("CHECK the rooms against the sheet: find_text the room names / numbers and get_sheet_image overlay:true; "
                "every labelled room with no floor shape is a MISS, a shape outside the building or over wall bands is "
                "bad. FIX: get_sheet_vectors on a tight crop per missed room (all in ONE step, in parallel), ring it on "
-               "the inner wall faces with doors crossed on the wall centreline, propose_takeoff them in one batch under "
+               "the inner wall faces with doors crossed on the wall centreline, propose_floor_from_walls them in one batch under "
                "the room's finish condition; withdraw_proposal + re-propose bad rings; then derive_base. Never flood fill, "
                "one-click or auto-detect rooms."),
     "electrical": ("CHECK the device counts against the sheet: read the legend symbols (find_text 'LEGEND' / symbol "
                    "names), run symbol_sweep per legend symbol and compare with what the takeoff counted; get_sheet_image "
-                   "overlay:true. FIX: propose_symbol_count the symbols the sweep found that the takeoff missed (one "
+                   "overlay:true. FIX: propose_candidates the sweep's symbols that the takeoff missed (one "
                    "condition per legend symbol), withdraw_proposal markers on no symbol, and report the sweep's withheld "
                    "near-matches as questions. If A1.0 has no electrical devices, say which sheets do."),
     "generic": ("CHECK what the takeoff placed against the sheet: get_sheet_image overlay:true and get_sheet_vectors / "
                 "find_text / symbol_sweep as fits the trade; anything drawn with no takeoff shape is a MISS. FIX: propose "
-                "the misses (hand-traced from the vectors, symbols counted with propose_symbol_count), withdraw clear false "
+                "the misses (areas propose_floor_from_walls, lines / counts propose_missed_items, sweep symbols propose_candidates), withdraw clear false "
                 "positives."),
 }
 
@@ -55,21 +56,21 @@ CHECK_KIND = {
     "area": ("CHECK the areas against the sheet: get_sheet_image overlay:true and find_text the labels / hatch the legend "
              "names for this trade; every drawn region of the trade (hatch, outline, labelled area) with no area shape "
              "is a MISS, a shape outside it is bad. FIX: get_sheet_vectors on a tight crop per missed region, ring it on "
-             "its own drawn edge lines (vector endpoints verbatim), propose_takeoff them in one batch under the trade's "
+             "its own drawn edge lines (vector endpoints verbatim), propose_floor_from_walls them in one batch under the trade's "
              "condition (add_condition if none); withdraw_proposal + re-propose bad rings. Never flood fill or "
              "auto-detect."),
     "linear": ("CHECK the runs against the sheet: get_sheet_vectors on the plan area (tight crops, in parallel) and "
                "get_sheet_image overlay:true; every drawn run of the trade (its linetype / layer / labelled line) with no "
-               "takeoff line over it is a MISS. FIX: propose_takeoff each missed run as a line on its drawn path (vector "
+               "takeoff line over it is a MISS. FIX: propose_missed_items (linear) each missed run as a line on its drawn path (vector "
                "endpoints verbatim) under the trade's condition (add_condition if none); withdraw_proposal lines on no "
                "drawn run."),
     "count": ("CHECK the counts against the sheet: read the legend / schedule marks for this trade (find_text), run "
               "symbol_sweep per legend symbol and get_sheet_image overlay:true; every symbol or tag with no marker is a "
-              "MISS. FIX: propose_symbol_count the missed ones (one condition per symbol / type), withdraw_proposal "
+              "MISS. FIX: propose_candidates the sweep's matches, propose_missed_items (count) a tag the sweep cannot see (one condition per symbol / type), withdraw_proposal "
               "markers on nothing, and report the sweep's withheld near-matches as questions."),
     "volume": ("CHECK the pours against the sheet: get_sheet_image overlay:true and find_text the slab / footing callouts "
-               "(thickness, sizes); every drawn slab, footing or pad with no shape is a MISS. FIX: propose_takeoff it on "
-               "its drawn edges (area for slabs, line for footings) under a condition naming its thickness or section; "
+               "(thickness, sizes); every drawn slab, footing or pad with no shape is a MISS. FIX: propose it on "
+               "its drawn edges (slabs propose_floor_from_walls, footings propose_missed_items linear) under a condition naming its thickness or section; "
                "carry the depth from the callout and say where it came from; withdraw shapes on nothing."),
 }
 
@@ -108,7 +109,7 @@ FALLBACK = ("The takeoff saved nothing on this sheet ({why}). This is NOT the an
             "same turn, by hand, on the sheet on screen. ")
 
 RETRY = ("A save was refused ({why}). Retry that save ONCE now with the arguments fixed as the error says; if it is "
-         "refused again, place the items another way (propose_takeoff / propose_symbol_count) and carry on.")
+         "refused again, place the items another way (propose_missed_items / propose_floor_from_walls / propose_candidates) and carry on.")
 
 
 def trade_of(what: str) -> str:
@@ -177,7 +178,8 @@ def kind_of(what: str) -> str:
 
 def refused_save(name: str, res: dict) -> str:
     """The one-retry instruction for a refused write ('' for anything else)."""
-    if name not in ("propose_takeoff", "propose_symbol_count", "revise_proposal", "add_condition"):
+    if name not in ("propose_takeoff", "propose_symbol_count", "revise_proposal", "add_condition", "propose_missed_items",
+                    "propose_candidates", "propose_floor_from_walls", "set_condition_height"):
         return ""
     if not (isinstance(res, dict) and res.get("is_error")):
         return ""

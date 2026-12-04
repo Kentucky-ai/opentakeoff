@@ -582,7 +582,7 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
             if rounds == TAKEOFF_ROUNDS and not final_round:
                 # model first, then check and fix (agent_core.review): one check pass per takeoff call, one retry per
                 # refused save; a takeoff that saved nothing falls back to the hand path in this same turn
-                if name in review.TAKEOFF_TOOLS and name not in reviewed:
+                if (name in review.TAKEOFF_TOOLS or name.endswith("_takeoff")) and name not in reviewed:
                     reviewed.add(name)
                     asked = str(args.get("what") or args.get("trade") or message or "")
                     step = review.review_step(asked, res, review.kind_of(asked))

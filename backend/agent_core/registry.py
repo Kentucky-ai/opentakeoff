@@ -25,7 +25,8 @@ PRESELECT = 5           # tools added per turn from a search of the person's wor
 # spent its rounds finding tools and stopped before tracing). Never auto-detect: trace_room / one_click stay off.
 TAKEOFF_KIT = ("takeoff_method", "get_sheet_vectors", "get_sheet_image", "propose_takeoff", "withdraw_proposal",
                "revise_proposal", "add_condition", "derive_base", "derive_transitions", "elevation_wall_area",
-               "symbol_sweep", "propose_symbol_count", "find_text", "get_wall_model", "set_condition_height",
+               "symbol_sweep", "propose_symbol_count", "find_text", "get_wall_model", "set_condition_height", "propose_missed_items",
+               "propose_candidates", "propose_floor_from_walls", "trace_line",
                "sheet_facts", "search_record", "spec_facts")
 _TAKEOFF_ASK = re.compile(r"\b(take ?off|trace|floor|flooring|base|cove|tile|carpet|lvt|vct|wall finish|electrical|"
                           r"outlets?|receptacles?|devices?|fixtures?|walls?|doors?|frames?|lighting|power)\b", re.I)

@@ -948,6 +948,27 @@ TOOLS: list[dict[str, Any]] = [
         "body": ("shapes",), "kind": "pencil",
     },
     {
+        "name": "propose_missed_items",
+        "description": ("The check step's fix for a LINE or COUNT a takeoff missed (a wall, pipe, conduit or footing run; a "
+                        "door, device, fixture or tag no marker covers) when trace_line / symbol_sweep candidates do not "
+                        "cover it: linear = the run's path with every vertex copied verbatim from get_sheet_vectors "
+                        "endpoints (a wall on its centreline between the two faces); count = one point on the symbol or "
+                        "tag. Areas go through propose_floor_from_walls. PENCIL for the person to Accept; check it on a "
+                        "get_sheet_image overlay and withdraw_proposal what landed wrong. Never a guessed coordinate: "
+                        "only points read from the sheet's vectors or text positions."),
+        "input_schema": _obj({
+            "shapes": {"type": "array", "minItems": 1, "maxItems": 60, "items": _obj({
+                "sheet_id": {"type": "string", "description": "an existing sheet key"},
+                "condition_id": {"type": "string", "description": "an existing condition id (add_condition first)"},
+                "measure_role": {"type": "string", "enum": ["linear", "count"]},
+                "verts_norm": {**_VERTS, "minItems": 1, "maxItems": 40},
+                "label": {"type": "string", "description": "what it is, e.g. 'missed: restroom N wall'"},
+            }, ["sheet_id", "condition_id", "measure_role", "verts_norm"])},
+        }, ["shapes"]),
+        "method": "POST", "path": "/api/projects/{project_id}/canvas/agent-shapes",
+        "body": ("shapes",), "kind": "pencil", "handler": "missed_items",
+    },
+    {
         "name": "preview_takeoff_sheets",
         "description": ("Before AI takeoff, preview the selected sheets and estimated credits. "
                         "The reply includes estimated_credits and credits_remaining. Selecting or writing sheets "
@@ -5915,6 +5936,22 @@ def _h_object_takeoff(project_id, args, base_url, token, attachments):
                      "text": "\n\n".join(str(r.get("text") or "") for r in receipts if r.get("text"))}}
 
 
+def _h_missed_items(project_id, args, base_url, token, attachments):
+    """propose_missed_items: lines (2+ points) and counts (1 point) only, then the ordinary agent-shapes save."""
+    shapes = []
+    for sh in args.get("shapes") or []:
+        role, verts = sh.get("measure_role"), sh.get("verts_norm") or []
+        if role == "count" and len(verts) != 1:
+            raise ToolError("propose_missed_items: a count is ONE point")
+        if role == "linear" and len(verts) < 2:
+            raise ToolError("propose_missed_items: a line needs 2+ points")
+        if role not in ("count", "linear"):
+            raise ToolError("propose_missed_items: lines and counts only; areas go through propose_floor_from_walls")
+        shapes.append({k: sh[k] for k in ("sheet_id", "condition_id", "measure_role", "verts_norm", "label") if k in sh})
+    return {"json": _json_of(_loopback("propose_missed_items", "POST", f"/api/projects/{project_id}/canvas/agent-shapes",
+                                       base_url, token, body={"shapes": shapes}))}
+
+
 def _sheet_by_number(project_id: str, number: str) -> str | None:
     """The sheet key of a printed sheet number ("A101"), from the sheet numbers the app keeps."""
     try:
@@ -5964,7 +6001,8 @@ def _h_library_attachments(project_id, args, base_url, token, attachments):
 _HANDLERS = {"library_attachments": _h_library_attachments, "tool_catalog": _h_tool_catalog, "create_project": _h_create_project, "open_project": _h_open_project,
              "attachments": _h_attachments, "start_parse": _h_start_parse, "parse_status": _h_parse_status,
              "quantity_check": _h_quantity_check, "company_setup_draft": _h_company_setup_draft,
-             "run_takeoff": _h_run_takeoff, "takeoff_method": _h_takeoff_method, "object_takeoff": _h_object_takeoff}
+             "run_takeoff": _h_run_takeoff, "takeoff_method": _h_takeoff_method, "object_takeoff": _h_object_takeoff,
+             "missed_items": _h_missed_items}
 
 
 # ── action summaries (what the widget shows above the reply) ─────────────────

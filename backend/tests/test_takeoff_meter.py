@@ -79,6 +79,7 @@ ANNOTATION_WRITE_ROUTES = {
     ("POST", "/api/projects/{project_id}/canvas/doors-windows-takeoff"): "ai_takeoff",       # through _append_agent_shapes
     ("POST", "/api/projects/{project_id}/canvas/find-doors"): "ai_takeoff",                  # the door detector, pencil
     ("POST", "/api/projects/{project_id}/canvas/agent-condition-trade"): "no_takeoff",       # moves a condition, adds none
+    ("POST", "/api/projects/{project_id}/canvas/condition-height"): "no_takeoff",           # sets a condition height, adds none
     ("POST", "/api/projects/{project_id}/canvas/framing-takeoff"): "ai_takeoff",            # through _append_agent_shapes
     ("POST", "/api/projects/{project_id}/canvas/roof-takeoff"): "ai_takeoff",               # through _append_agent_shapes
     ("POST", "/api/projects/{project_id}/canvas/floor-takeoff"): "ai_takeoff",              # through _append_agent_shapes
