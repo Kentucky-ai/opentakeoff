@@ -518,6 +518,22 @@ def _page_words(page, lines: list) -> list:
 PLAN_DOORS_BUDGET_S = 40.0     # seconds of swing reading per call (a dense CAD page's drawings take seconds each)
 
 
+OPENING_HALF_FT = 0.5   # a drawn door's box reaches this far either side of its opening line (as door_detect.predict)
+
+
+def opening_box(points, pad_x: float, pad_y: float) -> list | None:
+    """The box (page fractions) of a door's opening: its jamb-to-jamb line (or a pair's two leaves' lines), padded by
+    pad_x / pad_y either side, so it covers the wall the door sits in. Live 2026-12-03: doors read by the free drawn-door
+    reader were shaded as a tiny box at the hinge, never over the opening."""
+    pts = [p for p in points or [] if p is not None]
+    if len(pts) < 2:
+        return None
+    xs, ys = [float(p[0]) for p in pts], [float(p[1]) for p in pts]
+    if max(xs) - min(xs) <= 0 and max(ys) - min(ys) <= 0:
+        return None
+    return [round(max(0.0, min(1.0, v)), 6) for v in (min(xs) - pad_x, min(ys) - pad_y, max(xs) + pad_x, max(ys) + pad_y)]
+
+
 def plan_doors(project_dir, numbers: dict, prefer: list[str], *, lines_for=None, scale_for=None, pages=None) -> dict:
     """Doors read off the plan sheets' swings when no door schedule rows exist.
     -> {"doors": [{sheet_id, at, leaves, width_in, tag}], "untagged": [...], "sheets": [...], "skipped": [{sheet_id, why}]}
@@ -586,6 +602,11 @@ def plan_doors(project_dir, numbers: dict, prefer: list[str], *, lines_for=None,
             for d in found:
                 q = pdfdoc.Point(*d["at"]) * m if m is not None else pdfdoc.Point(*d["at"])
                 d["at_norm"] = [round(q.x / W, 6), round(q.y / H, 6)]
+                jamb = d.get("jamb")
+                if isinstance(jamb, list) and len(jamb) == 2:
+                    ends = [pdfdoc.Point(*e) * m if m is not None else pdfdoc.Point(*e) for e in jamb]
+                    d["opening_norm"] = opening_box([(e.x / W, e.y / H) for e in ends], OPENING_HALF_FT / fpp / W,
+                                                    OPENING_HALF_FT / fpp / H)
         finally:
             doc.close()
         read.append({"sheet_id": key, "doors": found, "fpp": fpp, "W": W, "H": H})
@@ -622,7 +643,7 @@ def plan_doors(project_dir, numbers: dict, prefer: list[str], *, lines_for=None,
         apart = tagged >= TAGGED_SHARE * len(r["doors"])
         for d in r["doors"]:
             item = {"sheet_id": r["sheet_id"], "at": d["at_norm"], "leaves": d["leaves"], "width_in": d["width_in"], "tag": d["tag"],
-                    "kind": d.get("kind", "swing"),
+                    "kind": d.get("kind", "swing"), **({"opening_norm": d["opening_norm"]} if d.get("opening_norm") else {}),
                     "page_ft": [r["W"] * r["fpp"], r["H"] * r["fpp"]]}
             (untagged if apart and not d["tag"] else doors).append(item)
     return {"doors": doors, "untagged": untagged, "sheets": [r["sheet_id"] for r in kept], "skipped": skipped}
@@ -833,6 +854,7 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
             out["doors"]["groups"].append(g)
         out["doors"]["drawn_not_scheduled"] = len(drawn["doors"])
         doors["located"].update({d["mark"]: (drawn["sheet"], [d["at"]]) for d in drawn["doors"]})
+        doors.setdefault("openings", {}).update({d["mark"]: [d["opening_norm"]] for d in drawn["doors"] if d.get("opening_norm")})
         sliding = sum(1 for d in drawn["doors"] if d.get("kind") == "sliding")
         needs.append({"kind": "drawn_door_not_scheduled", "count": len(drawn["doors"]), "sliding": sliding,
                       "sheet_id": drawn["sheet"],
@@ -841,6 +863,11 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
                               + (f"; {sliding} sliding, read from the panel beside its wall" if sliding else "")
                               + "): counted as doors at their drawn width. Carried option A: type, frame and hardware as "
                               "the project's standard door (Decision)")})
+    if drawn.get("walkin"):
+        out["doors"]["walkin_box_doors"] = len(drawn["walkin"])
+        needs.append({"kind": "walkin_box_door", "count": len(drawn["walkin"]), "sheet_id": drawn["sheet"],
+                      "at": [w["at"] for w in drawn["walkin"]],
+                      "why": f"{len(drawn['walkin'])} walk-in box door(s) (usually by the equipment vendor): not counted"})
     if drawn["narrow"]:
         needs.append({"kind": "untagged_swings", "count": drawn["narrow"],
                       "why": (f"{drawn['narrow']} narrow untagged swing(s) (under {DRAWN_DOOR_MIN_IN}\"): toilet partition "
@@ -872,7 +899,7 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
                           "why": f"the window schedule lists {t['mark']} {t['repeats'] + 1} times: read as one type (counts come from tags)"})
     out["windows"] = {"types": types, "scheduled_types": len(types), "total": sum(t["count"] for t in types),
                       "sheets": wins["sheets"]}
-    out["_located"] = {"doors": doors["located"], "windows": wins["located"]}
+    out["_located"] = {"doors": doors["located"], "windows": wins["located"], "openings": doors.get("openings") or {}}
     return out
 
 
@@ -1314,7 +1341,8 @@ def _drawn_not_scheduled(project_dir, numbers: dict, doors: dict, unsched: dict,
     tags = [a for sh, ats in doors["located"].values() if sh == sheet for a in ats]
     tags += [u["at"] for (m, sh), u in unsched.items() if sh == sheet]
     screened = _screened_ends(project_dir, sheet)
-    out, narrow = [], 0
+    walkin_words = _walkin_words(project_dir, sheet)
+    out, narrow, walkin = [], 0, []
     for d in pd["doors"] + pd["untagged"]:
         fx, fy = d["page_ft"]
         if _screened_swing(d, screened):
@@ -1325,9 +1353,46 @@ def _drawn_not_scheduled(project_dir, numbers: dict, doors: dict, unsched: dict,
         if d["width_in"] < DRAWN_DOOR_MIN_IN and d["leaves"] == 1:
             narrow += 1
             continue
+        if _near_walkin(d, walkin_words):
+            walkin.append({"at": d["at"], "width_in": d["width_in"]})
+            continue                    # a walk-in cooler / freezer box door: the box vendor's, not a building door
         mark = f"drawn {len(out) + 1}"
         out.append({**d, "tag": mark, "mark": mark})
-    return {"doors": out, "narrow": narrow, "sheet": sheet}
+    return {"doors": out, "narrow": narrow, "sheet": sheet, "walkin": walkin}
+
+
+# Walk-in cooler / freezer boxes come with their own doors from the refrigeration vendor (live 2026-12-03: a restaurant's
+# walk-in box doors were counted as building doors under the project's standard type, frame and hardware). A drawn
+# swing whose hinge is within WALKIN_REACH_FT of a COOLER / FREEZER / WALK-IN label goes to needs_you, not the count.
+WALKIN_REACH_FT = 8.0
+_WALKIN = re.compile(r"^(?:COOLER|FREEZER|WALK-?IN)S?\b", re.I)
+
+
+def _walkin_words(project_dir, sheet: str) -> list[tuple[float, float]]:
+    """Centres (page fractions, visual frame) of the sheet's COOLER / FREEZER / WALK-IN words."""
+    import pdfdoc
+    import sheet_image
+    fname, page_no = sheet_image._parse_key(sheet)
+    out = []
+    try:
+        with pdfdoc.open_pdf(Path(project_dir) / "source" / Path(fname).name) as doc:
+            page = doc[page_no]
+            m = page.rotation_matrix if page.rotation else None
+            W, H = (page.rect.width, page.rect.height)
+            for w in page.get_text("words"):
+                if not _WALKIN.match(str(w[4]).strip()):
+                    continue
+                q = pdfdoc.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2)
+                q = q * m if m is not None else q
+                out.append((q.x / W, q.y / H))
+    except Exception:   # noqa: BLE001 - no words read: every swing stands
+        return []
+    return out
+
+
+def _near_walkin(d: dict, spots: list) -> bool:
+    fx, fy = d["page_ft"]
+    return any(math.hypot((d["at"][0] - x) * fx, (d["at"][1] - y) * fy) <= WALKIN_REACH_FT for x, y in spots)
 
 
 def _screened_ends(project_dir, sheet: str) -> list[tuple[float, float]]:
@@ -1419,8 +1484,10 @@ def _from_plans(project_dir, graph, wrows, numbers, prefer, out, *, lines_for=No
     grouped = group_plan_doors(pd["doors"])
     total = len(pd["doors"])
     located = {}
+    openings: dict = {}
     for i, d in enumerate(pd["doors"]):
         located.setdefault(d["tag"] or f"swing {i + 1}", (d["sheet_id"], []))[1].append(d["at"])
+        openings.setdefault(d["tag"] or f"swing {i + 1}", []).append(d.get("opening_norm"))
     for g in grouped["groups"]:
         g["located"] = g["count"]
         g["unlocated"] = []
@@ -1452,7 +1519,8 @@ def _from_plans(project_dir, graph, wrows, numbers, prefer, out, *, lines_for=No
     out["windows"] = {"types": types, "scheduled_types": len(types), "total": sum(t["count"] for t in types),
                       "sheets": pd["sheets"]}
     out["_located"] = {"doors": located,
-                       "windows": {t["mark"]: (t["tag_sheet"], t["located_at"]) for t in types if t.get("located_at")}}
+                       "windows": {t["mark"]: (t["tag_sheet"], t["located_at"]) for t in types if t.get("located_at")},
+                       "openings": {k: v for k, v in openings.items() if any(v)}}
     return out
 
 
@@ -1690,3 +1758,46 @@ def swing_boxes(project_dir, sheet: str, ats: list) -> list:
         box = [min(xs) / W, min(ys) / H, max(xs) / W, max(ys) / H]
         out.append([round(max(0.0, min(1.0, v)), 5) for v in box] if box[2] > box[0] and box[3] > box[1] else None)
     return out
+
+
+# ── which source found each door, and whether the paid door model ran (bug #25, 2026-12-03) ──────────────────────────
+# A live reply called the takeoff's DR-CHECK finds "the door detector" with no word of where the other doors came from, or
+# of whether the Kentucky AI door model ran at all. The receipt names both.
+DOOR_SOURCES = ("schedule tag", "drawn door reader", "Kentucky AI door model")
+
+
+def door_sources(shapes: list) -> dict:
+    """Count markers per source: a door-model find (sweep method door_model:*), a door read off its drawn swing (label
+    "drawn n" / "swing n"), else a schedule tag on the plan."""
+    out = {k: 0 for k in DOOR_SOURCES}
+    for sh in shapes or []:
+        method = str((sh.get("sweep") or {}).get("method") or "")
+        label = str(sh.get("label") or "")
+        if method.startswith("door_model"):
+            out["Kentucky AI door model"] += 1
+        elif re.match(r"^(?:drawn|swing) \d+$", label):
+            out["drawn door reader"] += 1
+        else:
+            out["schedule tag"] += 1
+    return out
+
+
+def door_model_line(door_model: dict) -> str:
+    """One plain sentence: the Kentucky AI door model ran (on which sheets, how many new doors) or did not, and why."""
+    dm = door_model or {}
+    if dm.get("ran"):
+        sheets = [x for x in dm.get("sheets") or [] if isinstance(x, dict)]
+        bad = [x for x in sheets if x.get("status") not in (None, "ok")]
+        ok = [x for x in sheets if x.get("status") in (None, "ok")]
+        if not ok:
+            why = "; ".join(f"{x.get('sheet_id')}: {x.get('why') or x.get('status')}" for x in bad) or "no sheet read"
+            return f"The Kentucky AI door model did not run ({why})."
+        line = (f"The Kentucky AI door model ran on {', '.join(str(x.get('sheet_id')) for x in ok)}: "
+                f"{int(dm.get('found') or 0)} door(s) the plan read did not have")
+        if bad:
+            line += "; not on " + ", ".join(f"{x.get('sheet_id')} ({x.get('why') or x.get('status')})" for x in bad)
+        return line + "."
+    why = str(dm.get("note") or "").strip().rstrip(".")
+    if dm.get("needs_ok"):
+        why = "its cost was not approved for this turn"
+    return f"The Kentucky AI door model did not run ({why or 'not available on this account'})."

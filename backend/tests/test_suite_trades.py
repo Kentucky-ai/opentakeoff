@@ -178,7 +178,7 @@ DOORS = {"id": "doors_windows", "label": "Doors & Windows", "trade": "doors_wind
 def test_doors_windows_definition_guidance_and_the_tool_on_every_project():
     from suites.doors_windows import guidance
     d = DEFINITIONS["doors_windows"]
-    assert (d.version, d.trades, d.tools) == ("1", ("doors_windows",), ("doors_windows_takeoff",))
+    assert (d.version, d.trades, d.tools) == ("1", ("doors_windows", "doors", "windows"), ("doors_windows_takeoff",))
     assert d.available and d.automation_status == "experimental" and "doors_windows" in suites.DEFAULT_ON
     suites.set_enabled({"flooring", "doors_windows"})
     ticked, plain = create([GENERAL, DOORS]), create([GENERAL, FLOOR])

@@ -24,6 +24,21 @@ export const STAGES = [
   { id: "record", label: tx("Cross-referencing sheets and schedules") },
 ];
 const STAGE_OF = { pages: "pages", tables: "schedules", schedules: "schedules", legends: "legends", record: "record" };
+// The hosted Plan Indexer's own stages (indexer/runner.py job.stage, passed through by the platform as `step`), in the
+// words the bar shows, and the share of the whole pass each takes (measured on 40-sheet sets: reading the sheets is
+// most of it). Status bar 2026-12-03: "Reading sheets · 3 of 18 Plan Indexer steps · about 27 minutes left" on a set
+// that finished in two minutes; the count was an inner stage's (pages, then schedule sheets) and the time left was
+// guessed from it. Now the bar names the stage and shows how long it has been reading, never a guessed time left.
+const INDEXER_STEPS = {
+  queued: { label: tx("Waiting for the Plan Indexer"), span: [0, 4] },
+  starting: { label: tx("Sending the set"), span: [4, 8] },
+  staging: { label: tx("Sending the set"), span: [4, 8] },
+  drawings: { label: tx("Reading sheets"), span: [8, 60] },
+  scale_reads: { label: tx("Reading scales"), span: [60, 72] },
+  search_index: { label: tx("Making the text searchable"), span: [72, 82] },
+  record: { label: tx("Cross-referencing sheets and schedules"), span: [82, 95] },
+  export: { label: tx("Sending the results back"), span: [95, 99] },
+};
 // Share of the whole pass each stage takes (measured on the County set: pages ~65 %, schedules ~25 %).
 const SPAN = { pages: [0, 68], schedules: [68, 92], legends: [92, 96], record: [96, 100] };
 
@@ -116,7 +131,7 @@ export function planIndexStatus(index, labelOf) {
     const tableProgress = rawStage === "tables" && index.progress?.total > 0;
     title = "Reading your drawings";
     message = rawStage === "indexer"
-      ? (index.progress?.total > 0 ? `The Plan Indexer is reading the set: step ${Math.min(index.progress.done, index.progress.total)} of ${index.progress.total}.`
+      ? (INDEXER_STEPS[index.progress?.step] ? `The Plan Indexer: ${INDEXER_STEPS[index.progress.step].label.toLowerCase()}.`
         : "The set is with the Plan Indexer; reading starts shortly.")
       : stage === "pages"
       ? (known ? `${count} of ${total} page${total === 1 ? "" : "s"} read.` : "Checking the uploaded PDFs and counting their pages.")
@@ -145,24 +160,33 @@ export function planIndexStatus(index, labelOf) {
   const tableProgress = busy && rawStage === "tables" && index.progress.total > 0;
   // the hosted Plan Indexer's own steps (plan_indexer_client.job_progress): its count, never "0 of 39 pages read" for the
   // whole time it reads (platform e2e 2026-11-24)
-  const indexerProgress = busy && rawStage === "indexer" && index.progress?.total > 0;
+  const indexerStep = busy && rawStage === "indexer" ? INDEXER_STEPS[index.progress?.step] || null : null;
+  const indexerProgress = !!indexerStep;
   // A stage whose count is complete ("48 of 48", "65 of 65") is still working on what it read: it says it is finishing,
   // with no count and no time left, instead of a frozen "48 of 48 · less than a minute left" (fix round F3).
-  const finishing = busy && (tableProgress || indexerProgress ? index.progress.done >= index.progress.total
+  // the Plan Indexer is finishing only once it is sending its answer back (an inner count reaching its total is not)
+  const finishing = busy && (indexerProgress ? index.progress.step === "export"
+    : tableProgress ? index.progress.done >= index.progress.total
     : stage === "pages" && rawStage !== "indexer" && known && count >= total);
   if (finishing) message = indexerProgress ? "The Plan Indexer has read the set; storing its answer." : stage === "pages" ? "Every page is read; putting the sheets in order." : "Every sheet is checked; building the schedules found.";
-  const determinate = !finishing && (tableProgress || indexerProgress
+  // the Plan Indexer's inner counts are not shown (they restart per inner stage): its bar is the weighted whole, no count
+  const determinate = !finishing && !indexerProgress && (tableProgress
     || (busy && !["schedules", "legends", "record", "indexer"].includes(rawStage) && known) || (!busy && known));
-  const done = tableProgress || indexerProgress ? Math.min(index.progress.done, index.progress.total) : count;
-  const max = tableProgress || indexerProgress ? index.progress.total : total;
+  const done = tableProgress ? Math.min(index.progress.done, index.progress.total) : count;
+  const max = tableProgress ? index.progress.total : total;
   // what the count counts, so "54 of 65" never sits unexplained beside another number
-  const unit = tableProgress ? "sheets checked" : indexerProgress ? "Plan Indexer steps" : "pages read";
+  const unit = tableProgress ? "sheets checked" : "pages read";
   const pct = determinate ? Math.min(100, Math.round(100 * done / max)) : null;
   // The whole pass, weighted across stages: never goes backwards when the stage (and its denominator) changes.
   let overall = null;
-  if (busy && (known || stage !== "pages")) {
+  if (indexerProgress) {
+    const [lo, hi] = indexerStep.span;
+    const p = index.progress || {};
+    const frac = p.step === "drawings" && p.total > 0 ? Math.min(1, p.done / p.total) : 0;
+    overall = Math.round(lo + (hi - lo) * frac);
+  } else if (busy && (known || stage !== "pages")) {
     const [lo, hi] = SPAN[stage];
-    const frac = indexerProgress ? done / max : stage === "pages" ? (known ? count / total : 0) : tableProgress ? done / max : 0;
+    const frac = stage === "pages" ? (known ? count / total : 0) : tableProgress ? done / max : 0;
     overall = Math.max(lo, Math.min(hi, Math.round(lo + (hi - lo) * frac)));
   } else if (!busy && index.state === "ready") overall = 100;
   const stages = STAGES.map((s, i) => ({ ...s,
@@ -172,8 +196,8 @@ export function planIndexStatus(index, labelOf) {
   // a Plan Indexer job is queued or running for the set: it can be stopped (POST .../plan-index/stop)
   const stoppable = index.state === "indexing" && rawStage === "indexer";
   return { title, message, note, busy, warning, noSchedules: !busy && !stopped && tables === 0, stopped, stoppable,
-    ready: index.state === "ready" && !warning, failed, files, stage, stages, finishing, unit,
-    stageLabel: stage ? STAGES.find(s => s.id === stage).label : null, stageNo, stageCount: STAGES.length,
+    ready: index.state === "ready" && !warning, failed, files, stage, stages, finishing, unit, indexer: indexerProgress,
+    stageLabel: indexerStep ? indexerStep.label : stage ? STAGES.find(s => s.id === stage).label : null, stageNo, stageCount: STAGES.length,
     determinate, done, total: max, pct, overall };
 }
 
@@ -215,6 +239,13 @@ export function etaSeconds(samples) {
   const dt = (last.at - first.at) / 1000, dp = last.overall - first.overall;
   if (dt < 20 || dp < 3 || last.overall >= 100) return null;
   return Math.max(5, Math.round(((100 - last.overall) * dt) / dp));
+}
+
+/** How long the pass has been reading, for the Plan Indexer (whose time left is not known): "0:45", "2:05". */
+export function elapsedText(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return "";
+  const s = Math.floor(sec);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 export function etaText(sec) {

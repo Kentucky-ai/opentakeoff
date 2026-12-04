@@ -180,7 +180,24 @@ def m_tool_job(run, args):
     items = items_from_shapes(ann, trade_shapes(run, ann, run.sheets, before), before, args["tool"])
     if res is not None:
         run.measured_without_shapes.update(_unplaced_totals(res))
+        run.schedule_matched_marks = set(getattr(run, "schedule_matched_marks", set())) | schedule_matched_marks(res)
+        if res.get("door_model_line"):
+            run.door_model_line = str(res["door_model_line"])
+        if isinstance(res.get("door_sources"), dict):
+            run.door_sources = dict(res["door_sources"])
     return items
+
+
+def schedule_matched_marks(res: dict) -> set:
+    """The door marks the doors tool matched to a door schedule row (a group whose refs cite one). Live 2026-12-03:
+    marks 2 and 3 matched their schedule rows, yet the reply said none of the counts matched a schedule row, because
+    the tool books its doors to its own conditions (no record code), which reconcile read as "no row defines it"."""
+    out: set = set()
+    groups = ((res.get("doors") or {}).get("groups") or []) if isinstance(res.get("doors"), dict) else []
+    for g in groups:
+        if isinstance(g, dict) and any("schedule row" in str(r) for r in g.get("refs") or []):
+            out.update(str(m) for m in g.get("marks") or [] if str(m).strip())
+    return out
 
 
 def _unplaced_totals(res: dict) -> dict:
@@ -458,7 +475,10 @@ def m_plan_model(run, kind: str) -> list[dict]:
                 items.append({"id": w["id"] if len(lines) == 1 else f"{w['id']}:b{bi}", "sheet_id": w["sheet"], "kind": "linear", "verts": line,
                               "qty": {"lf": round(total * d / sum(drawn), 2) if sum(drawn) else total / len(lines)}, "code": w.get("type"),
                               "label": f"{w.get('type') or w.get('kind', 'wall').replace('_', ' ')} · {round((w.get('score') or 0) * 100)}%",
-                              "new": True, "via": noun, "model_kind": w.get("kind") or "wall"})
+                              "new": True, "via": noun, "model_kind": w.get("kind") or "wall",
+                              # both faces + the filled body, drawn from the model's own thickness about this centreline
+                              **({"wall_band": {"kind": w.get("kind") or "interior", "thickness_in": w.get("thickness_in"),
+                                                "width_norm": w["width_norm"]}} if w.get("width_norm") else {})})
     elif kind != "windows":
         # any other model: its finds by shape (a box 1 EA, a line its LF, an area its SF), coded by the model's class
         # (a catalogue model: each find by its own class's unit, an EA at its centre, an LF along its centreline)

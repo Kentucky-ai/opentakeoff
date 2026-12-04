@@ -21,6 +21,8 @@ export const TRADE_CODE_SETS = {
   waterproofing: [["07 10 00", "Dampproofing and waterproofing"], ["07 21 00", "Thermal insulation"], ["07 27 00", "Air barriers"],
     ["07 92 00", "Joint sealants"]],
   insulation: [["07 21 00", "Thermal insulation"], ["07 22 00", "Roof and deck insulation"], ["07 21 19", "Foamed-in-place insulation"]],
+  doors: [["08 00 00", "Openings"], ["08 11 13", "Hollow metal doors and frames"], ["08 14 00", "Wood doors"], ["08 71 00", "Door hardware"]],
+  windows: [["08 00 00", "Openings"], ["08 50 00", "Windows"], ["08 53 00", "Plastic windows"], ["08 54 00", "Composite windows"]],
   "doors and windows": [["08 00 00", "Openings"], ["08 11 13", "Hollow metal doors and frames"], ["08 14 00", "Wood doors"],
     ["08 50 00", "Windows"], ["08 71 00", "Door hardware"]],
   siding: [["07 46 00", "Siding"], ["07 62 00", "Sheet metal flashing and trim"]],

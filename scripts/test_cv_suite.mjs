@@ -4,8 +4,9 @@
 // Run: node scripts/test_cv_suite.mjs   — exits non-zero on any failure.
 import { readFileSync } from "node:fs";
 import { readDoorSchedule, readHardwareSets } from "../frontend/src/lib/os/doorSuite.ts";
-import { doorsSuite, doorsView, doorSetOrder, modelView, pageToFrac, suiteTakeoff, MISSING, DOOR_NEUTRAL, typeColor, pct, band }
+import { doorsSuite, doorsView, doorReviewAnswers, dismissId, keepId, doorSetOrder, modelView, pageToFrac, suiteTakeoff, MISSING, DOOR_NEUTRAL, WALL_KIND_COLOR, typeColor, pct, band }
   from "../frontend/src/lib/cvSuite.js";
+import { doorBoxNear, doorMarkBox, isDoorCondition } from "../frontend/src/lib/doorMarker.js";
 
 let failed = 0;
 const ok = (cond, name, detail = "") => {
@@ -56,6 +57,32 @@ ok(dv.items[3].status === "question" && dv.open.some((q) => q.kind === "untagged
 ok(dv.items.every((i) => i.plan?.kind === "door" && i.plan.leaves.length >= 1 && i.plan.bbox.length === 4), "every door carries its swing for the plan");
 ok(dv.rows.list.length === 3 && dv.rows.list.every((r) => r.placed && r.box && r.box[0] < r.box[2]) && dv.rows.sheet === "a.pdf#2", "every schedule row boxed on the schedule sheet, in fractions");
 ok(dv.rows.tab === "Schedule" && dv.types.tab === "Hardware sets (3)" && dv.allTab === "All doors (4)", "tabs: To review / All doors / Hardware sets / Schedule");
+{
+  // the Doors panel's one list (review 2026-12-03): Keep / Dismiss on every door, the schedule row on each, held reasons
+  const sv = { ...dv, sheet: "a.pdf" };
+  ok(dv.items[0].rowText.startsWith("Schedule row 100A") && dv.items[0].review === "counted" && dv.items[3].review === "check" && !!dv.items[3].held,
+    "each row says its schedule row, counted / needs a check, and why a door is held", JSON.stringify(dv.items[3]));
+  const keep = doorReviewAnswers(sv, dv.items[3], "keep", {});
+  ok(keep.some(([id, val]) => id === "untagged:3" && val === "Count it as a new door") && keep.some(([id, val]) => id === keepId("a.pdf", 3) && val === "Kept"),
+    "Keep on an untagged door counts it", JSON.stringify(keep));
+  const dis = doorReviewAnswers(sv, dv.items[0], "dismiss", {});
+  const ans = Object.fromEntries(dis.filter(([, val]) => val));
+  ok(ans[dismissId("a.pdf", 0)] === "Dismissed", "Dismiss writes the door's dismiss answer");
+  const after = doorsSuite({ docs, read, answers: ans, sheetLabel: "A101" });
+  const av = doorsView({ view: after, docs, read, answers: ans, sheetLabel: "A101", status: {} });
+  ok(after.counts.openings === 2 && after.counts.leaves === 2 && av.items[0].review === "dismissed", "a dismissed door leaves the count", JSON.stringify(after.counts));
+  ok(doorReviewAnswers(sv, dv.items[0], "dismiss", ans).some(([id, val]) => id === dismissId("a.pdf", 0) && val === ""), "Dismiss again undoes it");
+  ok(dv.unplaced.length === 0 || dv.unplaced.every((r) => r.question.startsWith("unplaced:")), "a schedule row with no door can be dismissed from the list");
+}
+{
+  // one marker for every counted door (review 2026-12-03)
+  ok(doorMarkBox([0.1, 0.1, 0.1002, 0.1002], 1000, 1000, 14).every((v, i) => Math.abs(v - [93.1, 93.1, 107.1, 107.1][i]) < 1e-6),
+    "a tiny hinge box grows to the minimum marker size about its centre");
+  const boxes = [[0.5, 0.5, 0.52, 0.52], [0.1, 0.1, 0.12, 0.12]];
+  ok(doorBoxNear([0.53, 0.51], boxes) === boxes[0], "a count on a door's tag moves onto the nearest door");
+  ok(doorBoxNear([0.9, 0.9], boxes) === null, "a count with no door near stays where it was put");
+  ok(isDoorCondition({ name: "Doors" }) && isDoorCondition({ finish_tag: "DR FRAME A" }) && !isDoorCondition({ name: "Floor tile", finish_tag: "PT-1" }), "door conditions by name or tag");
+}
 const card = dv.card("d0");
 ok(card.title === "Door 100A" && card.elevation.leaves === 2 && card.details.some(([k, val]) => k === "Hardware" && val === "Set 1"), "a door's card: schedule row, pair elevation, hardware set", JSON.stringify(card.details));
 {
@@ -109,6 +136,8 @@ console.log("walls and floors (LF, SF)");
       { label: "WT-2", text: "6\" STUD", lf: 0, runs: 0, legend_sheet: "a.pdf#3", legend_box: [0.1, 0.13, 0.2, 0.15] }], totals: {}, questions: [] };
   const w = modelView({ kind: "walls", suite: walls, sheet: "a.pdf", sheetLabel: "A101" });
   ok(w.summary.countText === "2 wall runs · 100 LF" && w.add.label === "Add 100 LF to estimate", "wall runs and LF; Add N LF to estimate (no faces read: no mode switch)", w.summary.countText);
+  ok(w.items[1].color === WALL_KIND_COLOR.exterior && w.items[0].color === typeColor("WT-1", ["WT-1", "WT-2"]) && WALL_KIND_COLOR.interior !== MISSING,
+    "a wall with no type is coloured by its kind (exterior blue, interior teal), not one grey; a typed wall keeps its type colour");
   ok(w.rows.tab === "Legend" && w.rows.sheet === "a.pdf#3" && w.rows.list.find((r) => r.key === "WT-2").color === MISSING, "the wall-type legend boxed per type; a type with no run dashed amber");
   ok(w.items[0].plan.outline?.length === 4 && !w.items[1].plan.outline, "a wall the model outlined is drawn as its outline");
   // triage 2026-12-02: a wall typed only by the set's default note is said apart from a tagged one ("34 match the wall
@@ -155,8 +184,8 @@ console.log("the gates and the canvas");
   const canvas = readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "latin1");
   ok(/<CvSuiteOverlay suite=\{cvSuite\}/.test(canvas) && /<CvSuiteDock suite=\{cvSuite\}/.test(canvas), "the canvas draws the suite on the plan and docks its panel");
   ok(/overlay=\{cvSuite\?\.view\?\.rows\?\.sheet && refKeyLive === cvSuite\.view\.rows\.sheet/.test(canvas), "the schedule split below the plan boxes the rows");
-  ok(!/kind: "floors"/.test(canvas) && !/isFloorsTrade|\["floors"\]/.test(cv) && /return \[\.\.\.\(isDoorsTrade\(pkg\) \? \["doors", "windows"\] : \[\]\), \.\.\.\(isWallsTrade\(pkg\) \? \["walls"\] : \[\]\)\];/.test(cv),
-    "no floors suite yet: no trade opens one and the canvas mounts none (owner 2026-12-01)");
+  ok(!/kind: "floors"/.test(canvas) && !/isFloorsTrade|\["floors"\]/.test(cv) && /return \[\.\.\.\(isDoorsTrade\(pkg\) \? \["doors"\] : \[\]\), \.\.\.\(isWindowsTrade\(pkg\) \? \["windows"\] : \[\]\), \.\.\.\(isWallsTrade\(pkg\) \? \["walls"\] : \[\]\)\];/.test(cv),
+    "no floors suite yet: no trade opens one and the canvas mounts none (review 2026-12-01)");
   ok(/function addSuiteToEstimate\(s\)/.test(canvas) && /dispatchShape\(\{ type: "add", shapes: add \}, \{ base \}\)/.test(canvas), "Add to estimate puts the takeoff on the canvas in undo steps");
   const os = readFileSync(new URL("../frontend/src/lib/os/doorSuite.ts", import.meta.url), "utf8");
   ok(/^\/\/ The Doors suite's reading of a plan set/.test(os), "the open-source lib/os/doorSuite.ts, verbatim");

@@ -210,7 +210,9 @@ def test_an_untyped_walls_question_offers_its_conditions_and_the_trades_codes_no
     p = FakePlatform()
     run("framing", rec, p, None, models_ok=True)
     raised = p.named("raise_decision")
-    assert len(raised) == 3, raised
+    # one question per "no type" condition (#1075): the two exterior runs share one, the interior run has its own
+    assert len(raised) == 2, raised
+    assert any(q["title"].startswith("Which type are the 2 runs drawn under EXTERIOR WALL - NO TYPE") for q in raised), raised
     cid = {c["finish_tag"]: c["id"] for c in p.ann["conditions"]}
     shape_cond = {s["id"]: s["condition_id"] for s in p.ann["shapes"]}
     for q in raised:

@@ -7,14 +7,61 @@
 <link rel="stylesheet" href="splash.css">
 </head>
 <body>
+<div class="grid" aria-hidden="true"></div>
 <main>
-  <img class="mark" src="mark.svg" alt="" width="56" height="56">
-  <h1>OpenTakeoff</h1>
   <section id="busy">
-    <div class="spinner" aria-hidden="true"></div>
+    <!-- A plan drawing itself and being taken off while the app starts: walls, doors, dimensions, then the room areas
+         and door counts an estimator would mark. Decorative; the status line below is what the page says. -->
+    <svg class="plan" viewBox="0 0 400 260" aria-hidden="true">
+      <g class="dims">
+        <path class="ln d1" d="M40 22 H360 M40 16 V28 M360 16 V28"/>
+        <text x="200" y="14" text-anchor="middle">31'-0"</text>
+        <path class="ln d2" d="M378 40 V230 M372 40 H384 M372 230 H384"/>
+        <text x="392" y="138" text-anchor="middle" transform="rotate(90 392 138)">18'-6"</text>
+      </g>
+      <g class="fills">
+        <rect class="room r1" x="44" y="44" width="150" height="182"/>
+        <rect class="room r2" x="198" y="44" width="158" height="86"/>
+        <rect class="room r3" x="268" y="134" width="88" height="92"/>
+        <rect class="room r4" x="198" y="134" width="66" height="50"/>
+      </g>
+      <g class="walls">
+        <path class="ln w1" d="M40 40 H360 V230 H40 Z"/>
+        <path class="ln w2" d="M196 40 V112 M196 142 V230"/>
+        <path class="ln w3" d="M196 132 H250 M282 132 H360"/>
+        <path class="ln w4" d="M266 132 V170 M266 200 V230 M196 186 H266"/>
+      </g>
+      <g class="doors">
+        <path class="ln o1" d="M196 112 L226 112 A30 30 0 0 0 196 142"/>
+        <path class="ln o2" d="M250 132 L250 102 A32 32 0 0 1 282 132"/>
+        <path class="ln o3" d="M266 170 L296 170 A30 30 0 0 1 266 200"/>
+        <path class="ln o4" d="M90 230 L90 252 M120 230 L120 252"/>
+      </g>
+      <g class="labels">
+        <text class="lb l1" x="119" y="132" text-anchor="middle">LIVING</text>
+        <text class="qty q1" x="119" y="146" text-anchor="middle">412 SF</text>
+        <text class="lb l2" x="277" y="84" text-anchor="middle">BEDROOM 2</text>
+        <text class="qty q2" x="277" y="98" text-anchor="middle">198 SF</text>
+        <text class="lb l3" x="322" y="196" text-anchor="middle">BEDROOM 1</text>
+        <text class="qty q3" x="322" y="210" text-anchor="middle">176 SF</text>
+      </g>
+      <g class="tags">
+        <g class="tag t1"><circle cx="212" cy="127" r="7"/><text x="212" y="130" text-anchor="middle">1</text></g>
+        <g class="tag t2"><circle cx="266" cy="117" r="7"/><text x="266" y="120" text-anchor="middle">2</text></g>
+        <g class="tag t3"><circle cx="281" cy="185" r="7"/><text x="281" y="188" text-anchor="middle">3</text></g>
+      </g>
+      <rect class="scan" x="36" y="36" width="4" height="198"/>
+    </svg>
+    <div class="brand">
+      <img class="mark" src="mark.svg" alt="" width="34" height="34">
+      <h1>OpenTakeoff</h1>
+    </div>
     <p id="status" role="status">Starting…</p>
+    <div class="track" aria-hidden="true"><span></span></div>
+    <p id="sub" class="sub" aria-live="polite"></p>
   </section>
   <section id="failed" hidden>
+    <div class="brand"><img class="mark" src="mark.svg" alt="" width="34" height="34"><h1>OpenTakeoff</h1></div>
     <h2>OpenTakeoff could not start</h2>
     <p id="message"></p>
     <p class="log" id="log-line" hidden>Server log: <code id="log"></code></p>

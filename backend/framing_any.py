@@ -540,6 +540,33 @@ def _keynote_texts(ln: dict, lines: list) -> list:
     return out
 
 
+KEYNOTES_TITLE = re.compile(r"^\s*(?:(?:SHEET|PLAN|GENERAL|CONSTRUCTION)\s+)?KEY\s*NOTES?\s*:?\s*$", re.I)
+
+
+def _keynote_number(ln: dict, lines: list) -> bool:
+    """A bare number in a numbered note list: four or more numbers in a run (n, n+1, ...) stacked on its left edge, each with
+    a sentence starting just right of it on its row."""
+    def sentence_beside(o):
+        cy = _center(o["bbox"])[1]
+        return any(len(x["text"].strip()) > 15 and 0 <= x["bbox"][0] - o["bbox"][2] < 0.02 and abs(_center(x["bbox"])[1] - cy) < 0.004
+                   for x in lines if x is not o)
+    x0 = ln["bbox"][0]
+    col = {}
+    for o in lines:
+        t = o["text"].strip()
+        if t.isdigit() and len(t) <= 2 and abs(o["bbox"][0] - x0) < 0.004 and sentence_beside(o):
+            col[int(t)] = o
+    n = int(ln["text"].strip()) if ln["text"].strip().isdigit() else None
+    if n is None or n not in col:
+        return False
+    lo = hi = n
+    while lo - 1 in col:
+        lo -= 1
+    while hi + 1 in col:
+        hi += 1
+    return hi - lo + 1 >= 4
+
+
 def legend_types(lines_by_sheet: dict, plan_codes: dict | None = None) -> dict | None:
     """{sheet, title, types: [{label, text, stud_in, spacing_in, board_sides, ours, ...}]} from the first sheet whose wall
     legend names types the plan tags (``plan_codes``: the plan's short tokens), else the first legend at all; None when no
@@ -706,6 +733,12 @@ def legend_types(lines_by_sheet: dict, plan_codes: dict | None = None) -> dict |
             labels = [(k, ln) for k, ln in labels if digit_how.get(id(ln)) != "bubble"]
         if plan_codes is not None:
             labels = [(k, ln) for k, ln in labels if k in plan_codes]
+        if any(DIGIT_LABEL.match(k) for k, _ in labels) and any(KEYNOTES_TITLE.match(o["text"]) for o in lines):
+            # a numbered KEY NOTES list beside an untagged hatch legend is not the legend (a restaurant plan (A1.0) 2026-12-03:
+            # keynotes 1, 2, 3, 9, 18, 20, 22 read as the WALL TYPES, whose three swatches carry no tag at all)
+            # ...and the same numbers' bubbles out on the plan
+            keyed = {ln["text"].strip() for ln in lines if ln["text"].strip().isdigit() and _keynote_number(ln, lines)}
+            labels = [(k, ln) for k, ln in labels if not (DIGIT_LABEL.match(k) and k in keyed)]
         if not labels:
             continue
         # one entry per label: the occurrence in the legend's own column (three or more labels share its left edge), else

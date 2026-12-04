@@ -1,4 +1,5 @@
 import { view3dGate } from "../lib/view3dGate.js";
+import { wallBand, WALL_BAND_COLOR, ringPathD, linePathD } from "../lib/wallBand.js";
 import { unconfirmedSheets, CONFIRM_SCALE_FIRST } from "../lib/keepGate.js";
 import NoteCallout from "../components/NoteCallout.jsx";
 import AgentActivityChip from "../components/AgentActivityChip.jsx";
@@ -12,7 +13,7 @@ import { createStampLibraryWriter } from "../lib/stampSync.js";
 import { useAnnotationWorkbench } from '../components/AnnotationWorkbench.jsx';
 import { markupPatch, applyMarkupPatch } from '../lib/annotationTools.js';
 import { conditionsClick, conditionsShown } from '../lib/dockPanels.js';
-import { autoOpenDoorSchedules, PHONE_MAX } from '../lib/onceNotices.js';
+import { doorBoxNear, doorMarkBox, isDoorCondition } from '../lib/doorMarker.js';
 import ReferencePins, { PinButton } from "../components/ReferencePins.jsx";
 import RunPickPanel, { runSizeWords, fittingWords } from "../components/RunPickPanel.jsx";
 import { systemConditions, systemFamily, systemWords, takenBy, lineElbows } from "../lib/runSizes.js";
@@ -2672,7 +2673,7 @@ export default function TakeoffCanvas() {
       if (d.projectId !== id || !["walls", "windows", "doors"].includes(d.kind)) return;
       e.preventDefault();
       setSuiteForced(d.kind); setSuiteChoice(d.kind); setView("canvas"); setSchedulesOpen(false);
-      cvOpenRef.current = { kind: d.kind, compare: true };
+      cvOpenRef.current = { kind: d.kind, compare: false };
     };
     window.addEventListener("otp:open-suite", onSuite);
     return () => window.removeEventListener("otp:open-suite", onSuite);
@@ -2681,6 +2682,7 @@ export default function TakeoffCanvas() {
     const want = cvOpenRef.current;
     if (!want || !cvSuite || cvSuite.kind !== want.kind || !cvSuite.open || !cvSuite.view) return;
     if (!cvSuite.panel) cvSuite.setPanel(true);
+    if (!want.compare) { cvOpenRef.current = null; return; }   // the schedule split opens from "Show the schedule", not by itself
     const k = cvSuite.view.rows?.sheet;
     if (!k) return;
     cvOpenRef.current = null;
@@ -2692,10 +2694,17 @@ export default function TakeoffCanvas() {
   useEffect(() => {   // the Takeoffs panel is closed while the suite's panel holds the right edge (the rail follows)
     if (cvPanelOn) document.documentElement.style.setProperty("--otp-canvas-right-dock", "0px");
   }, [cvPanelOn, takeoffsOpen, panelW, schedulesDocked, view]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Door schedules opens by itself the first time a doors project is opened (never at phone width; lib/onceNotices.js);
-  // picking a door or a hardware set on the plan opens it every time
-  useEffect(() => { if (doorSuite.open && autoOpenDoorSchedules(id, { phone: window.innerWidth <= PHONE_MAX })) setSchedulesOpen(true); }, [doorSuite.open, id]);
-  useEffect(() => { if (doorSuite.open && doorSuite.selectionTick) setSchedulesOpen(true); }, [doorSuite.selectionTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The Doors panel is the one place doors are reviewed (review 2026-12-03: "it makes you click around like 5 windows"):
+  // opening the suite or picking a door no longer opens the Schedules drawer by itself; "Show the schedule" opens it.
+  // The doors read on each sheet, as boxes, for the canvas's door counts to sit on (lib/doorMarker.js)
+  const doorBoxesBySheet = useMemo(() => {
+    const m = new Map();
+    const put = (k, b) => { if (!k || !b) return; const key = String(k); if (!m.has(key)) m.set(key, []); m.get(key).push(b); };
+    if (cvDoors.view?.sheet) for (const it of cvDoors.view.items || []) put(cvDoors.view.sheet, it.plan?.bbox);
+    for (const [k, r] of Object.entries(doorSuite.drawn || {})) for (const d of r?.reply?.doors || []) put(k, d.bbox_norm);
+    for (const k of [...m.keys()]) if (!k.includes("#")) m.set(`${k}#1`, m.get(k));
+    return m;
+  }, [cvDoors.view, doorSuite.drawn]);
   const activePackageRef = useRef(activeWorkPackageId);
   activePackageRef.current = activeWorkPackageId;
   const packageFlooringConditions = useMemo(() => flooringPackageRows(conditions, activeWorkPackageId), [conditions, activeWorkPackageId]);
@@ -15023,7 +15032,24 @@ export default function TakeoffCanvas() {
                         // a find that carries a box (the door model's match, or a plan door's swing measured from its arc)
                         // is drawn AS that box: the swing shaded in the condition's colour, no circle or dot on top of it
                         // (owner, 2026-12-02: "these aren't highlighting doors, they're putting a circle on them")
-                        const mb = countBox(s);
+                        // a door count wears the ONE door marker (lib/doorMarker.js, review 2026-12-03): the opening boxed, whether
+                        // the count came from the schedule (placed on the door's tag: moved onto the nearest door read on this
+                        // sheet), the drawn-door reader or the door model; a flagged one differs only by its small "!" badge
+                        const door = isDoorCondition(cond);
+                        const mb = countBox(s) || (door ? doorBoxNear(s.verts_norm[0], doorBoxesBySheet.get(p.key)) : null);
+                        if (mb && door) {
+                          const [x0, y0, x1, y1] = doorMarkBox(mb, p.img.w, p.img.h, 14 / z);
+                          const isSel = s.id === selectedId || sel;
+                          return (
+                            <g key={s.id} opacity={lens} data-model-box data-door-mark data-suggested={prov || undefined} data-review-ticked={tickedIds.has(s.id) || undefined}>
+                              {halo(<rect x={x0 - 5 / z} y={y0 - 5 / z} width={x1 - x0 + 10 / z} height={y1 - y0 + 10 / z} rx={3 / z} fill="none" stroke={DS.selection.color} strokeWidth={3 / z} />)}
+                              <rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} rx={2 / z} fill={col} fillOpacity={isSel ? 0.3 : 0.12}
+                                stroke={isSel ? DS.selection.color : col} strokeWidth={(isSel ? 3 : 1.6) / z} />
+                              {qBadge(x1, y0)}
+                              {s.id === selectedId && <text x={x1 + 6 / z} y={y0 - 4 / z} fontSize={12 / z} fontWeight={700} fill={DS.selection.color} stroke="#fff" strokeWidth={4 / z} paintOrder="stroke" style={{ pointerEvents: "none" }}>{describeShape(s)}</text>}
+                            </g>
+                          );
+                        }
                         if (mb) {
                           const [[x0, y0], [x1, y1]] = dn([[mb[0], mb[1]], [mb[2], mb[3]]]);
                           const pad = 2 / z, bw = x1 - x0, bh = y1 - y0;
@@ -15096,10 +15122,16 @@ export default function TakeoffCanvas() {
                           const span = lpts.slice(1).reduce((n, q, i) => n + Math.hypot(q[0] - lpts[i][0], q[1] - lpts[i][1]), 0) * z;
                           if (span > 36) mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
                         }
+                        // a wall run: both faces and the filled body, coloured by kind, the centreline (what it measures) thin
+                        // down the middle (review 2026-12-03)
+                        const band = !surf && s.wall_band?.width_norm > 0 ? wallBand(lpts, s.wall_band.width_norm * p.img.w) : null;
+                        const bandCol = band ? (WALL_BAND_COLOR[s.wall_band.kind] || col) : null;
                         return (
-                          <g key={s.id} opacity={lens} data-suggested={prov || undefined} data-review-ticked={tickedIds.has(s.id) || undefined}>
+                          <g key={s.id} opacity={lens} data-suggested={prov || undefined} data-review-ticked={tickedIds.has(s.id) || undefined} data-wall-band={band ? s.wall_band.kind : undefined}>
                             {halo(<polyline points={line} fill="none" stroke={DS.selection.color} strokeWidth={9 / z} strokeLinecap="round" strokeLinejoin="round" />)}
-                            <polyline points={line} fill="none" stroke={sel ? DS.selection.color : col} strokeWidth={w} strokeDasharray={dash} strokeLinecap="round" strokeLinejoin="round" style={warn} />
+                            {band && <path d={ringPathD(band.body)} fill={bandCol} fillOpacity={sel ? 0.45 : 0.3} stroke="none" />}
+                            {band && <path d={linePathD(band.left) + linePathD(band.right)} fill="none" stroke={sel ? DS.selection.color : bandCol} strokeWidth={(sel ? 2.4 : 1.6) / z} strokeDasharray={prov ? `${7 / z} ${4 / z}` : undefined} strokeLinejoin="miter" />}
+                            <polyline points={line} fill="none" stroke={sel ? DS.selection.color : col} strokeWidth={band ? Math.max(1.2 / z, w * 0.45) : w} strokeDasharray={band ? undefined : dash} strokeLinecap="round" strokeLinejoin="round" style={warn} />
                             {mid && qBadge(mid[0], mid[1])}
                           </g>
                         );

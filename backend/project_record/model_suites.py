@@ -250,6 +250,18 @@ def wall_types(record) -> list[dict]:
     return sorted(out, key=lambda t: t["label"])
 
 
+def _width_norm(read: dict, thickness_in) -> float | None:
+    """A wall's drawn thickness as a fraction of the page's width (the units of points_norm's x), so a run can be drawn as
+    a filled band between its two faces (review 2026-12-03: "it could show both faces of the wall and fill it in")."""
+    try:
+        t, fpp, w = float(thickness_in or 0), float(read.get("fpp") or 0), float((read.get("page_pt") or [0])[0] or 0)
+    except (TypeError, ValueError):
+        return None
+    if not (0 < t <= 48) or fpp <= 0 or w <= 0:
+        return None
+    return round(t / 12.0 / fpp / w, 6)
+
+
 def walls(project_dir, reads: dict, graph=None, record=None) -> dict:
     """The Walls panel: every wall run the model found, linked to its wall type where the set is indexed; LF per type."""
     answers = read_answers(project_dir, "walls")
@@ -272,6 +284,7 @@ def walls(project_dir, reads: dict, graph=None, record=None) -> dict:
                           **({"branches": w["branches_norm"]} if w.get("branches_norm") else {}),
                           **({"model_length_ft": w["model_length_ft"]} if w.get("model_length_ft") else {}),
                           **({"faces": w["faces_norm"], "faces_ft": w.get("faces_ft")} if w.get("faces_norm") else {}),
+                          **({"width_norm": _width_norm(read, w["thickness_in"])} if _width_norm(read, w.get("thickness_in")) else {}),
                           "score": w.get("score"), "length_ft": w.get("length_ft") or 0.0, "thickness_in": w.get("thickness_in"),
                           "type": t["label"] if t else None, "via": via, "low": (w.get("score") or 0) < LOW_SCORE,
                           "left_out": _left_out(answers.get(wid))})
@@ -380,8 +393,9 @@ def build(project_dir, kind: str) -> dict:
     if graph is not None:
         import project_record
         record = project_record.load(Path(project_dir))
-    # a read stored before the existing-walls rule gets it here (plan_models.apply_existing_rule)
-    reads = {k: plan_models.apply_existing_rule(project_dir, k, r) for k, r in reads.items()}
+    # a read stored before the existing-walls rule or clean centrelines gets upgraded in place ($0, no model call)
+    reads = {k: plan_models.apply_existing_rule(project_dir, k, plan_models.refresh_wall_centrelines(project_dir, k, r))
+             for k, r in reads.items()}
     return walls(project_dir, reads, graph, record)
 
 

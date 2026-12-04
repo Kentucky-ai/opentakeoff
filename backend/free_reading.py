@@ -207,9 +207,11 @@ def door_swings(path, page_no: int, fpp: float = 0.0, **_ignored) -> list[dict]:
             continue
         at = [(jl[0][0] + jl[1][0]) / 2 * w, (jl[0][1] + jl[1][1]) / 2 * h]
         width_in = round(float(d["width_ft"]) * 12) if d.get("width_ft") else None
+        # the opening itself, jamb to jamb (unrotated page points): the door's box spans it, not a point at its centre
+        jamb = [[jl[0][0] * w, jl[0][1] * h], [jl[1][0] * w, jl[1][1] * h]]
         out.append({"at": at, "kind": "swing", "leaves": int(d.get("leaves") or 1), "width_in": width_in,
                     "hand": None, "hinge": None, "open_tip": None, "tag": None, "confidence": d.get("confidence"),
-                    "reader": "free_door_swings"})
+                    "jamb": jamb, "reader": "free_door_swings"})
     return out
 
 

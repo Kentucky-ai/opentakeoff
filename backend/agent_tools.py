@@ -1567,11 +1567,11 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "move_condition_trade",
-        "description": ("Move a condition to another trade (e.g. from General to flooring, doors_windows, electrical). Its "
+        "description": ("Move a condition to another trade (e.g. from General to flooring, doors, windows, electrical). Its "
                         "shapes, build-up and review state stay; it joins the project's package for that trade, which is "
                         "added when the project has none. Use it when a condition landed under the wrong trade."),
         "input_schema": _obj({"condition_id": {"type": "string", "description": "condition id or finish tag"},
-                              "trade": {"type": "string", "description": "flooring, doors_windows, electrical, plumbing, painting, …"}},
+                              "trade": {"type": "string", "description": "flooring, doors, windows, electrical, plumbing, painting, …"}},
                              ["condition_id", "trade"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/agent-condition-trade",
         "body": ("condition_id", "trade"), "kind": "pencil", "timeout": 30.0,
@@ -1644,7 +1644,7 @@ TOOLS: list[dict[str, Any]] = [
                         "measure tool, each item assigned through record links (room tag, hatch, callout, symbol, mark, "
                         "linetype), quantities with waste in code, reconcile, pencil proposals and decisions. Returns the "
                         "receipt and its `text`: recite the text; do not recount, re-measure or re-derive its numbers. "
-                        "trade: floors, walls, framing, ceilings, paint, doors_windows, glazing, electrical, low_voltage, "
+                        "trade: floors, walls, framing, ceilings, paint, doors, windows (doors_windows: both), glazing, electrical, low_voltage, "
                         "plumbing_fixtures, plumbing_piping, mechanical, hvac_ductwork, fire_alarm, fire_sprinkler, "
                         "roofing, linear_runs, counts, concrete, masonry, steel, insulation, cladding, waterproofing, "
                         "casework, specialties, signage, site, landscaping, demolition, or generic:<code family or "

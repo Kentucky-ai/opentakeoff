@@ -9,6 +9,8 @@ export const TRADE_WORDS = Object.freeze({
   "paint": "Paint",
   "acoustical ceiling": "Acoustical ceiling",
   "wall covering": "Wall covering",
+  "doors": "Doors",
+  "windows": "Windows",
   "doors and windows": "Doors & windows",
   "doors_windows": "Doors & windows",
   "casework": "Casework & millwork",

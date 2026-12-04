@@ -212,3 +212,10 @@
 .cv-panel .cv-height input { width: 72px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--ink-faint); border-radius: 7px; background: var(--paper-bright);
   color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; }
 .cv-panel .cv-height small { flex: 1 1 100%; font-size: var(--fs-xs); }
+
+/* doors: the one review list — each row the door (click zooms the plan) with Keep / Dismiss beside it */
+.cv-panel .cv-doorlist .cv-door { display: flex; align-items: stretch; gap: 6px; }
+.cv-panel .cv-doorlist .cv-door .cv-item-btn { flex: 1; min-width: 0; }
+.cv-panel .cv-doorlist .cv-door.sel .cv-item-btn { border-color: var(--cobalt); box-shadow: 0 0 0 2px color-mix(in srgb, var(--cobalt) 35%, transparent); }
+.cv-panel .cv-door-acts { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: none; }
+.cv-panel .cv-doorlist .cv-item-sub { white-space: normal; }

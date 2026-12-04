@@ -8050,6 +8050,23 @@ WALL_SURFACE_LINEAR = ("{tag} measures wall surface area (SF at a height), so li
                        "schedule does not list it (enlarged plans, elevations, a finish note).")
 
 
+def _wall_band(raw) -> dict | None:
+    """A wall run's drawn body: {kind, thickness_in, width_norm} (width as a fraction of the page width). Display only:
+    the run's LF stays its centreline's."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        w = float(raw.get("width_norm") or 0)
+        t = float(raw.get("thickness_in") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not (0 < w < 0.05):
+        return None
+    kind = str(raw.get("kind") or "")
+    return {"kind": kind if kind in ("exterior", "interior", "existing_poche") else "interior", "width_norm": round(w, 6),
+            **({"thickness_in": round(t, 1)} if 0 < t <= 48 else {})}
+
+
 async def _append_agent_shapes(project_id: str, shapes: list, request: Request, u: dict,
                                cap: int = _MAX_AGENT_SHAPES, *, operation_payload: dict | None = None,
                                prepare=None, operation_id_override: str | None = None,
@@ -8159,6 +8176,9 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
                 shape["label"] = str(s["label"])
             if isinstance(s.get("height_ft"), (int, float)):
                 shape["height_ft"] = float(s["height_ft"])
+            band = _wall_band(s.get("wall_band")) if v["role"] == "linear" else None
+            if band:
+                shape["wall_band"] = band     # drawn as both faces + filled body; still measured on the centreline
             from assisted_walls import edit as validate_wall_edit
             validate_wall_edit(project_id, None, shape, "shape", u,
                                {condition["id"]: condition for condition in ann.get("conditions", [])})
@@ -14265,15 +14285,22 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
                        "takeoff on those sheets for them"}]}
     # a door read from its swing on the plan is shaded over that swing (the box its arc covers), not marked on its hinge
     swing_box: dict = {}
+    # a drawn door whose reader gave its opening line is shaded over the opening, jamb to jamb, half a foot either side
+    # (live 2026-12-03: the free drawn-door reader's doors were a tiny box at the hinge, from the nearest small arc)
+    for m_, boxes_ in (located.get("openings") or {}).items():
+        where = located["doors"].get(m_)
+        if where:
+            swing_box.update({(where[0], tuple(at)): b for at, b in zip(where[1], boxes_) if b})
     for sheet_id in {sp[1] for _t, _p, _r, sps in plan for sp in sps if sp[4]}:
         ats = [sp[2] for _t, _p, _r, sps in plan for sp in sps if sp[4] and sp[1] == sheet_id]
         boxes = await run_in_threadpool(dwt.swing_boxes, store.PROJECTS_DIR / project_id, sheet_id, ats)
-        swing_box.update({(sheet_id, tuple(at)): b for at, b in zip(ats, boxes) if b})
+        swing_box.update({(sheet_id, tuple(at)): b for at, b in zip(ats, boxes) if b and (sheet_id, tuple(at)) not in swing_box})
     for tag, product, remarks, spots in plan:
         if not spots:
             continue
         added = await run_in_threadpool(_trade_condition, project_id, AddConditionBody(
-            tag=tag, trade="doors_windows", measure_kind="count", product=product[:160], remarks=remarks), u, errors)
+            tag=tag, trade="windows" if tag.startswith(("WN-", "WN ")) else "doors", measure_kind="count",
+            product=product[:160], remarks=remarks), u, errors)
         if added is None:
             refused.append({"tag": tag, "count": len(spots), "why": f"condition {tag} could not be created "
                                                                      f"({errors[-1]['why']}); no marker placed"})
@@ -14307,17 +14334,21 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
     if shapes and TOOL_COUNT_MARKERS:
         shape_ids = await _propose_or_refuse(project_id, shapes, request, u, refused, cap=1000, operation_id_override=op)
     doors, windows = res["doors"], res["windows"]
+    model_status = dwt.door_model_line(door_model)
+    sources = dwt.door_sources([sh for sh in shapes if str(next((t for t, c in conds.items() if c == sh.get("condition_id")), "")).startswith("DR")])
     model_line = (" " + door_model["note"]) if door_model.get("note") else ""
+    model_line += (" " + model_status + " Doors by source: "
+                   + ", ".join(f"{n} from the {k}" for k, n in sources.items()) + ".")
     if res["status"] == "from_plans":
         return _receipt({**dwt.compact(res), "proposed_count": len(shape_ids), "shape_ids": shape_ids, "conditions_created": created,
-                "conditions": conds, "door_model": door_model,
+                "conditions": conds, "door_model": door_model, "door_sources": sources, "door_model_line": model_status,
                 "next": (f"No door schedule rows: {doors['from_plans']} door(s) counted from the swings on "
                          f"{', '.join(doors['sheets'])}, grouped by leaf width; {windows['total']} window(s) / glazed opening(s). "
                          "Report EA per door size (pairs apart) and the windows with how each was read, and carry the "
                          "door_types_not_scheduled Decision (option A) — never report zero doors or stop at the missing "
                          "schedule. Report every needs_you row." + model_line)}, refused, errors, "marker")
     return _receipt({**dwt.compact(res), "proposed_count": len(shape_ids), "shape_ids": shape_ids, "conditions_created": created,
-            "conditions": conds, "door_model": door_model,
+            "conditions": conds, "door_model": door_model, "door_sources": sources, "door_model_line": model_status,
             "next": ((f"doors_windows_takeoff placed {len(shape_ids)} count marker(s) as pencil awaiting Accept: "
                       if TOOL_COUNT_MARKERS else "doors_windows_takeoff placed no markers (" + _SWEEP_NEXT.strip() + "): ")
                      + f"{doors['scheduled']} scheduled door(s) in {len(doors['groups'])} type/size group(s), {doors['located']} tagged on "
@@ -14392,7 +14423,9 @@ async def _door_model_finds(project_id, sheet, res, shapes, conds, created, requ
         # "the detector finds 1 door on A100" was 48 seen, 47 already in the read, 1 new)
         per.append({"sheet_id": s_id, "status": r["status"], "found": len(r.get("doors") or []),
                     **({"seen": r["detector_boxes"], "already_found": r.get("already_found", 0)} if "detector_boxes" in r else {}),
-                    **({"why": r["message"]} if r.get("message") else {})})
+                    **({"why": r["message"]} if r.get("message") else {}),
+                    **({"walkin_box_doors": r["left_out_walkin"], "walkin_note": r.get("walkin_note")}
+                       if r.get("left_out_walkin") else {})})
         finds += [(s_id, d) for d in r.get("doors") or []]
     out = {"ran": True, "model": door_detect.slug(), "sheets": per, "found": len(finds),
            **({"not_read": [s for s in sheets[MODEL_DOOR_SHEETS:]]} if len(sheets) > MODEL_DOOR_SHEETS else {})}
@@ -14430,7 +14463,7 @@ async def _door_model_finds(project_id, sheet, res, shapes, conds, created, requ
     if not keep:
         return out
     added = await run_in_threadpool(_trade_condition, project_id, AddConditionBody(
-        tag=DOOR_MODEL_TAG, trade="doors_windows", measure_kind="count",
+        tag=DOOR_MODEL_TAG, trade="doors", measure_kind="count",
         product="Door found by the door model only (no schedule tag, not in the plan's door read): check it",
         remarks=f"{len(keep)} EA from the door model; each is a suggestion to check"[:200]), u, errors)
     if added is None:
@@ -23470,7 +23503,7 @@ async def agent_condition_trade(project_id: str, body: ConditionTradeBody, reque
     if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
         raise HTTPException(404, "project not found")
     trade = re.sub(r"[^a-z0-9_]+", "_", body.trade.strip().lower()).strip("_")
-    trade = {"doors": "doors_windows", "doors_and_windows": "doors_windows", "floors": "flooring", "floor": "flooring",
+    trade = {"door": "doors", "window": "windows", "doors_and_windows": "doors_windows", "floors": "flooring", "floor": "flooring",
              "paint": "painting", "drywall": "drywall"}.get(trade, trade)
     with project_write_lock(project_id), _ANN_LOCK:
         ann = _read_annotations(project_id)
@@ -23527,8 +23560,9 @@ def _package_for_trade(project_id: str, context: dict, trade: str) -> dict:
     # A trade a suite serves (lighting -> Electrical) joins the project's package of that suite when it has one; with none,
     # today's behaviour (a plain package for the trade, no suite: the count tools stay available on every project).
     suite = next((d for d in DEFINITIONS.values() if trade in d.trades and d.id in TRADE_SUITE_IDS), None)
-    package = next((p for p in context["work_packages"] if p["trade"] == trade or (
-        suite is not None and p.get("suite_id") == suite.id)), None)
+    # the trade's own package first: Doors and Windows share a suite, so a Windows condition never lands in Doors
+    package = next((p for p in context["work_packages"] if p["trade"] == trade), None) or next(
+        (p for p in context["work_packages"] if suite is not None and p.get("suite_id") == suite.id), None)
     if package is not None:
         return package
     taken = {p["id"] for p in context["work_packages"]}

@@ -44,7 +44,8 @@ def build(run, status: str) -> dict:
            "steps": run.steps, "quantities": q.get("rows") or [], "lines": q.get("lines") or [],
            "measured_without_shapes": run.measured_without_shapes, "per_room": run.per_room,
            "assigned_by": methods, "excluded": run.excluded, "decisions": run.decisions, "unresolved": unresolved,
-           "reconcile": reconciled, "proposed_count": proposed_count, "revised": p["revised"],
+           "reconcile": reconciled, "schedule_matched": getattr(run, "schedule_matched", None) or {},
+           "door_model_line": getattr(run, "door_model_line", "") or "", "door_sources": getattr(run, "door_sources", None) or {}, "proposed_count": proposed_count, "revised": p["revised"],
            "decisions_raised": p["decisions"], "refused": run.refused, "errors": run.errors,
            "already_on_canvas": already, "scale_offers": run.scale_offers,
            "items": len(run.items), "elapsed_s": round(time.monotonic() - run.t0, 1),
@@ -181,6 +182,24 @@ RECONCILE = (("rows_without_quantity", "in the documents, nothing measured"),
              ("schedule_qty", "schedule quantity differs from the count"))
 
 
+def door_source_lines(r: dict) -> list[str]:
+    """Which source found the doors, and whether the Kentucky AI door model ran (said either way)."""
+    out = []
+    src = {k: v for k, v in (r.get("door_sources") or {}).items() if v}
+    if src:
+        out.append("Doors by source: " + ", ".join(f"{n} from the {k}" for k, n in src.items()))
+    if r.get("door_model_line"):
+        out.append(str(r["door_model_line"]).rstrip("."))
+    return out
+
+
+def schedule_matched_text(sm: dict) -> str:
+    """"N of M doors matched to door schedule rows": only a run where nothing matched may say none did."""
+    n, m = int(sm.get("matched") or 0), int(sm.get("of") or 0)
+    return (f"{n} of {m} door{'' if m == 1 else 's'} matched to door schedule rows" if n
+            else f"none of the {m} door{'' if m == 1 else 's'} matched a door schedule row")
+
+
 def _not_saved(r: dict) -> tuple[int, list[tuple[str, int]]]:
     """Items a save refused or a step failed on: one plain reason per distinct cause, with a count, never the raw
     server text per item."""
@@ -302,6 +321,11 @@ def render(r: dict) -> str:
         if rows_:
             names_ = ", ".join(str(x.get("code") or x.get("room") or x.get("condition")) for x in rows_[:8])
             rec_lines.append(f"- {text}: {len(rows_)} ({names_}{', …' if len(rows_) > 8 else ''})")
+    sm = r.get("schedule_matched") or {}
+    if sm.get("of"):
+        rec_lines.insert(0, f"- {schedule_matched_text(sm)}")
+    for k, line in enumerate(door_source_lines(r)):
+        rec_lines.insert(k, f"- {line}")
     if rec_lines:
         lines += ["", "Checked against the documents:"] + rec_lines
     keep = _open_rows(r)
@@ -423,6 +447,12 @@ def view(r: dict) -> dict:
     checks = [{"kind": key, "text": text, "count": len(rec.get(key) or []),
                "names": [str(x.get("code") or x.get("room") or x.get("condition")) for x in (rec.get(key) or [])[:8]]}
               for key, text in RECONCILE if rec.get(key)]
+    for k, line in enumerate(door_source_lines(r)):
+        checks.insert(k, {"kind": "door_source", "text": line, "count": 0, "names": []})
+    sm = r.get("schedule_matched") or {}
+    if sm.get("of"):
+        checks.insert(0, {"kind": "schedule_matched", "text": schedule_matched_text(sm), "count": int(sm.get("matched") or 0),
+                          "names": []})
     n = int(r.get("proposed_count") or 0)
     summary = (f"{_n(n, 'suggestion')} added for your review" if n else "Nothing new suggested") + \
         (f", {r['revised']} moved to their condition" if r.get("revised") else "") + \
