@@ -37,3 +37,22 @@ def test_retry_once_only_for_refused_writes():
     assert "Retry that save ONCE" in review.refused_save("propose_takeoff", {"is_error": True, "json": {"error": "bad key"}})
     assert review.refused_save("propose_takeoff", {"json": {"ok": True}}) == ""
     assert review.refused_save("get_sheet_image", {"is_error": True, "json": {}}) == ""
+
+
+def test_generic_check_per_measure_kind():
+    placed = {"json": {"status": "done", "proposed_count": 2}}
+    assert "ring it on its own drawn edge" in review.review_step("roofing", placed, "area")
+    assert "line on its drawn path" in review.review_step("conduit", placed, "linear")
+    assert "symbol_sweep per legend symbol" in review.review_step("sprinkler heads", placed, "count")
+    assert "thickness" in review.review_step("concrete", placed, "volume")
+    # the receipt's own measure_kind when the words give none
+    assert "drawn path" in review.review_step("storm water", {"json": {"status": "done", "proposed_count": 1,
+                                                                       "measure_kind": "linear"}})
+    # never-fail: nothing saved still gets the hand path for any kind
+    assert "saved nothing" in review.review_step("insulation", {"json": {"status": "none_proposed"}}, "area")
+
+
+def test_kind_of_reads_the_trade_specs():
+    assert review.kind_of("concrete") == "volume"
+    assert review.kind_of("roofing") == "area"
+    assert review.kind_of("plumbing piping") == "linear"

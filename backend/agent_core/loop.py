@@ -584,7 +584,8 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
                 # refused save; a takeoff that saved nothing falls back to the hand path in this same turn
                 if name in review.TAKEOFF_TOOLS and name not in reviewed:
                     reviewed.add(name)
-                    step = review.review_step(str(args.get("what") or args.get("trade") or message or ""), res)
+                    asked = str(args.get("what") or args.get("trade") or message or "")
+                    step = review.review_step(asked, res, review.kind_of(asked))
                     if step:
                         nudges.append(step)
                         emit("say", text="Checking the takeoff against the sheet")

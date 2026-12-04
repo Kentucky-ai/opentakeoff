@@ -50,6 +50,29 @@ CHECK = {
                 "positives."),
 }
 
+# every other trade: the check by how the trade is measured (procedures.trades TradeSpec.measure_kind)
+CHECK_KIND = {
+    "area": ("CHECK the areas against the sheet: get_sheet_image overlay:true and find_text the labels / hatch the legend "
+             "names for this trade; every drawn region of the trade (hatch, outline, labelled area) with no area shape "
+             "is a MISS, a shape outside it is bad. FIX: get_sheet_vectors on a tight crop per missed region, ring it on "
+             "its own drawn edge lines (vector endpoints verbatim), propose_takeoff them in one batch under the trade's "
+             "condition (add_condition if none); withdraw_proposal + re-propose bad rings. Never flood fill or "
+             "auto-detect."),
+    "linear": ("CHECK the runs against the sheet: get_sheet_vectors on the plan area (tight crops, in parallel) and "
+               "get_sheet_image overlay:true; every drawn run of the trade (its linetype / layer / labelled line) with no "
+               "takeoff line over it is a MISS. FIX: propose_takeoff each missed run as a line on its drawn path (vector "
+               "endpoints verbatim) under the trade's condition (add_condition if none); withdraw_proposal lines on no "
+               "drawn run."),
+    "count": ("CHECK the counts against the sheet: read the legend / schedule marks for this trade (find_text), run "
+              "symbol_sweep per legend symbol and get_sheet_image overlay:true; every symbol or tag with no marker is a "
+              "MISS. FIX: propose_symbol_count the missed ones (one condition per symbol / type), withdraw_proposal "
+              "markers on nothing, and report the sweep's withheld near-matches as questions."),
+    "volume": ("CHECK the pours against the sheet: get_sheet_image overlay:true and find_text the slab / footing callouts "
+               "(thickness, sizes); every drawn slab, footing or pad with no shape is a MISS. FIX: propose_takeoff it on "
+               "its drawn edges (area for slabs, line for footings) under a condition naming its thickness or section; "
+               "carry the depth from the callout and say where it came from; withdraw shapes on nothing."),
+}
+
 TAIL = (" Re-check ONCE with one more overlay after the fixes, then stop. Do not duplicate shapes already on the sheet "
         "(TAKEOFF STATE / the overlay shows them). Report in short: what the model / takeoff found, what the check added "
         "and removed, the final quantities per condition, and the real open questions (carry the likely choice).")
@@ -93,7 +116,7 @@ def saved_nothing(res: dict) -> str:
     return status or "nothing proposed"
 
 
-def review_step(what: str, res: dict) -> str:
+def review_step(what: str, res: dict, kind: str = "") -> str:
     """The CHECK + FIX instruction the loop adds after the takeoff tool's result ('' when none applies)."""
     if not isinstance(res, dict):
         return ""
@@ -102,10 +125,24 @@ def review_step(what: str, res: dict) -> str:
         return ""
     trade = trade_of(what)
     why = saved_nothing(res)
-    body = CHECK.get(trade, CHECK["generic"])
+    body = CHECK[trade] if trade != "generic" else CHECK_KIND.get(kind or str(_receipt(res).get("measure_kind") or ""),
+                                                                  CHECK["generic"])
     if why:
         return FALLBACK.format(why=why) + body.replace("CHECK", "FIND", 1) + TAIL
     return "Model first, now check and fix. " + body + TAIL
+
+
+def kind_of(what: str) -> str:
+    """How the trade the words name is measured (area / linear / count / volume), '' when unknown."""
+    try:
+        from procedures import trades
+        for name in trades.for_words(what):
+            spec = trades.resolve(name)
+            if spec is not None and getattr(spec, "measure_kind", ""):
+                return str(spec.measure_kind)
+    except Exception:   # noqa: BLE001 - the generic check stands
+        pass
+    return ""
 
 
 def refused_save(name: str, res: dict) -> str:
