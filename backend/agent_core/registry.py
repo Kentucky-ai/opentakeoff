@@ -21,6 +21,17 @@ from agent_core.repair import repair_arguments
 CORE = ("lookup_mark", "room_facts", "door_facts", "schedule_facts", "count_facts", "spec_facts", "sheet_facts",
         "project_facts", "search_record", "estimate_summary", "list_sheet_revisions", "read_project_info", "takeoff")
 PRESELECT = 5           # tools added per turn from a search of the person's words
+# A takeoff ask gets the whole hand-trace kit from its first step (live walkthrough 2026-12-03: "do a floor takeoff"
+# spent its rounds finding tools and stopped before tracing). Never auto-detect: trace_room / one_click stay off.
+TAKEOFF_KIT = ("takeoff_method", "get_sheet_vectors", "get_sheet_image", "propose_takeoff", "withdraw_proposal",
+               "revise_proposal", "add_condition", "derive_base", "derive_transitions", "elevation_wall_area",
+               "symbol_sweep", "propose_symbol_count", "find_text", "get_wall_model")
+_TAKEOFF_ASK = re.compile(r"\b(take ?off|trace|floor|flooring|base|cove|tile|carpet|lvt|vct|wall finish|electrical|"
+                          r"outlets?|receptacles?|devices?|fixtures?|walls?)\b", re.I)
+
+
+def takeoff_ask(message: str) -> bool:
+    return bool(_TAKEOFF_ASK.search(message or ""))
 
 FIND_TOOLS = {
     "name": "find_tools",
@@ -205,7 +216,8 @@ class Registry:
         return [(docs[i][0], docs[i][1]) for i in order if scores[i] > 0 and docs[i][0] in kinds][:k]
 
     def preselect(self, message: str) -> list[str]:
-        return [n for kind, n in self.search(message, PRESELECT, kinds=("tool",)) if n not in CORE]
+        kit = [n for n in TAKEOFF_KIT if n in self.local] if takeoff_ask(message) else []
+        return kit + [n for kind, n in self.search(message, PRESELECT, kinds=("tool",)) if n not in CORE and n not in kit]
 
     def named_in(self, text: str, limit: int = 8) -> list[str]:
         """The project's tools a text names (a replayed turn's work record: "- get_sheet_vectors — ok"), in order."""

@@ -26,6 +26,7 @@ from agent_core.registry import Context, Registry, approves
 log = logging.getLogger("spline.agent_core")
 
 MAX_ROUNDS = 8
+TAKEOFF_ROUNDS = 22     # a hand-traced takeoff (vectors, propose, overlay check, fix, base) needs ~10-20 steps
 MAX_TOKENS = 4096
 RESULT_CHARS = 12000
 SCHEDULE_RESULT_CHARS = 40000
@@ -36,6 +37,7 @@ How to work:
 - If no offered tool fits, call find_tools with what you need (it also lists the company's AI models: detectors and graph models).
 - To run an AI model use run_model. If the person has not approved its cost, it returns the price: tell them the price and ask, then stop. If they approved the cost, call it right away; never ask twice.
 - A request to take off, count or measure something means running the takeoff tool (it places pencil proposals for review); reading a schedule alone is not a takeoff.
+- A floor / base takeoff: when the takeoff tool places no rooms, hand-trace them yourself in this same turn, do not stop to ask: takeoff_method, add_condition per finish tag, get_sheet_vectors on a tight crop per room (all rooms in ONE step, called in parallel), ring on the inner wall faces with doors crossed on the wall centerline, propose_takeoff every room in one batch, get_sheet_image overlay to check, withdraw_proposal + re-propose any bad ring, then derive_base. Never auto-detect or flood fill. Note open questions in the answer, carry the likely choice.
 - A model the company has not added: say so and pass on who can add it (the tool result says who).
 - If a tool says a paid feature is locked (for example the Plan Indexer), tell the person plainly which feature is needed and that it is added in the Marketplace. Never guess the answer instead.
 - Prices and rates are the person's: change one only when they state it, exactly as stated.
@@ -480,7 +482,9 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
     usage = {"input": 0, "output": 0, "rounds": 0}
     images = takes_images(model or getattr(client, "model", ""))
     final_round = False
-    for rnd in range(MAX_ROUNDS):
+    from agent_core.registry import takeoff_ask
+    rounds = TAKEOFF_ROUNDS if takeoff_ask(message or "") else MAX_ROUNDS
+    for rnd in range(rounds):
         if stopped():
             return {"reply": reply or "Stopped.", "actions": actions, "stopped": True, "suggestions": []}
         tools = [reg.schema(n) for n in offered if reg.schema(n) and not (blind and _image_tool(n))]
@@ -497,7 +501,7 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
         blocks = list(resp.content or [])
         calls = [b for b in blocks if getattr(b, "type", "") == "tool_use"]
         said = _text(blocks)
-        if (calls == [] and tools and not looked and rnd < MAX_ROUNDS - 2 and says_cannot(said)
+        if (calls == [] and tools and not looked and rnd < rounds - 2 and says_cannot(said)
                 and any(t["name"] == "find_tools" for t in tools)):
             # "I can't create conditions" without a look through find_tools (Pass 2 assistant lane, live): the tool was one
             # find_tools away. One more round, told to look first; the model keeps its own answer if nothing fits.
@@ -567,7 +571,7 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
             out_blocks.append({"type": "tool_result", "tool_use_id": call.id, "content": _result_content(res, images),
                                **({"is_error": True} if res.get("is_error") else {})})
         msgs.append({"role": "user", "content": out_blocks})
-        if rnd == MAX_ROUNDS - 2:
+        if rnd == rounds - 2:
             msgs.append({"role": "user", "content": "Answer now from the results you have; no more tool calls."})
             final_round = True
         _ = quote
