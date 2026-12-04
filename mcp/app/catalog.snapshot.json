@@ -1643,14 +1643,8 @@
            "type": "string"
           },
           "thickness_in": {
-           "anyOf": [
-            {
-             "type": "number"
-            },
-            {
-             "type": "null"
-            }
-           ]
+           "description": "omit when unknown",
+           "type": "number"
           },
           "width_norm": {
            "type": "number"
@@ -1895,7 +1889,7 @@
   },
   {
    "available": true,
-   "description": "Propose traced floor OR roof plan areas from the drawing's own lines. For ROOFS: use get_sheet_vectors to copy boundary/facet corners; walls and room enclosure are NOT required. Use a roofing area condition and label each facet. The legacy floor_area role stores PLAN SF, not sloped surface SF. Do not use flood fill or a room detector for roofs. This checks corner anchors, not complete edge alignment, roof scope or pitch. For FLOORS, read the walls with get_sheet_vectors over a tight crop, then write each area's corners from those numbers: every corner is where two inner wall FACES meet (the room side of each wall pair), copied verbatim; a door or cased opening is crossed on the wall line so both rooms share it; the floor runs under casework and fixtures; split only where the finish changes (a door, a border, a pattern or transition line). The server checks every corner against the sheet's strokes and REFUSES a ring with a corner farther than tol_in (default 8 in) from any drawn line, naming that corner and the nearest stroke so you can fix it. Each accepted floor ring is also read against the WALLS: anchor[].sides_not_on_walls (a side on a toilet partition, fixture or dimension line) and anchor[].short_of_walls (the walls enclose more floor than the ring: a stall row or an entry alcove left out, with walls_verts_norm to revise to). A flagged ring is not on the walls: revise it or name it in the reply, never call it on the walls. Accepted rings land as pencil for a human Accept, like every proposal; check them with a get_sheet_image overlay. A plan placed as a picture has no lines: the reply marks those rings raster and they still need the estimator's look.",
+   "description": "Propose traced floor OR roof plan areas from the drawing's own lines. For ROOFS: use get_sheet_vectors to copy boundary/facet corners; walls and room enclosure are NOT required. Use a roofing area condition and label each facet. The legacy floor_area role stores PLAN SF, not sloped surface SF. Do not use flood fill or a room detector for roofs. This checks corner anchors, not complete edge alignment, roof scope or pitch. For FLOORS, read the walls with get_sheet_vectors over a tight crop, then write each area's corners from those numbers: every corner is where two inner wall FACES meet (the room side of each wall pair), copied verbatim; a door or cased opening is crossed on the wall line so both rooms share it; the floor runs under casework and fixtures; split only where the finish changes (a door, a border, a pattern or transition line). The server checks every corner against the sheet's strokes and REFUSES a ring with a corner farther than tol_in (default 8 in) from any drawn line, naming that corner and the nearest stroke so you can fix it. A dimension, extension or leader line is never a wall face: a corner on one alone does not anchor, and a floor ring with a side running along a dimension line is REFUSED (refused[].sides_on_dimension_lines); split rooms only at a drawn finish / transition line or a door. Floor never runs over a wall: the drawn wall bands (hatched stud walls too) are taken out of each ring and a tab cut off past a wall is dropped (anchor[].clipped_to_walls says how much). Each accepted floor ring is also read against the WALLS: anchor[].sides_not_on_walls (a side on a toilet partition, fixture or dimension line) and anchor[].short_of_walls (the walls enclose more floor than the ring: a stall row or an entry alcove left out, with walls_verts_norm to revise to). A flagged ring is not on the walls: revise it or name it in the reply, never call it on the walls. Accepted rings land as pencil for a human Accept, like every proposal; check them with a get_sheet_image overlay. A plan placed as a picture has no lines: the reply marks those rings raster and they still need the estimator's look.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -9544,6 +9538,79 @@
   },
   {
    "available": true,
+   "description": "Search the job mail the connected mailboxes collected (and RFI replies) for this request, e.g. 'tile quote Daltile' or 'addendum 2': every word must appear in the sender, subject, text or an attachment name. Read-only: it never connects or changes a mailbox and never sends. Pass job (the project id) to keep to mail filed to this job. Then read_inbox_message for the text, read_mail_quote for a vendor quote's priced lines.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "archived": {
+      "description": "also search archived mail (default false)",
+      "type": "boolean"
+     },
+     "job": {
+      "description": "a project id: only mail filed to that job (optional)",
+      "maxLength": 200,
+      "type": "string"
+     },
+     "limit": {
+      "description": "how many (default 20)",
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "description": "words to find (vendor, product, subject)",
+      "maxLength": 200,
+      "minLength": 2,
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "kind": "read",
+   "name": "search_job_mail",
+   "require": null,
+   "scoped": false,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
+   "suite": null
+  },
+  {
+   "available": true,
+   "description": "A vendor quote in one mail message: its priced lines, matched to this project's estimate lines as the Inbox's apply_quote would apply them (which lines would change, which would not and why). Read-only: nothing is applied. To apply, call propose_inbox_action: the person confirms the card in the Inbox. Never say the prices were applied.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "job": {
+      "description": "a project id whose estimate to match (default: the job the mail is filed to)",
+      "maxLength": 200,
+      "type": "string"
+     },
+     "message_id": {
+      "description": "the id search_job_mail returned",
+      "pattern": "^msg_[0-9a-f]{16}$",
+      "type": "string"
+     }
+    },
+    "required": [
+     "message_id"
+    ],
+    "type": "object"
+   },
+   "kind": "read",
+   "name": "read_mail_quote",
+   "require": null,
+   "scoped": false,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
+   "suite": null
+  },
+  {
+   "available": true,
    "description": "The one action an Inbox message offers, ready for the person's click: start_project (bid invite), add_addendum, apply_quote (vendor prices onto estimate lines), apply_sub_quote (a sub's bid as a subcontract line), mark_awarded, record_customer_po (PO/subcontract to us), log_change_order (a draft change order with the GC's number), record_bid_result (lost/cancelled/postponed) or add_schedule_note (dates on the timeline). Nothing runs here: the reply shows a card that opens the message in the Inbox, where the person confirms it. Say what the card will do.",
    "input_schema": {
     "additionalProperties": false,
@@ -10671,5 +10738,5 @@
    "suite": null
   }
  ],
- "total": 202
+ "total": 204
 }

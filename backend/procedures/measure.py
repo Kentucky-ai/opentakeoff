@@ -274,6 +274,50 @@ def m_legend_symbols(run, args):
     return items
 
 
+# the piping systems a plumbing sheet names by abbreviation, read off the network reader's hint -> the condition's name
+PIPE_SYSTEMS = {"SS": "SANITARY WASTE", "SAN": "SANITARY WASTE", "W": "SANITARY WASTE", "WASTE": "SANITARY WASTE",
+                "V": "VENT", "VENT": "VENT", "CW": "DOMESTIC COLD WATER", "HW": "DOMESTIC HOT WATER",
+                "HWR": "HOT WATER RETURN", "HWC": "HOT WATER CIRCULATION", "GAS": "GAS", "G": "GAS",
+                "CD": "CONDENSATE DRAIN", "ST": "STORM", "SD": "STORM", "IW": "INDIRECT WASTE", "GW": "GREASE WASTE"}
+PIPE_NAMES = {canonical(v) for v in PIPE_SYSTEMS.values()}
+
+
+def _pipe_system(name) -> str:
+    """'HW' or 'DOMESTIC HOT WATER' -> 'DOMESTIC HOT WATER'; '' for anything else."""
+    k = canonical(str(name or ""))
+    if k in PIPE_NAMES:
+        return str(name).upper()
+    return PIPE_SYSTEMS.get(k, "")
+
+
+# a size callout whose fraction bar the text layer dropped: 1/2"HW reads "12", 1-1/4"GAS "114" (a plumbing plan)
+_LOST_FRACTION = {"12": '1/2"', "34": '3/4"', "38": '3/8"', "14": '1/4"', "114": '1-1/4"', "112": '1-1/2"',
+                  "212": '2-1/2"', "312": '3-1/2"'}
+
+
+def pipe_size(size) -> str:
+    """'pipe:2' -> '2"', 'pipe:0.75' -> '3/4"', 'pipe:12' (a lost fraction bar) -> '1/2"', '' when unsized."""
+    v = str(size or "").strip().lower().replace("pipe:", "").rstrip('"')
+    if not v or v == "unsized":
+        return ""
+    if v in _LOST_FRACTION:
+        return _LOST_FRACTION[v]
+    try:
+        x = float(v)
+    except ValueError:
+        return v.upper() + ('"' if v[-1:].isdigit() else "")
+    whole, frac = int(x), round(x - int(x), 3)
+    fr = {0.25: "1/4", 0.375: "3/8", 0.5: "1/2", 0.75: "3/4"}.get(frac)
+    if frac == 0:
+        return f'{whole}"'
+    if fr:
+        return f'{whole}-{fr}"' if whole else f'{fr}"'
+    return f'{x}"'
+
+
+_MARK_LABEL = re.compile(r"([A-Z]{1,5})-\d{1,3}[A-Z]?")
+
+
 def _network_system(net: dict) -> str:
     return str(net.get("system") or net.get("system_hint") or "").strip()
 
@@ -281,21 +325,45 @@ def _network_system(net: dict) -> str:
 def m_systems(run, args):
     """Drawn networks of each selected sheet, each mapped to a scope code by its system (the legend's linetype the
     network reader already matched, else the tags beside it), measured whole; candidates proposed in step 8."""
+    if run.spec.params.get("circuits"):
+        return m_circuits(run, args)
     keys = {canonical(c["label"]): c for c in run.scope_codes()}
-    words = {canonical(w): c for c in run.scope_codes() for w in re.findall(r"[A-Z0-9]{1,6}", (c.get("label") or "").upper())}
+    # a word of a code's label stands for it only when it could name a system (two letters or more, not a number):
+    # "C" of a conduit callout matched equipment tag C-951 (live 2026-12-04, an electrical plan)
+    # ...and never a scheduled mark's letters: 'HWC' of water closet HWC-1 is not a system (live 2026-12-04, a plumbing plan)
+    words = {canonical(w): c for c in run.scope_codes() if not _MARK_LABEL.fullmatch((c.get("label") or "").strip().upper())
+             for w in re.findall(r"[A-Z0-9]{1,6}", (c.get("label") or "").upper())
+             if len(w) >= 2 and not w.isdigit()}
+    mark_letters = {canonical(m.group(1)) for c in run.scope_codes()
+                    for m in [_MARK_LABEL.fullmatch((c.get("label") or "").strip().upper())] if m}
     items = []
     for sheet in run.sheets:
         if run.stopped():
             break
-        listed = _call(run, "list_systems", {"sheet_id": sheet})
+        # every run, not the longest 60: a plumbing plan's branches are short (a plumbing plan: 94 runs, the drops 5-8 ft)
+        listed = _call(run, "list_systems", {"sheet_id": sheet, "limit": 200, "min_ft": 1.0})
         if not listed:
             continue
-        picks, unknown = [], []
+        picks, unknown, own_ids = [], [], {}
         for net in listed.get("networks") or []:
+            if net.get("not_trade"):
+                continue            # the grey plan under the piping, the title block, a tag's box: never a run
             sys_ = canonical(_network_system(net))
             code = keys.get(sys_) or words.get(sys_)
+            own = PIPE_SYSTEMS.get(sys_) if run.spec.params.get("pipe_systems") else None
+            if own and sys_ in mark_letters and net.get("system_source") != "sheet legend":
+                # the letters of a scheduled mark (HWC of HWC-1) name a system only where the legend draws that
+                # line type as one; a tag on or beside a run is the fixture's mark
+                own = None
             if code is not None:
                 picks.append({"id": int(net["id"]), "system": code["label"]})
+            elif own:
+                # a piping system the sheet names (2"V, 3/4"CW, GAS) with no legend code: its own condition per
+                # system + size, never a question (owner 2026-12-04, a plumbing plan: vents, water and gas not taken)
+                # ...named by the reader per run, not per pick: a network joining the cold and hot water mains at a
+                # crossing carries both, and a pick's system would book every run of it to one (a plumbing plan: CW as HW)
+                picks.append({"id": int(net["id"])})
+                own_ids[int(net["id"])] = own
             elif float(net.get("length_ft") or 0) >= float(run.spec.params.get("min_unknown_ft", 20.0)):
                 unknown.append(net)
         for net in unknown[:10]:
@@ -303,13 +371,59 @@ def m_systems(run, args):
                                             "hint": _network_system(net), "bbox": net.get("bbox_norm")})
         if not picks:
             continue
-        measured = _call(run, "measure_systems", {"sheet_id": sheet, "picks": picks[:60]})
-        cands = {str(c.get("network")): c.get("candidate_id") for c in (measured or {}).get("candidates") or []}
-        for i, r in enumerate((measured or {}).get("runs") or []):
+        # measure_systems takes 60 picks a call: the rest in further calls, never dropped
+        got_runs, cands = [], {}
+        for at in range(0, min(len(picks), 180), 60):
+            measured = _call(run, "measure_systems", {"sheet_id": sheet, "picks": picks[at:at + 60]})
+            cands.update({str(c.get("network")): c.get("candidate_id") for c in (measured or {}).get("candidates") or []})
+            got_runs += (measured or {}).get("runs") or []
+        for i, r in enumerate(got_runs):
+            psys = ((_pipe_system(r.get("system")) or own_ids[int(r["network"])])
+                    if r.get("network") is not None and int(r["network"]) in own_ids else "")
+            if psys:
+                size = pipe_size(r.get("size"))
+                r = {**r, "system": psys}
+                items.append({"id": f"run:{sheet}:{i}", "sheet_id": sheet, "kind": "linear", "verts": r.get("points_norm") or [],
+                              "qty": {"lf": float(r.get("length_ft") or 0)}, "system": "", "size": size,
+                              "pipe_system": r.get("system"), "label": f"{size} {r.get('system')}".strip(),
+                              # measure_systems hands back candidate IDs, not points: the run lands by its ID
+                              # (live 2026-12-04: no points, so none of the 90 pipe runs was ever proposed)
+                              "candidate_id": r.get("candidate_id") or cands.get(str(r.get("network"))),
+                              "network": r.get("network"), "new": True, "via": "measure_systems"})
+                continue
             items.append({"id": f"run:{sheet}:{i}", "sheet_id": sheet, "kind": "linear", "verts": r.get("points_norm") or [],
                           "qty": {"lf": float(r.get("length_ft") or 0)}, "system": r.get("system") or "",
                           "size": r.get("size") or "", "candidate_id": r.get("candidate_id") or cands.get(str(r.get("network"))),
                           "network": r.get("network"), "new": True, "via": "measure_systems"})
+    return items
+
+
+def m_circuits(run, args):
+    """Electrical branch wiring by circuit: one home run per circuit tag printed on the plan (A-12, B-27; never an
+    equipment tag or a scheduled mark), booked under the wiring condition of the conductor / conduit callout the sheet
+    prints ('2#12, 1#12G; 3/4"C'), counted EA at its tag. Never a question (live 2026-12-04, an electrical plan: 100 casework / wall
+    networks matched to equipment tag C-951 as "wire", and 12 junk Decisions). Home-run length is not drawn on such a
+    sheet: a note says so instead of inventing LF."""
+    from . import circuits as C
+    is_mark = (lambda t: run.record.code_for_key(t) is not None) if getattr(run, "record", None) is not None else None
+    items = []
+    for sheet in run.sheets:
+        if run.stopped():
+            break
+        lines = C.sheet_lines(run.project_id, sheet)
+        callouts = C.wiring_callouts(lines)
+        runs = C.homeruns(lines, is_mark, callouts)
+        if not runs:
+            run.measure_notes.append(f"{sheet}: no circuit tags (A-12 style) on the plan; branch wiring not taken off")
+            continue
+        for k, h in enumerate(runs):
+            items.append({"id": f"hr:{sheet}:{k}", "sheet_id": sheet, "kind": "count", "verts": [h["at"]],
+                          "qty": {"ea": 1.0}, "circuit": h["circuit"], "wiring": "HOMERUN " + (h["spec"] or "(no callout)"),
+                          "label": f"Circuit {h['circuit']}" + (f" ({h['spec']})" if h["spec"] else ""),
+                          "new": True, "via": "circuit_tags"})
+        run.measure_notes.append(f"{sheet}: {len(runs)} home runs by circuit ({', '.join(h['circuit'] for h in runs)}); "
+                                 "run length is not drawn on this sheet: price home runs per circuit or measure panel-to-"
+                                 "device by hand")
     return items
 
 

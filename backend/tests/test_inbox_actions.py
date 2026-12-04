@@ -311,3 +311,38 @@ def test_a_link_whose_connection_lands_on_a_private_address_is_refused_before_an
     assert inbox_actions.fetch_link("https://plans.example/ok.pdf", client=client)[1] == b"%PDF-1.7 x"
     with pytest.raises(inbox_actions.LinkRefused, match="not public"):
         inbox_actions.fetch_link("https://plans.example/rebound.pdf", client=client)
+
+
+# ── the assistant finds a quote in job mail and reads it; applying stays the person's click (2026-12-04) ──
+
+def test_job_mail_search_finds_the_quote_and_its_preview_applies_nothing(client):
+    pid = _priced_project(client)
+    mid = _mail(subject="RE: RFQ - Quote Job", body="Tile pricing from Fictional Tile Co attached.",
+                files={"Quote 4471.pdf": _pdf("QUOTE 4471")},
+                thread={"kind": "rfq", "project_id": pid, "ref_id": "mfr:fictional"}, sender="Rep <rep@vendor.example>",
+                triage={"category": "vendor", "extract": {"quote_lines": [
+                    {"item": "LVT-1 Fictional Plank 6x48", "price": 3.15, "unit": "SF"}]}})
+    _mail(subject="Lunch", body="no pricing here", triage={"category": "other"})
+    hits = client.get("/api/inbox", params={"q": "fictional tile"}).json()["messages"]
+    assert [m["id"] for m in hits] == [mid]
+    assert client.get("/api/inbox", params={"q": "4471.pdf"}).json()["messages"][0]["id"] == mid   # attachment name
+    assert client.get("/api/inbox", params={"q": "tile", "project_id": "other-job"}).json()["messages"] == []
+    q = client.get(f"/api/inbox/{mid}/quote").json()
+    assert q["status"] == "quote" and q["project_id"] == pid
+    assert [r["label"] for r in q["matched"] if r.get("apply")] == ["lvt-1"]
+    assert pipeline.load_model(pid).finish_price_overrides == {}                 # read-only: nothing applied
+    assert inbox.get_message(mid)["action_done"] is None
+
+
+def test_the_mail_tools_are_read_only_and_the_assistant_cannot_apply():
+    import agent_tools
+    from agent_runtime import agent_routes
+    for name in ("search_job_mail", "read_mail_quote"):
+        spec = agent_tools.BY_NAME[name]
+        assert spec["method"] == "GET" and spec["kind"] == "read"
+    allowed = agent_routes.ALLOWED
+    assert "/api/inbox/{x}/quote" in allowed
+    assert not any("mailboxes" in p for p in allowed)          # never connect or manage a mailbox
+    with pytest.raises(inbox_actions.ActionError) as e:
+        inbox_actions.execute("msg_0000000000000000", "apply_quote", {"role": "agent"})
+    assert e.value.status == 403

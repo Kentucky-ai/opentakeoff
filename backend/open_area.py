@@ -960,6 +960,112 @@ def room_check(path: Path, sheet_id: str, ft_per_pt: float, verts_norm) -> dict:
     return out
 
 
+HATCH_BAND_IN = (2.0, 16.0)  # two parallel faces this far apart with diagonal hatch between them are a wall band
+HATCH_BAND_MIN = 4           # ...at least this many hatch strokes between the same two faces
+CLIP_MIN_SF = 0.5            # a ring over the walls by less than this is left as drawn
+
+
+def hatched_bands(sh: dict, fpp: float) -> list:
+    """Wall bands drawn as two parallel axis-aligned faces with diagonal hatch between them (a stud wall, an S.S. panel
+    wall drawn hatched), as polygons in page points. The Plan Indexer's runs can miss these thin hatched walls (
+    a floor plan 2026-12-04: the kitchen's 3-5/8" and 6" stud walls), and a floor ring then ran over them. Each band spans the
+    stretch both faces run. Cached on the sheet record."""
+    import numpy as np
+    memo = sh.setdefault("_hatched", {})
+    key = round(float(fpp), 9)
+    if key in memo:
+        return memo[key]
+    segs = sh["segs"]
+    out = []
+    if len(segs):
+        d = segs[:, 2:] - segs[:, :2]
+        L = np.hypot(d[:, 0], d[:, 1])
+        tmin, tmax = HATCH_BAND_IN[0] / 12 / fpp, HATCH_BAND_IN[1] / 12 / fpp
+        ang = np.degrees(np.arctan2(np.abs(d[:, 1]), np.abs(d[:, 0])))
+        diag = np.where((L > 0) & (L <= tmax * 1.6) & (ang >= 20) & (ang <= 70))[0]
+        long_min = PARTITION_MIN_FT / fpp
+        for axis in (0, 1):                     # 0: horizontal faces (bands run along x), 1: vertical faces
+            along, across = (0, 1) if axis == 0 else (1, 0)
+            flat = (np.abs(d[:, across]) <= 0.02 * np.maximum(L, 1e-9)) & (L >= long_min)
+            fi = np.where(flat)[0]
+            if not len(fi) or not len(diag):
+                continue
+            pos = (segs[fi, across] + segs[fi, across + 2]) / 2
+            lo = np.minimum(segs[fi, along], segs[fi, along + 2])
+            hi = np.maximum(segs[fi, along], segs[fi, along + 2])
+            order = np.argsort(pos)
+            pos_s = pos[order]
+            groups: dict = {}
+
+            def face(x, y):
+                # the flat faces passing within 0.8 pt of the point
+                k0, k1 = np.searchsorted(pos_s, y - 0.8), np.searchsorted(pos_s, y + 0.8)
+                ks = order[k0:k1]
+                return [int(k) for k in ks if lo[k] - 0.8 <= x <= hi[k] + 0.8]
+
+            for i in diag:
+                p, q = segs[i, :2], segs[i, 2:]
+                gap = abs(p[across] - q[across])
+                if not tmin <= gap <= tmax:
+                    continue
+                fa, fb = face(p[along], p[across]), face(q[along], q[across])
+                if not fa or not fb:
+                    continue
+                ka, kb = fa[0], fb[0]
+                if ka == kb:
+                    continue
+                k = (min(ka, kb), max(ka, kb))
+                g = groups.setdefault(k, [math.inf, -math.inf, 0])
+                g[0] = min(g[0], p[along], q[along])
+                g[1] = max(g[1], p[along], q[along])
+                g[2] += 1
+            for (ka, kb), (a0, a1, cnt) in groups.items():
+                if cnt < HATCH_BAND_MIN:
+                    continue
+                a0, a1 = max(lo[ka], lo[kb]), min(hi[ka], hi[kb])     # the stretch both faces run: the wall
+                c0, c1 = sorted((pos[ka], pos[kb]))
+                if a1 - a0 <= 0:
+                    continue
+                out.append(box(a0, c0, a1, c1) if axis == 0 else box(c0, a0, c1, a1))
+    memo[key] = out
+    return out
+
+
+def clip_to_walls(path: Path, sheet_id: str, ft_per_pt: float, verts_norm) -> dict:
+    """A hand-written floor ring with the drawn wall bands taken out of it (floor never runs over a wall): the walls the
+    traces use plus the hatched wall bands (hatched_bands). When the ring loses CLIP_MIN_SF or more, returns
+    {verts_norm, over_walls_sf, dropped_sf}: the largest piece left (a tab past a wall, cut off by it, is dropped and
+    counted in dropped_sf). {} when the ring is clear of the walls, the sheet has no vector walls, or the clip would
+    leave a ring with holes or nothing."""
+    import sheet_image
+    _fname, page_no = sheet_image._parse_key(sheet_id)
+    sh = _sheet(str(path), page_no, path.stat().st_mtime_ns, float(ft_per_pt))
+    W, H, fpp = sh["W"], sh["H"], float(ft_per_pt)
+    ring = Polygon([(x * W, y * H) for x, y in verts_norm]).buffer(0)
+    if ring.is_empty or ring.area <= 0 or not isinstance(ring, Polygon):
+        return {}
+    walls_g, _closures = walls(sh, fpp)
+    bands = hatched_bands(sh, fpp)
+    wall_all = unary_union([walls_g] + bands) if bands else walls_g
+    if wall_all.is_empty:
+        return {}
+    over = ring.intersection(wall_all).area * fpp * fpp
+    if over < CLIP_MIN_SF:
+        return {}
+    left = ring.difference(wall_all)
+    pieces = [g for g in _parts(left) if g.area > 0]
+    if not pieces:
+        return {}
+    keep = max(pieces, key=lambda g: g.area)
+    keep = Polygon(keep.exterior).simplify(SIMPLIFY_IN / 12 / fpp / 4, preserve_topology=True)
+    if not isinstance(keep, Polygon) or keep.is_empty or keep.area < 0.5 * ring.area:
+        return {}                               # the walls would eat most of the room: leave it for the checks to name
+    dropped = sum(g.area for g in pieces if g is not max(pieces, key=lambda g: g.area)) * fpp * fpp
+    coords = list(keep.exterior.coords)[:-1]
+    return {"verts_norm": [[_num(x / W), _num(y / H)] for x, y in coords],
+            "over_walls_sf": round(over, 1), "dropped_sf": round(dropped, 1)}
+
+
 def from_outline(path: Path, sheet_id: str, ft_per_pt: float, verts_norm, holes_norm=()) -> dict:
     """trace()'s reply for an outline already drawn (a shape on the canvas to split), its sides read the same way."""
     import sheet_image

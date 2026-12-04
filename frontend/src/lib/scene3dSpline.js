@@ -142,7 +142,7 @@ export function buildSplineScene({ shapes, conditions, sheetId, sheet, wallModel
     info.set(`shape:${rb.shapeId}`, shapeChip(s, rb.mode === "flush" ? [["Sits on", `the higher floor, at ${ftIn(rb.z0)}`]]
       : [["Height", h > 0 ? ftIn(h) : isBaseCondition(c) ? "nominal 4\" (not set)" : "nominal (not set)"], ...(rb.kind === "base" ? [["Runs", rb.side === "interior" ? "on its room's side of the wall line" : "on the traced line"]] : [])]));
   }
-  for (const p of base.posts) { const s = byId.get(p.shapeId); if (s) info.set(`shape:${p.shapeId}`, shapeChip(s, [["Height", ftIn(p.z1 - p.z0)]])); }
+  for (const p of base.posts) { const s = byId.get(p.shapeId); if (s) info.set(`shape:${p.shapeId}`, shapeChip(s, p.kind === "device" ? [["Mounted at", `${ftIn((p.z0 + p.z1) / 2)} AFF${p.translucent ? " (proposed)" : ""}`]] : [["Height", ftIn(p.z1 - p.z0)]])); }
 
   // ── drawn vs priced seam LF, per room (the engine's own pairs) ──
   const seamCheck = [];

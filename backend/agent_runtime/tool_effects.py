@@ -144,7 +144,7 @@ _group("read_sheet_text verify_drawing_evidence find_text read_drawn_doors read_
 _group("search_drawings symbol_sweep reconcile_rooms query_table read_drawing_links find_schedule name_sheets sheet_references compare_takeoffs schedule_plan_match", R, coverage=Coverage.SEARCH)
 _group("read_costbook_records discover_tools takeoff_method list_projects list_library resolve_materials draft_company_setup", R, authority=Authority.SEAT,
        prerequisites=("authenticated_seat",), coverage=Coverage.FILTERED)
-_group("list_inbox read_inbox_message", R, authority=Authority.SEAT, prerequisites=("authenticated_seat",), coverage=Coverage.FILTERED)
+_group("list_inbox read_inbox_message search_job_mail read_mail_quote", R, authority=Authority.SEAT, prerequisites=("authenticated_seat",), coverage=Coverage.FILTERED)
 # reads the action an Inbox message offers; running it is the person's click in the Inbox (inbox_actions.execute)
 _group("propose_inbox_action", R, authority=Authority.SEAT, prerequisites=("authenticated_seat",))
 _group("open_project", R, Effect.CHANGE_TARGET, authority=Authority.SEAT,

@@ -688,7 +688,7 @@ def test_sheets_of_another_discipline_or_type_are_never_picked():
 
 # ── the measure adapters themselves (tools faked, nothing stubbed in the engine) ─
 
-def test_systems_map_networks_to_legend_linetypes_and_unknown_networks_become_decisions():
+def test_systems_map_networks_to_legend_linetypes_and_unknown_networks_are_not_questions():
     rec, sheet, code, label, _ = _fixture("plumbing_piping")
     p = FakePlatform(tool_results={
         "list_systems": {"networks": [{"id": 1, "system": "CW", "length_ft": 120.0},
@@ -701,7 +701,8 @@ def test_systems_map_networks_to_legend_linetypes_and_unknown_networks_become_de
     assert p.named("measure_systems")[0]["picks"] == [{"id": 1, "system": "CW"}]
     assert p.named("propose_candidates")[0] == {"candidate_ids": ["cand-1"], "condition_id": "cnd-CW"}
     assert out["assigned_by"] == {"linetype": 1} and out["quantities"][0]["qty"] == 120.0
-    assert [d["kind"] for d in out["decisions"]] == ["network_unassigned"] and "network 2" in out["decisions"][0]["title"]
+    # an unnamed network on a plumbing sheet (walls, casework) is never a "which system?" question (owner 2026-12-04)
+    assert [d["kind"] for d in out["decisions"]] == []
     assert out["status"] == "done"
 
 
@@ -1009,3 +1010,78 @@ def test_walls_the_model_finds_but_the_documents_do_not_type_are_drawn_with_thei
     assert out["proposed_count"] == 3
     held = [d for d in out["decisions"] if d["item"] in ("w2", "w3")]
     assert len(held) == 2 and all(d.get("shape_id") for d in held), held
+
+
+def test_a_piping_system_the_sheet_names_without_a_legend_code_is_taken_by_system_and_size():
+    """Owner 2026-12-04, a plumbing plan: vents, water and gas runs named on the plan (2"V, 1/2"HW, GAS) were not taken."""
+    rec, sheet, code, label, _ = _fixture("plumbing_piping")
+    p = FakePlatform(tool_results={
+        "list_systems": {"networks": [{"id": 4, "system_hint": "V", "length_ft": 40.0},
+                                      {"id": 5, "system_hint": "HW", "length_ft": 30.0}]},
+        "measure_systems": {"runs": [{"network": 4, "length_ft": 40.0, "size": "pipe:2", "system": "V",
+                                      "points_norm": [[.1, .5], [.6, .5]]},
+                                     {"network": 5, "length_ft": 30.0, "size": "pipe:12", "system": "HW",
+                                      "points_norm": [[.1, .6], [.6, .6]]}]}})
+    out = run("plumbing_piping", rec, p)
+    assert {(q["code"], q["qty"]) for q in out["quantities"]} == {('2" VENT', 40.0), ('1/2" DOMESTIC HOT WATER', 30.0)}
+    assert out["decisions"] == []
+
+
+def test_named_piping_runs_are_drawn_under_their_own_conditions():
+    rec, sheet, code, label, _ = _fixture("plumbing_piping")
+    p = FakePlatform(tool_results={
+        "list_systems": {"networks": [{"id": 4, "system_hint": "V", "length_ft": 40.0}]},
+        "measure_systems": {"runs": [{"network": 4, "length_ft": 40.0, "size": "pipe:2", "system": "V",
+                                      "points_norm": [[.1, .5], [.6, .5]], "candidate_id": "cand-9"}],
+                            "candidates": [{"network": 4, "candidate_id": "cand-9"}]}})
+    out = run("plumbing_piping", rec, p)
+    assert any(c.get("tag") == '2" VENT' for c in p.named("add_condition")), p.named("add_condition")
+
+
+def test_named_piping_runs_land_by_candidate_id_when_measure_returns_no_points():
+    """Live 2026-12-04, a plumbing plan: measure_systems hands back candidate IDs and no points, so none of the 90 pipe
+    runs was proposed and their conditions were dropped empty."""
+    rec, sheet, code, label, _ = _fixture("plumbing_piping")
+    p = FakePlatform(tool_results={
+        "list_systems": {"networks": [{"id": 4, "system_hint": "V", "length_ft": 40.0}]},
+        "measure_systems": {"runs": [{"network": 4, "length_ft": 40.0, "size": "pipe:2", "system": "V",
+                                      "candidate_id": "cand-9"}]},
+        "propose_candidates": {"proposed": 1}})
+    run("plumbing_piping", rec, p)
+    calls = p.named("propose_candidates")
+    assert calls and calls[0]["candidate_ids"] == ["cand-9"], calls
+
+
+def test_a_fixture_marks_letters_are_not_a_piping_system_unless_the_legend_draws_it():
+    """Live 2026-12-04, a plumbing plan: 597 LF booked to water closet HWC-1 because a run near its tag read 'HWC'."""
+    from procedures import measure as measure_mod
+
+    class R:
+        sheets = ["s1"]
+        errors = []
+        unassigned_networks = []
+
+        class spec:
+            params = {"pipe_systems": True}
+
+        def stopped(self):
+            return False
+
+        def scope_codes(self):
+            return [{"id": "c1", "label": "HWC-1", "key": "HWC1"}]
+    got = {}
+
+    def fake_call(run_, name, args):
+        if name == "list_systems":
+            return {"networks": [{"id": 1, "system_hint": "HWC", "system_source": "nearby tag", "length_ft": 250.0},
+                                 {"id": 2, "system_hint": "HWC", "system_source": "sheet legend", "length_ft": 30.0}]}
+        got["picks"] = args["picks"]
+        return {"runs": []}
+    real, measure_mod._call = measure_mod._call, fake_call
+    try:
+        measure_mod.m_systems(R(), {})
+    finally:
+        measure_mod._call = real
+    # the pick names the network only: its runs are named by the reader run by run (a network joining two
+    # systems' pipes at a crossing carries both), the network's own system the fallback
+    assert got["picks"] == [{"id": 2}], got
