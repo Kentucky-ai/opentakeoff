@@ -64,8 +64,8 @@ FEATURES: dict[str, dict] = {
     },
     "cloud_backup": {
         "id": "cloud-backup", "title": "Add Cloud Backup",
-        "message": "Cloud Backup is a paid add-on: your whole workspace syncs to your Kentucky AI account every night and "
-                   "after changes, checked and kept there, and you can restore from it here. Without it nothing leaves this computer; "
+        "message": "Cloud Backup is a paid add-on: it keeps a history of your workspace's nightly copies on your Kentucky AI "
+                   "account, to restore from here. A signed-in workspace syncs its latest copy to your account without it; "
                    "Download everything and Restore from a file stay free.",
     },
 }
@@ -229,11 +229,11 @@ def forget() -> None:
 # The platform's routes under {platform}/api/ka (contract): nothing else is called. Job-mail ingestion runs in the app,
 # behind its extension entitlement (``mail-ingestion``).
 PLATFORM_ROUTES = ("/v1/indexer/jobs", "/v1/models", "/v1/tools", "/v1/chat/completions", "/v1/mail-ingestion/messages",
-                   "/v1/backups", "/extensions/cloud-backup", "/v1/documents/price-list")
+                   "/v1/backups", "/v1/sync", "/extensions/cloud-backup", "/v1/documents/price-list")
 NOT_ON_PLATFORM: set[str] = set()
 # Free services on the platform for every signed-in account, open whether or not the Marketplace is: the price-list reader
 # (price_list_reader.py; importing a price list in any format is free, owner)
-FREE_SERVICES = {"price_list_reader"}
+FREE_SERVICES = {"price_list_reader", "workspace_sync"}   # and workspace sync: every signed-in account (cloud_backup.py)
 
 
 def marketplace_open() -> bool:

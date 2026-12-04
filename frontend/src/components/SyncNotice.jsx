@@ -1,5 +1,5 @@
 // The one-time notice that this workspace syncs to the Kentucky AI account (backend cloud_backup.py). Sync is on by default
-// when the account has Cloud Backup; no automatic upload starts until this notice has been shown, and showing it is what
+// for every signed-in account that has accepted the Terms; no automatic upload starts until this notice has been shown, and showing it is what
 // records it as shown. Settings → AI & data turns sync off.
 import { useEffect, useState } from "react";
 import { Link } from "react-router";

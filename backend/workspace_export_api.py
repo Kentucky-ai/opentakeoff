@@ -109,7 +109,7 @@ def restore_cancel(token: str, request: Request) -> dict:
     return {"ok": True}
 
 
-# ── Cloud Backup (cloud_backup.py): the paid add-on; offered when it is off, never calls the platform unless it is on ─────
+# ── Sync and Cloud Backup (cloud_backup.py): every signed-in account syncs its latest copy; Cloud Backup (paid) adds history ─
 
 @router.get("/api/workspace/cloud-backup")
 def cloud_backup_status(request: Request) -> dict:
@@ -156,7 +156,10 @@ def cloud_backup_run(request: Request) -> dict:
     """Back up now. A locked or signed-out company gets the 402 paid_feature_locked answer; nothing is read or sent."""
     import cloud_backup
     _restorer(request)
-    out = cloud_backup.start_run("manual")
+    try:
+        out = cloud_backup.start_run("manual")
+    except cloud_backup.CloudBackupError as error:     # the Terms box first (ka_terms.py): said in words, nothing sent
+        raise HTTPException(status_code=409, detail={"code": error.code, "message": error.message}) from None
     if not out["started"]:
         raise HTTPException(status_code=409 if out["reason"] == "already_running" else 400,
                             detail="A backup is already running." if out["reason"] == "already_running"

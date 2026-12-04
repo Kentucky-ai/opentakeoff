@@ -297,7 +297,7 @@ To turn it off, go to *Settings → Account & AI → What OpenTakeoff sends*. Up
 
 Signed-in workspaces sync to your Kentucky AI account and are handled under the hosted
 [Terms of Service](https://kentucky-ai.com/terms) and [Privacy Policy](https://kentucky-ai.com/privacy). To turn sync off,
-go to *Settings → AI & data → Cloud Backup*.
+go to *Settings → AI & data*.
 
 ## How it's built
 

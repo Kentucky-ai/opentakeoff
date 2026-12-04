@@ -80,7 +80,7 @@ export default function FirstRunAccount() {
         <OpenTakeoffMark size={34} />
         <h2 id="ka-fr-h">{tx("Welcome to OpenTakeoff")}</h2>
         <p id="ka-fr-d">{tx("Create a free Kentucky AI account, or sign in. The same account connects your own AI agent and unlocks Kentucky AI features when you want them.")}</p>
-        <ul><li>{tx("Your plans and projects are kept on this computer. When your account has Cloud Backup they also sync to it; you can turn that off in Settings.")}</li>
+        <ul><li>{tx("Your plans and projects are kept on this computer. Signed in, your workspace also syncs to your account, so you can restore it; you can turn that off in Settings.")}</li>
           <li>{required ? tx("Takeoff, estimating and bids are free.") : tx("Takeoff, estimating and bids work without an account.")}</li></ul>
         <UsageSetting usage={usage} change={changeUsage} compact />
         {a.state === "not_allowed" && <p role="alert" style={{ color: "var(--danger, #a33a2b)" }}><b>{tx("Your account can't use this app yet.")}</b> {a.message}</p>}

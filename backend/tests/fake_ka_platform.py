@@ -94,6 +94,13 @@ class Platform:
         # Terms (GET /api/ka/terms, POST /api/ka/terms/accept): None answers 404, as a platform that does not serve them yet
         self.terms: dict | None = None             # e.g. {"terms_version": "2026-12-v1", "privacy_version": "2026-12-v1"}
         self.terms_accepts: list[dict] = []         # accepted bodies, with who sent them
+        # Workspace sync (/api/ka/v1/sync, free for every signed-in account): the upload protocol of /v1/backups; the platform
+        # keeps each person's LATEST complete copy. sync_on=False answers 404, as a platform that does not serve it yet.
+        self.sync_on = True
+        self.syncs: dict[str, dict] = {}           # upload id -> {..., "user"}
+        self.sync_latest: dict[str, str] = {}      # user -> id of their latest complete copy
+        self.sync_calls: list[tuple[str, str]] = []
+        self.sync_terms_required = False            # answer 403 terms_required (the account has not accepted the Terms)
 
     # ── what a browser does on the authorize page ──
     def approve(self, authorize_url: str, user: str | None = None) -> str:
@@ -356,6 +363,71 @@ class Platform:
                 return 200, b["data"], "application/zip"
             return self._err(404, "not_found", "Not found.")
 
+    def sync_route(self, method: str, path: str, headers, body: bytes):
+        """(status, body, content-type) for a workspace sync route, or None when `path` is not one."""
+        m = re.fullmatch(r"/api/ka/v1/sync(?:/(latest|[A-Za-z0-9_-]+)(?:/(content|download))?)?", path)
+        if not m:
+            return None
+        if not self.sync_on:
+            return self._err(404, "not_found", "Not found.")
+        status, user = self.bearer_user(headers.get("Authorization", ""))
+        if status == 401:
+            return (*self.unauthorized(), "application/json")
+        if status != 200:
+            return self._err(status, "forbidden", "refused")
+        with self.lock:
+            self.sync_calls.append((method, path))
+            if self.sync_terms_required:
+                return self._err(403, "terms_required", "Accept the current Terms of Service first.")
+            sid, sub = m.group(1), m.group(2)
+            if sid is None and method == "POST":
+                doc = json.loads(body or "{}")
+                size, sha = int(doc.get("size") or 0), str(doc.get("sha256") or "")
+                if not doc.get("filename") or size <= 0 or len(sha) != 64:
+                    return self._err(400, "bad_request", "filename, size and sha256 are required")
+                for b in self.syncs.values():
+                    if b["user"] == user and b["state"] == "uploading" and (b["filename"], b["size"], b["sha256"]) == (doc["filename"], size, sha):
+                        return 200, self._public(b), "application/json"
+                if size > self.backup_max_file:
+                    return self._err(413, "too_large", "A single upload can be at most 50 GiB.")
+                new = "sy_" + secrets.token_hex(6)
+                self.syncs[new] = {"id": new, "filename": doc["filename"], "size": size, "sha256": sha, "state": "uploading",
+                                   "kind": "sync", "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                   "completed_at": None, "data": b"", "user": user}
+                return 201, self._public(self.syncs[new]), "application/json"
+            if sid == "latest" and method == "GET":
+                b = self.syncs.get(self.sync_latest.get(user, ""))
+                if b is None:
+                    return self._err(404, "not_found", "No synced copy yet.")
+                if sub == "download":
+                    return 200, b["data"], "application/zip"
+                if sub is None:
+                    return 200, {k: v for k, v in self._public(b).items() if k in ("id", "filename", "size", "sha256", "completed_at")}, "application/json"
+            b = self.syncs.get(sid or "")
+            if b is None or b["user"] != user:
+                return self._err(404, "not_found", "No such upload.")
+            if sub == "content" and method == "PUT":
+                if self.backup_fail_after_parts is not None and self.backup_part_puts >= self.backup_fail_after_parts:
+                    return 500, {"error": {"code": "unavailable", "message": "storage unavailable"}}, "application/json"
+                mr = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", headers.get("Content-Range") or "")
+                if not mr or int(mr.group(3)) != b["size"] or int(mr.group(2)) - int(mr.group(1)) + 1 != len(body):
+                    return self._err(400, "bad_request", "Content-Range does not describe the body")
+                if int(mr.group(1)) != len(b["data"]):
+                    return self._err(409, "wrong_offset", "Send the bytes from where the server has them.", received=len(b["data"]))
+                b["data"] += body
+                self.backup_part_puts += 1
+                if len(b["data"]) == b["size"]:
+                    if hashlib.sha256(b["data"]).hexdigest() != b["sha256"]:
+                        del self.syncs[sid]
+                        return self._err(422, "sha256_mismatch", "The bytes do not match the sha256; the upload was discarded.")
+                    b["state"], b["completed_at"] = "complete", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    old = self.sync_latest.get(user)
+                    self.sync_latest[user] = sid
+                    if old and old != sid:
+                        self.syncs.pop(old, None)          # one copy per person: the new one replaces it
+                return 200, {"id": sid, "state": b["state"], "received": len(b["data"])}, "application/json"
+            return self._err(404, "not_found", "Not found.")
+
     def enable_backup(self, state: str = "active") -> None:
         """The company has Cloud Backup ("active"), has cancelled it ("read_only"), or it was deleted; "" removes it."""
         self.backup_state = state
@@ -457,7 +529,7 @@ def make_handler(p: Platform):
         def _backup(self, method):
             path = urllib.parse.urlsplit(self.path).path
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) if method in ("POST", "PUT") else b""
-            out = p.backup_route(method, path, self.headers, body)
+            out = p.backup_route(method, path, self.headers, body) or p.sync_route(method, path, self.headers, body)
             if out is None:
                 return False
             if out[2] == "application/zip" and isinstance(out[1], (bytes, bytearray)):
@@ -477,7 +549,7 @@ def make_handler(p: Platform):
                 self._send(404, {"detail": "not found"})
 
         def do_GET(self):  # noqa: N802
-            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/extensions/cloud-backup")) and self._backup("GET"):
+            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/v1/sync", "/api/ka/extensions/cloud-backup")) and self._backup("GET"):
                 return
             path = urllib.parse.urlsplit(self.path).path
             if path.startswith("/api/ka/v1/indexer/jobs"):
@@ -643,7 +715,7 @@ def make_handler(p: Platform):
             return self._send(201, {"ok": True})
 
         def do_POST(self):  # noqa: N802
-            if urllib.parse.urlsplit(self.path).path.startswith("/api/ka/v1/backups") and self._backup("POST"):
+            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/v1/sync")) and self._backup("POST"):
                 return
             path = urllib.parse.urlsplit(self.path).path
             if path == "/api/ka/terms/accept":
