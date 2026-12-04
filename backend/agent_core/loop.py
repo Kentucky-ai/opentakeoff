@@ -627,7 +627,7 @@ def _unclaimed(reply, results, msgs, client, kwargs, usage) -> str:
            "into a proposal, added, kept or deleted. Correct the answer: say plainly what was not done (earlier turns' "
            "results are not this turn's), and offer to do it now. Reply with the corrected answer only.")
     req = {**kwargs, "messages": msgs + [{"role": "assistant", "content": reply}, {"role": "user", "content": ask}]}
-    req.pop("tools", None)
+    _no_tool_calls(req)
     try:
         resp = _create(client, req)
         usage["rounds"] += 1
@@ -665,7 +665,7 @@ def _checked(reply, results, message, msgs, client, kwargs, usage) -> str:
     ask += (" Reply with the corrected answer only, written as your first answer to the person's question: never "
             "mention this check, a draft, an earlier note, a correction or the figures you removed.")
     req = {**kwargs, "messages": msgs + [{"role": "assistant", "content": reply}, {"role": "user", "content": ask}]}
-    req.pop("tools", None)
+    _no_tool_calls(req)
     try:
         resp = _create(client, req)
     except Exception:   # noqa: BLE001 - the check never fails the turn: the reply stands
@@ -706,6 +706,16 @@ def _index_first(project_id, message):
         return None
 
 
+def _no_tool_calls(req: dict) -> None:
+    """A text-only round over a history that holds tool calls: keep the tool list and forbid calling it. Dropping the
+    list makes the Kentucky AI gateway refuse the whole request (400 "tool calling without tools=", live 2026-12-03:
+    every floor takeoff died at its reply-check round)."""
+    if req.get("tools"):
+        req["tool_choice"] = {"type": "none"}
+    else:
+        req.pop("tools", None)
+
+
 def _create(client, kwargs):
     import claude
     from agent_runtime.cerebras_provider import ModelProtocolError, ProviderFailure
@@ -718,7 +728,7 @@ def _create(client, kwargs):
             last = error
             kwargs = {**kwargs, "max_tokens": min(int(kwargs["max_tokens"]) * 2, 16000)}
             if attempt == 1:
-                kwargs.pop("tools", None)
+                _no_tool_calls(kwargs)
                 kwargs["messages"] = kwargs["messages"] + [
                     {"role": "user", "content": "Your last answer was cut off. Answer briefly now from what you have."}]
         except ProviderFailure as error:
