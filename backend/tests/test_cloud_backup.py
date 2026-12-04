@@ -730,7 +730,7 @@ def test_training_is_its_own_switch_sent_with_every_upload_and_at_once(platform,
     assert platform.training["olive"] is True, "on by default: the upload says so"
     v = client.post("/api/workspace/cloud-backup/training", json={"enabled": False}).json()
     assert v["training"] is False and v["enabled"] is True, "sync stays on"
-    assert platform.training_posts[-1] == {"training_opt_in": False, "user": "olive"}, "sent at once, not at the next upload"
+    assert platform.training_posts[-1] == {"training": False, "user": "olive"}, "sent at once, not at the next upload"
     assert cloud_backup._load()["training_pending"] is False
     (Path(config.WORKSPACE_DIR) / "projects" / "notes.json").write_text(json.dumps({"note": "fictional"}))
     st = cloud_backup.run_blocking("changes")
@@ -745,7 +745,7 @@ def test_a_training_change_that_cannot_go_is_queued(platform, client):
     platform.prefs_on = True
     cloud_backup.tick()                                        # the next look sends it (and may start tonight's sync)
     _wait_idle()
-    assert platform.training_posts[-1]["training_opt_in"] is False and cloud_backup._load()["training_pending"] is False
+    assert platform.training_posts[-1]["training"] is False and cloud_backup._load()["training_pending"] is False
 
 
 def test_a_cloud_backup_upload_carries_the_training_choice_too(platform, client):
@@ -768,3 +768,11 @@ def test_a_workspace_over_the_free_copys_size_is_said_in_words(platform, client)
     platform.sync_max_bytes = 10                               # bytes: any workspace is over it
     st = cloud_backup.run_blocking("nightly")
     assert st["error"]["code"] == "too_large" and "larger than a synced copy can be" in st["error"]["message"]
+
+
+def test_a_training_choice_made_on_the_website_is_read_back(platform, client):
+    _free(platform, client)
+    platform.training["olive"] = False                          # turned off on kentucky-ai.com
+    cloud_backup.send_training_preference()
+    assert cloud_backup.training_enabled() is False
+    assert client.get("/api/workspace/cloud-backup/sync").json()["training"] is False

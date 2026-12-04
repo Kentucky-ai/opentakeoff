@@ -227,8 +227,8 @@ function FolderBackupCard() {
   );
 }
 
-// "Help improve Kentucky AI models": its own switch, on by default, independent of sync (backend cloud_backup.py). It says
-// what it does and what turning it off does.
+// "Help improve Kentucky AI models": its own switch, on by default, independent of sync (backend cloud_backup.py; the
+// account's /api/ka/app/data-preferences). It says what it does and what turning it off does.
 function TrainingSwitch({ s, onChange }) {
   const a = useAccount();
   const privacy = a.terms?.privacy_url || "https://kentucky-ai.com/privacy";
@@ -237,13 +237,11 @@ function TrainingSwitch({ s, onChange }) {
     <div data-cloud-training="">
       <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <input type="checkbox" checked={s.sync.training !== false} onChange={(e) => onChange(e.target.checked)} data-cloud-training-toggle="" />
-        <span>{tx("Help improve Kentucky AI models with my synced workspace")}</span>
+        <span>{tx("Help improve Kentucky AI models")}</span>
       </label>
       <p className="ot-help" style={{ marginTop: 2 }} data-cloud-training-help="">
-        {s.sync.training !== false
-          ? tx("On: your synced workspace, including projects, plans, takeoffs and corrections, is used to train and improve Kentucky AI models.")
-          : <Tx k={"Off: nothing synced from now on is used for training. Sync still works. To have data already collected deleted, ask through the <0>Privacy Policy</0>."}
-            c={[<a href={privacy} target="_blank" rel="noopener noreferrer" />]} />}
+        <Tx k={"When on, your synced workspace, including drawings, takeoffs and specs, may be used to train and improve Kentucky AI models. Turn it off any time: new data is then excluded, and on request Kentucky AI deletes what was already collected from training data within 30 days (<0>Privacy Policy</0>). Sync keeps working either way."}
+          c={[<a href={privacy} target="_blank" rel="noopener noreferrer" />]} />
         {s.sync.training_pending ? " " + tx("Saved here; it reaches Kentucky AI when it can be sent.") : ""}
       </p>
     </div>

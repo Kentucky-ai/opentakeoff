@@ -11,8 +11,8 @@ Whoever runs this copy is responsible for it and for its backups.
 hosted [Terms of Service](https://kentucky-ai.com/terms) and [Privacy Policy](https://kentucky-ai.com/privacy). Unless you
 turn it off, your synced workspace, including projects, plans, takeoffs and corrections, is also used to train and improve
 Kentucky AI models. Both are switches in Settings → AI & data: turning sync off stops uploads; turning "Help improve
-Kentucky AI models" off keeps what syncs from then on out of training, and you can ask for data already collected to be
-deleted under the Privacy Policy.
+Kentucky AI models" off keeps new data out of training, and on request Kentucky AI deletes what was already collected from
+training data within 30 days (see the Privacy Policy).
 
 **Paid Kentucky AI features.** The Plan Indexer, hosted AI models, job-mail ingestion, Teams and Cloud Backup
 run on Kentucky AI's servers. They are used only after you sign in to a Kentucky AI account from Settings, and only

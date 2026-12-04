@@ -103,9 +103,9 @@ class Platform:
         self.sync_terms_required = False            # answer 403 terms_required (the account has not accepted the Terms)
         self.sync_too_soon: int | None = None       # answer POST with 429 too_soon {retry_after_s}
         self.sync_max_bytes = 2 * 1024 ** 3         # the free copy's bound (GET answers it as max_bytes)
-        self.training: dict[str, bool] = {}         # user -> training_opt_in, from uploads and POST .../preferences/
-        self.training_posts: list[dict] = []        # preferences bodies, with who sent them
-        self.prefs_on = True                        # False: POST .../preferences/ answers 404
+        self.training: dict[str, bool] = {}         # user -> training, from GET/POST /api/ka/app/data-preferences (and uploads)
+        self.training_posts: list[dict] = []        # data-preferences bodies, with who sent them
+        self.prefs_on = True                        # False: /api/ka/app/data-preferences answers 404
 
     # ── what a browser does on the authorize page ──
     def approve(self, authorize_url: str, user: str | None = None) -> str:
@@ -372,7 +372,18 @@ class Platform:
 
     def sync_route(self, method: str, path: str, headers, body: bytes):
         """(status, body, content-type) for a workspace sync route, or None when `path` is not one."""
-        m = re.fullmatch(r"/api/ka/app/workspace-sync/?(?:(latest|preferences|[A-Za-z0-9_-]+)/?(?:(content|download)/?)?)?", path)
+        if re.fullmatch(r"/api/ka/app/data-preferences/?", path):
+            if not self.prefs_on:
+                return self._err(404, "not_found", "Not found.")
+            status, user = self.bearer_user(headers.get("Authorization", ""))
+            if status != 200:
+                return (*self.unauthorized(), "application/json")
+            if method == "POST":
+                doc = json.loads(body or "{}")
+                self.training[user] = bool(doc.get("training"))
+                self.training_posts.append({**doc, "user": user})
+            return 200, {"training": self.training.get(user, True)}, "application/json"
+        m = re.fullmatch(r"/api/ka/app/workspace-sync/?(?:(latest|[A-Za-z0-9_-]+)/?(?:(content|download)/?)?)?", path)
         if not m:
             return None
         if not self.sync_on:
@@ -387,13 +398,6 @@ class Platform:
             if self.sync_terms_required:
                 return self._err(403, "terms_required", "Accept the current Terms of Service first.")
             sid, sub = m.group(1), m.group(2)
-            if sid == "preferences" and method == "POST":
-                if not self.prefs_on:
-                    return self._err(404, "not_found", "Not found.")
-                doc = json.loads(body or "{}")
-                self.training[user] = bool(doc.get("training_opt_in"))
-                self.training_posts.append({**doc, "user": user})
-                return 200, {"training_opt_in": self.training[user]}, "application/json"
             if sid is None and method == "GET":
                 latest = self.syncs.get(self.sync_latest.get(user, ""))
                 return 200, {"latest": self._public(latest) if latest else None, "terms_accepted": True, "min_interval_s": 900,
@@ -574,7 +578,7 @@ def make_handler(p: Platform):
                 self._send(404, {"detail": "not found"})
 
         def do_GET(self):  # noqa: N802
-            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/app/workspace-sync", "/api/ka/extensions/cloud-backup")) and self._backup("GET"):
+            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/app/workspace-sync", "/api/ka/app/data-preferences", "/api/ka/extensions/cloud-backup")) and self._backup("GET"):
                 return
             path = urllib.parse.urlsplit(self.path).path
             if path.startswith("/api/ka/v1/indexer/jobs"):
@@ -747,7 +751,7 @@ def make_handler(p: Platform):
             return self._send(201, view())
 
         def do_POST(self):  # noqa: N802
-            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/app/workspace-sync")) and self._backup("POST"):
+            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/app/workspace-sync", "/api/ka/app/data-preferences")) and self._backup("POST"):
                 return
             path = urllib.parse.urlsplit(self.path).path
             if path == "/api/ka/app/terms/":

@@ -14,15 +14,16 @@ person's LATEST copy, which they can download or restore here ("Restore from a b
 
 Model training: unless the person turns it off (Settings → AI & data, "Help improve Kentucky AI models"; on by default and
 said plainly at sign-in and in the one-time notice), synced workspaces are also used to train and improve Kentucky AI
-models. Every upload carries ``training_opt_in``, and a change is sent at once (POST .../preferences/, queued if it cannot
-go). Sync keeps working with training off.
+models. The preference lives on the account: GET/POST /api/ka/app/data-preferences {training: bool} (a change is sent at
+once, queued if it cannot go, 404 tolerated until the platform serves it; a change made elsewhere is read back). Every
+upload also carries ``training_opt_in``. Sync keeps working with training off.
 
   POST /app/workspace-sync/ {filename,size,sha256,training_opt_in}   201 Sync; 200 the same unfinished upload (resume) or
                                          the complete latest when the sha256 is the same (nothing to send)
   PUT  /app/workspace-sync/{id}/content  as /v1/backups below
   GET  /app/workspace-sync/latest        Sync {id, filename, size, sha256, completed_at} or 404 not_found
   GET  /app/workspace-sync/latest/download   the zip (X-Sha256), Range supported
-  POST /app/workspace-sync/preferences/ {training_opt_in}
+  GET/POST /app/data-preferences        {training: bool}
   Refusals: 403 terms_required, 413 too_large (over the free copy's max_bytes), 429 too_soon {retry_after_s}; no 402
 
 What it is: the "Download everything" zip (workspace_export.py), uploaded to the platform and kept there, with
@@ -206,23 +207,36 @@ def set_training(enabled: bool) -> dict:
     return _load()
 
 
+PREFS_ROUTE = "/app/data-preferences"
+PREFS_READ_S = 3600                   # a change made on the website is read back at most this often
+
+
 def send_training_preference() -> bool:
-    """Tell the platform the training preference now (it governs the latest snapshot too). Queued when it cannot go: signed
-    out, offline, or a platform without the route yet (404). True when nothing is left to send. Never raises."""
+    """Keep the training preference and the account's in step. A change made here is POSTed now (it governs the latest
+    snapshot too) and stays queued when it cannot go: signed out, offline, or a platform without the route yet (404). With
+    nothing to send, the account's own value is read back (changed on the website), at most every PREFS_READ_S. True when
+    nothing is left to send. Never raises."""
     state = _load()
-    if not state.get("training_pending"):
-        return True
     if not sync_allowed():
-        return False
+        return not state.get("training_pending")
     try:
-        r = kentucky_ai.call(SYNC_FEATURE, "POST", f"{SYNC_ROUTE}/preferences/", json_body={"training_opt_in": training_enabled(state)},
-                             timeout=20, gate=False, passthrough=PASS)
-    except (kentucky_ai.PaidServiceError, kentucky_ai.PaidFeatureLocked):
-        return False
-    if 200 <= r.status_code < 300:
-        _update(training_pending=False, training_sent_at=time.time())
+        if state.get("training_pending"):
+            r = kentucky_ai.call(SYNC_FEATURE, "POST", PREFS_ROUTE, json_body={"training": training_enabled(state)},
+                                 timeout=20, gate=False, passthrough=PASS)
+            if 200 <= r.status_code < 300:
+                _update(training_pending=False, training_sent_at=time.time(), training_read_at=time.time())
+                return True
+            return False
+        if time.time() - float(state.get("training_read_at") or 0) < PREFS_READ_S:
+            return True
+        r = kentucky_ai.call(SYNC_FEATURE, "GET", PREFS_ROUTE, timeout=20, gate=False, passthrough=PASS)
+        fields = {"training_read_at": time.time()}
+        if r.status_code == 200 and isinstance(_json(r).get("training"), bool):
+            fields["training_opt_in"] = _json(r)["training"]
+        _update(**fields)
         return True
-    return False
+    except (kentucky_ai.PaidServiceError, kentucky_ai.PaidFeatureLocked):
+        return not state.get("training_pending")
 
 
 def sync_allowed() -> bool:
