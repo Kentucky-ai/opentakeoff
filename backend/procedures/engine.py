@@ -958,6 +958,7 @@ def _drop_empty_created(r) -> None:
             drop = made - used
             if drop:
                 ann["conditions"] = [c for c in ann.get("conditions") or [] if c.get("id") not in drop]
+                ann["removed_conditions"] = sorted(set(ann.get("removed_conditions") or []) | drop)[-2000:]
                 main._write_annotations(pid, ann)
         r._ann = None
     except Exception:   # noqa: BLE001 - an empty condition left over is clutter, never a failed takeoff

@@ -5205,6 +5205,16 @@ def _save_annotations(project_id: str, body: dict, base_rev, user: dict, prior_d
                     c["buildup"] = kept_rows
         else:
             body.pop("removed_buildup", None)
+        # 2c. A condition the server removed stays removed: remove-condition / a takeoff's empty-condition cleanup
+        #    leaves its id in `removed_conditions`, and a stale tab's copy of it (no shapes under it) is dropped here
+        #    (UI review 2026-12-04: 46 removed conditions came back a minute later from an open canvas).
+        dead_conds = {i for i in (cur_doc.get("removed_conditions") or []) if isinstance(i, str)}
+        dead_conds |= {i for i in (body.get("removed_conditions") or []) if isinstance(i, str)}
+        if dead_conds:
+            body["removed_conditions"] = sorted(dead_conds)[-2000:]
+            held = {sh.get("condition_id") for sh in body.get("shapes") or [] if isinstance(sh, dict)}
+            body["conditions"] = [c for c in body.get("conditions") or []
+                                  if not (isinstance(c, dict) and c.get("id") in dead_conds and c.get("id") not in held)]
         # 3. roll_setup is written by its own endpoint; the panel always sends a
         #    COMPLETE object and nothing client-side sends a clear. A condition
         #    arriving WITHOUT the key is a session that never saw the spec — not
@@ -23954,6 +23964,7 @@ def remove_condition_from_schedule(project_id: str, body: RemoveConditionBody,
         if not remove_ids:
             return {"ok": True, "removed": 0, "conditions": len(conds)}
         ann["conditions"] = [c for c in conds if c.get("id") not in remove_ids]
+        ann["removed_conditions"] = sorted(set(ann.get("removed_conditions") or []) | {i for i in remove_ids if i})[-2000:]
         shapes = ann.get("shapes") or []
         dropped_shapes = sum(1 for s in shapes if s.get("condition_id") in remove_ids)
         if dropped_shapes:
