@@ -495,10 +495,26 @@ def test_sign_in_is_required_when_the_app_opens(platform, client, monkeypatch):
     assert client.post("/api/account/skip").status_code == 200
 
 
-def test_free_use_needs_no_account_by_default(platform, client, monkeypatch):
-    # founder 2026-11-30: "they should be able to use the free part without [an account]": with OTP_REQUIRE_SIGN_IN
-    # unset the welcome card is asked once and "Continue without an account" works; only a stated 1 keeps the gate
+def test_the_desktop_app_requires_an_account_by_default(platform, client, monkeypatch):
+    # founder 2026-12-04: "Okay lets start requiring an account": the desktop app (OTP_DESKTOP=1) keeps the welcome card
+    # until it is signed in, with no skip; OTP_REQUIRE_SIGN_IN=0 stated still turns it off (e2e, a developer's shell)
     monkeypatch.delenv("OTP_REQUIRE_SIGN_IN", raising=False)
+    monkeypatch.setenv("OTP_DESKTOP", "1")
+    view = client.get("/api/account").json()
+    assert view["required"] is True and view["state"] == "signed_out"
+    assert client.post("/api/account/skip").status_code == 409
+    for off in ("0", "no", "false", "off"):
+        monkeypatch.setenv("OTP_REQUIRE_SIGN_IN", off)
+        assert client.get("/api/account").json()["required"] is False, off
+    monkeypatch.setenv("OTP_REQUIRE_SIGN_IN", "maybe")   # not a stated off: the desktop default holds
+    assert client.get("/api/account").json()["required"] is True
+
+
+def test_free_use_needs_no_account_outside_the_desktop_app(platform, client, monkeypatch):
+    # a browser, developer checkout or self-hosted install (no OTP_DESKTOP): with OTP_REQUIRE_SIGN_IN unset the welcome
+    # card is asked once and "Continue without an account" works; only a stated 1 keeps the gate
+    monkeypatch.delenv("OTP_REQUIRE_SIGN_IN", raising=False)
+    monkeypatch.delenv("OTP_DESKTOP", raising=False)
     view = client.get("/api/account").json()
     assert view["required"] is False and view["state"] == "signed_out" and view["first_run"] is True
     after = client.post("/api/account/skip")
