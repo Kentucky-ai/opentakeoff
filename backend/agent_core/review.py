@@ -73,6 +73,33 @@ CHECK_KIND = {
                "carry the depth from the callout and say where it came from; withdraw shapes on nothing."),
 }
 
+# heights the documents give (owner 2026-12-03: "the tools didn't show any wall heights" left H blank)
+HEIGHTS = {
+    "walls": "wall height (wall-type legend, building / wall sections, RCP ceiling heights, 'to deck' / '+6\" above ceiling' notes)",
+    "wall_finish": "tile / wainscot height (interior elevations, finish schedule 'to 48\" AFF')",
+    "casework": "counter / backsplash / casework height (interior elevations, casework details)",
+    "electrical": "device mounting heights (E-sheet legend and general notes, specs: receptacles, switches, data)",
+    "plumbing": "fixture mounting heights (ADA / mounting notes, fixture schedule, details)",
+}
+_HEIGHT_WORDS = (
+    ("wall_finish", re.compile(r"\b(wall tile|wainscot|frp|wall finish|backsplash tile)\b", re.I)),
+    ("casework", re.compile(r"\b(casework|counters?|backsplash|millwork|cabinets?)\b", re.I)),
+    ("plumbing", re.compile(r"\b(plumbing|fixtures? (?:plumbing)|lavs?|lavator(?:y|ies)|water closets?|urinals?|sinks?)\b", re.I)),
+)
+HEIGHT_STEP = (" HEIGHTS: read the {what} from the documents (sheet_facts / search_record / spec_facts / schedule_facts / "
+               "room_facts / find_text, and the RCP / section / elevation sheets) and set it on every condition with "
+               "set_condition_height (source = sheet and note). Not in the documents: set the typical figure with "
+               "assumed: true and list it as a question. Never leave a height blank; report each height and its source.")
+
+
+def height_need(what: str, trade: str = "") -> str:
+    """Which height a takeoff of these words needs ('' for none)."""
+    for name, rx in _HEIGHT_WORDS:
+        if rx.search(what or ""):
+            return name
+    return trade if trade in ("walls", "electrical") else ""
+
+
 TAIL = (" Re-check ONCE with one more overlay after the fixes, then stop. Do not duplicate shapes already on the sheet "
         "(TAKEOFF STATE / the overlay shows them). Report in short: what the model / takeoff found, what the check added "
         "and removed, the final quantities per condition, and the real open questions (carry the likely choice).")
@@ -127,6 +154,9 @@ def review_step(what: str, res: dict, kind: str = "") -> str:
     why = saved_nothing(res)
     body = CHECK[trade] if trade != "generic" else CHECK_KIND.get(kind or str(_receipt(res).get("measure_kind") or ""),
                                                                   CHECK["generic"])
+    need = height_need(what, trade)
+    if need:
+        body += HEIGHT_STEP.format(what=HEIGHTS[need])
     if why:
         return FALLBACK.format(why=why) + body.replace("CHECK", "FIND", 1) + TAIL
     return "Model first, now check and fix. " + body + TAIL

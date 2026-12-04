@@ -1568,6 +1568,25 @@ TOOLS: list[dict[str, Any]] = [
         "handler": "object_takeoff", "kind": "pencil", "timeout": 300.0, "result_limit": 16000,
     },
     {
+        "name": "set_condition_height",
+        "description": ("Set a condition's height from the DOCUMENTS with its source: param height_ft for walls / wall "
+                        "tile / wainscot / backsplash / casework (wall-type legend, sections, RCP ceiling heights, 'to deck', "
+                        "interior elevations, finish schedule 'to 48 AFF'), mount_height_ft for devices and fixtures "
+                        "(E-sheet legend / general notes, ADA mounting notes, specs). Find it first with sheet_facts / "
+                        "search_record / spec_facts / schedule_facts / room_facts / find_text. When no document gives it, "
+                        "pass assumed: true with the typical figure and say so as a question (e.g. receptacles 18\" AFF): "
+                        "never leave a height blank."),
+        "input_schema": _obj({
+            "condition_id": {"type": "string", "description": "condition id or finish tag"},
+            "height_ft": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "feet (4'-0\" = 4)"},
+            "source": {"type": "string", "maxLength": 200, "description": "sheet and note, e.g. 'A1.0 wall types: to deck, 14\'-0\"'"},
+            "assumed": {"type": "boolean", "description": "true: no document gives it; a labelled typical figure"},
+            "param": {"type": "string", "enum": ["height_ft", "mount_height_ft"]},
+        }, ["condition_id", "height_ft"]),
+        "method": "POST", "path": "/api/projects/{project_id}/canvas/condition-height",
+        "body": ("condition_id", "height_ft", "source", "assumed", "param"), "kind": "pencil", "timeout": 30.0,
+    },
+    {
         "name": "move_condition_trade",
         "description": ("Move a condition to another trade (e.g. from General to flooring, doors_windows, electrical). Its "
                         "shapes, build-up and review state stay; it joins the project's package for that trade, which is "

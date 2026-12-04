@@ -56,3 +56,28 @@ def test_kind_of_reads_the_trade_specs():
     assert review.kind_of("concrete") == "volume"
     assert review.kind_of("roofing") == "area"
     assert review.kind_of("plumbing piping") == "linear"
+
+
+def test_heights_asked_for_where_a_height_matters():
+    placed = {"json": {"status": "done", "proposed_count": 3}}
+    assert "set_condition_height" in review.review_step("do a wall takeoff", placed)
+    assert "mounting heights" in review.review_step("do an electrical takeoff", placed)
+    assert "fixture mounting" in review.review_step("plumbing fixtures", placed, "count")
+    assert "tile / wainscot" in review.review_step("wall tile takeoff", placed, "area")
+    assert "backsplash" in review.review_step("casework", placed, "count")
+    assert "HEIGHTS" not in review.review_step("do a floor takeoff", placed)
+
+
+def test_condition_height_entry_cites_or_labels():
+    import pytest
+    from condition_height import ConditionHeightBody, condition_height_entry
+    cond = {"id": "c1", "finish_tag": "W1"}
+    out = condition_height_entry(cond, ConditionHeightBody(condition_id="c1", height_ft=14, source="A1.0 wall types: to deck"))
+    assert out["height_ft"] == 14 and cond["params"]["height_ft"] == 14
+    assert cond["parameter_metadata"]["height_ft"]["origin"] == "source"
+    dev = {"id": "c2"}
+    condition_height_entry(dev, ConditionHeightBody(condition_id="c2", height_ft=1.5, assumed=True, param="mount_height_ft"))
+    meta = dev["parameter_metadata"]["mount_height_ft"]
+    assert meta["origin"] == "inferred" and meta["source_refs"][0]["ref"].startswith("ASSUMED")
+    with pytest.raises(ValueError):
+        condition_height_entry({"id": "c3"}, ConditionHeightBody(condition_id="c3", height_ft=8))

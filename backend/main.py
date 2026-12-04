@@ -23460,6 +23460,30 @@ class ConditionTradeBody(BaseModel):
     trade: str = Field(..., min_length=2, max_length=60)
 
 
+from condition_height import ConditionHeightBody, condition_height_entry  # noqa: E402
+
+
+@app.post("/api/projects/{project_id}/canvas/condition-height")
+async def agent_condition_height(project_id: str, body: ConditionHeightBody, request: Request,
+                                 _: None = Depends(require_auth)) -> dict:
+    """Set a condition's height from the documents (or a labelled assumption) for the Assistant's check step."""
+    u = _require_agent(request)
+    if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
+        raise HTTPException(404, "project not found")
+    with project_write_lock(project_id), _ANN_LOCK:
+        ann = _read_annotations(project_id)
+        cond = next((c for c in ann.get("conditions") or [] if c.get("id") == body.condition_id
+                     or c.get("finish_tag") == body.condition_id), None)
+        if cond is None:
+            raise HTTPException(404, f"no condition {body.condition_id!r}: get_annotations names them")
+        try:
+            out = condition_height_entry(cond, body, u.get("name", ""))
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        rev = _write_annotations(project_id, ann)
+    return {"ok": True, **out, "rev": rev}
+
+
 @app.post("/api/projects/{project_id}/canvas/agent-condition-trade")
 async def agent_condition_trade(project_id: str, body: ConditionTradeBody, request: Request,
                                 _: None = Depends(require_auth)) -> dict:
