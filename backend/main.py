@@ -6526,11 +6526,37 @@ def get_door_suite_sheet(project_id: str, sheet: str = Query(..., min_length=1, 
     except (TypeError, ValueError):
         upp = 0.0
     try:
-        return os_reading.door_sheet(project_id, sheet, upp * 2.0 if upp > 0 else None)
+        got = os_reading.door_sheet(project_id, sheet, upp * 2.0 if upp > 0 else None)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="source sheet not found")
     except os_reading.Unavailable as e:
         raise HTTPException(status_code=503, detail=str(e))
+    return {**got, "takeoff": _door_takeoff_for_panel(project_id, _parse_key(sheet))}
+
+
+def _door_takeoff_for_panel(project_id: str, sheet_key) -> dict | None:
+    """With the Plan Indexer on, the Doors panel shows the SAME doors as the Assistant's door takeoff (owner 2026-12-03:
+    "one view when using the paid indexer"): its schedule rows by mark, where each mark's tag sits on this sheet, the
+    existing-to-remain marks and the walk-in box doors it leaves out. None without the indexer (the free panel then
+    lists the drawn doors with no schedule matching)."""
+    import plan_index
+    from canvas_export import _parse_key
+    try:
+        if not (plan_index.graph(store.PROJECTS_DIR / project_id) or {}).get("tables"):
+            return None
+        res = doors_windows_analysis(project_id)
+    except Exception:   # noqa: BLE001 - PaidFeatureLocked or a failed read: the free panel stands
+        return None
+    doors = res.get("doors") or {}
+    on = lambda k: _parse_key(k or "") == sheet_key   # noqa: E731
+    rows = {}
+    for g in doors.get("groups") or []:
+        for m in g.get("marks") or []:
+            rows[m] = {"mark": m, "type": g.get("type") or "", "size": g.get("size") or "", "frame": next(iter(g.get("frames") or {}), ""),
+                       "material": next(iter(g.get("materials") or {}), ""), "hand": ((doors.get("hands") or {}).get("of") or {}).get(m)}
+    located = {m: ats for m, (k, ats) in ((res.get("_located") or {}).get("doors") or {}).items() if on(k)}
+    walkin = [at for n in res.get("needs_you") or [] if n.get("kind") == "walkin_box_door" and on(n.get("sheet_id")) for at in n.get("at") or []]
+    return {"rows": rows, "located": located, "existing": list(doors.get("existing") or []), "walkin": walkin}
 
 
 @app.get("/api/projects/{project_id}/canvas/drawn-doors")

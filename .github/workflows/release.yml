@@ -104,11 +104,6 @@ jobs:
             target: aarch64-apple-darwin
             arch: aarch64
             bundles: app,dmg
-          - name: macos-x86_64
-            os: macos-15-intel
-            target: x86_64-apple-darwin
-            arch: x86_64
-            bundles: app,dmg
     runs-on: ${{ matrix.os }}
     # Azure trusts GitHub's sign-in token from this environment only (Windows signing; no stored secret)
     environment: release

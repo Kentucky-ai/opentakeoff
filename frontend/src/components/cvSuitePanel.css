@@ -219,3 +219,5 @@
 .cv-panel .cv-doorlist .cv-door.sel .cv-item-btn { border-color: var(--cobalt); box-shadow: 0 0 0 2px color-mix(in srgb, var(--cobalt) 35%, transparent); }
 .cv-panel .cv-door-acts { display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: none; }
 .cv-panel .cv-doorlist .cv-item-sub { white-space: normal; }
+.cv-panel .cv-stat-btn { font: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; }
+.cv-panel .cv-stat-btn.on { outline: 2px solid var(--c-warning); outline-offset: 1px; }

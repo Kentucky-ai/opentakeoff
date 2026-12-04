@@ -33,3 +33,19 @@ export function doorBoxNear(pt, boxes, reach = null) {
   }
   return best;
 }
+
+/** Door TAGS paired with door boxes (sheet fractions), one box per tag and one tag per box, nearest pairs first: a tag
+ *  printed a door-width or two off its opening still lands on ITS door, not on a closer door another tag owns.
+ *  `reach` caps the gap (edge distance, default 6% of the sheet). -> one box (or null) per point. */
+export function matchTagsToDoors(points, boxes, reach = 0.06) {
+  const pairs = [];
+  (points || []).forEach((pt, i) => (boxes || []).forEach((b, j) => {
+    if (!Array.isArray(pt) || !Array.isArray(b) || b.length !== 4) return;
+    const d = Math.hypot(Math.max(b[0] - pt[0], 0, pt[0] - b[2]), Math.max(b[1] - pt[1], 0, pt[1] - b[3]));
+    if (d <= reach) pairs.push([d, i, j]);
+  }));
+  pairs.sort((a, b) => a[0] - b[0]);
+  const out = (points || []).map(() => null), used = new Set();
+  for (const [, i, j] of pairs) if (out[i] == null && !used.has(j)) { out[i] = j; used.add(j); }
+  return out.map((j) => (j == null ? null : boxes[j]));
+}

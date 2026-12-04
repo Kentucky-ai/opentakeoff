@@ -228,6 +228,7 @@ export default function CvSuitePanel({
   extra = null, coach, onDismissCoach, locked = null, switcher = null, onWallMode = null, onReview = null,
 }) {
   const rowRefs = React.useRef(new Map());
+  const [onlyCheck, setOnlyCheck] = React.useState(false);   // doors: the "need your answer" tile filters the list to them
   React.useEffect(() => { const el = selRow && rowRefs.current.get(selRow); if (el) el.scrollIntoView({ block: "nearest" }); }, [selRow, tab]);
   if (!view) return null;
   const rows = view.rows?.list || [];
@@ -262,10 +263,18 @@ export default function CvSuitePanel({
         {s && (
           <div className="cv-stats" data-testid="cv-summary" aria-label={`${s.countText} ${tx("found on this sheet")}`}>
             <div className="cv-stat"><b>{visible.length}</b><span>{tx("found on this sheet")}</span></div>
-            <div className="cv-stat"><b>{s.matched}</b><span>{s.matchedText}</span></div>
-            <div className={`cv-stat ${open.length ? "cv-stat-warn" : "cv-stat-ok"}`}>
-              <b>{status.docsBusy ? "…" : open.length}</b><span>{open.length ? tx("need your answer") : tx("nothing left to answer")}</span>
-            </div>
+            {s.matchedText && <div className="cv-stat"><b>{s.matched}</b><span>{s.matchedText}</span></div>}
+            {onReview && open.length ? (
+              <button type="button" className={`cv-stat cv-stat-warn cv-stat-btn${onlyCheck ? " on" : ""}`} aria-pressed={onlyCheck} data-testid="cv-need-answer"
+                title={onlyCheck ? tx("Show every door") : tx("Show only the doors that need your answer")}
+                onClick={() => { setOnlyCheck((x) => !x); setTimeout(() => document.querySelector('.cv-doorlist [data-review="check"]')?.scrollIntoView({ block: "nearest" }), 0); }}>
+                <b>{status.docsBusy ? "…" : open.length}</b><span>{tx("need your answer")}</span>
+              </button>
+            ) : (
+              <div className={`cv-stat ${open.length ? "cv-stat-warn" : "cv-stat-ok"}`}>
+                <b>{status.docsBusy ? "…" : open.length}</b><span>{open.length ? tx("need your answer") : tx("nothing left to answer")}</span>
+              </div>
+            )}
           </div>
         )}
         {s && <p className="cv-what">{s.countText}</p>}
@@ -319,7 +328,7 @@ export default function CvSuitePanel({
         </section>
       )}
 
-      {onReview && <DoorList view={view} projectId={projectId} sel={sel} onShowItem={onShowItem} onShowRow={onShowRow} onReview={onReview} onAnswer={onAnswer} answers={answers} />}
+      {onReview && <DoorList view={view} projectId={projectId} sel={sel} onShowItem={onShowItem} onShowRow={onShowRow} onReview={onReview} onAnswer={onAnswer} answers={answers} onlyCheck={onlyCheck && open.length > 0} />}
 
       {!onReview && <>
       <nav className="ds-tabs" aria-label={tx("Views")}>
@@ -490,8 +499,8 @@ const REVIEW_PILL = { check: ["cv-pill-warn", "Needs a check"], kept: ["cv-pill-
   dismissed: ["cv-pill-out", "Dismissed"], out: ["cv-pill-out", "Left out"] };
 const REVIEW_ORDER = { check: 0, counted: 1, kept: 1, out: 2, dismissed: 3 };
 
-function DoorList({ view, projectId, sel, onShowItem, onShowRow, onReview, onAnswer, answers }) {
-  const items = view.items.filter((i) => !i.hidden).sort((a, b) => (REVIEW_ORDER[a.review] ?? 1) - (REVIEW_ORDER[b.review] ?? 1)
+function DoorList({ view, projectId, sel, onShowItem, onShowRow, onReview, onAnswer, answers, onlyCheck }) {
+  const items = view.items.filter((i) => !i.hidden && (!onlyCheck || i.review === "check")).sort((a, b) => (REVIEW_ORDER[a.review] ?? 1) - (REVIEW_ORDER[b.review] ?? 1)
     || (a.mark ? 0 : 1) - (b.mark ? 0 : 1) || String(a.mark || "").localeCompare(String(b.mark || ""), undefined, { numeric: true }));
   const leave = "Not in this scope, leave it out";
   return (
@@ -506,7 +515,7 @@ function DoorList({ view, projectId, sel, onShowItem, onShowRow, onReview, onAns
                 <span className="cv-item-text">
                   <span className="cv-item-title"><span className="ds-dot" style={{ background: o.color }} /><b>{o.mark ? tx("Door {{mark}}", { mark: o.mark }) : tx("No number")}</b>
                     <span className="cv-item-sub">{[o.cells[0], o.size].filter(Boolean).join(" · ")}</span></span>
-                  <span className="cv-item-sub">{o.rowText || tx("No schedule row")} · {o.source}</span>
+                  <span className="cv-item-sub">{[o.rowText || (view.summary?.matchedText ? tx("No schedule row") : null), o.source].filter(Boolean).join(" · ")}</span>
                   {o.review === "check" && o.kindTag && <span className="cv-item-sub ds-warn">{o.kindTag}{o.held ? `: ${o.held}` : ""}</span>}
                   {o.review === "out" && o.held && <span className="cv-item-sub">{o.held}</span>}
                 </span>
@@ -519,7 +528,7 @@ function DoorList({ view, projectId, sel, onShowItem, onShowRow, onReview, onAns
             </li>
           );
         })}
-        {view.unplaced.map((r) => (
+        {!onlyCheck && view.unplaced.map((r) => (
           <li key={`u-${r.key}`} className={`cv-item cv-door${r.answer === leave ? " cv-item-out" : ""}`} data-door-row={`u-${r.key}`} data-review="unplaced">
             <button type="button" className="cv-item-btn" onClick={() => onShowRow?.(r.key)} title={tx("Show the schedule row")}>
               <span className="cv-thumb cv-thumb-missing" style={{ width: 56, height: 56 }} aria-hidden="true">?</span>

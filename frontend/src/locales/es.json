@@ -1,6 +1,8 @@
 {
  "Setting a height from the drawings": "Fijando una altura según los planos",
  "Adding what the check found missing": "Añadiendo lo que la revisión encontró faltante",
+ "drawn on plan": "dibujada en el plano",
+ "door schedule, Plan Indexer": "cuadro de puertas, Plan Indexer",
  " ({{n}} edits kept here)": " ({{n}} cambios guardados aquí)",
  " ({{n}} edits waiting)": " ({{n}} cambios en espera)",
  " (1 edit kept here)": " (1 cambio guardado aquí)",
@@ -10344,12 +10346,10 @@
  "match the window schedule": "coinciden con la tabla de ventanas",
  "Needs your answer": "Necesita su respuesta",
  "no door leaf": "sin hoja de puerta",
- "No door schedule found in the loaded files: doors are counted from the plan alone.": "No se encontró una tabla de puertas en los archivos cargados: las puertas se cuentan solo desde el plano.",
  "No door-type elevation labeled {{type}} found on the schedule sheet.": "No se encontró en la hoja de la tabla un alzado de tipo de puerta rotulado {{type}}.",
  "no mark": "sin marca",
  "no number": "sin número",
  "No spec section 08 71 00 found in the loaded files. Sets come from the door schedule's hardware column; add the project manual PDF to see each set's items.": "No se encontró la sección 08 71 00 en los archivos cargados. Los juegos provienen de la columna de herrajes de la tabla de puertas; agregue el PDF del manual del proyecto para ver los elementos de cada juego.",
- "No spec section 08 71 00 loaded: hardware sets come from the schedule. Add the project manual PDF to see their items.": "Sin la sección 08 71 00 cargada: los juegos de herrajes provienen de la tabla. Agregue el PDF del manual del proyecto para ver sus elementos.",
  "None listed": "Ninguna indicada",
  "Not a door, leave it out": "No es una puerta, excluirla",
  "Not a floor area, leave out": "No es un área de piso, excluir",
@@ -10460,7 +10460,6 @@
  "Dismiss this schedule row": "Descartar esta fila del cuadro",
  "Dismissed": "Descartada",
  "door model": "modelo de puertas",
- "drawn, no tag": "dibujada, sin etiqueta",
  "Every door on this sheet": "Todas las puertas de esta hoja",
  "Keep or dismiss this door": "Conservar o descartar esta puerta",
  "Left out by your answer": "Excluida por tu respuesta",
@@ -10478,5 +10477,8 @@
  "Waiting for the Plan Indexer": "Esperando al Plan Indexer",
  "Zoom to this door on the plan": "Acercar a esta puerta en el plano",
  "#0f766e": "#0f766e",
- "#1d4ed8": "#1d4ed8"
+ "#1d4ed8": "#1d4ed8",
+ "existing to remain": "existente que permanece",
+ "Show every door": "Mostrar todas las puertas",
+ "Show only the doors that need your answer": "Mostrar solo las puertas que necesitan su respuesta"
 }

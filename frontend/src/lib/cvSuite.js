@@ -13,6 +13,7 @@
 // floors: backend project_record/model_suites.py) are the adapters below. Pure: no React, no DOM.
 import { buildDoorSuite, countLine, DOOR_KIND_LABEL, DOOR_NEUTRAL, DOOR_SET_COLORS, doorSetColor, feetInches,
   estimateGroups, openingLine, doorCenter } from "./os/doorSuite.ts";
+import { matchTagsToDoors } from "./doorMarker.js";
 import { tx } from "../i18n/index.js";
 
 export { DOOR_NEUTRAL };
@@ -83,11 +84,52 @@ export function doorSetOrder(docs) {
 }
 
 /** The Doors suite's view of one sheet (lib/os/doorSuite.ts buildDoorSuite) from the free reads, with the answers. */
+// ONE door view (review 2026-12-03): with the Plan Indexer the panel shows the Assistant's door takeoff (read.takeoff, the
+// backend's doors_windows_takeoff result: its schedule rows, where each tag sits, the existing and walk-in doors it
+// leaves out); free, it lists the doors drawn on the plan with no schedule matching at all.
+const CHECK_ANSWERS = ["Count it as a new door", "Existing, leave it out"];
+
+/** The takeoff's doors laid on the drawn doors: each tag (and walk-in door) paired with its drawn door, nearest first. */
+function withTakeoff(v, read, answers) {
+  const t = read.takeoff;
+  const sheet = read.sheet || "";
+  const boxes = v.openings.map((o) => (read.doors[o.door] ? doorShape(read, read.doors[o.door]).bbox : null));
+  const marks = Object.entries(t.located || {}).flatMap(([m, ats]) => (ats || []).map((at) => [m, at]));
+  const pts = [...marks.map(([, at]) => at), ...(t.walkin || [])];
+  const hit = matchTagsToDoors(pts, boxes);
+  const byBox = new Map();
+  hit.forEach((b, i) => { if (b) byBox.set(b, i < marks.length ? { mark: marks[i][0] } : { walkin: true }); });
+  const existing = new Set(t.existing || []);
+  const questions = [];
+  const openings = v.openings.map((o, i) => {
+    const got = byBox.get(boxes[i]);
+    const base = { ...o, mark: null, row: null, why: null };
+    if (got?.walkin) return { ...base, leftOut: true, why: "Walk-in box door (by the equipment vendor): left out" };
+    // an existing-to-remain row prints only its number and the remark (no type or size): still the door's schedule row,
+    // shown as matched to it and left out of the openings to add (owner 2026-12-04)
+    if (got?.mark && existing.has(got.mark)) return { ...base, mark: got.mark, existing: true, leftOut: true, why: "Existing to remain (schedule row {{mark}}): left out" };
+    const r = got?.mark && t.rows?.[got.mark];
+    if (r) {
+      const [width, height] = String(r.size || "").split(/\s*x\s*/i);
+      return { ...base, mark: r.mark, row: { mark: r.mark, width: width || "", height: height || "", doorType: r.type, frame: r.frame, material: r.material, hand: r.hand } };
+    }
+    const id = `untagged:${i}`;
+    // Keep / Dismiss on the door's row answers its question (owner 2026-12-04: a kept door was still counted as asked)
+    const a = answers[id] || (answers[keepId(sheet, o.door)] ? CHECK_ANSWERS[0] : answers[dismissId(sheet, o.door)] ? CHECK_ANSWERS[1] : undefined);
+    if (!a) questions.push({ id, kind: "untagged", door: o.door, text: "A drawn door with no tag from the door schedule.", why: o.drawnFt != null && o.drawnFt < 2.67 ? "Narrow swing (under 32\"): stall, cabinet or gate?" : "No schedule tag at this door", answers: CHECK_ANSWERS });
+    return { ...base, mark: got?.mark || null, leftOut: o.leftOut || a !== CHECK_ANSWERS[0] };
+  });
+  return { ...v, sheet, openings, questions: [...v.questions.filter((q) => q.kind === "withheld" || q.kind === "ambiguous"), ...questions], unplaced: [] };
+}
+
 export function doorsSuite({ docs, read, answers = {}, sheetLabel }) {
   if (!read || read.status !== "done") return null;
-  const schedule = docs?.schedule ? { rows: docs.schedule.rows, box: docs.schedule.box } : null;
-  const v = buildDoorSuite({ doors: read.doors, withheld: read.withheld, marks: read.marks, ambiguous: read.ambiguous, tone: read.tone,
-    fpp: read.fpp, schedule, sets: docs?.sets || [], answers, sheetLabel });
+  let v = buildDoorSuite({ doors: read.doors, withheld: read.withheld, marks: read.takeoff ? read.marks : read.doors.map(() => null),
+    ambiguous: read.ambiguous, tone: read.tone, fpp: read.fpp, schedule: null, sets: [], answers, sheetLabel });
+  if (read.takeoff) v = withTakeoff(v, read, answers);
+  const live = v.openings.filter((o) => !o.leftOut);
+  v = { ...v, counts: { ...v.counts, openings: live.length, frames: live.length, leaves: live.reduce((n, o) => n + o.leaves, 0),
+    matched: live.filter((o) => o.row).length }, linked: !!read.takeoff };
   // Dismiss on the Doors panel (review 2026-12-03: one list, Keep / Dismiss on every door) leaves a door out whatever else
   // was answered; lib/os stays verbatim, so it is applied here and the counts follow
   const sheet = read.sheet || "";
@@ -134,21 +176,28 @@ export function doorsView({ view, docs, read, answers = {}, sheetLabel, schedule
   const rowColor = (r) => typeColor(r ? (byType ? r.doorType : r.hwSet) : null, tOrder);
   const placed = new Set((view?.openings || []).filter((o) => o.mark && !o.leftOut).map((o) => o.mark));
   const questions = (view?.questions || []).map((q) => ({ ...q, tag: tx(QUESTION_TAG[q.kind] || q.kind), item: q.door != null ? `d${q.door}` : null, row: q.mark || null }));
-  const open = questions.filter((q) => !answers[q.id]);
+  const sheetKey = read?.sheet || "";
+  // a question is settled by its own answer or by Keep / Dismiss on its door; "need your answer" counts exactly the
+  // cards marked "Needs a check" (owner 2026-12-04: the header said 4, one card said so)
+  const settled = (q) => !!answers[q.id] || (q.door != null && !!(answers[keepId(sheetKey, q.door)] || answers[dismissId(sheetKey, q.door)]));
+  const shown = new Set((view?.openings || []).filter((o) => !o.hidden && !o.existing).map((o) => o.door));
+  const open = questions.filter((q) => !settled(q) && (q.door == null || shown.has(q.door)));
   const c = view?.counts;
   const items = (view?.openings || []).filter((o) => !o.hidden).map((o) => {
-    const q = view.questions.find((x) => x.door === o.door && !answers[x.id]);
+    const q = o.existing ? null : questions.find((x) => x.door === o.door && !settled(x));
     const type = o.added && o.leaves === 0 ? tx("Cased opening (no leaf)") : o.pair ? tx("Pair (2 leaves)")
       : o.added && DOOR_KIND_LABEL[o.added] !== "Swing door" ? tx(DOOR_KIND_LABEL[o.added] || "Single") : tx("Single");
     const sheet = read?.sheet || "";
     // where the door stands on the one review list: kept / dismissed by the person, needs a check, or counted as read
-    const review = answers[dismissId(sheet, o.door)] ? "dismissed" : answers[keepId(sheet, o.door)] ? "kept" : q ? "check" : o.leftOut ? "out" : "counted";
-    const held = o.leftOut && review !== "dismissed" ? (q ? q.why || q.text : tx("Left out by your answer")) : null;
+    const review = answers[dismissId(sheet, o.door)] ? "dismissed" : o.existing ? "out" : answers[keepId(sheet, o.door)] ? "kept" : q ? "check" : o.leftOut ? "out" : "counted";
+    const held = o.leftOut && review !== "dismissed" ? (q ? q.why || q.text : o.why ? tx(o.why, { mark: o.mark }) : tx("Left out by your answer")) : null;
     return {
       id: `d${o.door}`, index: o.door, mark: o.mark, color: o.row ? rowColor(o.row) : DOOR_NEUTRAL, dim: o.withheld,
-      review, held, kindTag: q ? tx(QUESTION_TAG[q.kind] || q.kind) : null, source: o.added ? tx("door model") : o.mark ? tx("tag on plan") : tx("drawn, no tag"),
+      review, held, kindTag: q ? tx(QUESTION_TAG[q.kind] || q.kind) : null, source: o.added ? tx("door model") : o.row || o.existing ? tx("door schedule, Plan Indexer") : o.mark ? tx("tag on plan") : tx("drawn on plan"),
       size: o.row ? `${o.row.width} × ${o.row.height}` : o.drawnFt != null ? tx("about {{w}} drawn", { w: feetInches(o.drawnFt) }) : null,
-      rowText: o.row ? [tx("Schedule row {{mark}}", { mark: o.row.mark }), o.row.doorType && tx("type {{t}}", { t: o.row.doorType }), o.row.hwSet && tx("set {{set}}", { set: o.row.hwSet })].filter(Boolean).join(" · ") : null,
+      rowText: o.row ? [tx("Schedule row {{mark}}", { mark: o.row.mark }), o.row.doorType && tx("type {{t}}", { t: o.row.doorType }), o.row.material && o.row.frame && `${o.row.material}/${o.row.frame}`,
+        o.row.hand, o.row.hwSet && tx("set {{set}}", { set: o.row.hwSet })].filter(Boolean).join(" · ")
+        : o.existing ? [tx("Schedule row {{mark}}", { mark: o.mark }), tx("existing to remain")].join(" · ") : null,
       label: o.mark || tx("no number"), out: o.leftOut,
       cells: [`${type}${o.row?.doorType ? ` · ${o.row.doorType}` : ""}${o.added ? ` · ${tx("detector")}` : ""}`, o.row ? o.row.width : "—", o.row?.hwSet || "—"],
       status: q ? "question" : o.leftOut ? "out" : "counted", confidence: null,
@@ -159,10 +208,10 @@ export function doorsView({ view, docs, read, answers = {}, sheetLabel, schedule
   const sets = new Map((docs?.sets || []).map((s) => [s.set, s]));
   return {
     kind: "doors", title: tx("Doors on {{sheet}}", { sheet: sheetLabel }), status,
-    summary: c ? { countText: countLine(c), matched: c.matched, matchedText: tx("match the door schedule") } : null,
+    summary: c ? { countText: countLine(c), matched: c.matched, matchedText: view?.linked ? tx("match the door schedule") : null } : null,
     add: c ? { n: c.openings, label: answers[`added:${read?.sheet || ""}`] ? tx("Update estimate") : c.openings === 1 ? tx("Add 1 opening to estimate") : tx("Add {{n}} openings to estimate", { n: c.openings }), ready: tx("{{what}} ready", { what: countLine(c) }), disabled: !c.openings } : null,
     allTab: tx("All doors ({{n}})", { n: items.length }), allColumns: [tx("Door"), tx("Type"), tx("Size"), tx("Set")],
-    items, unplaced: (view?.unplaced || []).map((r) => ({ key: r.mark, label: r.mark, cells: [r.doorType || "—", r.width, r.hwSet || "—"], color: rowColor(r),
+    items, unplaced: [].map((r) => ({ key: r.mark, label: r.mark, cells: [r.doorType || "—", r.width, r.hwSet || "—"], color: rowColor(r),
       question: `unplaced:${r.mark}`, answer: answers[`unplaced:${r.mark}`] || null })),
     questions, open, answeredLabel: (q) => (q.mark ? tx("Door {{mark}}", { mark: q.mark }) : q.kind === "withheld" ? tx("Unsure swing") : q.kind === "ambiguous" ? tx("Door tag") : tx("Door with no number")),
     types: {
@@ -180,9 +229,9 @@ export function doorsView({ view, docs, read, answers = {}, sheetLabel, schedule
       tab: tx("Schedule"), source: scheduleLabel,
       note: tx("The schedule sheet is open below the plan. Each row is boxed in its door's color; dashed amber means no door was found for it. Click a row to see its door."),
       closedNote: tx("Open the schedule beside the plan to check each row against its door."),
-      list: rows.map((r) => ({ key: r.mark, label: r.mark, sub: scheduledLabel(r), placed: placed.has(r.mark), color: placed.has(r.mark) ? rowColor(r) : MISSING,
+      list: [].map((r) => ({ key: r.mark, label: r.mark, sub: scheduledLabel(r), placed: placed.has(r.mark), color: placed.has(r.mark) ? rowColor(r) : MISSING,
         box: docs?.schedule ? [r.box[0] / docs.schedule.w, r.box[1] / docs.schedule.h, r.box[2] / docs.schedule.w, r.box[3] / docs.schedule.h] : null })),
-      sheet: docs?.schedule?.key || null,
+      sheet: null,   // no schedule split for doors: each door shows its row inline (owner 2026-12-03)
     },
     card: (id) => doorCard({ view, id, answers, order, sets, scheduleLabel }),
     estimate: () => estimateGroups(view?.openings || []),
