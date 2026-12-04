@@ -487,6 +487,11 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
     for rnd in range(rounds):
         if stopped():
             return {"reply": reply or "Stopped.", "actions": actions, "stopped": True, "suggestions": []}
+        if rnd and rounds == TAKEOFF_ROUNDS and "derive_base" not in offered and any(n == "add_condition" for n, _ in results):
+            # a condition just opened a trade's suite (flooring): its tools (derive_base, transitions) join the kit
+            from agent_core.registry import TAKEOFF_KIT
+            reg = Registry(ctx)
+            offered += [n for n in TAKEOFF_KIT if n in reg.local and n not in offered]
         tools = [reg.schema(n) for n in offered if reg.schema(n) and not (blind and _image_tool(n))]
         kwargs = {"model": model or getattr(client, "model", ""), "max_tokens": MAX_TOKENS, "system": system,
                   "messages": msgs, "tools": [{"name": t["name"], "description": t["description"],
