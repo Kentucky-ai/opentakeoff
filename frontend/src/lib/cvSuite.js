@@ -113,7 +113,7 @@ function withTakeoff(v, read, answers) {
     }
     const id = `untagged:${i}`;
     const a = answers[id];
-    if (!a) questions.push({ id, kind: "untagged", door: o.door, text: "A drawn door with no tag from the door schedule.", why: "No schedule tag at this door", answers: CHECK_ANSWERS });
+    if (!a) questions.push({ id, kind: "untagged", door: o.door, text: "A drawn door with no tag from the door schedule.", why: o.drawnFt != null && o.drawnFt < 2.67 ? "Narrow swing (under 32\"): stall, cabinet or gate?" : "No schedule tag at this door", answers: CHECK_ANSWERS });
     return { ...base, mark: got?.mark || null, leftOut: o.leftOut || a !== CHECK_ANSWERS[0] };
   });
   return { ...v, sheet, openings, questions: [...v.questions.filter((q) => q.kind === "withheld" || q.kind === "ambiguous"), ...questions], unplaced: [] };
