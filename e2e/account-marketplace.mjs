@@ -82,6 +82,9 @@ try {
   // 2. Sign in from the first-run dialog opens Kentucky AI's own sign-in TOP-LEVEL (a new tab in a browser, the system
   //    browser in the desktop shell): never an embedded pane, where the platform's sign-in answered a CSRF 403
   //    (launch blocker 2026-11-21). PKCE, the app's loopback callback.
+  //    Sign in stays disabled until the Terms box is ticked (TermsAgreement.jsx).
+  assert.equal(await firstRun.getByRole("button", { name: "Sign in", exact: true }).isDisabled(), true, "the box comes first");
+  await firstRun.getByTestId("terms-agree").check();
   const [signin] = await Promise.all([ctx.waitForEvent("page"),
     firstRun.getByRole("button", { name: "Sign in", exact: true }).click()]);
   await signin.waitForLoadState();

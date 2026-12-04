@@ -13,7 +13,10 @@ from tests.test_ka_account import _sign_in, client, platform  # noqa: F401  (fix
 
 @pytest.fixture(autouse=True)
 def _fresh_prefs():
+    terms = ka_account.prefs().get("terms")          # the Terms box ticked earlier (conftest) is not a language choice
     ka_account._prefs_path().unlink(missing_ok=True)
+    if terms:
+        ka_account.set_prefs(terms=terms)
     yield
     ka_account._prefs_path().unlink(missing_ok=True)
 

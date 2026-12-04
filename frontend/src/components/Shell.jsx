@@ -22,6 +22,8 @@ import "../styles/platform.css";   // R4: the platform outside the canvas, in th
 import CommandPalette from "./CommandPalette.jsx";
 import AccountChip from "./AccountChip.jsx";
 import FirstRunAccount from "./FirstRunAccount.jsx";
+import TermsPrompt from "./TermsAgreement.jsx";
+import SyncNotice from "./SyncNotice.jsx";
 import NotificationBell from "./NotificationBell.jsx";
 import Login from "../pages/Login.jsx";
 import { useAuth } from "../auth.jsx";
@@ -657,6 +659,8 @@ export default function Shell() {
         onClose={() => { setSetupOpen(false); setSetupDraft(null); setSetupStart(null); }} /> : <AnnouncementModal />}
       {showLogin && <Login onClose={() => setShowLogin(false)} />}
       {signedIn && <FirstRunAccount />}
+      {signedIn && <TermsPrompt />}
+      {signedIn && <SyncNotice />}
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onStartTour={startTour} />
       <TourGuide steps={tourSteps} active={tourActive} onClose={endTour} />
     </div>

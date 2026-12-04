@@ -18,13 +18,13 @@ from optional_deps import Jsonb  # psycopg's, imported on first use
 import db
 from collab import context, identity
 
-CONSENT_VERSION = "learning-1"
+# learning-2: the consent text changed, so a consent given to the earlier text is asked again
+CONSENT_VERSION = "learning-2"
 CONSENT_TEXT = (
     "Save a private record of my completed measurement and condition edits to help "
     "identify reusable workflows. Records include action types, private object references "
     "and supported settings, but not drawing contents, room names, prices or chat text. "
-    "Records expire within the company-selected 7–90 day window. No model training or sharing "
-    "with other companies. I can pause, export or delete "
+    "Records expire within the company-selected 7–90 day window. I can pause, export or delete "
     "these records at any time."
 )
 MAX_EVENTS = 10000

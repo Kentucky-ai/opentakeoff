@@ -4,12 +4,15 @@
 // It is asked once: the sign-in is kept on this computer, counts offline, and is refreshed as the app is used (unused for
 // 90 days, the platform asks again). A browser, developer or self-hosted install asks once and offers "Continue without
 // an account" (or Escape) unless OTP_REQUIRE_SIGN_IN=1; OTP_REQUIRE_SIGN_IN=0 turns the card off everywhere.
+// Creating an account or signing in needs the Terms box ticked (TermsAgreement.jsx, backend ka_terms.py): both buttons
+// stay disabled until it is, and the acceptance is recorded before the browser opens.
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { OpenTakeoffMark } from "../brand/marks.jsx";
 import UsageSetting from "./UsageSetting.jsx";
+import { TermsCheckbox, acceptTerms } from "./TermsAgreement.jsx";
 import { useDesktopUsage } from "../lib/desktopUsage.js";
-import { continueWithoutAccount, startSignIn, useAccount } from "../lib/account.js";
+import { continueWithoutAccount, refreshAccount, startSignIn, useAccount } from "../lib/account.js";
 import "../styles/account.css";
 import { tx } from "../i18n/index.js";
 
@@ -24,7 +27,9 @@ export default function FirstRunAccount() {
   const [err, setErr] = useState("");
   const [retry, setRetry] = useState(null);   // "signin" | "create" when sign-in was unavailable
   const [usage, changeUsage] = useDesktopUsage();
+  const [agreed, setAgreed] = useState(false);
   const box = useRef(null);
+  const needsTerms = !!a.terms?.needs_acceptance;
   const required = !!a.required;
   const signed = a.state === "signed_in" || a.state === "offline";
   const open = a.loaded && a.available && !signed && (required || (a.first_run && !TASK_PAGE.test(pathname)));
@@ -63,24 +68,29 @@ export default function FirstRunAccount() {
   if (!open) return null;
   const go = async (intent) => {
     setErr(""); setRetry(null);
-    try { await startSignIn(intent); setWaiting(true); } catch (e) { setErr(e.message); setRetry(e.retryIntent || null); }
+    try {
+      if (needsTerms) { await acceptTerms(a.terms); await refreshAccount(); }
+      await startSignIn(intent); setWaiting(true);
+    } catch (e) { setErr(e.message); setRetry(e.retryIntent || null); if (needsTerms) { setAgreed(false); refreshAccount(); } }
   };
+  const blocked = needsTerms && !agreed;
   return (
     <div className="ka-firstrun-backdrop" role="presentation">
       <div className="ka-firstrun" role="dialog" aria-modal="true" aria-labelledby="ka-fr-h" aria-describedby="ka-fr-d" data-testid="first-run" ref={box}>
         <OpenTakeoffMark size={34} />
         <h2 id="ka-fr-h">{tx("Welcome to OpenTakeoff")}</h2>
         <p id="ka-fr-d">{tx("Create a free Kentucky AI account, or sign in. The same account connects your own AI agent and unlocks Kentucky AI features when you want them.")}</p>
-        <ul><li>{tx("Your plans and projects stay on this computer.")}</li>
+        <ul><li>{tx("Your plans and projects are kept on this computer. When your account has Cloud Backup they also sync to it; you can turn that off in Settings.")}</li>
           <li>{required ? tx("Takeoff, estimating and bids are free.") : tx("Takeoff, estimating and bids work without an account.")}</li></ul>
         <UsageSetting usage={usage} change={changeUsage} compact />
         {a.state === "not_allowed" && <p role="alert" style={{ color: "var(--danger, #a33a2b)" }}><b>{tx("Your account can't use this app yet.")}</b> {a.message}</p>}
         {waiting && <p role="status">{tx("Opening Kentucky AI…")}</p>}
         {err && <p role="alert" style={{ color: "var(--danger, #a33a2b)" }}>{err}
           {retry && <> <button type="button" className="ot-btn ot-btn-sm" onClick={() => go(retry)}>{tx("Retry")}</button></>}</p>}
+        {needsTerms && <TermsCheckbox terms={a.terms} checked={agreed} onChange={setAgreed} />}
         <div className="ka-actions">
-          <button type="button" className="ot-btn ot-btn-primary ot-btn-block" data-testid="first-run-create" onClick={() => go("create")}>{tx("Create a free account")}</button>
-          <button type="button" className="ot-btn ot-btn-block" data-testid="first-run-signin" onClick={() => go("signin")}>{tx("Sign in")}</button>
+          <button type="button" className="ot-btn ot-btn-primary ot-btn-block" data-testid="first-run-create" disabled={blocked} onClick={() => go("create")}>{tx("Create a free account")}</button>
+          <button type="button" className="ot-btn ot-btn-block" data-testid="first-run-signin" disabled={blocked} onClick={() => go("signin")}>{tx("Sign in")}</button>
           {!required && <button type="button" className="ot-btn ot-btn-ghost ot-btn-block ka-firstrun-skip" data-testid="first-run-skip" onClick={() => continueWithoutAccount().catch((e) => setErr(e.message))}>{tx("Continue without an account")}</button>}
         </div>
       </div>

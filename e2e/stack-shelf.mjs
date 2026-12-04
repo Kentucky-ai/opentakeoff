@@ -54,6 +54,7 @@ try {
     await page.goto(`${APP}/api/local/session?token=${TOKEN}&next=%2F`);
     await page.request.post(`${APP}/api/account/signout`).catch(() => {});
     await page.goto(`${APP}/`);
+    if (await page.getByTestId("terms-agree").count()) await page.getByTestId("terms-agree").check();   // the Terms box first
     const trigger = (await page.getByTestId("first-run").count()) ? page.getByTestId("first-run").getByRole("button").first() : page.getByTestId("account-chip");
     const [pop] = await Promise.all([ctx.waitForEvent("page"), trigger.click()]);
     await pop.waitForLoadState(); await pop.locator("#continue").click();

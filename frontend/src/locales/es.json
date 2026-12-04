@@ -3575,7 +3575,6 @@
  "Every measured shape as JSON": "Todas las formas medidas en JSON",
  "Every measured shape with its quantities — the audit list": "Todas las formas medidas con sus cantidades: la lista de auditoría",
  "Every measurement covers its own ground": "Cada medición cubre su propio terreno",
- "Every night your whole workspace is copied, checked and kept on your Kentucky AI account. Restore from it below.": "Cada noche todo tu espacio de trabajo se copia, verifica y guarda en tu cuenta de Kentucky AI. Restaura desde ahí abajo.",
  "Every open RFI as a printable document, one per page, through the RFI template": "Cada RFI abierta como documento imprimible, una por página, mediante la plantilla de RFI",
  "Every open sheet": "Cada hoja abierta",
  "Every other scheduled row reads as another trade — see Other trades below.": "Todas las demás filas del cuadro corresponden a otro oficio: ve Otros oficios abajo.",
@@ -10170,7 +10169,6 @@
  "Your own agent (connected under Settings → Account & AI) asked for it.": "Lo pidió tu propio agente (conectado en Configuración → Cuenta e IA).",
  "Your own AI agent can read your plans, draft takeoffs and work on estimates here through the <0>opentakeoff</0> MCP server. It runs on your own AI subscription, and we charge nothing for that LLM. What it draws lands as pencil for you to review, and estimate changes wait for your approval here. Kentucky AI vision models and the Plan Indexer are billed per use to your company, as in the app.": "Tu propio agente de IA puede leer tus planos, preparar cuantificaciones y trabajar en estimaciones aquí a través del servidor MCP <0>opentakeoff</0>. Funciona con tu propia suscripción de IA y no cobramos nada por ese LLM. Lo que dibuja llega a lápiz para que lo revises, y los cambios en la estimación esperan aquí tu aprobación. Los modelos de visión de Kentucky AI y el Indexador de planos se facturan por uso a tu empresa, como en la aplicación.",
  "Your own layout: duplicate one in Library › Proposals and edit it; it appears here.": "Tu propio diseño: duplica uno en Biblioteca › Propuestas y edítalo; aparecerá aquí.",
- "Your plans and projects stay on this computer.": "Tus planos y proyectos se quedan en este equipo.",
  "Your points are kept — finish the shape when ready.": "Tus puntos se conservan: termina la forma cuando quieras.",
  "Your price": "Tu precio",
  "Your price book is empty": "Tu libro de precios está vacío",
@@ -10480,5 +10478,16 @@
  "#1d4ed8": "#1d4ed8",
  "existing to remain": "existente que permanece",
  "Show every door": "Mostrar todas las puertas",
- "Show only the doors that need your answer": "Mostrar solo las puertas que necesitan su respuesta"
+ "Show only the doors that need your answer": "Mostrar solo las puertas que necesitan su respuesta",
+ "I agree to the <0>Terms of Service</0> and <1>Privacy Policy</1>": "Acepto los <0>Términos del servicio</0> y la <1>Política de privacidad</1>",
+ "Please review the Terms of Service and Privacy Policy for your Kentucky AI account.": "Revisa los Términos del servicio y la Política de privacidad de tu cuenta de Kentucky AI.",
+ "Please review the updated Terms of Service and Privacy Policy. Tick the box to keep using your Kentucky AI account in this app.": "Revisa los Términos del servicio y la Política de privacidad actualizados. Marca la casilla para seguir usando tu cuenta de Kentucky AI en esta aplicación.",
+ "Sync is off: nothing is uploaded on a schedule. Back up now still sends a copy when you ask.": "La sincronización está desactivada: no se sube nada de forma programada. Hacer copia ahora sigue enviando una copia cuando lo pidas.",
+ "Sync this workspace to my Kentucky AI account (nightly and after changes)": "Sincronizar este espacio de trabajo con mi cuenta de Kentucky AI (cada noche y después de cambios)",
+ "Terms of Service and Privacy Policy": "Términos del servicio y Política de privacidad",
+ "We've updated our Terms of Service and Privacy Policy": "Hemos actualizado nuestros Términos del servicio y nuestra Política de privacidad",
+ "Your plans and projects are kept on this computer. When your account has Cloud Backup they also sync to it (Settings → AI & data).": "Tus planos y proyectos se guardan en este equipo. Cuando tu cuenta tiene Cloud Backup, también se sincronizan con ella (Configuración → IA y datos).",
+ "Your plans and projects are kept on this computer. When your account has Cloud Backup they also sync to it; you can turn that off in Settings.": "Tus planos y proyectos se guardan en este equipo. Cuando tu cuenta tiene Cloud Backup, también se sincronizan con ella; puedes desactivarlo en Configuración.",
+ "Your whole workspace syncs to your Kentucky AI account every night and after changes, checked and kept there. Restore from it below.": "Todo tu espacio de trabajo se sincroniza con tu cuenta de Kentucky AI cada noche y después de cambios, se verifica y se guarda allí. Restaura desde ella abajo.",
+ "Your workspace now syncs to your Kentucky AI account. You can turn this off in Settings.": "Tu espacio de trabajo ahora se sincroniza con tu cuenta de Kentucky AI. Puedes desactivarlo en Configuración."
 }

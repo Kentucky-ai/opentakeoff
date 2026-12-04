@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 import workspace_export
 from deps import current_user, is_real_manager
@@ -118,6 +118,37 @@ def cloud_backup_status(request: Request) -> dict:
     if not may_export(request):
         raise HTTPException(status_code=403, detail="Only a company admin or the owner can see Cloud Backup.")
     return cloud_backup.status()
+
+
+class SyncBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+
+
+@router.get("/api/workspace/cloud-backup/sync")
+def cloud_backup_sync(request: Request) -> dict:
+    """Whether this workspace syncs to the Kentucky AI account, and whether the one-time notice is still to be shown."""
+    import cloud_backup
+    current_user(request)
+    return cloud_backup.sync_view()
+
+
+@router.post("/api/workspace/cloud-backup/sync")
+def cloud_backup_sync_set(body: SyncBody, request: Request) -> dict:
+    """Settings → AI & data: turn sync on or off (on by default)."""
+    import cloud_backup
+    _restorer(request)
+    cloud_backup.set_sync(body.enabled)
+    return cloud_backup.sync_view()
+
+
+@router.post("/api/workspace/cloud-backup/sync/notice")
+def cloud_backup_sync_notice(request: Request) -> dict:
+    """The one-time notice was shown; automatic syncs may start."""
+    import cloud_backup
+    current_user(request)
+    cloud_backup.mark_notice_shown()
+    return cloud_backup.sync_view()
 
 
 @router.post("/api/workspace/cloud-backup/run", status_code=202)

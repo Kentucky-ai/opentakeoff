@@ -1,5 +1,12 @@
 """Cloud Backup: the paid add-on that keeps a nightly copy of the whole workspace on the company's Kentucky AI account.
 
+Sync (on by default for a signed-in app whose account has Cloud Backup; Settings → AI & data turns it off): the scheduler
+backs the workspace up nightly AND after changes (once the workspace has been quiet for a look, at most every
+CHANGE_GAP_S). Before the first automatic upload the app shows a one-time notice ("Your workspace now syncs to your
+Kentucky AI account ...", SyncNotice.jsx); nothing is uploaded on a schedule until it has been shown. A run whose content
+is the same as the last backup's (the manifest's per-file sha256) is not uploaded again. An upload that cannot reach
+Kentucky AI stays queued (the spooled zip) and is sent as soon as the account is back online.
+
 What it is: the "Download everything" zip (workspace_export.py), uploaded to the platform and kept there, with
 "Back up now" in Settings → AI & data and a restore that reads from it (workspace_restore.py). It is a paid feature like
 the others (kentucky_ai.py: ``FEATURES["cloud_backup"]``, every call through ``kentucky_ai.call``/``stream``):
@@ -62,6 +69,8 @@ NIGHTLY_HOUR = 2                      # local time: the nightly backup is due on
 TICK_S = 600                          # the scheduler looks every ten minutes
 RETRY_FIRST_S = 15 * 60
 RETRY_MAX_S = 6 * 3600
+OFFLINE_RETRY_MAX_S = 30 * 60         # an upload that could not reach Kentucky AI is tried again at least this often
+CHANGE_GAP_S = 3600                   # a sync after changes waits at least this long after the last one
 CHUNK_ATTEMPTS = 3
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _RUN_LOCK = threading.Lock()
@@ -150,13 +159,80 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+# ── sync settings and what changed ───────────────────────────────────────────
+
+def sync_enabled(state: dict | None = None) -> bool:
+    """Sync is on unless the person turned it off (Settings → AI & data)."""
+    return (state if state is not None else _load()).get("sync_enabled", True) is not False
+
+
+def set_sync(enabled: bool) -> dict:
+    return _update(sync_enabled=bool(enabled))
+
+
+def mark_notice_shown() -> dict:
+    return _update(notice_shown=time.time())
+
+
+def sync_view() -> dict:
+    """GET /api/workspace/cloud-backup/sync: what the one-time notice and the Settings switch need, cheaply."""
+    if hosted():
+        return {"available": False, "active": False, "enabled": False, "notice": False}
+    state = _load()
+    active = kentucky_ai.signed_in_now() and mode() == "active"
+    enabled = sync_enabled(state)
+    return {"available": True, "active": active, "enabled": enabled, "notice": active and enabled and not state.get("notice_shown")}
+
+
+def fingerprint(root_dir: Path | None = None) -> str:
+    """A cheap summary of the workspace as the backup sees it (every kept file's path, size and modification time; the
+    same exclusions as the export). It changes when anything that would be backed up changes."""
+    import workspace_export
+    base = Path(root_dir or config.WORKSPACE_DIR)
+    h = hashlib.sha256()
+    for directory, dirnames, filenames in os.walk(base):
+        here = Path(directory)
+        rel_dir = here.relative_to(base)
+        dirnames[:] = sorted(d for d in dirnames if d != workspace_export.STAGING_DIR
+                             and not workspace_export.excluded_reason((rel_dir / d).as_posix(), is_dir=True))
+        for name in sorted(filenames):
+            rel = (rel_dir / name).as_posix()
+            if workspace_export.excluded_reason(rel):
+                continue
+            try:
+                st = (here / name).lstat()
+            except OSError:
+                continue
+            h.update(f"{rel}\0{st.st_size}\0{st.st_mtime_ns}\n".encode())
+    return h.hexdigest()
+
+
+def content_digest(zip_path: Path) -> str:
+    """What a backup holds, from its manifest (each file's path and sha256): equal digests are the same content, whatever
+    the zip's own timestamps. "" when it cannot be read."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            manifest = json.loads(z.read("manifest.json"))
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return ""
+    files = sorted((str(f.get("path")), str(f.get("sha256"))) for f in manifest.get("files") or [] if isinstance(f, dict))
+    return hashlib.sha256(json.dumps(files).encode()).hexdigest()
+
+
+def _synced(state: dict) -> dict:
+    """The newest of the last upload and the last run that found nothing new: {at, fingerprint, content}."""
+    a, b = state.get("last_success") or {}, state.get("last_unchanged") or {}
+    return a if float(a.get("at") or 0) >= float(b.get("at") or 0) else b
+
+
 def next_due(state: dict, now: datetime | None = None) -> datetime:
     """When the next nightly run is due: the first 02:00 local after the last success (or the most recent 02:00 if never)."""
     now = now or datetime.now()
     boundary = now.replace(hour=NIGHTLY_HOUR, minute=0, second=0, microsecond=0)
     if now < boundary:
         boundary -= timedelta(days=1)          # last night's 02:00 is the one that counts until tonight's
-    last = (state.get("last_success") or {}).get("at")
+    last = _synced(state).get("at")
     if last and datetime.fromtimestamp(last) >= boundary:
         return boundary + timedelta(days=1)
     return boundary
@@ -332,7 +408,16 @@ def run_blocking(trigger: str = "manual") -> dict:
             spool = _spool_path()
             if not (up and spool.is_file() and spool.stat().st_size == up.get("size")):
                 _update(phase="preparing", progress=None, error=None, upload=None, last_attempt={"at": started, "trigger": trigger})
+                fp = fingerprint()
                 up = _spool_zip(state)
+                up["fingerprint"], up["content"] = fp, content_digest(spool)
+                last = _synced(state)
+                if trigger != "manual" and up["content"] and up["content"] == last.get("content"):
+                    # the same content as the last backup: nothing is sent again (Back up now always sends)
+                    spool.unlink(missing_ok=True)
+                    return _update(phase="idle", progress=None, upload=None, error=None, failures=0, retry_at=None,
+                                   last_attempt={"at": started, "trigger": trigger, "ok": True, "unchanged": True},
+                                   last_unchanged={"at": time.time(), "fingerprint": fp, "content": up["content"]})
                 _update(upload=up)
             else:
                 _update(phase="uploading", error=None, last_attempt={"at": started, "trigger": trigger, "resumed": True})
@@ -348,7 +433,7 @@ def run_blocking(trigger: str = "manual") -> dict:
                            last_attempt={"at": started, "trigger": trigger, "ok": True}, triggers=triggers,
                            last_success={"at": time.time(), "id": done.get("id"), "name": up["filename"], "size": up["size"],
                                          "sha256": up["sha256"], "projects": up.get("projects"), "files": up.get("files"),
-                                         "trigger": trigger})
+                                         "trigger": trigger, "fingerprint": up.get("fingerprint"), "content": up.get("content")})
         except kentucky_ai.PaidFeatureLocked as e:
             _remote_cache["value"] = None
             _spool_path().unlink(missing_ok=True)
@@ -376,7 +461,7 @@ def run_blocking(trigger: str = "manual") -> dict:
 def _fail(started: float, trigger: str, code: str, message: str, *, retry: bool, keep_upload: bool) -> dict:
     state = _load()
     failures = int(state.get("failures") or 0) + 1
-    wait = min(RETRY_MAX_S, RETRY_FIRST_S * 2 ** (failures - 1))
+    wait = min(OFFLINE_RETRY_MAX_S if code == "unreachable" else RETRY_MAX_S, RETRY_FIRST_S * 2 ** (failures - 1))
     # a full account is not retried tonight (it would send the same file into the same wall); the next night tries again
     retry_at = time.time() + wait if retry else time.time() + 20 * 3600       # a refusal that will not change tonight: tomorrow night
     fields = dict(phase="failed", failures=failures, retry_at=retry_at,
@@ -411,23 +496,43 @@ def running() -> bool:
 
 # ── the nightly scheduler ────────────────────────────────────────────────────
 
+_last_seen: dict = {"fingerprint": None}     # the workspace at the scheduler's previous look (quiet = unchanged since)
+
+
+def _online() -> bool:
+    return kentucky_link.credential()[1] == "account"
+
+
 def tick(now: datetime | None = None) -> str:
     """One look at whether a backup is due. Returns what it did (for tests and logs). Asks the platform nothing unless the
-    company has signed in: a free, signed-out app makes no call at all."""
+    company has signed in: a free, signed-out app makes no call at all; sync turned off makes no call either."""
     if hosted() or running():
         return "skipped"
     if not kentucky_ai.signed_in_now():
         return "signed_out"
+    state = _load()
+    if not sync_enabled(state):
+        return "off"
     if mode() != "active":
         return "not_added"
-    state = _load()
+    if not state.get("notice_shown"):
+        return "awaiting_notice"          # the one-time notice comes first (SyncNotice.jsx)
     interrupted = state.get("phase") in ("preparing", "uploading", "verifying") and not running()
     if interrupted and _spool_path().is_file():
         start_run("resume")
         return "resumed"
+    if (state.get("error") or {}).get("code") == "unreachable" and state.get("retry_at") and _online():
+        state = _update(retry_at=None)    # back online: the queued upload goes now, not after its wait
     if is_due(state, now):
         start_run("nightly")
         return "started"
+    fp = fingerprint()
+    quiet, _last_seen["fingerprint"] = fp == _last_seen["fingerprint"], fp
+    last = _synced(state)
+    waiting = bool(state.get("retry_at")) and time.time() < state["retry_at"]
+    if fp != last.get("fingerprint") and quiet and not waiting and time.time() - float(last.get("at") or 0) >= CHANGE_GAP_S:
+        start_run("changes")
+        return "changes"
     return "idle"
 
 
@@ -545,7 +650,9 @@ def status() -> dict:
     out = {"available": True, "active": m == "active", "mode": m, "running": running(), "phase": state.get("phase") or "idle",
            "progress": state.get("progress"), "last_success": state.get("last_success"), "last_attempt": state.get("last_attempt"),
            "error": state.get("error"), "price": price,
-           "next_run": None, "next_run_soon": False, "nightly_hour": NIGHTLY_HOUR}
+           "next_run": None, "next_run_soon": False, "nightly_hour": NIGHTLY_HOUR,
+           "sync": {"enabled": sync_enabled(state), "notice_shown": bool(state.get("notice_shown"))},
+           "last_unchanged": state.get("last_unchanged")}
     if not running() and m == "active":
         nxt, soon = next_run_at(state)
         out["next_run"], out["next_run_soon"] = nxt.isoformat(), soon

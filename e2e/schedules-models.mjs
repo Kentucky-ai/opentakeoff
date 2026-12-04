@@ -52,7 +52,9 @@ try {
   page.on("pageerror", (e) => errors.push(String(e.message || e)));
   page.on("console", (m) => { if (m.type() === "error" && /Minified React error|Rendered (fewer|more) hooks/.test(m.text())) errors.push(m.text()); });
   await fetch(`${KA}/__test/user?name=olive&allow=1`);
-  const { authorize_url } = await json("POST", "/api/account/start", { intent: "signin" });
+  const terms = await json("GET", "/api/account/terms");   // the Terms box (ka_terms.py) comes before sign-in
+    await json("POST", "/api/account/terms/accept", { terms_version: terms.terms_version, privacy_version: terms.privacy_version });
+    const { authorize_url } = await json("POST", "/api/account/start", { intent: "signin" });
   const tab = await ctx.newPage(); await tab.goto(authorize_url); await tab.locator("#continue").click(); await tab.waitForURL(/\/auth\/callback/); await tab.close();
   await json("POST", "/api/settings", { trades_in_scope: ["flooring"] });
   const made = await json("POST", "/api/demo/reset");

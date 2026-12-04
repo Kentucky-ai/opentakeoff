@@ -37,6 +37,7 @@ FIX = Path(__file__).parent / "fixtures" / "oss_import"
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch):
     monkeypatch.setattr(cloud_backup, "_sleep", lambda s: None)
+    cloud_backup._last_seen.update(fingerprint=None)
     cloud_backup._remote_cache.update(at=0.0, value=None)
     cloud_backup._ext_cache.update(at=0.0, value=None)
     root = Path(config.WORKSPACE_DIR)
@@ -46,10 +47,12 @@ def _fresh(monkeypatch):
     monkeypatch.setenv("OTP_CLOUD_BACKUP_SCHEDULER", "0")
 
 
-def _active(platform, client, user="olive", state="active"):
+def _active(platform, client, user="olive", state="active", notice=True):
     platform.allowlist.add(user)
     platform.enable_backup(state)
     _sign_in(client, platform, user)
+    if notice:      # the one-time sync notice was shown (SyncNotice.jsx); before it, nothing is uploaded on a schedule
+        assert client.post("/api/workspace/cloud-backup/sync/notice").status_code == 200
 
 
 def _complete(platform):
@@ -371,8 +374,10 @@ def test_retry_waits_grow_and_reset_after_a_success(platform, client):
         st = cloud_backup.run_blocking("manual")
         waits.append(round(st["retry_at"] - time.time()))
         cloud_backup._update(retry_at=None)
-    assert waits[0] <= cloud_backup.RETRY_FIRST_S and waits[1] > waits[0] and waits[3] <= cloud_backup.RETRY_MAX_S
-    assert waits[3] > waits[1]
+    # an upload that could not get through is queued and tried again: the wait grows, but never past OFFLINE_RETRY_MAX_S
+    # (and the next look after the account is back online sends it at once: test_offline_upload_is_queued_...)
+    assert waits[0] <= cloud_backup.RETRY_FIRST_S and waits[1] > waits[0] and waits[3] <= cloud_backup.OFFLINE_RETRY_MAX_S
+    assert waits[3] >= waits[1]
     platform.backup_fail_after_parts = None
     assert cloud_backup.run_blocking("manual")["failures"] == 0
 
@@ -546,3 +551,95 @@ def test_the_restore_list_says_whose_each_backup_is(platform, client):
     assert rows[pats["id"]]["by"] == {"name": "Pat Estimator", "you": False}
     assert rows[olives["id"]]["by"] == {"name": "Olive Owner", "you": True}
     assert rows["bk_older"]["by"] is None and rows["bk_older"]["size"] == olives["size"]
+
+
+# ── workspace sync: on by default, announced once, can be turned off ─────────
+
+def _wait_idle():
+    for _ in range(300):
+        if not cloud_backup.running():
+            return
+        time.sleep(0.1)
+
+
+def _uploads(platform):
+    return [c for c in platform.backup_calls if c[0] in ("POST", "PUT")]
+
+
+def test_sync_is_on_by_default_for_an_account_and_waits_for_the_one_time_notice(platform, client):
+    _active(platform, client, notice=False)
+    v = client.get("/api/workspace/cloud-backup/sync").json()
+    assert v == {"available": True, "active": True, "enabled": True, "notice": True}, "on by default; the notice is due"
+    assert cloud_backup.tick() == "awaiting_notice" and _uploads(platform) == [], "nothing is uploaded before the notice"
+    v = client.post("/api/workspace/cloud-backup/sync/notice").json()
+    assert v["notice"] is False and v["enabled"] is True, "shown once"
+    assert cloud_backup.tick() == "started"
+    _wait_idle()
+    assert len(_complete(platform)) == 1
+    assert client.get("/api/workspace/cloud-backup").json()["sync"] == {"enabled": True, "notice_shown": True}
+
+
+def test_signed_out_there_is_no_sync_and_no_notice(platform, client):
+    v = client.get("/api/workspace/cloud-backup/sync").json()
+    assert v["active"] is False and v["notice"] is False
+    assert cloud_backup.tick() == "signed_out" and platform.backup_calls == []
+
+
+def test_sync_turned_off_in_settings_uploads_nothing_on_a_schedule(platform, client):
+    _active(platform, client)
+    v = client.post("/api/workspace/cloud-backup/sync", json={"enabled": False}).json()
+    assert v["enabled"] is False and v["notice"] is False
+    assert cloud_backup.tick() == "off" and _uploads(platform) == []
+    assert client.post("/api/workspace/cloud-backup/run").status_code == 202, "Back up now still works when asked"
+    _wait_idle()
+    assert len(_complete(platform)) == 1
+    assert client.post("/api/workspace/cloud-backup/sync", json={"enabled": True}).json()["enabled"] is True
+
+
+def test_unchanged_content_is_not_uploaded_again(platform, client):
+    # no job import here: it starts a background plan index whose files would (rightly) count as a change
+    _active(platform, client)
+    (Path(config.WORKSPACE_DIR) / "projects" / "notes.json").write_text(json.dumps({"note": "fictional"}))
+    first = cloud_backup.run_blocking("nightly")
+    assert first["last_success"]["content"] and len(_complete(platform)) == 1
+    puts = platform.backup_part_puts
+    again = cloud_backup.run_blocking("nightly")
+    assert again["last_attempt"]["unchanged"] is True and again["error"] is None
+    assert len(_complete(platform)) == 1 and platform.backup_part_puts == puts, "the same content is not sent twice"
+    assert not (Path(config.WORKSPACE_DIR) / "cloud_backup" / "current.zip").exists()
+    assert cloud_backup.next_due(again) > datetime.now(), "a run that found nothing new counts for tonight"
+    (Path(config.WORKSPACE_DIR) / "projects" / "notes.json").write_text(json.dumps({"note": "fictional, edited"}))
+    cloud_backup.run_blocking("changes")                # the workspace changed: the next run sends it
+    assert len(_complete(platform)) == 2
+
+
+def test_changes_sync_once_the_workspace_is_quiet(platform, client, monkeypatch):
+    _active(platform, client)
+    cloud_backup.run_blocking("nightly")
+    assert len(_complete(platform)) == 1
+    monkeypatch.setattr(cloud_backup, "CHANGE_GAP_S", 0)
+    assert cloud_backup.tick() == "idle", "nothing changed since the last backup"
+    (Path(config.WORKSPACE_DIR) / "company_settings.json").write_text(json.dumps({"company_name": "Fictional Floors Two"}))
+    assert cloud_backup.tick() == "idle", "changed since the last look: wait for it to settle"
+    assert cloud_backup.tick() == "changes", "changed and quiet for a look: sync"
+    _wait_idle()
+    assert len(_complete(platform)) == 2
+
+
+def test_an_upload_that_cannot_get_through_is_queued_and_sent_when_back_online(platform, client, monkeypatch):
+    platform.backup_chunk_size = 1024
+    _active(platform, client)
+    _import_job(client)
+    platform.backup_fail_after_parts = 1             # Kentucky AI goes away part way
+    state = cloud_backup.run_blocking("nightly")
+    assert state["error"]["code"] == "unreachable" and state["retry_at"] > time.time()
+    assert state["retry_at"] <= time.time() + cloud_backup.OFFLINE_RETRY_MAX_S
+    assert (Path(config.WORKSPACE_DIR) / "cloud_backup" / "current.zip").exists(), "the upload is queued, not dropped"
+    monkeypatch.setattr(cloud_backup, "_online", lambda: False)
+    assert cloud_backup.tick() == "idle", "still offline: it waits"
+    platform.backup_fail_after_parts = None
+    monkeypatch.setattr(cloud_backup, "_online", lambda: True)
+    assert cloud_backup.tick() == "started", "back online: the queued upload goes at once"
+    _wait_idle()
+    assert cloud_backup._load()["error"] is None and len(_complete(platform)) == 1
+    assert len(platform.backups) == 1, "the unfinished upload was resumed, not started again"

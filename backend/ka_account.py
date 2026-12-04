@@ -742,12 +742,14 @@ def card_on_file(force: bool = False) -> bool | None:
 
 def status_view(refresh: bool = False) -> dict:
     """What the app shows: ``state`` signed_in | offline | signed_out | not_allowed, the profile, and first run."""
+    import ka_terms
     record = token_store().load()
+    terms = ka_terms.view(look=bool(record and record.get("refresh_token")), force=refresh)
     p = prefs()
     on = available()
     base = {"available": on, "platform_url": platform_url(), "api_keys_url": platform_url() + API_KEYS_PATH,
             "token_store": token_store().name, "first_run": on and not p.get("first_run_done"), "skipped": bool(p.get("skipped")),
-            "required": sign_in_required(), "language": p.get("language") or ""}
+            "required": sign_in_required(), "language": p.get("language") or "", "terms": terms}
     if not record or not record.get("refresh_token"):
         err = dict(_last_error)
         state = "not_allowed" if err.get("code") == "not_allowed" else "signed_out"

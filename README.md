@@ -214,7 +214,7 @@ Share projects in real time, with every edit attributed and reviewable.
 <td valign="top">
 
 **🔒 Yours, on your machine**<br>
-Plans, projects and prices stay on your computer. Nothing leaves it unless you switch it on.
+Plans, projects and prices are kept on your computer. Signed in, your workspace also syncs to your Kentucky AI account; you can turn that off.
 
 </td>
 </tr>
@@ -294,6 +294,10 @@ It sends:
 It sends nothing from your plans, projects, estimates or prices.
 
 To turn it off, go to *Settings → Account & AI → What OpenTakeoff sends*. Updates work the same either way.
+
+Signed-in workspaces sync to your Kentucky AI account and are handled under the hosted
+[Terms of Service](https://kentucky-ai.com/terms) and [Privacy Policy](https://kentucky-ai.com/privacy). To turn sync off,
+go to *Settings → AI & data → Cloud Backup*.
 
 ## How it's built
 

@@ -344,7 +344,7 @@ function Privacy() {
   const [usage, change] = useDesktopUsage();
   if (!usage.available) return null;   // only the desktop app has anything to send
   return (
-    <Section id="aa-privacy" title={tx("What OpenTakeoff sends")} sub={tx("Your plans and projects stay on this computer.")}>
+    <Section id="aa-privacy" title={tx("What OpenTakeoff sends")} sub={tx("Your plans and projects are kept on this computer. When your account has Cloud Backup they also sync to it (Settings → AI & data).")}>
       <UsageSetting usage={usage} change={change} />
     </Section>
   );

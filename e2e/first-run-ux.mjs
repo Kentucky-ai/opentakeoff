@@ -67,6 +67,8 @@ try {
   const page = await ctx.newPage();
   const signIn = async () => {
     await fetch(`${KA}/__test/user?name=olive&allow=1`);
+    const terms = await json("GET", "/api/account/terms");   // the Terms box (ka_terms.py) comes before sign-in
+    await json("POST", "/api/account/terms/accept", { terms_version: terms.terms_version, privacy_version: terms.privacy_version });
     const { authorize_url } = await json("POST", "/api/account/start", { intent: "signin" });
     const tab = await ctx.newPage();
     await tab.goto(authorize_url);

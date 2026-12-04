@@ -35,7 +35,7 @@ export const PAID_FEATURE_INFO = {
   teams: { name: "Teams", title: tx("Add Teams"),
     unlocks: "Teams lets everyone in your company work on the same projects together, live." },
   cloud_backup: { name: "Cloud Backup", title: tx("Add Cloud Backup"),
-    unlocks: "Cloud Backup is a paid add-on: every night your whole workspace is copied, checked and kept on your Kentucky AI account, and you can restore from it here. Without it nothing leaves this computer." },
+    unlocks: "Cloud Backup is a paid add-on: your whole workspace syncs to your Kentucky AI account every night and after changes, checked and kept there, and you can restore from it here. Without it nothing leaves this computer." },
 };
 
 /** The 402 paid_feature_locked detail an API error carries, or null. */

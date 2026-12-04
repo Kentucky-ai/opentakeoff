@@ -91,6 +91,9 @@ class Platform:
         self.request_log: list[tuple[str, str, int]] = []   # (method, path, status) of every answer
         # Plan Indexer jobs: uid -> {"status": queued | running | done | cancelled, "owner": user}
         self.index_jobs: dict[str, dict] = {}
+        # Terms (GET /api/ka/terms, POST /api/ka/terms/accept): None answers 404, as a platform that does not serve them yet
+        self.terms: dict | None = None             # e.g. {"terms_version": "2026-12-v1", "privacy_version": "2026-12-v1"}
+        self.terms_accepts: list[dict] = []         # accepted bodies, with who sent them
 
     # ── what a browser does on the authorize page ──
     def approve(self, authorize_url: str, user: str | None = None) -> str:
@@ -479,6 +482,15 @@ def make_handler(p: Platform):
             path = urllib.parse.urlsplit(self.path).path
             if path.startswith("/api/ka/v1/indexer/jobs"):
                 return self._index_job("GET", path)
+            if path == "/api/ka/terms":
+                return self._terms("GET", path)
+            if path == "/__test/terms":      # e2e only: ?version=... serves the Terms routes with that version, ?off=1 answers 404
+                q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+                if q.get("off") == "1":
+                    p.terms = None
+                elif q.get("version"):
+                    p.terms = {"terms_version": q["version"], "privacy_version": q.get("privacy", q["version"])}
+                return self._send(200, {"terms": p.terms, "accepts": p.terms_accepts})
             if path == "/oauth/.well-known/openid-configuration":
                 p.discovery_hits += 1
                 if isinstance(p.discovery, int):
@@ -619,10 +631,23 @@ def make_handler(p: Platform):
                 return self._send(200, {"object": "list", "data": rows})
             return self._send(404, {"detail": "not found"})
 
+        def _terms(self, method, path):
+            if p.terms is None:
+                return self._send(404, {"detail": "Not found."})
+            status, user = p.bearer_user(self.headers.get("Authorization", ""))
+            if status != 200:
+                return self._send(*p.unauthorized())
+            if method == "GET":
+                return self._send(200, dict(p.terms))
+            p.terms_accepts.append({**self._form(), "user": user})
+            return self._send(201, {"ok": True})
+
         def do_POST(self):  # noqa: N802
             if urllib.parse.urlsplit(self.path).path.startswith("/api/ka/v1/backups") and self._backup("POST"):
                 return
             path = urllib.parse.urlsplit(self.path).path
+            if path == "/api/ka/terms/accept":
+                return self._terms("POST", path)
             if path == "/oauth/token/":
                 status, body = p.token(self._form())
                 return self._send(status, body)

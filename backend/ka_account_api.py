@@ -6,6 +6,8 @@
     GET  /api/account            who is signed in (state signed_in | offline | signed_out | not_allowed), first run
     POST /api/account/signout    revoke and forget the tokens
     POST /api/account/skip       first run: continue without an account
+    GET  /api/account/terms      the Terms of Service and Privacy Policy versions required and accepted (ka_terms.py)
+    POST /api/account/terms/accept {terms_version, privacy_version}: the box was ticked (required before /start)
     POST /api/account/web-link   {next} -> {url}: a one-time link that opens a platform page signed in
     POST /api/account/language   {language} -> {language, synced}: the language, shared with the platform account
     GET  /api/marketplace        My stack: extensions, models, the Assistant's model, prices for the signed out
@@ -27,6 +29,7 @@ from pydantic import BaseModel, ConfigDict
 import hosted_workspace
 import ka_account
 import ka_stacks
+import ka_terms
 import kentucky_link
 from deps import current_user
 
@@ -177,9 +180,40 @@ def account(request: Request, refresh: bool = False):
         return _error(e)
 
 
+class TermsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    terms_version: str
+    privacy_version: str
+
+
+def _terms_required() -> JSONResponse | None:
+    """Signing in or creating an account needs the Terms box ticked first (FirstRunAccount.jsx)."""
+    if not ka_terms.needs_acceptance():
+        return None
+    return JSONResponse({"detail": {"code": "terms_required", "message": "Agree to the Terms of Service and Privacy Policy "
+                                    "to continue.", "terms": ka_terms.view(look=False)}}, status_code=409)
+
+
+@router.get("/api/account/terms")
+def terms(request: Request, refresh: bool = False):
+    current_user(request)
+    return ka_terms.view(force=refresh)
+
+
+@router.post("/api/account/terms/accept")
+def terms_accept(body: TermsBody, request: Request):
+    current_user(request)
+    try:
+        return ka_terms.accept(body.terms_version, body.privacy_version)
+    except ka_terms.TermsError as e:
+        return JSONResponse({"detail": {"code": e.code, "message": str(e), "terms": ka_terms.view(look=False)}}, status_code=409)
+
+
 @router.post("/api/account/start")
 def start(body: StartBody, request: Request):
     current_user(request)
+    if (refused := _terms_required()) is not None:
+        return refused
     try:
         return {"authorize_url": ka_account.begin(ka_account.loopback_redirect(_local_port(request)),
                                                   "create" if body.intent == "create" else "signin", body.next)}
@@ -191,6 +225,8 @@ def start(body: StartBody, request: Request):
 def start_redirect(request: Request, intent: str = "signin"):
     current_user(request)
     intent = "create" if intent == "create" else "signin"
+    if ka_terms.needs_acceptance():      # a browser tab opened straight at it: the box is in the app, so go there
+        return RedirectResponse("/", status_code=302)
     try:
         return RedirectResponse(ka_account.begin(ka_account.loopback_redirect(_local_port(request)), intent), status_code=302)
     except ka_account.AccountError as e:

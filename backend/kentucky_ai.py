@@ -64,8 +64,8 @@ FEATURES: dict[str, dict] = {
     },
     "cloud_backup": {
         "id": "cloud-backup", "title": "Add Cloud Backup",
-        "message": "Cloud Backup is a paid add-on: every night your whole workspace is copied, checked and kept on your "
-                   "Kentucky AI account, and you can restore from it here. Without it nothing leaves this computer; "
+        "message": "Cloud Backup is a paid add-on: your whole workspace syncs to your Kentucky AI account every night and "
+                   "after changes, checked and kept there, and you can restore from it here. Without it nothing leaves this computer; "
                    "Download everything and Restore from a file stay free.",
     },
 }

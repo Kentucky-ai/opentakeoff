@@ -237,6 +237,11 @@ function CloudBackupCard() {
     const t = setInterval(load, 2500);
     return () => clearInterval(t);
   }, [s?.running, s?.phase]);
+  async function setSync(enabled) {
+    setErr("");
+    setS((v) => ({ ...v, sync: { ...v.sync, enabled } }));      // the switch moves at once; a failed save puts it back
+    try { await api.setCloudSync(enabled); await load(); } catch (e) { setErr(e.message); await load(); }
+  }
   async function backUp() {
     setErr(""); setLocked(null);
     try { await api.cloudBackupRun(); await load(); }
@@ -244,7 +249,7 @@ function CloudBackupCard() {
   }
   if (!s) return err ? <Card id="set-cloud-backup" icon="archive" title={tx("Cloud Backup")}><Notice tone="danger" onClose={() => setErr("")}>{err}</Notice></Card> : null;
   if (s.available === false) return null;           // a hosted workspace: its operator keeps the backups
-  const sub = tx("Every night your whole workspace is copied, checked and kept on your Kentucky AI account. Restore from it below.");
+  const sub = tx("Your whole workspace syncs to your Kentucky AI account every night and after changes, checked and kept there. Restore from it below.");
   if ((!s.active && s.mode !== "read_only") || locked) {
     return (
       <Card id="set-cloud-backup" icon="archive" title={tx("Cloud Backup")} sub={sub}>
@@ -278,6 +283,13 @@ function CloudBackupCard() {
         </div>
       )}
       {s.remote_error && <p className="ot-help">{s.remote_error}</p>}
+      {!readOnly && s.sync && (
+        <label style={{ display: "flex", gap: 8, alignItems: "center" }} data-cloud-sync="">
+          <input type="checkbox" checked={!!s.sync.enabled} onChange={(e) => setSync(e.target.checked)} data-cloud-sync-toggle="" />
+          <span>{tx("Sync this workspace to my Kentucky AI account (nightly and after changes)")}</span>
+        </label>
+      )}
+      {!readOnly && s.sync && !s.sync.enabled && <p className="ot-help" data-cloud-sync-off="">{tx("Sync is off: nothing is uploaded on a schedule. Back up now still sends a copy when you ask.")}</p>}
       {!readOnly && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <button type="button" className="ot-btn ot-btn-primary" onClick={backUp} disabled={busy} data-cloud-backup-run="">{busy ? tx("Backing up…") : tx("Back up now")}</button>

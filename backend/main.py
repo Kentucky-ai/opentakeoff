@@ -26757,6 +26757,7 @@ def terms_page():
 
     def inline(t: str) -> str:
         t = _html.escape(t)
+        t = re.sub(r"\[([^\]]+)\]\((https://[^\s)\"<>]+)\)", r'<a href="\2" rel="noopener noreferrer">\1</a>', t)
         return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", t)
 
     def flush() -> None:
