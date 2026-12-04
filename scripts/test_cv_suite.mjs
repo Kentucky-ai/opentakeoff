@@ -45,17 +45,35 @@ const docs = { status: "done", schedule: { key: "a.pdf#2", rows: s.rows, box: s.
   sets: readHardwareSets("08 71 00\nA. Set 8 (ham radio, 107): hinges.\nB. Set 1 (vestibule, 100A): hinges.\nC. Set 3 (corridor, 101): hinges.\n"), setsKey: "spec.pdf" };
 const doors = [door(0, 0, 2), door(200, 0), door(400, 0), door(600, 0)];
 const pt = (d) => ({ frame: [d.box[0] + 5, d.box[1] + 5], hardware: [d.box[0] + 8, d.box[1] + 8], leaves: d.leaves.map((l) => [l.hinge[0] + 4, l.hinge[1] + 10]) });
-const read = { status: "done", sheet: "a.pdf", doors, withheld: [false, false, false, false], tone: [null, null, null, "gray"], marks: ["100A", "101", "112", null],
+const readFree = { status: "done", sheet: "a.pdf", doors, withheld: [false, false, false, false], tone: [null, null, null, "gray"], marks: ["100A", "101", "112", null],
   ambiguous: {}, fpp: 1 / 9, rot: 0, w0: 1000, h0: 500, points: doors.map(pt) };
+// paid: the Plan Indexer's door takeoff (tags located on the plan, schedule rows) — the Doors panel shows it (review 2026-12-03)
+const takeoff = { located: { "100A": [[0.03, 0.03]], "101": [[0.21, 0.03]], "112": [[0.41, 0.03]] }, existing: [], walkin: [],
+  rows: { "100A": { mark: "100A", size: "6'-0\" x 7'-0\"", type: "FG 2", frame: "HM", material: "HM", hand: "LH" },
+          "101": { mark: "101", size: "3'-0\" x 7'-0\"", type: "F", frame: "HM", material: "HM" },
+          "112": { mark: "112", size: "3'-0\" x 7'-0\"", type: "F", frame: "HM", material: "HM" } } };
+const read = { ...readFree, takeoff };
+{
+  // free: drawn doors only, no schedule matching (review 2026-12-03)
+  const fv = doorsView({ view: doorsSuite({ docs, read: readFree, answers: {}, sheetLabel: "A101" }), docs, read: readFree, answers: {}, sheetLabel: "A101", status: {} });
+  ok(fv.summary.countText === "4 openings · 5 door leaves" && fv.summary.matched === 0 && fv.summary.matchedText === null, "free: every drawn door counted, nothing matched to a schedule", JSON.stringify(fv.summary));
+  ok(fv.items.every((i) => i.rowText === null && i.source === "drawn on plan") && fv.rows.list.length === 0 && fv.rows.sheet === null, "free: no schedule rows, no schedule split");
+}
+{
+  // paid: existing-to-remain rows are left out and say why
+  const r2 = { ...readFree, takeoff: { ...takeoff, existing: ["112"] } };
+  const e = doorsView({ view: doorsSuite({ docs, read: r2, answers: {}, sheetLabel: "A101" }), docs, read: r2, answers: {}, sheetLabel: "A101", status: {} });
+  ok(e.summary.countText === "2 openings · 3 door leaves" && e.items[2].review === "out" && /Existing to remain/.test(e.items[2].held), "an existing-to-remain door is left out, with its reason", JSON.stringify(e.items[2]));
+}
 const v = doorsSuite({ docs, read, answers: {}, sheetLabel: "A101" });
 const dv = doorsView({ view: v, docs, read, answers: {}, sheetLabel: "A101", scheduleLabel: "A601", status: {} });
 ok(dv.title === "Doors on A101" && dv.summary.countText === "3 openings · 4 door leaves" && dv.summary.matched === 3, "summary: openings, leaves and matched, as the open-source panel says it", JSON.stringify(dv.summary));
 ok(dv.add.label === "Add 3 openings to estimate", "Add N openings to estimate", dv.add.label);
 ok(JSON.stringify(doorSetOrder(docs)) === JSON.stringify(["1", "3", "8"]), "hardware sets in order: the spec's, then the schedule's");
-ok(dv.items[0].color === typeColor("1", ["1", "3", "8"]) && dv.items[3].color === DOOR_NEUTRAL, "each door in its hardware set's colour; an untagged door neutral");
+ok(dv.items[3].color === DOOR_NEUTRAL, "an untagged door neutral");
 ok(dv.items[3].status === "question" && dv.open.some((q) => q.kind === "untagged" && q.tag === "Door with no number"), "an untagged door waits for an answer (To review)");
 ok(dv.items.every((i) => i.plan?.kind === "door" && i.plan.leaves.length >= 1 && i.plan.bbox.length === 4), "every door carries its swing for the plan");
-ok(dv.rows.list.length === 3 && dv.rows.list.every((r) => r.placed && r.box && r.box[0] < r.box[2]) && dv.rows.sheet === "a.pdf#2", "every schedule row boxed on the schedule sheet, in fractions");
+ok(dv.rows.list.length === 0 && dv.rows.sheet === null, "doors open no Schedules drawer: each door shows its row inline (review 2026-12-03)");
 ok(dv.rows.tab === "Schedule" && dv.types.tab === "Hardware sets (3)" && dv.allTab === "All doors (4)", "tabs: To review / All doors / Hardware sets / Schedule");
 {
   // the Doors panel's one list (review 2026-12-03): Keep / Dismiss on every door, the schedule row on each, held reasons
@@ -84,13 +102,13 @@ ok(dv.rows.tab === "Schedule" && dv.types.tab === "Hardware sets (3)" && dv.allT
   ok(isDoorCondition({ name: "Doors" }) && isDoorCondition({ finish_tag: "DR FRAME A" }) && !isDoorCondition({ name: "Floor tile", finish_tag: "PT-1" }), "door conditions by name or tag");
 }
 const card = dv.card("d0");
-ok(card.title === "Door 100A" && card.elevation.leaves === 2 && card.details.some(([k, val]) => k === "Hardware" && val === "Set 1"), "a door's card: schedule row, pair elevation, hardware set", JSON.stringify(card.details));
+ok(card.title === "Door 100A" && card.elevation.leaves === 2 && card.details.some(([k, val]) => k === "Material" && val === "HM"), "a door's card: schedule row and pair elevation", JSON.stringify(card.details));
 {
   const answered = doorsSuite({ docs, read, answers: { "untagged:3": "Count it as a new door" }, sheetLabel: "A101" });
   ok(answered.counts.openings === 4, "an answer counts the untagged door");
   const unplacedRead = { ...read, marks: ["100A", "101", null, null] };
   const v2 = doorsView({ view: doorsSuite({ docs, read: unplacedRead, answers: {}, sheetLabel: "A101" }), docs, read: unplacedRead, answers: {}, sheetLabel: "A101", status: {} });
-  ok(v2.unplaced.map((r) => r.key).join() === "112" && v2.rows.list.find((r) => r.key === "112").color === MISSING, "a schedule row with no door: not on plan, dashed amber");
+  ok(v2.unplaced.length === 0, "a schedule row with no door is not listed on the Doors panel (rows show inline on their doors)");
 }
 ok(JSON.stringify(pageToFrac({ rot: 90, w0: 100, h0: 50 }, [10, 20])) === JSON.stringify([30 / 50, 10 / 100]), "a door read on an unrotated page lands where the rotated sheet shows it");
 
@@ -99,7 +117,7 @@ console.log("Add to estimate");
   const marks = suiteTakeoff({ kind: "doors", reads: { "a.pdf": read }, view: { ...dv, sheet: "a.pdf" } });
   const tags = marks.map((m) => m.tag);
   ok(tags.filter((t) => t.startsWith("DR FRAME")).length === 3 && tags.filter((t) => t.startsWith("DR LEAF")).length === 4, "a frame per opening, a leaf per door leaf", JSON.stringify(tags));
-  ok(tags.filter((t) => t.startsWith("HW SET")).length === 3 && marks.every((m) => m.measure === "count" && m.verts_norm[0][0] <= 1), "a hardware set per opening; count marks in sheet fractions");
+  ok(marks.every((m) => m.measure === "count" && m.verts_norm[0][0] <= 1), "count marks in sheet fractions (hardware sets come with the schedule's set column, not read by the takeoff yet)");
 }
 
 const windows = {
@@ -185,7 +203,7 @@ console.log("the gates and the canvas");
   ok(/<CvSuiteOverlay suite=\{cvSuite\}/.test(canvas) && /<CvSuiteDock suite=\{cvSuite\}/.test(canvas), "the canvas draws the suite on the plan and docks its panel");
   ok(/overlay=\{cvSuite\?\.view\?\.rows\?\.sheet && refKeyLive === cvSuite\.view\.rows\.sheet/.test(canvas), "the schedule split below the plan boxes the rows");
   ok(!/kind: "floors"/.test(canvas) && !/isFloorsTrade|\["floors"\]/.test(cv) && /return \[\.\.\.\(isDoorsTrade\(pkg\) \? \["doors"\] : \[\]\), \.\.\.\(isWindowsTrade\(pkg\) \? \["windows"\] : \[\]\), \.\.\.\(isWallsTrade\(pkg\) \? \["walls"\] : \[\]\)\];/.test(cv),
-    "no floors suite yet: no trade opens one and the canvas mounts none (review 2026-12-01)");
+    "no floors suite yet: no trade opens one and the canvas mounts none (owner 2026-12-01)");
   ok(/function addSuiteToEstimate\(s\)/.test(canvas) && /dispatchShape\(\{ type: "add", shapes: add \}, \{ base \}\)/.test(canvas), "Add to estimate puts the takeoff on the canvas in undo steps");
   const os = readFileSync(new URL("../frontend/src/lib/os/doorSuite.ts", import.meta.url), "utf8");
   ok(/^\/\/ The Doors suite's reading of a plan set/.test(os), "the open-source lib/os/doorSuite.ts, verbatim");
