@@ -6771,6 +6771,7 @@ _AGENT_SHAPE_ROLES = {"floor_area", "deduct", "linear", "surface_area", "count"}
 # in the field still send them.
 _AGENT_SHAPE_KEYS = {"sheet_id", "condition_id", "measure_role", "verts_norm",
                      "curved", "label", "height_ft", "raster_traced", "sweep", "trace", "existing_check",
+                     "wall_band",   # a wall run's drawn body (both faces + fill); measured on the centreline
                      # bid-alternate membership (BidAlternate), ids or the GC's labels
                      "alternate", "deduct_alternates",
                      "id", "gid", "origin",
