@@ -144,6 +144,8 @@ def saved_nothing(res: dict) -> str:
     status = str(js.get("status") or "")
     if status in ("needs_model_ok", "still_running", "needs_scale"):
         return ""              # an approval card / a running job / a scale ask is its own answer
+    if int(js.get("already_on_canvas") or 0) > 0 or js.get("double_counts"):
+        return ""              # its finds are on the sheet already: check them, do not redo them by hand
     count = js.get("proposed_count")
     if count is None:
         count = sum(int((r or {}).get("proposed_count") or 0) for r in (js.get("receipts") or []))
@@ -165,6 +167,11 @@ def review_step(what: str, res: dict, kind: str = "") -> str:
     why = saved_nothing(res)
     body = CHECK[trade] if trade != "generic" else CHECK_KIND.get(kind or str(_receipt(res).get("measure_kind") or ""),
                                                                   CHECK["generic"])
+    doubles = _receipt(res).get("double_counts") or []
+    if doubles:
+        body = (f"DOUBLE COUNTS FIRST: {len(doubles)} pencil run(s)/count(s) repeat one already on the sheet under the same "
+                "condition (the result's double_counts): withdraw_proposal every 'withdraw' id in one call, keep the "
+                "'keep' ones, and say how many you removed. ") + body
     need = height_need(what, trade)
     if need:
         body += HEIGHT_STEP.format(what=HEIGHTS[need])

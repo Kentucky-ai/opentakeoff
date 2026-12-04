@@ -5898,6 +5898,10 @@ def _h_object_takeoff(project_id, args, base_url, token, attachments):
             if js.get("status") == "needs_model_ok":       # one approval covers every sheet named: ask once
                 return {"json": {"what": what, "object": obj, "sheet_id": sheet, "sheets": sheets, **js}}
             per.append({"sheet_id": sheet, **js})
+        doubles = _double_counts(project_id, sheets, base_url, token)
+        if doubles:
+            for r in per:
+                r["double_counts"] = doubles
         if len(per) == 1:
             return {"json": {"what": what, "object": obj, **per[0]}}
         statuses = {r.get("status") for r in per}
@@ -5927,6 +5931,9 @@ def _h_object_takeoff(project_id, args, base_url, token, attachments):
         if js.get("status") == "needs_model_ok":
             return {"json": {"what": what, "trades": names, **js}}
         receipts.append({"trade": trade, **js})
+    doubles = _double_counts(project_id, keys, base_url, token)
+    if doubles:
+        receipts[0]["double_counts"] = doubles
     if len(receipts) == 1:
         return {"json": {"what": what, **receipts[0]}}
     statuses = {r.get("status") for r in receipts}
@@ -5976,6 +5983,24 @@ def _h_missed_items(project_id, args, base_url, token, attachments):
     except Exception:   # noqa: BLE001 - the save stands; only the reported length is missing
         logging.getLogger(__name__).warning("propose_missed_items: length report failed", exc_info=True)
     return {"json": out}
+
+
+def _double_counts(project_id, sheets, base_url, token) -> list:
+    """Coinciding runs / counts (same sheet, same condition) on the takeoff's sheets: [{keep, withdraw, condition_id}],
+    the newer PENCIL one to withdraw (owner UI test 2026-12-04: '17 possible double counts' after a second wall run)."""
+    import canvas_dupes
+    try:
+        ann = _json_of(_loopback("takeoff", "GET", f"/api/projects/{project_id}/canvas/annotations", base_url, token)) or {}
+    except Exception:   # noqa: BLE001 - the check reads the overlay instead
+        return []
+    shapes = [x for x in ann.get("shapes") or [] if isinstance(x, dict) and (not sheets or x.get("sheet_id") in sheets)]
+    by_id = {x.get("id"): x for x in shapes}
+    out = []
+    for older, newer in canvas_dupes.double_counts(shapes):
+        n = by_id.get(newer) or {}
+        if (n.get("origin") or {}).get("reviewed") is False:
+            out.append({"keep": older, "withdraw": newer, "condition_id": n.get("condition_id")})
+    return out[:60]
 
 
 def _sheet_by_number(project_id: str, number: str) -> str | None:

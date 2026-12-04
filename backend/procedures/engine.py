@@ -764,10 +764,13 @@ def do_propose(run, q) -> None:
             batch = new_shapes[i:i + PROPOSE_BATCH]
             try:
                 res = run.platform.tool("propose_takeoff", {"shapes": [s for _, s in batch]}) or {}
-                ids = res.get("shape_ids") or []
-                run.proposed["shapes"] += int(res.get("proposed") or len(ids))
-                for (it, _), sid in zip(batch, ids):
+                ids = res.get("input_shape_ids") or res.get("shape_ids") or []
+                run.proposed["shapes"] += int(res.get("proposed") or 0) if "proposed" in res else len(ids)
+                dup = {d.get("index") for d in res.get("duplicates") or []}
+                for k, ((it, _), sid) in enumerate(zip(batch, ids)):
                     it["shape_id"] = sid
+                    if k in dup:
+                        it["new"] = False     # already on the canvas: counted as already_on_canvas, not a new proposal
                 for row in res.get("refused") or []:
                     run.refused.append(row if isinstance(row, dict) else {"why": str(row)})
             except Exception as error:   # noqa: BLE001

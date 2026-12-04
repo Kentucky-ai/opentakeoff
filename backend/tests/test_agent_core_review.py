@@ -111,3 +111,26 @@ def test_no_condition_per_height_or_catalog_code():
     assert "ONE condition per device TYPE" in step and "never a condition per height" in step
     assert "per device TYPE AND" not in step
     assert "reuse an existing condition with the same tag" in step
+
+
+def test_coinciding_runs_are_duplicates():
+    import canvas_dupes
+    a = {"id": "a", "sheet_id": "s#1", "condition_id": "c", "measure_role": "linear", "verts_norm": [[0.1, 0.1], [0.5, 0.1]]}
+    b = {**a, "id": "b", "verts_norm": [[0.5, 0.1005], [0.1, 0.1]]}             # same wall, drawn the other way
+    other = {**a, "id": "o", "condition_id": "c2"}                               # another condition: not a double count
+    moved = {**a, "id": "m", "verts_norm": [[0.1, 0.2], [0.5, 0.2]]}
+    assert canvas_dupes.duplicate_of(b, [a]) == "a"
+    assert canvas_dupes.duplicate_of(other, [a]) is None
+    assert canvas_dupes.duplicate_of(moved, [a]) is None
+    assert canvas_dupes.double_counts([a, other, b, moved]) == [("a", "b")]
+    cnt = {"id": "p", "sheet_id": "s#1", "condition_id": "d", "measure_role": "count", "verts_norm": [[0.3, 0.3]]}
+    assert canvas_dupes.duplicate_of({**cnt, "id": "q", "verts_norm": [[0.301, 0.3]]}, [cnt]) == "p"
+    area = {**a, "measure_role": "floor_area"}
+    assert canvas_dupes.duplicate_of(area, [area]) is None                      # areas keep their own IoU rule
+
+
+def test_review_withdraws_double_counts_first():
+    res = {"json": {"status": "done", "proposed_count": 0, "already_on_canvas": 15,
+                    "double_counts": [{"keep": "a", "withdraw": "b", "condition_id": "c"}]}}
+    step = review.review_step("do a wall takeoff", res)
+    assert step.startswith("Model first") and "DOUBLE COUNTS FIRST" in step and "withdraw_proposal" in step

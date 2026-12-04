@@ -8061,6 +8061,13 @@ WALL_SURFACE_LINEAR = ("{tag} measures wall surface area (SF at a height), so li
                        "schedule does not list it (enlarged plans, elevations, a finish note).")
 
 
+def _input_ids(n: int, added: list, already: list) -> list:
+    """Per input shape: its new id, or the id of the shape it repeats (in input order)."""
+    dup = {d["index"]: d["same_as"] for d in already}
+    new = iter(s["id"] for s in added)
+    return [dup[i] if i in dup else next(new, None) for i in range(n)]
+
+
 async def _append_agent_shapes(project_id: str, shapes: list, request: Request, u: dict,
                                cap: int = _MAX_AGENT_SHAPES, *, operation_payload: dict | None = None,
                                prepare=None, operation_id_override: str | None = None,
@@ -8094,7 +8101,7 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
         sheet_ids = {sh.get("sheet_id") for sh in ann.get("sheets") or []}
         cond_ids = {c.get("id") for c in ann.get("conditions") or []}
         cond_by_id = {c.get("id"): c for c in ann.get("conditions") or [] if isinstance(c, dict)}
-        added = []
+        added, already_here = [], []
         for i, raw in enumerate(shapes):
             # Only immutable server candidates may supply cutouts. The public
             # coordinate proposal vocabulary continues to refuse this field.
@@ -8173,6 +8180,12 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
             from assisted_walls import edit as validate_wall_edit
             validate_wall_edit(project_id, None, shape, "shape", u,
                                {condition["id"]: condition for condition in ann.get("conditions", [])})
+            if prepared is None:
+                import canvas_dupes
+                same = canvas_dupes.duplicate_of(shape, list(ann.get("shapes") or []) + added)
+                if same:
+                    already_here.append({"index": i, "label": shape.get("label") or "", "same_as": same})
+                    continue
             alt, ded = shape_alts.get(i, ("", []))
             if alt:
                 shape["alternate"] = alt
@@ -8183,6 +8196,11 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
         # estimate has them without a browser canvas ever opening the shapes: send_takeoff_to_estimate sums
         # shape.computed, and an agent-only workflow (propose, the person approves on the review page, send) carried
         # null quantities into the estimate (MCP sweep-15). A sheet without a confirmed scale is marked unavailable.
+        if not added and already_here:
+            return {"ok": True, "proposed": 0, "shape_ids": [], "already_on_canvas": len(already_here),
+                    "input_shape_ids": [d["same_as"] for d in already_here],
+                    "duplicates": already_here[:20], "pending_review": True,
+                    "next": "Nothing proposed: every run / count is already on the canvas under its condition."}
         needy = [shape for shape in added if "computed" not in shape]
         if needy:
             from canvas_metrics import recompute
@@ -8193,7 +8211,9 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
         ann["shapes"] = list(ann.get("shapes") or []) + added
         result = {"ok": True, "proposed": len(added), "shape_ids": [s["id"] for s in added],
                   "pending_review": True, "shapes_total": len(ann["shapes"]),
-                  "rev": int(ann.get("rev") or 0) + 1, "actor": u["name"], **_canvas_live_warning(ann)}
+                  "rev": int(ann.get("rev") or 0) + 1, "actor": u["name"], **_canvas_live_warning(ann),
+                  **({"already_on_canvas": len(already_here), "duplicates": already_here[:20],
+                      "input_shape_ids": _input_ids(len(shapes), added, already_here)} if already_here else {})}
         if op_id:
             result.update(operation_id=op_id, replayed=False)
         if prepared is not None:
