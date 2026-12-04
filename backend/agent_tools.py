@@ -5948,8 +5948,34 @@ def _h_missed_items(project_id, args, base_url, token, attachments):
         if role not in ("count", "linear"):
             raise ToolError("propose_missed_items: lines and counts only; areas go through propose_floor_from_walls")
         shapes.append({k: sh[k] for k in ("sheet_id", "condition_id", "measure_role", "verts_norm", "label") if k in sh})
-    return {"json": _json_of(_loopback("propose_missed_items", "POST", f"/api/projects/{project_id}/canvas/agent-shapes",
-                                       base_url, token, body={"shapes": shapes}))}
+    out = _json_of(_loopback("propose_missed_items", "POST", f"/api/projects/{project_id}/canvas/agent-shapes",
+                             base_url, token, body={"shapes": shapes}))
+    # each added line's length, so the answer can state it (live 2026-12-04: "the tools didn't report the lengths of
+    # the 2 runs I added" and the interior total had to be estimated)
+    try:
+        import main
+        import math
+        import sheet_image
+        ann = main._read_annotations(project_id)
+        runs = []
+        for sh in shapes:
+            if sh.get("measure_role") != "linear":
+                continue
+            pts = sh.get("verts_norm") or []
+            upp = main.shape_upp(next((x for x in ann.get("sheets") or [] if x.get("sheet_id") == sh.get("sheet_id")), None), sh)
+            if not upp:
+                runs.append({"label": sh.get("label") or "", "lf": None, "why": "sheet has no scale"})
+                continue
+            w, h, _r = sheet_image.sheet_page_pt(main.store.PROJECTS_DIR / project_id / "source", sh.get("sheet_id"))
+            fx, fy = w * 2.0 * upp, h * 2.0 * upp
+            runs.append({"label": sh.get("label") or "", "condition_id": sh.get("condition_id"),
+                         "lf": round(sum(math.hypot((x1 - x0) * fx, (y1 - y0) * fy) for (x0, y0), (x1, y1) in zip(pts, pts[1:])), 2)})
+        if runs and isinstance(out, dict):
+            out["added_lines_lf"] = runs
+            out["added_lf_total"] = round(sum(r["lf"] or 0 for r in runs), 2)
+    except Exception:   # noqa: BLE001 - the save stands; only the reported length is missing
+        logging.getLogger(__name__).warning("propose_missed_items: length report failed", exc_info=True)
+    return {"json": out}
 
 
 def _sheet_by_number(project_id: str, number: str) -> str | None:
