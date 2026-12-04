@@ -85,7 +85,7 @@ def test_condition_height_entry_cites_or_labels():
 
 def test_electrical_splits_by_printed_height_and_resolves_near_matches():
     step = review.review_step("do an electrical takeoff", {"json": {"status": "done", "proposed_count": 4}})
-    assert "printed mounting height" in step and "switches" in step and "near-matches" in step
+    assert "never a condition per height or per code" in step and "switches" in step and "near-matches" in step
     assert "mount_height_ft on EVERY device condition" in step
 
 
@@ -100,3 +100,14 @@ def test_placed_any():
     assert review.placed_any([("propose_candidates", {"json": {"ok": True}})])
     assert not review.placed_any([("propose_candidates", {"is_error": True, "json": {}})])
     assert review.placed_any([("takeoff", {"json": {"proposed_count": 3}})])
+
+
+def test_no_condition_per_height_or_catalog_code():
+    from procedures.engine import documented
+    assert not documented({"label": "C-951", "rows": [], "legends": []})        # a catalog / equipment code
+    assert documented({"label": "FD-1", "rows": ["r1"], "legends": []})         # a schedule row names it
+    assert documented({"label": "S1", "rows": [], "legends": ["lg1"]})          # a legend names it
+    step = review.review_step("do an electrical takeoff", {"json": {"status": "done", "proposed_count": 1}})
+    assert "ONE condition per device TYPE" in step and "never a condition per height" in step
+    assert "per device TYPE AND" not in step
+    assert "reuse an existing condition with the same tag" in step

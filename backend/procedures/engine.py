@@ -517,7 +517,7 @@ def build_scope(run) -> None:
             info["condition_id"] = same[0]["id"]
     if not _creates_own_conditions(run.spec) and run.options.get("propose", True):
         for info in scope.values():
-            if info.get("condition_id") or not info["used_here"]:
+            if info.get("condition_id") or not info["used_here"] or not documented(info):
                 continue
             cid = ensure_condition(run, info, created, failed)
             if cid:
@@ -540,6 +540,13 @@ def build_scope(run) -> None:
               "package": run.platform.package_id(spec.package_trade) if spec.package_trade else ""},
              [{"entity": i["id"], "rows": i["rows"][:3], "legends": i["legends"][:3]} for i in list(scope.values())[:40]],
              unresolved)
+
+
+def documented(info: dict) -> bool:
+    """A code earns a condition of its own only when a schedule row or legend entry of the documents names it: a bare
+    family hit (a catalog / keynote / equipment code such as C-951, F-043, U-900) is not a tag the person would know
+    (UI review 2026-12-04: 26 empty electrical conditions from codes with no row or legend)."""
+    return bool(info.get("rows") or info.get("legends"))
 
 
 def ensure_condition(run, info: dict, created: list, failed: list) -> str | None:

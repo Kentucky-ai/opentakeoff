@@ -44,10 +44,10 @@ CHECK = {
                    "and the E-sheet with the legend, e.g. E0/E1) and list every device type it shows: receptacles by type "
                    "(duplex, GFI, IG, quad), switches, junction boxes, special-purpose outlets, motor switches, data. Run "
                    "symbol_sweep per legend type (seed one clear example of each), list_candidates and compare with what "
-                   "the takeoff counted; get_sheet_image overlay:true. FIX, PLACING FIRST: propose_candidates the sure matches as soon "
-                   "as each sweep is listed (a condition per type), then split by height. add_condition one condition per device TYPE AND "
-                   "printed mounting height (a device marked +48\" is its own condition, e.g. 'REC-GFI +48'), "
-                   "propose_candidates the sweep's matches into their condition, propose_missed_items (count) a device "
+                   "the takeoff counted; get_sheet_image overlay:true. FIX, PLACING FIRST: ONE condition per device TYPE named as "
+                   "the legend names it (e.g. 'DUPLEX RECEPTACLE'; reuse one already in TAKEOFF STATE / get_annotations, "
+                   "never a second name for the same device, never a condition per height or per code); propose_candidates "
+                   "the sure matches into it as soon as each sweep is listed; propose_missed_items (count) a device "
                    "the sweep cannot see, withdraw_proposal markers on no symbol. Resolve the sweep's withheld near-matches "
                    "by looking at them (list_candidates images): each is another legend type (count it there) or not a "
                    "device (leave it); report only the ones you could not tell. If this sheet has no electrical devices, "
@@ -86,7 +86,7 @@ HEIGHTS = {
     "walls": "wall height (wall-type legend, building / wall sections, RCP ceiling heights, 'to deck' / '+6\" above ceiling' notes)",
     "wall_finish": "tile / wainscot height (interior elevations, finish schedule 'to 48\" AFF')",
     "casework": "counter / backsplash / casework height (interior elevations, casework details)",
-    "electrical": "device mounting heights (the +18\"/+48\" printed at each device first, then the E-sheet legend / general notes / specs: receptacles, switches, data); set mount_height_ft on EVERY device condition, switches included",
+    "electrical": "device mounting heights (the E-sheet legend / general notes / specs, and the +18\"/+48\" printed at devices: set the condition to the most common height and list the devices printed at other heights in the answer; never a condition per height); set mount_height_ft on EVERY device condition, switches included",
     "plumbing": "fixture mounting heights (ADA / mounting notes, fixture schedule, rough-in details); set mount_height_ft on every fixture condition",
 }
 _HEIGHT_WORDS = (
@@ -108,7 +108,8 @@ def height_need(what: str, trade: str = "") -> str:
     return trade if trade in ("walls", "electrical") else ""
 
 
-TAIL = (" Re-check ONCE with one more overlay after the fixes, then stop. Do not duplicate shapes already on the sheet "
+TAIL = (" Conditions: only a tag / legend item the documents print or a plain trade name; reuse an existing condition "
+        "with the same tag (any trade) instead of adding another. Re-check ONCE with one more overlay after the fixes, then stop. Do not duplicate shapes already on the sheet "
         "(TAKEOFF STATE / the overlay shows them). Report in short: what the model / takeoff found, what the check added "
         "and removed, the final quantities per condition, and the real open questions (carry the likely choice).")
 
