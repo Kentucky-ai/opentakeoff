@@ -514,7 +514,7 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
             msgs.append({"role": "assistant", "content": said})
             msgs.append({"role": "user", "content": CANNOT_NUDGE})
             continue
-        if not calls or not tools:
+        if not calls or not tools or final_round:
             # tools withdrawn ("Answer now"): a model that calls one anyway (DeepSeek, plumbing trade check 2026-11-21) is
             # not obeyed; what it said is the answer, and none is a plain summary below, never a raw tool result
             reply = said

@@ -421,7 +421,8 @@ def test_an_invented_figure_gets_one_correction_round():
                       [("text", "Room 105 is PT-1. No tool gave a due date.")]])
     out = loop.run("room 105?", [], _ctx(world), client=model)
     assert out["reply"] == "Room 105 is PT-1. No tool gave a due date." and len(model.requests) == 3
-    assert "09/14/2026" in model.requests[2]["messages"][-1]["content"] and "tools" not in model.requests[2]
+    assert "09/14/2026" in model.requests[2]["messages"][-1]["content"]
+    assert not model.requests[2].get("tools") or model.requests[2].get("tool_choice") == {"type": "none"}
     model = Scripted([[("tool", "room_facts", {"room": "105"})], [("text", "Room 105 is PT-1, 64 SF.")]])
     assert loop.run("room 105?", [], _ctx(world), client=model)["reply"] == "Room 105 is PT-1, 64 SF."
     assert len(model.requests) == 2
@@ -843,7 +844,8 @@ def test_a_model_that_keeps_calling_tools_gets_a_plain_summary_never_a_raw_tool_
     assert "room_facts" not in reply and reply.strip()
     ran = sum(1 for c in world.calls if c["name"] == "room_facts")
     assert ran == loop.MAX_ROUNDS - 1, "the round after the tools were withdrawn runs nothing"
-    assert model.requests[-1].get("tools") in (None, []), "the last request offered no tools"
+    last = model.requests[-1]
+    assert last.get("tools") in (None, []) or last.get("tool_choice") == {"type": "none"}, "the last request forbids tool calls"
 
 
 def test_a_cannot_do_it_reply_without_a_find_tools_look_gets_one_more_round():
