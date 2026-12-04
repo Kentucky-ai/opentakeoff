@@ -105,14 +105,17 @@ function withTakeoff(v, read, answers) {
     const got = byBox.get(boxes[i]);
     const base = { ...o, mark: null, row: null, why: null };
     if (got?.walkin) return { ...base, leftOut: true, why: "Walk-in box door (by the equipment vendor): left out" };
-    if (got?.mark && existing.has(got.mark)) return { ...base, mark: got.mark, leftOut: true, why: "Existing to remain (schedule row {{mark}}): left out" };
+    // an existing-to-remain row prints only its number and the remark (no type or size): still the door's schedule row,
+    // shown as matched to it and left out of the openings to add (owner 2026-12-04)
+    if (got?.mark && existing.has(got.mark)) return { ...base, mark: got.mark, existing: true, leftOut: true, why: "Existing to remain (schedule row {{mark}}): left out" };
     const r = got?.mark && t.rows?.[got.mark];
     if (r) {
       const [width, height] = String(r.size || "").split(/\s*x\s*/i);
       return { ...base, mark: r.mark, row: { mark: r.mark, width: width || "", height: height || "", doorType: r.type, frame: r.frame, material: r.material, hand: r.hand } };
     }
     const id = `untagged:${i}`;
-    const a = answers[id];
+    // Keep / Dismiss on the door's row answers its question (owner 2026-12-04: a kept door was still counted as asked)
+    const a = answers[id] || (answers[keepId(sheet, o.door)] ? CHECK_ANSWERS[0] : answers[dismissId(sheet, o.door)] ? CHECK_ANSWERS[1] : undefined);
     if (!a) questions.push({ id, kind: "untagged", door: o.door, text: "A drawn door with no tag from the door schedule.", why: o.drawnFt != null && o.drawnFt < 2.67 ? "Narrow swing (under 32\"): stall, cabinet or gate?" : "No schedule tag at this door", answers: CHECK_ANSWERS });
     return { ...base, mark: got?.mark || null, leftOut: o.leftOut || a !== CHECK_ANSWERS[0] };
   });
@@ -173,22 +176,28 @@ export function doorsView({ view, docs, read, answers = {}, sheetLabel, schedule
   const rowColor = (r) => typeColor(r ? (byType ? r.doorType : r.hwSet) : null, tOrder);
   const placed = new Set((view?.openings || []).filter((o) => o.mark && !o.leftOut).map((o) => o.mark));
   const questions = (view?.questions || []).map((q) => ({ ...q, tag: tx(QUESTION_TAG[q.kind] || q.kind), item: q.door != null ? `d${q.door}` : null, row: q.mark || null }));
-  const open = questions.filter((q) => !answers[q.id]);
+  const sheetKey = read?.sheet || "";
+  // a question is settled by its own answer or by Keep / Dismiss on its door; "need your answer" counts exactly the
+  // cards marked "Needs a check" (owner 2026-12-04: the header said 4, one card said so)
+  const settled = (q) => !!answers[q.id] || (q.door != null && !!(answers[keepId(sheetKey, q.door)] || answers[dismissId(sheetKey, q.door)]));
+  const shown = new Set((view?.openings || []).filter((o) => !o.hidden && !o.existing).map((o) => o.door));
+  const open = questions.filter((q) => !settled(q) && (q.door == null || shown.has(q.door)));
   const c = view?.counts;
   const items = (view?.openings || []).filter((o) => !o.hidden).map((o) => {
-    const q = view.questions.find((x) => x.door === o.door && !answers[x.id]);
+    const q = o.existing ? null : questions.find((x) => x.door === o.door && !settled(x));
     const type = o.added && o.leaves === 0 ? tx("Cased opening (no leaf)") : o.pair ? tx("Pair (2 leaves)")
       : o.added && DOOR_KIND_LABEL[o.added] !== "Swing door" ? tx(DOOR_KIND_LABEL[o.added] || "Single") : tx("Single");
     const sheet = read?.sheet || "";
     // where the door stands on the one review list: kept / dismissed by the person, needs a check, or counted as read
-    const review = answers[dismissId(sheet, o.door)] ? "dismissed" : answers[keepId(sheet, o.door)] ? "kept" : q ? "check" : o.leftOut ? "out" : "counted";
+    const review = answers[dismissId(sheet, o.door)] ? "dismissed" : o.existing ? "out" : answers[keepId(sheet, o.door)] ? "kept" : q ? "check" : o.leftOut ? "out" : "counted";
     const held = o.leftOut && review !== "dismissed" ? (q ? q.why || q.text : o.why ? tx(o.why, { mark: o.mark }) : tx("Left out by your answer")) : null;
     return {
       id: `d${o.door}`, index: o.door, mark: o.mark, color: o.row ? rowColor(o.row) : DOOR_NEUTRAL, dim: o.withheld,
-      review, held, kindTag: q ? tx(QUESTION_TAG[q.kind] || q.kind) : null, source: o.added ? tx("door model") : o.row ? tx("door schedule, Plan Indexer") : o.mark ? tx("tag on plan") : tx("drawn on plan"),
+      review, held, kindTag: q ? tx(QUESTION_TAG[q.kind] || q.kind) : null, source: o.added ? tx("door model") : o.row || o.existing ? tx("door schedule, Plan Indexer") : o.mark ? tx("tag on plan") : tx("drawn on plan"),
       size: o.row ? `${o.row.width} × ${o.row.height}` : o.drawnFt != null ? tx("about {{w}} drawn", { w: feetInches(o.drawnFt) }) : null,
       rowText: o.row ? [tx("Schedule row {{mark}}", { mark: o.row.mark }), o.row.doorType && tx("type {{t}}", { t: o.row.doorType }), o.row.material && o.row.frame && `${o.row.material}/${o.row.frame}`,
-        o.row.hand, o.row.hwSet && tx("set {{set}}", { set: o.row.hwSet })].filter(Boolean).join(" · ") : null,
+        o.row.hand, o.row.hwSet && tx("set {{set}}", { set: o.row.hwSet })].filter(Boolean).join(" · ")
+        : o.existing ? [tx("Schedule row {{mark}}", { mark: o.mark }), tx("existing to remain")].join(" · ") : null,
       label: o.mark || tx("no number"), out: o.leftOut,
       cells: [`${type}${o.row?.doorType ? ` · ${o.row.doorType}` : ""}${o.added ? ` · ${tx("detector")}` : ""}`, o.row ? o.row.width : "—", o.row?.hwSet || "—"],
       status: q ? "question" : o.leftOut ? "out" : "counted", confidence: null,

@@ -10475,5 +10475,8 @@
  "Waiting for the Plan Indexer": "Esperando al Plan Indexer",
  "Zoom to this door on the plan": "Acercar a esta puerta en el plano",
  "#0f766e": "#0f766e",
- "#1d4ed8": "#1d4ed8"
+ "#1d4ed8": "#1d4ed8",
+ "existing to remain": "existente que permanece",
+ "Show every door": "Mostrar todas las puertas",
+ "Show only the doors that need your answer": "Mostrar solo las puertas que necesitan su respuesta"
 }

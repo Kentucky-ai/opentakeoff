@@ -209,6 +209,33 @@ console.log("the gates and the canvas");
   ok(/^\/\/ The Doors suite's reading of a plan set/.test(os), "the open-source lib/os/doorSuite.ts, verbatim");
 }
 
+// a takeoff sheet (Plan Indexer on): an existing-to-remain row with only a number and the remark is still the door's
+// schedule row, left out of the openings; Keep / Dismiss settle a door's question; "need your answer" = cards to check
+{
+  const door = (x) => ({ box: [x, 100, x + 54, 154], jambLine: [[x, 100], [x + 54, 100]], pair: false, stall: false, dashed: false,
+    leaves: [{ hinge: [x, 100], radiusPt: 54, tip: [x, 154], drawn: "curve", sweepDeg: 90, misfitPt: 0, jambFt: 3, strike: true, leaf: "drawn" }], confidence: 1, doubts: [] });
+  const xs = [100, 300, 500, 700];
+  const sheet = "plan.pdf#1";
+  const read = { status: "done", sheet, reader: "t", doors: xs.map(door), withheld: xs.map(() => false), tone: xs.map(() => null), rot: 0, w0: 1000, h0: 1000,
+    fpp: 1 / 18, marks: xs.map(() => null), ambiguous: {}, points: xs.map(() => null),
+    takeoff: { rows: { 2: { mark: "2", type: "B", size: "3'-0\" x 7'-0\"", frame: "H.M.", material: "WD.", hand: "LH" } },
+      located: { 1: [[0.127, 0.127]], 2: [[0.327, 0.127]] }, existing: ["1"], walkin: [] } };
+  const build = (answers) => { const v = doorsSuite({ docs: null, read, answers, sheetLabel: "A1" }); return doorsView({ view: v, docs: null, read, answers, sheetLabel: "A1" }); };
+  let v = build({});
+  const d1 = v.items.find((i) => i.mark === "1");
+  ok(d1 && d1.review === "out" && /Schedule row 1/.test(d1.rowText) && /existing to remain/.test(d1.rowText) && /Existing to remain/.test(d1.held),
+    "an existing-to-remain door is matched to its schedule row and left out", JSON.stringify(d1 && [d1.review, d1.rowText, d1.held]));
+  ok(v.add.n === 1, "the existing door is not an opening to add", String(v.add.n));
+  const checks = () => v.items.filter((i) => i.review === "check").length;
+  ok(v.open.length === 2 && checks() === 2, "need your answer = the cards marked Needs a check", `${v.open.length}/${checks()}`);
+  v = build({ [keepId(sheet, 0)]: "Kept", [keepId(sheet, 1)]: "Kept", [keepId(sheet, 3)]: "Kept" });
+  ok(v.items.find((i) => i.mark === "1").review === "out", "Keep does not count an existing-to-remain door");
+  ok(v.open.length === 1 && checks() === 1 && v.items.find((i) => i.index === 3).review === "kept", "Keep settles a door's question", `${v.open.length}/${checks()}`);
+  ok(v.add.n === 2, "a kept untagged door is counted", String(v.add.n));
+  const panel = readFileSync(new URL("../frontend/src/components/CvSuitePanel.jsx", import.meta.url), "utf8");
+  ok(/data-testid="cv-need-answer"/.test(panel) && /i\.review === "check"/.test(panel), "the need-your-answer tile filters the door list to its cards");
+}
+
 
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
 console.log("\nall passed");
