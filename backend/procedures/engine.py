@@ -571,6 +571,7 @@ def ensure_condition(run, info: dict, created: list, failed: list) -> str | None
     cid = res.get("condition_id")
     if cid and not res.get("already"):
         created.append(info["label"])
+        run.__dict__.setdefault("created_conditions", []).append((cid, info["label"], body.get("trade", "")))
     info["condition_id"] = cid
     run._ann = None
     return cid
@@ -935,9 +936,32 @@ def run(project_id: str, trade, sheets=None, user=None, options: dict | None = N
     finally:
         with _ACTIVE_GUARD:
             _ACTIVE.pop(key, None)
+    _drop_empty_created(r)
     out = receipt_mod.build(r, status)
     out["text"] = receipt_mod.render(out)
     return out
+
+
+def _drop_empty_created(r) -> None:
+    """A condition this run created and left with no takeoff is removed at the end: an equipment-schedule code with
+    nothing counted (P-925, U-900...) is not a line the person asked for (UI review 2026-12-04: 24 empty conditions
+    reappeared after every electrical run)."""
+    made = {cid for cid, _tag, _trade in (getattr(r, "created_conditions", None) or []) if cid}
+    if not made:
+        return
+    try:
+        import main
+        pid = r.project_id
+        with main.project_write_lock(pid), main._ANN_LOCK:
+            ann = main._read_annotations(pid)
+            used = {sh.get("condition_id") for sh in ann.get("shapes") or [] if isinstance(sh, dict)}
+            drop = made - used
+            if drop:
+                ann["conditions"] = [c for c in ann.get("conditions") or [] if c.get("id") not in drop]
+                main._write_annotations(pid, ann)
+        r._ann = None
+    except Exception:   # noqa: BLE001 - an empty condition left over is clutter, never a failed takeoff
+        log.warning("procedures: empty-condition cleanup failed", exc_info=True)
 
 
 def _steps(r: Run) -> str:
