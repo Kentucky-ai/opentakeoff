@@ -1,19 +1,111 @@
-:root { --bg: #f6f7f8; --fg: #15191c; --muted: #5b6670; --accent: #1b8f99; --panel: #ffffff; --line: #d9dee2; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #0c0e0f; --fg: #e8eced; --muted: #9aa6ad; --accent: #62d4dc; --panel: #15191c; --line: #2a3136; }
+/* The start-up screen: a floor plan drawing itself and being taken off (walls, doors, dimensions, then room areas and
+   door tags) on drafting film, while the local server starts. One committed dark look in both OS themes: it sits
+   between the dock icon and the app, and a white flash before a dark app (or the reverse) is worse than either. */
+:root {
+  --bg: #0a1013; --bg2: #0f181c; --fg: #e9eff0; --muted: #8fa1a8; --accent: #62d4dc; --accent-dim: rgba(98, 212, 220, .14);
+  --ink: #cfe3e6; --grid: rgba(98, 212, 220, .055); --grid-major: rgba(98, 212, 220, .1); --panel: #121b1f; --line: #24333a;
+  --warn: #ffb48a; color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; display: grid; place-items: center; }
-main { width: min(680px, calc(100% - 32px)); text-align: center; }
-.mark { border-radius: 12px; }
-h1 { font-size: 22px; font-weight: 600; margin: 12px 0 24px; }
-h2 { font-size: 18px; margin: 0 0 8px; }
-#failed { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+body {
+  background: radial-gradient(1200px 700px at 50% 38%, var(--bg2), var(--bg) 70%);
+  color: var(--fg); font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  display: grid; place-items: center; overflow: hidden; -webkit-font-smoothing: antialiased; user-select: none;
+}
+.grid {
+  position: fixed; inset: 0; pointer-events: none;
+  background-image:
+    linear-gradient(var(--grid-major) 1px, transparent 1px), linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
+    linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+  background-position: center center;
+  mask-image: radial-gradient(ellipse 70% 65% at 50% 42%, #000 30%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse 70% 65% at 50% 42%, #000 30%, transparent 80%);
+  animation: drift 40s linear infinite;
+}
+@keyframes drift { to { background-position: calc(50% + 120px) calc(50% + 120px); } }
+main { position: relative; width: min(560px, calc(100% - 32px)); text-align: center; }
+
+/* the plan */
+.plan { width: min(440px, 100%); height: auto; display: block; margin: 0 auto 18px; overflow: visible; }
+.ln { fill: none; stroke: var(--ink); stroke-linecap: square; stroke-dasharray: 1200; stroke-dashoffset: 1200; }
+.walls .ln { stroke-width: 4.5; stroke: var(--fg); }
+.doors .ln { stroke-width: 1.4; stroke: var(--ink); }
+.dims .ln { stroke-width: 1; stroke: var(--muted); }
+.dims text { fill: var(--muted); font: 600 9px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .04em; opacity: 0; }
+.room { fill: var(--accent); opacity: 0; }
+.labels text { font: 600 8.5px/1 -apple-system, system-ui, sans-serif; letter-spacing: .1em; fill: var(--muted); opacity: 0; }
+.labels .qty { font: 700 11px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; fill: var(--accent); }
+.tag circle { fill: var(--bg2); stroke: var(--accent); stroke-width: 1.4; }
+.tag text { fill: var(--accent); font: 700 8px/1 ui-monospace, Menlo, monospace; }
+.tag { opacity: 0; transform-box: fill-box; transform-origin: center; }
+.scan { fill: var(--accent); opacity: 0; filter: drop-shadow(0 0 6px var(--accent)); }
+
+/* one 7 s loop: draw (0-40 %), take off (40-80 %), hold, fade (88-100 %) */
+.w1 { animation: draw 7s cubic-bezier(.6, 0, .3, 1) infinite; }
+.w2 { animation: draw2 7s ease-in-out infinite; }
+.w3 { animation: draw3 7s ease-in-out infinite; }
+.w4 { animation: draw4 7s ease-in-out infinite; }
+.o1, .o2, .o3, .o4 { animation: draw5 7s ease-in-out infinite; }
+.d1, .d2 { animation: draw6 7s ease-in-out infinite; }
+.dims text { animation: fade6 7s ease-in-out infinite; }
+.scan { animation: scan 7s ease-in-out infinite; }
+.r1 { animation: fill1 7s ease-out infinite; }
+.r2 { animation: fill2 7s ease-out infinite; }
+.r3 { animation: fill3 7s ease-out infinite; }
+.r4 { animation: fill4 7s ease-out infinite; }
+.l1, .q1 { animation: text1 7s ease-out infinite; }
+.l2, .q2 { animation: text2 7s ease-out infinite; }
+.l3, .q3 { animation: text3 7s ease-out infinite; }
+.t1 { animation: pop1 7s cubic-bezier(.3, 1.6, .5, 1) infinite; }
+.t2 { animation: pop2 7s cubic-bezier(.3, 1.6, .5, 1) infinite; }
+.t3 { animation: pop3 7s cubic-bezier(.3, 1.6, .5, 1) infinite; }
+
+@keyframes draw  { 0% { stroke-dashoffset: 1200; opacity: 1 } 18% { stroke-dashoffset: 0 } 88% { stroke-dashoffset: 0; opacity: 1 } 100% { stroke-dashoffset: 0; opacity: 0 } }
+@keyframes draw2 { 0%, 12% { stroke-dashoffset: 1200; opacity: 1 } 24% { stroke-dashoffset: 0 } 88% { stroke-dashoffset: 0; opacity: 1 } 100% { stroke-dashoffset: 0; opacity: 0 } }
+@keyframes draw3 { 0%, 17% { stroke-dashoffset: 1200; opacity: 1 } 28% { stroke-dashoffset: 0 } 88% { stroke-dashoffset: 0; opacity: 1 } 100% { stroke-dashoffset: 0; opacity: 0 } }
+@keyframes draw4 { 0%, 21% { stroke-dashoffset: 1200; opacity: 1 } 32% { stroke-dashoffset: 0 } 88% { stroke-dashoffset: 0; opacity: 1 } 100% { stroke-dashoffset: 0; opacity: 0 } }
+@keyframes draw5 { 0%, 28% { stroke-dashoffset: 1200; opacity: 1 } 40% { stroke-dashoffset: 0 } 88% { stroke-dashoffset: 0; opacity: 1 } 100% { stroke-dashoffset: 0; opacity: 0 } }
+@keyframes draw6 { 0%, 32% { stroke-dashoffset: 1200; opacity: 1 } 42% { stroke-dashoffset: 0 } 88% { stroke-dashoffset: 0; opacity: 1 } 100% { stroke-dashoffset: 0; opacity: 0 } }
+@keyframes fade6 { 0%, 38% { opacity: 0 } 44%, 88% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes scan  { 0%, 42% { opacity: 0; transform: translateX(0) } 44% { opacity: .9 } 66% { opacity: .9; transform: translateX(320px) } 68%, 100% { opacity: 0; transform: translateX(320px) } }
+@keyframes fill1 { 0%, 46% { opacity: 0 } 50%, 88% { opacity: .16 } 100% { opacity: 0 } }
+@keyframes fill2 { 0%, 54% { opacity: 0 } 58%, 88% { opacity: .16 } 100% { opacity: 0 } }
+@keyframes fill3 { 0%, 60% { opacity: 0 } 64%, 88% { opacity: .16 } 100% { opacity: 0 } }
+@keyframes fill4 { 0%, 62% { opacity: 0 } 66%, 88% { opacity: .08 } 100% { opacity: 0 } }
+@keyframes text1 { 0%, 48% { opacity: 0 } 53%, 88% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes text2 { 0%, 56% { opacity: 0 } 61%, 88% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes text3 { 0%, 62% { opacity: 0 } 67%, 88% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes pop1  { 0%, 68% { opacity: 0; transform: scale(.2) } 72%, 88% { opacity: 1; transform: scale(1) } 100% { opacity: 0; transform: scale(1) } }
+@keyframes pop2  { 0%, 71% { opacity: 0; transform: scale(.2) } 75%, 88% { opacity: 1; transform: scale(1) } 100% { opacity: 0; transform: scale(1) } }
+@keyframes pop3  { 0%, 74% { opacity: 0; transform: scale(.2) } 78%, 88% { opacity: 1; transform: scale(1) } 100% { opacity: 0; transform: scale(1) } }
+
+/* the words */
+.brand { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.mark { border-radius: 8px; box-shadow: 0 0 0 1px var(--line), 0 6px 24px rgba(98, 212, 220, .18); }
+h1 { font-size: 24px; font-weight: 650; letter-spacing: -.01em; margin: 0; }
+#status { margin: 4px 0 14px; color: var(--fg); font-size: 14px; letter-spacing: .01em; min-height: 21px; }
+.track { width: 180px; height: 3px; margin: 0 auto; border-radius: 3px; background: var(--line); overflow: hidden; }
+.track span { display: block; width: 38%; height: 100%; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--accent), transparent); animation: sweep 1.6s ease-in-out infinite; }
+@keyframes sweep { from { transform: translateX(-110%) } to { transform: translateX(290%) } }
+.sub { margin: 12px 0 0; color: var(--muted); font-size: 12.5px; min-height: 19px; transition: opacity .4s; }
+
+/* the error */
+#failed { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 22px; user-select: text;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .45); }
+#failed .brand { margin-bottom: 14px; }
+h2 { font-size: 18px; margin: 0 0 8px; color: var(--warn); }
 #message { font-weight: 500; white-space: pre-wrap; }
 .log, .hint { color: var(--muted); }
 code, pre { font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 pre { white-space: pre-wrap; max-height: 280px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
-.spinner { width: 28px; height: 28px; margin: 0 auto 12px; border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+summary { cursor: pointer; color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .grid, .track span, .scan { animation: none; }
+  .ln, .room, .labels text, .tag, .dims text { animation: none !important; }
+  .ln { stroke-dashoffset: 0; }
+  .room { opacity: .14; } .labels text, .tag, .dims text { opacity: 1; }
+}
+@media (max-height: 520px) { .plan { width: min(300px, 100%); margin-bottom: 8px; } }

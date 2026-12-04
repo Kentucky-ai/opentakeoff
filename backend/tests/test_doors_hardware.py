@@ -372,3 +372,20 @@ def test_the_trade_totals_count_openings_by_row_and_keep_unstated_quantities_uns
     assert out["example"]["mark"] == "101" and out["per_opening"]["lines_max"] == 8 and out["per_opening"]["trades_max"] == 4
     twice = dt.opening_lines({"mark": "A101A", "remarks": ["ADA THRESHOLD"], "set": "1"}, [{"item": "ADA THRESHOLD", "qty": 1}])
     assert [ln["item"] for ln in twice].count("ADA THRESHOLD") == 1        # printed in the set and in the remarks: once
+
+
+def test_finish_legend_grid_with_hash_numbers_is_not_hardware():
+    """Live 2026-12-03: a finish legend's grout colour boxes ("GROUT #60 COLOUR" over a supplier rep's phone number) read
+    as hardware set 60 holding item 456-3997 x 931. A "#n" grid box that names no hardware is not a set, and a phone number
+    is never a quantity."""
+    def box(x, y, lines):
+        return _words(*lines, x=x, top=y)
+    w = box(100, 100, [[(0, "#60"), (24, "CHARCOAL")], [(0, "REP"), (24, "NAME")], [(0, "555-456-3997")]])
+    w += box(300, 100, [[(0, "#61"), (24, "SAND")], [(0, "CLASS"), (40, "A")]])
+    w += box(500, 100, [[(0, "#62"), (24, "WHITE")], [(0, "555-111-2222")]])
+    w += box(100, 160, [[(0, "#63"), (24, "GREY")], [(0, "ASTM"), (40, "E84")]])
+    w += box(300, 160, [[(0, "#64"), (24, "BONE")], [(0, "ASTM"), (40, "E84")]])
+    w += box(500, 160, [[(0, "#65"), (24, "BLACK")], [(0, "ASTM"), (40, "E84")]])
+    assert hs.read_page(w, 2592.0, 1728.0, "f.pdf#8") == []
+    assert hs._QTY_HEAD.match("555-456-3997") is None
+    assert hs._QTY_HEAD.match("3 HINGES").group(1) == "3"

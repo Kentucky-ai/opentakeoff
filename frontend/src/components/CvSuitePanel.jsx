@@ -225,7 +225,7 @@ export function Confidence({ score }) {
 export default function CvSuitePanel({
   view, projectId, tab, onTab, sel, onSelect, answers = {}, onAnswer, onUndo, onShowItem, onShowRow, onShowType, onAdd, onClose,
   compareOn, canCompare, onCompare, selRow, hoverRow, onHoverRow, onPickRow, checks = {}, onCheck, onNote,
-  extra = null, coach, onDismissCoach, locked = null, switcher = null, onWallMode = null,
+  extra = null, coach, onDismissCoach, locked = null, switcher = null, onWallMode = null, onReview = null,
 }) {
   const rowRefs = React.useRef(new Map());
   React.useEffect(() => { const el = selRow && rowRefs.current.get(selRow); if (el) el.scrollIntoView({ block: "nearest" }); }, [selRow, tab]);
@@ -319,6 +319,9 @@ export default function CvSuitePanel({
         </section>
       )}
 
+      {onReview && <DoorList view={view} projectId={projectId} sel={sel} onShowItem={onShowItem} onShowRow={onShowRow} onReview={onReview} onAnswer={onAnswer} answers={answers} />}
+
+      {!onReview && <>
       <nav className="ds-tabs" aria-label={tx("Views")}>
         {tabs.map((t) => (
           <button key={t.id} type="button" aria-pressed={tab === t.id && !card} className={tab === t.id && !card ? "on" : ""} onClick={() => onTab(t.id)}>{t.label}</button>
@@ -474,6 +477,66 @@ export default function CvSuitePanel({
           </>
         )}
       </div>
+      </>}
     </aside>
+  );
+}
+
+// ── doors: the ONE review list (review 2026-12-03: "it makes you click around like 5 windows") ─────────────────────────
+// Every door on the sheet in one list: the doors read off the plan (tagged and matched to the schedule, drawn with no
+// tag, found by the door model), the ones held out with the reason, and the schedule rows with no door found. Each row
+// says what the door is and its schedule row; Keep / Dismiss on the row; clicking the row zooms the plan to the door.
+const REVIEW_PILL = { check: ["cv-pill-warn", "Needs a check"], kept: ["cv-pill-ok", "Kept"], counted: ["cv-pill-ok", "Counted"],
+  dismissed: ["cv-pill-out", "Dismissed"], out: ["cv-pill-out", "Left out"] };
+const REVIEW_ORDER = { check: 0, counted: 1, kept: 1, out: 2, dismissed: 3 };
+
+function DoorList({ view, projectId, sel, onShowItem, onShowRow, onReview, onAnswer, answers }) {
+  const items = view.items.filter((i) => !i.hidden).sort((a, b) => (REVIEW_ORDER[a.review] ?? 1) - (REVIEW_ORDER[b.review] ?? 1)
+    || (a.mark ? 0 : 1) - (b.mark ? 0 : 1) || String(a.mark || "").localeCompare(String(b.mark || ""), undefined, { numeric: true }));
+  const leave = "Not in this scope, leave it out";
+  return (
+    <div className="ds-body cv-doorlist-body">
+      <ul className="cv-list cv-doorlist" data-testid="door-review-list" aria-label={tx("Every door on this sheet")}>
+        {items.map((o) => {
+          const [pill, word] = REVIEW_PILL[o.review] || REVIEW_PILL.counted;
+          return (
+            <li key={o.id} className={`cv-item cv-door${sel === o.id ? " sel" : ""}${o.review === "dismissed" || o.review === "out" ? " cv-item-out" : ""}`} data-door-row={o.id} data-review={o.review}>
+              <button type="button" className="cv-item-btn" onClick={() => onShowItem(o.id)} title={tx("Zoom to this door on the plan")}>
+                <PlanThumb projectId={projectId} sheet={view.sheet} bounds={itemBounds(o)} color={o.color} plan={o.plan} size={56} />
+                <span className="cv-item-text">
+                  <span className="cv-item-title"><span className="ds-dot" style={{ background: o.color }} /><b>{o.mark ? tx("Door {{mark}}", { mark: o.mark }) : tx("No number")}</b>
+                    <span className="cv-item-sub">{[o.cells[0], o.size].filter(Boolean).join(" · ")}</span></span>
+                  <span className="cv-item-sub">{o.rowText || tx("No schedule row")} · {o.source}</span>
+                  {o.review === "check" && o.kindTag && <span className="cv-item-sub ds-warn">{o.kindTag}{o.held ? `: ${o.held}` : ""}</span>}
+                  {o.review === "out" && o.held && <span className="cv-item-sub">{o.held}</span>}
+                </span>
+                <span className={`cv-pill ${pill}`}>{tx(word)}</span>
+              </button>
+              <div className="cv-door-acts" role="group" aria-label={tx("Keep or dismiss this door")}>
+                <button type="button" className={`ds-chk${o.review === "kept" ? " ok" : ""}`} aria-pressed={o.review === "kept"} onClick={() => onReview(o, "keep")}>{tx("Keep")}</button>
+                <button type="button" className={`ds-chk${o.review === "dismissed" ? " look" : ""}`} aria-pressed={o.review === "dismissed"} onClick={() => onReview(o, "dismiss")}>{tx("Dismiss")}</button>
+              </div>
+            </li>
+          );
+        })}
+        {view.unplaced.map((r) => (
+          <li key={`u-${r.key}`} className={`cv-item cv-door${r.answer === leave ? " cv-item-out" : ""}`} data-door-row={`u-${r.key}`} data-review="unplaced">
+            <button type="button" className="cv-item-btn" onClick={() => onShowRow?.(r.key)} title={tx("Show the schedule row")}>
+              <span className="cv-thumb cv-thumb-missing" style={{ width: 56, height: 56 }} aria-hidden="true">?</span>
+              <span className="cv-item-text">
+                <span className="cv-item-title"><span className="ds-dot" style={{ background: "transparent", border: `2px solid ${r.color}` }} /><b>{tx("Door {{mark}}", { mark: r.label })}</b>
+                  <span className="cv-item-sub">{r.cells.filter((c) => c != null && String(c).trim() && c !== "—").join(" · ")}</span></span>
+                <span className="cv-item-sub">{tx("Schedule row {{mark}} · no door found on this sheet", { mark: r.key })}</span>
+              </span>
+              <span className={`cv-pill ${r.answer === leave ? "cv-pill-out" : "cv-pill-warn"}`}>{r.answer === leave ? tx("Dismissed") : tx("Not found")}</span>
+            </button>
+            <div className="cv-door-acts" role="group" aria-label={tx("Dismiss this schedule row")}>
+              <button type="button" className={`ds-chk${r.answer === leave ? " look" : ""}`} aria-pressed={r.answer === leave}
+                onClick={() => onAnswer(r.question, r.answer === leave ? "" : leave)}>{tx("Dismiss")}</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

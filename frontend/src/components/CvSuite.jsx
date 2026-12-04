@@ -15,18 +15,19 @@ import { evidenceFocus } from "../lib/planEvidence.js";
 import { usePaidFeatures } from "../hooks/useKentuckyExtensions.js";
 import PaidFeatureLocked, { paidFeatureOf } from "./PaidFeatureLocked.jsx";
 import CvSuitePanel from "./CvSuitePanel.jsx";
-import { doorsSuite, doorsView, modelView, MISSING, suiteTakeoff } from "../lib/cvSuite.js";
+import { doorMarkBox } from "../lib/doorMarker.js";
+import { doorsSuite, doorsView, doorReviewAnswers, modelView, MISSING, suiteTakeoff } from "../lib/cvSuite.js";
 export { suiteTakeoff };
 import { tx } from "../i18n/index.js";
 
-export const isDoorsTrade = (pkg) => !!pkg && /door/i.test(`${pkg.suite_id || ""} ${pkg.trade || ""} ${pkg.label || ""}`);
-export const isWallsTrade = (pkg) => !!pkg && /drywall|framing|partition|\bwalls?\b/i.test(`${pkg.suite_id || ""} ${pkg.trade || ""} ${pkg.label || ""}`);
+import { isDoorsTrade, isWindowsTrade, isWallsTrade } from "../lib/tradeSuites.js";
+export { isDoorsTrade, isWindowsTrade, isWallsTrade };
 const bare = (k) => String(k || "").replace(/#1$/, "");
 
-/** The suites a trade opens: Doors & Windows → doors and windows; drywall / framing → walls. (No floors model yet, owner
- *  2026-12-01: the floors adapter in lib/cvSuite.js is ready for one; flooring opens no suite.) */
+/** The suites a trade opens: Doors → doors, Windows → windows (the legacy Doors & windows → both); drywall / framing →
+ *  walls. (No floors model yet, review 2026-12-01: the floors adapter in lib/cvSuite.js is ready for one.) */
 export function suitesFor(pkg) {
-  return [...(isDoorsTrade(pkg) ? ["doors", "windows"] : []), ...(isWallsTrade(pkg) ? ["walls"] : [])];
+  return [...(isDoorsTrade(pkg) ? ["doors"] : []), ...(isWindowsTrade(pkg) ? ["windows"] : []), ...(isWallsTrade(pkg) ? ["walls"] : [])];
 }
 
 function useAnswers(projectId, kind, on) {
@@ -161,10 +162,15 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
       const p = it.plan;
       if (!p) continue;
       const sel = s.sel === it.id || (!!it.mark && it.mark === s.hover);
-      const dash = it.asked ? `${6 * k} ${4 * k}` : undefined;
+      // doors wear ONE marker (review 2026-12-03: three looks for one counted door): the opening boxed in its colour with its
+      // swing traced, solid; a door that needs a check differs only by a small badge, never a dashed or different shape
+      const dash = it.asked && p.kind !== "door" ? `${6 * k} ${4 * k}` : undefined;
       const stroke = { fill: "none", stroke: it.color, strokeWidth: (sel ? 4 : 2.6) * k, strokeOpacity: 0.9, strokeDasharray: dash, strokeLinecap: "round" };
       const X = (q) => q[0] * w, Y = (q) => q[1] * h;
       let shape = null, at = null, r = 10 * k;
+      const wallHolePath = p.kind === "line" && p.outline && p.faces?.length > 1
+        ? p.faces.map((ring) => `M${ring.map((q) => `${X(q)},${Y(q)}`).join(" L")} Z`).join(" ")
+        : null;
       if (p.kind === "door") {
         const paths = p.leaves.map((l, j) => {
           const R = Math.hypot(X(l.tip) - X(l.hinge), Y(l.tip) - Y(l.hinge));
@@ -172,10 +178,17 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
           return <path key={j} d={`M${X(l.hinge)},${Y(l.hinge)} L${X(l.tip)},${Y(l.tip)} A${R},${R} 0 0 ${cross > 0 ? 1 : 0} ${X(l.end)},${Y(l.end)}`} />;
         });
         paths.push(<path key="jamb" d={`M${X(p.jamb[0])},${Y(p.jamb[0])} L${X(p.jamb[1])},${Y(p.jamb[1])}`} />);
-        if (p.box) paths.push(<path key="box" strokeDasharray={`${2 * k} ${4 * k}`} d={`M${p.box.map((v) => `${X(v)},${Y(v)}`).join(" L")} Z`} />);
-        shape = <g style={stroke}>{paths}</g>;
-        at = [X(p.at), Y(p.at)];
-        r = Math.max((Math.abs(X(p.reach) - X(p.at)) + Math.abs(Y(p.reach) - Y(p.at))) * 0.75, 10 * k);
+        const m = doorMarkBox(p.bbox, w, h, 14 * k);
+        shape = <g>
+          <rect x={m[0]} y={m[1]} width={m[2] - m[0]} height={m[3] - m[1]} rx={2 * k} style={{ fill: it.color, fillOpacity: sel ? 0.3 : 0.12, stroke: it.color, strokeWidth: (sel ? 3 : 1.6) * k, strokeOpacity: 0.95 }} />
+          <g style={stroke}>{paths}</g>
+          {it.status === "question" && <g style={{ pointerEvents: "none" }}>
+            <circle cx={m[2]} cy={m[1]} r={6 * k} fill="#fff" stroke="var(--c-warning, #d97706)" strokeWidth={1.4 * k} />
+            <text x={m[2]} y={m[1] + 3.2 * k} textAnchor="middle" fontSize={9 * k} fontWeight={800} style={{ fill: "var(--c-warning, #d97706)" }}>?</text>
+          </g>}
+        </g>;
+        at = [(m[0] + m[2]) / 2, (m[1] + m[3]) / 2];
+        r = Math.max(Math.hypot(m[2] - m[0], m[3] - m[1]) / 2, 10 * k);
       } else if (p.kind === "box") {
         const [x0, y0, x1, y1] = p.box;
         shape = <rect x={x0 * w} y={y0 * h} width={(x1 - x0) * w} height={(y1 - y0) * h} style={{ ...stroke, fill: it.color, fillOpacity: sel ? 0.3 : 0.1 }} />;
@@ -183,11 +196,14 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
         r = Math.max(Math.hypot((x1 - x0) * w, (y1 - y0) * h) / 2, 10 * k);
       } else if (p.kind === "line" || p.kind === "area") {
         const pts = p.points.map((q) => `${X(q)},${Y(q)}`).join(" ");
-        // a wall the model outlined is drawn as its outline (the model's own shape) with its whole centreline network on it
-        // (every branch), else as its centreline
+        // a wall the model outlined is drawn as its outline (with holes cut out via evenodd so room rings stay hollow)
+        // with its whole centreline network on it (every branch), else as its centreline
+        const fillStyle = { ...stroke, strokeWidth: (sel ? 3 : 1.4) * k, fill: it.color, fillOpacity: s.view.added ? 0.08 : sel ? 0.4 : 0.2, strokeOpacity: s.view.added ? 0.35 : 0.9 };
         shape = p.kind === "line" && p.outline ? <g>
-          <polygon points={p.outline.map((q) => `${X(q)},${Y(q)}`).join(" ")} style={{ ...stroke, strokeWidth: (sel ? 3 : 1.4) * k, fill: it.color, fillOpacity: s.view.added ? 0.08 : sel ? 0.4 : 0.2, strokeOpacity: s.view.added ? 0.35 : 0.9 }} />
-          {!s.view.added && (p.branches || [p.points]).map((b, j) => <polyline key={j} points={b.map((q) => `${X(q)},${Y(q)}`).join(" ")} style={{ ...stroke, strokeDasharray: undefined, strokeWidth: (sel ? 3 : 2) * k, strokeOpacity: 0.95 }} />)}
+          {wallHolePath
+            ? <path d={wallHolePath} fillRule="evenodd" style={fillStyle} />
+            : <polygon points={p.outline.map((q) => `${X(q)},${Y(q)}`).join(" ")} style={fillStyle} />}
+          {!s.view.added && (p.branches || [p.points]).map((b, j) => <polyline key={j} points={b.map((q) => `${X(q)},${Y(q)}`).join(" ")} style={{ ...stroke, strokeDasharray: undefined, strokeLinejoin: "round", strokeWidth: (sel ? 3 : 2) * k, strokeOpacity: 0.95 }} />)}
         </g>
           : p.kind === "line" ? <polyline points={pts} style={{ ...stroke, strokeWidth: (sel ? 6 : 4) * k, strokeOpacity: 0.75 }} />
           : <polygon points={pts} style={{ ...stroke, fill: it.color, fillOpacity: sel ? 0.3 : 0.14 }} />;
@@ -204,7 +220,9 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
           {s.view.added && p.kind === "line" ? null : p.kind === "line" || p.kind === "area"
             ? <g style={{ cursor: "pointer" }} onPointerDown={(e) => e.stopPropagation()} onClick={pick}>{p.kind === "line" && !p.outline
               ? <polyline points={p.points.map((q) => `${X(q)},${Y(q)}`).join(" ")} fill="none" stroke="transparent" strokeWidth={14 * k} style={{ pointerEvents: "stroke" }} />
-              : <polygon points={(p.outline || p.points).map((q) => `${X(q)},${Y(q)}`).join(" ")} fill="transparent" style={{ pointerEvents: "all" }} />}<title>{it.label}</title></g>
+              : wallHolePath
+                ? <path d={wallHolePath} fillRule="evenodd" fill="transparent" style={{ pointerEvents: "all" }} />
+                : <polygon points={(p.outline || p.points).map((q) => `${X(q)},${Y(q)}`).join(" ")} fill="transparent" style={{ pointerEvents: "all" }} />}<title>{it.label}</title></g>
             : <circle cx={at[0]} cy={at[1]} r={r} fill="transparent" stroke="none" style={{ pointerEvents: "all", cursor: "pointer" }}
               onPointerDown={(e) => e.stopPropagation()} onClick={pick}><title>{it.label}</title></circle>}
           {it.mark && at && r * (scale || 1) > 16 && (
@@ -236,14 +254,8 @@ export function suiteRowBoxes(s, img, scale, onPickRow) {
 }
 
 // ── the panel ───────────────────────────────────────────────────────────────────────────────────────────────────────
-// i18n: translate values
-const COACH = { d1: "Every door is read from the drawing itself: its swing and leaf are traced on the plan, colored by hardware set.",
-  d2: "Each door is matched to the door schedule by its tag, and the hardware sets to spec section 08 71 00. Anything the documents leave open shows up under To review.",
-  d3: "Answer those in one click, then add the doors to your estimate: openings, frames and door leaves count separately." };
-
 /** The panel for one suite, wired to the canvas. `canvas`: {onFocus(focus), compare: {on, toggle, focusRow}, onAdd(view)}. */
 export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
-  const [coach, setCoach] = useState(() => { try { return localStorage.getItem(`ot-suite-coach-${s.kind}`) !== "seen"; } catch { return true; } });
   // every hook runs before any early return: closing the panel returned before useRef/useEffect below, so React saw
   // fewer hooks and blanked the page (React error #300, owner 2026-12-02 on closing the doors panel)
   const flying = useRef(false);
@@ -302,8 +314,8 @@ export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
     locked={s.locked ? <PaidFeatureLocked feature={s.locked.feature || "hosted_models"} detail={s.locked} compact /> : null}
     switcher={switcher}
     onWallMode={v.kind === "walls" ? s.setWallMode : null}
-    coach={v.kind === "doors" && coach ? [tx(COACH.d1), tx(COACH.d2), tx(COACH.d3)] : null}
-    onDismissCoach={() => { setCoach(false); try { localStorage.setItem(`ot-suite-coach-${s.kind}`, "seen"); } catch { /* private mode */ } }} />;
+    onReview={v.kind === "doors" ? (it, verdict) => { for (const [id, val] of doorReviewAnswers(v, it, verdict, s.answers)) s.answer(id, val); s.setSel(it.id); } : null}
+    coach={null} />;
 }
 
 // i18n: translate values

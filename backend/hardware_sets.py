@@ -30,8 +30,15 @@ _PAGE_HINT = re.compile(r"\bHARDWARE\s+(?:SETS?|GROUPS?|LEGEND|SCHEDULE)\b|\bH\.
 _TAGS = re.compile(r"^(?:DOOR\s+)?(?:TAG|MARK|DOOR|OPENING)S?(?:\(S\))?\s*(?:NO\.?|#)?\s*:\s*(.*)$", re.I)
 _BULLET = "•·▪●○◦-–*► \t"
 _QTY_TAIL = re.compile(r"^(.*?\S)\s+(\d{1,3})(?:\s*(?:EA|PR|SET|PAIR)S?\.?)?$", re.I)
-_QTY_HEAD = re.compile(r"^(\d{1,3}(?:\.\d{1,2})?)\s*(?:EA(?:CH)?\.?|PR\.?|PAIRS?|SETS?)?\s*(?:[-–x×]\s*|\s(?=[A-Za-z\"]))(\S.*)$", re.I)
+_QTY_HEAD = re.compile(r"^(\d{1,3}(?:\.\d{1,2})?)(?![-.]\d{3}[-.]\d{4}\b)\s*(?:EA(?:CH)?\.?|PR\.?|PAIRS?|SETS?)?\s*(?:[-–x×]\s*|\s(?=[A-Za-z\"]))(\S.*)$", re.I)
 _BY_OTHERS = re.compile(r"\bBY\s+(?:DOOR|FRAME|OTHERS|OWNER|SECURITY|ELECTRICAL|G\.?C|DIVISION|SUPPLIER|MANUFACTURER)|\bBALANCE\s+OF\b", re.I)
+# What a hardware set holds. A "#n" grid box none of whose lines names one of these is not a set: live 2026-12-03, a
+# restaurant's finish legend ("POLYBLEND GROUT #60 CHARCOAL" over a rep's phone number) read as set 60, qty 931.
+_HW_WORDS = re.compile(r"HINGE|CLOS(?:ER|URE)|LOCK|LATCH|LEVER|KNOB|PASSAGE|PRIVACY|STOREROOM|CLASSROOM|DEADBOLT|CYLINDER|"
+                       r"\bSTOPS?\b|HOLDER|HOLD[- ]?OPEN|SILENCER|THRESHOLD|SWEEP|WEATHER|GASKET|SEAL|ASTRAGAL|KICK|"
+                       r"\bPULL|\bPUSH|EXIT|PANIC|FLUSH\s+BOLT|COORDINATOR|STRIKE|VIEWER|PEEP|OPERATOR|BUMPER|DOOR|"
+                       r"HARDWARE|HDWR|CARD\s+READER|ELECTRIFIED|ELECTRONIC|KEYPAD|ESCUTCHEON|TRIM|PIVOT|DUMMY|"
+                       r"\bPLATE|\bBOLT|\bKEY", re.I)
 _NOTE_WORDS = 9             # a line this long under a set is a note about it, not an item
 MAX_SETS = 60
 
@@ -260,7 +267,7 @@ def _hash_sets(words, W: float, H: float, sheet: str, number: str) -> list[dict]
                 notes.append(text.upper())
             elif text:
                 items.append({"item": text.upper(), "qty": None})     # "MAGNETIC HOLD OPEN": an item, no quantity printed
-        if items or notes:
+        if (items or notes) and _HW_WORDS.search(" ".join([i["item"] for i in items] + notes)):
             sid = str(hd[4]).lstrip("#")
             out.append({"set": sid, "key": norm_set(sid), "name": name, "items": items, "notes": notes, "tags": [],
                         "sheet": sheet, "ref": f"hardware set {sid}" + (f" ({number})" if number else f" ({sheet})")})

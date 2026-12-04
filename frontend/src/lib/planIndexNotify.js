@@ -26,7 +26,17 @@ export function usePlanIndexProgress(projectId, index, { projectName = "", annou
   const samples = useRef([]);
   const shown = useRef(null);   // the time left last shown ({ sec, at }): it only counts down (steadyEta)
   const [eta, setEta] = useState(null);
-  const status = planIndexStatus(index);
+  // the Plan Indexer's time spent reading (shown instead of a guessed time left) and its bar's high-water mark, so an
+  // inner stage restarting its count never moves the bar backwards
+  const since = useRef(null);
+  const peak = useRef(0);
+  const [, tick] = useState(0);
+  const raw = planIndexStatus(index);
+  const status = raw?.indexer && Number.isFinite(raw.overall) ? { ...raw, overall: Math.max(raw.overall, peak.current) } : raw;
+  if (raw?.indexer && Number.isFinite(raw.overall)) peak.current = status.overall;
+  if (raw?.busy && since.current == null) since.current = Number(index?.started_at) > 0 ? Math.min(Date.now(), index.started_at * 1000) : Date.now();
+  if (!raw?.busy) { since.current = null; peak.current = 0; }
+  const elapsed = since.current != null ? (Date.now() - since.current) / 1000 : null;
   const busy = !!status?.busy;
   const overall = status?.overall;
   const finishing = !!status?.finishing;
@@ -73,5 +83,12 @@ export function usePlanIndexProgress(projectId, index, { projectName = "", annou
     }, 10000);
     return () => clearInterval(t);
   }, [busy]);
-  return { status, eta };
+  // the elapsed time ticks each second while the Plan Indexer reads
+  const indexer = !!status?.indexer;
+  useEffect(() => {
+    if (!busy || !indexer) return undefined;
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [busy, indexer]);
+  return { status, eta, elapsed };
 }

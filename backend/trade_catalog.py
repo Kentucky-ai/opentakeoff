@@ -35,6 +35,7 @@ class Trade:
     package: str = ""
     aliases: tuple[str, ...] = ()
     measures: tuple[str, ...] = ()
+    legacy: bool = False      # still understood (saved companies and projects), no longer offered as a pick
 
     def __post_init__(self):
         if not self.measures:
@@ -62,9 +63,17 @@ TRADES: tuple[Trade, ...] = (
     Trade("acoustical ceiling", "Acoustical ceiling", "area", "acoustical_ceilings",
           aliases=("acoustical ceilings", "ceiling", "ceilings", "act", "acoustical"), measures=("area", "linear", "count")),
     Trade("wall covering", "Wall covering", "area", aliases=("wallcovering", "wallpaper", "vinyl wall covering"), measures=("area", "linear")),
+    # Doors and Windows are two trades (review 2026-12-03: "they should be different in app, especially if they have a
+    # model dedicated to each"): doors, frames and hardware and windows are usually bid by different subs, and a doors
+    # takeoff never counts windows. Both use the Doors & Windows suite, each for its own object. The combined trade stays
+    # for companies and projects that saved it (legacy: understood, not offered).
+    Trade("doors", "Doors", "count", "doors_windows", trade="doors", package="doors",
+          aliases=("door", "doors frames hardware", "doors frames and hardware", "door hardware", "frames", "hardware",
+                   "hollow metal", "wood doors"), measures=("count",)),
+    Trade("windows", "Windows", "count", "doors_windows", trade="windows", package="windows",
+          aliases=("window",), measures=("count", "area")),
     Trade("doors and windows", "Doors & windows", "count", "doors_windows", trade="doors_windows", package="doors_windows",
-          aliases=("doors_windows", "doors & windows", "doors", "door", "windows", "openings", "hollow metal",
-                   "doors frames hardware", "door hardware", "frames", "hardware"), measures=("count", "area")),
+          aliases=("doors_windows", "doors & windows", "openings"), measures=("count", "area"), legacy=True),
     Trade("casework", "Casework & millwork", "linear", aliases=("millwork", "cabinets", "countertops", "architectural woodwork"), measures=("linear", "count")),
     Trade("wood base", "Finish carpentry", "linear", aliases=("finish carpentry", "trim", "wood trim"), measures=("linear", "count")),
     Trade("roofing", "Roofing", "area", "roofing", aliases=("roof", "roofer", "roofs", "sheet metal roofing"), measures=("area", "linear", "count")),
@@ -121,7 +130,7 @@ def suites_for(names) -> set[str]:
 # they shouldn't get other trades' condition suggestions"). Generic counts and runs belong to every trade.
 PROCEDURE_TRADES: dict[str, tuple[str, ...]] = {
     "floors": ("flooring",), "walls": ("paint", "wall covering"), "framing": ("drywall", "carpentry"),
-    "ceilings": ("acoustical ceiling",), "paint": ("paint",), "doors_windows": ("doors and windows",),
+    "ceilings": ("acoustical ceiling",), "paint": ("paint",), "doors_windows": ("doors and windows", "doors", "windows"),
     "glazing": ("glazing",), "siding": ("siding",), "electrical": ("electrical",), "low_voltage": ("low voltage",),
     "plumbing_fixtures": ("plumbing",), "plumbing_piping": ("plumbing",), "mechanical": ("mechanical",),
     "hvac_ductwork": ("mechanical",), "fire_alarm": ("fire alarm",), "fire_sprinkler": ("fire sprinkler",),
@@ -162,7 +171,7 @@ def procedure_selected(name: str, record) -> bool:
 
 def as_dicts() -> list[dict]:
     """Every trade a person can pick, in catalog order, General excluded (it is always there, never a pick)."""
-    return [{**asdict(t), "aliases": list(t.aliases), "measures": list(t.measures)} for t in TRADES]
+    return [{**asdict(t), "aliases": list(t.aliases), "measures": list(t.measures)} for t in TRADES if not t.legacy]
 
 
 # The standard cost codes of each trade (CSI MasterFormat numbers with plain titles), the first the division heading.
@@ -185,6 +194,9 @@ COST_CODES: dict[str, tuple[tuple[str, str], ...]] = {
                       ("07 27 00", "Air barriers"), ("07 92 00", "Joint sealants")),
     "insulation": (("07 21 00", "Thermal insulation"), ("07 22 00", "Roof and deck insulation"),
                    ("07 21 19", "Foamed-in-place insulation")),
+    "doors": (("08 00 00", "Openings"), ("08 11 13", "Hollow metal doors and frames"), ("08 14 00", "Wood doors"),
+              ("08 71 00", "Door hardware")),
+    "windows": (("08 00 00", "Openings"), ("08 50 00", "Windows"), ("08 53 00", "Plastic windows"), ("08 54 00", "Composite windows")),
     "doors and windows": (("08 00 00", "Openings"), ("08 11 13", "Hollow metal doors and frames"), ("08 14 00", "Wood doors"),
                           ("08 50 00", "Windows"), ("08 71 00", "Door hardware")),
     "siding": (("07 46 00", "Siding"), ("07 62 00", "Sheet metal flashing and trim")),

@@ -22,6 +22,11 @@ def _qty_cell(row: dict) -> float | None:
     return None
 
 
+def _all_matched(run, condition_id: str, matched: set) -> bool:
+    labels = [str(it.get("label") or "") for it in run.items if it.get("condition_id") == condition_id]
+    return bool(labels) and all(x in matched for x in labels)
+
+
 def reconcile(run, q: dict) -> dict:
     spec = run.spec
     booked_codes: dict = {}
@@ -42,9 +47,17 @@ def reconcile(run, q: dict) -> dict:
                     if c["sheets"] & sheets else f"given to {len(c.get('rooms_here') or [])} room(s) on these sheets"
                     if c.get("rooms_here") else "defined in the documents") + ", nothing measured for it"})
         out["rows_without_quantity"] = rows
+    matched = set(getattr(run, "schedule_matched_marks", None) or ())
+    if matched:
+        counts = [it for it in run.items if it.get("kind") == "count"
+                  and (it.get("assignment") or {}).get("status") == "booked"]
+        run.schedule_matched = {"matched": sum(str(it.get("label") or "") in matched for it in counts),
+                                   "of": len(counts)}
     if "quantity_without_row" in spec.reconcile:
         rows = []
         for r in q["rows"]:
+            if not r.get("code_id") and matched and r.get("condition_id") and _all_matched(run, r["condition_id"], matched):
+                continue        # the tool's own condition for doors it matched to their schedule rows
             if not r.get("code_id"):
                 rows.append({"condition": r.get("code"), "condition_id": r.get("condition_id"), "qty": r["qty"],
                              "unit": r["unit"], "why": "no schedule row or legend entry defines it"})

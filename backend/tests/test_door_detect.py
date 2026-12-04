@@ -291,7 +291,7 @@ def test_the_doors_takeoff_runs_the_model_in_my_models_and_adds_only_doors_the_p
     assert dm["ran"] and dm["found"] == 3 and dm["placed"] == 3 and dm["sheets"][0]["status"] == "ok", dm
     assert "DR-CHECK" in out["conditions_created"] and "labelled 'check'" in out["next"]
     # the reply names the trade the work went to (the Conditions panel's trade filter is strict)
-    assert out["booked_to"] == ["Doors & windows"] and "Booked to the Doors & windows trade" in out["next"]
+    assert out["booked_to"] == ["Doors"] and "Booked to the Doors trade" in out["next"]
     doc = _shapes(client)
     check = [s for s in doc["shapes"] if s["condition_id"] == out["conditions"]["DR-CHECK"]]
     plan_read = [s for s in doc["shapes"] if s["condition_id"] == out["conditions"]["DR 3-0"]]
@@ -378,7 +378,7 @@ def test_a_doors_count_runs_the_model_too_and_another_trade_never_does(client, t
     dm = r.json()["door_model"]
     assert dm["ran"] and dm["placed"] == 3            # merged with the indexer's read: only the doors it missed
     assert "DR-CHECK" in r.json()["conditions_created"]
-    assert r.json()["booked_to"] == ["Doors & windows"] and "Booked to the Doors & windows trade" in r.json()["next"]
+    assert r.json()["booked_to"] == ["Doors"] and "Booked to the Doors trade" in r.json()["next"]
 
 
 # ── the door model is Kentucky AI's door detector v2, through the platform (owner 2026-12-01) ────────────────────────
@@ -517,6 +517,22 @@ def test_the_platform_wrapped_answer_reads_the_models_subtypes_under_endpoint(mo
     assert out["classes"] == V2_SUBTYPES
     assert [out["classes"][b[5]] for b in out["boxes"]] == ["single_swing", "double_swing", "cased_opening"]
     assert door_detect.v2_settings(out["classes"])["fusion"]["class_minimums"]["0"] == door_detect.V2_MIN_SCORE
+
+
+def test_a_door_sits_on_its_opening_line_not_the_swing_box(monkeypatch):
+    """The detector's box covers a swing's arc, in the room the door swings into; the answer's p1-p2 is the opening, jamb
+    to jamb on the wall. The door is placed on the opening, half a foot either side (a multifamily door plan, 2026-12-03)."""
+    import sys
+    import door_detect
+
+    def answer(path, body):
+        return httpx.Response(200, json={"doors": [{"subtype": "single_swing", "bbox_pt": [100, 100, 160, 160], "conf": 0.9,
+                                                    "cls_id": 0, "p1": [100, 100], "p2": [160, 100]}],
+                                          "openings": [], "boxes": [],
+                                          "endpoint": {"model": {"version": "r12-e01-v1", "subtypes": V2_SUBTYPES}}})
+    monkeypatch.setitem(sys.modules, "kentucky_ai", FakeKA(predict=answer))
+    b = door_detect.predict(b"png", 20)["boxes"][0]
+    assert b[:4] == pytest.approx([90, 90, 170, 110])      # 0.5 ft = 10 px at 20 px/ft, around the opening line
 
 
 def test_find_more_doors_says_how_many_the_model_saw_and_how_many_were_already_found(client, tmp_path, monkeypatch):

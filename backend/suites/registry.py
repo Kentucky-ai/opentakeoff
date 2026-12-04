@@ -44,7 +44,7 @@ DEFINITIONS = {
         ("legend_devices", "panel_schedules", "circuits", "branch_wire", "conduit", "light_fixtures", "needs_you")),
     # Doors & Windows (2026-10-18): doors_windows_takeoff reads the door and window schedules and the tags on the plans.
     # Counts are automatic; hardware pricing, glazing specs and installation labor are not.
-    "doors_windows": SuiteDefinition("doors_windows", "1", ("doors_windows",),
+    "doors_windows": SuiteDefinition("doors_windows", "1", ("doors_windows", "doors", "windows"),
         ("count",), ("door_type", "window_type"), None, ("doors_windows_takeoff",),
         ("schedule_tag_match",), ("condition_report", "door_counts", "window_counts"),
         True, "automatic_schedule_counts", "experimental",

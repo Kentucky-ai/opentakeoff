@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {planIndexStatus, etaSeconds, etaText, unreadGroups, quietInBar, readStatusTitle} from '../frontend/src/lib/planIndexStatus.js';
+import {planIndexStatus, etaSeconds, etaText, unreadGroups, quietInBar, readStatusTitle, elapsedText} from '../frontend/src/lib/planIndexStatus.js';
 
 const reading = {state:'indexing',pages_total:40,pages_total_known:true,pages_read:12,pages_indexed:0,
   progress:{stage:'pages',file:'new.pdf',done:12,total:40},files:[]};
@@ -133,20 +133,28 @@ assert.ok(localNotices()[0].read_at);
   assert.equal(readStatusTitle({docs:0,index:empty,idx:null}),'No documents yet');
 }
 {
-  // the hosted Plan Indexer's own steps while it reads the set (platform e2e 2026-11-24: the app said "0 of 39 pages
-  // read" for the whole half hour): its count moves, no page count is claimed
-  const job={state:'indexing',pages_total:39,pages_total_known:true,pages_read:0,files:[],progress:{stage:'indexer',done:21,total:26,step:'drawings'}};
+  // the hosted Plan Indexer's own stages while it reads the set (platform e2e 2026-11-24: "0 of 39 pages read" for the
+  // whole half hour; status bar 2026-12-03: "3 of 18 Plan Indexer steps · about 27 minutes left" on a two-minute set):
+  // the stage in words and a bar weighted across the stages; no inner count, no page count, no guessed time left
+  const job={state:'indexing',pages_total:39,pages_total_known:true,pages_read:0,files:[],progress:{stage:'indexer',done:3,total:18,step:'drawings'}};
   const st=planIndexStatus(job);
-  assert.match(st.message,/Plan Indexer is reading the set: step 21 of 26/);
-  assert.doesNotMatch(st.message,/pages read/);
-  assert.equal(st.determinate,true); assert.equal(st.unit,'Plan Indexer steps'); assert.equal(st.pct,81);
-  assert.ok(st.overall>0,'the overall bar moves with the job');
+  assert.equal(st.stageLabel,'Reading sheets'); assert.equal(st.indexer,true);
+  assert.match(st.message,/Plan Indexer: reading sheets/);
+  assert.doesNotMatch(st.message,/pages read|step|of 18/);
+  assert.equal(st.determinate,false,'no count shown'); assert.equal(st.pct,null);
+  assert.equal(progressWords(st),'Reading sheets');
+  assert.ok(st.overall>8 && st.overall<60,'the bar moves with the reading stage');
   assert.equal(st.stoppable,true,'still stoppable');
+  const scales=planIndexStatus({...job,progress:{stage:'indexer',step:'scale_reads'}});
+  assert.equal(scales.stageLabel,'Reading scales'); assert.ok(scales.overall>=60,'a later stage is further along');
   const waiting=planIndexStatus({...job,progress:{stage:'indexer',done:0,total:0}});
   assert.match(waiting.message,/with the Plan Indexer/); assert.equal(waiting.determinate,false);
   assert.doesNotMatch(waiting.message,/0 of 39/);
-  const fin=planIndexStatus({...job,progress:{stage:'indexer',done:26,total:26}});
+  const inner=planIndexStatus({...job,progress:{stage:'indexer',done:18,total:18,step:'drawings'}});
+  assert.equal(inner.finishing,false,'an inner count reaching its total is not the end');
+  const fin=planIndexStatus({...job,progress:{stage:'indexer',step:'export'}});
   assert.equal(fin.finishing,true); assert.match(fin.message,/storing its answer/);
+  assert.equal(elapsedText(65),'1:05'); assert.equal(elapsedText(0),'0:00'); assert.equal(elapsedText(null),'');
 }
 { // the Plan Indexer added but no card on file (launch fixes 2026-12-02): the locked card with its code, calm words, never a warning
   const card = planIndexStatus({state:'locked',pages_total:17,sheets:[{sheet_id:'a.pdf'}],files:[],

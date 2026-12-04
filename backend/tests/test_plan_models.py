@@ -5,6 +5,7 @@ the Plan Indexer has the set (a fictional indexed graph and record here). Free a
 from __future__ import annotations
 
 import json
+import math
 import sys
 
 import httpx
@@ -601,3 +602,70 @@ def test_a_wall_read_stored_before_the_rule_gets_it_when_the_panel_is_built(clie
     s = model_suites.build(pdir, "walls")
     assert [w["kind"] for w in s["walls"]] == ["interior"] and s["totals"]["existing_lf"] == 0
     assert old["walls"][0]["kind"] == "existing_poche"                     # the stored read itself is not rewritten
+
+
+# ── rectified architectural centrelines (2026-12-03 review: raw Zhang-Suen had knots, pinhole loops & crooked corners) ──
+def test_wall_network_ignores_pinholes_and_hollow_slots_inside_a_wall():
+    """Tiny hatch/stud pinholes and skinny hollow-core slots inside one wall polygon must not spawn fake loops or
+    double parallel centrelines (A3.1.1 PT-2 & wall#13, A_102 wall#3)."""
+    wall = [[0, 0], [300, 0], [300, 12], [0, 12]]
+    pinholes = [
+        [[50, 3], [58, 3], [58, 9], [50, 9]],
+        [[140, 4], [190, 4], [190, 8], [140, 8]],
+    ]
+    br, L = plan_models.wall_network(wall, pinholes)
+    assert len(br) == 1 and len(br[0]) == 2
+    assert abs(br[0][0][1] - br[0][1][1]) < 1e-6                  # dead horizontal
+    assert L == pytest.approx(300.0, rel=0.03)
+
+
+def test_wall_network_squares_crossings_and_pilasters_while_keeping_angled_walls():
+    """A 4-way + crossing contracts to one exact intersection; a pilaster bulge stays one straight line; a 45 deg
+    wall stays cleanly diagonal without stair-stepping."""
+    cross = [[294, 0], [306, 0], [306, 294], [600, 294], [600, 306], [306, 306],
+             [306, 600], [294, 600], [294, 306], [0, 306], [0, 294], [294, 294]]
+    br_c, L_c = plan_models.wall_network(cross)
+    assert len(br_c) == 4 and all(len(b) == 2 for b in br_c)
+    assert L_c == pytest.approx(1200.0, rel=0.02)
+    # Every branch must be strictly horizontal or vertical
+    for b in br_c:
+        assert abs(b[0][0] - b[1][0]) < 1e-6 or abs(b[0][1] - b[1][1]) < 1e-6
+
+    pilaster = [[0, 100], [200, 100], [200, 92], [230, 92], [230, 100], [500, 100],
+                [500, 112], [230, 112], [230, 120], [200, 120], [200, 112], [0, 112]]
+    br_p, L_p = plan_models.wall_network(pilaster)
+    assert len(br_p) == 1 and len(br_p[0]) == 2 and abs(br_p[0][0][1] - br_p[0][1][1]) < 1e-6
+    assert L_p == pytest.approx(500.0, rel=0.02)
+
+    diag = [[0, 10], [10, 0], [210, 200], [200, 210]]
+    br_d, L_d = plan_models.wall_network(diag)
+    assert len(br_d) == 1 and len(br_d[0]) == 2
+    assert L_d == pytest.approx(math.hypot(200, 200), rel=0.03)
+    # Must stay ~45 deg, not snapped horizontal or vertical
+    dx, dy = abs(br_d[0][1][0] - br_d[0][0][0]), abs(br_d[0][1][1] - br_d[0][0][1])
+    assert dx > 100 and dy > 100 and abs(dx - dy) < 10
+
+
+def test_cached_walls_refresh_centrelines_without_rebilling(tmp_path):
+    """A walls read cached before CENTRELINE_VERSION is lazily rectified from its stored outline_norm at $0
+    without busting cache_version or calling the model again."""
+    import json as _json
+    p = plan_models.cache_path(tmp_path, "walls")
+    p.parent.mkdir(parents=True)
+    # 1000 x 1000 render px (page 500x500 pt, fpp=1/12 -> z=24*(1/12)=2 -> Ww=1000, Hh=1000)
+    outline_norm = [[0.1, 0.2], [0.5, 0.2], [0.5, 0.212], [0.1, 0.212]]
+    crooked = [[0.1, 0.205], [0.2, 0.209], [0.3, 0.203], [0.4, 0.208], [0.5, 0.206]]
+    old_read = {
+        "sheet": "plan.pdf", "page_pt": [500.0, 500.0], "fpp": 1.0 / 12.0,
+        "walls": [{"points_norm": crooked, "branches_norm": [crooked], "outline_norm": outline_norm,
+                   "kind": "interior", "score": 0.9, "length_ft": 16.5}],
+    }
+    p.write_text(_json.dumps({"version": plan_models.cache_version("walls"), "sheets": {"plan.pdf": old_read}}))
+    refreshed = plan_models.refresh_wall_centrelines(tmp_path, "plan.pdf", old_read)
+    assert refreshed["centreline_v"] == plan_models.CENTRELINE_VERSION
+    w = refreshed["walls"][0]
+    assert len(w["branches_norm"]) == 1 and len(w["branches_norm"][0]) == 2
+    assert abs(w["branches_norm"][0][0][1] - w["branches_norm"][0][1][1]) < 1e-6
+    # Persisted in cache so subsequent opens skip recomputation
+    saved = plan_models.cached(tmp_path, "walls")["plan.pdf"]
+    assert saved["centreline_v"] == plan_models.CENTRELINE_VERSION

@@ -1300,6 +1300,8 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
         "pages_read": pages_read, "pages_total_known": totals_known, **uploaded,
         "files_total": len(out_files), "files_queued": queued if status in ("indexing", "stale") else 0,
         "progress": st.get("progress") if status == "indexing" else None,
+        # when this pass started (epoch s): the bar shows how long the Plan Indexer has been reading
+        **({"started_at": st.get("started_at")} if status == "indexing" and st.get("started_at") else {}),
         "graph_degraded": bool(st.get("graph_degraded")),
         "scanned_pages": scanned, "shx_labels": shx,
         **({"titles_unread": titles_unread} if titles_unread else {}),
