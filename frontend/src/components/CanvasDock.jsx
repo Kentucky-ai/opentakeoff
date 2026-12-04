@@ -28,14 +28,20 @@ export default function CanvasDock({ takeoffOpen, onTakeoff, conditionCount = 0,
   const dockDrag = useDragTop("otp.canvas.side-tabs-top");   // the side tabs move along the edge (OpenTakeoff #647)
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
   const toggleAssistant = () => window.dispatchEvent(new Event(assistantOpen ? "spline:ask-close" : "spline:ask-open"));
+  // with the Assistant open, Conditions / Schedules bring that panel forward: close the Assistant and show the panel,
+  // never toggle it shut behind the Assistant (live walkthrough 2026-12-03: "wouldnt let me mess with the conditions")
+  const bringForward = (open, toggle) => () => {
+    if (assistantOpen) { window.dispatchEvent(new Event("spline:ask-close")); if (open) return; }
+    toggle?.();
+  };
   return (
     <div className="cv-dock" role="toolbar" aria-label={tx("Panels")} {...dockDrag.props}
       title={tx("Panels — drag up or down to move them; double-click to put them back")}>
-      <button type="button" className="cv-dock-btn" aria-pressed={!!takeoffOpen} onClick={onTakeoff}
+      <button type="button" className="cv-dock-btn" aria-pressed={!!takeoffOpen && !assistantOpen} onClick={bringForward(takeoffOpen, onTakeoff)}
         title={tx("Conditions — what you're taking off, its quantities and pricing")}>
         <Icon name="list" size={15} /><span>{tx("Conditions")}</span>{conditionCount > 0 && <span className="cv-dock-n">{conditionCount}</span>}
       </button>
-      {schedules && <button type="button" className="cv-dock-btn" aria-pressed={!!schedulesOpen} onClick={onSchedules} disabled={!schedulesAvailable}
+      {schedules && <button type="button" className="cv-dock-btn" aria-pressed={!!schedulesOpen && !assistantOpen} onClick={bringForward(schedulesOpen, onSchedules)} disabled={!schedulesAvailable}
         title={schedulesAvailable ? tx("Schedules — every schedule read off the drawings, and what a drawing model found") : tx("Open a sheet to see its schedules")}>
         <Icon name="takeoff" size={15} /><span>{tx("Schedules")}</span>
       </button>}
