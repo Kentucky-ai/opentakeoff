@@ -179,3 +179,179 @@ def test_trace_rooms_takes_no_room_through_a_frameless_opening(tmp_path, monkeyp
 
 def _unused():                                            # keep Polygon imported for readers extending these tests
     return Polygon()
+
+
+def test_trace_rooms_reaches_the_storage_room_whose_door_opens_on_the_patio(tmp_path, monkeypatch):
+    """A patio is never handed back (not floor), but the storage room off it is: the walk goes on through its doors."""
+    VX = (500.0, 507.5)
+    jambs = [((DOOR[0], sum(PART) / 2), (DOOR[1], sum(PART) / 2)), ((sum(VX) / 2, 380.0), (sum(VX) / 2, 434.0))]
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: list(jambs))
+    open_area._sheet.cache_clear()
+    doc = fitz.Document()
+    p = doc.new_page(width=W, height=H)
+    _shell(p)
+    _wall(p, (112, PART[0], DOOR[0], PART[1]))
+    _wall(p, (DOOR[1], PART[0], 688, PART[1]))
+    _wall(p, (VX[0], PART[1], VX[1], 380))
+    _wall(p, (VX[0], 434, VX[1], 488))
+    p.insert_text((250, 200), "LIVING", fontsize=8)
+    p.insert_text((250, 420), "PATIO", fontsize=8)
+    p.insert_text((580, 420), "STORAGE", fontsize=8)
+    path = tmp_path / SHEET
+    doc.save(path)
+    got = open_area.trace_rooms(path, SHEET, FPP, seed_norm=[250 / W, 200 / H])
+    names = [r["labels_inside"] for r in got]
+    assert len(got) == 2, names
+    assert "LIVING" in names[0] and "STORAGE" in names[1]
+    assert not any("PATIO" in n for n in names)
+
+
+def test_free_door_jambs_on_a_rotated_page_land_in_the_visual_frame(tmp_path, monkeypatch):
+    """The free door reader reads the unrotated page; on a page rotated 90 the jamb is turned into the visual frame
+    the walls are read in (before, a rotated page had no doors at all)."""
+    import os_reading
+    doc = fitz.Document()
+    p = doc.new_page(width=W, height=H)
+    p.draw_line((100, 100), (200, 100), width=WALL)
+    p.set_rotation(90)
+    path = tmp_path / "rot.pdf"
+    doc.save(path)
+    # an opening in the unrotated page from (300, 200) to (354, 200) points
+    monkeypatch.setattr(os_reading, "doors", lambda *a, **k: {"doors": [
+        {"jamb_line_norm": [[300 / W, 200 / H], [354 / W, 200 / H]], "confidence": 1.0}]})
+    VW, VH = H, W                                       # the visual page of a 90-degree rotation
+    got = open_area._free_door_jambs(path, 0, VW, VH, FPP)
+    assert len(got) == 1
+    import pdfdoc
+    with pdfdoc.open_pdf(str(path)) as d:
+        m = pdfdoc.rotation_matrix(d[0])
+    for (x, y), q in zip(got[0], ((300, 200), (354, 200))):
+        e = pdfdoc.Point(*q) * m
+        assert abs(x - e.x) < 0.5 and abs(y - e.y) < 0.5
+    assert abs(got[0][0][0] - got[0][1][0]) < 0.5        # a horizontal opening reads vertical once turned
+
+
+def _lines_plan(path, draw):
+    doc = fitz.Document()
+    p = doc.new_page(width=W, height=H)
+    draw(p)
+    doc.save(path)
+    return open_area._sheet(str(path), 0, path.stat().st_mtime_ns, FPP)
+
+
+def test_wall_pen_is_the_pen_that_pairs_not_only_the_most_common_heavy_one(tmp_path, monkeypatch):
+    """No runs read: walls drawn as paired 1.2 pt faces that are under a tenth of the sheet's lines, beside a lot of light
+    linework, are still the wall pen (before: no pen, no walls, every seed came back on_wall or escaped)."""
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+
+    def draw(p):
+        for y in range(20, 580, 6):                     # dense light linework: hatch, dimensions, text frames
+            p.draw_line((20, y), (780, y), width=0.24)
+        for y in (100, 250, 400):                       # three walls, each two faces 4 in apart
+            p.draw_line((100, y + 1.5), (700, y + 1.5), width=1.2)
+            p.draw_line((100, y + 7.5), (700, y + 7.5), width=1.2)
+    sh = _lines_plan(tmp_path / SHEET, draw)
+    assert open_area.wall_pens(sh, FPP) == [1.2]
+
+
+def test_a_heavy_face_paired_with_a_lighter_inner_line_is_wall(tmp_path, monkeypatch):
+    """An existing wall drawn as one heavy line and a lighter parallel line a wall's thickness off is a wall band."""
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+
+    def draw(p):
+        _shell(p)                                       # the wall pen (0.96, paired faces)
+        p.draw_line((150, 300), (650, 300), width=WALL)   # one heavy line...
+        p.draw_line((150, 306), (650, 306), width=THIN)   # ...and its lighter inner face 4 in off
+    sh = _lines_plan(tmp_path / SHEET, draw)
+    walls_g, _ = open_area.walls(sh, FPP)
+    band = box(200, 301, 600, 305)
+    assert walls_g.intersection(band).area > 0.9 * band.area
+
+
+def test_a_short_light_line_beside_a_wall_face_stays_floor(tmp_path, monkeypatch):
+    """A lighter line only a jamb's or counter's length along a wall face is not paired into wall."""
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+
+    def draw(p):
+        _shell(p)
+        p.draw_line((300, 118), (360, 118), width=THIN)   # 3.3 ft line 6 pt off the top wall's inner face
+    sh = _lines_plan(tmp_path / SHEET, draw)
+    walls_g, _ = open_area.walls(sh, FPP)
+    strip = box(305, 113, 355, 117)
+    assert walls_g.intersection(strip).area < 0.1 * strip.area
+
+
+def test_a_small_step_between_parallel_sides_is_squared_out():
+    """A 1 in step between two parallel sides (a furring line, a trim offset at a door corner): the shorter side moves onto
+    the longer one's line; every side stays square and the area moves by under a square foot."""
+    j = 1.0 / 12 / FPP                                   # 1 in in points
+    ring = Polygon([(0, 0), (200, 0), (200, 100), (60, 100), (60, 100 + j), (0, 100 + j)])
+    got = open_area.square_jogs(ring, FPP)
+    assert len(got.exterior.coords) - 1 == 4
+    assert abs(got.area - ring.area) * FPP * FPP < 1.0
+    xs = list(got.exterior.coords)
+    for a, b in zip(xs, xs[1:]):
+        assert abs(a[0] - b[0]) < 1e-6 or abs(a[1] - b[1]) < 1e-6
+
+
+def test_a_real_notch_and_a_large_step_are_kept():
+    """A notch deeper than 2 in (a column, a stub) and a step deeper than 2 in are drawn walls: never squared out."""
+    j = 1.0 / 12 / FPP
+    notch = Polygon([(0, 0), (90, 0), (90, 6 * j), (110, 6 * j), (110, 0), (200, 0), (200, 100), (0, 100)])
+    assert len(open_area.square_jogs(notch, FPP).exterior.coords) == len(notch.exterior.coords)
+    deep = Polygon([(0, 0), (200, 0), (200, 100), (60, 100), (60, 100 + 6 * j), (0, 100 + 6 * j)])
+    assert len(open_area.square_jogs(deep, FPP).exterior.coords) == len(deep.exterior.coords)
+
+
+def test_a_small_v_wedge_off_a_square_side_is_cut_off():
+    """An 8 in wedge poking out of a square side at an exterior corner (two short slants): no diagonals, the side runs on."""
+    i = 1.0 / 12 / FPP
+    ring = Polygon([(0, 0), (200, 0), (200, 100), (110, 100), (104, 100 + 5 * i), (96, 100), (0, 100)])
+    got = open_area.square_jogs(ring, FPP)
+    assert len(got.exterior.coords) - 1 == 4
+    xs = list(got.exterior.coords)
+    for a, b in zip(xs, xs[1:]):
+        assert abs(a[0] - b[0]) < 1e-6 or abs(a[1] - b[1]) < 1e-6
+
+
+def test_an_exterior_wall_drawn_in_a_light_pen_with_window_units_closes_the_rooms(tmp_path, monkeypatch):
+    """An exterior wall drawn only as light lines (its two faces broken into window units, mullion lines between) that
+    partitions run into is wall: rooms close on its inner face and run straight past the windows."""
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+
+    def draw(p):
+        for r in ((100, 100, 700, 112), (100, 112, 112, 488), (688, 112, 700, 488)):
+            _wall(p, r)                                   # three walls in the wall pen
+        for x0 in range(112, 688, 48):                    # bottom wall: window units, each its own pair of light faces
+            p.draw_line((x0, 488), (x0 + 48, 488), width=0.24)
+            p.draw_line((x0, 500), (x0 + 48, 500), width=0.24)
+            p.draw_line((x0, 488), (x0, 500), width=0.24)  # mullion
+        for x in (300, 500):                              # partitions running into it
+            _wall(p, (x, 112, x + 7.5, 488))
+    sh = _lines_plan(tmp_path / SHEET, draw)
+    walls_g, _ = open_area.walls(sh, FPP)
+    band = box(150, 490, 650, 498)
+    assert walls_g.intersection(band).area > 0.9 * band.area
+
+
+def test_an_open_door_leaf_drawn_as_a_slanted_box_stays_floor(tmp_path, monkeypatch):
+    """A door leaf drawn open at 45 degrees as a slim box in the wall pen, tied to a wall at its hinge only, is not wall
+    (before: it was cut out of the floor and left a diagonal notch in the ring)."""
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+    L = 3.0 / FPP / math.sqrt(2)                          # 3 ft leaf
+    t = 5.0 / 12 / FPP / math.sqrt(2)                     # drawn 5 in thick (a leaf at 1/8" drawn with a swing gap)
+
+    def draw(p):
+        _shell(p)
+        h = (300.0, 112.0)
+        p.draw_line(h, (h[0] + L, h[1] + L), width=WALL)
+        p.draw_line((h[0] - t, h[1] + t), (h[0] + L - t, h[1] + L + t), width=WALL)
+    sh = _lines_plan(tmp_path / SHEET, draw)
+    walls_g, _ = open_area.walls(sh, FPP)
+    mid = box(300 + L / 2 - 2, 112 + L / 2 - 2, 300 + L / 2 + 2, 112 + L / 2 + 2)
+    assert walls_g.intersection(mid).area < 0.2 * mid.area

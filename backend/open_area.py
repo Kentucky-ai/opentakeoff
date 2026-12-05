@@ -40,6 +40,12 @@ MIN_AREA_SF = 4.0
 SIMPLIFY_IN = 0.5
 PAIR_T_IN = (2.0, 16.0)     # two wall-pen faces this far apart are one wall
 PAIR_MIN_FT = 1.0
+LEAF_FT = (1.5, 4.5)       # a slanted pair this long, tied to a wall at one end only, is an open door leaf
+PAIR_MIXED_MIN_FT = 6.0    # a wall-pen face paired with a lighter line: at least this long
+PAIR_PARTNER_MIN_W = 0.3   # ...the lighter line at least this heavy (hatch and screened lines are lighter)
+PEN_MIN_SHARE = 0.03       # wall_pens with no runs: a pen drawing this share of the lines may be the wall pen...
+PEN_PAIR_MIN_FT = 40.0     # ...when its strokes pair into at least this much wall
+PEN_KEEP_SHARE = 0.35      # ...and every pen pairing at least this share of the best one's length draws walls too
 PAIR_RAY_MIN_FT = 4.0
 THROUGH_FT = 3.0            # lines across a gap that run on this far over open floor past it are not the gap's
 WINDOW_MAX_FT = 16.0        # a gap in a wall this long with lines drawn across it, the wall going on past it: a window
@@ -121,23 +127,34 @@ FREE_DOOR_FT = (1.5, 8.0)   # ...when the opening is a door's width
 
 def _free_door_jambs(path: Path, page_no: int, W: float, H: float, fpp: float) -> list:
     """[(a, b)] page points of the visual page: each door swing the open-source door reader finds, its opening jamb to
-    jamb. [] when the reader cannot run here or the page is rotated (its read is in the unrotated frame)."""
+    jamb. [] when the reader cannot run here. The reader reads in the unrotated page's frame: on a rotated page each
+    jamb is turned into the visual frame (2026-12-04: nine of ten test sheets were rotated 90/270, no door was closed,
+    and the traces ran out through every door)."""
     import os_reading
     import pdfdoc
     try:
         with pdfdoc.open_pdf(str(path)) as doc:
-            if int(doc[page_no].rotation or 0) % 360:
-                return []
+            page = doc[page_no]
+            rot = int(page.rotation or 0) % 360
+            u = pdfdoc.unrotated_rect(page)
+            uw, uh = float(u.width), float(u.height)
+            m = pdfdoc.rotation_matrix(page) if rot else None
         key = path.name if page_no == 0 else f"{path.name}#{page_no + 1}"
         got = os_reading.doors(path.parent.parent.name, key, fpp or None)
     except Exception:   # noqa: BLE001 - no Node, no packages, not a project file: the doors stay open as before
         return []
+
+    def vis(p):
+        if m is None:
+            return (p[0] * W, p[1] * H)
+        q = pdfdoc.Point(p[0] * uw, p[1] * uh) * m
+        return (float(q.x), float(q.y))
     out = []
     for d in got.get("doors") or []:
         jl = d.get("jamb_line_norm") or []
         if len(jl) != 2 or float(d.get("confidence") or 0) < FREE_DOOR_MIN_CONF or d.get("stall"):
             continue
-        a, b = (jl[0][0] * W, jl[0][1] * H), (jl[1][0] * W, jl[1][1] * H)
+        a, b = vis(jl[0]), vis(jl[1])
         if FREE_DOOR_FT[0] <= math.dist(a, b) * fpp <= FREE_DOOR_FT[1]:
             out.append((a, b))
     return out
@@ -442,6 +459,19 @@ def wall_pens(sh: dict, fpp: float) -> list:
             tally[float(wi)] = float(L[ok & (np.round(w, 3) == wi)].sum())
         tot = sum(tally.values())
         heavy = [k for k, v in tally.items() if k >= 0.3 and tot and v >= 0.1 * tot]
+        # the pen that draws the walls is the one whose strokes pair a wall's thickness apart, not merely the heaviest
+        # common one (2026-12-04: a civic plan drew its walls in a 1.2 pt pen, 9.7% of its lines, and read no walls at all;
+        # a clinic plan's heaviest common pen was one exterior line, its partitions in a lighter pen)
+        cands = sorted(k for k, v in tally.items() if k >= 0.3 and tot and v >= PEN_MIN_SHARE * tot)
+        got = {}
+        for k in cands:
+            pairs = pen_pairs(sh, fpp, [k])
+            got[k] = sum(math.dist(x["p"], x["q"]) for x in pairs)
+        best = max(got.values(), default=0.0)
+        if heavy and got.get(max(heavy), 0.0) >= PEN_KEEP_SHARE * best:
+            return [max(heavy)]                 # the heaviest common pen draws the walls: as before
+        if best * fpp >= PEN_PAIR_MIN_FT:
+            return sorted(k for k, v in got.items() if v >= PEN_KEEP_SHARE * best)
         return [max(heavy)] if heavy else []
     tot = sum(tally.values())
     common = [k for k, v in tally.items() if tot and v >= 0.15 * tot]
@@ -450,7 +480,28 @@ def wall_pens(sh: dict, fpp: float) -> list:
     return sorted(k for k in common if k >= 0.75 * max(common)) if common else []
 
 
-def pen_pairs(sh: dict, fpp: float, pens: list) -> list:
+def _drop_open_leaves(pairs, bands, fills, fpp):
+    """Pairs that are an open door leaf drawn as a slanted box in the wall pen: off the page's axes, a door's length,
+    meeting the walls at the hinge end only. Read as wall, every unit's entry leaf was cut out of the floor and left a
+    45 degree notch in the ring (building plans at 1/8", 2026-12-04: 17-20 rooms a sheet). A slanted wall meets walls at
+    both ends and stays."""
+    out = []
+    for x in pairs:
+        p, q = x["p"], x["q"]
+        L = math.dist(p, q)
+        ang = math.degrees(math.atan2(q[1] - p[1], q[0] - p[0])) % 90.0
+        if L <= 0 or min(ang, 90.0 - ang) <= 3.0 or not LEAF_FT[0] <= L * fpp <= LEAF_FT[1]:
+            out.append(x)
+            continue
+        others = [g for g in bands + fills + [y["band"] for y in pairs if y is not x]]
+        reach = x["half"] + 1.5 / 12 / fpp
+        tied = sum(any(g.distance(Point(e)) <= reach for g in others) for e in (p, q))
+        if tied >= 2:
+            out.append(x)
+    return out
+
+
+def pen_pairs(sh: dict, fpp: float, pens: list, partners: tuple = ()) -> list:
     """Walls the reader's runs missed (a partition broken by its inner layer lines, a short return): two parallel strokes in the
     wall pen a wall's thickness apart, as the band between them over their common length. Casework, fixtures, hatch and door
     leaves are other pens, so they never pair here."""
@@ -459,8 +510,9 @@ def pen_pairs(sh: dict, fpp: float, pens: list) -> list:
         return []
     s, w = sh["segs"], sh["widths"]
     L = np.hypot(s[:, 2] - s[:, 0], s[:, 3] - s[:, 1])
-    keep = ~sh["curve"] & ~sh["fillonly"] & np.isin(np.round(w, 3), pens) & (L * fpp >= PAIR_MIN_FT)
-    s, L = s[keep], L[keep]
+    inpen = np.isin(np.round(w, 3), pens)
+    keep = ~sh["curve"] & ~sh["fillonly"] & (inpen | np.isin(np.round(w, 3), list(partners))) & (L * fpp >= PAIR_MIN_FT)
+    s, L, inpen = s[keep], L[keep], inpen[keep]
     if not len(s) or len(s) > 40000:
         return []
     ang = np.degrees(np.arctan2(s[:, 3] - s[:, 1], s[:, 2] - s[:, 0])) % 180.0
@@ -475,17 +527,21 @@ def pen_pairs(sh: dict, fpp: float, pens: list) -> list:
         u = np.array([math.cos(th), math.sin(th)])
         n = np.array([-u[1], u[0]])
         seg = s[idx]
+        wp = inpen[idx]
         c = (seg[:, :2] @ n + seg[:, 2:] @ n) / 2
         t0 = np.minimum(seg[:, :2] @ u, seg[:, 2:] @ u)
         t1 = np.maximum(seg[:, :2] @ u, seg[:, 2:] @ u)
         order = np.argsort(c)
-        c, t0, t1 = c[order], t0[order], t1[order]
+        c, t0, t1, wp = c[order], t0[order], t1[order], wp[order]
         for i in range(len(c)):
             j = i + 1
             while j < len(c) and c[j] - c[i] <= tmax:
-                if c[j] - c[i] >= tmin:
+                if c[j] - c[i] >= tmin and (wp[i] or wp[j]):
                     lo, hi = max(t0[i], t0[j]), min(t1[i], t1[j])
-                    if (hi - lo) * fpp >= PAIR_MIN_FT:
+                    # a face in the wall pen paired with a lighter line (an existing wall drawn as one heavy line and
+                    # its thin inner face, 2026-12-04 clinic plan): only a wall's length, never a jamb or a counter
+                    need = PAIR_MIN_FT if (wp[i] and wp[j]) else PAIR_MIXED_MIN_FT
+                    if (hi - lo) * fpp >= need:
                         # nothing in the wall pen between the two faces over that length: one wall, not two
                         mid = (c > c[i] + 0.3) & (c < c[j] - 0.3) & (t0 < hi) & (t1 > lo)
                         if not mid.any():
@@ -688,11 +744,29 @@ def _walls(sh: dict, fpp: float, *, open_max_ft=OPEN_MAX_FT):
             bands.append(LineString([pt(at), pt(1.0)]).buffer(half, cap_style=2, join_style=2))
             caps.append((pt(at), pt(1.0), half))
     pairs = pen_pairs(sh, fpp, pens)
+    if pens and not runs:
+        import numpy as np
+        lighter = sorted({round(float(x), 3) for x in np.unique(sh["widths"]) if PAIR_PARTNER_MIN_W <= x < min(pens)})
+        if lighter:
+            have = unary_union([x["band"] for x in pairs]) if pairs else Polygon()
+            near = have.buffer(0.75) if not have.is_empty else None
+            for x in pen_pairs(sh, fpp, pens, tuple(lighter)):
+                if near is not None and (x["band"].intersection(have).area >= 0.5 * x["band"].area or
+                                         x["band"].exterior.intersection(near).length >= 0.3 * x["band"].length):
+                    continue    # its heavy face is already a wall's face: the lighter line beside it is a stud wall,
+                                # a finish or a furring line inside the room, never the same wall
+                pairs.append(x)
+    pairs = _drop_open_leaves(pairs, bands, fills, fpp)
     bands += [x["band"] for x in pairs]
     bands += corner_joins(caps + [(x["p"], x["q"], x["half"]) for x in pairs], fpp)
     from shapely.strtree import STRtree
     tree = STRtree(bands) if bands else None
     walls_g = unary_union(bands + [f for f in fills if not _isolated(f, bands, fpp, tree)]) if bands or fills else Polygon()
+    for _pass in range(2):                     # an envelope band met by another envelope band (a corner) is met by walls
+        env = envelope_pairs(sh, fpp, walls_g)
+        if not env:
+            break
+        walls_g = unary_union([walls_g] + env)
     boxes = jamb_boxes(sh, fpp, pens, walls_g)
     if boxes:
         walls_g = unary_union([walls_g] + boxes)
@@ -756,6 +830,81 @@ def _walls(sh: dict, fpp: float, *, open_max_ft=OPEN_MAX_FT):
     if solid:
         walls_g = unary_union([walls_g] + solid)
     return walls_g, closures
+
+
+ENV_MIN_FT = 12.0          # envelope_pairs: two light lines this long, pieced along one line each...
+ENV_T_IN = (4.0, 16.0)     # ...a wall's thickness apart...
+ENV_GAP_IN = 1.5           # ...each pieced across gaps up to this (a window's frame, a mullion)
+ENV_WALLS_MIN = 2          # ...with at least this many walls running into it
+
+
+def envelope_pairs(sh: dict, fpp: float, walls_g) -> list:
+    """Exterior walls drawn in a light pen with windows / storefront set in them: two long lines a wall's thickness apart,
+    each pieced at the window frames, with the partitions running into them. Read as one band, windows and all, so the
+    floor runs straight past the glazing (a clinic plan, 2026-12-04: the offices along a windowed exterior wall drawn in
+    0.36 / 0.24 pt lines escaped through it; the wall pen pairs never saw it, and the window units between the faces
+    broke every pair)."""
+    import numpy as np
+    s, w = sh["segs"], sh["widths"]
+    if not len(s) or walls_g.is_empty:
+        return []
+    ok = ~sh["curve"] & ~sh["fillonly"] & (w > 0)
+    dx, dy = s[:, 2] - s[:, 0], s[:, 3] - s[:, 1]
+    L = np.hypot(dx, dy)
+    gap, tmin, tmax = ENV_GAP_IN / 12 / fpp, ENV_T_IN[0] / 12 / fpp, ENV_T_IN[1] / 12 / fpp
+    need = ENV_MIN_FT / fpp
+    out = []
+    centers = [((w_[1] + w_[3]) / 2, (w_[2] + w_[4]) / 2) for w_ in sh["words"]]
+    for horiz in (True, False):
+        sel = ok & (L > 0) & ((np.abs(dy) <= 0.01 * L) if horiz else (np.abs(dx) <= 0.01 * L))
+        if not sel.any():
+            continue
+        seg = s[sel]
+        off = (seg[:, 1] + seg[:, 3]) / 2 if horiz else (seg[:, 0] + seg[:, 2]) / 2
+        a = np.minimum(seg[:, 0], seg[:, 2]) if horiz else np.minimum(seg[:, 1], seg[:, 3])
+        b = np.maximum(seg[:, 0], seg[:, 2]) if horiz else np.maximum(seg[:, 1], seg[:, 3])
+        chains = []                                 # (offset, start, end) of lines pieced across small gaps
+        key = np.round(off * 2) / 2
+        for k in np.unique(key):
+            ix = np.where(key == k)[0]
+            ix = ix[np.argsort(a[ix])]
+            c0, c1 = a[ix[0]], b[ix[0]]
+            for i in ix[1:]:
+                if a[i] <= c1 + gap:
+                    c1 = max(c1, b[i])
+                else:
+                    if c1 - c0 >= need:
+                        chains.append((float(k), float(c0), float(c1)))
+                    c0, c1 = a[i], b[i]
+            if c1 - c0 >= need:
+                chains.append((float(k), float(c0), float(c1)))
+        chains.sort()
+        for i in range(len(chains)):
+            for j in range(i + 1, len(chains)):
+                d = chains[j][0] - chains[i][0]
+                if d > tmax:
+                    break
+                if d < tmin:
+                    continue
+                lo, hi = max(chains[i][1], chains[j][1]), min(chains[i][2], chains[j][2])
+                if hi - lo < need:
+                    continue
+                o0, o1 = chains[i][0], chains[j][0]
+                # the same spacing repeated past either line is a grid or a hatch, not a wall's two faces
+                if any(k not in (i, j) and min(abs(c[0] - (o1 + d)), abs(c[0] - (o0 - d))) <= 0.75
+                       and min(c[2], hi) - max(c[1], lo) >= 0.5 * (hi - lo) for k, c in enumerate(chains)):
+                    continue
+                band = box(lo, o0, hi, o1) if horiz else box(o0, lo, o1, hi)
+                if any(band.contains(Point(c)) for c in centers):
+                    continue                        # a schedule rule or a tag box frames text
+                if band.intersection(walls_g).area >= 0.5 * band.area:
+                    continue                        # a wall read already
+                # the walls that run into it: separate pieces of wall where they meet its faces (the walls are one
+                # joined geometry, so the meeting places are counted, not the parts)
+                hits = _parts(band.buffer(1.0).intersection(walls_g).buffer(0.01))
+                if len(hits) >= ENV_WALLS_MIN:
+                    out.append(band)
+    return out
 
 
 JAMB_BOX_SF = (0.1, 3.0)    # a closed box in the wall pen this size against a wall band is wall: a jamb return, a stub
@@ -1350,6 +1499,7 @@ def trace(path: Path, sheet_id: str, ft_per_pt: float, *, seed_norm=None, label=
     if isinstance(poly, MultiPolygon):
         poly = max(poly.geoms, key=lambda g: g.area)
     poly = square_chamfers(poly, walls_g, fpp)
+    poly = square_jogs(poly, fpp)
     poly = Polygon(poly.exterior, [r for r in poly.interiors if Polygon(r).area * fpp * fpp >= 1.0])
     if _sf(poly, fpp) < MIN_AREA_SF:
         return {"status": "on_wall", "seed_norm": here, "reason": "the area at the seed is a sliver; move the seed onto open floor"}
@@ -1412,15 +1562,102 @@ def trace_rooms(path: Path, sheet_id: str, ft_per_pt: float, *, seed_norm=None, 
                 continue                        # this side is a room traced already
             r = trace(path, sheet_id, ft_per_pt, seed_norm=[p[0] / W, p[1] / H], open_max_ft=open_max_ft)
             g = r.get("_poly")
-            if r.get("status") != "ok" or g is None or r.get("check") or g.area > cap:
-                continue                        # open to the outside, outside itself, or the bigger space past the entry
+            if r.get("status") != "ok" or g is None or g.area > cap:
+                continue                        # open to the outside, or the bigger space past the entry
             if any(g.intersection(q).area > 0.5 * min(g.area, q.area) for q in polys):
                 continue
+            if r.get("check"):
+                # a patio / balcony is never floor, but the storage room off it is (two unit plans,
+                # 2026-12-04: the storage closet whose only door opens to the patio was never reached): walk through
+                # the patio's doors without handing the patio back
+                polys.append(g)
+                queue += list(r.get("openings_crossed") or [])
+                break
             out.append(r)
             polys.append(g)
             queue += list(r.get("openings_crossed") or [])
             break
     return out
+
+
+JOG_MAX_IN = 2.0            # a step this small between two parallel sides is a drawing jog (a furring line, a frame or
+JOG_SKEW = 0.09            # a side within 5 degrees of an axis is square here
+JOG_SIDE_MAX_FT = 8.0       # ...a trim offset at a door corner): the shorter side, up to this long, moves onto the longer
+
+
+def square_jogs(poly, fpp: float):
+    """Small V wedges (two short slanted sides) off a square side are cut off. Then each step of at most JOG_MAX_IN between two parallel square sides taken out: the shorter side is moved onto the
+    longer side's line, and the corner before it slides along its own side, so every side stays square (a garden-unit plan,
+    2026-12-04: the patio-door corner and the entry furring of a unit came back with 1/2 to 2 in jogs; 62 of 127 rooms
+    on that sheet had one)."""
+    if not isinstance(poly, Polygon) or poly.is_empty:
+        return poly
+    jog, side = JOG_MAX_IN / 12 / fpp, JOG_SIDE_MAX_FT / fpp
+    spike = CHAMFER_MAX_IN / 12 / fpp           # 2026-12-04: an 8 in wedge at an exterior corner
+
+    def axis(a, b):
+        dx, dy = abs(b[0] - a[0]), abs(b[1] - a[1])
+        if dx == 0 and dy == 0:
+            return None
+        if dy <= JOG_SKEW * dx:
+            return "h"
+        if dx <= JOG_SKEW * dy:
+            return "v"
+        return None
+
+    pts = [tuple(p) for p in list(poly.exterior.coords)[:-1]]
+    k = 0                                       # straight-through vertices (a side split in two) first
+    while len(pts) > 4 and k < len(pts):
+        a, b, c = pts[k - 1], pts[k], pts[(k + 1) % len(pts)]
+        if axis(a, b) is not None and axis(a, b) == axis(b, c) and \
+                (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) > 0 and \
+                LineString([a, c]).distance(Point(b)) * fpp * 12 <= 0.5:
+            pts.pop(k)
+            k = max(0, k - 1)
+        elif axis(a, b) is None and axis(b, c) is None and math.dist(a, b) <= spike and math.dist(b, c) <= spike \
+                and axis(a, c) is not None and len(pts) > 4:
+            pts.pop(k)                          # a small V wedge off a square side (two short slants): the side runs on
+            k = max(0, k - 1)
+        else:
+            k += 1
+    for _ in range(len(pts)):
+        n = len(pts)
+        if n < 6:
+            break
+        done = False
+        for i in range(n):
+            a, b, c, d = pts[i], pts[(i + 1) % n], pts[(i + 2) % n], pts[(i + 3) % n]
+            ab, bc, cd = axis(a, b), axis(b, c), axis(c, d)
+            if ab is None or bc is None or ab != cd or ab == bc:
+                continue
+            if not 0 < math.dist(b, c) <= jog:
+                continue
+            if (b[0] - a[0]) * (d[0] - c[0]) + (b[1] - a[1]) * (d[1] - c[1]) <= 0:
+                continue                        # a U-turn (a notch or a stub), not a step
+            sh = (c[0] - b[0], c[1] - b[1])
+            if math.dist(a, b) <= math.dist(c, d):
+                if math.dist(a, b) > side:
+                    continue
+                new = [(a[0] + sh[0], a[1] + sh[1])]
+                idx = [i, (i + 1) % n, (i + 2) % n]
+            else:
+                if math.dist(c, d) > side:
+                    continue
+                new = [(d[0] - sh[0], d[1] - sh[1])]
+                idx = [(i + 1) % n, (i + 2) % n, (i + 3) % n]
+            keep = [pts[k] for k in range(n) if k not in idx]
+            at = min(idx) if not (0 in idx and n - 1 in idx) else 0
+            cand = keep[:at] + new + keep[at:] if at <= len(keep) else keep + new
+            g = Polygon(cand)
+            if not g.is_valid or abs(g.area - Polygon(pts).area) * fpp * fpp > 2.0:
+                continue
+            pts = cand
+            done = True
+            break
+        if not done:
+            break
+    out = Polygon(pts, list(poly.interiors))
+    return out if out.is_valid else poly
 
 
 CHAMFER_MAX_IN = 12.0       # a slanted side this short between two square sides is a cut corner, never drawn
