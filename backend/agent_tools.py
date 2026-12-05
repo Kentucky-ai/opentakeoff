@@ -3075,10 +3075,14 @@ TOOLS: list[dict[str, Any]] = [
             "bridge_gaps": {"type": "boolean", "description": (
                 "default true: gaps between separate picks of one run (a box, a manhole drawn in another pen) are "
                 "measured across. false when a gap is no run (a curb stopped for a crosswalk or a flush ramp)")},
+            "include_enlarged_areas": {"type": "boolean", "description": (
+                "default false: pipe inside an enlarged-plan boundary on this sheet (a broken-line box with a callout "
+                "to the enlarged plan) is left out and listed under left_to_enlarged_plans, so it is taken off once, "
+                "on the enlarged plan. true only when the enlarged plan is not being taken off")},
         }, ["sheet_id", "picks"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/systems-measure",
         "body": ("sheet_id", "picks", "label", "vertical_heights", "fixture_drop_heights", "ceiling_ft",
-                 "to_structure_centres", "bridge_gaps"), "kind": "read", "timeout": 60.0, "result_limit": 20000,
+                 "to_structure_centres", "bridge_gaps", "include_enlarged_areas"), "kind": "read", "timeout": 60.0, "result_limit": 20000,
     },
     {
         "name": "get_wall_model",
