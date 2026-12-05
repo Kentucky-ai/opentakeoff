@@ -14,6 +14,16 @@ pytest.importorskip("websockets")
 import teams_sync as T
 from test_teams_live_relay import Person, converged, relay, report, stop, until  # noqa: F401 (relay is the fixture)
 
+
+@pytest.fixture(autouse=True)
+def _terms_accepted(monkeypatch):
+    # A Teams key is the signed-in Kentucky AI account's token, and each teammate here has accepted the Terms (their own
+    # workspace folders hold no Terms record). The upload gate itself (ka_terms.require_accepted) is tested in
+    # test_terms_gate.py, the Teams relay included.
+    import ka_terms
+    monkeypatch.setattr(ka_terms, "needs_acceptance", lambda: False)
+
+
 CENTS = Decimal("0.01")
 
 

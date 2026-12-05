@@ -47,10 +47,18 @@ def _fresh(monkeypatch):
     monkeypatch.setenv("OTP_CLOUD_BACKUP_SCHEDULER", "0")
 
 
+def _accept_terms(client):
+    """The account just signed in ticks the Terms box (each account accepts for itself: ka_terms)."""
+    t = client.get("/api/account/terms").json()
+    if t["needs_acceptance"]:
+        client.post("/api/account/terms/accept", json={"terms_version": t["terms_version"], "privacy_version": t["privacy_version"]})
+
+
 def _active(platform, client, user="olive", state="active", notice=True):
     platform.allowlist.add(user)
     platform.enable_backup(state)
     _sign_in(client, platform, user)
+    _accept_terms(client)
     if notice:      # the one-time sync notice was shown (SyncNotice.jsx); before it, nothing is uploaded on a schedule
         assert client.post("/api/workspace/cloud-backup/sync/notice").status_code == 200
 
@@ -657,6 +665,7 @@ def test_an_upload_that_cannot_get_through_is_queued_and_sent_when_back_online(p
 def _free(platform, client, user="olive"):
     platform.allowlist.add(user)
     _sign_in(client, platform, user)
+    _accept_terms(client)
     assert client.post("/api/workspace/cloud-backup/sync/notice").status_code == 200
 
 

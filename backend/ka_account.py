@@ -788,7 +788,7 @@ def sign_out() -> dict:
             pass    # offline: the local copy is gone, which is what signing out promises here
     _last_error.clear()
     forget_billing(person_changed=True)    # the next person's card and "may add a card" are theirs, not this one's (e2e 2026-12-02)
-    set_prefs(first_run_done=True)
+    set_prefs(first_run_done=True, terms=None)   # the Terms acceptance was this account's: the next one ticks the box itself
     return status_view()
 
 

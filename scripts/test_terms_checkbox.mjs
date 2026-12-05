@@ -46,6 +46,21 @@ assert.match(card, /data-testid="first-run-create" disabled=\{blocked\}/);
 assert.match(card, /data-testid="first-run-signin" disabled=\{blocked\}/);
 assert.match(card, /if \(needsTerms\) \{ await acceptTerms\(a\.terms\); await refreshAccount\(\); \}\s*await startSignIn/);
 
+// the blocking account screen (owner rule: an account and the Terms before anything else). When sign-in is required (the
+// desktop app) there is no way past it: no "Continue without an account", Escape does nothing, a deep link to a task page
+// does not open around it, and it stays until the account is signed in.
+assert.match(card, /const open = a\.loaded && a\.available && !signed && \(required \|\| \(a\.first_run && !TASK_PAGE\.test\(pathname\)\)\);/);
+assert.match(card, /\{!required && <button[^>]*data-testid="first-run-skip"/, "the skip button exists only when sign-in is not required");
+assert.match(card, /if \(e\.key === "Escape"\) \{\s*if \(!required\)/, "Escape skips only when sign-in is not required");
+// a signed-in account that has not accepted the current Terms: the Terms prompt, with no Escape and Continue disabled until ticked
+const prompt = fs.readFileSync(path.join(root, "frontend/src/components/TermsAgreement.jsx"), "utf8");
+assert.match(prompt, /const open = a\.loaded && a\.available && signed && !!a\.terms\?\.needs_acceptance;/);
+assert.match(prompt, /disabled=\{!agreed \|\| busy\}/);
+assert.doesNotMatch(prompt, /e\.key === "Escape"/, "no way to dismiss the Terms prompt");
+// an upload refused for the Terms or for no account brings the box or the account card back
+const auth = fs.readFileSync(path.join(root, "frontend/src/authToken.js"), "utf8");
+assert.match(auth, /code === "terms_required" \|\| code === "sign_in_required"/);
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log("terms box: required, unticked, both documents linked to the configured pages; sign-in waits for it");
 process.exit(0);   // react-dom/server leaves a handle open

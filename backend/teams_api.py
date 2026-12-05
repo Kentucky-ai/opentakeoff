@@ -409,8 +409,10 @@ def _http(method: str, path: str, key: str, member: str, body: bytes | None = No
     again; any other refusal is the relay's answer."""
     import ka_account
     import ka_terms
-    if method.upper() != "GET":
-        ka_terms.require_accepted("teams upload")      # no plan or project state leaves before the Terms are accepted
+    if method.upper() != "GET" and key:
+        # the key is the signed-in account's token: no plan or project state leaves before that account accepts the Terms
+        # (no key, nothing can be sent: the relay refuses)
+        ka_terms.require_accepted("teams upload", has_account=True)
     url = T.relay_url().replace("wss://", "https://").replace("ws://", "http://") + path
     for attempt in (1, 2):
         req = urllib.request.Request(url, data=body, method=method,

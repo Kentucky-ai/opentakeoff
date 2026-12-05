@@ -153,7 +153,9 @@ def _token() -> str:
 def _post(url: str, headers: dict, body: dict):
     import httpx
     import ka_terms
-    ka_terms.require_accepted("app events")      # kept queued until the Terms are accepted (flush keeps what fails)
+    # signed in, kept queued until that account accepts the Terms (flush keeps what fails); signed out they are the anonymous
+    # install events their own switch governs
+    ka_terms.require_accepted("app events", signed_out_ok=True)
     return httpx.post(url, headers=headers, json=body, timeout=TIMEOUT_S)
 
 

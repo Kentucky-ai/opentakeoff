@@ -270,14 +270,15 @@ def call(feature: str, method: str, path: str, *, json_body: Any = None, content
         raise PaidFeatureLocked(feature, _off_message(feature))
     if not on_platform(path):
         raise PaidServiceError(f"{path.split('?', 1)[0]} is not a Kentucky AI platform route")
-    if method.upper() != "GET":
-        import ka_terms
-        ka_terms.require_accepted(path)    # no upload of any kind before the current Terms are accepted
     if gate:
-        require(feature)
+        require(feature)                   # signed out or not on the company: the 402 sign-in / add prompt
     token = access_token()
     if not token:
-        raise PaidFeatureLocked(feature, signed_in=False)
+        raise PaidFeatureLocked(feature, signed_in=False)    # no account: nothing is sent, and the sign-in prompt shows
+    if method.upper() != "GET":
+        import ka_terms
+        # the account's own credential is in hand: no upload until that account has accepted the current Terms
+        ka_terms.require_accepted(path, has_account=True)
     def send(token):
         h = {"Authorization": f"Bearer {token}", "Accept": "application/json", **(headers or {})}
         try:

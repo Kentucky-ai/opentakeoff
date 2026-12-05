@@ -100,8 +100,60 @@ def test_the_api_answers_409_terms_required_so_the_app_shows_the_box(signed):
     assert "Terms of Service" in r.json()["detail"]["message"]
 
 
+# ── the three cases: no account, an account without acceptance, an account with it ──
+
 @pytest.mark.ka_terms_unaccepted
-def test_signed_out_nothing_reaches_the_platform_anyway(platform):
-    ka_terms.require_accepted("x")                               # signed out: the other gates refuse, not this one
-    with pytest.raises(kentucky_ai.PaidFeatureLocked):
+def test_no_account_nothing_is_uploaded(platform, client):
+    import llm
+    import teams_api
+    with pytest.raises(ka_terms.SignInRequired):
+        ka_terms.require_accepted("x")
+    with pytest.raises(kentucky_ai.PaidFeatureLocked):            # a paid call: the 402 sign-in prompt comes first
         kentucky_ai.call("plan_indexer", "POST", "/v1/indexer/jobs", json_body={})
+    with pytest.raises(kentucky_ai.PaidFeatureLocked):            # a free one (sync, price lists, data-preferences): no token
+        kentucky_ai.call("workspace_sync", "POST", "/app/workspace-sync/", json_body={}, gate=False)
+    with pytest.raises(ka_terms.SignInRequired):
+        llm._kentucky_token()
+    with pytest.raises(ka_terms.TermsRequired):                   # refused (a relay key is always an account's)
+        teams_api._http("POST", "/v1/blobs/p1?name=plans.otk", "key", "pat@example.test", b"plans")
+    r = client.post("/api/workspace/cloud-backup/run")
+    assert r.status_code in (402, 409)
+    ka_terms.require_accepted("app events", signed_out_ok=True)  # only the anonymous install events, under their own switch
+
+
+@pytest.mark.ka_terms_unaccepted
+def test_an_account_without_acceptance_uploads_nothing(platform, client):
+    client.post("/api/account/terms/accept", json={"terms_version": V, "privacy_version": V})   # to get through sign-in
+    _sign_in(client, platform, "pat")
+    ka_account.set_prefs(terms=None)                              # as if never ticked
+    with pytest.raises(ka_terms.TermsRequired):
+        kentucky_ai.call("workspace_sync", "POST", "/app/workspace-sync/", json_body={}, gate=False)
+    with pytest.raises(ka_terms.TermsRequired):
+        kentucky_ai.call("plan_indexer", "POST", "/v1/indexer/jobs", json_body={})
+
+
+def test_an_account_with_acceptance_uploads(signed):
+    ka_terms.require_accepted("x")
+    import llm
+    assert llm._kentucky_token()
+
+
+def test_signing_out_stops_uploads_until_the_next_account_accepts(platform, signed):
+    signed.post("/api/account/signout")
+    with pytest.raises(ka_terms.SignInRequired):
+        ka_terms.require_accepted("x")
+    assert ka_terms.accepted() == {}, "the acceptance was that account's"
+    assert signed.post("/api/account/start", json={"intent": "signin"}).status_code == 409, "the box again before sign-in"
+
+
+def test_another_account_signed_in_here_must_accept_for_itself(platform, signed):
+    assert ka_terms.accepted()["account"] == "pat@example.test", "bound to the account that ticked it"
+    platform.allowlist.add("olive")
+    _sign_in(signed, platform, "olive")                           # a second account on the same computer
+    with pytest.raises(ka_terms.TermsRequired):
+        ka_terms.require_accepted("x")
+    assert signed.get("/api/account").json()["terms"]["needs_acceptance"] is True
+    t = signed.get("/api/account/terms").json()
+    signed.post("/api/account/terms/accept", json={"terms_version": t["terms_version"], "privacy_version": t["privacy_version"]})
+    ka_terms.require_accepted("x")
+    assert ka_terms.accepted()["account"] == "olive@example.test"

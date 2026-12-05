@@ -14,6 +14,8 @@ until it is ticked, and ``/api/account/start`` refuses (409 ``terms_required``) 
   queued and is retried on a later look, waiting longer each time.
 - A signed-in app whose recorded acceptance is older than the required version shows the box again (TermsPrompt.jsx),
   once, until it is ticked.
+- The acceptance belongs to the account that made it: it is bound to that account's email at sign-in, signing out clears
+  it, and another account signed in here must tick the box itself (an acceptance it already gave on the platform counts).
 """
 from __future__ import annotations
 
@@ -47,11 +49,29 @@ class TermsRequired(Exception):
                          "until you do.")
 
 
-def require_accepted(what: str = "") -> None:
+class SignInRequired(TermsRequired):
+    """No Kentucky AI account signed in: nothing is uploaded (owner rule: an account AND the current Terms)."""
+
+    code = "sign_in_required"
+
+    def __init__(self, what: str = ""):
+        Exception.__init__(self, "Create a free Kentucky AI account or sign in, and agree to the Terms, first: nothing is "
+                                 "sent to Kentucky AI until you do.")
+        self.what = what
+
+
+def require_accepted(what: str = "", *, signed_out_ok: bool = False, has_account: bool | None = None) -> None:
     """The one gate every upload to Kentucky AI passes (kentucky_ai.call for anything but GET, the model client, the Teams
-    relay, app events): raises TermsRequired while a signed-in account has not accepted the current Terms version. Signed
-    out, nothing reaches the platform anyway."""
-    if ka_account.signed_in() and needs_acceptance():
+    relay, app events). It needs BOTH a signed-in account and that account's acceptance of the current Terms version:
+    SignInRequired when signed out, TermsRequired when the box is not ticked (or another account signed in, or the version
+    moved on). ``signed_out_ok`` is only for the anonymous install events, which carry no account and no workspace data
+    and have their own switch (Settings → What OpenTakeoff sends). ``has_account`` is for a caller already holding the
+    account's credential (kentucky_ai.call)."""
+    if not (has_account or ka_account.signed_in()):
+        if signed_out_ok:
+            return
+        raise SignInRequired(what)
+    if needs_acceptance():
         raise TermsRequired(what)
 
 
@@ -100,6 +120,21 @@ def accepted() -> dict:
     return t if isinstance(t, dict) else {}
 
 
+def _who() -> str:
+    """The signed-in account (its email, lowercased), or "" when signed out or not known yet."""
+    record = ka_account.token_store().load() or {}
+    return str((record.get("profile") or {}).get("email") or "").strip().lower() if record.get("refresh_token") else ""
+
+
+def _bind(acc: dict) -> dict:
+    """An acceptance ticked before sign-in belongs to the account that then signs in."""
+    who = _who()
+    if acc and who and not acc.get("account"):
+        acc = {**acc, "account": who}
+        ka_account.set_prefs(terms=acc)
+    return acc
+
+
 def required() -> dict:
     """The versions the app must have accepted: the platform's last answer, else the built-in ones."""
     r = ka_account.prefs().get("terms_required")
@@ -109,7 +144,10 @@ def required() -> dict:
 
 
 def needs_acceptance() -> bool:
-    req, acc = required(), accepted()
+    req, acc = required(), _bind(accepted())
+    who = _who()
+    if acc and who and acc.get("account") and acc["account"] != who:
+        return True                       # another account signed in here: it accepts for itself
     return (not acc or newer(req["terms_version"], acc.get("terms_version", ""))
             or newer(req["privacy_version"], acc.get("privacy_version", "")))
 
@@ -136,11 +174,12 @@ def refresh_required(force: bool = False) -> dict:
         if tv:
             current = {"terms_version": tv, "privacy_version": pv or current["privacy_version"]}
             acc = accepted()
-            if body.get("accepted") is True and (not acc or newer(tv, acc.get("terms_version", ""))):
+            other = bool(acc.get("account")) and acc.get("account") != _who()
+            if body.get("accepted") is True and (not acc or other or newer(tv, acc.get("terms_version", ""))):
                 # accepted on the platform (another computer, the website): recorded here as sent
                 ka_account.set_prefs(terms={"terms_version": tv, "privacy_version": current["privacy_version"],
                                             "app_version": app_version(), "accepted_at": str(body.get("accepted_at") or ""),
-                                            "sent": True, "from_platform": True})
+                                            "sent": True, "from_platform": True, "account": _who()})
     # a 404 (the platform does not serve it yet) or another answer: keep what is known, look again after CHECK_S
     ka_account.set_prefs(terms_required={**current, "checked_at": time.time()})
     return current
@@ -154,6 +193,8 @@ def send_pending(force: bool = False) -> bool:
             return True
         if not ka_account.signed_in():
             return False
+        if acc.get("account") and _who() and acc["account"] != _who():
+            return False                  # ticked by another account: never sent as this one's
         if not force and time.time() < float(acc.get("next_try_at") or 0):
             return False
         body = {k: acc.get(k) for k in ("terms_version", "privacy_version", "app_version")}
@@ -188,7 +229,7 @@ def accept(terms_version: str, privacy_version: str) -> dict:
     ka_account.set_prefs(terms={"terms_version": req["terms_version"], "privacy_version": req["privacy_version"],
                                 "app_version": app_version(),
                                 "accepted_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                                "sent": False, "tries": 0, "next_try_at": None})
+                                "sent": False, "tries": 0, "next_try_at": None, "account": _who()})
     send_pending(force=True)
     return view(look=False)
 

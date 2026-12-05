@@ -683,19 +683,19 @@ class Link:
         while not self.stop_event.is_set():
             try:
                 key = self.key() if callable(self.key) else self.key
-                import ka_terms
-                try:
-                    ka_terms.require_accepted("teams relay")
-                except ka_terms.TermsRequired as e:
-                    # the Terms come first: edits wait in the outbox, nothing is sent until they are accepted
-                    self.p.status = "terms_required"
-                    self.error = {"t": "error", "code": "terms_required", "message": str(e)}
-                    self.stop_event.wait(min(self.REFUSED_WAIT, 15))
-                    continue
                 if not key:
                     # signed out, or the company does not pay for Teams right now: edits wait in the outbox; look again shortly
                     self.p.status = "teams_required"
                     self.error = {"t": "error", "code": "teams_required", "message": "Teams is not available on this account right now."}
+                    self.stop_event.wait(min(self.REFUSED_WAIT, 15))
+                    continue
+                import ka_terms
+                try:
+                    ka_terms.require_accepted("teams relay", has_account=True)
+                except ka_terms.TermsRequired as e:
+                    # the Terms come first: edits wait in the outbox, nothing is sent until the account accepts them
+                    self.p.status = "terms_required"
+                    self.error = {"t": "error", "code": "terms_required", "message": str(e)}
                     self.stop_event.wait(min(self.REFUSED_WAIT, 15))
                     continue
                 headers = {"Authorization": f"Bearer {key}", "X-KA-Member": self.member, "X-KA-Member-Name": self.name}
