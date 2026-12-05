@@ -220,11 +220,12 @@ def send_pending(force: bool = False) -> bool:
         return False
 
 
-def mark_sent_by_signup() -> None:
-    """Creating the account in the app sent the accepted versions with it: the platform has them."""
+def mark_sent_by_signup(email: str) -> None:
+    """Creating the account in the app sent the accepted versions with it: the platform has them, for THAT account (another
+    account signed in afterwards accepts for itself)."""
     acc = accepted()
     if acc:
-        ka_account.set_prefs(terms={**acc, "sent": True, "sent_at": time.time(), "account": _who() or acc.get("account", ""),
+        ka_account.set_prefs(terms={**acc, "sent": True, "sent_at": time.time(), "account": (email or "").strip().lower(),
                                     "next_try_at": None})
 
 

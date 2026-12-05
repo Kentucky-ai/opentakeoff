@@ -10515,5 +10515,11 @@
  "Creating your account…": "Création de votre compte…",
  "Forgot password?": "Mot de passe oublié ?",
  "New here? Create a free account": "Nouveau ? Créez un compte gratuit",
- "Use your browser instead": "Utiliser plutôt votre navigateur"
+ "Use your browser instead": "Utiliser plutôt votre navigateur",
+ "6-digit code": "Code à 6 chiffres",
+ "A new code is on its way to {{email}}.": "Un nouveau code est en route vers {{email}}.",
+ "Back to sign in": "Retour à la connexion",
+ "Confirm email": "Confirmer l'adresse e-mail",
+ "Resend code": "Renvoyer le code",
+ "We sent a 6-digit code to {{email}}. Enter it to confirm your email.": "Nous avons envoyé un code à 6 chiffres à {{email}}. Saisissez-le pour confirmer votre adresse e-mail."
 }

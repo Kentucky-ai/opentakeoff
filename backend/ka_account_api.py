@@ -8,6 +8,8 @@
     POST /api/account/skip       first run: continue without an account
     POST /api/account/signup     {email, password}: create the account in the app (the Terms box ticked first)
     POST /api/account/login      {email, password, otp?}: sign in in the app (no browser)
+    POST /api/account/verify     {email, code}: the 6-digit code emailed at sign-up; signs in
+    POST /api/account/resend     {email}: a new code
     GET  /api/account/terms      the Terms of Service and Privacy Policy versions required and accepted (ka_terms.py)
     POST /api/account/terms/accept {terms_version, privacy_version}: the box was ticked (required before /start)
     POST /api/account/web-link   {next} -> {url}: a one-time link that opens a platform page signed in
@@ -155,7 +157,8 @@ def _error(e: ka_account.AccountError) -> JSONResponse:
     # in-app sign-in's own refusals are 400/409/429 (never 401: that would read as this app's session ending)
     status = {"not_allowed": 403, "ask_owner": 403, "offline": 503, "unavailable": 503, "not_available": 503, "signed_out": 401,
               "session_ended": 401, "email_in_use": 409, "version_mismatch": 409, "terms_required": 409,
-              "too_many_attempts": 429}.get(e.code, 400)
+              "too_many_attempts": 429, "email_not_verified": 409, "browser_sign_in_required": 409, "no_company": 403,
+              "beta_closed": 403, "https_required": 502}.get(e.code, 400)
     detail = {"code": e.code, "message": str(e)}
     if getattr(e, "retry_after", None):
         detail["retry_after_s"] = e.retry_after
@@ -215,6 +218,32 @@ def signup(body: PasswordBody, request: Request):
     current_user(request)
     try:
         return ka_account.password_auth("signup", body.email, body.password)
+    except ka_account.AccountError as e:
+        return _error(e)
+
+
+class CodeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(max_length=320)
+    code: str = Field(default="", max_length=12)
+
+
+@router.post("/api/account/verify")
+def verify(body: CodeBody, request: Request):
+    """The 6-digit code emailed at sign-up (or after a sign-in refused as email_not_verified): confirms the address, signs in."""
+    current_user(request)
+    try:
+        return ka_account.verify_email(body.email, body.code)
+    except ka_account.AccountError as e:
+        return _error(e)
+
+
+@router.post("/api/account/resend")
+def resend(body: CodeBody, request: Request):
+    """Send a new code."""
+    current_user(request)
+    try:
+        return ka_account.resend_code(body.email)
     except ka_account.AccountError as e:
         return _error(e)
 

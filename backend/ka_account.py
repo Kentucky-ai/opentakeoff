@@ -449,13 +449,17 @@ def _finish_sign_in(body: dict) -> dict:
 # ── in-app sign-up and sign-in (email and password; owner decision: no browser hop) ────────────────────────────────
 #
 #   POST /api/ka/app/auth/signup {email, password, accept_terms_version, accept_privacy_version, app_version, client_id}
-#   POST /api/ka/app/auth/login  {email, password, otp?, client_id}
-#   -> the OAuth token body {access_token, refresh_token, expires_in, scope}: refreshed and revoked as the browser
-#      sign-in's are. The password is sent once, in the request body, and never stored, logged or kept in memory after.
+#        -> 201 {verification_required, email}: a 6-digit code is emailed; no token until the address is confirmed
+#   POST /api/ka/app/auth/verify {email, code}            -> the token
+#   POST /api/ka/app/auth/resend {email}                  -> 202 always
+#   POST /api/ka/app/auth/login  {email, password, otp?, client_id}   -> the token (403 email_not_verified: a new code
+#        was emailed, verify it; 403 browser_sign_in_required: a passkey account signs in with the browser)
+#   The token is the OAuth token body {access_token, refresh_token, expires_in, scope}: refreshed and revoked as the
+#   browser sign-in's are. The password is sent once, in the request body, and never stored, logged or kept after.
 
 _EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$")
 MIN_PASSWORD = 8
-PASSWORD_RESET_PATH = "/accounts/password/reset/"
+PASSWORD_RESET_PATH = "/user/password/reset/"
 AUTH_MESSAGES = {
     "invalid_email": "That email address doesn't look right.",
     "weak_password": f"Choose a stronger password: at least {MIN_PASSWORD} characters, not one that is easy to guess.",
@@ -466,7 +470,15 @@ AUTH_MESSAGES = {
     "too_many_attempts": "Too many tries. Wait a few minutes, then try again.",
     "version_mismatch": "The Terms of Service or Privacy Policy changed. Please review them again.",
     "not_available": "Signing in here isn't available yet. Use Sign in with your browser instead.",
+    "invalid_code": "That code didn't work or has expired. Check the latest email from Kentucky AI, or send a new code.",
+    "email_not_verified": "Confirm your email first: we sent a 6-digit code to it.",
+    "browser_sign_in_required": "This account signs in with a passkey. Use your browser to sign in.",
+    "no_company": "This account isn't part of a company yet. Finish setting it up on kentucky-ai.com, then sign in.",
+    "beta_closed": "New accounts aren't open right now. Try again later.",
+    "https_required": "Kentucky AI refused an unsecured connection. Check this app's Kentucky AI address.",
 }
+_ALIASES = {"otp_invalid": "otp_invalid", "invalid_otp": "otp_invalid", "invalid_password": "weak_password",
+            "rate_limited": "too_many_attempts", "terms_not_accepted": "version_mismatch"}
 
 
 def password_reset_url() -> str:
@@ -499,12 +511,43 @@ def password_auth(mode: str, email: str, password: str, otp: str = "") -> dict:
     status, body = _http("POST", f"{api_base()}/{path}", body=payload)   # raises AccountError("offline") when unreachable
     payload.clear()                                                       # the password goes no further
     if status in (200, 201) and body.get("access_token") and body.get("refresh_token"):
-        view = _finish_sign_in(body)
-        if mode == "signup":
-            ka_terms.mark_sent_by_signup()
-        return view
+        return _finish_sign_in(body)
+    if mode == "signup" and status in (200, 201) and body.get("verification_required"):
+        ka_terms.mark_sent_by_signup(email)   # the platform recorded the accepted versions with the new account
+        return {"verification_required": True, "email": str(body.get("email") or email)}
+    return _auth_refusal(status, body)
+
+
+def verify_email(email: str, code: str) -> dict:
+    """The 6-digit code emailed at sign-up (or after a sign-in refused as email_not_verified): confirms the address and
+    signs in. Raises AccountError."""
+    email, code = (email or "").strip(), re.sub(r"\s", "", code or "")[:12]
+    if not _EMAIL_RE.match(email):
+        raise AccountError("invalid_email", AUTH_MESSAGES["invalid_email"], 400)
+    if not code:
+        raise AccountError("invalid_code", AUTH_MESSAGES["invalid_code"], 400)
+    status, body = _http("POST", f"{api_base()}/app/auth/verify", body={"email": email, "code": code, "client_id": CLIENT_ID})
+    if status == 200 and body.get("access_token") and body.get("refresh_token"):
+        return _finish_sign_in(body)
+    return _auth_refusal(status, body)
+
+
+def resend_code(email: str) -> dict:
+    """Ask for a new code (the platform answers 202 whether or not the address has an account)."""
+    email = (email or "").strip()
+    if not _EMAIL_RE.match(email):
+        raise AccountError("invalid_email", AUTH_MESSAGES["invalid_email"], 400)
+    status, body = _http("POST", f"{api_base()}/app/auth/resend", body={"email": email})
+    if status in (200, 202):
+        return {"sent": True, "email": email}
+    return _auth_refusal(status, body)
+
+
+def _auth_refusal(status: int, body: dict):
+    """Raise the AccountError for a refused sign-up, sign-in or code, in words (AUTH_MESSAGES)."""
     err = body.get("error") if isinstance(body.get("error"), dict) else {}
     code = str(err.get("code") or "")
+    code = _ALIASES.get(code, code)
     if status == 404:
         raise AccountError("not_available", AUTH_MESSAGES["not_available"], 404)
     if status == 403 and code in ("", "not_allowed", "access_denied"):
@@ -517,9 +560,13 @@ def password_auth(mode: str, email: str, password: str, otp: str = "") -> dict:
             set_prefs(terms_required={"terms_version": tv, "privacy_version": str(err.get("privacy_version") or tv),
                                       "checked_at": time.time()})
     if code in AUTH_MESSAGES:
-        out = AccountError(code, AUTH_MESSAGES[code], status)
-        if code == "too_many_attempts" and err.get("retry_after_s"):
-            out.retry_after = int(err["retry_after_s"])
+        message = AUTH_MESSAGES[code]
+        if code == "weak_password" and isinstance(err.get("rules"), list) and err["rules"]:
+            message += " " + " ".join(str(r)[:200] for r in err["rules"][:5])
+        out = AccountError(code, message, status)
+        retry = err.get("retry_after_s") or body.get("retry_after_s")
+        if code == "too_many_attempts" and retry:
+            out.retry_after = int(retry)
         raise out
     if status == 401:
         raise AccountError("invalid_credentials", AUTH_MESSAGES["invalid_credentials"], 401)
@@ -853,6 +900,8 @@ def status_view(refresh: bool = False) -> dict:
                         "The app keeps working; your account comes back when the connection does.",
                         "since": _offline_since}
             # any other odd answer: keep the last profile rather than an error page
+    if refresh:
+        base["terms"] = ka_terms.view(look=False)   # the profile is known now: an acceptance from another account shows
     if _offline_since:
         return {**base, "state": "offline", "profile": profile, "message": "Kentucky AI can't be reached right now.",
                 "since": _offline_since}

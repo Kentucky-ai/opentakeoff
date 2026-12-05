@@ -42,6 +42,9 @@ export default function FirstRunAccount() {
   const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
   const [otpStep, setOtpStep] = useState(false);       // the account asked for its authenticator code
+  const [codeStep, setCodeStep] = useState(false);     // a 6-digit code was emailed to confirm the address
+  const [code, setCode] = useState("");
+  const [note, setNote] = useState("");               // "We sent a code to …", "A new code is on its way."
   const [busy, setBusy] = useState(false);
   const [errCode, setErrCode] = useState("");
   const [asked, setAsked] = useState(null);           // {intent, next}: a "Sign in" elsewhere in the app opened the card
@@ -100,7 +103,8 @@ export default function FirstRunAccount() {
   };
   const emailOk = EMAIL.test(email.trim());
   const passwordOk = mode === "create" ? password.length >= MIN_PASSWORD : password.length > 0;
-  const blocked = (needsTerms && !agreed) || !emailOk || !passwordOk || busy || (otpStep && !otp.trim());
+  const blocked = codeStep ? (!emailOk || busy || code.replace(/\s/g, "").length < 6)
+    : (needsTerms && !agreed) || !emailOk || !passwordOk || busy || (otpStep && !otp.trim());
   // In-app sign-up / sign-in (owner decision: no browser hop). The password is sent once and only kept in this card's state
   // while it is open; it is cleared on success and never stored (backend ka_account.password_auth).
   const submit = async (e) => {
@@ -108,10 +112,18 @@ export default function FirstRunAccount() {
     if (blocked) return;
     setErr(""); setErrCode(""); setBusy(true);
     try {
-      if (needsTerms) { await acceptTerms(a.terms); }
-      if (mode === "create") await api.accountSignup(email.trim(), password);
-      else await api.accountLogin(email.trim(), password, otpStep ? otp : "");
-      setPassword(""); setOtp(""); setOtpStep(false);
+      if (codeStep) await api.accountVerify(email.trim(), code);
+      else {
+        if (needsTerms) { await acceptTerms(a.terms); }
+        if (mode === "create") {
+          const r = await api.accountSignup(email.trim(), password);
+          if (r?.verification_required) {          // no account until the address is confirmed: the emailed code
+            setPassword(""); setCodeStep(true); setNote(tx("We sent a 6-digit code to {{email}}. Enter it to confirm your email.", { email: r.email || email.trim() }));
+            return;
+          }
+        } else await api.accountLogin(email.trim(), password, otpStep ? otp : "");
+      }
+      setPassword(""); setOtp(""); setOtpStep(false); setCode(""); setCodeStep(false); setNote("");
       await refreshAccount(true);
       const next = asked?.next;
       setAsked(null);
@@ -120,13 +132,20 @@ export default function FirstRunAccount() {
       const code = ex?.detail?.code || "";
       setErrCode(code);
       if (code === "otp_required") { setOtpStep(true); setErr(""); }
-      else {
+      else if (code === "email_not_verified") {   // the platform emailed a new code: confirm the address, then signed in
+        setPassword(""); setCodeStep(true); setErr(""); setNote(ex.message);
+      } else {
         setErr(ex.message);
         if (code === "terms_required" || code === "version_mismatch") { setAgreed(false); refreshAccount(true); }
       }
     } finally { setBusy(false); }
   };
-  const switchMode = (m) => { setMode(m); setErr(""); setErrCode(""); setOtpStep(false); setOtp(""); };
+  const switchMode = (m) => { setMode(m); setErr(""); setErrCode(""); setOtpStep(false); setOtp(""); setCodeStep(false); setCode(""); setNote(""); };
+  const resend = async () => {
+    setErr(""); setErrCode("");
+    try { await api.accountResend(email.trim()); setNote(tx("A new code is on its way to {{email}}.", { email: email.trim() })); }
+    catch (ex) { setErr(ex.message); setErrCode(ex?.detail?.code || ""); }
+  };
   return (
     <div className="ka-firstrun-backdrop" role="presentation">
       <div className="ka-firstrun" role="dialog" aria-modal="true" aria-labelledby="ka-fr-h" aria-describedby="ka-fr-d" data-testid="first-run" ref={box}>
@@ -138,6 +157,18 @@ export default function FirstRunAccount() {
         <UsageSetting usage={usage} change={changeUsage} compact />
         {a.state === "not_allowed" && <p role="alert" style={{ color: "var(--danger, #a33a2b)" }}><b>{tx("Your account can't use this app yet.")}</b> {a.message}</p>}
         <form className="ka-auth" onSubmit={submit} noValidate data-testid="first-run-form" data-mode={mode}>
+          {codeStep ? (<>
+            {note && <p role="status" data-testid="first-run-code-sent">{note}</p>}
+            <label className="ka-field"><span>{tx("6-digit code")}</span>
+              <input type="text" inputMode="numeric" className="ot-input" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)}
+                autoFocus data-testid="first-run-code" /></label>
+            {err && <p role="alert" data-testid="first-run-error" data-code={errCode} style={{ color: "var(--danger, #a33a2b)" }}>{err}</p>}
+            <div className="ka-actions">
+              <button type="submit" className="ot-btn ot-btn-primary ot-btn-block" data-testid="first-run-verify" disabled={blocked}>{busy ? tx("Checking…") : tx("Confirm email")}</button>
+              <button type="button" className="ot-btn ot-btn-block" data-testid="first-run-resend" disabled={busy} onClick={resend}>{tx("Resend code")}</button>
+              <button type="button" className="ot-btn ot-btn-ghost ot-btn-block" data-testid="first-run-code-back" onClick={() => switchMode("signin")}>{tx("Back to sign in")}</button>
+            </div>
+          </>) : (<>
           <label className="ka-field"><span>{tx("Email")}</span>
             <input type="email" className="ot-input" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)}
               disabled={otpStep} required data-testid="first-run-email" /></label>
@@ -163,7 +194,7 @@ export default function FirstRunAccount() {
             {mode === "create"
               ? <button type="submit" className="ot-btn ot-btn-primary ot-btn-block" data-testid="first-run-create" disabled={blocked}>{busy ? tx("Creating your account…") : tx("Create a free account")}</button>
               : <button type="submit" className="ot-btn ot-btn-primary ot-btn-block" data-testid="first-run-signin" disabled={blocked}>{busy ? tx("Signing in…") : tx("Sign in")}</button>}
-            {errCode === "not_available" && (
+            {(errCode === "not_available" || errCode === "browser_sign_in_required") && (
               <button type="button" className="ot-btn ot-btn-block" data-testid="first-run-browser" disabled={needsTerms && !agreed}
                 onClick={() => goBrowser(mode === "create" ? "create" : "signin")}>{tx("Use your browser instead")}</button>
             )}
@@ -172,6 +203,7 @@ export default function FirstRunAccount() {
               : <button type="button" className="ot-btn ot-btn-ghost ot-btn-block" data-testid="first-run-to-create" onClick={() => switchMode("create")}>{tx("New here? Create a free account")}</button>}
             {!required && <button type="button" className="ot-btn ot-btn-ghost ot-btn-block ka-firstrun-skip" data-testid="first-run-skip" onClick={() => continueWithoutAccount().catch((e) => setErr(e.message))}>{tx("Continue without an account")}</button>}
           </div>
+          </>)}
         </form>
       </div>
     </div>

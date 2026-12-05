@@ -98,6 +98,9 @@ class Platform:
         self.auth_on = True
         self.passwords = {"pat": "fictional-pass-1", "olive": "fictional-pass-2"}
         self.otp_users: dict[str, str] = {}         # user -> the authenticator code it asks for
+        self.unverified: dict[str, str] = {}        # user -> the 6-digit code emailed to them (address not confirmed yet)
+        self.passkey_only: set[str] = set()         # users whose only second factor is a passkey (browser sign-in)
+        self.codes_sent: list[str] = []            # emails a code was sent to
         self.auth_calls: list[dict] = []           # bodies received, the password replaced by its length
         # Workspace sync (/api/ka/app/workspace-sync/, free for every signed-in account): the upload protocol of /v1/backups; the platform
         # keeps each person's LATEST complete copy. sync_on=False answers 404, as a platform that does not serve it yet.
@@ -270,9 +273,26 @@ class Platform:
             self.allowlist.add(user)
             self.terms_accepts.append({"terms_version": doc.get("accept_terms_version"), "privacy_version": doc.get("accept_privacy_version"),
                                        "app_version": doc.get("app_version"), "user": user, "via": "signup"})
-            return 201, self._issue(user, secrets.token_hex(6))
+            self.unverified[user] = "%06d" % (100000 + len(self.users))
+            self.codes_sent.append(email)
+            return 201, {"verification_required": True, "email": email}
+        if path.rstrip("/").endswith("/verify"):
+            if user is None or user not in self.unverified or doc.get("code") != self.unverified[user]:
+                return err(400, "invalid_code")
+            del self.unverified[user]
+            return 200, self._issue(user, secrets.token_hex(6))
+        if path.rstrip("/").endswith("/resend"):
+            if user is not None and user in self.unverified:
+                self.unverified[user] = "%06d" % (200000 + len(self.codes_sent))
+                self.codes_sent.append(email)
+            return 202, {"sent": True}
         if user is None or self.passwords.get(user) != doc.get("password"):
             return err(401, "invalid_credentials")
+        if user in self.unverified:
+            self.codes_sent.append(email)
+            return err(403, "email_not_verified")
+        if user in self.passkey_only:
+            return err(403, "browser_sign_in_required")
         if user in self.otp_users:
             if not doc.get("otp"):
                 return err(401, "otp_required")
@@ -799,7 +819,7 @@ def make_handler(p: Platform):
             path = urllib.parse.urlsplit(self.path).path
             if path == "/api/ka/app/terms/":
                 return self._terms("POST", path)
-            if path.rstrip("/") in ("/api/ka/app/auth/signup", "/api/ka/app/auth/login"):
+            if path.rstrip("/") in ("/api/ka/app/auth/signup", "/api/ka/app/auth/login", "/api/ka/app/auth/verify", "/api/ka/app/auth/resend"):
                 if not p.auth_on:
                     return self._send(404, {"detail": "Not found."})
                 return self._send(*p.auth_route(path, self._form()))

@@ -32,18 +32,40 @@ def test_creating_an_account_needs_the_terms_box(platform, client):
 
 
 @pytest.mark.ka_terms_unaccepted
-def test_create_an_account_in_the_app(platform, client):
+def test_create_an_account_in_the_app_and_confirm_the_email(platform, client):
     _tick(client)
     r = client.post("/api/account/signup", json={"email": "new.person@example.test", "password": NEW_PW})
     assert r.status_code == 200, r.text
-    v = r.json()
-    assert v["state"] == "signed_in" and v["profile"]["email"] == "new.person@example.test"
+    assert r.json() == {"verification_required": True, "email": "new.person@example.test"}, "no token before the code"
+    assert not ka_account.signed_in()
     (sent,) = platform.auth_calls
     assert sent["accept_terms_version"] == V and sent["accept_privacy_version"] == V and sent["client_id"] == "opentakeoff"
     assert sent["password_len"] == len(NEW_PW)
+    assert ka_terms.view(look=False)["pending_send"] is False, "the signup carried the acceptance"
+    r = client.post("/api/account/verify", json={"email": "new.person@example.test", "code": "000000"})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "invalid_code"
+    assert "send a new code" in r.json()["detail"]["message"]
+    assert client.post("/api/account/resend", json={"email": "new.person@example.test"}).json()["sent"] is True
+    code = platform.unverified["new_person"]
+    r = client.post("/api/account/verify", json={"email": "new.person@example.test", "code": code})
+    assert r.status_code == 200 and r.json()["state"] == "signed_in" and r.json()["profile"]["email"] == "new.person@example.test"
     t = ka_terms.view(look=False)
-    assert t["needs_acceptance"] is False and t["pending_send"] is False, "the signup carried the acceptance"
-    assert ka_terms.accepted()["account"] == "new.person@example.test"
+    assert t["needs_acceptance"] is False and ka_terms.accepted()["account"] == "new.person@example.test"
+
+
+def test_an_unconfirmed_email_signing_in_is_sent_a_code(platform, client):
+    platform.unverified["pat"] = "135790"
+    r = client.post("/api/account/login", json={"email": "pat@example.test", "password": "fictional-pass-1"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "email_not_verified"
+    r = client.post("/api/account/verify", json={"email": "pat@example.test", "code": "135 790"})
+    assert r.status_code == 200 and r.json()["state"] == "signed_in"
+
+
+def test_a_passkey_account_is_sent_to_the_browser(platform, client):
+    platform.passkey_only.add("pat")
+    r = client.post("/api/account/login", json={"email": "pat@example.test", "password": "fictional-pass-1"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "browser_sign_in_required"
+    assert "browser" in r.json()["detail"]["message"]
 
 
 def test_the_password_is_never_stored(platform, client):
@@ -102,9 +124,9 @@ def test_an_account_not_on_the_list_is_told_so(platform, client):
 
 def test_too_many_tries_and_no_network(platform, client, monkeypatch):
     real = platform.auth_route
-    monkeypatch.setattr(platform, "auth_route", lambda path, doc: (429, {"error": {"code": "too_many_attempts", "retry_after_s": 120}}))
+    monkeypatch.setattr(platform, "auth_route", lambda path, doc: (429, {"error": {"code": "rate_limited", "retry_after_s": 120}}))
     r = client.post("/api/account/login", json={"email": "pat@example.test", "password": "fictional-pass-1"})
-    assert r.status_code == 429 and r.json()["detail"]["retry_after_s"] == 120
+    assert r.status_code == 429 and r.json()["detail"]["retry_after_s"] == 120 and r.json()["detail"]["code"] == "too_many_attempts"
     monkeypatch.setattr(platform, "auth_route", real)
 
     def offline(*a, **k):
@@ -122,4 +144,14 @@ def test_a_platform_without_in_app_sign_in_yet_offers_the_browser(platform, clie
 
 
 def test_the_reset_page_is_on_the_platform(platform, client):
-    assert client.get("/api/account").json()["password_reset_url"] == platform.base + "/accounts/password/reset/"
+    assert client.get("/api/account").json()["password_reset_url"] == platform.base + "/user/password/reset/"
+
+
+@pytest.mark.ka_terms_unaccepted
+def test_an_acceptance_sent_with_a_signup_is_that_accounts_only(platform, client):
+    _tick(client)
+    client.post("/api/account/signup", json={"email": "new.person@example.test", "password": NEW_PW})
+    assert ka_terms.accepted()["account"] == "new.person@example.test"
+    r = client.post("/api/account/login", json={"email": "pat@example.test", "password": "fictional-pass-1"})
+    assert r.status_code == 200
+    assert r.json()["terms"]["needs_acceptance"] is True, "pat signed in here accepts for itself"

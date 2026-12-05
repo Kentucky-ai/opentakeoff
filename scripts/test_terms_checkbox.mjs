@@ -42,10 +42,16 @@ assert.match(html, /data-testid="terms-sync-training"[^>]*>Your workspace syncs 
 // the account card: in-app sign-up / sign-in (email and password); the submit button is disabled until the Terms box is
 // ticked and the fields are valid, and the acceptance is recorded before anything is sent
 const card = fs.readFileSync(path.join(root, "frontend/src/components/FirstRunAccount.jsx"), "utf8");
-assert.match(card, /const blocked = \(needsTerms && !agreed\) \|\| !emailOk \|\| !passwordOk \|\| busy \|\| \(otpStep && !otp\.trim\(\)\);/);
+assert.match(card, /: \(needsTerms && !agreed\) \|\| !emailOk \|\| !passwordOk \|\| busy \|\| \(otpStep && !otp\.trim\(\)\);/);
+// the emailed 6-digit code confirms the address before any account exists (platform contract), with Resend code
+assert.match(card, /const blocked = codeStep \? \(!emailOk \|\| busy \|\| code\.replace\(\/\\s\/g, ""\)\.length < 6\)/);
+assert.match(card, /r\?\.verification_required/);
+assert.match(card, /code === "email_not_verified"/);
+assert.match(card, /data-testid="first-run-resend"/);
+assert.match(card, /errCode === "browser_sign_in_required"/, "a passkey account is offered the browser");
 assert.match(card, /data-testid="first-run-create" disabled=\{blocked\}/);
 assert.match(card, /data-testid="first-run-signin" disabled=\{blocked\}/);
-assert.match(card, /if \(needsTerms\) \{ await acceptTerms\(a\.terms\); \}\s*if \(mode === "create"\) await api\.accountSignup/);
+assert.match(card, /if \(needsTerms\) \{ await acceptTerms\(a\.terms\); \}\s*if \(mode === "create"\) \{\s*const r = await api\.accountSignup/);
 assert.match(card, /type="password"/);
 assert.match(card, /setPassword\(""\)/, "the password is cleared after a sign-in");
 assert.doesNotMatch(card, /localStorage|sessionStorage/, "the password is never stored in the browser");
