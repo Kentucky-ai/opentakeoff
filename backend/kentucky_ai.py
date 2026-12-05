@@ -270,6 +270,9 @@ def call(feature: str, method: str, path: str, *, json_body: Any = None, content
         raise PaidFeatureLocked(feature, _off_message(feature))
     if not on_platform(path):
         raise PaidServiceError(f"{path.split('?', 1)[0]} is not a Kentucky AI platform route")
+    if method.upper() != "GET":
+        import ka_terms
+        ka_terms.require_accepted(path)    # no upload of any kind before the current Terms are accepted
     if gate:
         require(feature)
     token = access_token()

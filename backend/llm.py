@@ -69,8 +69,11 @@ def assistant_client():
 
 
 def _kentucky_token() -> str:
-    """The signed-in account's access token, read on every request (15 minutes, rotating; kentucky_link.credential)."""
+    """The signed-in account's access token, read on every request (15 minutes, rotating; kentucky_link.credential). Every
+    model request sends the person's text (and attachments): none before the current Terms are accepted (ka_terms)."""
+    import ka_terms
     import kentucky_link
+    ka_terms.require_accepted("model request")
     return kentucky_link.api_key()
 
 

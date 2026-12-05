@@ -676,6 +676,13 @@ async def _stop_background_sweeps() -> None:
 
 
 import kentucky_ai  # noqa: E402
+import ka_terms  # noqa: E402
+
+
+@app.exception_handler(ka_terms.TermsRequired)
+async def _terms_required(request: Request, exc) -> JSONResponse:
+    """No upload before the current Terms are accepted (ka_terms.require_accepted): 409, and the app shows the Terms box."""
+    return JSONResponse({"detail": {"code": "terms_required", "message": str(exc)}}, status_code=409)
 
 
 @app.exception_handler(kentucky_ai.PaidFeatureLocked)

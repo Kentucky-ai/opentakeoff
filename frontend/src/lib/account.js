@@ -24,6 +24,10 @@ function publish(next) {
 
 export function getAccount() { return current; }
 
+// An upload refused because the current Terms are not accepted yet (authToken.js): ask the account afresh so the Terms box
+// shows (TermsAgreement.jsx), with the platform's required version.
+if (typeof window !== "undefined") window.addEventListener("otp:terms-required", () => { refreshAccount(true); });
+
 export function refreshAccount(fresh = false) {
   pending = api.account(fresh).then(publish, () => publish({ state: current.state, profile: current.profile }));
   return pending;

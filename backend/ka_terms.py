@@ -35,6 +35,26 @@ RETRY_MAX_S = 6 * 3600          # ... up to this
 _lock = threading.Lock()
 
 
+class TermsRequired(Exception):
+    """Nothing leaves the app for Kentucky AI until the signed-in account has accepted the current Terms (owner rule). The
+    API answers 409 ``terms_required`` and the app shows the Terms box (TermsAgreement.jsx)."""
+
+    code = "terms_required"
+
+    def __init__(self, what: str = ""):
+        self.what = what
+        super().__init__("Agree to the Kentucky AI Terms of Service and Privacy Policy first: nothing is sent to Kentucky AI "
+                         "until you do.")
+
+
+def require_accepted(what: str = "") -> None:
+    """The one gate every upload to Kentucky AI passes (kentucky_ai.call for anything but GET, the model client, the Teams
+    relay, app events): raises TermsRequired while a signed-in account has not accepted the current Terms version. Signed
+    out, nothing reaches the platform anyway."""
+    if ka_account.signed_in() and needs_acceptance():
+        raise TermsRequired(what)
+
+
 class TermsError(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(message)

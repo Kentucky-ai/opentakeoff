@@ -152,6 +152,8 @@ def _token() -> str:
 
 def _post(url: str, headers: dict, body: dict):
     import httpx
+    import ka_terms
+    ka_terms.require_accepted("app events")      # kept queued until the Terms are accepted (flush keeps what fails)
     return httpx.post(url, headers=headers, json=body, timeout=TIMEOUT_S)
 
 
