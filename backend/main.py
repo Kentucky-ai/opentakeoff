@@ -26675,6 +26675,24 @@ def kentucky_account(request: Request) -> dict:
     return kentucky_ai.view()
 
 
+@app.get("/api/ka/added-models")
+def kentucky_added_models(request: Request) -> dict:
+    """Which drawing models the company has ADDED in the Marketplace (its My models): {added: {doors, walls, windows}}.
+    Run models, the model suites and AI takeoff offer only these; a model not added is not offered at all (owner
+    2026-12-05). Signed out or unreachable: nothing added. Never raises."""
+    current_user(request)
+    import door_detect
+    import plan_models
+    added = {}
+    for kind, read in (("doors", door_detect.status), ("walls", lambda: plan_models.status("walls")),
+                       ("windows", lambda: plan_models.status("windows"))):
+        try:
+            added[kind] = bool((read() or {}).get("available"))
+        except Exception:  # noqa: BLE001 - unreadable reads as not added
+            added[kind] = False
+    return {"added": added, "marketplace_url": "/marketplace"}
+
+
 @app.get("/api/kentucky/extensions")
 def kentucky_extensions(request: Request) -> dict:
     """Which Kentucky AI extensions are on for this company (the Plan Indexer turns Schedules on)."""

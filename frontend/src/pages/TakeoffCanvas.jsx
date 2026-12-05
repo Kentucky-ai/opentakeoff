@@ -230,7 +230,7 @@ import { showNextStepCard, lockedCardClosed, closeLockedCard, dismissLockedCardE
 import { attachScheduleRooms } from "../lib/scheduleRooms.js";
 import CanvasDock from "../components/CanvasDock.jsx";
 import PaidFeatureLocked, { paidFeatureOf } from "../components/PaidFeatureLocked.jsx";
-import { usePaidFeatures } from "../hooks/useKentuckyExtensions.js";
+import { usePaidFeatures, useAddedModels } from "../hooks/useKentuckyExtensions.js";
 import { canAddFeatures, hostedModelsReady, marketplacePath } from "../lib/kaAccess.js";
 import { freePlanReading, freePlanReadingAllowed, isPlanIndexerLocked, planContentAllowedNow, planContentKnown } from "../lib/planContentGate.js";
 import { notePlanIndexer, notePlanIndexerOnce } from "../components/PaidFeatureLocked.jsx";
@@ -984,6 +984,8 @@ export default function TakeoffCanvas() {
   // (absent from buildPayload, reset on hydrate/restore)
   const [activeLabel, setActiveLabel] = useState(null);
   const wantSheetRef = useRef(new URLSearchParams(window.location.search).get("sheet") || "");
+  const wantCalibrateRef = useRef(new URLSearchParams(window.location.search).get("calibrate") === "1");   // a run's "Set the scale"
+  const armCalibrateRef = useRef(null);
   const openingSheetRef = useRef("");
   // Decisions evidence deep link (?focus=…, lib/decisionFocus.js): open the cited
   // sheet zoomed to the region with the question's areas highlighted, and step
@@ -2640,7 +2642,8 @@ export default function TakeoffCanvas() {
   // 2026-12-01: walls only showed under a Drywall/Framing trade added as a work package)
   // owner 2026-12-02 (an HVAC estimator was shown "3 doors ready to price" on a mechanical demo plan): a model's finds show
   // only for the model that was run, never the free door finder or another suite alongside it, and they open in Schedules
-  const suiteKinds = [...new Set([...suitesFor(suitePackage), ...(suiteForced ? [suiteForced] : [])])];
+  const addedModels = useAddedModels();   // a suite whose model the company has not added is not offered (owner 2026-12-05)
+  const suiteKinds = [...new Set([...suitesFor(suitePackage), ...(suiteForced ? [suiteForced] : [])])].filter((k) => addedModels[k]);
   const [suiteChoice, setSuiteChoice] = useState(null);
   const suiteKind = suiteKinds.includes(suiteChoice) ? suiteChoice : suiteKinds[0] || null;
   const suiteLabelRef = useRef(sheetBaseLabel);     // the sheet number when the set prints one (nameOf, defined below)
@@ -3463,6 +3466,7 @@ export default function TakeoffCanvas() {
     if (!sheets.length || !/\.pdf(#\d+)?$/i.test(want)) return;
     wantSheetRef.current = "";
     openSheetKeyRef.current(want);
+    if (wantCalibrateRef.current) { wantCalibrateRef.current = false; setTimeout(() => armCalibrateRef.current?.(), 0); }
   }, [sheets]);
   useEffect(() => {
     const onOpen = (e) => {
@@ -3471,6 +3475,35 @@ export default function TakeoffCanvas() {
     };
     window.addEventListener("otp:open-sheet", onOpen);
     return () => window.removeEventListener("otp:open-sheet", onOpen);
+  }, [id]);
+  // otp:canvas-scales: the scales this canvas holds now (lib/assistantContext.canvasScales), so an AI takeoff run reads
+  // what the Scale menu shows even before the save lands. otp:arm-calibrate: a run's "Set the scale" opens the sheet
+  // with the scale tool armed (it only opened the sheet, which did nothing when the sheet was already open).
+  const scaleViewRef = useRef({});
+  scaleViewRef.current = { scales, scaleOrigins, armCalibrate: () => armCalibrateRef.current?.() };
+  useEffect(() => {
+    const onScales = (e) => {
+      if (e.detail?.projectId !== id) return;
+      const { scales: sc, scaleOrigins: so } = scaleViewRef.current;
+      const out = {};
+      for (const [k, upp] of Object.entries(sc || {})) {
+        if (!(upp > 0)) continue;
+        const o = so?.[k] || {};
+        const label = o.selected_label || STANDARD_SCALES.find((s) => Math.abs(s.upp - upp) < 1e-9)?.label || "";
+        out[k] = { upp, label, confirmed: o.confirmed !== false };
+      }
+      e.detail.scales = out;
+    };
+    const onCalibrate = (e) => {
+      if (e.detail?.projectId !== id) return;
+      const sid = e.detail.sheetId;
+      if (sid && !openSheetKeyRef.current(sid)) return;
+      e.detail.handled = true;
+      setTimeout(() => scaleViewRef.current.armCalibrate(), 0);
+    };
+    window.addEventListener("otp:canvas-scales", onScales);
+    window.addEventListener("otp:arm-calibrate", onCalibrate);
+    return () => { window.removeEventListener("otp:canvas-scales", onScales); window.removeEventListener("otp:arm-calibrate", onCalibrate); };
   }, [id]);
   // a sheet the agent is working on that is not open yet comes to the front of the tab bar; the view stays put
   useEffect(() => {
@@ -13534,6 +13567,7 @@ export default function TakeoffCanvas() {
     if (tool !== "calibrate") returnToolRef.current = tool === "viewport" ? "select" : tool;
     setScaleCard(null); setCalib([]); setPendingLen(""); setTool("calibrate");
   };
+  armCalibrateRef.current = armCalibrate;
   const armViewport = () => {
     if (tool !== "viewport") returnToolRef.current = tool === "calibrate" ? "select" : tool;
     setVpDraft({ name: "", cal: [] }); setTool("viewport");

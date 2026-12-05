@@ -462,9 +462,12 @@ def scale_missing(project_id: str, sheet_id: str) -> bool:
         return False
     with main.project_write_lock(project_id), main._ANN_LOCK:
         ann = main._read_annotations(project_id)
-    keys = {sheet_id, sheet_id.removesuffix("#1")}
-    entry = next((s for s in ann.get("sheets") or [] if isinstance(s, dict) and s.get("sheet_id") in keys), None)
-    return not (entry and entry.get("units_per_px"))
+    bare = sheet_id.removesuffix("#1")
+    keys = {sheet_id, bare, bare + "#1"}
+    # any entry for the sheet that carries a scale counts: page 1 may be registered both bare and as "#1" (a canvas
+    # registration with no scale must not hide the entry the Scale menu wrote)
+    return not any(isinstance(s, dict) and s.get("sheet_id") in keys and s.get("units_per_px")
+                   for s in ann.get("sheets") or [])
 
 
 def floor_sheets(project_id: str, *, proposed_only: bool = False) -> list[str]:

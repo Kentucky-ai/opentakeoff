@@ -37,6 +37,7 @@ function publish(next) {
 setPlanContentLoader(() => { if (!pending) refreshKentuckyExtensions(); });
 
 export function refreshKentuckyExtensions() {
+  if (addedPending) refreshAddedModels();   // a sign-in change can change what is added
   pending = api.kaAccount().then(publish, () => publish({ error: "unreachable" }));
   return pending;
 }
@@ -58,3 +59,28 @@ export function useKentuckyExtensions() {
 // The same shared view under the name the paid-feature UI reads it by.
 export const usePaidFeatures = useKentuckyExtensions;
 export const refreshPaidFeatures = refreshKentuckyExtensions;
+
+// Which drawing models the company has ADDED in the Marketplace (GET /api/ka/added-models): {loaded, doors, walls,
+// windows}. Run models, the model suites and AI takeoff offer only these; a model not added is not offered at all
+// (owner 2026-12-05). One request per page load (and after a sign-in change), shared; nothing added until it answers.
+const NONE_ADDED = { loaded: false, doors: false, walls: false, windows: false };
+let addedNow = NONE_ADDED;
+let addedPending = null;
+const addedListeners = new Set();
+export function refreshAddedModels() {
+  addedPending = api.kaAddedModels().then((r) => r?.added || {}, () => ({})).then((a) => {
+    addedNow = { loaded: true, doors: !!a.doors, walls: !!a.walls, windows: !!a.windows };
+    for (const l of addedListeners) l(addedNow);
+    return addedNow;
+  });
+  return addedPending;
+}
+export function useAddedModels() {
+  const [view, setView] = useState(addedNow);
+  useEffect(() => {
+    addedListeners.add(setView);
+    if (!addedPending) refreshAddedModels(); else setView(addedNow);
+    return () => { addedListeners.delete(setView); };
+  }, []);
+  return view;
+}

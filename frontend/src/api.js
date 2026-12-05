@@ -299,6 +299,7 @@ function makeApi(sendRequest = req) {
   setCompanySuites: (on) => sendRequest("/company/suites", { method: "PUT", body: JSON.stringify({ on }) }),
   // Which Kentucky AI paid features the company has (GET /api/ka/account): what the locked states read.
   kaAccount: () => sendRequest("/ka/account"),
+  kaAddedModels: () => sendRequest("/ka/added-models"),
   // The Kentucky AI account (backend ka_account_api.py): sign-in runs in the system browser (loopback PKCE, lib/account.js);
   // tokens never reach this page.
   account: (refresh = false) => sendRequest(`/account${refresh ? "?refresh=true" : ""}`),
