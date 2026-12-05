@@ -35,6 +35,22 @@ _TAKEOFF_ASK = re.compile(r"\b(take ?off|trace|floor|flooring|base|cove|tile|car
 def takeoff_ask(message: str) -> bool:
     return bool(_TAKEOFF_ASK.search(message or ""))
 
+
+# "trace everything", "do all the sheets", "take off every room", "finish the rest": the person approved the whole job.
+# Live walkthrough 2026-12-04 (owner): "trace everything" was answered "I'll do it in batches ... unless you want a
+# different order", and asked again when he repeated it. An approved job runs to the end without asking at every step.
+_WHOLE_JOB = re.compile(r"\b(?:trace|do|run|take ?off|measure|count|finish|draw|propose|keep going|go|carry on|continue)\b"
+                        r"[^.?!\n]{0,40}?\b(?:everything|all|every|whole|entire|rest|remaining)\b"
+                        r"|\b(?:everything|all (?:of )?(?:it|them|the (?:sheets|rooms|units|pages|floors)))\b"
+                        r"[^.?!\n]{0,20}?\b(?:traced|done|taken off)\b", re.I)
+
+
+def whole_job_ask(message: str) -> bool:
+    """The person told the Assistant to do the whole job ("trace everything", "do all the sheets"): that is the approval
+    to run it to the end. A refusal in the same message ("don't trace everything") never is."""
+    text = message or ""
+    return bool(_WHOLE_JOB.search(text)) and not refuses(text)
+
 FIND_TOOLS = {
     "name": "find_tools",
     "description": ("Search every tool this project can use, including the company's AI models (detectors, graph "
@@ -105,7 +121,7 @@ def refuses(text: str) -> bool:
     return bool(_REFUSAL.search(text or ""))
 
 
-def approves(text: str) -> bool:
+def approves(text: str, history=None) -> bool:
     """The person's message approves running a paid model: "yes" to a quote, "go ahead", "the cost is approved".
     A question about the price ("how much would it cost to run it?") is not approval unless it also says so, and a
     refusal ("No, don't run it") never is."""
@@ -114,7 +130,22 @@ def approves(text: str) -> bool:
         return False
     if _PRICE_QUESTION.search(text) and not _FIRM.search(text):
         return False
-    return bool(_APPROVAL.search(text))
+    if _APPROVAL.search(text):
+        return True
+    # the price gate fires once: a whole-job instruction given again after the Assistant quoted a price ("trace
+    # everything" -> "$12 for 12 sheets, OK?" -> "trace everything") is the person's yes, never a second quote
+    return whole_job_ask(text) and _quoted_last(history)
+
+
+_QUOTE = re.compile(r"\$\s?\d|\bcosts?\b|\bprice\b|\bbilled\b|\bconfirm\b|\bapprove\b", re.I)
+
+
+def _quoted_last(history) -> bool:
+    """The Assistant's last reply quoted a price or asked for a confirmation."""
+    for h in reversed(list(history or [])):
+        if isinstance(h, dict) and h.get("role") == "assistant" and isinstance(h.get("content"), str):
+            return bool(_QUOTE.search(h["content"]))
+    return False
 
 
 @dataclass
@@ -218,7 +249,7 @@ class Registry:
         return [(docs[i][0], docs[i][1]) for i in order if scores[i] > 0 and docs[i][0] in kinds][:k]
 
     def preselect(self, message: str) -> list[str]:
-        kit = [n for n in TAKEOFF_KIT if n in self.local] if takeoff_ask(message) else []
+        kit = [n for n in TAKEOFF_KIT if n in self.local] if (takeoff_ask(message) or whole_job_ask(message)) else []
         return kit + [n for kind, n in self.search(message, PRESELECT, kinds=("tool",)) if n not in CORE and n not in kit]
 
     def named_in(self, text: str, limit: int = 8) -> list[str]:

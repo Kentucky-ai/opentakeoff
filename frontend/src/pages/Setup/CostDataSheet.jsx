@@ -1,4 +1,4 @@
-// G-003 Cost data: where prices come from. Four cards — import your price list (the default), start from labeled sample
+// G-003 Cost data: where prices come from. Four cards (sample prices only on a demo workspace) — import your price list (the default), start from labeled sample
 // prices per trade, connect a source (not available yet, said plainly), or skip. Whatever is chosen, an unknown price
 // stays UNPRICED and says so: a new company never gets silent $1 placeholders (company_setup.record saves
 // stub_mode "unpriced" on the first sheet). Sample prices are marked "sample" everywhere and hold every client document
@@ -21,7 +21,13 @@ export default function CostDataSheet({ flow }) {
   const counts = v?.counts || {};
   const trades = (s?.trades_in_scope || []).filter(Boolean);
   const withKit = trades.filter((t) => (v?.kits || []).includes(t));
-  const [path, setPathState] = useState(() => getDraft("cost_data")?.path || (counts.sample_items && !counts.priced_items ? "sample" : "import"));
+  // sample prices are a demo setting (company setting demo_sample_prices / OTP_DEMO_SAMPLE_PRICES): a real company never
+  // sees the option, and Import is the default choice
+  const demo = !!v?.demo_samples;
+  const [path, setPathState] = useState(() => {
+    const p = getDraft("cost_data")?.path;
+    return p && (p !== "sample" || demo) ? p : "import";
+  });
   const setPath = (p) => { setPathState(p); putDraft("cost_data", { path: p }); };
   const [busy, setBusy] = useState(false);
   const label = (id) => catalog.trades.find((t) => t.id === id)?.label || id;
@@ -55,14 +61,14 @@ export default function CostDataSheet({ flow }) {
   const options = [
     { value: "import", title: tx("Import your price list"), badge: "Recommended",
       body: tx("A spreadsheet of your items, units and costs (CSV or Excel). You check every row before it is saved.") },
-    { value: "sample", title: tx("Start from sample prices"),
+    demo && { value: "sample", title: tx("Start from sample prices"),
       body: withKit.length ? tx("Example prices for {{map2}}, each marked sample, to see how a bid fits together. A sample price never counts toward a bid: type your own on each line, or import your list, before you send.", { map2: withKit.map(label).join(", ") })
         : tx("None of your trades has a sample kit yet. Import your list instead.") , disabled: !withKit.length },
     { value: "connect", title: tx("Connect a supplier or accounting system"), badge: "Not yet",
       body: tx("Not available yet. Export your item list to a spreadsheet and import it here."), disabled: true },
     { value: "skip", title: tx("Skip for now"),
       body: tx("Estimates show quantities with lines marked unpriced, never a made-up price. Add prices in Library any time.") },
-  ];
+  ].filter(Boolean);
   const primary = path === "import" ? "Continue to import" : path === "sample" ? "Add sample prices" : "Continue without prices";
   const preview = (
     <div className="setup-preview-stack">

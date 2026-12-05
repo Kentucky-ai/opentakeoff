@@ -232,6 +232,9 @@ def _rx(p):
     return re.compile(p, re.I) if p else None
 
 
+_MEP_DISCIPLINES = frozenset({"plumbing", "mechanical", "electrical", "fire_protection", "telecommunications"})
+
+
 def sheet_ok(spec: TradeSpec, sheet: dict, asked: bool = False) -> tuple[bool, str]:
     """asked: the person picked this sheet. A picked sheet whose titles could not be read at all (a scan, a redacted or
     title-less sheet) is theirs to call, not refused for a title nobody could read (Kamai AEC-Geometric-Bench sheets,
@@ -251,13 +254,21 @@ def sheet_ok(spec: TradeSpec, sheet: dict, asked: bool = False) -> tuple[bool, s
     # a record built before c17 typed a finish plan numbered A6xx by its digit alone: its view titles decide here too
     from project_record.sheets import sheet_type
     stype = sheet_type(f.get("sheet_type") or "", *titles) if f.get("sheet_type") else ""
-    if spec.sheet_types and stype and stype not in spec.sheet_types:
+    digit_only = (disc in _MEP_DISCIPLINES and stype in ("elevations", "sections", "large_scale_views")
+                  and not any(re.search(r"\b(?:ELEVATIONS?|SECTIONS?|DETAILS?|ENLARGED|ISOMETRIC|RISER)\b", t, re.I)
+                              for t in titles))
+    if spec.sheet_types and stype and stype not in spec.sheet_types and not digit_only:
+        # an MEP sheet typed by its number's digit alone (a plumbing plan 'PLUMBING WASTE AND VENT PLAN' read as elevations,
+        # live 2026-12-04): MEP offices number plans 1-2-3, nothing on the sheet says it is not a plan
         kind = stype.replace('_', ' ')
         why = f"it is {'an' if kind[:1] in 'aeiou' else 'a'} {kind} sheet, not {' / '.join(t.replace('_', ' ') for t in spec.sheet_types)}"
         if stype == "elevations" and "wall" in spec.families:
             # the wall faces drawn on interior elevations are measured there, by elevation_wall_area (live 2026-11-06)
             why += "; its wall faces are measured with elevation_wall_area, not this room-by-room procedure"
         return False, why
+    if (any_ or not_) and not good and disc in _MEP_DISCIPLINES and titles and all(
+            re.fullmatch(r"\s*(?:PLUMBING|MECHANICAL|ELECTRICAL|HVAC|FIRE\s+PROTECTION|POWER|LIGHTING)\s*", t, re.I) for t in titles):
+        return True, ""     # the title read is only the discipline word (a plumbing plan "PLUMBING"): nothing says it is not a plan
     if (any_ or not_) and not good:
         if asked and not (not_ and any(not_.search(t) for t in titles)):
             # a picked sheet whose title is only something that does not say what it is (Kamai bench sheet_14, 2026-11-01:
@@ -563,7 +574,14 @@ def ensure_condition(run, info: dict, created: list, failed: list) -> str | None
     if info.get("description"):
         body["product"] = info["description"][:120]
     try:
-        res = run.platform.add_condition(body) or {}
+        try:
+            res = run.platform.add_condition(body) or {}
+        except Exception as error:   # noqa: BLE001
+            if "work_package_id" not in body or "does not match the selected work package" not in str(error):
+                raise
+            # the package of another trade (plumbing_piping conditions, the Plumbing package: 90 refused live
+            # 2026-12-04): unnamed, the server files the condition under its own trade's package
+            res = run.platform.add_condition({k: v for k, v in body.items() if k != "work_package_id"}) or {}
     except Exception as error:   # noqa: BLE001 - _trade_condition: the reason goes to the receipt
         failed.append({"code": info["label"], "why": str(error)[:200]})
         run.errors.append({"step": "add_condition", "code": info["label"], "why": str(error)[:200]})
@@ -737,7 +755,7 @@ def do_propose(run, q) -> None:
             # a catalogue model's class: its own condition, measured the way its finds are (EA / LF / SF)
             info = held.setdefault(("class", a["condition_label"]), {
                 "label": a["condition_label"], "measure_kind": {"count": "count", "linear": "linear"}.get(it["kind"], "area"),
-                "description": f"Found by your company's {run.spec.label}"})
+                "description": a.get("class_description") or f"Found by your company's {run.spec.label}"})
             cid = ensure_condition(run, info, created, failed)
         if not cid:
             continue
@@ -766,6 +784,7 @@ def do_propose(run, q) -> None:
             batch = new_shapes[i:i + PROPOSE_BATCH]
             try:
                 res = run.platform.tool("propose_takeoff", {"shapes": [s for _, s in batch]}) or {}
+                print("DBGPROP", __import__("json").dumps({k: v for k, v in res.items() if k not in ("shapes",)})[:3000], flush=True)
                 ids = res.get("input_shape_ids") or res.get("shape_ids") or []
                 run.proposed["shapes"] += int(res.get("proposed") or 0) if "proposed" in res else len(ids)
                 dup = {d.get("index") for d in res.get("duplicates") or []}
@@ -782,6 +801,13 @@ def do_propose(run, q) -> None:
                 res = run.platform.tool("propose_candidates", {"candidate_ids": ids[:200], "condition_id": cid}) or {}
                 run.proposed["candidates"] += int(res.get("proposed") or len(res.get("shape_ids") or []))
             except Exception as error:   # noqa: BLE001
+                if "proposed: does not satisfy minimum" in str(error):
+                    # every ID was already proposed by an earlier run (the route's repeat check): on the canvas,
+                    # not a save problem (live 2026-12-04, a second plumbing run: 9 groups read "not saved")
+                    for it in run.items:
+                        if it.get("candidate_id") in ids and (it.get("assignment") or {}).get("condition_id") == cid:
+                            it["new"] = False
+                    continue
                 run.refused.append({"step": "propose_candidates", "count": len(ids), "why": str(error)[:300]})
         for i in range(0, len(revisions), REVISE_BATCH):
             batch = revisions[i:i + REVISE_BATCH]

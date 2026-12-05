@@ -15,7 +15,8 @@ PLUMBING_PIPING = TradeSpec(
     legend_kinds=("linetype",), legend_title=r"PLUMBING|PIPING|LINE\s*TYPE",
     code_words=r"\bCW\b|\bHW\b|\bHWR\b|\bSAN\b|\bSS\b|\bVENT\b|\bV\b|\bGAS\b|\bG\b|STORM|WASTE|DOMESTIC|WATER",
     disciplines=("plumbing",), title_any=r"\bPLAN\b", title_not=r"\bSITE\b|DETAIL|SCHEDULE",
-    measure="systems", measure_kind="linear", assign=("linetype", "single_code"), quantity=("waste",),
+    measure="systems", measure_kind="linear", params={"pipe_systems": True, "min_unknown_ft": 1e9},
+    assign=("linetype", "single_code"), quantity=("waste",),
     reconcile=("rows_without_quantity", "quantity_without_row"))
 
 SPECS = (PLUMBING_FIXTURES, PLUMBING_PIPING)

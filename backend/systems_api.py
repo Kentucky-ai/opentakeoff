@@ -185,6 +185,7 @@ def _summary(net, page, ftpp):
                      + (f' layer {pen["layer"]}' if pen["layer"] else ""),
         "length_ft": lf(net["length_pt"]),
         "system_hint": net.get("system"), "system_source": net.get("system_source"), "tags_near": tags,
+        **({"not_trade": net["not_trade"]} if net.get("not_trade") else {}),
         "sizes_ft": {k: lf(v) for k, v in sorted(net.get("by_size_pt", {}).items(), key=lambda kv: -kv[1])[:4]},
         **({"bridged_gaps_ft": lf(gap_pt)} if (gap_pt := _gap_pt(net)) > 0.5 else {}),
         "devices": net.get("devices", 0), "tees": net["fittings"]["tees"], "elbows": net["fittings"]["elbows"],
@@ -726,6 +727,9 @@ def listing(sheet: str, page: dict, nets: list[dict], ftpp: float | None, region
     wide = {n["id"] for n in rows if (n["bbox"][2] - n["bbox"][0]) * (n["bbox"][3] - n["bbox"][1]) > 9 * r_area
             and inside_share(n) < 0.15}
     rows = [n for n in rows if n["id"] not in wide] + [n for n in rows if n["id"] in wide]
+    # the grey plan a trade is drawn over, the title block and the tag boxes (linear_networks.not_trade) after every
+    # run: on a plumbing plan the plan's walls filled the first 60 places and half the piping was never listed
+    rows = [n for n in rows if not n.get("not_trade")] + [n for n in rows if n.get("not_trade")]
     dist_ft = {}
     pattern_pens = _pattern_pens(page, inside, ftpp)
     if near is not None:

@@ -96,6 +96,10 @@ DEFAULTS: dict[str, Any] = {
     # wall tile top trim: when_specified = only where the documents call for one | each_field = every wall-tile field.
     "base_behind_appliances": "",
     "wall_tile_top_trim": "when_specified",
+    # The setup sheet's "Start from sample prices" (company_setup.py sample kits): off for every company by default; real
+    # customers import their own prices. on = a demo workspace (Michael's demo version) offers and installs the kits.
+    # OTP_DEMO_SAMPLE_PRICES=1 turns it on for a whole server.
+    "demo_sample_prices": "off",
     # ── Mail (inbox_actions.py, engines/rfq.py) ──
     # Inbox actions: mail to the company inbox gets a proposed one-click action (start a project from a bid invite, add an
     # addendum, apply a vendor quote's prices). on = offered; nothing runs without a person's click either way.
@@ -189,11 +193,12 @@ _NON_NUMERIC = ("home_base_address", "productivity_by_type",
                 "company_name", "company_contact", "company_address", "company_phone",
                 "company_email", "warranty_text", "standard_inclusions", "standard_exclusions",
                 "stub_mode", "supporting_waste", "trades_in_scope", "currency", "units_system", "auto_floor_takeoff", "transition_sticks", "base_behind_appliances", "wall_tile_top_trim",
-                "inbox_actions", "inbox_auto_import", "rfq_send", "rfq_quantity_breakdown", "rfq_carpet_unit", "mail_send_mode",
+                "demo_sample_prices", "inbox_actions", "inbox_auto_import", "rfq_send", "rfq_quantity_breakdown", "rfq_carpet_unit", "mail_send_mode",
                 "company_license", "service_area", "terms_text", "setup_done", "setup_steps", "pricing_method", "rounding_method", "tax_basis", "tile_waste_rule", "markup_basis", "po_prefix", "time_zone",
                 "setup_skipped", "setup_sheet", "setup_checklist", "company_region", "trade_role", "primary_trade", "setup_team",
                 "setup_team_people")
-_CHOICES = {"base_behind_appliances": ("", "run", "gap"), "wall_tile_top_trim": ("when_specified", "each_field")}
+_CHOICES = {"base_behind_appliances": ("", "run", "gap"), "wall_tile_top_trim": ("when_specified", "each_field"),
+            "demo_sample_prices": ("off", "on")}
 _LISTS = {"standard_inclusions", "standard_exclusions", "setup_steps", "setup_skipped"}
 
 # The company logo for the app chrome (Settings → Company): a small raster/SVG image kept

@@ -102,7 +102,7 @@ add_attachments_to_library
 propose_library_assistance draft_company_setup list_library read_costbook_records
 """.split())
 LEARNING = frozenset("find_saved_workflows get_workflow_memory review_saved_workflow".split())
-INBOX = frozenset("list_inbox read_inbox_message propose_inbox_action".split())
+INBOX = frozenset("list_inbox read_inbox_message search_job_mail read_mail_quote propose_inbox_action".split())
 NOTES = frozenset("read_project_notes read_project_records".split())
 
 GROUPS = {"roofing": ROOFING, "siding": SIDING, "glazing": GLAZING, "floors": FLOORS, "electrical": ELECTRICAL, "plumbing": PLUMBING, "mechanical": MECHANICAL, "doors": DOORS,

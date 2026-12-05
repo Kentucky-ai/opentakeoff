@@ -929,7 +929,7 @@ TOOLS: list[dict[str, Any]] = [
                     "label": {"type": "string", "description": "optional phase/area/room label"},
                     "height_ft": {"type": "number", "exclusiveMinimum": 0, "description": "surface_area only: wall height in feet"},
                     "wall_band": {"type": "object", "description": "linear walls only (set by the walls takeoff): the wall's kind and thickness, drawn as both faces + filled body; still measured on the centreline",
-                                  "properties": {"kind": {"type": "string"}, "thickness_in": {"anyOf": [{"type": "number"}, {"type": "null"}]}, "width_norm": {"type": "number"}}},
+                                  "properties": {"kind": {"type": "string"}, "thickness_in": {"type": "number", "description": "omit when unknown"}, "width_norm": {"type": "number"}}},
                     "alternate": {"type": "string", "description": "bid alternate id or GC label — this shape is ONLY in that alternate (out of the base bid); create it first with set_alternate"},
                     "deduct_alternates": {"type": "array", "items": {"type": "string"}, "description": "bid alternate ids/labels that DEDUCT this base shape (it stays in the base bid)"},
                 }, ["sheet_id", "condition_id", "verts_norm"]) | {
@@ -1021,7 +1021,11 @@ TOOLS: list[dict[str, Any]] = [
                         "and fixtures; split only where the finish changes (a door, a border, a pattern or transition line). "
                         "The server checks every corner against the sheet's strokes and REFUSES a ring with a corner farther "
                         "than tol_in (default 8 in) from any drawn line, naming that corner and the nearest stroke so you can "
-                        "fix it. Each accepted floor ring is also read against the WALLS: anchor[].sides_not_on_walls (a side "
+                        "fix it. A dimension, extension or leader line is never a wall face: a corner on one alone does not anchor, and a "
+                        "floor ring with a side running along a dimension line is REFUSED (refused[].sides_on_dimension_lines); "
+                        "split rooms only at a drawn finish / transition line or a door. Floor never runs over a wall: the "
+                        "drawn wall bands (hatched stud walls too) are taken out of each ring and a tab cut off past a wall "
+                        "is dropped (anchor[].clipped_to_walls says how much). Each accepted floor ring is also read against the WALLS: anchor[].sides_not_on_walls (a side "
                         "on a toilet partition, fixture or dimension line) and anchor[].short_of_walls (the walls enclose more "
                         "floor than the ring: a stall row or an entry alcove left out, with walls_verts_norm to revise to). A "
                         "flagged ring is not on the walls: revise it or name it in the reply, never call it on the walls. "
@@ -1071,6 +1075,10 @@ TOOLS: list[dict[str, Any]] = [
             "exclude_labels": {"type": "array", "items": {"type": "string"},
                                "description": "rooms cut out of the area (e.g. 'WALK-IN' for a cooler by others)"},
             "exclude_seeds_norm": {"type": "array", "items": _PT},
+            "rooms_behind_doors": {"type": "boolean", "description": "also hand back each room behind a closed door of the "
+                                   "seed's room (and behind theirs), each its own outline in rooms[] / its own shape on "
+                                   "propose: a dwelling unit in one call (bedrooms, bath, closets, MECH), never the corridor "
+                                   "past its entry door or a patio. Not with boundaries_norm / exclude_*"},
             "stop_at_rooms": {"type": "boolean", "description": "stop at the floor shapes already drawn around the seed: an "
                               "untagged alcove or closet between rooms (floor review enclosed_gap) comes back alone"},
             "open_max_ft": {"type": "number", "minimum": 2, "maximum": 16,
@@ -1089,7 +1097,7 @@ TOOLS: list[dict[str, Any]] = [
             "area_label": {"type": "string", "description": "label for the proposed shape, e.g. '100 DINING - FT-1'"},
         }, ["sheet_id"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/trace-open-area",
-        "body": ("sheet_id", "seed_norm", "label", "outline_shape_id", "boundaries_norm", "exclude_labels", "exclude_seeds_norm", "stop_at_rooms", "open_max_ft",
+        "body": ("sheet_id", "seed_norm", "label", "outline_shape_id", "boundaries_norm", "exclude_labels", "exclude_seeds_norm", "stop_at_rooms", "rooms_behind_doors", "open_max_ft",
                  "split_by_hatch", "split_hatch_sheet_id", "split_lines_norm", "propose", "condition_id", "assign", "area_label"),
         "kind": "pencil", "timeout": 90.0, "result_limit": 16000,
     },
@@ -4247,7 +4255,7 @@ def _view_priced_summary(data: Any, args: dict) -> Any:
                 'totals':{k:totals[k] for k in _TOTAL_KEYS if k in totals},
                 'totals_precision':'Display-rounded monetary totals; use bid_total directly rather than summing rounded components.',
                 **{k:data[k] for k in ('source','currency','rev','freeze','stub','stub_lines') if k in data},
-                # stub says whether any line carries a sample rate, as the summary says it (review 2026-12-03: stub:true
+                # stub says whether any line carries a sample rate, as the summary says it (Michael 2026-12-03: stub:true
                 # beside stub_lines 0); the price source being the sample book is said apart
                 **({'stub':bool(data.get('stub_lines', data.get('stub')))} if 'stub' in data or 'stub_lines' in data else {}),
                 **({'price_source_is_sample':True} if data.get('stub') and not data.get('stub_lines', True) else {}),

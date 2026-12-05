@@ -13,6 +13,7 @@ ELECTRICAL = TradeSpec(
     code_not=r"FIRE\s+ALARM|\bSMOKE\b|\bHORN\b|STROBE|\bDATA\b|\bVOICE\b|CAMERA|CARD\s+READER",
     disciplines=("electrical",), title_any=_E_PLANS, title_not=_E_NOT, job_wide=True, needs_scale=False,
     measure="composite", measure_args={"parts": [["legend_symbols", {}], ["systems", {}]]}, measure_kind="count",
+    params={"circuits": True},     # branch wiring read by circuit tag (procedures.circuits), never by system
     assign=("symbol", "linetype", "mark"), quantity=("per_room",),
     reconcile=("rows_without_quantity", "quantity_without_row", "schedule_qty"))
 

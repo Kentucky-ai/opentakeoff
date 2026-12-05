@@ -206,7 +206,13 @@ def _not_saved(r: dict) -> tuple[int, list[tuple[str, int]]]:
     bad = (r.get("refused") or []) + (r.get("errors") or [])
     reasons: dict = {}
     for b in bad:
-        why = str(b.get("why") or "it could not be saved").split(". ")[0].split(" — ")[0].strip().rstrip(".")
+        why = str(b.get("why") or "it could not be saved")
+        # a tool error reads "<tool>: <status> <METHOD> <path> — <server's reason>": the reason is the cause, the
+        # route is not (live 12-04: "propose_candidates: 422 POST …/propose" hid why every pipe run went unsaved)
+        if " — " in why:
+            head, _, reason = why.partition(" — ")
+            why = f"{head.split(':')[0]}: {reason}" if reason.strip() else head
+        why = why.split(". ")[0].strip().rstrip(".")
         reasons[why] = reasons.get(why, 0) + 1
     return len(bad), list(reasons.items())[:3]
 

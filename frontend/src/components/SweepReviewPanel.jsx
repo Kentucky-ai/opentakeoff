@@ -19,7 +19,7 @@
 // leave just that one out, so one false positive never costs a whole group.
 import React, { useMemo, useState } from "react";
 import { buildSegIndex, segmentsInBox, matchBox, tileLines, normRect } from "../lib/sweepThumb.js";
-import { NO_LABEL, tagGroups, questionState, questionTag, commitCount, toggleTag, toggleMatch, plainSweepReason, matchWord, sweepTally } from "../lib/sweepReview.js";
+import { NO_LABEL, tagGroups, questionState, questionTag, commitCount, toggleTag, toggleMatch, answerQuestion, plainSweepReason, matchWord, sweepTally } from "../lib/sweepReview.js";
 import { REVIEW } from "../lib/vocabulary.js";
 import { splitByTagNote } from "../lib/sweepTagHint.js";
 import "../styles/review.css";
@@ -145,7 +145,9 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
     const l = sweep.matches[i]?.label || sweep.labels?.[1 + i];
     return ((l && l.label) || NO_LABEL) === tag;
   });
-  const pick = (i) => { setPicked(i); onLocate?.(sweep.matches[i]?.at); };
+  const pick = (i) => { const m = sweep.matches[i]; setPicked(i); onLocate?.(m?.at, { rotation: m?.transform?.rotation_deg ?? m?.rotation ?? 0 }); };
+  // a card's own Keep / Dismiss (owner 2026-12-04: the keys alone were not enough): answers THAT question
+  const answer = (i, verdict) => setSweep((s) => (s ? answerQuestion({ ...s, qIndex: i }, verdict) : s));
   const dismissText = asDismiss(discardText);
 
   return (
@@ -243,8 +245,8 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
                 const col = st === "accepted" ? "var(--c-positive)" : st === "dismissed" ? "var(--text-faint)" : QUESTION;
                 const tag = questionTag(sweep, i);
                 return (
-                  <button key={i} type="button" data-sweep-question={i} aria-current={i === sweep.qIndex ? "true" : undefined}
-                    onClick={() => { setSweep((s) => (s ? { ...s, qIndex: i } : s)); onLocate?.(q.at); }}
+                  <div key={i} role="button" tabIndex={0} data-sweep-question={i} aria-current={i === sweep.qIndex ? "true" : undefined}
+                    onClick={() => { setSweep((s) => (s ? { ...s, qIndex: i } : s)); onLocate?.(q.at, { rotation: q.transform?.rotation_deg ?? q.rotation ?? 0 }); }}
                     style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 4, padding: "5px 8px", fontFamily: "var(--f-body)", fontSize: "var(--fs-s)", textAlign: "left", background: i === sweep.qIndex ? "var(--tint-08)" : "transparent", border: `1px solid ${i === sweep.qIndex ? QUESTION : "var(--ink-faint)"}`, color: st === "dismissed" ? "var(--text-faint)" : "var(--ink)", cursor: "pointer" }}>
                     <span style={{ display: "flex", alignItems: "center", gap: 8, textDecoration: st === "dismissed" ? "line-through" : "none" }}>
                       {canThumb && (
@@ -258,7 +260,15 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
                     {i === sweep.qIndex && (
                       <span style={{ fontSize: "var(--fs-xs)", lineHeight: 1.45, color: "var(--ink-soft)", whiteSpace: "normal" }}>{plainSweepReason(q.reason)}</span>
                     )}
-                  </button>
+                    {st === "open" && (
+                      <span data-sweep-question-actions style={{ display: "flex", gap: 6 }}>
+                        <button type="button" className="ot-btn ot-btn-sm" data-sweep-keep={i} aria-label={tx("Keep match {{n}}", { n: i + 1 })}
+                          onClick={(e) => { e.stopPropagation(); answer(i, "accepted"); }}>{REVIEW.keep}</button>
+                        <button type="button" className="ot-btn ot-btn-sm" data-sweep-dismiss={i} aria-label={tx("Dismiss match {{n}}", { n: i + 1 })}
+                          onClick={(e) => { e.stopPropagation(); answer(i, "dismissed"); }}>{REVIEW.dismiss}</button>
+                      </span>
+                    )}
+                  </div>
                 );
               })}
             </div>

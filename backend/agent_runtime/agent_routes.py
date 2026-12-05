@@ -121,6 +121,7 @@ ALLOWED: tuple[str, ...] = (
     "/api/inbox",
     "/api/inbox/{x}",
     "/api/inbox/{x}/action",
+    "/api/inbox/{x}/quote",
     "/api/library",
     "/api/library/assistance/{x}",
     "/api/library/assistance/{x}/suggestion",
