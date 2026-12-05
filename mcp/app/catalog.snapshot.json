@@ -7163,6 +7163,10 @@
       "maxItems": 20,
       "type": "array"
      },
+     "include_enlarged_areas": {
+      "description": "default false: pipe inside an enlarged-plan boundary on this sheet (a broken-line box with a callout to the enlarged plan) is left out and listed under left_to_enlarged_plans, so it is taken off once, on the enlarged plan. true only when the enlarged plan is not being taken off",
+      "type": "boolean"
+     },
      "label": {
       "description": "phase/area label on every run",
       "maxLength": 120,
