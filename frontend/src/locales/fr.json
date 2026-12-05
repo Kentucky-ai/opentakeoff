@@ -7513,7 +7513,6 @@
  "Rooms and walls (": "Pièces et murs (",
  "rooms connected, same ×N": "pièces reliées, même ×N",
  "Rooms found{{v1}}": "Pièces trouvées{{v1}}",
- "Rooms on this sheet": "Pièces sur cette feuille",
  "Rooms ready to take off": "Pièces prêtes pour le métré",
  "Rooms that touch become one suggested room": "Les pièces qui se touchent deviennent une seule pièce suggérée",
  "rooms the documents place it in": "pièces où les documents le placent",
@@ -8932,7 +8931,6 @@
  "the flag": "le signalement",
  "The flag wasn't saved.": "Le signalement n’a pas été enregistré.",
  "The flagger": "L’auteur du signalement",
- "The floor model finds the rooms for you. The takeoff below still works without it.": "Le modèle d’étage trouve les pièces pour vous. Le métré ci-dessous fonctionne aussi sans lui.",
  "The GC asked for a revision: send it anyway": "L’EG a demandé une révision : l’envoyer quand même",
  "the GC's bid alternates — priced separately, never in the base bid": "les variantes de la soumission de l’EG — chiffrées à part, jamais dans la soumission de base",
  "the GC's email": "le courriel de l’EG",
@@ -10495,7 +10493,6 @@
  "Adding the missed items": "Ajout des éléments manquants",
  "Setting the condition height": "Réglage de la hauteur de la condition",
  "Billed to your company's Kentucky AI account per use.": "Facturé à l'utilisation sur le compte Kentucky AI de votre entreprise.",
- "Floors (AI rooms on this sheet)": "Sols (pièces par IA sur cette feuille)",
  "Run models": "Lancer les modèles",
  "Run the Kentucky AI drawing models on this sheet": "Lancer les modèles de plans Kentucky AI sur cette feuille",
  "{{n}} waiting for review": "{{n}} en attente de revue",
@@ -10506,5 +10503,8 @@
  "Review windows ({{n}} left)": "Revoir les fenêtres (il en reste {{n}})",
  "Free on this computer: sheet numbers, printed scales, page text, and finding and counting drawn doors. The Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.": "Gratuit sur cet ordinateur : numéros de feuille, échelles imprimées, texte des pages, et repérage et comptage des portes dessinées. Le Plan Indexer (5¢ par page de plan, 3¢ par page de devis, 2 $ minimum par envoi) lit les titres des feuilles, tous les tableaux, les légendes et les devis, pour que le jeu soit consultable et que l'Assistant puisse y répondre. La suite Portes (un cadre sur chaque porte, la liste de revue et le rapprochement avec le tableau des portes) est une fonction payante de Kentucky AI.",
  "The Plan Indexer reads the whole set: sheet titles, every trade's schedules, legends, spec books and the project record. Page text, search, sheet numbers, the printed scale, room finish schedules and drawn doors (found and counted) are read free; the door suite (boxes, review, door schedule match) is a paid Kentucky AI feature.": "L’indexeur de plans lit le jeu complet : titres des feuilles, tableaux de tous les corps de métier, légendes, devis et dossier du projet. Le texte des pages, la recherche, les numéros de feuille, l’échelle imprimée, les tableaux de finitions des pièces, et le repérage et le comptage des portes dessinées sont gratuits ; la suite Portes (cadres, revue, rapprochement avec le tableau des portes) est une fonction payante de Kentucky AI.",
- "The door suite (a box on each door, the review list and the door schedule match) is a Kentucky AI feature, billed to your company's account per use. The Assistant can still find and count drawn doors.": "La suite Portes (un cadre sur chaque porte, la liste de revue et le rapprochement avec le tableau des portes) est une fonction Kentucky AI, facturée à l'utilisation sur le compte de votre entreprise. L'Assistant peut toujours repérer et compter les portes dessinées."
+ "The door suite (a box on each door, the review list and the door schedule match) is a Kentucky AI feature, billed to your company's account per use. The Assistant can still find and count drawn doors.": "La suite Portes (un cadre sur chaque porte, la liste de revue et le rapprochement avec le tableau des portes) est une fonction Kentucky AI, facturée à l'utilisation sur le compte de votre entreprise. L'Assistant peut toujours repérer et compter les portes dessinées.",
+ "Click two ends of a known dimension on the sheet to set its scale.": "Cliquez sur les deux extrémités d’une cote connue de la feuille pour définir son échelle.",
+ "Using the scale set on the sheet. Running the takeoff again.": "L’échelle définie sur la feuille est utilisée. Le métré est relancé.",
+ "Add models in the Marketplace": "Ajoutez des modèles dans le Marketplace"
 }

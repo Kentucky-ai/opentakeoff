@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { evidenceFocus } from "../lib/planEvidence.js";
-import { usePaidFeatures } from "../hooks/useKentuckyExtensions.js";
+import { useAddedModels, usePaidFeatures } from "../hooks/useKentuckyExtensions.js";
 import PaidFeatureLocked, { paidFeatureOf } from "./PaidFeatureLocked.jsx";
 import CvSuitePanel from "./CvSuitePanel.jsx";
 import { doorMarkBox } from "../lib/doorMarker.js";
@@ -51,7 +51,9 @@ function useAnswers(projectId, kind, on) {
 /** One suite on the canvas. `kind` doors | windows | walls | floors; `sheet` the sheet open on the canvas. */
 export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k }) {
   const features = usePaidFeatures();
-  const on = !!active && !!projectId && !!features.hosted_models;   // every suite is paid: a free account sees none
+  const added = useAddedModels();
+  // every suite is paid, and only a model the company added in the Marketplace is offered (owner 2026-12-05)
+  const on = !!active && !!projectId && !!features.hosted_models && !!added[kind];
   const [answers, putAnswer] = useAnswers(projectId, kind, on);
   const [tab, setTab] = useState("review");
   const [sel, setSel] = useState(null);
@@ -149,7 +151,7 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   const note = (key, text) => putAnswer(`note:${key}`, (text || "").slice(0, 500));
   const selRow = sel && view ? view.items.find((x) => x.id === sel)?.mark || null : null;
   return { kind, projectId, wallMode, setWallMode, open: on, view, answers, answer, undo, check, note, tab, setTab, sel, setSel, hover, setHover, selRow,
-    panel, setPanel, error, locked, run, running, reads, docs, doorKey, suite, reload: load, models: !!features.hosted_models,
+    panel, setPanel, error, locked, run, running, reads, docs, doorKey, suite, reload: load, models: !!features.hosted_models && !!added[kind],
     indexer: !!features.plan_indexer };
 }
 

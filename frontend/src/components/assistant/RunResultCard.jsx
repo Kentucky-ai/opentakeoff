@@ -12,7 +12,7 @@ import { conditionRows, fmtQty, nextAction, openItems, openLauncher, plainError,
 const SUITES_OPENED = new Set();   // runs whose suite already opened by itself in this window
 import { evidenceWalk } from "../../lib/planEvidence.js";
 import { encodeFocus } from "../../lib/decisionFocus.js";
-import { requestOpenEvidence, requestOpenSheet } from "../../lib/assistantContext.js";
+import { canvasScales, pushCanvasScales, requestCalibrate, requestOpenEvidence, requestOpenSheet } from "../../lib/assistantContext.js";
 import { requestProposals } from "../../lib/proposalReview.js";
 import { answeredChoice, browserStore, rememberAnswer } from "../../lib/assistantMemory.js";
 import { REVIEW } from "../../lib/vocabulary.js";
@@ -130,7 +130,22 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
       } finally { setBusy(""); }
       return;
     }
-    if (a.kind === "calibrate" || a.kind === "review_suggestions") { openSheet(a.sheet_id || sheets[0]); return; }
+    if (a.kind === "calibrate") {
+      const sid = a.sheet_id || sheets[0];
+      // the canvas already holds a scale the person picked for it: that is the scale; run again with it
+      const held = Object.keys(canvasScales(projectId)).some((k) => k.replace(/#1$/, "") === String(sid || "").replace(/#1$/, ""));
+      if (held) {
+        setBusy(a.kind);
+        try {
+          const pushed = await pushCanvasScales(projectId, [sid], api.confirmScale);
+          if (pushed.length) { toast.success(tx("Using the scale set on the sheet. Running the takeoff again.")); runAgain(); return; }
+        } finally { setBusy(""); }
+      }
+      if (!requestCalibrate(projectId, sid)) nav(`/projects/${encodeURIComponent(projectId)}/canvas${sid ? `?sheet=${encodeURIComponent(sid)}&calibrate=1` : ""}`);
+      else toast.info(tx("Click two ends of a known dimension on the sheet to set its scale."), { key: "calibrate" });
+      return;
+    }
+    if (a.kind === "review_suggestions") { openSheet(a.sheet_id || sheets[0]); return; }
     if (a.kind === "run_again") { runAgain(); return; }
     if (a.kind === "open_suite") { openSuite(a); return; }
     if (a.kind === "open_decisions") nav(`/projects/${encodeURIComponent(projectId)}#decisions`);

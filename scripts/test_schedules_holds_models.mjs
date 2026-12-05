@@ -12,7 +12,7 @@ assert(!/Models|dock-models|onModels/.test(dock), "the dock has no Models button
 assert(!/toggleModels|Find with models/.test(canvas), "the canvas has no Models launcher");
 assert(!/dock-models/.test(shell), "the tour does not point at a Models button");
 // a forced suite is the one model that ran, nothing alongside it
-assert(/const suiteKinds = \[\.\.\.new Set\(\[\.\.\.suitesFor\(suitePackage\), \.\.\.\(suiteForced \? \[suiteForced\] : \[\]\)\]\)\];/.test(canvas),
+assert(/const suiteKinds = \[\.\.\.new Set\(\[\.\.\.suitesFor\(suitePackage\), \.\.\.\(suiteForced \? \[suiteForced\] : \[\]\)\]\)\]\.filter\(\(k\) => addedModels\[k\]\);/.test(canvas),
   "a run's results show that model only (no free door finder added)");
 // the Schedules button carries the run's results
 const use = canvas.match(/<CanvasDock[\s\S]*?\/>/);

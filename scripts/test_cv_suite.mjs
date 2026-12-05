@@ -196,7 +196,7 @@ console.log("the gates and the canvas");
   const cv = readFileSync(new URL("../frontend/src/components/CvSuite.jsx", import.meta.url), "utf8");
   // Michael 2026-12-04: the door suite (boxes, review, schedule match) is paid like the others; the free path is the
   // Assistant's door finding and the drawn-door reader, not the suite screen
-  ok(/const on = !!active && !!projectId && !!features\.hosted_models;/.test(cv) && !/const paid = kind !== "doors"/.test(cv), "every suite, doors included, needs the company's Kentucky AI models");
+  ok(/const on = !!active && !!projectId && !!features\.hosted_models && !!added\[kind\];/.test(cv) && !/const paid = kind !== "doors"/.test(cv), "every suite, doors included, needs the company's Kentucky AI models, and only a model the company added is offered");
   ok(/api\.doorSuiteDocs\(projectId\)/.test(cv) && /api\.doorSuiteSheet\(projectId, key\)/.test(cv), "doors read through the free open-source readers (canvas/door-suite)");
   ok(!/AddFeatureAction/.test(cv), "no upsell buttons on the suite screen");
   const panel = readFileSync(new URL("../frontend/src/components/CvSuitePanel.jsx", import.meta.url), "utf8");
