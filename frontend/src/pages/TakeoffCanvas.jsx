@@ -221,6 +221,7 @@ import KeepAllSummary from "../components/KeepAllSummary.jsx";
 import { REVIEW, plural as pluralWord } from "../lib/vocabulary.js";
 import { mergeRings, splitRing } from "../lib/suggestionEdit.js";
 import AiTakeoffLauncher from "../components/AiTakeoffLauncher.jsx";
+import RunModelsButton from "../components/RunModelsButton.jsx";
 import ToolPalette from "../components/ToolPalette.jsx";
 import { trayGroups } from "../lib/toolTray.js";
 import { safeFilename } from "../lib/downloadFilename.js";
@@ -14058,6 +14059,8 @@ export default function TakeoffCanvas() {
         </CanvasRoster>}
         {markupDraft && (tool === "cloud" || tool === "callout" || tool === "dimension") && <span style={{ fontSize: "var(--fs-xs)", color: "var(--cobalt)" }}>{tx("click the")}{" "}{tool === "cloud" ? tx("opposite corner") : tool === "dimension" ? tx("other end") : tx("label spot")}…</span>}
         {/* Suggested by OpenTakeoff — job-wide Keep all + Review sheet by sheet (Full only: Quick has no review steps) */}
+        {/* Run models: the Kentucky AI drawing models (floors, walls, doors, windows) one click from the plan, no Assistant */}
+        {!quick && !readOnly && sheetKey && <RunModelsButton projectId={id} sheetId={sheetKey} />}
         {!quick && !readOnly && sheetKey && <AiTakeoffLauncher projectId={id} sheetId={sheetKey} readOnly={readOnly} />}
         {!quick && !readOnly && <SuggestionsBar summary={suggestSum} jobSummary={jobSuggestSum} herePlan={herePlan} currentKeys={groupKeys} sheetLabel={sheetLabel} condRows={suggestCondRows}
           compact={compact} onKeepAll={keepAllSuggestions} onKeepHere={keepHere} onReview={() => openReview()} onDismissHere={dismissHere} existingCount={existingIds.length} onDismissExisting={dismissExisting}

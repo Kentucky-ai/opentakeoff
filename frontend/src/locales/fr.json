@@ -10480,5 +10480,10 @@
  "#1d4ed8": "#1d4ed8",
  "existing to remain": "existant à conserver",
  "Show every door": "Afficher toutes les portes",
- "Show only the doors that need your answer": "Afficher seulement les portes qui attendent votre réponse"
+ "Show only the doors that need your answer": "Afficher seulement les portes qui attendent votre réponse",
+ "Billed to your company's Kentucky AI account per use.": "Facturé à l'utilisation sur le compte Kentucky AI de votre entreprise.",
+ "Floors (AI rooms on this sheet)": "Sols (pièces par IA sur cette feuille)",
+ "Free: the door finder reads the sheet on this computer.": "Gratuit : le détecteur de portes lit la feuille sur cet ordinateur.",
+ "Run models": "Lancer les modèles",
+ "Run the Kentucky AI drawing models on this sheet": "Lancer les modèles de plans Kentucky AI sur cette feuille"
 }
