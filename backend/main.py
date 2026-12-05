@@ -12228,6 +12228,18 @@ def _sheet_numbers_by_key(project_id: str) -> dict:
                 out[f["name"] if page == 1 else f"{f['name']}#{page}"] = str(number)
     except Exception:   # noqa: BLE001 - without numbers every page is a candidate, as before
         log.warning("sheet numbers unavailable for %s", project_id, exc_info=True)
+    if not out:
+        # no Plan Indexer read: the free reader's sheet numbers (os_reading, the same ones name_sheets lists). Without
+        # them "take off A101" on a free account answered "no sheet numbered A101" (customer walk 2026-12-05).
+        try:
+            import os_reading
+            if os_reading.use(project_id):
+                for p in os_reading.pages(project_id):
+                    number = p.get("sheet_number") or p.get("sheet_no")
+                    if number and p.get("key"):
+                        out.setdefault(os_reading.norm_key(p["key"]), str(number))
+        except Exception:   # noqa: BLE001
+            log.warning("free sheet numbers unavailable for %s", project_id, exc_info=True)
     return out
 TRADE_TAKEOFF_SHEETS = 4           # plan sheets one trade_takeoff call counts on
 
