@@ -39,19 +39,31 @@ assert.equal(box({ terms: null, checked: false }), "");
 // what agreeing means for the workspace, said under the box in plain words
 assert.match(html, /data-testid="terms-sync-training"[^>]*>Your workspace syncs to your account\. Unless you turn it off in Settings, your synced workspace, including projects, plans, takeoffs, corrections and Assistant conversations, is also used to train and improve Kentucky AI models\.</);
 
-// the account card: both buttons are disabled until the box is ticked, and the acceptance is recorded before sign-in
+// the account card: in-app sign-up / sign-in (email and password); the submit button is disabled until the Terms box is
+// ticked and the fields are valid, and the acceptance is recorded before anything is sent
 const card = fs.readFileSync(path.join(root, "frontend/src/components/FirstRunAccount.jsx"), "utf8");
-assert.match(card, /const blocked = needsTerms && !agreed;/);
+assert.match(card, /const blocked = \(needsTerms && !agreed\) \|\| !emailOk \|\| !passwordOk \|\| busy \|\| \(otpStep && !otp\.trim\(\)\);/);
 assert.match(card, /data-testid="first-run-create" disabled=\{blocked\}/);
 assert.match(card, /data-testid="first-run-signin" disabled=\{blocked\}/);
-assert.match(card, /if \(needsTerms\) \{ await acceptTerms\(a\.terms\); await refreshAccount\(\); \}\s*await startSignIn/);
+assert.match(card, /if \(needsTerms\) \{ await acceptTerms\(a\.terms\); \}\s*if \(mode === "create"\) await api\.accountSignup/);
+assert.match(card, /type="password"/);
+assert.match(card, /setPassword\(""\)/, "the password is cleared after a sign-in");
+assert.doesNotMatch(card, /localStorage|sessionStorage/, "the password is never stored in the browser");
+assert.match(card, /data-testid="first-run-forgot"/, "Forgot password? opens the reset page");
+assert.match(card, /code === "otp_required"/, "the authenticator code is asked in the app");
 
 // the blocking account screen (owner rule: an account and the Terms before anything else). When sign-in is required (the
 // desktop app) there is no way past it: no "Continue without an account", Escape does nothing, a deep link to a task page
 // does not open around it, and it stays until the account is signed in.
-assert.match(card, /const open = a\.loaded && a\.available && !signed && \(required \|\| \(a\.first_run && !TASK_PAGE\.test\(pathname\)\)\);/);
+assert.match(card, /const open = a\.loaded && a\.available && !signed && \(required \|\| !!asked \|\| \(a\.first_run && !TASK_PAGE\.test\(pathname\)\)\);/);
+// every "Sign in" in the app opens this card (lib/account.js openSignIn), not the browser
+for (const f of ["components/AccountChip.jsx", "components/Shell.jsx", "components/PaidFeatureLocked.jsx", "components/AccountAiTab.jsx", "main.jsx", "pages/Marketplace.jsx", "lib/portal.js"]) {
+  const src = fs.readFileSync(path.join(root, "frontend/src", f), "utf8");
+  assert.ok(!/\bstartSignIn\(/.test(src), `${f} opens the browser sign-in`);
+  assert.ok(/\bopenSignIn\(/.test(src), `${f} opens the in-app card`);
+}
 assert.match(card, /\{!required && <button[^>]*data-testid="first-run-skip"/, "the skip button exists only when sign-in is not required");
-assert.match(card, /if \(e\.key === "Escape"\) \{\s*if \(!required\)/, "Escape skips only when sign-in is not required");
+assert.match(card, /if \(e\.key === "Escape"\) \{[\s\S]{0,200}?if \(!required\)/, "Escape does anything only when sign-in is not required");
 // a signed-in account that has not accepted the current Terms: the Terms prompt, with no Escape and Continue disabled until ticked
 const prompt = fs.readFileSync(path.join(root, "frontend/src/components/TermsAgreement.jsx"), "utf8");
 assert.match(prompt, /const open = a\.loaded && a\.available && signed && !!a\.terms\?\.needs_acceptance;/);

@@ -421,6 +421,12 @@ def complete(state: str, code: str = "", error: str = "", error_description: str
             _note_refusal(message)
             raise AccountError("not_allowed", message, status)
         raise AccountError("bad_state", message, status)
+    return {**_finish_sign_in(body), "next": flow.get("next", "")}
+
+
+def _finish_sign_in(body: dict) -> dict:
+    """Store the tokens a sign-in returned (the browser's code exchange or the in-app password sign-in) and read who
+    signed in. The same for both, so refresh, revoke and sign-out treat them alike."""
     record = _token_record(body, previous=None)
     with _lock:
         token_store().save(record)
@@ -433,12 +439,91 @@ def complete(state: str, code: str = "", error: str = "", error_description: str
     except Exception:  # noqa: BLE001
         pass
     try:
-        view = status_view(refresh=True)
+        return status_view(refresh=True)
     except AccountError as e:
         if e.code == "not_allowed":
             raise
-        view = status_view()
-    return {**view, "next": flow.get("next", "")}
+        return status_view()
+
+
+# ── in-app sign-up and sign-in (email and password; owner decision: no browser hop) ────────────────────────────────
+#
+#   POST /api/ka/app/auth/signup {email, password, accept_terms_version, accept_privacy_version, app_version, client_id}
+#   POST /api/ka/app/auth/login  {email, password, otp?, client_id}
+#   -> the OAuth token body {access_token, refresh_token, expires_in, scope}: refreshed and revoked as the browser
+#      sign-in's are. The password is sent once, in the request body, and never stored, logged or kept in memory after.
+
+_EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$")
+MIN_PASSWORD = 8
+PASSWORD_RESET_PATH = "/accounts/password/reset/"
+AUTH_MESSAGES = {
+    "invalid_email": "That email address doesn't look right.",
+    "weak_password": f"Choose a stronger password: at least {MIN_PASSWORD} characters, not one that is easy to guess.",
+    "email_in_use": "An account with this email already exists. Sign in instead, or reset your password.",
+    "invalid_credentials": "That email and password don't match a Kentucky AI account.",
+    "otp_required": "Enter the code from your authenticator app.",
+    "otp_invalid": "That code didn't work. Check your authenticator app and try again.",
+    "too_many_attempts": "Too many tries. Wait a few minutes, then try again.",
+    "version_mismatch": "The Terms of Service or Privacy Policy changed. Please review them again.",
+    "not_available": "Signing in here isn't available yet. Use Sign in with your browser instead.",
+}
+
+
+def password_reset_url() -> str:
+    return platform_url().rstrip("/") + PASSWORD_RESET_PATH
+
+
+def password_auth(mode: str, email: str, password: str, otp: str = "") -> dict:
+    """Create an account ("signup") or sign in ("login") with an email and password, in the app. Raises AccountError with
+    a code the card shows in words (AUTH_MESSAGES). Creating an account needs the Terms box ticked first (ka_terms)."""
+    import ka_terms
+    email = (email or "").strip()
+    if not _EMAIL_RE.match(email):
+        raise AccountError("invalid_email", AUTH_MESSAGES["invalid_email"], 400)
+    if not password:
+        raise AccountError("invalid_credentials", AUTH_MESSAGES["invalid_credentials"], 400)
+    if ka_terms.needs_acceptance():
+        raise AccountError("terms_required", "Agree to the Terms of Service and Privacy Policy to continue.", 409)
+    if mode == "signup":
+        if len(password) < MIN_PASSWORD:
+            raise AccountError("weak_password", AUTH_MESSAGES["weak_password"], 400)
+        req = ka_terms.required()
+        payload = {"email": email, "password": password, "accept_terms_version": req["terms_version"],
+                   "accept_privacy_version": req["privacy_version"], "app_version": ka_terms.app_version(), "client_id": CLIENT_ID}
+        path = "app/auth/signup"
+    else:
+        payload = {"email": email, "password": password, "client_id": CLIENT_ID}
+        if otp:
+            payload["otp"] = re.sub(r"\s", "", otp)[:12]
+        path = "app/auth/login"
+    status, body = _http("POST", f"{api_base()}/{path}", body=payload)   # raises AccountError("offline") when unreachable
+    payload.clear()                                                       # the password goes no further
+    if status in (200, 201) and body.get("access_token") and body.get("refresh_token"):
+        view = _finish_sign_in(body)
+        if mode == "signup":
+            ka_terms.mark_sent_by_signup()
+        return view
+    err = body.get("error") if isinstance(body.get("error"), dict) else {}
+    code = str(err.get("code") or "")
+    if status == 404:
+        raise AccountError("not_available", AUTH_MESSAGES["not_available"], 404)
+    if status == 403 and code in ("", "not_allowed", "access_denied"):
+        message = _server_message(body, NOT_ALLOWED)
+        _note_refusal(message)
+        raise AccountError("not_allowed", message, 403)
+    if code == "version_mismatch":
+        tv = str(err.get("terms_version") or "")
+        if tv:
+            set_prefs(terms_required={"terms_version": tv, "privacy_version": str(err.get("privacy_version") or tv),
+                                      "checked_at": time.time()})
+    if code in AUTH_MESSAGES:
+        out = AccountError(code, AUTH_MESSAGES[code], status)
+        if code == "too_many_attempts" and err.get("retry_after_s"):
+            out.retry_after = int(err["retry_after_s"])
+        raise out
+    if status == 401:
+        raise AccountError("invalid_credentials", AUTH_MESSAGES["invalid_credentials"], 401)
+    raise AccountError("bad_state", _server_message(body, f"Kentucky AI answered {status}."), status)
 
 
 def _token_record(body: dict, previous: dict | None) -> dict:
@@ -748,6 +833,7 @@ def status_view(refresh: bool = False) -> dict:
     p = prefs()
     on = available()
     base = {"available": on, "platform_url": platform_url(), "api_keys_url": platform_url() + API_KEYS_PATH,
+            "password_reset_url": password_reset_url(),
             "token_store": token_store().name, "first_run": on and not p.get("first_run_done"), "skipped": bool(p.get("skipped")),
             "required": sign_in_required(), "language": p.get("language") or "", "terms": terms}
     if not record or not record.get("refresh_token"):

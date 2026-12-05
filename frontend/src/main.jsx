@@ -34,7 +34,7 @@ import Marketplace from "./pages/Marketplace.jsx";
 import { loadMarketplaceFlag, useMarketplaceOpen } from "./lib/marketplace.js";
 import { loadHostedWorkspaceFlag } from "./lib/hostedWorkspace.js";
 import { api } from "./api.js";
-import { startSignIn } from "./lib/account.js";
+import { openSignIn } from "./lib/account.js";
 import AgentApproval from "./pages/AgentApproval.jsx";
 import Inbox from "./pages/Inbox.jsx";
 import Bids from "./pages/Bids.jsx";
@@ -45,7 +45,7 @@ function MarketplaceGate() {
   const intent = new URLSearchParams(window.location.search).get("intent");
   React.useEffect(() => {
     // an old "sign in" link to /marketplace?intent=signin: the native-app sign-in, top-level (never this page's pane)
-    if (!open && (intent === "signin" || intent === "create")) startSignIn(intent).catch(() => {});
+    if (!open && (intent === "signin" || intent === "create")) openSignIn(intent);
   }, [open, intent]);
   if (open) return <Marketplace />;
   return (

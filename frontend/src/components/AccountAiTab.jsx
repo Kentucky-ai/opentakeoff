@@ -6,7 +6,7 @@ import { api } from "../api.js";
 import Notice from "./Notice.jsx";
 import UsageSetting from "./UsageSetting.jsx";
 import { useDesktopUsage } from "../lib/desktopUsage.js";
-import { openExternal, signOut, startSignIn, useAccount } from "../lib/account.js";
+import { openExternal, signOut, openSignIn, useAccount } from "../lib/account.js";
 import { companyRole, signedInAs } from "../lib/signedInAs.js";
 import { openPortal } from "../lib/portal.js";
 import { useKentuckyExtensions } from "../hooks/useKentuckyExtensions.js";
@@ -37,7 +37,7 @@ function AccountCard({ isAdmin, teams }) {
   const p = a.profile || {};
   const go = async (intent) => {
     setErr(""); setRetry(null);
-    try { await startSignIn(intent); } catch (e) { setErr(e.message); setRetry(e.retryIntent || null); }
+    try { await openSignIn(intent); } catch (e) { setErr(e.message); setRetry(e.retryIntent || null); }
   };
   return (
     <Section id="aa-account" title={tx("Kentucky AI account")}

@@ -94,6 +94,11 @@ class Platform:
         # Terms (GET and POST /api/ka/app/terms/): None answers 404, as a platform that does not serve them yet
         self.terms: dict | None = None             # e.g. {"terms_version": "2026-12-v1", "privacy_version": "2026-12-v1"}
         self.terms_accepts: list[dict] = []         # accepted bodies, with who sent them
+        # in-app sign-up / sign-in (POST /api/ka/app/auth/signup|login): fictional passwords; auth_on=False answers 404
+        self.auth_on = True
+        self.passwords = {"pat": "fictional-pass-1", "olive": "fictional-pass-2"}
+        self.otp_users: dict[str, str] = {}         # user -> the authenticator code it asks for
+        self.auth_calls: list[dict] = []           # bodies received, the password replaced by its length
         # Workspace sync (/api/ka/app/workspace-sync/, free for every signed-in account): the upload protocol of /v1/backups; the platform
         # keeps each person's LATEST complete copy. sync_on=False answers 404, as a platform that does not serve it yet.
         self.sync_on = True
@@ -241,6 +246,41 @@ class Platform:
         self.refresh[refresh] = {"user": user, "family": family, "used": False}
         return {"access_token": access, "refresh_token": refresh, "token_type": "Bearer", "expires_in": self.access_ttl,
                 "scope": "openid profile org marketplace api"}
+
+    def auth_route(self, path: str, doc: dict) -> tuple[int, dict]:
+        """The in-app sign-up and sign-in: the OAuth token body on success, {error:{code,message}} otherwise."""
+        self.auth_calls.append({**{k: v for k, v in doc.items() if k != "password"}, "path": path,
+                                "password_len": len(str(doc.get("password") or ""))})
+        err = lambda st, code, **x: (st, {"error": {"code": code, "message": code, **x}})   # noqa: E731
+        email = str(doc.get("email") or "").strip().lower()
+        if "@" not in email:
+            return err(400, "invalid_email")
+        user = next((k for k, u in self.users.items() if u["email"] == email), None)
+        if path.endswith("/signup/") or path.endswith("/signup"):
+            if user is not None:
+                return err(409, "email_in_use")
+            if len(str(doc.get("password") or "")) < 8 or str(doc.get("password")) in ("password", "12345678"):
+                return err(400, "weak_password")
+            if self.terms and doc.get("accept_terms_version") != self.terms["terms_version"]:
+                return err(409, "version_mismatch", **self.terms)
+            user = email.split("@")[0].replace(".", "_")
+            self.users[user] = {"name": user.title(), "email": email, "role": "owner", "can_add_paid": True,
+                                "owner_name": user.title(), "company": {"id": "co_" + user, "name": f"{user.title()} Co (fictional)"}}
+            self.passwords[user] = str(doc["password"])
+            self.allowlist.add(user)
+            self.terms_accepts.append({"terms_version": doc.get("accept_terms_version"), "privacy_version": doc.get("accept_privacy_version"),
+                                       "app_version": doc.get("app_version"), "user": user, "via": "signup"})
+            return 201, self._issue(user, secrets.token_hex(6))
+        if user is None or self.passwords.get(user) != doc.get("password"):
+            return err(401, "invalid_credentials")
+        if user in self.otp_users:
+            if not doc.get("otp"):
+                return err(401, "otp_required")
+            if doc["otp"] != self.otp_users[user]:
+                return err(401, "otp_invalid")
+        if user not in self.allowlist:
+            return err(403, "not_allowed")
+        return 200, self._issue(user, secrets.token_hex(6))
 
     def _kill(self, family: str) -> None:
         self.dead_families.add(family)
@@ -759,6 +799,10 @@ def make_handler(p: Platform):
             path = urllib.parse.urlsplit(self.path).path
             if path == "/api/ka/app/terms/":
                 return self._terms("POST", path)
+            if path.rstrip("/") in ("/api/ka/app/auth/signup", "/api/ka/app/auth/login"):
+                if not p.auth_on:
+                    return self._send(404, {"detail": "Not found."})
+                return self._send(*p.auth_route(path, self._form()))
             if path == "/oauth/token/":
                 status, body = p.token(self._form())
                 return self._send(status, body)

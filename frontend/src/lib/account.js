@@ -77,6 +77,14 @@ export async function startSignIn(intent = "signin", next = "") {
   return url;
 }
 
+/** Sign in or create an account IN THE APP (owner decision: no browser hop): opens the account card (FirstRunAccount.jsx) on
+ *  the right side. ``next`` is a portal page (/ka/...) to open once signed in. Every "Sign in" in the app goes here; the
+ *  browser sign-in (startSignIn) is only the card's fallback when the platform does not offer in-app sign-in yet. */
+export function openSignIn(intent = "signin", next = "") {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("otp:open-sign-in", { detail: { intent: intent === "create" ? "create" : "signin", next } }));
+  return Promise.resolve();
+}
+
 export async function signOut() { publish(await api.accountSignOut()); refreshNow(); }
 export async function continueWithoutAccount() { publish(await api.accountSkip()); }
 

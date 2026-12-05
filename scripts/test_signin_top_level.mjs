@@ -9,18 +9,21 @@ const src = (p) => readFileSync(new URL(`../frontend/src/${p}`, import.meta.url)
 let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
 
-// startSignIn: the server's authorize URL (PKCE + loopback), opened with openExternal; no openPortal
+// startSignIn (now the account card's fallback when the platform has no in-app sign-in yet): the server's authorize URL (PKCE + loopback), opened with openExternal; no openPortal
 const account = src("lib/account.js");
 const body = account.slice(account.indexOf("export async function startSignIn"), account.indexOf("export async function signOut"));
 ok(/startThenOpen\(/.test(body) && /api\.accountStart\(/.test(body) && /openExternal/.test(body), "startSignIn uses accountStart + openExternal");
 ok(!/openPortal\(/.test(body), "startSignIn never opens the portal pane");
 // openExternal: the system browser in the desktop shell, a new top-level tab otherwise
 ok(/window\.open\(url, "_blank"/.test(account) && /opener\?\.openUrl/.test(account), "openExternal is top-level");
-// every intent=signin path goes to startSignIn, not a pane page
+// every intent=signin path opens the in-app account card (owner decision: sign-in in the app; lib/account.js openSignIn),
+// never a pane page; the browser sign-in above stays top-level as the card's fallback
+const openBody = account.slice(account.indexOf("export function openSignIn"), account.indexOf("export async function signOut"));
+ok(/otp:open-sign-in/.test(openBody) && !/openPortal\(/.test(openBody), "openSignIn opens the account card, never the pane");
 const portal = src("lib/portal.js");
-ok(/intent === "signin" \|\| intent === "create"[\s\S]{0,400}startSignIn/.test(portal), "openPortal(…, signin) starts the native sign-in");
+ok(/intent === "signin" \|\| intent === "create"[\s\S]{0,400}openSignIn/.test(portal), "openPortal(…, signin) opens the in-app card");
 ok(!/startThenOpen\([^)]*show\(/.test(src("pages/Marketplace.jsx")), "the Marketplace pane never shows the authorize page");
-ok(/startSignIn\(intent\)/.test(src("main.jsx")), "an old /marketplace?intent=signin link starts the native sign-in");
+ok(/openSignIn\(intent\)/.test(src("main.jsx")), "an old /marketplace?intent=signin link opens the in-app card");
 
 // startThenOpen opens only a real authorize URL, top-level
 const opened = [];

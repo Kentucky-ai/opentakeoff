@@ -220,6 +220,14 @@ def send_pending(force: bool = False) -> bool:
         return False
 
 
+def mark_sent_by_signup() -> None:
+    """Creating the account in the app sent the accepted versions with it: the platform has them."""
+    acc = accepted()
+    if acc:
+        ka_account.set_prefs(terms={**acc, "sent": True, "sent_at": time.time(), "account": _who() or acc.get("account", ""),
+                                    "next_try_at": None})
+
+
 def platform_refused() -> None:
     """The platform refused an upload because this account has not accepted the current Terms (403 terms_not_accepted). Its
     word wins: send a queued acceptance now, look again at the required version, and if the platform still has no

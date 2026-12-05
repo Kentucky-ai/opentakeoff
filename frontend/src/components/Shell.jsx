@@ -35,7 +35,7 @@ import { useTeamColors } from "../hooks/useTeamColors.js";
 import { pollWhileVisible } from "../lib/visiblePoll.js";
 import { useAppearance, followsSystem } from "../lib/workspaceAppearance.js";
 import { useCompanyName, useCompanyLogo, companyNameChanged } from "../lib/companyName.js";
-import { useAccount, signOut as accountSignOut, startSignIn } from "../lib/account.js";
+import { useAccount, signOut as accountSignOut, openSignIn } from "../lib/account.js";
 import { companyRole } from "../lib/signedInAs.js";
 import { companyToAdopt, sidebarPerson } from "../lib/sidebarIdentity.js";
 import { getFocusMode, onFocusModeChange } from "../lib/focusMode.js";
@@ -554,7 +554,7 @@ export default function Shell() {
                 label={rail ? tx("Finish setup: {{length}} left", { length: left }) : left === 1 ? tx("1 step left") : tx("{{n}} steps left", { n: left })} />
               {setupListOpen && !rail && (
                 <ul className="ot-setup-list" aria-label={tx("Setup still to do")} style={{ padding: "0 var(--sp-2) var(--sp-2)" }}>
-                  {accountStep && <li key="account"><button type="button" data-testid="setup-account" onClick={() => { setSetupListOpen(false); startSignIn("create").catch((e) => toast.error(e.message)); }}>
+                  {accountStep && <li key="account"><button type="button" data-testid="setup-account" onClick={() => { setSetupListOpen(false); openSignIn("create"); }}>
                     <Icon name="plus" size={14} />{tx("Create your free Kentucky AI account")}</button></li>}
                   {isAdmin && setupLeft.map((id) => <li key={id}><button type="button" onClick={() => { setSetupListOpen(false); setSetupStart(id); setSetupDraft(null); setSetupMode("full"); setSetupOpen(true); }}>
                     <Icon name="plus" size={14} />{STEP_NEED[id] || id}</button></li>)}

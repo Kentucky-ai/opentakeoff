@@ -64,10 +64,10 @@ await test("every Sign in / Create an account surface offers Retry", () => {
     assert.match(src, /retryIntent/, f);
     assert.match(src, />\{tx\("Retry"\)\}</, f);
   }
-  // signing in opens TOP-LEVEL with the native-app flow, never in the pane (launch blocker 2026-11-21: the platform's
-  // CSRF check refused its sign-in form in the pane); scripts/test_signin_top_level.mjs has the detail
+  // signing in happens in the app's own account card (owner decision), never in the pane (launch blocker 2026-11-21: the
+  // platform's CSRF check refused its sign-in form in the pane); the browser fallback is top-level. test_signin_top_level.mjs
   const pane = readFileSync(new URL("../frontend/src/pages/Marketplace.jsx", import.meta.url), "utf8");
-  assert.match(pane, /startSignIn\(wantIntent/);
+  assert.match(pane, /openSignIn\(wantIntent/);
   const account = readFileSync(new URL("../frontend/src/lib/account.js", import.meta.url), "utf8");
   const signIn = account.slice(account.indexOf("export async function startSignIn"), account.indexOf("export async function signOut"));
   assert.match(signIn, /openExternal/);

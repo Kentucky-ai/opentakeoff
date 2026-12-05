@@ -305,6 +305,9 @@ function makeApi(sendRequest = req) {
   accountStart: (intent = "signin", next = "") => sendRequest("/account/start", { method: "POST", body: JSON.stringify(next ? { intent, next } : { intent }) }),
   accountSignOut: () => sendRequest("/account/signout", { method: "POST" }),
   accountSkip: () => sendRequest("/account/skip", { method: "POST" }),
+  // In-app sign-up / sign-in (backend ka_account.password_auth): the password goes in the body once and is never stored.
+  accountSignup: (email, password) => sendRequest("/account/signup", { method: "POST", body: JSON.stringify({ email, password }) }),
+  accountLogin: (email, password, otp = "") => sendRequest("/account/login", { method: "POST", body: JSON.stringify(otp ? { email, password, otp } : { email, password }) }),
   // The Kentucky AI Terms of Service and Privacy Policy (backend ka_terms.py): the versions required and accepted, and the box.
   accountTerms: (refresh = false) => sendRequest(`/account/terms${refresh ? "?refresh=true" : ""}`),
   acceptTerms: (terms_version, privacy_version) => sendRequest("/account/terms/accept", { method: "POST", body: JSON.stringify({ terms_version, privacy_version }) }),
