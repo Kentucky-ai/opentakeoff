@@ -260,6 +260,17 @@ def on_platform(path: str) -> bool:
     return any(p == r or p.startswith(r + "/") for r in PLATFORM_ROUTES)
 
 
+def _terms_refusal(r) -> bool:
+    """A platform answer that says this account has not accepted the current Terms."""
+    try:
+        body = r.json() or {}
+    except (ValueError, AttributeError):
+        return False
+    err = body.get("error") if isinstance(body.get("error"), dict) else {}
+    detail = body.get("detail") if isinstance(body.get("detail"), dict) else {}
+    return (err.get("code") or detail.get("code")) in ("terms_not_accepted", "terms_required")
+
+
 def call(feature: str, method: str, path: str, *, json_body: Any = None, content: bytes | None = None,
          headers: dict | None = None, timeout: float = 120.0, files: Any = None, data: Any = None,
          passthrough: tuple[int, ...] = (), gate: bool = True) -> httpx.Response:
@@ -296,6 +307,11 @@ def call(feature: str, method: str, path: str, *, json_body: Any = None, content
     if _expired(r):
         forget()
         raise PaidFeatureLocked(feature, signed_in=False)
+    if r.status_code in (403, 409) and _terms_refusal(r):
+        # the platform's own Terms check (403 terms_not_accepted, or 409 terms_required): its word wins over this computer's
+        import ka_terms
+        ka_terms.platform_refused()
+        raise ka_terms.TermsRequired(path)
     if r.status_code in passthrough:
         return r          # the caller reads the platform's own error code (a Cloud Backup 403 can mean not_admin, not "locked")
     if r.status_code in (402, 403):

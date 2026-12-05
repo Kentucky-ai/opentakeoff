@@ -37,7 +37,7 @@ assert.match(box({ terms: { ...terms, terms_url: "https://example.test/t" }, che
 assert.match(box({ terms, checked: true }), /checked=""/);
 assert.equal(box({ terms: null, checked: false }), "");
 // what agreeing means for the workspace, said under the box in plain words
-assert.match(html, /data-testid="terms-sync-training"[^>]*>Your workspace syncs to your account\. Unless you turn it off in Settings, your synced workspace, including projects, plans, takeoffs and corrections, is also used to train and improve Kentucky AI models\.</);
+assert.match(html, /data-testid="terms-sync-training"[^>]*>Your workspace syncs to your account\. Unless you turn it off in Settings, your synced workspace, including projects, plans, takeoffs, corrections and Assistant conversations, is also used to train and improve Kentucky AI models\.</);
 
 // the account card: both buttons are disabled until the box is ticked, and the acceptance is recorded before sign-in
 const card = fs.readFileSync(path.join(root, "frontend/src/components/FirstRunAccount.jsx"), "utf8");
@@ -59,7 +59,8 @@ assert.match(prompt, /disabled=\{!agreed \|\| busy\}/);
 assert.doesNotMatch(prompt, /e\.key === "Escape"/, "no way to dismiss the Terms prompt");
 // an upload refused for the Terms or for no account brings the box or the account card back
 const auth = fs.readFileSync(path.join(root, "frontend/src/authToken.js"), "utf8");
-assert.match(auth, /code === "terms_required" \|\| code === "sign_in_required"/);
+for (const code of ["terms_required", "terms_not_accepted", "sign_in_required"]) assert.ok(auth.includes(`"${code}"`), code);
+assert.match(auth, /res\.status === 409 \|\| res\.status === 403/, "the platform's 403 terms_not_accepted and the app's 409 both bring the box");
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log("terms box: required, unticked, both documents linked to the configured pages; sign-in waits for it");

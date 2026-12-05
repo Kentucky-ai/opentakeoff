@@ -29,7 +29,7 @@ export default function SyncNotice() {
     <div className="ot-sync-notice" data-testid="sync-notice"
       style={{ position: "fixed", right: 16, bottom: 16, maxWidth: 420, zIndex: 800 }}>
       <Notice tone="info" onClose={() => setShow(false)}>
-        {tx("Your workspace syncs to your account. Unless you turn it off in Settings, your synced workspace, including projects, plans, takeoffs and corrections, is also used to train and improve Kentucky AI models.")}{" "}
+        {tx("Your workspace syncs to your account. Unless you turn it off in Settings, your synced workspace, including projects, plans, takeoffs, corrections and Assistant conversations, is also used to train and improve Kentucky AI models.")}{" "}
         <Link to="/settings#ai" onClick={() => setShow(false)}>{tx("Settings")}</Link>
       </Notice>
     </div>

@@ -411,7 +411,9 @@ def _refusal(r, up: dict | None = None) -> Exception:
                                              "Download your backups; nothing new is uploaded.", retry=False)
     if st == 403 and code == "not_admin":
         return CloudBackupError("not_admin", "Backups are managed by your company admins.", retry=False)
-    if st == 403 and code == "terms_required":
+    if st in (403, 409) and code in ("terms_required", "terms_not_accepted"):
+        import ka_terms
+        ka_terms.platform_refused()
         return CloudBackupError("terms_required", "Agree to the updated Kentucky AI Terms of Service and Privacy Policy to keep "
                                                   "syncing this workspace.", retry=False)
     if st == 402:
@@ -512,6 +514,11 @@ def _upload(up: dict) -> dict:
     return {"id": up["id"]}
 
 
+def _terms_required():
+    import ka_terms
+    return ka_terms.TermsRequired
+
+
 def run_blocking(trigger: str = "manual") -> dict:
     """One backup, in this thread: spool (or resume the spool), upload, verify, record. Returns the new state. Never raises
     for a backup problem: the state carries the code and words the screen shows (and the retry time)."""
@@ -562,6 +569,10 @@ def run_blocking(trigger: str = "manual") -> dict:
                                          "trigger": trigger, "fingerprint": up.get("fingerprint"), "content": up.get("content"),
                                          "kind": "backup" if up.get("feature", FEATURE) == FEATURE else "sync",
                                          "project_ids": up.get("project_ids")})
+        except _terms_required() as e:
+            # the platform has no acceptance of the current Terms from this account: nothing sent; the box shows
+            return _fail(started, trigger, "terms_required", "Agree to the updated Kentucky AI Terms of Service and Privacy Policy "
+                         "to keep syncing this workspace.", retry=False, keep_upload=True)
         except kentucky_ai.PaidFeatureLocked as e:
             _remote_cache["value"] = None
             _spool_path().unlink(missing_ok=True)

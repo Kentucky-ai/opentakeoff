@@ -713,12 +713,16 @@ def test_sync_waits_for_the_terms_box(platform, client):
     assert platform.sync_calls == [], "nothing is sent before the box is ticked"
 
 
-def test_the_platform_refusing_for_terms_is_said_in_words(platform, client):
+@pytest.mark.parametrize("code", ["terms_not_accepted", "terms_required"])
+def test_the_platform_refusing_for_terms_is_said_in_words_and_shows_the_box(platform, client, code):
+    import ka_terms
     _free(platform, client)
-    platform.sync_terms_required = True
+    platform.sync_terms_required, platform.sync_terms_code = True, code
     st = cloud_backup.run_blocking("nightly")
     assert st["error"]["code"] == "terms_required" and "Terms of Service" in st["error"]["message"]
     assert st["retry_at"] > time.time() + 3600 * 12
+    assert ka_terms.needs_acceptance() is True, "the platform's word wins: the box shows again"
+    assert client.get("/api/account").json()["terms"]["needs_acceptance"] is True
 
 
 def test_a_platform_without_sync_yet_waits_until_tomorrow(platform, client):

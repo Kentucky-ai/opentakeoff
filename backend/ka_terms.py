@@ -220,6 +220,21 @@ def send_pending(force: bool = False) -> bool:
         return False
 
 
+def platform_refused() -> None:
+    """The platform refused an upload because this account has not accepted the current Terms (403 terms_not_accepted). Its
+    word wins: send a queued acceptance now, look again at the required version, and if the platform still has no
+    acceptance from this account, forget the local one so the box shows (TermsPrompt.jsx). Never raises."""
+    try:
+        acc = accepted()
+        if acc and not acc.get("sent") and send_pending(force=True):
+            return                        # it had simply not arrived yet: the next try goes through
+        refresh_required(force=True)
+        if not needs_acceptance():
+            ka_account.set_prefs(terms=None)
+    except Exception:  # noqa: BLE001 - the caller refuses the upload either way
+        pass
+
+
 def accept(terms_version: str, privacy_version: str) -> dict:
     """Record that the person ticked the box for these versions, then send it (queued if it cannot go now). The versions
     must be the ones required: a box ticked for an older version is refused so the newer one is shown."""

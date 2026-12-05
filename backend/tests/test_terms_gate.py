@@ -157,3 +157,17 @@ def test_another_account_signed_in_here_must_accept_for_itself(platform, signed)
     signed.post("/api/account/terms/accept", json={"terms_version": t["terms_version"], "privacy_version": t["privacy_version"]})
     ka_terms.require_accepted("x")
     assert ka_terms.accepted()["account"] == "olive@example.test"
+
+
+@pytest.mark.parametrize("status,code", [(403, "terms_not_accepted"), (409, "terms_required")])
+def test_a_platform_terms_refusal_shows_the_box(signed, monkeypatch, status, code):
+    import httpx
+
+    class R:
+        status_code = status
+        def json(self):
+            return {"error": {"code": code, "message": "Accept the current Terms first."}}
+    monkeypatch.setattr(kentucky_ai.httpx, "request", lambda *a, **k: R())
+    with pytest.raises(ka_terms.TermsRequired):
+        kentucky_ai.call("plan_indexer", "POST", "/v1/indexer/jobs", json_body={})
+    assert ka_terms.needs_acceptance() is True, "the platform has no acceptance: the box shows"

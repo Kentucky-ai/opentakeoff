@@ -297,7 +297,7 @@ To turn it off, go to *Settings → Account & AI → What OpenTakeoff sends*. Up
 
 Signed-in workspaces sync to your Kentucky AI account and are handled under the hosted
 [Terms of Service](https://kentucky-ai.com/terms) and [Privacy Policy](https://kentucky-ai.com/privacy). Unless you turn it
-off, your synced workspace, including projects, plans, takeoffs and corrections, is also used to train and improve Kentucky
+off, your synced workspace, including projects, plans, takeoffs, corrections and Assistant conversations, is also used to train and improve Kentucky
 AI models. Both are switches in *Settings → AI & data*: one turns sync off, the other ("Help improve Kentucky AI models")
 keeps new data out of training; on request, Kentucky AI deletes what was already collected from training data within 30
 days (see the Privacy Policy).

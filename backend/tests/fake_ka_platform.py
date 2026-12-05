@@ -101,7 +101,8 @@ class Platform:
         self.sync_latest: dict[str, str] = {}      # user -> id of their latest complete copy
         self.sync_calls: list[tuple[str, str]] = []
         self.sync_posts: list[dict] = []           # POST bodies (deleted_projects, training_opt_in), with who sent them
-        self.sync_terms_required = False            # answer 403 terms_required (the account has not accepted the Terms)
+        self.sync_terms_required = False            # answer 403 (the account has not accepted the current Terms)
+        self.sync_terms_code = "terms_not_accepted"  # the platform's code; older builds answered terms_required
         self.sync_too_soon: int | None = None       # answer POST with 429 too_soon {retry_after_s}
         self.sync_max_bytes = 2 * 1024 ** 3         # the free copy's bound (GET answers it as max_bytes)
         self.training: dict[str, bool] = {}         # user -> training, from GET/POST /api/ka/app/data-preferences (and uploads)
@@ -397,7 +398,7 @@ class Platform:
         with self.lock:
             self.sync_calls.append((method, path))
             if self.sync_terms_required:
-                return self._err(403, "terms_required", "Accept the current Terms of Service first.")
+                return self._err(403, self.sync_terms_code, "Accept the current Terms of Service first.")
             sid, sub = m.group(1), m.group(2)
             if sid is None and method == "GET":
                 latest = self.syncs.get(self.sync_latest.get(user, ""))
