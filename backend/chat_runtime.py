@@ -175,6 +175,11 @@ SERVICE_ERROR = "Kentucky AI had a problem. Try again in a moment; your work is 
 
 CARD_REQUIRED = ("Kentucky AI runs the Assistant once your company has a card on file. Nothing was charged; everything you "
                  "made is saved.")
+MODEL_STARTING = ("Starting your model, about a minute… Kentucky AI keeps a model that has not run lately switched off, "
+                  "and the app has asked it to start. Send your message again in a minute. Nothing was charged; your work "
+                  "is saved.")
+_ASLEEP_WORDS = re.compile(r"\b(paused|stopped|starting|asleep|cold)\b", re.I)
+_NOT_ASLEEP = re.compile(r"limit|credit|card|company paused", re.I)
 _NO_CARD = re.compile(r"\b(add|no|need[s]?|without)\s+(a|your|any)?\s*(payment\s+)?card\b", re.I)
 
 
@@ -257,6 +262,10 @@ def classify_error(e: BaseException) -> tuple[str, str]:
             # no card on file yet: not a failure; the panel shows the "add a card" card with its button (launch 2026-12-02:
             # it read "Something went wrong ... Add a card first" with no way to add one)
             return ("card_required", CARD_REQUIRED)
+        if said and _ASLEEP_WORDS.search(said) and not _NOT_ASLEEP.search(
+                said):
+            # the model's server was asleep and did not wake in the minutes the app waited (it asked it to wake)
+            return ("model_starting", MODEL_STARTING)
         if said:
             # Kentucky AI's own words (its monthly spending limit, a paused model): the app has no trial and no plan to
             # upgrade (platform e2e 2026-11-24: "the trial has ended ... Upgrade" for the company's own $25 limit)

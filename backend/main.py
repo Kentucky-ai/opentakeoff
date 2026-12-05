@@ -2615,6 +2615,20 @@ def _validate_spec_upload(name,document_type):
         raise HTTPException(422,'Upload specifications as PDFs, scanned images, or a ZIP containing them.')
 
 
+# The sample project's plan set is the one it ships with, read from its stored index (plan_indexer_client._sample_job):
+# a file uploaded into it was listed but never read, so its sheets never reached the set and the Assistant said it was not
+# in it (customer 2026-12-05). The app starts a new project for uploaded plans instead (api.uploadDocuments); a direct
+# call is refused in words.
+SAMPLE_UPLOAD_REFUSED = ("The sample project keeps its own plan set. Start a project for your plans (the app does this "
+                         "for you when you upload here) and upload them there.")
+
+
+def _refuse_sample_upload(project_id: str) -> None:
+    import plan_reading
+    if project_id == plan_reading.SAMPLE_PROJECT_ID:
+        raise HTTPException(status_code=409, detail=SAMPLE_UPLOAD_REFUSED)
+
+
 @app.post("/api/projects/{project_id}/upload")
 async def upload_documents(
     project_id: str,
@@ -2626,6 +2640,7 @@ async def upload_documents(
     raster plan images (PNG/JPG — wrapped into single-page PDFs), or a .zip
     planset (PDFs and images are extracted from it). Dedup by content hash; each
     file is hashed for the audit provenance chain."""
+    _refuse_sample_upload(project_id)
     record = await run_in_threadpool(store.get_project, project_id)
     if record is None:
         raise HTTPException(status_code=404, detail="project not found")
@@ -3086,6 +3101,7 @@ async def upload_chunk(
     sub-cap chunks so they slip under the Cloudflare proxy body limit; the server
     reassembles on the final chunk and processes it like a normal upload. Chunks
     are streamed to disk (low memory). Returns the same shape as /upload when done."""
+    _refuse_sample_upload(project_id)
     data = await upload_limits.read(chunk)
     return await run_in_threadpool(_receive_upload_chunk, project_id, upload_id, name, index, total, data, document_type)
 
@@ -12223,6 +12239,18 @@ def _sheet_numbers_by_key(project_id: str) -> dict:
                 out[f["name"] if page == 1 else f"{f['name']}#{page}"] = str(number)
     except Exception:   # noqa: BLE001 - without numbers every page is a candidate, as before
         log.warning("sheet numbers unavailable for %s", project_id, exc_info=True)
+    if not out:
+        # no Plan Indexer read: the free reader's sheet numbers (os_reading, the same ones name_sheets lists). Without
+        # them "take off A101" on a free account answered "no sheet numbered A101" (customer walk 2026-12-05).
+        try:
+            import os_reading
+            if os_reading.use(project_id):
+                for p in os_reading.pages(project_id):
+                    number = p.get("sheet_number") or p.get("sheet_no")
+                    if number and p.get("key"):
+                        out.setdefault(os_reading.norm_key(p["key"]), str(number))
+        except Exception:   # noqa: BLE001
+            log.warning("free sheet numbers unavailable for %s", project_id, exc_info=True)
     return out
 TRADE_TAKEOFF_SHEETS = 4           # plan sheets one trade_takeoff call counts on
 

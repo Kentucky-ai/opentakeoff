@@ -32,6 +32,16 @@ _TAKEOFF_ASK = re.compile(r"\b(take ?off|trace|floor|flooring|base|cove|tile|car
                           r"outlets?|receptacles?|devices?|fixtures?|walls?|doors?|frames?|lighting|power)\b", re.I)
 
 
+# A sheet-scale ask always gets the scale tools, whatever the search ranks (customer 2026-12-05: the Assistant answered
+# "I can't set or change scales" — set_scale exists, and the person can confirm or change it on the scale chip).
+_SCALE_ASK = re.compile(r"\b(scales?|scaled|calibrat\w*|1/\d+\s*(\"|in(ch)?)\s*=)", re.I)
+SCALE_KIT = ("read_printed_scale", "set_scale")
+
+
+def scale_ask(message: str) -> bool:
+    return bool(_SCALE_ASK.search(message or ""))
+
+
 def takeoff_ask(message: str) -> bool:
     return bool(_TAKEOFF_ASK.search(message or ""))
 
@@ -250,6 +260,8 @@ class Registry:
 
     def preselect(self, message: str) -> list[str]:
         kit = [n for n in TAKEOFF_KIT if n in self.local] if (takeoff_ask(message) or whole_job_ask(message)) else []
+        if scale_ask(message):
+            kit += [n for n in SCALE_KIT if n in self.local and n not in kit]
         return kit + [n for kind, n in self.search(message, PRESELECT, kinds=("tool",)) if n not in CORE and n not in kit]
 
     def named_in(self, text: str, limit: int = 8) -> list[str]:

@@ -114,6 +114,27 @@ class OpenAICompatibleMessages(CerebrasMessages):
         return stream
 
 
+_ASLEEP = None
+
+
+def model_asleep(failure) -> bool:
+    """The platform refused because the model's server is paused, stopped, starting or cold (not a spending limit)."""
+    import re
+    global _ASLEEP
+    if _ASLEEP is None:
+        _ASLEEP = re.compile(r"\b(paused|stopped|asleep|sleeping|starting( up)?|warming( up)?|cold start|scaled to zero|not running|"
+                             r"model_(paused|stopped|starting|cold|unavailable))\b", re.I)
+    detail = getattr(failure, "detail", None)
+    said = " ".join(str(x or "") for x in ((detail or {}).get("code"), (detail or {}).get("message"))) if isinstance(detail, dict) else ""
+    if not said and getattr(failure, "status_code", None) not in (402, 409, 503):
+        return False
+    said = said or str(failure)
+    low = said.lower()
+    if "limit" in low or "credit" in low or "card" in low or "company paused ai" in low or "workspace_ai_paused" in low:
+        return False
+    return bool(_ASLEEP.search(said))
+
+
 class CompatibleStream(CerebrasStream):
     """DeepSeek's own tool-call markup (``<｜DSML｜ invoke ...>``) returned as text instead of tool_calls is held back
     from the screen and run as the tool calls it is, as the OpenRouter adapter does. Platform verification 2026-11-30:
@@ -125,16 +146,45 @@ class CompatibleStream(CerebrasStream):
     RETRY_STATUSES = (429, 502, 503, 504, 529)
     RETRY_WAITS = (3.0, 8.0, 15.0, 25.0)
 
+    # A hosted model whose server is paused or stopped (scaled to zero) until something wakes it. Customer report
+    # 2026-12-05: card added, plan (stack) chosen, and every Assistant turn answered "paused or stopped" until the person
+    # opened the model in the platform's Playground, which is what woke it. The app now wakes it itself
+    # (POST /v1/models/<slug>/warm) and waits for it, as long as the platform waits for a cold model (~240 s).
+    COLD_WAITS = (10.0, 20.0, 30.0, 45.0, 60.0, 75.0)
+
+    def _model(self) -> str:
+        return str((getattr(self, "payload", None) or {}).get("model") or getattr(self.client, "model", "") or "")
+
+    def _warm(self) -> None:
+        if getattr(self.client, "provider", "") != "kentucky":
+            return
+        try:
+            import kentucky_ai
+            kentucky_ai.warm_model(self._model())
+        except Exception:   # noqa: BLE001 - a warm-up never fails the turn
+            pass
+
     def __enter__(self):
         import time
         from agent_runtime.cerebras_provider import ProviderFailure
-        for wait in (*self.RETRY_WAITS, None):
+        self._warm()
+        waits, cold = list(self.RETRY_WAITS), list(self.COLD_WAITS)
+        while True:
             try:
                 return super().__enter__()
             except ProviderFailure as failure:
-                if wait is None or failure.status_code not in self.RETRY_STATUSES:
+                if model_asleep(failure) and cold and getattr(self.client, "provider", "") == "kentucky":
+                    try:
+                        import kentucky_ai
+                        kentucky_ai._warm_sent.pop(self._model(), None)   # ask again now, not a minute later
+                    except Exception:   # noqa: BLE001
+                        pass
+                    self._warm()
+                    time.sleep(cold.pop(0))
+                    continue
+                if not waits or failure.status_code not in self.RETRY_STATUSES:
                     raise
-                time.sleep(wait)
+                time.sleep(waits.pop(0))
 
     @property
     def text_stream(self):

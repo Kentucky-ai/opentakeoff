@@ -59,5 +59,8 @@
     "pdf-lib": "1.17.1",
     "pngjs": "^7.0.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "ajv": "^8.20.0"
   }
 }
