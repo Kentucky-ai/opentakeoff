@@ -799,6 +799,16 @@ function makeApi(sendRequest = req) {
   // `signal` (optional AbortSignal): Cancel stops the chunk in flight and the rest; the session keeps the chunks that
   // landed, so uploading the same File again resumes after them.
   uploadDocuments: async (id, fileList, onProgress, documentType = null, { signal = null } = {}) => {
+    // The sample project keeps the plan set it ships with: plans uploaded there were listed but never read, so their
+    // sheets never joined the set and the Assistant said they were not in it (customer 2026-12-05). They start a project
+    // of their own, named after the first file; the result's project_id names it and from_sample says the app moved them.
+    if (id === SAMPLE_UPLOAD_PROJECT) {
+      const first = Array.from(fileList || [])[0];
+      const name = String(first?.name || "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "My plans";
+      const rec = await api.createProject({ name });
+      const r = await api.uploadDocuments(rec.id, fileList, onProgress, documentType, { signal });
+      return { ...r, project_id: rec.id, from_sample: true };
+    }
     const release = guardUnload();   // closing the tab mid-upload loses the unsent chunks
     try {
       const CHUNK = 4 * 1024 * 1024;
@@ -1170,6 +1180,8 @@ function makeApi(sendRequest = req) {
   };
 }
 
+// the sample project (backend plan_reading.SAMPLE_PROJECT_ID; lib/projectNext SAMPLE_ID)
+const SAMPLE_UPLOAD_PROJECT = "demo-tour";
 export const api = makeApi();
 export { req as request };   // the bare client, for scripts/test_api_request.mjs
 export const apiWithHeaders = (headers) => makeApi((path, options = {}) => req(path, { ...options, headers: { ...options.headers, ...headers } }));
