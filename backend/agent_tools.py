@@ -1926,6 +1926,23 @@ TOOLS: list[dict[str, Any]] = [
         "body": ("sheet_id", "label", "confirm", "override", "seen_printed"), "kind": "write",
     },
     {
+        "name": "confirm_printed_scales",
+        "description": ("Apply the printed scale to every sheet of the set that has none confirmed, where the sheet leaves "
+                        "no doubt: one plan scale (the view title of the plan, or the sheet's only scale), checked by the "
+                        "drawing's own dimension strings where it draws any. Each lands confirmed as \"auto (printed)\" "
+                        "with where it was read; a scale a person (or you) confirmed is never replaced. Answers {applied: "
+                        "[{sheet, label, said, single_source}], ask: [{sheet, reason, choices: [{label, title}]}], summary}: "
+                        "say the applied ones as `said` puts them, and ask the person ONCE for the sheets in `ask` (summary "
+                        "is that one question; each choice is a one-click set_scale). apply:false only previews. Free: no "
+                        "model runs."),
+        "input_schema": _obj({
+            "apply": {"type": "boolean", "description": "default true: apply them; false: preview what would be applied and asked"},
+            "sheet_ids": {"type": "array", "items": {"type": "string"}, "description": "optional: only these sheet keys (\"file.pdf#page\"); default every sheet"},
+        }, []),
+        "method": "POST", "path": "/api/projects/{project_id}/canvas/auto-scales",
+        "body": ("apply", "sheet_ids"), "kind": "write",
+    },
+    {
         "name": "duplicate_condition",
         "description": ("Twin a condition — the same finish measured again somewhere else, with its own supporting "
                         "materials (sheet vinyl on two decks is ONE finish, different sealer and glue). The twin "

@@ -552,7 +552,7 @@ _ACTIVITY: dict = {}
 ACTIVITY_LIVE_S = 20.0
 _VERBS = {"propose_takeoff": "placing shapes", "count_takeoff": "counting", "find_doors": "finding doors",
           "derive_base": "deriving base", "derive_transitions": "deriving transitions", "annotate": "adding notes",
-          "add_condition": "adding conditions", "set_scale": "setting scales", "correct_accepted_shapes": "correcting shapes",
+          "add_condition": "adding conditions", "set_scale": "setting scales", "confirm_printed_scales": "setting printed scales", "correct_accepted_shapes": "correcting shapes",
           "doors_windows_takeoff": "counting doors and windows", "trace_line": "tracing lines"}
 
 

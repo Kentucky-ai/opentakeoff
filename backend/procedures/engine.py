@@ -403,7 +403,10 @@ def _say_scales(run, facts: dict) -> None:
     confirmed it — the reply never says only "set and confirmed" (UI run 2026-12-03, multifamily walls)."""
     import scale_labels
     for s, st in facts.items():
-        if st.get("state") in ("set", "set_now") and st.get("label"):
+        if st.get("state") in ("set", "set_now") and st.get("label") and st.get("auto_said"):
+            # applied by itself from the printed scale: where it was read, and the change link on the card
+            st["said"] = st["auto_said"]
+        elif st.get("state") in ("set", "set_now") and st.get("label"):
             st["said"] = scale_labels.provenance(st["label"], run.record.sheet_label(s), printed=bool(st.get("printed")),
                                                  confirmed=st.get("confirmed", True) is not False,
                                                  by=st.get("confirmed_by"), why=st.get("why") or "")
@@ -449,10 +452,21 @@ def check_scale(run) -> bool:
         facts[s] = st
         (missing if st.get("state") == "missing" else ok).append(s)
     _say_scales(run, facts)
+    asked = []
     for s in missing:
         offer = run.platform.scale_offer(s)
         if offer:
             run.scale_offers.append(offer)
+        got = run.platform.scale_choices(s) if hasattr(run.platform, "scale_choices") else {}
+        name = run.record.sheet_label(s)
+        if got:
+            asked.append({"sheet": name, **got})
+        # a sheet with several scales never gets one value from a click here: its views are confirmed each at its own
+        # scale ("Confirm all printed scales" boxes them) or boxed by the person
+        for c in ((got or {}).get("choices") or []) if (got or {}).get("reason") not in ("several", "views") else []:
+            if not any((o.get("sheet_id") == s and o.get("label") == c.get("label")) for o in run.scale_offers):
+                run.scale_offers.append({"sheet_id": s, "sheet": name, "label": c.get("label"), "view": c.get("title") or "",
+                                         "why": f"printed under {c['title']}" if c.get("title") else "printed on the sheet"})
     unresolved = [{"kind": "sheet_without_scale", "sheet_id": s, "label": run.record.sheet_label(s),
                    "why": "no confirmed scale" + (" (a one-click scale is offered)" if any(
                        (o.get("sheet_id") or o.get("sheet")) in (s, run.record.sheet_label(s)) for o in run.scale_offers) else
@@ -466,6 +480,10 @@ def check_scale(run) -> bool:
                             f"its scale was set to {facts[s].get('label') or 'a scale'}, which the sheet does not print: not "
                             "confirmed; check one dimension on the sheet and confirm the scale before the numbers go out")}
                    for s in ok if facts.get(s, {}).get("state") == "set_now" and facts[s].get("confirmed") is False]
+    if len(asked) > 1 or (asked and not ok):
+        # one question for the set, not one sheet at a time (owner 2026-12-05)
+        import auto_scale
+        unresolved.insert(0, {"kind": "scales_needed", "why": auto_scale.ask_summary(asked), "sheets": [a["sheet"] for a in asked]})
     if not ok:
         run.step(2, "scale", "needs_scale", {"by_sheet": facts}, [], unresolved)
         return False

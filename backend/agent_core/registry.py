@@ -35,7 +35,7 @@ _TAKEOFF_ASK = re.compile(r"\b(take ?off|trace|floor|flooring|base|cove|tile|car
 # A sheet-scale ask always gets the scale tools, whatever the search ranks (customer 2026-12-05: the Assistant answered
 # "I can't set or change scales" — set_scale exists, and the person can confirm or change it on the scale chip).
 _SCALE_ASK = re.compile(r"\b(scales?|scaled|calibrat\w*|1/\d+\s*(\"|in(ch)?)\s*=)", re.I)
-SCALE_KIT = ("read_printed_scale", "set_scale")
+SCALE_KIT = ("read_printed_scale", "set_scale", "confirm_printed_scales")
 
 
 def scale_ask(message: str) -> bool:

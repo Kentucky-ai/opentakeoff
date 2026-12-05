@@ -36,7 +36,7 @@ _HANDOFF = re.compile(r"(^export_|^build_estimate|^estimate_summary|^send_|_summ
 _STAGE = {
     # before anything is measured: a sheet's scale, the project's own information and templates, and the company's setup
     # by chat (library files, a bid invite in the Inbox) - none of it is an "edit", whatever the name starts with
-    "set_scale": "setup", "read_printed_scale": "setup", "set_project_info": "setup", "set_project_library": "setup",
+    "set_scale": "setup", "read_printed_scale": "setup", "confirm_printed_scales": "setup", "set_project_info": "setup", "set_project_library": "setup",
     "draft_company_setup": "setup", "draft_library_assemblies": "setup", "keep_library_file": "setup",
     "propose_library_assistance": "setup", "propose_inbox_action": "setup", "review_saved_workflow": "setup",
     # read-only, whatever the name starts with: what is drawn and where takeoffs overlap is read before any edit

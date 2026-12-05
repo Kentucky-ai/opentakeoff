@@ -72,7 +72,9 @@ class ServerPlatform(Platform):
             return {"state": "missing"}
         return {"state": "set_now", "label": got.get("label"), "confirmed": got.get("confirmed", True),
                 "printed": bool(got.get("printed", True)), "confirmed_by": got.get("confirmed_by") or None,
-                "why": got.get("why") or ""}
+                "why": got.get("why") or "",
+                **({"auto": True, "origin": got.get("origin"), "auto_said": got.get("said"), "view_title": got.get("view_title"),
+                    "single_source": bool(got.get("single_source"))} if got.get("auto") else {})}
 
     def _origin(self, sheet: str) -> dict:
         """What the canvas records of a sheet's set scale: its label, whether it is confirmed and by whom, printed or not."""
@@ -87,8 +89,29 @@ class ServerPlatform(Platform):
         by = ("agent" if o.get("actor") == "agent" or o.get("via") == "mcp/agent" else "assistant" if o.get("actor") == "assistant"
               else "person") if o.get("confirmed", True) is not False else None
         printed = bool(o.get("printed")) or o.get("via") in ("verified_read", "printed_unconfirmed")
+        auto = o.get("auto_read") if o.get("via") == "auto_printed" and isinstance(o.get("auto_read"), dict) else None
+        if auto:
+            import auto_scale
+            return {"label": o.get("selected_label"), "confirmed": True, "confirmed_by": "assistant", "printed": True,
+                    "auto": True, "origin": auto_scale.ORIGIN_SAID, "view_title": auto.get("view_title") or "",
+                    "single_source": bool(auto.get("single_source")),
+                    "auto_said": auto_scale.said(o.get("selected_label") or "", auto.get("sheet") or sheet,
+                                                 {"title": auto.get("view_title"), "single_source": auto.get("single_source"),
+                                                  "agree": next((w for w in str(auto.get("why") or "").split("; ")
+                                                                 if "dimension lines agree" in w), "")}),
+                    "why": auto.get("why") or ""}
         return {"label": o.get("selected_label"), "confirmed": o.get("confirmed", True) is not False, "confirmed_by": by,
                 "printed": printed, "why": str(((o.get("verified") or o.get("read") or {}) if isinstance(o.get("verified") or o.get("read"), dict) else {}).get("why") or "")}
+
+    def scale_choices(self, sheet: str) -> dict:
+        """Why the sheet's printed scale was not applied by itself, and the one-click choices from the views it prints
+        (auto_scale.decide): {"reason", "why", "choices": [{label, title}]}."""
+        try:
+            import auto_scale
+            d = auto_scale.decide(self.project_id, sheet)
+        except Exception:   # noqa: BLE001
+            return {}
+        return {"reason": d.get("reason"), "why": d.get("why") or "", "choices": d.get("choices") or []}
 
     def scale_offer(self, sheet: str) -> dict | None:
         try:
