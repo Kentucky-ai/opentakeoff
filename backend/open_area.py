@@ -40,6 +40,11 @@ MIN_AREA_SF = 4.0
 SIMPLIFY_IN = 0.5
 PAIR_T_IN = (2.0, 16.0)     # two wall-pen faces this far apart are one wall
 PAIR_MIN_FT = 1.0
+PAIR_MIXED_MIN_FT = 6.0    # a wall-pen face paired with a lighter line: at least this long
+PAIR_PARTNER_MIN_W = 0.3   # ...the lighter line at least this heavy (hatch and screened lines are lighter)
+PEN_MIN_SHARE = 0.03       # wall_pens with no runs: a pen drawing this share of the lines may be the wall pen...
+PEN_PAIR_MIN_FT = 40.0     # ...when its strokes pair into at least this much wall
+PEN_KEEP_SHARE = 0.35      # ...and every pen pairing at least this share of the best one's length draws walls too
 PAIR_RAY_MIN_FT = 4.0
 THROUGH_FT = 3.0            # lines across a gap that run on this far over open floor past it are not the gap's
 WINDOW_MAX_FT = 16.0        # a gap in a wall this long with lines drawn across it, the wall going on past it: a window
@@ -453,6 +458,19 @@ def wall_pens(sh: dict, fpp: float) -> list:
             tally[float(wi)] = float(L[ok & (np.round(w, 3) == wi)].sum())
         tot = sum(tally.values())
         heavy = [k for k, v in tally.items() if k >= 0.3 and tot and v >= 0.1 * tot]
+        # the pen that draws the walls is the one whose strokes pair a wall's thickness apart, not merely the heaviest
+        # common one (2026-12-04: a civic plan drew its walls in a 1.2 pt pen, 9.7% of its lines, and read no walls at all;
+        # a clinic plan's heaviest common pen was one exterior line, its partitions in a lighter pen)
+        cands = sorted(k for k, v in tally.items() if k >= 0.3 and tot and v >= PEN_MIN_SHARE * tot)
+        got = {}
+        for k in cands:
+            pairs = pen_pairs(sh, fpp, [k])
+            got[k] = sum(math.dist(x["p"], x["q"]) for x in pairs)
+        best = max(got.values(), default=0.0)
+        if heavy and got.get(max(heavy), 0.0) >= PEN_KEEP_SHARE * best:
+            return [max(heavy)]                 # the heaviest common pen draws the walls: as before
+        if best * fpp >= PEN_PAIR_MIN_FT:
+            return sorted(k for k, v in got.items() if v >= PEN_KEEP_SHARE * best)
         return [max(heavy)] if heavy else []
     tot = sum(tally.values())
     common = [k for k, v in tally.items() if tot and v >= 0.15 * tot]
@@ -461,7 +479,7 @@ def wall_pens(sh: dict, fpp: float) -> list:
     return sorted(k for k in common if k >= 0.75 * max(common)) if common else []
 
 
-def pen_pairs(sh: dict, fpp: float, pens: list) -> list:
+def pen_pairs(sh: dict, fpp: float, pens: list, partners: tuple = ()) -> list:
     """Walls the reader's runs missed (a partition broken by its inner layer lines, a short return): two parallel strokes in the
     wall pen a wall's thickness apart, as the band between them over their common length. Casework, fixtures, hatch and door
     leaves are other pens, so they never pair here."""
@@ -470,8 +488,9 @@ def pen_pairs(sh: dict, fpp: float, pens: list) -> list:
         return []
     s, w = sh["segs"], sh["widths"]
     L = np.hypot(s[:, 2] - s[:, 0], s[:, 3] - s[:, 1])
-    keep = ~sh["curve"] & ~sh["fillonly"] & np.isin(np.round(w, 3), pens) & (L * fpp >= PAIR_MIN_FT)
-    s, L = s[keep], L[keep]
+    inpen = np.isin(np.round(w, 3), pens)
+    keep = ~sh["curve"] & ~sh["fillonly"] & (inpen | np.isin(np.round(w, 3), list(partners))) & (L * fpp >= PAIR_MIN_FT)
+    s, L, inpen = s[keep], L[keep], inpen[keep]
     if not len(s) or len(s) > 40000:
         return []
     ang = np.degrees(np.arctan2(s[:, 3] - s[:, 1], s[:, 2] - s[:, 0])) % 180.0
@@ -486,17 +505,21 @@ def pen_pairs(sh: dict, fpp: float, pens: list) -> list:
         u = np.array([math.cos(th), math.sin(th)])
         n = np.array([-u[1], u[0]])
         seg = s[idx]
+        wp = inpen[idx]
         c = (seg[:, :2] @ n + seg[:, 2:] @ n) / 2
         t0 = np.minimum(seg[:, :2] @ u, seg[:, 2:] @ u)
         t1 = np.maximum(seg[:, :2] @ u, seg[:, 2:] @ u)
         order = np.argsort(c)
-        c, t0, t1 = c[order], t0[order], t1[order]
+        c, t0, t1, wp = c[order], t0[order], t1[order], wp[order]
         for i in range(len(c)):
             j = i + 1
             while j < len(c) and c[j] - c[i] <= tmax:
-                if c[j] - c[i] >= tmin:
+                if c[j] - c[i] >= tmin and (wp[i] or wp[j]):
                     lo, hi = max(t0[i], t0[j]), min(t1[i], t1[j])
-                    if (hi - lo) * fpp >= PAIR_MIN_FT:
+                    # a face in the wall pen paired with a lighter line (an existing wall drawn as one heavy line and
+                    # its thin inner face, 2026-12-04 clinic plan): only a wall's length, never a jamb or a counter
+                    need = PAIR_MIN_FT if (wp[i] and wp[j]) else PAIR_MIXED_MIN_FT
+                    if (hi - lo) * fpp >= need:
                         # nothing in the wall pen between the two faces over that length: one wall, not two
                         mid = (c > c[i] + 0.3) & (c < c[j] - 0.3) & (t0 < hi) & (t1 > lo)
                         if not mid.any():
@@ -699,6 +722,18 @@ def _walls(sh: dict, fpp: float, *, open_max_ft=OPEN_MAX_FT):
             bands.append(LineString([pt(at), pt(1.0)]).buffer(half, cap_style=2, join_style=2))
             caps.append((pt(at), pt(1.0), half))
     pairs = pen_pairs(sh, fpp, pens)
+    if pens and not runs:
+        import numpy as np
+        lighter = sorted({round(float(x), 3) for x in np.unique(sh["widths"]) if PAIR_PARTNER_MIN_W <= x < min(pens)})
+        if lighter:
+            have = unary_union([x["band"] for x in pairs]) if pairs else Polygon()
+            near = have.buffer(0.75) if not have.is_empty else None
+            for x in pen_pairs(sh, fpp, pens, tuple(lighter)):
+                if near is not None and (x["band"].intersection(have).area >= 0.5 * x["band"].area or
+                                         x["band"].exterior.intersection(near).length >= 0.3 * x["band"].length):
+                    continue    # its heavy face is already a wall's face: the lighter line beside it is a stud wall,
+                                # a finish or a furring line inside the room, never the same wall
+                pairs.append(x)
     bands += [x["band"] for x in pairs]
     bands += corner_joins(caps + [(x["p"], x["q"], x["half"]) for x in pairs], fpp)
     from shapely.strtree import STRtree
@@ -1361,6 +1396,7 @@ def trace(path: Path, sheet_id: str, ft_per_pt: float, *, seed_norm=None, label=
     if isinstance(poly, MultiPolygon):
         poly = max(poly.geoms, key=lambda g: g.area)
     poly = square_chamfers(poly, walls_g, fpp)
+    poly = square_jogs(poly, fpp)
     poly = Polygon(poly.exterior, [r for r in poly.interiors if Polygon(r).area * fpp * fpp >= 1.0])
     if _sf(poly, fpp) < MIN_AREA_SF:
         return {"status": "on_wall", "seed_norm": here, "reason": "the area at the seed is a sliver; move the seed onto open floor"}
@@ -1439,6 +1475,86 @@ def trace_rooms(path: Path, sheet_id: str, ft_per_pt: float, *, seed_norm=None, 
             queue += list(r.get("openings_crossed") or [])
             break
     return out
+
+
+JOG_MAX_IN = 2.0            # a step this small between two parallel sides is a drawing jog (a furring line, a frame or
+JOG_SKEW = 0.09            # a side within 5 degrees of an axis is square here
+JOG_SIDE_MAX_FT = 8.0       # ...a trim offset at a door corner): the shorter side, up to this long, moves onto the longer
+
+
+def square_jogs(poly, fpp: float):
+    """Small V wedges (two short slanted sides) off a square side are cut off. Then each step of at most JOG_MAX_IN between two parallel square sides taken out: the shorter side is moved onto the
+    longer side's line, and the corner before it slides along its own side, so every side stays square (a garden-unit plan,
+    2026-12-04: the patio-door corner and the entry furring of a unit came back with 1/2 to 2 in jogs; 62 of 127 rooms
+    on that sheet had one)."""
+    if not isinstance(poly, Polygon) or poly.is_empty:
+        return poly
+    jog, side = JOG_MAX_IN / 12 / fpp, JOG_SIDE_MAX_FT / fpp
+    spike = CHAMFER_MAX_IN / 12 / fpp           # 2026-12-04: an 8 in wedge at an exterior corner
+
+    def axis(a, b):
+        dx, dy = abs(b[0] - a[0]), abs(b[1] - a[1])
+        if dx == 0 and dy == 0:
+            return None
+        if dy <= JOG_SKEW * dx:
+            return "h"
+        if dx <= JOG_SKEW * dy:
+            return "v"
+        return None
+
+    pts = [tuple(p) for p in list(poly.exterior.coords)[:-1]]
+    k = 0                                       # straight-through vertices (a side split in two) first
+    while len(pts) > 4 and k < len(pts):
+        a, b, c = pts[k - 1], pts[k], pts[(k + 1) % len(pts)]
+        if axis(a, b) is not None and axis(a, b) == axis(b, c) and \
+                (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) > 0 and \
+                LineString([a, c]).distance(Point(b)) * fpp * 12 <= 0.5:
+            pts.pop(k)
+            k = max(0, k - 1)
+        elif axis(a, b) is None and axis(b, c) is None and math.dist(a, b) <= spike and math.dist(b, c) <= spike \
+                and axis(a, c) is not None and len(pts) > 4:
+            pts.pop(k)                          # a small V wedge off a square side (two short slants): the side runs on
+            k = max(0, k - 1)
+        else:
+            k += 1
+    for _ in range(len(pts)):
+        n = len(pts)
+        if n < 6:
+            break
+        done = False
+        for i in range(n):
+            a, b, c, d = pts[i], pts[(i + 1) % n], pts[(i + 2) % n], pts[(i + 3) % n]
+            ab, bc, cd = axis(a, b), axis(b, c), axis(c, d)
+            if ab is None or bc is None or ab != cd or ab == bc:
+                continue
+            if not 0 < math.dist(b, c) <= jog:
+                continue
+            if (b[0] - a[0]) * (d[0] - c[0]) + (b[1] - a[1]) * (d[1] - c[1]) <= 0:
+                continue                        # a U-turn (a notch or a stub), not a step
+            sh = (c[0] - b[0], c[1] - b[1])
+            if math.dist(a, b) <= math.dist(c, d):
+                if math.dist(a, b) > side:
+                    continue
+                new = [(a[0] + sh[0], a[1] + sh[1])]
+                idx = [i, (i + 1) % n, (i + 2) % n]
+            else:
+                if math.dist(c, d) > side:
+                    continue
+                new = [(d[0] - sh[0], d[1] - sh[1])]
+                idx = [(i + 1) % n, (i + 2) % n, (i + 3) % n]
+            keep = [pts[k] for k in range(n) if k not in idx]
+            at = min(idx) if not (0 in idx and n - 1 in idx) else 0
+            cand = keep[:at] + new + keep[at:] if at <= len(keep) else keep + new
+            g = Polygon(cand)
+            if not g.is_valid or abs(g.area - Polygon(pts).area) * fpp * fpp > 2.0:
+                continue
+            pts = cand
+            done = True
+            break
+        if not done:
+            break
+    out = Polygon(pts, list(poly.interiors))
+    return out if out.is_valid else poly
 
 
 CHAMFER_MAX_IN = 12.0       # a slanted side this short between two square sides is a cut corner, never drawn

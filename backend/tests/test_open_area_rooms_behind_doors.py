@@ -229,3 +229,89 @@ def test_free_door_jambs_on_a_rotated_page_land_in_the_visual_frame(tmp_path, mo
         e = pdfdoc.Point(*q) * m
         assert abs(x - e.x) < 0.5 and abs(y - e.y) < 0.5
     assert abs(got[0][0][0] - got[0][1][0]) < 0.5        # a horizontal opening reads vertical once turned
+
+
+def _lines_plan(path, draw):
+    doc = fitz.Document()
+    p = doc.new_page(width=W, height=H)
+    draw(p)
+    doc.save(path)
+    return open_area._sheet(str(path), 0, path.stat().st_mtime_ns, FPP)
+
+
+def test_wall_pen_is_the_pen_that_pairs_not_only_the_most_common_heavy_one(tmp_path, monkeypatch):
+    """No runs read: walls drawn as paired 1.2 pt faces that are under a tenth of the sheet's lines, beside a lot of light
+    linework, are still the wall pen (before: no pen, no walls, every seed came back on_wall or escaped)."""
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+
+    def draw(p):
+        for y in range(20, 580, 6):                     # dense light linework: hatch, dimensions, text frames
+            p.draw_line((20, y), (780, y), width=0.24)
+        for y in (100, 250, 400):                       # three walls, each two faces 4 in apart
+            p.draw_line((100, y + 1.5), (700, y + 1.5), width=1.2)
+            p.draw_line((100, y + 7.5), (700, y + 7.5), width=1.2)
+    sh = _lines_plan(tmp_path / SHEET, draw)
+    assert open_area.wall_pens(sh, FPP) == [1.2]
+
+
+def test_a_heavy_face_paired_with_a_lighter_inner_line_is_wall(tmp_path, monkeypatch):
+    """An existing wall drawn as one heavy line and a lighter parallel line a wall's thickness off is a wall band."""
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+
+    def draw(p):
+        _shell(p)                                       # the wall pen (0.96, paired faces)
+        p.draw_line((150, 300), (650, 300), width=WALL)   # one heavy line...
+        p.draw_line((150, 306), (650, 306), width=THIN)   # ...and its lighter inner face 4 in off
+    sh = _lines_plan(tmp_path / SHEET, draw)
+    walls_g, _ = open_area.walls(sh, FPP)
+    band = box(200, 301, 600, 305)
+    assert walls_g.intersection(band).area > 0.9 * band.area
+
+
+def test_a_short_light_line_beside_a_wall_face_stays_floor(tmp_path, monkeypatch):
+    """A lighter line only a jamb's or counter's length along a wall face is not paired into wall."""
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+
+    def draw(p):
+        _shell(p)
+        p.draw_line((300, 118), (360, 118), width=THIN)   # 3.3 ft line 6 pt off the top wall's inner face
+    sh = _lines_plan(tmp_path / SHEET, draw)
+    walls_g, _ = open_area.walls(sh, FPP)
+    strip = box(305, 113, 355, 117)
+    assert walls_g.intersection(strip).area < 0.1 * strip.area
+
+
+def test_a_small_step_between_parallel_sides_is_squared_out():
+    """A 1 in step between two parallel sides (a furring line, a trim offset at a door corner): the shorter side moves onto
+    the longer one's line; every side stays square and the area moves by under a square foot."""
+    j = 1.0 / 12 / FPP                                   # 1 in in points
+    ring = Polygon([(0, 0), (200, 0), (200, 100), (60, 100), (60, 100 + j), (0, 100 + j)])
+    got = open_area.square_jogs(ring, FPP)
+    assert len(got.exterior.coords) - 1 == 4
+    assert abs(got.area - ring.area) * FPP * FPP < 1.0
+    xs = list(got.exterior.coords)
+    for a, b in zip(xs, xs[1:]):
+        assert abs(a[0] - b[0]) < 1e-6 or abs(a[1] - b[1]) < 1e-6
+
+
+def test_a_real_notch_and_a_large_step_are_kept():
+    """A notch deeper than 2 in (a column, a stub) and a step deeper than 2 in are drawn walls: never squared out."""
+    j = 1.0 / 12 / FPP
+    notch = Polygon([(0, 0), (90, 0), (90, 6 * j), (110, 6 * j), (110, 0), (200, 0), (200, 100), (0, 100)])
+    assert len(open_area.square_jogs(notch, FPP).exterior.coords) == len(notch.exterior.coords)
+    deep = Polygon([(0, 0), (200, 0), (200, 100), (60, 100), (60, 100 + 6 * j), (0, 100 + 6 * j)])
+    assert len(open_area.square_jogs(deep, FPP).exterior.coords) == len(deep.exterior.coords)
+
+
+def test_a_small_v_wedge_off_a_square_side_is_cut_off():
+    """An 8 in wedge poking out of a square side at an exterior corner (two short slants): no diagonals, the side runs on."""
+    i = 1.0 / 12 / FPP
+    ring = Polygon([(0, 0), (200, 0), (200, 100), (110, 100), (104, 100 + 5 * i), (96, 100), (0, 100)])
+    got = open_area.square_jogs(ring, FPP)
+    assert len(got.exterior.coords) - 1 == 4
+    xs = list(got.exterior.coords)
+    for a, b in zip(xs, xs[1:]):
+        assert abs(a[0] - b[0]) < 1e-6 or abs(a[1] - b[1]) < 1e-6
