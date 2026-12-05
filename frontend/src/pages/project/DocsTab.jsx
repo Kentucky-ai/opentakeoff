@@ -198,7 +198,7 @@ export function ReadingChoices({ projectId, planIndex, estimate, claudeReady, is
     <div className="ot-readmodes" data-reading-choices>
       <section className="ot-readmode" aria-labelledby="rm-index">
         <h3 id="rm-index"><Tx k={"Sheet indexing <0>Plan Indexer · 5¢ a drawing page</0>"} c={[<span className="ot-chip-tag" />]} /></h3>
-        <p>{tx("Free on this computer: sheet numbers, printed scales, page text and drawn doors. The Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it.")}</p>
+        <p>{tx("Free on this computer: sheet numbers, printed scales, page text, and finding and counting drawn doors. The Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.")}</p>
         {idx?.locked ? <PaidFeatureLocked feature="plan_indexer" detail={idx.locked} compact /> : <p data-index-state={planIndex?.state || "none"}><b>{idx ? (idx.busy ? progressWords(idx) : idx.title) : docsCount ? tx("Waiting for the first upload to be read") : tx("Starts when you add the plan set")}</b>
           {idx && !idx.busy && idx.message ? ` · ${idx.message}` : ""}</p>}
         <div><Link to={canvasHref(projectId)} className="ot-btn ot-btn-sm">{tx("Open the plans")}</Link></div>

@@ -31,7 +31,7 @@ const listeners = new Set();
 
 export const PLAN_INDEXER_LOCK = Object.freeze({
   code: "paid_feature_locked", feature: "plan_indexer", title: tx("Add Plan Indexer"),
-  message: tx("The Plan Indexer reads the whole set: sheet titles, every trade's schedules, legends, spec books and the project record. Page text, search, sheet numbers, the printed scale, room finish schedules and drawn doors are read free."),
+  message: tx("The Plan Indexer reads the whole set: sheet titles, every trade's schedules, legends, spec books and the project record. Page text, search, sheet numbers, the printed scale, room finish schedules and drawn doors (found and counted) are read free; the door suite (boxes, review, door schedule match) is a paid Kentucky AI feature."),
 });
 
 /** What the open-source app reads for free, read free here too (backend/os_reading.py without the Plan Indexer). */

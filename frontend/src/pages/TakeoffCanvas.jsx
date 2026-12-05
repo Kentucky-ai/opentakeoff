@@ -2638,7 +2638,7 @@ export default function TakeoffCanvas() {
   const cvWindows = useCvSuite({ projectId: id, kind: "windows", active: suiteKind === "windows" && view === "canvas", sheet: sheetKey, labelOf: cvSheetLabel });
   const cvWalls = useCvSuite({ projectId: id, kind: "walls", active: suiteKind === "walls" && view === "canvas", sheet: sheetKey, labelOf: cvSheetLabel });
   const cvSuite = { doors: cvDoors, windows: cvWindows, walls: cvWalls }[suiteKind] || null;
-  const cvShownKinds = suiteKinds.filter((k) => k === "doors" || ({ windows: cvWindows, walls: cvWalls })[k]?.models);
+  const cvShownKinds = suiteKinds.filter((k) => ({ doors: cvDoors, windows: cvWindows, walls: cvWalls })[k]?.models);
   const [cvRefFocus, setCvRefFocus] = useState(null);
   // the schedule's rows, framed in the split view (each suite reads its own schedule or legend, often on one sheet)
   const cvFocusRows = () => {

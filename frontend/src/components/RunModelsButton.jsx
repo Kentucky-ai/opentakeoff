@@ -19,7 +19,7 @@ import "./aiTakeoffLauncher.css";
 const MODELS = [
   { id: "floors", paid: true },
   { id: "walls", paid: true },
-  { id: "doors", paid: false },
+  { id: "doors", paid: true },
   { id: "windows", paid: true },
 ];
 
