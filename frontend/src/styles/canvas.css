@@ -1100,3 +1100,15 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 .cv-count-locate { transform-box: fill-box; transform-origin: center; pointer-events: none;
   animation: cvCountLocate .9s ease-out 3 forwards; }
 @keyframes cvCountLocate { from { transform: scale(1); opacity: 1; } to { transform: scale(3.2); opacity: 0; } }
+
+/* ── takeoff labels read on the light AND the inverted dark sheet (Michael 2026-12-04: pencil / proposed takeoff labels were
+   hard to read on the dark canvas). Every label on the drawing sits on a halo plate drawn under its glyphs (paint-order:
+   stroke). The width is in em, so it follows each label's own font size at every zoom (font sizes are 12/z in sheet
+   units); CSS outranks the SVG stroke attributes, so a label drawn with no halo, or a thin one, gets the same plate.
+   White text (a count number on its coloured disc) and the dark-look note text keep their own treatment. */
+.cv-root .cv-canvas-body svg text:not([fill="#fff"]):not([fill="#ffffff"]) {
+  paint-order: stroke; stroke: #fff; stroke-width: .3em; stroke-linejoin: round; stroke-opacity: .95;
+}
+:root[data-theme="dark"] .cv-root .cv-canvas-body svg text:not([fill="#fff"]):not([fill="#ffffff"]):not([fill="#172033"]) {
+  stroke: #f4f6f5; stroke-width: .36em; stroke-opacity: 1; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9));
+}

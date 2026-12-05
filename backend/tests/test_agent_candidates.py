@@ -569,30 +569,36 @@ def test_with_general_active_even_a_package_the_project_does_not_list_books(envi
     assert [s['condition_id'] for s in _read_doc(root)['shapes']] == ['c1']
 
 
-def test_with_a_trade_active_the_models_selection_still_books_only_to_it(environment):
-    """The isolation of a specific trade's package is unchanged: Drywall active, a Flooring condition is refused."""
+def test_with_another_trade_active_the_assistant_still_books_to_an_enabled_package(environment):
+    """Owner rule 2026-12-04 ("nothing should ever result in a failed takeoff with models and the assistant turned on"):
+    Drywall active, the Assistant's Flooring selection books to its Flooring condition because Flooring is enabled on
+    the project. (Was: refused 409 "different work package" - the old trade isolation.)"""
     client, root = environment
     _general_active_with_flooring(root)
     main.store.update_project('p1', active_work_package_id='drywall')
     cid = detect(client)['rooms'][0]['candidate_id']
     response = propose(client, [cid])
-    assert response.status_code == 409 and 'different work package' in response.json()['detail']
-    assert not _read_doc(root)['shapes']
+    assert response.status_code == 200, response.text
+    assert [s['condition_id'] for s in _read_doc(root)['shapes']] == ['c1']
+    assert main.store.get_project('p1')['active_work_package_id'] == 'drywall'   # the active package does not move
 
 
-def test_a_suite_tool_books_explicitly_to_its_own_package(environment):
+def test_a_package_the_project_does_not_enable_is_still_refused(environment):
+    """Isolation that stays: a condition filed under a catalog trade the project has no package for is refused, with or
+    without a suite package named. (Was test_a_suite_tool_books_explicitly_to_its_own_package: with Drywall active the
+    enabled Flooring package was refused unless suite_packages named it.)"""
     client, root = environment
     _general_active_with_flooring(root)
-    main.store.update_project('p1', active_work_package_id='drywall')   # a trade active: only an explicit suite opens Flooring
+    main.store.update_project('p1', active_work_package_id='drywall')
+    ann = _read_doc(root)
     cid = detect(client)['rooms'][0]['candidate_id']
     ann = _read_doc(root)
     owner = ann[candidates.KEY][cid]['owner']
-    with pytest.raises(main.HTTPException):
-        candidates.resolve('p1', ann, [cid], 'c1', owner, main._candidate_metrics)
-    with pytest.raises(main.HTTPException):   # naming a different package does not open this one
+    assert candidates.resolve('p1', ann, [cid], 'c1', owner, main._candidate_metrics)[0]['shape']['condition_id'] == 'c1'
+    ann['conditions'][0]['work_package_id'] = 'electrical'          # a real trade, not one of the project's packages
+    with pytest.raises(main.HTTPException) as refused:
         candidates.resolve('p1', ann, [cid], 'c1', owner, main._candidate_metrics, suite_packages=frozenset({'drywall'}))
-    resolved = candidates.resolve('p1', ann, [cid], 'c1', owner, main._candidate_metrics, suite_packages=frozenset({'flooring'}))
-    assert resolved[0]['shape']['condition_id'] == 'c1'
+    assert refused.value.status_code == 409 and 'does not enable' in refused.value.detail
 
 
 def test_floor_takeoff_books_its_rooms_to_the_flooring_package_while_general_is_active(environment):
@@ -733,3 +739,39 @@ def test_the_model_never_gets_a_blind_cut_through_a_result():
     assert len(seen) <= loop.RESULT_CHARS
     json.loads(seen)   # valid JSON, with its omissions named
     assert "omit" in seen
+
+
+def test_a_second_sweep_placed_through_candidates_does_not_double_the_devices(environment, monkeypatch):
+    """Live 2026-12-04, an electrical plan: two passes of the same electrical count booked every device twice (28 -> 56) because the
+    canvas_dupes repeat check ran only on coordinate proposals. A fresh sweep's matches that sit on markers already under
+    the same condition are skipped and reported as already_on_canvas; a new one still lands."""
+    client, root = environment
+    doc = _read_doc(root)
+    doc["conditions"].append({"id": "c-et", "finish_tag": "ET", "trade": "electrical", "measure_kind": "count"})
+    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    at = [[.1 + i * .08, .2] for i in range(5)]
+    state = {"at": at}
+    monkeypatch.setattr(main, "agent_symbol_sweep", lambda *a, **kw: {
+        "seed": {"thin": False, "engine": "v2"},
+        "sheets": [{"sheet_id": SHEET, "source": False, "withheld": [],
+                    "matches": [{"at_norm": p, "score": .97, "rotation": 0} for p in state["at"]]}],
+        "totals": {"matches": len(state["at"]), "withheld": 0}})
+
+    def sweep_and_place():
+        out = client.post(ROOT + "/analyze/symbol_sweep", headers=HDR,
+                          json={"sheet_id": SHEET, "seed": {"rect": [.01, .01, .04, .04]}}).json()
+        path, _q, body = agent_tools._build(agent_tools.BY_NAME["propose_symbol_count"], "p1",
+                                            {"handle": out.get("handle") or out["analysis_id"], "condition_id": "c-et"})
+        r = client.post(path, headers=HDR, json=body)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    assert sweep_and_place()["proposed"] == 5
+    state["at"] = [[p[0] + .001, p[1] - .001] for p in at] + [[.8, .8]]   # the same five, within tolerance, plus one new
+    second = sweep_and_place()
+    assert second["proposed"] == 1 and second["already_on_canvas"] == 5
+    assert len([s for s in _read_doc(root)["shapes"] if s.get("condition_id") == "c-et"]) == 6
+    state["at"] = at
+    third = sweep_and_place()
+    assert third["proposed"] == 0 and third["already_on_canvas"] == 5
+    assert len([s for s in _read_doc(root)["shapes"] if s.get("condition_id") == "c-et"]) == 6

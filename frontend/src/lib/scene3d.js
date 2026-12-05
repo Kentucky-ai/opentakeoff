@@ -297,6 +297,15 @@ export function buildScene({ shapes, conditions, sheet, wallRunIds = new Set() }
     if (role === "linear") {
       if ((s.verts_norm || []).length < 2) continue;
       if (isWallCondition(c)) { wallLinesOnFlats++; continue; }   // a trim run measured on an elevation — it belongs to that wall, not the plan
+      if (String(c.trade || "").toLowerCase() === "framing") {
+        // a framed wall run on the plan (the wall takeoff's centreline) stands up at its condition's height (live
+        // 2026-12-04: walls with a confirmed height stayed flat strips on the floor in 3D)
+        const h = heightOf(s, c);
+        ribbons.push({ path_ft: toWorldFt(s.verts_norm, sheet), z0: 0, z1: h > 0 ? h : NOMINAL_HEIGHT_FT, side: "center",
+          color: c.color, tag: c.finish_tag, mode: "vertical", kind: "wall", shapeId: s.id, condId: c.id, derived: false, translucent: !(h > 0) });
+        if (!(h > 0)) note("unset-height", c.finish_tag, `${c.finish_tag} has no height set — shown at nominal`);
+        continue;
+      }
       const derived = !!s.origin?.derived;
       const raw = toWorldFt(s.verts_norm, sheet);
       if (isBaseCondition(c)) {
@@ -323,9 +332,18 @@ export function buildScene({ shapes, conditions, sheet, wallRunIds = new Set() }
     }
     if (role === "count") {
       const h = heightOf(s, c);
-      if (!(h > 0)) continue;             // only a count WITH a height stands up (corner guards) — GRDs, drains, boxes stay flat
       const pt = toWorldFt(s.verts_norm, sheet)[0];
       if (!pt) continue;
+      // a device / fixture with a mount height (receptacle +18", switch +46") sits at that height (live 2026-12-04: the
+      // Assistant's electrical heights never showed in 3D). The shape's own height wins over its condition's.
+      const mount = Number(s.mount_height_ft) || Number(s.params?.mount_height_ft) || Number(c.params?.mount_height_ft) || Number(c.mount_height_ft) || 0;
+      if (!(h > 0) && mount > 0) {
+        const pencil = s.status === "pencil" || s.review_state === "pencil" || !!s.proposal;
+        posts.push({ pt_ft: pt, z0: Math.max(0, mount - 0.25), z1: mount + 0.25, color: c.color, tag: c.finish_tag, shapeId: s.id, condId: c.id,
+          kind: "device", translucent: pencil });
+        continue;
+      }
+      if (!(h > 0)) continue;             // only a count WITH a height stands up (corner guards) — GRDs, drains, boxes stay flat
       posts.push({ pt_ft: pt, z0: 0, z1: h, color: c.color, tag: c.finish_tag, shapeId: s.id, condId: c.id, translucent: false });
     }
   }

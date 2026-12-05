@@ -30,6 +30,36 @@ TOOLS = [
         "method": "GET", "path": "/api/inbox/{message_id}", "path_args": ("message_id",), "scoped": False, "kind": "read",
     },
     {
+        "name": "search_job_mail",
+        "description": ("Search the job mail the connected mailboxes collected (and RFI replies) for this request, e.g. "
+                        "'tile quote Daltile' or 'addendum 2': every word must appear in the sender, subject, text or an "
+                        "attachment name. Read-only: it never connects or changes a mailbox and never sends. Pass job (the "
+                        "project id) to keep to mail filed to this job. Then read_inbox_message for the text, read_mail_quote for a "
+                        "vendor quote's priced lines."),
+        "input_schema": {"type": "object", "additionalProperties": False, "required": ["query"], "properties": {
+            "query": {"type": "string", "minLength": 2, "maxLength": 200, "description": "words to find (vendor, product, subject)"},
+            "job": {"type": "string", "maxLength": 200, "description": "a project id: only mail filed to that job (optional)"},
+            "archived": {"type": "boolean", "description": "also search archived mail (default false)"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "how many (default 20)"},
+        }},
+        "method": "GET", "path": "/api/inbox", "scoped": False,
+        "query": {"query": "q", "job": "project_id", "archived": "archived", "limit": "limit"},
+        "kind": "read",
+    },
+    {
+        "name": "read_mail_quote",
+        "description": ("A vendor quote in one mail message: its priced lines, matched to this project's estimate lines as "
+                        "the Inbox's apply_quote would apply them (which lines would change, which would not and why). "
+                        "Read-only: nothing is applied. To apply, call propose_inbox_action: the person confirms the card "
+                        "in the Inbox. Never say the prices were applied."),
+        "input_schema": {"type": "object", "additionalProperties": False, "required": ["message_id"], "properties": {
+            "message_id": {"type": "string", "pattern": "^msg_[0-9a-f]{16}$", "description": "the id search_job_mail returned"},
+            "job": {"type": "string", "maxLength": 200, "description": "a project id whose estimate to match (default: the job the mail is filed to)"},
+        }},
+        "method": "GET", "path": "/api/inbox/{message_id}/quote", "path_args": ("message_id",), "scoped": False,
+        "query": {"job": "project_id"}, "kind": "read",
+    },
+    {
         "name": "propose_inbox_action",
         "description": ("The one action an Inbox message offers, ready for the person's click: start_project (bid invite), "
                         "add_addendum, apply_quote (vendor prices onto estimate lines), apply_sub_quote (a sub's bid as a "
