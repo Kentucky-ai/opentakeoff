@@ -33,7 +33,7 @@ def test_sign_in_needs_the_box_ticked(platform, client):
 @pytest.mark.ka_terms_unaccepted
 def test_a_404_is_tolerated_and_the_acceptance_is_sent_later(platform, client, monkeypatch):
     monkeypatch.setenv("OTP_APP_VERSION", "1.2.3")
-    platform.terms = None                                     # the platform does not serve /api/ka/terms yet
+    platform.terms = None                                     # the platform does not serve /api/ka/app/terms/ yet
     client.post("/api/account/terms/accept", json={"terms_version": V, "privacy_version": V})
     _sign_in(client, platform, "pat")
     v = client.get("/api/account", params={"refresh": "true"}).json()
