@@ -776,3 +776,19 @@ def test_a_training_choice_made_on_the_website_is_read_back(platform, client):
     cloud_backup.send_training_preference()
     assert cloud_backup.training_enabled() is False
     assert client.get("/api/workspace/cloud-backup/sync").json()["training"] is False
+
+
+def test_a_deleted_project_reaches_the_platform_as_a_deletion(platform, client):
+    _free(platform, client)
+    pid = _import_job(client)
+    cloud_backup.run_blocking("nightly")
+    assert platform.sync_posts[-1]["deleted_projects"] == [] and cloud_backup._load()["last_success"]["project_ids"] == [pid]
+    assert client.delete(f"/api/projects/{pid}").status_code == 200
+    cloud_backup.run_blocking("changes")
+    assert platform.sync_posts[-1]["deleted_projects"] == [pid], "said explicitly"
+    data = platform.syncs[platform.sync_latest["olive"]]["data"]
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert not [n for n in z.namelist() if pid in n or pid.encode() in z.read(n)], "and nothing of it is in the copy"
+    (Path(config.WORKSPACE_DIR) / "projects" / "notes.json").write_text(json.dumps({"note": "fictional"}))
+    cloud_backup.run_blocking("changes")
+    assert platform.sync_posts[-1]["deleted_projects"] == [], "said once, after the platform had it"

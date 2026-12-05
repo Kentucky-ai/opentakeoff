@@ -100,6 +100,7 @@ class Platform:
         self.syncs: dict[str, dict] = {}           # upload id -> {..., "user"}
         self.sync_latest: dict[str, str] = {}      # user -> id of their latest complete copy
         self.sync_calls: list[tuple[str, str]] = []
+        self.sync_posts: list[dict] = []           # POST bodies (deleted_projects, training_opt_in), with who sent them
         self.sync_terms_required = False            # answer 403 terms_required (the account has not accepted the Terms)
         self.sync_too_soon: int | None = None       # answer POST with 429 too_soon {retry_after_s}
         self.sync_max_bytes = 2 * 1024 ** 3         # the free copy's bound (GET answers it as max_bytes)
@@ -409,6 +410,7 @@ class Platform:
                     return self._err(400, "bad_request", "filename, size and sha256 are required")
                 if "training_opt_in" in doc:
                     self.training[user] = bool(doc["training_opt_in"])
+                self.sync_posts.append({k: v for k, v in doc.items()} | {"user": user})
                 if self.sync_too_soon is not None:
                     return 429, {"error": {"code": "too_soon", "message": "One sync per 15 minutes.", "retry_after_s": self.sync_too_soon}}, "application/json"
                 latest = self.syncs.get(self.sync_latest.get(user, ""))

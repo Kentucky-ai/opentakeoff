@@ -18,7 +18,7 @@ models. The preference lives on the account: GET/POST /api/ka/app/data-preferenc
 once, queued if it cannot go, 404 tolerated until the platform serves it; a change made elsewhere is read back). Every
 upload also carries ``training_opt_in``. Sync keeps working with training off.
 
-  POST /app/workspace-sync/ {filename,size,sha256,training_opt_in}   201 Sync; 200 the same unfinished upload (resume) or
+  POST /app/workspace-sync/ {filename,size,sha256,training_opt_in,deleted_projects}   201 Sync; 200 the same unfinished upload (resume) or
                                          the complete latest when the sha256 is the same (nothing to send)
   PUT  /app/workspace-sync/{id}/content  as /v1/backups below
   GET  /app/workspace-sync/latest        Sync {id, filename, size, sha256, completed_at} or 404 not_found
@@ -207,7 +207,7 @@ def set_training(enabled: bool) -> dict:
     return _load()
 
 
-PREFS_ROUTE = "/app/data-preferences"
+PREFS_ROUTE = "/app/data-preferences/"
 PREFS_READ_S = 3600                   # a change made on the website is read back at most this often
 
 
@@ -305,6 +305,19 @@ def content_digest(zip_path: Path) -> str:
         return ""
     files = sorted((str(f.get("path")), str(f.get("sha256"))) for f in manifest.get("files") or [] if isinstance(f, dict))
     return hashlib.sha256(json.dumps(files).encode()).hexdigest()
+
+
+def project_ids(zip_path: Path) -> list[str]:
+    """The projects a backup holds (``workspace/projects/<id>/...`` in its manifest)."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            manifest = json.loads(z.read("manifest.json"))
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return []
+    ids = {str(f.get("path", "")).split("/")[1] for f in manifest.get("files") or []
+           if isinstance(f, dict) and str(f.get("path", "")).startswith("projects/") and str(f.get("path", "")).count("/") >= 2}
+    return sorted(ids)
 
 
 def _synced(state: dict) -> dict:
@@ -430,7 +443,7 @@ def _open_session(up: dict) -> int:
     feature, route = up.get("feature") or FEATURE, up.get("route") or ROUTE
     r = kentucky_ai.call(feature, "POST", route + "/" if route == SYNC_ROUTE else route,
                          json_body={"filename": up["filename"], "size": up["size"], "sha256": up["sha256"],
-                                    "training_opt_in": training_enabled()},
+                                    "training_opt_in": training_enabled(), "deleted_projects": up.get("deleted_projects") or []},
                          passthrough=PASS, gate=feature == FEATURE)
     if r.status_code == 404 and route == SYNC_ROUTE:
         raise CloudBackupError("not_available", "Workspace sync isn't available on Kentucky AI yet. It tries again tomorrow "
@@ -520,6 +533,10 @@ def run_blocking(trigger: str = "manual") -> dict:
                 fp = fingerprint()
                 up = _spool_zip(state)
                 up["fingerprint"], up["content"], up["feature"], up["route"] = fp, content_digest(spool), feature, route
+                # a project deleted here since the last upload the platform has: said explicitly, not only by its absence
+                up["project_ids"] = project_ids(spool)
+                before = set((state.get("last_success") or {}).get("project_ids") or [])
+                up["deleted_projects"] = sorted(before - set(up["project_ids"]))
                 last = _synced(state)
                 if trigger != "manual" and up["content"] and up["content"] == last.get("content"):
                     # the same content as the last backup: nothing is sent again (Back up now always sends)
@@ -543,7 +560,8 @@ def run_blocking(trigger: str = "manual") -> dict:
                            last_success={"at": time.time(), "id": done.get("id"), "name": up["filename"], "size": up["size"],
                                          "sha256": up["sha256"], "projects": up.get("projects"), "files": up.get("files"),
                                          "trigger": trigger, "fingerprint": up.get("fingerprint"), "content": up.get("content"),
-                                         "kind": "backup" if up.get("feature", FEATURE) == FEATURE else "sync"})
+                                         "kind": "backup" if up.get("feature", FEATURE) == FEATURE else "sync",
+                                         "project_ids": up.get("project_ids")})
         except kentucky_ai.PaidFeatureLocked as e:
             _remote_cache["value"] = None
             _spool_path().unlink(missing_ok=True)
