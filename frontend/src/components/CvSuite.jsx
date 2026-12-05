@@ -327,3 +327,13 @@ export function SuiteSwitcher({ kinds, value, onChange }) {
     {kinds.map((k) => <button key={k} type="button" aria-pressed={k === value} className={k === value ? "on" : ""} onClick={() => onChange(k)}>{tx(SUITE_NAMES[k])}</button>)}
   </div>;
 }
+
+/** What a suite's review still waits on (the Run models badge and "Review doors (N left)"): doors not yet kept or
+ *  dismissed, else the questions not yet answered. Answers are saved on the project, so reopening resumes here. */
+export function reviewLeft(view) {
+  if (!view) return 0;
+  if (view.kind === "doors" || (view.items || []).some((i) => i && i.review)) {
+    return (view.items || []).filter((i) => i && !i.hidden && !["kept", "dismissed", "out"].includes(i.review)).length;
+  }
+  return (view.open || []).length;
+}

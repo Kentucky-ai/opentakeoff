@@ -10485,5 +10485,11 @@
  "Floors (AI rooms on this sheet)": "Pisos (salas con IA en esta hoja)",
  "Free: the door finder reads the sheet on this computer.": "Gratis: el buscador de puertas lee la hoja en este equipo.",
  "Run models": "Ejecutar modelos",
- "Run the Kentucky AI drawing models on this sheet": "Ejecutar los modelos de planos de Kentucky AI en esta hoja"
+ "Run the Kentucky AI drawing models on this sheet": "Ejecutar los modelos de planos de Kentucky AI en esta hoja",
+ "{{n}} waiting for review": "{{n}} pendientes de revisión",
+ "{{name}} review closed: {{n}} left": "Revisión de {{name}} cerrada: quedan {{n}}",
+ "Review doors ({{n}} left)": "Revisar puertas (quedan {{n}})",
+ "Review floors ({{n}} left)": "Revisar pisos (quedan {{n}})",
+ "Review walls ({{n}} left)": "Revisar muros (quedan {{n}})",
+ "Review windows ({{n}} left)": "Revisar ventanas (quedan {{n}})"
 }
