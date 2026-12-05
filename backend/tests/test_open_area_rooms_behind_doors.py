@@ -315,3 +315,43 @@ def test_a_small_v_wedge_off_a_square_side_is_cut_off():
     xs = list(got.exterior.coords)
     for a, b in zip(xs, xs[1:]):
         assert abs(a[0] - b[0]) < 1e-6 or abs(a[1] - b[1]) < 1e-6
+
+
+def test_an_exterior_wall_drawn_in_a_light_pen_with_window_units_closes_the_rooms(tmp_path, monkeypatch):
+    """An exterior wall drawn only as light lines (its two faces broken into window units, mullion lines between) that
+    partitions run into is wall: rooms close on its inner face and run straight past the windows."""
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+
+    def draw(p):
+        for r in ((100, 100, 700, 112), (100, 112, 112, 488), (688, 112, 700, 488)):
+            _wall(p, r)                                   # three walls in the wall pen
+        for x0 in range(112, 688, 48):                    # bottom wall: window units, each its own pair of light faces
+            p.draw_line((x0, 488), (x0 + 48, 488), width=0.24)
+            p.draw_line((x0, 500), (x0 + 48, 500), width=0.24)
+            p.draw_line((x0, 488), (x0, 500), width=0.24)  # mullion
+        for x in (300, 500):                              # partitions running into it
+            _wall(p, (x, 112, x + 7.5, 488))
+    sh = _lines_plan(tmp_path / SHEET, draw)
+    walls_g, _ = open_area.walls(sh, FPP)
+    band = box(150, 490, 650, 498)
+    assert walls_g.intersection(band).area > 0.9 * band.area
+
+
+def test_an_open_door_leaf_drawn_as_a_slanted_box_stays_floor(tmp_path, monkeypatch):
+    """A door leaf drawn open at 45 degrees as a slim box in the wall pen, tied to a wall at its hinge only, is not wall
+    (before: it was cut out of the floor and left a diagonal notch in the ring)."""
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+    L = 3.0 / FPP / math.sqrt(2)                          # 3 ft leaf
+    t = 5.0 / 12 / FPP / math.sqrt(2)                     # drawn 5 in thick (a leaf at 1/8" drawn with a swing gap)
+
+    def draw(p):
+        _shell(p)
+        h = (300.0, 112.0)
+        p.draw_line(h, (h[0] + L, h[1] + L), width=WALL)
+        p.draw_line((h[0] - t, h[1] + t), (h[0] + L - t, h[1] + L + t), width=WALL)
+    sh = _lines_plan(tmp_path / SHEET, draw)
+    walls_g, _ = open_area.walls(sh, FPP)
+    mid = box(300 + L / 2 - 2, 112 + L / 2 - 2, 300 + L / 2 + 2, 112 + L / 2 + 2)
+    assert walls_g.intersection(mid).area < 0.2 * mid.area

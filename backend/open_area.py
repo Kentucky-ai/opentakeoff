@@ -40,6 +40,7 @@ MIN_AREA_SF = 4.0
 SIMPLIFY_IN = 0.5
 PAIR_T_IN = (2.0, 16.0)     # two wall-pen faces this far apart are one wall
 PAIR_MIN_FT = 1.0
+LEAF_FT = (1.5, 4.5)       # a slanted pair this long, tied to a wall at one end only, is an open door leaf
 PAIR_MIXED_MIN_FT = 6.0    # a wall-pen face paired with a lighter line: at least this long
 PAIR_PARTNER_MIN_W = 0.3   # ...the lighter line at least this heavy (hatch and screened lines are lighter)
 PEN_MIN_SHARE = 0.03       # wall_pens with no runs: a pen drawing this share of the lines may be the wall pen...
@@ -479,6 +480,27 @@ def wall_pens(sh: dict, fpp: float) -> list:
     return sorted(k for k in common if k >= 0.75 * max(common)) if common else []
 
 
+def _drop_open_leaves(pairs, bands, fills, fpp):
+    """Pairs that are an open door leaf drawn as a slanted box in the wall pen: off the page's axes, a door's length,
+    meeting the walls at the hinge end only. Read as wall, every unit's entry leaf was cut out of the floor and left a
+    45 degree notch in the ring (building plans at 1/8", 2026-12-04: 17-20 rooms a sheet). A slanted wall meets walls at
+    both ends and stays."""
+    out = []
+    for x in pairs:
+        p, q = x["p"], x["q"]
+        L = math.dist(p, q)
+        ang = math.degrees(math.atan2(q[1] - p[1], q[0] - p[0])) % 90.0
+        if L <= 0 or min(ang, 90.0 - ang) <= 3.0 or not LEAF_FT[0] <= L * fpp <= LEAF_FT[1]:
+            out.append(x)
+            continue
+        others = [g for g in bands + fills + [y["band"] for y in pairs if y is not x]]
+        reach = x["half"] + 1.5 / 12 / fpp
+        tied = sum(any(g.distance(Point(e)) <= reach for g in others) for e in (p, q))
+        if tied >= 2:
+            out.append(x)
+    return out
+
+
 def pen_pairs(sh: dict, fpp: float, pens: list, partners: tuple = ()) -> list:
     """Walls the reader's runs missed (a partition broken by its inner layer lines, a short return): two parallel strokes in the
     wall pen a wall's thickness apart, as the band between them over their common length. Casework, fixtures, hatch and door
@@ -734,11 +756,17 @@ def _walls(sh: dict, fpp: float, *, open_max_ft=OPEN_MAX_FT):
                     continue    # its heavy face is already a wall's face: the lighter line beside it is a stud wall,
                                 # a finish or a furring line inside the room, never the same wall
                 pairs.append(x)
+    pairs = _drop_open_leaves(pairs, bands, fills, fpp)
     bands += [x["band"] for x in pairs]
     bands += corner_joins(caps + [(x["p"], x["q"], x["half"]) for x in pairs], fpp)
     from shapely.strtree import STRtree
     tree = STRtree(bands) if bands else None
     walls_g = unary_union(bands + [f for f in fills if not _isolated(f, bands, fpp, tree)]) if bands or fills else Polygon()
+    for _pass in range(2):                     # an envelope band met by another envelope band (a corner) is met by walls
+        env = envelope_pairs(sh, fpp, walls_g)
+        if not env:
+            break
+        walls_g = unary_union([walls_g] + env)
     boxes = jamb_boxes(sh, fpp, pens, walls_g)
     if boxes:
         walls_g = unary_union([walls_g] + boxes)
@@ -802,6 +830,81 @@ def _walls(sh: dict, fpp: float, *, open_max_ft=OPEN_MAX_FT):
     if solid:
         walls_g = unary_union([walls_g] + solid)
     return walls_g, closures
+
+
+ENV_MIN_FT = 12.0          # envelope_pairs: two light lines this long, pieced along one line each...
+ENV_T_IN = (4.0, 16.0)     # ...a wall's thickness apart...
+ENV_GAP_IN = 1.5           # ...each pieced across gaps up to this (a window's frame, a mullion)
+ENV_WALLS_MIN = 2          # ...with at least this many walls running into it
+
+
+def envelope_pairs(sh: dict, fpp: float, walls_g) -> list:
+    """Exterior walls drawn in a light pen with windows / storefront set in them: two long lines a wall's thickness apart,
+    each pieced at the window frames, with the partitions running into them. Read as one band, windows and all, so the
+    floor runs straight past the glazing (a clinic plan, 2026-12-04: the offices along a windowed exterior wall drawn in
+    0.36 / 0.24 pt lines escaped through it; the wall pen pairs never saw it, and the window units between the faces
+    broke every pair)."""
+    import numpy as np
+    s, w = sh["segs"], sh["widths"]
+    if not len(s) or walls_g.is_empty:
+        return []
+    ok = ~sh["curve"] & ~sh["fillonly"] & (w > 0)
+    dx, dy = s[:, 2] - s[:, 0], s[:, 3] - s[:, 1]
+    L = np.hypot(dx, dy)
+    gap, tmin, tmax = ENV_GAP_IN / 12 / fpp, ENV_T_IN[0] / 12 / fpp, ENV_T_IN[1] / 12 / fpp
+    need = ENV_MIN_FT / fpp
+    out = []
+    centers = [((w_[1] + w_[3]) / 2, (w_[2] + w_[4]) / 2) for w_ in sh["words"]]
+    for horiz in (True, False):
+        sel = ok & (L > 0) & ((np.abs(dy) <= 0.01 * L) if horiz else (np.abs(dx) <= 0.01 * L))
+        if not sel.any():
+            continue
+        seg = s[sel]
+        off = (seg[:, 1] + seg[:, 3]) / 2 if horiz else (seg[:, 0] + seg[:, 2]) / 2
+        a = np.minimum(seg[:, 0], seg[:, 2]) if horiz else np.minimum(seg[:, 1], seg[:, 3])
+        b = np.maximum(seg[:, 0], seg[:, 2]) if horiz else np.maximum(seg[:, 1], seg[:, 3])
+        chains = []                                 # (offset, start, end) of lines pieced across small gaps
+        key = np.round(off * 2) / 2
+        for k in np.unique(key):
+            ix = np.where(key == k)[0]
+            ix = ix[np.argsort(a[ix])]
+            c0, c1 = a[ix[0]], b[ix[0]]
+            for i in ix[1:]:
+                if a[i] <= c1 + gap:
+                    c1 = max(c1, b[i])
+                else:
+                    if c1 - c0 >= need:
+                        chains.append((float(k), float(c0), float(c1)))
+                    c0, c1 = a[i], b[i]
+            if c1 - c0 >= need:
+                chains.append((float(k), float(c0), float(c1)))
+        chains.sort()
+        for i in range(len(chains)):
+            for j in range(i + 1, len(chains)):
+                d = chains[j][0] - chains[i][0]
+                if d > tmax:
+                    break
+                if d < tmin:
+                    continue
+                lo, hi = max(chains[i][1], chains[j][1]), min(chains[i][2], chains[j][2])
+                if hi - lo < need:
+                    continue
+                o0, o1 = chains[i][0], chains[j][0]
+                # the same spacing repeated past either line is a grid or a hatch, not a wall's two faces
+                if any(k not in (i, j) and min(abs(c[0] - (o1 + d)), abs(c[0] - (o0 - d))) <= 0.75
+                       and min(c[2], hi) - max(c[1], lo) >= 0.5 * (hi - lo) for k, c in enumerate(chains)):
+                    continue
+                band = box(lo, o0, hi, o1) if horiz else box(o0, lo, o1, hi)
+                if any(band.contains(Point(c)) for c in centers):
+                    continue                        # a schedule rule or a tag box frames text
+                if band.intersection(walls_g).area >= 0.5 * band.area:
+                    continue                        # a wall read already
+                # the walls that run into it: separate pieces of wall where they meet its faces (the walls are one
+                # joined geometry, so the meeting places are counted, not the parts)
+                hits = _parts(band.buffer(1.0).intersection(walls_g).buffer(0.01))
+                if len(hits) >= ENV_WALLS_MIN:
+                    out.append(band)
+    return out
 
 
 JAMB_BOX_SF = (0.1, 3.0)    # a closed box in the wall pen this size against a wall band is wall: a jamb return, a stub
