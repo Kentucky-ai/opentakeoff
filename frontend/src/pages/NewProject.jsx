@@ -179,7 +179,7 @@ export default function NewProject() {
 
           <section aria-labelledby="np-docs" className="np-section">
             <h2 className="set-h" id="np-docs"><span className="set-h-n">03</span>{tx("Plans and specifications")}</h2>
-            <p className="setup-help np-section-lead">{tx("Uploading, opening and measuring on plans is free and needs no account.")}{" "}{tx("Free on this computer: sheet numbers, printed scales, page text and drawn doors. The Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it.")}</p>
+            <p className="setup-help np-section-lead">{tx("Uploading, opening and measuring on plans is free and needs no account.")}{" "}{tx("Free on this computer: sheet numbers, printed scales, page text, and finding and counting drawn doors. The Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.")}</p>
             <div className="np-drops">
               <DropBox kind="plan" title={tx("Plans")} empty={tx("Drop the plan set here")} sub={tx("PDF, DXF, PNG, JPG or a .zip")} accept="application/pdf,application/zip,image/png,image/jpeg,.zip,.pdf,.dxf,.png,.jpg,.jpeg"
                 list={plans} busy={busy} inputRef={fileRef} onAdd={(l) => addTo("plan", l)} />

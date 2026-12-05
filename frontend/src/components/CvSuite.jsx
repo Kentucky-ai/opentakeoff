@@ -4,11 +4,13 @@
 // pane below it) and renders the panel (CvSuitePanel). The canvas hands in how to fly to a spot, the split view, and how
 // to add count / linear / area takeoff.
 //
-//   doors    free: the open-source Doors suite (GET canvas/door-suite/docs + /sheet, the open-source readers on this
-//            computer; lib/os/doorSuite.ts buildDoorSuite in the browser)
+//   doors    the Doors suite (GET canvas/door-suite/docs + /sheet, the open-source readers on this computer;
+//            lib/os/doorSuite.ts buildDoorSuite in the browser). The reading is open source, but the suite (boxes,
+//            review, schedule match) is a paid Kentucky AI feature like the others (Michael 2026-12-04); the free path
+//            is the Assistant's door finding and the drawn-door reader, not this screen.
 //   windows, walls, floors   the company's Kentucky AI plan models (GET plan-models/<kind>; POST …/run reads a sheet,
-//            billed per sheet by the platform). Linking needs the Plan Indexer; without Kentucky AI models the suite
-//            does not show (no upsell), as the Door Suite did.
+//            billed per sheet by the platform). Linking needs the Plan Indexer; without Kentucky AI models no suite
+//            shows here (Run models lists it locked with the add pointer).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { evidenceFocus } from "../lib/planEvidence.js";
@@ -49,8 +51,7 @@ function useAnswers(projectId, kind, on) {
 /** One suite on the canvas. `kind` doors | windows | walls | floors; `sheet` the sheet open on the canvas. */
 export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k }) {
   const features = usePaidFeatures();
-  const paid = kind !== "doors";
-  const on = !!active && !!projectId && (!paid || !!features.hosted_models);   // a free account sees no paid suite
+  const on = !!active && !!projectId && !!features.hosted_models;   // every suite is paid: a free account sees none
   const [answers, putAnswer] = useAnswers(projectId, kind, on);
   const [tab, setTab] = useState("review");
   const [sel, setSel] = useState(null);
@@ -329,4 +330,14 @@ export function SuiteSwitcher({ kinds, value, onChange }) {
   return <div className="ds-tabs cv-switch" role="group" aria-label={tx("Suite")} style={{ padding: 0 }}>
     {kinds.map((k) => <button key={k} type="button" aria-pressed={k === value} className={k === value ? "on" : ""} onClick={() => onChange(k)}>{tx(SUITE_NAMES[k])}</button>)}
   </div>;
+}
+
+/** What a suite's review still waits on (the Run models badge and "Review doors (N left)"): doors not yet kept or
+ *  dismissed, else the questions not yet answered. Answers are saved on the project, so reopening resumes here. */
+export function reviewLeft(view) {
+  if (!view) return 0;
+  if (view.kind === "doors" || (view.items || []).some((i) => i && i.review)) {
+    return (view.items || []).filter((i) => i && !i.hidden && !["kept", "dismissed", "out"].includes(i.review)).length;
+  }
+  return (view.open || []).length;
 }

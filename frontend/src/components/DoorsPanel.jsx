@@ -32,9 +32,13 @@ export function useDoorSuite(projectId, active) {
   const [selectionTick, setSelectionTick] = useState(0);
   const selectDoor = useCallback(mark => { setPicked(mark); setHardware(null); setPanel(true); setSelectionTick(n => n + 1); }, []);
   const selectHardware = useCallback(set => { setHardware(hardwareKey(set)); setPicked(null); setPanel(true); setSelectionTick(n => n + 1); }, []);
-  // Without the Plan Indexer the door suite (schedule, hardware sets, placed doors) is paid; the doors DRAWN on each sheet
-  // are read free by the open-source door reader (GET canvas/drawn-doors), as the open-source app's Doors suite does.
-  const indexer = !!usePaidFeatures().plan_indexer;
+  // The open-source door reader (GET canvas/drawn-doors) still reads the doors DRAWN on each sheet for free (the
+  // Assistant's door count, snapping). The door suite on the canvas (boxes on each door, the review list, and with the
+  // Plan Indexer the schedule / hardware-set match) is a paid Kentucky AI feature (Michael 2026-12-04): it needs the
+  // company's hosted models, as walls and windows do.
+  const ka = usePaidFeatures();
+  const indexer = !!ka.plan_indexer;
+  const models = !!ka.features?.hosted_models;
   const free = active && (!indexer || !!locked);
   const [drawn, setDrawn] = useState({});         // sheet key -> {status:"loading"|"done"|"error", reply?, error?}
   const asked = useRef(new Set());
@@ -98,7 +102,7 @@ export function useDoorSuite(projectId, active) {
     try { await api.doorAnswer(projectId, question, text); if (context.current.projectId === projectId) await load(); }
     catch { if (context.current.projectId === projectId) setError(tx("Your answer was not saved. Try again.")); }
   }, [projectId, load]);
-  return { projectId, suite, error, locked: active ? locked : null, free, drawn, readDrawn, more, findMore, freeSheet, setFreeSheet, reload: load, hardware, selectHardware, selectDoor, selectionTick, open: !!active, panel, setPanel, hot, setHot, picked, setPicked, order, byMark, openQuestions, answer };
+  return { projectId, suite, error, locked: active ? locked : null, free, models, drawn, readDrawn, more, findMore, freeSheet, setFreeSheet, reload: load, hardware, selectHardware, selectDoor, selectionTick, open: !!active, panel, setPanel, hot, setHot, picked, setPicked, order, byMark, openQuestions, answer };
 }
 
 function arcPath(leaf, w, h) {
@@ -111,6 +115,7 @@ function arcPath(leaf, w, h) {
 
 // The doors of one sheet, each its own swing and leaf in its hardware set's colour, and the schedule rows boxed in the same colours.
 export function DoorOverlay(props) {
+  if (props.doors?.free && !props.doors.models) return null;   // boxes on the doors are the paid door suite
   return props.doors?.free ? <DrawnDoorOverlay {...props} /> : <SuiteDoorOverlay {...props} />;
 }
 
@@ -152,10 +157,17 @@ function DrawnDoorOverlay({ doors, panelKey, w, h, scale, interactive = true }) 
   );
 }
 
-// The Doors suite without the Plan Indexer: the doors drawn on the sheet, read free by the open-source door reader.
+// The Doors suite without the Plan Indexer: the doors drawn on the sheet (read by the open-source door reader), boxed
+// and reviewed here. The suite is paid: without the company's hosted models it says so and where to add them.
 export function DrawnDoorsPanel({ doors, labelOf = k => k, onFocus, onClose }) {
   const { freeSheet, drawn, picked, selectDoor, readDrawn } = doors;
   if (!doors.open || !doors.free) return null;
+  if (!doors.models) return <aside className="dw-review dw-free" aria-label={tx("Doors")} data-door-workspace="locked" data-testid="door-suite-locked">
+    <header><strong>{tx("Doors")}</strong>
+      {onClose && <button type="button" className="dw-free-x" aria-label={tx("Close the doors list")} onClick={onClose}>×</button>}</header>
+    <p>{tx("The door suite (a box on each door, the review list and the door schedule match) is a Kentucky AI feature, billed to your company's account per use. The Assistant can still find and count drawn doors.")}</p>
+    <AddFeatureAction feature="hosted_models" className="ot-btn ot-btn-sm ot-btn-primary" />
+  </aside>;
   const read = freeSheet ? drawn[freeSheet] : null;
   const list = read?.reply?.doors || [];
   const c = drawnDoorCounts(list);

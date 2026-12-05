@@ -45,7 +45,7 @@ export default function ServicesStatus({ compact = false }) {
       status: !ka.loaded ? "progress" : ka.features?.plan_indexer ? (noCard ? "needs" : "done") : "none",
       text: ka.features?.plan_indexer && noCard ? tx("Added — needs a card. Until then sheet numbers, printed scales and page text are read free on this computer.")
         : ka.features?.plan_indexer ? tx("On: every sheet's numbers, titles, scales, legends, schedules and specs are read automatically, and search works across the set.")
-        : <>{tx("Free on this computer: sheet numbers, printed scales, page text and drawn doors. The Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it.")}{" "}<Link to={marketplacePath("plan_indexer")} className="ot-link">{tx("See it in the Marketplace")}</Link>.</>,
+        : <>{tx("Free on this computer: sheet numbers, printed scales, page text, and finding and counting drawn doors. The Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.")}{" "}<Link to={marketplacePath("plan_indexer")} className="ot-link">{tx("See it in the Marketplace")}</Link>.</>,
     },
     {
       id: "mail", label: tx("Bid invites by email"),

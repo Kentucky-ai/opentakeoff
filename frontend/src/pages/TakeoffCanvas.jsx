@@ -221,6 +221,7 @@ import KeepAllSummary from "../components/KeepAllSummary.jsx";
 import { REVIEW, plural as pluralWord } from "../lib/vocabulary.js";
 import { mergeRings, splitRing } from "../lib/suggestionEdit.js";
 import AiTakeoffLauncher from "../components/AiTakeoffLauncher.jsx";
+import RunModelsButton from "../components/RunModelsButton.jsx";
 import ToolPalette from "../components/ToolPalette.jsx";
 import { trayGroups } from "../lib/toolTray.js";
 import { safeFilename } from "../lib/downloadFilename.js";
@@ -237,7 +238,7 @@ import { useTeamPresence } from "../hooks/useTeamPresence.js";
 import TeamShareButton from "../components/TeamShareButton.jsx";
 import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
 import { DoorOverlay, DrawnDoorsPanel, isDoorsPackage, useDoorSuite } from "../components/DoorsPanel.jsx";
-import { CvSuiteDock, CvSuiteOverlay, SuiteSwitcher, suiteRowBoxes, suitesFor, suiteTakeoff, useCvSuite } from "../components/CvSuite.jsx";
+import { CvSuiteDock, CvSuiteOverlay, SuiteSwitcher, reviewLeft, suiteRowBoxes, suitesFor, suiteTakeoff, useCvSuite } from "../components/CvSuite.jsx";
 import OcrReadControl from "../components/OcrReadControl.jsx";
 import { extractSvgPrimitives, svgToStamp } from "../lib/os/svgImport.js";
 import { transformPath, svgPlacedBox } from "../lib/os/svgpath.js";
@@ -2648,7 +2649,7 @@ export default function TakeoffCanvas() {
   const cvWindows = useCvSuite({ projectId: id, kind: "windows", active: suiteKind === "windows" && view === "canvas", sheet: sheetKey, labelOf: cvSheetLabel });
   const cvWalls = useCvSuite({ projectId: id, kind: "walls", active: suiteKind === "walls" && view === "canvas", sheet: sheetKey, labelOf: cvSheetLabel });
   const cvSuite = { doors: cvDoors, windows: cvWindows, walls: cvWalls }[suiteKind] || null;
-  const cvShownKinds = suiteKinds.filter((k) => k === "doors" || ({ windows: cvWindows, walls: cvWalls })[k]?.models);
+  const cvShownKinds = suiteKinds.filter((k) => ({ doors: cvDoors, windows: cvWindows, walls: cvWalls })[k]?.models);
   const [cvRefFocus, setCvRefFocus] = useState(null);
   // the schedule's rows, framed in the split view (each suite reads its own schedule or legend, often on one sheet)
   const cvFocusRows = () => {
@@ -2676,6 +2677,23 @@ export default function TakeoffCanvas() {
     if (suiteRan) { cvSuite.setPanel(true); return; }
     setSchedulesOpen(true);
   };
+  // A model's review is easy to lose once closed (Michael 2026-12-04): what it still waits on shows as a count on Run
+  // models, its menu reopens the review where it was left (answers are saved on the project), and closing it with
+  // items left says so in a toast with Reopen.
+  const cvLeft = cvSuite?.open && cvSuite.view ? reviewLeft(cvSuite.view) : 0;
+  const cvReviews = cvSuite?.open && cvSuite.view && cvLeft > 0 ? { [suiteKind]: cvLeft } : {};
+  const reopenReview = (kind) => {
+    setSuiteForced(kind); setSuiteChoice(kind); setView("canvas"); setSchedulesOpen(false);
+    if (cvSuite && cvSuite.kind === kind) cvSuite.setPanel(true);
+  };
+  const cvPanelWas = useRef(false);
+  useEffect(() => {
+    const was = cvPanelWas.current; cvPanelWas.current = cvPanelOn;
+    if (!was || cvPanelOn || !cvSuite?.open || !cvLeft) return;
+    const kind = suiteKind, name = { doors: tx("Doors"), walls: tx("Walls"), windows: tx("Windows") }[kind] || kind;
+    toast(tx("{{name}} review closed: {{n}} left", { name, n: cvLeft }), { key: "cv-review-closed", ms: 12000,
+      action: { label: tx("Reopen"), onClick: () => reopenReview(kind) } });
+  }, [cvPanelOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // otp:open-suite {projectId, kind, sheetId}: the takeoff's result opens the suite, then its legend / schedule in the split
   const cvOpenRef = useRef(null);
   useEffect(() => {
@@ -14115,6 +14133,8 @@ export default function TakeoffCanvas() {
         </CanvasRoster>}
         {markupDraft && (tool === "cloud" || tool === "callout" || tool === "dimension") && <span style={{ fontSize: "var(--fs-xs)", color: "var(--cobalt)" }}>{tx("click the")}{" "}{tool === "cloud" ? tx("opposite corner") : tool === "dimension" ? tx("other end") : tx("label spot")}…</span>}
         {/* Suggested by OpenTakeoff — job-wide Keep all + Review sheet by sheet (Full only: Quick has no review steps) */}
+        {/* Run models: the Kentucky AI drawing models (floors, walls, doors, windows) one click from the plan, no Assistant */}
+        {!quick && !readOnly && sheetKey && <RunModelsButton projectId={id} sheetId={sheetKey} reviews={cvReviews} onReview={reopenReview} />}
         {!quick && !readOnly && sheetKey && <AiTakeoffLauncher projectId={id} sheetId={sheetKey} readOnly={readOnly} />}
         {!quick && !readOnly && <SuggestionsBar summary={suggestSum} jobSummary={jobSuggestSum} herePlan={herePlan} currentKeys={groupKeys} sheetLabel={sheetLabel} condRows={suggestCondRows}
           compact={compact} onKeepAll={keepAllSuggestions} onKeepHere={keepHere} onReview={() => openReview()} onDismissHere={dismissHere} existingCount={existingIds.length} onDismissExisting={dismissExisting}
