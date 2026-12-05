@@ -186,6 +186,9 @@ def _summary(net, page, ftpp):
         "length_ft": lf(net["length_pt"]),
         "system_hint": net.get("system"), "system_source": net.get("system_source"), "tags_near": tags,
         "sizes_ft": {k: lf(v) for k, v in sorted(net.get("by_size_pt", {}).items(), key=lambda kv: -kv[1])[:4]},
+        **({"sizes_inherited_ft": {k: lf(v) for k, v in net["inherited_size_pt"].items() if v > 0},
+            "sizes_inherited_note": "untagged drops/branches carrying the size of the pipe they leave: check them"}
+           if net.get("inherited_size_pt") else {}),
         **({"bridged_gaps_ft": lf(gap_pt)} if (gap_pt := _gap_pt(net)) > 0.5 else {}),
         "devices": net.get("devices", 0), "tees": net["fittings"]["tees"], "elbows": net["fittings"]["elbows"],
         "loose_ends": net["loose_count"],
@@ -874,6 +877,17 @@ async def list_systems(project_id: str, request: Request, sheet: str = Query(...
                 "message": "This sheet has no vector linework (a scan): the systems tracer cannot read it. Measure by hand."}
     near = [near_x, near_y] if near_x is not None and near_y is not None else None
     out = listing(sheet, page, nets, ftpp, region, min_ft, system, pen, limit, near, layer)
+    refs_ok = await run_in_threadpool(ln.enlarged_sheets, sorted(_path.parent.glob("*.pdf")))
+    areas = ln.enlarged_areas(page, refs_ok=refs_ok) if refs_ok else []
+    if areas:
+        W, H = page["W"], page["H"]
+        out["enlarged_areas"] = [{"ref": a["ref"], "bbox_norm": [round(a["bbox"][0] / W, 4), round(a["bbox"][1] / H, 4),
+                                                                round(a["bbox"][2] / W, 4), round(a["bbox"][3] / H, 4)]}
+                                 for a in areas]
+        out.setdefault("notes", []).append(
+            "Enlarged-plan area(s) on this sheet (" + ", ".join(a["ref"] for a in areas) + "): pipe inside is taken off on "
+            "the enlarged plan; measure_systems leaves it out here unless include_enlarged_areas is true. The boundary "
+            "box itself is not a run.")
     if None not in (from_x, from_y, to_x, to_y):
         via = [via_x, via_y] if via_x is not None and via_y is not None else None
         out["between"] = await run_in_threadpool(between, page, nets, ftpp, [from_x, from_y], [to_x, to_y],
@@ -1405,6 +1419,7 @@ class VerticalHeight(BaseModel):
 
 class MeasureBody(BaseModel):
     sheet_id: str = Field(..., max_length=300)
+    include_enlarged_areas: bool = False   # count pipe inside an enlarged-plan boundary on this sheet too
     picks: list[Pick] = Field(..., min_length=1, max_length=60)
     label: str = Field("", max_length=120)
     vertical_heights: list[VerticalHeight] = Field(default_factory=list, max_length=20)
@@ -1555,6 +1570,19 @@ async def measure_systems(project_id: str, body: MeasureBody, request: Request) 
     ceiling = body.ceiling_ft or await run_in_threadpool(ln.set_ceiling, _path)
     got = await run_in_threadpool(ln.measure, page, nets, picks, ftpp, heights, named_sys, body.to_structure_centres,
                                    body.bridge_gaps, reaches, levels, drops, ceiling)
+    # pipe inside an enlarged-plan boundary is taken off on the enlarged sheet, not here as well (field test 2026-12-04)
+    left_to_enlarged = []
+    if not body.include_enlarged_areas:
+        own = _path.parent
+        refs_ok = await run_in_threadpool(ln.enlarged_sheets, sorted(own.glob("*.pdf")))
+        areas = ln.enlarged_areas(page, refs_ok=refs_ok) if refs_ok else []
+        left_to_enlarged = ln.leave_enlarged(got["runs"], areas, page["W"], page["H"], ftpp)
+        if left_to_enlarged:
+            by = {}
+            for r in got["runs"]:
+                by[r["size"]] = round(by.get(r["size"], 0.0) + r["length_ft"], 2)
+            got["lf_by_size"] = dict(sorted(by.items()))
+            got["total_lf"] = round(sum(by.values()), 2)
     named, by_pick = {}, {}
     for i, p in enumerate(body.picks):
         if p.system or p.size:
@@ -1584,6 +1612,20 @@ async def measure_systems(project_id: str, body: MeasureBody, request: Request) 
               "fixture_ends_by_system": got["fixture_ends_by_system"],
               "fixture_drop_lf_by_system": got["fixture_drop_lf_by_system"],
               "fixture_drop_allowances": got["fixture_drop_allowances"], "ceiling_ft": ceiling}
+    isos = await run_in_threadpool(ln.isometric_sheets, sorted(_path.parent.glob("*.pdf")))
+    if isos:
+        output["isometrics_not_read"] = {
+            "sheets": [i["sheet"] or f'{i["file"]} p.{i["page"]}' for i in isos],
+            "note": "This set has piping isometric(s) on the sheet(s) named. They were NOT read: the isometric's pipe "
+                    "(risers, stacks, vertical runs and any run drawn only there) is not in these totals."}
+    if left_to_enlarged:
+        by_ref = {}
+        for x in left_to_enlarged:
+            by_ref[x["ref"]] = round(by_ref.get(x["ref"], 0.0) + x["length_ft"], 2)
+        output["left_to_enlarged_plans"] = {"lf_by_sheet": by_ref, "runs": left_to_enlarged,
+                                            "note": "Pipe inside an enlarged-plan boundary on this sheet is not counted "
+                                                    "here: take it off on the enlarged plan named (pass "
+                                                    "include_enlarged_areas: true to count it here instead)."}
 
     def publish():
         with project_write_lock(project_id), main._ANN_LOCK:
@@ -1594,6 +1636,10 @@ async def measure_systems(project_id: str, body: MeasureBody, request: Request) 
         return compact
     out = await run_in_threadpool(publish)
     out.update(measure_notes(got))
+    if output.get("isometrics_not_read"):
+        out["isometrics_not_read"] = output["isometrics_not_read"]
+    if output.get("left_to_enlarged_plans"):
+        out["left_to_enlarged_plans"] = output["left_to_enlarged_plans"]
     if out.get("vertical_note") and levels.get("levels"):
         named_levels = ", ".join(f'{lv["level"]} {lv["elevation_ft"]} ft' for lv in levels["levels"])
         out["vertical_note"] += (f" The set's sections head its levels at {named_levels} (a storey "

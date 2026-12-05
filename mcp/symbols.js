@@ -31,6 +31,13 @@ import {isolatedSeed,inlineQuestions,learnLegend} from "../frontend/src/lib/read
 import {clusterSweepQuestions} from "../frontend/src/lib/sweepQuestions.mjs";
 import { computeCanvasSweep, computeCanvasSweepAcross, canvasSeed, textSymbolSweep } from "../frontend/src/lib/canvasSweep.ts";
 
+const PLACE_NEAR_MISS = 0.85;      // see the promote rule in the sweep rows
+// see the promote rule in the sweep rows (plumbing field test 2026-12-04)
+export function placeNearMisses(row) {
+  const promote=w=>!w.hold&&!!w.transform&&w.score>=PLACE_NEAR_MISS&&w.transform.rms_px<=w.transform.tol_px;
+  return {...row,matches:[...row.matches,...row.withheld.filter(promote).map(w=>({...w,near_miss:true}))],
+    withheld:row.withheld.filter(w=>!promote(w))};
+}
 const SEG_CLIP = 2;                 // clip-path chords are not ink (backend/sheet_image.py flag bit)
 export const TILE_MAX_DEPTH = 4;    // 4 → at most 256 windows per sheet
 /** A seed thinner than BOTH bars is a tick or a text stroke (the canvas's
@@ -271,6 +278,13 @@ export function sweepSheets(sheets, seedKey, seed, targets, { scales = {}, match
         excludeCenter:s.key===seedKey?fp.center:undefined}); }
       catch { extrasError = 'inline reader unavailable; existing symbol match retained'; }
     }
+    // A near-miss of the shape matcher itself (no gate held it: not inline, size, fill, lettering, pen or density)
+    // whose rigid fit is inside tolerance and that explains >= PLACE_NEAR_MISS of the seed's linework is placed as a
+    // pencil candidate, not held: an untagged fixture's other instances are drawn mirrored or overlapped by pipe.
+    // Plumbing field test 2026-12-04 (sample P1.01): the real mirrored WC 0.87, the real lav 1.0; the nearest
+    // look-alike the shape matcher reached was a mop sink at 0.76. Inline-motif scores are not comparable (a lav scored
+    // 0.91 against a WC seed) and stay held.
+    s=placeNearMisses(s);
     const rawQuestions=[...s.withheld,...questions.filter(inside)
       .filter(question=>![...s.matches,...s.withheld].some(match=>Math.hypot(match.at[0]-question.at[0],match.at[1]-question.at[1])<6))
       .map(question=>({...question,hold:match.engine==='v2'?'inline':true}))];
@@ -279,6 +293,7 @@ export function sweepSheets(sheets, seedKey, seed, targets, { scales = {}, match
       sheet_id: s.key, source: s.source,
       matches: s.matches.map((m) => ({ at_norm: toNorm(m.at, pp), score: m.score, rotation: m.rotation, mirrored: m.mirrored,
         ...(m.label?.label ? {symbol_label:m.label.label} : {}),
+        ...(m.near_miss ? {near_miss:true, note:m.reason} : {}),
         ...(m.transform ? { transform: m.transform } : {}), ...(m.extra != null ? { extra: m.extra } : {}) })),
       withheld: reviewQuestions.map((w) => ({ at_norm: toNorm(w.at, pp), score: w.score, reason: w.reason,
         ...(w.readings ? {readings:w.readings}:{}),
