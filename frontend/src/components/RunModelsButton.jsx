@@ -3,8 +3,9 @@
 //   Floors   the AI takeoff card with the floor model ("AI rooms") on this sheet (lib/assistantRun.js openLauncher)
 //   Walls / Windows / Doors   the model suite for that kind, forced open whatever the trade picker says (otp:open-suite,
 //            the event a takeoff's result sends; TakeoffCanvas sets suiteForced / suiteChoice)
-// Floors, walls and windows are the company's Kentucky AI models, billed to its account per use; without them on the
-// account the entry stays listed, locked, with the usual "add" pointer (AddFeatureAction). Doors is the free door finder.
+// Every entry is a Kentucky AI model run, billed to the company's account per use (Michael 2026-12-04: doors too, the
+// door finder with the Plan Indexer is the whole door setup). Floors, walls and windows need hosted models on the
+// account; without them the entry stays listed, locked, with the usual "add" pointer (AddFeatureAction).
 // reviews {kind: n}: a model's review still waiting on n items; the button shows the count and the menu reopens it
 // (onReview) where it was left. The floor model's run keeps its own AI takeoff button while it runs or has a result.
 import { useEffect, useRef, useState } from "react";
@@ -80,7 +81,7 @@ export default function RunModelsButton({ projectId, sheetId, reviews = {}, onRe
                   {label(id)}
                 </button>
                 <div style={{ font: "var(--fs-xs) var(--f-body)", color: "var(--ink-muted)" }}>
-                  {paid ? tx("Billed to your company's Kentucky AI account per use.") : tx("Free: the door finder reads the sheet on this computer.")}
+                  {tx("Billed to your company's Kentucky AI account per use.")}
                 </div>
                 {locked && <div style={{ marginTop: 4 }}><AddFeatureAction feature="hosted_models" className="ot-btn ot-btn-sm" /></div>}
               </div>
