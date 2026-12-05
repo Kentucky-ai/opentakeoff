@@ -64,12 +64,20 @@ def sign_in_switched_off() -> bool:
 def sign_in_required() -> bool:
     """Whether the app refuses to open past the welcome card until it is signed in.
 
-    Off by default (founder 2026-11-30: "We want people to create an account, that is the goal, but they should be able
-    to use the free part without doing so"): the welcome card leads with "Create a free account" and offers "Continue
-    without an account"; paid features ask for the sign-in where they are used. ``OTP_REQUIRE_SIGN_IN=1`` stated turns
-    the hard gate on (a managed install that wants every seat signed in). Connecting an AI agent through the MCP still
-    asks for the free account unless ``OTP_REQUIRE_SIGN_IN=0`` (``sign_in_switched_off``)."""
-    return available() and os.getenv("OTP_REQUIRE_SIGN_IN", "").strip().lower() in ("1", "true", "yes", "on")
+    On in the desktop app (``OTP_DESKTOP=1``, set by the desktop shell): opening the app asks for a free Kentucky AI account
+    and there is no "Continue without an account" (founder 2026-12-04: "Okay lets start requiring an account"). Off in a
+    browser, developer checkout or self-hosted install unless ``OTP_REQUIRE_SIGN_IN=1`` is stated (a managed install that
+    wants every seat signed in). ``OTP_REQUIRE_SIGN_IN=0`` stated turns it off everywhere, the desktop app included
+    (e2e, a developer running the desktop shell). Free takeoff, estimating and bids stay free; only the account is asked
+    for."""
+    if not available():
+        return False
+    value = os.getenv("OTP_REQUIRE_SIGN_IN", "").strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    return os.getenv("OTP_DESKTOP", "") == "1"
 
 
 def platform_url() -> str:
