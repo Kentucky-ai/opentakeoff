@@ -179,3 +179,53 @@ def test_trace_rooms_takes_no_room_through_a_frameless_opening(tmp_path, monkeyp
 
 def _unused():                                            # keep Polygon imported for readers extending these tests
     return Polygon()
+
+
+def test_trace_rooms_reaches_the_storage_room_whose_door_opens_on_the_patio(tmp_path, monkeypatch):
+    """A patio is never handed back (not floor), but the storage room off it is: the walk goes on through its doors."""
+    VX = (500.0, 507.5)
+    jambs = [((DOOR[0], sum(PART) / 2), (DOOR[1], sum(PART) / 2)), ((sum(VX) / 2, 380.0), (sum(VX) / 2, 434.0))]
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: list(jambs))
+    open_area._sheet.cache_clear()
+    doc = fitz.Document()
+    p = doc.new_page(width=W, height=H)
+    _shell(p)
+    _wall(p, (112, PART[0], DOOR[0], PART[1]))
+    _wall(p, (DOOR[1], PART[0], 688, PART[1]))
+    _wall(p, (VX[0], PART[1], VX[1], 380))
+    _wall(p, (VX[0], 434, VX[1], 488))
+    p.insert_text((250, 200), "LIVING", fontsize=8)
+    p.insert_text((250, 420), "PATIO", fontsize=8)
+    p.insert_text((580, 420), "STORAGE", fontsize=8)
+    path = tmp_path / SHEET
+    doc.save(path)
+    got = open_area.trace_rooms(path, SHEET, FPP, seed_norm=[250 / W, 200 / H])
+    names = [r["labels_inside"] for r in got]
+    assert len(got) == 2, names
+    assert "LIVING" in names[0] and "STORAGE" in names[1]
+    assert not any("PATIO" in n for n in names)
+
+
+def test_free_door_jambs_on_a_rotated_page_land_in_the_visual_frame(tmp_path, monkeypatch):
+    """The free door reader reads the unrotated page; on a page rotated 90 the jamb is turned into the visual frame
+    the walls are read in (before, a rotated page had no doors at all)."""
+    import os_reading
+    doc = fitz.Document()
+    p = doc.new_page(width=W, height=H)
+    p.draw_line((100, 100), (200, 100), width=WALL)
+    p.set_rotation(90)
+    path = tmp_path / "rot.pdf"
+    doc.save(path)
+    # an opening in the unrotated page from (300, 200) to (354, 200) points
+    monkeypatch.setattr(os_reading, "doors", lambda *a, **k: {"doors": [
+        {"jamb_line_norm": [[300 / W, 200 / H], [354 / W, 200 / H]], "confidence": 1.0}]})
+    VW, VH = H, W                                       # the visual page of a 90-degree rotation
+    got = open_area._free_door_jambs(path, 0, VW, VH, FPP)
+    assert len(got) == 1
+    import pdfdoc
+    with pdfdoc.open_pdf(str(path)) as d:
+        m = pdfdoc.rotation_matrix(d[0])
+    for (x, y), q in zip(got[0], ((300, 200), (354, 200))):
+        e = pdfdoc.Point(*q) * m
+        assert abs(x - e.x) < 0.5 and abs(y - e.y) < 0.5
+    assert abs(got[0][0][0] - got[0][1][0]) < 0.5        # a horizontal opening reads vertical once turned

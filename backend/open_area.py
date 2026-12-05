@@ -121,23 +121,34 @@ FREE_DOOR_FT = (1.5, 8.0)   # ...when the opening is a door's width
 
 def _free_door_jambs(path: Path, page_no: int, W: float, H: float, fpp: float) -> list:
     """[(a, b)] page points of the visual page: each door swing the open-source door reader finds, its opening jamb to
-    jamb. [] when the reader cannot run here or the page is rotated (its read is in the unrotated frame)."""
+    jamb. [] when the reader cannot run here. The reader reads in the unrotated page's frame: on a rotated page each
+    jamb is turned into the visual frame (2026-12-04: nine of ten test sheets were rotated 90/270, no door was closed,
+    and the traces ran out through every door)."""
     import os_reading
     import pdfdoc
     try:
         with pdfdoc.open_pdf(str(path)) as doc:
-            if int(doc[page_no].rotation or 0) % 360:
-                return []
+            page = doc[page_no]
+            rot = int(page.rotation or 0) % 360
+            u = pdfdoc.unrotated_rect(page)
+            uw, uh = float(u.width), float(u.height)
+            m = pdfdoc.rotation_matrix(page) if rot else None
         key = path.name if page_no == 0 else f"{path.name}#{page_no + 1}"
         got = os_reading.doors(path.parent.parent.name, key, fpp or None)
     except Exception:   # noqa: BLE001 - no Node, no packages, not a project file: the doors stay open as before
         return []
+
+    def vis(p):
+        if m is None:
+            return (p[0] * W, p[1] * H)
+        q = pdfdoc.Point(p[0] * uw, p[1] * uh) * m
+        return (float(q.x), float(q.y))
     out = []
     for d in got.get("doors") or []:
         jl = d.get("jamb_line_norm") or []
         if len(jl) != 2 or float(d.get("confidence") or 0) < FREE_DOOR_MIN_CONF or d.get("stall"):
             continue
-        a, b = (jl[0][0] * W, jl[0][1] * H), (jl[1][0] * W, jl[1][1] * H)
+        a, b = vis(jl[0]), vis(jl[1])
         if FREE_DOOR_FT[0] <= math.dist(a, b) * fpp <= FREE_DOOR_FT[1]:
             out.append((a, b))
     return out
@@ -1412,10 +1423,17 @@ def trace_rooms(path: Path, sheet_id: str, ft_per_pt: float, *, seed_norm=None, 
                 continue                        # this side is a room traced already
             r = trace(path, sheet_id, ft_per_pt, seed_norm=[p[0] / W, p[1] / H], open_max_ft=open_max_ft)
             g = r.get("_poly")
-            if r.get("status") != "ok" or g is None or r.get("check") or g.area > cap:
-                continue                        # open to the outside, outside itself, or the bigger space past the entry
+            if r.get("status") != "ok" or g is None or g.area > cap:
+                continue                        # open to the outside, or the bigger space past the entry
             if any(g.intersection(q).area > 0.5 * min(g.area, q.area) for q in polys):
                 continue
+            if r.get("check"):
+                # a patio / balcony is never floor, but the storage room off it is (two unit plans,
+                # 2026-12-04: the storage closet whose only door opens to the patio was never reached): walk through
+                # the patio's doors without handing the patio back
+                polys.append(g)
+                queue += list(r.get("openings_crossed") or [])
+                break
             out.append(r)
             polys.append(g)
             queue += list(r.get("openings_crossed") or [])
