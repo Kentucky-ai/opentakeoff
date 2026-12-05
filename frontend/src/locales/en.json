@@ -5357,6 +5357,7 @@
  "Named in the documents{{v1}} · no scope item": "Named in the documents{{v1}} · no scope item",
  "Named this sheet “{{value}}”.": "Named this sheet “{{value}}”.",
  "names": "names",
+ "Names, emails, phone numbers and addresses are removed or masked, though a name typed into free text may not always be caught.": "Names, emails, phone numbers and addresses are removed or masked, though a name typed into free text may not always be caught.",
  "Names: {{formula_names2}} · ceil floor round min max": "Names: {{formula_names2}} · ceil floor round min max",
  "Names: <0/> and your inputs. The test below reads it.": "Names: <0/> and your inputs. The test below reads it.",
  "Narrative or spec page — nothing to pair": "Narrative or spec page — nothing to pair",

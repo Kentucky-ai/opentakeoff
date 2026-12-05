@@ -10507,5 +10507,6 @@
  "Allow new data from now on": "Permitir datos nuevos a partir de ahora",
  "Either way, nothing already excluded is used, and you can change this in Settings.": "En cualquier caso, no se usa nada de lo ya excluido, y puedes cambiarlo en Configuración.",
  "Keep excluded": "Mantener excluido",
- "You had turned off \"Help improve Kentucky AI models\".": "Habías desactivado «Ayudar a mejorar los modelos de Kentucky AI»."
+ "You had turned off \"Help improve Kentucky AI models\".": "Habías desactivado «Ayudar a mejorar los modelos de Kentucky AI».",
+ "Names, emails, phone numbers and addresses are removed or masked, though a name typed into free text may not always be caught.": "Los nombres, correos electrónicos, números de teléfono y direcciones se eliminan o enmascaran, aunque un nombre escrito en texto libre no siempre se detecta."
 }

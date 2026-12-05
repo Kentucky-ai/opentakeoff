@@ -242,6 +242,7 @@ function TrainingSwitch({ s, onChange }) {
       <p className="ot-help" style={{ marginTop: 2 }} data-cloud-training-help="">
         <Tx k={"When on, your synced workspace, including drawings, takeoffs and specs, may be used to train and improve Kentucky AI models. Turn it off any time: new data is then excluded, and on request Kentucky AI deletes what was already collected from training data within 30 days (<0>Privacy Policy</0>). Sync keeps working either way."}
           c={[<a href={privacy} target="_blank" rel="noopener noreferrer" />]} />
+        {" "}{tx("Names, emails, phone numbers and addresses are removed or masked, though a name typed into free text may not always be caught.")}
         {s.sync.training_pending ? " " + tx("Saved here; it reaches Kentucky AI when it can be sent.") : ""}
       </p>
     </div>
