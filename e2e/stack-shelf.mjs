@@ -54,11 +54,15 @@ try {
     await page.goto(`${APP}/api/local/session?token=${TOKEN}&next=%2F`);
     await page.request.post(`${APP}/api/account/signout`).catch(() => {});
     await page.goto(`${APP}/`);
-    const trigger = (await page.getByTestId("first-run").count()) ? page.getByTestId("first-run").getByRole("button").first() : page.getByTestId("account-chip");
-    const [pop] = await Promise.all([ctx.waitForEvent("page"), trigger.click()]);
-    await pop.waitForLoadState(); await pop.locator("#continue").click();
+    // in-app sign-in (no browser): the card's Sign in with the fake platform's fictional password, after the Terms box
+    const card = page.getByTestId("first-run");
+    await card.waitFor();
+    await card.getByTestId("first-run-to-signin").click();
+    await card.getByTestId("first-run-email").fill(`${user}@example.test`);
+    await card.getByTestId("first-run-password").fill(user === "olive" ? "fictional-pass-2" : "fictional-pass-1");
+    if (await card.getByTestId("terms-agree").count()) await card.getByTestId("terms-agree").check();
+    await card.getByTestId("first-run-signin").click();
     await page.locator('[data-user-menu-button][data-account="signed_in"]').waitFor({ timeout: 30_000 });
-    await pop.close().catch(() => {});
     return { ctx, page };
   }
   const shelf = async (page) => { await page.goto(`${APP}/marketplace`); await page.getByTestId("stack-shelf").waitFor({ timeout: 20_000 }); };

@@ -79,24 +79,23 @@ try {
   assertNoKeyAsk(await page.locator("body").innerText(), "first run / setup");
   await shot(page, "01-first-run");
 
-  // 2. Sign in from the first-run dialog opens Kentucky AI's own sign-in TOP-LEVEL (a new tab in a browser, the system
-  //    browser in the desktop shell): never an embedded pane, where the platform's sign-in answered a CSRF 403
-  //    (launch blocker 2026-11-21). PKCE, the app's loopback callback.
-  const [signin] = await Promise.all([ctx.waitForEvent("page"),
-    firstRun.getByRole("button", { name: "Sign in", exact: true }).click()]);
-  await signin.waitForLoadState();
-  assert.match(signin.url(), new RegExp("^" + KA.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/oauth/authorize/"), "Kentucky AI's sign-in opens top-level");
-  const q = new URL(signin.url()).searchParams;
-  assert.equal(q.get("client_id"), "opentakeoff"); assert.equal(q.get("code_challenge_method"), "S256");
-  assert.equal(q.get("redirect_uri"), `${APP}/auth/callback`);
-  await shot(signin, "02-top-level-sign-in");
+  // 2. Sign in IN THE APP (owner decision: no browser hop; backend ka_account.password_auth): email, password and the Terms
+  //    box; the button stays disabled until the box is ticked; nothing opens in a browser.
+  await firstRun.getByTestId("first-run-to-signin").click();
+  await firstRun.getByTestId("first-run-email").fill("pat@example.test");
+  await firstRun.getByTestId("first-run-password").fill("fictional-pass-1");     // the fake platform's fictional password
+  assert.equal(await firstRun.getByTestId("first-run-signin").isDisabled(), true, "the box comes first");
+  await firstRun.getByTestId("terms-agree").check();
+  let opened = false;
+  ctx.on("page", () => { opened = true; });
+  await firstRun.getByTestId("first-run-signin").click();
+  await shot(page, "02-in-app-sign-in");
 
-  // 3. one login: Continue -> /auth/callback -> the app moves on by itself (it watches the account), signed in
-  await signin.locator("#continue").click();
+  // 3. signed in by itself, no browser window
   // signed in, the sidebar has one person row (the account's name, the signed-in dot) and no separate account card
   await page.locator('[data-user-menu-button][data-account="signed_in"]').filter({ hasText: "Pat Estimator" }).waitFor({ timeout: 30_000 });
   await page.locator(".ot-workspace-name").filter({ hasText: "Fictional Floors LLC" }).waitFor();
-  await signin.close();
+  assert.equal(opened, false, "no browser window opened");
   assert.equal(await firstRun.count(), 0, "the first-run card is gone once signed in");
   // the Marketplace pane opens the portal already signed in (a one-time portal login link swapped for the app's token)
   await page.goto(APP + "/marketplace");

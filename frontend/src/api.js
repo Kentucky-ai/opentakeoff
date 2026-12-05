@@ -305,6 +305,14 @@ function makeApi(sendRequest = req) {
   accountStart: (intent = "signin", next = "") => sendRequest("/account/start", { method: "POST", body: JSON.stringify(next ? { intent, next } : { intent }) }),
   accountSignOut: () => sendRequest("/account/signout", { method: "POST" }),
   accountSkip: () => sendRequest("/account/skip", { method: "POST" }),
+  // In-app sign-up / sign-in (backend ka_account.password_auth): the password goes in the body once and is never stored.
+  accountSignup: (email, password) => sendRequest("/account/signup", { method: "POST", body: JSON.stringify({ email, password }) }),
+  accountVerify: (email, code) => sendRequest("/account/verify", { method: "POST", body: JSON.stringify({ email, code }) }),
+  accountResend: (email) => sendRequest("/account/resend", { method: "POST", body: JSON.stringify({ email }) }),
+  accountLogin: (email, password, otp = "") => sendRequest("/account/login", { method: "POST", body: JSON.stringify(otp ? { email, password, otp } : { email, password }) }),
+  // The Kentucky AI Terms of Service and Privacy Policy (backend ka_terms.py): the versions required and accepted, and the box.
+  accountTerms: (refresh = false) => sendRequest(`/account/terms${refresh ? "?refresh=true" : ""}`),
+  acceptTerms: (terms_version, privacy_version) => sendRequest("/account/terms/accept", { method: "POST", body: JSON.stringify({ terms_version, privacy_version }) }),
   // The language, shared with the Kentucky AI platform: saved on the account when signed in, on this computer always.
   setAccountLanguage: (language) => sendRequest("/account/language", { method: "POST", body: JSON.stringify({ language }) }),
   portalInfo: (fresh = false) => sendRequest(`/portal/info${fresh ? "?fresh=true" : ""}`),
@@ -597,6 +605,11 @@ function makeApi(sendRequest = req) {
   folderBackupSave: (body) => sendRequest("/folder-backup", { method: "PUT", body: JSON.stringify(body) }),
   folderBackupRun: () => sendRequest("/folder-backup/run", { method: "POST" }),
   cloudBackupRun: () => sendRequest(`/workspace/cloud-backup/run`, { method: "POST" }),
+  // Workspace sync (cloud_backup.py): on by default with Cloud Backup; the one-time notice and the Settings switch.
+  cloudSync: () => sendRequest(`/workspace/cloud-backup/sync`),
+  setCloudSync: (enabled) => sendRequest(`/workspace/cloud-backup/sync`, { method: "POST", body: JSON.stringify({ enabled }) }),
+  setCloudTraining: (enabled) => sendRequest(`/workspace/cloud-backup/training`, { method: "POST", body: JSON.stringify({ enabled }) }),
+  cloudSyncNoticeShown: () => sendRequest(`/workspace/cloud-backup/sync/notice`, { method: "POST" }),
   restoreCancel: (token) => sendRequest(`/workspace/restore/${token}`, { method: "DELETE" }),
   restoreHeldShapes: (id) => sendRequest(`/projects/${id}/import/restore-held`, { method: "POST" }),
   exportBidSheet: (id, opts) => download(`/projects/${id}/bidsheet`, "Bid sheet.xlsx", opts),

@@ -676,6 +676,14 @@ async def _stop_background_sweeps() -> None:
 
 
 import kentucky_ai  # noqa: E402
+import ka_terms  # noqa: E402
+
+
+@app.exception_handler(ka_terms.TermsRequired)
+async def _terms_required(request: Request, exc) -> JSONResponse:
+    """No upload without an account and its acceptance of the current Terms (ka_terms.require_accepted): 409
+    terms_required (the app shows the Terms box) or sign_in_required (the account card)."""
+    return JSONResponse({"detail": {"code": getattr(exc, "code", "terms_required"), "message": str(exc)}}, status_code=409)
 
 
 @app.exception_handler(kentucky_ai.PaidFeatureLocked)
@@ -26757,6 +26765,7 @@ def terms_page():
 
     def inline(t: str) -> str:
         t = _html.escape(t)
+        t = re.sub(r"\[([^\]]+)\]\((https://[^\s)\"<>]+)\)", r'<a href="\2" rel="noopener noreferrer">\1</a>', t)
         return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", t)
 
     def flush() -> None:

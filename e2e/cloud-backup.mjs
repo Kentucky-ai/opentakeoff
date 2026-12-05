@@ -41,6 +41,8 @@ try {
 
   await context.request.get(`${platform}/__test/user?name=olive&allow=1`);   // the company owner, on the beta list: owners/admins see and restore backups
   // sign in (the platform's authorize page), still without the extension: "Add Cloud Backup"
+  const terms = await (await api('get', '/account/terms')).json();    // the Terms box (ka_terms.py) comes before sign-in
+  await api('post', '/account/terms/accept', { data: { terms_version: terms.terms_version, privacy_version: terms.privacy_version } });
   const start = await (await api('post', '/account/start', { data: { intent: 'signin' } })).json();
   await page.goto(start.authorize_url);
   await page.locator('#continue').click();

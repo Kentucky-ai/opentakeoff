@@ -76,6 +76,17 @@ def _ka_signed_in_for_mcp(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _ka_terms_accepted(request, _isolated_workspace):
+    # Signing in needs the Kentucky AI Terms box ticked (ka_terms.py). Tests about something else start with the current
+    # version accepted and already sent; tests of the box itself mark themselves ``ka_terms_unaccepted``.
+    if not request.node.get_closest_marker("ka_terms_unaccepted"):
+        import ka_account
+        import ka_terms
+        ka_account.set_prefs(terms={"terms_version": ka_terms.DEFAULT_VERSION, "privacy_version": ka_terms.DEFAULT_VERSION,
+                                    "app_version": "test", "accepted_at": "2026-12-01T00:00:00+00:00", "sent": True})
+
+
+@pytest.fixture(autouse=True)
 def _plan_reading_granted(request, monkeypatch):
     # Reading plan content is the Plan Indexer (plan_reading.py). The reader tests read plans as an account that has it
     # (the grant reader child processes get, so their children read too); tests of the locked app mark themselves
@@ -134,6 +145,7 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "anonymous: the TestClient starts signed out")
     config.addinivalue_line("markers", "plan_reading_locked: the account has no Plan Indexer; nothing may read plans")
     config.addinivalue_line("markers", "workspace_git: the version freeze's real git commit runs (into the test's workspace)")
+    config.addinivalue_line("markers", "ka_terms_unaccepted: the Kentucky AI Terms box has not been ticked on this computer")
     config.addinivalue_line("markers", "ka_signed_out_mcp: the MCP sign-in check runs for real (not patched to signed in)")
 
 

@@ -37,6 +37,7 @@ FIX = Path(__file__).parent / "fixtures" / "oss_import"
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch):
     monkeypatch.setattr(cloud_backup, "_sleep", lambda s: None)
+    cloud_backup._last_seen.update(fingerprint=None)
     cloud_backup._remote_cache.update(at=0.0, value=None)
     cloud_backup._ext_cache.update(at=0.0, value=None)
     root = Path(config.WORKSPACE_DIR)
@@ -46,10 +47,20 @@ def _fresh(monkeypatch):
     monkeypatch.setenv("OTP_CLOUD_BACKUP_SCHEDULER", "0")
 
 
-def _active(platform, client, user="olive", state="active"):
+def _accept_terms(client):
+    """The account just signed in ticks the Terms box (each account accepts for itself: ka_terms)."""
+    t = client.get("/api/account/terms").json()
+    if t["needs_acceptance"]:
+        client.post("/api/account/terms/accept", json={"terms_version": t["terms_version"], "privacy_version": t["privacy_version"]})
+
+
+def _active(platform, client, user="olive", state="active", notice=True):
     platform.allowlist.add(user)
     platform.enable_backup(state)
     _sign_in(client, platform, user)
+    _accept_terms(client)
+    if notice:      # the one-time sync notice was shown (SyncNotice.jsx); before it, nothing is uploaded on a schedule
+        assert client.post("/api/workspace/cloud-backup/sync/notice").status_code == 200
 
 
 def _complete(platform):
@@ -79,17 +90,21 @@ def test_signed_out_it_is_offered_and_nothing_is_sent(platform, client):
     assert platform.backup_calls == [] and not (Path(config.WORKSPACE_DIR) / "cloud_backup" / "current.zip").exists()
 
 
-def test_signed_in_without_the_add_on_is_locked_and_nothing_is_sent(platform, client):
+def test_signed_in_without_the_add_on_history_is_locked_and_the_workspace_syncs_its_latest_copy(platform, client):
     platform.allowlist.add("olive")
     _sign_in(client, platform, "olive")
     s = client.get("/api/workspace/cloud-backup").json()
     assert s["active"] is False and s["locked"]["signed_in"] is True and s["locked"]["title"] == "Add Cloud Backup"
     assert s["locked"]["add_url"].endswith("/ka/extensions/cloud-backup/") and "$4" in s["price"]
+    assert s["sync"]["available"] is True and s["latest"] is None, "free: syncs, nothing synced yet"
+    assert cloud_backup.tick() == "awaiting_notice"
+    assert [c for c in platform.sync_calls if c[0] in ("POST", "PUT")] == [], "nothing is uploaded before the notice"
     r = client.post("/api/workspace/cloud-backup/run")
-    assert r.status_code == 402 and r.json()["detail"]["code"] == "paid_feature_locked"
-    assert cloud_backup.tick() == "not_added"
-    assert [c for c in platform.backup_calls] == [] and not (Path(config.WORKSPACE_DIR) / "cloud_backup").exists()
-    # the restore picker still works from a file; the cloud list is a 402
+    assert r.status_code == 202, r.text
+    _wait_idle()
+    assert platform.backup_calls == [], "nothing went to Cloud Backup's history"
+    assert [m for m, _ in platform.sync_calls if m == "POST"] == ["POST"], "the latest copy went to the account's sync"
+    # history is the paid add-on: a backup id is a 402; the latest sync copy is the account's own
     assert client.post("/api/workspace/restore/preview-cloud", json={"backup_id": "bk_x"}).status_code == 402
 
 
@@ -321,9 +336,11 @@ def test_a_cancelled_cloud_backup_lists_and_downloads_but_uploads_nothing(platfo
     assert s["mode"] == "read_only" and s["active"] is False
     assert "Your Cloud Backup was cancelled" in s["read_only_message"] and "before 2026-12-20" in s["read_only_message"]
     assert [b["id"] for b in s["remote"]["backups"]] == [bk["id"]], "the list still works"
-    assert client.post("/api/workspace/cloud-backup/run").status_code == 402, "no new uploads"
-    puts = platform.backup_part_puts
-    assert cloud_backup.tick() == "not_added" and platform.backup_part_puts == puts
+    before = [c for c in platform.backup_calls if c[0] in ("POST", "PUT")]
+    assert client.post("/api/workspace/cloud-backup/run").status_code == 202, "the workspace still syncs its latest copy"
+    _wait_idle()
+    assert [c for c in platform.backup_calls if c[0] in ("POST", "PUT")] == before, "no new uploads to the cancelled history"
+    assert platform.sync_latest.get("olive"), "it went to the account's sync copy instead"
     # download to the browser, and restore from it, still work
     r = client.get(f"/api/workspace/cloud-backup/{bk['id']}/download")
     assert r.status_code == 200 and r.content == bk["data"] and "attachment" in r.headers["content-disposition"]
@@ -340,10 +357,10 @@ def test_back_up_now_refuses_at_once_after_the_add_on_is_removed(platform, clien
     platform.enable_backup("read_only")                         # removed in the Marketplace pane
     assert client.post("/api/kentucky/refresh").status_code == 200
     r = client.post("/api/workspace/cloud-backup/run")
-    assert r.status_code == 402, r.text
-    d = r.json()["detail"]
-    assert d["code"] == "paid_feature_locked" and "Your Cloud Backup was cancelled" in d["message"]
-    assert not [c for c in platform.backup_calls if c[0] == "POST"], "nothing was started"
+    assert r.status_code == 202, r.text                         # the workspace still syncs: its latest copy
+    _wait_idle()
+    assert not [c for c in platform.backup_calls if c[0] == "POST"], "nothing was started in the removed history"
+    assert [m for m, _ in platform.sync_calls if m == "POST"] == ["POST"]
 
 
 def test_a_deleted_cloud_backup_is_offered_again_in_words(platform, client):
@@ -371,8 +388,10 @@ def test_retry_waits_grow_and_reset_after_a_success(platform, client):
         st = cloud_backup.run_blocking("manual")
         waits.append(round(st["retry_at"] - time.time()))
         cloud_backup._update(retry_at=None)
-    assert waits[0] <= cloud_backup.RETRY_FIRST_S and waits[1] > waits[0] and waits[3] <= cloud_backup.RETRY_MAX_S
-    assert waits[3] > waits[1]
+    # an upload that could not get through is queued and tried again: the wait grows, but never past OFFLINE_RETRY_MAX_S
+    # (and the next look after the account is back online sends it at once: test_offline_upload_is_queued_...)
+    assert waits[0] <= cloud_backup.RETRY_FIRST_S and waits[1] > waits[0] and waits[3] <= cloud_backup.OFFLINE_RETRY_MAX_S
+    assert waits[3] >= waits[1]
     platform.backup_fail_after_parts = None
     assert cloud_backup.run_blocking("manual")["failures"] == 0
 
@@ -546,3 +565,243 @@ def test_the_restore_list_says_whose_each_backup_is(platform, client):
     assert rows[pats["id"]]["by"] == {"name": "Pat Estimator", "you": False}
     assert rows[olives["id"]]["by"] == {"name": "Olive Owner", "you": True}
     assert rows["bk_older"]["by"] is None and rows["bk_older"]["size"] == olives["size"]
+
+
+# ── workspace sync: on by default, announced once, can be turned off ─────────
+
+def _wait_idle():
+    for _ in range(300):
+        if not cloud_backup.running():
+            return
+        time.sleep(0.1)
+
+
+def _uploads(platform):
+    return [c for c in platform.backup_calls if c[0] in ("POST", "PUT")]
+
+
+def test_sync_is_on_by_default_for_an_account_and_waits_for_the_one_time_notice(platform, client):
+    _active(platform, client, notice=False)
+    v = client.get("/api/workspace/cloud-backup/sync").json()
+    assert v == {"available": True, "active": True, "enabled": True, "notice": True, "training": True}, "on by default; the notice is due"
+    assert cloud_backup.tick() == "awaiting_notice" and _uploads(platform) == [], "nothing is uploaded before the notice"
+    v = client.post("/api/workspace/cloud-backup/sync/notice").json()
+    assert v["notice"] is False and v["enabled"] is True, "shown once"
+    assert cloud_backup.tick() == "started"
+    _wait_idle()
+    assert len(_complete(platform)) == 1
+    assert client.get("/api/workspace/cloud-backup").json()["sync"] == {"available": True, "enabled": True, "notice_shown": True,
+                                                                        "training": True, "training_pending": False}
+
+
+def test_signed_out_there_is_no_sync_and_no_notice(platform, client):
+    v = client.get("/api/workspace/cloud-backup/sync").json()
+    assert v["active"] is False and v["notice"] is False
+    assert cloud_backup.tick() == "signed_out" and platform.backup_calls == []
+
+
+def test_sync_turned_off_in_settings_uploads_nothing_on_a_schedule(platform, client):
+    _active(platform, client)
+    v = client.post("/api/workspace/cloud-backup/sync", json={"enabled": False}).json()
+    assert v["enabled"] is False and v["notice"] is False
+    assert cloud_backup.tick() == "off" and _uploads(platform) == []
+    assert client.post("/api/workspace/cloud-backup/run").status_code == 202, "Back up now still works when asked"
+    _wait_idle()
+    assert len(_complete(platform)) == 1
+    assert client.post("/api/workspace/cloud-backup/sync", json={"enabled": True}).json()["enabled"] is True
+
+
+def test_unchanged_content_is_not_uploaded_again(platform, client):
+    # no job import here: it starts a background plan index whose files would (rightly) count as a change
+    _active(platform, client)
+    (Path(config.WORKSPACE_DIR) / "projects" / "notes.json").write_text(json.dumps({"note": "fictional"}))
+    first = cloud_backup.run_blocking("nightly")
+    assert first["last_success"]["content"] and len(_complete(platform)) == 1
+    puts = platform.backup_part_puts
+    again = cloud_backup.run_blocking("nightly")
+    assert again["last_attempt"]["unchanged"] is True and again["error"] is None
+    assert len(_complete(platform)) == 1 and platform.backup_part_puts == puts, "the same content is not sent twice"
+    assert not (Path(config.WORKSPACE_DIR) / "cloud_backup" / "current.zip").exists()
+    assert cloud_backup.next_due(again) > datetime.now(), "a run that found nothing new counts for tonight"
+    (Path(config.WORKSPACE_DIR) / "projects" / "notes.json").write_text(json.dumps({"note": "fictional, edited"}))
+    cloud_backup.run_blocking("changes")                # the workspace changed: the next run sends it
+    assert len(_complete(platform)) == 2
+
+
+def test_changes_sync_once_the_workspace_is_quiet(platform, client, monkeypatch):
+    _active(platform, client)
+    cloud_backup.run_blocking("nightly")
+    assert len(_complete(platform)) == 1
+    monkeypatch.setattr(cloud_backup, "CHANGE_GAP_S", 0)
+    assert cloud_backup.tick() == "idle", "nothing changed since the last backup"
+    (Path(config.WORKSPACE_DIR) / "company_settings.json").write_text(json.dumps({"company_name": "Fictional Floors Two"}))
+    assert cloud_backup.tick() == "idle", "changed since the last look: wait for it to settle"
+    assert cloud_backup.tick() == "changes", "changed and quiet for a look: sync"
+    _wait_idle()
+    assert len(_complete(platform)) == 2
+
+
+def test_an_upload_that_cannot_get_through_is_queued_and_sent_when_back_online(platform, client, monkeypatch):
+    platform.backup_chunk_size = 1024
+    _active(platform, client)
+    _import_job(client)
+    platform.backup_fail_after_parts = 1             # Kentucky AI goes away part way
+    state = cloud_backup.run_blocking("nightly")
+    assert state["error"]["code"] == "unreachable" and state["retry_at"] > time.time()
+    assert state["retry_at"] <= time.time() + cloud_backup.OFFLINE_RETRY_MAX_S
+    assert (Path(config.WORKSPACE_DIR) / "cloud_backup" / "current.zip").exists(), "the upload is queued, not dropped"
+    monkeypatch.setattr(cloud_backup, "_online", lambda: False)
+    assert cloud_backup.tick() == "idle", "still offline: it waits"
+    platform.backup_fail_after_parts = None
+    monkeypatch.setattr(cloud_backup, "_online", lambda: True)
+    assert cloud_backup.tick() == "started", "back online: the queued upload goes at once"
+    _wait_idle()
+    assert cloud_backup._load()["error"] is None and len(_complete(platform)) == 1
+    assert len(platform.backups) == 1, "the unfinished upload was resumed, not started again"
+
+
+# ── free accounts: the workspace syncs its latest copy, which they can restore ──
+
+def _free(platform, client, user="olive"):
+    platform.allowlist.add(user)
+    _sign_in(client, platform, user)
+    _accept_terms(client)
+    assert client.post("/api/workspace/cloud-backup/sync/notice").status_code == 200
+
+
+def test_a_free_account_syncs_by_default_and_can_restore_its_latest_copy(platform, client):
+    _free(platform, client)
+    pid = _import_job(client)
+    total = _total(client, pid)
+    assert client.get("/api/workspace/cloud-backup/sync").json() == {"available": True, "active": True, "enabled": True,
+                                                                     "notice": False, "training": True}
+    assert cloud_backup.tick() == "started"
+    _wait_idle()
+    st = cloud_backup._load()
+    assert st["error"] is None and st["last_success"]["kind"] == "sync"
+    assert platform.backup_calls == [], "no Cloud Backup history without the add-on"
+    s = client.get("/api/workspace/cloud-backup").json()
+    latest = s["latest"]
+    assert latest["id"] == "latest" and latest["sha256"] == st["last_success"]["sha256"] and latest["size"] == st["last_success"]["size"]
+    r = client.get("/api/workspace/cloud-backup/latest/download")
+    assert r.status_code == 200 and hashlib.sha256(r.content).hexdigest() == latest["sha256"], "the person can take it out"
+    prev = client.post("/api/workspace/restore/preview-cloud", json={"backup_id": "latest"})
+    assert prev.status_code == 200, prev.text
+    assert prev.json()["source"]["sha256"] == latest["sha256"] and [p["id"] for p in prev.json()["projects"]] == [pid]
+    assert _total(client, pid) == total
+
+
+def test_a_newer_sync_replaces_the_latest_copy(platform, client):
+    _free(platform, client)
+    (Path(config.WORKSPACE_DIR) / "projects" / "notes.json").write_text(json.dumps({"note": "fictional"}))
+    first = cloud_backup.run_blocking("nightly")["last_success"]
+    (Path(config.WORKSPACE_DIR) / "projects" / "notes.json").write_text(json.dumps({"note": "fictional, edited"}))
+    second = cloud_backup.run_blocking("changes")["last_success"]
+    assert first["sha256"] != second["sha256"]
+    assert client.get("/api/workspace/cloud-backup").json()["latest"]["sha256"] == second["sha256"]
+    assert len(platform.syncs) == 1, "one copy per person"
+
+
+def test_sync_waits_for_the_terms_box(platform, client):
+    import ka_account
+    _free(platform, client)
+    ka_account.set_prefs(terms_required={"terms_version": "2099-01-v1", "privacy_version": "2099-01-v1", "checked_at": time.time()})
+    assert client.get("/api/workspace/cloud-backup/sync").json()["active"] is False
+    assert cloud_backup.tick() == "terms" and platform.sync_calls == []
+    r = client.post("/api/workspace/cloud-backup/run")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "terms_required"
+    assert platform.sync_calls == [], "nothing is sent before the box is ticked"
+
+
+@pytest.mark.parametrize("code", ["terms_not_accepted", "terms_required"])
+def test_the_platform_refusing_for_terms_is_said_in_words_and_shows_the_box(platform, client, code):
+    import ka_terms
+    _free(platform, client)
+    platform.sync_terms_required, platform.sync_terms_code = True, code
+    st = cloud_backup.run_blocking("nightly")
+    assert st["error"]["code"] == "terms_required" and "Terms of Service" in st["error"]["message"]
+    assert st["retry_at"] > time.time() + 3600 * 12
+    assert ka_terms.needs_acceptance() is True, "the platform's word wins: the box shows again"
+    assert client.get("/api/account").json()["terms"]["needs_acceptance"] is True
+
+
+def test_a_platform_without_sync_yet_waits_until_tomorrow(platform, client):
+    _free(platform, client)
+    platform.sync_on = False                                     # the route answers 404
+    st = cloud_backup.run_blocking("nightly")
+    assert st["error"]["code"] == "not_available" and "isn't available on Kentucky AI yet" in st["error"]["message"]
+    assert st["retry_at"] > time.time() + 3600 * 12
+    s = client.get("/api/workspace/cloud-backup").json()
+    assert s["latest"] is None
+
+
+# ── "Help improve Kentucky AI models": its own switch, on by default, said plainly, independent of sync ──
+
+def test_training_is_its_own_switch_sent_with_every_upload_and_at_once(platform, client):
+    _free(platform, client)
+    cloud_backup.run_blocking("nightly")
+    assert platform.training["olive"] is True, "on by default: the upload says so"
+    v = client.post("/api/workspace/cloud-backup/training", json={"enabled": False}).json()
+    assert v["training"] is False and v["enabled"] is True, "sync stays on"
+    assert platform.training_posts[-1] == {"training": False, "user": "olive"}, "sent at once, not at the next upload"
+    assert cloud_backup._load()["training_pending"] is False
+    (Path(config.WORKSPACE_DIR) / "projects" / "notes.json").write_text(json.dumps({"note": "fictional"}))
+    st = cloud_backup.run_blocking("changes")
+    assert st["error"] is None and platform.training["olive"] is False, "sync works with training off; the upload carries it"
+
+
+def test_a_training_change_that_cannot_go_is_queued(platform, client):
+    _free(platform, client)
+    platform.prefs_on = False                                  # the platform does not serve the route yet
+    assert client.post("/api/workspace/cloud-backup/training", json={"enabled": False}).json()["training"] is False
+    assert cloud_backup._load()["training_pending"] is True and platform.training_posts == []
+    platform.prefs_on = True
+    cloud_backup.tick()                                        # the next look sends it (and may start tonight's sync)
+    _wait_idle()
+    assert platform.training_posts[-1]["training"] is False and cloud_backup._load()["training_pending"] is False
+
+
+def test_a_cloud_backup_upload_carries_the_training_choice_too(platform, client):
+    _active(platform, client)
+    client.post("/api/workspace/cloud-backup/training", json={"enabled": False})
+    cloud_backup.run_blocking("manual")
+    assert platform.training["olive"] is False, "the Cloud Backup upload carries the choice"
+    assert [p for m, p in platform.sync_calls if m in ("POST", "PUT") and "preferences" not in p] == [], "never uploaded twice"
+
+
+def test_too_soon_waits_as_long_as_the_platform_says(platform, client):
+    _free(platform, client)
+    platform.sync_too_soon = 600
+    st = cloud_backup.run_blocking("changes")
+    assert st["error"]["code"] == "too_soon" and 590 <= st["retry_at"] - time.time() <= 610
+
+
+def test_a_workspace_over_the_free_copys_size_is_said_in_words(platform, client):
+    _free(platform, client)
+    platform.sync_max_bytes = 10                               # bytes: any workspace is over it
+    st = cloud_backup.run_blocking("nightly")
+    assert st["error"]["code"] == "too_large" and "larger than a synced copy can be" in st["error"]["message"]
+
+
+def test_a_training_choice_made_on_the_website_is_read_back(platform, client):
+    _free(platform, client)
+    platform.training["olive"] = False                          # turned off on kentucky-ai.com
+    cloud_backup.send_training_preference()
+    assert cloud_backup.training_enabled() is False
+    assert client.get("/api/workspace/cloud-backup/sync").json()["training"] is False
+
+
+def test_a_deleted_project_reaches_the_platform_as_a_deletion(platform, client):
+    _free(platform, client)
+    pid = _import_job(client)
+    cloud_backup.run_blocking("nightly")
+    assert platform.sync_posts[-1]["deleted_projects"] == [] and cloud_backup._load()["last_success"]["project_ids"] == [pid]
+    assert client.delete(f"/api/projects/{pid}").status_code == 200
+    cloud_backup.run_blocking("changes")
+    assert platform.sync_posts[-1]["deleted_projects"] == [pid], "said explicitly"
+    data = platform.syncs[platform.sync_latest["olive"]]["data"]
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert not [n for n in z.namelist() if pid in n or pid.encode() in z.read(n)], "and nothing of it is in the copy"
+    (Path(config.WORKSPACE_DIR) / "projects" / "notes.json").write_text(json.dumps({"note": "fictional"}))
+    cloud_backup.run_blocking("changes")
+    assert platform.sync_posts[-1]["deleted_projects"] == [], "said once, after the platform had it"

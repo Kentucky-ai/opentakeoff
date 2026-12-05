@@ -141,6 +141,8 @@ impl LaunchSpec {
             ("OTP_CACHE_DIR".into(), self.cache.clone().into_os_string()),
             ("OTP_BACKEND_DIR".into(), self.runtime.backend_dir.clone().into_os_string()),
             ("OTP_DESKTOP".into(), "1".into()),
+            // the app's own version, sent with a Terms acceptance (backend ka_terms.py)
+            ("OTP_APP_VERSION".into(), env!("CARGO_PKG_VERSION").into()),
             ("PYTHONUNBUFFERED".into(), "1".into()),
             ("PYTHONUTF8".into(), "1".into()),
             ("PYTHONDONTWRITEBYTECODE".into(), if self.runtime.bundled { "1" } else { "0" }.into()),

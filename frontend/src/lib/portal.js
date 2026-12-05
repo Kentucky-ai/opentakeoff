@@ -43,7 +43,7 @@ export function openPortal(next, intent) {
   if (intent === "signin" || intent === "create") {
     // signing in is never a pane page: the native-app flow opens top-level (lib/account.js startSignIn; launch blocker
     // 2026-11-21, the platform's CSRF check refused its sign-in form inside the pane)
-    import("./account.js").then((m) => m.startSignIn(intent, validNext(next) ? next : "")).catch(() => {});
+    import("./account.js").then((m) => m.openSignIn(intent, validNext(next) ? next : "")).catch(() => {});
     return null;
   }
   const href = portalHref(next, intent);

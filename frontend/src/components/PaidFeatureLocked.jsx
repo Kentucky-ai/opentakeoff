@@ -3,8 +3,7 @@
 // backend answers 402 paid_feature_locked (api.js puts the detail on error.paidFeature), where a summary says the
 // feature is locked (the plan index's state "locked"), or where GET /api/ka/account says it is off.
 //
-// Signed out of Kentucky AI → "Sign in to Kentucky AI": the account's sign-in (POST /api/account/start, then the
-// platform's authorize page in the system browser; lib/account.js startSignIn).
+// Signed out of Kentucky AI → "Sign in to Kentucky AI": the account card, in the app (lib/account.js openSignIn).
 // Signed in without the feature → "Add <feature>": the in-app Marketplace at that item (pages/Marketplace.jsx), which
 // adds it on the platform. Greyed out, with "Ask your company owner to add this", for a team member the platform does
 // not let add paid features (can_add_features, the company's can_add_paid); using a feature the company has never is.
@@ -14,7 +13,7 @@ import { Link, useNavigate } from "react-router";
 import { Icon } from "../brand/icons.jsx";
 import { usePaidFeatures } from "../hooks/useKentuckyExtensions.js";
 import { addFeatureAction, marketplacePath } from "../lib/kaAccess.js";
-import { refreshNow, startSignIn } from "../lib/account.js";
+import { refreshNow, openSignIn } from "../lib/account.js";
 import { indexLockDetail, indexLocked } from "../lib/planContentGate.js";
 import { toast } from "../lib/toast.js";
 import { marketplaceOpenNow, useMarketplaceOpen } from "../lib/marketplace.js";
@@ -35,7 +34,7 @@ export const PAID_FEATURE_INFO = {
   teams: { name: "Teams", title: tx("Add Teams"),
     unlocks: "Teams lets everyone in your company work on the same projects together, live." },
   cloud_backup: { name: "Cloud Backup", title: tx("Add Cloud Backup"),
-    unlocks: "Cloud Backup is a paid add-on: every night your whole workspace is copied, checked and kept on your Kentucky AI account, and you can restore from it here. Without it nothing leaves this computer." },
+    unlocks: "Cloud Backup is a paid add-on: it keeps a history of your workspace's nightly copies on your Kentucky AI account, to restore from here. A signed-in workspace syncs its latest copy to your account without it." },
 };
 
 /** The 402 paid_feature_locked detail an API error carries, or null. */
@@ -59,7 +58,7 @@ export function AddFeatureAction({ feature, view: given = null, label, className
   if (!market) return null;   // Marketplace closed until it opens: no add or sign-in upsell (lib/marketplace.js)
   if (act.kind === "sign_in") return (
     <button type="button" className={`${className} locked-cta`} data-locked-feature={feature} title={err || undefined}
-      onClick={() => { setErr(""); startSignIn().catch((e) => { setErr(e?.message || ""); nav("/settings#account-ai"); }); }}>
+      onClick={() => { setErr(""); openSignIn("signin"); }}>
       {tx("Sign in to Kentucky AI")}</button>
   );
   const text = label || info.title;

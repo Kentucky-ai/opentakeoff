@@ -64,8 +64,8 @@ FEATURES: dict[str, dict] = {
     },
     "cloud_backup": {
         "id": "cloud-backup", "title": "Add Cloud Backup",
-        "message": "Cloud Backup is a paid add-on: every night your whole workspace is copied, checked and kept on your "
-                   "Kentucky AI account, and you can restore from it here. Without it nothing leaves this computer; "
+        "message": "Cloud Backup is a paid add-on: it keeps a history of your workspace's nightly copies on your Kentucky AI "
+                   "account, to restore from here. A signed-in workspace syncs its latest copy to your account without it; "
                    "Download everything and Restore from a file stay free.",
     },
 }
@@ -229,11 +229,11 @@ def forget() -> None:
 # The platform's routes under {platform}/api/ka (contract): nothing else is called. Job-mail ingestion runs in the app,
 # behind its extension entitlement (``mail-ingestion``).
 PLATFORM_ROUTES = ("/v1/indexer/jobs", "/v1/models", "/v1/tools", "/v1/chat/completions", "/v1/mail-ingestion/messages",
-                   "/v1/backups", "/extensions/cloud-backup", "/v1/documents/price-list")
+                   "/v1/backups", "/app/workspace-sync", "/app/data-preferences", "/extensions/cloud-backup", "/v1/documents/price-list")
 NOT_ON_PLATFORM: set[str] = set()
 # Free services on the platform for every signed-in account, open whether or not the Marketplace is: the price-list reader
 # (price_list_reader.py; importing a price list in any format is free, owner)
-FREE_SERVICES = {"price_list_reader"}
+FREE_SERVICES = {"price_list_reader", "workspace_sync"}   # and workspace sync: every signed-in account (cloud_backup.py)
 
 
 def marketplace_open() -> bool:
@@ -260,6 +260,17 @@ def on_platform(path: str) -> bool:
     return any(p == r or p.startswith(r + "/") for r in PLATFORM_ROUTES)
 
 
+def _terms_refusal(r) -> bool:
+    """A platform answer that says this account has not accepted the current Terms."""
+    try:
+        body = r.json() or {}
+    except (ValueError, AttributeError):
+        return False
+    err = body.get("error") if isinstance(body.get("error"), dict) else {}
+    detail = body.get("detail") if isinstance(body.get("detail"), dict) else {}
+    return (err.get("code") or detail.get("code")) in ("terms_not_accepted", "terms_required")
+
+
 def call(feature: str, method: str, path: str, *, json_body: Any = None, content: bytes | None = None,
          headers: dict | None = None, timeout: float = 120.0, files: Any = None, data: Any = None,
          passthrough: tuple[int, ...] = (), gate: bool = True) -> httpx.Response:
@@ -271,10 +282,14 @@ def call(feature: str, method: str, path: str, *, json_body: Any = None, content
     if not on_platform(path):
         raise PaidServiceError(f"{path.split('?', 1)[0]} is not a Kentucky AI platform route")
     if gate:
-        require(feature)
+        require(feature)                   # signed out or not on the company: the 402 sign-in / add prompt
     token = access_token()
     if not token:
-        raise PaidFeatureLocked(feature, signed_in=False)
+        raise PaidFeatureLocked(feature, signed_in=False)    # no account: nothing is sent, and the sign-in prompt shows
+    if method.upper() != "GET":
+        import ka_terms
+        # the account's own credential is in hand: no upload until that account has accepted the current Terms
+        ka_terms.require_accepted(path, has_account=True)
     def send(token):
         h = {"Authorization": f"Bearer {token}", "Accept": "application/json", **(headers or {})}
         try:
@@ -292,6 +307,11 @@ def call(feature: str, method: str, path: str, *, json_body: Any = None, content
     if _expired(r):
         forget()
         raise PaidFeatureLocked(feature, signed_in=False)
+    if r.status_code in (403, 409) and _terms_refusal(r):
+        # the platform's own Terms check (403 terms_not_accepted, or 409 terms_required): its word wins over this computer's
+        import ka_terms
+        ka_terms.platform_refused()
+        raise ka_terms.TermsRequired(path)
     if r.status_code in passthrough:
         return r          # the caller reads the platform's own error code (a Cloud Backup 403 can mean not_admin, not "locked")
     if r.status_code in (402, 403):

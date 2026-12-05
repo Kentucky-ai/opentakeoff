@@ -4,10 +4,17 @@
 LICENSE file in the source). It comes with no warranty, to the extent the law allows. If you run a modified copy
 for other people over a network, the license asks you to offer them its source.
 
-**Your data.** Projects, plans, takeoffs and estimates stay in the folder this copy of OpenTakeoff stores them in.
+**Your data.** Projects, plans, takeoffs and estimates are kept in the folder this copy of OpenTakeoff stores them in.
 Whoever runs this copy is responsible for it and for its backups.
 
-**Paid Kentucky AI features.** The Plan Indexer, hosted AI models, job-mail ingestion and Teams
+**Workspace sync and model training.** Signed-in workspaces sync to your Kentucky AI account and are handled under the
+hosted [Terms of Service](https://kentucky-ai.com/terms) and [Privacy Policy](https://kentucky-ai.com/privacy). Unless you
+turn it off, your synced workspace, including projects, plans, takeoffs, corrections and Assistant conversations, is also used to train and improve
+Kentucky AI models. Both are switches in Settings → AI & data: turning sync off stops uploads; turning "Help improve
+Kentucky AI models" off keeps new data out of training, and on request Kentucky AI deletes what was already collected from
+training data within 30 days (see the Privacy Policy).
+
+**Paid Kentucky AI features.** The Plan Indexer, hosted AI models, job-mail ingestion, Teams and Cloud Backup
 run on Kentucky AI's servers. They are used only after you sign in to a Kentucky AI account from Settings, and only
 for what you turn on. Kentucky AI's own terms and privacy notice govern those services and the data sent to them.
 

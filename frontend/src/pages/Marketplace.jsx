@@ -9,7 +9,7 @@ import { useLocation } from "react-router";
 import { api } from "../api.js";
 import { Icon } from "../brand/icons.jsx";
 import { openExternal, refreshAccount, refreshNow, SIGNED_IN, useAccount } from "../lib/account.js";
-import { startSignIn } from "../lib/account.js";
+import { openSignIn } from "../lib/account.js";
 import { FINISH_IN_BROWSER, browserUrl, commandUrl, openBody, paneEvent, paneState, paneUrl, portalNext, rectParams, themeOf, validProof, withQuery } from "../lib/portal.js";
 import StackShelf from "../components/market/StackShelf.jsx";
 import "../styles/account.css";
@@ -96,7 +96,7 @@ export default function Marketplace() {
       // the callback page's "Open OpenTakeoff here" link returns to this pane page, at the portal page that was asked for
       // sign-in opens TOP-LEVEL (system browser / new tab), never in this pane: the platform's CSRF check refuses its
       // sign-in form in an embedded frame (launch blocker 2026-11-21). The pane waits for the account to change.
-      startSignIn(wantIntent, next).catch(fail);
+      openSignIn(wantIntent, next).catch(fail);
     } else {
       // the portal in app mode (lib/portal.js openBody: ?app=opentakeoff, the app's theme and language), kept for the session
       const look = { theme: themeOf(document), lang: appLanguage() };

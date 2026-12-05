@@ -6,6 +6,12 @@
     GET  /api/account            who is signed in (state signed_in | offline | signed_out | not_allowed), first run
     POST /api/account/signout    revoke and forget the tokens
     POST /api/account/skip       first run: continue without an account
+    POST /api/account/signup     {email, password}: create the account in the app (the Terms box ticked first)
+    POST /api/account/login      {email, password, otp?}: sign in in the app (no browser)
+    POST /api/account/verify     {email, code}: the 6-digit code emailed at sign-up; signs in
+    POST /api/account/resend     {email}: a new code
+    GET  /api/account/terms      the Terms of Service and Privacy Policy versions required and accepted (ka_terms.py)
+    POST /api/account/terms/accept {terms_version, privacy_version}: the box was ticked (required before /start)
     POST /api/account/web-link   {next} -> {url}: a one-time link that opens a platform page signed in
     POST /api/account/language   {language} -> {language, synced}: the language, shared with the platform account
     GET  /api/marketplace        My stack: extensions, models, the Assistant's model, prices for the signed out
@@ -22,11 +28,12 @@ import re
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 import hosted_workspace
 import ka_account
 import ka_stacks
+import ka_terms
 import kentucky_link
 from deps import current_user
 
@@ -147,15 +154,29 @@ def _local_port(request: Request) -> int:
 
 
 def _error(e: ka_account.AccountError) -> JSONResponse:
-    status = {"not_allowed": 403, "ask_owner": 403, "offline": 503, "unavailable": 503, "signed_out": 401,
-              "session_ended": 401}.get(e.code, 400)
-    return JSONResponse({"detail": {"code": e.code, "message": str(e)}}, status_code=status)
+    # in-app sign-in's own refusals are 400/409/429 (never 401: that would read as this app's session ending)
+    status = {"not_allowed": 403, "ask_owner": 403, "offline": 503, "unavailable": 503, "not_available": 503, "signed_out": 401,
+              "session_ended": 401, "email_in_use": 409, "version_mismatch": 409, "terms_required": 409,
+              "too_many_attempts": 429, "email_not_verified": 409, "browser_sign_in_required": 409, "no_company": 403,
+              "beta_closed": 403, "https_required": 502}.get(e.code, 400)
+    detail = {"code": e.code, "message": str(e)}
+    if getattr(e, "retry_after", None):
+        detail["retry_after_s"] = e.retry_after
+    return JSONResponse({"detail": detail}, status_code=status)
 
 
 class StartBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     intent: str = "signin"
     next: str = ""      # the in-app page to come back to after signing in (a portal pane address)
+
+
+class PasswordBody(BaseModel):
+    """Email and password for the in-app sign-up / sign-in. Never stored or logged (ka_account.password_auth)."""
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=1024, repr=False)
+    otp: str = Field(default="", max_length=12)
 
 
 class LanguageBody(BaseModel):
@@ -177,9 +198,88 @@ def account(request: Request, refresh: bool = False):
         return _error(e)
 
 
+class TermsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    terms_version: str
+    privacy_version: str
+
+
+def _terms_required() -> JSONResponse | None:
+    """Signing in or creating an account needs the Terms box ticked first (FirstRunAccount.jsx)."""
+    if not ka_terms.needs_acceptance():
+        return None
+    return JSONResponse({"detail": {"code": "terms_required", "message": "Agree to the Terms of Service and Privacy Policy "
+                                    "to continue.", "terms": ka_terms.view(look=False)}}, status_code=409)
+
+
+@router.post("/api/account/signup")
+def signup(body: PasswordBody, request: Request):
+    """Create a Kentucky AI account in the app: email, password and the Terms box (ticked first: 409 terms_required)."""
+    current_user(request)
+    try:
+        return ka_account.password_auth("signup", body.email, body.password)
+    except ka_account.AccountError as e:
+        return _error(e)
+
+
+class CodeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(max_length=320)
+    code: str = Field(default="", max_length=12)
+
+
+@router.post("/api/account/verify")
+def verify(body: CodeBody, request: Request):
+    """The 6-digit code emailed at sign-up (or after a sign-in refused as email_not_verified): confirms the address, signs in."""
+    current_user(request)
+    try:
+        return ka_account.verify_email(body.email, body.code)
+    except ka_account.AccountError as e:
+        return _error(e)
+
+
+@router.post("/api/account/resend")
+def resend(body: CodeBody, request: Request):
+    """Send a new code."""
+    current_user(request)
+    try:
+        return ka_account.resend_code(body.email)
+    except ka_account.AccountError as e:
+        return _error(e)
+
+
+@router.post("/api/account/login")
+def login(body: PasswordBody, request: Request):
+    """Sign in in the app with an email and password (and the authenticator code when the account asks: otp_required)."""
+    current_user(request)
+    if (refused := _terms_required()) is not None:
+        return refused
+    try:
+        return ka_account.password_auth("login", body.email, body.password, body.otp)
+    except ka_account.AccountError as e:
+        return _error(e)
+
+
+@router.get("/api/account/terms")
+def terms(request: Request, refresh: bool = False):
+    current_user(request)
+    return ka_terms.view(force=refresh)
+
+
+@router.post("/api/account/terms/accept")
+def terms_accept(body: TermsBody, request: Request):
+    current_user(request)
+    try:
+        return ka_terms.accept(body.terms_version, body.privacy_version)
+    except ka_terms.TermsError as e:
+        return JSONResponse({"detail": {"code": e.code, "message": str(e), "terms": ka_terms.view(look=False)}}, status_code=409)
+
+
 @router.post("/api/account/start")
 def start(body: StartBody, request: Request):
     current_user(request)
+    if (refused := _terms_required()) is not None:
+        return refused
     try:
         return {"authorize_url": ka_account.begin(ka_account.loopback_redirect(_local_port(request)),
                                                   "create" if body.intent == "create" else "signin", body.next)}
@@ -191,6 +291,8 @@ def start(body: StartBody, request: Request):
 def start_redirect(request: Request, intent: str = "signin"):
     current_user(request)
     intent = "create" if intent == "create" else "signin"
+    if ka_terms.needs_acceptance():      # a browser tab opened straight at it: the box is in the app, so go there
+        return RedirectResponse("/", status_code=302)
     try:
         return RedirectResponse(ka_account.begin(ka_account.loopback_redirect(_local_port(request)), intent), status_code=302)
     except ka_account.AccountError as e:

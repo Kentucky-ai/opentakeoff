@@ -19,6 +19,16 @@ from conftest import put_ann
 from fake_teams_relay import FakeRelay
 
 
+@pytest.fixture(autouse=True)
+def _terms_accepted(monkeypatch):
+    # A Teams key is the signed-in Kentucky AI account's token, and each teammate here has accepted the Terms (their own
+    # workspace folders hold no Terms record). The upload gate itself (ka_terms.require_accepted) is tested in
+    # test_terms_gate.py, the Teams relay included.
+    import ka_terms
+    monkeypatch.setattr(ka_terms, "needs_acceptance", lambda: False)
+
+
+
 def until(cond, seconds=15):
     end = time.time() + seconds
     while time.time() < end:

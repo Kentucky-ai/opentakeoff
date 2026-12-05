@@ -14,7 +14,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 import workspace_export
 from deps import current_user, is_real_manager
@@ -109,7 +109,7 @@ def restore_cancel(token: str, request: Request) -> dict:
     return {"ok": True}
 
 
-# ── Cloud Backup (cloud_backup.py): the paid add-on; offered when it is off, never calls the platform unless it is on ─────
+# ── Sync and Cloud Backup (cloud_backup.py): every signed-in account syncs its latest copy; Cloud Backup (paid) adds history ─
 
 @router.get("/api/workspace/cloud-backup")
 def cloud_backup_status(request: Request) -> dict:
@@ -120,12 +120,56 @@ def cloud_backup_status(request: Request) -> dict:
     return cloud_backup.status()
 
 
+class SyncBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+
+
+@router.get("/api/workspace/cloud-backup/sync")
+def cloud_backup_sync(request: Request) -> dict:
+    """Whether this workspace syncs to the Kentucky AI account, and whether the one-time notice is still to be shown."""
+    import cloud_backup
+    current_user(request)
+    return cloud_backup.sync_view()
+
+
+@router.post("/api/workspace/cloud-backup/sync")
+def cloud_backup_sync_set(body: SyncBody, request: Request) -> dict:
+    """Settings → AI & data: turn sync on or off (on by default)."""
+    import cloud_backup
+    _restorer(request)
+    cloud_backup.set_sync(body.enabled)
+    return cloud_backup.sync_view()
+
+
+@router.post("/api/workspace/cloud-backup/training")
+def cloud_backup_training_set(body: SyncBody, request: Request) -> dict:
+    """Settings → AI & data: "Help improve Kentucky AI models" on or off (on by default; independent of sync). Sent to the
+    platform at once, or queued until it can go."""
+    import cloud_backup
+    _restorer(request)
+    cloud_backup.set_training(body.enabled)
+    return cloud_backup.sync_view()
+
+
+@router.post("/api/workspace/cloud-backup/sync/notice")
+def cloud_backup_sync_notice(request: Request) -> dict:
+    """The one-time notice was shown; automatic syncs may start."""
+    import cloud_backup
+    current_user(request)
+    cloud_backup.mark_notice_shown()
+    return cloud_backup.sync_view()
+
+
 @router.post("/api/workspace/cloud-backup/run", status_code=202)
 def cloud_backup_run(request: Request) -> dict:
     """Back up now. A locked or signed-out company gets the 402 paid_feature_locked answer; nothing is read or sent."""
     import cloud_backup
     _restorer(request)
-    out = cloud_backup.start_run("manual")
+    try:
+        out = cloud_backup.start_run("manual")
+    except cloud_backup.CloudBackupError as error:     # the Terms box first (ka_terms.py): said in words, nothing sent
+        raise HTTPException(status_code=409, detail={"code": error.code, "message": error.message}) from None
     if not out["started"]:
         raise HTTPException(status_code=409 if out["reason"] == "already_running" else 400,
                             detail="A backup is already running." if out["reason"] == "already_running"

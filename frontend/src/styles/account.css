@@ -37,6 +37,14 @@
 .aa-usage-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font: 14px/1.45 var(--f-body, system-ui); }
 .aa-usage-row input { margin-top: 3px; }
 .ka-firstrun .aa-usage { margin-top: 4px; }
+.ka-firstrun .ka-terms { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 0; color: var(--ink, #1d1d1b); font: 14px/1.45 var(--f-body, system-ui); cursor: pointer; }
+.ka-firstrun .ka-terms input { margin-top: 3px; flex: none; }
+.ka-firstrun .ka-terms a { color: inherit; text-decoration: underline; }
+.ka-firstrun .ka-auth { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.ka-firstrun .ka-field { display: flex; flex-direction: column; gap: 4px; font: 500 13px/1.4 var(--f-body, system-ui); color: var(--ink, #1d1d1b); }
+.ka-firstrun .ka-forgot { align-self: flex-start; font: 13px/1.4 var(--f-body, system-ui); color: var(--ink-muted, #555); text-decoration: underline; }
+.ka-firstrun .ka-actions { margin-top: 8px; }
+.ka-firstrun .ka-terms-note { display: block; margin-top: 6px; color: var(--ink-muted, #555); font: 13px/1.5 var(--f-body, system-ui); }
 
 /* Marketplace = the portal pane */
 .mk-pane { display: flex; flex-direction: column; gap: 0; padding: 0; max-width: none; margin: 0; height: 100%; min-height: 0; }

@@ -689,6 +689,15 @@ class Link:
                     self.error = {"t": "error", "code": "teams_required", "message": "Teams is not available on this account right now."}
                     self.stop_event.wait(min(self.REFUSED_WAIT, 15))
                     continue
+                import ka_terms
+                try:
+                    ka_terms.require_accepted("teams relay", has_account=True)
+                except ka_terms.TermsRequired as e:
+                    # the Terms come first: edits wait in the outbox, nothing is sent until the account accepts them
+                    self.p.status = "terms_required"
+                    self.error = {"t": "error", "code": "terms_required", "message": str(e)}
+                    self.stop_event.wait(min(self.REFUSED_WAIT, 15))
+                    continue
                 headers = {"Authorization": f"Bearer {key}", "X-KA-Member": self.member, "X-KA-Member-Name": self.name}
                 with connect(self.url, additional_headers=headers, open_timeout=10, max_size=RECEIVE_MAX) as ws:
                     self.ws = ws

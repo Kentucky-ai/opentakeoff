@@ -91,6 +91,31 @@ class Platform:
         self.request_log: list[tuple[str, str, int]] = []   # (method, path, status) of every answer
         # Plan Indexer jobs: uid -> {"status": queued | running | done | cancelled, "owner": user}
         self.index_jobs: dict[str, dict] = {}
+        # Terms (GET and POST /api/ka/app/terms/): None answers 404, as a platform that does not serve them yet
+        self.terms: dict | None = None             # e.g. {"terms_version": "2026-12-v1", "privacy_version": "2026-12-v1"}
+        self.terms_accepts: list[dict] = []         # accepted bodies, with who sent them
+        # in-app sign-up / sign-in (POST /api/ka/app/auth/signup|login): fictional passwords; auth_on=False answers 404
+        self.auth_on = True
+        self.passwords = {"pat": "fictional-pass-1", "olive": "fictional-pass-2"}
+        self.otp_users: dict[str, str] = {}         # user -> the authenticator code it asks for
+        self.unverified: dict[str, str] = {}        # user -> the 6-digit code emailed to them (address not confirmed yet)
+        self.passkey_only: set[str] = set()         # users whose only second factor is a passkey (browser sign-in)
+        self.codes_sent: list[str] = []            # emails a code was sent to
+        self.auth_calls: list[dict] = []           # bodies received, the password replaced by its length
+        # Workspace sync (/api/ka/app/workspace-sync/, free for every signed-in account): the upload protocol of /v1/backups; the platform
+        # keeps each person's LATEST complete copy. sync_on=False answers 404, as a platform that does not serve it yet.
+        self.sync_on = True
+        self.syncs: dict[str, dict] = {}           # upload id -> {..., "user"}
+        self.sync_latest: dict[str, str] = {}      # user -> id of their latest complete copy
+        self.sync_calls: list[tuple[str, str]] = []
+        self.sync_posts: list[dict] = []           # POST bodies (deleted_projects, training_opt_in), with who sent them
+        self.sync_terms_required = False            # answer 403 (the account has not accepted the current Terms)
+        self.sync_terms_code = "terms_not_accepted"  # the platform's code; older builds answered terms_required
+        self.sync_too_soon: int | None = None       # answer POST with 429 too_soon {retry_after_s}
+        self.sync_max_bytes = 2 * 1024 ** 3         # the free copy's bound (GET answers it as max_bytes)
+        self.training: dict[str, bool] = {}         # user -> training, from GET/POST /api/ka/app/data-preferences (and uploads)
+        self.training_posts: list[dict] = []        # data-preferences bodies, with who sent them
+        self.prefs_on = True                        # False: /api/ka/app/data-preferences answers 404
 
     # ── what a browser does on the authorize page ──
     def approve(self, authorize_url: str, user: str | None = None) -> str:
@@ -225,6 +250,58 @@ class Platform:
         return {"access_token": access, "refresh_token": refresh, "token_type": "Bearer", "expires_in": self.access_ttl,
                 "scope": "openid profile org marketplace api"}
 
+    def auth_route(self, path: str, doc: dict) -> tuple[int, dict]:
+        """The in-app sign-up and sign-in: the OAuth token body on success, {error:{code,message}} otherwise."""
+        self.auth_calls.append({**{k: v for k, v in doc.items() if k != "password"}, "path": path,
+                                "password_len": len(str(doc.get("password") or ""))})
+        err = lambda st, code, **x: (st, {"error": {"code": code, "message": code, **x}})   # noqa: E731
+        email = str(doc.get("email") or "").strip().lower()
+        if "@" not in email:
+            return err(400, "invalid_email")
+        user = next((k for k, u in self.users.items() if u["email"] == email), None)
+        if path.endswith("/signup/") or path.endswith("/signup"):
+            if user is not None:
+                return err(409, "email_in_use")
+            if len(str(doc.get("password") or "")) < 8 or str(doc.get("password")) in ("password", "12345678"):
+                return err(400, "weak_password")
+            if self.terms and doc.get("accept_terms_version") != self.terms["terms_version"]:
+                return err(409, "version_mismatch", **self.terms)
+            user = email.split("@")[0].replace(".", "_")
+            self.users[user] = {"name": user.title(), "email": email, "role": "owner", "can_add_paid": True,
+                                "owner_name": user.title(), "company": {"id": "co_" + user, "name": f"{user.title()} Co (fictional)"}}
+            self.passwords[user] = str(doc["password"])
+            self.allowlist.add(user)
+            self.terms_accepts.append({"terms_version": doc.get("accept_terms_version"), "privacy_version": doc.get("accept_privacy_version"),
+                                       "app_version": doc.get("app_version"), "user": user, "via": "signup"})
+            self.unverified[user] = "%06d" % (100000 + len(self.users))
+            self.codes_sent.append(email)
+            return 201, {"verification_required": True, "email": email}
+        if path.rstrip("/").endswith("/verify"):
+            if user is None or user not in self.unverified or doc.get("code") != self.unverified[user]:
+                return err(400, "invalid_code")
+            del self.unverified[user]
+            return 200, self._issue(user, secrets.token_hex(6))
+        if path.rstrip("/").endswith("/resend"):
+            if user is not None and user in self.unverified:
+                self.unverified[user] = "%06d" % (200000 + len(self.codes_sent))
+                self.codes_sent.append(email)
+            return 202, {"sent": True}
+        if user is None or self.passwords.get(user) != doc.get("password"):
+            return err(401, "invalid_credentials")
+        if user in self.unverified:
+            self.codes_sent.append(email)
+            return err(403, "email_not_verified")
+        if user in self.passkey_only:
+            return err(403, "browser_sign_in_required")
+        if user in self.otp_users:
+            if not doc.get("otp"):
+                return err(401, "otp_required")
+            if doc["otp"] != self.otp_users[user]:
+                return err(401, "otp_invalid")
+        if user not in self.allowlist:
+            return err(403, "not_allowed")
+        return 200, self._issue(user, secrets.token_hex(6))
+
     def _kill(self, family: str) -> None:
         self.dead_families.add(family)
         for table in (self.access, self.refresh):
@@ -314,6 +391,8 @@ class Platform:
                     return self._err(413, "too_large", "A single backup can be at most 50 GiB.")
                 if self.backup_refuse:
                     return self._err(402, self.backup_refuse, "refused")
+                if "training_opt_in" in doc:
+                    self.training[user] = bool(doc["training_opt_in"])
                 new = "bk_" + secrets.token_hex(6)
                 self.backups[new] = {"id": new, "filename": doc["filename"], "size": size, "sha256": sha, "state": "uploading",
                                      "kind": "nightly", "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -351,6 +430,94 @@ class Platform:
                 if b["state"] != "complete":
                     return self._err(404, "not_found", "That backup is not complete.")
                 return 200, b["data"], "application/zip"
+            return self._err(404, "not_found", "Not found.")
+
+    def sync_route(self, method: str, path: str, headers, body: bytes):
+        """(status, body, content-type) for a workspace sync route, or None when `path` is not one."""
+        if re.fullmatch(r"/api/ka/app/data-preferences/?", path):
+            if not self.prefs_on:
+                return self._err(404, "not_found", "Not found.")
+            status, user = self.bearer_user(headers.get("Authorization", ""))
+            if status != 200:
+                return (*self.unauthorized(), "application/json")
+            if method == "POST":
+                doc = json.loads(body or "{}")
+                self.training[user] = bool(doc.get("training"))
+                self.training_posts.append({**doc, "user": user})
+            return 200, {"training": self.training.get(user, True)}, "application/json"
+        m = re.fullmatch(r"/api/ka/app/workspace-sync/?(?:(latest|[A-Za-z0-9_-]+)/?(?:(content|download)/?)?)?", path)
+        if not m:
+            return None
+        if not self.sync_on:
+            return self._err(404, "not_found", "Not found.")
+        status, user = self.bearer_user(headers.get("Authorization", ""))
+        if status == 401:
+            return (*self.unauthorized(), "application/json")
+        if status != 200:
+            return self._err(status, "forbidden", "refused")
+        with self.lock:
+            self.sync_calls.append((method, path))
+            if self.sync_terms_required:
+                return self._err(403, self.sync_terms_code, "Accept the current Terms of Service first.")
+            sid, sub = m.group(1), m.group(2)
+            if sid is None and method == "GET":
+                latest = self.syncs.get(self.sync_latest.get(user, ""))
+                return 200, {"latest": self._public(latest) if latest else None, "terms_accepted": True, "min_interval_s": 900,
+                             "max_bytes": self.sync_max_bytes}, "application/json"
+            if sid is None and method == "POST":
+                doc = json.loads(body or "{}")
+                size, sha = int(doc.get("size") or 0), str(doc.get("sha256") or "")
+                if not doc.get("filename") or size <= 0 or len(sha) != 64:
+                    return self._err(400, "bad_request", "filename, size and sha256 are required")
+                if "training_opt_in" in doc:
+                    self.training[user] = bool(doc["training_opt_in"])
+                self.sync_posts.append({k: v for k, v in doc.items()} | {"user": user})
+                if self.sync_too_soon is not None:
+                    return 429, {"error": {"code": "too_soon", "message": "One sync per 15 minutes.", "retry_after_s": self.sync_too_soon}}, "application/json"
+                latest = self.syncs.get(self.sync_latest.get(user, ""))
+                if latest is not None and latest["sha256"] == sha:
+                    return 200, self._public(latest), "application/json"      # the same content: nothing to upload
+                for b in self.syncs.values():
+                    if b["user"] == user and b["state"] == "uploading" and (b["filename"], b["size"], b["sha256"]) == (doc["filename"], size, sha):
+                        return 200, self._public(b), "application/json"
+                if size > self.sync_max_bytes:
+                    return self._err(413, "too_large", "A synced copy can be at most max_bytes.")
+                new = "sy_" + secrets.token_hex(6)
+                self.syncs[new] = {"id": new, "filename": doc["filename"], "size": size, "sha256": sha, "state": "uploading",
+                                   "kind": "sync", "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                   "completed_at": None, "data": b"", "user": user}
+                return 201, self._public(self.syncs[new]), "application/json"
+            if sid == "latest" and method == "GET":
+                b = self.syncs.get(self.sync_latest.get(user, ""))
+                if b is None:
+                    return self._err(404, "not_found", "No synced copy yet.")
+                if sub == "download":
+                    return 200, b["data"], "application/zip"
+                if sub is None:
+                    return 200, {k: v for k, v in self._public(b).items() if k in ("id", "filename", "size", "sha256", "completed_at")}, "application/json"
+            b = self.syncs.get(sid or "")
+            if b is None or b["user"] != user:
+                return self._err(404, "not_found", "No such upload.")
+            if sub == "content" and method == "PUT":
+                if self.backup_fail_after_parts is not None and self.backup_part_puts >= self.backup_fail_after_parts:
+                    return 500, {"error": {"code": "unavailable", "message": "storage unavailable"}}, "application/json"
+                mr = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", headers.get("Content-Range") or "")
+                if not mr or int(mr.group(3)) != b["size"] or int(mr.group(2)) - int(mr.group(1)) + 1 != len(body):
+                    return self._err(400, "bad_request", "Content-Range does not describe the body")
+                if int(mr.group(1)) != len(b["data"]):
+                    return self._err(409, "wrong_offset", "Send the bytes from where the server has them.", received=len(b["data"]))
+                b["data"] += body
+                self.backup_part_puts += 1
+                if len(b["data"]) == b["size"]:
+                    if hashlib.sha256(b["data"]).hexdigest() != b["sha256"]:
+                        del self.syncs[sid]
+                        return self._err(422, "sha256_mismatch", "The bytes do not match the sha256; the upload was discarded.")
+                    b["state"], b["completed_at"] = "complete", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    old = self.sync_latest.get(user)
+                    self.sync_latest[user] = sid
+                    if old and old != sid:
+                        self.syncs.pop(old, None)          # one copy per person: the new one replaces it
+                return 200, {"id": sid, "state": b["state"], "received": len(b["data"])}, "application/json"
             return self._err(404, "not_found", "Not found.")
 
     def enable_backup(self, state: str = "active") -> None:
@@ -454,7 +621,7 @@ def make_handler(p: Platform):
         def _backup(self, method):
             path = urllib.parse.urlsplit(self.path).path
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) if method in ("POST", "PUT") else b""
-            out = p.backup_route(method, path, self.headers, body)
+            out = p.backup_route(method, path, self.headers, body) or p.sync_route(method, path, self.headers, body)
             if out is None:
                 return False
             if out[2] == "application/zip" and isinstance(out[1], (bytes, bytearray)):
@@ -474,11 +641,20 @@ def make_handler(p: Platform):
                 self._send(404, {"detail": "not found"})
 
         def do_GET(self):  # noqa: N802
-            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/extensions/cloud-backup")) and self._backup("GET"):
+            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/app/workspace-sync", "/api/ka/app/data-preferences", "/api/ka/extensions/cloud-backup")) and self._backup("GET"):
                 return
             path = urllib.parse.urlsplit(self.path).path
             if path.startswith("/api/ka/v1/indexer/jobs"):
                 return self._index_job("GET", path)
+            if path == "/api/ka/app/terms/":
+                return self._terms("GET", path)
+            if path == "/__test/terms":      # e2e only: ?version=... serves the Terms routes with that version, ?off=1 answers 404
+                q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+                if q.get("off") == "1":
+                    p.terms = None
+                elif q.get("version"):
+                    p.terms = {"terms_version": q["version"], "privacy_version": q.get("privacy", q["version"])}
+                return self._send(200, {"terms": p.terms, "accepts": p.terms_accepts})
             if path == "/oauth/.well-known/openid-configuration":
                 p.discovery_hits += 1
                 if isinstance(p.discovery, int):
@@ -619,10 +795,34 @@ def make_handler(p: Platform):
                 return self._send(200, {"object": "list", "data": rows})
             return self._send(404, {"detail": "not found"})
 
+        def _terms(self, method, path):
+            if p.terms is None:
+                return self._send(404, {"detail": "Not found."})
+            status, user = p.bearer_user(self.headers.get("Authorization", ""))
+            if status != 200:
+                return self._send(*p.unauthorized())
+            mine = [a for a in p.terms_accepts if a["user"] == user]
+            view = lambda: {**p.terms, "accepted": bool(mine) and mine[-1]["terms_version"] == p.terms["terms_version"],
+                            "accepted_version": mine[-1]["terms_version"] if mine else None, "accepted_at": "2026-12-04T00:00:00Z" if mine else None}
+            if method == "GET":
+                return self._send(200, view())
+            doc = self._form()
+            if (doc.get("terms_version"), doc.get("privacy_version")) != (p.terms["terms_version"], p.terms["privacy_version"]):
+                return self._send(409, {"error": {"code": "version_mismatch", "message": "Accept the current version.", **p.terms}})
+            p.terms_accepts.append({**doc, "user": user})
+            mine.append(p.terms_accepts[-1])
+            return self._send(201, view())
+
         def do_POST(self):  # noqa: N802
-            if urllib.parse.urlsplit(self.path).path.startswith("/api/ka/v1/backups") and self._backup("POST"):
+            if urllib.parse.urlsplit(self.path).path.startswith(("/api/ka/v1/backups", "/api/ka/app/workspace-sync", "/api/ka/app/data-preferences")) and self._backup("POST"):
                 return
             path = urllib.parse.urlsplit(self.path).path
+            if path == "/api/ka/app/terms/":
+                return self._terms("POST", path)
+            if path.rstrip("/") in ("/api/ka/app/auth/signup", "/api/ka/app/auth/login", "/api/ka/app/auth/verify", "/api/ka/app/auth/resend"):
+                if not p.auth_on:
+                    return self._send(404, {"detail": "Not found."})
+                return self._send(*p.auth_route(path, self._form()))
             if path == "/oauth/token/":
                 status, body = p.token(self._form())
                 return self._send(status, body)
