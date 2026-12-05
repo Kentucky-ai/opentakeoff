@@ -1257,6 +1257,13 @@ export default function ProjectDetail() {
         // "Uploading…" gives the estimator no way to tell moving from hung.
         tx("Uploading {{file}}{{v1}}{{v2}}{{v3}}", { file: p.file, v1: p.fileCount > 1 ? ` (${p.fileIndex + 1}/${p.fileCount})` : "", v2: p.chunks > 1 ? " " + tx("— part {{chunk}}/{{chunks}}", { chunk: p.chunk, chunks: p.chunks }) : "", v3: p.pct >= 100 ? " " + tx("— sent, storing the sheets…") : ` — ${p.pct}% of ${(p.total / 1048576).toFixed(1)}MB…` })
       ), documentType);
+      if (r?.from_sample && r.project_id) {
+        // plans dropped on the sample project start a project of their own (api.uploadDocuments): open it
+        setUploading(false);
+        setUploadMsg(tx("Your plans are in a new project of their own; the sample keeps its set."));
+        nav(`/projects/${encodeURIComponent(r.project_id)}`);
+        return;
+      }
       setProject(await api.getProject(id));
       const revised = r?.revised || [];
       const marked = revised.filter((v) => v.marked);

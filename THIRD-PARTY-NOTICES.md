@@ -69,6 +69,12 @@ and license review.
 
 Third-party licences do not change the licence of this repository (AGPL-3.0-only, [LICENSE](LICENSE)).
 
+## MCP schema check (test only)
+
+Ajv 8 (MIT, unmodified) is a **dev-only** dependency of `mcp/`: `mcp/test/unit/schema2020.test.mjs` validates every
+listed tool schema against the JSON Schema draft 2020-12 meta-schema. It is already installed with the MCP SDK and is
+not part of the published package's own code.
+
 ## Mail-ingestion test data
 
 tzdata 2026.1 (Apache-2.0, the IANA time-zone database as a Python package) is a **test-only** dependency installed on

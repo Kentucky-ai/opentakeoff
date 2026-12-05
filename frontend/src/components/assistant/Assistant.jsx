@@ -798,7 +798,9 @@ export default function Assistant() {
   };
   const runIntake = async (it) => {
     setIntake({ ...it, stage: "uploading", error: "", progress: null });
-    let pid = it.projectId || (it.mode === "add" ? projectId : null);
+    // the sample project keeps its own set: plans dropped while it is open start a project of their own (customer
+    // 2026-12-05: they were listed in the sample but never read, and the Assistant said they were not in the set)
+    let pid = it.projectId || (it.mode === "add" && projectId !== "demo-tour" ? projectId : null);
     try {
       if (!pid) {
         const rec = await api.createProject({ name: (it.name || "").trim() || "New project" });

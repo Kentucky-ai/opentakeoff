@@ -498,6 +498,15 @@ def marketplace_stack_add(key: str, request: Request):
     detail = body.get("detail") if isinstance(body, dict) and isinstance(body.get("detail"), str) else ""
     if status in (200, 201):
         kentucky_link.refresh()
+        # wake the stack's hosted models now: a model the company just added can sit paused until something starts it
+        # (customer 2026-12-05: card + plan gave "paused or stopped" until they opened the Playground)
+        try:
+            import kentucky_ai
+            for slug in body.get("added") or []:
+                if isinstance(slug, str) and slug != "plan-indexer":
+                    kentucky_ai.warm_model(slug)
+        except Exception:  # noqa: BLE001 - a warm-up never fails the add
+            pass
         found = ka_stacks.normalize({"stacks": [body.get("stack")] if isinstance(body.get("stack"), dict) else []}, _page_path)
         billing = ka_stacks.billing_of(body)
         card_missing = bool(billing and not billing["card_on_file"])
