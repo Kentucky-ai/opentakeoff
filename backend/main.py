@@ -12247,6 +12247,42 @@ def _trade_marks(project_id: str, trade: str) -> tuple[list[dict], list[dict]]:
                 if _SCHEDULE_MARK.match(mark) and mark not in marks and not trade_count.row_reason(mark, cells):
                     marks[mark] = {"mark": mark, "description": next(
                         (cells[h] for h in trade_count.DESCRIPTION_HEADS if cells.get(h)), "")[:160]}
+    if not marks and pattern:
+        text_marks, text_schedules = _trade_marks_from_text(project_id, pattern)
+        if text_marks:
+            return text_marks, schedules + text_schedules
+    return list(marks.values()), schedules
+
+
+_ROW_MARK = re.compile(r"^[A-Z]{1,4}-\d{1,2}[A-Z]?$")
+
+
+def _trade_marks_from_text(project_id: str, pattern: str) -> tuple[list[dict], list[dict]]:
+    """The schedule's marks read off the sheet's own text when no read table carries them: the page whose text names the
+    schedule ('PLUMBING FIXTURE SCHEDULE'), each row's mark the first word of its line ('WC-1 WATER CLOSET, FLOOR
+    MOUNTED'). Field test 2026-12-04: with no Plan Indexer read the free reader titled a fixture schedule 'SCHEDULE'
+    and read no rows, so the plumbing takeoff answered no_schedule and counted no fixtures at all."""
+    import free_reading
+    title_re = re.compile(pattern + r"\s+SCHEDULE", re.I)
+    marks: dict = {}
+    schedules = []
+    for sheet, _name, page in free_reading._source_pages(project_id, 10 ** 6):
+        text = page.get_text("text")
+        if not title_re.search(text) or _CODE_TABLE.search(title_re.search(text).group(0)):
+            continue
+        lines: dict = {}
+        for w in page.get_text("words"):
+            lines.setdefault((w[5], w[6]), []).append(w)
+        found = 0
+        for ws in lines.values():
+            ws.sort(key=lambda w: w[0])
+            first = str(ws[0][4]).strip().upper()
+            if _ROW_MARK.match(first) and first not in marks:
+                marks[first] = {"mark": first, "description": " ".join(str(w[4]) for w in ws[1:])[:160]}
+                found += 1
+        if found:
+            schedules.append({"sheet": sheet, "title": title_re.search(text).group(0).upper() + " (read from the sheet's text)",
+                              "table": None})
     return list(marks.values()), schedules
 
 
@@ -12489,6 +12525,9 @@ async def agent_trade_takeoff(project_id: str, body: TradeTakeoffBody, request: 
                 "next": (f"No indexed {trade} fixture schedule with marks. Find the schedule (find_schedule / query_table), "
                          "then call count_takeoff on each plan sheet with its marks.")}
     sheets = await run_in_threadpool(_tagged_sheets, project_id, [m["mark"] for m in marks], trade)
+    # a schedule read off the sheet's text is not a table the tag scan knows to skip: its own rows are not fixtures
+    text_schedule_sheets = {s_["sheet"] for s_ in schedules if s_.get("table") is None}
+    sheets = [s_ for s_ in sheets if s_["sheet_id"] not in text_schedule_sheets]
     # demolition plans tag the fixtures that come out; with a new-work plan tagging marks, they are not counted
     demolition = [s["sheet_id"] for s in sheets if s.get("demolition")] if any(not s.get("demolition") for s in sheets) else []
     sheets = [s for s in sheets if s["sheet_id"] not in demolition]

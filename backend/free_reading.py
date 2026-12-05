@@ -368,9 +368,19 @@ def project_context(project_id: str, *, max_sheets: int = 2000) -> dict:
             continue
         rect = pdfdoc.page_rect(page)
         W, H = float(rect.width), float(rect.height)
-        items = [[str(w[4]), w[0] / W, w[1] / H, w[2] / W, w[3] / H] for w in pdfdoc.words(page) if str(w[4]).strip()]
+        raw = [w for w in pdfdoc.words(page) if str(w[4]).strip()]
+        items = [[str(w[4]), w[0] / W, w[1] / H, w[2] / W, w[3] / H] for w in raw]
+        # the indexed page's shape (reading/tools.indexed_sheet_text reads w, h, items, lines and the file's page count):
+        # without them every text read on a project with no Plan Indexer read raised KeyError 'file_pages' (field test
+        # 2026-12-04: the symbol counter crashed in the browser with no account)
+        by_line: dict = {}
+        for i, w in enumerate(raw):
+            by_line.setdefault((w[5], w[6]) if len(w) > 6 else (i, 0), []).append(i)
+        lines = [[" ".join(items[i][0] for i in ix), [[i] for i in ix]] for ix in by_line.values()]
         pages.append({"key": sheet, "page": {"page": int(sheet.rpartition("#")[2]) if "#" in sheet else 1,
-                                             "has_text": bool(items)}, "file": name})
+                                             "has_text": bool(items), "w": W, "h": H, "items": items, "lines": lines,
+                                             "rotation": int(getattr(page, "rotation", 0) or 0)},
+                      "file": name, "file_pages": int(getattr(getattr(page, "parent", None), "page_count", 0) or 0)})
         contexts.append({"key": sheet, "current": True, "items": items, "role": "unknown"})
         if items:
             coverage["searched"].append(sheet)

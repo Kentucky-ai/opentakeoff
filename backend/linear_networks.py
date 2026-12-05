@@ -254,7 +254,7 @@ def _read_cached(path_str: str, page_no: int, mtime_ns: int) -> dict:
             if rm:
                 r = (r * rm).normalize()
             words.append((r.x0, r.y0, r.x1, r.y1, word))
-        words = _dedupe_words(words)
+        words = _stacked_fractions(page, rm, _dedupe_words(words))
         return {"W": W, "H": H, "pens": pen_list, "segs": segs, "words": words,
                 "symbol_segs": symbol_segs, "seg_symbol": seg_symbol,
                 "truncated": len(segs) > MAX_SEGS, "layers_trusted": layers is not None}
@@ -882,6 +882,222 @@ def _parse_size(word: str):
     return None
 
 
+_STACKED_WORD = re.compile(r"^(\d?)(\d)(\d{1,2})([\"\u201d\u2033].*)$")
+
+
+def _stacked_points(page, rm) -> list:
+    """centres of a diagonal fraction's numerator: a digit followed by a digit set off ACROSS the line by a third of its
+    height or more as well as along it (the '1' raised, the '2' dropped: a 1/2 whose bar the text layer does not carry).
+    Orientation-free: two digits of one number sit apart along the line only."""
+    pts = []
+    try:
+        pdfdoc._reading(page)
+        lines = page._characters
+    except Exception:   # noqa: BLE001 - no character read, nothing stacked
+        return pts
+    for glyphs, _block, _line in lines:
+        for (a, ba), (c, bc) in zip(glyphs, glyphs[1:]):
+            if not (a.isdigit() and c.isdigit()):
+                continue
+            ax, ay = (ba[0] + ba[2]) / 2, (ba[1] + ba[3]) / 2
+            cx, cy = (bc[0] + bc[2]) / 2, (bc[1] + bc[3]) / 2
+            h = max(abs(ba[2] - ba[0]), abs(ba[3] - ba[1]))
+            if h > 0 and min(abs(cx - ax), abs(cy - ay)) >= 0.33 * h:
+                q = pdfdoc.Point(ax, ay)
+                pts.append(q * rm if rm else q)
+    return pts
+
+
+def _stacked_fractions(page, rm, words: list) -> list:
+    """'12"CW' -> '1/2"CW', '112"CW' -> '1 1/2"CW' where the glyphs show a diagonal fraction (field test 2026-12-04:
+    1/2" water read as 12" on a plumbing plan; 34" for 3/4")"""
+    if not any(_STACKED_WORD.match(w[4]) for w in words):
+        return words
+    pts = _stacked_points(page, rm)
+    if not pts:
+        return words
+    out = []
+    for w in words:
+        m = _STACKED_WORD.match(w[4])
+        if m and any(w[0] - 1 <= p.x <= w[2] + 1 and w[1] - 1 <= p.y <= w[3] + 1 for p in pts):
+            whole, num, den, rest = m.groups()
+            if int(num) < int(den):
+                w = (*w[:4], (f"{whole} " if whole else "") + f"{num}/{den}{rest}")
+        out.append(w)
+    return out
+
+
+LEADER_TO_PIPE_PT = 30.0   # a leader that lands on a drain or fixture symbol: the pipe end it serves is this near its tip
+
+
+_DRAIN = {"W", "SAN", "SS", "S", "SW", "WASTE"}
+
+
+def _same_system(a, b) -> bool:
+    a, b = str(a or "").upper(), str(b or "").upper()
+    return bool(a) and (a == b or (a in _DRAIN and b in _DRAIN))
+
+
+FLAG_MAX_PT = 40.0     # a keyed-note flag (a triangle or box round its number) is no bigger than this
+
+
+def _annotation_shapes(page, nets) -> None:
+    """Drawing annotation, never a run (field test 2026-12-04, overall plan): an enlarged-plan boundary (its broken
+    box, listed as an 'RA' run) and a keyed-note flag (a small closed triangle round its number, measured as cold water
+    with the leader it hangs on)."""
+    segs, words = page["segs"], page["words"]
+    areas = enlarged_areas(page)
+    for n_ in nets:
+        if n_.get("not_trade"):
+            continue
+        ink = [(segs[i], math.hypot(segs[i][2] - segs[i][0], segs[i][3] - segs[i][1])) for i in n_["segs"]]
+        total = sum(L for _s, L in ink) or 1.0
+        for a in areas:
+            x0, y0, x1, y1 = a["bbox"]
+
+            def on_edge(s_):
+                return all((abs(x - x0) <= 3 or abs(x - x1) <= 3) and y0 - 3 <= y <= y1 + 3 or
+                           (abs(y - y0) <= 3 or abs(y - y1) <= 3) and x0 - 3 <= x <= x1 + 3
+                           for x, y in ((s_[0], s_[1]), (s_[2], s_[3])))
+            if sum(L for s_, L in ink if on_edge(s_)) >= 0.8 * total:
+                n_["not_trade"] = "enlarged-plan boundary"
+                n_["system"], n_["system_source"] = None, None
+                break
+    # a flag: a closed loop of 3 or 4 strokes round one short word; its strokes are detail, not pipe
+    for n_ in nets:
+        if n_.get("not_trade"):
+            continue
+        by_pt = defaultdict(list)
+        for i in n_["segs"]:
+            s_ = segs[i]
+            for p in ((s_[0], s_[1]), (s_[2], s_[3])):
+                by_pt[(round(p[0]), round(p[1]))].append(i)
+        flag = set()
+        for w in words:
+            t = str(w[4]).strip()
+            if not (1 <= len(t) <= 3 and t.isalnum()):
+                continue
+            cx, cy = (w[0] + w[2]) / 2, (w[1] + w[3]) / 2
+            near = [i for i in n_["segs"] if max(abs(segs[i][0] - cx), abs(segs[i][2] - cx)) <= FLAG_MAX_PT
+                    and max(abs(segs[i][1] - cy), abs(segs[i][3] - cy)) <= FLAG_MAX_PT]
+            xs = [v for i in near for v in (segs[i][0], segs[i][2])]
+            ys = [v for i in near for v in (segs[i][1], segs[i][3])]
+            if not (3 <= len(near) <= 4) or not xs or not (min(xs) < cx < max(xs) and min(ys) < cy < max(ys)):
+                continue
+            ends = defaultdict(int)
+            for i in near:
+                for p in ((segs[i][0], segs[i][1]), (segs[i][2], segs[i][3])):
+                    ends[(round(p[0]), round(p[1]))] += 1
+            if all(c >= 2 for c in ends.values()):             # closed round the word
+                flag.update(near)
+        if flag:
+            n_["flag_segs"] = sorted(flag)
+            if len(flag) == len(n_["segs"]):
+                n_["not_trade"] = "keyed-note flag"
+                n_["system"], n_["system_source"] = None, None
+
+
+def _leader_like_pen(page, pen, runs) -> bool:
+    pens = page.get("pens") or []
+    w = pens[pen].get("width_pt", 0) if pen < len(pens) else 0
+    widest = max((pens[r["pen"]].get("width_pt", 0) for r in runs if r["pen"] < len(pens)), default=0)
+    return bool(w and widest and w <= widest / 2.5)
+
+
+def _leaders_to_pipe_ends(page, nets) -> None:
+    """A sized tag's drawn leader followed from its text to its arrow, and the tag put on the run of its own system
+    whose ink is nearest that arrow ('3" W UP TO FD-1': the arrow on the grey drain box, the drop ending at it). Field
+    test 2026-12-04: two such tags side by side were read onto the wrong drops and the drain drops took the main's 4"."""
+    segs = page["segs"]
+    pens = page.get("pens") or []
+    runs = [n_ for n_ in nets if not n_.get("not_trade")]
+    if not runs:
+        return
+    width = lambda pen: pens[pen].get("width_pt", 0) if pen < len(pens) else 0
+    owner = {}
+    for n_ in nets:
+        for i in n_["segs"]:
+            owner[i] = n_
+    grid = _seg_grid(segs, list(range(len(segs))), 24.0)     # every stroke: a leader is often too short to be a network
+    moved = set()
+    for n_ in nets:
+        keep = []
+        for lb in n_.get("labels") or []:
+            bx = lb.get("box")
+            if not (lb.get("size") and lb.get("system") and bx) or lb.get("in_run"):
+                keep.append(lb)
+                continue
+            cx, cy = (bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2
+            reach = max(bx[2] - bx[0], bx[3] - bx[1]) / 2 + 6
+            # the leader: a hairline starting at the text box's edge, walked to its far end
+            start = None
+            for i in _near(grid, 24.0, cx, cy, reach):
+                s_ = segs[i]
+                if width(s_[4]) > 1.0 or _grey_pen(page, s_[4]) or owner.get(i) is n_ and not n_.get("not_trade") \
+                        and not _leader_like_pen(page, s_[4], runs):
+                    continue                       # the grey plan or grid through the text is no leader
+                for (x, y) in ((s_[0], s_[1]), (s_[2], s_[3])):
+                    if bx[0] - 4 <= x <= bx[2] + 4 and bx[1] - 4 <= y <= bx[3] + 4 and start is None:
+                        start = i
+            if start is None:
+                keep.append(lb)
+                continue
+            pen = segs[start][4]
+            chain, todo, pts = {start}, [start], []
+            while todo:
+                k = todo.pop()
+                s_ = segs[k]
+                pts += [(s_[0], s_[1]), (s_[2], s_[3])]
+                for e in ((s_[0], s_[1]), (s_[2], s_[3])):
+                    for i in _near(grid, 24.0, e[0], e[1], 2.0):
+                        if i not in chain and segs[i][4] == pen and len(chain) < 40 and min(
+                                math.hypot(segs[i][0] - e[0], segs[i][1] - e[1]),
+                                math.hypot(segs[i][2] - e[0], segs[i][3] - e[1])) <= 1.5:
+                            chain.add(i)
+                            todo.append(i)
+            tip = max(pts, key=lambda p: math.hypot(p[0] - cx, p[1] - cy))
+            best = None
+            for i in _near(grid, 24.0, tip[0], tip[1], LEADER_TO_PIPE_PT):
+                r = owner.get(i)
+                if r is None or r.get("not_trade") or segs[i][4] == pen or width(segs[i][4]) < width(pen):
+                    continue
+                if not (_same_system(r.get("system"), lb["system"]) or (not r.get("system") and any(
+                        _same_system(q.get("system"), lb["system"]) and q["pen"] == r["pen"] for q in runs))):
+                    continue           # a run of another system, or an unnamed one in a pen no run of this system uses
+                d, _t = _dist_point_seg(tip[0], tip[1], *segs[i][:4])
+                if d <= LEADER_TO_PIPE_PT and (best is None or d < best[0]):
+                    best = (d, r, i)
+            orig = lb.get("seg")
+            d_orig = _dist_point_seg(tip[0], tip[1], *segs[orig][:4])[0] if isinstance(orig, int) and \
+                orig < len(segs) and not n_.get("not_trade") and width(n_["pen"]) >= width(pen) else math.inf
+            if best is None or (best[1] is n_ and best[2] == orig) or best[0] >= d_orig - 2.0:
+                keep.append(lb)          # already on the stroke its arrow reaches (a stub drawn in the leader's pen)
+                continue
+            best[1]["labels"].append({**lb, "seg": best[2], "leader": True, "d": round(best[0], 1)})
+            moved.update((id(best[1]), id(n_)))
+        n_["labels"] = keep
+    for r in nets:
+        if id(r) in moved and not r.get("not_trade"):
+            _describe(page, r)
+
+
+# the largest size a building's system plausibly runs in (in): a bigger read is a fraction whose bar was lost
+SYSTEM_MAX_IN = {"CW": 6.0, "HW": 4.0, "HWR": 3.0, "HWC": 3.0, "TW": 4.0, "FW": 4.0, "GAS": 8.0, "G": 8.0, "CD": 4.0,
+                 "VTR": 8.0}
+_LOST_BAR = {12.0: 0.5, 14.0: 0.25, 34.0: 0.75, 38.0: 0.375, 18.0: 0.125}
+
+
+def _sane_size(size, system):
+    """'12"CW' with no glyph evidence left: 12" cold water is not a building's; read it as the 1/2" it was printed"""
+    if not size or size.get("kind") != "pipe":
+        return size
+    cap = SYSTEM_MAX_IN.get(str(system or "").upper())
+    v = size.get("nps_in")
+    if cap and v and v > cap and v in _LOST_BAR:
+        return {**size, "nps_in": _LOST_BAR[v]}
+    return size
+
+
 _WHOLE = re.compile(r"^\d{1,2}$")
 _FRACTION = re.compile(r"^\d{1,2}/\d{1,2}[\"”″']")
 
@@ -972,6 +1188,8 @@ def networks(page: dict, *, region=None, ft_per_pt: float | None = None, min_pt:
             n_["not_trade"] = why
             if n_.get("system") and n_.get("system_source") != "layer name":
                 n_["system"], n_["system_source"] = None, None
+    _annotation_shapes(page, out)
+    _leaders_to_pipe_ends(page, out)
     _same_linetype(out)
     _air_from_devices(page, out)
     # the sheet's own legend, and any the caller read off the set's legend sheet
@@ -2286,14 +2504,19 @@ def _attach_labels(page, nets, radius=30.0):
             passed.add(id(held))
             far = _leader_target(held, segs, sg, owner_seg, box, page)
             if far is not None:
-                led.append((not _arrowhead(page, held, segs, box), d, far, at))
+                led.append((not _arrowhead(page, held, segs, box), d, far, at, held))
         if not led:
             far = _bare_leader(page, segs, sg, owner_seg, box)
             if far is not None:
-                led.append((False, 0.0, far, ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)))
+                led.append((False, 0.0, far, ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), None))
         if led:
-            _no_head, d, far, at = min(led, key=lambda c: c[:2])
+            _no_head, d, far, at, held = min(led, key=lambda c: c[:2])
             best = (d, far, at)
+        # a drawn leader is its own line: a pipe run that 'leads' from the tag onto the main it tees into is the
+        # tagged pipe itself (a plumbing plan: the floor sink's 1-1/4" drop), never a leader to the main
+        # ...and only an arrowed leader is sure enough to size the pipe it points at (a plumbing plan's untagged drops in a
+        # thinner pen 'lead' from a size written beside them onto the main)
+        by_leader = best is not None and not _no_head and owner_seg.get(best[1]) is not held
         for d, s, at in ([] if best else ranked):
             held = owner_seg[s]
             if id(held) in passed:
@@ -2306,16 +2529,20 @@ def _attach_labels(page, nets, radius=30.0):
                 far = _leader_target(held, segs, sg, owner_seg, box, page)
                 if far is not None:
                     best = (d, far, at)
+                    by_leader = owner_seg.get(far) is not held and _arrowhead(page, held, segs, box)
                     break
                 continue
             best = (d, s, at)
             break
         if best:
+            if sizes and systems:
+                sizes = [_sane_size(sizes[0], systems[0])] + sizes[1:]
             owner_seg[best[1]]["labels"].append({"word": " ".join(toks), "system": systems[0] if systems else None,
                                                  "size": sizes[0] if sizes else None, "at": best[2],
                                                  "in_run": False, "d": round(best[0], 1), "far": best[0] > radius + 6,
                                                  "terminal": bool(terminal), "note": note,
-                                                 "device": bool(plumbing) and not terminal, "seg": best[1]})
+                                                 "device": bool(plumbing) and not terminal, "seg": best[1],
+                                                 "leader": by_leader, "box": box})
 
 
 # a size in a phrase with one of these is a post, a slope, a slab or a dimension: never the run's size
@@ -2627,7 +2854,10 @@ def _phrases(words):
                 if cur:
                     p = cur[-1]
                     h = height(p)
-                    if -h * 0.2 <= start(w) - end(p) <= h * 1.2 or start(w) < end(p):
+                    # a second size after a gap starts the next tag ('3" W UP TO FD-1   3" W UP TO FD-1' side by side
+                    # are two tags with two leaders, field test 2026-12-04)
+                    again = start(w) - end(p) > h * 0.6 and _parse_size(w[4]) and any(_parse_size(q[4]) for q in cur)
+                    if (-h * 0.2 <= start(w) - end(p) <= h * 1.2 or start(w) < end(p)) and not again:
                         cur.append(w)
                         continue
                     out.append(cur)
@@ -2793,6 +3023,8 @@ def _line_distance(p, a, b) -> float:
 
 
 TAG_IN_LINE_PT = 8.0       # a tag this close across a run's line (in its label gap, or written along it)...
+FOLLOW_TEE_TURN_DEG = 30.0      # ...and at a tee or wye it does not turn off its pipe more than this until every straight run is sized
+FOLLOW_TURN_PT_PER_DEG = 4.0   # a size followed along its pipe: cost of turning off it, per degree (90 deg = 360 pt)
 TAG_PAST_END_PT = 30.0     # ...and within this far past the edge's end is that line's own tag
 
 
@@ -2804,7 +3036,23 @@ def _followed_tags(n_: dict, tags: list) -> dict:
     import heapq
     nodes, edges = n_["nodes"], n_["edges"]
     seeds = {}
+    # a tag whose leader (or nearest stroke) was resolved to a pipe segment seeds that segment's edges first: a drafter's
+    # leader tag ('1 1/2" W' with its arrow on the branch) sits off the pipe, past TAG_IN_LINE_PT, and read by its text
+    # position alone it seeded nothing, so the branch took the main's size (field test 2026-12-04: 1-1/2" waste booked 4")
+    by_seg = defaultdict(list)
+    for k, (_u, _v, _L, ref) in enumerate(edges):
+        if ref and ref[0] == "seg":
+            by_seg[ref[1]].append(k)
+    for lb in tags:
+        if not (lb.get("leader") and lb.get("system")):
+            # a tag read by its text position alone is placed by the in-line rule below; so is a bare size ('3"' by a
+            # floor drain on a plumbing plan), which is the fixture's connection more often than the pipe its arrow lands on
+            continue
+        for k in by_seg.get(lb.get("seg"), ()):
+            seeds.setdefault(k, lb)
     for k, (u, v, _L, _ref) in enumerate(edges):
+        if k in seeds:
+            continue
         a, b = nodes[u], nodes[v]
         Lk = math.hypot(b[0] - a[0], b[1] - a[1])
         if Lk == 0:
@@ -2828,20 +3076,50 @@ def _followed_tags(n_: dict, tags: list) -> dict:
         at[v].append(k)
     dist = {k: 0.0 for k in seeds}
     got = dict(seeds)
-    heap = [(0.0, k) for k in seeds]
-    heapq.heapify(heap)
-    while heap:
-        d, k = heapq.heappop(heap)
-        if d > dist.get(k, math.inf):
-            continue
-        for w in edges[k][:2]:
-            for k2 in at[w]:
-                if k2 in seeds:
-                    continue
-                nd = d + edges[k2][2]
-                if nd < dist.get(k2, math.inf):
-                    dist[k2], got[k2] = nd, got[k]
-                    heapq.heappush(heap, (nd, k2))
+    def _dir(k, w):
+        u, v = edges[k][0], edges[k][1]
+        o = v if u == w else u
+        dx, dy = nodes[o][0] - nodes[w][0], nodes[o][1] - nodes[w][1]
+        L = math.hypot(dx, dy)
+        return (dx / L, dy / L) if L > 0 else None
+
+    def _turn(k, k2, w):
+        # degrees the pipe turns going from edge k onto edge k2 at node w (0 = straight on)
+        a, b = _dir(k, w), _dir(k2, w)
+        if a is None or b is None:
+            return 0.0
+        c = max(-1.0, min(1.0, a[0] * b[0] + a[1] * b[1]))
+        return 180.0 - math.degrees(math.acos(c))
+
+    def _flood(tee_turns: bool, held=frozenset()):
+        heap = [(dist[k], k) for k in got]
+        heapq.heapify(heap)
+        while heap:
+            d, k = heapq.heappop(heap)
+            if d > dist.get(k, math.inf):
+                continue
+            for w in edges[k][:2]:
+                tee = len(at[w]) >= 3
+                for k2 in at[w]:
+                    if k2 in seeds or k2 == k or k2 in held:
+                        continue
+                    turn = _turn(k, k2, w)
+                    if tee and not tee_turns and turn > FOLLOW_TEE_TURN_DEG:
+                        # first pass: a size never turns off its pipe at a tee or wye, so a branch's tag stays on the
+                        # branch and never runs out along the main (field test 2026-12-04: a 3" branch tag took the 4"
+                        # building drain; a plumbing plan: the floor sink's 1-1/4" took the 4" SS main)
+                        continue
+                    # a size follows its pipe straight on before it turns: each degree turned costs
+                    nd = d + edges[k2][2] + FOLLOW_TURN_PT_PER_DEG * turn
+                    if nd < dist.get(k2, math.inf):
+                        dist[k2], got[k2] = nd, got[k]
+                        heapq.heappush(heap, (nd, k2))
+
+    _flood(False)
+    # second pass: an untagged branch takes the size of the pipe it leaves (a drop to a fixture drawn with no tag)
+    first = frozenset(got)
+    _flood(True, held=first)
+    n_["_inherited_edges"] = [k for k in got if k not in first]
     return got
 
 
@@ -2903,6 +3181,15 @@ def _describe(page, n_):
             by_size[key] += L                     # what length_pt counts: no arrowheads, ticks, device detail
     n_["edge_size"] = edge_size
     n_["by_size_pt"] = dict(by_size)
+    # the stretches no tag reaches along the pipe (a drop to a fixture turned off a tagged main) carry the main's size:
+    # say so, so the estimator sizes them (field test 2026-12-04: WC drops booked at the 4" main's size)
+    inh = defaultdict(float)
+    inherited = n_.pop("_inherited_edges", ())
+    for k_e in inherited if own_line else ():
+        u, v, L, ref = n_["edges"][k_e]
+        if k_e not in detail and ref[0] != "gap":
+            inh[edge_size[k_e]] += L
+    n_["inherited_size_pt"] = dict(inh)
 
 
 PALETTE = [(0.85, 0.1, 0.1), (0.0, 0.45, 0.85), (0.0, 0.6, 0.25), (0.8, 0.45, 0.0), (0.55, 0.15, 0.7),
@@ -3038,7 +3325,7 @@ def sheet_networks(pdf_path: Path, page_no: int, cache_dir: Path | None = None) 
 # The network reading rules' version, set by hand: bump it when a change to how a sheet's networks are read (here,
 # pdfdoc's extraction or shx_text) should read every cached sheet again. Not a hash of the source files: any edit to
 # them (even a comment) threw away every systems sheet's walk on deploy (latency audit 2026-10-27).
-RULES_VERSION = "2026-12-04-6"
+RULES_VERSION = "2026-12-04-8"
 
 
 def _code_version() -> str:
@@ -5484,3 +5771,171 @@ def _vertical_totals(verticals: list[dict]) -> dict:
         if vt["height_ft"] is not None:
             out[f'{vt["system"] or "unnamed"} {vt["size"] or "unsized"}'] += vt["height_ft"]
     return {k: round(v, 2) for k, v in sorted(out.items())}
+
+
+# ── enlarged-plan areas: the part of an overall plan drawn again at a larger scale on its own sheet ─────────────────
+# Field test 2026-12-04: the pipe inside an enlarged-plan boundary was taken off on the overall plan AND on the enlarged
+# plan. The boundary is a broken-line box (dash or dash-dot, drawn as pieces or as a dashed pen) with a callout naming
+# the enlarged sheet ('1' over 'P4.01') at or near it.
+SHEET_REF = re.compile(r"^[A-Z]{1,2}-?\d{1,3}(?:\.\d{1,3})?[A-Z]?$")
+ENLARGED_LINE_MIN_PT = 72.0     # a boundary side is at least an inch long
+ENLARGED_PIECE_GAP_PT = 12.0    # a broken line's pieces are this close
+ENLARGED_REF_REACH_PT = 72.0    # the callout sits at the box or this near it
+
+
+def _broken_lines(page) -> list[tuple]:
+    """axis-aligned lines drawn broken (pieces of one pen on one line, or a dashed pen): (axis, at, lo, hi, pieces)"""
+    groups = defaultdict(list)
+    pens = page.get("pens") or []
+    for s in page["segs"]:
+        x0, y0, x1, y1, pen = s[:5]
+        dashed = pen < len(pens) and bool((pens[pen].get("dash") or "").strip())
+        if abs(y0 - y1) < 0.3 and abs(x1 - x0) > 0.5:
+            groups[("h", round(y0 * 2) / 2, pen)].append((min(x0, x1), max(x0, x1), dashed))
+        elif abs(x0 - x1) < 0.3 and abs(y1 - y0) > 0.5:
+            groups[("v", round(x0 * 2) / 2, pen)].append((min(y0, y1), max(y0, y1), dashed))
+    out = []
+    for (axis, at, _pen), parts in groups.items():
+        parts.sort()
+        run = [parts[0]]
+        for p in parts[1:] + [None]:
+            if p is not None and p[0] - run[-1][1] <= ENLARGED_PIECE_GAP_PT:
+                run.append(p)
+                continue
+            lo, hi = run[0][0], max(q[1] for q in run)
+            if hi - lo >= ENLARGED_LINE_MIN_PT and (len(run) >= 6 or any(q[2] for q in run)):
+                out.append((axis, at, lo, hi, len(run)))
+            run = [p] if p is not None else []
+    return out
+
+
+def enlarged_areas(page, own_ref: str = "", refs_ok=None) -> list[dict]:
+    """[{bbox [x0,y0,x1,y1] pt, ref 'P4.01'}]: broken-line boxes on this sheet with a callout to another sheet.
+    ``refs_ok``: when given, only sheet numbers it accepts (the set's enlarged plans) count as callouts."""
+    lines = _broken_lines(page)
+    hs = [l for l in lines if l[0] == "h"]
+    vs = [l for l in lines if l[0] == "v"]
+    tol = ENLARGED_PIECE_GAP_PT
+    boxes = []
+    for i, top in enumerate(hs):
+        for bot in hs[i + 1:]:
+            y0, y1 = sorted((top[1], bot[1]))
+            if y1 - y0 < ENLARGED_LINE_MIN_PT or abs(top[2] - bot[2]) > tol or abs(top[3] - bot[3]) > tol:
+                continue
+            x0, x1 = min(top[2], bot[2]), max(top[3], bot[3])
+            sides = [v for v in vs if (abs(v[1] - x0) <= tol or abs(v[1] - x1) <= tol)
+                     and v[2] <= y0 + tol and v[3] >= y1 - tol]
+            if any(abs(v[1] - x0) <= tol for v in sides) and any(abs(v[1] - x1) <= tol for v in sides):
+                boxes.append((x0, y0, x1, y1))
+    out = []
+    for x0, y0, x1, y1 in sorted(set(boxes), key=lambda b: (b[2] - b[0]) * (b[3] - b[1])):
+        r = ENLARGED_REF_REACH_PT
+        for w in page["words"]:
+            t = str(w[4]).strip().upper()
+            if not SHEET_REF.match(t) or t == own_ref.upper() or (refs_ok is not None and t not in refs_ok):
+                continue
+            cx, cy = (w[0] + w[2]) / 2, (w[1] + w[3]) / 2
+            dx = max(x0 - cx, 0.0, cx - x1)
+            dy = max(y0 - cy, 0.0, cy - y1)
+            inside_far = x0 < cx < x1 and y0 < cy < y1 and min(cx - x0, x1 - cx, cy - y0, y1 - cy) > r
+            if math.hypot(dx, dy) <= r and not inside_far:
+                if not any(o["bbox"] == [x0, y0, x1, y1] for o in out):
+                    out.append({"bbox": [x0, y0, x1, y1], "ref": t})
+                break
+    return out
+
+
+def leave_enlarged(runs: list[dict], areas: list[dict], W: float, H: float, ft_per_pt: float) -> list[dict]:
+    """Cut the part of each measured run inside an enlarged-plan area out of it (that pipe is taken off on the enlarged
+    sheet). Changes ``runs`` in place; returns [{ref, size, length_ft}] of what was left to the enlarged sheets."""
+    from shapely.geometry import LineString, box as sbox
+    left = []
+    if not areas:
+        return left
+    for r in list(runs):
+        pts = [(x * W, y * H) for x, y in r.get("points_norm") or []]
+        if len(pts) < 2:
+            continue
+        line = LineString(pts)
+        if line.length <= 0:
+            continue
+        keep = line
+        for a in areas:
+            area = sbox(*a["bbox"])
+            inside = keep.intersection(area).length
+            if inside > 0:
+                left.append({"ref": a["ref"], "size": r.get("size"), "system": r.get("system"),
+                             "length_ft": round(inside * ft_per_pt, 2)})
+                keep = keep.difference(area)
+        if keep.length >= line.length - 1e-6:
+            continue
+        frac = keep.length / line.length
+        r["length_ft"] = round(r["length_ft"] * frac, 2)
+        r["on_enlarged_plan"] = sorted({a["ref"] for a in areas if line.intersects(sbox(*a["bbox"]))})
+        parts = [g for g in getattr(keep, "geoms", [keep]) if g.length > 0]
+        if not parts:
+            runs.remove(r)
+            continue
+        longest = max(parts, key=lambda g: g.length)
+        r["points_norm"] = [[round(x / W, 6), round(y / H, 6)] for x, y in longest.coords]
+        for g in parts:
+            if g is not longest:
+                runs.append({**r, "length_ft": round(r["length_ft"] * g.length / keep.length, 2),
+                             "points_norm": [[round(x / W, 6), round(y / H, 6)] for x, y in g.coords]})
+        r["length_ft"] = round(r["length_ft"] * longest.length / keep.length, 2)
+    return left
+
+
+@functools.lru_cache(maxsize=8)
+def _enlarged_sheets_cached(path_str: str, mtime_ns: int) -> frozenset:
+    import pdfdoc
+    out = set()
+    with pdfdoc.open_pdf(Path(path_str)) as doc:
+        for page in doc:
+            words = pdfdoc.words(page)
+            if not any("ENLARGED" in str(w[4]).upper() for w in words):
+                continue
+            refs = [w for w in words if SHEET_REF.match(str(w[4]).strip().upper())]
+            if refs:
+                big = max(refs, key=lambda w: w[3] - w[1])       # the title block's sheet number: its largest text
+                out.add(str(big[4]).strip().upper())
+    return frozenset(out)
+
+
+def enlarged_sheets(pdf_paths) -> set:
+    """sheet numbers of the set's enlarged plans (a page whose text says ENLARGED, numbered by its largest sheet ref)"""
+    out = set()
+    for p in pdf_paths:
+        try:
+            out |= _enlarged_sheets_cached(str(p), Path(p).stat().st_mtime_ns)
+        except Exception:   # noqa: BLE001 - an unreadable file names no enlarged plan
+            continue
+    return out
+
+
+@functools.lru_cache(maxsize=8)
+def _isometric_sheets_cached(path_str: str, mtime_ns: int) -> tuple:
+    import pdfdoc
+    out = []
+    with pdfdoc.open_pdf(Path(path_str)) as doc:
+        for n, page in enumerate(doc, 1):
+            words = pdfdoc.words(page)
+            if not any("ISOMETRIC" in str(w[4]).upper() for w in words):
+                continue
+            refs = [w for w in words if SHEET_REF.match(str(w[4]).strip().upper())]
+            big = max(refs, key=lambda w: w[3] - w[1]) if refs else None
+            out.append((n, str(big[4]).strip().upper() if big else ""))
+    return tuple(out)
+
+
+def isometric_sheets(pdf_paths) -> list[dict]:
+    """[{file, page, sheet}] of the set's pages that draw a piping isometric: the systems tracer does not read their
+    pipe (field test 2026-12-04: say so in the result rather than leave the reader to assume it was counted)"""
+    out = []
+    for p in pdf_paths:
+        try:
+            for n, ref in _isometric_sheets_cached(str(p), Path(p).stat().st_mtime_ns):
+                out.append({"file": Path(p).name, "page": n, "sheet": ref})
+        except Exception:   # noqa: BLE001
+            continue
+    return out
