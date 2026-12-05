@@ -1085,3 +1085,387 @@ def test_a_fixture_marks_letters_are_not_a_piping_system_unless_the_legend_draws
     # the pick names the network only: its runs are named by the reader run by run (a network joining two
     # systems' pipes at a crossing carries both), the network's own system the fallback
     assert got["picks"] == [{"id": 2}], got
+
+
+# ── existing-to-remain walls (owner option A 2026-12-04: the A1.0 restroom walls labelled existing got nothing) ─────────
+
+def _existing_read(monkeypatch, label):
+    from procedures import measure as M
+    monkeypatch.setattr(M, "company_model", lambda run: ("walls", {"available": True, "model": "wall-detector",
+                                                                   "title": "Wall detector", "price_usd": "1.0000"}))
+
+    def read(run, kind):
+        run.read_by_model = kind
+        items = [item("linear", run.sheets[0], id="w1", code=label, qty={"lf": 42.0}, via="Wall detector", model_kind="interior"),
+                 item("linear", run.sheets[0], id="w2:b0", code=None, qty={"lf": 8.0}, via="Wall detector",
+                      model_kind="interior", verts=[[.3, .3], [.3, .4]]),
+                 item("linear", run.sheets[0], id="w2:b1", code=None, qty={"lf": 7.0}, via="Wall detector",
+                      model_kind="interior", verts=[[.3, .4], [.4, .4]]),
+                 item("linear", run.sheets[0], id="w3", code=None, qty={"lf": 5.0}, via="Wall detector",
+                      model_kind="existing_poche", existing=True, verts=[[.6, .6], [.6, .7]])]
+        for i in items[1:3]:
+            i["existing"] = True
+        run.measure_notes.append(M.existing_note(items))
+        return items
+    monkeypatch.setattr(M, "m_plan_model", read)
+    monkeypatch.setitem(M.ADAPTERS, "tool_sheet", lambda run, args: [])
+
+
+def test_existing_walls_are_drawn_under_existing_to_remain_not_priced(monkeypatch):
+    rec, sheet, code, label, _ = _fixture("framing")
+    _existing_read(monkeypatch, label)
+    p = FakePlatform()
+    out = run("framing", rec, p, None, models_ok=True)
+    adds = [b for n, b in p.calls if n == "add_condition" and b["tag"] == "Existing to remain"]
+    assert adds and all(b.get("not_priced") is True and b.get("trade") == "framing" and b.get("measure_kind") == "linear"
+                        and not b.get("product") for b in adds), adds
+    cid = "cnd-" + canonical("Existing to remain")
+    mine = [s for s in p.ann["shapes"] if s["condition_id"] == cid]
+    assert len(mine) == 3 and all(s["measure_role"] == "linear" and s["label"].startswith("existing to remain") for s in mine)
+    # the new wall still books under its type; the existing ones are never a question or a quantity row
+    assert any(s["condition_id"] != cid for s in p.ann["shapes"])
+    assert not any(d["item"] in ("w2:b0", "w2:b1", "w3") for d in out["decisions"]), out["decisions"]
+    assert all("Existing" not in str(q.get("code")) for q in out["quantities"]), out["quantities"]
+    assert "2 existing-to-remain walls shown under 'Existing to remain', not priced" in out["text"], out["text"]
+
+
+def test_other_trades_still_leave_existing_area_finds_out(monkeypatch):
+    from procedures import measure as M
+    import existing_zone
+    monkeypatch.setattr(existing_zone, "flags", lambda pid, sheet, pts: [True, False])
+
+    class R:
+        project_id, measure_notes = "p1", []
+        record = type("Rec", (), {"sheet_label": staticmethod(lambda s: "A1.0")})()
+    its = [{"id": "a", "sheet_id": "s#1", "verts": [[.1, .1], [.2, .1]]}, {"id": "b", "sheet_id": "s#1", "verts": [[.5, .5], [.6, .5]]}]
+    kept = M._drop_existing(R(), [dict(i) for i in its], "window detector")
+    assert [i["id"] for i in kept] == ["b"] and "left out" in R.measure_notes[-1]
+    R.measure_notes = []
+    walls = M._drop_existing(R(), [dict(i) for i in its], "wall detector", keep_existing=True)
+    assert [(i["id"], bool(i.get("existing"))) for i in walls] == [("a", True), ("b", False)]
+    assert R.measure_notes == ["1 existing-to-remain wall shown under 'Existing to remain', not priced"]
+
+
+def test_a_second_run_reuses_existing_to_remain_and_keeps_its_condition(monkeypatch):
+    from procedures import engine
+    rec, sheet, code, label, _ = _fixture("framing")
+    _existing_read(monkeypatch, label)
+    p = FakePlatform()
+    run("framing", rec, p, None, models_ok=True)
+    first = len(p.ann["shapes"])
+    # the server's repeat check answers a second proposal of the same runs as duplicates of the first
+    real = p.tool
+
+    def tool(name, args):
+        if name == "propose_takeoff":
+            p.calls.append((name, args))
+            ids = [s["id"] for s in p.ann["shapes"]][:len(args["shapes"])]
+            return {"proposed": 0, "input_shape_ids": ids, "duplicates": [{"index": i} for i in range(len(ids))]}
+        return real(name, args)
+    p.tool = tool
+    out = run("framing", rec, p, None, models_ok=True)
+    assert len(p.ann["shapes"]) == first and out["proposed_count"] == 0
+    tags = [c["finish_tag"] for c in p.ann["conditions"]]
+    assert tags.count("Existing to remain") == 1, tags
+    # the end-of-run cleanup only drops a created condition with no shape: this one has shapes
+    assert any(c["finish_tag"] == "Existing to remain" for c in p.ann["conditions"])
+    assert engine.measure_mod.EXISTING_TAG == "Existing to remain"
+
+
+# ── walls punch list 2026-12-04: approve path, reused reads, one wall under two conditions, repeats, height ───────────
+
+def test_a_rerun_on_a_sheet_the_model_already_read_reuses_it_and_costs_nothing(monkeypatch):
+    import plan_models
+    from procedures import measure as M
+    rec, sheet, code, label, _ = _fixture("framing")
+    calls = []
+    _wall_model(monkeypatch, label, calls)
+    monkeypatch.setattr(plan_models, "reusable_read", lambda pid, k, kind, fpp=None: {"walls": []})
+    out = run("framing", rec, FakePlatform(), None)           # no models_ok: the stored read needs no approval
+    assert out["status"] != "needs_model_ok" and calls == ["walls"], out["text"]
+    # the cap the launcher's confirm carries: a price above what the person OK'd asks again
+    monkeypatch.setattr(plan_models, "reusable_read", lambda pid, k, kind, fpp=None: None)
+    calls.clear()
+    out = run("framing", rec, FakePlatform(), None, models_ok=True, approved_usd=0.5)
+    assert out["status"] == "needs_model_ok" and calls == []
+    out = run("framing", rec, FakePlatform(), None, models_ok=True, approved_usd=1.0)
+    assert out["status"] != "needs_model_ok" and calls == ["walls"]
+    assert M.NeedsModelOk                                        # (the quote path itself is covered above)
+
+
+def test_the_needs_model_ok_receipt_offers_a_priced_approve_button(monkeypatch):
+    from procedures import receipt as R
+    rec, sheet, code, label, _ = _fixture("framing")
+    _wall_model(monkeypatch, label, [])
+    out = run("framing", rec, FakePlatform(), None)
+    act = next(a for a in out["next_actions"] if a["action"] == "approve_model")
+    assert act["estimate_usd"] == 1.0 and act["button"] == "Run it: $1.00"
+    assert any(a["action"] == "approve_model" for a in R.view(out)["next_actions"])
+
+
+def test_m_plan_model_says_it_reused_the_earlier_read(monkeypatch):
+    import plan_models
+    import store
+    from procedures import measure as M
+    from project_record import model_suites
+    rec, sheet, code, label, _ = _fixture("framing")
+    monkeypatch.setattr(plan_models, "run", lambda pid, k, kind, again=False: {"status": "ok", "found": 0, "reused": True})
+    monkeypatch.setattr(plan_models, "spec", lambda kind: {"noun": "wall detector", "slug": "wall-detector"})
+    monkeypatch.setattr(model_suites, "build", lambda d, kind: {"walls": []})
+
+    class R:
+        project_id, measure_notes, errors, tool_results, sheets, asked, options = "p1", [], [], [], [sheet], [], {}
+        record = type("Rec", (), {"sheet_label": staticmethod(lambda s: "A1.0")})()
+        stopped = staticmethod(lambda: False)
+    M.m_plan_model(R(), "walls")
+    assert R.measure_notes[0] == "Reused your earlier read of A1.0 by your company's wall detector, nothing charged"
+    assert R.tool_results[0].get("reused") is True
+
+
+def test_read_again_skips_the_stored_read_and_says_what_it_charged(monkeypatch):
+    """Owner 2026-12-04: one fresh $1 read of A1.0 approved; the stored read would otherwise answer for free."""
+    import plan_models
+    from procedures import measure as M
+    from project_record import model_suites
+    rec, sheet, code, label, _ = _fixture("framing")
+    calls = []
+    _wall_model(monkeypatch, label, calls)
+    monkeypatch.setattr(plan_models, "reusable_read", lambda pid, k, kind, fpp=None: {"walls": []})
+    # read_again without models_ok: the stored read no longer answers, so the price is asked
+    out = run("framing", rec, FakePlatform(), None, read_again=True)
+    assert out["status"] == "needs_model_ok" and calls == []
+    out = run("framing", rec, FakePlatform(), None, read_again=True, models_ok=True, approved_usd=1.0)
+    assert out["status"] != "needs_model_ok" and calls == ["walls"]
+    # m_plan_model passes again=True to the model call and the note names the charge
+    seen = []
+    monkeypatch.undo()
+    monkeypatch.setattr(plan_models, "run", lambda pid, k, kind, again=False: seen.append(again) or {"status": "ok", "found": 0})
+    monkeypatch.setattr(plan_models, "spec", lambda kind: {"noun": "wall detector", "slug": "wall-detector"})
+    monkeypatch.setattr(model_suites, "build", lambda d, kind: {"walls": []})
+
+    class R:
+        project_id, measure_notes, errors, tool_results, sheets, asked = "p1", [], [], [], [sheet], []
+        options = {"read_again": True, "models_ok": True, "approved_usd": 1.0}
+        record = type("Rec", (), {"sheet_label": staticmethod(lambda s: "A1.0")})()
+        stopped = staticmethod(lambda: False)
+    M.m_plan_model(R(), "walls")
+    assert seen == [True]
+    assert "Read fresh as you asked: charged $1.00, the price you approved" in R.measure_notes
+
+
+def test_reusable_read_only_while_the_pdf_and_scale_are_unchanged(tmp_path, monkeypatch):
+    import json as _json
+    import os
+    import plan_models
+    import store
+    monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
+    src = tmp_path / "p1" / "source" / "set.pdf"
+    src.parent.mkdir(parents=True)
+    src.write_bytes(b"%PDF-1.4 one")
+    read = {"sheet": "set.pdf#7", "at": 0, "fpp": 0.0555, "centreline_v": plan_models.CENTRELINE_VERSION,
+            "source_sig": plan_models.source_sig(src), "walls": []}
+    cp = plan_models.cache_path(tmp_path / "p1", "walls")
+    cp.parent.mkdir(parents=True)
+    cp.write_text(_json.dumps({"version": plan_models.cache_version("walls"), "sheets": {"set.pdf#7": read}}))
+    assert plan_models.reusable_read("p1", "set.pdf#7", "walls", 0.0555) is not None
+    assert plan_models.reusable_read("p1", "set.pdf#7", "walls", 0.1) is None          # another scale: read again
+    src.write_bytes(b"%PDF-1.4 two, revised")                                           # a new PDF: read again
+    assert plan_models.reusable_read("p1", "set.pdf#7", "walls") is None
+    # a read stored before source_sig: reused while the file is older than the read
+    read.pop("source_sig")
+    read["at"] = os.path.getmtime(src) + 10
+    cp.write_text(_json.dumps({"version": plan_models.cache_version("walls"), "sheets": {"set.pdf#7": read}}))
+    assert plan_models.reusable_read("p1", "set.pdf#7", "walls") is not None
+
+
+def test_existing_condition_wins_over_a_priced_copy_of_the_same_wall(monkeypatch):
+    rec, sheet, code, label, _ = _fixture("framing")
+    _existing_read(monkeypatch, label)
+    ann = {"conditions": [{"id": "cnd-ext", "finish_tag": "EXTERIOR WALL - NO TYPE", "params": {"height_ft": 12}}],
+           "shapes": [
+               # a pencil priced run along the existing west wall (slightly offset, a little shorter): withdrawn
+               {"id": "pend", "sheet_id": sheet, "condition_id": "cnd-ext", "measure_role": "linear",
+                "verts_norm": [[.3015, .302], [.3015, .395]], "origin": {"reviewed": False}, "wall_band": {"kind": "exterior"}},
+               # an accepted priced run along the existing south wall: kept, named as a likely double count
+               {"id": "kept", "sheet_id": sheet, "condition_id": "cnd-ext", "measure_role": "linear",
+                "verts_norm": [[.3, .401], [.4, .401]], "origin": {"reviewed": True}, "wall_band": {"kind": "exterior"}},
+               # a base line along the same wall (another trade's line, no wall band): not the wall twice
+               {"id": "base", "sheet_id": sheet, "condition_id": "cnd-base", "measure_role": "linear",
+                "verts_norm": [[.3, .401], [.4, .401]], "origin": {"reviewed": True}},
+               # a priced run elsewhere: untouched
+               {"id": "away", "sheet_id": sheet, "condition_id": "cnd-ext", "measure_role": "linear",
+                "verts_norm": [[.8, .1], [.9, .1]], "origin": {"reviewed": False}}]}
+    p = FakePlatform(ann)
+    out = run("framing", rec, p, None, models_ok=True, ceiling_height=lambda pid: None)
+    wd = [a for n, a in p.calls if n == "withdraw_proposal"]
+    assert wd and wd[0]["shape_ids"] == ["pend"], wd
+    named = [u["shape_id"] for u in out["unresolved"] if u.get("kind") == "likely_double_count"]
+    assert named == ["kept"], named
+    assert "likely a double count" in out["text"] and "existing condition wins" in out["text"], out["text"]
+    # the existing condition takes the height of the walls it sits with
+    h = [a for n, a in p.calls if n == "set_condition_height"]
+    assert h and h[0]["height_ft"] == 12 and h[0]["condition_id"] == "cnd-" + canonical("Existing to remain"), h
+
+
+def test_existing_condition_height_falls_back_to_the_printed_ceiling_height(monkeypatch):
+    rec, sheet, code, label, _ = _fixture("framing")
+    _existing_read(monkeypatch, label)
+    p = FakePlatform()
+    run("framing", rec, p, None, models_ok=True, ceiling_height=lambda pid: (10.0, "A3.0"))
+    h = [a for n, a in p.calls if n == "set_condition_height"]
+    assert h and h[0]["height_ft"] == 10.0 and "A3.0" in h[0]["source"], h
+    p2 = FakePlatform()
+    run("framing", rec, p2, None, models_ok=True, ceiling_height=lambda pid: None)
+    assert not [a for n, a in p2.calls if n == "set_condition_height"]      # nothing read: no guessed height
+
+
+def test_a_rerun_counts_its_no_type_and_existing_repeats_as_already_on_the_canvas(monkeypatch):
+    rec, sheet, code, label, _ = _fixture("framing")
+    _existing_read(monkeypatch, label)
+    p = FakePlatform()
+    run("framing", rec, p, None, models_ok=True, ceiling_height=lambda pid: None)
+    real = p.tool
+
+    def tool(name, args):
+        if name == "propose_takeoff":
+            ids = [f"old-{i}" for i in range(len(args["shapes"]))]
+            return {"proposed": 0, "input_shape_ids": ids, "duplicates": [{"index": i} for i in range(len(ids))]}
+        return real(name, args)
+    p.tool = tool
+    out = run("framing", rec, p, None, models_ok=True, ceiling_height=lambda pid: None)
+    assert out["proposed_count"] == 0 and out["already_on_canvas"] >= 3, out["already_on_canvas"]
+    assert f"{out['already_on_canvas']} already on the canvas" in out["text"], out["text"]
+
+
+def test_the_debug_print_is_gone_from_do_propose():
+    import inspect
+    from procedures import engine
+    assert "DBGPROP" not in inspect.getsource(engine)
+
+
+# ── walls set aside as "probably not a wall" (wall_checks, owner 2026-12-04: false walls out, no real wall lost) ─────────
+
+def test_a_fur_down_run_is_booked_under_its_own_priced_framing_condition_with_its_bottom_elevation(monkeypatch):
+    from procedures import measure as M
+    rec, sheet, code, label, _ = _fixture("framing")
+    monkeypatch.setattr(M, "company_model", lambda run: ("walls", {"available": True, "model": "wall-detector",
+                                                                   "title": "Wall detector", "price_usd": "1.0000"}))
+    import wall_checks
+
+    def flag(pid, items):
+        for i in items:
+            if i["id"] == "soffit":
+                wall_checks._book_furdown(i, {"reason": "keynote 5: FRAMED FUR DOWN, FINISHES AT 6'-8\" A.F.F.",
+                                              "bottom_ft": 6.6667, "source": "keynote 5 \"FRAMED FUR DOWN\"", "kind": "keynote"})
+        return 1
+
+    monkeypatch.setattr(wall_checks, "flag_items", flag)
+
+    def read(run, kind):
+        run.read_by_model = kind
+        items = [item("linear", run.sheets[0], id="room", code=label, qty={"lf": 42.0}, via="Wall detector", model_kind="interior"),
+                 item("linear", run.sheets[0], id="soffit", code=None, qty={"lf": 18.0}, via="Wall detector",
+                      model_kind="interior", verts=[[.3, .3], [.3, .4]])]
+        M._check_walls(run, items)
+        return items
+    monkeypatch.setattr(M, "m_plan_model", read)
+    monkeypatch.setitem(M.ADAPTERS, "tool_sheet", lambda run, args: [])
+    p = FakePlatform()
+    out = run("framing", rec, p, None, models_ok=True, ceiling_height=lambda pid: (10.0, "A3.0"))
+    adds = [b for n, b in p.calls if n == "add_condition" and b["tag"] == M.FURDOWN_TAG]
+    assert adds and all(not b.get("not_priced") and b.get("trade") == "framing" and b.get("measure_kind") == "linear"
+                        for b in adds), adds
+    assert not [b for n, b in p.calls if n == "add_condition" and b["tag"] == M.CHECK_TAG]
+    cid = "cnd-" + canonical(M.FURDOWN_TAG)
+    mine = [s for s in p.ann["shapes"] if s["condition_id"] == cid]
+    assert len(mine) == 1 and mine[0]["label"].startswith("fur-down: keynote 5"), mine
+    assert not any(d["item"] == "soffit" for d in out["decisions"]), out["decisions"]
+    h = [a for n, a in p.calls if n == "set_condition_height" and a.get("condition_id") == cid]
+    assert any(a.get("param") == "bottom_ft" and abs(a["height_ft"] - 6.6667) < 1e-3 and "keynote 5" in a["source"] for a in h), h
+    assert any(a.get("param", "height_ft") == "height_ft" and a["height_ft"] == 10.0 for a in h), h
+    notes = next(s for s in out["steps"] if s["step"] == 4)["facts"]["notes"]
+    assert any("booked under 'Fur-down / soffit framing'" in n for n in notes), notes
+    # the run card's reply text says it too, like the check line (walkthrough 12-04: reached the notes only)
+    assert "1 run(s), 18.0 LF, booked under 'Fur-down / soffit framing'" in out["text"], out["text"]
+    assert "..'" not in out["text"] and "bottom at 6.67 ft AFF" in out["text"], out["text"]
+
+
+def test_bottom_ft_is_a_documented_condition_parameter():
+    from condition_height import ConditionHeightBody, condition_height_entry
+    c = {"id": "c1", "finish_tag": "Fur-down / soffit framing"}
+    condition_height_entry(c, ConditionHeightBody(condition_id="c1", height_ft=6.6667, param="bottom_ft",
+                                                  source="A1.0 keynote 5"))
+    assert c["params"]["bottom_ft"] == 6.6667 and c["parameter_metadata"]["bottom_ft"]["origin"] == "source"
+    assert "height_ft" not in c
+
+
+def test_a_run_set_aside_is_drawn_under_check_not_priced_and_named_in_the_receipt(monkeypatch):
+    from procedures import measure as M
+    rec, sheet, code, label, _ = _fixture("framing")
+    monkeypatch.setattr(M, "company_model", lambda run: ("walls", {"available": True, "model": "wall-detector",
+                                                                   "title": "Wall detector", "price_usd": "1.0000"}))
+    import wall_checks
+
+    def flag(pid, items):
+        for i in items:
+            if i["id"] == "panel":
+                i["not_a_wall"] = "on the Cooler box, a single line with no wall fill: probably not a wall the GC builds"
+        return 1
+
+    monkeypatch.setattr(wall_checks, "flag_items", flag)
+
+    def read(run, kind):
+        run.read_by_model = kind
+        items = [item("linear", run.sheets[0], id="room", code=label, qty={"lf": 42.0}, via="Wall detector", model_kind="interior"),
+                 item("linear", run.sheets[0], id="panel", code=None, qty={"lf": 9.0}, via="Wall detector",
+                      model_kind="interior", verts=[[.3, .3], [.3, .4]])]
+        M._check_walls(run, items)
+        return items
+    monkeypatch.setattr(M, "m_plan_model", read)
+    monkeypatch.setitem(M.ADAPTERS, "tool_sheet", lambda run, args: [])
+    p = FakePlatform()
+    out = run("framing", rec, p, None, models_ok=True)
+    adds = [b for n, b in p.calls if n == "add_condition" and b["tag"] == M.CHECK_TAG]
+    assert adds and all(b.get("not_priced") is True and b.get("measure_kind") == "linear" for b in adds), adds
+    cid = "cnd-" + canonical(M.CHECK_TAG)
+    mine = [s for s in p.ann["shapes"] if s["condition_id"] == cid]
+    assert len(mine) == 1 and mine[0]["label"].startswith("check: on the Cooler box")
+    # the real wall beside it still books under its type; the panel is never a question or a quantity row
+    assert any(s["condition_id"] != cid for s in p.ann["shapes"])
+    assert not any(d["item"] == "panel" for d in out["decisions"]), out["decisions"]
+    assert all(M.CHECK_TAG not in str(q.get("code")) for q in out["quantities"]), out["quantities"]
+    assert "1 wall run(s), 9.0 LF, set aside under 'Check: probably not a wall'" in out["text"], out["text"]
+
+
+def test_a_run_the_legend_hatch_types_is_booked_under_that_type_not_a_question(monkeypatch):
+    from procedures import measure as M
+    rec, sheet, code, label, _ = _fixture("framing")
+    monkeypatch.setattr(M, "company_model", lambda run: ("walls", {"available": True, "model": "wall-detector",
+                                                                   "title": "Wall detector", "price_usd": "1.0000"}))
+    import wall_checks
+    monkeypatch.setattr(wall_checks, "flag_items", lambda pid, items: 0)
+    text = 'NEW 3-5/8" METAL STUD @ 16" O.C. WALL WITH 5/8" GYP. BD. EA. SIDE'
+
+    def typed(pid, items):
+        for i in items:
+            if i["id"] == "hood":
+                i["legend_type"] = {"label": wall_checks.short_type_label(text), "text": text, "sheet_id": i["sheet_id"],
+                                    "reason": f"drawn in the WALL TYPES legend's hatch for \"{text}\""}
+        return 1
+    monkeypatch.setattr(wall_checks, "legend_hatch_types", typed)
+
+    def read(run, kind):
+        run.read_by_model = kind
+        items = [item("linear", run.sheets[0], id="hood", code=None, qty={"lf": 15.8}, via="Wall detector",
+                      model_kind="interior", verts=[[.3, .3], [.4, .3]])]
+        M._type_walls(run, items)
+        return items
+    monkeypatch.setattr(M, "m_plan_model", read)
+    monkeypatch.setitem(M.ADAPTERS, "tool_sheet", lambda run, args: [])
+    p = FakePlatform()
+    out = run("framing", rec, p, None, models_ok=True)
+    adds = [b for n, b in p.calls if n == "add_condition" and b["tag"] == wall_checks.short_type_label(text)]
+    assert adds and all(b.get("trade") == "framing" and b.get("measure_kind") == "linear" and not b.get("not_priced") for b in adds), adds
+    assert not any(d["item"] == "hood" for d in out["decisions"]), out["decisions"]
+    notes = next(s for s in out["steps"] if s["step"] == 4)["facts"]["notes"]
+    assert any("typed by the hatch" in n for n in notes), notes

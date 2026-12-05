@@ -1517,8 +1517,45 @@ def _store(project_dir, kind: str, sheet_key: str, read: dict | None) -> None:
         doors_placed._atomic_json(cache_path(project_dir, kind), {"version": cache_version(kind), "sheets": sheets})
 
 
-def run(project_id: str, sheet_key: str, kind: str) -> dict:
-    """Run the model on one sheet, keep its read, and answer it. -> {"status": "ok" | "not_added" | "off" | "no_scale", ...}"""
+def source_sig(source) -> list:
+    """The sheet's PDF as it is on disk (size, modified time): a read is reused only while this is unchanged."""
+    st = Path(source).stat()
+    return [int(st.st_size), int(st.st_mtime_ns)]
+
+
+def reusable_read(project_id: str, sheet_key: str, kind: str, fpp: float | None = None) -> dict | None:
+    """The stored read of this sheet when running the model again would read the same thing: the same PDF (its size and
+    modified time, or for a read stored before that was kept, a file not modified since the read), the same read format
+    and, when given, the same scale. A re-run then costs nothing (punch list 2026-12-04: re-running walls on A1.0
+    charged the $1 wall model again for the same drawing)."""
+    import page_tools
+    import store
+    try:
+        file, page = page_tools.parse_key(sheet_key)
+        canon = page_tools.sheet_key(file, page)
+        project_dir = store.PROJECTS_DIR / project_id
+        source = project_dir / "source" / Path(file).name
+        read = cached(project_dir, kind).get(canon)
+        if not isinstance(read, dict) or not source.exists():
+            return None
+        if MODELS.get(kind, {}).get("shape") == "lines" and read.get("centreline_v") != CENTRELINE_VERSION:
+            return None
+        sig = read.get("source_sig")
+        if sig is not None:
+            if list(sig) != source_sig(source):
+                return None
+        elif source.stat().st_mtime > float(read.get("at") or 0):
+            return None
+        if fpp is not None and read.get("fpp") and abs(float(read["fpp"]) - float(fpp)) > 1e-9 * max(1.0, float(fpp)):
+            return None
+        return read
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def run(project_id: str, sheet_key: str, kind: str, again: bool = False) -> dict:
+    """Run the model on one sheet, keep its read, and answer it (again=True: the person asked for a fresh read, the stored
+    one is not reused). -> {"status": "ok" | "not_added" | "off" | "no_scale", ...}"""
     import door_detect
     import main
     import page_tools
@@ -1544,6 +1581,11 @@ def run(project_id: str, sheet_key: str, kind: str) -> dict:
         main.note_scale_needed(project_id, sheet_key)     # the chat turn offers the printed scale as one click
         return {"status": "no_scale", "message": f"Set this sheet's scale first: the {m['noun']} reads the plan at a known size."}
     fpp = 2.0 * upp                       # feet per PDF point (canvas px = 2 pt)
+    prior = None if again else reusable_read(project_id, canon, kind, fpp)
+    if prior is not None:
+        # the same PDF at the same scale was read before: its read answers, the model is not called (nothing charged)
+        return {"status": "ok", "sheet_id": canon, "found": len(prior.get(kind) or []), "model": slug(kind), "reused": True,
+                "charged_credits": 0}
     pxf = float(m["px_per_ft"])
     z = pxf * fpp                         # render px per point
     with pdfdoc.open_pdf(source) as doc:
@@ -1564,6 +1606,7 @@ def run(project_id: str, sheet_key: str, kind: str) -> dict:
     out = (js.get("outputs") or js) if isinstance(js.get("outputs"), dict) else js
     model = out.get("model") if isinstance(out.get("model"), dict) else {}
     read = {"sheet": canon, "at": time.time(), "model": slug(kind), "model_version": str(model.get("version") or ""),
+            "source_sig": source_sig(source),
             "page_pt": [round(W, 3), round(H, 3)], "fpp": fpp, **({"downscaled": downscaled} if downscaled else {}),
             **({"charged_credits": js["charged_credits"]} if "charged_credits" in js else {})}
     if m["shape"] == "generic":

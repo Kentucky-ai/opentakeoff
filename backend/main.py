@@ -8222,7 +8222,7 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
         sheet_ids = {sh.get("sheet_id") for sh in ann.get("sheets") or []}
         cond_ids = {c.get("id") for c in ann.get("conditions") or []}
         cond_by_id = {c.get("id"): c for c in ann.get("conditions") or [] if isinstance(c, dict)}
-        added, already_here, kept_items = [], [], []
+        added, already_here, kept_items, partial = [], [], [], []
         for i, raw in enumerate(shapes):
             # Only immutable server candidates may supply cutouts. The public
             # coordinate proposal vocabulary continues to refuse this field.
@@ -8316,6 +8316,16 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
                     ann[CANDIDATES][prepared[i]["candidate_id"]].update(submitted=True, shape_id=same,
                                                                         condition_id=s["condition_id"])
                 continue
+            if v["role"] == "linear" and shape.get("wall_band") and len(shape.get("verts_norm") or []) > 2:
+                # one leg of a long run lying on a wall already drawn (any condition): that leg is trimmed off when it
+                # is at an end, else the run is kept and flagged (A1.0 lobby south wall, 2026-12-04)
+                walls = canvas_dupes.wall_lines(list(ann.get("shapes") or []) + added, shape.get("sheet_id"))
+                legs = canvas_dupes.covered_legs(shape["verts_norm"], walls)
+                if legs:
+                    cut = canvas_dupes.trim_legs(shape["verts_norm"], walls)
+                    if cut:
+                        shape["verts_norm"] = cut
+                    partial.append({"index": i, "label": shape.get("label") or "", "legs": legs, "trimmed": bool(cut)})
             if prepared is not None:
                 kept_items.append(prepared[i])
             alt, ded = shape_alts.get(i, ("", []))
@@ -8345,7 +8355,8 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
                   "pending_review": True, "shapes_total": len(ann["shapes"]),
                   "rev": int(ann.get("rev") or 0) + 1, "actor": u["name"], **_canvas_live_warning(ann),
                   **({"already_on_canvas": len(already_here), "duplicates": already_here[:20],
-                      "input_shape_ids": _input_ids(len(shapes), added, already_here)} if already_here else {})}
+                      "input_shape_ids": _input_ids(len(shapes), added, already_here)} if already_here else {}),
+                  **({"partial_overlaps": partial[:20]} if partial else {})}
         if op_id:
             result.update(operation_id=op_id, replayed=False)
         if prepared is not None:
@@ -22244,6 +22255,8 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
         cond = cond_by_id.get(s.get("condition_id"))
         if not cond or not cond.get("finish_tag"):
             continue
+        if cond.get("not_priced"):
+            continue    # shown on the plan only (the walls takeoff's "Existing to remain"): never a scope item or a price
         s_alt, s_ded = _alt.shape_membership(s, cond)
         shape_members.append((s, cond, s_alt, s_ded))
         any_alternate = any_alternate or bool(s_alt or s_ded)
@@ -23571,6 +23584,7 @@ class AddConditionBody(BaseModel):
     unit_type: str = ""        # rail label for a ×N condition ("ONE BED UNIT") — display only
     substrate: str = ""        # what it goes down on, when known at birth (gypcrete / concrete / …):
                                 # the documents' build-up reads it (a gypcrete floor needs a primer)
+    not_priced: bool = False   # shown on the plan, never in the estimate (the walls takeoff's "Existing to remain")
 
     @model_validator(mode="after")
     def _real_tag(self):
@@ -23884,6 +23898,8 @@ def _add_condition_locked(project_id: str, body: AddConditionBody, tag: str, est
             cond["buildup"] = [_lib_row(lib["item"], "material", lib["waste_frac"])] + ([_lib_row(lib["labor"], "labor", 0)] if lib.get("labor") else [])
         if body.unit_type.strip():
             cond["unit_type"] = body.unit_type.strip()
+        if body.not_priced:
+            cond["not_priced"] = True
         cond["work_package_id"] = body.work_package_id
         _mark_assistant_made(cond, actor)
         conds.append(cond)

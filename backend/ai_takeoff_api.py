@@ -242,6 +242,12 @@ def preview(project_id: str, request: Request, trade: str = Query(..., max_lengt
 class StartBody(BaseModel):
     trade: str = Field(..., min_length=1, max_length=80)
     sheets: list[str] = Field(..., min_length=1, max_length=MAX_SHEETS)
+    # the person's OK for a paid model read, from the launcher's confirm button: models_ok with max_usd, the price the
+    # confirm showed (a run that would cost more than that asks again; nothing is charged past it)
+    models_ok: bool = False
+    max_usd: float | None = Field(default=None, ge=0, le=10000)
+    # "Read again": the sheet's stored model read is not reused; the model reads it fresh (paid, so models_ok is required)
+    read_again: bool = False
 
 
 class _Tracked:
@@ -352,7 +358,8 @@ def _hands(project_id: str, user: dict, sheets: list, base_url: str, stop: threa
     return ServerPlatform(project_id, loop), {}, loop.close
 
 
-def _work(run_id: str, project_id: str, spec, sheets: list, user: dict, base_url: str, stop: threading.Event):
+def _work(run_id: str, project_id: str, spec, sheets: list, user: dict, base_url: str, stop: threading.Event,
+          approve: dict | None = None):
     from procedures import engine
     rec = json.loads(_path(project_id, run_id).read_text())
     lock = threading.Lock()
@@ -378,7 +385,7 @@ def _work(run_id: str, project_id: str, spec, sheets: list, user: dict, base_url
     try:
         inner, extra, close = _hands(project_id, user, sheets, base_url, stop)
         receipt = engine.run(project_id, spec, sheets, user.get("name"),
-                             {**extra, "platform": _Tracked(inner, mark), "should_stop": stop.is_set,
+                             {**extra, **(approve or {}), "platform": _Tracked(inner, mark), "should_stop": stop.is_set,
                               "on_progress": progress, "strict_sheets": True})
     except Exception:   # noqa: BLE001 - the card says the run failed; the log keeps why
         log.warning("ai takeoff %s on %s failed", run_id, project_id, exc_info=True)
@@ -434,7 +441,9 @@ def start(project_id: str, body: StartBody, request: Request, _: None = Depends(
     sheets, bad = [], []
     for key in dict.fromkeys(s.strip() for s in body.sheets if s and s.strip()):
         s = rec.sheet(key)
-        ok, why = sheet_ok(spec, s) if s else (False, "this plan set has no such sheet")
+        # the person picked these sheets (sheet_ok asked): a plan whose only title read is "KEY NOTES" runs, one titled
+        # as something else (an elevation for floors) is still refused (live 2026-12-04: A1.0 refused for framing)
+        ok, why = sheet_ok(spec, s, asked=True) if s else (False, "this plan set has no such sheet")
         if s and s["facts"].get("superseded_by"):
             ok, why = False, f"it is superseded by {s['facts']['superseded_by']}"
         (sheets.append(s["key"]) if ok else bad.append(f"{rec.sheet_label(key)}: {why}"))
@@ -457,7 +466,11 @@ def start(project_id: str, body: StartBody, request: Request, _: None = Depends(
     user = {k: u.get(k) for k in ("name", "email", "user_id", "role")}
     base = agent_tools.self_base_url(request)
     try:
-        threading.Thread(target=_work, args=(run_id, project_id, spec, sheets, user, base, stop),
+        approve = ({"models_ok": True, **({"approved_usd": float(body.max_usd)} if body.max_usd is not None else {})}
+                   if body.models_ok else {})
+        if body.read_again and body.models_ok:
+            approve["read_again"] = True
+        threading.Thread(target=_work, args=(run_id, project_id, spec, sheets, user, base, stop, approve),
                          name=f"ai-takeoff-{run_id}", daemon=True).start()
     except Exception:
         with _GUARD:

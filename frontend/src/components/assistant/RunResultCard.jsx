@@ -22,8 +22,8 @@ import { tx } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
 
 const STATUS = { done: "Finished", none_proposed: "Finished", needs_scale: "Needs a scale", still_running: "Still reading",
-                 stopped: "Stopped", failed: "Didn't finish", interrupted: "Interrupted" };
-const TONE = { done: "ok", none_proposed: "ok", needs_scale: "warn", still_running: "run", stopped: "bad", failed: "bad", interrupted: "bad" };
+                 stopped: "Stopped", failed: "Didn't finish", interrupted: "Interrupted", needs_model_ok: "Waiting for your OK" };
+const TONE = { done: "ok", none_proposed: "ok", needs_scale: "warn", needs_model_ok: "warn", still_running: "run", stopped: "bad", failed: "bad", interrupted: "bad" };
 const SHOWN = 6;
 
 export default function RunResultCard({ card, projectId, runId = "", who = "", onRunAgain = null }) {
@@ -87,9 +87,9 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
     if (!focus) { openSheet(item.sheet_id); return; }
     if (!requestOpenEvidence(projectId, focus)) nav(`/projects/${encodeURIComponent(projectId)}/canvas?focus=${encodeFocus(focus)}`);
   };
-  const runAgain = () => {
-    if (onRunAgain) { onRunAgain(card.trade, sheets); return; }
-    const href = openLauncher({ projectId, trade: card.trade, sheets, autostart: true });
+  const runAgain = (approve = null) => {
+    if (onRunAgain) { onRunAgain(card.trade, sheets, approve); return; }
+    const href = openLauncher({ projectId, trade: card.trade, sheets, autostart: true, approve });
     if (href) nav(href);
   };
   const resolved = (item, label, note) => {
@@ -147,6 +147,11 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
     }
     if (a.kind === "review_suggestions") { openSheet(a.sheet_id || sheets[0]); return; }
     if (a.kind === "run_again") { runAgain(); return; }
+    if (a.kind === "approve_model") {
+      // the button is the confirm and shows the price: the server never charges past it (max_usd)
+      runAgain({ models_ok: true, ...(a.estimate_usd != null ? { max_usd: a.estimate_usd } : {}) });
+      return;
+    }
     if (a.kind === "open_suite") { openSuite(a); return; }
     if (a.kind === "open_decisions") nav(`/projects/${encodeURIComponent(projectId)}#decisions`);
   };

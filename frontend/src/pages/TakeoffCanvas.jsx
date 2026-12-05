@@ -14498,6 +14498,11 @@ export default function TakeoffCanvas() {
                           title={hot ? tx("Press {{v1}} to make it active", { v1: hIdx + 1 }) : tx("Pin it to give it a 1–9 key")}>{(pinnedPal && hIdx >= 0 ? hIdx : conditions.indexOf(c)) + 1}</span>
                         {depth > 0 && <span aria-hidden style={{ fontSize: "var(--fs-2xs)", color: "var(--text-faint)", flexShrink: 0, lineHeight: 1 }}>↳</span>}
                         <span data-cond-tag="" title={c.finish_tag} style={{ flex: "1 1 auto", minWidth: "3.5em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12.5, fontWeight: on ? 700 : 500 }}>{c.finish_tag}</span>
+                        {/* shown on the plan, kept out of the estimate (the walls takeoff's "Existing to remain") */}
+                        {c.not_priced && (
+                          <span data-cond-not-priced="" title={tx("Shown on the plan, never in the estimate")}
+                            style={{ fontSize: 9, color: "var(--ink-muted)", border: "1px solid var(--line, var(--ink-faint))", borderRadius: 3, padding: "0 3px", flexShrink: 0, whiteSpace: "nowrap" }}>{tx("not priced")}</span>
+                        )}
                         {c.variant_of && nLocal > 0 && (
                           <span title={tx("{{nLocal}} build-up row{{v1}} no longer follow{{v2}} the family", { nLocal, v1: nLocal === 1 ? "" : "s", v2: nLocal === 1 ? "s" : "" })}
                             style={{ fontFamily: "var(--f-mono)", fontSize: 9, color: "var(--cobalt)", border: "1px solid var(--cobalt)", borderRadius: 3, padding: "0 3px", flexShrink: 0 }}>{nLocal}</span>

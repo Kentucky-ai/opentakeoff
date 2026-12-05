@@ -3509,9 +3509,11 @@
       "type": "number"
      },
      "param": {
+      "description": "bottom_ft: a fur-down / soffit's underside elevation ('FINISHES AT 6'-8\" A.F.F.')",
       "enum": [
        "height_ft",
-       "mount_height_ft"
+       "mount_height_ft",
+       "bottom_ft"
       ],
       "type": "string"
      },

@@ -24,7 +24,6 @@ from datetime import datetime, timezone
 
 from fastapi import Body, APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel
 
 import store
 from project_lock import project_write_lock
@@ -112,6 +111,28 @@ def raise_question(project_id: str, body: RaiseBody, request: Request,
     return raise_questions(project_id, [body], request)
 
 
+def _procedure_key(rel) -> tuple | None:
+    """A takeoff run's question is the same question when it is about the same sheet, from the same procedure, for the
+    same condition (its first option): a re-run whose LF moved re-words the title but asks nothing new."""
+    rel = rel or {}
+    procs, sheets = list(rel.get("procedures") or []), list(rel.get("sheets") or [])
+    conds = list(rel.get("option_conditions") or [])
+    if not procs or not sheets or not conds or not conds[0]:
+        return None
+    return (tuple(sorted(procs)), tuple(sorted(sheets)), conds[0])
+
+
+def _same_question(model, fields: dict) -> str | None:
+    """The id of an open question this one repeats (walls re-run 2026-12-04: each run must not raise fresh copies)."""
+    key = _procedure_key(fields.get("relates_to"))
+    if key is None or model is None:
+        return None
+    for q in getattr(model, "questions", None) or []:
+        if getattr(q, "status", "open") == "open" and _procedure_key(getattr(q, "relates_to", None)) == key:
+            return q.id
+    return None
+
+
 def raise_questions(project_id: str, bodies: list[RaiseBody], request: Request) -> dict:
     """Publish related questions together, including one pending initial model.
 
@@ -135,7 +156,8 @@ def raise_questions(project_id: str, bodies: list[RaiseBody], request: Request) 
             fields.update({"source": "agent" if _is_agent(u) else "manual",
                            "raised_by": u.get("name", ""), "raised_at": _now(),
                            "reviewed": not _is_agent(u)})
-            records.append({"target": "question_raise", "id": question_id(fields["title"]), "fields": fields})
+            records.append({"target": "question_raise", "id": _same_question(model, fields) or question_id(fields["title"]),
+                            "fields": fields})
         # An agent's collaboration save stays pending. Pass the initial model
         # through instead of trying to reload an unaccepted bootstrap.
         model = pipeline.record_and_project(project_id, records, actor=actor_fields(u),

@@ -127,7 +127,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
     if (!progress?.finished || !watched.current.has(run.id) || was === lastState.current) return;
     watched.current.delete(run.id);
     window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail: { projectId } }));
-    const tone = run.state === "done" ? "success" : run.state === "needs_scale" ? "warn" : "error";
+    const tone = run.state === "done" ? "success" : ["needs_scale", "needs_model_ok"].includes(run.state) ? "warn" : "error";
     toast[tone](finishNote(run), { key: `ai-run:${run.id}`, action: { label: tx("Show result"), onClick: () => { setView("run"); setOpen(true); } } });
   }, [run, progress?.finished, projectId]);
 
@@ -149,13 +149,13 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
     return () => { live = false; };
   }, [projectId]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const start = useCallback(async (tradeName, sheets) => {
+  const start = useCallback(async (tradeName, sheets, approve = null) => {
     if (readOnly || !tradeName || !sheets?.length) return;
     setStarting(true);
     try {
       // a scale picked in the canvas's Scale menu counts for the run even if its save has not landed yet
       await pushCanvasScales(projectId, sheets, api.confirmScale);
-      const r = await assistantApi.startAiTakeoff(projectId, tradeName, sheets);
+      const r = await assistantApi.startAiTakeoff(projectId, tradeName, sheets, approve);
       watched.current.add(r.id);
       lastState.current = "";
       setRun(r); setView("run"); setReconnecting(false);
@@ -176,7 +176,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   };
 
   // ── prefilled from the chat or a link ───────────────────────────────────
-  const prefill = useCallback(async ({ trade: t, sheets = [], autostart = false }) => {
+  const prefill = useCallback(async ({ trade: t, sheets = [], autostart = false, approve = null }) => {
     setOpen(true);
     if (running) { setView("run"); return; }
     setView("setup");
@@ -191,7 +191,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
       if (autostart) {
         const sc = launchScope(row, valid.length === 1 && same(valid[0], sheetId) ? "sheet" : valid.length ? "pick" : row.job_wide ? "all" : "sheet",
           { screenSheet: sheetId, picked: valid, max: s?.max_sheets || 12 });
-        if (sc.ok) start(row.trade, sc.sheets.map((x) => x.sheet_id));
+        if (sc.ok) start(row.trade, sc.sheets.map((x) => x.sheet_id), approve);
       }
     } else if (t) {
       toast.warn(tx("There's no AI takeoff for that trade on these sheets yet. Choose one below."));
@@ -215,7 +215,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
     // handled once: a reload of the same address must not start the takeoff again
     try {
       const q = new URLSearchParams(window.location.search);
-      for (const k of ["ai_takeoff", "ai_trade", "ai_sheets", "ai_start", "ai_run"]) q.delete(k);
+      for (const k of ["ai_takeoff", "ai_trade", "ai_sheets", "ai_start", "ai_run", "ai_ok", "ai_max"]) q.delete(k);
       window.history.replaceState(window.history.state, "", `${window.location.pathname}${q.toString() ? `?${q}` : ""}${window.location.hash}`);
     } catch { /* the address keeps its request; the run itself joins a running one */ }
   }, [loc.search]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -368,7 +368,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
             <p className="ait-sheetline" aria-label={tx("Sheets")}>{progress.line}</p>
             {progress.waited_s > 0 && running && <p className="ait-muted"><Tx k={"The drawings are still being read (<0/> so far)."} c={[clock(progress.waited_s)]} /></p>}
             {/* every step while it runs; once it finished cleanly the card below says what it did */}
-            {!(progress.finished && progress.tone === "ok") && <ol className="ait-stages">
+            {!(progress.finished && (progress.tone === "ok" || run.state === "needs_model_ok")) && <ol className="ait-stages">
               {progress.stages.map((s) => (
                 <li key={s.name} data-state={s.state}>
                   <span className="ait-mark" aria-hidden="true">{s.state === "active" ? <ScanStar size={11} working /> : STAGE_MARK[s.state]}</span>
@@ -381,7 +381,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
           </div>
           {progress.finished && run.result && (
             <RunResultCard card={{ ...run.result, elapsed_s: run.elapsed_s }} projectId={projectId} runId={run.id} who={who}
-              onRunAgain={(t, sheets) => start(t, sheets)} />
+              onRunAgain={(t, sheets, approve) => start(t, sheets, approve)} />
           )}
           {progress.finished && !run.result && (
             <p className="ait-muted">{finishNote(run)} <button type="button" className="as-link-btn" onClick={() => start(run.trade, run.sheets.map((s) => s.sheet_id))}>{tx("Run it again")}</button></p>

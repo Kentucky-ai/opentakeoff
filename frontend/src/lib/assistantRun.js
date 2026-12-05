@@ -20,7 +20,8 @@ export const SHEET_WORD = {
   queued: "queued", measuring: "measuring", measured: "measured", done: "done", "needs scale": "needs a scale",
   "not used": "not used", unknown: "not confirmed",
 };
-const FINISHED = new Set(["done", "failed", "stopped", "needs_scale", "still_running", "interrupted", "none_proposed"]);
+const FINISHED = new Set(["done", "failed", "stopped", "needs_scale", "still_running", "interrupted", "none_proposed",
+  "needs_model_ok"]);   // waiting for the person's OK on a paid model read: the card offers "Run it: $X" (was shown as running)
 
 export const sheetName = (s) => String(s?.label || s?.sheet_id || "").replace(/\.pdf(#|$)/i, "$1");
 
@@ -38,9 +39,10 @@ export function runProgress(run) {
   const finished = FINISHED.has(run.state);
   const active = stages.find((s) => s.state === "active");
   const tone = run.state === "done" ? "ok" : ["failed", "interrupted", "stopped"].includes(run.state) ? "bad"
-    : run.state === "needs_scale" ? "warn" : "run";
+    : ["needs_scale", "needs_model_ok"].includes(run.state) ? "warn" : "run";
   const title = !finished ? (active ? active.label : tx("Starting"))
     : run.state === "done" ? tx("Finished") : run.state === "needs_scale" ? tx("Waiting for a scale")
+    : run.state === "needs_model_ok" ? tx("Waiting for your OK")
     : run.state === "still_running" ? tx("Still reading on the server") : run.state === "stopped" ? tx("Stopped")
     : run.state === "interrupted" ? tx("Interrupted") : tx("Didn't finish");
   return { title, stages, sheets, finished, tone, line: sheets.map((s) => `${s.label} ${s.word}`).join(" · "),
@@ -95,13 +97,15 @@ export function launchScope(trade, mode, { screenSheet = "", picked = [], max = 
 //   confirm_scale  set the printed scale on the sheet, then run the same takeoff again
 //   calibrate      open the sheet to set its scale
 //   run_again      run the same takeoff on the same sheets
+//   approve_model  run it again with the person's OK for the paid model read, capped at the price shown
 //   open_decisions open the Decisions tab
 //   review_suggestions  open the sheet with its suggestions to keep or dismiss
 export function nextAction(a) {
   const kind = a?.action;
-  if (!["confirm_scale", "calibrate", "run_again", "open_decisions", "review_suggestions", "open_suite"].includes(kind)) return null;
+  if (!["confirm_scale", "calibrate", "run_again", "approve_model", "open_decisions", "review_suggestions", "open_suite"].includes(kind)) return null;
   return { kind, label: a.button || a.text || kind, sheet_id: a.sheet_id || "", scale: a.scale || "", primary: kind !== "calibrate",
-    ...(kind === "open_suite" ? { suite: a.kind || "" } : {}) };
+    ...(kind === "open_suite" ? { suite: a.kind || "" } : {}),
+    ...(kind === "approve_model" ? { estimate_usd: typeof a.estimate_usd === "number" ? a.estimate_usd : null, title: a.title || "" } : {}) };
 }
 
 // One decision counter for the chat card and the Decisions tab: both read the same question list (GET /questions).
@@ -131,15 +135,18 @@ export function plainError(error, fallback = "Something went wrong.") {
 // Open the canvas's AI takeoff launcher, prefilled (and optionally started): the chat's starters, a result card's
 // "Run again" and a floor model's "Take off rooms" all come here instead of sending a chat message. Returns the
 // canvas link to navigate to when no launcher for the project is on screen (the launcher reads it on arrival).
-export function openLauncher({ projectId, trade = "", sheets = [], autostart = false } = {}) {
+// approve: { models_ok, max_usd } the person's OK for a paid model read (the chat card's "Run it: $X"), carried to the run
+export function openLauncher({ projectId, trade = "", sheets = [], autostart = false, approve = null } = {}) {
   if (!projectId) return "";
+  const ok = approve && approve.models_ok ? approve : null;
   if (typeof window !== "undefined") {
-    const detail = { projectId, trade, sheets, autostart, handled: false };
+    const detail = { projectId, trade, sheets, autostart, approve: ok, handled: false };
     window.dispatchEvent(new CustomEvent("otp:ai-takeoff-open", { detail }));
     if (detail.handled) return "";
   }
   const q = new URLSearchParams({ ...(sheets[0] ? { sheet: sheets[0] } : {}), ai_takeoff: "1",
-    ...(trade ? { ai_trade: trade } : {}), ...(sheets.length ? { ai_sheets: sheets.join(",") } : {}), ...(autostart ? { ai_start: "1" } : {}) });
+    ...(trade ? { ai_trade: trade } : {}), ...(sheets.length ? { ai_sheets: sheets.join(",") } : {}), ...(autostart ? { ai_start: "1" } : {}),
+    ...(ok ? { ai_ok: "1", ...(ok.max_usd != null ? { ai_max: String(ok.max_usd) } : {}) } : {}) });
   return `/projects/${encodeURIComponent(projectId)}/canvas?${q}`;
 }
 
@@ -148,7 +155,8 @@ export function launcherRequest(search) {
   const q = new URLSearchParams(search || "");
   if (!q.get("ai_takeoff") && !q.get("ai_run")) return null;
   return { trade: q.get("ai_trade") || "", sheets: (q.get("ai_sheets") || "").split(",").filter(Boolean),
-           autostart: q.get("ai_start") === "1", runId: q.get("ai_run") || "" };
+           autostart: q.get("ai_start") === "1", runId: q.get("ai_run") || "",
+           approve: q.get("ai_ok") === "1" ? { models_ok: true, ...(Number.isFinite(parseFloat(q.get("ai_max"))) ? { max_usd: parseFloat(q.get("ai_max")) } : {}) } : null };
 }
 
 // The summary the bell / toast says when a run finishes.

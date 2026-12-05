@@ -4,7 +4,7 @@
 // as app actions, one question counter, errors without raw exception text, answered questions remembered.
 // Run: node scripts/test_assistant_run.mjs — exits non-zero on any failure.
 import {
-  conditionRows, finishNote, fmtQty, launchScope, launcherRequest, nextAction, openItems, plainError, questionTally, runProgress,
+  conditionRows, finishNote, fmtQty, launchScope, launcherRequest, nextAction, openLauncher, openItems, plainError, questionTally, runProgress,
 } from "../frontend/src/lib/assistantRun.js";
 import { answeredChoice, displayLabel, preparedLabel, rememberAnswer, rememberLabel } from "../frontend/src/lib/assistantMemory.js";
 import { applyEvent, cleanQuestion, errorView, fromStored, newTurn, plainSummary, sheetLine, STEP } from "../frontend/src/lib/assistantTurns.js";
@@ -70,7 +70,20 @@ console.log("launcher scope");
   ok(job.mode === "all" && J(job.options) === J(["all"]), "a job-wide trade only offers the whole set");
   const many = launchScope({ trade: "x", sheets: Array.from({ length: 15 }, (_, i) => ({ sheet_id: `s${i}` })) }, "all", { max: 12 });
   ok(many.count === 12 && many.over === 3, "one run takes at most 12 sheets and says how many are left");
-  ok(J(launcherRequest("?ai_takeoff=1&ai_trade=floors&ai_sheets=a,b&ai_start=1")) === J({ trade: "floors", sheets: ["a", "b"], autostart: true, runId: "" }), "a canvas link prefills it");
+  ok(J(launcherRequest("?ai_takeoff=1&ai_trade=floors&ai_sheets=a,b&ai_start=1")) === J({ trade: "floors", sheets: ["a", "b"], autostart: true, runId: "", approve: null }), "a canvas link prefills it");
+  {
+    // the chat card's "Run it: $1.00" with no launcher on screen: the canvas link carries the OK and its cap
+    const href = openLauncher({ projectId: "p", trade: "framing", sheets: ["a.pdf#7"], autostart: true, approve: { models_ok: true, max_usd: 1 } });
+    const req = launcherRequest(href.split("?")[1]);
+    ok(J(req.approve) === J({ models_ok: true, max_usd: 1 }) && req.autostart, "the approval survives the fallback", href);
+    ok(launcherRequest(openLauncher({ projectId: "p", trade: "framing", sheets: ["a"], autostart: true }).split("?")[1]).approve === null,
+       "no approval, none invented");
+  }
+  {
+    // a run waiting for the paid-read OK is finished (its card offers "Run it: $X"), never a run with a Stop button
+    const p = runProgress({ state: "needs_model_ok", stages: [{ name: "match", label: "Matching", state: "active" }], sheets: [] });
+    ok(p.finished && p.tone === "warn" && p.title === "Waiting for your OK", "needs_model_ok is waiting, not running", J(p));
+  }
   ok(launcherRequest("?sheet=a") === null && launcherRequest("?ai_run=ait_1").runId === "ait_1", "the bell opens a run");
 }
 

@@ -450,3 +450,22 @@ def test_a_sheet_scaled_by_hand_says_so_where_no_scale_was_read(tmp_path):
     hand = plan_index._hand_scales(tmp_path)
     assert hand == {"A-102.pdf": {"label": LABEL, "set_by": "hand"}}
     assert [r["sheet_id"] for r in rows if r["sheet_id"] in hand] == ["A-102.pdf"]
+
+
+def test_a_not_priced_condition_is_drawn_but_never_reaches_the_estimate(client):
+    """The walls takeoff's "Existing to remain" (owner option A 2026-12-04): shown on the plan, kept out of the estimate."""
+    made = client.post("/api/projects/p1/canvas/add-condition", json={"tag": "Existing to remain", "trade": "framing",
+                                                                       "measure_kind": "linear", "not_priced": True})
+    assert made.status_code == 200, made.text
+    cond = next(c for c in client.get("/api/projects/p1/canvas/annotations").json()["conditions"]
+                if c["id"] == made.json()["condition_id"])
+    assert cond["not_priced"] is True
+    ann = {"conditions": [cond, {"id": "new", "finish_tag": "W-1", "trade": "framing", "measure_kind": "linear",
+                                 "buildup": paint_rows()}],
+           "shapes": [{"id": "a", "condition_id": cond["id"], "measure_role": "linear", "computed": {"perimeter_lf": 14}},
+                      {"id": "b", "condition_id": "new", "measure_role": "linear", "computed": {"perimeter_lf": 20}}]}
+    model = commit(client, ann)
+    assert [(s.finish_tag, s.measure.perimeter_lf) for s in model.scope_items] == [("W-1", 20)]
+    assert client.post("/api/projects/p1/canvas/add-condition", json={"tag": "Plain", "trade": "framing"}).status_code == 200
+    plain = next(c for c in client.get("/api/projects/p1/canvas/annotations").json()["conditions"] if c["finish_tag"] == "Plain")
+    assert "not_priced" not in plain
