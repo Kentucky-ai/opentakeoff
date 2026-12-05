@@ -111,3 +111,37 @@ export function requestOpenEvidence(projectId, focus) {
   window.dispatchEvent(ev);
   return ev.detail.handled;
 }
+
+// The scales the open canvas holds right now, by sheet key: {upp, label, confirmed}. A scale picked in the canvas's
+// Scale menu lives here at once; the server copy follows on the next save, which can be late or refused (field report
+// 2026-12-05: the Scale menu showed 3/32" = 1'-0" while AI takeoff said the sheet had no confirmed scale). {} with no
+// canvas open.
+export function canvasScales(projectId) {
+  const ev = new CustomEvent("otp:canvas-scales", { detail: { projectId, scales: null } });
+  window.dispatchEvent(ev);
+  return ev.detail.scales || {};
+}
+
+const bareKey = (k) => String(k || "").replace(/#1$/, "");
+
+// Before a run that needs a scale: every chosen sheet whose canvas scale a person picked (a standard scale) is written
+// to the server as confirmed, so the run's scale check reads what the Scale menu shows. Returns the sheets written.
+export async function pushCanvasScales(projectId, sheetIds, confirmScale) {
+  const held = canvasScales(projectId);
+  const byKey = new Map(Object.entries(held).map(([k, v]) => [bareKey(k), v]));
+  const done = [];
+  for (const sid of sheetIds || []) {
+    const s = byKey.get(bareKey(sid));
+    if (!s || !(s.upp > 0) || !s.label || s.confirmed === false) continue;
+    try { await confirmScale(projectId, sid, s.label); done.push(sid); } catch { /* the run's own check still says so */ }
+  }
+  return done;
+}
+
+// "Set the scale" on a run's result: open the sheet and arm the scale tool on it (calibrate from a known length).
+// Returns whether an open canvas took it.
+export function requestCalibrate(projectId, sheetId) {
+  const ev = new CustomEvent("otp:arm-calibrate", { detail: { projectId, sheetId, handled: false } });
+  window.dispatchEvent(ev);
+  return ev.detail.handled === true;
+}

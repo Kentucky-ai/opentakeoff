@@ -7513,7 +7513,6 @@
  "Rooms and walls (": "Locales y muros (",
  "rooms connected, same ×N": "locales conectados, mismo ×N",
  "Rooms found{{v1}}": "Locales encontrados{{v1}}",
- "Rooms on this sheet": "Locales en esta hoja",
  "Rooms ready to take off": "Locales listos para cuantificar",
  "Rooms that touch become one suggested room": "Los locales que se tocan se convierten en un local sugerido",
  "rooms the documents place it in": "locales donde lo ubican los documentos",
@@ -8932,7 +8931,6 @@
  "the flag": "la marca",
  "The flag wasn't saved.": "La marca no se guardó.",
  "The flagger": "Quien marcó",
- "The floor model finds the rooms for you. The takeoff below still works without it.": "El modelo de planta encuentra los locales por ti. La cuantificación de abajo funciona igualmente sin él.",
  "The GC asked for a revision: send it anyway": "El GC pidió una revisión: enviarla de todos modos",
  "the GC's bid alternates — priced separately, never in the base bid": "las alternativas de la oferta del GC: valoradas aparte, nunca en la oferta base",
  "the GC's email": "el correo del GC",
@@ -10495,7 +10493,6 @@
  "Adding the missed items": "Agregando los elementos faltantes",
  "Setting the condition height": "Fijando la altura de la condición",
  "Billed to your company's Kentucky AI account per use.": "Se factura por uso a la cuenta de Kentucky AI de su empresa.",
- "Floors (AI rooms on this sheet)": "Pisos (salas con IA en esta hoja)",
  "Run models": "Ejecutar modelos",
  "Run the Kentucky AI drawing models on this sheet": "Ejecutar los modelos de planos de Kentucky AI en esta hoja",
  "{{n}} waiting for review": "{{n}} pendientes de revisión",
@@ -10508,5 +10505,8 @@
  "The Plan Indexer reads the whole set: sheet titles, every trade's schedules, legends, spec books and the project record. Page text, search, sheet numbers, the printed scale, room finish schedules and drawn doors (found and counted) are read free; the door suite (boxes, review, door schedule match) is a paid Kentucky AI feature.": "El Indexador de planos lee el juego completo: títulos de hojas, los cuadros de todos los oficios, leyendas, pliegos de especificaciones y el registro del proyecto. El texto de las páginas, la búsqueda, los números de hoja, la escala impresa, los cuadros de acabados de locales y encontrar y contar las puertas dibujadas son gratis; la suite de puertas (recuadros, revisión, vinculación con el cuadro de puertas) es una función de pago de Kentucky AI.",
  "The door suite (a box on each door, the review list and the door schedule match) is a Kentucky AI feature, billed to your company's account per use. The Assistant can still find and count drawn doors.": "La suite de puertas (un recuadro en cada puerta, la lista de revisión y la vinculación con el cuadro de puertas) es una función de Kentucky AI que se factura por uso a la cuenta de su empresa. El Asistente aún puede encontrar y contar las puertas dibujadas.",
  "Shown on the plan, never in the estimate": "Se muestra en el plano, nunca en el presupuesto",
- "Waiting for your OK": "Esperando tu confirmación"
+ "Waiting for your OK": "Esperando tu confirmación",
+ "Click two ends of a known dimension on the sheet to set its scale.": "Haga clic en los dos extremos de una cota conocida en la hoja para definir su escala.",
+ "Using the scale set on the sheet. Running the takeoff again.": "Se usa la escala definida en la hoja. Se vuelve a ejecutar la medición.",
+ "Add models in the Marketplace": "Añada modelos en el Marketplace"
 }
