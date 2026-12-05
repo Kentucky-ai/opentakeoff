@@ -1,6 +1,6 @@
 {
   "name": "opentakeoff-mcp",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "mcpName": "io.github.Kentucky-ai/opentakeoff",
   "type": "module",
   "description": "OpenTakeoff MCP server — connect your own AI agent (Claude Code, Codex, Cursor, Claude Desktop, ChatGPT) to the OpenTakeoff app on your computer.",
