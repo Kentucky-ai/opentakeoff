@@ -1,0 +1,181 @@
+"""Floor traces on a unit plan with no Plan Indexer read, after the free door reader (2026-12-04 follow-up):
+- a door swing the reader passed over is read from its drawn arc (drawn_swings / swing_jamb) and closes its door;
+- a wall end drawn as a small closed box in the wall pen (a U jamb return, an L stub) is wall, not floor (jamb_boxes);
+- two parallel wall bands stepped off each other's line are not joined by a slanted wedge (corner_joins);
+- trace_rooms hands back the seed's room and each smaller room behind its closed doors, each its own outline.
+Synthetic plan at 1/4" = 1'-0" (18 pt per foot), same frame as test_open_area_door_splits.
+"""
+import math
+
+import pdf_fixtures as fitz
+import pytest
+from shapely.geometry import Polygon, box
+
+import free_reading
+import open_area
+import served_reading
+
+W, H = 800, 600
+SHEET = "plan.pdf"
+FPP = 1 / 18
+WALL, THIN = 0.96, 0.36
+PART = (300.0, 307.5)
+DOOR = (380.0, 434.0)                  # 3 ft opening
+
+
+@pytest.fixture(autouse=True)
+def no_indexer_read(monkeypatch):
+    monkeypatch.setattr(served_reading, "placed", lambda *a, **k: None)
+    monkeypatch.setattr(served_reading, "native_words", free_reading.native_words)
+    open_area._sheet.cache_clear()
+    yield
+    open_area._sheet.cache_clear()
+
+
+def _wall(p, rect):
+    p.draw_rect(rect, width=WALL, color=(0, 0, 0), fill=(1, 1, 1))
+
+
+def _shell(p):
+    for r in ((100, 100, 700, 112), (100, 488, 700, 500), (100, 112, 112, 488), (688, 112, 700, 488)):
+        _wall(p, r)
+
+
+def _swing(p, hinge, closed, opened, n=12):
+    """A quarter-circle swing drawn as a polyline of n strokes, and the open leaf."""
+    r = math.dist(hinge, closed)
+    a0 = math.atan2(closed[1] - hinge[1], closed[0] - hinge[0])
+    a1 = math.atan2(opened[1] - hinge[1], opened[0] - hinge[0])
+    d = (a1 - a0 + math.pi) % (2 * math.pi) - math.pi
+    pts = [(hinge[0] + r * math.cos(a0 + d * k / n), hinge[1] + r * math.sin(a0 + d * k / n)) for k in range(n + 1)]
+    for q0, q1 in zip(pts, pts[1:]):
+        p.draw_line(q0, q1, width=THIN)
+    p.draw_line(hinge, opened, width=THIN)
+
+
+def _plan(path, swing=True):
+    doc = fitz.Document()
+    p = doc.new_page(width=W, height=H)
+    _shell(p)
+    _wall(p, (112, PART[0], DOOR[0], PART[1]))
+    _wall(p, (DOOR[1], PART[0], 688, PART[1]))
+    if swing:                           # hinged at the right jamb, opening up into the upper room
+        _swing(p, (DOOR[1], PART[0]), (DOOR[0], PART[0]), (DOOR[1], PART[0] - (DOOR[1] - DOOR[0])))
+    p.insert_text((250, 200), "BATHRM", fontsize=8)
+    p.insert_text((250, 400), "LIVING", fontsize=8)
+    doc.save(path)
+
+
+@pytest.fixture
+def reader_read_other_doors(monkeypatch):
+    """The free reader read this page (one door far away) but passed over the swing in the partition."""
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda path, page_no, W, H, fpp: [((600.0, 480.0), (654.0, 480.0))])
+    open_area._sheet.cache_clear()
+    yield
+    open_area._sheet.cache_clear()
+
+
+def test_a_swing_the_reader_missed_is_read_from_its_arc_and_closes_the_door(tmp_path, reader_read_other_doors):
+    path = tmp_path / SHEET
+    _plan(path)
+    sh = open_area._sheet(str(path), 0, path.stat().st_mtime_ns, FPP)
+    assert len(sh["swings"]) == 1
+    hinge = sh["swings"][0][0]
+    assert math.dist(hinge, (DOOR[1], PART[0])) < 1.0
+    walls_g, _ = open_area.walls(sh, FPP)
+    h, closed = open_area.swing_jamb(sh["swings"][0], walls_g, FPP)
+    assert math.dist(closed, (DOOR[0], PART[0])) < 1.0         # the closed leaf runs across the opening, not up the room
+    living = open_area.trace(path, SHEET, FPP, seed_norm=[250 / W, 400 / H])
+    assert living["status"] == "ok" and "BATHRM" not in living["labels_inside"], living.get("labels_inside")
+    assert any(o["kind"] == "door" for o in living["openings_crossed"])
+
+
+def test_a_swing_the_reader_already_has_is_not_read_twice(tmp_path, monkeypatch):
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [((DOOR[0], PART[0]), (DOOR[1], PART[0]))])
+    open_area._sheet.cache_clear()
+    path = tmp_path / SHEET
+    _plan(path)
+    sh = open_area._sheet(str(path), 0, path.stat().st_mtime_ns, FPP)
+    assert sh["swings"] == []
+
+
+def test_no_swing_read_on_a_page_the_reader_did_not_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+    path = tmp_path / SHEET
+    _plan(path)
+    sh = open_area._sheet(str(path), 0, path.stat().st_mtime_ns, FPP)
+    assert sh["swings"] == []
+
+
+def test_a_jamb_return_drawn_as_a_box_at_a_wall_end_is_wall(tmp_path, monkeypatch):
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+    doc = fitz.Document()
+    p = doc.new_page(width=W, height=H)
+    _shell(p)
+    _wall(p, (112, PART[0], DOOR[0], PART[1]))
+    # a U jamb return past the wall's end, open against it: 10 x 13.5 pt (7 x 9 in), in the wall pen
+    for a, b in (((DOOR[0], 297.0), (390.0, 297.0)), ((390.0, 297.0), (390.0, 310.5)), ((390.0, 310.5), (DOOR[0], 310.5)),
+                 ((DOOR[0], 297.0), (DOOR[0], PART[0])), ((DOOR[0], PART[1]), (DOOR[0], 310.5))):
+        p.draw_line(a, b, width=WALL)
+    path = tmp_path / SHEET
+    doc.save(path)
+    sh = open_area._sheet(str(path), 0, path.stat().st_mtime_ns, FPP)
+    walls_g, _ = open_area.walls(sh, FPP)
+    jamb = box(DOOR[0] + 1, 298.0, 389.0, 309.5)
+    assert walls_g.intersection(jamb).area > 0.9 * jamb.area
+
+
+def test_a_box_drawn_in_a_light_pen_against_a_wall_stays_floor():
+    """Casework / a fixture against the wall (drawn in a lighter pen) is never made wall: floor runs under casework."""
+    segs = []
+    for a, b in (((100, 50), (110, 50)), ((110, 50), (110, 62)), ((110, 62), (100, 62))):
+        segs.append((*a, *b))
+    import numpy as np
+    sh = {"segs": np.array(segs, dtype=float), "widths": np.array([THIN] * 3), "curve": np.zeros(3, bool),
+          "fillonly": np.zeros(3, bool), "words": []}
+    walls_g = box(80, 0, 100, 200)
+    assert open_area.jamb_boxes(sh, FPP, [WALL], walls_g) == []
+    sh["widths"] = np.array([WALL] * 3)
+    got = open_area.jamb_boxes(sh, FPP, [WALL], walls_g)
+    assert len(got) == 1 and got[0].symmetric_difference(box(100, 50, 110, 62)).area < 1.0
+
+
+def test_parallel_bands_stepped_off_line_are_not_joined_by_a_wedge():
+    fpp = FPP
+    lower = ((0.0, 106.0), (100.0, 106.0), 6.0)          # a wall's band, centreline y 106
+    upper = ((104.0, 96.0), (300.0, 96.0), 2.0)          # a furring band beside it, stepped 10 pt up, starting 4 pt on
+    assert open_area.corner_joins([lower, upper], fpp) == []
+    # two pieces of one wall on one line, a hair apart: still joined
+    a = ((0.0, 100.0), (100.0, 100.0), 4.0)
+    b = ((103.0, 100.0), (200.0, 100.0), 4.0)
+    j = open_area.corner_joins([a, b], fpp)
+    assert len(j) == 1 and j[0].bounds[0] <= 100.5 and j[0].bounds[2] >= 102.5
+
+
+def test_trace_rooms_hands_back_each_room_behind_a_closed_door(tmp_path, reader_read_other_doors):
+    path = tmp_path / SHEET
+    _plan(path)
+    # from the larger room (BATHRM side here, 188 pt deep against 180.5): the smaller room behind its door comes back too
+    got = open_area.trace_rooms(path, SHEET, FPP, seed_norm=[250 / W, 200 / H])
+    assert [r["status"] for r in got] == ["ok", "ok"]
+    assert "BATHRM" in got[0]["labels_inside"] and "LIVING" in got[1]["labels_inside"]
+    a, b = got[0]["_poly"], got[1]["_poly"]
+    assert a.intersection(b).area * FPP * FPP < 0.1
+    # from the smaller room: the larger one past its door is not taken (a unit's entry door opens on the corridor)
+    got2 = open_area.trace_rooms(path, SHEET, FPP, seed_norm=[250 / W, 400 / H])
+    assert len(got2) == 1 and "LIVING" in got2[0]["labels_inside"]
+
+
+def test_trace_rooms_takes_no_room_through_a_frameless_opening(tmp_path, monkeypatch):
+    monkeypatch.setattr(open_area, "_free_door_jambs", lambda *a, **k: [])
+    open_area._sheet.cache_clear()
+    path = tmp_path / SHEET
+    _plan(path, swing=False)
+    got = open_area.trace_rooms(path, SHEET, FPP, seed_norm=[250 / W, 200 / H])
+    assert len(got) == 1 and {"BATHRM", "LIVING"} <= set(got[0]["labels_inside"])
+
+
+def _unused():                                            # keep Polygon imported for readers extending these tests
+    return Polygon()

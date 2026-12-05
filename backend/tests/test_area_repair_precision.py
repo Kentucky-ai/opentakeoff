@@ -95,7 +95,11 @@ def test_noop_repair_preserves_source_vertices_and_duplicate_protection(environm
     assert set(map(tuple,stored)) == set(map(tuple,before))
     client.post(ROOT+'/propose',headers=HDR,json={'candidate_ids':[original],'condition_id':condition}).raise_for_status()
     duplicate=client.post(ROOT+'/propose',headers=HDR,json={'candidate_ids':[result],'condition_id':condition})
-    assert duplicate.status_code == 409
+    if role == 'linear':
+        # a run already on the sheet under the same condition is skipped as already_on_canvas (10731fa2f), not refused
+        assert duplicate.status_code == 200 and duplicate.json()['proposed'] == 0 and duplicate.json()['already_on_canvas'] == 1
+    else:
+        assert duplicate.status_code == 409
 
 
 def test_small_area_fragments_are_preserved_unless_explicitly_discarded(environment):

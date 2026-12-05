@@ -326,6 +326,10 @@ import { retainRecent, pruneMap } from "../lib/sheetcache.js";
 import { computeSweep, canvasSeed } from "../lib/canvasSweep.ts";
 import { fromWorker, markCounted, countedPoints, symbolRadius, notYetCounted, alreadyCounted, commitRows as sweepCommitRows, answerQuestion, nextOpen, toggleQuestion, questionState, sweepTally, plainSweepRefusal } from "../lib/sweepReview.js";
 import SweepReviewPanel, { SweepCountTarget } from "../components/SweepReviewPanel.jsx";
+import { matchBox, normRect } from "../lib/sweepThumb.js";
+// the box drawn around the selected sweep match: the seed's footprint at that placement, else a fixed 48 px square
+const sweepFocusBox = (at, seedRect, rotation = 0) => matchBox(at, normRect(seedRect), 0.3, rotation)
+  || (Array.isArray(at) ? { x0: at[0] - 24, y0: at[1] - 24, x1: at[0] + 24, y1: at[1] + 24, w: 48, h: 48 } : null);
 import { countableConditions, defaultTarget, resolveTarget, newCountInput, worthConfirmingDiscard, discardLabel, countedMessage } from "../lib/sweepCommitTarget.js";
 import { NO_TAG, annotateTagHints, hintedTarget, commitEntries, groupByTag, defaultGroupState, planGroupedCommit } from "../lib/sweepTagHint.js";
 import { saveDraft, loadDraft, clearDraft, draftSummary } from "../lib/sweepDraft.js";
@@ -396,6 +400,7 @@ import { setShellSlot } from "../lib/shellSlot.js";
 const TOPBAR_FOLDS = ["edit"];
 import { Z } from "../lib/ui.js";
 import { capture } from "../lib/capture.js";
+import { groupByTrade, loadHiddenTrades, saveHiddenTrades, tradeConditionIds, tradeCount, withHiddenTrades } from "../lib/conditionTrades.js";
 import { authedFetch, authHeaders } from "../authToken.js";
 import { publishAssistantContext, canvasAssistantContext, viewportNorm, calibrationState } from "../lib/assistantContext.js";
 import { tx, appLocale } from "../i18n/index.js";
@@ -423,7 +428,7 @@ const MAX_CANVAS_AREA = CONSTRAINED ? 16_000_000 : 16384 * 16384 * 0.9;  // per-
 // (skip the React tf mirror on a pure low-zoom pan) — raster sharpness no
 // longer gates on it; tiles are active at every zoom level.
 const DETAIL_ENGAGE = 1.15;
-const DETAIL_MARGIN = 0.5;   // composite this much extra region beyond the viewport so small pans don't expose the coarse base at the edges
+const DETAIL_MARGIN = 0.25;  // composite this much extra region beyond the viewport so small pans don't expose the coarse base at the edges. 0.25, not 0.5 (2026-12-04, blurry after zoom): a crop is (1 + 2m)^2 viewports, so 0.5 rendered 4 viewports of pixels after every zoom and the sharp layer arrived late; 0.25 renders 2.25, ~1.8x sooner
 const SYNC_MS = 90;          // React tf-mirror sync cadence during gestures (~11Hz)
 const GESTURE_MS = 140;      // wheel/pinch quiet window before the tile crops re-composite
 
@@ -932,6 +937,10 @@ export default function TakeoffCanvas() {
   // through visibleShapes, so render, hit-testing, and the marquee all skip a
   // hidden condition's shapes together — quantities keep counting regardless.
   const [hiddenConds, setHiddenConds] = useState(() => new Set());
+  // trades hidden on the canvas from the Conditions rail's trade headers: kept per viewer (localStorage), re-applied to
+  // hiddenConds whenever the conditions change, so a trade stays hidden across reloads and new conditions in it hide too
+  const [hiddenTrades, setHiddenTrades] = useState(() => loadHiddenTrades(id));
+  const [closedTrades, setClosedTrades] = useState(() => new Set());   // collapsed trade groups in the rail (view only)
   const [rollEdit, setRollEdit] = useState(false); // when on, roll-goods cuts on the plan become draggable
   const [rollShow, setRollShow] = useState(false); // roll overlay/diagram start OFF; flip on with the ▦ button
   const { capabilities: projectCapabilities, refresh: refreshCapabilities } = useProjectCapabilities(id);
@@ -1284,6 +1293,8 @@ export default function TakeoffCanvas() {
   // {key, seed, matches, withheld, candidates, complete, ms, accepted:number[], dismissed:number[], qIndex,
   //  excludedTags:string[], seedCounted, labels?, transformCompetition?} — lib/sweepReview.js reads it
   const [sweepResult, setSweepResult] = useState(null);
+  // the review card / tile last selected: boxed on the plan (owner 2026-12-04: "draw a clear box around that symbol")
+  const [sweepFocus, setSweepFocus] = useState(null);   // {key, at, rotation}
   const textSpansRef = useRef(new Map());  // sheetKey → label text spans (built lazily on first sweep) — OT #308's label corroboration
   // the newest seed wins: a worker answer to an older marquee/click (or one
   // that lands after Discard) is dropped when it arrives
@@ -6535,10 +6546,22 @@ export default function TakeoffCanvas() {
     if (!out.ok) { setCommitMsg(plainSweepRefusal(out.refusal)); return; }
     presentSweep(tp, { ...fromWorker(out), engine: "v2" }, Math.round(performance.now() - t0), rect);
   }
-  function runSweep(a, b) {
+  async function runSweep(a, b) {
     const tp = panelAt(a[0]);
     if (!tp?.img?.w) return;
-    const segs = vectorSegsRef.current.get(tp.key);
+    let segs = vectorSegsRef.current.get(tp.key);
+    if (!segs) {
+      // cold start (owner 2026-12-04: "failed on the first try, worked on the second"): a marquee drawn while the
+      // sheet's linework is still being read waits for it (up to 20 s) instead of refusing
+      const ticket = ++sweepTicketRef.current;
+      setCommitMsg(tx("Reading this sheet's linework before the symbol search…"));
+      const t0 = performance.now();
+      while (!vectorSegsRef.current.get(tp.key) && performance.now() - t0 < 20000) {
+        await new Promise((res) => setTimeout(res, 200));
+        if (ticket !== sweepTicketRef.current) return;
+      }
+      segs = vectorSegsRef.current.get(tp.key);
+    }
     if (!segs || segs.length < 4) {
       setCommitMsg(tx("No vector linework on this sheet yet — a scanned sheet can't be fingerprinted, and a sheet still loading has nothing to read. Wait for it to finish, or trace this one by hand."));
       return;
@@ -7248,13 +7271,21 @@ export default function TakeoffCanvas() {
   // back to open). Accepted ones commit alongside the matches in the SAME
   // command. The keyboard walks them too: ↵ accept · X dismiss · ←/→ next.
   const toggleWithheld = (i) => setSweepResult((s) => (!s ? s : toggleQuestion(s, i)));
+  // The panel's keys work wherever focus is (owner 2026-12-04, Apple keyboard: after a click on the plan ↵ / X / arrows
+  // did nothing) — except while typing. Registered once per open review on window AND document capture, reading the
+  // review through a ref, so a re-render or a handler registered later in the capture order cannot drop them.
+  const sweepKeysRef = useRef(null);
+  sweepKeysRef.current = sweepResult && !sweepAll && sweepResult.withheld.length ? sweepResult : null;
+  const sweepKeysOn = !!sweepKeysRef.current;
   useEffect(() => {
-    if (!sweepResult || sweepAll || !sweepResult.withheld.length) return undefined;
+    if (!sweepKeysOn) return undefined;
     const onKey = (e) => {
+      if (e.__sweepKey) return; e.__sweepKey = true;
       const t = e.target;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const s = sweepResult;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      const s = sweepKeysRef.current;
+      if (!s) return;
       if (!s.withheld.some((_, i) => questionState(s, i) === "open")) return;
       const lower = e.key.toLowerCase();
       if (e.key === "Enter" || lower === "x") {
@@ -7267,17 +7298,18 @@ export default function TakeoffCanvas() {
     };
     // capture, so the answer beats the tool hotkeys (X) and arrow panning
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [sweepResult, sweepAll]);
+    document.addEventListener("keydown", onKey, true);
+    return () => { window.removeEventListener("keydown", onKey, true); document.removeEventListener("keydown", onKey, true); };
+  }, [sweepKeysOn]);
   // Follow the review cursor (OpenTakeoff #604): ↵ / X advance it and ← / → step it, so whenever qIndex moves the view
   // goes with it. Not on the sweep's first render: the person is still looking at the seed they just marqueed.
   const sweepFocusRef = useRef(null);
   useEffect(() => {
-    if (!sweepResult) { sweepFocusRef.current = null; return; }
+    if (!sweepResult) { sweepFocusRef.current = null; setSweepFocus(null); return; }
     const id = `${sweepResult.key}#${sweepResult.qIndex}`;
     const prev = sweepFocusRef.current;
     sweepFocusRef.current = id;
-    if (prev && prev !== id && prev.startsWith(`${sweepResult.key}#`)) centerOnSweepAt(sweepResult.key, sweepResult.withheld?.[sweepResult.qIndex]?.at);
+    if (prev && prev !== id && prev.startsWith(`${sweepResult.key}#`)) { const q = sweepResult.withheld?.[sweepResult.qIndex]; centerOnSweepAt(sweepResult.key, q?.at, { rotation: q?.transform?.rotation_deg ?? q?.rotation ?? 0 }); }
   }, [sweepResult?.key, sweepResult?.qIndex]); // eslint-disable-line react-hooks/exhaustive-deps
   function commitSweep() {
     const s = sweepResult;
@@ -8693,14 +8725,18 @@ export default function TakeoffCanvas() {
   }
   // Symbol sweep review: bring a question (or match) into view, centred within the part of the canvas left of the
   // floating review panel, so its ring does not land under the panel (OpenTakeoff #604). `at` is in the sheet's px.
-  function centerOnSweepAt(key, at) {
+  function centerOnSweepAt(key, at, opts = {}) {
     const sp = panels.find((pp) => pp.key === key);
     const el = containerRef.current;
     if (!sp?.img?.w || !el || !at) return false;
+    setSweepFocus({ key, at, rotation: opts.rotation || 0 });
     const r = el.getBoundingClientRect();
     const pr = el.querySelector("[data-sweep-review]")?.getBoundingClientRect();
     const visibleW = Math.max(120, (pr && pr.left > r.left ? Math.min(r.right, pr.left) : r.right) - r.left);
-    const scale = tfRef.current.scale;
+    // zoom in until the symbol's box is about a tenth of the visible area's short side (never zooms out)
+    const box = sweepFocusBox(at, sweepResult?.key === key ? sweepResult?.seedRect : null, opts.rotation || 0);
+    const want = box ? Math.min(visibleW, r.height) / (box.w * 10) : 0;
+    const scale = clamp(Math.max(tfRef.current.scale, Math.min(want, 6)));
     setTfNow({ x: visibleW / 2 - (at[0] + sp.xOffset) * scale, y: r.height / 2 - at[1] * scale, scale });
     return true;
   }
@@ -11534,6 +11570,8 @@ export default function TakeoffCanvas() {
     const rest = familyView(scopeConds.filter((c) => !seen.has(c.id))).map((v) => v.cond);
     return [...pinned, ...rest];
   }, [scopeConds, palette]);
+  // more than one trade in the list: a header per trade (Framing, Flooring, Electrical...) with its own hide / show
+  const railGroups = useMemo(() => (tradeCount(railConds) > 1 ? groupByTrade(railConds) : null), [railConds]);
   // twin depth for the rail's indent, computed off the FULL list so a twin whose parent is
   // pinned still reads as a twin
   const railDepth = useMemo(() => {
@@ -13285,7 +13323,7 @@ export default function TakeoffCanvas() {
   // bulk-delete is how takeoffs vanish "by themselves"), so hiding prunes.
   const toggleCondHidden = (id, solo = false) => {
     setHiddenConds((prev) => {
-      if (id === null) return prev.size ? new Set() : prev;
+      if (id === null) { setHiddenTrades((ht) => (ht.size ? new Set() : ht)); return prev.size ? new Set() : prev; }
       let next;
       if (solo) {
         const others = conditions.filter((c) => c.id !== id).map((c) => c.id);
@@ -13302,6 +13340,25 @@ export default function TakeoffCanvas() {
       return next;
     });
   };
+  // one click hides or shows a whole trade (the rail's trade header). Hiding prunes the selection like a row's hide.
+  const toggleTradeHidden = (key) => {
+    const ids = tradeConditionIds(conditions, key);
+    const show = hiddenTrades.has(key) || (ids.length > 0 && ids.every((cid) => hiddenConds.has(cid)));
+    setHiddenTrades((prev) => { const n = new Set(prev); if (show) n.delete(key); else n.add(key); return n; });
+    setHiddenConds((prev) => {
+      const n = new Set(prev);
+      for (const cid of ids) { if (show) n.delete(cid); else n.add(cid); }
+      return n;
+    });
+    if (!show) {
+      const gone = new Set(shapes.filter((s) => ids.includes(s.condition_id)).map((s) => s.id));
+      setSelectedIds((sel) => (sel.some((x) => gone.has(x)) ? sel.filter((x) => !gone.has(x)) : sel));
+    }
+  };
+  useEffect(() => { saveHiddenTrades(id, hiddenTrades); }, [id, hiddenTrades]);
+  useEffect(() => {
+    setHiddenConds((prev) => withHiddenTrades(prev, conditions.filter((c) => c.id !== activeCond), hiddenTrades));
+  }, [conditions, hiddenTrades]); // eslint-disable-line react-hooks/exhaustive-deps
   // activating a condition always reveals it — drawing into an invisible
   // condition is never OK
   useEffect(() => {
@@ -14325,7 +14382,31 @@ export default function TakeoffCanvas() {
                 {tx("No conditions yet. Add one")}{flooringOn ? " " + tx("— or adopt an item the documents already found") : ""}.
               </div>
             )}
-            {railConds.map((c) => {
+            {(railGroups || [{ key: null, items: railConds }]).map((g) => {
+              const ids = g.items.map((c) => c.id);
+              const tradeHidden = g.key != null && (hiddenTrades.has(g.key) || ids.every((cid) => hiddenConds.has(cid)));
+              const closed = g.key != null && closedTrades.has(g.key);
+              return (
+              <React.Fragment key={g.key || "_all"}>
+              {g.key != null && railOpen && (
+                <div className="cv-trade-head" data-trade={g.key} data-hidden={tradeHidden || undefined}
+                  style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 6px 4px 8px", borderTop: "1px solid var(--ink-faint)", background: "var(--paper-cream)", position: "sticky", top: 0, zIndex: 1 }}>
+                  <button type="button" aria-expanded={!closed}
+                    onClick={() => setClosedTrades((s) => { const n = new Set(s); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })}
+                    title={closed ? tx("Expand {{label}}", { label: g.label }) : tx("Collapse {{label}}", { label: g.label })}
+                    style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 5, padding: 0, border: "none", background: "none", cursor: "pointer", textAlign: "left", color: "var(--ink)", opacity: tradeHidden ? 0.6 : 1 }}>
+                    <span aria-hidden style={{ width: 10, fontSize: 10, color: "var(--ink-muted)" }}>{closed ? "▸" : "▾"}</span>
+                    <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.label}</span>
+                    <span style={{ fontSize: 10.5, color: "var(--ink-muted)" }}>· {g.items.length}</span>
+                  </button>
+                  <button type="button" className="cv-row-icon" aria-pressed={tradeHidden} data-trade-toggle={g.key}
+                    onClick={(e) => { e.stopPropagation(); toggleTradeHidden(g.key); }}
+                    aria-label={tradeHidden ? tx("Show all {{label}} takeoffs", { label: g.label }) : tx("Hide all {{label}} takeoffs", { label: g.label })}
+                    title={tradeHidden ? tx("Show all {{label}} takeoffs", { label: g.label }) : tx("Hide all {{label}} takeoffs on the canvas (view only; quantities keep counting)", { label: g.label })}>
+                    <Icon name={tradeHidden ? "eyeOff" : "eye"} size={14} /></button>
+                </div>
+              )}
+              {(closed ? g.items.filter((c) => c.id === activeCond) : g.items).map((c) => {
               const on = c.id === activeCond;
               const split = railQtySplit(c.id);
               const reassign = tool === "select" && selectedId;
@@ -14392,6 +14473,9 @@ export default function TakeoffCanvas() {
                     </>
                   )}
                 </div>
+              );
+            })}
+              </React.Fragment>
               );
             })}
             {/* Two conditions, one scope item. Nothing is dropped any more — the build-ups
@@ -15713,6 +15797,16 @@ export default function TakeoffCanvas() {
                               fill="none" stroke={selInk} strokeWidth={1.8 / tf.scale} strokeLinecap="round" strokeLinejoin="round" />
                           </g>
                         ))}
+                        {sweepFocus && sweepFocus.key === p.key && (() => {
+                          const b = sweepFocusBox(sweepFocus.at, sweepResult.seedRect, sweepFocus.rotation);
+                          if (!b) return null;
+                          return (
+                            <g data-sweep-focus-box style={{ pointerEvents: "none" }}>
+                              <rect x={b.x0} y={b.y0} width={b.w} height={b.h} fill="none" stroke="#ffffff" strokeWidth={6 / tf.scale} />
+                              <rect x={b.x0} y={b.y0} width={b.w} height={b.h} fill="none" stroke="#e8175d" strokeWidth={3 / tf.scale} />
+                            </g>
+                          );
+                        })()}
                         {sweepResult.withheld.map((w, i) => {
                           const on = sweepResult.accepted.includes(i);
                           if (!on && sweepResult.dismissed?.includes(i)) return null;   // answered no: off the sheet
@@ -16525,7 +16619,7 @@ export default function TakeoffCanvas() {
         )}
         {sweepResult && !sweepAll && (
           <SweepReviewPanel sweep={sweepResult} setSweep={setSweepResult} segs={vectorSegsRef.current.get(sweepResult.key)}
-            onLocate={(at) => centerOnSweepAt(sweepResult.key, at)}
+            onLocate={(at, o) => centerOnSweepAt(sweepResult.key, at, o)}
             onCommit={commitSweep} onDiscard={clearSweep} targetTag={sweepTargetTag} canCommit={sweepCanCommit} commitHint={sweepCommitHint}
             discardText={discardLabel(sweepResult)} discardArmed={sweepDiscardArmed}
             tagGroupRows={sweepGroups ? sweepGroups.map((g) => {

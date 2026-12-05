@@ -1,8 +1,9 @@
 // Opening the local app: create a free Kentucky AI account or sign in (both on the platform, in the system browser).
-// Founder 2026-11-30: "We want people to create an account, that is the goal, but they should be able to use the free
-// part without doing so." So the card is asked once and leads with "Create a free account"; "Continue without an
-// account" (or Escape) closes it, and the sidebar's Finish setup list keeps nudging. Only a managed install that states
-// OTP_REQUIRE_SIGN_IN=1 (a.required) keeps the card until the app is signed in; a remembered sign-in counts offline.
+// The desktop app requires the account (founder 2026-12-04: "Okay lets start requiring an account"; backend
+// ka_account.sign_in_required): the card has no "Continue without an account" and stays until the app is signed in.
+// It is asked once: the sign-in is kept on this computer, counts offline, and is refreshed as the app is used (unused for
+// 90 days, the platform asks again). A browser, developer or self-hosted install asks once and offers "Continue without
+// an account" (or Escape) unless OTP_REQUIRE_SIGN_IN=1; OTP_REQUIRE_SIGN_IN=0 turns the card off everywhere.
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { OpenTakeoffMark } from "../brand/marks.jsx";

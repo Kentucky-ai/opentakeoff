@@ -338,3 +338,5 @@ def fixed_project_list():
     keeps the per-prompt bundles: it sends no cache marks, so a longer fixed list would only cost tokens there."""
     import claude
     return stable_enabled() and claude.hosted_enabled()
+# the takeoff check's own fixes (propose_missed_items) and a condition's printed mounting height (2026-12-04)
+GROUPS["measurement"].update(("propose_missed_items", "set_condition_height"))

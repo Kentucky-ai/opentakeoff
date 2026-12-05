@@ -17,6 +17,8 @@ TAKEOFF_TOOLS = ("takeoff", "run_takeoff", "floor_takeoff", "doors_windows_takeo
 _TRADES = (
     ("walls", re.compile(r"\b(walls?|partitions?|framing|drywall|studs?)\b", re.I)),
     ("doors", re.compile(r"\b(doors?|frames?|hardware|openings?)\b", re.I)),
+    ("plumbing", re.compile(r"\b(plumbing|piping|pipe|sanitary|waste|vent|domestic water|water and gas|gas piping|"
+                            r"cw|hw|hwr|lavs?|water closets?|urinals?)\b", re.I)),
     ("electrical", re.compile(r"\b(electrical|outlets?|receptacles?|devices?|switch(es)?|lights?|lighting|fixtures?|"
                               r"power|data|fire alarm|low voltage)\b", re.I)),
     ("floors", re.compile(r"\b(floors?|flooring|rooms?|carpet|lvt|vct|tile|base|cove|finish(es)?)\b", re.I)),
@@ -51,7 +53,23 @@ CHECK = {
                    "the sweep cannot see, withdraw_proposal markers on no symbol. Resolve the sweep's withheld near-matches "
                    "by looking at them (list_candidates images): each is another legend type (count it there) or not a "
                    "device (leave it); report only the ones you could not tell. If this sheet has no electrical devices, "
-                   "say which sheets do."),
+                   "say which sheets do. COVER EVERY LEGEND TYPE, not only the common ones: a type with no condition yet "
+                   "is a miss. Owner 2026-12-04 (an electrical plan) the check missed kitchen-line / equipment-line "
+                   "receptacles (by their +48\"/+52\" counter heights), junction boxes ('J', J-box with conduit stub) and "
+                   "manual motor starting switches ('Sm'); find_text each legend abbreviation (J, Sm, IG, GFI, WP) on the "
+                   "plan and count every hit that is a device. WIRING: a full electrical takeoff also carries the branch "
+                   "home runs BY CIRCUIT (A-12, B-27 tags at the home-run arrows), under the conductor/conduit callout the "
+                   "sheet prints (e.g. 2#12, 1#12G; 3/4\"C); never match a run to an equipment tag (C-951, U-904) and "
+                   "never raise a Decision asking which system a wire run belongs to."),
+    "plumbing": ("CHECK every piping system on the sheet, by size: find_text the line-type legend / abbreviations and "
+                 "the size callouts (3\"SS, 2\"V, 3/4\"CW, 1/2\"HW, HWR / HWC, 1-1/4\"GAS, CD) and list_systems the plan. "
+                 "Owner 2026-12-04 (a plumbing plan): sanitary was traced but the dashed vents (2\"V, 3\"V), cold, hot and "
+                 "hot-water-return water and gas were not taken at all. ONE condition per system + size (e.g. '2\" VENT', "
+                 "'3/4\" DOMESTIC COLD WATER'); measure_systems the runs of each into it; propose_missed_items (linear) a "
+                 "run the tracer cannot follow. COUNT every fixture / connection tag on the plan, not only the schedule's "
+                 "fixtures: the lettered connection tags (A-H, J, M), S-2, WH-1/2, HWC, BFP, ET, RCP, FD/FS/FCO/WCO, each a "
+                 "condition named as the sheet prints it, one count per tag (find_text each, propose_missed_items count). "
+                 "get_sheet_image overlay:true to confirm; report what you could not read."),
     "generic": ("CHECK what the takeoff placed against the sheet: get_sheet_image overlay:true and get_sheet_vectors / "
                 "find_text / symbol_sweep as fits the trade; anything drawn with no takeoff shape is a MISS. FIX: propose "
                 "the misses (areas propose_floor_from_walls, lines / counts propose_missed_items, sweep symbols propose_candidates), withdraw clear false "

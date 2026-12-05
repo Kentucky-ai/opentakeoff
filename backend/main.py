@@ -5963,11 +5963,33 @@ def get_door_suite(project_id: str, _: None = Depends(require_auth)) -> dict:
     import project_record
     from project_record import door_suite
     _record_project(project_id)
+    _warm_door_reads(project_id)
     pdir = store.PROJECTS_DIR / project_id
     record = project_record.load(pdir)
     if not record:
         return {"enabled": False, "openings": [], "doors": [], "questions": [], "sets": {}}
     return door_suite.build(record, pdir, (store.get_project(project_id) or {}).get("source_files") or [])
+
+
+_DOOR_WARMED: set = set()
+
+
+def _warm_door_reads(project_id: str) -> None:
+    """The canvas asks /door-suite as a doors project opens: start the free door reader's set-wide read (the door
+    schedule and hardware sets, os_reading.door_docs, kept on disk) in the background then, so the Doors panel's first
+    open finds it ready instead of waiting on it (owner 2026-12-04: a fresh project's panel sat empty). Once per
+    project per process; a failure is left for the panel's own read to report."""
+    if project_id in _DOOR_WARMED:
+        return
+    _DOOR_WARMED.add(project_id)
+
+    def warm():
+        try:
+            import os_reading
+            os_reading.door_docs(project_id)
+        except Exception:   # noqa: BLE001 - the panel reads it again and says what failed
+            log.info("door reads warm-up failed for %s", project_id, exc_info=True)
+    threading.Thread(target=warm, name=f"door-warm-{project_id[:24]}", daemon=True).start()
 
 
 class DoorAnswerBody(BaseModel):
@@ -7173,6 +7195,21 @@ def _room_check(source_dir: Path, sheet_id: str, verts: list, upp: float) -> dic
         return {}
 
 
+def _clip_to_walls(source_dir: Path, sheet_id: str, verts: list, upp: float) -> dict:
+    """open_area.clip_to_walls for one hand-written ring, or {} when it cannot be read."""
+    import open_area
+    import sheet_image
+    try:
+        fname, _ = sheet_image._parse_key(sheet_id)
+        path = Path(source_dir) / Path(fname).name
+        if not path.exists() or not upp:
+            return {}
+        return open_area.clip_to_walls(path, sheet_id, 2.0 * float(upp), verts)
+    except Exception:                          # the clip never blocks a proposal: the ring stays as drawn
+        log.warning("wall clip failed on %s", sheet_id, exc_info=True)
+        return {}
+
+
 def _wall_anchor_split(project_id: str, shapes: list, tol_in: float) -> tuple[list, list, list]:
     """Check every corner of every floor/deduct ring against the sheet's own strokes
     (wall_anchor.check_ring). Returns (anchored shapes, refused, per-shape anchor reports)."""
@@ -7204,7 +7241,27 @@ def _wall_anchor_split(project_id: str, shapes: list, tol_in: float) -> tuple[li
             raise HTTPException(status_code=404, detail=f"source sheet {sid!r} not found")
         rep = {"index": i, "label": s.get("label", ""), "max_off_in": r["max_off_in"],
                **({"raster": True} if r["raster"] else {}), **({"hairline_sheet": True} if r["hairline_sheet"] else {})}
-        if r["ok"]:
+        dim_sides = []
+        if r["ok"] and role == "floor_area" and not r["raster"]:
+            # a floor side never follows a dimension or extension line (Michael 2026-12-04, a floor plan lobby): refused
+            try:
+                dim_sides = wall_anchor.dimension_sides(source_dir, sid, verts, upp[sid])
+            except (FileNotFoundError, ValueError, IndexError, OSError):
+                dim_sides = []
+        if r["ok"] and dim_sides:
+            refused.append({**rep, "off_corners": [], "sides_on_dimension_lines": dim_sides[:8],
+                            "fix": ("a side runs along a dimension / extension line, not a wall face: put every side on "
+                                    "the innermost wall face (get_sheet_vectors), cross doors on the wall centreline, and "
+                                    "split rooms only at a drawn finish / transition line or a door")})
+        elif r["ok"]:
+            if role == "floor_area" and not r["raster"]:
+                # floor never runs over a wall band: the drawn walls (and hatched stud walls) are taken out of the ring,
+                # and a tab cut off past a wall is dropped (Michael 2026-12-04, a floor plan kitchen)
+                cl = _clip_to_walls(source_dir, sid, verts, upp[sid])
+                if cl:
+                    s = {**s, "verts_norm": cl["verts_norm"]}
+                    verts = cl["verts_norm"]
+                    rep["clipped_to_walls"] = {"over_walls_sf": cl["over_walls_sf"], "dropped_sf": cl["dropped_sf"]}
             keep.append({**s, "measure_role": role})
             # the sides too (advisory, never refused): a ring whose corners touch lines can still cut across a room
             try:
@@ -7358,6 +7415,7 @@ def _open_area_job(project_id: str, body: dict) -> dict:
     if not path.exists():
         raise HTTPException(status_code=404, detail=f"source sheet {sheet!r} not found")
     fpp = 2.0 * upp
+    rooms: list = []
     if body.get("outline_shape_id"):
         shp = next((x for x in ann.get("shapes") or [] if x.get("id") == body["outline_shape_id"]
                     and x.get("sheet_id") == sheet and x.get("measure_role") == "floor_area"), None)
@@ -7371,10 +7429,18 @@ def _open_area_job(project_id: str, body: dict) -> dict:
             # around it, so an alcove open to the hallway comes back as the alcove, not alcove + hallway again (Set E
             # A101 2026-11-08: 74 SF with these lines, 183 SF with Hallway 101 inside without them)
             boundaries += _room_rings_near(ann, sheet, body["seed_norm"], 40 - len(boundaries))
-        t = open_area.trace(path, sheet, fpp, seed_norm=body.get("seed_norm"), label=body.get("label"),
-                            boundaries_norm=boundaries, exclude_labels=body.get("exclude_labels") or [],
-                            exclude_seeds_norm=body.get("exclude_seeds_norm") or [],
-                            open_max_ft=float(body.get("open_max_ft") or open_area.OPEN_MAX_FT))
+        if body.get("rooms_behind_doors") and not boundaries and not body.get("exclude_labels") \
+                and not body.get("exclude_seeds_norm"):
+            # the room at the seed and each room behind its closed doors, each its own outline (Wellington A100,
+            # 2026-12-04: one call per unit, each room handed back alone)
+            rooms = open_area.trace_rooms(path, sheet, fpp, seed_norm=body.get("seed_norm"), label=body.get("label"),
+                                          open_max_ft=float(body.get("open_max_ft") or open_area.OPEN_MAX_FT))
+            t = rooms[0]
+        else:
+            t = open_area.trace(path, sheet, fpp, seed_norm=body.get("seed_norm"), label=body.get("label"),
+                                boundaries_norm=boundaries, exclude_labels=body.get("exclude_labels") or [],
+                                exclude_seeds_norm=body.get("exclude_seeds_norm") or [],
+                                open_max_ft=float(body.get("open_max_ft") or open_area.OPEN_MAX_FT))
     poly = t.pop("_poly", None)
     out = {"status": t["status"], "sheet_id": sheet}
     if poly is None:
@@ -7403,7 +7469,15 @@ def _open_area_job(project_id: str, body: dict) -> dict:
     out.update(area=area, seed_norm=t["seed_norm"])
     regions = [{"index": 0, "verts_norm": t["verts_norm"], "holes_norm": t["holes_norm"], "sf": t["sf"], "_poly": poly}]
     split_lines = body.get("split_lines_norm") or []
-    if body.get("split_by_hatch") or split_lines:
+    if len(rooms) > 1:
+        for i, r in enumerate(rooms[1:], start=1):
+            regions.append({"index": i, "verts_norm": r["verts_norm"], "holes_norm": r["holes_norm"], "sf": r["sf"],
+                            "_poly": r.pop("_poly", None), "labels_inside": r.get("labels_inside") or []})
+        regions[0]["labels_inside"] = t.get("labels_inside") or []
+        out["rooms"] = [{"index": r["index"], "sf": r["sf"], "labels_inside": r["labels_inside"],
+                         "verts_norm": r["verts_norm"], "anchor": anchor(r["verts_norm"])} for r in regions]
+        out["rooms_sf"] = round(sum(r["sf"] for r in regions), 2)
+    elif body.get("split_by_hatch") or split_lines:
         hsheet = body.get("split_hatch_sheet_id") or None
         hpath = (source_dir / Path(sheet_image._parse_key(hsheet)[0]).name) if hsheet else None
         if hpath is not None and not hpath.exists():
@@ -7450,6 +7524,10 @@ def _open_area_job(project_id: str, body: dict) -> dict:
                 skipped.append({"index": r["index"], "sf": r["sf"], "reason": "no condition_id for it"})
                 continue
             lab = str((hit or {}).get("label") or base_label or "open area").strip()
+            if len(regions) > 1 and "labels_inside" in r and not (hit or {}).get("label"):
+                name = next((w for w in r["labels_inside"] if w.isalpha() and len(w) > 1
+                             and w.upper() not in ("UNIT", "TYPE", "ADA", "TYP")), None) or f"room {r['index'] + 1}"
+                lab = f"{base_label} - {name}" if base_label else name
             shapes.append({"sheet_id": sheet, "condition_id": cond, "measure_role": "floor_area", "verts_norm": r["verts_norm"],
                            "label": lab})
             for k, h in enumerate(r.get("holes_norm") or []):
@@ -8144,7 +8222,7 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
         sheet_ids = {sh.get("sheet_id") for sh in ann.get("sheets") or []}
         cond_ids = {c.get("id") for c in ann.get("conditions") or []}
         cond_by_id = {c.get("id"): c for c in ann.get("conditions") or [] if isinstance(c, dict)}
-        added, already_here = [], []
+        added, already_here, kept_items = [], [], []
         for i, raw in enumerate(shapes):
             # Only immutable server candidates may supply cutouts. The public
             # coordinate proposal vocabulary continues to refuse this field.
@@ -8226,12 +8304,20 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
             from assisted_walls import edit as validate_wall_edit
             validate_wall_edit(project_id, None, shape, "shape", u,
                                {condition["id"]: condition for condition in ann.get("conditions", [])})
-            if prepared is None:
-                import canvas_dupes
-                same = canvas_dupes.duplicate_of(shape, list(ann.get("shapes") or []) + added)
-                if same:
-                    already_here.append({"index": i, "label": shape.get("label") or "", "same_as": same})
-                    continue
+            # the same repeat check for candidate selections (propose_candidates / propose-analysis): two sweeps of
+            # an electrical plan booked every device twice (live 2026-12-04, 28 -> 56). A repeat is skipped and reported as
+            # already_on_canvas; its candidate points at the shape already there so it is not offered again.
+            import canvas_dupes
+            same = canvas_dupes.duplicate_of(shape, list(ann.get("shapes") or []) + added)
+            if same:
+                already_here.append({"index": i, "label": shape.get("label") or "", "same_as": same})
+                if prepared is not None:
+                    from agent_runtime.candidates import KEY as CANDIDATES
+                    ann[CANDIDATES][prepared[i]["candidate_id"]].update(submitted=True, shape_id=same,
+                                                                        condition_id=s["condition_id"])
+                continue
+            if prepared is not None:
+                kept_items.append(prepared[i])
             alt, ded = shape_alts.get(i, ("", []))
             if alt:
                 shape["alternate"] = alt
@@ -8263,9 +8349,9 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
         if op_id:
             result.update(operation_id=op_id, replayed=False)
         if prepared is not None:
-            result.update(candidate_ids=[item["candidate_id"] for item in prepared],
-                          candidate_shape_map={item["candidate_id"]: shape["id"] for item, shape in zip(prepared, added)},
-                          quantities=[item["computed"] for item in prepared], labels=[s.get("label", "") for s in added],
+            result.update(candidate_ids=[item["candidate_id"] for item in kept_items],
+                          candidate_shape_map={item["candidate_id"]: shape["id"] for item, shape in zip(kept_items, added)},
+                          quantities=[item["computed"] for item in kept_items], labels=[s.get("label", "") for s in added],
                           sheet_ids=list(dict.fromkeys(s["sheet_id"] for s in added)), verification="geometry_checked")
         receipts.stamp(ann, op_id, scope, payload, result, ts)
         _write_annotations(project_id, ann, server_state=True)
@@ -25111,11 +25197,42 @@ def _mail_send(message: dict, user: dict, mode: "str | None" = None) -> dict:
 
 @app.get("/api/inbox")
 def inbox_list(unread: bool = False, project_id: str = "", archived: bool = False, archived_only: bool = False,
-               limit: int = 100, _: None = Depends(require_auth)) -> dict:
-    """``archived`` also lists archived mail; ``archived_only`` lists only the archived (the Archived view)."""
+               limit: int = 100, q: str = Query("", max_length=200), _: None = Depends(require_auth)) -> dict:
+    """``archived`` also lists archived mail; ``archived_only`` lists only the archived (the Archived view); ``q``
+    searches sender, subject, text and file names (every word must match)."""
     import inbox
     return inbox.list_messages(limit=limit, unread_only=unread, project_id=project_id, include_archived=archived,
-                               archived_only=archived_only)
+                               archived_only=archived_only, query=q)
+
+
+@app.get("/api/inbox/{message_id}/quote")
+def inbox_quote_preview(message_id: str, project_id: str = Query("", max_length=200), request: Request = None) -> dict:
+    """Read-only: the priced lines a vendor quote in this message carries, matched to the project's estimate lines as
+    apply_quote would apply them. Nothing is written; the person applies it from the Inbox."""
+    import inbox
+    import inbox_actions
+    from project_access import can_access
+    user = current_user(request)
+    msg = inbox.get_message(message_id)
+    if msg is None:
+        raise HTTPException(status_code=404, detail="no such message")
+    offered = inbox_actions.propose(msg) or {}
+    if offered.get("kind") != "apply_quote":
+        return {"message_id": message_id, "subject": msg.get("subject", ""), "status": "not_a_quote",
+                "action": offered.get("kind") or None,
+                "message": "This message carries no vendor quote the app can apply (read_inbox_message for its text)."}
+    target = project_id or offered.get("project_id") or ""
+    out = {"message_id": message_id, "subject": msg.get("subject", ""), "from": msg.get("from", ""),
+           "project_id": target, "quote_lines": offered.get("quote_lines") or [], "status": "quote"}
+    if target and can_access(target, user or {}, "read"):
+        from modules.estimator_guide import pipeline
+        model = pipeline.load_model(target)
+        out["matched"] = inbox_actions.map_quote(model, out["quote_lines"]) if model is not None else []
+        if model is None:
+            out["note"] = "This project has no estimate yet: build it before the quote can be applied."
+    out["apply"] = ("Applying is the person's click: propose_inbox_action shows the card that opens this message in the "
+                    "Inbox, where they confirm it. Nothing has been applied or sent.")
+    return out
 
 
 @app.get("/api/inbox/ingest/questions")

@@ -104,6 +104,11 @@ jobs:
             target: aarch64-apple-darwin
             arch: aarch64
             bundles: app,dmg
+          - name: macos-x86_64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            arch: x86_64
+            bundles: app        # its disk image is made by the step after Build (no mount)
     runs-on: ${{ matrix.os }}
     # Azure trusts GitHub's sign-in token from this environment only (Windows signing; no stored secret)
     environment: release
@@ -255,6 +260,36 @@ jobs:
             sleep 20
           done
 
+      # Intel Mac: tauri's bundle_dmg.sh attaches a read-write image, and on macos-15-intel the detach hangs every time
+      # ("hdiutil: detach: timeout for DiskArbitration expired"), even with XProtect stopped (runs 2026-12-04). That
+      # matrix entry therefore builds only the .app (signed, notarised and stapled by tauri, plus the updater archive),
+      # and the disk image is made here without ever mounting anything: makehybrid writes the HFS image straight from
+      # the folder and convert compresses it. If that still fails, the stapled app ships as a ditto zip instead.
+      - name: Intel Mac disk image (no mount)
+        if: matrix.name == 'macos-x86_64'
+        run: |
+          B="desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
+          APP="$(ls -d "$B"/macos/*.app | head -n1)"
+          [ -d "$APP" ] || { echo "::error::no .app in $B/macos"; exit 1; }
+          STAGE="$RUNNER_TEMP/dmg-stage"; rm -rf "$STAGE"; mkdir -p "$STAGE" "$B/dmg"
+          ditto "$APP" "$STAGE/$(basename "$APP")"
+          ln -s /Applications "$STAGE/Applications"
+          DMG="$B/dmg/OpenTakeoff_${VERSION}_x64.dmg"
+          for attempt in 1 2 3; do
+            rm -f "$RUNNER_TEMP/raw.dmg" "$DMG"
+            if hdiutil makehybrid -hfs -hfs-volume-name OpenTakeoff -o "$RUNNER_TEMP/raw.dmg" "$STAGE" \
+               && hdiutil convert "$RUNNER_TEMP/raw.dmg" -format UDZO -imagekey zlib-level=9 -o "$DMG" \
+               && hdiutil verify "$DMG"; then break; fi
+            rm -f "$DMG"; echo "disk image attempt $attempt failed"; sleep 10
+          done
+          if [ ! -f "$DMG" ]; then
+            echo "::warning::No Intel disk image; shipping the stapled app as a zip"
+            ditto -c -k --keepParent "$APP" "$B/dmg/OpenTakeoff_${VERSION}_x64.app.zip"
+          fi
+          ls -la "$B/dmg"
+          file "$APP/Contents/MacOS/"* | head -n 3
+          xcrun stapler validate "$APP" || echo "::warning::app is not stapled (unsigned build?)"
+
       - name: Collect release files
         run: |
           B="desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
@@ -263,7 +298,7 @@ jobs:
             linux-*)   cp "$B"/appimage/*.AppImage* "$B"/deb/*.deb* dist/ ;;
             windows-*) cp "$B"/msi/*.msi* "$B"/nsis/*-setup.exe* dist/ ;;
             macos-*)
-              cp "$B"/dmg/*.dmg dist/
+              cp "$B"/dmg/*.dmg dist/ 2>/dev/null || cp "$B"/dmg/*.app.zip dist/
               # The updater archive is named OpenTakeoff.app.tar.gz on both architectures: give it the arch.
               for f in "$B"/macos/*.app.tar.gz; do
                 [ -e "$f" ] || continue   # unsigned builds make no updater archive
@@ -383,7 +418,7 @@ jobs:
           {
             echo "OpenTakeoff $VERSION ($CHANNEL) built from ${GITHUB_SHA::12}."
             echo
-            echo "Windows: OpenTakeoff_*-setup.exe (or the .msi). macOS: the .dmg for your Mac (aarch64 = Apple silicon)."
+            echo "Windows: OpenTakeoff_*-setup.exe (or the .msi). macOS: the .dmg for your Mac (aarch64 = Apple silicon, x64 = Intel)."
             echo "Linux: the .AppImage or the .deb. Unsigned builds: see the first-launch notes in desktop/RELEASING.md."
           } > notes.md
       - name: Update manifest

@@ -172,6 +172,18 @@ def remove_samples() -> dict:
 
 # ── the one setup model ────────────────────────────────────────────────────────────────────────────────────────────
 
+def demo_samples(s: dict | None = None) -> bool:
+    """Whether this workspace offers the sample price kits: a demo setting (company setting demo_sample_prices "on", or
+    OTP_DEMO_SAMPLE_PRICES=1 for the server). Off by default: a real customer imports its own price list."""
+    import os
+    if os.environ.get("OTP_DEMO_SAMPLE_PRICES", "").strip().lower() in ("1", "on", "true", "yes"):
+        return True
+    if s is None:
+        import settings as settings_mod
+        s = settings_mod.get_settings()
+    return str(s.get("demo_sample_prices") or "off") == "on"
+
+
 def _text(v) -> str:
     return str(v or "").strip()
 
@@ -334,7 +346,8 @@ def view() -> dict:
         "dismissed": dismissed, "hosted_workspace": bool(f.get("hosted_workspace")),
         "counts": {k: f[k] for k in ("items", "priced_items", "unpriced_items", "sample_items", "labor_classes",
                                     "labor_items", "conditions", "projects", "people")},
-        "kits": sorted(SAMPLE_KITS), "kit_codes": kit_codes(),
+        "kits": sorted(SAMPLE_KITS) if demo_samples(s) else [], "kit_codes": kit_codes(),
+        "demo_samples": demo_samples(s),
         "unpriced_lines": "unpriced" if s.get("stub_mode") == "unpriced" else "placeholder",
     }
 
@@ -497,6 +510,8 @@ def post_sample_kit(body: dict, request: Request) -> dict:
     trades = (body or {}).get("trades")
     if not isinstance(trades, list) or not trades or len(trades) > 64:
         raise HTTPException(status_code=422, detail="name the trades whose sample prices to add")
+    if not demo_samples():
+        raise HTTPException(status_code=403, detail="sample prices are for demo workspaces; import your price list")
     out = install_kit([str(t) for t in trades])
     return {**out, "setup": view()}
 

@@ -105,8 +105,28 @@ def test_the_checklist_dismisses_and_the_sidebar_counts_the_same_items(tmp_path,
     assert [s["done"] for s in lib["steps"]] == [i["done"] for i in v["checklist"]]
 
 
+def test_sample_prices_are_a_demo_setting_off_for_a_new_company(tmp_path, monkeypatch):
+    """Michael 2026-12-04: a real customer imports its own prices; the sample kits are for his demo version only."""
+    monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
+    monkeypatch.delenv("OTP_DEMO_SAMPLE_PRICES", raising=False)
+    c = _admin()
+    v = c.get("/api/company/setup").json()
+    assert v["demo_samples"] is False and v["kits"] == []
+    r = c.post("/api/company/setup/sample-kit", json={"trades": ["paint"]})
+    assert r.status_code == 403 and "import" in r.json()["detail"]
+    settings_mod.update_settings(demo_sample_prices="maybe")                       # not a choice: stays off
+    assert settings_mod.get_settings()["demo_sample_prices"] == "off"
+    settings_mod.update_settings(demo_sample_prices="on")                          # the company setting turns it on
+    v = c.get("/api/company/setup").json()
+    assert v["demo_samples"] is True and "paint" in v["kits"]
+    settings_mod.update_settings(demo_sample_prices="off")
+    monkeypatch.setenv("OTP_DEMO_SAMPLE_PRICES", "1")                          # or the server's env flag
+    assert c.get("/api/company/setup").json()["demo_samples"] is True
+
+
 def test_a_sample_kit_is_labeled_counted_and_replacing_a_price_makes_it_yours(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
+    monkeypatch.setenv("OTP_DEMO_SAMPLE_PRICES", "1")
     c = _admin()
     r = c.post("/api/company/setup/sample-kit", json={"trades": ["Paint", "underwater basket weaving"]}).json()
     rows = company_setup.kit_rows("paint")

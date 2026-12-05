@@ -2,6 +2,7 @@
 // saves (backend settings.py keys) from the old Company tab: units and currency overrides, what an unpriced item shows,
 // service area, mail and RFQs, purchase order numbers, the time zone, the shared mailbox, the trade suites, and the
 // flooring-only options (shown only to a company whose flooring suite is on).
+import { companyDoes } from "../../lib/companyTrades.js";
 import { useEffect, useState } from "react";
 import { api } from "../../api.js";
 import MailboxSettings from "../../components/MailboxSettings.jsx";
@@ -34,7 +35,8 @@ export default function MoreSettings({ flow }) {
   const s = flow.settings;
   const [d, update, draft] = useSheetDraft("more", () => fromSaved(s || {}), !!s);
   const [busy, setBusy] = useState(false);
-  const flooringCo = useSuite("flooring");
+  // the flooring rows show only to a company that does flooring (its saved trades), with the flooring suite on
+  const flooringCo = useSuite("flooring") && companyDoes(s, "flooring");
   const set = (k) => (v) => update({ [k]: v });
   async function save() {
     setBusy(true);

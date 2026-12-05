@@ -79,12 +79,14 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   }, [projectId, kind, on]);
   useEffect(() => {
     const key = bare(sheet);
-    if (!on || kind !== "doors" || !key || docs?.status !== "done" || asked.current.has(key)) return;
+    // read in parallel with the set-wide read (owner 2026-12-04: a fresh project's Doors panel sat empty while the
+    // sheet waited for the schedule read to finish first); the server shares the one schedule read between them
+    if (!on || kind !== "doors" || !key || !docs || asked.current.has(key)) return;
     asked.current.add(key);
     setReads((m) => ({ ...m, [key]: { status: "reading" } }));
     api.doorSuiteSheet(projectId, key).then((r) => setReads((m) => ({ ...m, [key]: { status: "done", ...r } })))
       .catch((e) => setReads((m) => ({ ...m, [key]: { status: "failed", error: e?.message || "" } })));
-  }, [projectId, kind, on, sheet, docs?.status]);
+  }, [projectId, kind, on, sheet, !!docs]); // eslint-disable-line react-hooks/exhaustive-deps
   // the suite works on the PLAN sheet: a sheet with no doors (the schedule, opened beside it) keeps the last plan
   const [planKey, setPlanKey] = useState(null);
   const here = bare(sheet);
@@ -124,7 +126,8 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
       const docsBusy = !docs || docs.status === "reading";
       const status = docs?.status === "failed" ? { busy: true, text: tx("The door schedule could not be read: {{e}}", { e: docs.error }) }
         : rd?.status === "failed" ? { busy: true, text: tx("Couldn't read this sheet's doors: {{e}}", { e: rd.error }) }
-          : !rd || rd.status === "reading" ? { busy: true, text: tx("Reading the doors on this sheet…") }
+          : (!rd || rd.status === "reading") && docsBusy ? { busy: true, text: tx("Finding doors… step 1 of 2: the door schedule and hardware sets (once per plan set)") }
+          : !rd || rd.status === "reading" ? { busy: true, text: tx("Finding doors… step 2 of 2: the doors drawn on this sheet") }
             : docsBusy ? { docsBusy: true, note: tx("Reading the door schedule and the hardware spec in the loaded files…") }
               : {};
       const v = doorsSuite({ docs, read: rd ? { ...rd, sheet: doorKey } : null, answers, sheetLabel: labelOf(doorKey) });
