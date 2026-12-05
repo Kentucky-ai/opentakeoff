@@ -23,7 +23,10 @@ MAX_ROWS = 40
 def build(run, status: str) -> dict:
     q = getattr(run, "quantities", None) or {"rows": [], "lines": []}
     booked = [it for it in run.items if (it.get("assignment") or {}).get("status") == "booked"]
-    already = sum(1 for it in booked if not it.get("new") and it.get("shape_id"))
+    # every repeat of a run already on the canvas: booked, drawn under a 'no type' condition (held_as) or existing to remain
+    # (punch list 2026-12-04: a walls re-run said only "nothing new suggested" while its repeats sat under NO TYPE)
+    already = sum(1 for it in run.items if not it.get("new") and it.get("shape_id")
+                  and ((it.get("assignment") or {}).get("status") == "booked" or it.get("held_as") or it.get("existing") or it.get("not_a_wall")))
     p = run.proposed
     proposed_count = int(p["shapes"] + p["candidates"] + p["lines"] + p.get("by_tool", 0))
     reconciled = getattr(run, "reconciled", None) or {}
@@ -76,7 +79,8 @@ def model_view(r: dict, limit: int) -> str | None:
                 text=r.get("text") or render(r),
                 note="The whole receipt, in full: text is the reply to give, every quantity row and the scale are here. "
                      "Each step's detail and every item are on the run's result card.")
-    dump = lambda v: json.dumps(v, ensure_ascii=False, separators=(",", ":"), default=str)
+    def dump(v):
+        return json.dumps(v, ensure_ascii=False, separators=(",", ":"), default=str)
     out = dump(view)
     if len(out) <= limit:
         return out
@@ -123,7 +127,12 @@ def next_actions(r: dict) -> list[dict]:
     if st == "still_running":
         acts.append({"action": "run_again", "button": "Check again", "text": "Check again in a few minutes to collect the result"})
     if st == "needs_model_ok":
-        acts.append({"action": "run_again", "button": "Go ahead", "text": "Say go ahead to run it"})
+        ask = _step(r, 4).get("facts") or {}
+        est = ask.get("estimate_usd")
+        # the launcher's confirm: one click runs it with the price the person saw as the cap (StartBody models_ok/max_usd)
+        acts.append({"action": "approve_model", "button": (f"Run it: ${float(est):.2f}" if est is not None else "Go ahead"),
+                     **({"estimate_usd": float(est)} if est is not None else {}), "title": ask.get("title") or "",
+                     "text": "Say go ahead to run it"})
     if r.get("suite") and st in ("done", "none_proposed"):
         sheets = _sheet_list(r)
         acts.append({"action": "open_suite", "kind": r["suite"], **({"sheet_id": sheets[0]} if sheets else {}),
@@ -172,7 +181,7 @@ def _n(n: int, one: str, many: str | None = None) -> str:
 # How an item found its condition, in the estimator's words (procedures.assign methods).
 METHOD = {"room_tag": "room tag + finish schedule", "hatch": "hatch + legend", "callout": "callout on the plan",
           "symbol": "legend symbol", "mark": "schedule mark", "linetype": "legend line type",
-          "tool": "the takeoff tool", "single_code": "the trade's only code", "scope_key": "the plan's scope key"}
+          "legend_hatch": "wall-type legend hatch", "tool": "the takeoff tool", "single_code": "the trade's only code", "scope_key": "the plan's scope key"}
 
 # The documents-vs-takeoff checks (procedures.reconcile), in the estimator's words.
 RECONCILE = (("rows_without_quantity", "in the documents, nothing measured"),
@@ -278,6 +287,15 @@ def render(r: dict) -> str:
             + (f", {r['revised']} moved to their condition" if r.get("revised") else "")
             + (f", {r['already_on_canvas']} already on the canvas" if r.get("already_on_canvas") else "") + ".")
     lines.append(head)
+    # the walls takeoff's existing-to-remain walls: drawn, never priced (owner option A 2026-12-04), said in the reply
+    notes4 = (_step(r, 4).get("facts") or {}).get("notes") or []
+    lines += [f"{_plain(x)}." for x in notes4 if "existing-to-remain" in str(x)][:1]
+    lines += [f"{_plain(x)}." for x in (_step(r, 4).get("facts") or {}).get("notes") or [] if "probably not a wall" in str(x)][:1]
+    # runs the documents call a fur-down / soffit: booked under their own priced framing condition, said in the reply
+    lines += [f"{_plain(x).rstrip('.')}." for x in notes4 if "'Fur-down / soffit framing'" in str(x)][:2]
+    # a re-run that reused the stored model read says so, and a wall under two conditions is named (punch list 2026-12-04)
+    lines += [f"{_plain(x)}." for x in notes4 if "nothing charged" in str(x) or "Read fresh as you asked" in str(x)][:1]
+    lines += [f"{_plain(x)}." for x in notes4 if "double count" in str(x) or "existing condition wins" in str(x)][:3]
     said = scale_lines(r)
     if said:
         lines.append("Scale: " + "; ".join(said) + ".")
@@ -445,7 +463,7 @@ def view(r: dict) -> dict:
     # why the measure found nothing (no detector for the trade, nothing drawn, no scheduled marks): on the card, not only
     # in the receipt's steps (real-set check 2026-11-21: a concrete run on a blank project said "Nothing new suggested")
     measure_notes = [_plain(x) for x in (_step(r, 4).get("facts") or {}).get("notes") or [] if x]
-    for k, note in enumerate(measure_notes[:5]):
+    for k, note in enumerate(measure_notes[:8]):
         open_items.append({"id": f"open:measure:{k}", "kind": "measure", "text": _cap(note), "sheet_id": "", "sheet_label": "",
                            "at": None, "spots": []})
     count, reasons = _not_saved(r)

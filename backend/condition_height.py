@@ -7,11 +7,12 @@ class ConditionHeightBody(BaseModel):
     height_ft: float = Field(gt=0, le=60)
     source: str = Field(default="", max_length=200)
     assumed: bool = False
-    param: str = Field(default="height_ft", pattern=r"^(height_ft|mount_height_ft)$")
+    param: str = Field(default="height_ft", pattern=r"^(height_ft|mount_height_ft|bottom_ft)$")
 
 
 def condition_height_entry(cond: dict, body: "ConditionHeightBody", by: str = "") -> dict:
-    """The condition's height (wall / tile height_ft, or a device / fixture mount_height_ft) with where it came from. A
+    """The condition's height (wall / tile height_ft, a device / fixture mount_height_ft, or a fur-down / soffit's
+    bottom_ft: the elevation its underside finishes at) with where it came from. A
     documented height is source/resolved (quantities use it); an assumption stays inferred/candidate, labelled, so it
     never passes as the documents' figure (owner 2026-12-03: heights from the documents, never blank)."""
     params = dict(cond.get("params") or {})

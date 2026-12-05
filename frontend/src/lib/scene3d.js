@@ -171,8 +171,14 @@ export const isBaseCondition = (c) => !!c && (c.flooring_type === "base" || /\bB
 // underlayment / sealer / prep layers sit UNDER the finish when two conditions share a footprint
 const UNDER_RE = /UNDERLAY|GYP|PRIMER|SEALER|\bPREP\b|MEMBRANE|CUSHION|\bPAD\b|LEVEL|SKIM|MOISTURE|ACOUSTIC/i;
 export const isUnderLayer = (c) => !!c && UNDER_RE.test(`${c.finish_tag || ""} ${c.name || ""}`);
-export const heightOf = (s, c) => (s?.height_override === true ? Number(s.height_ft) || 0 : Number(s?.height_ft) || Number(c?.height_ft) || 0);
+// a condition's height lives on it (height_ft) or in its params (an add-condition with params.height_ft, the walls
+// takeoff's framing conditions): either stands a wall up
+export const heightOf = (s, c) => (s?.height_override === true ? Number(s.height_ft) || 0
+  : Number(s?.height_ft) || Number(c?.height_ft) || Number(c?.params?.height_ft) || 0);
 export const isCeilingCondition = c => ['ceiling', 'ceilings'].includes(String(c?.trade || '').trim().toLowerCase());
+// a fur-down / soffit's underside elevation (condition params.bottom_ft, set from its note; a shape's own wins)
+export const bottomOf = (s, c) => Number(s?.bottom_ft) || Number(c?.params?.bottom_ft) || Number(c?.bottom_ft) || 0;
+export const NOMINAL_SOFFIT_FT = 2;         // a fur-down with no ceiling height: a 2-ft band, flagged nominal
 export const ceilingElevation = c => typeof c?.params?.elevation_ft === 'number' && Number.isFinite(c.params.elevation_ft) && c.params.elevation_ft > 0 ? c.params.elevation_ft : null;
 
 /**
@@ -301,6 +307,16 @@ export function buildScene({ shapes, conditions, sheet, wallRunIds = new Set() }
         // a framed wall run on the plan (the wall takeoff's centreline) stands up at its condition's height (live
         // 2026-12-04: walls with a confirmed height stayed flat strips on the floor in 3D)
         const h = heightOf(s, c);
+        const bottom = bottomOf(s, c);
+        if (bottom > 0) {
+          // a fur-down / soffit hangs from the ceiling: from its documented underside (FINISHES AT 6'-8" A.F.F.) up to
+          // the ceiling / condition height, never from the floor (fur-down keynote with bottom elevation AFF)
+          const top = h > bottom ? h : bottom + NOMINAL_SOFFIT_FT;
+          ribbons.push({ path_ft: toWorldFt(s.verts_norm, sheet), z0: bottom, z1: top, side: "center",
+            color: c.color, tag: c.finish_tag, mode: "vertical", kind: "soffit", shapeId: s.id, condId: c.id, derived: false, translucent: !(h > bottom) });
+          if (!(h > bottom)) note("unset-height", c.finish_tag, `${c.finish_tag}: underside at ${ftIn(bottom)} AFF; no ceiling height set — band shown ${ftIn(NOMINAL_SOFFIT_FT)} deep (nominal)`);
+          continue;
+        }
         ribbons.push({ path_ft: toWorldFt(s.verts_norm, sheet), z0: 0, z1: h > 0 ? h : NOMINAL_HEIGHT_FT, side: "center",
           color: c.color, tag: c.finish_tag, mode: "vertical", kind: "wall", shapeId: s.id, condId: c.id, derived: false, translucent: !(h > 0) });
         if (!(h > 0)) note("unset-height", c.finish_tag, `${c.finish_tag} has no height set — shown at nominal`);

@@ -609,4 +609,29 @@ test("ceilings: height from the area's own tag, a soffit cut out of its host wit
   ok(scene.info.get('shape:host').rows.some(([k,v])=>k==='Grid'&&v.includes('assumed')),'the assumed 2x2 grid is labelled');
 });
 
+test("a framed wall run stands up at its condition's height, on the condition or in its params", () => {
+  const run = (cond) => buildScene({ sheet: SHEET, conditions: [cond],
+    shapes: [{ id: "w", condition_id: cond.id, measure_role: "linear", verts_norm: [[0, 0], [0.1, 0]] }] }).ribbons.find(r => r.shapeId === "w");
+  const top = run({ id: "f1", finish_tag: "INTERIOR WALL", trade: "framing", measure_kind: "linear", height_ft: 10 });
+  eq([top.mode, top.kind, top.z1, top.translucent], ["vertical", "wall", 10, false], "height_ft on the condition");
+  const par = run({ id: "f2", finish_tag: "Existing to remain", trade: "framing", measure_kind: "linear", params: { height_ft: 9 } });
+  eq([par.mode, par.z1, par.translucent], ["vertical", 9, false], "params.height_ft (add-condition) stands it up too");
+  const none = run({ id: "f3", finish_tag: "W-1", trade: "framing", measure_kind: "linear" });
+  ok(none.mode === "vertical" && none.translucent, "no height: nominal, translucent");
+});
+
+test("a fur-down / soffit run hangs from its documented underside up to the ceiling, never from the floor", () => {
+  const run = (cond) => buildScene({ sheet: SHEET, conditions: [cond],
+    shapes: [{ id: "fd", condition_id: cond.id, measure_role: "linear", verts_norm: [[0, 0], [0.1, 0]] }] });
+  const sc = run({ id: "fd1", finish_tag: "Fur-down / soffit framing", trade: "framing", measure_kind: "linear",
+    params: { bottom_ft: 6 + 8 / 12, height_ft: 10 } });
+  const r = sc.ribbons.find(x => x.shapeId === "fd");
+  eq([r.mode, r.kind, r.translucent], ["vertical", "soffit", false], "a soffit band, solid with a ceiling height");
+  near(r.z0, 6 + 8 / 12, "underside at 6'-8\" AFF"); near(r.z1, 10, "up to the ceiling height");
+  const noTop = run({ id: "fd2", finish_tag: "Fur-down / soffit framing", trade: "framing", measure_kind: "linear", params: { bottom_ft: 7 } });
+  const r2 = noTop.ribbons.find(x => x.shapeId === "fd");
+  ok(r2.z0 === 7 && r2.z1 > 7 && r2.translucent, "no ceiling height: a nominal band above the underside, translucent");
+  ok(noTop.notes.some(x => x.text.includes("underside at")), "the nominal band is said");
+});
+
 console.log(`test_scene3d: ${n} assertions passed`);

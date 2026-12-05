@@ -567,7 +567,9 @@ def ensure_condition(run, info: dict, created: list, failed: list) -> str | None
     body = {"tag": info["label"]}
     if spec.condition_trade:
         mk = info.get("measure_kind") or spec.measure_kind
-        body.update(trade=spec.condition_trade, measure_kind={"volume": "volume"}.get(mk, mk))
+        body.update(trade=info.get("trade") or spec.condition_trade, measure_kind={"volume": "volume"}.get(mk, mk))
+    if info.get("not_priced"):
+        body["not_priced"] = True
     pkg = run.platform.package_id(spec.package_trade or ("flooring" if not spec.condition_trade else ""))
     if pkg:
         body["work_package_id"] = pkg
@@ -634,7 +636,16 @@ def do_assign(run) -> None:
     for i, it in enumerate(run.items):
         if i % 25 == 0 and run.stopped():
             raise Stopped()
-        a = assign_mod.assign(run, it)
+        a = ({"status": "existing", "why": f"existing to remain: drawn under '{measure_mod.EXISTING_TAG}', not priced"}
+             if it.get("existing") else
+             {"status": "check", "why": f"{it['not_a_wall']}: drawn under '{measure_mod.CHECK_TAG}', not priced"}
+             if it.get("not_a_wall") else
+             assign_mod.booked(None, "fur_down", 0.9, f"the documents name it a fur-down / soffit: {it['fur_down']['reason']}",
+                               condition_label=measure_mod.FURDOWN_TAG, model_class=True, fur_down=True)
+             if it.get("fur_down") else
+             assign_mod.booked(None, "legend_hatch", 0.85, it["legend_type"]["reason"], condition_label=it["legend_type"]["label"],
+                               model_class=True, legend_type=it["legend_type"]["text"])
+             if it.get("legend_type") else assign_mod.assign(run, it))
         it["assignment"] = a
         it.pop("_hatch", None)
         key = a["status"] if a["status"] != "booked" else f"booked:{a['method']}"
@@ -726,8 +737,34 @@ def do_propose(run, q) -> None:
     created, failed = [], []
     new_shapes, revisions, cand_groups = [], [], {}
     held = {}
+    # no description: add_condition would make it a material line ("schedule row Existing to remain") on a condition
+    # that is never priced
+    existing_info = {"label": measure_mod.EXISTING_TAG, "measure_kind": "linear", "not_priced": True}
+    check_info = {"label": measure_mod.CHECK_TAG, "measure_kind": "linear", "not_priced": True}
     for it in run.items:
         a = it.get("assignment") or {}
+        if it.get("not_a_wall") and not it.get("existing"):
+            # two signals say it is not a wall the GC builds (wall_checks): drawn, unpriced, one move from put back
+            if write and not it.get("shape_id") and len(it.get("verts") or []) >= 2:
+                cid = ensure_condition(run, check_info, created, failed)
+                if cid:
+                    a["condition_id"] = cid
+                    shape = {"sheet_id": it["sheet_id"], "condition_id": cid, "measure_role": "linear", "verts_norm": it["verts"],
+                             "label": f"check: {it['not_a_wall']}"[:120],
+                             **({"wall_band": dict(it["wall_band"])} if it.get("wall_band") else {})}
+                    new_shapes.append((it, shape))
+            continue
+        if it.get("existing"):
+            # owner option A (2026-12-04): an existing-to-remain wall is drawn under its own condition, never priced
+            if write and not it.get("shape_id") and len(it.get("verts") or []) >= 2:
+                cid = ensure_condition(run, existing_info, created, failed)
+                if cid:
+                    a["condition_id"] = cid
+                    shape = {"sheet_id": it["sheet_id"], "condition_id": cid, "measure_role": "linear", "verts_norm": it["verts"],
+                             "label": f"existing to remain · {it.get('label') or 'wall'}"[:120],
+                             **({"wall_band": dict(it["wall_band"])} if it.get("wall_band") else {})}
+                    new_shapes.append((it, shape))
+            continue
         if a.get("status") == "decision" and it.get("model_kind") and write and not it.get("shape_id"):
             # a wall / window the company's model found that the documents do not type: drawn under its printed tag or a
             # "no type" condition so the person sees it on the plan, its question kept beside it (live 2026-12-01, a
@@ -756,6 +793,13 @@ def do_propose(run, q) -> None:
             info = held.setdefault(("class", a["condition_label"]), {
                 "label": a["condition_label"], "measure_kind": {"count": "count", "linear": "linear"}.get(it["kind"], "area"),
                 "description": a.get("class_description") or f"Found by your company's {run.spec.label}"})
+            if a.get("fur_down"):
+                # owner 2026-12-04: a fur-down / soffit is overhead framing, priced by the LF under the framing trade
+                info.update(trade="framing", measure_kind="linear",
+                            description="Overhead framing the documents call a fur-down / soffit (keynote or label)")
+            if a.get("legend_type"):
+                # 12-04: a type the WALL TYPES legend defines by its hatch only, named by its build-up, framing LF
+                info.update(trade="framing", measure_kind="linear", description=str(a["legend_type"])[:300])
             cid = ensure_condition(run, info, created, failed)
         if not cid:
             continue
@@ -784,7 +828,6 @@ def do_propose(run, q) -> None:
             batch = new_shapes[i:i + PROPOSE_BATCH]
             try:
                 res = run.platform.tool("propose_takeoff", {"shapes": [s for _, s in batch]}) or {}
-                print("DBGPROP", __import__("json").dumps({k: v for k, v in res.items() if k not in ("shapes",)})[:3000], flush=True)
                 ids = res.get("input_shape_ids") or res.get("shape_ids") or []
                 run.proposed["shapes"] += int(res.get("proposed") or 0) if "proposed" in res else len(ids)
                 dup = {d.get("index") for d in res.get("duplicates") or []}
@@ -818,6 +861,8 @@ def do_propose(run, q) -> None:
                     run.refused.append(row if isinstance(row, dict) else {"why": str(row)})
             except Exception as error:   # noqa: BLE001
                 run.refused.append({"step": "revise", "count": len(batch), "why": str(error)[:300]})
+        _existing_wins(run, existing_info)
+        _furdown_heights(run)
         drawn = {it["id"]: it["shape_id"] for it in run.items if it.get("held_as") and it.get("shape_id")}
         for d in run.decisions:   # the question about a drawn find points at its shape (answering it moves the shape)
             if d.get("item") in drawn and not d.get("shape_id"):
@@ -867,6 +912,125 @@ def do_propose(run, q) -> None:
               "revisions": len(revisions), "conditions_created": created,
               "decisions_raised": run.proposed["decisions"], "refused": run.refused},
              [], [{"kind": "condition_not_created", **f} for f in failed])
+
+
+EXISTING_OVERLAP = 0.5     # share of the shorter run lying on the other within canvas_dupes.TOL: the same wall
+
+
+def _existing_wins(run, existing_info: dict) -> None:
+    """A wall drawn under "Existing to remain" is not priced; a priced run on the same sheet along the same line (any
+    condition) would price it anyway. The existing condition wins: a pending (pencil) priced copy is withdrawn, an
+    accepted one is never touched but named as a likely double count (punch list 2026-12-04, the A1.0 restroom: the
+    west and south walls sat under both 'Existing to remain' and the priced exterior run). Then the existing condition
+    takes the height of the walls it sits with (3D is not nominal)."""
+    cid = existing_info.get("condition_id")
+    if not cid:
+        return
+    import canvas_dupes
+    ann = run.canvas(fresh=True)
+    conds = {c.get("id"): c for c in ann.get("conditions") or [] if isinstance(c, dict)}
+    sheets = {it["sheet_id"] for it in run.items if it.get("existing")}
+    shapes = [sh for sh in ann.get("shapes") or [] if isinstance(sh, dict) and sh.get("sheet_id") in sheets]
+    existing = [sh for sh in shapes if sh.get("condition_id") == cid and sh.get("measure_role") == "linear"]
+    if existing:
+        withdraw, named = [], []
+        trade = (conds.get(cid) or {}).get("trade") or run.spec.condition_trade
+        for sh in shapes:
+            c = conds.get(sh.get("condition_id")) or {}
+            if sh.get("condition_id") == cid or sh.get("measure_role") != "linear" or c.get("not_priced"):
+                continue
+            # a wall run only (its band drawn, or a condition of the walls' own trade): a base or transition line along
+            # the same wall is another trade's work, not the wall twice (live A1.0: B-M1 base runs were named)
+            if not (sh.get("wall_band") or (trade and c.get("trade") == trade)):
+                continue
+            hit = next((e for e in existing if canvas_dupes.overlap_share(sh.get("verts_norm") or [], e.get("verts_norm") or [])
+                        >= EXISTING_OVERLAP), None)
+            if hit is None:
+                continue
+            tag = (conds.get(sh.get("condition_id")) or {}).get("finish_tag") or (conds.get(sh.get("condition_id")) or {}).get("tag") or "a priced condition"
+            if (sh.get("origin") or {}).get("reviewed") is False:
+                withdraw.append(sh["id"])
+            else:
+                named.append((sh["id"], tag, sh.get("label") or ""))
+                run.unresolved.append({"kind": "likely_double_count", "sheet_id": sh.get("sheet_id"), "shape_id": sh["id"],
+                                       "same_as": hit.get("id"),
+                                       "why": f"your kept run under {tag} lies on a wall drawn under '{measure_mod.EXISTING_TAG}': "
+                                              "likely a double count; your Keep stands, change it on the canvas if the wall is existing"})
+        if withdraw:
+            try:
+                run.platform.tool("withdraw_proposal", {"shape_ids": withdraw[:200], "reason":
+                                  f"the same wall is drawn under '{measure_mod.EXISTING_TAG}' (existing, not priced)"})
+                run.measure_notes.append(f"{len(withdraw)} suggested priced run(s) on walls drawn under "
+                                         f"'{measure_mod.EXISTING_TAG}' withdrawn: the existing condition wins")
+            except Exception as error:   # noqa: BLE001
+                run.errors.append({"step": "propose", "why": f"withdrawing priced copies of existing walls failed: {str(error)[:200]}"})
+        if named:
+            run.measure_notes.append(f"{len(named)} kept priced run(s) lie on walls drawn under '{measure_mod.EXISTING_TAG}', "
+                                     "likely a double count: " + ", ".join(f"{t}{(' (' + lbl + ')') if lbl else ''} [{i}]"
+                                                                          for i, t, lbl in named[:4]))
+    _existing_height(run, cid, conds, shapes)
+
+
+def _furdown_heights(run) -> None:
+    """The fur-down condition's bottom elevation from its note ("FINISHES AT 6'-8" A.F.F."), stored as a documented
+    bottom_ft (origin source) so 3D shows a soffit band from there up; its top is the ceiling height when the set prints
+    one. Nothing is set from a guess: a note with no height leaves it unset."""
+    fds = [it for it in run.items if it.get("fur_down") and (it.get("assignment") or {}).get("condition_id")]
+    if not fds:
+        return
+    cid = fds[0]["assignment"]["condition_id"]
+    with_h = [it for it in fds if it["fur_down"].get("bottom_ft")]
+    if with_h:
+        fd = with_h[0]["fur_down"]
+        src = f"{run.record.sheet_label(with_h[0]['sheet_id'])} {fd.get('source') or fd['reason']}"
+        try:
+            run.platform.tool("set_condition_height", {"condition_id": cid, "height_ft": round(float(fd["bottom_ft"]), 4),
+                                                       "param": "bottom_ft", "source": src[:200]})
+            run.furdown_height = {"bottom_ft": fd["bottom_ft"], "source": src}
+            run.measure_notes.append(f"'{measure_mod.FURDOWN_TAG}' bottom at {fd['bottom_ft']:.2f} ft AFF, from {src}"[:300])
+        except Exception:   # noqa: BLE001 - a 3D elevation is cosmetic, never a failed takeoff
+            log.warning("procedures: fur-down bottom elevation failed", exc_info=True)
+    try:
+        import main
+        got = (run.options.get("ceiling_height") or main._rcp_ceiling_height)(run.project_id)
+    except Exception:   # noqa: BLE001
+        got = None
+    if got:
+        try:
+            run.platform.tool("set_condition_height", {"condition_id": cid, "height_ft": round(float(got[0]), 2),
+                                                       "source": f"the ceiling height printed on {got[1]}"[:200]})
+        except Exception:   # noqa: BLE001
+            log.warning("procedures: fur-down top failed", exc_info=True)
+    run._ann = None
+
+
+def _existing_height(run, cid: str, conds: dict, shapes: list) -> None:
+    """The existing condition's height: the walls it sits with (the tallest wall height among the other linear wall
+    conditions on the same sheets), else the set's printed ceiling height when read; never a guess. A height the person
+    set stays."""
+    me = conds.get(cid) or {}
+    if (me.get("params") or {}).get("height_ft"):
+        return
+    used = {sh.get("condition_id") for sh in shapes if sh.get("measure_role") == "linear" and sh.get("condition_id") != cid}
+    hs = [float(((conds.get(c) or {}).get("params") or {}).get("height_ft") or 0) for c in used]
+    hs = [h for h in hs if 0 < h <= 60]
+    height, source = (max(hs), "the walls it sits with on this sheet") if hs else (None, "")
+    if height is None:
+        try:
+            import main
+            got = (run.options.get("ceiling_height") or main._rcp_ceiling_height)(run.project_id)
+        except Exception:   # noqa: BLE001 - no ceiling height read: left without one, as before
+            got = None
+        if got:
+            height, source = float(got[0]), f"the ceiling height printed on {got[1]}"
+    if not height:
+        return
+    try:
+        run.platform.tool("set_condition_height", {"condition_id": cid, "height_ft": round(height, 2), "source": source[:200]})
+        run.existing_height = {"height_ft": round(height, 2), "source": source}
+        run._ann = None
+    except Exception:   # noqa: BLE001 - a nominal 3D height is cosmetic, never a failed takeoff
+        log.warning("procedures: existing condition height failed", exc_info=True)
 
 
 def _held_choices(run, held: dict) -> None:

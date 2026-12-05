@@ -556,40 +556,64 @@ def m_plan_model(run, kind: str) -> list[dict]:
     import store
     from project_record import model_suites
     noun = plan_models.spec(kind)["noun"]
-    for sheet in model_sheets(run):
+    reused: list = []
+    sheets = model_sheets(run)
+    for sheet in sheets:
         if run.stopped():
             return []
         try:
-            res = plan_models.run(run.project_id, sheet, kind)
+            res = plan_models.run(run.project_id, sheet, kind, again=bool(run.options.get("read_again")))
         except plan_models.ModelError as e:
             run.errors.append({"step": "measure", "tool": plan_models.slug(kind), "why": f"{run.record.sheet_label(sheet)}: {e}"})
             continue
         run.tool_results.append({"tool": plan_models.slug(kind), "args": {"sheet_id": sheet}, "status": res.get("status"),
-                                 **({"found": res["found"]} if "found" in res else {})})
+                                 **({"found": res["found"]} if "found" in res else {}),
+                                 **({"reused": True} if res.get("reused") else {})})
+        if res.get("reused"):
+            reused.append(run.record.sheet_label(sheet))
         if res.get("status") != "ok":
             run.measure_notes.append(f"{run.record.sheet_label(sheet)}: {res.get('message') or res.get('status')}")
         elif res.get("note"):
             run.measure_notes.append(f"{run.record.sheet_label(sheet)}: {res['note']}")
-    run.measure_notes.append(f"Read with your company's {noun} (Kentucky AI, billed per sheet), not traced from linework")
+    if reused and len(reused) == len(sheets):
+        run.measure_notes.append(f"Reused your earlier read of {', '.join(reused)} by your company's {noun}, nothing charged")
+    else:
+        run.measure_notes.append(f"Read with your company's {noun} (Kentucky AI, billed per sheet), not traced from linework"
+                                 + (f"; reused your earlier read of {', '.join(reused)}, nothing charged for it" if reused else ""))
+    paid_usd = run.options.get("approved_usd")
+    if run.options.get("read_again") and len(reused) < len(sheets) and paid_usd not in (None, ""):
+        run.measure_notes.append(f"Read fresh as you asked: charged ${float(paid_usd):.2f}, the price you approved")
     run.read_by_model = kind
     suite = model_suites.build(store.PROJECTS_DIR / run.project_id, kind)
     keys = set().union(*(_keys(s) for s in run.sheets)) if run.sheets else set()
     items = []
     if kind == "walls":
+        try:
+            page_pt = {k: tuple(v["page_pt"][:2]) for k, v in (plan_models.cached(store.PROJECTS_DIR / run.project_id, "walls") or {}).items()
+                       if len(v.get("page_pt") or []) >= 2}
+        except Exception:  # noqa: BLE001
+            page_pt = {}
         for w in suite.get("walls") or []:
-            if w["sheet"] not in keys or w.get("left_out") or w.get("kind") == "existing_poche" or not w.get("points"):
+            if w["sheet"] not in keys or w.get("left_out") or not w.get("points"):
                 continue
+            # a wall the model reads as existing (poched, on a sheet whose legend marks existing work) is drawn under
+            # "Existing to remain", never priced (owner option A 2026-12-04: the A1.0 restroom walls got nothing)
+            existing = w.get("kind") == "existing_poche"
             # each branch of the wall's network its own run (a T or a row of offices is several lines on the canvas), the
             # wall's whole length split by branch; a wall read before the network keeps its one line
             import plan_models as _pm
             lines = w.get("branches") or [w["points"]]
             total = float(w.get("length_ft") or 0)
-            drawn = [_pm.polyline_length(b) for b in lines]
+            # drawn length in page points: x and y fractions are of the page's width and height (12-04: on a landscape
+            # sheet a vertical branch took ~1.5x its share, the A1.0 cooler runs read 55.8 LF for 40.6 LF of wall)
+            pw, ph = (page_pt.get(w["sheet"]) or (1.0, 1.0))
+            drawn = [_pm.polyline_length([[x * pw, y * ph] for x, y in b]) for b in lines]
             for bi, (line, d) in enumerate(zip(lines, drawn)):
                 items.append({"id": w["id"] if len(lines) == 1 else f"{w['id']}:b{bi}", "sheet_id": w["sheet"], "kind": "linear", "verts": line,
                               "qty": {"lf": round(total * d / sum(drawn), 2) if sum(drawn) else total / len(lines)}, "code": w.get("type"),
                               "label": f"{w.get('type') or w.get('kind', 'wall').replace('_', ' ')} · {round((w.get('score') or 0) * 100)}%",
                               "new": True, "via": noun, "model_kind": w.get("kind") or "wall",
+                              **({"existing": True} if existing else {}),
                               # both faces + the filled body, drawn from the model's own thickness about this centreline
                               **({"wall_band": {"kind": w.get("kind") or "interior", "thickness_in": w.get("thickness_in"),
                                                 "width_norm": w["width_norm"]}} if w.get("width_norm") else {})})
@@ -622,20 +646,121 @@ def m_plan_model(run, kind: str) -> list[dict]:
                           "qty": {"ea": 1}, "code": w.get("mark"),
                           "label": f"{w.get('mark') or w.get('kind', 'window')} · {round((w.get('score') or 0) * 100)}%",
                           "new": True, "via": noun, "model_kind": w.get("kind") or "window"})
-    return _drop_existing(run, items, noun)
+    items = _drop_existing(run, items, noun, keep_existing=kind == "walls")
+    if kind == "walls" and run.options.get("wall_checks", True):
+        _check_walls(run, items)
+    if kind == "walls" and run.options.get("liner_split", _liner_default()):
+        _split_liners(run, items)
+    if kind == "walls" and run.options.get("legend_hatch_types", True):
+        _type_walls(run, items)
+    return items
 
 
-def _drop_existing(run, items: list[dict], noun: str) -> list[dict]:
-    """Finds in the sheet's existing / no-work area (existing_zone) are not new work: left off and said."""
+EXISTING_TAG = "Existing to remain"
+CHECK_TAG = "Check: probably not a wall"
+FURDOWN_TAG = "Fur-down / soffit framing"
+
+
+def _check_walls(run, items: list[dict]) -> None:
+    """Runs two signals agree are not a wall the GC builds (wall_checks: a walk-in / cooler panel, a counter / casework
+    edge, a grab bar / accessory) are set aside, never deleted: drawn under the unpriced condition CHECK_TAG and each
+    one named in the receipt with its reason (owner 2026-12-04: false walls out, no real wall lost). Existing-to-remain
+    runs are checked too: a false wall never hides under EXISTING_TAG (the receipt's existing line is recounted)."""
+    import wall_checks
+    try:
+        n = wall_checks.flag_items(run.project_id, items)
+    except Exception:  # noqa: BLE001 - a check that fails sets nothing aside
+        return
+    if not n:
+        return
+    n = sum(1 for i in items if i.get("not_a_wall"))
+    if any(i.get("was_existing") for i in items):
+        old = [m for m in run.measure_notes if "existing-to-remain wall" in str(m)]
+        for m in old:
+            run.measure_notes.remove(m)
+        if note := existing_note(items):
+            run.measure_notes.append(note)
+    fds = [i for i in items if i.get("fur_down")]
+    if fds:
+        run.measure_notes.append(
+            f"{len(fds)} run(s), {sum(float((i.get('qty') or {}).get('lf') or 0) for i in fds):.1f} LF, booked under "
+            f"'{FURDOWN_TAG}' (priced, framing, LF) from the documents: " + "; ".join(
+                f"{run.record.sheet_label(i['sheet_id'])} {i['id']}: {i['fur_down']['reason']}" for i in fds))
+    named = [f"{run.record.sheet_label(i['sheet_id'])} {i['id']} ({float((i.get('qty') or {}).get('lf') or 0):.1f} LF): "
+             f"{i['not_a_wall']}" for i in items if i.get("not_a_wall")]
+    lf = sum(float((i.get("qty") or {}).get("lf") or 0) for i in items if i.get("not_a_wall"))
+    if not named:
+        return
+    run.measure_notes.append(f"{n} wall run(s), {lf:.1f} LF, set aside under '{CHECK_TAG}', not priced "
+                             "(move one to a wall condition to put it back): " + "; ".join(named))
+
+
+def _liner_default() -> bool:
+    import wall_checks
+    return wall_checks.LINER_ON
+
+
+def _split_liners(run, items: list[dict]) -> None:
+    """A stud liner drawn tight against an exterior wall the model read as one band: booked as its own run
+    (wall_checks.liner_items), typed after by the legend hatch when the sheet has one; said in the receipt."""
+    import wall_checks
+    try:
+        n = wall_checks.liner_items(run.project_id, items)
+    except Exception:  # noqa: BLE001 - a liner read that fails splits nothing
+        return
+    if not n:
+        return
+    lf = sum(float((i.get("qty") or {}).get("lf") or 0) for i in items if i.get("liner_of"))
+    run.measure_notes.append(f"{n} stud liner run(s), {lf:.1f} LF, drawn tight against an exterior wall (their own face "
+                             "line in the documents) booked as their own runs; the exterior wall keeps its length")
+
+
+def _type_walls(run, items: list[dict]) -> None:
+    """Runs drawn in a WALL TYPES legend swatch's hatch take that type (wall_checks.legend_hatch_types): booked under it,
+    not a "no type" question; said in the receipt."""
+    import wall_checks
+    try:
+        n = wall_checks.legend_hatch_types(run.project_id, items)
+    except Exception:  # noqa: BLE001 - a type read that fails types nothing
+        return
+    if not n:
+        return
+    by: dict = {}
+    for i in items:
+        if i.get("legend_type"):
+            b = by.setdefault(i["legend_type"]["label"], [0, 0.0])
+            b[0] += 1
+            b[1] += float((i.get("qty") or {}).get("lf") or 0)
+    run.measure_notes.append(f"{n} wall run(s) typed by the hatch drawn in them, matched to the sheet's WALL TYPES legend: "
+                             + "; ".join(f"{k} {v[0]} run(s), {v[1]:.1f} LF" for k, v in sorted(by.items())))
+
+
+def existing_note(items: list[dict]) -> str | None:
+    """The receipt's line for the existing walls kept on the plan: counted by wall, not by branch."""
+    n = len({str(i["id"]).split(":b")[0] for i in items if i.get("existing")})
+    return f"{n} existing-to-remain wall{'s' if n != 1 else ''} shown under '{EXISTING_TAG}', not priced" if n else None
+
+
+def _drop_existing(run, items: list[dict], noun: str, keep_existing: bool = False) -> list[dict]:
+    """Finds in the sheet's existing / no-work area (existing_zone) are not new work: left off and said. For walls
+    (keep_existing) they stay, marked existing: drawn under "Existing to remain" and kept out of the estimate."""
     import existing_zone
     keep = []
     for sheet in sorted({i["sheet_id"] for i in items}):
         mine = [i for i in items if i["sheet_id"] == sheet]
         flags = existing_zone.flags(run.project_id, sheet, [existing_zone.centre(i["verts"]) for i in mine])
-        keep += [i for i, f in zip(mine, flags) if not f]
-        if any(flags):
-            run.measure_notes.append(f"{run.record.sheet_label(sheet)}: {sum(flags)} {noun} find(s) in the existing (E) area "
-                                     "left out (not new work)")
+        if keep_existing:
+            for i, f in zip(mine, flags):
+                if f:
+                    i["existing"] = True
+            keep += mine
+        else:
+            keep += [i for i, f in zip(mine, flags) if not f]
+            if any(flags):
+                run.measure_notes.append(f"{run.record.sheet_label(sheet)}: {sum(flags)} {noun} find(s) in the existing (E) area "
+                                         "left out (not new work)")
+    if keep_existing and (note := existing_note(keep)):
+        run.measure_notes.append(note)
     return keep
 
 
@@ -680,6 +805,16 @@ def model_sheets(run) -> list[str]:
     return asked[:1] or ([screen] if screen else []) or sheets[:1]
 
 
+def _all_reused(run, kind: str) -> bool:
+    """Every sheet the model would read has a stored read of the same PDF (plan_models.reusable_read): a re-run is free."""
+    try:
+        import plan_models
+        sheets = model_sheets(run)
+        return bool(sheets) and all(plan_models.reusable_read(run.project_id, k, kind) is not None for k in sheets)
+    except Exception:  # noqa: BLE001 - unsure: the quote is asked as before
+        return False
+
+
 def measure_with_models(run, own) -> list[dict]:
     obj = str(run.options.get("object") or "")
     cm = None if obj == "doors" else company_model(run)       # takeoff(doors): no window model
@@ -698,7 +833,13 @@ def measure_with_models(run, own) -> list[dict]:
     # the company's auto-approve amount is per sheet (each sheet is its own model calls): a large set never stops to ask
     # when every sheet is under it; the monthly spend limit on Kentucky AI caps the total
     auto = each is not None and each <= float(run.options.get("auto_usd") or 0)
-    if not (run.options.get("models_ok") or auto):
+    # a re-run on sheets the model already read (same PDF, same scale) reuses that read: nothing to approve, $0
+    reused = cm is not None and door is None and not run.options.get("read_again") and _all_reused(run, kind)
+    approved = run.options.get("models_ok")
+    cap = run.options.get("approved_usd")
+    if approved and cap not in (None, "") and each is not None and each * len(model_sheets(run)) > float(cap) + 1e-6:
+        approved = False      # the price went up since the person saw it: asked again, never charged past what they OK'd
+    if not (approved or auto or reused):
         _warm(p.get("model") for p in paid)   # the services boot while the person reads the quote
         raise NeedsModelOk(kind, {**st, "title": " and ".join(p["title"] for p in paid), "price_usd": each,
                                   "model": ", ".join(str(p.get("model") or "") for p in paid)}, len(model_sheets(run)))

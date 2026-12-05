@@ -10506,5 +10506,7 @@
  "Δ Floor": "Δ Floor",
  "Δ qty": "Δ qty",
  "Δ Wall": "Δ Wall",
- "Σ = whole project, every sheet. The leading numbers count this group only.": "Σ = whole project, every sheet. The leading numbers count this group only."
+ "Σ = whole project, every sheet. The leading numbers count this group only.": "Σ = whole project, every sheet. The leading numbers count this group only.",
+ "Shown on the plan, never in the estimate": "Shown on the plan, never in the estimate",
+ "Waiting for your OK": "Waiting for your OK"
 }
