@@ -1,0 +1,77 @@
+# Auto-merge routine Dependabot npm PRs once CI is green.
+#
+# Why a workflow_run gate and not GitHub's native "auto-merge":
+# main has no branch protection (free plan), so native auto-merge has no
+# required checks to wait for and would merge the instant it is enabled.
+# Here the merge only happens after the CI workflow for the PR's exact head
+# commit finished with conclusion == success.
+#
+# Scope (deliberately narrow — a merge to main is a deploy):
+#   - author is dependabot[bot]
+#   - branch is dependabot/npm_and_yarn/*  (npm only: no pip, cargo, docker, actions)
+#   - every update in the PR is semver patch or minor (majors are already
+#     ignored in dependabot.yml; this re-checks in case that ever changes)
+# Anything else is left for a human.
+name: Dependabot npm auto-merge
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  merge:
+    if: >
+      github.repository == 'Kentucky-ai/opentakeoff' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/npm_and_yarn/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Find the PR for this green head commit
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          PR=$(gh pr list -R "$REPO" --head "$BRANCH" --state open \
+                 --json number,headRefOid,author \
+                 --jq ".[] | select(.headRefOid == \"$SHA\" and .author.login == \"app/dependabot\") | .number")
+          if [ -z "$PR" ]; then
+            echo "No open Dependabot PR at $SHA (pushed again since CI ran?) — skipping."
+            exit 0
+          fi
+          echo "number=$PR" >> "$GITHUB_OUTPUT"
+
+      - name: Merge patch/minor only
+        if: steps.pr.outputs.number
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ steps.pr.outputs.number }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          # Derive update types from the PR title/body ourselves: fetch-metadata
+          # only reads pull_request events, and this run is a workflow_run.
+          BODY=$(gh pr view "$PR" -R "$REPO" --json title,body --jq '.title + "\n" + .body')
+          # Any "from X.y.z to W.y.z" where the major moved blocks the merge.
+          MAJOR_BUMP=$(printf '%s\n' "$BODY" | grep -oE 'from `?v?[0-9]+\.[0-9]+[^ `]*`? to `?v?[0-9]+\.[0-9]+' \
+            | sed -E 's/from `?v?([0-9]+)\..* to `?v?([0-9]+)\..*/\1 \2/' \
+            | awk '$1 != $2 {print; exit}')
+          if [ -n "$MAJOR_BUMP" ]; then
+            echo "::notice::PR #$PR contains a major bump ($MAJOR_BUMP) — leaving for a human."
+            exit 0
+          fi
+          # --match-head-commit: refuse if anything was pushed after CI passed.
+          gh pr merge "$PR" -R "$REPO" --squash --delete-branch --match-head-commit "$SHA"
+          echo "Merged #$PR at $SHA after green CI."
