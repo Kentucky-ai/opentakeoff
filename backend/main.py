@@ -569,14 +569,14 @@ async def _start_cloud_backup_scheduler() -> None:
 
 
 @app.on_event("startup")
-async def _start_build_extensions() -> None:
-    """A build may add one optional module, ka_ext (copied in when that build is made; a source checkout has none). It is started
+async def _start_build_addon() -> None:
+    """A build may add one optional addon module (copied in when that build is made; a source checkout has none). It is started
     once the app is up and stops with it."""
     try:
-        import ka_ext
+        import addon
     except ImportError:
         return
-    ka_ext.start()
+    addon.start()
 
 
 @app.on_event("startup")
