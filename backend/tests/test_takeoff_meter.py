@@ -88,6 +88,7 @@ ANNOTATION_WRITE_ROUTES = {
     ("POST", "/api/projects/{project_id}/canvas/agent-open-sheet"): "no_new_geometry",          # registers the sheet only
     ("POST", "/api/projects/{project_id}/canvas/confirm-scale"): "no_new_geometry",             # a person's scale only
     ("POST", "/api/projects/{project_id}/canvas/agent-scale"): "no_new_geometry",               # an agent's unconfirmed scale only
+    ("POST", "/api/projects/{project_id}/canvas/auto-scales"): "no_new_geometry",               # printed scales applied, no shapes
     ("PUT", "/api/projects/{project_id}/canvas/annotations"): "ai_takeoff",   # agent/service whole-doc PUT; a person's autosave is never charged
     ("POST", "/api/projects/{project_id}/canvas/agent-shapes/withdraw"): "no_new_geometry",
     ("POST", "/api/projects/{project_id}/canvas/agent-candidates/analyze/{tool}"): "no_new_geometry",   # stores candidates only

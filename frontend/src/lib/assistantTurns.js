@@ -153,6 +153,7 @@ export const STEP = {
   split_condition: "Splitting a condition",
   propose_condition_edit: "Suggesting a condition change",
   set_scale: "Setting the sheet scale",
+  confirm_printed_scales: "Setting the printed scales",
   list_alternates: "Checking alternates",
   set_alternate: "Setting an alternate",
   add_bid_terms: "Adding a line to the bid's exclusions / inclusions",

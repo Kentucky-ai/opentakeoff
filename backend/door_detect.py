@@ -421,6 +421,8 @@ def _model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> d
         file, page = page_tools.parse_key(sheet_key)
         source = project_dir / "source" / Path(file).name
     upp = _sheet_upp(main._read_annotations(project_id), sheet_key)
+    if not upp and main.ensure_verified_scale(project_id, sheet_key):    # its printed scale, applied when unambiguous
+        upp = _sheet_upp(main._read_annotations(project_id), sheet_key)
     if not upp:
         return {"status": "no_scale", "message": "Set this sheet's scale first: the detector reads doors at a known size."}
     reader = indexed_doors(project_dir, sheet_key, 2.0 * upp)

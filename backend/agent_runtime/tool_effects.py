@@ -222,7 +222,8 @@ _group("propose_shape_review", R, M, Effect.DESTRUCTIVE, authority=Authority.EXP
        prerequisites=("project_access", "annotations_revision", "approved_shape_review", "protected_seals"))
 _group("propose_condition_edit", R, P,
        prerequisites=("project_access", "existing_condition", "source_evidence"))
-_group("set_scale", R, P, prerequisites=("project_access",))   # set unconfirmed; the person confirms (ISSUE-06)
+_group("set_scale", R, P, prerequisites=("project_access",))
+_group("confirm_printed_scales", R, P, prerequisites=("project_access",))   # set unconfirmed; the person confirms (ISSUE-06)
 _group("raise_decision", R, P, M,
        prerequisites=("project_access", "estimate_revision", "source_evidence"))
 

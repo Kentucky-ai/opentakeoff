@@ -157,6 +157,7 @@ ALLOWED: tuple[str, ...] = (
     "/api/projects/{x}/canvas/agent-open-sheet",
     "/api/projects/{x}/canvas/agent-operations/{x}",
     "/api/projects/{x}/canvas/agent-scale",
+    "/api/projects/{x}/canvas/auto-scales",
     "/api/projects/{x}/canvas/agent-shapes",
     "/api/projects/{x}/canvas/agent-shapes-from-walls",
     "/api/projects/{x}/canvas/agent-shapes/correct",

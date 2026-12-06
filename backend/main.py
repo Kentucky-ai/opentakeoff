@@ -5032,6 +5032,13 @@ def _stamp_scale_origins(body: dict, prior: dict, user: dict) -> None:
         if not isinstance(s, dict) or not s.get("sheet_id"):
             continue
         p = prior_by.get(s["sheet_id"])
+        if p and "calibration_regions" not in s and p.get("calibration_regions") \
+                and isinstance(p.get("scale_origin"), dict) and p["scale_origin"].get("via") == "auto_printed":
+            # the views "Confirm all printed scales" just boxed: a canvas that saves before it has loaded them sends no
+            # regions at all (removing them sends an empty list), so they stay with the sheet's scale
+            s["calibration_regions"] = p["calibration_regions"]
+            if s.get("units_per_px") == p.get("units_per_px") and "scale_origin" not in s:
+                s["scale_origin"] = p["scale_origin"]
         if is_agent and p:
             # Unsupported method records cannot disappear in an agent autosave
             # and thereby launder their global scalar into a supported ruler.
@@ -20668,6 +20675,40 @@ def confirm_scale(project_id: str, body: ConfirmScaleBody, request: Request) -> 
             **({"also_confirmed": also} if also else {})}
 
 
+class AutoScalesBody(BaseModel):
+    apply: bool = True
+    sheet_ids: list[str] | None = None
+    confirm_views: bool = False     # a person's own click: confirm each boxed view of a several-scale sheet
+
+
+@app.post("/api/projects/{project_id}/canvas/auto-scales")
+def auto_scales(project_id: str, body: AutoScalesBody, request: Request) -> dict:
+    """"Confirm all printed scales" (the canvas Scale menu and the Assistant's confirm_printed_scales): every sheet with no
+    confirmed scale gets its printed scale where the sheet leaves no doubt (auto_scale.decide); the rest come back as ONE
+    question with one-click choices from the views each prints. A confirmed scale is never replaced."""
+    import auto_scale
+    user = current_user(request)
+    if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    if body.sheet_ids:
+        sheets = [str(s) for s in body.sheet_ids][:400]
+        for s in sheets:
+            _require_source_sheet(project_id, s)
+    else:
+        from agent_core import sheet_input
+        sheets = list(dict.fromkeys(k.removesuffix("#1") for k in sheet_input._sheet_keys(project_id).values()))
+        sheets.sort(key=lambda k: (k.split("#")[0], int(k.split("#")[1]) if "#" in k else 1))
+    # boxing views writes per-view scales, which only a person may confirm (agent_runtime.calibration.validate_edit)
+    out = auto_scale.survey(project_id, sheets, apply=body.apply, person=body.confirm_views and (user or {}).get("role") != "agent")
+    if body.apply and out["applied"]:
+        try:
+            import floor_auto
+            floor_auto.on_scale_confirmed(project_id, [a["sheet_id"] for a in out["applied"]])
+        except Exception:  # noqa: BLE001 - the automatic run is a convenience; the scales are set
+            log.warning("floor auto after auto scales failed for %s", project_id, exc_info=True)
+    return {**out, "checked": len(sheets)}
+
+
 class AgentScaleBody(BaseModel):
     sheet_id: str
     label: str
@@ -20854,7 +20895,18 @@ def turn_scale_offers(project_id: str, since: float) -> list[dict]:
 def ensure_verified_scale(project_id: str, sheet_id: str) -> dict | None:
     """A sheet with no scale gets its printed scale (set_verified_scale), whoever started the takeoff (live 2026-10-20,
     Retail Store A3.1: the chat picked the sheet itself, so the turn's own check never saw it, and the reply sent a new user to
-    calibrate by hand). None when the sheet has a scale or states none."""
+    calibrate by hand). None when the sheet has a scale or states none.
+
+    First the printed scale applied by itself (auto_scale, owner 2026-12-05: "the most automated ... the most reliable"):
+    one plan scale, unambiguous, checked by the drawing's dimension strings where it draws any, lands confirmed as
+    "auto (printed)" with where it was read; a confirmed scale is never replaced."""
+    try:
+        import auto_scale
+        got = auto_scale.ensure(project_id, sheet_id)
+        if got:
+            return got
+    except Exception:  # noqa: BLE001 - the earlier reads below still run
+        log.warning("auto printed scale failed for %s %s", project_id, sheet_id, exc_info=True)
     try:
         import floor_auto
         if not floor_auto.scale_missing(project_id, sheet_id):

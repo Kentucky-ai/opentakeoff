@@ -1054,6 +1054,8 @@ function makeApi(sendRequest = req) {
   scheduleImport: (id, sheetId, crop) => sendRequest(`/projects/${id}/canvas/schedule-import`, { method: "POST", body: JSON.stringify({ sheet_id: sheetId, crop }) }),
   readScheduleRect: (id, sheetId, crop) => sendRequest(`/projects/${id}/canvas/schedule-read`, { method: "POST", body: JSON.stringify({ sheet_id: sheetId, ...(crop ? { crop } : {}) }) }),
   reconcileRoomsServed: (id, sheetIds = null, maxSheets = null) => sendRequest(`/projects/${id}/canvas/rooms-reconcile`, { method: "POST", body: JSON.stringify({ ...(sheetIds ? { sheet_ids: sheetIds } : {}), ...(maxSheets ? { max_sheets: maxSheets } : {}) }) }),
+  // confirmViews: the person's own click confirms each boxed view's printed scale (never sent by an automatic call)
+  autoScales: (id, apply = true, sheetIds = null, confirmViews = false) => sendRequest(`/projects/${id}/canvas/auto-scales`, { method: "POST", body: JSON.stringify({ apply, confirm_views: confirmViews, ...(sheetIds ? { sheet_ids: sheetIds } : {}) }) }),
   confirmScale: (id, sheetId, label) => sendRequest(`/projects/${id}/canvas/confirm-scale`, { method: "POST", body: JSON.stringify({ sheet_id: sheetId, label }) }),
   // Takeoff revisions — named snapshots for bid-revision compare
   listRevisions: (id) => sendRequest(`/projects/${id}/canvas/revisions`),
