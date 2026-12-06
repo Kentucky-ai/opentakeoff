@@ -21,12 +21,11 @@ export function savedLanguage() {
   return canonicalLanguage(read(LANGUAGE_STORAGE_KEY), LANGUAGES);
 }
 
-/** What to show now: ?lang= (a link from the platform), the saved choice, the browser's languages, English. */
+/** What to show now: ?lang= (a link from the platform), the saved choice, then English. The browser's language is not used. */
 export function detectLanguage() {
   let fromUrl = null;
   try { fromUrl = new URLSearchParams(window.location.search).get("lang"); } catch { /* no window */ }
-  const nav = typeof navigator !== "undefined" ? (navigator.languages?.length ? navigator.languages : [navigator.language]) : [];
-  return pickLanguage([fromUrl, savedLanguage(), ...nav], LANGUAGES);
+  return pickLanguage([fromUrl, savedLanguage()], LANGUAGES);
 }
 
 /** Load a language's file and make it active. English needs no file (its keys are the text). */
