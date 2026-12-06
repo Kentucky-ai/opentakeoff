@@ -151,25 +151,25 @@ jobs:
       - uses: actions/checkout@v4.4.0
         with:
           persist-credentials: false
-      - name: Optional build modules
+      - name: Build-time addon (optional)
         shell: bash
         env:
-          EXT_TOKEN: ${{ secrets.EXT_TOKEN }}
+          ADDON_TOKEN: ${{ secrets.ADDON_TOKEN }}
         run: |
-          # modules a build adds to backend/ (release_ext/backend in a checkout that has it, else read from the private repository
-          # with EXT_TOKEN); with neither, the build is the source as it stands
-          if [ -d release_ext/backend ]; then
-            cp release_ext/backend/*.py backend/
-          elif [ -n "$EXT_TOKEN" ]; then
-            auth="$(printf 'x-access-token:%s' "$EXT_TOKEN" | base64 | tr -d '\n')"
+          # a build-time addon copied into backend/ (build_addon/backend in a checkout that has it, else read from the private repository
+          # with ADDON_TOKEN); with neither, the build is the source as it stands
+          if [ -d build_addon/backend ]; then
+            cp build_addon/backend/*.py backend/
+          elif [ -n "$ADDON_TOKEN" ]; then
+            auth="$(printf 'x-access-token:%s' "$ADDON_TOKEN" | base64 | tr -d '\n')"
             git -c "http.extraheader=Authorization: Basic $auth" clone --quiet --depth 1 --filter=blob:none --sparse \
               https://github.com/Kentucky-ai/opentakeoff-premium.git "$RUNNER_TEMP/ext"
-            git -C "$RUNNER_TEMP/ext" -c "http.extraheader=Authorization: Basic $auth" sparse-checkout set release_ext
-            cp "$RUNNER_TEMP"/ext/release_ext/backend/*.py backend/
+            git -C "$RUNNER_TEMP/ext" -c "http.extraheader=Authorization: Basic $auth" sparse-checkout set build_addon
+            cp "$RUNNER_TEMP"/ext/build_addon/backend/*.py backend/
             rm -rf "$RUNNER_TEMP/ext"
           fi
           # the app's files are packed from git's index (assemble-resources): stage what was added
-          git add -f backend/ka_ext.py 2>/dev/null || true
+          git add -f backend/addon.py 2>/dev/null || true
       - name: Linux build dependencies
         if: runner.os == 'Linux'
         run: |
