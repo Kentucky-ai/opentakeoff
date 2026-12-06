@@ -54,7 +54,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@opendataloader/pdf": "2.5.5",
-    "cacache": "20.0.4",
+    "cacache": "21.0.2",
     "p-limit": "7.3.3",
     "pdf-lib": "1.17.1",
     "pngjs": "^7.0.0",
