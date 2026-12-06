@@ -164,7 +164,7 @@ jobs:
             auth="$(printf 'x-access-token:%s' "$EXT_TOKEN" | base64 | tr -d '\n')"
             git -c "http.extraheader=Authorization: Basic $auth" clone --quiet --depth 1 --filter=blob:none --sparse \
               https://github.com/Kentucky-ai/opentakeoff-premium.git "$RUNNER_TEMP/ext"
-            git -C "$RUNNER_TEMP/ext" sparse-checkout set release_ext
+            git -C "$RUNNER_TEMP/ext" -c "http.extraheader=Authorization: Basic $auth" sparse-checkout set release_ext
             cp "$RUNNER_TEMP"/ext/release_ext/backend/*.py backend/
             rm -rf "$RUNNER_TEMP/ext"
           fi
