@@ -45,7 +45,10 @@ export function openExternal(url) {
   const t = typeof window !== "undefined" ? window.__TAURI__ : null;
   const open = t?.opener?.openUrl || t?.shell?.open;
   if (open) return Promise.resolve(open(url));
-  const w = window.open(url, "_blank", "noopener,noreferrer");
+  // No window-features string (Linux desktop bug 2026-12-06): the Rust side intercepts this as a new-window request
+  // and always hands the URL to the system browser instead of letting an in-app window open, so "noopener" buys
+  // nothing here — and on WebKitGTK it can make the intercepted request's URL unreadable, silently dropping it.
+  const w = window.open(url, "_blank");
   return Promise.resolve(w);
 }
 
