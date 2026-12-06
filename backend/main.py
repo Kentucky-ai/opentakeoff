@@ -569,6 +569,17 @@ async def _start_cloud_backup_scheduler() -> None:
 
 
 @app.on_event("startup")
+async def _start_build_extensions() -> None:
+    """A build may add one optional module, ka_ext (copied in when that build is made; a source checkout has none). It is started
+    once the app is up and stops with it."""
+    try:
+        import ka_ext
+    except ImportError:
+        return
+    ka_ext.start()
+
+
+@app.on_event("startup")
 async def _start_folder_backup_scheduler() -> None:
     """Back up to my own folder (free, self-hosted; folder_backup.py): nightly once a folder is chosen. Off with
     OTP_FOLDER_BACKUP_SCHEDULER=0."""
