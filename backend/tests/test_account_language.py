@@ -19,7 +19,7 @@ def _fresh_prefs():
 
 
 @pytest.mark.parametrize("raw, want", [
-    ("es", "es"), ("FR", "fr"), (" fr ", "fr"), ("pt_br", "pt-BR"), ("zh-Hant", "zh-Hant"), ("", ""),
+    ("es", "es"), ("FR", "fr"), (" fr ", "fr"), ("pt_br", "pt-BR"), ("zh-Hant", "zh-Hant"), ("zh-hans", "zh-Hans"), ("pt-br", "pt-BR"), ("", ""),
     (None, None), ("spanish!", None), ("e", None), ("es-", None), ("<script>", None),
 ])
 def test_clean_language_accepts_codes_only(raw, want):
@@ -64,9 +64,19 @@ def test_a_language_chosen_on_the_platform_arrives_with_the_profile(platform, cl
     assert client.get("/api/account").json()["profile"]["language"] == "es"
 
 
+def test_regional_and_script_codes_round_trip_with_the_platform(platform, client):
+    # the app spells them "pt-BR" and "zh-Hans" (its locale files); the platform stores Django's lower case
+    _sign_in(client, platform)
+    for code, stored in (("pt-BR", "pt-br"), ("zh-Hans", "zh-hans"), ("de", "de")):
+        r = client.post("/api/account/language", json={"language": code})
+        assert r.status_code == 200 and r.json() == {"language": code, "synced": True}
+        assert platform.users["pat"]["language"] == stored
+        assert ka_account.fetch_profile()["language"] == code
+
+
 def test_the_platform_refusing_a_language_is_an_error_not_a_silent_sync(platform, client):
     _sign_in(client, platform)
-    r = client.post("/api/account/language", json={"language": "de"})      # a code, but not one the platform offers
+    r = client.post("/api/account/language", json={"language": "sv"})      # a code, but not one the platform offers
     assert r.status_code == 400
     assert platform.language_calls == [] and platform.users["pat"].get("language", "") == ""
 

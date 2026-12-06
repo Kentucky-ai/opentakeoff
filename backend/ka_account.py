@@ -607,7 +607,9 @@ def clean_language(value) -> str | None:
     if not _LANGUAGE_RE.fullmatch(text):
         return None
     head, _, tail = text.partition("-")
-    return head.lower() + (f"-{tail.upper() if len(tail) == 2 else tail}" if tail else "")
+    # BCP 47 spelling: region upper case ("pt-BR"), script title case ("zh-Hans"); the platform sends both in lower case
+    fix = tail.upper() if len(tail) == 2 else tail.title() if len(tail) == 4 and tail.isalpha() else tail
+    return head.lower() + (f"-{fix}" if tail else "")
 
 
 def save_language(language: str) -> dict:

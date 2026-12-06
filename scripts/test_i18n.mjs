@@ -12,16 +12,32 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const fe = path.join(root, "frontend");
 const run = (script, ...args) => execFileSync(process.execPath, [path.join(root, "scripts", script), ...args], { cwd: root, encoding: "utf8" });
 
-// 1. every key the code uses is in en.json, and every language has every key with the same named placeholders and tags
+// 1. every key the code uses is in en.json; Spanish and French have every key; every language's entries are well formed
+// (same named placeholders and tags, tags nested, no key en.json lacks). A newer language may miss keys: a warning.
 const report = run("i18n_catalog.mjs", "--check");
 assert.match(report, /es: (\d+)\/\1 translated, 0 stale, 0 problem/, report);
 assert.match(report, /fr: (\d+)\/\1 translated, 0 stale, 0 problem/, report);
 const en = JSON.parse(fs.readFileSync(path.join(fe, "src/locales/en.json"), "utf8"));
-for (const code of fs.readdirSync(path.join(fe, "src/locales")).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5))) {
+const codes = fs.readdirSync(path.join(fe, "src/locales")).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5));
+for (const code of ["pt-BR", "hi", "ru", "de", "pl", "vi", "zh-Hans", "ja", "ko", "it"]) assert.ok(codes.includes(code), `no locales/${code}.json`);
+const { checkLocale, STRICT_COMPLETE, nestingProblem } = await import("./i18n_catalog.mjs");
+for (const code of codes.filter((c) => c !== "en")) {
   const table = JSON.parse(fs.readFileSync(path.join(fe, `src/locales/${code}.json`), "utf8"));
-  const missing = Object.keys(en).filter((k) => typeof table[k] !== "string" || !table[k].trim());
-  assert.deepEqual(missing, [], `${code}.json misses ${missing.length} key(s)`);
+  const { missing, problems } = checkLocale(code, Object.keys(en), table);
+  assert.deepEqual(problems, [], `${code}.json has malformed entries`);
+  if (STRICT_COMPLETE.includes(code)) assert.deepEqual(missing, [], `${code}.json misses ${missing.length} key(s)`);
+  assert.match(report, new RegExp(`${code}: \\d+/${Object.keys(en).length} translated`), `${code} not in the report`);
 }
+// the check itself: missing is only counted, malformed entries and keys English lacks are problems
+const keys = ["Save", "Open <0>Settings</0>", "{{count_}} sheets", "{{v1}} sheet{{v2}}"];
+const lenient = checkLocale("xx", keys, { Save: "Speichern", "{{count_}} sheets": "" });
+assert.equal(lenient.missing.length, 3);
+assert.deepEqual(lenient.problems, []);
+const bad = checkLocale("xx", keys, { "Open <0>Settings</0>": "<0>Einstellungen öffnen", "{{count_}} sheets": "{{n}} Blätter", "Gone": "Weg", "{{v1}} sheet{{v2}}": "Blatt" });
+assert.equal(bad.problems.length, 3, bad.problems.join("\n"));
+assert.ok(bad.problems.some((p) => /tags differ/.test(p)) && bad.problems.some((p) => /placeholders differ/.test(p)) && bad.problems.some((p) => /not in en.json/.test(p)));
+assert.equal(nestingProblem("<1>a</1><0>b</0>"), null);
+assert.match(checkLocale("xx", ["<0>a</0> <1>b</1>"], { "<0>a</0> <1>b</1>": "<0>a<1></0>b</1>" }).problems[0], /broken tags/);
 
 // 2. no hard-coded user-facing copy in JSX
 run("check_i18n_strings.mjs");
@@ -36,6 +52,29 @@ assert.equal(pickLanguage(["es-MX"], ["en", "es", "fr"]), "es");
 assert.equal(pickLanguage(["de", "fr-CA"], ["en", "es", "fr"]), "fr");
 assert.equal(pickLanguage(["de-DE"], ["en", "es", "fr"]), "en");
 assert.equal(pickLanguage([""], ["en", "es", "fr"]), "en");
+// regional and script variants: Brazilian Portuguese and Simplified Chinese answer their whole language
+const ALL = ["en", "de", "es", "fr", "hi", "it", "ja", "ko", "pl", "pt-BR", "ru", "vi", "zh-Hans"];
+for (const [want, got] of [[["pt-BR"], "pt-BR"], [["pt-br"], "pt-BR"], [["pt"], "pt-BR"], [["pt-PT"], "pt-BR"], [["pt_BR"], "pt-BR"],
+  [["zh-CN"], "zh-Hans"], [["zh"], "zh-Hans"], [["zh-Hans"], "zh-Hans"], [["zh-hans-CN"], "zh-Hans"], [["zh-SG"], "zh-Hans"],
+  [["de-AT"], "de"], [["ja-JP"], "ja"], [["ko-KR"], "ko"], [["hi-IN"], "hi"], [["ru-RU"], "ru"], [["pl-PL"], "pl"], [["vi-VN"], "vi"],
+  [["it-CH"], "it"], [["sv-SE", "pt-BR"], "pt-BR"], [["sv-SE"], "en"]]) assert.equal(pickLanguage(want, ALL), got, want.join());
+const { canonicalLanguage, languageName, LANGUAGE_NAMES } = await import("../frontend/src/i18n/index.js");
+assert.equal(canonicalLanguage("pt-br", ALL), "pt-BR");
+assert.equal(canonicalLanguage("ZH-HANS", ALL), "zh-Hans");
+assert.equal(canonicalLanguage("pt", ALL), null);
+// the picker names every language in its own words
+for (const code of ALL) assert.ok(LANGUAGE_NAMES[code], `no native name for ${code}`);
+assert.equal(languageName("pt-BR"), "Português (Brasil)");
+assert.equal(languageName("zh-Hans"), "简体中文");
+assert.equal(languageName("de"), "Deutsch");
+
+// a missing or empty translation shows the English (i18next fallbackLng + returnEmptyString: false)
+i18n.addResourceBundle("de", "translation", { Save: "Speichern", Cancel: "" }, true, true);
+await i18n.changeLanguage("de");
+assert.equal(tx("Save"), "Speichern");
+assert.equal(tx("Cancel"), "Cancel");
+assert.equal(tx("Not translated yet {{n}}", { n: 2 }), "Not translated yet 2");
+await i18n.changeLanguage("en");
 
 // 4. the MCP server and the backend import frontend modules for their numbers and tool output; none of those may reach
 // the translator (an agent's tool results and the API stay English whatever the person picked)

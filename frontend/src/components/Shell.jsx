@@ -23,6 +23,7 @@ import CommandPalette from "./CommandPalette.jsx";
 import AccountChip from "./AccountChip.jsx";
 import FirstRunAccount from "./FirstRunAccount.jsx";
 import NotificationBell from "./NotificationBell.jsx";
+import LanguageMenu from "./LanguageMenu.jsx";
 import Login from "../pages/Login.jsx";
 import { useAuth } from "../auth.jsx";
 import { getShellSlot, subscribeShellSlot } from "../lib/shellSlot.js";
@@ -486,6 +487,7 @@ export default function Shell() {
     </button>
   );
   const lookControls = (<>
+    <LanguageMenu />
     <NotificationBell />
     {updateChip}
   </>);
@@ -641,6 +643,7 @@ export default function Shell() {
               {/* the Assistant's launcher renders here (components/assistant/Assistant.jsx, lib/assistantSlot.js) */}
               <span ref={setAssistantSlot} className="ot-assistant-slot" />
               {updateChip}
+              <LanguageMenu />
               <NotificationBell />
               <button type="button" className="ot-bar-btn ot-show-sm" data-icon onClick={() => setPaletteOpen(true)} title={tx("Search ({{platformShortcut}})", { platformShortcut: platformShortcut("⌘K") })} aria-label={tx("Search ({{platformShortcut}})", { platformShortcut: platformShortcut("⌘K") })}><Icon name="search" size={18} /></button>
             </div>

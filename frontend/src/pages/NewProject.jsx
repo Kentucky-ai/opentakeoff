@@ -15,7 +15,7 @@ const SPEC_FILE = /\.(pdf|zip)$/i;
 import { defaultActivePackageId } from '../lib/projectPackages.js';
 import TradeChips from '../components/TradeChips.jsx';
 import "./Setup/setup.css";
-import { tx } from "../i18n/index.js";
+import { tx, isEnglish } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
 const fmtSize = fileSizeLabel;   // an empty file says "0 KB", not "1 KB"
@@ -167,7 +167,7 @@ export default function NewProject() {
           <section aria-labelledby="np-trades" className="np-section">
             <h2 className="set-h" id="np-trades"><span className="set-h-n">02</span>{tx("Trades in this bid")}</h2>
             <p className="setup-help np-section-lead">{companyTradesSet ? tx("Your company's trades, plus General for anything else. Add or remove any for this job; the project's Scope changes them later.")
-              : suggested ? <>{tradeWords(suggested.trades, tradeChoices)} {suggested.trades.length === 1 ? "is" : "are"} {" "}<Tx k={"checked because your recent jobs bid <0/>. Add or remove any for this job, or <1>pick your company's trades</1> to make this the default."} c={[suggested.trades.length === 1 ? "it" : "them", <Link to="/setup/trades" className="ot-link" />]} /></>
+              : suggested ? <>{tradeWords(suggested.trades, tradeChoices)} {isEnglish() ? (suggested.trades.length === 1 ? "is" : "are") : ""} {" "}<Tx k={"checked because your recent jobs bid <0/>. Add or remove any for this job, or <1>pick your company's trades</1> to make this the default."} c={[suggested.trades.length === 1 ? "it" : "them", <Link to="/setup/trades" className="ot-link" />]} /></>
               : <><Tx k={"Your company has not picked its trades, so this job starts with General only. Add its trades here, or <0>pick your company's trades</0>"} c={[<Link to="/setup/trades" className="ot-link" />]} />.</>}
               {" "}{tx("Tile, carpet, resilient (LVT, VCT) and base are all under Flooring.")}</p>
             {!tradesLoaded ? <div className="np-chips-skeleton" aria-hidden="true">{[96, 120, 84].map((w) => <span key={w} className="skeleton" style={{ width: w }} />)}</div>

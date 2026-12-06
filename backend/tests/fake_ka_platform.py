@@ -666,8 +666,8 @@ def make_handler(p: Platform):
                     return self._send(*p.unauthorized())
                 if status != 200:
                     return self._send(status, {"detail": "refused"})
-                code = str(self._form().get("language", ""))
-                if code not in ("", "en", "es", "fr"):
+                code = str(self._form().get("language", "")).lower()   # the platform answers in Django's lower case ("pt-br")
+                if code not in ("", "en", "es", "fr", "pt-br", "hi", "ru", "de", "pl", "vi", "zh-hans", "ja", "ko", "it"):
                     return self._send(400, {"detail": "That language is not offered."})
                 p.users[user]["language"] = code
                 p.language_calls.append({"user": user, "language": code})
