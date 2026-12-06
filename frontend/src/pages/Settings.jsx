@@ -34,7 +34,7 @@ import { COMPANY_SECTIONS } from "./Setup/CompanyArea.jsx";
 import { scrollBehavior } from "../lib/motion.js";
 import { storageText } from "../lib/teamStatus.js";
 import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
-import { tx, appLocale } from "../i18n/index.js";
+import { tx, appLocale, isEnglish } from "../i18n/index.js";
 import LanguagePicker from "../components/LanguagePicker.jsx";
 import { Tx } from "../i18n/Tx.jsx";
 
@@ -99,7 +99,7 @@ function TeamsSection() {
   const needsEmail = /email/i.test(t.error || "");
   return (
     <div className="ot-teams" style={{ marginTop: 14 }}>
-      <h3 style={{ margin: "0 0 6px", font: "600 14px/1.4 var(--f-body)" }}><Tx k={"Teams · <0/> seat"} c={[t.seats]} />{t.seats === 1 ? "" : "s"}</h3>
+      <h3 style={{ margin: "0 0 6px", font: "600 14px/1.4 var(--f-body)" }}><Tx k={"Teams · <0/> seat"} c={[t.seats]} />{t.seats === 1 || !isEnglish() ? "" : "s"}</h3>
       {t.storage?.text && <p className="ot-help" style={{ margin: "0 0 8px", color: t.storage.over_bytes ? "var(--c-warning)" : undefined }} data-testid="team-storage">
         {tx("Cloud storage:")}{" "}{storageText(t.storage)}
       </p>}

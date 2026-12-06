@@ -33,6 +33,13 @@ The project's rules (who decides, how releases work, what gets a contributor rem
 | A security problem | **Don't open an issue.** Follow [SECURITY.md](SECURITY.md) |
 | Time to write code | Pick a [`good first issue`](https://github.com/Kentucky-ai/opentakeoff/labels/good%20first%20issue) or [`help wanted`](https://github.com/Kentucky-ai/opentakeoff/labels/help%20wanted) issue |
 
+## Languages
+
+The app's copy is translated (es, fr, pt-BR, de, it, pl, ru, hi, vi, zh-Hans, ja, ko). New copy goes through `tx("…")`
+or `<Tx k="…" />`; run `node scripts/i18n_catalog.mjs --write` to add it to `en.json`. You do not translate it: on `main`
+the i18n sync workflow machine-translates new strings (no secret to set), and the English shows until then. How languages
+work, how to add one and how to run the sync locally: [docs/I18N.md](docs/I18N.md).
+
 ## Opening an issue
 
 1. **Search first.** Check [open and closed issues](https://github.com/Kentucky-ai/opentakeoff/issues?q=is%3Aissue)

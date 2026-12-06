@@ -1,0 +1,30 @@
+.ot-lang-menu { position: relative; display: inline-flex; }
+.ot-lang-btn { display: inline-flex; align-items: center; gap: 5px; width: auto; padding: 0 8px; }
+.ot-lang-code { font: 600 12px/1 var(--f-body); letter-spacing: .04em; }
+/* the list speaks the body face, as the bell's panel does (portalled out of the graphite bar) */
+.ot-lang-panel {
+  z-index: 1000;
+  width: min(280px, calc(100vw - 16px));
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  padding: 4px 0;
+  color: var(--ink, #172033);
+  background: var(--set-sheet, var(--paper-cream, #fff));
+  border: 1px solid var(--set-rule, var(--ink-faint, #dce2ec));
+  border-radius: 10px;
+  box-shadow: 0 8px 30px #0002;
+  font: 400 14px/1.35 var(--f-body);
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: left;
+}
+.ot-lang-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+  padding: 8px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.ot-lang-item:hover, .ot-lang-item:focus-visible { background: var(--set-hover, #0000000d); outline: none; }
+.ot-lang-item[aria-checked="true"] .ot-lang-own { font-weight: 600; }
+.ot-lang-names { display: flex; flex-direction: column; min-width: 0; }
+.ot-lang-local { font-size: 12.5px; color: var(--ink-muted, #5b6472); }
+.ot-lang-check { color: var(--set-accent, var(--cobalt, #1d6fb8)); font-weight: 700; }
+.ot-lang-auto { border-top: 1px solid var(--set-rule, var(--ink-faint, #dce2ec)); color: var(--ink-muted, #5b6472); font-size: 13px; }

@@ -5,12 +5,16 @@
 //
 //   node scripts/i18n_catalog.mjs            report: keys in the code, and per language what is missing or stale
 //   node scripts/i18n_catalog.mjs --write    rewrite locales/en.json from the code (the list a translator starts from)
-//   node scripts/i18n_catalog.mjs --check    exit 1 unless en.json matches the code and every language has every key,
-//                                             with the same {{placeholders}} and <0>tags</0> as the English
+//   node scripts/i18n_catalog.mjs --check    exit 1 unless en.json matches the code and every language's entries are well
+//                                             formed: the same {{placeholders}} and <0>tags</0> as the English, tags
+//                                             properly nested, no key en.json lacks. A language missing keys is only a
+//                                             warning with a count (the app shows those in English), except the
+//                                             languages in STRICT_COMPLETE, which must have every key.
 //   node scripts/i18n_catalog.mjs --todo es  print the keys es.json lacks, as a JSON object to translate
 //
-// Adding a language: copy locales/en.json to locales/<code>.json, translate the values, run --check. The app offers it
-// in Settings with no other change (i18n/load.js finds every file in locales/).
+// Adding a language: an empty locales/<code>.json ({}) and its name in LANGUAGE_NAMES (i18n/index.js); the app offers it
+// in Settings (i18n/load.js finds every file in locales/). scripts/i18n_sync.py fills it (machine translation, or
+// --export-missing / --import batches for a translator); see docs/I18N.md.
 import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { join, relative, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -87,26 +91,44 @@ export function collectKeys(files = sourceFiles()) {
 export const placeholders = (s) => [...new Set([...String(s).matchAll(/\{\{\s*([\w.]+)\s*\}\}/g)].map((m) => m[1]))].sort();   // a value may repeat
 export const tags = (s) => [...String(s).matchAll(/<\/?\d+\/?>/g)].map((m) => m[0]).sort();
 
+/** Languages that must stay complete (they shipped complete); any other language may miss keys (they show in English). */
+export const STRICT_COMPLETE = ["es", "fr"];
+
+/** "<0> is never closed" and the like, or null when the numbered tags nest properly. */
+export function nestingProblem(s) {
+  const stack = [];
+  for (const m of String(s).matchAll(/<(\/?)(\d+)(\/?)>/g)) {
+    if (m[3]) continue;
+    if (m[1]) { if (stack.pop() !== m[2]) return `</${m[2]}> closes nothing open`; }
+    else stack.push(m[2]);
+  }
+  return stack.length ? `<${stack.at(-1)}> is never closed` : null;
+}
+
 export function readLocale(code) {
   return JSON.parse(readFileSync(join(LOCALES, `${code}.json`), "utf8"));
 }
 export const localeCodes = () => readdirSync(LOCALES).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
 
-/** Problems with one language's table against the English keys. */
+/** One language's table against the English keys: `missing` (absent or empty: shown in English), `stale` (keys en.json
+ *  lacks) and `problems` (malformed entries: placeholders or tags differ, tags badly nested). */
 export function checkLocale(code, englishKeys, table = readLocale(code)) {
   const problems = [];
-  const missing = englishKeys.filter((k) => !(k in table));
-  const stale = Object.keys(table).filter((k) => !englishKeys.includes(k));
+  const english = new Set(englishKeys);
+  const missing = englishKeys.filter((k) => typeof table[k] !== "string" || !table[k].trim());
+  const stale = Object.keys(table).filter((k) => !english.has(k));
   for (const k of englishKeys) {
-    if (!(k in table)) continue;
     const v = table[k];
-    if (typeof v !== "string" || !v.trim()) { problems.push(`${code}: empty translation for ${JSON.stringify(k)}`); continue; }
+    if (v === undefined || (typeof v === "string" && !v.trim())) continue;
+    if (typeof v !== "string") { problems.push(`${code}: not a string for ${JSON.stringify(k)}`); continue; }
     // A translation must keep every named placeholder and add none. The positional {{v1}}… values the extractor made
     // are English grammar (a plural "s", "is"/"are") that another language may express differently, so they may be dropped.
     const want = placeholders(k), have = placeholders(v);
     if (have.some((p) => !want.includes(p)) || want.some((p) => !/^v\d+$/.test(p) && !have.includes(p))) problems.push(`${code}: placeholders differ in ${JSON.stringify(k)} → ${JSON.stringify(v)}`);
     if (tags(v).join() !== tags(k).join()) problems.push(`${code}: tags differ in ${JSON.stringify(k)} → ${JSON.stringify(v)}`);
+    else if (nestingProblem(v) && !nestingProblem(k)) problems.push(`${code}: broken tags (${nestingProblem(v)}) in ${JSON.stringify(k)} → ${JSON.stringify(v)}`);
   }
+  for (const k of stale.slice(0, 50)) problems.push(`${code}: key not in en.json: ${JSON.stringify(k)}`);
   return { missing, stale, problems };
 }
 
@@ -138,9 +160,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   for (const code of localeCodes().filter((c) => c !== "en")) {
     const { missing, stale, problems } = checkLocale(code, sorted);
+    const strict = STRICT_COMPLETE.includes(code);
     console.log(`${code}: ${sorted.length - missing.length}/${sorted.length} translated, ${stale.length} stale, ${problems.length} problem(s)`);
-    if (missing.length || problems.length) bad++;
-    for (const k of missing.slice(0, 10)) console.error(`  missing in ${code}: ${JSON.stringify(k)}`);
+    if (problems.length || (strict && missing.length)) bad++;
+    if (missing.length && !strict) console.log(`  warning: ${code} misses ${missing.length} translation(s); they show in English (python scripts/i18n_sync.py)`);
+    if (strict) for (const k of missing.slice(0, 10)) console.error(`  missing in ${code}: ${JSON.stringify(k)}`);
     for (const p of problems.slice(0, 20)) console.error(`  ${p}`);
   }
   console.log(`${sorted.length} keys in the code`);
