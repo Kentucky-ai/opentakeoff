@@ -93,6 +93,18 @@ EXCLUDED_FILES = {
     ".restored_from.json": "backup bookkeeping for this host",
     ".database-restored.json": "backup bookkeeping for this host",
 }
+# Left out of the copy that is UPLOADED (Cloud Backup and workspace sync), and only of that copy: the "Download
+# everything" zip a company saves for itself still holds them. They stay on this computer. A restore never removes
+# or overwrites a workspace's own files, so leaving them out of a backup loses nothing that is here.
+UPLOAD_EXCLUDED_TOP = {
+    "inbox": "not uploaded: mail read from a connected mailbox, and its attachments, stay on this computer",
+    "contacts.sqlite3": "not uploaded: contacts stay on this computer",
+    "otp_users.json": "not uploaded: the list of people in this workspace stays on this computer",
+}
+# Folder names left out of the upload at any depth (the company's and each project's).
+UPLOAD_EXCLUDED_DIRS = {
+    "purchase_orders": "not uploaded: purchase orders stay on this computer",
+}
 # File-name patterns never exported, at any depth.
 EXCLUDED_PATTERNS = (
     ("*.lock", "lock file"), ("*.tmp", "temporary file"), ("*.part", "partial upload"),
@@ -134,8 +146,30 @@ class ExportBusy(ExportError):
 _BUSY = threading.Lock()
 
 
-def excluded_reason(relative: str, *, is_dir: bool = False) -> str | None:
-    """Why this workspace-relative path is never exported, or None when it is kept."""
+def upload_excluded_reason(relative: str, *, is_dir: bool = False) -> str | None:
+    """Why this workspace-relative path is left out of an uploaded copy, or None when it goes up."""
+    path = PurePosixPath(relative)
+    if not path.parts:
+        return None
+    top = path.parts[0]
+    if top in UPLOAD_EXCLUDED_TOP:
+        return UPLOAD_EXCLUDED_TOP[top]
+    for suffix in ("-wal", "-shm", "-journal"):
+        if len(path.parts) == 1 and top.endswith(suffix) and top[: -len(suffix)] in UPLOAD_EXCLUDED_TOP:
+            return UPLOAD_EXCLUDED_TOP[top[: -len(suffix)]]
+    for part in (path.parts if is_dir else path.parts[:-1]):
+        if part in UPLOAD_EXCLUDED_DIRS:
+            return UPLOAD_EXCLUDED_DIRS[part]
+    return None
+
+
+def excluded_reason(relative: str, *, is_dir: bool = False, upload: bool = False) -> str | None:
+    """Why this workspace-relative path is never exported, or None when it is kept. ``upload`` adds what is left out
+    of the copy sent to the account (UPLOAD_EXCLUDED_*)."""
+    if upload:
+        reason = upload_excluded_reason(relative, is_dir=is_dir)
+        if reason:
+            return reason
     path = PurePosixPath(relative)
     for part in (path.parts if is_dir else path.parts[:-1]):
         if part in EXCLUDED_DIRS:
@@ -208,6 +242,7 @@ class Snapshot:
     excluded: list[dict] = field(default_factory=list)
     redacted: list[dict] = field(default_factory=list)
     info: dict = field(default_factory=dict)
+    upload: bool = False     # the copy sent to the account: UPLOAD_EXCLUDED_* are left out as well
     _release: object = None
     _closed: bool = False
 
@@ -304,7 +339,7 @@ def _snapshot_tree(snapshot: Snapshot) -> None:
         for name in sorted(dirnames):
             relative = (relative_dir / name).as_posix()
             child = here / name
-            reason = excluded_reason(relative, is_dir=True)
+            reason = excluded_reason(relative, is_dir=True, upload=snapshot.upload)
             if child.is_symlink():
                 snapshot.excluded.append({"path": relative + "/", "reason": "symbolic link (not followed)"})
             elif reason:
@@ -316,7 +351,7 @@ def _snapshot_tree(snapshot: Snapshot) -> None:
         for name in sorted(filenames):
             relative = (relative_dir / name).as_posix()
             source = here / name
-            reason = excluded_reason(relative)
+            reason = excluded_reason(relative, upload=snapshot.upload)
             if reason:
                 snapshot.excluded.append({"path": relative, "reason": reason})
                 continue
@@ -392,7 +427,7 @@ def _overlay_replica(snapshot: Snapshot, conn) -> None:
         cursor.execute("select path, data from workspace_documents order by path")
         for row in cursor:
             relative = row["path"]
-            reason = excluded_reason(relative)
+            reason = excluded_reason(relative, upload=snapshot.upload)
             if reason:
                 snapshot.entries.pop(relative, None)
                 snapshot.excluded.append({"path": relative, "reason": reason})
@@ -413,7 +448,7 @@ def _overlay_replica(snapshot: Snapshot, conn) -> None:
                         out.close()
                         snapshot.entries[current] = _Entry(_staged_path(snapshot, current), _staged_path(snapshot, current).stat().st_size)
                     current, out = relative, None
-                    reason = excluded_reason(relative)
+                    reason = excluded_reason(relative, upload=snapshot.upload)
                     if reason:
                         snapshot.entries.pop(relative, None)
                         snapshot.excluded.append({"path": relative, "reason": reason})
@@ -433,7 +468,7 @@ def _overlay_replica(snapshot: Snapshot, conn) -> None:
         cursor.execute("select path, object_key, sha256, bytes from workspace_files order by path")
         for row in cursor:
             relative = row["path"]
-            reason = excluded_reason(relative)
+            reason = excluded_reason(relative, upload=snapshot.upload)
             if reason:
                 snapshot.entries.pop(relative, None)
                 snapshot.excluded.append({"path": relative, "reason": reason})
@@ -515,12 +550,15 @@ def _remove_abandoned(staging_parent: Path, max_age_s: float = 24 * 3600) -> Non
             pass
 
 
-def take_snapshot(root: Path | None = None, *, live: bool = True, source: dict | None = None) -> Snapshot:
+def take_snapshot(root: Path | None = None, *, live: bool = True, source: dict | None = None,
+                  upload: bool = False) -> Snapshot:
     """Stage a consistent export of ``root`` (default: this server's workspace).
 
     ``live`` takes the app's locks and, in a database mode, projects Postgres (and R2 in replica
     mode) back to files first. ``live=False`` exports a directory as it is (a restored backup or a
-    stopped tenant's volume). Raises ExportBusy while another export of this process runs."""
+    stopped tenant's volume). ``upload=True`` is the copy sent to the account: mail, contacts, purchase orders and the
+    list of people are left out of it (listed in the manifest's ``excluded``). Raises ExportBusy while another export
+    of this process runs."""
     if root is None:
         import config
         root = config.WORKSPACE_DIR
@@ -531,12 +569,14 @@ def take_snapshot(root: Path | None = None, *, live: bool = True, source: dict |
         raise ExportBusy("A workspace export is already running. Try again when it finishes.")
     staging_parent = root / STAGING_DIR
     staging = staging_parent / uuid.uuid4().hex
-    snapshot = Snapshot(root=root, staging=staging, _release=_BUSY.release)
+    snapshot = Snapshot(root=root, staging=staging, upload=upload, _release=_BUSY.release)
     try:
         staging_parent.mkdir(mode=0o700, exist_ok=True)
         _remove_abandoned(staging_parent)
         staging.mkdir(mode=0o700)
         mode, replica = _storage_mode() if live else ("files", False)
+        if upload:
+            snapshot.info["upload"] = True
         snapshot.info.update({"storage_mode": mode, "multi_replica": replica,
                               "source": source or {"kind": "live" if live else "directory"}})
         with ExitStack() as stack:
@@ -597,13 +637,20 @@ def _zip_time(mtime: float) -> tuple:
 
 
 def _readme(manifest: dict) -> bytes:
+    if manifest.get("upload"):
+        holds = ("workspace/      the workspace as it is kept in the account: projects (plans, takeoffs, estimates,\n"
+                 "                versions, bids, change orders, chats), company libraries and settings.\n"
+                 "                Mail, contacts, purchase orders and the list of people are not uploaded; they\n"
+                 "                stay on the computer the backup was made on.\n")
+    else:
+        holds = ("workspace/      every file of the company's workspace: projects (plans, takeoffs, estimates,\n"
+                 "                versions, bids, change orders, chats), company libraries, settings, contacts, inbox.\n")
     return (
         "OpenTakeoff workspace export\n"
         "============================\n\n"
         f"Created {manifest['created']} from app commit {manifest['app_commit'] or 'unknown'}.\n"
         f"{manifest['project_count']} project(s), {manifest['file_count']} file(s), {manifest['byte_count']} bytes.\n\n"
-        "workspace/      every file of the company's workspace: projects (plans, takeoffs, estimates,\n"
-        "                versions, bids, change orders, chats), company libraries, settings, contacts, inbox.\n"
+        + holds +
         "manifest.json   the size and sha256 of every file, and what was left out and why.\n\n"
         "Credentials, session data, billing records and caches are never exported. Seat passwords are\n"
         "removed: set a new one for each seat after opening the export.\n\n"

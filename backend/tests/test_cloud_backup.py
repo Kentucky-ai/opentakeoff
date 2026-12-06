@@ -374,7 +374,7 @@ def test_a_deleted_cloud_backup_is_offered_again_in_words(platform, client):
 def test_a_busy_export_waits_and_the_error_is_in_words(platform, client, monkeypatch):
     import workspace_export
     _active(platform, client)
-    monkeypatch.setattr(workspace_export, "take_snapshot", lambda: (_ for _ in ()).throw(workspace_export.ExportBusy("busy")))
+    monkeypatch.setattr(workspace_export, "take_snapshot", lambda **_: (_ for _ in ()).throw(workspace_export.ExportBusy("busy")))
     state = cloud_backup.run_blocking("manual")
     assert state["error"]["code"] == "busy" and "workspace download is running" in state["error"]["message"]
     assert state["failures"] == 1 and state["retry_at"] > time.time()
@@ -805,3 +805,37 @@ def test_a_deleted_project_reaches_the_platform_as_a_deletion(platform, client):
     (Path(config.WORKSPACE_DIR) / "projects" / "notes.json").write_text(json.dumps({"note": "fictional"}))
     cloud_backup.run_blocking("changes")
     assert platform.sync_posts[-1]["deleted_projects"] == [], "said once, after the platform had it"
+
+
+def test_mail_contacts_purchase_orders_and_people_are_never_uploaded(platform, client):
+    """They stay on this computer: not in the uploaded zip, and a change to them alone is not a change to sync."""
+    _active(platform, client)
+    root = Path(config.WORKSPACE_DIR)
+    (root / "projects" / "notes.json").write_text(json.dumps({"note": "fictional"}))
+    (root / "inbox").mkdir(exist_ok=True)
+    (root / "inbox" / "inbox.sqlite3").write_bytes(b"fictional mail store")
+    (root / "contacts.sqlite3").write_bytes(b"fictional contacts")
+    (root / "purchase_orders").mkdir(exist_ok=True)
+    (root / "purchase_orders" / "po-1.json").write_text(json.dumps({"id": "po-1", "total": 1250}))
+    (root / "otp_users.json").write_text(json.dumps([{"email": "pat@example.invalid", "name": "Pat Manager", "role": "admin"}]))
+    before = cloud_backup.fingerprint()
+    first = cloud_backup.run_blocking("nightly")
+    assert first["error"] is None
+    (stored,) = _complete(platform)
+    z = zipfile.ZipFile(io.BytesIO(stored["data"]))
+    names = z.namelist()
+    assert "workspace/projects/notes.json" in names
+    assert not any(n.startswith(("workspace/inbox/", "workspace/purchase_orders/")) or n in ("workspace/contacts.sqlite3", "workspace/otp_users.json")
+                   for n in names), names
+    for name in names:
+        assert b"fictional mail store" not in z.read(name) and b"pat@example.invalid" not in z.read(name), name
+    left_out = {item["path"] for item in json.loads(z.read("manifest.json"))["excluded"] if item["reason"].startswith("not uploaded")}
+    assert {"inbox/", "contacts.sqlite3", "purchase_orders/", "otp_users.json"} <= left_out
+    # new mail, a new contact or a new purchase order alone is nothing to send
+    (root / "inbox" / "inbox.sqlite3").write_bytes(b"fictional mail store, one more message")
+    (root / "purchase_orders" / "po-2.json").write_text(json.dumps({"id": "po-2"}))
+    assert cloud_backup.fingerprint() == before
+    again = cloud_backup.run_blocking("nightly")
+    assert again["last_attempt"]["unchanged"] is True and len(_complete(platform)) == 1
+    # and they are all still here
+    assert (root / "inbox" / "inbox.sqlite3").is_file() and (root / "contacts.sqlite3").is_file() and (root / "purchase_orders" / "po-2.json").is_file()

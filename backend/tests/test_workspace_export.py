@@ -475,3 +475,54 @@ def test_replica_mode_export_materialises_r2_and_shared_documents(postgres_ws, r
     assert SECRET not in response.content
     assert not any(n.startswith("workspace/.r2-cache") for n in archive.namelist())
     assert json.loads(archive.read("workspace/projects/p1/project.json"))["name"] == "Maple Clinic"
+
+
+def test_the_uploaded_copy_leaves_out_mail_contacts_purchase_orders_and_people(ws):
+    """Cloud Backup and workspace sync send take_snapshot(upload=True). The "Download everything" zip is unchanged."""
+    _sqlite(ws / "contacts.sqlite3", 5)
+    _sqlite(ws / "inbox" / "inbox.sqlite3", 3)
+    (ws / "inbox" / "attachments").mkdir()
+    (ws / "inbox" / "attachments" / "quote.pdf").write_bytes(b"%PDF-1.4 fictional")
+    reason = workspace_export.excluded_reason
+    for path in ("inbox/inbox.sqlite3", "inbox/attachments/quote.pdf", "contacts.sqlite3", "contacts.sqlite3-wal",
+                 "otp_users.json", "purchase_orders/counter.json", "projects/p1/purchase_orders/po-1.json"):
+        assert reason(path) is None, path
+        assert reason(path, upload=True).startswith("not uploaded"), path
+    assert reason("inbox", is_dir=True, upload=True) and reason("projects/p1/purchase_orders", is_dir=True, upload=True)
+    # a project's own files, the cost library and anything merely named alike still go up
+    for path in ("projects/p1/project.json", "projects/p1/source/A101.pdf", "library/costbook.json", "vendors.yaml",
+                 "projects/p1/inbox/note.json", "projects/p1/contacts.sqlite3"):
+        assert reason(path, upload=True) is None, path
+
+    snapshot = workspace_export.take_snapshot(ws, live=False, upload=True)
+    try:
+        data = b"".join(workspace_export.stream(snapshot))
+    finally:
+        snapshot.close()
+    archive, manifest = _open(data)
+    _assert_hashes(archive, manifest)
+    names = {f["path"] for f in manifest["files"]}
+    assert not any(n.startswith("inbox/") or n == "contacts.sqlite3" or n == "otp_users.json" or "purchase_orders/" in n
+                   for n in names), sorted(names)
+    assert "projects/p1/project.json" in names
+    excluded = {item["path"]: item["reason"] for item in manifest["excluded"]}
+    for path in ("inbox/", "contacts.sqlite3", "otp_users.json", "purchase_orders/", "projects/p1/purchase_orders/"):
+        assert excluded[path].startswith("not uploaded"), path
+    assert manifest["upload"] is True and manifest["redacted"] == []
+    assert b"are not uploaded" in archive.read("README.txt")
+    # an uploaded copy still opens as a workspace
+    opened = ws.parent / "opened-upload"
+    workspace_export.import_export(_save(ws.parent / "upload.zip", data), opened)
+    assert (opened / "projects" / "p1" / "project.json").is_file() and not (opened / "inbox").exists()
+
+    # the zip a company downloads for itself still holds all of it
+    full, full_manifest = _open(_download().content)
+    kept = {f["path"] for f in full_manifest["files"]}
+    assert {"inbox/inbox.sqlite3", "inbox/attachments/quote.pdf", "contacts.sqlite3", "otp_users.json",
+            "purchase_orders/counter.json", "projects/p1/purchase_orders/po-1.json"} <= kept
+    assert "upload" not in full_manifest and b"contacts, inbox" in full.read("README.txt")
+
+
+def _save(path, data):
+    path.write_bytes(data)
+    return path

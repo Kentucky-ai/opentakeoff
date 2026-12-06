@@ -281,10 +281,10 @@ def fingerprint(root_dir: Path | None = None) -> str:
         here = Path(directory)
         rel_dir = here.relative_to(base)
         dirnames[:] = sorted(d for d in dirnames if d != workspace_export.STAGING_DIR
-                             and not workspace_export.excluded_reason((rel_dir / d).as_posix(), is_dir=True))
+                             and not workspace_export.excluded_reason((rel_dir / d).as_posix(), is_dir=True, upload=True))
         for name in sorted(filenames):
             rel = (rel_dir / name).as_posix()
-            if workspace_export.excluded_reason(rel):
+            if workspace_export.excluded_reason(rel, upload=True):
                 continue
             try:
                 st = (here / name).lstat()
@@ -369,7 +369,7 @@ def _spool_zip(state: dict) -> dict:
     spool = _spool_path()
     spool.unlink(missing_ok=True)
     try:
-        snapshot = workspace_export.take_snapshot()
+        snapshot = workspace_export.take_snapshot(upload=True)
     except workspace_export.ExportBusy:
         raise CloudBackupError("busy", "A workspace download is running. The backup will go as soon as it has finished.") from None
     except workspace_export.ExportError as e:
