@@ -147,6 +147,24 @@ def test_roles_the_result_reads_type_an_unsplit_file_unless_a_person_typed_it(cl
     assert store.get_project(pid)["source_files"][0]["document_role"] == "drawing"
 
 
+def test_the_indexers_sort_replaces_the_upload_boxs_type(client, tmp_path, monkeypatch):
+    """A spec book dropped in the plans box (typed by the box, not by a person) takes the type the Plan Indexer read
+    from its pages, as the indexer already indexed it; the box's type is not sent to the indexer."""
+    pid, path = _upload(client, tmp_path, monkeypatch)
+    project_dir = store.PROJECTS_DIR / pid
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def plans_box(rec):
+        rec["source_files"][0].update(document_role="drawing", document_role_origin="upload")
+    store.mutate_project(pid, plans_box)
+    assert pic._typed_roles(project_dir, store.get_project(pid)["source_files"]) == {}
+    one = [{"name": "Bid Set.pdf", "sha256": sha, "kind": "spec", "document_role": "specification",
+            "document_role_origin": "content", "sorted": {"decision": "specification", "pages": 10}}]
+    pic.store_result(pid, project_dir, {"schema": pic.RESULT_SCHEMA, "documents": one})
+    row = store.get_project(pid)["source_files"][0]
+    assert (row["document_role"], row["document_role_origin"]) == ("specification", "content")
+
+
 @pytest.mark.parametrize("ranges, pages", [("1-3", [1, 2, 3]), ("1-3, 7-8", [1, 2, 3, 7, 8]), ("5", [5])])
 def test_pages_here_ranges(ranges, pages):
     assert document_split.pages_of(ranges) == pages and page_sort.ranges(pages) == ranges
