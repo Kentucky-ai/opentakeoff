@@ -244,7 +244,7 @@ def test_connect_opens_the_extension_and_mints_the_token(ws, monkeypatch, home, 
     mcpb = Path(body["extension_file"])
     assert opened == [mcpb] and mcpb.parent == mcp_api.home_dir() / "claude-desktop"
     # the server will find a token: Connect ran for this person
-    assert json.loads(mcp_api.discovery_path().read_text())["agent_token"]
+    assert mcp_api._discovered_token(mcp_api.app_url())
     assert "token" not in body
     assert not _cfg_path(home).exists()                         # the extension way leaves the config alone
 

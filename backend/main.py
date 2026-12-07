@@ -596,8 +596,18 @@ async def _start_folder_backup_scheduler() -> None:
 @app.on_event("startup")
 async def _publish_mcp_discovery() -> None:
     """Local app: write where it answers to ~/.opentakeoff/mcp.json so the MCP server finds it (mcp_api.py)."""
-    import mcp_api
-    mcp_api.publish_on_startup()
+    import local_mode
+    if local_mode.enabled():
+        import mcp_api
+        import mcp_transport
+        await mcp_transport.start(app)
+        mcp_api.publish_on_startup()
+
+
+@app.on_event("shutdown")
+async def _stop_mcp_transport() -> None:
+    import mcp_transport
+    await mcp_transport.stop()
 
 
 @app.on_event("startup")
@@ -1177,19 +1187,18 @@ def logout(request: Request, response: Response) -> dict:
 
 
 @app.get("/api/local/session")
-def local_session(token: str = "", next: str = "/") -> Response:
-    """OTP_LOCAL=1 with OTP_LOCAL_TOKEN: the shell opens this once with its token; the browser keeps it as an
-    HttpOnly cookie and the local seat is signed in from then on. 404 outside local mode."""
-    import secrets as _secrets
+def local_session(code: str = "", next: str = "/") -> Response:
+    """Redeem a one-use code and redirect into the local app with an HttpOnly seat cookie."""
     if not local_mode.enabled():
         raise HTTPException(status_code=404, detail="not found")
     expected = local_mode.token()
-    if expected and not (token and _secrets.compare_digest(token.encode(), expected.encode())):
-        raise HTTPException(status_code=403, detail="wrong local token")
+    if expected and not local_mode.consume_handoff(code):
+        raise HTTPException(status_code=403, detail="invalid or expired local handoff")
     target = next if next.startswith("/") and not next.startswith(("//", "/\\")) else "/"   # same-origin paths only
-    response = RedirectResponse(target, status_code=303)
+    response = RedirectResponse(target, status_code=303,
+                                headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     if expected:
-        response.set_cookie(local_mode.LOCAL_TOKEN_COOKIE, expected, httponly=True, samesite="strict", path="/")
+        response.set_cookie(local_mode.LOCAL_TOKEN_COOKIE, local_mode.browser_token(), httponly=True, samesite="strict", path="/")
     return response
 
 

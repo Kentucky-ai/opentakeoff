@@ -5,6 +5,10 @@ OpenTakeoff is licensed under the GNU Affero General Public License v3.0 only (A
 earlier Apache-2.0 research tree is relicensed with the rest of the repository under AGPL-3.0-only by its copyright
 holder; the Apache-2.0 attribution it carried is kept where noted.
 
+The desktop shell uses unmodified RustCrypto `hmac` 0.12.1 and `sha2` 0.10.9,
+plus `hex` 0.4.3, for per-launch browser handoff codes. Each is available under
+MIT OR Apache-2.0; their upstream license files remain in the installed crates.
+
 ## OpenTakeoff (AGPL-3.0-only) ports, phase 5 trades
 
 Copyright 2026 Kentucky AI and the OpenTakeoff contributors. Code from the public

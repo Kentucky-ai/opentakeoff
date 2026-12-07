@@ -274,10 +274,10 @@ export OTP_LOCAL=1 SPLINE_WORKSPACE=$HOME/OpenTakeoff \
 cd backend && .venv/bin/python local_server.py
 ```
 
-Local mode serves one person, on loopback only. At start the server prints a one-time address
-(`http://127.0.0.1:<port>/api/local/session?token=…`). Open it once, and that browser is signed in through an
-HttpOnly, SameSite=Strict cookie, so no other program or web page on your computer can use the app. Python 3.12 is
-required because the image-text reader has no build for 3.13 or later yet.
+Local mode serves one person, on loopback only. At start the server prints a one-use address
+(`http://127.0.0.1:<port>/api/local/session?code=…`). Open it within five minutes to sign that browser in through
+an HttpOnly, SameSite=Strict cookie. Python 3.12 is required because the image-text reader has no build for 3.13
+or later yet.
 
 </details>
 

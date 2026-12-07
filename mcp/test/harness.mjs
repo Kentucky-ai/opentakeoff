@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -40,6 +40,7 @@ export async function startLocalApp({ keep = false, env: extra = {}, kaSignIn = 
   const workspace = join(base, "ws");
   const home = join(base, "home");
   const localToken = randomBytes(24).toString("hex");   // the local seat's token: every call to the app as the person carries it
+  const handoffKey = randomBytes(32).toString("hex");
   const env = {
     ...process.env,
     OTP_LOCAL_TOKEN: localToken,
@@ -56,6 +57,8 @@ export async function startLocalApp({ keep = false, env: extra = {}, kaSignIn = 
     // readers, or their recordings in the public build), never the platform
     OTP_TEST_INDEXER_STANDIN: join(ROOT, "backend", "tests", "served_answers.py"),
     ...extra,
+    OTP_LOCAL_HANDOFF_KEY: handoffKey,
+    OTP_DESKTOP: "0",
   };
   if (kaSignIn) signIn(env, kaSignIn);
   const child = spawn(pythonBin(), ["local_server.py", "--port", "0", "--log-level", "warning"],
@@ -73,6 +76,14 @@ export async function startLocalApp({ keep = false, env: extra = {}, kaSignIn = 
     child.on("exit", (code) => { clearTimeout(timer); rej(new Error(`local app exited (${code}):\n${log.slice(-3000)}`)); });
   });
   const url = `http://127.0.0.1:${port}`;
+  const browserUrl = (next = "/") => {
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const nonce = randomBytes(16).toString("hex");
+    const signature = createHmac("sha256", Buffer.from(handoffKey, "hex"))
+      .update(`otp-local-handoff-v1|${port}|${issuedAt}|${nonce}`).digest("hex");
+    const code = `1.${issuedAt}.${nonce}.${signature}`;
+    return `${url}/api/local/session?code=${code}&next=${encodeURIComponent(next)}`;
+  };
   for (let i = 0; i < 240; i++) {
     try { if ((await fetch(`${url}/api/mcp/hello`)).ok) break; } catch { /* still starting */ }
     await new Promise((r) => setTimeout(r, 250));
@@ -93,7 +104,7 @@ export async function startLocalApp({ keep = false, env: extra = {}, kaSignIn = 
     await new Promise((r) => { child.once("exit", r); setTimeout(r, 5000); });
     if (!keep) rmSync(base, { recursive: true, force: true });
   };
-  return { url, port, home, workspace, base, person, localToken, stop, log: () => log };
+  return { url, port, home, workspace, base, person, localToken, browserUrl, stop, log: () => log };
 }
 
 /** The MCP server over stdio, as an agent's client sees it. */

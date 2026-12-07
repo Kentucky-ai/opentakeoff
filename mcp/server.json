@@ -19,8 +19,8 @@
         "type": "stdio"
       },
       "environmentVariables": [
-        { "name": "OPENTAKEOFF_URL", "description": "The app's address when it is not on this computer's usual port (normally found automatically)" },
-        { "name": "OPENTAKEOFF_AGENT_TOKEN", "description": "The agent token from Settings → Account & AI → Connect your own AI agent (normally read from ~/.opentakeoff/mcp.json)", "isSecret": true },
+        { "name": "OPENTAKEOFF_URL", "description": "The HTTPS address of a hosted workspace. The local app publishes its address automatically." },
+        { "name": "OPENTAKEOFF_AGENT_TOKEN", "description": "The agent token from Connect in the hosted workspace named by OPENTAKEOFF_URL. Local workspaces use their private discovery file.", "isSecret": true },
         { "name": "OPENTAKEOFF_KA_KEY", "description": "A Kentucky AI Marketplace API key for the Kentucky AI tools when you cannot sign in", "isSecret": true },
         { "name": "OPENTAKEOFF_MCP_STAGED_TOOLS", "description": "0 lists every tool at once instead of staging them" },
         { "name": "OPENTAKEOFF_KA_POLL_S", "description": "How often the company's Kentucky AI tool catalogue is checked, in seconds (default 300)" }

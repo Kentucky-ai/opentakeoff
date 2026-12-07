@@ -90,46 +90,82 @@ def test_local_app_writes_a_private_discovery_file_that_survives_a_new_port(ws, 
     path = mcp_api.discovery_path()
     assert body["discovery_file"] == str(path)
     data = json.loads(path.read_text())
-    assert data["agent_token"] == body["token"] and data["app"] == "opentakeoff" and data["mcp_api"] == 1
+    assert data["grants"][data["apps"][data["url"]]["workspace"]] == body["token"] and data["app"] == "opentakeoff" and data["mcp_api"] == 1
     if os.name != "nt":
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
     monkeypatch.setenv("OTP_LOCAL_PORT", "9123")
     mcp_api.publish_on_startup()
     again = json.loads(path.read_text())
-    assert again["url"] == "http://127.0.0.1:9123" and again["agent_token"] == body["token"]
+    assert again["url"] == "http://127.0.0.1:9123" and mcp_api._discovered_token(again["url"]) == body["token"]
     ws.delete("/api/mcp/connect")
-    assert "agent_token" not in json.loads(path.read_text())
+    assert not json.loads(path.read_text())["grants"]
 
 
-def test_a_restart_replaces_a_token_the_app_no_longer_accepts_for_the_local_seat(ws, monkeypatch):
-    """Review 2026-12-03: after a restart the discovery file held an agent token the app rejected, so every MCP call got
-    401 until a signed-in person clicked Connect. The local app's start now puts a good token in its place."""
+def test_a_stale_legacy_token_or_lost_registry_requires_explicit_connect(ws, monkeypatch):
     monkeypatch.setenv("OTP_LOCAL", "1")
-    monkeypatch.setenv("OTP_LOCAL_PORT", "8765")
-    monkeypatch.setenv("OTP_LOCAL_USER_NAME", "Pat Manager")
+    url = mcp_api.app_url()
+    path = mcp_api.discovery_path()
+    path.write_text(json.dumps({"url": url, "pid": 0, "agent_token": "spl_stale"}))
+    mcp_api.publish_on_startup()
+    assert not mcp_api._discovered_token(url)
+    assert agent_tokens.holders() == []
+
+    token = ws.post("/api/mcp/connect").json()["token"]
+    # Even a still-valid legacy token has no binding to one workspace (a copied registry also recognizes it).
+    path.write_text(json.dumps({"url": "http://127.0.0.1:9123", "agent_token": token}))
+    mcp_api.publish_on_startup()
+    assert not mcp_api._discovered_token(url)
+    assert ws.get("/api/mcp/connect").json()["connected"] is False
+    assert "agent_token" not in json.loads(path.read_text())
+    ws.post("/api/mcp/connect").raise_for_status()
+
+    agent_tokens.revoke("Pat Manager")
+    mcp_api.publish_on_startup()
+    assert not mcp_api._discovered_token(url)
+    assert agent_tokens.holders() == []
+
+
+def test_node_connector_stops_at_a_tls_redirect(tmp_path, monkeypatch):
+    import asyncio
+    from pathlib import Path
+    import platform_compat
+    import mcp_transport
+
     url = "http://127.0.0.1:8765"
-    mcp_api.publish_discovery(url, "spl_stale-token-the-app-never-minted")
-    mcp_api.publish_on_startup()
-    fresh = mcp_api._discovered_token(url)
-    assert fresh and fresh != "spl_stale-token-the-app-never-minted"
-    assert json.loads(mcp_api.discovery_path().read_text())["agent_token"] == fresh
-    assert ws.get("/api/mcp/whoami", headers=_agent(ws, fresh)).json()["acting_for"] == "Pat Manager"
-    # a good token is left alone across another restart
-    mcp_api.publish_on_startup()
-    assert mcp_api._discovered_token(url) == fresh
-    # disconnected: the token is gone from the file and a restart mints none
-    mcp_api.publish_discovery(url, keep_token=False)
-    mcp_api.publish_on_startup()
-    assert mcp_api._discovered_token(url) == ""
-    # never in the hosted app
-    monkeypatch.delenv("OTP_LOCAL")
-    mcp_api.publish_discovery(url, "spl_stale-again")
-    assert mcp_api._refresh_stale_token(url) is False and mcp_api._discovered_token(url) == "spl_stale-again"
+    monkeypatch.setattr(mcp_transport, "browser_port", 8765)
+    seen = []
+
+    async def app(scope, receive, send):
+        seen.append(scope["path"])
+        await send({"type": "http.response.start", "status": 307, "headers": [(b"location", b"/api/redirected")]})
+        await send({"type": "http.response.body", "body": b""})
+
+    async def check():
+        await mcp_transport.start(app)
+        try:
+            path = tmp_path / "mcp.json"
+            path.write_text(json.dumps({"url": url, "apps": {url: {"workspace": "fictional", "tls": mcp_transport.endpoint}},
+                                        "grants": {"fictional": "spl_fixture"}}))
+            path.chmod(0o600)
+            js = """
+                import assert from "node:assert/strict";
+                import { AppClient } from "./app/client.js";
+                const client = new AppClient({ env: { OPENTAKEOFF_URL: process.argv[1], OPENTAKEOFF_HOME: process.argv[2] },
+                  fetchImpl: async () => Response.json({ app: "opentakeoff", mcp_api: 1 }) });
+                await assert.rejects(client.tools(), /redirected/);
+            """
+            proc = await asyncio.create_subprocess_exec(platform_compat.node_bin() or "node", "--input-type=module",
+                                                       "-e", js, url, str(tmp_path),
+                                                       cwd=Path(__file__).resolve().parents[2] / "mcp")
+            assert await asyncio.wait_for(proc.wait(), 20) == 0
+        finally:
+            await mcp_transport.stop()
+
+    asyncio.run(check())
+    assert seen == ["/api/mcp/tools"]
 
 
-def test_the_local_seat_token_alone_re_mints_for_the_mcp_server_and_nothing_else_does(ws, monkeypatch):
-    """The MCP server's re-mint path (mcp/app/client.js remintLocal): POST /api/mcp/connect from loopback with this
-    computer's local seat token, no signed-in browser. A wrong or missing seat token, or an agent token, is refused."""
+def test_only_a_person_can_explicitly_connect_the_local_seat(ws, monkeypatch):
     monkeypatch.setenv("OTP_LOCAL", "1")
     monkeypatch.setenv("OTP_LOCAL_PORT", "8765")
     monkeypatch.setenv("OTP_LOCAL_USER_NAME", "Pat Manager")
@@ -188,12 +224,17 @@ def test_without_a_bundle_every_snippet_is_the_npm_package(ws, monkeypatch):
     assert install["json_config"] == {"mcpServers": {"opentakeoff": {"command": "npx", "args": ["-y", "opentakeoff-mcp"]}}}
 
 
-def test_a_hosted_install_carries_its_env_in_every_format(ws):
+def test_a_hosted_install_carries_its_env_in_every_format(ws, monkeypatch):
+    monkeypatch.setenv("OTP_PUBLIC_URL", "https://workspace.example.test/")
     install = ws.post("/api/mcp/connect").json()["install"]
     assert install["claude_code"].startswith("claude mcp add --scope user opentakeoff -e OPENTAKEOFF_URL=")
     t = _toml(install["codex"])
     assert t["command"] == "npx" and set(t["env"]) == {"OPENTAKEOFF_URL", "OPENTAKEOFF_AGENT_TOKEN"}
     assert install["json_config"]["mcpServers"]["opentakeoff"]["env"] == t["env"]
+    assert t["env"]["OPENTAKEOFF_URL"] == "https://workspace.example.test"
+    monkeypatch.setenv("OTP_PUBLIC_URL", "http://workspace.example.test/")
+    snippet = ws.get("/api/mcp/connect", headers={"Host": "other.example.test"}).json()["install"]
+    assert _toml(snippet["codex"])["env"]["OPENTAKEOFF_URL"] == "https://your-workspace.example.invalid"
 
 
 def test_the_bundle_runs_on_the_node_the_shell_ships(ws, monkeypatch, tmp_path):
@@ -570,23 +611,28 @@ def test_mcp_needs_a_kentucky_ai_sign_in(ws, monkeypatch):
     assert asked == [], "the per-call check reads the stored sign-in only: no token refresh, no platform call"
 
 
-def test_two_apps_keep_their_own_tokens_in_the_discovery_file(tmp_path, monkeypatch):
-    # 2026-11-21: a test server restarting on 8772 replaced the token an agent on 8773 used
-    import mcp_api
-    monkeypatch.setenv("OPENTAKEOFF_HOME", str(tmp_path))
-    a, b = "http://127.0.0.1:8773", "http://127.0.0.1:8772"
-    mcp_api.publish_discovery(a, "t-8773")
-    d = json.loads((tmp_path / "mcp.json").read_text())
-    d["apps"][a]["pid"] = 1                                    # the 8773 app is another running process (launchd's pid)
-    (tmp_path / "mcp.json").write_text(json.dumps(d))
-    mcp_api.publish_discovery(b)                               # the second app starts: no token of its own yet
-    d = json.loads((tmp_path / "mcp.json").read_text())
-    assert d["apps"][a]["agent_token"] == "t-8773" and "agent_token" not in d["apps"][b]
-    assert mcp_api._discovered_token(b) == "" and mcp_api._discovered_token(a) == "t-8773"
-    mcp_api.publish_discovery(b, "t-8772")
-    assert mcp_api._discovered_token(a) == "t-8773" and mcp_api._discovered_token(b) == "t-8772"
-    mcp_api.publish_discovery("http://127.0.0.1:8774")         # 8772's process restarted on a new port: its token follows
-    assert mcp_api._discovered_token("http://127.0.0.1:8774") == "t-8772" and mcp_api._discovered_token(a) == "t-8773"
+def test_workspace_consent_survives_port_reuse_without_granting_another_workspace(ws, tmp_path, monkeypatch):
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    first, second = tmp_path / "first", tmp_path / "second"
+    url = mcp_api.app_url()
+    monkeypatch.setattr(config, "WORKSPACE_DIR", first)
+    token = agent_tokens.mint("Pat Manager")
+    mcp_api.publish_discovery(url, token)
+    assert mcp_api._discovered_token(url) == token
+
+    monkeypatch.setattr(config, "WORKSPACE_DIR", second)
+    mcp_api.publish_on_startup()
+    assert not mcp_api._discovered_token(url)
+    assert agent_tokens.holders() == []
+    second_token = agent_tokens.mint("Pat Manager")
+    mcp_api.publish_discovery(url, second_token)
+
+    monkeypatch.setattr(config, "WORKSPACE_DIR", first)
+    moved = "http://127.0.0.1:9123"
+    mcp_api.publish_discovery(moved)
+    assert mcp_api._discovered_token(moved) == token
+    monkeypatch.setattr(config, "WORKSPACE_DIR", second)
+    assert mcp_api._discovered_token(url) == second_token
 
 
 def test_a_long_agent_note_keeps_a_short_label_and_the_whole_text_in_detail():

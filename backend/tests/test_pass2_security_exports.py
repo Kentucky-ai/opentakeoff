@@ -107,6 +107,10 @@ def test_the_access_log_never_carries_the_local_token_or_an_oauth_code():
     assert local_mode.RedactAccessLog().filter(record)
     line = record.getMessage()
     assert "tok_SECRET_123" not in line and "token=<redacted>&next=%2F" in line
+    handoff = logging.LogRecord("uvicorn.access", logging.INFO, "x", 1, '%s "%s %s"',
+                                ("c", "GET", "/api/local/session?code=one_use_SECRET_123&next=%2F"), None)
+    local_mode.RedactAccessLog().filter(handoff)
+    assert "one_use_SECRET_123" not in handoff.getMessage() and "code=<redacted>" in handoff.getMessage()
     cb = logging.LogRecord("uvicorn.access", logging.INFO, "x", 1, '%s "%s %s"', ("c", "GET", "/auth/callback?code=ABC&state=XYZ"), None)
     local_mode.RedactAccessLog().filter(cb)
     assert "ABC" not in cb.getMessage() and "XYZ" not in cb.getMessage()
@@ -277,7 +281,7 @@ def test_the_agent_still_reaches_the_routes_its_tools_use(monkeypatch):
 
 
 def test_a_local_server_started_without_a_token_makes_one_and_needs_it(tmp_path):
-    """Jupyter-style: no OTP_LOCAL_TOKEN -> a random one, printed in a one-time address; no cookie or header -> 401; the address
+    """Jupyter-style: no OTP_LOCAL_TOKEN -> a random one, with a one-use printed handoff; no cookie -> 401; the address
     sets an HttpOnly SameSite=Strict cookie that then works; a cross-site write with that cookie is still refused."""
     import os
     import secrets
@@ -290,7 +294,8 @@ def test_a_local_server_started_without_a_token_makes_one_and_needs_it(tmp_path)
     import urllib.request
     from pathlib import Path
     root = Path(__file__).resolve().parents[2]
-    env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "OTP_COLLAB_STORE", "OTP_ENV", "OTP_LOCAL_TOKEN")}
+    env = {k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "OTP_COLLAB_STORE", "OTP_ENV",
+                                                          "OTP_LOCAL_TOKEN", "OTP_LOCAL_HANDOFF_KEY", "OTP_DESKTOP")}
     env.update(OTP_LOCAL="1", SPLINE_WORKSPACE=str(tmp_path / "ws"), OTP_CACHE_DIR=str(tmp_path / "cache"),
                SPLINE_SESSION_SECRET=secrets.token_hex(24), OTP_SECRET_KEY=secrets.token_hex(12), PYTHONUNBUFFERED="1")
     log = tmp_path / "out.log"
@@ -319,15 +324,16 @@ def test_a_local_server_started_without_a_token_makes_one_and_needs_it(tmp_path)
         while time.monotonic() < deadline and call("/api/health")[0] != 200:
             time.sleep(0.3)
         text = log.read_text(errors="replace")
-        url = next(line.strip() for line in text.splitlines() if "/api/local/session?token=" in line)
-        token = urllib.parse.unquote(url.split("token=", 1)[1].split("&", 1)[0])
-        assert len(token) >= 32
+        url = next(line.strip() for line in text.splitlines() if "/api/local/session?code=" in line)
+        code = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["code"][0]
+        assert len(code.split(".")) == 4
         assert call("/api/me")[0] == 401                                              # nothing without the token
-        assert call("/api/me", {"X-OTP-Local-Token": token})[0] == 200                # the header works
         status, headers = call(url.replace(f"http://127.0.0.1:{port}", ""))
         assert status == 303
+        assert call(url.replace(f"http://127.0.0.1:{port}", ""))[0] == 403            # one use only
         cookie = headers["set-cookie"]
         assert "otp_local=" in cookie and "HttpOnly" in cookie and "SameSite=strict" in cookie
+        assert code not in cookie
         jar = cookie.split(";", 1)[0]
         assert call("/api/me", {"Cookie": jar})[0] == 200                            # the cookie works
         assert call("/api/projects", {"Cookie": jar, "Origin": "http://evil.example", "Content-Type": "application/json"},

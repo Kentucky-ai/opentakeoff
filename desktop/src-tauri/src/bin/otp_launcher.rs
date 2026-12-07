@@ -2,15 +2,14 @@
 //!
 //!     otp-launcher [--smoke] [--ephemeral-secrets] [--home <dir>] [--print-url]
 //!
-//! * default: start the server with the app's real paths, secrets (OS keychain) and workspace lock, print the
-//!   browser URL, and run until stdin closes or reads `stop` (Ctrl-D), then stop the server and its tree.
+//! * default: start the server with the app's real paths, secrets (OS keychain) and workspace lock, and run until
+//!   stdin closes or reads `stop` (Ctrl-D), then stop the server and its tree.
 //! * `--smoke`: start, check `/api/health` and `/api/me` (with and without the local token), stop, verify that no
 //!   process of the server's tree survived, and exit 0 only if all of that held.
 //! * `--ephemeral-secrets`: generate secrets in memory instead of the keychain (CI, containers without a keyring).
 //! * `--home <dir>`: keep workspace, cache, logs and settings under one folder (`OTP_DESKTOP_HOME`).
 //!
-//! It never prints secret values; `--print-url` prints the session URL, which contains the local token, so it is
-//! only shown when asked for.
+//! It never prints secret values; `--print-url` prints a short-lived, one-use browser handoff URL.
 
 use otp_desktop::launcher::{self, Backend, LaunchSpec};
 use otp_desktop::lock::WorkspaceLock;
@@ -95,7 +94,15 @@ fn run() -> Result<bool, String> {
     let port = backend.port();
     println!("server    {} (pid {})", backend.base_url(), backend.pid());
     if o.print_url {
-        println!("open      {}", launcher::session_url(port, &secrets.local_token, "/"));
+        let url = match launcher::session_url(port, &spec.handoff_key, "/") {
+            Ok(url) => url,
+            Err(error) => {
+                backend.stop(Duration::from_secs(6));
+                lock.release();
+                return Err(error);
+            }
+        };
+        println!("open      {url}");
     }
 
     if !o.smoke {
@@ -122,10 +129,14 @@ fn run() -> Result<bool, String> {
     check(anon.status == 401, "GET /api/me without the local token is refused (401)", &mut failures);
     let me = http::get(port, "/api/me", &[("X-OTP-Local-Token", &secrets.local_token)], t).map_err(|e| e.to_string())?;
     check(me.status == 200 && me.body.contains("\"role\""), "GET /api/me with the local token is the local seat", &mut failures);
-    let session = http::get(port, &format!("/api/local/session?token={}&next=/", secrets.local_token), &[], t).map_err(|e| e.to_string())?;
-    check(session.status == 303, "GET /api/local/session?token=… redirects into the app (303)", &mut failures);
-    let wrong = http::get(port, "/api/local/session?token=wrong&next=/", &[], t).map_err(|e| e.to_string())?;
-    check(wrong.status == 403, "a wrong session token is refused (403)", &mut failures);
+    let session_url = launcher::session_url(port, &spec.handoff_key, "/")?;
+    let session_path = session_url.strip_prefix(&format!("http://127.0.0.1:{port}")).ok_or("invalid handoff URL")?;
+    let session = http::get(port, session_path, &[], t).map_err(|e| e.to_string())?;
+    check(session.status == 303, "a one-use session code redirects into the app (303)", &mut failures);
+    let replay = http::get(port, session_path, &[], t).map_err(|e| e.to_string())?;
+    check(replay.status == 403, "the same session code cannot be replayed (403)", &mut failures);
+    let wrong = http::get(port, "/api/local/session?code=wrong&next=/", &[], t).map_err(|e| e.to_string())?;
+    check(wrong.status == 403, "a wrong session code is refused (403)", &mut failures);
     let foreign = http::get(port, "/api/health", &[("Host", "evil.example")], t).map_err(|e| e.to_string())?;
     check(foreign.status == 403, "a foreign Host header is refused (DNS-rebinding guard, 403)", &mut failures);
     match WorkspaceLock::acquire(&paths.workspace) {

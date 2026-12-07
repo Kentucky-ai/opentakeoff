@@ -94,7 +94,7 @@ export OTP_LOCAL=1 SPLINE_WORKSPACE=$HOME/OpenTakeoff \
 cd backend && .venv/bin/python local_server.py
 ```
 
-The server prints a one-time address (`http://127.0.0.1:<port>/api/local/session?token=…`). Open it once and that
+The server prints a one-use address (`http://127.0.0.1:<port>/api/local/session?code=…`). Open it within five minutes and that
 browser is signed in. For frontend work, `cd frontend && npm run dev` serves the UI with hot reload.
 
 A fresh clone or `git worktree add` has no JavaScript packages. Run `npm ci` in `frontend/` and `mcp/` first, or the
