@@ -1,9 +1,5 @@
-"""Team roster, roles, and signed session tokens (stdlib-only, no extra deps).
-
-Light auth for the beta: a shared team password gates entry, the estimator picks
-their name, and we hand back an HMAC-signed session token carrying {name, role}.
-Roles: ``precon_manager`` (department oversight) and ``estimator``.
-"""
+"""Signed browser sessions for email seats. Each request resolves the current seat
+and checks its password verifier against the session's signed credential tag."""
 from __future__ import annotations
 import durable
 
@@ -18,6 +14,7 @@ import time
 from typing import Optional
 
 from config import ROSTER, SESSION_SECRET
+import otp_users
 
 # Session lifetime. Hosted seats sign in from a work machine, so a working week is
 # plenty; OTP_SESSION_TTL_HOURS overrides it (the cookie max-age follows).
@@ -109,14 +106,21 @@ def _sign(raw: str) -> str:
     return _b64(hmac.new(SESSION_SECRET.encode(), raw.encode(), hashlib.sha256).digest())
 
 
-def make_token(name: str, ttl: int = TOKEN_TTL, *, user_id: str = "") -> str:
+def _credential_tag(seat: dict) -> str:
+    # Bind the session to the salted verifier without putting that verifier in a readable cookie.
+    return _sign("seat-password:" + seat.get("pw", ""))
+
+
+def make_token(name: str, ttl: int = TOKEN_TTL, *, user_id: str = "", seat: dict | None = None) -> str:
     payload = {"name": name, "role": ROSTER.get(name, "estimator"), "exp": int(time.time()) + ttl,
                "jti": secrets.token_urlsafe(12)}
-    if not user_id:
-        from collab.identity import by_name
-
-        person = by_name(name)
-        user_id = person["user_id"] if person else ""
+    # Login supplies the exact row whose password it checked. A concurrent reset must
+    # invalidate this login, even if it lands before the response sets the cookie.
+    if seat is None:
+        seat = otp_users.session_seat(name, user_id)
+    if seat is not None:
+        user_id = seat["email"].strip().lower()
+        payload["credential"] = _credential_tag(seat)
     if user_id:
         payload["user_id"] = user_id
     raw = _b64(json.dumps(payload, separators=(",", ":")).encode())
@@ -146,7 +150,13 @@ def verify_token(token: str) -> Optional[dict]:
             _load_revoked()
             if jti in _revoked:
                 return None
-    result = {"name": payload.get("name", ""), "role": payload.get("role", "estimator")}
-    if payload.get("user_id"):
-        result["user_id"] = payload["user_id"]
+    seat = otp_users.session_seat(payload.get("name", ""), payload.get("user_id", ""))
+    if not seat or not hmac.compare_digest(payload.get("credential", ""), _credential_tag(seat)):
+        return None
+    result = {"name": seat["name"], "role": seat.get("role") if seat.get("role") in otp_users.ROLES else "estimator"}
+    if seat["email"]:
+        result["user_id"] = seat["email"].strip().lower()
+    from collab.config import enabled
+    if enabled():
+        result["email"] = seat["email"]
     return result

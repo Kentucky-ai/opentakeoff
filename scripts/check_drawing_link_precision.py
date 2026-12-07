@@ -8,6 +8,7 @@ not semantic applicability or live-model understanding.
 import argparse
 import gzip,hashlib,json,os,subprocess,sys
 from pathlib import Path
+from unittest.mock import patch
 parser=argparse.ArgumentParser(description=__doc__)
 for name in ('manifest','controls','before','after','work-root','sources','output'):
     parser.add_argument('--'+name,type=Path,required=True)
@@ -27,7 +28,8 @@ controls=[c for c in controls['checks'] if c['id'].startswith(tuple(args.control
 assert controls,'No selected source controls'
 manifest=json.loads(args.manifest.read_text());receipts=[]
 config.ROSTER['Corpus Review Manager']='precon_manager'
-client=TestClient(main.app);client.cookies.set('spline_session',users.make_token('Corpus Review Manager'))
+seat = {'name': 'Corpus Review Manager', 'role': 'precon_manager', 'email': 'reviewer@example.invalid', 'pw': ''}
+client=TestClient(main.app);client.cookies.set('spline_session',users.make_token(seat['name'], seat=seat))
 for sha in dict.fromkeys(c['sha256']for c in controls):
     source=next(s for s in manifest['sources']if s['sha256']==sha)
     assert hashlib.sha256((args.sources/source['filename']).read_bytes()).hexdigest()==sha
@@ -46,7 +48,8 @@ for sha in dict.fromkeys(c['sha256']for c in controls):
             assert len(edges)==1
             position,expected=edges[0]
             params={'node_id':n['id'],'limit':1,'relationship_offset':position,'relationship_limit':1,'target_limit':1}
-            response=client.get(f'/api/projects/{pid}/reading/source-links',params=params)
+            with patch('otp_users.load', return_value=[seat]):
+                response=client.get(f'/api/projects/{pid}/reading/source-links',params=params)
             payload=response.json();assert response.status_code==200 and not payload.get('linked_source_mismatch')
             from agent_runtime.result_projection import source_coverage
             model=agent_tools.result_text(payload,args.model_limit);assert len(model)<=args.model_limit

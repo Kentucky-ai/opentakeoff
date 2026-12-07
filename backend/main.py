@@ -63,6 +63,7 @@ reading_memo.install()
 from project_lock import project_write_lock
 from modules.estimator_guide.engines.takeoff import WALL_LABOR_CLASSES
 import users
+import otp_users
 import config
 import security
 import login_guard
@@ -163,6 +164,10 @@ async def _sample_project_reading(request: Request, call_next):
 # caching one left new customers on a blank page until a hard reload (walkthrough #2, 2026-10-16).
 @app.middleware("http")
 async def _asset_cache_headers(request: Request, call_next):
+    # Old releases allowed a folder backup to be written among the public assets.
+    path = request.url.path
+    if not path.startswith("/api/") and Path(path).name.casefold().startswith("opentakeoff-backup-"):
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
     resp = await call_next(request)
     if request.url.path.startswith("/assets/"):
         ok = resp.status_code == 200 and not (resp.headers.get("content-type") or "").startswith("text/html")
@@ -815,7 +820,7 @@ async def _unhandled_exception(request: Request, exc: Exception) -> JSONResponse
 # routes and existing callers keep their names.
 from deps import (AGENT_ACTOR, SESSION_COOKIE, ModelWriteBody, model_base_rev, actor_fields, acting_name,  # noqa: E402
                   can_administer, current_user, is_manager, is_read_only, is_real_manager, require_auth,
-                  sees_all_projects)
+                  sees_all_projects, _reload_roster)
 
 # Decisions (cited multiple-choice questions) — its own router, questions_api.py.
 # Included here, ahead of the SPA catch-all, so /api/projects/{id}/questions resolves.
@@ -1127,9 +1132,9 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
-def _set_session_cookie(request: Request, response: Response, name: str, user_id: str = "") -> None:
+def _set_session_cookie(request: Request, response: Response, seat: dict) -> None:
     response.set_cookie(
-        SESSION_COOKIE, users.make_token(name, user_id=user_id),
+        SESSION_COOKIE, users.make_token(seat["name"], seat=seat),
         httponly=True, samesite="lax", max_age=users.TOKEN_TTL, path="/",
         # Secure whenever the request arrived over TLS (proxy-aware) or the tenant is
         # configured for it; a Secure cookie over plain HTTP would be silently dropped.
@@ -1139,7 +1144,6 @@ def _set_session_cookie(request: Request, response: Response, name: str, user_id
 
 @app.post("/api/login")
 def login(body: Login, request: Request, response: Response) -> dict:
-    import otp_users
     import product
     # `name` carries the seat's email; one generic refusal for an unknown email or a
     # wrong password, so the form can't enumerate seats.
@@ -1157,10 +1161,9 @@ def login(body: Login, request: Request, response: Response) -> dict:
         if not body.accept_terms:
             raise HTTPException(status_code=412, detail="Please read and accept the Terms of Service to continue")
         otp_users.record_terms(seat["email"], product.TERMS_VERSION)
-    ROSTER.clear()
-    ROSTER.update(otp_users.roster())
+    _reload_roster()
     name = seat["name"]
-    _set_session_cookie(request, response, name, seat["email"].strip().lower())
+    _set_session_cookie(request, response, seat)
     return {"name": name, "role": ROSTER.get(name, "estimator")}
 
 
@@ -26363,16 +26366,16 @@ def _assistant_user_key(user: dict) -> str:
 
 
 def _assistant_history_access(project_id: str | None, user: dict) -> None:
-    from collab.config import enabled
     from project_access import project_record
 
-    if project_id is not None and not store.is_safe_id(project_id):
+    if project_id is None:
+        return
+    if not store.is_safe_id(project_id):
         raise HTTPException(status_code=400, detail="bad project id")
-    if project_id is not None and enabled():
-        if project_record(project_id) is None:
-            raise HTTPException(status_code=404, detail="project not found")
-        if not can_access(project_id, user, "read"):
-            raise HTTPException(status_code=403, detail="You don't have access to this project.")
+    if project_record(project_id) is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    if not can_access(project_id, user, "read"):
+        raise HTTPException(status_code=403, detail="You don't have access to this project.")
 
 
 def _assistant_find_history(project_id: str | None, user: dict, cid: str) -> dict | None:
@@ -26743,19 +26746,19 @@ class PasswordBody(BaseModel):
 
 
 @app.post("/api/account/password")
-@shared_workspace.synchronized("otp_users")
-def change_password(body: PasswordBody, request: Request) -> dict:
+@otp_users.locked()
+def change_password(body: PasswordBody, request: Request, response: Response) -> dict:
     """A seat replaces its one-time password with its own (min 10 characters)."""
-    import otp_users
     u = current_user(request)
     rows = otp_users.load()
-    row = next((r for r in rows if r["name"] == u.get("name")), None)
+    row = next((r for r in rows if r["email"].strip().lower() == u.get("user_id")), None)
     if not row or not otp_users.check_password(body.current or "", row["pw"]):
         raise HTTPException(status_code=403, detail="current password is wrong")
     if len(body.new or "") < 10:
         raise HTTPException(status_code=422, detail="use at least 10 characters")
     row["pw"] = otp_users.hash_password(body.new)
     otp_users.save(rows)
+    _set_session_cookie(request, response, row)
     return {"ok": True}
 
 

@@ -25,10 +25,12 @@ from pathlib import Path
 import config
 import workspace_export
 
+# Staging from earlier versions predates import-path validation. Require a new preview.
+_STAGED_WS = "validated-ws-v2"
 _TOKEN = re.compile(r"^[a-f0-9]{32}$")
 _STAGE_TTL_S = 6 * 3600
 # top-level entries that are never company data to restore: seats, bookkeeping, staging, projects themselves
-_NOT_COMPANY = {"projects", "otp_users.json", ".workspace_import.json", "import_staging", "restore_staging", ".export-staging"}
+_NOT_COMPANY = {"projects", "otp_users.json", "folder_backup.json", ".workspace_import.json", "import_staging", "restore_staging", ".export-staging"}
 COPY_SUFFIX = " (restored copy)"
 
 
@@ -52,9 +54,9 @@ def gc() -> None:
 
 
 def staged(token: str) -> Path:
-    if not _TOKEN.match(token or "") or not (stage_root() / token / "ws").is_dir():
+    if not _TOKEN.match(token or "") or not (stage_root() / token / _STAGED_WS).is_dir():
         raise RestoreError("That restore has expired. Choose the backup again.")
-    return stage_root() / token / "ws"
+    return stage_root() / token / _STAGED_WS
 
 
 def _read_json(path: Path):
@@ -81,7 +83,8 @@ def _project_rows(ws: Path, have: set[str]) -> list[dict]:
 def _company_rows(ws: Path, current: Path) -> list[dict]:
     rows = []
     for p in sorted(ws.iterdir()):
-        if p.name in _NOT_COMPANY or p.name.startswith(".index_cache") or p.name == ".reading":
+        if (p.name.casefold() in _NOT_COMPANY or p.name.startswith((".index_cache", "..")) or p.name == ".reading"
+                or workspace_export.excluded_reason(p.name, is_dir=p.is_dir())):
             continue          # caches the app rebuilds
         rows.append({"name": p.name, "kind": "folder" if p.is_dir() else "file", "exists_here": (current / p.name).exists()})
     return rows
@@ -96,14 +99,14 @@ def preview(zip_path: Path) -> dict:
     token = uuid.uuid4().hex
     dest = stage_root() / token
     try:
-        summary = workspace_export.import_export(zip_path, dest / "ws")
+        summary = workspace_export.import_export(zip_path, dest / _STAGED_WS)
     except (workspace_export.WorkspaceImportError, OSError, ValueError, KeyError) as e:
         shutil.rmtree(dest, ignore_errors=True)
         raise RestoreError(f"Couldn't read this backup: {e}") from None
     except Exception:
         shutil.rmtree(dest, ignore_errors=True)
         raise RestoreError("Couldn't read this backup: it is not a complete \"Download everything\" zip.") from None
-    ws = dest / "ws"
+    ws = dest / _STAGED_WS
     current = Path(config.WORKSPACE_DIR)
     have = {p.name for p in (current / "projects").iterdir()} if (current / "projects").is_dir() else set()
     return {"token": token, "created": summary.get("export_created"), "files": summary.get("files"), "bytes": summary.get("bytes"),
@@ -145,8 +148,8 @@ def commit(token: str, projects: dict[str, str], company: list[str]) -> dict:
     results = []
     for pid, mode in projects.items():
         src = ws / "projects" / pid
-        rec = _read_json(src / "project.json")
-        if not store.is_safe_id(pid) or not src.is_dir() or not isinstance(rec, dict):
+        rec = _read_json(src / "project.json") if store.is_safe_id(pid) and src.is_dir() else None
+        if not isinstance(rec, dict):
             results.append({"id": pid, "ok": False, "action": "skipped", "error": "That project is not in the backup."})
             continue
         name = str(rec.get("name") or pid)
@@ -167,8 +170,9 @@ def commit(token: str, projects: dict[str, str], company: list[str]) -> dict:
         except OSError as e:
             results.append({"id": pid, "ok": False, "action": "failed", "name": name, "error": f"Couldn't restore it: {e.strerror or e}"})
     company_results = []
+    allowed_company = {row["name"] for row in _company_rows(ws, current)}
     for entry in company:
-        if entry in _NOT_COMPANY or entry.startswith(".index_cache") or "/" in entry or "\\" in entry or entry.startswith(".."):
+        if entry not in allowed_company:
             company_results.append({"name": entry, "ok": False, "action": "skipped"})
             continue
         src = ws / entry

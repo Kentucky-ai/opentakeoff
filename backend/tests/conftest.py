@@ -129,6 +129,13 @@ TEST_ROSTER = {
 TEST_MANAGER = "Pat Manager"
 
 
+@pytest.fixture
+def persisted_test_seats():
+    import otp_users
+    otp_users.save([{"name": name, "role": role, "email": f"{name.split()[0].lower()}@example.invalid", "pw": ""}
+                    for name, role in TEST_ROSTER.items()])
+
+
 def pytest_configure(config):
     config.addinivalue_line("markers", "slow: concurrency soak and release checks; included in CI")
     config.addinivalue_line("markers", "anonymous: the TestClient starts signed out")
@@ -179,6 +186,19 @@ def _signed_in_client(request, monkeypatch):
     request.addfinalizer(lambda: (_config.ROSTER.clear(), _config.ROSTER.update(saved)))
     if request.node.get_closest_marker("anonymous"):
         return
+    # Most API fixtures have only an in-memory roster. Give those cookies the
+    # same seat lookup as a tenant, while fixtures with real seats exercise disk.
+    import otp_users
+    from collab.config import enabled
+    session_seat = otp_users.session_seat
+
+    def fixture_seat(name, user_id=""):
+        if enabled() or otp_users.users_path().exists():
+            return session_seat(name, user_id)
+        if name in _config.ROSTER:
+            return {"name": name, "role": _config.ROSTER[name], "email": user_id, "pw": ""}
+
+    monkeypatch.setattr(otp_users, "session_seat", fixture_seat)
     orig = TestClient.__init__
 
     def _init(self, *a, **kw):

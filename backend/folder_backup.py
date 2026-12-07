@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import config
+import local_mode
 from deps import current_user, require_auth
 
 log = logging.getLogger("spline.folder_backup")
@@ -31,7 +32,7 @@ NIGHTLY_HOUR = 2
 TICK_S = 600
 PREFIX = "OpenTakeoff-backup-"
 _lock = threading.Lock()
-_running = threading.Event()
+_run_lock = threading.Lock()
 
 
 def _state_path() -> Path:
@@ -69,19 +70,40 @@ def next_due(state: dict, now: datetime | None = None) -> datetime:
     return boundary
 
 
+def _destination(value: str) -> Path:
+    folder = Path(value).expanduser().resolve()
+    if not folder.is_dir():
+        raise ValueError(f"The folder {folder} isn't there (a drive not plugged in, or moved).")
+    for root in (config.STATIC_DIR, config.WORKSPACE_DIR):
+        root = Path(root).resolve()
+        if root.is_dir() and any(parent.samefile(root) for parent in (folder, *folder.parents)):
+            raise ValueError("Choose a backup folder outside the workspace and the public web files.")
+    return folder
+
+
+def _needs_approval(state: dict) -> bool:
+    return bool(state.get("folder")) and not local_mode.enabled() and state.get("manager_approved") is not True
+
+
+def _record_result(state: dict, **updates) -> None:
+    with _lock:
+        current = load()
+        if current.get("folder") == state.get("folder"):
+            _save({**current, **updates})
+
+
 def run(reason: str = "manual") -> dict:
     """Write one backup into the chosen folder and keep the newest ``keep``. Never raises: the outcome is recorded."""
     state = load()
-    folder = Path(state.get("folder") or "").expanduser()
     if not state.get("folder"):
         return {"ok": False, "error": "Choose a folder first."}
-    if _running.is_set():
+    if _needs_approval(state):
+        return {"ok": False, "error": "A manager must save the backup folder again before backups can run."}
+    if not _run_lock.acquire(blocking=False):
         return {"ok": False, "error": "A backup is already running."}
-    _running.set()
     try:
         import workspace_export
-        if not folder.is_dir():
-            raise OSError(f"The folder {folder} isn't there (a drive not plugged in, or moved).")
+        folder = _destination(state["folder"])
         dest = folder / f"{PREFIX}{workspace_export.filename().removeprefix('opentakeoff-workspace-')}"
         workspace_export.export_to_file(dest)
         keep = max(1, int(state.get("keep") or 7))
@@ -91,16 +113,14 @@ def run(reason: str = "manual") -> dict:
                 old.unlink()
             except OSError:
                 pass
-        state.update(last_ok=datetime.now().isoformat(timespec="seconds"), last_error="", last_file=dest.name, last_reason=reason)
-        _save(state)
+        _record_result(state, last_ok=datetime.now().isoformat(timespec="seconds"), last_error="", last_file=dest.name, last_reason=reason)
         return {"ok": True, "file": str(dest)}
     except Exception as exc:  # noqa: BLE001 - recorded and shown in Settings; retried next tick
-        state.update(last_error=str(exc)[:300], last_error_at=datetime.now().isoformat(timespec="seconds"))
-        _save(state)
+        _record_result(state, last_error=str(exc)[:300], last_error_at=datetime.now().isoformat(timespec="seconds"))
         log.warning("folder backup failed: %s", exc)
         return {"ok": False, "error": str(exc)[:300]}
     finally:
-        _running.clear()
+        _run_lock.release()
 
 
 def tick(now: datetime | None = None) -> str:
@@ -125,8 +145,8 @@ def start_scheduler() -> None:
 
 def _admin(request: Request) -> dict:
     u = current_user(request)
-    if u.get("role") in ("agent", "service"):
-        raise HTTPException(403, "A person sets up backups")
+    if u.get("role") != "precon_manager":
+        raise HTTPException(403, "Only a company manager can manage folder backups.")
     return u
 
 
@@ -139,20 +159,24 @@ class FolderBody(BaseModel):
 def get_status(request: Request, _: None = Depends(require_auth)) -> dict:
     _admin(request)
     s = load()
+    approval_message = "A manager must save this folder again to resume backups." if _needs_approval(s) else ""
     return {"folder": s.get("folder", ""), "keep": s.get("keep", 7), "last_ok": s.get("last_ok"),
-            "last_error": s.get("last_error", ""), "last_file": s.get("last_file", ""),
-            "next_due": next_due(s).isoformat(timespec="minutes") if s.get("folder") else None, "running": _running.is_set()}
+            "last_error": approval_message or s.get("last_error", ""), "last_file": s.get("last_file", ""),
+            "next_due": next_due(s).isoformat(timespec="minutes") if s.get("folder") else None, "running": _run_lock.locked()}
 
 
 @router.put("/api/folder-backup")
 def put_settings(body: FolderBody, request: Request, _: None = Depends(require_auth)) -> dict:
     _admin(request)
     folder = body.folder.strip()
-    if folder and not Path(folder).expanduser().is_dir():
-        raise HTTPException(422, f"There is no folder at {folder}. Pick an existing folder (Dropbox, OneDrive, a drive).")
+    if folder:
+        try:
+            folder = str(_destination(folder))
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from None
     with _lock:
         s = load()
-        s.update(folder=folder, keep=body.keep)
+        s.update(folder=folder, keep=body.keep, manager_approved=True, last_error="")
         _save(s)
     return get_status(request)
 

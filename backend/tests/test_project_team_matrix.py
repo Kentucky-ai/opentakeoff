@@ -228,7 +228,7 @@ def test_non_project_routes_with_a_project_id_are_gated(world, monkeypatch):
     eve.cookies.set("spline_session", users.make_token("Eve Estimator", user_id=_email("Eve Estimator")))
     assert eve.post("/api/assistant/chat", json={"project_id": pid, "message": "hi"}).status_code == 403
     assert eve.post("/api/assistant/stream", json={"project_id": pid, "message": "hi"}).status_code == 403
-    assert eve.get(f"/api/assistant/conversations?project_id={pid}").status_code == (403 if mode != "files" else 200)
+    assert eve.get(f"/api/assistant/conversations?project_id={pid}").status_code == 403
     assert eve.post("/api/project-templates", json={"project_id": pid, "name": "steal"}).status_code in (403, 404)
     assert eve.delete(f"/api/projects/{pid}").status_code == 403
     assert eve.post(f"/api/projects/{pid}/archive", json={"archived": True}).status_code == 403

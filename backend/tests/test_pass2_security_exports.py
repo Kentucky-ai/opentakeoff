@@ -143,7 +143,7 @@ def test_the_agent_token_cannot_change_company_settings_or_libraries(monkeypatch
 
 
 @pytest.mark.anonymous
-def test_the_agent_token_cannot_archive_a_project_but_a_person_can(monkeypatch, tmp_path):
+def test_the_agent_token_cannot_archive_a_project_but_a_person_can(monkeypatch, tmp_path, persisted_test_seats):
     import config
     import users
     monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)

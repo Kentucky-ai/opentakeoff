@@ -59,6 +59,8 @@ def main_cli():
             (provider_settings, "status", lambda: {"provider": "cerebras", "model": "gpt-oss-120b", "configured": True, "supports_images": False})):
             stack.enter_context(patch.object(module, key, value))
         stack.enter_context(patch.dict(os.environ, {"OTP_COLLAB_STORE": "files"}))
+        seats = [{"email": "evaluation@example.invalid", "name": user, "role": roster[user], "pw": ""}]
+        stack.enter_context(patch.object(otp_users, "load", return_value=seats))
         project = store.create_project("Recorded real-plan room trace — manual check")
         pid = project["id"]
         source = store.PROJECTS_DIR / pid / "source" / "plan.pdf"

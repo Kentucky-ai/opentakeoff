@@ -21,6 +21,7 @@ import hmac
 import json
 import os
 import secrets
+from contextlib import contextmanager
 from pathlib import Path
 
 import config
@@ -46,6 +47,32 @@ def load() -> list[dict]:
     except (OSError, ValueError):
         return []
     return [u for u in data if isinstance(u, dict) and u.get("email") and u.get("name")]
+
+
+def session_seat(name: str, user_id: str = "") -> dict | None:
+    """Resolve a cookie against the current seats. A legacy display name must be unique."""
+    rows = load()
+    if user_id:
+        matches = [row for row in rows if row["email"].strip().lower() == user_id]
+    else:
+        matches = [row for row in rows if row["name"] == name]
+    return matches[0] if len(matches) == 1 and not matches[0].get("disabled") else None
+
+
+@contextmanager
+def locked():
+    """Serialize seat updates, including the separate CLI process."""
+    from collab import workspace
+    if workspace.enabled():
+        with workspace.Lock("otp_users"):
+            yield
+    else:
+        from platform_compat import fcntl
+        path = users_path().with_suffix(".lock")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            yield
 
 
 def save(rows: list[dict]) -> None:
@@ -87,9 +114,7 @@ def authenticate(email: str, pw: str) -> dict | None:
 
 def record_terms(email: str, version: str) -> None:
     """Stamp the seat's acceptance of the Terms (version + UTC time) — the clickwrap record."""
-    import datetime
-    from collab.workspace import Lock
-    with Lock("otp_users"):
+    with locked():
         _record_terms(email, version)
 
 

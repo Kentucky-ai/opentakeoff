@@ -13,7 +13,8 @@ Run on the host, against ONE tenant's workspace:
     ... otp_user.py revoke-token sam@acme.com   # revoke it; the seat itself keeps working
 
 A seat is one person (Terms §2): the password is generated here and handed to that person
-only. The running tenant re-reads seats on the next sign-in; no restart needed.
+only. The running tenant rechecks seats on each authenticated request. A reset
+invalidates existing browser sessions for that seat.
 """
 from __future__ import annotations
 
@@ -39,14 +40,11 @@ def _find(rows: list[dict], email: str) -> dict:
     return row
 
 
-from collab.workspace import synchronized
-
-@synchronized("otp_users")
 def main(argv: list[str]) -> None:
     if not argv or argv[0] not in ("list", "add", "reset", "disable", "enable", "token", "revoke-token"):
         sys.exit(__doc__)
-    cmd, rows = argv[0], otp_users.load()
-    if cmd == "list":
+    if argv[0] == "list":
+        rows = otp_users.load()
         for u in rows:
             print(f"{u['email']:<36} {u['name']:<24} {u.get('role', 'estimator'):<15}"
                   f"{' DISABLED' if u.get('disabled') else ''}  terms={u.get('terms_version', '-')}")
@@ -55,6 +53,12 @@ def main(argv: list[str]) -> None:
         if held:
             print("agent tokens: " + ", ".join(f"{n} (since {c[:10]})" for n, c in held.items()))
         return
+    with otp_users.locked():
+        _update(argv)
+
+
+def _update(argv: list[str]) -> None:
+    cmd, rows = argv[0], otp_users.load()
     email = argv[1].strip().lower()
     if cmd == "add":
         if any(u["email"].lower() == email for u in rows):

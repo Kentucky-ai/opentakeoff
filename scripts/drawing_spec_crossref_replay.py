@@ -44,12 +44,13 @@ def main():
     (project / 'project.json').write_text(json.dumps({'id': 'fixture', 'name': 'Fictional replay',
                                                       'owner': 'Fixture reviewer', 'source_files': []}))
     client = TestClient(app.app)
-    client.cookies.set('spline_session', users.make_token('Fixture reviewer'))
     receipt = {'schema': 'opentakeoff.drawing_spec_crossref_replay.v1',
                'sources': {'drawings_sha256': args.drawings_sha256, 'specifications_sha256': args.specifications_sha256},
                'timings_s': {}}
-    with patch('otp_users.roster', lambda: dict(roster)), patch.object(background_jobs, 'wake_worker', lambda: None), \
+    seats = [{'name': 'Fixture reviewer', 'role': 'precon_manager', 'email': 'reviewer@example.invalid', 'pw': ''}]
+    with patch('otp_users.load', return_value=seats), patch.object(background_jobs, 'wake_worker', lambda: None), \
             patch.object(app.plan_index, 'schedule', lambda *a: None):
+        client.cookies.set('spline_session', users.make_token('Fixture reviewer'))
         for number, (path, kind) in enumerate(((args.drawings, 'drawing'), (args.specifications, 'specification'))):
             payload = path.read_bytes()
             chunk = 4 * 1024 * 1024
