@@ -13,7 +13,7 @@ export const useProduct = () => useContext(ProductCtx);
 export function ProductProvider({ children }) {
   const [info, setInfo] = useState(null);
   useEffect(() => {
-    api.product().then((p) => { setSuites(p.suites); setInfo({ ...FALLBACK, ...p }); }).catch(() => setInfo(FALLBACK));
+    api.product().then((p) => { setSuites(p.suites); setInfo({ ...FALLBACK, ...p, assistant: tx(p.assistant || FALLBACK.assistant) }); }).catch(() => setInfo(FALLBACK));
   }, []);
   useEffect(() => {
     if (info) document.title = info.tenant ? tx("{{tenant}} · OpenTakeoff", { tenant: info.tenant }) : "OpenTakeoff";

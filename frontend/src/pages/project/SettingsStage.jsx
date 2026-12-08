@@ -9,15 +9,15 @@ import { formatDay, formatRate } from "../../lib/displayFormat.js";
 import { marginToMarkup } from "../../lib/setupModel.js";
 import { Icon } from "../../brand/icons.jsx";
 import { STATUS } from "../../lib/projectStatus.js";
-import { READING_OPTIONS } from "./DocsTab.jsx";
+import { readingOptions } from "./DocsTab.jsx";
 import { pctDiffers, pctLabel } from "../../lib/setupModel.js";
 import { tx } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
 
 // the working states a person sets by hand; Submitted / Won / Lost follow the bid going out (Proposal › Send, Track)
 const WORKING = ["intake", "parsed", "in_review", "exported"];
-const MARKUPS = [["labor_margin_pct", "Labor margin", "%"], ["material_margin_pct", "Material margin", "%"], ["overhead_pct", "Overhead", "%"],
-  ["profit_pct", "Profit", "%"], ["tax_rate_pct", "Sales tax", "%"], ["freight_rate_pct", "Materials handling", "%"], ["bond_pct", "Bond", "%"], ["contingency_pct", "Contingency", "%"]];
+const MARKUPS = [["labor_margin_pct", tx("Labor margin"), "%"], ["material_margin_pct", tx("Material margin"), "%"], ["overhead_pct", tx("Overhead"), "%"],
+  ["profit_pct", tx("Profit"), "%"], ["tax_rate_pct", tx("Sales tax"), "%"], ["freight_rate_pct", tx("Materials handling"), "%"], ["bond_pct", tx("Bond"), "%"], ["contingency_pct", tx("Contingency"), "%"]];
 
 function Block({ id, title, aside, children }) {
   return (
@@ -96,7 +96,7 @@ export default function SettingsStage({ project, model, priced, onStatus, tradeC
 
         <Block id="reading" title={tx("How the documents are read")}>
           <div className="pw-checks-form">
-            {READING_OPTIONS.map(([k, label, help]) => (
+            {readingOptions().map(([k, label, help]) => (
               <label key={k} className="ot-check">
                 <input type="checkbox" checked={!!aiSettings?.[k]} onChange={(e) => setAiToggle(k, e.target.checked)} disabled={!canEdit} />
                 <span><span className="ot-check-title">{label}</span><span className="ot-help">{help}</span></span>

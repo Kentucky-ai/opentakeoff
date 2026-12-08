@@ -18,11 +18,14 @@ export function conditionOrigin(c) {
   return null;
 }
 
+// i18n: translate values
+const KIND_WORDS = { area: "area", linear: "linear", count: "count", volume: "volume" };
+const kindWord = (k) => (KIND_WORDS[k] ? tx(KIND_WORDS[k]) : k);
 export function conditionKind(c) {
   if (!c) return "";
-  if (c.trade) return `${tradeWord(c.trade)} · ${c.measure_kind === "each" ? "count" : c.measure_kind || "area"}`;
+  if (c.trade) return `${tradeWord(c.trade)} · ${kindWord(c.measure_kind === "each" ? "count" : c.measure_kind || "area")}`;
   const ft = String(c.flooring_type || "unknown").replace(/_/g, " ");
-  return c.measure_kind === "count" ? `${ft} · count` : ft;
+  return c.measure_kind === "count" ? `${ft} · ${kindWord("count")}` : ft;
 }
 
 export default function ConditionSummary({ cond: c, onEdit, editing = false, editLabel = "Edit", compact = false }) {

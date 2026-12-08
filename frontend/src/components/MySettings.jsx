@@ -79,7 +79,7 @@ export function MyWasteDefault() {
           {prefs?.default_waste_pct != null && (
             <button type="button" className="ot-btn ot-btn-ghost" onClick={() => save("")} title={tx("Use the company default instead of my own")}>{tx("Use company default")}</button>
           )}
-          {prefs && <span className="ot-badge no-dot" style={{ marginLeft: "auto" }}>{tx("Now")}{" "}{prefs.effective_waste_pct}% · {prefs.source === "estimator" ? "mine" : "company"}</span>}
+          {prefs && <span className="ot-badge no-dot" style={{ marginLeft: "auto" }}>{tx("Now")}{" "}{prefs.effective_waste_pct}% · {prefs.source === "estimator" ? tx("mine") : tx("company")}</span>}
         </div>
         <p className="ot-help">
           <Tx k={"New conditions you create start here — the chip beside a condition's waste reads <0>mine</0>. Blank uses the company default (<1/>). A number typed on a condition is that condition's own<2/>. Changing this never re-prices an existing condition."} c={[<b />, prefs ? `${prefs.company_default_waste_pct}%` : "…", flooringCo ? tx(", and roll goods take their cut plan") : ""]} />
@@ -122,10 +122,10 @@ export function MyMentionEmail() {
 // Job email alerts: four switches, each saved the instant it flips, and the morning summary's time. Every alert email
 // also carries a one-click unsubscribe for its own kind.
 const ALERTS = [
-  ["bid_due", "Bid due soon", "The day before a bid is due and the morning of."],
-  ["plans", "Plans and specs read, takeoff ready", "When a project's plans and spec books finish reading (including a bid invite auto-imported from email), and when the automatic takeoff is ready to review."],
-  ["inbox", "Quotes and replies", "A vendor or sub quote, an RFI answer, an award or a PO landed in the Inbox."],
-  ["summary", "Daily summary", "One morning email: bids due this week, what came in, what's waiting on you. Skipped when there's nothing to say."],
+  ["bid_due", tx("Bid due soon"), tx("The day before a bid is due and the morning of.")],
+  ["plans", tx("Plans and specs read, takeoff ready"), tx("When a project's plans and spec books finish reading (including a bid invite auto-imported from email), and when the automatic takeoff is ready to review.")],
+  ["inbox", tx("Quotes and replies"), tx("A vendor or sub quote, an RFI answer, an award or a PO landed in the Inbox.")],
+  ["summary", tx("Daily summary"), tx("One morning email: bids due this week, what came in, what's waiting on you. Skipped when there's nothing to say.")],
 ];
 
 export function MyJobAlerts() {

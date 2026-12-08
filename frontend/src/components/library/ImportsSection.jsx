@@ -10,8 +10,9 @@ import { EmptySheet, SectionHead, TableSkeleton } from "./parts.jsx";
 import ListMore from "../ListMore.jsx";
 import { tx, appLocale } from "../../i18n/index.js";
 
-const KINDS = [["items", "Price list (items)"], ["labor_classes", "Labor rates"], ["crews", "Crews"], ["productivity", "Productivity"], ["equipment", "Equipment rates"], ["cost_codes", "Cost codes"], ["taxes", "Tax rates"]];
-const KIND_WORD = Object.fromEntries(KINDS);
+// i18n: translate values
+const KIND_WORD = { items: "Price list (items)", labor_classes: "Labor rates", crews: "Crews", productivity: "Productivity", equipment: "Equipment rates", cost_codes: "Cost codes", taxes: "Tax rates" };
+const KINDS = Object.entries(KIND_WORD);
 const when = (s) => new Date(s).toLocaleString(appLocale(), { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 
 export default function ImportsSection({ canEdit, batches, reloadBatches, onImport, reloadBook, error }) {
@@ -39,7 +40,7 @@ export default function ImportsSection({ canEdit, batches, reloadBatches, onImpo
       </SectionHead>
       {canEdit && <div className="lib-import-kinds" role="group" aria-label={tx("Import another list")}>
         <span className="lib-import-kinds-l">{tx("Also import")}</span>
-        {KINDS.slice(1).map(([k, name]) => <button key={k} type="button" className="ot-btn ot-btn-sm" onClick={() => onImport(k)}>{name}</button>)}
+        {KINDS.slice(1).map(([k, name]) => <button key={k} type="button" className="ot-btn ot-btn-sm" onClick={() => onImport(k)}>{tx(name)}</button>)}
       </div>}
       <section aria-label={tx("Import history")}>
         <h2 className="set-h">{tx("Batches")}<span className="lib-list-n">{list.length || ""}</span></h2>
@@ -52,7 +53,7 @@ export default function ImportsSection({ canEdit, batches, reloadBatches, onImpo
               <tbody>{list.slice(0, limit).map((b) => (
                 <tr key={b.id}>
                   <td><b>{b.name}</b>{b.filename && b.filename !== b.name && <span className="lib-sub">{b.filename}{b.mapping_profile ? " " + tx("· mapping “{{mapping_profile}}”", { mapping_profile: b.mapping_profile }) : ""}</span>}</td>
-                  <td>{b.grid ? tx("Reviewed table edits") : KIND_WORD[b.kind] || b.kind}</td>
+                  <td>{b.grid ? tx("Reviewed table edits") : KIND_WORD[b.kind] ? tx(KIND_WORD[b.kind]) : b.kind}</td>
                   <td>{when(b.committed_at)}{b.by && <span className="lib-sub">{tx("by")}{" "}{b.by}</span>}</td>
                   <td data-num="">{b.added}</td><td data-num="">{b.changed}</td>
                   <td className="lib-row-act">{b.rolled_back_at ? <Stamp kind="lost" size="sm" tone="muted" date={new Date(b.rolled_back_at).toLocaleDateString(appLocale(), { month: "short", day: "numeric" })}>{tx("Rolled back")}</Stamp>
@@ -68,7 +69,7 @@ export default function ImportsSection({ canEdit, batches, reloadBatches, onImpo
           : <div className="set-table-wrap"><table className="set-table">
             <thead><tr><th>{tx("Supplier")}</th><th>{tx("List")}</th><th>{tx("Columns")}</th><th>{tx("Saved")}</th><th aria-label={tx("Actions")} /></tr></thead>
             <tbody>{mappings.map((m) => (
-              <tr key={m.id}><td><b>{m.name}</b></td><td>{KIND_WORD[m.kind] || m.kind}</td><td data-wrap="">{Object.values(m.mapping).join(", ")}</td>
+              <tr key={m.id}><td><b>{m.name}</b></td><td>{KIND_WORD[m.kind] ? tx(KIND_WORD[m.kind]) : m.kind}</td><td data-wrap="">{Object.values(m.mapping).join(", ")}</td>
                 <td>{formatDay(m.updated_at)}</td>
                 <td className="lib-row-act">{canEdit && <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => forget(m)}>{tx("Forget")}</button>}</td></tr>))}</tbody>
           </table></div>}

@@ -173,13 +173,13 @@ export default function MarkupsSheet({ flow }) {
         <ol className="setup-stack" aria-label={tx("Markup stack, in the order it is applied")}>
           {STACK.map((row, i) => {
             const id = `g7-${row.id}`;
-            const label = row.margin ? `${row.label} ${d.basis}` : row.id === "tax" && region ? region.tax : row.label;
+            const label = row.margin ? tx("{{label}} {{basis}}", { label: row.label, basis: d.basis === "margin" ? tx("margin") : tx("markup") }) : row.id === "tax" && region ? region.tax : row.label;
             const hit = row.key && found?.markups?.[row.key];
             return <li key={row.id} className="setup-stack-row" data-off={row.where ? "" : undefined}>
               <span className="setup-stack-n" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
               <span className="setup-stack-text">
                 <label htmlFor={row.key ? id : undefined} className="setup-stack-label">{label}</label>
-                <span className="setup-stack-note">{hit ? tx("From your file: \"{{evidence}}\"", { evidence: hit.evidence }) : row.margin ? (d.basis === "margin" ? tx("Share of the {{label2}} price you keep.", { label2: row.label.toLowerCase() }) : tx("Added on top of {{label2}} cost.", { label2: row.label.toLowerCase() })) : row.id === "tax" ? `${region ? region.taxNote : row.note} ${d.values[TAX] === "" ? "Blank: no tax until you type your rate." : ""}`.trim() : row.note}</span>
+                <span className="setup-stack-note">{hit ? tx("From your file: \"{{evidence}}\"", { evidence: hit.evidence }) : row.margin ? (d.basis === "margin" ? tx("Share of the {{label2}} price you keep.", { label2: row.label.toLowerCase() }) : tx("Added on top of {{label2}} cost.", { label2: row.label.toLowerCase() })) : row.id === "tax" ? `${region ? tx(region.taxNote) : row.note} ${d.values[TAX] === "" ? tx("Blank: no tax until you type your rate.") : ""}`.trim() : row.note}</span>
                 {errs[row.key] && <span className="setup-error" id={`${id}-err`} role="alert">{errs[row.key]}</span>}
               </span>
               {row.where ? <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => flow.go(row.where)}>{tx("Set on Labor")}</button>

@@ -7,7 +7,7 @@ import { api } from "../../api.js";
 import { StatusMark } from "../../components/set/index.js";
 import { companyLogoChanged, companyNameChanged } from "../../lib/companyName.js";
 import { logoDataUrl } from "../../lib/logo.js";
-import { withArticle } from "../../lib/vocabulary.js";
+import { templateName } from "../../lib/libraryNav.js";
 import { exclusionSuggestions, toLines } from "../../lib/setupModel.js";
 import { useTradeCatalog } from "../../lib/tradeCatalog.js";
 import { toast } from "../../lib/toast.js";
@@ -101,7 +101,7 @@ export default function ProposalSheet({ flow }) {
     setBusy(false);
   }
 
-  const gaps = d ? [!d.company_logo && "logo", !d.company_address.trim() && "address", !d.company_phone.trim() && "phone"].filter(Boolean) : [];
+  const gaps = d ? [!d.company_logo && tx("a logo"), !d.company_address.trim() && tx("an address"), !d.company_phone.trim() && tx("a phone")].filter(Boolean) : [];
   const preview = !d ? null : (
     <div className="proposal-preview set-grid">
       <div className="proposal-head">
@@ -118,13 +118,13 @@ export default function ProposalSheet({ flow }) {
       <div className="proposal-rule" />
       <p className="proposal-cap"><Tx k={"Proposal · valid <0/> days"} c={[d.proposal_valid_days || "—"]} /></p>
       {/* every section that prints, in the proposal's order (e2e: only Exclusions showed) */}
-      {[["Inclusions", toLines(d.standard_inclusions)], ["Exclusions", toLines(d.standard_exclusions)]].map(([cap, lines]) => lines.length > 0 && (
+      {[[tx("Inclusions"), toLines(d.standard_inclusions)], [tx("Exclusions"), toLines(d.standard_exclusions)]].map(([cap, lines]) => lines.length > 0 && (
         <div key={cap} className="proposal-sec"><p className="proposal-cap">{cap}</p>
           <ul className="proposal-list">{lines.slice(0, 6).map((x) => <li key={x}>{x}</li>)}</ul>
           {lines.length > 6 && <p className="proposal-more"><Tx k={"and <0/> more"} c={[lines.length - 6]} /></p>}</div>))}
-      {[["Warranty", d.warranty_text], ["Terms and conditions", d.terms_text]].map(([cap, text]) => String(text || "").trim() && (
+      {[[tx("Warranty"), d.warranty_text], [tx("Terms and conditions"), d.terms_text]].map(([cap, text]) => String(text || "").trim() && (
         <div key={cap} className="proposal-sec"><p className="proposal-cap">{cap}</p><p className="proposal-text">{String(text).trim()}</p></div>))}
-      {gaps.length > 0 && <p className="setup-note" role="status"><StatusMark status="needs" decorative size="sm" />{" "}{tx("Would print without")}{" "}{gaps.map(withArticle).join(", ")}.</p>}
+      {gaps.length > 0 && <p className="setup-note" role="status"><StatusMark status="needs" decorative size="sm" />{" "}{tx("Would print without")}{" "}{gaps.join(", ")}.</p>}
     </div>
   );
   return (
@@ -156,7 +156,7 @@ export default function ProposalSheet({ flow }) {
             {formats.map((t) => (
               <label key={t.id} className="setup-format">
                 <input type="radio" name="proposal-format" checked={!!t.default} onChange={() => pickFormat(t.id)} />
-                <span><b>{t.name}</b>{t.builtin && t.description ? <span className="setup-help"> {String(t.description).replace(/^Included with OpenTakeoff\.\s*/, "").replace(/\s*Duplicate it to make your own\.?$/, "")}</span> : null}</span>
+                <span><b>{templateName(t)}</b>{t.builtin && t.description ? <span className="setup-help"> {tx(String(t.description).replace(/^Included with OpenTakeoff\.\s*/, "").replace(/\s*Duplicate it to make your own\.?$/, ""))}</span> : null}</span>
               </label>))}
           </div>
           <span className="setup-help">{tx("Your own layout: duplicate one in Library › Proposals and edit it; it appears here.")}</span>
@@ -172,7 +172,7 @@ export default function ProposalSheet({ flow }) {
         {suggestions.length > 0 && <div className="setup-suggest">
           <span className="setup-label">{tx("Common exclusions for your trades")}</span>
           <div className="setup-suggest-chips">{suggestions.map((x) => (
-            <button key={x.text} type="button" className="setup-suggest-chip" title={x.trade ? catalog.trades.find((t) => t.id === x.trade)?.label : tx("Any trade")}
+            <button key={x.text} type="button" className="setup-suggest-chip" title={x.trade ? tx(catalog.trades.find((t) => t.id === x.trade)?.label ?? x.trade) : tx("Any trade")}
               onClick={() => update({ standard_exclusions: [...toLines(d.standard_exclusions), x.text].join("\n") })}>+ {x.text}</button>))}</div>
         </div>}
         <Field id="g8-warranty" label={tx("Warranty")} optional><textarea id="g8-warranty" className="ot-input" rows={2} value={d.warranty_text} onChange={set("warranty_text")} /></Field>

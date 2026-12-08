@@ -181,12 +181,12 @@ export function readCost(estimate) {
   return null;
 }
 
-export const READING_OPTIONS = [
-  ["parser", "Draft scope from the drawings", "The AI read drafts scope items for your trades. Off: only the sheet index and text search."],
-  ["rfi", "Draft RFIs", "Writes a cited RFI for anything the documents leave open."],
-  ["scale_read", "Read drawing scales", "Sets each sheet's scale from its title block."],
-  ["schedule_reader", "Read scanned schedules", "Lets Import from schedule read a schedule that was scanned. Schedules drawn in the PDF are read without it."],
-  ["parse_all_pages", "Read every page", "On: the AI reads every page of every discipline. Off: only the pages that look like your trades' work, which costs less but can miss notes on other sheets."],
+export const readingOptions = () => [
+  ["parser", tx("Draft scope from the drawings"), tx("The AI read drafts scope items for your trades. Off: only the sheet index and text search.")],
+  ["rfi", tx("Draft RFIs"), tx("Writes a cited RFI for anything the documents leave open.")],
+  ["scale_read", tx("Read drawing scales"), tx("Sets each sheet's scale from its title block.")],
+  ["schedule_reader", tx("Read scanned schedules"), tx("Lets Import from schedule read a schedule that was scanned. Schedules drawn in the PDF are read without it.")],
+  ["parse_all_pages", tx("Read every page"), tx("On: the AI reads every page of every discipline. Off: only the pages that look like your trades' work, which costs less but can miss notes on other sheets.")],
 ];
 
 // The two kinds of reading, side by side: the sheet index (Plan Indexer, on every upload) and the AI document read (on request).
@@ -216,7 +216,7 @@ export function ReadingChoices({ projectId, planIndex, estimate, claudeReady, is
         {aiSettings && setAiToggle && <details className="ot-disclosure">
           <summary>{tx("What the AI read does")}</summary>
           <div className="ot-disclosure-body">
-            {READING_OPTIONS.map(([k, label, help]) => (
+            {readingOptions().map(([k, label, help]) => (
               <label key={k} className="ot-check">
                 <input type="checkbox" checked={!!aiSettings[k]} onChange={(e) => setAiToggle(k, e.target.checked)} />
                 <span><span className="ot-check-title">{label}</span><span className="ot-help">{help}</span></span>
@@ -361,11 +361,11 @@ function SheetGrid({ projectId, sheets, state, q, discipline, locks, canEdit = f
     const list = open ? g.sheets : g.sheets.slice(0, GROUP_CARDS);
     const toggle = () => setOpened((s0) => { const s1 = new Set(s0); if (s1.has(g.name)) s1.delete(g.name); else s1.add(g.name); return s1; });
     return (
-      <section key={g.name} className="ds-group" aria-label={g.name}>
-        <h3 className="ds-group-h">{g.name}<span>{plural(g.sheets.length, "sheet")}</span></h3>
+      <section key={g.name} className="ds-group" aria-label={tx(g.name)}>
+        <h3 className="ds-group-h">{tx(g.name)}<span>{plural(g.sheets.length, "sheet")}</span></h3>
         <ul className="ds-grid">{list.map((s) => <SheetCard key={s.sheet_id} projectId={projectId} sheet={s} locks={locks} canEdit={canEdit} override={renamed[s.sheet_id] ?? null} onRename={rename} />)}</ul>
         {!all && g.sheets.length > GROUP_CARDS && <div className="ot-listmore"><button type="button" className="ot-btn ot-btn-sm" aria-expanded={open} onClick={toggle}>
-          {open ? tx("Show the first {{GROUP_CARDS}}", { GROUP_CARDS }) : tx("Show all {{length}} {{name2}} sheets", { length: g.sheets.length, name2: g.name.toLowerCase() })}</button></div>}
+          {open ? tx("Show the first {{GROUP_CARDS}}", { GROUP_CARDS }) : tx("Show all {{length}} {{name2}} sheets", { length: g.sheets.length, name2: tx(g.name).toLowerCase() })}</button></div>}
       </section>
     );
   });
@@ -391,7 +391,7 @@ function SheetIndexTable({ projectId, sheets, docs, state }) {
           <thead><tr><th scope="col" style={{ width: 96 }}>{tx("Sheet")}</th><th scope="col">{tx("Title")}</th><th scope="col" style={{ width: 150 }}>{tx("Scale")}</th>{anyRev && <th scope="col" style={{ width: 70 }}>{tx("Rev")}</th>}<th scope="col" style={{ width: 120 }}><span className="ot-sr">{tx("Open")}</span></th></tr></thead>
           {groups.map((g) => (
             <tbody key={g.name}>
-              <tr data-group=""><td colSpan={anyRev ? 5 : 4}>{g.name}<span className="set-group-sum">{plural(g.sheets.length, "sheet")}</span></td></tr>
+              <tr data-group=""><td colSpan={anyRev ? 5 : 4}>{tx(g.name)}<span className="set-group-sum">{plural(g.sheets.length, "sheet")}</span></td></tr>
               {g.sheets.map((s) => {
                 const rev = revOf.get(s.file)?.rev;
                 return (
@@ -459,11 +459,11 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
   const idx = planIndexStatus(planIndex);
   const showRead = !docs.length || running || idx?.busy || idx?.warning || idx?.locked || !idx;
   const views = [
-    ["sheets", "Plan set", currentSheetCount(sheets) || null],
-    ["specs", "Specifications", specs.length || null],
-    ["addenda", "Addenda", (addenda || []).length || null],
-    ["files", "All files", docs.length || null],
-    docs.length > 0 && ["reading", "AI reading", null],
+    ["sheets", tx("Plan set"), currentSheetCount(sheets) || null],
+    ["specs", tx("Specifications"), specs.length || null],
+    ["addenda", tx("Addenda"), (addenda || []).length || null],
+    ["files", tx("All files"), docs.length || null],
+    docs.length > 0 && ["reading", tx("AI reading"), null],
   ].filter(Boolean);
   return (
     <div className="pw-docs ds">
@@ -494,7 +494,7 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
             <label className="ds-find"><Icon name="search" size={15} /><span className="ot-sr">{tx("Find a sheet")}</span>
               <input className="ot-input ot-input-sm" type="search" placeholder={tx("Find a sheet")} value={q} onChange={(e) => setQ(e.target.value)} /></label>
             <select className="ot-input ot-input-sm ds-disc" aria-label={tx("Discipline")} value={discipline} onChange={(e) => setDiscipline(e.target.value)}>
-              <option value="">{tx("Every discipline")}</option>{groups.map((g) => <option key={g.name} value={g.name}>{g.name} · {g.sheets.length}</option>)}</select>
+              <option value="">{tx("Every discipline")}</option>{groups.map((g) => <option key={g.name} value={g.name}>{tx(g.name)} · {g.sheets.length}</option>)}</select>
           </>}
           <input ref={fileRef} type="file" multiple hidden onChange={(e) => { const f = Array.from(e.target.files || []); if (f.length) uploadMore(f, "unknown"); e.target.value = ""; }} />
           <button type="button" className="ot-btn ot-btn-sm" disabled={uploading} onClick={() => fileRef.current?.click()}><Icon name="upload" size={14} />{uploading ? tx("Uploading…") : tx("Upload")}</button>
@@ -503,7 +503,7 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
       {uploadMsg && <p className="pw-note" role="status">{uploadMsg}</p>}
 
       <div hidden={view !== "sheets"} data-section="sheets">
-        {revised.length > 0 && <p className="pw-note ds-note"><Delta count={revised.length} size="sm" changes={revised.map((d) => `${d.name} revises ${d.revises}`)} since={tx("the earlier issue")} />{" "}
+        {revised.length > 0 && <p className="pw-note ds-note"><Delta count={revised.length} size="sm" changes={revised.map((d) => tx("{{name}} revises {{revises}}", { name: d.name, revises: d.revises }))} since={tx("the earlier issue")} />{" "}
           {plural(revised.length, "file")}{" "}{tx("revise an earlier issue; the earlier sheets are kept and your takeoff still points at them until you move it.")}</p>}
         <SheetGrid projectId={id} sheets={sheets} state={planIndex?.state} q={q} discipline={discipline} locks={sheetLocks} canEdit={canEdit} />
         {planIndex && <UnreadPages projectId={id} index={planIndex} />}

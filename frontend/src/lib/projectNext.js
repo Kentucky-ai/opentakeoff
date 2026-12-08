@@ -11,7 +11,7 @@ export const SAMPLE_ID = "demo-tour";
 export const isSample = (p) => !!(p && (p.is_demo || p.sample || (p.projectId ?? p.id) === SAMPLE_ID));
 
 const n = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
-const lines = (k) => `${k} ${k === 1 ? "line" : "lines"}`;
+const lines = (k) => `${k} ${k === 1 ? tx("line") : tx("lines")}`;
 
 /**
  * @param {{id?:string, projectId?:string, status?:string, estimate_summary?:object, summary?:object}} p  a project or a bid card
@@ -68,13 +68,13 @@ export function projectTag(id) {
 
 /** Trade names of a project's packages, for a row's sub-line ("Flooring, Drywall"). */
 export function tradeNames(p) {
-  const names = (p?.work_packages || []).map((w) => w?.label || w?.trade).filter(Boolean);
+  const names = (p?.work_packages || []).map((w) => w?.label || w?.trade).filter(Boolean).map((n) => tx(n));
   return [...new Set(names)];
 }
 
 // The five stages of a bid, as the project's own sheet index numbers them (00 Overview … 04 Proposal).
 export const STAGE_STRIP = Object.freeze([
-  ["overview", "Overview"], ["docs", "Documents"], ["takeoff", "Takeoff"], ["estimate", "Estimate"], ["proposal", "Proposal"],
+  ["overview", tx("Overview")], ["docs", tx("Documents")], ["takeoff", tx("Takeoff")], ["estimate", tx("Estimate")], ["proposal", tx("Proposal")],
 ]);
 const SENT = ["submitted", "won", "lost"];
 
@@ -102,7 +102,7 @@ export function stageStrip(p) {
   return { marks, current: stageWordOf(status, open) };
 }
 
-const STAGE_WORD = { overview: "Setting up", docs: "Documents", takeoff: "Takeoff", estimate: "Estimate", proposal: "Proposal" };
+const STAGE_WORD = { overview: tx("Setting up"), docs: tx("Documents"), takeoff: tx("Takeoff"), estimate: tx("Estimate"), proposal: tx("Proposal") };
 function stageWordOf(status, open) {
   if (status === "submitted") return "Sent";
   if (status === "won") return "Won";

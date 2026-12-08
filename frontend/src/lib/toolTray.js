@@ -12,6 +12,13 @@
 // overlapping runs (Tab) and takes all like it (A). Trace keeps its key, ⇧L.
 import { tx } from "../i18n/index.js";
 export const HAND_AUTOMATE = ["transitions", "schedule", "propose"];
+// The canvas menus' section names and the tray's column names: they stay English (they key the columns) and are
+// translated where they are drawn (ToolMenu, ToolPalette).
+// i18n: translate values
+const SECTION_WORDS = { measure: "Measure", check: "Check & find", review: "Review", automate: "Automate", notes: "Notes on the plan — never measured",
+  read: "Read the sheet", project: "Project", export: "Export", view: "View", style: "Drawing style", wrapUp: "Wrap-up", markUp: "Mark up",
+  scale: "Scale", aids: "Aids", more: "More tools" };
+void SECTION_WORDS;
 export const NEEDS_PLAN_INDEXER = new Set(["propose"]);
 
 // The standard locked state for a tool that needs the Plan Indexer: it keeps its name and place, says what it needs,

@@ -12,31 +12,31 @@ import { tx } from "../i18n/index.js";
 const Kbd = ({ children }) => <kbd>{children}</kbd>;
 
 const FLOW = [
-  ["folder", "Start a project", "New project names the job, sets the bid due date and takes the plan set — PDFs or a .zip, dropped on the form or anywhere on the Projects page. Uploading never spends AI; reading the plans does, and the project shows the estimate before it runs. Under “AI features” on a project, turn off what you don't want."],
-  ["area", "Take it off on the canvas", "Add a condition for each item you take off (its trade, measure and assembly), then trace areas and linears and place counts. Pick the active condition with 1–9. What you draw saves to the estimate a few seconds after you stop — the top bar says when it landed. The assistant's suggestions draw dashed: select one and ↵ keeps it, ⌫ dismisses it, or “Keep all” takes them all."],
-  ["spec", "Review the scope", "What you kept, by trade, beside the schedules read from the plans. Confirm each item's type; exclude by-others items with a reason."],
-  ["flag", "Raise RFIs", "One standard RFI form — cite the sheet, detail, plan location and spec section. “Send to GC” drafts the email for you to send from your own mail."],
-  ["document", "Price and send the bid", "Build the estimate from the scope, price it from your company's library, freeze a version, and export the proposal and the marked set."],
-  ["spline", "Work with the assistant", "Open it from the sidebar or ⌘K. Ask it to take off a sheet, find a schedule, explain a quantity or draft an RFI — it proposes, you accept."],
-  ["library", "Keep your library", "Your company's products, bid sheets and templates for estimates, proposals and RFIs live in the Library, ready for every project."],
+  ["folder", tx("Start a project"), tx("New project names the job, sets the bid due date and takes the plan set — PDFs or a .zip, dropped on the form or anywhere on the Projects page. Uploading never spends AI; reading the plans does, and the project shows the estimate before it runs. Under “AI features” on a project, turn off what you don't want.")],
+  ["area", tx("Take it off on the canvas"), tx("Add a condition for each item you take off (its trade, measure and assembly), then trace areas and linears and place counts. Pick the active condition with 1–9. What you draw saves to the estimate a few seconds after you stop — the top bar says when it landed. The assistant's suggestions draw dashed: select one and ↵ keeps it, ⌫ dismisses it, or “Keep all” takes them all.")],
+  ["spec", tx("Review the scope"), tx("What you kept, by trade, beside the schedules read from the plans. Confirm each item's type; exclude by-others items with a reason.")],
+  ["flag", tx("Raise RFIs"), tx("One standard RFI form — cite the sheet, detail, plan location and spec section. “Send to GC” drafts the email for you to send from your own mail.")],
+  ["document", tx("Price and send the bid"), tx("Build the estimate from the scope, price it from your company's library, freeze a version, and export the proposal and the marked set.")],
+  ["spline", tx("Work with the assistant"), tx("Open it from the sidebar or ⌘K. Ask it to take off a sheet, find a schedule, explain a quantity or draft an RFI — it proposes, you accept.")],
+  ["library", tx("Keep your library"), tx("Your company's products, bid sheets and templates for estimates, proposals and RFIs live in the Library, ready for every project.")],
 ];
 
 const GLOBAL_KEYS = [
-  [["⌘", "K"], "Command palette — jump to any project or action"],
-  [["?"], "Open this guide"],
-  [["↑", "↓"], "Move through palette results (or Ctrl+J / Ctrl+K)"],
-  [["Esc"], "Close the palette, a menu or a dialog"],
+  [["⌘", "K"], tx("Command palette — jump to any project or action")],
+  [["?"], tx("Open this guide")],
+  [["↑", "↓"], tx("Move through palette results (or Ctrl+J / Ctrl+K)")],
+  [["Esc"], tx("Close the palette, a menu or a dialog")],
 ];
 
 // The canvas's own "?" overlay (components/ShortcutsOverlay.jsx) is the full list; these are the same names.
 const CANVAS_KEYS = [
-  [["V"], "Select"], [["A"], "Area"], [["R"], "Rectangle"], [["L"], "Linear"], [["S"], "Surface area"], [["C"], "Count"],
-  [["D"], "Polygon cutout"], [["⇧", "D"], "Rectangle cutout"], [["O"], "One-click area"], [["⇧", "K"], "Calibrate scale"], [["K"], "Check a dimension"],
-  [["T"], "Trace another like the selected shape"], [["⌘", "F"], "Find in drawings — every sheet's text"],
-  [["1", "–", "9"], "Pick the active condition"], [["↵"], "Finish the shape"], [["Esc"], "Cancel / deselect"],
-  [["⌘", "Z"], "Undo (mid-trace: the last point)"], [["⇧", "⌘", "Z"], "Redo (Ctrl+Y on Windows)"], [["⌘", "C"], "Copy"], [["⌘", "V"], "Paste"], [["⌘", "D"], "Duplicate"], [["⌫"], "Delete selected"],
-  [["⇧", "H"], "Flip horizontally"], [["⇧", "V"], "Flip vertically"], [["+", "−"], "Zoom in / out"], [["0"], "Fit the sheet"],
-  [["PgUp", "PgDn"], "Previous / next sheet"], [["?"], "Shortcuts over the canvas"],
+  [["V"], tx("Select")], [["A"], tx("Area")], [["R"], tx("Rectangle")], [["L"], tx("Linear")], [["S"], tx("Surface area")], [["C"], tx("Count")],
+  [["D"], tx("Polygon cutout")], [["⇧", "D"], tx("Rectangle cutout")], [["O"], tx("One-click area")], [["⇧", "K"], tx("Calibrate scale")], [["K"], tx("Check a dimension")],
+  [["T"], tx("Trace another like the selected shape")], [["⌘", "F"], tx("Find in drawings — every sheet's text")],
+  [["1", "–", "9"], tx("Pick the active condition")], [["↵"], tx("Finish the shape")], [["Esc"], tx("Cancel / deselect")],
+  [["⌘", "Z"], tx("Undo (mid-trace: the last point)")], [["⇧", "⌘", "Z"], tx("Redo (Ctrl+Y on Windows)")], [["⌘", "C"], tx("Copy")], [["⌘", "V"], tx("Paste")], [["⌘", "D"], tx("Duplicate")], [["⌫"], tx("Delete selected")],
+  [["⇧", "H"], tx("Flip horizontally")], [["⇧", "V"], tx("Flip vertically")], [["+", "−"], tx("Zoom in / out")], [["0"], tx("Fit the sheet")],
+  [["PgUp", "PgDn"], tx("Previous / next sheet")], [["?"], tx("Shortcuts over the canvas")],
 ];
 
 function KeyTable({ rows, cols = 1 }) {
@@ -55,8 +55,8 @@ function KeyTable({ rows, cols = 1 }) {
 export default function UserGuide() {
   const prod = useProduct();
   const cells = [
-    { label: tx("Help"), value: "User guide", lead: true, note: tx("how {{name}} runs a bid", { name: prod.name }) },
-    { label: tx("From plans to a bid"), value: `${FLOW.length} steps`, href: "#flow" },
+    { label: tx("Help"), value: tx("User guide"), lead: true, note: tx("how {{name}} runs a bid", { name: prod.name }) },
+    { label: tx("From plans to a bid"), value: tx("{{count}} steps", { count: FLOW.length }), href: "#flow" },
     { label: tx("Shortcuts"), value: String(GLOBAL_KEYS.length + CANVAS_KEYS.length), mono: true, href: "#keys", note: tx("app and canvas") },
     { label: tx("Open this guide"), value: <Kbd>?</Kbd>, note: tx("from anywhere") },
   ];

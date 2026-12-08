@@ -710,7 +710,7 @@ export default function EstimateWorkbench({ exportMenu = null, id, model, projec
             <StatusMark status="needs" decorative size="sm" />{keeping ? tx("Keeping…") : tx("Keep all · {{plural}}", { plural: plural(waitingN, "suggestion") })}</button>}
           {/* the same △ count as the Estimate tab (lib/projectWorkspace.js estimateNeeds): one number, one source */}
           {needN > 0 && <button type="button" className="eg-chip" aria-pressed={filters.show === "review"} onClick={() => update({ show: filters.show === "review" ? "" : "review" })}
-            title={[placeholders.count && `${plural(placeholders.count, "line")} at the $1 placeholder`, "lines without a price, changed since reviewed or touched by an answer"].filter(Boolean).join(" · ")}>
+            title={[placeholders.count && tx("{{lines}} at the $1 placeholder", { lines: plural(placeholders.count, "line") }), tx("lines without a price, changed since reviewed or touched by an answer")].filter(Boolean).join(" · ")}>
             <StatusMark status="needs" decorative size="sm" />{plural(needN, "line")} {" "}<Tx k={"need<0/> you"} c={[needN === 1 ? "s" : ""]} />{placeholders.count ? " " + tx("· {{countN}} at $1", { countN: placeholders.count }) : ""}</button>}
           {/* the bid's checklist (terms, markups, contact …) only when no line needs you: never two counts side by side */}
           {!needN && !locked && readiness && readiness.open > 0 && <button type="button" className="eg-chip" onClick={onOpenReadiness} title={tx("Open the readiness checklist")}>
@@ -751,7 +751,7 @@ export default function EstimateWorkbench({ exportMenu = null, id, model, projec
             const marks = whole.rows.filter((r) => r.line_key && (r.extended != null || r.by_others || r.by_owner));   // nothing to review on a line with no amount
             const allReviewed = marks.length > 0 && marks.every(isReviewed);
             const hrs = groupHours(whole);
-            const gmeta = `${plural(whole.rows.length, "line")}${marks.length && !locked ? ` · ${marks.filter(isReviewed).length}/${whole.rows.length} reviewed` : ""}${g.rows.length !== whole.rows.length ? ` · ${g.rows.length} shown` : ""}`;
+            const gmeta = `${plural(whole.rows.length, "line")}${marks.length && !locked ? " · " + tx("{{reviewed}}/{{total}} reviewed", { reviewed: marks.filter(isReviewed).length, total: whole.rows.length }) : ""}${g.rows.length !== whole.rows.length ? " · " + tx("{{count}} shown", { count: g.rows.length }) : ""}`;
             return (
               <tbody key={g.key} data-estimate-group={g.key}>
                 <tr data-group="">
@@ -816,7 +816,7 @@ export default function EstimateWorkbench({ exportMenu = null, id, model, projec
         <div><dt>{tx("Other")}</dt><dd>{live(tiles.other)}</dd></div>
         <div className="eg-tot-mk"><dt>{tx("Markups")}</dt><dd><button type="button" className="eg-tot-btn" onClick={() => { setInspecting(false); onOpenMarkups?.(); }} aria-haspopup="dialog" title={tx("Open the markups: every step, its rate and what it is taken of")}>{live(tiles.markups)}<Icon name="chevronRight" size={14} /></button></dd></div>
         {placeholders.count > 0 || view.unpriced || noAmount
-          ? <div className="eg-total is-unpriced"><dt>{tx("Bid total")}</dt><dd title={[placeholders.count && `${plural(placeholders.count, "line")} at the $1 placeholder`, (view.unpriced || noAmount) && `${plural(Math.max(view.unpriced || 0, noAmount), "line")} without a price or quantity`].filter(Boolean).join(" · ")}><Tx k={"Not priced<0>draft <1/></0>"} c={[<small />, money(tiles.total)]} /></dd></div>
+          ? <div className="eg-total is-unpriced"><dt>{tx("Bid total")}</dt><dd title={[placeholders.count && tx("{{lines}} at the $1 placeholder", { lines: plural(placeholders.count, "line") }), (view.unpriced || noAmount) && tx("{{lines}} without a price or quantity", { lines: plural(Math.max(view.unpriced || 0, noAmount), "line") })].filter(Boolean).join(" · ")}><Tx k={"Not priced<0>draft <1/></0>"} c={[<small />, money(tiles.total)]} /></dd></div>
           : <div className="eg-total"><dt>{tx("Bid total")}</dt><dd>{live(tiles.total)}</dd></div>}
       </dl>
       </div>

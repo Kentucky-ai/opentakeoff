@@ -65,7 +65,7 @@ function lockedStatus(index) {
   const detail = index.locked && typeof index.locked === "object" ? index.locked : { code: "paid_feature_locked", feature: "plan_indexer", title: tx("Add Plan Indexer") };
   // the Plan Indexer is added but no card is on file (backend plan_index._card_detail): said calmly, read free meanwhile
   const card = detail.code === "card_required";
-  return { title: card ? tx("Plan Indexer: add a card to start") : detail.title || tx("Add Plan Indexer"), locked: detail,
+  return { title: card ? tx("Plan Indexer: add a card to start") : detail.title ? tx(detail.title) : tx("Add Plan Indexer"), locked: detail,
     message: card ? tx("Sheet numbers, printed scales and page text are read free on this computer. The Plan Indexer starts once a card is on file.")
       : detail.message || tx("Sheets are named from the file and page. Add the Plan Indexer to read sheet numbers, titles, scales, text and schedules."),
     note: null, busy: false, warning: false, noSchedules: false, ready: false, failed: [], files: index.files || [], stage: null,
@@ -297,9 +297,10 @@ export function documentsFigure(index, files = 0) {
   if (!size) return files ? plural(files, "file") : "";
   const read = Number(index?.pages_read ?? index?.pages_indexed) || 0;
   const busy = ["indexing", "stale"].includes(index?.state);
-  if (index?.state === "locked") return `${size.toLocaleString(appLocale())} page${size === 1 ? "" : "s"}`;   // nothing is read without the Plan Indexer
+  const pages = `${size.toLocaleString(appLocale())} ${tx(size === 1 ? "page" : "pages")}`;
+  if (index?.state === "locked") return pages;   // nothing is read without the Plan Indexer
   const reading = busy || !drawingsKnown || read < drawings;
-  return `${size.toLocaleString(appLocale())} page${size === 1 ? "" : "s"}${reading ? " " + tx("· {{read2}} read", { read2: read.toLocaleString(appLocale()) }) : ""}`;
+  return `${pages}${reading ? " " + tx("· {{read2}} read", { read2: read.toLocaleString(appLocale()) }) : ""}`;
 }
 
 /** The Documents tab's reading-status line before/without a sheet index (``idx`` = planIndexStatus(index), null for none).

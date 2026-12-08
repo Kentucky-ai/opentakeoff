@@ -109,10 +109,10 @@ export default function ManagerDashboard() {
   const loading = rows === null;
   const cells = loading ? loadingCells(["Team", "Due this week", "RFIs out", "High risk", "AI use"]) : [
     { label: tx("Team"), value: plural(list.length, "active project"), lead: true, note: `${plural(names.filter((n) => n !== "Unassigned").length, "estimator")}${groups.Unassigned ? " " + tx("· {{length}} unassigned", { length: groups.Unassigned.length }) : ""}` },
-    { label: tx("Due this week"), value: dueSoon ? plural(dueSoon, "bid") : "None", status: dueSoon ? "needs" : undefined, tone: dueSoon ? "default" : "muted", note: tx("bid deadlines, next 7 days") },
-    { label: tx("RFIs out"), value: openRfis ? plural(openRfis, "RFI") : "None", tone: openRfis ? "default" : "muted", note: tx("awaiting an answer") },
-    { label: tx("High risk"), value: highRisk ? plural(highRisk, "item") : "None", status: highRisk ? "needs" : undefined, tone: highRisk ? "default" : "muted", note: tx("flagged on projects") },
-    { label: tx("AI use"), value: spend && !(spend.total_cost_usd > 0 || spend.calls > 0) ? "No AI use" : spendValue, mono: true, note: tx("last {{spendDays}} days", { spendDays }) },
+    { label: tx("Due this week"), value: dueSoon ? plural(dueSoon, "bid") : tx("None"), status: dueSoon ? "needs" : undefined, tone: dueSoon ? "default" : "muted", note: tx("bid deadlines, next 7 days") },
+    { label: tx("RFIs out"), value: openRfis ? plural(openRfis, "RFI") : tx("None"), tone: openRfis ? "default" : "muted", note: tx("awaiting an answer") },
+    { label: tx("High risk"), value: highRisk ? plural(highRisk, "item") : tx("None"), status: highRisk ? "needs" : undefined, tone: highRisk ? "default" : "muted", note: tx("flagged on projects") },
+    { label: tx("AI use"), value: spend && !(spend.total_cost_usd > 0 || spend.calls > 0) ? tx("No AI use") : spendValue, mono: true, note: tx("last {{spendDays}} days", { spendDays }) },
   ];
 
   const projectNames = Object.fromEntries(list.map((p) => [p.id, p.name]));
@@ -181,7 +181,7 @@ export default function ManagerDashboard() {
           <section className="pf-section" aria-labelledby="team-ai">
             <div className="pf-bar">
               <h2 className="set-h" id="team-ai" style={{ flex: 1 }}>{tx("AI use")}</h2>
-              <ViewTabs label={tx("Usage window")} value={spendDays} onChange={setSpendDays} views={[{ id: 7, label: "7 days" }, { id: 30, label: "30 days" }]} />
+              <ViewTabs label={tx("Usage window")} value={spendDays} onChange={setSpendDays} views={[{ id: 7, label: tx("{{count}} days", { count: 7 }) }, { id: 30, label: tx("{{count}} days", { count: 30 }) }]} />
             </div>
             <div className="pf-cols">
               {Object.keys(spend.by_model || {}).length > 0 && (

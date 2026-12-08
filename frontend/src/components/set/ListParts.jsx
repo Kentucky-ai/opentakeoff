@@ -10,15 +10,15 @@ import { useEffect, useRef, useState } from "react";
 import { authedFetch } from "../../authToken.js";
 import DraftingGrid from "./DraftingGrid.jsx";
 import StatusMark from "./StatusMark.jsx";
-import { appLocale } from "../../i18n/index.js";
+import { appLocale, tx } from "../../i18n/index.js";
 
-const SPOKEN = { done: "done", progress: "in progress", needs: "needs you", none: "not started" };
+const SPOKEN = { done: tx("done"), progress: tx("in progress"), needs: tx("needs you"), none: tx("not started") };
 
 /**
  * A due date as a title-block cell: the day large, month and weekday small beside it, the urgency on the line below.
  * @param {{ date: Date|null, urgency?: string, tone?: ""|"needs"|"error"|"muted", empty?: string }} p
  */
-export function DateCell({ date, urgency = "", tone = "", empty = "No bid date" }) {
+export function DateCell({ date, urgency = "", tone = "", empty = tx("No bid date") }) {
   if (!date) return <span className="set-date" data-tone="muted"><span className="set-date-empty">{empty}</span></span>;
   const month = date.toLocaleDateString(appLocale(), { month: "short" });
   const wd = date.toLocaleDateString(appLocale(), { weekday: "short" });

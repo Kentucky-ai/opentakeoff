@@ -285,7 +285,7 @@ export function OwnAgent() {
             {s && (
               <div className="aa-row">
                 {s.connected
-                  ? <><span data-testid="aa-agent-state">{tx("Connected")}{s.created ? ` since ${new Date(s.created).toLocaleDateString(appLocale())}` : ""}.</span>
+                  ? <><span data-testid="aa-agent-state">{tx("Connected")}{s.created ? " " + tx("since {{date}}", { date: new Date(s.created).toLocaleDateString(appLocale()) }) : ""}.</span>
                     <button type="button" className="ot-btn" disabled={busy} onClick={() => run(api.mcpConnect, tx("A new token replaced the old one."))}>{tx("Replace token")}</button>
                     <button type="button" className="ot-btn" disabled={busy} onClick={() => run(api.mcpDisconnect, tx("Disconnected. Your agent can no longer reach this app."))}>{tx("Disconnect")}</button></>
                   : <button type="button" className="ot-btn ot-btn-primary" disabled={busy} data-testid="aa-agent-connect"

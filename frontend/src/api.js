@@ -52,9 +52,23 @@ export const GET_TIMEOUT_MS = 60_000;
 // The paid features Kentucky AI serves (backend contract): a locked one answers 402 with
 // { detail: { code: "paid_feature_locked", feature, title, message, signed_in, add_url, sign_in_url } }.
 export const PAID_FEATURES = ["plan_indexer", "hosted_models", "mail_ingestion", "teams", "cloud_backup"];
+// The locked-feature copy backend/kentucky_ai.py FEATURES sends in English, listed here so it is translated.
+// i18n: translate values
+const SERVER_COPY = {
+  plan_indexer_title: "Add Plan Indexer",
+  plan_indexer_message: "This read is the Plan Indexer on your Kentucky AI account. Without it the app reads each sheet's own text layer and linework for free: search, tags, schedules, scale notes, the one-call takeoffs, measuring, counting and markups. The Plan Indexer adds scanned sheets, schedule-to-tag linking, rooms, legends, the project record and spec books.",
+  hosted_models_title: "Sign in to Kentucky AI",
+  hosted_models_message: "AI in OpenTakeoff runs on your company's Kentucky AI models. To use your own AI subscription, connect your agent to OpenTakeoff's MCP server.",
+  mail_ingestion_message: "Reading job mail with AI (bid invites, addenda, price sheets) uses your company's Kentucky AI models; it costs only the model use. Connecting, reading and sending mail works without it.",
+  teams_title: "Add Teams",
+  teams_message: "Sharing a project with teammates in real time runs through Kentucky AI's relay.",
+  cloud_backup_title: "Add Cloud Backup",
+  cloud_backup_message: "Cloud Backup is a paid add-on: every night your whole workspace is copied, checked and kept on your Kentucky AI account, and you can restore from it here. Without it nothing leaves this computer; Download everything and Restore from a file stay free.",
+};
+void SERVER_COPY;
 export function paidFeatureDetail(status, detail) {
   if (status !== 402 || !detail || typeof detail !== "object" || detail.code !== "paid_feature_locked") return null;
-  return { ...detail };
+  return { ...detail, title: detail.title && tx(detail.title), message: detail.message && tx(detail.message) };
 }
 
 async function req(path, opts = {}) {

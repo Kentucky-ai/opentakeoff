@@ -586,6 +586,7 @@ const MARKUP_UPLOAD_MAX_BYTES = 25 * 1024 * 1024;  // reject an upload FILE larg
 const MARKUP_DECODE_MAX_AREA = 40e6;               // reject a decoded upload above ~40M px (bounds the transient RGBA allocation)
 // status-bar tool column — the armed tool in the words the rail's tooltips use.
 // (The MCP verb names are for agents; a customer reads "Area", not measure_polygon.)
+// i18n: translate values
 const TOOL_NAME = {
   select: "Select", area: "Area", rect: "Rectangle",
   linear: "Linear", surface: "Surface area",
@@ -5639,7 +5640,7 @@ export default function TakeoffCanvas() {
   function describeShape(s) {
     const tag = condById[s.condition_id]?.finish_tag || "?";
     const a = s.computed?.area_sf || 0, lf = s.computed?.perimeter_lf || 0;
-    if (s.measure_role === "count") return `${tag} · ${num(s.computed?.count || 1, 0)} EA`;
+    if (s.measure_role === "count") return `${tag} · ${num(s.computed?.count || 1, 0)} ${tx("EA")}`;
     // closed shapes carry their ring length too (OT #283) — a footprint's LF is
     // as much a takeoff number as its SF, and it is already computed
     if (s.measure_role === "deduct") return tx("{{tag}} · −{{fa}} deduct{{v1}}", { tag, fa: fa(a), v1: lf > 0 ? " " + tx("· {{fl}} perim", { fl: fl(lf) }) : "" });
@@ -9503,7 +9504,7 @@ export default function TakeoffCanvas() {
     const e = undoStackRef.current[undoStackRef.current.length - 1];
     let redoNext = redoStackRef.current;
     const undoNext = undoStackRef.current.slice(0, -1);
-    const said = `Undid ${entryLabel(e)}.`;
+    const said = tx("Undid {{v1}}.", { v1: entryLabel(e) });
     const redoAction = { label: tx("Redo"), onClick: () => historyRef.current.redo() };
     if (e.family === "buildup") {
       applyBuildupHistory(e.buildup, "undo");
@@ -9571,7 +9572,7 @@ export default function TakeoffCanvas() {
     const e = redoStackRef.current[redoStackRef.current.length - 1];
     const redoNext = redoStackRef.current.slice(0, -1);
     let undoNext = undoStackRef.current;
-    const said = `Redid ${entryLabel(e)}.`;
+    const said = tx("Redid {{v1}}.", { v1: entryLabel(e) });
     const undoAction = { label: tx("Undo"), onClick: () => historyRef.current.undo() };
     if (e.family === "buildup") {
       applyBuildupHistory(e.buildup, "redo");
@@ -10658,7 +10659,7 @@ export default function TakeoffCanvas() {
       const tot = [
         totals.sf ? `${num(areaVal(totals.sf, units), 0)} ${areaUnit(units)}` : "",
         totals.lf ? `${num(lenVal(totals.lf, units), 0)} ${lenUnit(units)}` : "",
-        totals.ea ? `${num(totals.ea, 0)} EA` : "",
+        totals.ea ? `${num(totals.ea, 0)} ${tx("EA")}` : "",
         totals.cy ? `${num(volumeVal(totals.cy, units), 2)} ${volumeUnit(units)}` : "",
       ].filter(Boolean).join(" · ") || "no measured quantity";
       const lc = r.labels_captured ? ` · +${r.labels_captured} training row${r.labels_captured === 1 ? "" : "s"}` : "";
@@ -11727,14 +11728,14 @@ export default function TakeoffCanvas() {
     r.sf ? (railVolume(cond, r.sf) != null ? `${num(volumeVal(railVolume(cond, r.sf), units), 2)} ${volumeUnit(units)}` : `${num(areaVal(r.sf, units), 0)} ${areaUnit(units)}`) : "",
     r.wall ? `${num(areaVal(r.wall, units), 0)} ${areaUnit(units)} wall` : "",
     r.lf ? `${num(lenVal(r.lf, units), 0)} ${lenUnit(units)}` : "",
-    r.ea ? `${num(r.ea, 0)} EA` : "",
+    r.ea ? `${num(r.ea, 0)} ${tx("EA")}` : "",
   ].filter(Boolean).join(" · ");
   // { kept, suggested }: "0 SF kept" / "1,940 SF suggested" when the condition holds suggestions, else the kept
   // readout alone (lib/suggestions.splitQtyText, audit #4)
   const railQtySplit = (cid) => {
     const r = railQty.get(cid);
     if (!r) return { kept: "", suggested: "" };
-    const zeroUnit = r.sug.lf && !r.sug.sf ? lenUnit(units) : r.sug.ea && !r.sug.sf && !r.sug.lf ? "EA" : areaUnit(units);
+    const zeroUnit = r.sug.lf && !r.sug.sf ? lenUnit(units) : r.sug.ea && !r.sug.sf && !r.sug.lf ? tx("EA") : areaUnit(units);
     return splitQtyText(qtyParts(r, condById[cid]), qtyParts(r.sug, condById[cid]), `0 ${zeroUnit}`);
   };
   const railQtyText = (cid) => railQtySplit(cid).kept;
@@ -13945,7 +13946,7 @@ export default function TakeoffCanvas() {
           {CURVABLE.has(tool) && (
             <div style={{ display: "flex", gap: 0, marginBottom: 8, border: "1px solid var(--ink-faint)" }}
               title={tx("Straight places corners. Curve takes two clicks — one anywhere ON the bow, then its far end — and lays the unique circle through those and the vertex you were on, so it sits on a radius wall instead of near it. Switch as often as you like inside one measurement: Q flips it once a trace is going, and ⌥-click always places the OTHER kind for one point.")}>
-              {[["straight", "Straight", "╱"], ["curve", "Curve", "⌒"]].map(([k, label, glyph]) => {
+              {[["straight", tx("Straight"), "╱"], ["curve", tx("Curve"), "⌒"]].map(([k, label, glyph]) => {
                 const on = (k === "curve") === curveMode;
                 return (
                   <button key={k} onClick={() => setCurveMode(k === "curve")}
@@ -14095,12 +14096,12 @@ export default function TakeoffCanvas() {
   // ── the tool row (audit #51): one labelled primary row — Select, Area, Linear, Count, Scale — then More tools,
   // Mark up (the two markup systems merged, every tool kept) and Aids. Tooltips are short and carry the shortcut.
   const PRIMARY = [
-    ["select", "select", "Select", "V", "Select / pan — click a takeoff, drag to pan, ⇧-drag to box-select, drag a point to reshape"],
-    ["area", "area", "Area", "A", "Area — click each corner; ↵ or double-click finishes"],
-    ["rect", "rectTool", "Rect", "R", "Rectangle — click two opposite corners; it measures as an area"],
-    ["linear", "linear", "Linear", "L", "Linear — click along the run; ↵ finishes"],
-    ["count", "count", "Count", "C", "Count — click each item"],
-    ["cut", "scissors", "Cut", "D", "Cut — polygon cutout (D) or rectangle cutout (⇧D)"],
+    ["select", "select", tx("Select"), "V", tx("Select / pan — click a takeoff, drag to pan, ⇧-drag to box-select, drag a point to reshape")],
+    ["area", "area", tx("Area"), "A", tx("Area — click each corner; ↵ or double-click finishes")],
+    ["rect", "rectTool", tx("Rect"), "R", tx("Rectangle — click two opposite corners; it measures as an area")],
+    ["linear", "linear", tx("Linear"), "L", tx("Linear — click along the run; ↵ finishes")],
+    ["count", "count", tx("Count"), "C", tx("Count — click each item")],
+    ["cut", "scissors", tx("Cut"), "D", tx("Cut — polygon cutout (D) or rectangle cutout (⇧D)")],
   ];
   const primaryTile = ([tid, icon, text, key, tip]) => {
     if (tid === "select") return railTile(tid, icon, text, key, null, { text, title: `${tip} (${key})` });
@@ -14177,7 +14178,7 @@ export default function TakeoffCanvas() {
     ...(CURVABLE.has(tool) ? [{ id: "curve", custom: <div className="cv-menu-row">{curveSwitch}</div> }] : []),
   ];
   const scaleItems = [
-    { section: `Scale · ${nameOf(focusPanel.key).full}` },
+    { section: tx("Scale · {{sheet}}", { sheet: nameOf(focusPanel.key).full }) },
     ...(focusDet && !unitsPerPx ? [{ id: "use-detected", icon: "target", label: tx("Use {{label}}{{v1}} — {{v2}}", { label: focusDet.label, v1: focusDet.multi ? " ±" : "", v2: focusDet.ai ? tx("AI read") : tx("printed on the plan") }),
       title: focusDet.multi ? tx("This sheet shows several scales — details are often larger. Check against a known dimension.") : tx("A guide bar shows on the sheet so you can sanity-check it"),
       onHover: (on) => { if (on) showScaleGuide(focusPanel.key, focusDet.upp, focusDet.label); else if (!scales[focusPanel.key]) { clearTimeout(scaleGuideTimerRef.current); setScaleGuide(null); } },
@@ -14468,7 +14469,7 @@ export default function TakeoffCanvas() {
             { id: "look", label: tx("Look"), custom: (
               <div className="cv-menu-row cv-look-row" role="radiogroup" aria-label={tx("Look")}>
                 <span>{tx("Look")}</span>
-                {[["light", "Light"], ["graphite", "Dark"], ["hud", "Deep dark"]].map(([v, label]) => (
+                {[["light", tx("Light")], ["graphite", tx("Dark")], ["hud", tx("Deep dark")]].map(([v, label]) => (
                   <button key={v} type="button" role="radio" aria-checked={premiumLook === v} aria-label={tx("Look: {{label}}", { label })} onClick={() => setPremiumLook(v)}>{label}</button>
                 ))}
               </div>) },
@@ -14916,11 +14917,11 @@ export default function TakeoffCanvas() {
                 </span>
                 </>}
                 {(aCond.measure_kind === "linear" || shapes.some((s) => s.condition_id === aCond.id && s.measure_role === "linear")) && <>
-                  {[["rise_ft", "↑", "Rise (ft) — the vertical leg UP every Linear run of this condition adds to its plan length (a riser to the ceiling, a home run rising to a box). LF = plan + rise + drop. Re-flows existing runs; select a run to give it its own."],
-                    ["drop_ft", "↓", "Drop (ft) — the vertical leg DOWN every Linear run of this condition adds to its plan length (a drop from the ceiling to a panel or device). LF = plan + rise + drop. Re-flows existing runs; select a run to give it its own."]].map(([field, arrow, title]) => (
+                  {[["rise_ft", "↑", tx("Rise (ft) — the vertical leg UP every Linear run of this condition adds to its plan length (a riser to the ceiling, a home run rising to a box). LF = plan + rise + drop. Re-flows existing runs; select a run to give it its own.")],
+                    ["drop_ft", "↓", tx("Drop (ft) — the vertical leg DOWN every Linear run of this condition adds to its plan length (a drop from the ceiling to a panel or device). LF = plan + rise + drop. Re-flows existing runs; select a run to give it its own.")]].map(([field, arrow, title]) => (
                     <span key={field} style={{ display: "flex", alignItems: "center", gap: 3 }} title={title}>
                       <span style={{ color: "var(--ink-muted)" }}>{arrow}</span>
-                      <LengthInput name={`condition-${field.replace("_ft", "")}-ft`} value={aCond[field]} units={units} aria-label={tx("Condition {{replaceN}} in feet", { replaceN: field.replace("_ft", "") })}
+                      <LengthInput name={`condition-${field.replace("_ft", "")}-ft`} value={aCond[field]} units={units} aria-label={field === "rise_ft" ? tx("Condition rise in feet") : tx("Condition drop in feet")}
                         onCommit={(v) => setCondLeg(field, v == null ? "" : String(v))}
                         style={{ width: 40, padding: "3px 5px", borderRadius: "var(--cv-r, 0)", border: "1px solid var(--ink-faint)", fontSize: 12 }} />
                     </span>))}
@@ -15241,7 +15242,7 @@ export default function TakeoffCanvas() {
             <span className="cv-draw-mut">{(() => {
               // what it is, then the tool: "Carpet tile · Area", "Electrical · Count" — nothing invented for an unknown finish
               const kind = aCond.trade ? String(aCond.trade).replace(/_/g, " ") : aCond.flooring_type && aCond.flooring_type !== "unknown" ? String(aCond.flooring_type).replace(/_/g, " ") : "";
-              return `${kind ? `${kind[0].toUpperCase()}${kind.slice(1)} · ` : ""}${TOOL_NAME[tool] || tool}`;
+              return `${kind ? `${tx(`${kind[0].toUpperCase()}${kind.slice(1)}`)} · ` : ""}${tx(TOOL_NAME[tool] || tool)}`;
             })()}</span>
             {(() => {
               // the shape being drawn while it has one (live, the same draft metrics as the cursor readout); otherwise
@@ -16839,7 +16840,7 @@ export default function TakeoffCanvas() {
               if (zr.sf) parts.push(faSY(zr.sf));
               if (zr.wall) parts.push(`${fa(zr.wall)} wall`);
               if (zr.lf) parts.push(fl(zr.lf));
-              if (zr.ea) parts.push(`${num(zr.ea, 0)} EA`);
+              if (zr.ea) parts.push(`${num(zr.ea, 0)} ${tx("EA")}`);
               const mats = (zr.cond.buildup || []).filter((r) => r.role !== "finish");
               const open = zoneExpand === zr.cond.id;
               return (
@@ -17320,7 +17321,7 @@ export default function TakeoffCanvas() {
       )}
       <footer onChange={(e) => { if (e.target.tagName === "SELECT") e.target.blur(); }} className="ink-panel ticks cv-status" data-save-state={saveState}
         style={{ height: "var(--status-h)", flex: "0 0 auto", display: "flex", alignItems: "center", gap: 12, padding: "0 14px", fontFamily: "var(--f-body)", fontSize: 11.5, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", userSelect: "none" }}>
-        <span className="cv-status-tool">{TOOL_NAME[tool] || tool}</span>
+        <span className="cv-status-tool">{tx(TOOL_NAME[tool] || tool)}</span>
         <WorkPackageSwitcher compact projectId={id} capabilities={capabilities} refresh={refreshCapabilities} onPick={pickViewTrade} />
         {/* the phase/area label for new takeoffs — drawing state, so it sits with the suite picker here */}
         {view === "canvas" && !quick && <span className="cv-status-label">{labelRow}</span>}

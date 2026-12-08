@@ -378,12 +378,12 @@ export default function Inbox() {
   const receiving = connected;
   const canConnect = emailPossible(mail);
   const mailCell = canConnect
-    ? { label: tx("Mail"), value: "Not connected", tone: "muted", note: tx("connect a mailbox to receive"), href: "/settings?focus=set-mailbox#account", title: tx("Connect your mailbox") }
+    ? { label: tx("Mail"), value: tx("Not connected"), tone: "muted", note: tx("connect a mailbox to receive"), href: "/settings?focus=set-mailbox#account", title: tx("Connect your mailbox") }
     : { label: tx("Mail"), value: "Not set up", tone: "muted", note: tx("mail is off in this copy") };
   const hasMail = inboxHasMail({ connected, messages: messages.length, total: box?.total || 0, ingestion: ka.loaded && ka.mail_ingestion });
   const cells = loading || mail === undefined ? loadingCells(["Inbox", "Bid invites waiting", "RFI replies", "Auto-import"]) : !hasMail ? [
-    { label: tx("Inbox"), value: "No mail yet", lead: true, tone: "muted", note: tx("nothing arrives until mail is on") },
-    { label: tx("RFI replies"), value: "None yet", tone: "muted", note: tx("answers to your RFIs") },
+    { label: tx("Inbox"), value: tx("No mail yet"), lead: true, tone: "muted", note: tx("nothing arrives until mail is on") },
+    { label: tx("RFI replies"), value: tx("None yet"), tone: "muted", note: tx("answers to your RFIs") },
     mailCell,
   ] : [
     { label: tx("Inbox"), value: box.unread ? `${box.unread} unread` : "All read", lead: true, note: filter === "archived" ? tx("showing archived") : `${plural(box.total > messages.length ? box.total : messages.length, "message")}${filter === "unread" ? " unread" : ""}` },

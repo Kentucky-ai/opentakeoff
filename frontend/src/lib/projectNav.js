@@ -2,7 +2,8 @@
 // (scripts/test_project_nav.mjs): which stage a visit lands on, the checklist, where an old hash
 // leads, and how the scope list presents a project that has no finish schedule.
 // No React, no fetches.
-import { tx } from "../i18n/index.js";
+import { appLocale, tx } from "../i18n/index.js";
+import { M2_PER_SF, M_PER_FT, areaUnit, lenUnit } from "./units.js";
 
 // The set index (redesign v2 §4, 2026-10-31): the project reads like a drawing index — five numbered stages in the order
 // a bid is built, then three utilities below a rule. It replaced the flat tab row (Home · Docs · Scope · Estimate ·
@@ -215,19 +216,22 @@ export function scopeBasisLine(basis, { sheets = null, schedules = null } = {}) 
   return "";
 }
 
-const fmt = (n) => Number(n).toLocaleString("en-US", { maximumFractionDigits: 1 });
+const fmt = (n) => Number(n).toLocaleString(appLocale(), { maximumFractionDigits: 1 });
+// i18n: translate values
 const MEASURE_FROM = { canvas: "from canvas", takeoff: "from takeoff", manual: "typed", extracted: "read from the documents", assumed: "assumed" };
 
 // A scope row's quantity: the scope item's OWN committed measure (what the estimate prices),
 // never re-summed from shapes. "" when nothing is measured. Wall SF already rides area_sf
 // on a canvas commit, so it is shown only when there is no area.
-export function scopeQuantity(si) {
+export function scopeQuantity(si, units = "imperial") {
   const m = si?.measure || {};
-  const parts = [[m.area_sf, "SF"], [Number(m.area_sf) > 0 ? 0 : m.wall_sf, "SF wall"], [m.perimeter_lf, "LF"], [m.count, "EA"]]
-    .filter(([v]) => Number(v) > 0).map(([v, u]) => `${fmt(v)} ${u}`);
+  const metric = units === "metric";
+  const parts = [[m.area_sf, areaUnit(units), M2_PER_SF], [Number(m.area_sf) > 0 ? 0 : m.wall_sf, tx("{{unit}} wall", { unit: areaUnit(units) }), M2_PER_SF],
+    [m.perimeter_lf, lenUnit(units), M_PER_FT], [m.count, metric ? tx("pcs") : "EA", 1]]
+    .filter(([v]) => Number(v) > 0).map(([v, u, k]) => `${fmt(metric ? v * k : v)} ${u}`);
   if (!parts.length) return "";
   const from = MEASURE_FROM[m.source];
-  return `${parts.join(" · ")}${from ? ` ${from}` : ""}`;
+  return `${parts.join(" · ")}${from ? ` ${tx(from)}` : ""}`;
 }
 
 // The Quantity cell of a scope row. An item drawn on the canvas whose measure has not reached the estimate says so in

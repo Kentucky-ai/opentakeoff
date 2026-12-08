@@ -80,7 +80,7 @@ export default function CompanySetup({ onClose, draft = null, startAt = null }) 
 // Shown where a deferred setup step first matters; admins only; gone once done, or dismissed for now.
 //   <SetupPrompt step="email" />
 const PROMPT = {
-  email: "Bid invites, addenda and vendor quotes can come straight into this Inbox once a mailbox is connected.",
+  email: tx("Bid invites, addenda and vendor quotes can come straight into this Inbox once a mailbox is connected."),
   prices: "Your prices are not in the library yet, so estimate lines stay unpriced until they are.",
   samples: "Some estimate lines are priced from sample prices; a bid cannot be sent until they are replaced.",
   markups: "Your markups and tax are not set, so new estimates start from the defaults.",

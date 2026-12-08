@@ -48,8 +48,8 @@ function ScopeCite({ projectId, si, sheets }) {
 const GRID = "30px 1.1fr 1fr 0.9fr 0.45fr 0.7fr 0.6fr";
 const ntag = (s) => (s || "").toUpperCase().replace(/[\s\-._]+/g, "");
 const CHECK = {
-  nothing_measured: ["Nothing measured", "The documents name this finish and nothing on the canvas measures it yet"],
-  not_in_documents: ["Not in the documents", "Measured on the canvas, but no document this scope was read from names this tag — check the spelling, or that it belongs in the bid"],
+  nothing_measured: [tx("Nothing measured"), tx("The documents name this finish and nothing on the canvas measures it yet")],
+  not_in_documents: [tx("Not in the documents"), tx("Measured on the canvas, but no document this scope was read from names this tag — check the spelling, or that it belongs in the bid")],
 };
 
 export default function ScopeTab({ dupGroups, editScope, flooringOn, id, mergeScopeDupes, merging, model, packages, removedOpen, scopeOpen, setRemovedOpen, setScopeOpen, planIndex, onBringIn, bringing }) {
@@ -111,7 +111,7 @@ export default function ScopeTab({ dupGroups, editScope, flooringOn, id, mergeSc
         const removedScope = model.scope_items.filter((si) => si.excluded);
         const scopeRow = (si, i, arr) => {
           const x = xByTag.get(ntag(si.finish_tag));
-          const qty = scopeQuantity(si);
+          const qty = scopeQuantity(si, model.units_system);
           const rooms = scopeRooms(si, x);
           const cell = scopeQuantityCell(si, x);
           const drawn = cell.drawn;
@@ -189,7 +189,7 @@ export default function ScopeTab({ dupGroups, editScope, flooringOn, id, mergeSc
         </div>
         {groupScopeByTrade(activeScope, packages).map((g) => (
           <div key={g.key} data-scope-trade={g.key}>
-            <div className={`ot-scope-group${g.inBid ? "" : " is-out"}`} style={{ padding: "0 14px" }}>{g.label} · {g.items.length}</div>
+            <div className={`ot-scope-group${g.inBid ? "" : " is-out"}`} style={{ padding: "0 14px" }}>{tx(g.label)} · {g.items.length}</div>
             {g.items.map((si, i) => scopeRow(si, i, g.items))}
           </div>
         ))}

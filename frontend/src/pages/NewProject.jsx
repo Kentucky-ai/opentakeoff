@@ -31,8 +31,8 @@ const nameFromFile = (f) => {
 
 // "Flooring", "Flooring and Paint": the suggested trades by the label the trade chips show
 const tradeWords = (trades, choices) => {
-  const names = trades.map((t) => (choices || []).find((c) => c.trade === t)?.label || t.charAt(0).toUpperCase() + t.slice(1));
-  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] || "";
+  const names = trades.map((t) => { const label = (choices || []).find((c) => c.trade === t)?.label; return label ? tx(label) : t.charAt(0).toUpperCase() + t.slice(1); });
+  return names.length > 1 ? tx("{{list}} and {{last}}", { list: names.slice(0, -1).join(", "), last: names[names.length - 1] }) : names[0] || "";
 };
 
 export default function NewProject() {
@@ -126,8 +126,8 @@ export default function NewProject() {
 
   const totalBytes = files.reduce((s, f) => s + f.size, 0);
   const locked = busy || !!created;
-  const primary = busy ? (prog ? `Uploading ${prog.pct}%` : "Creating…")
-    : created ? (outcome?.kind === "refused" ? "Open the project" : outcome?.kind === "failed" ? "Retry upload" : "Continue upload") : files.length ? "Create project and upload" : "Create project";
+  const primary = busy ? (prog ? tx("Uploading {{pct}}%", { pct: prog.pct }) : tx("Creating…"))
+    : created ? (outcome?.kind === "refused" ? tx("Open the project") : outcome?.kind === "failed" ? tx("Retry upload") : tx("Continue upload")) : files.length ? tx("Create project and upload") : tx("Create project");
 
   return (
     <div className="np-page set-grid">

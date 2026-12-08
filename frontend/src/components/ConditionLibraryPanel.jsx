@@ -19,13 +19,14 @@ import { tx, appLocale } from "../i18n/index.js";
 const CONDS_PAGE = 25;
 
 const KINDS = ["area", "linear", "count", "volume"];
+// i18n: translate values
 const SOURCES = { project: "Saved from a job", import: "From your price list", assembly: "From an assembly", manual: "Added here", schedule: "From a schedule" };
 const fmtDate = (s) => { if (!s) return ""; const d = new Date(s); return d.toLocaleDateString(appLocale(), { month: "short", day: "numeric", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) }); };
 const titleCase = (s) => String(s || "").replace(/\b\w/g, (c) => c.toUpperCase());
 
 export default function ConditionLibraryPanel({ book, params, setParams, onChanged, onImport, units = "imperial" }) {
   const [data, setData] = useState(null), [err, setErr] = useState("");
-  const tradeName = (t) => data?.trade_labels?.[t] || titleCase(t);   // "doors_windows" prints "Doors & windows"
+  const tradeName = (t) => tx(data?.trade_labels?.[t] || titleCase(t));   // "doors_windows" prints "Doors & windows"
   const [q, setQ] = useState("");
   const [limits, setLimits] = useState({});
   const trade = params?.get("trade") || "";
@@ -140,7 +141,7 @@ export default function ConditionLibraryPanel({ book, params, setParams, onChang
             </label>
           </div>
           {byTrade.map(([t, list]) => { const reach = Math.max(limits[t] || CONDS_PAGE, list.findIndex((r) => r.id === focus || r.id === editing) + 1); return (
-            <section key={t} className="lib-cond-trade" aria-label={`${t} conditions`}>
+            <section key={t} className="lib-cond-trade" aria-label={tx("{{trade}} conditions", { trade: tradeName(t) })}>
               <h2 className="set-h">{tradeName(t)}<span className="lib-list-n">{list.length}</span></h2>
               <div className="set-table-wrap" style={{ "--set-table-min": "760px" }}>
                 <table className="set-table lib-cond-table" data-fixed="">
@@ -151,15 +152,15 @@ export default function ConditionLibraryPanel({ book, params, setParams, onChang
                     : <tr key={r.id} ref={focus === r.id ? focusRef : undefined} aria-selected={focus === r.id}>
                       <td data-wrap="" className="lib-cond-name" title={r.name}><span className="cond-lib-dot" style={{ "--swatch": r.look?.color || "var(--ink-faint)" }} aria-hidden /><b className={/\s/.test(r.tag) ? "lib-cond-tag" : "lib-mono-tag"}>{r.tag}</b>
                         {r.name !== r.tag && <span className="lib-cond-sub">{r.name.startsWith(r.tag) ? r.name.slice(r.tag.length).trim() : r.name}</span>}</td>
-                      <td data-wrap="">{MEASURES[r.measure_kind]?.label || r.measure_kind} ({measureUnit(r.measure_kind, units)}){r.params?.height_ft ? " " + tx("· {{length}} {{lengthUnitWord}} high", { length: formatLength(r.params.height_ft, { units }), lengthUnitWord: lengthUnitWord(units, "ft") }) : ""}{r.params?.depth_ft ? " " + tx("· {{length}} {{lengthUnitWord}} deep", { length: formatLength(r.params.depth_ft, { units }), lengthUnitWord: lengthUnitWord(units, "ft") }) : ""}{r.pitch_rise ? " " + tx("· {{pitch_rise}}/12 pitch", { pitch_rise: r.pitch_rise }) : ""}</td>
+                      <td data-wrap="">{MEASURES[r.measure_kind]?.label ? tx(MEASURES[r.measure_kind].label) : r.measure_kind} ({measureUnit(r.measure_kind, units)}){r.params?.height_ft ? " " + tx("· {{length}} {{lengthUnitWord}} high", { length: formatLength(r.params.height_ft, { units }), lengthUnitWord: lengthUnitWord(units, "ft") }) : ""}{r.params?.depth_ft ? " " + tx("· {{length}} {{lengthUnitWord}} deep", { length: formatLength(r.params.depth_ft, { units }), lengthUnitWord: lengthUnitWord(units, "ft") }) : ""}{r.pitch_rise ? " " + tx("· {{pitch_rise}}/12 pitch", { pitch_rise: r.pitch_rise }) : ""}</td>
                       <td data-wrap="" title={pricingLabel(r, book)}><PricedWith row={r} book={book} /></td>
-                      <td data-muted="" data-wrap="">{r.source_ref === "otprofile" ? tx("From an estimator profile") : SOURCES[r.source] || r.source}{r.updated_at && <span className="lib-cond-when">{fmtDate(r.updated_at)}</span>}</td>
+                      <td data-muted="" data-wrap="">{r.source_ref === "otprofile" ? tx("From an estimator profile") : SOURCES[r.source] ? tx(SOURCES[r.source]) : r.source}{r.updated_at && <span className="lib-cond-when">{fmtDate(r.updated_at)}</span>}</td>
                       <td className="lib-row-act">{canSave && <>
                         <button type="button" className="ot-btn ot-btn-sm" onClick={() => setEditing(r.id)} aria-label={tx("Edit {{tag}}", { tag: r.tag })}>{tx("Edit")}</button>
                         <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => remove(r)} aria-label={tx("Delete {{tag}}", { tag: r.tag })}>{tx("Delete")}</button></>}</td>
                     </tr>)}</tbody>
                 </table>
-                <ListMore shown={Math.min(reach, list.length)} total={list.length} page={CONDS_PAGE} onLimit={(n) => setLimits((m) => ({ ...m, [t]: n }))} noun={`${tradeName(t).toLowerCase()} conditions`} />
+                <ListMore shown={Math.min(reach, list.length)} total={list.length} page={CONDS_PAGE} onLimit={(n) => setLimits((m) => ({ ...m, [t]: n }))} noun={tx("{{trade}} conditions", { trade: tradeName(t).toLowerCase() })} />
               </div>
             </section>
           ); })}

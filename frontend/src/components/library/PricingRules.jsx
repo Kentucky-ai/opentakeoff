@@ -17,14 +17,14 @@ import { Tx } from "../../i18n/Tx.jsx";
 
 // the stack, top to bottom, as pricing.py applies it
 export const STACK = [
-  { key: "default_freight_rate_pct", name: "Materials handling", on: "Material cost", how: "Added to material cost before its margin (freight, handling)." },
-  { key: "default_material_margin_pct", name: "Material margin", on: "Material cost + handling", how: "Gross margin: bid = cost ÷ (1 − margin).", margin: true },
-  { key: "default_labor_margin_pct", name: "Labor margin", on: "Labor cost", how: "Gross margin: bid = cost ÷ (1 − margin).", margin: true },
-  { key: "default_tax_rate_pct", name: "Sales tax", on: "Marked-up material", how: "On the material bid, not on labor." },
-  { key: "default_overhead_pct", name: "Overhead", on: "Direct cost", how: "Labor + material cost, carried at cost (not margined, not taxed)." },
-  { key: "default_contingency_pct", name: "Contingency", on: "Direct cost", how: "Labor + material cost." },
-  { key: "default_profit_pct", name: "Profit", on: "Everything above", how: "On the bid so far." },
-  { key: "default_bond_pct", name: "Bond", on: "Everything above", how: "Prices the bid it guarantees." },
+  { key: "default_freight_rate_pct", name: tx("Materials handling"), on: tx("Material cost"), how: tx("Added to material cost before its margin (freight, handling).") },
+  { key: "default_material_margin_pct", name: tx("Material margin"), on: tx("Material cost + handling"), how: tx("Gross margin: bid = cost ÷ (1 − margin)."), margin: true },
+  { key: "default_labor_margin_pct", name: tx("Labor margin"), on: tx("Labor cost"), how: tx("Gross margin: bid = cost ÷ (1 − margin)."), margin: true },
+  { key: "default_tax_rate_pct", name: tx("Sales tax"), on: tx("Marked-up material"), how: tx("On the material bid, not on labor.") },
+  { key: "default_overhead_pct", name: tx("Overhead"), on: tx("Direct cost"), how: tx("Labor + material cost, carried at cost (not margined, not taxed).") },
+  { key: "default_contingency_pct", name: tx("Contingency"), on: tx("Direct cost"), how: tx("Labor + material cost.") },
+  { key: "default_profit_pct", name: tx("Profit"), on: tx("Everything above"), how: tx("On the bid so far.") },
+  { key: "default_bond_pct", name: tx("Bond"), on: tx("Everything above"), how: tx("Prices the bid it guarantees.") },
 ];
 const AMOUNT = { default_freight_rate_pct: "freight", default_material_margin_pct: "material_margin", default_labor_margin_pct: "labor_margin",
   default_tax_rate_pct: "tax", default_overhead_pct: "overhead", default_contingency_pct: "contingency", default_profit_pct: "profit", default_bond_pct: "bond" };

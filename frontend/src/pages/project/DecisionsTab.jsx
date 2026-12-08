@@ -24,7 +24,7 @@ export default function QuestionsStage({ api, id, model, onSendAsRfi, lines = []
   // an empty list, and the first RFI you raise creates the project's estimate model (backend _model_or_blank)
   const rfiModel = model || { rfis: [], scope_items: [] };
   const rfiCount = personRfis(rfiModel).length;
-  const views = [["questions", "Questions", questions.length || null], ["rfis", "RFIs", rfiCount || null]];
+  const views = [["questions", tx("Questions"), questions.length || null], ["rfis", tx("RFIs"), rfiCount || null]];
   return (
     <div className="pw-questions ds">
       <div className="ds-bar">

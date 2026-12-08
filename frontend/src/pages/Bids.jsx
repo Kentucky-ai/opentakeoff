@@ -47,7 +47,7 @@ const person = (n) => (/^visitor-/.test(n || "") ? tx("Demo visitor {{slice}}", 
 
 /** When a bid is due and how urgent: error (late, or today and not sent), needs (this week), "" otherwise. */
 function dueOf(c) {
-  if (!c.due) return { date: "No bid date", when: "", tone: "muted" };
+  if (!c.due) return { date: tx("No bid date"), when: "", tone: "muted" };
   const d = dateOf(c.due);
   const decided = c.stage === "won" || c.stage === "lost";
   const unsent = c.stage === "invite" || c.stage === "working";
@@ -99,7 +99,7 @@ function BidCalendar({ cards, onOpen }) {
     <section className="pf-cal" aria-label={tx("Bid due dates")}>
       <div className="pf-cal-head">
         <b>{first.toLocaleDateString(appLocale(), { month: "long", year: "numeric" })}</b>
-        <span className="pf-muted pf-cal-count">{dueCount ? `${dueCount} due` : tx("Nothing due")}</span>
+        <span className="pf-muted pf-cal-count">{dueCount ? tx("{{count}} due", { count: dueCount }) : tx("Nothing due")}</span>
         <span className="pf-cal-nav">
           <button type="button" className="ot-btn ot-btn-sm" onClick={() => shift(-1)} aria-label={tx("Previous month")}><Icon name="chevronLeft" size={15} /></button>
           <button type="button" className="ot-btn ot-btn-sm" onClick={() => setCur({ y: now.getFullYear(), m: now.getMonth() })}>{tx("Today")}</button>
@@ -253,7 +253,7 @@ export default function Bids() {
     nextDue
       ? { label: tx("Next due"), value: nextDue.name, lead: true, note: `${dueOf(nextDue).date} · ${countdownWords(nextDue.daysLeft)}`, status: nextDue.daysLeft <= 7 ? "needs" : undefined,
         onClick: () => { setView("open"); select(nextDue.key); }, title: tx("Open this bid's details") }
-      : { label: tx("Next due"), value: totals.overdue ? `${plural(totals.overdue, "bid")} past due` : "Nothing due", lead: true, status: totals.overdue ? "needs" : undefined, tone: totals.overdue ? "default" : "muted",
+      : { label: tx("Next due"), value: totals.overdue ? `${plural(totals.overdue, "bid")} past due` : tx("Nothing due"), lead: true, status: totals.overdue ? "needs" : undefined, tone: totals.overdue ? "default" : "muted",
         note: totals.overdue ? tx("not sent, date passed") : tx("no open bid has a date ahead") },
     totals.pipeline > 0
       ? { label: tx("Pipeline"), value: money(totals.pipeline), mono: true, note: totals.pipelineUnpriced ? tx("{{v1}} of {{open}} open bids priced", { v1: totals.open - totals.pipelineUnpriced, open: totals.open }) : totals.open === 1 ? tx("the 1 open bid is priced") : tx("all {{open}} open bids priced", { open: totals.open }),
@@ -264,10 +264,10 @@ export default function Bids() {
       const value = sent.reduce((n, c) => n + (cardValue(c) || 0), 0);
       return sent.length
         ? { label: tx("Awaiting a result"), value: plural(sent.length, "bid"), note: value ? `${money(value)} sent` : tx("sent, no answer yet"), onClick: () => setView("submitted"), title: tx("Show the sent bids") }
-        : { label: tx("Awaiting a result"), value: "None", tone: "muted", note: tx("nothing sent and waiting") };
+        : { label: tx("Awaiting a result"), value: tx("None"), tone: "muted", note: tx("nothing sent and waiting") };
     })(),
     totals.winRate == null
-      ? { label: tx("Win rate"), value: "No decided bids yet", tone: "muted", note: tx("record won or lost on a sent bid") }
+      ? { label: tx("Win rate"), value: tx("No decided bids yet"), tone: "muted", note: tx("record won or lost on a sent bid") }
       : { label: tx("Win rate"), value: `${Math.round(totals.winRate * 100)}%`, mono: true, note: tx("{{won}} won of {{decided}} decided", { won: totals.counts.won, decided: totals.decided }) },
   ];
 
@@ -356,7 +356,7 @@ export default function Bids() {
                     const v = cardValue(c);
                     const tot = c.projectId ? (v != null ? { text: money(v), money: true } : totalWords(c.summary, c.stage === "won" ? c.award : null)) : { text: tx("Not started"), money: false };
                     const no = numbers.get(c.projectId);
-                    const sub = [c.gcs.length ? c.gcs.join(", ") : "No GC yet", c.owner && person(c.owner), p && tradeNames(p).join(", ")].filter(Boolean).join(" · ");
+                    const sub = [c.gcs.length ? c.gcs.join(", ") : tx("No GC yet"), c.owner && person(c.owner), p && tradeNames(p).join(", ")].filter(Boolean).join(" · ");
                     return (
                       <tr key={c.key} data-row="" tabIndex={0} aria-selected={c.key === selKey} onClick={() => select(c.key)}
                         onDoubleClick={() => c.projectId && openProject(c)} onKeyDown={(e) => onRowKey(e, i)}>

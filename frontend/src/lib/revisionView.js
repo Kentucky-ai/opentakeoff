@@ -8,6 +8,40 @@
 // onto the BASE sheet:  p_base = scale · R(rotation°) · p_incoming + (dx, dy).
 import { tx } from "../i18n/index.js";
 
+// A changed region's kind, in words (backend revision_compare.py: added, removed, or modified when it has both).
+// i18n: translate values
+const REGION_KIND = { added: "added", removed: "removed", modified: "modified", unchanged: "unchanged" };
+export const regionKindWord = (type) => (REGION_KIND[type] ? tx(REGION_KIND[type]) : type);
+
+// The compare's notes backend/revision_api.py sends in English, listed here so they are translated.
+// i18n: translate values
+const COMPARE_NOTES = {
+  pixelFailed: "text and ink changes could not be checked on this pair (pixel compare failed); only linework was compared",
+  speckled: "the pages differ in many small places that are not linework (a re-plot or re-render): only linework changes are listed — check the sheet by eye",
+  noText: "the sheets' text could not be compared here; only drawn changes are listed",
+  retypeset: "the sheets' text differs almost everywhere (re-typeset, or the sheets are misaligned): text changes are not listed — check the sheet by eye",
+  textCap: "a sheet has more text than one read returns; text past the cap is not compared",
+  lineCap: "a sheet has more linework than one read returns; its linework past the cap is not compared",
+  scan: "one sheet is a scan; vector compare there sees only its frame — raster is the fallback",
+  misaligned: "most of the sheet differs: the sheets may be misaligned — align them by two points",
+};
+void COMPARE_NOTES;
+const COUNTED_NOTES = [
+  [/^(\d+) changes? in text or shading that has no linework change \(a retyped tag, note or number\): found by comparing the pages' pixels, check each on the sheet$/,
+    (n) => tx("{{count}} change{{v1}} in text or shading that has no linework change (a retyped tag, note or number): found by comparing the pages' pixels, check each on the sheet", { count: n, v1: n === 1 ? "" : "s" })],
+  [/^(\d+) pixel changes? on text that reads the same on both sheets \(re-split or re-rendered, not retyped\) left out$/,
+    (n) => tx("{{count}} pixel change{{v1}} on text that reads the same on both sheets (re-split or re-rendered, not retyped) left out", { count: n, v1: n === 1 ? "" : "s" })],
+  [/^(\d+) text changes? \(retyped, added or removed text\) read from the sheets' text: each is listed with its region$/,
+    (n) => tx("{{count}} text change{{v1}} (retyped, added or removed text) read from the sheets' text: each is listed with its region", { count: n, v1: n === 1 ? "" : "s" })],
+  [/^raster compare at (\d+) dpi: changed pixels, not lines — scans and re-plots show noise; check each region on the sheet$/,
+    (n) => tx("raster compare at {{dpi}} dpi: changed pixels, not lines — scans and re-plots show noise; check each region on the sheet", { dpi: n })],
+];
+/** A note from the compare, in the app's language (one the app does not know stays as sent). */
+export function compareNote(text) {
+  for (const [re, say] of COUNTED_NOTES) { const m = re.exec(text); if (m) return say(Number(m[1])); }
+  return tx(text);
+}
+
 const rad = (deg) => (deg * Math.PI) / 180;
 
 /** incoming → base */

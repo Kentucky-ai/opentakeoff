@@ -1,4 +1,5 @@
 import { isCeilingByName, ceilingHeightOf, ceilingGridOf, soffitDrops } from "./scene3dCeilings.js";
+import { tx } from "../i18n/index.js";
 // Based on Kevin Murphy's OpenTakeoff 3D takeoff view (knmurphy/opentakeoff feat/3d-takeoff-view,
 // web/src/lib/scene3d.js). Copyright 2026 Kevin N. Murphy and the OpenTakeoff contributors,
 // licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
@@ -218,10 +219,10 @@ export function buildScene({ shapes, conditions, sheet, wallRunIds = new Set() }
   }
   const ceilingItems = floors.filter((f) => f.ceiling);
   const allowance = ceilingItems.filter((f) => f.h.allowance);
-  if (allowance.length) note("ceiling-allowance", "", `${allowance.length} ceiling area${allowance.length === 1 ? " has" : "s have"} no height — drawn at a 9'-0" ALLOWANCE (set the ceiling's elevation or Ceiling AFF, or write the RCP tag, e.g. 9'-0")`);
+  if (allowance.length) note("ceiling-allowance", "", tx("{{count}} ceiling area{{v1}} no height — drawn at a 9'-0\" ALLOWANCE (set the ceiling's elevation or Ceiling AFF, or write the RCP tag, e.g. 9'-0\")", { count: allowance.length, v1: allowance.length === 1 ? " has" : "s have" }));
   // soffits / bulkheads: a ceiling inside a higher one cuts its outline out of the host and drops down to it
   const ceilingQuads = soffitDrops(ceilingItems, { interiorPoint, pointInRing2 });
-  if (wallFacesOnFloors) note("wall-faces-flat", "", `${wallFacesOnFloors} wall face${wallFacesOnFloors === 1 ? "" : "s"} drawn flat (an elevation region) — not placed in the plan's 3D; trace the wall as a Surface run to see it standing`);
+  if (wallFacesOnFloors) note("wall-faces-flat", "", tx("{{count}} wall face{{v1}} drawn flat (an elevation region) — not placed in the plan's 3D; trace the wall as a Surface run to see it standing", { count: wallFacesOnFloors, v1: wallFacesOnFloors === 1 ? "" : "s" }));
   const surfaceGrid = bboxGrid(floors);
   const floorGrid = bboxGrid(floors.filter(f => !f.ceiling));
   for (const s of shapes || []) {
@@ -238,7 +239,7 @@ export function buildScene({ shapes, conditions, sheet, wallRunIds = new Set() }
     const t = Number(c.thickness_in) > 0 ? c.thickness_in / 12 : NOMINAL_THICKNESS_FT;
     const z0 = isCeilingCondition(c) || isCeilingByName(c) ? ceilingHeightOf(s, c, ceilingElevation(c)).ft : 0;
     slabs.push({ verts_ft: vf, holes_ft: [], z0, z1: z0 + t, color: EXCLUDED_COLOR, tag: c.finish_tag, kind: "excluded", shapeId: s.id, condId: c.id });
-    note("excluded", c.finish_tag, "excluded area — see plan", { at: centroid2(vf) });
+    note("excluded", c.finish_tag, tx("excluded area — see plan"), { at: centroid2(vf) });
   }
   // stacking: a floor whose interior point lies inside an EARLIER floor of another condition sits on
   // top of it (C&W's "GYP+UNDERLAY" ring under the "UNIT-LVT" ring of the same room). Under-layers
@@ -261,12 +262,12 @@ export function buildScene({ shapes, conditions, sheet, wallRunIds = new Set() }
     placedGrid.push(f);
     if (!(Number(f.c.thickness_in) > 0)) nominalTags.add(f.c.finish_tag);
   }
-  if (nominalTags.size) note("nominal-thickness", "", `${nominalTags.size} floor condition${nominalTags.size === 1 ? " has" : "s have"} no thickness set — slabs drawn at a nominal ½" (${[...nominalTags].slice(0, 4).join(", ")}${nominalTags.size > 4 ? ", …" : ""})`);
-  if (stacked) note("stacked", "", `${stacked} floor${stacked === 1 ? "" : "s"} share a footprint with another condition — shown stacked as layers (under-layers first)`);
+  if (nominalTags.size) note("nominal-thickness", "", tx("{{count}} floor condition{{v1}} no thickness set — slabs drawn at a nominal ½\" ({{tags}})", { count: nominalTags.size, v1: nominalTags.size === 1 ? " has" : "s have", tags: `${[...nominalTags].slice(0, 4).join(", ")}${nominalTags.size > 4 ? ", …" : ""}` }));
+  if (stacked) note("stacked", "", tx("{{count}} floor{{v1}} share a footprint with another condition — shown stacked as layers (under-layers first)", { count: stacked, v1: stacked === 1 ? "" : "s" }));
   for (const f of floors.filter(f => f.ceiling)) {
     const t = Number(f.c.thickness_in) > 0 ? f.c.thickness_in / 12 : NOMINAL_THICKNESS_FT;
     f.z0 = f.h.ft; f.z1 = f.z0 + t;
-    if (!f.h.allowance) note('ceiling-elevation', f.c.finish_tag, `${f.c.finish_tag}: ceiling underside at ${ftIn(f.z0)} AFF (${f.h.from})${Number(f.c.thickness_in) > 0 ? '' : '; visual thickness nominal ½ inch, not an assembly requirement'}`);
+    if (!f.h.allowance) note('ceiling-elevation', f.c.finish_tag, tx("{{tag}}: ceiling underside at {{height}} AFF ({{from}})", { tag: f.c.finish_tag, height: ftIn(f.z0), from: f.h.from }) + (Number(f.c.thickness_in) > 0 ? '' : tx('; visual thickness nominal ½ inch, not an assembly requirement')));
   }
   for (const f of floors) {
     slabs.push({
@@ -289,7 +290,7 @@ export function buildScene({ shapes, conditions, sheet, wallRunIds = new Set() }
     const c = condById.get(s.condition_id);
     if (!c) continue; // orphan on dead condition — totals' convention
     // ×N never duplicates geometry — note per condition, hoisted ABOVE the role dispatch
-    if ((c.multiplier || 1) > 1) note("xn", c.finish_tag, `${c.finish_tag}: ×${c.multiplier} applies at condition level (one copy drawn)`);
+    if ((c.multiplier || 1) > 1) note("xn", c.finish_tag, tx("{{tag}}: ×{{multiplier}} applies at condition level (one copy drawn)", { tag: c.finish_tag, multiplier: c.multiplier }));
     const role = s.measure_role || "floor_area";
     if (role === "surface_area") {
       if (wallRunIds.has(s.id)) continue;                      // the wall model stands it up with its openings
@@ -297,7 +298,7 @@ export function buildScene({ shapes, conditions, sheet, wallRunIds = new Set() }
       if ((s.verts_norm || []).length < 2) continue;
       ribbons.push({ path_ft: nudgePath(toWorldFt(s.verts_norm, sheet), -RIBBON_HALF_FT / 2), z0: 0, z1: h > 0 ? h : NOMINAL_HEIGHT_FT, side: "center",
         color: c.color, tag: c.finish_tag, mode: "vertical", shapeId: s.id, condId: c.id, derived: false, translucent: !(h > 0) });
-      if (!(h > 0)) note("unset-height", c.finish_tag, `${c.finish_tag} has no height set — shown at nominal`);
+      if (!(h > 0)) note("unset-height", c.finish_tag, tx("{{tag}} has no height set — shown at nominal", { tag: c.finish_tag }));
       continue;
     }
     if (role === "linear") {
@@ -314,12 +315,12 @@ export function buildScene({ shapes, conditions, sheet, wallRunIds = new Set() }
           const top = h > bottom ? h : bottom + NOMINAL_SOFFIT_FT;
           ribbons.push({ path_ft: toWorldFt(s.verts_norm, sheet), z0: bottom, z1: top, side: "center",
             color: c.color, tag: c.finish_tag, mode: "vertical", kind: "soffit", shapeId: s.id, condId: c.id, derived: false, translucent: !(h > bottom) });
-          if (!(h > bottom)) note("unset-height", c.finish_tag, `${c.finish_tag}: underside at ${ftIn(bottom)} AFF; no ceiling height set — band shown ${ftIn(NOMINAL_SOFFIT_FT)} deep (nominal)`);
+          if (!(h > bottom)) note("unset-height", c.finish_tag, tx("{{tag}}: underside at {{bottom}} AFF; no ceiling height set — band shown {{depth}} deep (nominal)", { tag: c.finish_tag, bottom: ftIn(bottom), depth: ftIn(NOMINAL_SOFFIT_FT) }));
           continue;
         }
         ribbons.push({ path_ft: toWorldFt(s.verts_norm, sheet), z0: 0, z1: h > 0 ? h : NOMINAL_HEIGHT_FT, side: "center",
           color: c.color, tag: c.finish_tag, mode: "vertical", kind: "wall", shapeId: s.id, condId: c.id, derived: false, translucent: !(h > 0) });
-        if (!(h > 0)) note("unset-height", c.finish_tag, `${c.finish_tag} has no height set — shown at nominal`);
+        if (!(h > 0)) note("unset-height", c.finish_tag, tx("{{tag}} has no height set — shown at nominal", { tag: c.finish_tag }));
         continue;
       }
       const derived = !!s.origin?.derived;
@@ -336,7 +337,7 @@ export function buildScene({ shapes, conditions, sheet, wallRunIds = new Set() }
         const zf = host ? host.z1 : floorTopBeside(raw, floorTopAt) ?? 0;
         ribbons.push({ path_ft: path, z0: zf, z1: zf + (h > 0 ? h : NOMINAL_BASE_FT), side: host ? "interior" : "center",
           color: c.color, tag: c.finish_tag, mode: "vertical", kind: "base", shapeId: s.id, condId: c.id, derived, translucent: !(h > 0) });
-        if (!(h > 0)) note("unset-height", c.finish_tag, `${c.finish_tag} has no height set — base shown at a nominal 4"`);
+        if (!(h > 0)) note("unset-height", c.finish_tag, tx("{{tag}} has no height set — base shown at a nominal 4\"", { tag: c.finish_tag }));
         continue;
       }
       // transitions and every other linear line: a flush strip on the higher adjoining floor
@@ -363,7 +364,7 @@ export function buildScene({ shapes, conditions, sheet, wallRunIds = new Set() }
       posts.push({ pt_ft: pt, z0: 0, z1: h, color: c.color, tag: c.finish_tag, shapeId: s.id, condId: c.id, translucent: false });
     }
   }
-  if (wallLinesOnFlats) note("wall-lines-flat", "", `${wallLinesOnFlats} line${wallLinesOnFlats === 1 ? "" : "s"} of a wall condition measured on an elevation — not placed in the plan's 3D`);
+  if (wallLinesOnFlats) note("wall-lines-flat", "", tx("{{count}} line{{v1}} of a wall condition measured on an elevation — not placed in the plan's 3D", { count: wallLinesOnFlats, v1: wallLinesOnFlats === 1 ? "" : "s" }));
   return { slabs, ribbons, posts, notes, ceilingQuads };
 }
 
@@ -403,7 +404,7 @@ function flushBase(s, path, slabByShape, floorTopAt, c, note) {
   if (Array.isArray(ids)) for (const id of ids) { const sl = slabByShape.get(id); if (sl) top = Math.max(top, sl.z1); }
   if (!(top > 0)) top = floorTopBeside(path, floorTopAt) || 0;
   if (top > 0) return top;
-  note("nominal-thickness", c.finish_tag, `${c.finish_tag} has no floor under it — strip sits at nominal`);
+  note("nominal-thickness", c.finish_tag, tx("{{tag}} has no floor under it — strip sits at nominal", { tag: c.finish_tag }));
   return NOMINAL_THICKNESS_FT;
 }
 

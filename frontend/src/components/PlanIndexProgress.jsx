@@ -73,7 +73,7 @@ export default function PlanIndexProgress({ index: given, compact = false, onOpe
   if (status.locked && !market) return null;   // the Indexer is hidden until the Marketplace opens
   // No Plan Indexer: nothing is being read, so no bar — the locked card (compact: one "Add Plan Indexer" action)
   if (status.locked) return compact
-    ? <div data-index-progress data-phase="locked" className="ot-readprog is-compact" style={{ marginLeft: 12 }} title={status.message}>
+    ? <div data-index-progress data-phase="locked" className="ot-readprog is-compact" style={{ marginLeft: 12 }} title={status.message ? tx(status.message) : undefined}>
         {status.locked?.code === "card_required"
           ? <AddCardButton className="ot-btn ot-btn-sm" label={tx("Plan Indexer: add a card")} />
           : <AddFeatureAction feature="plan_indexer" className="ot-btn ot-btn-sm" label={tx("Add Plan Indexer")} />}

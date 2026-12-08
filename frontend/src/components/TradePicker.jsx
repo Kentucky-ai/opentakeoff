@@ -9,14 +9,14 @@ import "../pages/Setup/setup.css";
 import { tx } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
-export default function TradePicker({ trades, picked, onPicked, other, onOther, idPrefix = "tp", label = "Trades you bid", loaded = true, error = "" }) {
+export default function TradePicker({ trades, picked, onPicked, other, onOther, idPrefix = "tp", label, loaded = true, error = "" }) {
   const labelId = `${idPrefix}-trades-label`;
   const n = picked.length + String(other || "").split(",").filter((x) => x.trim()).length;
   return <div className="trade-picker">
     <div className="setup-field">
       <div className="trade-picker-head">
-        <span className="setup-label" id={labelId}>{label}</span>
-        <span className="trade-picker-count" aria-live="polite">{n ? `${n} picked` : tx("None picked yet")}</span>
+        <span className="setup-label" id={labelId}>{label ?? tx("Trades you bid")}</span>
+        <span className="trade-picker-count" aria-live="polite">{n ? tx("{{count}} picked", { count: n }) : tx("None picked yet")}</span>
       </div>
       <div role="group" aria-labelledby={labelId} aria-describedby={error ? `${idPrefix}-trades-err` : undefined} data-trade-picker data-guide="trade-picker" className="trade-chips">
         {!loaded && Array.from({ length: 12 }, (_, i) => <span key={i} className="trade-chip skeleton" aria-hidden="true" style={{ width: 96 + (i % 3) * 22 }} />)}
@@ -29,7 +29,7 @@ export default function TradePicker({ trades, picked, onPicked, other, onOther, 
           const on = picked.includes(t.id);
           return <button key={t.id} type="button" aria-pressed={on} className="trade-chip"
             onClick={() => onPicked(on ? picked.filter((x) => x !== t.id) : [...picked, t.id])}>
-            <span className="trade-chip-box" aria-hidden="true">{on && <Icon name="check" size={12} />}</span>{t.label}</button>;
+            <span className="trade-chip-box" aria-hidden="true">{on && <Icon name="check" size={12} />}</span>{tx(t.label)}</button>;
         })}
       </div>
       {error && <p className="setup-error" id={`${idPrefix}-trades-err`} role="alert">{error}</p>}

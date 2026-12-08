@@ -78,7 +78,7 @@ export default function SetupChecklist({ items = [], title = "Finish setting up"
               {(it.href || it.onClick) && <span className="set-check-go" aria-hidden="true"><Icon name="chevronRight" size={14} /></span>}
             </>
           );
-          const state = it.done ? "Done" : "To do";
+          const state = it.done ? tx("Done") : tx("To do");
           const common = { className: "set-check-row", "data-done": it.done ? "" : undefined, "data-next": isNext ? "" : undefined };
           let row;
           if (it.href) row = <LinkAs {...common} {...(LinkAs === "a" ? { href: it.href } : { to: it.href })} aria-describedby={`${id}-${it.id}-s`}>{body}</LinkAs>;

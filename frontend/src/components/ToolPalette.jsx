@@ -17,12 +17,12 @@ const SHORT = { trace: "Follow a line", surface: "Wall area", deduct: "Polygon c
 
 export default function ToolPalette({ groups, short = false, onPicked = null }) {
   return groups.map(([heading, items]) => (
-    <div key={heading} className="cv-pal-group" role="group" aria-label={heading}>
-      <div className="cv-pal-h">{heading}</div>
+    <div key={heading} className="cv-pal-group" role="group" aria-label={tx(heading)}>
+      <div className="cv-pal-h">{tx(heading)}</div>
       <div className="cv-pal-items">
       {items.map((it, i) => {
         if (!it || it === "divider") return <div key={i} className="cv-pal-div" role="separator" />;
-        if (it.section) return it.section.startsWith(heading) ? null : <div key={i} className="cv-pal-sub">{it.section}</div>;
+        if (it.section) return it.section.startsWith(heading) ? null : <div key={i} className="cv-pal-sub">{tx(it.section)}</div>;
         if (it.note) return <div key={i} role="note" className="cv-pal-note">{it.note}</div>;
         if (it.custom) return <div key={it.id || i} className="cv-pal-custom">{it.custom}</div>;
         const checkable = "checked" in it;

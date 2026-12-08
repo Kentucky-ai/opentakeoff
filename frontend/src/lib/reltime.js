@@ -28,10 +28,10 @@ export function relativeAge(iso, nowMs) {
   if (diffMs / 1000 < 45) return tx("just now");
   // each count stays inside the bucket the raw elapsed time chose (OpenTakeoff #567): 59.5 minutes is "59m ago", not
   // "60m ago"; 23.5 hours "23h ago"; 6.5 days "6d ago"
-  if (diffMs < 60 * MIN_MS) return `${Math.min(59, Math.round(diffMs / MIN_MS))}m ago`;
-  if (diffMs < DAY_MS) return `${Math.min(23, Math.round(diffMs / HOUR_MS))}h ago`;
-  if (diffMs < 2 * DAY_MS) return "yesterday";
-  if (diffMs < 7 * DAY_MS) return `${Math.min(6, Math.round(diffMs / DAY_MS))}d ago`;
+  if (diffMs < 60 * MIN_MS) return tx("{{n}}m ago", { n: Math.min(59, Math.round(diffMs / MIN_MS)) });
+  if (diffMs < DAY_MS) return tx("{{n}}h ago", { n: Math.min(23, Math.round(diffMs / HOUR_MS)) });
+  if (diffMs < 2 * DAY_MS) return tx("yesterday");
+  if (diffMs < 7 * DAY_MS) return tx("{{n}}d ago", { n: Math.min(6, Math.round(diffMs / DAY_MS)) });
   return formatUtcDate(t);
 }
 
