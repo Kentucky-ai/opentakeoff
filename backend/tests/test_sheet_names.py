@@ -56,7 +56,7 @@ def test_a_name_given_on_the_canvas_shows_in_the_gallery_rows(client):
     assert rows[0]["title"] == "Lobby plan" and rows[0]["sheet_no"] == "" and rows[0]["sheet_label"] == "Lobby plan"
     assert rows[0]["sheet_no_read"] == "A-101" and rows[0]["title_read"] == "FIRST FLOOR PLAN"
     assert rows[1]["title"] == "X" and "named_by_estimator" not in rows[1]          # an unnamed sheet is untouched
-    assert rows[0]["sheet_no_before_name"] == "A-101"
+    assert rows[0]["sheet_no_before_name"] == "A-101" and rows[0]["title_before_name"] == "FIRST FLOOR PLAN"
 
 
 def test_a_renamed_sheet_keeps_the_number_it_showed_before_the_name(client):

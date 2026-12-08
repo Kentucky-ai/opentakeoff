@@ -177,15 +177,18 @@ export function disciplineOf(sheetNo, title = "") {
 }
 /** How many sheets the Plan set shows: every page of the current issue (a revised-away sheet is kept, not listed). */
 export const currentSheetCount = (sheets = []) => (sheets || []).filter((sh) => sh && !sh.superseded_by).length;
-/** The number a sheet is filed by. A sheet a person renamed shows their name with no number, and its row keeps the number
- *  it showed before as sheet_no_before_name (backend/sheet_names.py apply_to_rows), so it stays in its discipline. */
+/** The number and title a sheet is filed by. A sheet a person renamed shows their name with no number, and its row keeps
+ *  the number and title it showed before as sheet_no_before_name / title_before_name (backend/sheet_names.py
+ *  apply_to_rows), so it stays in its discipline: the name is a label, not the title the title rules read (an R sheet
+ *  titled ROOF PLAN stays Architectural). A sheet that keeps its number ("Add a title") is filed by the title given. */
 const fileNumber = (sh) => sh?.sheet_no || sh?.sheet_no_before_name || "";
+const fileTitle = (sh) => (sh?.sheet_no ? sh.title : sh?.title_before_name ?? sh?.title) || "";
 /** Sheets (plan index rows) grouped by discipline in drawing-set order, sheets in number order within each. */
 export function sheetsByDiscipline(sheets = []) {
   const groups = new Map();
   for (const sh of sheets || []) {
     if (sh?.superseded_by) continue;
-    const d = disciplineOf(fileNumber(sh), sh.title);
+    const d = disciplineOf(fileNumber(sh), fileTitle(sh));
     if (!groups.has(d)) groups.set(d, []);
     groups.get(d).push(sh);
   }

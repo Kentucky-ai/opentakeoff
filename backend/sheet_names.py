@@ -49,9 +49,10 @@ def name_of(names: dict[str, str], key: str) -> str:
 
 def apply_to_rows(project_id: str, rows: list[dict]) -> None:
     """Rows of the plan index: the person's name is the title, the number is not shown beside it (the canvas shows the same
-    and only the name), the read values are kept as sheet_no_read / title_read. The number the row showed before the name
-    (the read one, or the drawing index's when the reader missed it) is kept as sheet_no_before_name: the Documents tab
-    still files the sheet under its discipline by it."""
+    and only the name), the read values are kept as sheet_no_read / title_read. The number and title the row showed
+    before the name (the record's, when it resolved them; else the reader's) are kept as sheet_no_before_name /
+    title_before_name: the Documents tab still files the sheet under its discipline by them. Runs after
+    plan_index._resolved_identities, which lays the record's identities over the rows without the names."""
     names = read(project_id)
     if not names:
         return
@@ -66,9 +67,12 @@ def apply_to_rows(project_id: str, rows: list[dict]) -> None:
                        title_added=True, named_from_file=False)
             continue
         row.setdefault("sheet_no_before_name", row.get("sheet_no") or "")
+        row.setdefault("title_before_name", row.get("title") or "")
         row.setdefault("sheet_no_read", row.get("sheet_no") or "")
         row.setdefault("title_read", row.get("title") or "")
         row.update(sheet_no="", title=name, sheet_label=name, named_by_estimator=True, named_from_file=False)
+        if isinstance(row.get("identity"), dict):   # as apply_to_identities says it: the person named it, no reader's note
+            row["identity"] = {**{k: v for k, v in row["identity"].items() if k != "note"}, "basis": "estimator"}
 
 
 def apply_to_identities(project_id: str, ids: dict) -> dict:

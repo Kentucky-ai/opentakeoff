@@ -112,7 +112,7 @@ def _rows():
 @pytest.fixture()
 def wired(project, monkeypatch):
     real = api.sheet_identities
-    monkeypatch.setattr(api, "sheet_identities", lambda pid, project_dir=None: real(pid, project_dir=project))
+    monkeypatch.setattr(api, "sheet_identities", lambda pid, project_dir=None, **kw: real(pid, project_dir=project, **kw))
     import plan_index
     rows = _rows()
     plan_index._resolved_identities("p", rows)
@@ -128,12 +128,12 @@ def test_a_title_the_record_corrected_names_the_sheet_though_its_number_was_prin
     ident = {"number": "AE-102", "title": "LEVEL 2 - FLOOR PLAN - FLOOR FINISH", "basis": "printed", "title_basis": "view title",
              "discipline": "architectural", "label": "AE-102 \u2014 LEVEL 2 - FLOOR PLAN - FLOOR FINISH",
              "read": {"number": "AE-102", "title": "Administration"}}
-    monkeypatch.setattr(api, "sheet_identities", lambda pid, project_dir=None: {"set.pdf#8": ident})
+    monkeypatch.setattr(api, "sheet_identities", lambda pid, project_dir=None, **kw: {"set.pdf#8": ident})
     rows = [{"sheet_id": "set.pdf#8", "page": 8, "sheet_no": "AE-102", "title": "Administration"}]
     plan_index._resolved_identities("p", rows)
     assert rows[0]["title"] == "LEVEL 2 - FLOOR PLAN - FLOOR FINISH" and rows[0]["title_read"] == "Administration"
     # a printed title stays the reader's
-    monkeypatch.setattr(api, "sheet_identities", lambda pid, project_dir=None: {"set.pdf#8": {**ident, "title_basis": "printed", "title": "X"}})
+    monkeypatch.setattr(api, "sheet_identities", lambda pid, project_dir=None, **kw: {"set.pdf#8": {**ident, "title_basis": "printed", "title": "X"}})
     rows = [{"sheet_id": "set.pdf#8", "page": 8, "sheet_no": "AE-102", "title": "FLOOR FINISH PLAN"}]
     plan_index._resolved_identities("p", rows)
     assert rows[0]["title"] == "FLOOR FINISH PLAN"

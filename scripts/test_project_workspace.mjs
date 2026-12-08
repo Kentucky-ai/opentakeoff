@@ -186,6 +186,19 @@ t("a sheet a person renamed keeps the discipline of the number it showed before"
   assert.equal(sheetsByDiscipline([{ sheet_no: "R1.01", title: "ROOF PLAN", title_read: "FICTIONAL ARCHITECTS" }])[0].name, "Architectural");
 });
 
+t("a sheet a person renamed keeps the discipline its title gave it before", () => {
+  // backend/sheet_names.py apply_to_rows keeps the title shown before the name as title_before_name: the title rules read it
+  const name = (row) => sheetsByDiscipline([row])[0].name;
+  assert.equal(name({ sheet_no: "", sheet_no_before_name: "R1.01", title: "Penthouse", title_before_name: "ROOF PLAN" }), "Architectural");
+  assert.equal(name({ sheet_no: "", sheet_no_before_name: "E1.0", title: "Site", title_before_name: "EROSION CONTROL PLAN" }), "Civil");
+  // a blank title before: the rules do not fire, and the person's name never decides
+  assert.equal(name({ sheet_no: "", sheet_no_before_name: "R1.01", title: "Roof deck", title_before_name: "" }), "Resource");
+  // a sheet with its number shown is filed by the title it shows, never a stale title_before_name
+  assert.equal(name({ sheet_no: "R1.01", title: "Penthouse", title_before_name: "ROOF PLAN" }), "Resource");
+  // "Add a title" keeps the number: the title the person gave is the sheet's title
+  assert.equal(name({ sheet_no: "R1.01", title: "Roof plan", title_added: true }), "Architectural");
+});
+
 t("lifecycle: the project list's own status word until it goes out, then Submitted / Won / Lost", () => {
   assert.equal(lifecycle({ status: "intake" }).word, "New", "the same word the project lists show (e2e: \"Bidding\" here, \"New\" there)");
   assert.equal(lifecycle({ status: "in_review" }).word, "In review");
