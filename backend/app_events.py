@@ -19,6 +19,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
+import uuid
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -31,6 +33,78 @@ ONCE = ("first_launch", "first_takeoff")   # once per install, ever
 FEATURES = ("indexer", "model", "assistant")   # the paid features paywall_shown / first_paid_result name (a fixed list: no free text)
 WITH_FEATURE = ("paywall_shown", "first_paid_result")
 QUEUE_NAME = "app-events.json"
+
+# ── Activity: what people do in the app, one event per occurrence (funnels need every step and its time). ────────────────────────
+# The same rules as the events above: only while "What OpenTakeoff sends" is on, the same install ID, the same queue file and the
+# same Kentucky AI account the token names; sent to the platform (POST /v1/app/activity), which alone holds the analytics key and
+# forwards them. The open-source app holds no analytics SDK and no key. Only these names, only these properties, and every value is
+# a number, a yes/no, one of a fixed set or a short lower-case code (a tool, a format, a reason): never names, file names, plan
+# content, prices typed by the person or any text. The platform checks the same list again. Events the platform records itself
+# (plan_index_started / _finished, card_form_*, card_added, model_run) are not sent from here, so nothing is counted twice.
+INT, NUM, BOOL = "int", "num", "bool"
+_CODE = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,39}$")
+_MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$")
+BUCKETS = ("0", "1", "2-5", "6-10", "11-25", "26+")
+ACTIVITY = {
+    "app_opened": {"days_since_last_open": INT},
+    "project_source_chosen": {"source": ("blank", "practice_set", "sample"), "has_files": BOOL},
+    "plans_uploaded": {"file_count": INT, "page_count": INT},
+    "sheet_opened": {"sheet_index_bucket": BUCKETS},
+    "scale_set": {"method": _CODE, "was_detected": BOOL},
+    "condition_created": {"kind": _CODE, "via": _CODE},
+    "first_measurement_made": {"tool": _CODE, "kind": _CODE, "seconds_since_project_created": INT},
+    "takeoff_tool_used": {"tool": _CODE},
+    "first_measurement_completed": {"tool": _CODE, "seconds_since_project_open": INT},
+    "takeoff_undo_burst": {"tool": _CODE, "count": INT},
+    "takeoff_quick_delete": {"tool": _CODE},
+    "takeoff_tool_thrash": {"tool": _CODE, "switches": INT},
+    "quantities_exported": {"format": _CODE},
+    "estimate_created": {},
+    "estimate_export_format": {"format": _CODE},
+    "setup_step_completed": {"step_id": _CODE},
+    "model_run_started": {"model": _MODEL, "sheets": INT, "price_usd": NUM, "free_sheet": BOOL},
+    "model_run_finished": {"model": _MODEL, "seconds": INT, "items_found": INT},
+    "model_run_failed": {"model": _MODEL, "reason_code": _CODE},
+    "ai_suggestions_reviewed": {"kept": INT, "dismissed": INT, "pending": INT},
+    "plan_index_failed": {"reason_code": _CODE},
+    "assistant_question_asked": {"has_selection": BOOL, "project_has_index": BOOL},
+    "assistant_answer_rated": {"rating": _CODE},
+    "spend_limit_hit": {"feature": _CODE},
+    "auto_approve_limit_changed": {"usd": NUM},
+    "support_opened": {"from": _CODE},
+    "feedback_sent": {"kind": _CODE},
+    "marketplace_viewed": {},
+    "model_added": {"model": _MODEL},
+}
+MAX_ACTIVITY = 500
+ACTIVITY_BATCH = 100
+
+
+def clean_activity(event, props) -> dict | None:
+    """The event's properties keeping only allowed names with allowed values (others are dropped); None for an unknown event."""
+    spec = ACTIVITY.get(event) if isinstance(event, str) else None
+    if spec is None:
+        return None
+    out = {}
+    for k, v in (props.items() if isinstance(props, dict) else ()):
+        ok = spec.get(k)
+        if ok is None:
+            continue
+        if ok == BOOL:
+            if isinstance(v, bool):
+                out[k] = v
+        elif ok == INT:
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 <= v <= 10_000_000:
+                out[k] = int(v)
+        elif ok == NUM:
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and -1 <= v <= 1_000_000:
+                out[k] = round(float(v), 4)
+        elif isinstance(ok, tuple):
+            if v in ok:
+                out[k] = v
+        elif isinstance(v, str) and ok.match(v):
+            out[k] = v
+    return out
 MAX_QUEUE = 200
 BATCH = 50
 KEEP_DAYS = 7
@@ -80,7 +154,9 @@ def _load(path: Path) -> dict:
         data = {}
     pending = [e for e in data.get("pending") or [] if isinstance(e, dict) and e.get("event") in EVENTS and isinstance(e.get("day"), str)
                and (e["event"] not in WITH_FEATURE or e.get("feature") in FEATURES)]
-    return {"pending": pending, "once": [e for e in data.get("once") or [] if isinstance(e, str) and (e in ONCE or e.startswith("first_paid_result:"))],
+    activity = [e for e in data.get("activity") or [] if isinstance(e, dict) and e.get("event") in ACTIVITY and isinstance(e.get("at"), str)
+                and isinstance(e.get("id"), str) and isinstance(e.get("props"), dict)]
+    return {"pending": pending, "activity": activity, "once": [e for e in data.get("once") or [] if isinstance(e, str) and (e in ONCE or e.startswith("first_paid_result:"))],
             "last": {k: v for k, v in (data.get("last") or {}).items() if isinstance(k, str) and k.split(":")[0] in EVENTS and isinstance(v, str)}}
 
 
@@ -164,6 +240,32 @@ def track(event: str, feature: str | None = None, once_key: str | None = None) -
     return True
 
 
+def activity(event: str, props: dict | None = None) -> bool:
+    """Queue one occurrence of an ACTIVITY event (True when queued) and send the queue shortly. Nothing at all when sending is off."""
+    clean = clean_activity(event, props or {})
+    if clean is None:
+        return False
+    try:
+        if install_id() is None:
+            return False
+        path = queue_path()
+        at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        with _lock:
+            data = _load(path)
+            data["activity"] = _fresh_activity(data["activity"] + [{"id": uuid.uuid4().hex, "event": event, "at": at, "props": clean}])
+            _save(path, data)
+    except Exception:  # noqa: BLE001 - counting never gets in the way of the app
+        log.debug("app activity %s not queued", event, exc_info=True)
+        return False
+    flush_soon()
+    return True
+
+
+def _fresh_activity(items: list[dict]) -> list[dict]:
+    cut = (datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+    return [e for e in items if e["at"] >= cut][-MAX_ACTIVITY:]
+
+
 def flush_soon(delay: float = FLUSH_DELAY_S) -> None:
     """One flush a few seconds from now: events of the same moment go in one request."""
     global _timer
@@ -182,9 +284,9 @@ def _flush_quietly() -> None:
         log.debug("app events not sent", exc_info=True)
 
 
-def _endpoint() -> str:
+def _endpoint(what: str = "events") -> str:
     import kentucky_link
-    return f"{kentucky_link.base_url().rstrip('/')}/v1/app/events"
+    return f"{kentucky_link.base_url().rstrip('/')}/v1/app/{what}"
 
 
 def _token() -> str:
@@ -242,11 +344,47 @@ def flush() -> dict:
                 continue
             error = str(status)
             break
+        if error is None:
+            sent += _flush_activity(path)
         with _lock:
             left = len(_load(path)["pending"]) if path.exists() else 0
         return {"sent": sent, "pending": left, **({"error": error} if error else {})}
     finally:
         _flush_lock.release()
+
+
+def _flush_activity(path: Path) -> int:
+    """Send the queued activity, ACTIVITY_BATCH at a time (the caller holds the flush lock). A 200 or a 400 takes the batch out of the
+    queue; anything else (offline, a platform without the route yet, rate limited) keeps it for the next try. Returns how many went."""
+    sent = 0
+    while True:
+        iid = install_id()
+        if iid is None:
+            return sent
+        with _lock:
+            data = _load(path)
+            data["activity"] = _fresh_activity(data["activity"])
+            batch = data["activity"][:ACTIVITY_BATCH]
+        if not batch:
+            return sent
+        headers = {"X-OT-Install": iid, "Content-Type": "application/json", "Accept": "application/json"}
+        token = _token()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            status = _post(_endpoint("activity"), headers, {"events": batch}).status_code
+        except Exception:  # noqa: BLE001 - offline: the queue stays
+            return sent
+        if status not in (200, 400):
+            return sent
+        if status == 400:
+            log.info("app activity refused by the platform (400); dropped")
+        done = {e["id"] for e in batch}
+        with _lock:
+            data = _load(path)
+            data["activity"] = [e for e in data["activity"] if e["id"] not in done]
+            _save(path, data)
+        sent += len(batch) if status == 200 else 0
 
 
 def forget() -> None:

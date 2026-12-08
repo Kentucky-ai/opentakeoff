@@ -134,3 +134,71 @@ def test_funnel_events_carry_only_a_fixed_feature_and_go_once(desk, monkeypatch)
     assert got == [("paywall_shown", "model"), ("first_paid_result", "indexer"), ("first_paid_result", "assistant"),
                    ("first_paid_result", "indexer")]
     assert len(got) == 4 and all(f in app_events.FEATURES for _, f in got)
+
+
+# ── activity: each step the person takes, from the page (POST /api/app/activity), on the same queue, choice and install ID ─────────
+
+def test_activity_keeps_only_listed_names_and_properties_with_allowed_values(desk):
+    assert app_events.activity("condition_created", {"kind": "area", "via": "dialog"}) is True
+    assert app_events.activity("condition_created", {"kind": "area", "via": "dialog"}) is True     # every occurrence, not once a day
+    assert app_events.activity("opened Smith Residence.pdf", {}) is False                          # not on the list
+    assert app_events.activity("plan_index_started", {"pages": 3}) is False                        # the platform records that one itself
+    assert app_events.activity("model_run_started", {"model": "hvac", "sheets": 2, "price_usd": 0.42, "free_sheet": False,
+                                                     "project_name": "Smith Residence", "note": "call Bob"}) is True
+    assert app_events.activity("scale_set", {"method": "Typed by Bob Smith", "was_detected": "yes"}) is True
+    assert app_events.activity("plans_uploaded", {"file_count": -3, "page_count": 12.0}) is True
+    acts = _queue(desk)["activity"]
+    assert [a["event"] for a in acts] == ["condition_created", "condition_created", "model_run_started", "scale_set", "plans_uploaded"]
+    assert acts[2]["props"] == {"model": "hvac", "sheets": 2, "price_usd": 0.42, "free_sheet": False}   # unknown names dropped
+    assert acts[3]["props"] == {}                                                       # text and a non-boolean dropped
+    assert acts[4]["props"] == {"page_count": 12}                                       # a negative count dropped
+    assert all(a["at"].endswith("Z") and len(a["id"]) == 32 for a in acts)
+    assert "Smith" not in json.dumps(_queue(desk)) and "Bob" not in json.dumps(_queue(desk))
+
+
+def test_activity_is_off_with_sending_off_or_outside_the_desktop_app(monkeypatch, tmp_path):
+    monkeypatch.delenv("OTP_DESKTOP_SETTINGS", raising=False)
+    assert app_events.activity("marketplace_viewed") is False
+    (tmp_path / "desktop.json").write_text(json.dumps({"send_install_id": False}))
+    monkeypatch.setenv("OTP_DESKTOP_SETTINGS", str(tmp_path / "desktop.json"))
+    assert app_events.activity("marketplace_viewed") is False
+    assert not (tmp_path / app_events.QUEUE_NAME).exists()
+
+
+def test_activity_goes_to_its_own_route_after_the_milestones_and_waits_while_offline(desk):
+    app_events.track("project_created")
+    app_events.activity("sheet_opened", {"sheet_index_bucket": "2-5"})
+    app_events.activity("estimate_created")
+    desk["answer"]["status"] = 404                                       # a platform without the route yet: kept for later
+    app_events.flush()
+    assert len(_queue(desk)["activity"]) == 2
+    desk["answer"]["status"] = 200
+    del desk["sent"][:]
+    assert app_events.flush() == {"sent": 3, "pending": 0}                 # the held milestone, then the two steps
+    (req,) = [r for r in desk["sent"] if r["url"].endswith("/v1/app/activity")]
+    assert req["headers"]["X-OT-Install"] == desk["iid"]
+    assert [(e["event"], e["props"]) for e in req["body"]["events"]] == [("sheet_opened", {"sheet_index_bucket": "2-5"}),
+                                                                          ("estimate_created", {})]
+    assert set(req["body"]["events"][0]) == {"id", "event", "at", "props"}
+    assert _queue(desk)["activity"] == []
+    app_events.activity("estimate_created")
+    desk["answer"]["status"] = "offline"
+    app_events.flush()
+    assert len(_queue(desk)["activity"]) == 1
+
+
+def test_turning_sending_off_deletes_queued_activity(desk):
+    app_events.activity("marketplace_viewed")
+    client = TestClient(main.app)
+    assert client.post("/api/desktop/usage", json={"send_install_id": False}).status_code == 200
+    assert _queue(desk) is None
+
+
+def test_the_page_reports_steps_through_the_app_route(desk):
+    client = TestClient(main.app)
+    r = client.post("/api/app/activity", json={"event": "takeoff_tool_used", "props": {"tool": "polyline"}})
+    assert r.status_code == 200 and r.json() == {"queued": True}
+    r = client.post("/api/app/activity", json={"event": "not_a_real_event"})
+    assert r.status_code == 200 and r.json() == {"queued": False}
+    assert client.post("/api/app/activity", json={"event": "x", "extra": 1}).status_code == 422
+    assert [a["event"] for a in _queue(desk)["activity"]] == ["takeoff_tool_used"]
