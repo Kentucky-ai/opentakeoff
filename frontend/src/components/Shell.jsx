@@ -43,12 +43,14 @@ import { platformShortcut } from "../lib/canvasFeedback.js";
 import { useMarketplaceOpen } from "../lib/marketplace.js";
 import { noteAppRoute } from "../lib/portal.js";
 import { tx } from "../i18n/index.js";
+import { usePlatformComponent } from "../lib/moduleHost.js";
 
-// Foreman, the setup guide (frontend/src/guide: premium only, so in the public build this glob is empty and the app keeps
-// its setup checklist alone). It replaced the card-by-card tour (2026-12-07). GUIDE_STATUS is its answer to "can I run?":
-// when it can't (no flow, not signed in to Kentucky AI), the first-run setup dialog opens as before.
+// The setup guide. A private build compiles it in (frontend/src/guide, through this optional glob); otherwise (the open-source app)
+// the Kentucky AI platform serves it as a module once the person is signed in and has accepted its Terms (lib/platformModules.js,
+// lib/moduleHost.js), and without either the app keeps its setup checklist alone. GUIDE_STATUS is its answer to "can I run?": when
+// it can't (no flow, not signed in to Kentucky AI), the first-run setup dialog opens as before.
 const GUIDE = Object.values(import.meta.glob("../guide/GuideHost.jsx"))[0];   // public-build: optional
-const GuideHost = GUIDE ? lazy(GUIDE) : null;
+const LocalGuide = GUIDE ? lazy(GUIDE) : null;
 export const GUIDE_OPEN = "ot:guide-open";
 export const GUIDE_STATUS = "ot:guide-status";
 const openGuide = () => window.dispatchEvent(new CustomEvent(GUIDE_OPEN, { detail: { from: "menu" } }));
@@ -195,7 +197,10 @@ export default function Shell() {
   const prod = useProduct();
   const companyLogo = useCompanyLogo();
   const { user, signedIn, isManager, isOwner, logout, mode: authMode } = useAuth();
-  const isAdmin = isManager;   // the tenant admin seat is the precon_manager role (backend _require_tenant_admin)
+  const isAdmin = isManager;
+  const platformGuide = usePlatformComponent("guide", !LocalGuide && !!signedIn);
+  const GuideHost = LocalGuide || platformGuide.Component;
+  const guideWait = !LocalGuide && platformGuide.status === "loading";   // the platform has not said yet whether it serves the guide   // the tenant admin seat is the precon_manager role (backend _require_tenant_admin)
   // One company, one person (lib/sidebarIdentity.js): signed in to Kentucky AI, a workspace still on a default name
   // ("Pat's Space", none yet) takes the account's company — saved once, so bids and the title bar carry it too — and the
   // person row is the account's person and company role, with the signed-in dot; the separate account card goes.
@@ -230,7 +235,7 @@ export default function Shell() {
   const userBtnRef = useRef(null);
   const [showLogin, setShowLogin] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  // A new workspace's admin is walked through company setup first: by Foreman where the guide runs, else by the
+  // A new workspace's admin is walked through company setup first: by the setup guide where it runs, else by the
   // first-run dialog (CompanySetup.jsx). Settings → Company reopens setup through SETUP_OPEN_EVENT.
   // First run asks only for the company name and trades (CompanySetup mode "quick"); the rest is the "Finish setup"
   // checklist in the sidebar (setupRemaining) and inline prompts where each step first matters.
@@ -252,14 +257,15 @@ export default function Shell() {
     if (!isAdmin || loc.pathname !== "/" || seen) { setSetupChecked(true); return undefined; }
     let live = true;
     const quick = () => api.getSettings().then((s) => { if (live && needsSetup(s)) { setSetupMode("quick"); setSetupOpen(true); } }).catch(() => {}).finally(() => live && setSetupChecked(true));
+    if (guideWait) return () => { live = false; };
     if (!GuideHost) { quick(); return () => { live = false; }; }
-    // Foreman runs setup; only when it says it can't does the dialog open (it answers once, also to a late listener)
+    // the guide runs setup; only when it says it can't does the dialog open (it answers once, also to a late listener)
     const onStatus = (e) => { if (e?.detail?.enabled === false) quick(); else if (live) setSetupChecked(true); };
     if (window.__otGuideStatus) onStatus({ detail: window.__otGuideStatus });
     window.addEventListener(GUIDE_STATUS, onStatus);
     const late = setTimeout(() => { if (!window.__otGuideStatus) quick(); }, 15000);   // the guide never loaded
     return () => { live = false; clearTimeout(late); window.removeEventListener(GUIDE_STATUS, onStatus); };
-  }, [signedIn, isAdmin]);
+  }, [signedIn, isAdmin, guideWait, !!GuideHost]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const open = (e) => {
       if (!isAdmin) return;

@@ -191,7 +191,8 @@ e2e/platform/
 # optional modules a release build adds (release.yml); never in the public tree
 build_addon/
 
-# Foreman, the setup guide (premium only; the public app keeps its setup checklist). Its brain is on the platform.
+# The setup guide compiled in (premium only). The public app gets it from the platform as a served module (backend/app_modules_api.py)
+# when the person is signed in and has accepted the Terms, else keeps its setup checklist alone.
 frontend/src/guide/
 backend/setup_guide.py
 backend/setup_guide_flow.json

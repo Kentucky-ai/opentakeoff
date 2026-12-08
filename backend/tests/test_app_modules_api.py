@@ -31,16 +31,18 @@ def platform(monkeypatch):
     """A signed-in local app whose platform answers ``answer`` (status, body); counts the asks."""
     monkeypatch.setenv("OTP_LOCAL", "1")
     monkeypatch.setenv("KENTUCKY_AI_URL", PLATFORM)
-    state = {"answer": (200, GOOD), "asks": 0, "signed_in": True, "store": Store()}
+    state = {"answer": (200, GOOD), "asks": 0, "signed_in": True, "store": Store(), "paths": [], "answers": {}}
     monkeypatch.setattr(ka_account, "signed_in", lambda: state["signed_in"])
     monkeypatch.setattr(ka_account, "token_store", lambda: state["store"])
 
     def authorized(method, path, body=None):
-        assert (method, path) == ("GET", "app/modules/analytics/")
+        assert method == "GET" and path in ("app/modules/analytics/", "app/modules/guide/")
         state["asks"] += 1
-        if isinstance(state["answer"], Exception):
-            raise state["answer"]
-        return state["answer"]
+        state["paths"].append(path)
+        answer = state["answers"].get(path, state["answer"])
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     monkeypatch.setattr(ka_account, "authorized", authorized)
     app_modules_api.forget()
@@ -107,11 +109,11 @@ def test_offline_keeps_what_was_kept_and_another_person_asks_again(platform):
     c = _client()
     assert c.get("/api/app/modules/analytics").json()["load"] is True
     platform["answer"] = ka_account.AccountError("offline", "Kentucky AI can't be reached right now.")
-    app_modules_api._state["last_try"] = 0.0
+    app_modules_api._state["last_try"].clear()
     assert c.get("/api/app/modules/analytics").json()["load"] is True
     platform["store"] = Store(user="99")            # another person signed in: the kept answer is not theirs
     platform["answer"] = (200, {"eligible": False, "reason": "terms_not_accepted"})
-    app_modules_api._state["last_try"] = 0.0
+    app_modules_api._state["last_try"].clear()
     assert c.get("/api/app/modules/analytics").json() == {"load": False, "reason": "terms_not_accepted"}
 
 
@@ -134,3 +136,47 @@ def test_no_module_hosts_outside_the_local_app(platform, monkeypatch):
     monkeypatch.delenv("OTP_LOCAL")
     monkeypatch.setattr(security, "portal_origin", lambda: "")
     assert PLATFORM not in security.csp("/")
+
+
+GUIDE = {"eligible": True, "name": "guide", "version": "1.0.0", "url": f"{PLATFORM}/ka/app/modules/guide.fedcba9876543210.js",
+         "sha256": "1" * 64, "integrity": "sha384-" + "B" * 64, "csp": {"script": [PLATFORM], "connect": []},
+         "config": {"signed_in": True, "terms_accepted": True}}
+
+
+def test_each_module_is_asked_and_kept_on_its_own(platform):
+    platform["answers"]["app/modules/guide/"] = (200, GUIDE)
+    c = _client()
+    guide = c.get("/api/app/modules/guide").json()
+    assert guide == {"load": True, "ready": False, "url": GUIDE["url"], "integrity": GUIDE["integrity"], "version": "1.0.0",
+                     "config": GUIDE["config"]}      # no person, consent or base: those are the analytics module's
+    assert platform["paths"] == ["app/modules/guide/"]
+    assert c.get("/api/app/modules/analytics").json()["load"] is True
+    assert platform["paths"] == ["app/modules/guide/", "app/modules/analytics/"]
+    # both kept: asked again for neither, and the CSP names what both need
+    c.get("/api/app/modules/guide"), c.get("/api/app/modules/analytics")
+    assert platform["asks"] == 2
+    assert security.module_sources() == {"script": [PLATFORM], "connect": ["https://ingest.example.test"]}
+    c.get("/")
+    assert c.get("/api/app/modules/guide").json()["ready"] is True
+
+
+def test_a_module_not_offered_leaves_the_other_alone(platform):
+    platform["answers"]["app/modules/guide/"] = (200, {"eligible": False, "reason": "guide_off"})
+    c = _client()
+    assert c.get("/api/app/modules/guide").json() == {"load": False, "reason": "not_offered"}
+    assert c.get("/api/app/modules/analytics").json()["load"] is True
+
+
+def test_an_unknown_module_is_never_asked_for(platform):
+    r = _client().get("/api/app/modules/payload")
+    assert r.status_code == 404 and platform["asks"] == 0
+    assert _client().get("/api/app/modules/..%2Fanalytics").status_code == 404
+
+
+def test_an_older_kept_answer_still_reads_as_the_analytics_module(platform):
+    import json
+    import time
+    app_modules_api._path().write_text(json.dumps({"module": {k: GOOD[k] for k in ("url", "integrity", "version", "csp", "config")},
+                                                   "reason": "", "user": "42", "origin": PLATFORM, "at": time.time()}))
+    assert _client().get("/api/app/modules/analytics").json()["load"] is True and platform["asks"] == 0
+    assert app_modules_api.kept("guide", allow_fetch=False) == (None, "unavailable")

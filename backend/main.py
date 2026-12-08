@@ -960,19 +960,24 @@ from floor_model_api import router as _floor_model_router
 app.include_router(_floor_model_router)
 from hvac_model_api import router as _hvac_model_router
 app.include_router(_hvac_model_router)
-try:  # Foreman, the setup guide: premium only (scripts/private_paths.txt), so the public build has none
+try:  # the setup guide compiled in (a private build); otherwise its routes are relayed to the platform's module (app_modules_proxy.py)
     from setup_guide import router as _setup_guide_router  # noqa: E402
 except ImportError:
     _setup_guide_router = None
 if _setup_guide_router is not None:
     app.include_router(_setup_guide_router)
+else:
+    from app_modules_proxy import router_for as _module_relay  # noqa: E402
+    app.include_router(_module_relay("guide"))
+from app_context import router as _app_context_router  # noqa: E402  (the workspace's setup facts, for the setup guide)
+app.include_router(_app_context_router)
 from agent_runtime.provider_api import router as _assistant_provider_router  # noqa: E402  (the Kentucky AI model choice)
 app.include_router(_assistant_provider_router)
 from ka_account_api import router as _ka_account_router  # noqa: E402  (Kentucky AI sign-in, Marketplace)
 app.include_router(_ka_account_router)
 from desktop_usage_api import router as _desktop_usage_router  # noqa: E402  ("Help improve OpenTakeoff": the shell's install-ID choice)
 app.include_router(_desktop_usage_router)
-from app_modules_api import router as _app_modules_router  # noqa: E402  (modules the Kentucky AI platform serves: product analytics)
+from app_modules_api import router as _app_modules_router  # noqa: E402  (modules the Kentucky AI platform serves: analytics, guide)
 app.include_router(_app_modules_router)
 import suites  # noqa: E402  (route gate: Depends(suites.require_suite("flooring")))
 

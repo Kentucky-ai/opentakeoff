@@ -150,7 +150,7 @@ def export(dest: Path) -> list[str]:
             kept.append(rel)
     npm_names = private_npm_packages()
     npm_removed = clean_npm(dest, npm_names)
-    # the language tables carry the private screens' strings too (Foreman's among them): keep only what the public
+    # the language tables carry the private screens' strings too (the setup guide's among them): keep only what the public
     # code uses, so no private copy ships and the public i18n check sees no stale entries
     if (dest / "scripts/i18n_catalog.mjs").exists():
         # the catalog parses with the frontend's own packages: borrow this checkout's node_modules for the run

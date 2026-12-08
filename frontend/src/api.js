@@ -630,7 +630,7 @@ function makeApi(sendRequest = req) {
   exportBidSheet: (id, opts) => exportedAs("estimate_export_format", "xlsx", download(`/projects/${id}/bidsheet`, "Bid sheet.xlsx", opts)),
   // The proposal is the client document only when the readiness gate is clear; otherwise the server returns the
   // watermarked Internal draft (draft: true asks for it regardless). Resolves to { name, document }.
-  // "proposal:download" tells a watcher (Foreman's last step) a proposal was saved; the preview's fetch of the same
+  // "proposal:download" tells a watcher (the setup guide's last step) a proposal was saved; the preview's fetch of the same
   // path is not one (ot:api events carry no query string, so they can't tell the two apart)
   exportProposal: (id, format = "pdf", { draft = false, open = [] } = {}) => download(`/projects/${id}/proposal?format=${format}${draft ? "&draft=1" : ""}${openParam(draft, open)}`, `Proposal.${format}`)
     .then((r) => { appAction("proposal:download", { format, draft: !!draft }); return r; }),

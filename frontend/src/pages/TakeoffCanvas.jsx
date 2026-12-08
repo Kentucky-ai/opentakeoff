@@ -741,7 +741,7 @@ export default function TakeoffCanvas() {
   // A Kentucky AI paid feature an action on the canvas needed (402 paid_feature_locked, e.g. conditions from the
   // documents): one card over the canvas says so, in place of a generic "failed" line.
   const [paidLock, setPaidLock] = useState(null);
-  const guideActive = useGuideActive();   // Foreman running: hold the one-time Plan Indexer card (lib/guideActive.js)
+  const guideActive = useGuideActive();   // the setup guide running: hold the one-time Plan Indexer card (lib/guideActive.js)
   // Schedules come from the Plan Indexer (a Kentucky AI paid feature): the tab always shows, and without the feature the
   // panel shows PaidFeatureLocked instead of the tables (components/PlanSchedules.jsx).
   // the tool rail opens wide to show every tool by name (More tools, Mark up, Scale, Aids laid out); remembered per browser
@@ -17307,7 +17307,7 @@ export default function TakeoffCanvas() {
         dismissed: hiddenIndexCard === indexSourceKey || (!!indexStatus?.locked && lockedShownRef.current !== indexSourceKey && lockedCardClosed(id, indexSourceKey)),
         booted: sessionBoot?.id === id, shapes: shapes.length,
         readySeen: !shapes.length && readySeenAtOpen(readyKey), trayOpen: railWide, reviewOpen: qaReviewOpen })
-        // Foreman is walking a first takeoff: the card waits for the next visit (it is marked shown only once it shows)
+        // The setup guide is walking a first takeoff: the card waits for the next visit (it is marked shown only once it shows)
         && !(guideActive && indexStatus.locked) && (
         indexStatus.locked
           // no Plan Indexer: nothing is being read, so the card is the locked one (never "reading" or "failed")
