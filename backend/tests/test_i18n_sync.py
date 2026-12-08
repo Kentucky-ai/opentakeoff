@@ -178,8 +178,12 @@ def test_export_then_import_round_trip(locales, tmp_path):
 def test_every_app_language_has_a_model_and_a_glossary_entry():
     langs = i18n_sync.languages()
     g = json.loads(i18n_sync.GLOSSARY.read_text(encoding="utf-8"))
+    offline = {"pt-BR", "hi", "ru", "de", "pl", "vi", "zh-Hans", "ja", "ko", "it", "es", "fr"}
     for code in langs:
-        assert mt.ArgosEngine.supports(code), code
+        # every language has its register and terms; the offline models cover these twelve (Dutch, Malay and Tamil have none:
+        # the sync skips them, i18n_sync.py, and they are translated by an agent or a person, scripts/i18n_llm.py)
         assert mt.by_lang(g["register"], code), code
         assert mt.by_lang(g["terms"]["takeoff"], code), code
-    assert {"pt-BR", "hi", "ru", "de", "pl", "vi", "zh-Hans", "ja", "ko", "it", "es", "fr"} <= set(langs)
+    for code in offline:
+        assert mt.ArgosEngine.supports(code), code
+    assert offline <= set(langs)
