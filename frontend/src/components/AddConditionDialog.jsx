@@ -341,7 +341,7 @@ function LibrarySection({ units = "imperial", trade, tradeWord: tradeWordShown =
           return <button key={e.id} type="button" className="cv-add-row cv-lib-row" disabled={blocked} onClick={() => onAdd(e)}
             title={e.onJob ? tx("{{tag}} is already on this job", { tag: e.tag })
               : e.tagTakenBy ? tx("This job already has a {{tagTakenBy}} condition tagged {{tag}} — the estimate groups by tag, so rename one before adding this", { tagTakenBy: e.tagTakenBy, tag: e.tag })
-              : tx("Add {{tag}}: {{v1}} ({{unit}}), {{pricingLabel}}", { tag: e.tag, v1: MEASURES[e.measure_kind === "each" ? "count" : e.measure_kind]?.label || "Area", unit, pricingLabel: pricingLabel(e) })}>
+              : tx("Add {{tag}}: {{v1}} ({{unit}}), {{pricingLabel}}", { tag: e.tag, v1: tx(MEASURES[e.measure_kind === "each" ? "count" : e.measure_kind]?.label || "Area"), unit, pricingLabel: pricingLabel(e) })}>
             <span className="cv-lib-swatch" style={{ "--swatch": e.look?.color || "var(--ink-faint)" }} aria-hidden />
             <b>{e.tag}</b>
             <span className="cv-add-row-sub">{e.name && e.name !== e.tag ? e.name.replace(new RegExp(`^${e.tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`), "") : ""}</span>
