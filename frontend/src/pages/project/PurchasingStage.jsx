@@ -19,7 +19,7 @@ export default function PurchasingStage({ id, project, model, running, rfq, sect
   const [view, setView] = useState(() => pick(section));
   useEffect(() => { if (section) setView(pick(section)); }, [section, navTick]);   // eslint-disable-line react-hooks/exhaustive-deps
   const drafts = model?.vendor_rfq?.drafts?.length || 0;
-  const views = [["rfq", "Vendor quotes", drafts || null], ["orders", "Purchase orders", null], ["changes", "Change orders", null]];
+  const views = [["rfq", tx("Vendor quotes"), drafts || null], ["orders", tx("Purchase orders"), null], ["changes", tx("Change orders"), null]];
   return (
     <div className="pw-purchasing ds">
       <div className="ds-bar">

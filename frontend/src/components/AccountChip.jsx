@@ -6,7 +6,7 @@ import { startSignIn, useAccount } from "../lib/account.js";
 import "../styles/account.css";
 import { tx } from "../i18n/index.js";
 
-const SUB = { signed_in: null, offline: "Offline · last known", not_allowed: "Can't use this app yet", signed_out: "Not signed in" };
+const SUB = { signed_in: null, offline: tx("Offline · last known"), not_allowed: tx("Can't use this app yet"), signed_out: tx("Not signed in") };
 
 export default function AccountChip({ rail }) {
   const a = useAccount();

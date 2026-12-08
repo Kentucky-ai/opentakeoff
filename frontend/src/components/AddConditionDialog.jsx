@@ -87,7 +87,8 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
   const [companyTrades, setCompanyTrades] = useState([]);
   const allowed = useMemo(() => selectedTrades(packageTrades, companyTrades, flooringOn), [packageTrades, companyTrades, flooringOn]);
   const libTrade = mode === "flooring" ? "flooring" : trade.trim().toLowerCase();
-  const tradeLabel = library?.trade_labels?.[libTrade] || tradeWord(libTrade);   // "doors_windows" reads "Doors & windows"
+  const libLabel = library?.trade_labels?.[libTrade];
+  const tradeLabel = libLabel ? tx(libLabel) : tradeWord(libTrade);   // "doors_windows" reads "Doors & windows"
   const libRows = useMemo(() => entriesForTrade(library?.conditions, libTrade, conditions), [library, libTrade, conditions]);
   const libFresh = libRows.filter((e) => !e.onJob && !e.tagTakenBy);
   // shortcuts to your conditions in the other trades this project or company selected — never a trade nobody chose

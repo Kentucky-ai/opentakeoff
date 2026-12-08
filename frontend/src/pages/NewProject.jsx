@@ -31,8 +31,8 @@ const nameFromFile = (f) => {
 
 // "Flooring", "Flooring and Paint": the suggested trades by the label the trade chips show
 const tradeWords = (trades, choices) => {
-  const names = trades.map((t) => (choices || []).find((c) => c.trade === t)?.label || t.charAt(0).toUpperCase() + t.slice(1));
-  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] || "";
+  const names = trades.map((t) => { const label = (choices || []).find((c) => c.trade === t)?.label; return label ? tx(label) : t.charAt(0).toUpperCase() + t.slice(1); });
+  return names.length > 1 ? tx("{{list}} and {{last}}", { list: names.slice(0, -1).join(", "), last: names[names.length - 1] }) : names[0] || "";
 };
 
 export default function NewProject() {

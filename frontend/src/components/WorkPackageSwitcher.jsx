@@ -29,9 +29,11 @@ export default function WorkPackageSwitcher({ projectId, capabilities, refresh, 
   }, [suiteMenu]);
   const package_ = activePackage(capabilities);
   if (!package_) return null;
+  // the default package is stored with the English word it was created under; a name someone typed stays as typed
+  const nameOf = (p) => (p.label === 'General' ? tx("General") : p.label);
   const suite = capabilities.suites.find(s => s.id === package_.suite_id);
   const status = suite?.state === 'off' ? tx("Suite off · saved work remains available")
-    : suite?.can_execute ? tx("{{label}} suite · assisted workflow", { label: package_.label })
+    : suite?.can_execute ? tx("{{label}} suite · assisted workflow", { label: nameOf(package_) })
     : tx("General measurement · company assemblies");
   async function change(id) {
     if (onPick) {
@@ -68,7 +70,7 @@ export default function WorkPackageSwitcher({ projectId, capabilities, refresh, 
           if (event.target.value === '__suites__') { setSuiteMenu(true); return; }
           change(event.target.value);
         }}>
-        {capabilities.work_packages.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+        {capabilities.work_packages.map(p => <option key={p.id} value={p.id}>{nameOf(p)}</option>)}
         {compact && <option value="__suites__">{tx("Manage trades & suites…")}</option>}
       </select>
     </label>

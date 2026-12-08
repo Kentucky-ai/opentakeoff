@@ -33,20 +33,20 @@ export default function TradeChips({ packages, activeId, choices, catalog, canEd
   return <div className="ot-trades" data-trade-chips>
     <div className="ot-trades-row" role="group" aria-label={tx("Trades in this bid")}>
       {(packages || []).map(p => <span key={p.id} className={`ot-trade-chip${p.id === activeId ? ' is-active' : ''}`}>
-        <span>{p.trade === 'general' ? tx("General takeoff") : p.label}</span>
+        <span>{p.trade === 'general' ? tx("General takeoff") : tx(p.label)}</span>
         {canEdit && (packages.length > 1) && <button type="button" className="ot-trade-x" disabled={busy}
           aria-label={tx("Remove {{label}} from this bid", { label: p.label })} onClick={() => setConfirming(p.id)}>×</button>}
       </span>)}
       {canEdit && !adding && <button type="button" className="ot-btn ot-btn-sm" disabled={busy} onClick={() => setAdding(true)}>{tx("+ Add trade")}</button>}
     </div>
     {confirming && (() => { const p = packages.find(x => x.id === confirming); return p && <div className="ot-trade-confirm" role="alertdialog" aria-label={tx("Remove {{label}}", { label: p.label })}>
-      <span><Tx k={"Remove <0/> from this bid?"} c={[p.trade === 'general' ? tx("General takeoff") : p.label]} />{" "} {removeNote || tx("Its scope moves to By others and its takeoff tools are hidden.")}</span>
+      <span><Tx k={"Remove <0/> from this bid?"} c={[p.trade === 'general' ? tx("General takeoff") : tx(p.label)]} />{" "} {removeNote || tx("Its scope moves to By others and its takeoff tools are hidden.")}</span>
       <button type="button" className="ot-btn ot-btn-sm" disabled={busy} onClick={() => { setConfirming(''); onRemove(p.id); }}>{tx("Remove")}</button>
       <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => setConfirming('')}>{tx("Keep it")}</button>
     </div>; })()}
     {adding && <div className="ot-trade-add">
       {addable.map(c => <button key={c.id} type="button" className="ot-btn ot-btn-sm" disabled={busy}
-        onClick={() => { setAdding(false); onAdd(c); }}>{c.trade === 'general' ? tx("General takeoff") : c.label}</button>)}
+        onClick={() => { setAdding(false); onAdd(c); }}>{c.trade === 'general' ? tx("General takeoff") : tx(c.label)}</button>)}
       <div role="group" aria-label={tx("Add another trade")} style={{ display: 'flex', gap: 6 }}>
         <input className="ot-input ot-input-sm" aria-label={tx("Another trade")} placeholder={tx("Another trade, e.g. concrete")} maxLength={80}
           value={other} onChange={e => setOther(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addOther(e); }} />
@@ -58,7 +58,7 @@ export default function TradeChips({ packages, activeId, choices, catalog, canEd
       {tx("New takeoff goes to")}
       <select className="ot-input ot-input-sm" aria-label={tx("Trade for new takeoff")} value={activeId || ''} disabled={busy || !canEdit}
         onChange={e => onActive(e.target.value)}>
-        {packages.map(p => <option key={p.id} value={p.id}>{p.trade === 'general' ? tx("General takeoff") : p.label}</option>)}
+        {packages.map(p => <option key={p.id} value={p.id}>{p.trade === 'general' ? tx("General takeoff") : tx(p.label)}</option>)}
       </select>
     </label>}
     {error && <p role="alert" className="ot-trade-error">{error}</p>}

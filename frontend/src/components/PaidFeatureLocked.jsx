@@ -24,19 +24,19 @@ import "./paidFeatureLocked.css";
 import "../styles/account.css";
 import { tx } from "../i18n/index.js";
 
-export const SIGNED_OUT_AI = "Sign in to Kentucky AI to use AI features.";
+export const SIGNED_OUT_AI = tx("Sign in to Kentucky AI to use AI features.");
 
 export const PAID_FEATURE_INFO = {
   plan_indexer: { name: "Plan Indexer", title: tx("Add Plan Indexer"),
-    unlocks: "The Plan Indexer reads the schedules, rooms, tags, callouts and specifications on your drawings so you can take off and check against them." },
+    unlocks: tx("The Plan Indexer reads the schedules, rooms, tags, callouts and specifications on your drawings so you can take off and check against them.") },
   hosted_models: { name: "Kentucky AI models", title: tx("Add Kentucky AI models"),
-    unlocks: "The assistant and every AI feature in this app run on Kentucky AI models. To use your own AI subscription instead, connect your agent to OpenTakeoff's MCP server." },
+    unlocks: tx("The assistant and every AI feature in this app run on Kentucky AI models. To use your own AI subscription instead, connect your agent to OpenTakeoff's MCP server.") },
   mail_ingestion: { name: "Kentucky AI models", title: tx("Sign in to Kentucky AI"),
-    unlocks: "Sign in to Kentucky AI and the app reads your connected mailbox with your company's AI models, filing bid invites, addenda and RFI replies to the right job on its own. It costs only the AI use." },
+    unlocks: tx("Sign in to Kentucky AI and the app reads your connected mailbox with your company's AI models, filing bid invites, addenda and RFI replies to the right job on its own. It costs only the AI use.") },
   teams: { name: "Teams", title: tx("Add Teams"),
-    unlocks: "Teams lets everyone in your company work on the same projects together, live." },
+    unlocks: tx("Teams lets everyone in your company work on the same projects together, live.") },
   cloud_backup: { name: "Cloud Backup", title: tx("Add Cloud Backup"),
-    unlocks: "Cloud Backup is a paid add-on: every night your whole workspace is copied, checked and kept on your Kentucky AI account, and you can restore from it here. Without it nothing leaves this computer." },
+    unlocks: tx("Cloud Backup is a paid add-on: every night your whole workspace is copied, checked and kept on your Kentucky AI account, and you can restore from it here. Without it nothing leaves this computer.") },
 };
 
 /** The 402 paid_feature_locked detail an API error carries, or null. */
@@ -116,8 +116,8 @@ export default function PaidFeatureLocked({ feature, detail = null, compact = fa
   const signedIn = typeof detail?.signed_in === "boolean" && !ka.loaded ? detail.signed_in : ka.signed_in;
   // AI signed out says one thing everywhere: sign in to Kentucky AI (there is no key to add)
   const aiOut = key === "hosted_models" && !signedIn;
-  const title = aiOut ? tx("Sign in to Kentucky AI") : detail?.title || info.title;
-  const message = aiOut ? SIGNED_OUT_AI : detail?.message || info.unlocks;
+  const title = aiOut ? tx("Sign in to Kentucky AI") : detail?.title ? tx(detail.title) : info.title;
+  const message = aiOut ? tx(SIGNED_OUT_AI) : detail?.message ? tx(detail.message) : info.unlocks;
   const check = async () => {
     setChecking(true);
     try { await refreshNow(); } finally { setChecking(false); }

@@ -45,7 +45,7 @@ export default function CompanySheet({ flow }) {
         { label: tx("Company"), value: d?.company_name?.trim() || "Your company's name", tone: d?.company_name?.trim() ? undefined : "muted", lead: true },
         { label: tx("Region"), value: region?.label || "Choose where you work", tone: region ? undefined : "muted" },
         { label: tx("Currency"), value: region ? (region.currency || String(d?.currency || "").toUpperCase() || "Type it below") : "From your region", tone: region ? undefined : "muted" },
-        { label: tx("Units"), value: region ? (region.units === "metric" ? "Metric (m, m²)" : "Imperial (ft, SF)") : "From your region", tone: region ? undefined : "muted" },
+        { label: tx("Units"), value: region ? (region.units === "metric" ? tx("Metric (m, m²)") : tx("Imperial (ft, SF)")) : tx("From your region"), tone: region ? undefined : "muted" },
         { label: tx("Tax"), value: region?.tax || "From your region", tone: region ? undefined : "muted" },
       ]} />
       {region && <p className="setup-note">{region.taxNote}</p>}

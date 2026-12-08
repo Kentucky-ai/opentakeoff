@@ -39,17 +39,17 @@ function relTime(iso) {
   if (isNaN(t)) return String(iso).slice(0, 10);
   const s = (Date.now() - t) / 1000;
   if (s < 60) return tx("just now");
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  if (s < 86400 * 7) return `${Math.floor(s / 86400)}d ago`;
+  if (s < 3600) return tx("{{n}}m ago", { n: Math.floor(s / 60) });
+  if (s < 86400) return tx("{{n}}h ago", { n: Math.floor(s / 3600) });
+  if (s < 86400 * 7) return tx("{{n}}d ago", { n: Math.floor(s / 86400) });
   return new Date(t).toLocaleDateString(appLocale(), { month: "short", day: "numeric" });
 }
 
 // A file list sorts by when a job was worked on, started or named; by due date and by value is the Bids pipeline's.
 const SORTS = {
-  updated: ["Recently updated", (a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))],
-  created: ["Newest first", (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))],
-  name: ["Name A–Z", (a, b) => String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" })],
+  updated: [tx("Recently updated"), (a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))],
+  created: [tx("Newest first"), (a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))],
+  name: [tx("Name A–Z"), (a, b) => String(a.name || "").localeCompare(String(b.name || ""), undefined, { sensitivity: "base" })],
 };
 
 // A ⋯ overflow for the title block's rarer actions (one level, keyboard and outside-click closable).
@@ -103,7 +103,7 @@ function filesOf(p) {
   const other = files.length - plans.length;
   const sets = plans.length > 1 && plans.every((f) => (Number(f.pages) || Number(f.sorted?.pages) || 0) === 1) ? 1 : plans.length;
   const first = plans.length ? `${plural(sets, "plan set")}${sheets ? ` · ${plural(sheets, "sheet")}` : ""}` : plural(files.length, "file");
-  return { text: first, note: plans.length && other ? `and ${plural(other, "other file")}` : "" };
+  return { text: first, note: plans.length && other ? tx("and {{files}}", { files: plural(other, "other file") }) : "" };
 }
 
 // First run: the empty-state pattern at page size — a plan drawing, a title and ONE action, "New project +" (founder
@@ -253,9 +253,9 @@ export default function Dashboard() {
     lastWorked
       ? { label: tx("Last worked on"), value: lastWorked.name, lead: true, note: tx("updated {{relTime}} · {{stageWord}}", { relTime: relTime(lastWorked.updated_at), stageWord: stageWord(lastWorked) }),
         href: `/projects/${lastWorked.id}${lastTabHash(lastWorked.id)}`, title: tx("Open this project where you left it") }
-      : { label: tx("Last worked on"), value: "Nothing yet", lead: true, tone: "muted" },
-    { label: tx("Jobs"), value: `${plural(open.length, "active job")}`, note: done ? tx("{{done}} sent or decided", { done }) : "none sent yet" },
-    { label: tx("Files"), value: fileCount ? plural(fileCount, "file") : "No files yet", tone: fileCount ? undefined : "muted", note: sheetCount ? tx("{{plural}} in active jobs", { plural: plural(sheetCount, "sheet") }) : tx("in active jobs") },
+      : { label: tx("Last worked on"), value: tx("Nothing yet"), lead: true, tone: "muted" },
+    { label: tx("Jobs"), value: `${plural(open.length, "active job")}`, note: done ? tx("{{done}} sent or decided", { done }) : tx("none sent yet") },
+    { label: tx("Files"), value: fileCount ? plural(fileCount, "file") : tx("No files yet"), tone: fileCount ? undefined : "muted", note: sheetCount ? tx("{{plural}} in active jobs", { plural: plural(sheetCount, "sheet") }) : tx("in active jobs") },
   ];
   const actions = brandNew ? null : (<>
     <Link className="ot-btn ot-btn-primary" to="/projects/new" data-tour="new-project"><Icon name="plus" size={16} />{tx("New project")}</Link>
@@ -333,7 +333,7 @@ export default function Dashboard() {
                       const strip = stageStrip(p);
                       const estimator = p.owner || (p.bid && p.bid.claimed_by);
                       const to = `/projects/${p.id}${lastTabHash(p.id)}`;   // reopens the stage last used (audit #44)
-                      const sub = [p.gc || "No GC yet", estimator && (/^visitor-/.test(estimator) ? `demo visitor ${estimator.slice(8, 12)}` : estimator),
+                      const sub = [p.gc || tx("No GC yet"), estimator && (/^visitor-/.test(estimator) ? `demo visitor ${estimator.slice(8, 12)}` : estimator),
                         tradeNames(p).join(", ")].filter(Boolean).join(" · ");
                       const plan = (p.source_files || []).find((f) => f.kind === "plan" && /\.pdf$/i.test(f.name)) || (p.source_files || []).find((f) => /\.pdf$/i.test(f.name));
                       const stamp = ["submitted", "won", "lost"].includes(p.status) ? <Stamp kind={p.status === "submitted" ? "sent" : p.status} size="sm">{p.status === "submitted" ? tx("Sent") : p.status === "won" ? tx("Won") : tx("Lost")}</Stamp> : null;

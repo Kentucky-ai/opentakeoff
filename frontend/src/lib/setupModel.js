@@ -106,21 +106,21 @@ export function setupProgress(view) {
 // supplied (they differ by state, province and job); the admin types theirs on Markups & tax.
 export const REGIONS = [
   { id: "us", label: tx("United States"), currency: "USD", units: "imperial", tax: "Sales tax on materials",
-    taxNote: "Estimates add your sales tax rate to the marked-up materials." },
+    taxNote: tx("Estimates add your sales tax rate to the marked-up materials.") },
   { id: "ca", label: tx("Canada"), currency: "CAD", units: "metric", tax: "GST / HST / PST",
-    taxNote: "Estimates add the tax line to materials. If yours applies to labour too, add a tax in Library › Taxes and choose it on the project." },
+    taxNote: tx("Estimates add the tax line to materials. If yours applies to labour too, add a tax in Library › Taxes and choose it on the project.") },
   { id: "uk", label: tx("United Kingdom"), currency: "GBP", units: "metric", tax: "VAT",
-    taxNote: "Estimates add the tax line to materials. For VAT on the whole bid, add a tax in Library › Taxes covering every cost type." },
+    taxNote: tx("Estimates add the tax line to materials. For VAT on the whole bid, add a tax in Library › Taxes covering every cost type.") },
   { id: "ie", label: tx("Ireland"), currency: "EUR", units: "metric", tax: "VAT",
-    taxNote: "Estimates add the tax line to materials. For VAT on the whole bid, add a tax in Library › Taxes covering every cost type." },
+    taxNote: tx("Estimates add the tax line to materials. For VAT on the whole bid, add a tax in Library › Taxes covering every cost type.") },
   { id: "eu", label: tx("European Union (other)"), currency: "EUR", units: "metric", tax: "VAT",
-    taxNote: "Estimates add the tax line to materials. For VAT on the whole bid, add a tax in Library › Taxes covering every cost type." },
+    taxNote: tx("Estimates add the tax line to materials. For VAT on the whole bid, add a tax in Library › Taxes covering every cost type.") },
   { id: "au", label: tx("Australia"), currency: "AUD", units: "metric", tax: "GST",
-    taxNote: "Estimates add the tax line to materials. For GST on the whole bid, add a tax in Library › Taxes covering every cost type." },
+    taxNote: tx("Estimates add the tax line to materials. For GST on the whole bid, add a tax in Library › Taxes covering every cost type.") },
   { id: "nz", label: tx("New Zealand"), currency: "NZD", units: "metric", tax: "GST",
-    taxNote: "Estimates add the tax line to materials. For GST on the whole bid, add a tax in Library › Taxes covering every cost type." },
+    taxNote: tx("Estimates add the tax line to materials. For GST on the whole bid, add a tax in Library › Taxes covering every cost type.") },
   { id: "other", label: tx("Somewhere else"), currency: "", units: "metric", tax: "Tax",
-    taxNote: "Type your currency code below. Estimates add the tax line to materials." },
+    taxNote: tx("Type your currency code below. Estimates add the tax line to materials.") },
 ];
 export const regionById = (id) => REGIONS.find((r) => r.id === id) || null;
 

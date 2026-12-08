@@ -74,7 +74,7 @@ export function tradeNames(p) {
 
 // The five stages of a bid, as the project's own sheet index numbers them (00 Overview … 04 Proposal).
 export const STAGE_STRIP = Object.freeze([
-  ["overview", "Overview"], ["docs", "Documents"], ["takeoff", "Takeoff"], ["estimate", "Estimate"], ["proposal", "Proposal"],
+  ["overview", tx("Overview")], ["docs", tx("Documents")], ["takeoff", tx("Takeoff")], ["estimate", tx("Estimate")], ["proposal", tx("Proposal")],
 ]);
 const SENT = ["submitted", "won", "lost"];
 
@@ -102,7 +102,7 @@ export function stageStrip(p) {
   return { marks, current: stageWordOf(status, open) };
 }
 
-const STAGE_WORD = { overview: "Setting up", docs: "Documents", takeoff: "Takeoff", estimate: "Estimate", proposal: "Proposal" };
+const STAGE_WORD = { overview: tx("Setting up"), docs: tx("Documents"), takeoff: tx("Takeoff"), estimate: tx("Estimate"), proposal: tx("Proposal") };
 function stageWordOf(status, open) {
   if (status === "submitted") return "Sent";
   if (status === "won") return "Won";

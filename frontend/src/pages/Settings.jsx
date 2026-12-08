@@ -464,10 +464,10 @@ function AiTab({ isAdmin, canExport }) {
 
 // ── My account ───────────────────────────────────────────────────────────────────────
 const LOOKS = [
-  ["system", "System", "Follow your computer's setting", ["#eef1ef", "#0c0e0f"], "#1c7f88"],
-  ["light", "Light", "Pearl surfaces, teal accents", ["#eef1ef", "#fafbfb"], "#1c7f88"],
-  ["graphite", "Dark", "Easy on the eyes for long takeoffs", ["#111415", "#0c0e0f"], "#62d4dc"],
-  ["hud", "Deep dark", "The darkest field, for dim rooms", ["#0c0e0f", "#08090a"], "#62d4dc"],
+  ["system", tx("System"), tx("Follow your computer's setting"), ["#eef1ef", "#0c0e0f"], "#1c7f88"],
+  ["light", tx("Light"), tx("Pearl surfaces, teal accents"), ["#eef1ef", "#fafbfb"], "#1c7f88"],
+  ["graphite", tx("Dark"), tx("Easy on the eyes for long takeoffs"), ["#111415", "#0c0e0f"], "#62d4dc"],
+  ["hud", tx("Deep dark"), tx("The darkest field, for dim rooms"), ["#0c0e0f", "#08090a"], "#62d4dc"],
 ];
 const lookName = (v) => (LOOKS.find(([k]) => k === v) || [])[1] || "Light";
 
@@ -610,8 +610,8 @@ export default function Settings() {
   const hosted = useHostedWorkspace();
   const tabs = [
     ["account-ai", "Account & AI", "sparkle"],
-    ["account", "My account", "user"],
-    ...(isAdmin ? [["company", "Company", "building"]] : []),
+    ["account", tx("My account"), "user"],
+    ...(isAdmin ? [["company", tx("Company"), "building"]] : []),
     ["contacts", "Contacts", "team"],
     ["ai", "AI & data", "key"],
   ];

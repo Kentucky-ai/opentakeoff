@@ -35,7 +35,7 @@ export default function TakeoffStage({ id, project, model, capabilities, canvasS
             <div><dt>{tx("Conditions")}</dt><dd className="pw-mono">{canvasState?.conditions ?? "—"}</dd></div>
             <div><dt>{tx("Scope items measured")}</dt><dd className="pw-mono">{measured} / {scopeItems.length}</dd></div>
             <div><dt>{tx("Reviewed")}</dt><dd className="pw-mono">{reviewed} / {scopeItems.length}</dd></div>
-            <div><dt>{tx("Trades")}</dt><dd>{trades.map((p) => (p.trade === "general" ? "General" : p.label)).join(" · ") || "—"}
+            <div><dt>{tx("Trades")}</dt><dd>{trades.map((p) => (p.trade === "general" ? tx("General") : p.label)).join(" · ") || "—"}
               <button type="button" className="ot-link pw-small" onClick={() => onGo("settings", "trades")}>{tx("Change")}</button></dd></div>
           </dl>
         </div>

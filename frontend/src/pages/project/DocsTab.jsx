@@ -361,11 +361,11 @@ function SheetGrid({ projectId, sheets, state, q, discipline, locks, canEdit = f
     const list = open ? g.sheets : g.sheets.slice(0, GROUP_CARDS);
     const toggle = () => setOpened((s0) => { const s1 = new Set(s0); if (s1.has(g.name)) s1.delete(g.name); else s1.add(g.name); return s1; });
     return (
-      <section key={g.name} className="ds-group" aria-label={g.name}>
-        <h3 className="ds-group-h">{g.name}<span>{plural(g.sheets.length, "sheet")}</span></h3>
+      <section key={g.name} className="ds-group" aria-label={tx(g.name)}>
+        <h3 className="ds-group-h">{tx(g.name)}<span>{plural(g.sheets.length, "sheet")}</span></h3>
         <ul className="ds-grid">{list.map((s) => <SheetCard key={s.sheet_id} projectId={projectId} sheet={s} locks={locks} canEdit={canEdit} override={renamed[s.sheet_id] ?? null} onRename={rename} />)}</ul>
         {!all && g.sheets.length > GROUP_CARDS && <div className="ot-listmore"><button type="button" className="ot-btn ot-btn-sm" aria-expanded={open} onClick={toggle}>
-          {open ? tx("Show the first {{GROUP_CARDS}}", { GROUP_CARDS }) : tx("Show all {{length}} {{name2}} sheets", { length: g.sheets.length, name2: g.name.toLowerCase() })}</button></div>}
+          {open ? tx("Show the first {{GROUP_CARDS}}", { GROUP_CARDS }) : tx("Show all {{length}} {{name2}} sheets", { length: g.sheets.length, name2: tx(g.name).toLowerCase() })}</button></div>}
       </section>
     );
   });
@@ -391,7 +391,7 @@ function SheetIndexTable({ projectId, sheets, docs, state }) {
           <thead><tr><th scope="col" style={{ width: 96 }}>{tx("Sheet")}</th><th scope="col">{tx("Title")}</th><th scope="col" style={{ width: 150 }}>{tx("Scale")}</th>{anyRev && <th scope="col" style={{ width: 70 }}>{tx("Rev")}</th>}<th scope="col" style={{ width: 120 }}><span className="ot-sr">{tx("Open")}</span></th></tr></thead>
           {groups.map((g) => (
             <tbody key={g.name}>
-              <tr data-group=""><td colSpan={anyRev ? 5 : 4}>{g.name}<span className="set-group-sum">{plural(g.sheets.length, "sheet")}</span></td></tr>
+              <tr data-group=""><td colSpan={anyRev ? 5 : 4}>{tx(g.name)}<span className="set-group-sum">{plural(g.sheets.length, "sheet")}</span></td></tr>
               {g.sheets.map((s) => {
                 const rev = revOf.get(s.file)?.rev;
                 return (
@@ -494,7 +494,7 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
             <label className="ds-find"><Icon name="search" size={15} /><span className="ot-sr">{tx("Find a sheet")}</span>
               <input className="ot-input ot-input-sm" type="search" placeholder={tx("Find a sheet")} value={q} onChange={(e) => setQ(e.target.value)} /></label>
             <select className="ot-input ot-input-sm ds-disc" aria-label={tx("Discipline")} value={discipline} onChange={(e) => setDiscipline(e.target.value)}>
-              <option value="">{tx("Every discipline")}</option>{groups.map((g) => <option key={g.name} value={g.name}>{g.name} · {g.sheets.length}</option>)}</select>
+              <option value="">{tx("Every discipline")}</option>{groups.map((g) => <option key={g.name} value={g.name}>{tx(g.name)} · {g.sheets.length}</option>)}</select>
           </>}
           <input ref={fileRef} type="file" multiple hidden onChange={(e) => { const f = Array.from(e.target.files || []); if (f.length) uploadMore(f, "unknown"); e.target.value = ""; }} />
           <button type="button" className="ot-btn ot-btn-sm" disabled={uploading} onClick={() => fileRef.current?.click()}><Icon name="upload" size={14} />{uploading ? tx("Uploading…") : tx("Upload")}</button>

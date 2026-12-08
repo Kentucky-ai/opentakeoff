@@ -57,9 +57,9 @@ export default function OwnerDashboard() {
 
   const cells = projects === null ? loadingCells(["Company overview", "Due this week", "Sent", "AI"]) : [
     { label: tx("Company overview"), value: `${list.length} active`, lead: true, note: tx("{{v1}} · {{in_review}} in review", { v1: companyName || tx("Your company"), in_review: byStage.in_review }) },
-    { label: tx("Due this week"), value: dueSoon ? `${dueSoon} due` : "None", status: dueSoon ? "needs" : undefined, tone: dueSoon ? "default" : "muted", note: tx("by bid due date") },
+    { label: tx("Due this week"), value: dueSoon ? tx("{{n}} due", { n: dueSoon }) : tx("None"), status: dueSoon ? "needs" : undefined, tone: dueSoon ? "default" : "muted", note: tx("by bid due date") },
     { label: tx("Sent"), value: (byStage.exported + byStage.submitted + byStage.won + byStage.lost) ? String(byStage.exported + byStage.submitted + byStage.won + byStage.lost) : "None yet", mono: true, note: tx("{{won}} won · {{lost}} lost", { won: byStage.won, lost: byStage.lost }) },
-    { label: tx("AI usage, 30 days"), value: !ai ? "Not available" : (ai.total_cost_usd ?? 0) > 0 ? formatMoney(ai.total_cost_usd) : "No AI use", mono: true, note: tx("billed to your company") },
+    { label: tx("AI usage, 30 days"), value: !ai ? tx("Not available") : (ai.total_cost_usd ?? 0) > 0 ? formatMoney(ai.total_cost_usd) : tx("No AI use"), mono: true, note: tx("billed to your company") },
   ];
 
   return (

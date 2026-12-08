@@ -9503,7 +9503,7 @@ export default function TakeoffCanvas() {
     const e = undoStackRef.current[undoStackRef.current.length - 1];
     let redoNext = redoStackRef.current;
     const undoNext = undoStackRef.current.slice(0, -1);
-    const said = `Undid ${entryLabel(e)}.`;
+    const said = tx("Undid {{v1}}.", { v1: entryLabel(e) });
     const redoAction = { label: tx("Redo"), onClick: () => historyRef.current.redo() };
     if (e.family === "buildup") {
       applyBuildupHistory(e.buildup, "undo");
@@ -9571,7 +9571,7 @@ export default function TakeoffCanvas() {
     const e = redoStackRef.current[redoStackRef.current.length - 1];
     const redoNext = redoStackRef.current.slice(0, -1);
     let undoNext = undoStackRef.current;
-    const said = `Redid ${entryLabel(e)}.`;
+    const said = tx("Redid {{v1}}.", { v1: entryLabel(e) });
     const undoAction = { label: tx("Undo"), onClick: () => historyRef.current.undo() };
     if (e.family === "buildup") {
       applyBuildupHistory(e.buildup, "redo");

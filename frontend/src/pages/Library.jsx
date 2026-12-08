@@ -169,8 +169,8 @@ export default function Library() {
   const showNext = nextAction && !(section === nextTarget && (items === 0 || nextTarget === "conditions")) && !(section === "imports" && items === 0);
   const cells = [
     { label: tx("Library"), value: "Cost library", lead: true, note: lib && !canEdit ? tx("View only") : tx("Prices, labor and build-ups") },
-    { label: tx("Price book"), value: items == null ? "Loading" : items ? `${items.toLocaleString(appLocale())} item${items === 1 ? "" : "s"}` : "Empty", note: data.conditions ? plural((data.conditions.conditions || []).length, "condition") : "" },
-    { label: tx("Needs you"), value: needs == null ? "Loading" : needs ? `${needs} to price` : items ? "All priced" : "Nothing yet", note: needs || items ? "" : tx("Import prices first"), tone: needs ? "needs" : "default", onClick: needs ? () => navigate({ search: `?tab=cost_items&view=needs&f=${encodeURIComponent("status:needs,sample")}` }) : undefined, title: needs ? tx("No price yet, or a sample price") : undefined },
+    { label: tx("Price book"), value: items == null ? tx("Loading") : items ? tx("{{count}} items", { count: items.toLocaleString(appLocale()) }) : tx("Empty"), note: data.conditions ? plural((data.conditions.conditions || []).length, "condition") : "" },
+    { label: tx("Needs you"), value: needs == null ? tx("Loading") : needs ? tx("{{count}} to price", { count: needs }) : items ? tx("All priced") : tx("Nothing yet"), note: needs || items ? "" : tx("Import prices first"), tone: needs ? "needs" : "default", onClick: needs ? () => navigate({ search: `?tab=cost_items&view=needs&f=${encodeURIComponent("status:needs,sample")}` }) : undefined, title: needs ? tx("No price yet, or a sample price") : undefined },
     { label: tx("Last import"), value: lastBatch ? fmtDate(lastBatch.committed_at) : "Never", note: lastBatch ? lastBatch.name : "" },
   ];
   const actions = <>

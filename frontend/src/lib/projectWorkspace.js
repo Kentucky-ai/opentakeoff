@@ -156,6 +156,13 @@ const DISCIPLINES = [
   ["D", "Process"], ["M", "Mechanical"], ["E", "Electrical"], ["W", "Distributed energy"], ["T", "Telecommunications"],
   ["R", "Resource"], ["X", "Other disciplines"], ["Z", "Contractor / shop drawings"], ["O", "Operations"],
 ];
+// The names above as words to translate; the names themselves stay keys (DocsTab shows them through tx()).
+// i18n: translate values
+const DISCIPLINE_WORDS = { G: "General", H: "Hazardous materials", V: "Survey", B: "Geotechnical", C: "Civil", L: "Landscape",
+  S: "Structural", A: "Architectural", I: "Interiors", Q: "Equipment", P: "Plumbing", D: "Process", M: "Mechanical", E: "Electrical",
+  W: "Distributed energy", T: "Telecommunications", R: "Resource", X: "Other disciplines", Z: "Contractor / shop drawings",
+  O: "Operations", other: "Other", none: "Unnumbered" };
+void DISCIPLINE_WORDS;
 const DISC = new Map(DISCIPLINES);
 const ORDER = new Map(DISCIPLINES.map(([k], i) => [k, i]));
 /** "A-101" → "Architectural", "FP1.1" → "Fire protection", "" → "Unnumbered". (US National CAD Standard letters.)

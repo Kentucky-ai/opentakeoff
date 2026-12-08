@@ -10,8 +10,8 @@ import "../styles/estimateGrid.css";
 import { tx, appLocale } from "../i18n/index.js";
 
 const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-const show = (v) => (v == null || v === "" ? "none" : typeof v === "number" ? v.toLocaleString(appLocale(), { maximumFractionDigits: 4 })
-  : typeof v === "object" ? (Array.isArray(v) ? `${v.length} item${v.length === 1 ? "" : "s"}` : "details") : String(v));
+const show = (v) => (v == null || v === "" ? tx("none") : typeof v === "number" ? v.toLocaleString(appLocale(), { maximumFractionDigits: 4 })
+  : typeof v === "object" ? (Array.isArray(v) ? plural(v.length, "item") : tx("details")) : String(v));
 const FIELD = { rate: "rate", price: "price", value: "value", qty: "quantity", unit_cost: "unit cost", waste_pct: "waste", reviewed: "reviewed",
   excluded: "excluded", labor_margin_pct: "labor margin %", material_margin_pct: "material margin %", tax_rate_pct: "tax %", profit_pct: "profit %",
   overhead_pct: "overhead %", label: "name", description: "description" };
