@@ -28,8 +28,9 @@ import StatusMark from "../components/set/StatusMark.jsx";
 import { publishAssistantContext } from "../lib/assistantContext.js";
 import { askEstimatingAssistant } from "../lib/estimatingWorkspace.js";
 import { productRows } from "../lib/libraryItems.js";
-import { SECTION_LABELS, TEMPLATE_TABS, indexEntry, letterheadNeed, librarySection, sectionSearch, stepSection, templateTab } from "../lib/libraryNav.js";
+import { SECTION_LABELS, TEMPLATE_TABS, indexEntry, letterheadNeed, librarySection, sectionSearch, stepSection, templateName, templateTab } from "../lib/libraryNav.js";
 import { useTradeCatalog } from "../lib/tradeCatalog.js";
+import { checklistWords } from "../lib/setupModel.js";
 import { formatDay, fileSizeLabel } from "../lib/displayFormat.js";
 import { Icon } from "../brand/icons.jsx";
 import { confirmDialog, promptDialog } from "../lib/dialogs.js";
@@ -168,10 +169,10 @@ export default function Library() {
   const nextTarget = items === 0 ? "cost_items" : needs ? "cost_items" : "conditions";
   const showNext = nextAction && !(section === nextTarget && (items === 0 || nextTarget === "conditions")) && !(section === "imports" && items === 0);
   const cells = [
-    { label: tx("Library"), value: "Cost library", lead: true, note: lib && !canEdit ? tx("View only") : tx("Prices, labor and build-ups") },
+    { label: tx("Library"), value: tx("Cost library"), lead: true, note: lib && !canEdit ? tx("View only") : tx("Prices, labor and build-ups") },
     { label: tx("Price book"), value: items == null ? tx("Loading") : items ? tx("{{count}} items", { count: items.toLocaleString(appLocale()) }) : tx("Empty"), note: data.conditions ? plural((data.conditions.conditions || []).length, "condition") : "" },
     { label: tx("Needs you"), value: needs == null ? tx("Loading") : needs ? tx("{{count}} to price", { count: needs }) : items ? tx("All priced") : tx("Nothing yet"), note: needs || items ? "" : tx("Import prices first"), tone: needs ? "needs" : "default", onClick: needs ? () => navigate({ search: `?tab=cost_items&view=needs&f=${encodeURIComponent("status:needs,sample")}` }) : undefined, title: needs ? tx("No price yet, or a sample price") : undefined },
-    { label: tx("Last import"), value: lastBatch ? fmtDate(lastBatch.committed_at) : "Never", note: lastBatch ? lastBatch.name : "" },
+    { label: tx("Last import"), value: lastBatch ? fmtDate(lastBatch.committed_at) : tx("Never"), note: lastBatch ? lastBatch.name : "" },
   ];
   const actions = <>
     {project && <Link className="ot-btn" to={`/projects/${encodeURIComponent(project)}#estimate`}><Icon name="chevronLeft" size={14} />{tx("Back to the estimate")}</Link>}
@@ -216,7 +217,7 @@ export default function Library() {
 // ── setup checklist (the library's steps, from api.estimatingSetup) ──────────────────────────────────────────────────
 function SetupSection({ setup, onStep }) {
   if (!setup?.steps) return <><SectionHead title={tx("Setup checklist")} lead={tx("Loading…")} /><div className="skeleton" style={{ height: 240 }} /></>;
-  const items = setup.steps.map((s) => ({ id: s.id, label: s.label, detail: s.detail, done: s.done, href: s.href, onClick: (e) => onStep(s, e) }));
+  const items = setup.steps.map((s) => ({ id: s.id, label: checklistWords(s.label), detail: checklistWords(s.detail), done: s.done, href: s.href, onClick: (e) => onStep(s, e) }));
   return (
     <div className="lib-setup">
       <SectionHead title={tx("Setup checklist")} lead={tx("What every project prices from. An item ticks off only when the work is really done; each one opens where it is done.")} />
@@ -235,7 +236,7 @@ function Templates({ tab, setTab, shared, libError, linkState, need }) {
       <SectionHead number="09" title={tx("Templates")} lead={TEMPLATE_HINTS[tab]} />
       <div className="lib-views" role="tablist" aria-label={tx("Templates")}>
         {TEMPLATE_TABS.map(([k, name]) => <button key={k} type="button" role="tab" className="lib-view" aria-selected={tab === k} onClick={() => setTab(k)}>
-          {name}{k === "letterhead" && need && <StatusMark status="needs" size="sm" label={tx("Letterhead needs you")} />}</button>)}
+          {tx(name)}{k === "letterhead" && need && <StatusMark status="needs" size="sm" label={tx("Letterhead needs you")} />}</button>)}
       </div>
       {/* the index's △ said in words, with the way to fix it */}
       {need && tab !== "letterhead" && <p className="lib-tpl-need" role="status"><StatusMark status="needs" size="sm" decorative />
@@ -580,7 +581,7 @@ function TemplateList({ rows, sel, setSel, canEdit, onNew }) {
     <div className="tpl-list">
       {rows.map((t) => (
         <button key={t.id} className="tpl-item" aria-current={sel === t.id} onClick={() => setSel(t.id)}>
-          <span className="t">{t.name}{t.default && <span className="ot-badge is-info">{tx("Default")}</span>}</span>
+          <span className="t">{templateName(t)}{t.default && <span className="ot-badge is-info">{tx("Default")}</span>}</span>
           <span className="d">{t.builtin ? tx("Built-in") : tx("Edited {{date}}{{v1}}", { date: fmtDate(t.updated_at), v1: t.updated_by ? ` · ${t.updated_by}` : "" })}</span>
         </button>
       ))}

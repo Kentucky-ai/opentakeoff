@@ -6,6 +6,7 @@ import { tx } from "../../i18n/index.js";
 /** Stage status as a drawing index marks it. Order is the order a stage moves through. */
 export const STATUSES = Object.freeze(["none", "progress", "done", "needs"]);
 
+// i18n: translate values
 const STATUS_META = Object.freeze({
   none: { glyph: "○", word: "Not started", tone: "muted" },
   progress: { glyph: "◐", word: "In progress", tone: "ink" },
@@ -42,7 +43,8 @@ export function statusMeta(status, count) {
   const s = normalizeStatus(status);
   const meta = STATUS_META[s];
   const n = markCount(count);
-  const label = n != null && s === "needs" ? `${meta.word}: ${n}` : meta.word;
+  const word = tx(meta.word);
+  const label = n != null && s === "needs" ? `${word}: ${n}` : word;
   return { status: s, glyph: meta.glyph, tone: meta.tone, count: n, word: meta.word, label };
 }
 
@@ -81,10 +83,10 @@ export function checklistSummary(items) {
  */
 export function deltaLabel(count, changes, since = "reviewed") {
   const list = (Array.isArray(changes) ? changes : changes ? [changes] : []).map((c) => String(c).trim()).filter(Boolean);
-  const head = `Changed since ${since || "reviewed"}`;
+  const head = since && since !== "reviewed" ? tx("Changed since {{since}}", { since }) : tx("Changed since reviewed");
   if (list.length) return `${head}: ${list.join("; ")}`;
   const n = markCount(count);
-  return n ? `${head}: ${n} ${n === 1 ? "change" : "changes"}` : head;
+  return n ? `${head}: ${n} ${n === 1 ? tx("change") : tx("changes")}` : head;
 }
 
 /** Decisive states and the tone their stamp is inked in. Teal for a decision in our favour, ink otherwise. */

@@ -35,7 +35,7 @@ export default function TradeChips({ packages, activeId, choices, catalog, canEd
       {(packages || []).map(p => <span key={p.id} className={`ot-trade-chip${p.id === activeId ? ' is-active' : ''}`}>
         <span>{p.trade === 'general' ? tx("General takeoff") : tx(p.label)}</span>
         {canEdit && (packages.length > 1) && <button type="button" className="ot-trade-x" disabled={busy}
-          aria-label={tx("Remove {{label}} from this bid", { label: p.label })} onClick={() => setConfirming(p.id)}>×</button>}
+          aria-label={tx("Remove {{label}} from this bid", { label: tx(p.label) })} onClick={() => setConfirming(p.id)}>×</button>}
       </span>)}
       {canEdit && !adding && <button type="button" className="ot-btn ot-btn-sm" disabled={busy} onClick={() => setAdding(true)}>{tx("+ Add trade")}</button>}
     </div>

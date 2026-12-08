@@ -252,9 +252,37 @@ const LIBRARY_HREF = { samples: "/library?tab=cost_items", conditions: "/library
 // where it is done (it.link from the server); "Add a card" carries action "add_card": the caller opens the card page
 // itself (lib/billing.js openAddCard), and the link is the fallback.
 export const AI_STEPS = ["ai_signin", "ai_card", "ai_index", "ai_models"];
+// The checklist words backend/company_setup.py sends in English, listed here so they are translated.
+// i18n: translate values
+const CHECKLIST_COPY = {
+  company: "Sets currency, units and how tax is shown", trades: "Nothing is preselected", prices: "Import a price list or type your rates",
+  samples: "Sample prices hold every client document until replaced", conditions: "One click per trade once prices are in",
+  labor: "Wage and burden, or one blended rate", markups: "Margins, tax, overhead, profit, bond",
+  address: "Letterhead: add your address", logo: "Letterhead: add your logo", hasAddress: "Your address is set; the logo prints beside it",
+  hasLogo: "Your logo is set; the address prints under it", letterhead: "Printed on every proposal",
+  team: "Estimators and reviewers, or say it is just you", first_bid: "Upload plans or open the sample project",
+  ai_signin: "Unlocks the Plan Indexer, drawing models and the Assistant", ai_index: "The Plan Indexer reads every sheet",
+  ai_models: "Finds doors, windows and walls on a sheet",
+};
+void CHECKLIST_COPY;
+// The ones that carry a number, in the app's words.
+const CHECKLIST_COUNTED = [
+  [/^(\d+) picked$/, (n) => tx("{{count}} picked", { count: n })],
+  [/^(\d+) priced items$/, (n) => tx("{{count}} priced items", { count: n })],
+  [/^(\d+) conditions$/, (n) => tx("{{count}} conditions", { count: n })],
+  [/^Replace (\d+) sample prices?$/, (n) => tx("Replace {{count}} sample price{{v1}}", { count: n, v1: n === 1 ? "" : "s" })],
+  [/^Your list has (\d+) labor prices?; a rate prices crews and hours$/, (n) => tx("Your list has {{count}} labor price{{v1}}; a rate prices crews and hours", { count: n, v1: n === 1 ? "" : "s" })],
+  [/^First (\d+) Plan Indexer pages free$/, (n) => tx("First {{count}} Plan Indexer pages free", { count: n })],
+];
+/** A checklist label or detail from the server, in the app's language. */
+export function checklistWords(text) {
+  if (!text) return text;
+  for (const [re, say] of CHECKLIST_COUNTED) { const m = re.exec(text); if (m) return say(Number(m[1])); }
+  return tx(text);
+}
 export function checklistItems(view, { firstRun = false } = {}) {
   return (view?.checklist || []).map((it) => {
-    const base = { id: it.id, label: it.label, done: !!it.done, count: it.count, detail: it.done ? undefined : it.detail };
+    const base = { id: it.id, label: checklistWords(it.label), done: !!it.done, count: it.count, detail: it.done ? undefined : checklistWords(it.detail) };
     if (AI_STEPS.includes(it.id)) return { ...base, href: it.link || "/marketplace", ...(it.action && !it.done ? { action: it.action } : {}) };
     return { ...base, href: (!firstRun && LIBRARY_HREF[it.id]) || `/setup/${it.sheet}` };
   });
@@ -275,39 +303,42 @@ export const CHECKLIST_SHEET = {
 // ── proposal language seeded per trade ────────────────────────────────────────────────────────────────────────────
 // Common exclusions a sub in each trade states, offered as suggestions (never added on their own). Plain wording, no
 // vendor or code references; the admin keeps, edits or ignores each.
-export const COMMON_EXCLUSIONS = [
-  "Permits, fees and bonds unless listed", "Work outside normal business hours", "Hazardous material testing or abatement",
+// Functions, so each clause is in the language shown now (the suggestion is what gets typed into the proposal).
+export const commonExclusions = () => [
+  tx("Permits, fees and bonds unless listed"), tx("Work outside normal business hours"), tx("Hazardous material testing or abatement"),
 ];
-export const TRADE_EXCLUSIONS = {
-  flooring: ["Moisture testing and mitigation beyond the stated allowance", "Floor preparation beyond minor patching", "Furniture moving"],
-  drywall: ["Fire-rated assemblies not shown on the drawings", "Blocking and backing by others", "Level 5 finish unless specified"],
-  paint: ["Wall repair beyond minor patching", "Painting of factory-finished items", "Exterior painting unless listed"],
-  "acoustical ceiling": ["Ceiling access panels for other trades", "Seismic bracing unless specified"],
-  "wall covering": ["Wall preparation beyond primer", "Removal of existing wall covering"],
-  "doors and windows": ["Door hardware keying and access control wiring", "Final adjustment after other trades"],
-  casework: ["Appliances and plumbing fixtures", "Countertop cut-outs not on the shop drawings"],
-  "wood base": ["Wall repair after base removal", "Site finishing unless specified"],
-  roofing: ["Roof deck repair", "Rooftop equipment curbs by others"],
-  waterproofing: ["Testing and inspection fees", "Repair of substrate defects"],
-  concrete: ["Winter protection and heating", "Testing and inspection"],
-  masonry: ["Steel lintels supply", "Cleaning of other trades' work"],
-  "structural steel": ["Field touch-up painting", "Fireproofing"],
-  carpentry: ["Finish carpentry", "Engineered design not on the drawings"],
-  electrical: ["Utility company charges", "Low-voltage and data cabling unless listed", "Temporary power beyond the job trailer"],
-  "low voltage": ["Conduit and back boxes by the electrician", "Owner-furnished equipment programming"],
-  "fire alarm": ["Monitoring contract", "Conduit by others unless listed"],
-  plumbing: ["Utility tap and meter fees", "Fixtures not on the schedule"],
-  mechanical: ["Controls wiring unless listed", "Test and balance by others"],
-  "fire sprinkler": ["Fire pump and backflow unless listed", "Water flow test fees"],
-  sitework: ["Rock excavation", "Unsuitable soil removal"],
-  landscaping: ["Maintenance beyond the warranty period", "Irrigation tap fees"],
-  glazing: ["Window treatments", "Structural steel for openings"],
-  specialties: ["Blocking in walls", "Owner-furnished items installation unless listed"],
-};
+export const tradeExclusions = () => ({
+  flooring: [tx("Moisture testing and mitigation beyond the stated allowance"), tx("Floor preparation beyond minor patching"), tx("Furniture moving")],
+  drywall: [tx("Fire-rated assemblies not shown on the drawings"), tx("Blocking and backing by others"), tx("Level 5 finish unless specified")],
+  paint: [tx("Wall repair beyond minor patching"), tx("Painting of factory-finished items"), tx("Exterior painting unless listed")],
+  "acoustical ceiling": [tx("Ceiling access panels for other trades"), tx("Seismic bracing unless specified")],
+  "wall covering": [tx("Wall preparation beyond primer"), tx("Removal of existing wall covering")],
+  "doors and windows": [tx("Door hardware keying and access control wiring"), tx("Final adjustment after other trades")],
+  casework: [tx("Appliances and plumbing fixtures"), tx("Countertop cut-outs not on the shop drawings")],
+  "wood base": [tx("Wall repair after base removal"), tx("Site finishing unless specified")],
+  roofing: [tx("Roof deck repair"), tx("Rooftop equipment curbs by others")],
+  waterproofing: [tx("Testing and inspection fees"), tx("Repair of substrate defects")],
+  concrete: [tx("Winter protection and heating"), tx("Testing and inspection")],
+  masonry: [tx("Steel lintels supply"), tx("Cleaning of other trades' work")],
+  "structural steel": [tx("Field touch-up painting"), tx("Fireproofing")],
+  carpentry: [tx("Finish carpentry"), tx("Engineered design not on the drawings")],
+  electrical: [tx("Utility company charges"), tx("Low-voltage and data cabling unless listed"), tx("Temporary power beyond the job trailer")],
+  "low voltage": [tx("Conduit and back boxes by the electrician"), tx("Owner-furnished equipment programming")],
+  "fire alarm": [tx("Monitoring contract"), tx("Conduit by others unless listed")],
+  plumbing: [tx("Utility tap and meter fees"), tx("Fixtures not on the schedule")],
+  mechanical: [tx("Controls wiring unless listed"), tx("Test and balance by others")],
+  "fire sprinkler": [tx("Fire pump and backflow unless listed"), tx("Water flow test fees")],
+  sitework: [tx("Rock excavation"), tx("Unsuitable soil removal")],
+  landscaping: [tx("Maintenance beyond the warranty period"), tx("Irrigation tap fees")],
+  glazing: [tx("Window treatments"), tx("Structural steel for openings")],
+  specialties: [tx("Blocking in walls"), tx("Owner-furnished items installation unless listed")],
+});
+
 export function exclusionSuggestions(trades = [], existing = []) {
   const have = new Set((existing || []).map((x) => String(x).trim().toLowerCase()));
-  const all = [...(trades || []).flatMap((t) => (TRADE_EXCLUSIONS[t] || []).map((text) => ({ trade: t, text }))),
-    ...COMMON_EXCLUSIONS.map((text) => ({ trade: "", text }))];
+  const byTrade = tradeExclusions();
+  const all = [...(trades || []).flatMap((t) => (byTrade[t] || []).map((text) => ({ trade: t, text }))),
+    ...commonExclusions().map((text) => ({ trade: "", text }))];
   return all.filter((x) => !have.has(x.text.toLowerCase()));
 }
 

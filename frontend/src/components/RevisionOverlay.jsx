@@ -16,7 +16,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../brand/icons.jsx";
 import { api } from "../api.js";
-import { colourScanCompare, earlierIssues, overlayMatrix, parseColor, regionView, revisionMarkupChecks, revisionReviewItems, twoPointAlignment } from "../lib/revisionView.js";
+import { colourScanCompare, compareNote, earlierIssues, overlayMatrix, parseColor, regionKindWord, regionView, revisionMarkupChecks, revisionReviewItems, twoPointAlignment } from "../lib/revisionView.js";
 import { approvalForEntry, entryApproval, entrySummary, ledgerCsv, ledgerQty, REASON_LABEL, signed, STATUS_LABEL } from "../lib/revisionLedger.js";
 import { applyAlignment } from "../lib/revisionView.js";
 import { downloadText } from "../lib/totals.js";
@@ -422,9 +422,9 @@ export default function RevisionOverlay({ projectId, sheetKey, pageRevisions, la
             <ul className="rvo-list">
               {regions.slice(0, 60).map((r, i) => (
                 <li key={r.id}><button aria-pressed={sel === r.id} onClick={() => { setSel(r.id); setMode("changes"); zoomTo(r.bounds_norm); }}>
-                  <span className="rvo-n">{i + 1}</span><span className={`rvo-kind-${r.type}`}>{r.type}</span>
+                  <span className="rvo-n">{i + 1}</span><span className={`rvo-kind-${r.type}`}>{regionKindWord(r.type)}</span>
                   <span className="rvo-muted" data-ink-region={r.ink ? "true" : undefined}>{r.text_changes?.length ? entrySummary({ kind: r.text ? "text" : "ink", text_changes: r.text_changes }) : r.ink ? tx("text or shading") : r.cloud ? tx("Revision cloud") : data.method === "raster" ? `${r.segment_count} px` : `${r.segment_count} lines`}</span>
-                  {r.shape_ids.length > 0 && <span className="rvo-flag" style={{ marginLeft: "auto" }}>{r.shape_ids.length}{" "}{tx("takeoff")}{r.shape_ids.length === 1 ? "" : "s"}</span>}
+                  {r.shape_ids.length > 0 && <span className="rvo-flag" style={{ marginLeft: "auto" }}>{tx("{{count}} takeoff{{v1}}", { count: r.shape_ids.length, v1: r.shape_ids.length === 1 ? "" : "s" })}</span>}
                 </button></li>
               ))}
             </ul>
@@ -471,7 +471,7 @@ export default function RevisionOverlay({ projectId, sheetKey, pageRevisions, la
             </ul>
           </section>
           </>}
-          {data?.notes?.length > 0 && <section className="rvo-muted">{data.notes.map((n, i) => <p key={i} style={{ margin: "0 0 4px" }}>{n}</p>)}</section>}
+          {data?.notes?.length > 0 && <section className="rvo-muted">{data.notes.map((n, i) => <p key={i} style={{ margin: "0 0 4px" }}>{compareNote(n)}</p>)}</section>}
         </aside>
       </div>
       {slip && (

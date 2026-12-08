@@ -209,7 +209,7 @@ function FolderBackupCard() {
       sub={tx("Free. A full copy every night to a folder you choose: Dropbox, OneDrive, iCloud, a network drive or an external disk. Nothing goes through Kentucky AI.")}>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <Field id="fb-folder" label={tx("Folder")}>
-          <input id="fb-folder" className="ot-input" placeholder="/Users/you/Dropbox/OpenTakeoff backups" value={folder} onChange={(e) => setFolder(e.target.value)} />
+          <input id="fb-folder" className="ot-input" placeholder={tx("/Users/you/Dropbox/OpenTakeoff backups")} value={folder} onChange={(e) => setFolder(e.target.value)} />
         </Field>
         <Field id="fb-keep" label={tx("Copies to keep")}>
           <input id="fb-keep" className="ot-input" type="number" min={1} max={90} value={keep} onChange={(e) => setKeep(e.target.value)} style={{ width: 100 }} />

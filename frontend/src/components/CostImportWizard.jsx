@@ -45,7 +45,9 @@ import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 const CostbookGrid = lazy(() => import("./CostbookGrid.jsx"));
 
-export const STEPS = [["source", "Source"], ["columns", "Columns"], ["check", "Check"], ["dryrun", "Dry run"], ["done", "Done"]];
+// i18n: translate values
+const STEP_NAME = { source: "Source", columns: "Columns", check: "Check", dryrun: "Dry run", done: "Done" };
+export const STEPS = Object.entries(STEP_NAME);
 const ORDER = STEPS.map(([id]) => id);
 
 // What each library field is called here (never the engine's field names).
@@ -287,7 +289,7 @@ export default function CostImportWizard({ kind: askedKind = "items", book: book
             <button type="button" className="ciw-step" aria-current={step === id ? "step" : undefined} disabled={!reachable(id) || !!busy}
               onClick={() => setStep(id)}>
               {!onFooter && <span className="ciw-step-n" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>}
-              <span>{name}</span>
+              <span>{tx(name)}</span>
               <StatusMark status={statusOf(id)} size="sm" decorative />
             </button>
           </li>

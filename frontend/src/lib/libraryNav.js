@@ -3,6 +3,7 @@
 // scripts/test_library_nav.mjs agree. Every `?tab=` key that ever existed stays a working deep link: Taxes opens inside
 // Pricing rules, and the document keys (estimate, proposal, rfi, bidsheets, letterhead) open their tab in Templates.
 import { tx } from "../i18n/index.js";
+import { checklistWords } from "./setupModel.js";
 
 export const LIBRARY_INDEX = [
   { id: "cost_items", number: "01", label: tx("Items") },
@@ -18,6 +19,13 @@ export const LIBRARY_INDEX = [
 // below the index rule: the setup checklist (the dashboard has the company's; this one reads the library's steps)
 export const LIBRARY_UTILITIES = [{ id: "setup", label: tx("Setup checklist"), short: "S", brief: "Setup" }];
 // Templates: the documents every project's exports use
+// The built-in template names and notes backend/company_library.py sends in English, listed here so they are translated.
+// i18n: translate values
+const BUILTIN_TEMPLATE_COPY = { estimate: "Standard estimate", proposal: "Standard proposal", rfi: "Standard RFI", assembly: "Blank assembly",
+  letterhead: "Letterhead proposal", letterheadNote: "Letterhead, Base Bid, Alternates, Scope by finish tag (product and rooms), Inclusions, Exclusions and Clarifications." };
+void BUILTIN_TEMPLATE_COPY;
+/** A template's name as shown: the built-in ones in the app's language, a company's own as typed. */
+export const templateName = (t) => (t?.builtin ? tx(t.name) : t?.name);
 export const TEMPLATE_TABS = [["proposal", "Proposal"], ["estimate", "Estimate"], ["rfi", "RFI"], ["bidsheets", "Bid sheets"], ["letterhead", "Letterhead"]];
 const TEMPLATE_KEYS = new Set(TEMPLATE_TABS.map(([k]) => k));
 
@@ -74,7 +82,7 @@ export function sectionStatus(key, { lib, book, setup, conditions, batches, ...r
   if (key === "setup") {
     if (!setup?.steps) return null;
     const { done, total, next } = setupProgress(setup.steps);
-    return { count: null, needs: 0, text: done === total ? tx("Ready") : `${done} of ${total}`, tone: next ? "todo" : "ready" };
+    return { count: null, needs: 0, text: done === total ? tx("Ready") : tx("{{done}} of {{total}}", { done, total }), tone: next ? "todo" : "ready" };
   }
   if (key === "pricing") return book ? make(null, 0) : null;
   if (COSTBOOK_SECTIONS[key]) {
@@ -101,7 +109,7 @@ export function sectionStatus(key, { lib, book, setup, conditions, batches, ...r
  */
 export function letterheadNeed({ lib, setup } = {}) {
   const letter = setup?.steps?.find((s) => s.id === "letterhead");
-  if (letter) return letter.done ? null : { label: letter.label || tx("Letterhead: logo and address"), detail: letter.detail || "" };
+  if (letter) return letter.done ? null : { label: checklistWords(letter.label) || tx("Letterhead: logo and address"), detail: checklistWords(letter.detail) || "" };
   const company = setup?.steps?.find((s) => s.id === "company");
   return company && !company.done && !lib?.letterhead?.logo ? { label: tx("Letterhead: logo and address"), detail: "" } : null;
 }

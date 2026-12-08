@@ -10,5 +10,5 @@ assert.ok(!/read by the Plan Indexer, without AI/.test(np), "no unconditional 'r
 
 const home = fs.readFileSync(new URL("../frontend/src/pages/project/HomeTab.jsx", import.meta.url), "utf8");
 assert.ok(!/\$\{notYet\.length\} once the estimate has lines/.test(home), "a bare number reads as '5 once the estimate has lines'");
-assert.ok(/plural\(notYet\.length, "check"\)\} once the estimate has lines/.test(home));
+assert.ok(/plural\(notYet\.length, "check"\)\} once the estimate has lines|once the estimate has lines", \{ checks: plural\(notYet\.length, "check"\)/.test(home));
 console.log("ok  first-run copy\n1 passed");

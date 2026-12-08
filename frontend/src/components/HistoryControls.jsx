@@ -12,11 +12,11 @@ const SHOWN = 12;   // the list is a recent-steps view, not an archive (Revision
 export default function HistoryControls({ undo = [], redo = [], onUndo, onRedo, onUndoTo, disabled = false, onMenuOpenChange }) {
   const keys = keyGlyphs();
   const nextUndo = undo[undo.length - 1], nextRedo = redo[redo.length - 1];
-  const undoName = nextUndo ? `Undo: ${entryLabel(nextUndo)}` : "Nothing to undo";
-  const redoName = nextRedo ? `Redo: ${entryLabel(nextRedo)}` : "Nothing to redo";
+  const undoName = nextUndo ? tx("Undo: {{entryLabel}}", { entryLabel: entryLabel(nextUndo) }) : tx("Nothing to undo");
+  const redoName = nextRedo ? tx("Redo: {{entryLabel}}", { entryLabel: entryLabel(nextRedo) }) : tx("Nothing to redo");
   const recent = undo.slice(-SHOWN).reverse();
   const items = recent.length
-    ? [{ section: "Undo back to" },
+    ? [{ section: tx("Undo back to") },
         ...recent.map((e, i) => ({ id: `u${undo.length - i}`, icon: "undo", label: entryLabel(e), title: i ? tx("Undo {{v1}} steps, through this one", { v1: i + 1 }) : undoName,
           onSelect: () => onUndoTo(i + 1) })),
         ...(undo.length > SHOWN ? [{ note: tx("{{v1}} older step{{v2}} — keep pressing Undo, or restore a revision.", { v1: undo.length - SHOWN, v2: undo.length - SHOWN === 1 ? "" : "s" }) }] : []),

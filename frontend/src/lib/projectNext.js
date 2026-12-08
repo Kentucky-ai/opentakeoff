@@ -11,7 +11,7 @@ export const SAMPLE_ID = "demo-tour";
 export const isSample = (p) => !!(p && (p.is_demo || p.sample || (p.projectId ?? p.id) === SAMPLE_ID));
 
 const n = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
-const lines = (k) => `${k} ${k === 1 ? "line" : "lines"}`;
+const lines = (k) => `${k} ${k === 1 ? tx("line") : tx("lines")}`;
 
 /**
  * @param {{id?:string, projectId?:string, status?:string, estimate_summary?:object, summary?:object}} p  a project or a bid card
@@ -68,7 +68,7 @@ export function projectTag(id) {
 
 /** Trade names of a project's packages, for a row's sub-line ("Flooring, Drywall"). */
 export function tradeNames(p) {
-  const names = (p?.work_packages || []).map((w) => w?.label || w?.trade).filter(Boolean);
+  const names = (p?.work_packages || []).map((w) => w?.label || w?.trade).filter(Boolean).map((n) => tx(n));
   return [...new Set(names)];
 }
 

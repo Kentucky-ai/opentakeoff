@@ -387,7 +387,7 @@ function Turn({ turn, details, isLast, busy, jobs, onRetry, onChip, onOpenCanvas
   const kaSignedIn = usePaidFeatures().signed_in;
   const err0 = turn.error ? errorView(turn.error) : null;
   // no Kentucky AI models because nobody is signed in: the one signed-out sentence, with the sign-in as its action
-  const err = err0 && err0.addModels && !kaSignedIn ? { ...err0, title: tx("Sign in to Kentucky AI"), body: SIGNED_OUT_AI } : err0;
+  const err = err0 && err0.addModels && !kaSignedIn ? { ...err0, title: tx("Sign in to Kentucky AI"), body: tx(SIGNED_OUT_AI) } : err0;
   // 2026-10-18 (owner: "all these sources are confusing"): no Sources list under the answer. Citation data still
   // reaches Markdown, whose inline markers are plain underlined words that act only on a click.
   const citations = turnCitations(turn);

@@ -24,6 +24,7 @@ const RATES_PAGE = 25;
 const CostbookGrid = lazy(() => import("./CostbookGrid.jsx"));
 
 const TITLES = { labor_classes: tx("Labor classes"), crews: tx("Crews"), productivity: tx("Productivity"), equipment: tx("Equipment rates"), cost_codes: tx("Cost codes"), taxes: tx("Tax jurisdictions") };
+// i18n: translate values
 const SINGULAR = { labor_classes: "labor class", crews: "crew", productivity: "productivity rate", equipment: "equipment rate", cost_codes: "cost code", taxes: "tax jurisdiction" };
 const WHY = {
   labor_classes: tx("A wage with burden and fringe gives the loaded hourly rate a crew is priced at."),
@@ -41,15 +42,15 @@ const label = (f) => FIELD_LABELS[f] || f.replaceAll("_", " ").replace(/^./, (c)
 function columns(kind, book, money) {
   const name = (rows, id) => rows.find((r) => r.id === id)?.name;
   switch (kind) {
-    case "labor_classes": return [["Class", (r) => r.name], [tx("Base wage"), (r) => money(r.base_wage), 1], ["Burden", (r) => `${r.burden_pct} %`, 1], ["Fringe", (r) => money(r.fringe), 1], [tx("Loaded / hr"), (r) => <b>{money(r.loaded_rate)}</b>, 1]];
-    case "crews": return [["Crew", (r) => r.name], ["Members", (r) => r.members.map((m) => `${m.count} × ${name(book.labor_classes, m.labor_class_id) || tx("missing class")}`).join(", ") || tx("No members yet")],
-      ["Equipment", (r) => r.equipment.map((m) => `${m.count} × ${name(book.equipment, m.equipment_id) || tx("missing rate")}`).join(", ") || "None"], ["Crew-hour", (r) => <b>{money(r.hourly_rate)}</b>, 1]];
-    case "productivity": return [["Rate", (r) => r.name], [tx("Labor line"), (r) => r.labor_label || "Any"], ["Crew", (r) => name(book.crews, r.crew_id) || tx("No crew yet")],
-      ["Output", (r) => productivityBoth(r.units_per_hour, r.unit) || tx("Not set"), 0, true]];
-    case "equipment": return [["Equipment", (r) => r.name], ["Rate", (r) => `${money(r.rate)} / ${r.period}`, 1], [tx("Per hour"), (r) => money(r.rate / (r.hours_per_period || 1)), 1], ["Supplier", (r) => r.vendor || "Own"]];
-    case "cost_codes": return [["Code", (r) => <span className="lib-code" style={{ paddingLeft: (r.depth || 0) * 18 }}>{r.code || tx("No code")}</span>], ["Name", (r) => r.name], ["Trade", (r) => r.trade || tx("Any trade")]];
-    case "taxes": return [["Jurisdiction", (r) => r.name], ["Rate", (r) => `${r.rate_pct} %`, 1], [tx("Applies to"), (r) => r.categories.join(", ")], [tx("Taxed on"), (r) => (r.basis === "cost" ? "Cost" : tx("Sell price"))]];
-    default: return [["Name", (r) => r.name]];
+    case "labor_classes": return [[tx("Class"), (r) => r.name], [tx("Base wage"), (r) => money(r.base_wage), 1], [tx("Burden"), (r) => `${r.burden_pct} %`, 1], [tx("Fringe"), (r) => money(r.fringe), 1], [tx("Loaded / hr"), (r) => <b>{money(r.loaded_rate)}</b>, 1]];
+    case "crews": return [[tx("Crew"), (r) => r.name], [tx("Members"), (r) => r.members.map((m) => `${m.count} × ${name(book.labor_classes, m.labor_class_id) || tx("missing class")}`).join(", ") || tx("No members yet")],
+      [tx("Equipment"), (r) => r.equipment.map((m) => `${m.count} × ${name(book.equipment, m.equipment_id) || tx("missing rate")}`).join(", ") || tx("None")], [tx("Crew-hour"), (r) => <b>{money(r.hourly_rate)}</b>, 1]];
+    case "productivity": return [[tx("Rate"), (r) => r.name], [tx("Labor line"), (r) => r.labor_label || tx("Any")], [tx("Crew"), (r) => name(book.crews, r.crew_id) || tx("No crew yet")],
+      [tx("Output"), (r) => productivityBoth(r.units_per_hour, r.unit) || tx("Not set"), 0, true]];
+    case "equipment": return [[tx("Equipment"), (r) => r.name], [tx("Rate"), (r) => `${money(r.rate)} / ${r.period}`, 1], [tx("Per hour"), (r) => money(r.rate / (r.hours_per_period || 1)), 1], [tx("Supplier"), (r) => r.vendor || tx("Own")]];
+    case "cost_codes": return [[tx("Code"), (r) => <span className="lib-code" style={{ paddingLeft: (r.depth || 0) * 18 }}>{r.code || tx("No code")}</span>], [tx("Name"), (r) => r.name], [tx("Trade"), (r) => (r.trade ? tx(r.trade) : tx("Any trade"))]];
+    case "taxes": return [[tx("Jurisdiction"), (r) => r.name], [tx("Rate"), (r) => `${r.rate_pct} %`, 1], [tx("Applies to"), (r) => r.categories.join(", ")], [tx("Taxed on"), (r) => (r.basis === "cost" ? tx("Cost") : tx("Sell price"))]];
+    default: return [[tx("Name"), (r) => r.name]];
   }
 }
 
@@ -80,14 +81,14 @@ export default function CostbookPanel({ kinds, number, title, lead, canEdit, boo
       <div className="lib-rates-main">
         {title && <SectionHead number={number} title={title} lead={lead}>
           {canEdit && kinds.length === 1 && <button type="button" className="ot-btn" onClick={() => setImporting(kinds[0])}>{tx("Import")}</button>}
-          {canEdit && kinds.length === 1 && <button type="button" className="ot-btn" onClick={() => add(kinds[0])}>{tx("Add")}{" "}{SINGULAR[kinds[0]]}</button>}
+          {canEdit && kinds.length === 1 && <button type="button" className="ot-btn" onClick={() => add(kinds[0])}>{tx("Add {{v1}}", { v1: tx(SINGULAR[kinds[0]]) })}</button>}
         </SectionHead>}
         {kinds.map((kind, i) => <RateList key={kind} kind={kind} step={kinds.length > 1 ? i + 1 : null} book={book} money={money} canEdit={canEdit}
           selected={edit?.kind === kind ? edit.row?.id : null} onOpen={(row) => setEdit({ kind, row })} onAdd={() => add(kind)}
           onImport={() => setImporting(kind)} onGrid={book.grid_enabled ? () => setGrid(kind) : null} showActions={kinds.length > 1 || embedded} />)}
       </div>
       <Inspector placement="fixed" className="lib-insp-drawer" open={!!edit} onClose={() => setEdit(null)} eyebrow={edit ? TITLES[edit.kind] : ""}
-        title={edit?.row ? edit.row.name : edit ? tx("Add {{v1}} {{v2}}", { v1: /^[aeiou]/i.test(SINGULAR[edit.kind] || "") ? "an" : "a", v2: SINGULAR[edit.kind] }) : ""}>
+        title={edit?.row ? edit.row.name : edit ? tx("Add {{v1}} {{v2}}", { v1: /^[aeiou]/i.test(SINGULAR[edit.kind] || "") ? "an" : "a", v2: tx(SINGULAR[edit.kind] || "") }) : ""}>
         {edit && <RateForm key={`${edit.kind}-${edit.row?.id || "new"}`} kind={edit.kind} row={edit.row} book={book} money={money} canEdit={canEdit}
           onSaved={async () => { await reload(); setEdit(null); }} onCancel={() => setEdit(null)} />}
       </Inspector>
@@ -104,8 +105,8 @@ function RateList({ kind, step, book, money, canEdit, selected, onOpen, onAdd, o
   const [limit, setLimit] = useState(RATES_PAGE);
   const reach = Math.max(limit, rows.findIndex((r) => r.id === selected) + 1);
   // the why above already says what each is made of: the block is only the missing step
-  const blocked = kind === "crews" && !(book.labor_classes || []).length ? "Add a labor class first."
-    : kind === "productivity" && !(book.crews || []).length ? "Add a crew first." : "";
+  const blocked = kind === "crews" && !(book.labor_classes || []).length ? tx("Add a labor class first.")
+    : kind === "productivity" && !(book.crews || []).length ? tx("Add a crew first.") : "";
   return (
     <section className="lib-list" aria-label={TITLES[kind]}>
       {/* a one-list section (Equipment, Cost codes) has said all of this in its own head: no second title and lead */}
@@ -114,7 +115,7 @@ function RateList({ kind, step, book, money, canEdit, selected, onOpen, onAdd, o
         {showActions && canEdit && <div className="lib-list-actions">
           {onGrid && rows.length > 0 && <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={onGrid}>{tx("Edit as a table")}</button>}
           <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={onImport}>{tx("Import")}</button>
-          <button type="button" className="ot-btn ot-btn-sm" onClick={onAdd} disabled={!!blocked} title={blocked || undefined}>{tx("Add")}{" "}{SINGULAR[kind]}</button>
+          <button type="button" className="ot-btn ot-btn-sm" onClick={onAdd} disabled={!!blocked} title={blocked || undefined}>{tx("Add {{v1}}", { v1: tx(SINGULAR[kind]) })}</button>
         </div>}
       </header>
       <p className="lib-list-why">{WHY[kind]}{blocked && rows.length === 0 ? ` ${blocked}` : ""}</p></>}
@@ -125,7 +126,7 @@ function RateList({ kind, step, book, money, canEdit, selected, onOpen, onAdd, o
             <tbody>{rows.slice(0, reach).map((r) => (
               <tr key={r.id} aria-selected={selected === r.id} onClick={(e) => { if (!e.target.closest("button, a")) onOpen(r); }}>
                 {cols.map(([h, fn, n, wide], i) => <td key={h} data-num={n ? "" : undefined} data-wrap={wide ? "" : undefined} className={i === 0 ? "lib-rate-name" : undefined}>{fn(r)}</td>)}
-                <td className="lib-row-act"><button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => onOpen(r)} aria-label={`${canEdit ? "Edit" : "Open"} ${r.name}`}>{canEdit ? tx("Edit") : tx("Open")}</button></td>
+                <td className="lib-row-act"><button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => onOpen(r)} aria-label={canEdit ? tx("Edit {{name}}", { name: r.name }) : tx("Open {{name}}", { name: r.name })}>{canEdit ? tx("Edit") : tx("Open")}</button></td>
               </tr>))}</tbody>
           </table>
           <ListMore shown={Math.min(reach, rows.length)} total={rows.length} page={RATES_PAGE} onLimit={setLimit} noun={TITLES[kind].toLowerCase()} />
@@ -196,7 +197,7 @@ function RateForm({ kind, row, book, money, canEdit, onSaved, onCancel }) {
       {canEdit && <div className="lib-insp-actions">
         {row && <button type="button" className="ot-btn ot-btn-ghost ot-btn-danger" onClick={remove} disabled={busy}>{tx("Delete")}</button>}
         <button type="button" className="ot-btn" onClick={onCancel} disabled={busy}>{tx("Cancel")}</button>
-        <button type="submit" className="ot-btn ot-btn-primary" disabled={busy || !String(d.name || "").trim()}>{busy ? tx("Saving…") : row ? tx("Save") : tx("Add {{v1}}", { v1: SINGULAR[kind] })}</button>
+        <button type="submit" className="ot-btn ot-btn-primary" disabled={busy || !String(d.name || "").trim()}>{busy ? tx("Saving…") : row ? tx("Save") : tx("Add {{v1}}", { v1: tx(SINGULAR[kind]) })}</button>
       </div>}
     </form>
   );
@@ -208,15 +209,15 @@ function Components({ field, value, book, onChange }) {
     <div className="lib-f"><span>{member ? tx("Crew members") : tx("Crew equipment")}</span>
       {value.map((c, i) => (
         <div key={i} className="lib-comp">
-          <input className="ot-input lib-num lib-comp-n" inputMode="decimal" aria-label={`${member ? "Member" : "Equipment"} ${i + 1} count`} value={c.count}
+          <input className="ot-input lib-num lib-comp-n" inputMode="decimal" aria-label={member ? tx("Member {{n}} count", { n: i + 1 }) : tx("Equipment {{n}} count", { n: i + 1 })} value={c.count}
             onChange={(e) => onChange(value.map((x, n) => (n === i ? { ...x, count: e.target.value } : x)))} />
           <span aria-hidden="true">×</span>
-          <select className="ot-input" aria-label={`${member ? "Member" : "Equipment"} ${i + 1}`} value={c[ref]} onChange={(e) => onChange(value.map((x, n) => (n === i ? { ...x, [ref]: e.target.value } : x)))}>
+          <select className="ot-input" aria-label={member ? tx("Member {{n}}", { n: i + 1 }) : tx("Equipment {{n}}", { n: i + 1 })} value={c[ref]} onChange={(e) => onChange(value.map((x, n) => (n === i ? { ...x, [ref]: e.target.value } : x)))}>
             <option value="">{tx("Choose…")}</option>{source.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
           <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" aria-label={tx("Remove {{v1}} {{v2}}", { v1: member ? tx("member") : tx("equipment"), v2: i + 1 })} onClick={() => onChange(value.filter((_, n) => n !== i))}>{tx("Remove")}</button>
         </div>))}
       <button type="button" className="ot-btn ot-btn-sm" disabled={!source.length} onClick={() => onChange([...value, { [ref]: source[0]?.id || "", count: 1 }])}>
-        {source.length ? tx("Add {{v1}}", { v1: member ? tx("a member") : "equipment" }) : tx("Add {{v1}} first", { v1: member ? tx("labor classes") : tx("equipment rates") })}</button>
+        {source.length ? tx("Add {{v1}}", { v1: member ? tx("a member") : tx("equipment") }) : tx("Add {{v1}} first", { v1: member ? tx("labor classes") : tx("equipment rates") })}</button>
     </div>
   );
 }

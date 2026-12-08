@@ -181,12 +181,12 @@ export function readCost(estimate) {
   return null;
 }
 
-export const READING_OPTIONS = [
-  ["parser", "Draft scope from the drawings", "The AI read drafts scope items for your trades. Off: only the sheet index and text search."],
-  ["rfi", "Draft RFIs", "Writes a cited RFI for anything the documents leave open."],
-  ["scale_read", "Read drawing scales", "Sets each sheet's scale from its title block."],
-  ["schedule_reader", "Read scanned schedules", "Lets Import from schedule read a schedule that was scanned. Schedules drawn in the PDF are read without it."],
-  ["parse_all_pages", "Read every page", "On: the AI reads every page of every discipline. Off: only the pages that look like your trades' work, which costs less but can miss notes on other sheets."],
+export const readingOptions = () => [
+  ["parser", tx("Draft scope from the drawings"), tx("The AI read drafts scope items for your trades. Off: only the sheet index and text search.")],
+  ["rfi", tx("Draft RFIs"), tx("Writes a cited RFI for anything the documents leave open.")],
+  ["scale_read", tx("Read drawing scales"), tx("Sets each sheet's scale from its title block.")],
+  ["schedule_reader", tx("Read scanned schedules"), tx("Lets Import from schedule read a schedule that was scanned. Schedules drawn in the PDF are read without it.")],
+  ["parse_all_pages", tx("Read every page"), tx("On: the AI reads every page of every discipline. Off: only the pages that look like your trades' work, which costs less but can miss notes on other sheets.")],
 ];
 
 // The two kinds of reading, side by side: the sheet index (Plan Indexer, on every upload) and the AI document read (on request).
@@ -216,7 +216,7 @@ export function ReadingChoices({ projectId, planIndex, estimate, claudeReady, is
         {aiSettings && setAiToggle && <details className="ot-disclosure">
           <summary>{tx("What the AI read does")}</summary>
           <div className="ot-disclosure-body">
-            {READING_OPTIONS.map(([k, label, help]) => (
+            {readingOptions().map(([k, label, help]) => (
               <label key={k} className="ot-check">
                 <input type="checkbox" checked={!!aiSettings[k]} onChange={(e) => setAiToggle(k, e.target.checked)} />
                 <span><span className="ot-check-title">{label}</span><span className="ot-help">{help}</span></span>
@@ -459,11 +459,11 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
   const idx = planIndexStatus(planIndex);
   const showRead = !docs.length || running || idx?.busy || idx?.warning || idx?.locked || !idx;
   const views = [
-    ["sheets", "Plan set", currentSheetCount(sheets) || null],
-    ["specs", "Specifications", specs.length || null],
-    ["addenda", "Addenda", (addenda || []).length || null],
-    ["files", "All files", docs.length || null],
-    docs.length > 0 && ["reading", "AI reading", null],
+    ["sheets", tx("Plan set"), currentSheetCount(sheets) || null],
+    ["specs", tx("Specifications"), specs.length || null],
+    ["addenda", tx("Addenda"), (addenda || []).length || null],
+    ["files", tx("All files"), docs.length || null],
+    docs.length > 0 && ["reading", tx("AI reading"), null],
   ].filter(Boolean);
   return (
     <div className="pw-docs ds">
@@ -503,7 +503,7 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
       {uploadMsg && <p className="pw-note" role="status">{uploadMsg}</p>}
 
       <div hidden={view !== "sheets"} data-section="sheets">
-        {revised.length > 0 && <p className="pw-note ds-note"><Delta count={revised.length} size="sm" changes={revised.map((d) => `${d.name} revises ${d.revises}`)} since={tx("the earlier issue")} />{" "}
+        {revised.length > 0 && <p className="pw-note ds-note"><Delta count={revised.length} size="sm" changes={revised.map((d) => tx("{{name}} revises {{revises}}", { name: d.name, revises: d.revises }))} since={tx("the earlier issue")} />{" "}
           {plural(revised.length, "file")}{" "}{tx("revise an earlier issue; the earlier sheets are kept and your takeoff still points at them until you move it.")}</p>}
         <SheetGrid projectId={id} sheets={sheets} state={planIndex?.state} q={q} discipline={discipline} locks={sheetLocks} canEdit={canEdit} />
         {planIndex && <UnreadPages projectId={id} index={planIndex} />}

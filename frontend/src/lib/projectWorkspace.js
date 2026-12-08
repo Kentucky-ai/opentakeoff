@@ -143,7 +143,7 @@ export function groupRows(rows = [], by = "trade", { scopeById = new Map(), code
   const groups = new Map();
   for (const r of rows) {
     const key = keyOf(r);
-    if (!groups.has(key)) groups.set(key, { key, label: key, rows: [] });
+    if (!groups.has(key)) groups.set(key, { key, label: by === "trade" ? tx(key) : key, rows: [] });
     groups.get(key).rows.push(r);
   }
   return [...groups.values()];
@@ -350,7 +350,7 @@ export function readinessChecks({ project = {}, model = null, pricing = null, ga
       detail: pending?.detail || "", target: pending ? gateTarget(pending) : { canvas: true, stage: "takeoff" } },
     { id: "header", label: tx("Proposal header"), done: !headerBlank.length, count: headerBlank.length || undefined,
       // the count is the badge; the detail names the fields, never the number again (e2e4: "Proposal header 3 · 3 header fields")
-      detail: String(headerGate?.detail || (headerBlank.length ? `${pl(headerBlank.length, "header field")} would print blank: ${headerBlank.map((f) => HEADER_FIELDS.find(([k]) => k === f)?.[1] || f).join(", ")}.` : "")).replace(/^\d+ header fields? would print blank:/, "Would print blank:"),
+      detail: headerGate?.detail ? String(headerGate.detail).replace(/^\d+ header fields? would print blank:/, tx("Would print blank:")) : headerBlank.length ? `${tx("Would print blank:")} ${headerBlank.map((f) => tx(HEADER_FIELDS.find(([k]) => k === f)?.[1] || f)).join(", ")}.` : "",
       target: gateTarget(headerItem) },
   ];
   // measured, but the canvas holds work the estimate has not got (the server's takeoff_committed warning): the action
@@ -372,7 +372,7 @@ export function readinessChecks({ project = {}, model = null, pricing = null, ga
     if (!hasLines && c.done && VACUOUS.has(c.id)) {
       c.done = false;
       c.na = true;
-      c.detail = NA_DETAIL[c.id]?.({ markups: markupsSet, terms }) || "Applies once the estimate has lines.";
+      c.detail = NA_DETAIL[c.id]?.({ markups: markupsSet, terms }) || tx("Applies once the estimate has lines.");
     }
   }
   // every other gate item, so nothing the server reports is hidden

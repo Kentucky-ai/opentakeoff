@@ -19,6 +19,7 @@ import React, { useEffect, useLayoutEffect, useId, useRef, useState } from "reac
 import { createPortal } from "react-dom";
 import { Icon } from "../brand/icons.jsx";
 import { platformShortcut } from "../lib/canvasFeedback.js";
+import { tx } from "../i18n/index.js";
 import "./ToolMenu.css";
 
 const MENU_W = 232;
@@ -162,7 +163,7 @@ export default function ToolMenu({ face, label = "", active = false, accent = "c
         }}>
           {items.map((it, i) => {
             if (it === "divider") return <div key={i} role="separator" className="cv-menu-divider" />;
-            if (it.section) return <div key={i} role="presentation" className="cv-menu-section">{it.section}</div>;
+            if (it.section) return <div key={i} role="presentation" className="cv-menu-section">{tx(it.section)}</div>;
             if (it.note) return <div key={i} role="note" className="cv-menu-note">{it.note}</div>;
             if (it.custom) return <div key={it.id || i} role="group" aria-label={it.label || undefined}>{it.custom}</div>;
             const dis = !!it.disabled;

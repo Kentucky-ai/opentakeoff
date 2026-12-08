@@ -9,9 +9,13 @@ import { editedParameterMetadata } from "../lib/genericConditions.js";
 import { useSuite } from "../lib/suites.js";
 import { toast } from "../lib/toast.js";
 import { plural } from "../lib/vocabulary.js";
-import { tx, appLocale } from "../i18n/index.js";
+import { tx, appLocale, isEnglish } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
+// The parameter names a generic condition carries, as shown beside its input.
+// i18n: translate values
+const PARAM_WORDS = { height_ft: "height ft", thickness_in: "thickness in", depth_ft: "depth ft", multiplier: "multiplier" };
+const paramWord = (name) => tx(PARAM_WORDS[name] ?? name.replaceAll("_", " "));
 const NUM = { textAlign: "right", whiteSpace: "nowrap", paddingLeft: "var(--sp-2)", verticalAlign: "top" };
 const fmtQty = (n) => (n == null ? tx("per formula") : Number(n.toPrecision(4)).toLocaleString(appLocale(), { maximumFractionDigits: 4 }));
 
@@ -118,7 +122,7 @@ export default function ConditionAssemblyPicker({ condition, onApply }) {
       <button type="button" className="ot-btn ot-btn-sm" style={{ width: 30, padding: 0, justifyContent: "center", flexShrink: 0 }} onClick={refresh}
         aria-label={tx("Refresh the assembly list")} title={tx("Reload the company assemblies — picks up one you just added in the Library")}><Icon name="refresh" size={14} /></button>
     </div>
-    {condition.trade && Object.entries(condition.params || {}).filter(([name]) => !wallInputs.has(name)).map(([name, value]) => <label key={condition.id + "-" + name + "-" + value} className="ot-label" style={{ display: "block", marginTop: 8 }}>{name.replaceAll("_", " ")}<input className="ot-input" aria-label={tx("Condition parameter") + " " + name} type="number" min="0" defaultValue={value} onBlur={(e) => { const next = Number(e.target.value); if (!Number.isFinite(next) || next < 0 || e.target.value === "") { setErr(tx("Enter a non-negative parameter value.")); return; } onApply({ params: { ...condition.params, [name]: next }, ...(condition.parameter_metadata?.[name] ? { parameter_metadata: { ...condition.parameter_metadata, [name]: editedParameterMetadata(condition.parameter_metadata[name], value === next) } } : {}) }); setErr(""); }} /></label>)}
+    {condition.trade && Object.entries(condition.params || {}).filter(([name]) => !wallInputs.has(name)).map(([name, value]) => <label key={condition.id + "-" + name + "-" + value} className="ot-label" style={{ display: "block", marginTop: 8 }}>{paramWord(name)}<input className="ot-input" aria-label={tx("Condition parameter") + " " + (isEnglish() ? name : paramWord(name))} type="number" min="0" defaultValue={value} onBlur={(e) => { const next = Number(e.target.value); if (!Number.isFinite(next) || next < 0 || e.target.value === "") { setErr(tx("Enter a non-negative parameter value.")); return; } onApply({ params: { ...condition.params, [name]: next }, ...(condition.parameter_metadata?.[name] ? { parameter_metadata: { ...condition.parameter_metadata, [name]: editedParameterMetadata(condition.parameter_metadata[name], value === next) } } : {}) }); setErr(""); }} /></label>)}
     {err && <p role="alert" style={{ color: "var(--c-danger)" }}>{err}</p>}
     {/* My conditions (backend/condition_library.py): a condition you set up or priced here is saved for your next
         project on the next save — this is the per-condition opt-out (turning it off removes the one it saved). */}

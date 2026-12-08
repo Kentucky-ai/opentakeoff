@@ -25,7 +25,7 @@ export default function Delta({ count, changes, since = "reviewed", onClick, siz
   return (
     <Tag className={`set-delta ${className}`.trim()} data-size={size} data-wide={text.length > 1 ? "" : undefined}
       {...(onClick ? { type: "button", onClick } : { tabIndex: 0, role: "img" })}
-      aria-label={n == null ? tx("Changed") : `${n} ${n === 1 ? "change" : "changes"}`} aria-describedby={`${id}-tip`}>
+      aria-label={n == null ? tx("Changed") : `${n} ${n === 1 ? tx("change") : tx("changes")}`} aria-describedby={`${id}-tip`}>
       <svg className="set-delta-tri" viewBox="0 0 22 18" aria-hidden="true" focusable="false">
         <path d="M11 1.6 L20.6 16.4 H1.4 Z" />
       </svg>

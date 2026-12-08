@@ -751,7 +751,7 @@ export default function EstimateWorkbench({ exportMenu = null, id, model, projec
             const marks = whole.rows.filter((r) => r.line_key && (r.extended != null || r.by_others || r.by_owner));   // nothing to review on a line with no amount
             const allReviewed = marks.length > 0 && marks.every(isReviewed);
             const hrs = groupHours(whole);
-            const gmeta = `${plural(whole.rows.length, "line")}${marks.length && !locked ? ` · ${marks.filter(isReviewed).length}/${whole.rows.length} reviewed` : ""}${g.rows.length !== whole.rows.length ? ` · ${g.rows.length} shown` : ""}`;
+            const gmeta = `${plural(whole.rows.length, "line")}${marks.length && !locked ? " · " + tx("{{reviewed}}/{{total}} reviewed", { reviewed: marks.filter(isReviewed).length, total: whole.rows.length }) : ""}${g.rows.length !== whole.rows.length ? " · " + tx("{{count}} shown", { count: g.rows.length }) : ""}`;
             return (
               <tbody key={g.key} data-estimate-group={g.key}>
                 <tr data-group="">

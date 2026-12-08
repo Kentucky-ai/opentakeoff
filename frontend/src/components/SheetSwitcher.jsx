@@ -56,7 +56,7 @@ export default function SheetSwitcher({ entries = [], current = "", presence = n
           placeholder={tx("e.g. A101 Floor plan")} onBlur={saveName} onKeyDown={(e) => { if (e.key === "Enter") saveName(); if (e.key === "Escape") setRenaming(false); }} />
       ) : (
         <button ref={btnRef} type="button" className="cv-sheet-switch-face" onClick={() => { if (onBrowse && browseByPictures(entries)) onBrowse(); else setOpen((v) => !v); }} aria-haspopup="listbox" aria-expanded={open}
-          aria-label={tx("Sheet: {{v1}}{{v2}}. Switch sheet", { v1: cur?.full || "none", v2: pos ? `, ${pos} of ${entries.length}` : "" })} title={tx("{{v1}}switch sheet: search by number or title", { v1: cur?.full ? `${cur.full} — ` : "" })}>
+          aria-label={tx("Sheet: {{v1}}{{v2}}. Switch sheet", { v1: cur?.full || "none", v2: pos ? `, ${tx("{{pos}} of {{total}}", { pos, total: entries.length })}` : "" })} title={tx("{{v1}}switch sheet: search by number or title", { v1: cur?.full ? `${cur.full} — ` : "" })}>
           {cur?.number && cur.named && <b>{cur.number}</b>}
           <span>{cur ? (cur.named ? cur.title || "" : cur.full) : tx("No sheet")}</span>
           {cur && presence?.get(cur.key) && <AvatarStack people={presence.get(cur.key)} max={3} size={18} label={tx("{{map2}} on this sheet with you", { map2: presence.get(cur.key).map((p) => p.name).join(", ") })} />}

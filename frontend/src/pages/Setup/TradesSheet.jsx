@@ -13,6 +13,7 @@ import { Field, Segmented, SetupSheet, SheetFoot, SheetSkeleton, useSheetDraft }
 import { saveSettings } from "./setupStore.js";
 import { tx } from "../../i18n/index.js";
 
+// i18n: translate values
 const MEASURE_WORDS = { area: "Area", linear: "Linear", count: "Count", volume: "Volume" };
 
 // The schedules the plan reader files under a catalog trade (lib/scheduleTrades.js), by the trade's id and words.
@@ -68,14 +69,14 @@ export default function TradesSheet({ flow }) {
       {pickedTrades.map((t) => {
         const p = preview?.trades?.[t.id];
         const sched = schedulesFor(t);
-        return <section key={t.id} className="trade-preview-block" aria-label={t.label}>
-          <h3 className="trade-preview-name">{t.label}{primary === t.id && <span className="setup-badge">{tx("Primary")}</span>}</h3>
+        return <section key={t.id} className="trade-preview-block" aria-label={tx(t.label)}>
+          <h3 className="trade-preview-name">{tx(t.label)}{primary === t.id && <span className="setup-badge">{tx("Primary")}</span>}</h3>
           <dl className="set-fields">
-            <dt>{tx("Measures")}</dt><dd>{(p?.measures || [t.measure]).map((m) => MEASURE_WORDS[m] || m).join(" · ")}</dd>
+            <dt>{tx("Measures")}</dt><dd>{(p?.measures || [t.measure]).map((m) => (MEASURE_WORDS[m] ? tx(MEASURE_WORDS[m]) : m)).join(" · ")}</dd>
             <dt>{tx("Tools")}</dt><dd>{p ? p.tools || tx("General measuring") : "…"}</dd>
             <dt>{tx("AI takeoffs")}</dt><dd data-wrap="">{p ? (p.ai_takeoffs.length ? p.ai_takeoffs.join(" · ") : tx("Counts and linear runs")) : "…"}</dd>
             <dt>{tx("Schedules read")}</dt><dd data-wrap="">{sched.length ? sched.join(" · ") : tx("Every schedule is read; none is filed under this trade")}</dd>
-            <dt>{tx("Starters")}</dt><dd data-wrap="">{p ? [p.sample_items.length && `${p.sample_items.length} sample prices`, p.starters.length && `${p.starters.length} assembly recipe${p.starters.length === 1 ? "" : "s"}`, p.conditions && `${p.conditions} saved conditions`].filter(Boolean).join(" · ") || tx("None yet") : "…"}</dd>
+            <dt>{tx("Starters")}</dt><dd data-wrap="">{p ? [p.sample_items.length && tx("{{count}} sample prices", { count: p.sample_items.length }), p.starters.length && tx("{{count}} assembly recipe{{v1}}", { count: p.starters.length, v1: p.starters.length === 1 ? "" : "s" }), p.conditions && tx("{{count}} saved conditions", { count: p.conditions })].filter(Boolean).join(" · ") || tx("None yet") : "…"}</dd>
           </dl>
         </section>;
       })}

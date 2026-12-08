@@ -56,7 +56,7 @@ assert.match(startWith, /stashPlanFiles\(files\)[^]*nav\("\/projects\/new"\)/, "
 assert.doesNotMatch(startWith, /createProject|uploadSource|createProjectUpload/, "no project is made from the files alone");
 const np = src("pages/NewProject.jsx");
 assert.match(np, /const pending = takePlanFiles\(\)[^;]*;[\s\S]{0,200}?if \(pending\.length\) addFiles\(pending\);/, "New project puts them in its Plans box");
-assert.match(np, /files\.length \? "Create project and upload" : "Create project"/, "New project makes a project with no plans");
+assert.match(np, /files\.length \? (?:tx\()?"Create project and upload"\)? : (?:tx\()?"Create project"/, "New project makes a project with no plans");
 
 // ── the sidebar
 const shell = src("components/Shell.jsx");

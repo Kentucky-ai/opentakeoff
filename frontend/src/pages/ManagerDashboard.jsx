@@ -181,7 +181,7 @@ export default function ManagerDashboard() {
           <section className="pf-section" aria-labelledby="team-ai">
             <div className="pf-bar">
               <h2 className="set-h" id="team-ai" style={{ flex: 1 }}>{tx("AI use")}</h2>
-              <ViewTabs label={tx("Usage window")} value={spendDays} onChange={setSpendDays} views={[{ id: 7, label: "7 days" }, { id: 30, label: "30 days" }]} />
+              <ViewTabs label={tx("Usage window")} value={spendDays} onChange={setSpendDays} views={[{ id: 7, label: tx("{{count}} days", { count: 7 }) }, { id: 30, label: tx("{{count}} days", { count: 30 }) }]} />
             </div>
             <div className="pf-cols">
               {Object.keys(spend.by_model || {}).length > 0 && (

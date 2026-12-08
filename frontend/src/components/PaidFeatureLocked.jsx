@@ -63,7 +63,7 @@ export function AddFeatureAction({ feature, view: given = null, label, className
       onClick={() => { setErr(""); startSignIn().catch((e) => { setErr(e?.message || ""); nav("/settings#account-ai"); }); }}>
       {tx("Sign in to Kentucky AI")}</button>
   );
-  const text = label || info.title;
+  const text = label || tx(info.title);
   if (act.disabled) return <span className="pf-add-off" title={act.title} data-locked-feature={feature}><button type="button" className={className} disabled>{text}</button><span className="ot-sr">{act.title}</span></span>;
   return <Link className={`${className} locked-cta`} data-locked-feature={feature} to={act.href}><Icon name="lock" size={14} />{text}</Link>;
 }
@@ -116,8 +116,8 @@ export default function PaidFeatureLocked({ feature, detail = null, compact = fa
   const signedIn = typeof detail?.signed_in === "boolean" && !ka.loaded ? detail.signed_in : ka.signed_in;
   // AI signed out says one thing everywhere: sign in to Kentucky AI (there is no key to add)
   const aiOut = key === "hosted_models" && !signedIn;
-  const title = aiOut ? tx("Sign in to Kentucky AI") : detail?.title ? tx(detail.title) : info.title;
-  const message = aiOut ? tx(SIGNED_OUT_AI) : detail?.message ? tx(detail.message) : info.unlocks;
+  const title = aiOut ? tx("Sign in to Kentucky AI") : detail?.title ? tx(detail.title) : tx(info.title);
+  const message = aiOut ? tx(SIGNED_OUT_AI) : detail?.message ? tx(detail.message) : tx(info.unlocks);
   const check = async () => {
     setChecking(true);
     try { await refreshNow(); } finally { setChecking(false); }

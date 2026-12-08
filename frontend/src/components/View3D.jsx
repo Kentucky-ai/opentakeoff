@@ -28,11 +28,13 @@ import { Tx } from "../i18n/Tx.jsx";
 
 const LIMITATIONS_TEXT = tx("Schematic 3D from the takeoff — not as-built. Walls are the traced wall lines (no thickness); trims are drawn 1\" square so they read at room scale; context (tub, counter, wall above a wainscot) is not a quantity. Verify in the field.");
 const EXPORT_CAVEAT = "schematic 3D from the takeoff — not as-built; trims drawn oversize; context shown is not a quantity; verify in field";
-const LAYERS = [
-  ["floor", "Floors"], ["ceiling", "Ceilings"], ["base", "Base · transitions · posts"], ["tile", "Wall faces · niches · benches · curbs"], ["trim", "Trims + sealant joints"],
-  ["membrane", "Membranes (drops, splices, seam band)"], ["roll", "Roll lanes · seams · pattern repeat"], ["context", "Context (tub, counter, wall above wainscot)"],
-  ["stair", "Stairs (treads · risers · nosings · landings)"], ["hvac", "HVAC (ducts by size and system · air devices · equipment)"], ["level", "Level above (stacked sheet)"], ["plan", "Plan underlay"],
-];
+// i18n: translate values
+const LAYER_WORDS = {
+  floor: "Floors", ceiling: "Ceilings", base: "Base · transitions · posts", tile: "Wall faces · niches · benches · curbs", trim: "Trims + sealant joints",
+  membrane: "Membranes (drops, splices, seam band)", roll: "Roll lanes · seams · pattern repeat", context: "Context (tub, counter, wall above wainscot)",
+  stair: "Stairs (treads · risers · nosings · landings)", hvac: "HVAC (ducts by size and system · air devices · equipment)", level: "Level above (stacked sheet)", plan: "Plan underlay",
+};
+const LAYERS = Object.entries(LAYER_WORDS);
 const POST_GEOMETRY = new THREE.CylinderGeometry(1, 1, 1, 10).translate(0, 0.5, 0);
 const CLICK_MAX_TRAVEL_PX = 5, CLICK_MAX_MS = 450;
 
@@ -536,7 +538,7 @@ export default function View3D({
             <div style={S.panelSection}>
               <div style={S.monoLabel}>{tx("Layers")}</div>
               {LAYERS.map(([k, label]) => (
-                <label key={k} style={row}><input type="checkbox" checked={layers[k] !== false} onChange={() => setLayers((l) => ({ ...l, [k]: !(l[k] !== false) }))} />{label}</label>
+                <label key={k} style={row}><input type="checkbox" checked={layers[k] !== false} onChange={() => setLayers((l) => ({ ...l, [k]: !(l[k] !== false) }))} />{tx(label)}</label>
               ))}
               {planSkin?.canvas ? null : <div style={{ fontSize: 11, color: "var(--ink-muted)" }}>{tx("plan underlay loading…")}</div>}
             </div>

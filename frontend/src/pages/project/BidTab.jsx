@@ -91,13 +91,13 @@ function ProposalSections({ projectId, onChanged }) {
         <legend className="set-label">{tx("Sections the proposal prints")}</legend>
         {view.sections.map((s) => (
           <label key={s.key} className="pp-toggle" title={s.fixed ? tx("Every proposal states its price") : undefined}>
-            <input type="checkbox" checked={!!lay.sections[s.key]} disabled={s.fixed} onChange={(e) => save({ sections: { [s.key]: e.target.checked } })} />{s.label}
+            <input type="checkbox" checked={!!lay.sections[s.key]} disabled={s.fixed} onChange={(e) => save({ sections: { [s.key]: e.target.checked } })} />{tx(s.label)}
           </label>
         ))}
       </fieldset>
       <label className="pp-field">{tx("Price detail the GC sees")}
         <select className="ot-input ot-input-sm" value={lay.detail} disabled={busy} onChange={(e) => save({ detail: e.target.value })}>
-          {Object.entries(view.details).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          {Object.entries(view.details).map(([k, label]) => <option key={k} value={k}>{tx(label)}</option>)}
         </select></label>
       {view.project_layout && <button type="button" className="ot-btn ot-btn-sm" disabled={busy} onClick={() => save({ reset: true })}>{tx("Use the template's sections")}</button>}
       {err && <span className="save-mark is-error" role="alert">{err}</span>}
@@ -196,7 +196,9 @@ const OUTLINE = [
   ["recipient", tx("Recipient")], ["project", tx("Project")], ["layout", tx("Layout")], ["inclusions", tx("Inclusions")],
   ["exclusions", tx("Exclusions & clarifications")], ["warranty", tx("Warranty")], ["addenda", tx("Addenda")], ["company", tx("Company & terms")],
 ];
-const STEPS = [["compose", "Compose"], ["send", "Send"], ["track", "Track"]];
+// i18n: translate values
+const STEP_WORDS = { compose: "Compose", send: "Send", track: "Track" };
+const STEPS = Object.entries(STEP_WORDS);
 // what a send attached, in words (backend/outbound_docs.py DOCUMENTS keys), never the key
 const DOC_WORDS = { proposal_pdf: "Proposal", estimate_xlsx: "Estimate spreadsheet", bid_summary_pdf: "Bid summary", bidsheet_xlsx: "Bid sheet" };
 
@@ -386,7 +388,7 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
   const blocks = {
     recipient: <div className="pp-grid">
       {field("gc", tx("General contractor"), { autoComplete: "organization" })}
-      {field("gc_attn", "Attention")}
+      {field("gc_attn", tx("Attention"))}
       {field("gc_email", tx("GC email"), { type: "email", autoComplete: "email", placeholder: tx("Proposal and RFIs go here") })}
       {field("gc_phone", tx("GC phone"), { type: "tel" })}
       {field("gc_address", tx("GC address"), {}, null, true)}
@@ -464,7 +466,7 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
         <div className="ds-views" role="tablist" aria-label={tx("Proposal")}>
           {STEPS.map(([k, label]) => (
             <button key={k} type="button" role="tab" aria-selected={step === k} className="ds-view" onClick={() => onGo("proposal", k)}>
-              {label}
+              {tx(label)}
               {k === "send" && !sent && blockers.length > 0 && <StatusMark status="needs" count={blockers.length} size="sm" label={tx("Blocking")} />}
               {k === "track" && sent && <StatusMark status="done" size="sm" label={tx("Sent")} />}
             </button>

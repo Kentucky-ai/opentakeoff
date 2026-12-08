@@ -26,7 +26,7 @@
 import { lockedSaveStatus } from "./bidLock.js";
 import { proposalFlags, proposalMeasure } from "./proposalReview.js";
 import { REVIEW } from "./vocabulary.js";
-import { tx, appLocale } from "../i18n/index.js";
+import { tx, appLocale, isEnglish } from "../i18n/index.js";
 
 /** An agent's unreviewed proposal — a shape or a build-up row. Same test the
  *  server, the renderer and annReconcile use: origin.reviewed === false exactly. */
@@ -394,7 +394,7 @@ export function arrivalAnnouncement({ shapes = 0, rows = 0, sheets = [], conditi
  *  already-formatted quantity strings ("" for none). */
 export function splitQtyText(kept, suggested, zero = "0 SF") {
   if (!suggested) return { kept, suggested: "" };
-  return { kept: `${kept || zero} kept`, suggested: `${suggested} suggested` };
+  return { kept: tx("{{qty}} kept", { qty: kept || zero }), suggested: tx("{{qty}} suggested", { qty: suggested }) };
 }
 
 // ── material rows undo together with their shapes (audit #2) ──────────────────
@@ -431,6 +431,7 @@ export function swapBuildup(conds, from, to) {
 export function clockLabel(iso) {
   const d = new Date(iso);
   if (!iso || Number.isNaN(d.getTime())) return "";
+  if (!isEnglish()) return d.toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" });
   const h = d.getHours(), m = d.getMinutes();
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }

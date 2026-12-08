@@ -126,15 +126,15 @@ export default function OverviewStage({ id, project, model, priced, docs, indexR
   const unreviewed = lines.filter((l) => l.line_key && !(l.review && l.review.current)).length;
   const openQs = (questions || []).filter((q) => q.status !== "decided" && q.status !== "closed").length;
   const tiles = [
-    { id: "documents", label: tx("Documents"), value: !docs ? "No plans yet" : docsFigure || plural(docs, "file"),
+    { id: "documents", label: tx("Documents"), value: !docs ? tx("No plans yet") : docsFigure || plural(docs, "file"),
       note: !docs ? tx("Upload the plan set") : idx?.locked ? (idx.locked.code === "card_required" ? tx("Sheet numbers read free · the Plan Indexer starts once a card is on file") : tx("Sheet numbers read free · the Plan Indexer adds titles and schedules")) : idx?.busy ? idx.title : (String(idx?.message || "").replace(/^\d+ pages? read\s*·\s*/i, "").replace(/\.$/, "") || idx?.title || ""), tone: !docs ? "muted" : idx?.warning ? "needs" : undefined },
-    { id: "takeoff", label: tx("Takeoff"), value: scope.length ? `${measured} of ${scope.length} measured` : "Nothing measured",
+    { id: "takeoff", label: tx("Takeoff"), value: scope.length ? tx("{{measured}} of {{total}} measured", { measured, total: scope.length }) : tx("Nothing measured"),
       note: canvasState?.pending ? tx("{{plural}} waiting on the canvas", { plural: plural(canvasState.pending, "suggestion") }) : unsent.length ? tx("{{plural}} not in the estimate", { plural: plural(unsent.length, "change") }) : scope.length ? tx("Every condition is in the estimate") : tx("Measure on the canvas"),
       tone: canvasState?.pending ? "needs" : !scope.length ? "muted" : undefined },
-    { id: "estimate", label: tx("Estimate"), value: total?.state === "priced" ? money(total.total) : lines.length ? "Not priced" : "No lines yet",
-      note: lines.length ? [plural(lines.length, "line"), unreviewed && `${unreviewed} to review`, (total?.placeholders || 0) + (total?.unpriced || 0) > 0 && `${(total.placeholders || 0) + (total.unpriced || 0)} without a price`].filter(Boolean).join(" · ") : tx("Lines arrive as you measure"),
+    { id: "estimate", label: tx("Estimate"), value: total?.state === "priced" ? money(total.total) : lines.length ? tx("Not priced") : tx("No lines yet"),
+      note: lines.length ? [plural(lines.length, "line"), unreviewed && tx("{{count}} to review", { count: unreviewed }), (total?.placeholders || 0) + (total?.unpriced || 0) > 0 && tx("{{count}} without a price", { count: (total.placeholders || 0) + (total.unpriced || 0) })].filter(Boolean).join(" · ") : tx("Lines arrive as you measure"),
       tone: total?.state === "draft" ? "needs" : !lines.length ? "muted" : undefined },
-    { id: "questions", label: tx("Questions"), value: openQs ? `${openQs} open` : "None open",
+    { id: "questions", label: tx("Questions"), value: openQs ? tx("{{count}} open", { count: openQs }) : tx("None open"),
       note: openQs ? tx("The estimate carries a default for each") : tx("Nothing waiting on an answer"), tone: openQs ? "needs" : "muted" },
   ];
   // still loading (lib/projectWorkspace.js figuresPending): the tiles that read the takeoff, the estimate and the questions show
@@ -158,14 +158,14 @@ export default function OverviewStage({ id, project, model, priced, docs, indexR
   const sentRows = sent ? [
     { id: "sent", done: true, label: tx("Sent{{v1}}{{v2}}", { v1: sentOn ? ` ${sentOn}` : "", v2: sentTo ? ` to ${sentTo}` : "" }),
       detail: tx("{{v1}} · the estimate is locked as sent", { v1: (project.proposal_sent || []).length ? plural(project.proposal_sent.length, "send") : tx("Recorded as sent") }),
-      action: "Track", go: () => onGo("proposal", "track") },
+      action: tx("Track"), go: () => onGo("proposal", "track") },
     { id: "answer", done: !!accepted || project.status === "won" || project.status === "lost",
       label: accepted ? tx("Accepted online by {{name}}", { name: accepted.name }) : project.status === "won" ? tx("The client said yes") : project.status === "lost" ? tx("The client went another way") : tx("Waiting for the client's answer"),
       detail: accepted ? formatDay(accepted.date) || accepted.date : project.status === "submitted" ? tx("Follow up if nothing comes back by the bid date") : "",
-      action: project.status === "submitted" ? "Track" : null, go: () => onGo("proposal", "track") },
+      action: project.status === "submitted" ? tx("Track") : null, go: () => onGo("proposal", "track") },
     project.status === "won"
       ? { id: "result", done: true, label: tx("Won{{v1}}", { v1: project.award?.total != null ? ` · ${money(project.award.total)}` : "" }), detail: tx("Purchasing and change orders follow from the bid as awarded"),
-          action: "Open purchasing", go: () => onGo("purchasing") }
+          action: tx("Open purchasing"), go: () => onGo("purchasing") }
       : project.status === "lost"
         ? { id: "result", done: true, label: tx("Lost"), detail: project.bid_result?.note || tx("Kept with the project for the bid board"), action: null }
         : { id: "result", done: false, label: tx("Record the result"), detail: tx("Won freezes the bid as awarded; lost keeps the reason for the bid board"),
@@ -253,7 +253,7 @@ export default function OverviewStage({ id, project, model, priced, docs, indexR
           {!sent && !loading && (done.length > 0 || notYet.length > 0) && <div className="ov-done">
             <button type="button" className="ov-done-btn" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>
               <StatusMark status={done.length ? "done" : "none"} decorative size="sm" />
-              {[done.length && `${plural(done.length, "check")} done`, notYet.length && `${plural(notYet.length, "check")} once the estimate has lines`].filter(Boolean).join(" · ")}
+              {[done.length && tx("{{checks}} done", { checks: plural(done.length, "check") }), notYet.length && tx("{{checks}} once the estimate has lines", { checks: plural(notYet.length, "check") })].filter(Boolean).join(" · ")}
               <Icon name="chevronDown" size={14} /></button>
             {showDone && <ul className="ov-done-list">{done.map((c) => <li key={c.id}>{c.label}</li>)}
               {notYet.map((c) => <li key={c.id} data-na="" title={c.detail || undefined}>{c.label}{" "}{tx("· not yet applicable")}</li>)}</ul>}
@@ -296,7 +296,7 @@ export default function OverviewStage({ id, project, model, priced, docs, indexR
                   {(project.proposal_sent || []).slice(-3).reverse().map((s, i) => <li key={`s${i}`}><span>{tx("Proposal sent")}{s.to ? ` to ${[].concat(s.to).join(", ")}` : ""}</span><time>{formatDay(s.at)}</time></li>)}
                   {(project.rfq_sent || []).slice(-2).reverse().map((s, i) => <li key={`r${i}`}><span>{tx("Vendor request sent")}{s.vendor ? ` to ${s.vendor}` : ""}</span><time>{formatDay(s.at)}</time></li>)}
                   <li><span>{tx("Last change")}</span><time>{formatDay(project.updated_at)}</time></li>
-                  <li><span>{tx("Created")}{project.owner ? ` by ${project.owner}` : ""}</span><time>{formatDay(project.created_at)}</time></li>
+                  <li><span>{project.owner ? tx("Created by {{owner}}", { owner: project.owner }) : tx("Created")}</span><time>{formatDay(project.created_at)}</time></li>
                 </ul>
               </section>}
         </aside>

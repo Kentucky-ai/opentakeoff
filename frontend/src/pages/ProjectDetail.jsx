@@ -1452,19 +1452,19 @@ export default function ProjectDetail() {
   const totalCell = total.state === "priced"
     ? { label: tx("Bid total"), value: money(total.total), onClick: () => go("estimate"), title: tx("Open the estimate") }
     : total.state === "draft"
-      ? { label: tx("Bid total"), value: "Not priced", tone: "needs", onClick: () => go("estimate", total.placeholders ? "placeholder" : "attention"),
-          note: `draft ${money(total.total)}`, title: tx("{{filter2}} — a placeholder total is not a bid", { filter2: [total.placeholders && plural(total.placeholders, "line") + " at the $1 placeholder", total.unpriced && plural(total.unpriced, "line") + " without a price"].filter(Boolean).join(", ") }) }
-      : { label: tx("Bid total"), value: hasEstimateRows(model) ? (pricedBusy ? "Pricing…" : "—") : "—", tone: "muted", note: hasEstimateRows(model) ? "" : tx("nothing priced yet") };
+      ? { label: tx("Bid total"), value: tx("Not priced"), tone: "needs", onClick: () => go("estimate", total.placeholders ? "placeholder" : "attention"),
+          note: tx("draft {{money}}", { money: money(total.total) }), title: tx("{{filter2}} — a placeholder total is not a bid", { filter2: [total.placeholders && tx("{{lines}} at the $1 placeholder", { lines: plural(total.placeholders, "line") }), total.unpriced && tx("{{lines}} without a price", { lines: plural(total.unpriced, "line") })].filter(Boolean).join(", ") }) }
+      : { label: tx("Bid total"), value: hasEstimateRows(model) ? (pricedBusy ? tx("Pricing…") : "—") : "—", tone: "muted", note: hasEstimateRows(model) ? "" : tx("nothing priced yet") };
 
 
   // the head's facts and figures (pages/project/ProjectHeader.jsx)
   const headFacts = [
     project.market && { label: tx("Where"), value: project.market },
-    { label: tx("Client / GC"), value: project.gc || "Add the GC", tone: project.gc ? undefined : "muted", onClick: project.gc ? undefined : () => go("proposal", "compose/recipient") },
+    { label: tx("Client / GC"), value: project.gc || tx("Add the GC"), tone: project.gc ? undefined : "muted", onClick: project.gc ? undefined : () => go("proposal", "compose/recipient") },
     // once sent, the due date is history: no countdown, no urgency (e2e4 P1-3)
     sent
-      ? project.bid_due_date && { label: tx("Bid due"), value: `Due ${fmtDue(project.bid_due_date)}`, tone: "muted" }
-      : { label: tx("Bid due"), value: project.bid_due_date ? `Due ${fmtDue(project.bid_due_date)}${due?.text ? ` · ${due.text}` : ""}` : "Set a due date",
+      ? project.bid_due_date && { label: tx("Bid due"), value: tx("Due {{date}}", { date: fmtDue(project.bid_due_date) }), tone: "muted" }
+      : { label: tx("Bid due"), value: project.bid_due_date ? `${tx("Due {{date}}", { date: fmtDue(project.bid_due_date) })}${due?.text ? ` · ${due.text}` : ""}` : tx("Set a due date"),
         tone: !project.bid_due_date ? "muted" : due?.tone === "needs" || due?.tone === "error" ? "needs" : undefined, onClick: () => go("settings", "project"), title: tx("Change the due date") },
   ];
   // Once the bid went out, the readiness figure becomes the bid's status — the one place the head says "sent"
@@ -1475,8 +1475,8 @@ export default function ProjectDetail() {
         note: project.status === "submitted" ? tx("awaiting answer") : sentOn ? `sent ${sentOn}` : undefined,
         onClick: () => go("proposal", "track"), title: tx("Track the bid") }
     : figuresLoading ? { label: tx("Ready to send"), value: <span className="skeleton ph-fig-skel" aria-hidden="true" />, note: tx("Checking…"), tone: "muted" }
-    : { label: tx("Ready to send"), value: `${rsum.done} of ${rsum.total}`, tone: rsum.blocking ? "needs" : undefined,
-        note: tx("checks done · {{v1}}", { v1: rsum.blocking ? `${rsum.blocking} blocking` : rsum.warnings ? tx("{{warnings}} to check", { warnings: rsum.warnings }) : tx("all clear") }),
+    : { label: tx("Ready to send"), value: tx("{{pos}} of {{total}}", { pos: rsum.done, total: rsum.total }), tone: rsum.blocking ? "needs" : undefined,
+        note: tx("checks done · {{v1}}", { v1: rsum.blocking ? tx("{{count}} blocking", { count: rsum.blocking }) : rsum.warnings ? tx("{{warnings}} to check", { warnings: rsum.warnings }) : tx("all clear") }),
         onClick: () => setDrawer(true), title: tx("Open the readiness checklist") };
   const headTotal = figuresLoading && !sent ? { label: tx("Bid total"), value: <span className="skeleton ph-fig-skel" aria-hidden="true" />, note: tx("Pricing…"), tone: "muted" }
     : { label: tx("Bid total"), value: totalCell.value, tone: totalCell.tone, note: totalCell.note, onClick: totalCell.onClick, title: totalCell.title };

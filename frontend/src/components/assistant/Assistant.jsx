@@ -19,6 +19,7 @@ import AgentCorrectionPermission from "../AgentCorrectionPermission.jsx";
 import { AddFeatureAction } from "../PaidFeatureLocked.jsx";
 import AddCardCard from "../AddCardCard.jsx";
 import { needsCard, useBilling } from "../../lib/billing.js";
+import { stageMeta } from "../../lib/projectNav.js";
 import { useMarketplaceOpen } from "../../lib/marketplace.js";
 import { refreshKentuckyExtensions, usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
 import { hostedModelsReady } from "../../lib/kaAccess.js";
@@ -849,7 +850,7 @@ export default function Assistant() {
     if (e.key === "ArrowRight") { e.preventDefault(); setPref({ width: clampWidth(width - 24, vw) }); }
   };
 
-  const sheetLabel = where && where.projectId === projectId ? (where.sheetLabel || (where.sheetId || "").replace(/\.pdf(#|$)/i, "$1") || where.page || '') : '';
+  const sheetLabel = where && where.projectId === projectId ? (where.sheetLabel || (where.sheetId || "").replace(/\.pdf(#|$)/i, "$1") || (where.page ? stageMeta(where.page)?.label || where.page : '')) : '';
   const starters = !projectId ? [
     { title: tx("Bring my rates"), prompt: 'Help me import my company rates. Explain where to upload them and how to review the mapping and rejected rows. Read my current library before suggesting changes.' },
     { title: tx("Build an assembly"), prompt: 'Help me describe a reusable assembly. Explain how to start a draft in the Assemblies section and which inputs I need. Do not invent prices or production rates.' },
