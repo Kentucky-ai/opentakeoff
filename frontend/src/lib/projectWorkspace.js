@@ -177,15 +177,15 @@ export function disciplineOf(sheetNo, title = "") {
 }
 /** How many sheets the Plan set shows: every page of the current issue (a revised-away sheet is kept, not listed). */
 export const currentSheetCount = (sheets = []) => (sheets || []).filter((sh) => sh && !sh.superseded_by).length;
-/** The number a sheet is filed by: the one read off the title block. A sheet a person renamed shows their name, and its
- *  row keeps the read number as sheet_no_read (backend/sheet_names.py apply_to_rows), so it stays in its discipline. */
-const fileNumber = (sh) => sh?.sheet_no || sh?.sheet_no_read || "";
+/** The number a sheet is filed by. A sheet a person renamed shows their name with no number, and its row keeps the number
+ *  it showed before as sheet_no_before_name (backend/sheet_names.py apply_to_rows), so it stays in its discipline. */
+const fileNumber = (sh) => sh?.sheet_no || sh?.sheet_no_before_name || "";
 /** Sheets (plan index rows) grouped by discipline in drawing-set order, sheets in number order within each. */
 export function sheetsByDiscipline(sheets = []) {
   const groups = new Map();
   for (const sh of sheets || []) {
     if (sh?.superseded_by) continue;
-    const d = disciplineOf(fileNumber(sh), sh.title_read || sh.title);
+    const d = disciplineOf(fileNumber(sh), sh.title);
     if (!groups.has(d)) groups.set(d, []);
     groups.get(d).push(sh);
   }
