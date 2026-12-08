@@ -1,6 +1,6 @@
 // Node tests for lib/sheetNames.js — detected sheet names, the first floor plan, the searchable switcher and sheet
 // stepping (UI rewrite 2026-10-30, audit #79, #52). Run: node scripts/test_sheet_names.mjs
-import { sheetName, firstPlanSheet, filterSheets, browseByPictures, stepSheet, workSheet, landingSheet } from "../frontend/src/lib/sheetNames.js";
+import { sheetName, firstPlanSheet, filterSheets, browseByPictures, stepSheet, workSheet, landingSheet, sortSheetEntries } from "../frontend/src/lib/sheetNames.js";
 
 let failed = 0;
 const ok = (cond, name, detail = "") => { if (cond) console.log(`  ✓ ${name}`); else { failed++; console.error(`  ✗ ${name} ${detail}`); } };
@@ -65,6 +65,32 @@ ok(browseByPictures([{ key: "a#1", named: false }, { key: "a#2", named: false }]
 ok(browseByPictures([{ key: "a#1", named: true }, { key: "a#2", named: false }]) === false, "one named sheet keeps the list");
 ok(browseByPictures([{ key: "a#1", named: false }]) === false, "a single page keeps the list");
 ok(browseByPictures([]) === false, "no sheets: nothing to browse");
+
+console.log("6. drawing-set sorting & stamp-title cleanup");
+{
+  const scrambled = [
+    { key: "A105C-SECOND-AND-THIRD-FLOOR-REFLECTED-CEILING-PLAN-Rev.1.pdf", indexed: { sheet_no: "A105C", title: "ON REFLECTED CEILING PLAN OR" } },
+    { key: "12.09.2025 - Spec.pdf#2", indexed: {} },
+    { key: "12.09.2025 - Spec.pdf", indexed: {} },
+    { key: "12.09.2025 - Spec.pdf#3", indexed: {} },
+    { key: "A402C-BUILDING-C-ENLARGED-UNIT-FLOOR-PLANS-Rev.1.pdf", indexed: { sheet_no: "A402C", title: "PERMIT SET" } },
+    { key: "A101C-BUILDING-C--FIRST-FLOOR-PLAN-Rev.1.pdf", indexed: { sheet_no: "A101C", title: "FLOOR PLAN" } },
+    { key: "A600C-WINDOW-AND-DOOR-SCHEDULES-Rev.1.pdf", indexed: { sheet_no: "A600C", title: "PERMIT SET" } },
+    { key: "E-102 - Electrical Second Floor Plan.pdf", indexed: { sheet_no: "E-102", title: "ELECTRICAL SECOND FLOOR PLAN" } },
+    { key: "G001 - Cover.pdf", indexed: { sheet_no: "G001", title: "COVER SHEET" } },
+    { key: "A200C-BUILDING-C---ELEVATIONS-Rev.1.pdf", indexed: { sheet_no: "A200C", title: "PERMIT SET" } },
+  ];
+  const idxMap = Object.fromEntries(scrambled.map((x) => [x.key, x.indexed]));
+  const built = scrambled.map((x) => ({ key: x.key, ...sheetName(x.key, { indexed: idxMap }) }));
+  const sorted = sortSheetEntries(built);
+  const nums = sorted.map((e) => (e.named ? e.number : `${e.fileBase}#${e.page}`));
+  ok(nums.join(",") === "G001,A101C,A105C,A200C,A402C,A600C,E-102,12.09.2025 - Spec#1,12.09.2025 - Spec#2,12.09.2025 - Spec#3",
+    "sorts disciplines G -> A (numeric) -> E, then unnumbered pages in order", nums.join(","));
+  const a600 = sorted.find((e) => e.number === "A600C");
+  const a105 = sorted.find((e) => e.number === "A105C");
+  ok(a600.title === "WINDOW AND DOOR SCHEDULES", "replaces bogus PERMIT SET stamp with clean filename title", a600.title);
+  ok(a105.title === "SECOND AND THIRD FLOOR REFLECTED CEILING PLAN", "replaces clipped note fragment with clean filename title", a105.title);
+}
 
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
 console.log("\nall passed");

@@ -228,7 +228,7 @@ export default function CvSuitePanel({
   extra = null, coach, onDismissCoach, locked = null, switcher = null, onWallMode = null, onReview = null,
 }) {
   const rowRefs = React.useRef(new Map());
-  const [onlyCheck, setOnlyCheck] = React.useState(false);   // doors: the "need your answer" tile filters the list to them
+  const [listFilter, setListFilter] = React.useState("all");   // "all" | "new" | "existing" | "check"
   React.useEffect(() => { const el = selRow && rowRefs.current.get(selRow); if (el) el.scrollIntoView({ block: "nearest" }); }, [selRow, tab]);
   if (!view) return null;
   const rows = view.rows?.list || [];
@@ -242,6 +242,13 @@ export default function CvSuitePanel({
   const pctDone = total ? Math.round(100 * (total - open.length) / total) : 100;
   const card = sel != null && tab !== "schedule" ? view.card(sel) : null;
   const visible = view.items.filter((i) => !i.hidden);
+  const checkItems = visible.filter((i) => i.review === "check");
+  const existingItems = visible.filter((i) => i.review === "existing");
+  const newItems = visible.filter((i) => i.review === "counted" || i.review === "kept");
+  const needCount = onReview ? checkItems.length : open.length;
+  const activeFilter = (listFilter === "check" && !checkItems.length) || (listFilter === "existing" && !existingItems.length) ? "all" : listFilter;
+  const hasSecondary = onReview && view.kind !== "doors" && (view.types.list.length > 0 || rows.length > 0);
+  const activeView = onReview ? (hasSecondary && (tab === "types" || tab === "schedule") ? tab : "list") : tab;
   const tabs = [
     { id: "review", label: tx("To review ({{n}})", { n: open.length }) },
     { id: "all", label: view.allTab },
@@ -261,18 +268,25 @@ export default function CvSuitePanel({
         {locked}
         {busy && <p className="ds-status" role="status">{status.text}</p>}
         {s && (
-          <div className="cv-stats" data-testid="cv-summary" aria-label={`${s.countText} ${tx("found on this sheet")}`}>
+          <div className={`cv-stats${existingItems.length > 0 ? " cv-stats-4" : ""}`} data-testid="cv-summary" aria-label={`${s.countText} ${tx("found on this sheet")}`}>
             <div className="cv-stat"><b>{visible.length}</b><span>{tx("found on this sheet")}</span></div>
             {s.matchedText && <div className="cv-stat"><b>{s.matched}</b><span>{s.matchedText}</span></div>}
-            {onReview && open.length ? (
-              <button type="button" className={`cv-stat cv-stat-warn cv-stat-btn${onlyCheck ? " on" : ""}`} aria-pressed={onlyCheck} data-testid="cv-need-answer"
-                title={onlyCheck ? tx("Show every door") : tx("Show only the doors that need your answer")}
-                onClick={() => { setOnlyCheck((x) => !x); setTimeout(() => document.querySelector('.cv-doorlist [data-review="check"]')?.scrollIntoView({ block: "nearest" }), 0); }}>
-                <b>{status.docsBusy ? "…" : open.length}</b><span>{tx("need your answer")}</span>
+            {existingItems.length > 0 && (
+              <button type="button" className={`cv-stat cv-stat-etr cv-stat-btn${activeFilter === "existing" ? " on" : ""}`} aria-pressed={activeFilter === "existing"} data-testid="cv-existing-count"
+                title={activeFilter === "existing" ? tx("Show every door") : tx("Show only existing-to-remain doors")}
+                onClick={() => { setListFilter((f) => (f === "existing" ? "all" : "existing")); if (hasSecondary && activeView !== "list") onTab("review"); setTimeout(() => document.querySelector('.cv-doorlist [data-review="existing"]')?.scrollIntoView({ block: "nearest" }), 0); }}>
+                <b>{existingItems.length}</b><span>{tx("existing to remain")}</span>
+              </button>
+            )}
+            {onReview && needCount > 0 ? (
+              <button type="button" className={`cv-stat cv-stat-warn cv-stat-btn${activeFilter === "check" ? " on" : ""}`} aria-pressed={activeFilter === "check"} data-testid="cv-need-answer"
+                title={activeFilter === "check" ? tx("Show every item") : tx("Show only the finds that need your check")}
+                onClick={() => { setListFilter((f) => (f === "check" ? "all" : "check")); if (hasSecondary && activeView !== "list") onTab("review"); setTimeout(() => document.querySelector('.cv-doorlist [data-review="check"]')?.scrollIntoView({ block: "nearest" }), 0); }}>
+                <b>{status.docsBusy ? "…" : needCount}</b><span>{tx("need your answer")}</span>
               </button>
             ) : (
-              <div className={`cv-stat ${open.length ? "cv-stat-warn" : "cv-stat-ok"}`}>
-                <b>{status.docsBusy ? "…" : open.length}</b><span>{open.length ? tx("need your answer") : tx("nothing left to answer")}</span>
+              <div className={`cv-stat ${needCount ? "cv-stat-warn" : "cv-stat-ok"}`}>
+                <b>{status.docsBusy ? "…" : needCount}</b><span>{needCount ? tx("need your answer") : tx("nothing left to answer")}</span>
               </div>
             )}
           </div>
@@ -328,7 +342,60 @@ export default function CvSuitePanel({
         </section>
       )}
 
-      {onReview && <DoorList view={view} projectId={projectId} sel={sel} onShowItem={onShowItem} onShowRow={onShowRow} onReview={onReview} onAnswer={onAnswer} answers={answers} onlyCheck={onlyCheck && open.length > 0} />}
+      {onReview && hasSecondary && (
+        <nav className="ds-tabs" aria-label={tx("Views")}>
+          <button type="button" aria-pressed={activeView === "list"} className={activeView === "list" ? "on" : ""} onClick={() => onTab("review")}>{view.allTab}</button>
+          {view.types.list.length > 0 && <button type="button" aria-pressed={activeView === "types"} className={activeView === "types" ? "on" : ""} onClick={() => onTab("types")}>{view.types.tab}</button>}
+          {rows.length > 0 && <button type="button" aria-pressed={activeView === "schedule"} className={activeView === "schedule" ? "on" : ""} onClick={() => onTab("schedule")}>{`${view.rows.tab} (${checkedN}/${rows.length})`}</button>}
+        </nav>
+      )}
+
+      {onReview && activeView === "list" && <SuiteReviewList view={view} projectId={projectId} sel={sel} onShowItem={onShowItem} onShowRow={onShowRow} onReview={onReview} onAnswer={onAnswer} answers={answers} filter={activeFilter} onFilter={setListFilter} counts={{ all: visible.length, newCount: newItems.length, existing: existingItems.length, check: checkItems.length }} />}
+
+      {onReview && activeView === "schedule" && (
+        <div className="ds-body">
+          <p className="ds-muted">{compareOn ? view.rows.note : view.rows.closedNote}</p>
+          <ul className="ds-rows">
+            {rows.map((r) => {
+              const chk = checks[`check:${r.key}`] || null;
+              const note = checks[`note:${r.key}`] || "";
+              return (
+                <li key={r.key} ref={(el) => { if (el) rowRefs.current.set(r.key, el); else rowRefs.current.delete(r.key); }}
+                  className={`ds-srow${selRow === r.key ? " sel" : ""}${hoverRow === r.key ? " hot" : ""}`}
+                  onPointerEnter={() => onHoverRow?.(r.key)} onPointerLeave={() => onHoverRow?.(null)}>
+                  <button type="button" className="ds-srow-main" onClick={() => onPickRow?.(r.key)} aria-label={tx("Row {{key}}: show it on the plan and in the schedule", { key: r.key })}>
+                    <span className="ds-dot" style={r.placed ? { background: r.color } : { background: "transparent", border: "2px dashed #d97706" }} />
+                    <b>{r.label}</b>
+                    <span className="ds-muted">{r.sub}</span>
+                    {!r.placed && <span className="ds-warn ds-small">{tx("not on plan")}</span>}
+                  </button>
+                  <div className="ds-checks" role="group" aria-label={tx("Check row {{key}}", { key: r.key })}>
+                    <button type="button" aria-pressed={chk === "Checked"} className={`ds-chk${chk === "Checked" ? " ok" : ""}`} onClick={() => onCheck(r.key, "Checked")}>{tx("Checked")}</button>
+                    <button type="button" aria-pressed={chk === "Needs a look"} className={`ds-chk${chk === "Needs a look" ? " look" : ""}`} onClick={() => onCheck(r.key, "Needs a look")}>{tx("Needs a look")}</button>
+                  </div>
+                  {chk === "Needs a look" && (
+                    <input className="ds-note-in" type="text" aria-label={tx("Note for row {{key}}", { key: r.key })} placeholder={tx("What needs a look? (optional)")} defaultValue={note}
+                      onBlur={(e) => onNote(r.key, e.target.value.trim())} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      {onReview && activeView === "types" && (
+        <div className="ds-body">
+          {view.types.note && <p className="ds-muted">{view.types.note}</p>}
+          {view.types.list.map((t) => (
+            <article key={t.key} className="ds-set" style={{ borderLeftColor: t.color }}>
+              <div className="ds-set-head"><b>{t.title}</b>{t.sub ? <span className="ds-muted"> · {t.sub}</span> : null}<span className="ds-muted ds-right">{t.count}</span></div>
+              {t.body ? <p>{t.body}</p> : t.missing ? <p className="ds-muted">{t.missing}</p> : null}
+              {t.rows.length > 0 && <div className="ds-chips">{t.rows.map((m) => <button key={m} type="button" className="ds-chip" onClick={() => onPickRow?.(m)}>{m}</button>)}</div>}
+            </article>
+          ))}
+        </div>
+      )}
 
       {!onReview && <>
       <nav className="ds-tabs" aria-label={tx("Views")}>
@@ -496,52 +563,86 @@ export default function CvSuitePanel({
 // tag, found by the door model), the ones held out with the reason, and the schedule rows with no door found. Each row
 // says what the door is and its schedule row; Keep / Dismiss on the row; clicking the row zooms the plan to the door.
 const REVIEW_PILL = { check: ["cv-pill-warn", "Needs a check"], kept: ["cv-pill-ok", "Kept"], counted: ["cv-pill-ok", "Counted"],
-  dismissed: ["cv-pill-out", "Dismissed"], out: ["cv-pill-out", "Left out"] };
-const REVIEW_ORDER = { check: 0, counted: 1, kept: 1, out: 2, dismissed: 3 };
+  existing: ["cv-pill-etr", "Existing (ETR)"], dismissed: ["cv-pill-out", "Dismissed"], out: ["cv-pill-out", "Left out"] };
+const REVIEW_ORDER = { check: 0, counted: 1, kept: 1, existing: 2, out: 3, dismissed: 4 };
 
-function DoorList({ view, projectId, sel, onShowItem, onShowRow, onReview, onAnswer, answers, onlyCheck }) {
-  const items = view.items.filter((i) => !i.hidden && (!onlyCheck || i.review === "check")).sort((a, b) => (REVIEW_ORDER[a.review] ?? 1) - (REVIEW_ORDER[b.review] ?? 1)
+function SuiteReviewList({ view, projectId, sel, onShowItem, onShowRow, onReview, onAnswer, answers, filter = "all", onFilter, counts = {} }) {
+  const isDoor = view.kind === "doors";
+  const matchesFilter = (i) => {
+    if (filter === "check") return i.review === "check";
+    if (filter === "existing") return i.review === "existing";
+    if (filter === "new") return i.review === "counted" || i.review === "kept";
+    return true;
+  };
+  const items = view.items.filter((i) => !i.hidden && matchesFilter(i)).sort((a, b) => (REVIEW_ORDER[a.review] ?? 1) - (REVIEW_ORDER[b.review] ?? 1)
     || (a.mark ? 0 : 1) - (b.mark ? 0 : 1) || String(a.mark || "").localeCompare(String(b.mark || ""), undefined, { numeric: true }));
-  const leave = "Not in this scope, leave it out";
+  const leave = isDoor ? "Not in this scope, leave it out" : "Not in this phase, leave out";
+  const showFilterPills = (counts.existing || 0) > 0;
   return (
     <div className="ds-body cv-doorlist-body">
-      <ul className="cv-list cv-doorlist" data-testid="door-review-list" aria-label={tx("Every door on this sheet")}>
+      {showFilterPills && (
+        <div className="cv-filter-pills" role="group" aria-label={tx("Filter doors")}>
+          <button type="button" className={filter === "all" ? "on" : ""} aria-pressed={filter === "all"} onClick={() => onFilter?.("all")}>{tx("All ({{n}})", { n: counts.all || 0 })}</button>
+          <button type="button" className={filter === "new" ? "on" : ""} aria-pressed={filter === "new"} onClick={() => onFilter?.("new")}>{tx("New ({{n}})", { n: counts.newCount || 0 })}</button>
+          <button type="button" className={`etr${filter === "existing" ? " on" : ""}`} aria-pressed={filter === "existing"} onClick={() => onFilter?.("existing")}>{tx("Existing ({{n}})", { n: counts.existing || 0 })}</button>
+          {(counts.check || 0) > 0 && <button type="button" className={`warn${filter === "check" ? " on" : ""}`} aria-pressed={filter === "check"} onClick={() => onFilter?.("check")}>{tx("Check ({{n}})", { n: counts.check || 0 })}</button>}
+        </div>
+      )}
+      {filter === "check" && items.length > 0 && (
+        <div className="cv-filter-bar">
+          <span>{tx("Showing {{n}} flagged", { n: items.length })}</span>
+          <div className="cv-filter-acts">
+            <button type="button" className="ds-chk look" onClick={() => { for (const o of items) onReview(o, "dismiss"); onFilter?.("all"); }}>{tx("Dismiss all {{n}}", { n: items.length })}</button>
+            <button type="button" className="ds-chk" onClick={() => onFilter?.("all")}>{tx("Show all")}</button>
+          </div>
+        </div>
+      )}
+      {filter === "existing" && items.length > 0 && (
+        <div className="cv-filter-bar cv-filter-bar-etr">
+          <span>{tx("{{n}} existing to remain — excluded from new door count", { n: items.length })}</span>
+          <button type="button" className="ds-chk" onClick={() => onFilter?.("all")}>{tx("Show all")}</button>
+        </div>
+      )}
+      <ul className="cv-list cv-doorlist" data-testid={isDoor ? "door-review-list" : "suite-review-list"} aria-label={view.title}>
         {items.map((o) => {
           const [pill, word] = REVIEW_PILL[o.review] || REVIEW_PILL.counted;
+          const title = o.rowTitle || (o.mark ? tx("Door {{mark}}", { mark: o.mark }) : tx("No number"));
+          const inlineSub = isDoor ? [o.cells[0], o.size].filter(Boolean).join(" · ") : (o.size || o.cells[1] || "");
+          const detailSub = [o.rowText || (isDoor && view.summary?.matchedText ? tx("No schedule row") : null), o.source].filter(Boolean).join(" · ");
           return (
-            <li key={o.id} className={`cv-item cv-door${sel === o.id ? " sel" : ""}${o.review === "dismissed" || o.review === "out" ? " cv-item-out" : ""}`} data-door-row={o.id} data-review={o.review}>
-              <button type="button" className="cv-item-btn" onClick={() => onShowItem(o.id)} title={tx("Zoom to this door on the plan")}>
+            <li key={o.id} className={`cv-item cv-door${sel === o.id ? " sel" : ""}${o.review === "existing" ? " cv-item-etr" : o.review === "dismissed" || o.review === "out" ? " cv-item-out" : ""}`} data-door-row={o.id} data-review={o.review}>
+              <button type="button" className="cv-item-btn" onClick={() => onShowItem(o.id)} title={tx("Zoom to this find on the plan")}>
                 <PlanThumb projectId={projectId} sheet={view.sheet} bounds={itemBounds(o)} color={o.color} plan={o.plan} size={56} />
                 <span className="cv-item-text">
-                  <span className="cv-item-title"><span className="ds-dot" style={{ background: o.color }} /><b>{o.mark ? tx("Door {{mark}}", { mark: o.mark }) : tx("No number")}</b>
-                    <span className="cv-item-sub">{[o.cells[0], o.size].filter(Boolean).join(" · ")}</span></span>
-                  <span className="cv-item-sub">{[o.rowText || (view.summary?.matchedText ? tx("No schedule row") : null), o.source].filter(Boolean).join(" · ")}</span>
+                  <span className="cv-item-title"><span className="ds-dot" style={{ background: o.color }} /><b>{title}</b>
+                    {inlineSub && <span className="cv-item-sub">{inlineSub}</span>}</span>
+                  {detailSub && <span className="cv-item-sub">{detailSub}</span>}
                   {o.review === "check" && o.kindTag && <span className="cv-item-sub ds-warn">{o.kindTag}{o.held ? `: ${o.held}` : ""}</span>}
-                  {o.review === "out" && o.held && <span className="cv-item-sub">{o.held}</span>}
+                  {(o.review === "out" || o.review === "existing") && o.held && <span className="cv-item-sub">{o.held}</span>}
                 </span>
                 <span className={`cv-pill ${pill}`}>{tx(word)}</span>
               </button>
-              <div className="cv-door-acts" role="group" aria-label={tx("Keep or dismiss this door")}>
+              <div className="cv-door-acts" role="group" aria-label={tx("Keep or dismiss")}>
                 <button type="button" className={`ds-chk${o.review === "kept" ? " ok" : ""}`} aria-pressed={o.review === "kept"} onClick={() => onReview(o, "keep")}>{tx("Keep")}</button>
                 <button type="button" className={`ds-chk${o.review === "dismissed" ? " look" : ""}`} aria-pressed={o.review === "dismissed"} onClick={() => onReview(o, "dismiss")}>{tx("Dismiss")}</button>
               </div>
             </li>
           );
         })}
-        {!onlyCheck && view.unplaced.map((r) => (
+        {filter === "all" && view.unplaced.map((r) => (
           <li key={`u-${r.key}`} className={`cv-item cv-door${r.answer === leave ? " cv-item-out" : ""}`} data-door-row={`u-${r.key}`} data-review="unplaced">
             <button type="button" className="cv-item-btn" onClick={() => onShowRow?.(r.key)} title={tx("Show the schedule row")}>
               <span className="cv-thumb cv-thumb-missing" style={{ width: 56, height: 56 }} aria-hidden="true">?</span>
               <span className="cv-item-text">
-                <span className="cv-item-title"><span className="ds-dot" style={{ background: "transparent", border: `2px solid ${r.color}` }} /><b>{tx("Door {{mark}}", { mark: r.label })}</b>
+                <span className="cv-item-title"><span className="ds-dot" style={{ background: "transparent", border: `2px solid ${r.color}` }} /><b>{isDoor ? tx("Door {{mark}}", { mark: r.label }) : tx("Window {{mark}}", { mark: r.label })}</b>
                   <span className="cv-item-sub">{r.cells.filter((c) => c != null && String(c).trim() && c !== "—").join(" · ")}</span></span>
-                <span className="cv-item-sub">{tx("Schedule row {{mark}} · no door found on this sheet", { mark: r.key })}</span>
+                <span className="cv-item-sub">{isDoor ? tx("Schedule row {{mark}} · no door found on this sheet", { mark: r.key }) : tx("Schedule row {{mark}} · no window found on this sheet", { mark: r.key })}</span>
               </span>
               <span className={`cv-pill ${r.answer === leave ? "cv-pill-out" : "cv-pill-warn"}`}>{r.answer === leave ? tx("Dismissed") : tx("Not found")}</span>
             </button>
             <div className="cv-door-acts" role="group" aria-label={tx("Dismiss this schedule row")}>
               <button type="button" className={`ds-chk${r.answer === leave ? " look" : ""}`} aria-pressed={r.answer === leave}
-                onClick={() => onAnswer(r.question, r.answer === leave ? "" : leave)}>{tx("Dismiss")}</button>
+                onClick={() => r.question && onAnswer(r.question, r.answer === leave ? "" : leave)}>{tx("Dismiss")}</button>
             </div>
           </li>
         ))}

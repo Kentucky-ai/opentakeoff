@@ -3,7 +3,8 @@
 // number the button shows, whatever the estimator untick, accepted or skipped.
 // Run: node scripts/test_sweepreview.mjs   — exits non-zero on any failure.
 import { NO_LABEL, commitRows, commitCount, answerQuestion, nextOpen, toggleQuestion, toggleTag, tagGroups,
-  questionState, matchTag, fromWorker, markCounted, alreadyCounted, sweepTally, symbolRadius, notYetCounted } from "../frontend/src/lib/sweepReview.js";
+  questionState, matchTag, fromWorker, markCounted, alreadyCounted, sweepTally, symbolRadius, notYetCounted,
+  isLowConfidenceQuestion, dismissAllOpen, dismissLowConfidenceOpen, onlyTag, sweepFilterSummary } from "../frontend/src/lib/sweepReview.js";
 
 let failed = 0;
 const ok = (cond, name, detail = "") => {
@@ -102,6 +103,40 @@ console.log("already counted (e2e 2026-11-20: hand counts, then a sweep, then th
   ok(markCounted(s0, [], 2).counted.matches.length === 0 && commitCount(markCounted(s0, [], 2)) === 6, "nothing counted yet: everything kept");
   ok(symbolRadius(null) === 8 && symbolRadius([[0, 0], [1, 1]]) === 4 && symbolRadius([[0, 0], [30, 10]]) === 15, "radius: half the boxed symbol's larger side, at least 4 px");
   ok(notYetCounted([at(10), at(20)], [[20, 1]], 2).map((m) => m.at[0]).join() === "10", "cross-sheet: per sheet, the counted ones drop");
+}
+
+console.log("bulk review controls & filter summary");
+{
+  const s0 = {
+    ...base(),
+    withheld: [
+      { ...at(50), score: 0.90 },                    // close match
+      { ...at(60), score: 0.78 },                    // low confidence (<0.85)
+      { ...at(70), score: 0.93, hold: "bounds" },    // low confidence (bounds)
+      { ...at(80), score: 0.95, extra: 0.55 },       // low confidence (heavy extra)
+    ],
+    accepted: [0],
+  };
+  ok(!isLowConfidenceQuestion(s0.withheld[0]) && isLowConfidenceQuestion(s0.withheld[1]) && isLowConfidenceQuestion(s0.withheld[2]) && isLowConfidenceQuestion(s0.withheld[3]),
+    "classifies close vs low-confidence questions");
+  const sLow = dismissLowConfidenceOpen({ ...s0, accepted: [] });
+  ok(questionState(sLow, 0) === "open" && questionState(sLow, 1) === "dismissed" && questionState(sLow, 2) === "dismissed" && questionState(sLow, 3) === "dismissed",
+    "dismissLowConfidenceOpen dismisses only low-confidence items and leaves close match open");
+  const sAll = dismissAllOpen(s0);
+  ok(questionState(sAll, 0) === "accepted" && questionState(sAll, 1) === "dismissed" && questionState(sAll, 2) === "dismissed" && questionState(sAll, 3) === "dismissed",
+    "dismissAllOpen dismisses all open items while preserving already-accepted ones");
+  const sOnly = onlyTag(base(), "P-7");
+  ok(commitCount(sOnly) === 3 && sOnly.excludedTags.includes("P-6") && sOnly.excludedTags.includes(NO_LABEL),
+    "onlyTag isolates one drawn tag in a single click");
+  const r = fromWorker({
+    ok: true, seed: { center: [1, 2], segments: 6, length_px: 120, word: "1", label: null },
+    matches: [at(10)], questions: [], complete: true, considered: 100, dropped: 0,
+    filtered_lettering: { count: 12, seed: "1", labels: { "2": 5, "3": 4, "4": 3 } },
+    filtered_interior: 2, suppressed_low_confidence: 80,
+  });
+  const notes = sweepFilterSummary(r);
+  ok(notes.length === 3 && /12/.test(notes[0]) && /\(2, 3, 4\)/.test(notes[0]) && /2/.test(notes[1]) && /80/.test(notes[2]),
+    "sweepFilterSummary produces clear plain-English lines", JSON.stringify(notes));
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall sweepreview tests passed");

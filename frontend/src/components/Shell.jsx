@@ -41,6 +41,7 @@ import { companyToAdopt, sidebarPerson } from "../lib/sidebarIdentity.js";
 import { getFocusMode, onFocusModeChange } from "../lib/focusMode.js";
 import { platformShortcut } from "../lib/canvasFeedback.js";
 import { useMarketplaceOpen } from "../lib/marketplace.js";
+import { noteAppRoute } from "../lib/portal.js";
 import { tx } from "../i18n/index.js";
 
 // Foreman, the setup guide (frontend/src/guide: premium only, so in the public build this glob is empty and the app keeps
@@ -331,6 +332,8 @@ export default function Shell() {
     if (preCanvas.current !== null) return;   // the canvas's forced rail is not a preference
     try { localStorage.setItem("ot.sidebar.rail", collapsed ? "1" : "0"); } catch { /* private mode */ }
   }, [collapsed]);
+  // The app page the person is on, for the Marketplace's "Return to …" (lib/portal.js noteAppRoute; the Marketplace itself is skipped)
+  useEffect(() => { noteAppRoute(`${loc.pathname}${loc.search}${loc.hash}`); }, [loc.pathname, loc.search, loc.hash]);
   // Navigating closes the phone drawer, the tablet expansion and the account menu.
   useEffect(() => { setDrawerOpen(false); setNarrowOpen(false); setMenuOpen(false); }, [loc.pathname, loc.hash]);
   // A new page (not the first load, not a tab switch inside a page): put keyboard and screen-reader focus on its heading so the

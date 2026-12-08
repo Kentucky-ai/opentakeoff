@@ -10,7 +10,7 @@
 // (onReview) where it was left.
 import { useEffect, useRef, useState } from "react";
 import { useBilling } from "../lib/billing.js";
-import { useAddedModels } from "../hooks/useKentuckyExtensions.js";
+import { refreshAddedModels, useAddedModels } from "../hooks/useKentuckyExtensions.js";
 import { ScanStar } from "../brand/marks.jsx";
 import { tx } from "../i18n/index.js";
 import { track } from "../lib/track.js";
@@ -51,6 +51,8 @@ export default function RunModelsButton({ projectId, sheetId, reviews = {}, onRe
   const fm = billing?.first_model_sheets;   // {granted, used, left}; absent on an older platform: no free line
   const freeLine = freeLeftLine(fm);
   const [open, setOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const retry = () => { setChecking(true); refreshAddedModels().finally(() => setChecking(false)); };
   const wrap = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
@@ -70,14 +72,14 @@ export default function RunModelsButton({ projectId, sheetId, reviews = {}, onRe
     const usd = Number(added.prices?.[id]);   // analytics: which model, how many sheets, what it costs, whether free (lib/track.js)
     track("model_run_started", { model: id, sheets: 1, price_usd: Number.isFinite(usd) ? usd : -1, free_sheet: !!freeLine });
     if (id === "floors") {
-      window.dispatchEvent(new CustomEvent("otp:open-floor-model", { detail: { projectId, sheetId }, cancelable: true }));
+      window.dispatchEvent(new CustomEvent("otp:open-floor-model", { detail: { projectId, sheetId, autoRun: true }, cancelable: true }));
       return;
     }
     if (id === "hvac") {
       window.dispatchEvent(new CustomEvent("otp:open-hvac-model", { detail: { projectId, sheetId }, cancelable: true }));
       return;
     }
-    window.dispatchEvent(new CustomEvent("otp:open-suite", { detail: { projectId, kind: id, sheetId }, cancelable: true }));
+    window.dispatchEvent(new CustomEvent("otp:open-suite", { detail: { projectId, kind: id, sheetId, autoRun: true }, cancelable: true }));
   };
   return (
     <span ref={wrap} className="rm-wrap" style={{ position: "relative", display: "inline-flex" }}>
@@ -113,7 +115,14 @@ export default function RunModelsButton({ projectId, sheetId, reviews = {}, onRe
               )}
             </div>
           ))}
-          {added.loaded && !offered.length && (
+          {added.loaded && added.error && !offered.length && (
+            <div role="status" data-testid="run-models-error" style={{ padding: "6px 8px", font: "var(--fs-s) var(--f-body)", display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+              <span>{tx("Couldn't check your models.")}</span>
+              <button type="button" role="menuitem" className="as-link-btn" data-testid="run-models-retry"
+                disabled={checking} onClick={retry}>{checking ? tx("Checking…") : tx("Retry")}</button>
+            </div>
+          )}
+          {added.loaded && !added.error && !offered.length && (
             <a href="/marketplace" role="menuitem" className="as-link-btn" data-testid="run-models-marketplace"
               style={{ padding: "6px 8px", font: "var(--fs-s) var(--f-body)" }}>{tx("Add models in the Marketplace")}</a>
           )}

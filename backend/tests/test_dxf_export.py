@@ -291,3 +291,35 @@ def test_include_pencil_draws_the_unreviewed_shapes_and_counts_them(ws):
     assert r.status_code == 200, r.text
     assert r.headers["X-Spline-Unreviewed-Shapes"] == "1" and r.headers["X-Spline-Excluded-Pending-Shapes"] == "0"
     assert "UNREVIEWED-ONLY" in r.text
+
+
+def test_the_assistant_marked_set_follows_the_export_menu_rule(ws):
+    """The canvas Export menu prints kept work only and refuses a set with nothing kept, pointing at Keep. The
+    assistant's export_marked_set is the same route: by default it leaves the suggestions out and its result says how
+    many and that Keep puts them in; with include_pencil the file carries the same X-Spline-Unreviewed-Shapes flag the
+    DXF export sets, so the assistant hands it over as containing unreviewed shapes, never as kept work."""
+    from agent_runtime.transport import backend_transport
+    client, root = ws
+    doc = _ann()
+    doc["shapes"].append({"id": "p1", "sheet_id": A, "condition_id": "c1", "measure_role": "count",
+                          "verts_norm": [[.7, .7]], "origin": {"reviewed": False, "method": "agent"}})
+    (root / "p1/takeoff_canvas/annotations.json").write_text(json.dumps(doc))
+    menu = client.get("/api/projects/p1/canvas/export", headers=HDR)
+    assert menu.status_code == 200 and menu.headers["X-Spline-Excluded-Pending-Shapes"] == "1"
+    assert "X-Spline-Unreviewed-Shapes" not in menu.headers
+    with backend_transport(lambda **_kw: TestClient(main.app)):
+        kept = agent_tools._run_tool("p1", "export_marked_set", {}, "")["json"]
+        assert kept["ok"] and kept["excluded_pending_shapes"] == 1 and "Keep" in kept["excluded_pending_note"]
+        assert "unreviewed_shapes" not in kept
+        draft = agent_tools._run_tool("p1", "export_marked_set", {"include_pencil": True}, "")["json"]
+        assert draft["unreviewed_shapes"] == 1 and "say so" in draft["unreviewed_note"]
+        assert draft["excluded_pending_shapes"] == 0 and "excluded_pending_note" not in draft
+        # nothing kept: refused like the menu, with the same pointer to Keep
+        doc["shapes"] = [s for s in doc["shapes"] if s["id"] == "p1"]
+        doc["markups"] = []
+        (root / "p1/takeoff_canvas/annotations.json").write_text(json.dumps(doc))
+        assert client.get("/api/projects/p1/canvas/export", headers=HDR).status_code == 409
+        with pytest.raises(agent_tools.ToolError, match="Keep them on the canvas"):
+            agent_tools._run_tool("p1", "export_marked_set", {}, "")
+    desc = agent_tools.BY_NAME["export_marked_set"]["description"]
+    assert "Export menu" in desc and "Keep them first" in desc

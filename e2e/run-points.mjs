@@ -49,7 +49,7 @@ try {
   await armTool(page, 'Run ends');
   // the tray closes on a pick; reopened, the Run ends tile shows armed
   await page.getByRole('button', { name: 'More tools' }).first().click();
-  assert.equal(await page.locator('#cv-tool-tray').getByRole('button', { name: 'Run ends', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#cv-tool-tray').getByRole('button', { name: 'Run between 2 ends', exact: true }).getAttribute('aria-pressed'), 'true');
   await page.getByRole('button', { name: 'More tools' }).first().click();
   await page.locator('#cv-tool-tray').waitFor({ state: 'detached' });
   const [sx, sy] = at(103 / 600, 102 / 600);           // near the west end, a few points off

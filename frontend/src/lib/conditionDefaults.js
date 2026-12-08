@@ -23,6 +23,20 @@ export const measureChoices = (trade = "general") => (trade === "flooring" ? ["a
 export const normalizeMeasure = (m) => (m === "each" ? "count" : MEASURES[m] ? m : "area");
 export const measureUnit = (m, units = "imperial") => MEASURES[normalizeMeasure(m)].unit[units === "metric" ? "metric" : "imperial"];
 
+// The measure a condition's NAME points to, as a hint until the person picks one ("1- Remove Doors" under General is a
+// count, not an area; "Wall base" runs linear). A name that also says a surface ("Wall tile", "Door paint") gives no
+// hint: the trade's own measure stands. -> "count" | "linear" | null
+const COUNT_WORDS = /\b(doors?|windows?|fixtures?|devices?|outlets?|receptacles?|switch(es)?|sinks?|toilets?|lavator(y|ies)|urinals?|faucets?|diffusers?|grilles?|registers?|sprinkler heads?|heads?|hydrants?|jacks?|luminaires?|light fixtures?|bollards?|signs?|anchors?|each|ea)\b/i;
+const LINEAR_WORDS = /\b(walls?|partitions?|base|baseboards?|trim|mouldings?|moldings?|casings?|curbs?|railings?|handrails?|rails?|cove|edging|nosings?|pipes?|piping|conduits?|fenc(e|es|ing)|gutters?|linear|lf)\b/i;
+const SURFACE_WORDS = /\b(paint(ing)?|tile|tiling|carpet|flooring|floors?|ceilings?|finish(es)?|coating|sealer|slab|roofing|area|sf|sq\.? ?ft|insulation|drywall|gyp(sum)?( board)?)\b/i;
+export function measureFromName(name = "") {
+  const s = String(name || "").replace(/[_-]+/g, " ");
+  if (!s.trim() || SURFACE_WORDS.test(s)) return null;
+  if (COUNT_WORDS.test(s)) return "count";
+  if (LINEAR_WORDS.test(s)) return "linear";
+  return null;
+}
+
 // The first high-contrast colour no condition uses yet; once all are taken, rotate by count.
 export function nextColor(conditions = []) {
   const used = new Set((conditions || []).map((c) => String(c?.color || "").toLowerCase()));

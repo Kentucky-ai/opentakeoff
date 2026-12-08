@@ -13,9 +13,13 @@ and says the floor model needs Kentucky AI models.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import logging
 import os
+import threading
 import time
+import uuid
 from pathlib import Path
 
 import httpx
@@ -101,6 +105,29 @@ AVAILABLE_UP_S, AVAILABLE_DOWN_S, AVAILABLE_PROBE_S = 300.0, 120.0, 4.0
 _AVAILABLE: dict = {"ok": None, "until": 0.0}
 
 
+_FLOOR_CAT_SLUG: str | None = None
+
+
+def _catalogue_floor_slug() -> str | None:
+    """Resolve the company's added floor model slug from GET /v1/tools when /v1/models does not list it."""
+    global _FLOOR_CAT_SLUG
+    try:
+        import kentucky_ai
+        import plan_models
+        if not kentucky_ai.signed_in_now():
+            return None
+        row = plan_models._catalogue_row(kentucky_ai, "floors")
+        if row:
+            m = row.get("model") if isinstance(row.get("model"), dict) else {}
+            s_ = str(m.get("slug") or row.get("slug") or "").strip()
+            if s_:
+                _FLOOR_CAT_SLUG = s_
+                return s_
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def available(transport=None) -> bool:
     """configured() and the model answered its health check recently. Never raises."""
     if not configured():
@@ -114,10 +141,16 @@ def available(transport=None) -> bool:
     try:
         r = _send(transport, "GET", "", timeout=30.0 if mode() == "direct" else AVAILABLE_PROBE_S)
         if r.status_code == 404:
-            note_absent(404)
-            return False
-        js = r.json() if r.status_code == 200 else {}
-        ok = bool(js.get("ok")) and js.get("configured", True) is not False
+            if transport is None and mode() == "gateway" and _catalogue_floor_slug():
+                ok = True
+            else:
+                note_absent(404)
+                return False
+        elif r.status_code == 405 and transport is None and mode() == "gateway" and _catalogue_floor_slug():
+            ok = True
+        else:
+            js = r.json() if r.status_code == 200 else {}
+            ok = bool(js.get("ok")) and js.get("configured", True) is not False
     except (httpx.HTTPError, ValueError, FloorModelError):
         ok = False
     _AVAILABLE.update(ok=ok, until=now + (AVAILABLE_UP_S if ok else AVAILABLE_DOWN_S))
@@ -159,7 +192,10 @@ def _send(transport, method: str, path: str, **kw) -> httpx.Response:
 
 def FLOOR_SLUG() -> str:   # noqa: N802 - read per call: the company's model list can change
     import claude
-    return claude.model_slug("floor", "floor-rooms")
+    s = claude.model_slug("floor", "")
+    if s:
+        return s
+    return _FLOOR_CAT_SLUG or "floor-rooms"
 
 
 def _raise(r: httpx.Response) -> None:
@@ -203,6 +239,63 @@ def page_pdf(source_pdf: Path, page: int) -> bytes:
     return buf.getvalue()
 
 
+_SYNC_JOBS: dict[str, dict] = {}
+_SYNC_LOCK = threading.Lock()
+_SYNC_MAX = 64
+
+
+def _floor_predict_fallback(data: bytes, ppf: float | None, transport=None, project_id: str | None = None) -> dict:
+    """Call POST /predict with vector PDF (inputs.pdf_b64 + pt_per_ft) when a gateway/endpoint does not expose /jobs
+    (e.g. Kentucky AI Marketplace models proxied on /v1/models/<slug>/predict). Caches the completed job so status()
+    returns it in the same shape as GET /jobs/<id>."""
+    t0 = time.monotonic()
+    body = {
+        "inputs": {
+            "pdf_b64": base64.b64encode(data).decode(),
+            "page": 0,
+            **({"pt_per_ft": round(float(ppf), 6)} if ppf else {}),
+            "frame": "visual_norm",
+            "tta": False,
+        }
+    }
+    r = _send(transport, "POST", "/predict", json=body, timeout=290.0)
+    if r.status_code == 404:
+        note_absent(404)
+        raise FloorModelError(404, NOT_ON_ACCOUNT)
+    _raise(r)
+    js = r.json()
+    out = (js.get("outputs") or js) if isinstance(js, dict) else {}
+    if not isinstance(out, dict):
+        raise FloorModelError(502, "floor model returned an invalid answer")
+    gj = out if out.get("type") == "FeatureCollection" else out.get("geojson")
+    if not isinstance(gj, dict) or gj.get("type") != "FeatureCollection":
+        raise FloorModelError(502, "floor model predict answer carried no GeoJSON FeatureCollection")
+    jid = str(out.get("job_id") or f"sh_sync_{uuid.uuid4().hex[:14]}")
+    now = time.time()
+    rec = {
+        "id": jid,
+        "status": "done",
+        "stage": "done",
+        "stage_label": "Complete",
+        "progress_pct": 100,
+        "created": now,
+        "finished": now,
+        "rooms": gj,
+        "model": (out.get("model") or {}).get("version") if isinstance(out.get("model"), dict) else str(out.get("version") or ""),
+        "summary": out.get("summary") or {},
+        "deduplicated": bool(out.get("deduplicated", False)),
+        **{k: js[k] for k in ("charged_credits", "charged_usd") if k in js},
+    }
+    with _SYNC_LOCK:
+        while len(_SYNC_JOBS) >= _SYNC_MAX:
+            _SYNC_JOBS.pop(next(iter(_SYNC_JOBS)), None)
+        _SYNC_JOBS[jid] = rec
+    if not rec["deduplicated"] and "charged_usd" in rec:
+        _log(rec["charged_usd"], int((time.monotonic() - t0) * 1000), project_id)
+    return {"id": jid, "status": "done", "position": 0, "deduplicated": rec["deduplicated"],
+            **{k: rec[k] for k in ("charged_credits", "charged_usd") if k in rec}}
+
+
 def start(source_pdf: Path, page: int, ppf: float | None, transport=None, project_id: str | None = None) -> dict:
     """-> the job ({id, status, position, ...}). A new sheet is charged to the account when it ends (status carries
     ``charged_usd`` then); a page already run is free."""
@@ -211,6 +304,10 @@ def start(source_pdf: Path, page: int, ppf: float | None, transport=None, projec
     t0 = time.monotonic()
     # the raw page; the service builds the model's form itself
     r = _send(transport, "POST", "/jobs", content=data, params=form, headers={"Content-Type": "application/pdf"})
+    if r.status_code in (400, 405):
+        # Kentucky AI Marketplace models routed only on /predict reject raw PDF POST /jobs with 400/405:
+        # fall back to POST /predict with JSON inputs.pdf_b64 + pt_per_ft (vector PDF, never PNG).
+        return _floor_predict_fallback(data, ppf, transport=transport, project_id=project_id)
     if r.status_code == 404:
         note_absent(404)
         raise FloorModelError(404, NOT_ON_ACCOUNT)
@@ -260,6 +357,10 @@ def health(transport=None) -> dict:
 
 
 def status(job_id: str, transport=None) -> dict:
+    with _SYNC_LOCK:
+        hit = _SYNC_JOBS.get(job_id)
+    if hit is not None:
+        return dict(hit)
     r = _send(transport, "GET", f"/jobs/{job_id}", params={"frame": "visual_norm"})
     _raise(r)
     return r.json()

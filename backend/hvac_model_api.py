@@ -6,7 +6,7 @@ under mechanical conditions made on the way: a linear condition per duct system 
 Piping, and count conditions for grilles / registers / diffusers and for equipment. Anything the model is unsure of (its own review flag,
 or a score under hvac_model.LOW_CONFIDENCE) lands the same way with "(check)" in its label and the reason in ``origin.hvac``.
 """
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
 
 import hvac_model as hosted
@@ -55,9 +55,12 @@ def _summary(result: dict) -> dict:
     audit = result.get('audit') or {}
     return {'object_count': len(items), 'counts': counts, 'review_count': int(result.get('n_review') or sum(
                 1 for it in items if (it.get('attrs') or {}).get('review'))),
+            **({'model_version': result['model_version']} if result.get('model_version') else {}),
             'duct_lf': audit.get('total_duct_lf'), 'duct_lf_by_system': audit.get('duct_lf_by_sys') or {},
             'flex_lf': audit.get('total_flex_lf'), 'pipe_lf': audit.get('total_pipe_lf'),
-            'grille_count': audit.get('n_grd'), 'equipment_count': audit.get('n_equip')}
+            'grille_count': audit.get('n_grd'), 'equipment_count': audit.get('n_equip'),
+            'fitting_count': audit.get('n_fit') if audit.get('n_fit') is not None else counts.get('fitting', 0),
+            'accessory_count': audit.get('n_acc_riser') if audit.get('n_acc_riser') is not None else counts.get('accessory', 0)}
 
 
 @router.get('')
@@ -148,9 +151,26 @@ async def start(project_id: str, body: SheetRequest, request: Request, user=Depe
 
 
 def _origin_extra(row: dict) -> dict:
-    keep = {k: row[k] for k in ('size', 'tag', 'cfm', 'length_model_ft') if k in row}
+    keep = {k: row[k] for k in ('size', 'tag', 'cfm', 'length_model_ft', 'sheet_metal_sf') if k in row}
     return {'hvac': {'confidence': round(float(row.get('confidence') or 0), 3), 'review': bool(row.get('review')),
                      **({'review_note': row['review_note']} if row.get('review_note') else {}), **keep}}
+
+
+@router.get('/artifact')
+async def download_artifact(project_id: str, request: Request, sheet_id: str = Query(...),
+                            kind: str = Query(..., pattern='^(pdf|csv)$'), user=Depends(authorized)):
+    """Optional download of the HVAC job's vector overlay PDF (overlay_by_size.pdf) or bid sheet CSV (bidsheet.csv)."""
+    from starlette.concurrency import run_in_threadpool
+    if not hosted.configured():
+        raise HTTPException(404, DISABLED)
+    jid, _rec = hosted.latest(annotations(project_id), sheet_id, _owner(request, user))
+    if not jid:
+        raise HTTPException(404, 'Run the HVAC model on this sheet first.')
+    try:
+        body, media, fname = await run_in_threadpool(lambda: hosted.artifact(jid, kind))
+    except hosted.HvacModelError as error:
+        raise HTTPException(error.status if 400 <= error.status < 600 else 502, str(error)) from error
+    return Response(content=body, media_type=media, headers={'Content-Disposition': f'attachment; filename="{fname}"'})
 
 
 @router.post('/propose')
@@ -222,12 +242,13 @@ async def propose(project_id: str, body: SheetRequest, request: Request, user=De
         compact = await run_in_threadpool(publish)
         placed = [r for r in (compact.get('runs') or []) + (compact.get('markers') or []) if r.get('candidate_id') and not r.get('withheld_reason')]
         withheld = [r for r in (compact.get('runs') or []) + (compact.get('markers') or []) if r.get('withheld_reason')]
-        by_kind: dict = {}
+        by_cond_key: dict = {}
         for r in placed:
-            by_kind.setdefault(r['condition'], []).append(r)
+            name = r.get('condition_name') or hosted.CONDITIONS[r['condition']][0]
+            measure = r.get('measure_kind') or hosted.CONDITIONS[r['condition']][1]
+            by_cond_key.setdefault((name, measure), []).append(r)
         proposed, failed, review, by_condition = 0, [], 0, {}
-        for kind, group in by_kind.items():
-            name, measure = hosted.CONDITIONS[kind]
+        for (name, measure), group in by_cond_key.items():
             try:
                 made = await run_in_threadpool(main._add_condition_for, project_id,
                                                main.AddConditionBody(tag=name, trade='mechanical', measure_kind=measure), u)

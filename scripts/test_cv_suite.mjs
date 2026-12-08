@@ -63,7 +63,7 @@ const read = { ...readFree, takeoff };
   // paid: existing-to-remain rows are left out and say why
   const r2 = { ...readFree, takeoff: { ...takeoff, existing: ["112"] } };
   const e = doorsView({ view: doorsSuite({ docs, read: r2, answers: {}, sheetLabel: "A101" }), docs, read: r2, answers: {}, sheetLabel: "A101", status: {} });
-  ok(e.summary.countText === "2 openings · 3 door leaves" && e.items[2].review === "out" && /Existing to remain/.test(e.items[2].held), "an existing-to-remain door is left out, with its reason", JSON.stringify(e.items[2]));
+  ok(e.summary.countText === "2 openings · 3 door leaves" && e.items[2].review === "existing" && /Existing to remain/.test(e.items[2].held), "an existing-to-remain door is left out, with its reason", JSON.stringify(e.items[2]));
 }
 const v = doorsSuite({ docs, read, answers: {}, sheetLabel: "A101" });
 const dv = doorsView({ view: v, docs, read, answers: {}, sheetLabel: "A101", scheduleLabel: "A601", status: {} });
@@ -225,15 +225,16 @@ console.log("the gates and the canvas");
   const build = (answers) => { const v = doorsSuite({ docs: null, read, answers, sheetLabel: "A1" }); return doorsView({ view: v, docs: null, read, answers, sheetLabel: "A1" }); };
   let v = build({});
   const d1 = v.items.find((i) => i.mark === "1");
-  ok(d1 && d1.review === "out" && /Schedule row 1/.test(d1.rowText) && /existing to remain/.test(d1.rowText) && /Existing to remain/.test(d1.held),
+  ok(d1 && d1.review === "existing" && /Schedule row 1/.test(d1.rowText) && /existing to remain/.test(d1.rowText) && /Existing to remain/.test(d1.held),
     "an existing-to-remain door is matched to its schedule row and left out", JSON.stringify(d1 && [d1.review, d1.rowText, d1.held]));
   ok(v.add.n === 1, "the existing door is not an opening to add", String(v.add.n));
   const checks = () => v.items.filter((i) => i.review === "check").length;
   ok(v.open.length === 2 && checks() === 2, "need your answer = the cards marked Needs a check", `${v.open.length}/${checks()}`);
   v = build({ [keepId(sheet, 0)]: "Kept", [keepId(sheet, 1)]: "Kept", [keepId(sheet, 3)]: "Kept" });
-  ok(v.items.find((i) => i.mark === "1").review === "out", "Keep does not count an existing-to-remain door");
+  // an existing-to-remain door is out of the new count until the person keeps it: Keep is their override and counts it (#1095)
+  ok(v.items.find((i) => i.mark === "1").review === "kept", "Keep on an existing-to-remain door counts it (the person's override)");
   ok(v.open.length === 1 && checks() === 1 && v.items.find((i) => i.index === 3).review === "kept", "Keep settles a door's question", `${v.open.length}/${checks()}`);
-  ok(v.add.n === 2, "a kept untagged door is counted", String(v.add.n));
+  ok(v.add.n === 3, "a kept untagged door is counted, and so is the kept existing-to-remain door", String(v.add.n));
   const panel = readFileSync(new URL("../frontend/src/components/CvSuitePanel.jsx", import.meta.url), "utf8");
   ok(/data-testid="cv-need-answer"/.test(panel) && /i\.review === "check"/.test(panel), "the need-your-answer tile filters the door list to its cards");
 }

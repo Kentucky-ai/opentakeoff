@@ -288,7 +288,7 @@ function foundBy(s) {
  * Band, reason and source for one suggestion (audit #24, #64):
  *   band      "review" when its own record raises a flag, "supported" only when
  *             its condition cites a source region, otherwise "unchecked"
- *             ("Saved, not source-checked") — never a percentage;
+ *             ("Saved — not checked against the drawing") — never a percentage;
  *   reason    "Room 105 → A631 legend · CPTT-1";
  *   citation  the source region for SourcePeek (null when none is cited).
  */

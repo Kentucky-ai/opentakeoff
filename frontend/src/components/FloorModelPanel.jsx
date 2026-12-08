@@ -142,17 +142,33 @@ export default function FloorModelPanel({ projectId, sheet, onTakeOff = null }) 
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(null);
   const [proposing, setProposing] = useState(false);
+  const [wantAutoRun, setWantAutoRun] = useState(false);
   const btnRef = useRef(null);
   const cardRef = useRef(null);
-  const fm = useFloorModel(projectId, sheet, { enabled: open });
-  const { status, state, active, elapsed, done } = fm;
+  const autoProposedRef = useRef('');
+  const autoStartedRef = useRef('');
+  const wasActiveRef = useRef(false);
+  const fm = useFloorModel(projectId, sheet, { enabled: open || wantAutoRun });
+  const { status, state, active, elapsed, done, busy, run } = fm;
 
-  // Open when clicked from Run models -> Floors & Rooms (Beta)
+  useEffect(() => {
+    autoProposedRef.current = '';
+    autoStartedRef.current = '';
+    wasActiveRef.current = false;
+    setWantAutoRun(false);
+  }, [projectId, sheet]);
+
+  // Open & auto-run when clicked from Run models -> Floors & Rooms (Beta)
   useEffect(() => {
     const onOpen = (e) => {
       if (!e.detail || (e.detail.projectId && e.detail.projectId !== projectId)) return;
       e.preventDefault();
       setOpen(true);
+      if (e.detail.autoRun) {
+        autoProposedRef.current = '';
+        autoStartedRef.current = '';
+        setWantAutoRun(true);
+      }
     };
     window.addEventListener('otp:open-floor-model', onOpen);
     return () => window.removeEventListener('otp:open-floor-model', onOpen);
@@ -196,9 +212,16 @@ export default function FloorModelPanel({ projectId, sheet, onTakeOff = null }) 
     setProposing(true);
     try {
       const res = await api.floorCvPropose(projectId, sheet);
-      window.dispatchEvent(new CustomEvent('otp:assistant-wrote', { detail: { projectId } }));
+      // Reveal the Flooring trade lens if the user is currently filtered to another trade (e.g. Doors)
+      // so the newly added (or already-present) room polygons appear immediately on the canvas.
+      window.dispatchEvent(new CustomEvent('otp:assistant-wrote', {
+        detail: { projectId, sheetId: sheet, revealPackage: 'flooring', openReview: (res?.proposed_count || 0) > 0 },
+      }));
       if (res?.proposed_count > 0) {
         toast.success(tx("Added {{n}} suggested rooms to the sheet — review and Keep them.", { n: res.proposed_count }));
+        setOpen(false);
+      } else if (res?.already_count > 0) {
+        toast.info(tx("All {{n}} detected rooms are already on this sheet — showing Flooring.", { n: res.already_count }));
         setOpen(false);
       } else {
         toast.info(res?.message || tx("No new floor rooms to add on this sheet."));
@@ -209,6 +232,31 @@ export default function FloorModelPanel({ projectId, sheet, onTakeOff = null }) 
       setProposing(false);
     }
   }, [onTakeOff, projectId, sheet]);
+
+  // Auto-start when opened from Run models -> Floors & Rooms (Beta) and sheet hasn't been processed yet
+  useEffect(() => {
+    if (!wantAutoRun || busy || state !== 'not_started') return;
+    const key = `${projectId}|${sheet}`;
+    if (autoStartedRef.current === key) return;
+    autoStartedRef.current = key;
+    run(true);
+  }, [wantAutoRun, busy, state, projectId, sheet, run]);
+
+  // Track active runs so when the GPU worker finishes (active -> done), rooms populate onto the sheet automatically
+  useEffect(() => {
+    if (active) wasActiveRef.current = true;
+  }, [active]);
+
+  useEffect(() => {
+    if (!done || proposing) return;
+    if (!wasActiveRef.current && !wantAutoRun) return;
+    const key = `${projectId}|${sheet}|${status?.job_id || 'done'}`;
+    if (autoProposedRef.current === key) return;
+    autoProposedRef.current = key;
+    wasActiveRef.current = false;
+    setWantAutoRun(false);
+    proposeRooms();
+  }, [done, proposing, wantAutoRun, projectId, sheet, status?.job_id, proposeRooms]);
 
   const pct = typeof status?.progress_pct === 'number' ? status.progress_pct : null;
   const card = open && pos && createPortal(
@@ -224,18 +272,18 @@ export default function FloorModelPanel({ projectId, sheet, onTakeOff = null }) 
   );
 
   // Stay unobtrusive when idle & closed (launched from Run models -> Floors & Rooms Beta);
-  // show a live progress pill on the top bar while running or when open!
-  if (!open && !active) return card || null;
+  // show a live progress pill on the top bar while running, placing rooms, or when open!
+  if (!open && !active && !proposing) return card || null;
   return (
     <>
-      <button ref={btnRef} type="button" className={`fm-trigger${active ? ' is-running' : ''}${done ? ' is-done' : ''}`}
+      <button ref={btnRef} type="button" className={`fm-trigger${(active || proposing) ? ' is-running' : ''}${done && !proposing ? ' is-done' : ''}`}
         onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog" data-testid="floor-model-trigger"
-        title={active ? `${status?.stage_label || LABEL[state]}${pct != null ? ` (${pct}%)` : ''}` : tx("Floors & Rooms (Beta)")}>
-        {active && <span className="fm-dot" aria-hidden="true" />}
-        <span>{tx("Floors")}</span>
+        title={proposing ? tx("Placing rooms on sheet…") : active ? `${status?.stage_label || LABEL[state]}${pct != null ? ` (${pct}%)` : ''}` : tx("Floors & Rooms (Beta)")}>
+        {(active || proposing) && <span className="fm-dot" aria-hidden="true" />}
+        <span>{proposing ? tx("Placing rooms…") : tx("Floors")}</span>
         {active && pct != null && <span className="fm-trigger-time">{pct}%</span>}
         {active && pct == null && elapsed != null && <span className="fm-trigger-time">{clock(elapsed)}</span>}
-        {done && status?.room_count != null && <span className="fm-trigger-time">{status.room_count}</span>}
+        {done && !proposing && status?.room_count != null && <span className="fm-trigger-time">{status.room_count}</span>}
       </button>
       {card}
     </>

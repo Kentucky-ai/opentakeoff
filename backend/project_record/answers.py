@@ -2237,8 +2237,10 @@ def _schedules_for(v: _View, query: str, kinds=(), sheets: bool = False) -> tupl
     one, never another sheet's: "sheet_none:<number>" when it holds none); then by a name printed in the title
     ("panel B", "Panel: E(E)"), else by the item type asked (resolve.ITEM_TYPES: title, headers, kind), else by kind
     words, else by title words."""
-    scheds = [s for s in _kind(v, "schedule") if s["facts"].get("kind") not in ("title_block", "non_schedule")]
     q = " ".join(str(query or "").split())
+    wants_index = ("sheet_index" in (kinds or ())) or bool(re.search(r"\b(?:sheet|drawing)\s+(?:index|list)\b", q, re.I))
+    drop_kinds = ("title_block", "non_schedule") if wants_index else ("title_block", "non_schedule", "sheet_index")
+    scheds = [s for s in _kind(v, "schedule") if s["facts"].get("kind") not in drop_kinds]
     on = named_sheets_in(v, q) if sheets else []
     if on:
         mine = [s for s in scheds if s["facts"].get("sheet") in on and s["facts"].get("kind") not in _SHEET_ONLY_KINDS]
@@ -2332,8 +2334,10 @@ def _schedules_for_in_base(v: _View, q: str, kinds, scheds) -> tuple[list[dict],
             if first:
                 return titled_first(first), "kind"
     if words:
-        scored = sorted(((sum(w in str(s["facts"].get("title") or "").upper() for w in words), s) for s in scheds),
-                        key=lambda x: -x[0])
+        def _word_hits(title_str: str) -> int:
+            t_up = str(title_str or "").upper()
+            return sum(1 for w in words if re.search(rf"\b{re.escape(w)}\b", t_up))
+        scored = sorted(((_word_hits(s["facts"].get("title")), s) for s in scheds), key=lambda x: -x[0])
         best = [s for n, s in scored if n and n == scored[0][0]]
         # one shared word of several is no match ("metal wall panels" is not BARS CENTERED IN WALL)
         if best and scored[0][0] >= min(2, len(set(words))):

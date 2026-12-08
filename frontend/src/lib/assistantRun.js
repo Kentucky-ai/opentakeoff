@@ -83,14 +83,17 @@ export function launchScope(trade, mode, { screenSheet = "", picked = [], max = 
   const same = (a, b) => String(a || "").replace(/#1$/, "") === String(b || "").replace(/#1$/, "");
   const here = sheets.find((s) => same(s.sheet_id, screenSheet)) || null;
   const options = trade?.job_wide ? ["all"] : ["sheet", "pick", "all"];
-  const m = options.includes(mode) ? mode : (here && !trade?.job_wide ? "sheet" : "all");
+  let m = options.includes(mode) ? mode : (here && !trade?.job_wide ? "sheet" : "all");
+  // "This sheet" while the sheet on screen is not one of the trade's: the run covers the trade's sheets instead of none
+  // (it used to offer "Take off … on 0 sheets" with the button off)
+  const fellBack = m === "sheet" && !here;
+  if (fellBack) m = "all";
   let chosen = m === "sheet" ? (here ? [here] : []) : m === "pick" ? sheets.filter((s) => picked.some((p) => same(p, s.sheet_id))) : sheets;
   const over = Math.max(0, chosen.length - max);
   chosen = chosen.slice(0, max);
-  const why = m === "sheet" && !here ? tx("The sheet on screen isn't one for this trade. Pick sheets instead.")
-    : m === "pick" && !chosen.length ? tx("Tick at least one sheet.") : "";
+  const why = m === "pick" && !chosen.length ? tx("Tick at least one sheet.") : "";
   return { mode: m, options, here, sheets: chosen, count: chosen.length, total: sheets.length, over, why,
-           ok: chosen.length > 0 };
+           ok: chosen.length > 0, fellBack };
 }
 
 // A next step the result card offers, as what the app does with it (no chat message):

@@ -963,6 +963,7 @@ function makeApi(sendRequest = req) {
   hvacStatus: (id, sheet) => sendRequest(`/projects/${id}/hvac-model?sheet_id=${encodeURIComponent(sheet)}`),
   hvacStart: (id, sheet) => sendRequest(`/projects/${id}/hvac-model/start`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
   hvacPropose: (id, sheet) => sendRequest(`/projects/${id}/hvac-model/propose`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
+  hvacArtifactUrl: (id, sheet, kind) => `/api/projects/${encodeURIComponent(id)}/hvac-model/artifact?sheet_id=${encodeURIComponent(sheet)}&kind=${encodeURIComponent(kind)}`,
   canvasSheets: (id) => sendRequest(`/projects/${id}/canvas/sheets`),
   // Google Drive / Microsoft 365 sync (backend cloud_sync.py): the providers this computer configured, public ids only
   cloudSyncConfig: () => sendRequest(`/cloud-sync/config`),

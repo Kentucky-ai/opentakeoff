@@ -221,3 +221,21 @@
 .cv-panel .cv-doorlist .cv-item-sub { white-space: normal; }
 .cv-panel .cv-stat-btn { font: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; }
 .cv-panel .cv-stat-btn.on { outline: 2px solid var(--c-warning); outline-offset: 1px; }
+.cv-panel .cv-stats.cv-stats-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cv-panel .cv-stat-etr { border-color: #64748b; background: color-mix(in srgb, #64748b 10%, var(--paper-bright)); }
+.cv-panel .cv-stat-etr b { color: #334155; }
+.cv-panel .cv-stat-etr.on { outline-color: #64748b; }
+.cv-panel .cv-pill-etr { color: #334155; background: color-mix(in srgb, #64748b 16%, transparent); border: 1px dashed color-mix(in srgb, #64748b 50%, transparent); }
+:root[data-theme="dark"] .cv-panel .cv-stat-etr b,
+:root[data-theme="dark"] .cv-panel .cv-pill-etr { color: #cbd5e1; }
+.cv-panel .cv-item-etr .cv-item-btn { border-style: dashed; border-color: color-mix(in srgb, #64748b 55%, var(--ink-faint)); }
+.cv-panel .cv-filter-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.cv-panel .cv-filter-pills button { padding: 4px 9px; border-radius: 999px; border: 1px solid var(--ink-faint); background: var(--paper-bright);
+  color: var(--ink-secondary); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+.cv-panel .cv-filter-pills button.on { background: var(--cobalt); color: #fff; border-color: var(--cobalt); }
+.cv-panel .cv-filter-pills button.etr.on { background: #475569; border-color: #475569; color: #fff; }
+.cv-panel .cv-filter-pills button.warn.on { background: var(--c-warning); border-color: var(--c-warning); color: #fff; }
+.cv-panel .cv-filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin-bottom: 8px;
+  border-radius: 8px; background: color-mix(in srgb, var(--c-warning) 10%, var(--paper-bright)); border: 1px solid color-mix(in srgb, var(--c-warning) 35%, transparent); font-size: var(--fs-xs); }
+.cv-panel .cv-filter-bar-etr { background: color-mix(in srgb, #64748b 10%, var(--paper-bright)); border-color: color-mix(in srgb, #64748b 40%, transparent); }
+.cv-panel .cv-filter-acts { display: flex; gap: 6px; }

@@ -246,11 +246,32 @@ async def cv_propose(project_id: str, body: SheetRequest, request: Request, user
         res = await _floor_takeoff_on(project_id, FloorTakeoffBody(sheet_id=body.sheet_id, wait_s=30.0, skip_vision=True), scoped_req)
     finally:
         agent_tokens.revoke_turn(tok)
+    proposed_count = int(res.get('proposed_count') or 0)
+    already_list = res.get('already_on_canvas') or []
+    already_count = len(already_list) if isinstance(already_list, (list, tuple, set)) else int(already_list or 0)
+    status = str(res.get('status') or 'done')
+    msg = str(res.get('message') or res.get('summary') or '').strip()
+    if not msg:
+        if proposed_count > 0:
+            msg = f"Added {proposed_count} suggested room(s) to the sheet."
+        elif already_count > 0:
+            msg = f"All {already_count} detected room(s) are already on this sheet."
+        elif status == 'running':
+            msg = "Floor model is still finishing — rooms will populate automatically when ready."
+        elif res.get('errors'):
+            first = res['errors'][0]
+            msg = str(first.get('why') or first.get('message') or first) if isinstance(first, dict) else str(first)
+        elif res.get('refused'):
+            first = res['refused'][0]
+            msg = str(first.get('why') or first.get('message') or first) if isinstance(first, dict) else str(first)
+        elif res.get('next'):
+            msg = str(res['next']).split('. ')[0].strip()
     return {
-        'ok': res.get('status') not in ('failed', 'refused', 'needs_scale'),
-        'status': res.get('status') or 'done',
+        'ok': status not in ('failed', 'refused', 'needs_scale'),
+        'status': status,
         'sheet_id': body.sheet_id,
-        'proposed_count': int(res.get('proposed_count') or 0),
+        'proposed_count': proposed_count,
+        'already_count': already_count,
         'model': res.get('model') or '',
-        'message': res.get('message') or res.get('summary') or '',
+        'message': msg,
     }

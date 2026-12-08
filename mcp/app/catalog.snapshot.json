@@ -6165,7 +6165,7 @@
   },
   {
    "available": true,
-   "description": "The marked-up plan set as a PDF, returned as a download link: every sheet carrying takeoff shapes or markups, drawn in condition colors with quantity labels, plus a legend page of per-condition totals and per-sheet quantities. Geometry and quantities only, never dollars. The deliverable a takeoff ends with. Pass sheet for one sheet (legend + that sheet); omit for the whole set. Pending (pencil) proposals are not ink: tell the person to Keep them first when the set should include them.",
+   "description": "The marked-up plan set as a PDF, returned as a download link: every sheet carrying takeoff shapes or markups, drawn in condition colors with quantity labels, plus a legend page of per-condition totals and per-sheet quantities. Geometry and quantities only, never dollars. The deliverable a takeoff ends with. Pass sheet for one sheet (legend + that sheet); omit for the whole set. Like the Export menu, it prints kept work only: pending (pencil) proposals are left out (the result counts them) and a set with nothing kept is refused. When the set should include them, tell the person to Keep them first.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -6174,7 +6174,7 @@
       "type": "boolean"
      },
      "include_pencil": {
-      "description": "also draw the pending (pencil) shapes, labelled not yet reviewed; default false: kept work only",
+      "description": "headless use only, where nobody can Keep: also draw the pending (pencil) shapes; the legend and the result say they are not reviewed. Default false: kept work only, as the Export menu prints",
       "type": "boolean"
      },
      "sheet": {

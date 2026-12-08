@@ -46,13 +46,17 @@ MAX_PIXELS = 60_000_000
 STATUS_TTL_S = 60.0
 
 MODELS: dict[str, dict] = {
-    "windows": {"env": "OTP_WINDOW_DETECT_MODEL", "slug": "window-detector", "px_per_ft": 20.0, "shape": "boxes",
+    "windows": {"env": "OTP_WINDOW_DETECT_MODEL", "slug": "window-detector",
+                "aliases": ("window-detector", "kai-window-detector", "kentucky-ai-window-detector"),
+                "px_per_ft": 20.0, "shape": "boxes",
                 "classes": ["window", "storefront"], "noun": "window detector",
                 "trade": "doors_windows", "words": ("window", "windows", "storefront", "storefronts", "glazing")},
     # the wall model reads the vector page (its service: "pdf_b64 (recommended)"; 5 channels drawn from the linework, its walls
     # snapped to it): the sheet goes as a one-page PDF beside the picture and the platform sends the model the PDF (owner
     # 2026-12-01: "we are not doing something the right way for the wall model to work")
-    "walls": {"env": "OTP_WALL_DETECT_MODEL", "slug": "wall-detector", "px_per_ft": 24.0, "shape": "lines",
+    "walls": {"env": "OTP_WALL_DETECT_MODEL", "slug": "wall-detector",
+              "aliases": ("wall-detector", "kai-wall-detector", "kentucky-ai-wall-detector"),
+              "px_per_ft": 24.0, "shape": "lines",
               "classes": ["interior", "exterior", "existing_poche"], "noun": "wall detector", "pdf": True,
               "trade": "framing", "words": ("wall", "walls", "partition", "partitions", "framing", "drywall", "studs")},
 }
@@ -61,13 +65,17 @@ MODELS: dict[str, dict] = {
 NOT_OFFERED = {
     # the floors model reads the vector page itself (its /v1/health: "input: vector PDF page only"): the sheet goes as a
     # one-page PDF beside the picture. Its areas' labels are the model's own (no fixed class list).
-    "floors": {"env": "OTP_FLOOR_DETECT_MODEL", "slug": "floor-detector", "px_per_ft": 24.0, "shape": "areas",
+    "floors": {"env": "OTP_FLOOR_DETECT_MODEL", "slug": "floor-detector",
+               "aliases": ("floor-detector", "kai-floor-detector", "kentucky-ai-floor-detector", "floor-rooms"),
+               "px_per_ft": 24.0, "shape": "areas",
                "classes": [], "noun": "floor detector", "pdf": True,
                "trade": "floors", "words": ("floor", "floors", "flooring", "floor area", "floor areas")}
 }
 # The door detector is its own service (door_detect: its reads tie to the door schedule and swing); listed here so the
 # takeoff tool and the procedures find it the same way as the plan models.
-DOOR_MODEL = {"slug": "kai-door-detector", "noun": "door detector", "trade": "doors_windows",
+DOOR_MODEL = {"slug": "kai-door-detector",
+              "aliases": ("kai-door-detector", "door-detector", "kentucky-ai-door-detector"),
+              "noun": "door detector", "trade": "doors_windows",
               "words": ("door", "doors", "door frames", "openings")}
 
 
@@ -189,8 +197,23 @@ def model_words(name: str, slug_: str, classes) -> tuple[str, ...]:
     return tuple(dict.fromkeys(w for w in words if w))
 
 
+def _slug_aliases(kind: str) -> tuple[str, ...]:
+    """Every Marketplace slug this built-in kind may appear under (env override first, then primary + aliases)."""
+    m = MODELS.get(kind) or NOT_OFFERED.get(kind) or (DOOR_MODEL if kind == "doors" else None)
+    if not m:
+        return (slug(kind),)
+    env = (os.getenv(m["env"], "") if m.get("env") else "").strip()
+    out = [x for x in (env, m["slug"], *(m.get("aliases") or ())) if x]
+    return tuple(dict.fromkeys(out))
+
+
 def _known_slugs() -> set[str]:
-    return {DOOR_MODEL["slug"], *(slug(k) for k in MODELS), *(m["slug"] for m in NOT_OFFERED.values())}
+    out = set(_slug_aliases("doors"))
+    for k in MODELS:
+        out.update(_slug_aliases(k))
+    for k in NOT_OFFERED:
+        out.update(_slug_aliases(k))
+    return out
 
 
 def catalogue_models(fresh: bool = False) -> dict[str, dict]:
@@ -216,13 +239,18 @@ def catalogue_models(fresh: bool = False) -> dict[str, dict]:
                 continue
             m, out = row["model"], row.get("output") if isinstance(row.get("output"), dict) else {}
             s_ = str(m.get("slug") or row.get("slug") or "").strip()
-            if (not s_ or s_ in known or not str(row.get("name") or "").endswith("_predict")
+            props = (row.get("input_schema") or {}).get("properties") or {}
+            # Built-in models (including floor models under any slug alias, or PDF-only floor detectors that reject
+            # raster PNG {"image": ...} payloads) stay on their dedicated client (floor_model.py / floor_takeoff),
+            # never hijacked here as generic image models (live 2026-12-07: kentucky-ai-floor-detector -> HTTP 400).
+            if (not s_ or s_ in known or "floor" in s_.lower()
+                    or ("pdf_b64" in props and "image" not in props and "image_png_b64" not in props)
+                    or not str(row.get("name") or "").endswith("_predict")
                     or out.get("shape") not in ("box", "outline")
                     or not row.get("in_my_models", row.get("added", row.get("enabled", True)))):
                 continue
             classes = [str(c) for c in out.get("classes") or [] if str(c).strip()]
             noun = str(m.get("name") or row.get("title") or s_).strip()
-            props = (row.get("input_schema") or {}).get("properties") or {}
             rows[s_] = {"slug": s_, "noun": noun, "title": noun, "classes": classes, "out_shape": out["shape"],
                         "px_per_ft": GENERIC_PX_PER_FT, "needs_px_per_ft": "px_per_ft" in props,
                         "price_usd": m.get("price_per_call_usd"), "description": str(row.get("description") or ""),
@@ -269,11 +297,15 @@ def spec(kind: str) -> dict:
 
 
 _generic_seen: dict[str, dict] = {}     # a catalogue model once seen keeps its spec (its saved reads stay readable)
+_resolved_slugs: dict[str, str] = {}    # platform slug matched from /v1/tools (e.g. kentucky-ai-window-detector)
 
 
 def slug(kind: str) -> str:
     m = spec(kind)
-    return ((os.getenv(m["env"], "") if m.get("env") else "") or m["slug"]).strip()
+    env = (os.getenv(m["env"], "") if m.get("env") else "").strip()
+    if env:
+        return env
+    return (_resolved_slugs.get(kind) or m["slug"]).strip()
 
 
 def tool_name(kind: str) -> str:
@@ -302,9 +334,21 @@ def _catalogue_row(ka, kind: str) -> dict | None:
     except ValueError as e:
         raise ModelError(502, "Kentucky AI returned an unreadable tool catalogue") from e
     rows = js.get("tools") if isinstance(js, dict) else js
+    aliases = _slug_aliases(kind)
+    wanted = set(aliases) | {a.replace("-", "_") + "_predict" for a in aliases}
     for row in rows or []:
-        if isinstance(row, dict) and {slug(kind), tool_name(kind)} & {row.get("slug"), row.get("id"), row.get("name")}:
-            return row if row.get("in_my_models", row.get("added", row.get("enabled", True))) else None
+        if not isinstance(row, dict):
+            continue
+        m = row.get("model") if isinstance(row.get("model"), dict) else {}
+        ids = {row.get("slug"), row.get("id"), row.get("name"), m.get("slug")}
+        if wanted & ids:
+            added = row.get("in_my_models", row.get("added", row.get("enabled", True)))
+            if not added:
+                return None
+            matched_slug = str(m.get("slug") or row.get("slug") or "").strip()
+            if matched_slug and matched_slug in aliases:
+                _resolved_slugs[kind] = matched_slug
+            return row
     return None
 
 
@@ -369,6 +413,7 @@ def warm(slug_: str) -> None:
 def forget_status() -> None:
     with _status_lock:
         _status_cache.clear()
+        _resolved_slugs.clear()
 
 
 # ── the model's answer, read into one shape ─────────────────────────────────────────────────────────────────────────

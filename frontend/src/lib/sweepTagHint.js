@@ -29,10 +29,12 @@ export function splitByTagNote(locked) {
 /** The "no clear tag" group key (no code in range, or more than one). */
 export const NO_TAG = "";
 
-// 1-4 letters, optional separator, 1-3 digits, optional trailing letter.
+// 1-4 letters, optional separator, 1-3 digits, optional trailing letter — or
+// a numbers-only type tag: 1-2 digits, optional trailing letter (fixture
+// types "3", "12", "3A" drawn beside the symbol; "3" and "3A" are two types).
 // Deliberately narrow: room numbers (101), dimensions (12x12, 4'-0"), CFM
 // values and sheet refs with dots (A1.01) are all out.
-const TAG_RE = /^[A-Z]{1,4}[-.]?[0-9]{1,3}[A-Z]?$/;
+const TAG_RE = /^(?:[A-Z]{1,4}[-.]?[0-9]{1,3}[A-Z]?|[0-9]{1,2}[A-Z]?)$/;
 
 /** A text token as a tag, or null. Brackets/punctuation around it (a
  * "(SD-3)" callout, a trailing comma) are tolerated; anything else isn't. */

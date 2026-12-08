@@ -19,7 +19,7 @@
 // leave just that one out, so one false positive never costs a whole group.
 import React, { useMemo, useState } from "react";
 import { buildSegIndex, segmentsInBox, matchBox, tileLines, normRect } from "../lib/sweepThumb.js";
-import { NO_LABEL, tagGroups, questionState, questionTag, commitCount, toggleTag, toggleMatch, answerQuestion, plainSweepReason, matchWord, sweepTally } from "../lib/sweepReview.js";
+import { NO_LABEL, tagGroups, questionState, questionTag, commitCount, toggleTag, toggleMatch, answerQuestion, plainSweepReason, matchWord, sweepTally, isLowConfidenceQuestion, dismissAllOpen, dismissLowConfidenceOpen, onlyTag, sweepFilterSummary } from "../lib/sweepReview.js";
 import { REVIEW } from "../lib/vocabulary.js";
 import { splitByTagNote } from "../lib/sweepTagHint.js";
 import "../styles/review.css";
@@ -140,6 +140,8 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
   const gone = new Set(sweep.removedMatches || []);
   const states = sweep.withheld.map((_, i) => questionState(sweep, i));
   const tally = sweepTally(sweep);
+  const lowOpen = sweep.withheld.filter((q, i) => states[i] === "open" && isLowConfidenceQuestion(q)).length;
+  const filterNotes = sweepFilterSummary(sweep);
   const tc = sweep.transformCompetition;
   const matchIdx = (tag) => sweep.matches.map((m, i) => [m, i]).filter(([, i]) => {
     const l = sweep.matches[i]?.label || sweep.labels?.[1 + i];
@@ -181,6 +183,11 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
             {tx("The one you boxed:")}{" "}{sweep.seedCounted ? tx("counted ✓") : "left out"}
           </button>
         </div>
+        {filterNotes.length > 0 && (
+          <div data-sweep-filter-summary style={{ display: "flex", flexDirection: "column", gap: 2, padding: "5px 8px", background: "var(--tint-04, rgba(128,128,128,0.06))", border: "1px solid var(--ink-faint)", fontSize: "var(--fs-xs)", lineHeight: 1.4, color: "var(--ink-soft)" }}>
+            {filterNotes.map((line, i) => <span key={i}>{line}</span>)}
+          </div>
+        )}
         {tc && tc.affine_cited_additions > 0 && (
           <div data-sweep-transform style={{ fontSize: "var(--fs-xs)", lineHeight: 1.45, color: "var(--ink-soft)" }}>
             {tc.affine_cited_additions}{" "}{tx("more found by allowing for symbols drawn slightly stretched or skewed, each next to its tag")}
@@ -189,7 +196,17 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
         )}
         {groups.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-            {groups.length > 1 && <div style={{ fontSize: "var(--fs-2xs)", fontWeight: 700, letterSpacing: ".05em", color: "var(--ink-muted)" }}>{tx("BY DRAWN TAG — UNTICK ONE TO LEAVE IT OUT")}</div>}
+            {groups.length > 1 && (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                <span style={{ fontSize: "var(--fs-2xs)", fontWeight: 700, letterSpacing: ".05em", color: "var(--ink-muted)" }}>{tx("BY DRAWN TAG — UNTICK ONE TO LEAVE IT OUT")}</span>
+                {seedTag && (
+                  <button type="button" className="ot-btn ot-btn-sm" data-sweep-only-seed-tag
+                    onClick={() => setSweep((s) => (s ? onlyTag(s, seedTag) : s))}>
+                    {tx("Only {{tag}}", { tag: seedTag })}
+                  </button>
+                )}
+              </div>
+            )}
             {groups.map((g) => {
               const isSeedTag = seedTag && g.tag === seedTag;
               const isOff = off.has(g.tag);
@@ -234,9 +251,27 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
         )}
         {sweep.withheld.length > 0 && (
           <>
-            <div style={{ fontSize: "var(--fs-s)" }}>
-              <b style={{ color: tally.open ? QUESTION : "var(--ink)" }}>{sweep.withheld.length}{" "}{tx("to check")}</b>
-              {tally.open ? <span style={{ color: "var(--ink-soft)" }}> — ↵ {REVIEW.keep.toLowerCase()} {" "}<Tx k={"· X <0/> · ←/→ next"} c={[REVIEW.dismiss.toLowerCase()]} /></span> : <span style={{ color: "var(--ink-soft)" }}>{" "}{tx("— all answered")}</span>}
+            <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+              <div style={{ fontSize: "var(--fs-s)" }}>
+                <b style={{ color: tally.open ? QUESTION : "var(--ink)" }}>{tally.open}{" "}{tx("to check")}</b>
+                {tally.open ? <span style={{ color: "var(--ink-soft)" }}> — ↵ {REVIEW.keep.toLowerCase()} {" "}<Tx k={"· X <0/> · ←/→ next"} c={[REVIEW.dismiss.toLowerCase()]} /></span> : <span style={{ color: "var(--ink-soft)" }}>{" "}{tx("— all answered")}</span>}
+              </div>
+              {tally.open > 0 && (
+                <div data-sweep-bulk-actions style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {lowOpen > 0 && lowOpen < tally.open && (
+                    <button type="button" className="ot-btn ot-btn-sm" data-sweep-dismiss-low
+                      title={tx("Dismiss the {{n}} low-confidence hits and keep only close matches to review", { n: lowOpen })}
+                      onClick={() => setSweep((s) => (s ? dismissLowConfidenceOpen(s) : s))}>
+                      {tx("Dismiss {{n}} low", { n: lowOpen })}
+                    </button>
+                  )}
+                  <button type="button" className="ot-btn ot-btn-sm" data-sweep-dismiss-all
+                    title={tx("Dismiss every remaining item to check — your {{sure}} sure matches stay kept", { sure: tally.sure })}
+                    onClick={() => setSweep((s) => (s ? dismissAllOpen(s) : s))}>
+                    {tx("Dismiss all {{n}}", { n: tally.open })}
+                  </button>
+                </div>
+              )}
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 230, overflowY: "auto" }}>
               {/* the SELECTED question shows why it was held (all of them at once is a wall of text) */}

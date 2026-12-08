@@ -153,3 +153,44 @@ export function paneEvent(raw) {
   if (state === "error") return { failed: String(raw?.url || "The portal could not be shown.") };
   return {};
 }
+
+/** The pane's own history, so the bar's Back steps back inside the portal only and is off on its first page (the
+ *  desktop shell's Back is the portal's history.back(), which did nothing there; a browser's history.back() stepped out
+ *  of the frame into the app's history). `stack`: the pages loaded, newest last. A load after Back pops; a load of the page
+ *  already on top (Reload) changes nothing; any other load pushes. A browser frame reports no address (""): each load
+ *  counts. -> the next stack */
+export function paneHistory(stack = [], { url = "", back = false } = {}) {
+  const s = Array.isArray(stack) ? stack : [];
+  if (back) return s.length > 1 ? s.slice(0, -1) : s;
+  if (url && s.length && s[s.length - 1] === url) return s;
+  return [...s, url].slice(-50);
+}
+
+/** Where "Return to …" on the Marketplace goes: the app page the person came from. Only an app path ("/…", never another
+ *  host or the Marketplace itself); a canvas returns without its one-shot query (?sheet=, ?ai_takeoff=…: the canvas
+ *  reopens on the sheet last viewed). -> { path, kind: canvas | project | projects | settings | library | page } */
+export function returnTarget(path) {
+  const p = typeof path === "string" ? path : "";
+  if (!p.startsWith("/") || p.startsWith("//") || p.includes("\\") || /^\/marketplace(?:[/?#]|$)/.test(p)) return { path: "/", kind: "projects" };
+  const bare = p.split(/[?#]/)[0];
+  if (/^\/projects\/[^/]+\/canvas\/?$/.test(bare)) return { path: bare, kind: "canvas" };
+  if (/^\/projects\/[^/]+\/?$/.test(bare) && bare !== "/projects/new") return { path: p, kind: "project" };
+  if (bare === "/" || bare === "/projects") return { path: p, kind: "projects" };
+  if (bare === "/settings") return { path: p, kind: "settings" };
+  if (bare === "/library") return { path: p, kind: "library" };
+  return { path: p, kind: "page" };
+}
+
+// The app page last shown before the Marketplace (the Shell notes every route; the Marketplace's "Return to …" reads it).
+// Kept for the tab's session: a reload of the Marketplace still knows where the person came from.
+const RETURN_KEY = "otp.marketplace.from";
+let lastAppRoute = "";
+export function noteAppRoute(path) {
+  if (typeof path !== "string" || !path.startsWith("/") || /^\/marketplace(?:[/?#]|$)/.test(path)) return;
+  lastAppRoute = path;
+  try { globalThis.sessionStorage?.setItem(RETURN_KEY, path); } catch { /* this page load only */ }
+}
+export function appRouteBefore() {
+  if (lastAppRoute) return lastAppRoute;
+  try { return globalThis.sessionStorage?.getItem(RETURN_KEY) || ""; } catch { return ""; }
+}

@@ -1,6 +1,6 @@
 // Node tests for lib/conditionDefaults.js — a new condition's measure, unit, distinct high-contrast colour and the
 // pitch factor (UI rewrite 2026-10-30, audit #57, #80). Run: node scripts/test_condition_defaults.mjs
-import { HIGH_CONTRAST, measureChoices, normalizeMeasure, measureUnit, nextColor, defaultAppearance, pitchFactor, pitchLabel } from "../frontend/src/lib/conditionDefaults.js";
+import { HIGH_CONTRAST, measureChoices, measureFromName, normalizeMeasure, measureUnit, nextColor, defaultAppearance, pitchFactor, pitchLabel } from "../frontend/src/lib/conditionDefaults.js";
 import { computeShapeMetrics } from "../frontend/src/lib/shapeMetrics.js";
 
 let failed = 0;
@@ -12,6 +12,11 @@ ok(measureChoices("flooring").join() === "area,linear,count", "flooring offers a
 ok(measureChoices("paint").join() === "area,linear,count,volume", "another trade adds volume");
 ok(normalizeMeasure("each") === "count" && normalizeMeasure("bogus") === "area", "each → count, unknown → area");
 ok(measureUnit("linear") === "LF" && measureUnit("area", "metric") === "m²" && measureUnit("count") === "EA" && measureUnit("volume") === "CY", "units");
+
+console.log("1b. a condition's name hints its measure");
+ok(measureFromName("1- Remove Doors") === "count" && measureFromName("Windows") === "count" && measureFromName("Duplex outlet") === "count", "doors, windows, outlets count");
+ok(measureFromName("Wall base") === "linear" && measureFromName("Demo partitions") === "linear" && measureFromName("Crown trim") === "linear", "walls, partitions, base, trim run linear");
+ok(measureFromName("Wall tile") === null && measureFromName("Door paint") === null && measureFromName("P-1") === null && measureFromName("") === null, "a surface word or a bare tag gives no hint");
 
 console.log("2. distinct high-contrast colours; no hatch on lines");
 ok(nextColor([]) === HIGH_CONTRAST[0], "first condition gets the first colour");

@@ -41,7 +41,7 @@ async function boxSchedule() {
   await ready();
   // Import from schedule is the "From schedule" tile in the More tools tray (it was in the ⋯ menu)
   await hit(page.getByRole('button', { name: 'More tools' }).first(), 'More tools');
-  await hit(page.locator('#cv-tool-tray').getByRole('button', { name: 'From schedule', exact: true }), 'Import room schedule');
+  await hit(page.locator('#cv-tool-tray').getByRole('button', { name: 'Import a schedule', exact: true }), 'Import room schedule');
   await page.locator('#cv-tool-tray').waitFor({ state: 'detached' });
   // the docks open a beat after load and move the canvas; box only once its layout has settled
   for (let last = '', i = 0; i < 20; i++) { const now = JSON.stringify(await page.locator('[data-presence-stage] > canvas').first().boundingBox()); if (now === last) break; last = now; await page.waitForTimeout(400); }

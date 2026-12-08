@@ -21,7 +21,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { genericConditionSpec } from "../lib/genericConditions.js";
 import { normTag } from "../lib/tags.js";
-import { MEASURES, measureChoices, measureUnit, nextColor, HIGH_CONTRAST } from "../lib/conditionDefaults.js";
+import { MEASURES, measureChoices, measureFromName, measureUnit, nextColor, HIGH_CONTRAST } from "../lib/conditionDefaults.js";
 import { entriesForTrade, entryPriceStatus, shownLibraryRows, libraryAddition, PRICE_STATUS_LABEL, pricingLabel, selectedTrades, tradeCounts } from "../lib/conditionLibrary.js";
 import { toast } from "../lib/toast.js";
 import LengthInput from "./LengthInput.jsx";
@@ -55,13 +55,16 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
   const measureTouched = useRef(false);
   const setMeasureKind = (m) => { measureTouched.current = true; setMeasure(m); };
   const tradeMeasure = mode === "flooring" ? "area" : (() => { const t = findTrade(catalog.trades, trade); return t?.draw || t?.measure; })();   // drywall: drawn as wall runs
-  useEffect(() => { if (!measureTouched.current && tradeMeasure) setMeasure(tradeMeasure); }, [tradeMeasure]);
   const [color, setColor] = useState(() => nextColor(conditions));
   const [paramsText, setParamsText] = useState("");
   const [height, setHeight] = useState('');
   const [depth, setDepth] = useState('');
   const [err, setErr] = useState("");
   const [free, setFree] = useState("");
+  // ...and a name that says what it is ("Remove doors" → Count, "Wall base" → Linear) leads the trade's measure, still
+  // only until the person picks one themselves (lib/conditionDefaults.js measureFromName)
+  const suggestedMeasure = measureFromName(free) || tradeMeasure || "area";   // General is not in the catalog: area
+  useEffect(() => { if (!measureTouched.current && suggestedMeasure) setMeasure(suggestedMeasure); }, [suggestedMeasure]);
   const [q, setQ] = useState("");
   const [showSched, setShowSched] = useState(false);
   const inputRef = useRef(null), dialogRef = useRef(null);

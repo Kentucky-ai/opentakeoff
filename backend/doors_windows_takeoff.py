@@ -111,9 +111,19 @@ def group_doors(rows: list[dict]) -> dict:
     groups: dict = {}
     frames, sets = Counter(), Counter()
     existing, dups = [], []
+    existing_rows: dict[str, dict] = {}
     for r in rows:
         if r.get("existing"):
             existing.append(r["mark"])
+            existing_rows[r["mark"]] = {
+                "mark": r["mark"],
+                "type": door_group_key(r)[0],
+                "size": _size_label(r),
+                "frame": _cell(r, _FRAME_HEADS, contains=("FRAME",)),
+                "material": _cell(r, _MATERIAL_HEADS),
+                "hw_set": _cell(r, _HW_HEADS, contains=("HARDWARE", "HDW")),
+                "reason": r.get("existing_reason") or "existing to remain",
+            }
             continue
         if r.get("duplicate_mark") and r["mark"] not in dups:
             dups.append(r["mark"])
@@ -141,7 +151,8 @@ def group_doors(rows: list[dict]) -> dict:
     for g in sorted(groups.values(), key=lambda g: (g["type"], g["size"])):
         out.append({**g, "frames": dict(g["frames"]), "hardware_sets": dict(g["hardware_sets"]),
                     "ratings": dict(g["ratings"]), "materials": dict(g["materials"])})
-    return {"groups": out, "frames": dict(frames), "hardware_sets": dict(sets), "existing": existing, "duplicate_marks": dups}
+    return {"groups": out, "frames": dict(frames), "hardware_sets": dict(sets), "existing": existing,
+            "duplicate_marks": dups, "_existing_rows": existing_rows}
 
 
 def group_windows(rows: list[dict]) -> list[dict]:
@@ -825,6 +836,7 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
             wins = locate(project_dir, graph, wmarks, w_allowed, numbers, prefer, with_unscheduled=False, skip=win_skip)
 
     grouped = group_doors(drows)
+    existing_rows = grouped.pop("_existing_rows", {})
     by_mark = defaultdict(list)
     for r in drows:
         by_mark[r["mark"]].append(r)
@@ -836,6 +848,7 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
     unlocated = [m for g in grouped["groups"] for m in g["unlocated"]]
     out["doors"] = {**grouped, "scheduled": scheduled, "located": scheduled - len(unlocated), "unlocated": unlocated,
                     "rows": len(drows), "sheets": doors["sheets"]}
+    out["_existing_rows"] = existing_rows
     if ONE_SHEET.get() and unlocated:
         # one sheet read: a door tagged on another sheet is not missing, it is that sheet's takeoff
         needs.append({"kind": "doors_on_other_sheets", "count": len(unlocated), "marks": unlocated[:40],
@@ -1602,7 +1615,108 @@ def model_view(reply: dict, limit: int) -> str | None:
 # analyze() reads every plan sheet's tags and door swings: about a minute on the demo set (2026-10-25), paid again by every
 # call and every copy of the project (the demo's visitors). The result is kept under the project's index folder, keyed by
 # the source files, the sheet numbers, the scales and the sheet asked for.
-RESULT_VERSION = "2026-12-03-grid-bubbles"   # column grid bubbles are no door tags; one sheet reads its drawn doors (was: joined "DOOR DIMENSIONS W / HT" headers)
+def located_swing_boxes(project_dir, sheet: str, located: dict, pair_marks: set | None = None) -> dict:
+    """Exact visual-frame [x0, y0, x1, y1] bounding boxes for located door marks from the sheet's vector swing arcs.
+    Abutting twin arcs (double doors like D200 / E112) are merged into ONE combined bounding box spanning both leaves
+    together so double-door overlays always enclose the entire pair."""
+    import pdfdoc
+    import sheet_image
+    if not located or not sheet:
+        return {}
+    fname, page_no = sheet_image._parse_key(sheet)
+    path = Path(project_dir) / "source" / Path(fname).name
+    if not path.is_file():
+        return {}
+    try:
+        with pdfdoc.open_pdf(path) as doc:
+            pg = doc[page_no]
+            W, H = float(pg.rect.width or 0), float(pg.rect.height or 0)
+            if W <= 0 or H <= 0:
+                return {}
+            m = pg.rotation_matrix if pg.rotation else None
+            arcs = []
+            for dr in pg.get_drawings():
+                if not any(it[0] == "c" for it in dr.get("items") or ()):
+                    continue
+                pts = []
+                for it in dr["items"]:
+                    for q in it[1:]:
+                        if hasattr(q, "x"):
+                            pt = q * m if m is not None else q
+                            pts.append((pt.x / W, pt.y / H))
+                if not pts:
+                    continue
+                xs = [q[0] for q in pts]
+                ys = [q[1] for q in pts]
+                x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+                bw, bh = x1 - x0, y1 - y0
+                if 0.0035 <= bw <= 0.035 and 0.0035 <= bh <= 0.035 and 0.4 <= (bw * W) / max(bh * H, 1e-6) <= 2.5:
+                    arcs.append([x0, y0, x1, y1])
+    except Exception:   # noqa: BLE001 - vector read optional; fallback boxes still render
+        return {}
+    if not arcs:
+        return {}
+    # Deduplicate overlapping arcs painted twice (e.g. fill + stroke) before pairing
+    dedup = []
+    for a in arcs:
+        if any(max(abs(a[k] - b[k]) for k in range(4)) < 0.0008 for b in dedup):
+            continue
+        dedup.append(a)
+    used: set[int] = set()
+    groups: list[tuple[list[float], bool]] = []
+    for i, a in enumerate(dedup):
+        if i in used:
+            continue
+        best_j, best_d = None, 1e9
+        aw, ah = a[2] - a[0], a[3] - a[1]
+        for j in range(i + 1, len(dedup)):
+            if j in used:
+                continue
+            b = dedup[j]
+            bw, bh = b[2] - b[0], b[3] - b[1]
+            if abs(aw - bw) > 0.4 * max(aw, bw) or abs(ah - bh) > 0.4 * max(ah, bh):
+                continue
+            v_align = abs(a[0] - b[0]) <= 0.35 * max(aw, bw) and abs(a[2] - b[2]) <= 0.35 * max(aw, bw)
+            v_touch = min(abs(a[3] - b[1]), abs(b[3] - a[1])) <= 0.25 * max(ah, bh)
+            h_align = abs(a[1] - b[1]) <= 0.35 * max(ah, bh) and abs(a[3] - b[3]) <= 0.35 * max(ah, bh)
+            h_touch = min(abs(a[2] - b[0]), abs(b[2] - a[0])) <= 0.25 * max(aw, bw)
+            if (v_align and v_touch) or (h_align and h_touch):
+                d = math.hypot((a[0] + a[2] - b[0] - b[2]) / 2, (a[1] + a[3] - b[1] - b[3]) / 2)
+                if d < best_d:
+                    best_d, best_j = d, j
+        if best_j is not None:
+            used.add(i)
+            used.add(best_j)
+            b = dedup[best_j]
+            groups.append(([min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])], True))
+        else:
+            used.add(i)
+            groups.append((a, False))
+    pairs = pair_marks or set()
+    out: dict[str, dict] = {}
+    for mark, ats in located.items():
+        if not ats or not isinstance(ats[0], (list, tuple)) or len(ats[0]) < 2:
+            continue
+        tx, ty = float(ats[0][0]), float(ats[0][1])
+        want_pair = mark in pairs
+        best = None
+        best_score = 1e9
+        for box, is_pair in groups:
+            cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+            d = math.hypot(cx - tx, cy - ty)
+            if d > 0.025:
+                continue
+            # Prefer a combined twin-arc pair box when the schedule marks this door as a pair
+            score = d * (0.65 if (want_pair and is_pair) else 1.0)
+            if score < best_score:
+                best_score = score
+                best = (box, is_pair)
+        if best is not None:
+            out[mark] = {"bbox": [round(v, 6) for v in best[0]], "pair": best[1]}
+    return out
+
+
+RESULT_VERSION = "2026-12-07-existing-etr"   # renovation E/EX existing-to-remain doors and existing_rows details (was: 2026-12-03-grid-bubbles)
 
 
 def result_key(project_dir, numbers: dict, sheet: str, scales: dict) -> str:

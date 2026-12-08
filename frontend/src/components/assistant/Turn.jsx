@@ -14,7 +14,8 @@ import { answeredChoice, browserStore, rememberAnswer } from "../../lib/assistan
 import { evidenceWalk } from "../../lib/planEvidence.js";
 import { encodeFocus } from "../../lib/decisionFocus.js";
 import { requestOpenEvidence } from "../../lib/assistantContext.js";
-import { keepChipTarget, requestProposals, proposalItems, docSheetLabel } from "../../lib/proposalReview.js";
+import { keepChipTarget } from "../../lib/proposalReview.js";
+import { keepSuggestions } from "./keepSuggestions.js";
 import { assistantApi } from "./assistantApi.js";
 import { toast } from "../../lib/toast.js";
 import { Ico } from "./icons.jsx";
@@ -443,37 +444,10 @@ function Turn({ turn, details, isLast, busy, jobs, onRetry, onChip, onOpenCanvas
   // (the same Keep, undo included) instead of asking the model, which cannot keep for them. true when handled.
   const keepChip = (text) => {
     if (!projectId || !keepChipTarget(text, [])) return false;
-    const items = requestProposals(projectId, "list", {});
-    if (!items) {
-      // No canvas open: the same Keep runs on the server, on whatever sheet the suggestions are (live 2026-11-06, run D:
-      // "keep the A610 faces" stayed pencil because that sheet was not open). A keep chip never goes to the model.
-      keepOnServer(text);
-      return true;
-    }
-    runKeep(text, items);
+    // No canvas open: the same Keep runs on the server, on whatever sheet the suggestions are (live 2026-11-06, run D:
+    // "keep the A610 faces" stayed pencil because that sheet was not open). A keep chip never goes to the model.
+    keepSuggestions(projectId, (items) => keepChipTarget(text, items), text);
     return true;
-  };
-  const keepOnServer = async (text) => {
-    try {
-      const doc = await api.getAnnotations(projectId);
-      const target = keepChipTarget(text, proposalItems(doc?.shapes, doc?.conditions, { labelOf: docSheetLabel(doc) }));
-      if (!target?.ids.length) { toast.info(target?.tag ? tx("Nothing suggested on {{tag}} is left to keep.", { tag: target.tag }) : tx("Nothing is left to keep.")); return; }
-      const r = await assistantApi.shapeReview(projectId, { op: "keep", shape_ids: target.ids, reason: text });
-      const detail = { projectId };
-      window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail }));
-      window.dispatchEvent(new CustomEvent("otp:estimate-changed", { detail }));
-      toast.success(tx("Kept {{changed}}{{v1}}.{{v2}}{{v3}}", { changed: r.changed, v1: target.tag ? ` on ${target.tag}` : "", v2: target.flaggedLeft ? " " + tx("{{flaggedLeft}} flagged stay for a look.", { flaggedLeft: target.flaggedLeft }) : "", v3: r.note ? ` ${r.note}` : "" }),
-        { key: "keep", action: { label: tx("Undo"), onClick: () => assistantApi.undoShapeReview(projectId, r.undo_id)
-          .then(() => { window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail })); toast.info(tx("Undone: back to suggestions.")); })
-          .catch((e) => toast.warn(e.message)) } });
-    } catch (e) { toast.warn(tx("Could not keep them: {{message}}", { message: e.message })); }
-  };
-  const runKeep = (text, items) => {
-    const target = keepChipTarget(text, items);
-    if (!target.ids.length) { toast.info(target.tag ? tx("Nothing suggested on {{tag}} is left to keep.", { tag: target.tag }) : tx("Nothing is left to keep.")); return true; }
-    const r = requestProposals(projectId, "accept", { ids: target.ids });
-    if (!r || r.refused) { toast.info(r?.refused || tx("Open the canvas to keep these suggestions.")); return true; }
-    toast.success(tx("Kept {{done}}{{v1}}.{{v2}} Undo is on the canvas.", { done: r.done, v1: target.tag ? ` on ${target.tag}` : "", v2: target.flaggedLeft ? " " + tx("{{flaggedLeft}} flagged stay for a look.", { flaggedLeft: target.flaggedLeft }) : "" }));
   };
 
   const copy = async () => {

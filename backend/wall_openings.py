@@ -227,10 +227,51 @@ def schedule_rows(graph: dict, kind: str = "door") -> tuple[list[dict], list[dic
                          **({"existing_parts": parts} if parts else {}),
                          "ref": f"{kind} schedule row {mark}" + (f" ({loc})" if loc else "")})
     _unbleed(rows)
+    if kind == "door":
+        _mark_prefix_existing(rows)
     for r in rows:
         if seen[r["mark"]] > 1:     # Set G lists mark 117 twice (FUNCTIONAL TRAINING and UTILITY)
             r["duplicate_mark"] = True
     return rows, schedules
+
+
+_EX_PREFIX = re.compile(r"^EX\d", re.I)
+_E_PREFIX = re.compile(r"^E\d", re.I)
+_D_PREFIX = re.compile(r"^D\d", re.I)
+
+
+def _has_frame_detail(cells: dict) -> bool:
+    for h, v in (cells or {}).items():
+        hu = h.upper()
+        if any(k in hu for k in ("HEAD", "JAMB", "SILL")) and v and not _BLANK.match(str(v)):
+            return True
+    return False
+
+
+def _mark_prefix_existing(rows: list[dict]) -> None:
+    """Renovation door schedules often number new doors D100/D200 (with new frame Head/Jamb details) and existing doors
+    to remain E100/EX112 (with blank Head/Jamb details, e.g. Elmwood A-652). Mark EX<digits> unconditionally, and mark
+    E<digits> with blank frame details when the same schedule contrasts them against D<digits> rows that carry details."""
+    by_table: dict[tuple, list[dict]] = {}
+    for r in rows:
+        by_table.setdefault((r.get("sheet"), r.get("title")), []).append(r)
+    for tbl in by_table.values():
+        d_rows = [r for r in tbl if _D_PREFIX.match(str(r.get("mark") or "").strip())]
+        e_rows = [r for r in tbl if _E_PREFIX.match(str(r.get("mark") or "").strip()) or _EX_PREFIX.match(str(r.get("mark") or "").strip())]
+        d_detailed = sum(1 for r in d_rows if _has_frame_detail(r.get("cells")))
+        e_blank = sum(1 for r in e_rows if not _has_frame_detail(r.get("cells")))
+        prefix_split = (len(d_rows) >= 2 and len(e_rows) >= 2
+                        and d_detailed >= 0.7 * len(d_rows) and e_blank >= 0.7 * len(e_rows))
+        for r in tbl:
+            m = str(r.get("mark") or "").strip()
+            if r.get("existing"):
+                continue
+            if _EX_PREFIX.match(m):
+                r["existing"] = True
+                r["existing_reason"] = "existing mark prefix (EX)"
+            elif prefix_split and _E_PREFIX.match(m) and not _has_frame_detail(r.get("cells")):
+                r["existing"] = True
+                r["existing_reason"] = "existing mark prefix (E), frame to remain"
 
 
 def _unbleed(rows: list[dict]) -> None:

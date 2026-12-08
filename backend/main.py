@@ -6642,7 +6642,20 @@ def _door_takeoff_for_panel(project_id: str, sheet_key) -> dict | None:
                        "material": next(iter(g.get("materials") or {}), ""), "hand": ((doors.get("hands") or {}).get("of") or {}).get(m)}
     located = {m: ats for m, (k, ats) in ((res.get("_located") or {}).get("doors") or {}).items() if on(k)}
     walkin = [at for n in res.get("needs_you") or [] if n.get("kind") == "walkin_box_door" and on(n.get("sheet_id")) for at in n.get("at") or []]
-    return {"rows": rows, "located": located, "existing": list(doors.get("existing") or []), "walkin": walkin}
+    hands_of = (doors.get("hands") or {}).get("of") or {}
+    existing_rows = {m: {**er, "hand": hands_of.get(m)} for m, er in (res.get("_existing_rows") or {}).items()}
+    pair_marks = {
+        m for m, r in {**rows, **existing_rows}.items()
+        if re.search(r"(?:^[5-9]'|\bPR\b|\bPAIR\b)", str(r.get("size") or ""), re.I)
+    }
+    import doors_windows_takeoff as _dwt
+    sheet_name = sheet_key[0] if isinstance(sheet_key, tuple) else str(sheet_key or "")
+    if isinstance(sheet_key, tuple) and len(sheet_key) > 1 and sheet_key[1]:
+        sheet_name = f"{sheet_key[0]}#{int(sheet_key[1]) + 1}"
+    located_boxes = _dwt.located_swing_boxes(store.PROJECTS_DIR / project_id, sheet_name, located, pair_marks=pair_marks)
+    return {"rows": rows, "located": located, "located_boxes": located_boxes,
+            "existing": list(doors.get("existing") or []),
+            "existing_rows": existing_rows, "walkin": walkin}
 
 
 @app.get("/api/projects/{project_id}/canvas/drawn-doors")
@@ -6671,11 +6684,27 @@ def get_drawn_doors(project_id: str, sheet: str = Query(..., min_length=1, max_l
     if refused:
         raise HTTPException(status_code=422, detail=refused)
     try:
-        return os_reading.doors(project_id, sheet, fpp)
+        got = os_reading.doors(project_id, sheet, fpp)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="source sheet not found")
     except os_reading.Unavailable as e:
         raise HTTPException(status_code=503, detail=str(e))
+    # Rotate unrotated reader boxes into visual (canvas) page fractions so /Rotate 90/180/270 sheets (e.g. AC100)
+    # align with the rendered canvas, doorTagBox, and DoorsPanel overlays instead of floating off-plan.
+    import door_detect
+    rot = door_detect.sheet_rotation(project_id, sheet)
+    if rot and isinstance(got, dict) and isinstance(got.get("doors"), list):
+        turned = []
+        for d in got["doors"]:
+            nd = dict(d)
+            if isinstance(d.get("bbox_norm"), list) and len(d["bbox_norm"]) == 4:
+                nd["bbox_norm"] = door_detect.turn_box_norm(d["bbox_norm"], rot)
+            jl = d.get("jamb_line_norm")
+            if isinstance(jl, list) and len(jl) == 2 and all(isinstance(p, list) and len(p) == 2 for p in jl):
+                nd["jamb_line_norm"] = [door_detect.turn_point_norm(jl[0], rot), door_detect.turn_point_norm(jl[1], rot)]
+            turned.append(nd)
+        got = {**got, "doors": turned, "frame": "visual page fractions", "rotation": rot}
+    return got
 
 
 class OcrTextBody(BaseModel):
@@ -7435,7 +7464,18 @@ async def agent_append_wall_shapes(project_id: str, request: Request) -> dict:
     straight, report = await run_in_threadpool(_straighten_agent_floors, project_id, keep) if keep else (keep, [])
     out = (await _append_agent_shapes(project_id, straight, request, u, operation_payload={"shapes": keep}) if keep
            else {"ok": True, "proposed": 0, "shape_ids": [], "pending_review": False})
-    return _shapes_receipt({**out, "refused": refused, "anchor": reports, "tol_in": tol,
+    placed = []
+    if out.get("shape_ids"):
+        want_ids = set(out["shape_ids"])
+        with project_write_lock(project_id), _ANN_LOCK:
+            ann_saved = _read_annotations(project_id)
+        for sh in ann_saved.get("shapes") or []:
+            if sh.get("id") in want_ids:
+                c = sh.get("computed") or {}
+                placed.append({"id": sh.get("id"), "label": sh.get("label") or "",
+                               **({"area_sf": round(float(c["area_sf"]), 2)} if isinstance(c.get("area_sf"), (int, float)) else {}),
+                               **({"length_ft": round(float(c["length_ft"]), 2)} if isinstance(c.get("length_ft"), (int, float)) else {})})
+    return _shapes_receipt({**({"placed": placed} if placed else {}), **out, "refused": refused, "anchor": reports, "tol_in": tol,
                             **({"straightened": report} if report else {})})
 
 
@@ -14544,6 +14584,14 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
         count = f"{g['count'] * leaves} EA ({g['count']} pair{'s' if g['count'] != 1 else ''})" if leaves == 2 else f"{g['count']} EA"
         plan.append((dwt.condition_tag("DR", (g["type"], g["size"])), product,
                      f"{count} {source}: doors {', '.join(g['marks'])}"[:200], [(*sp, leaves, bool(g.get("from_plan"))) for sp in spots]))
+    # Existing-to-remain doors located on the plan: mark under DR-ETR so estimators can see and verify them on the plan
+    # apart from new door counts (never mixed into new DR-* groups).
+    etr_marks = list(dict.fromkeys(res["doors"].get("existing") or []))
+    etr_spots = [(f"{m} (ETR)", located["doors"][m][0], at, 1, False) for m in etr_marks if m in located["doors"]
+                 for at in located["doors"][m][1]]
+    if etr_spots:
+        plan.append(("DR-ETR", "Existing door to remain (excluded from new door count — verify hardware/paint scope)",
+                     f"{len(etr_marks)} EA existing to remain: {', '.join(etr_marks)}"[:200], etr_spots))
     for t in res["windows"]["types"]:
         sheet_id, ats = located["windows"].get(t["mark"], (None, []))
         product = f"Window {t['mark']}, {t['size']}" + (f", {t['description']}" if t["description"] else "")
@@ -14606,6 +14654,10 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
                            **({"leaves": 2} if leaves == 2 else {})})
     door_model = ({"ran": False, "note": ""} if body.only == "windows" else
                   await _door_model_finds(project_id, sheet, res, shapes, conds, created, request, u, refused, errors))
+    # Any scheduled door still without a box_norm (door model off or missed one): snap onto its rotated drawn-door box
+    # so the count highlights and hit-tests the actual door opening instead of falling back to the text tag.
+    if body.only != "windows" and shapes:
+        await run_in_threadpool(_attach_drawn_door_boxes, project_id, shapes, conds)
     shape_ids = []
     if shapes and TOOL_COUNT_MARKERS:
         shape_ids = await _propose_or_refuse(project_id, shapes, request, u, refused, cap=1000, operation_id_override=op)
@@ -14650,6 +14702,65 @@ def _box_norm(b):
     return [x0, y0, x1, y1] if x0 < x1 and y0 < y1 else None
 
 
+def _attach_door_boxes(shapes: list[dict], sheet_id: str, boxes: list[list[float]], *, reach: float = 0.06,
+                       cond_ids: set | None = None) -> int:
+    """Pair door count shapes on ``sheet_id`` that carry no sweep.box_norm with door opening boxes (visual page
+    fractions), one-to-one nearest edge first. Moves each matched shape's verts_norm onto the box centre and stores
+    sweep.box_norm so both rendering and hit-testing live on the door opening instead of the text tag."""
+    cands = [(i, sh) for i, sh in enumerate(shapes)
+             if sh.get("sheet_id") == sheet_id and sh.get("measure_role") == "count"
+             and (cond_ids is None or sh.get("condition_id") in cond_ids)
+             and sh.get("verts_norm") and not (sh.get("sweep") or {}).get("box_norm")]
+    clean = [b for raw in boxes or [] if (b := _box_norm(raw)) is not None]
+    if not cands or not clean:
+        return 0
+    pairs = []
+    for ci, (_, sh) in enumerate(cands):
+        px, py = sh["verts_norm"][0]
+        for bi, b in enumerate(clean):
+            dx = max(b[0] - px, 0.0, px - b[2])
+            dy = max(b[1] - py, 0.0, py - b[3])
+            d = math.hypot(dx, dy)
+            if d <= reach:
+                pairs.append((d, ci, bi))
+    pairs.sort(key=lambda x: x[0])
+    used_c, used_b, attached = set(), set(), 0
+    for _, ci, bi in pairs:
+        if ci in used_c or bi in used_b:
+            continue
+        used_c.add(ci)
+        used_b.add(bi)
+        sh = cands[ci][1]
+        b = clean[bi]
+        sh.setdefault("sweep", {})["box_norm"] = b
+        sh["verts_norm"] = [[round((b[0] + b[2]) / 2, 6), round((b[1] + b[3]) / 2, 6)]]
+        attached += 1
+    return attached
+
+
+def _attach_drawn_door_boxes(project_id: str, shapes: list[dict], conds: dict) -> int:
+    """Fallback door boxes from the rotated open-source drawn-door reader for any door shape still missing box_norm."""
+    import door_detect
+    door_cids = {cid for tag, cid in (conds or {}).items() if str(tag).startswith("DR")}
+    if not door_cids:
+        return 0
+    sheets = list(dict.fromkeys(sh["sheet_id"] for sh in shapes
+                                if sh.get("condition_id") in door_cids and not (sh.get("sweep") or {}).get("box_norm")))
+    if not sheets:
+        return 0
+    with project_write_lock(project_id), _ANN_LOCK:
+        ann = _read_annotations(project_id)
+    total = 0
+    for s_id in sheets:
+        try:
+            upp = door_detect._sheet_upp(ann, s_id)
+            boxes = door_detect.visual_drawn_door_boxes(project_id, s_id, 2.0 * upp if upp else None)
+            total += _attach_door_boxes(shapes, s_id, boxes, cond_ids=door_cids)
+        except Exception:  # noqa: BLE001 - best-effort box attachment
+            continue
+    return total
+
+
 async def _door_model_finds(project_id, sheet, res, shapes, conds, created, request, u, refused, errors) -> dict:
     """The door model (door_detect.py) as part of the doors takeoff: when the company has it in My models, it reads each
     door sheet and its finds are merged with the Plan Indexer's door read; doors only the model found are appended to
@@ -14686,7 +14797,7 @@ async def _door_model_finds(project_id, sheet, res, shapes, conds, created, requ
         return {"ran": False, "needs_ok": True, "model": p.get("model"),
                 "note": f"Your company's {p['title']} ({each}) can also read these sheets for doors with no tag; "
                         "it runs only when the person approves its cost."}
-    per, finds = [], []
+    per, finds, all_by_sheet = [], [], {}
     for s_id in sheets[:MODEL_DOOR_SHEETS]:
         try:
             r = await run_in_threadpool(door_detect.model_doors, project_id, s_id)
@@ -14703,7 +14814,14 @@ async def _door_model_finds(project_id, sheet, res, shapes, conds, created, requ
                     **({"walkin_box_doors": r["left_out_walkin"], "walkin_note": r.get("walkin_note")}
                        if r.get("left_out_walkin") else {})})
         finds += [(s_id, d) for d in r.get("doors") or []]
+        all_by_sheet[s_id] = [d["box_norm"] for d in (r.get("all_doors") or r.get("doors") or []) if d.get("box_norm")]
+    # Attach the door model's real opening boxes onto scheduled doors on each sheet BEFORE deduping unmatched finds,
+    # so scheduled doors carry sweep.box_norm and verts_norm on the door opening instead of circling text tags.
+    door_cids_now = {cid for tag, cid in (conds or {}).items() if str(tag).startswith("DR")}
+    boxed_by_model = sum(_attach_door_boxes(shapes, s_id, boxes, cond_ids=door_cids_now or None)
+                         for s_id, boxes in all_by_sheet.items() if boxes)
     out = {"ran": True, "model": door_detect.slug(), "sheets": per, "found": len(finds),
+           **({"boxed_scheduled": boxed_by_model} if boxed_by_model else {}),
            **({"not_read": [s for s in sheets[MODEL_DOOR_SHEETS:]]} if len(sheets) > MODEL_DOOR_SHEETS else {})}
     unscaled = [x["sheet_id"] for x in per if x.get("status") == "no_scale"]
     if unscaled:
@@ -23215,6 +23333,16 @@ def export_marked_set(project_id: str, request: Request, dark: bool = False,
     headers = {"Content-Disposition": _content_disposition(f"{stem} - {middle}{variant}.pdf", plain_ok=True)}
     if skipped:
         headers["X-Spline-Skipped-Sheets"] = ", ".join(skipped)
+    # the DXF export's pair of headers: how many unreviewed shapes this file draws (include_pencil) or leaves out (the
+    # canvas Export menu's default), so the assistant hands over a draft with pencil in it as one, never as kept work
+    waiting = sum(1 for s in ann.get("shapes") or []
+                  if s.get("verts_norm") and (s.get("origin") or {}).get("reviewed") is False)
+    if include_pencil:
+        if waiting:
+            headers["X-Spline-Unreviewed-Shapes"] = str(waiting)
+        headers["X-Spline-Excluded-Pending-Shapes"] = "0"
+    else:
+        headers["X-Spline-Excluded-Pending-Shapes"] = str(waiting)
     import watermark
     pdf = watermark.stamp_pdf(pdf)                   # the OpenTakeoff mark on what leaves the app (owner 2026-11-21)
     return Response(content=pdf, media_type="application/pdf", headers=headers)

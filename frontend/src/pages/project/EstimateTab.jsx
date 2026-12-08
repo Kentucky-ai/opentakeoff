@@ -94,13 +94,20 @@ function EstimateStage({ actionBusy, addAlternate, api, buildEstimate, commitAdd
   // the grid offers in its pickers and links to review (audit #31, #32, #34).
   const [book, setBook] = useState(null), [pending, setPending] = useState(null);
   useEffect(() => { let live = true; api.costbook().then((b) => { if (live) setBook(b); }).catch(() => { if (live) setBook(null); }); return () => { live = false; }; }, [api, id]);
+  // a Keep made from here or from the chat (otp:assistant-wrote) re-reads them, so the waiting count follows it
+  const [keptTick, setKeptTick] = useState(0);
+  useEffect(() => {
+    const again = (e) => { if (!e.detail?.projectId || e.detail.projectId === id) setKeptTick((n) => n + 1); };
+    window.addEventListener("otp:assistant-wrote", again);
+    return () => window.removeEventListener("otp:assistant-wrote", again);
+  }, [id]);
   useEffect(() => {
     let live = true;
     Promise.all([api.getAnnotations(id), api.planIndex(id, true).catch(() => null)])
       .then(([ann, index]) => { if (live) setPending(pendingByCondition(ann, index?.sheets || [])); })
       .catch(() => { if (live) setPending(null); });
     return () => { live = false; };
-  }, [api, id, model?.rev]);
+  }, [api, id, model?.rev, keptTick]);
   // Every grid write returns its promise, so its error is shown beside the field that made it (audit #33).
   const repriced = useCallback(async (m) => { setModel(m); setPriced(await api.pricedEstimate(id)); }, [api, id, setModel, setPriced]);
   const onEdit = useCallback(async (target, fields, itemId) => repriced(await api.edit(id, target, { fields, ...(itemId ? { id: itemId } : {}) })), [api, id, repriced]);

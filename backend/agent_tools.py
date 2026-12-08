@@ -2713,13 +2713,16 @@ TOOLS: list[dict[str, Any]] = [
                         "shapes or markups, drawn in condition colors with quantity labels, plus a legend page of "
                         "per-condition totals and per-sheet quantities. Geometry and quantities only, never dollars. "
                         "The deliverable a takeoff ends with. Pass sheet for one sheet (legend + that sheet); omit "
-                        "for the whole set. Pending (pencil) proposals are not ink: tell the person to Keep them first "
-                        "when the set should include them."),
+                        "for the whole set. Like the Export menu, it prints kept work only: pending (pencil) "
+                        "proposals are left out (the result counts them) and a set with nothing kept is refused. When "
+                        "the set should include them, tell the person to Keep them first."),
         "input_schema": _obj({
             "sheet": {"type": "string", "description": "sheet key (\"plan.pdf#2\"); omit for every sheet with takeoff"},
             "dark": {"type": "boolean", "description": "negative print (inverted sheets); default false"},
-            "include_pencil": {"type": "boolean", "description": ("also draw the pending (pencil) shapes, labelled not yet "
-                                                                   "reviewed; default false: kept work only")},
+            "include_pencil": {"type": "boolean", "description": ("headless use only, where nobody can Keep: also draw the "
+                                                                   "pending (pencil) shapes; the legend and the result say "
+                                                                   "they are not reviewed. Default false: kept work only, as "
+                                                                   "the Export menu prints")},
         }),
         "method": "GET", "path": "/api/projects/{project_id}/canvas/export",
         "query": {"sheet": "sheet", "dark": "dark", "include_pencil": "include_pencil"}, "kind": "binary",
@@ -5419,10 +5422,15 @@ def _run_tool(project_id: str, name: str, args: dict | None, base_url: str, toke
         return {"json": {
             "ok": not empty, "filename": filename or "download", "bytes": len(resp.content),
             "download_path": path,
-            **({"excluded_pending_shapes": int(resp.headers["x-spline-excluded-pending-shapes"])}
+            **({"excluded_pending_shapes": int(resp.headers["x-spline-excluded-pending-shapes"]),
+                **({"excluded_pending_note": ("Suggestions still waiting for review are left out of this file, as the "
+                                              "Export menu leaves them out: say how many, and that keeping them (Keep "
+                                              "on the canvas) puts them in the next export.")}
+                   if resp.headers["x-spline-excluded-pending-shapes"] != "0" else {})}
                if resp.headers.get("x-spline-excluded-pending-shapes", "").isdigit() else {}),
             **({"unreviewed_shapes": int(resp.headers["x-spline-unreviewed-shapes"]),
-                "unreviewed_note": "Unreviewed agent shapes are drawn in this file: say so when you hand it over."}
+                "unreviewed_note": ("Unreviewed agent shapes are drawn in this file: say so when you hand it over, and that "
+                                    "the Export menu leaves them out until they are kept (Keep on the canvas).")}
                if resp.headers.get("x-spline-unreviewed-shapes", "").isdigit() else {}),
             # an empty file is not a deliverable (QA: an empty estimate and a $0 bid sheet were announced "ready")
             **({"unpriced": True, "reason": empty,

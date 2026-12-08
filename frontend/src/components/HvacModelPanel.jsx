@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api.js';
+import { authedFetch } from '../authToken.js';
 import { track } from '../lib/track.js';
 import { Icon } from '../brand/icons.jsx';
 import { plainError } from '../lib/assistantRun.js';
@@ -79,12 +80,14 @@ export function useHvacModel(projectId, sheet, { enabled = true } = {}) {
   return { status, error, locked, busy, run, state, active, elapsed, done: state === 'done', bad: state === 'failed' || !!error };
 }
 
-export function HvacModelBody({ hm, onAdd, adding = false }) {
+export function HvacModelBody({ hm, onAdd, onDownload = null, adding = false, downloading = '' }) {
   const { status, error, busy, run, state, active, elapsed, done, bad } = hm;
   if (hm.locked) return <PaidFeatureLocked feature="hosted_models" detail={hm.locked} compact />;
   const pct = typeof status?.progress_pct === 'number' ? Math.max(0, Math.min(100, status.progress_pct)) : null;
   const liveLabel = active && status?.stage_label ? status.stage_label : (LABEL[state] || state);
   const review = Number(status?.review_count) || 0;
+  const fittings = Number(status?.fitting_count) || 0;
+  const accessories = Number(status?.accessory_count) || 0;
   return (
     <>
       {status || error ? (
@@ -105,7 +108,11 @@ export function HvacModelBody({ hm, onAdd, adding = false }) {
             <p className="fm-note" data-testid="hvac-summary">
               {tx("{{lf}} ft of duct · {{grilles}} grilles, registers and diffusers · {{equipment}} pieces of equipment", {
                 lf: feet(status.duct_lf), grilles: status.grille_count ?? 0, equipment: status.equipment_count ?? 0 })}
+              {(fittings > 0 || accessories > 0) && (
+                <><br />{tx("{{fittings}} fittings · {{accessories}} dampers, valves and risers", { fittings, accessories })}</>
+              )}
               {review > 0 && <><br />{tx("{{n}} items are marked to check.", { n: review })}</>}
+              {status.model_version && <><br /><span style={{ opacity: 0.7 }}>{status.model_version}</span></>}
             </p>
           )}
           {active && (
@@ -130,6 +137,18 @@ export function HvacModelBody({ hm, onAdd, adding = false }) {
             {adding ? tx("Adding to the sheet…") : tx("Add to sheet")}
           </button>
         )}
+        {done && onDownload && (
+          <>
+            <button type="button" className="ot-btn ot-btn-sm" disabled={!!downloading} onClick={() => onDownload('pdf')}
+              title={tx("Download the vector color-coded overlay PDF (overlay_by_size.pdf)")}>
+              {downloading === 'pdf' ? tx("Downloading…") : tx("Overlay PDF")}
+            </button>
+            <button type="button" className="ot-btn ot-btn-sm" disabled={!!downloading} onClick={() => onDownload('csv')}
+              title={tx("Download the HVAC bid sheet CSV (bidsheet.csv)")}>
+              {downloading === 'csv' ? tx("Downloading…") : tx("Bid sheet CSV")}
+            </button>
+          </>
+        )}
         {bad && (
           <button type="button" className="ot-btn ot-btn-sm" disabled={busy} onClick={() => run(true)}>
             {busy ? tx("Trying…") : tx("Retry")}
@@ -153,6 +172,7 @@ export default function HvacModelPanel({ projectId, sheet }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [downloading, setDownloading] = useState('');
   const btnRef = useRef(null);
   const cardRef = useRef(null);
   const hm = useHvacModel(projectId, sheet, { enabled: open });
@@ -214,6 +234,30 @@ export default function HvacModelPanel({ projectId, sheet }) {
     }
   }, [projectId, sheet]);
 
+  const downloadOutput = useCallback(async (kind) => {
+    setDownloading(kind);
+    try {
+      const r = await authedFetch(api.hvacArtifactUrl(projectId, sheet, kind));
+      if (!r.ok) {
+        const txt = await r.text().catch(() => '');
+        throw new Error(txt || `HTTP ${r.status}`);
+      }
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = kind === 'pdf' ? 'overlay_by_size.pdf' : 'bidsheet.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) {
+      toast.error(plainError(e, tx("That output is not available for this sheet yet")));
+    } finally {
+      setDownloading('');
+    }
+  }, [projectId, sheet]);
+
   const pct = typeof status?.progress_pct === 'number' ? status.progress_pct : null;
   const card = open && pos && createPortal(
     <section ref={cardRef} className="fm-card" role="dialog" aria-label={tx("HVAC (Beta)")} data-testid="hvac-model-card" style={{ top: pos.top, left: pos.left, width: pos.width }}>
@@ -221,8 +265,8 @@ export default function HvacModelPanel({ projectId, sheet }) {
         <strong>{tx("HVAC")}<span className="fm-beta">{tx("Beta")}</span></strong>
         <button type="button" className="fm-x" aria-label={tx("Close")} onClick={() => setOpen(false)}><Icon name="close" size={14} /></button>
       </header>
-      <p className="fm-lede">{tx("Finds ductwork by system (supply, return, exhaust and outside air) with lengths, plus grilles, registers, diffusers and equipment. Everything lands as Suggested until you Keep it.")}</p>
-      <HvacModelBody hm={hm} onAdd={addToSheet} adding={adding} />
+      <p className="fm-lede">{tx("Finds ductwork by system and size (with unlabeled runs flagged as Needs size), plus fittings, dampers, grilles and equipment. Everything lands as Suggested until you Keep it.")}</p>
+      <HvacModelBody hm={hm} onAdd={addToSheet} onDownload={downloadOutput} adding={adding} downloading={downloading} />
     </section>,
     document.body,
   );

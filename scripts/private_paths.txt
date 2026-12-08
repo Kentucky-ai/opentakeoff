@@ -197,6 +197,7 @@ backend/setup_guide.py
 backend/setup_guide_flow.json
 backend/setup_guide_strings.json
 backend/tests/test_setup_guide.py
+backend/tests/test_foreman_intake.py
 scripts/test_guide_pure.mjs
 e2e/foreman-guide.mjs
 backend/data/practice_set/

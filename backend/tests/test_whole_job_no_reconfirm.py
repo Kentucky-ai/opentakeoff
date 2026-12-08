@@ -66,3 +66,14 @@ def test_a_plain_question_is_not_nudged():
     model = Scripted([[("text", "Should I keep going with the north row?")]])
     out = loop.run("trace room 101", [], ctx, client=model)
     assert len(model.requests) == 1 and out["reply"].startswith("Should I")
+
+
+def test_a_scoped_takeoff_that_stops_mid_sheet_is_sent_back_once():
+    # 2026-12-07 AC102: a takeoff turn that ends "Still to place ... Say continue" finishes the sheet without a second
+    # prompt, even when the person did not ask for the whole job
+    ctx = Context(project_id="p1", local_runner=lambda n, a: {"json": {"ok": True}}, catalogue_source=lambda: ([], {}),
+                  local_schemas=[_schema("propose_takeoff")])
+    model = Scripted([[("text", 'Still to place on AC102: 100 Lobby, 102, 103. Say "continue" and I will trace them.')],
+                      [("text", "Placed rooms 100, 102 and 103 on AC102.")]])
+    out = loop.run("trace the rooms on AC102", [], ctx, client=model)
+    assert len(model.requests) == 2 and out["reply"].startswith("Placed")

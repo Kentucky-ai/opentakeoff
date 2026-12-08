@@ -58,8 +58,18 @@ def test_rows_turn_the_answer_into_fractions_of_the_page_and_flag_what_to_check(
     runs, points = got["runs"], got["markers"]
     kinds = sorted(r["condition"] for r in runs)
     assert kinds == ["exhaust_duct", "flex_duct", "outside_air_duct", "return_duct", "supply_duct", "supply_duct"]
-    assert sorted(p["condition"] for p in points) == ["equipment", "grille", "grille", "grille"]
-    assert got["skipped"] == {"fitting": 1, "accessory": 1}          # read by the model, not placed
+    # System x Size conditions; unlabeled rigid ducts go into "<System> — Needs size" and are flagged to check
+    assert sorted(r["condition_name"] for r in runs) == [
+        "Exhaust duct — Needs size",
+        "Flex duct",
+        "Outside air duct 30x10",
+        'Return duct 6"Ø',
+        'Supply duct 8"Ø',
+        'Supply duct 8"Ø',
+    ]
+    # Fittings and accessories are counted as their own items, never dropped
+    assert sorted(p["condition"] for p in points) == ["accessory", "equipment", "fitting", "grille", "grille", "grille"]
+    assert got["skipped"] == {}
     w, h = RESULT["frame"]["width_px"], RESULT["frame"]["height_px"]
     src = next(i for i in RESULT["items"] if i["label"] == "supply_duct")
     run = next(r for r in runs if r["condition"] == "supply_duct")
@@ -68,8 +78,29 @@ def test_rows_turn_the_answer_into_fractions_of_the_page_and_flag_what_to_check(
     assert run["length_model_ft"] > 0 and run["label"] and not run["review"]
     ret = next(r for r in runs if r["condition"] == "return_duct")
     assert ret["review"] and ret["label"].endswith("(check)") and "check" in ret["review_note"] and ret["confidence"] < 0.8
+    exh = next(r for r in runs if r["condition"] == "exhaust_duct")
+    assert exh["review"] and exh["label"] == "Needs size (check)" and "No size" in exh["review_note"]
     cfm = next(p for p in points if p["condition"] == "grille" and p.get("cfm"))
     assert cfm["tag"] in cfm["label"] and "CFM" in cfm["label"] and not cfm["review"]
+
+
+def test_schema_v31_render_dims_unlabeled_verify_and_model_version():
+    v31 = {
+        "schema": "sfg-hvac-production-v3.1",
+        "model_version": "hvac-v3-612-push4",
+        "render_width_px": 5529,
+        "render_height_px": 3686,
+        "items": [
+            {"label": "supply_duct", "confidence": 0.98, "line": [[100, 200], [500, 200]], "length_ft": 15.0,
+             "sheet_metal_sf": 55.0, "attrs": {"attached_size": '12"x10"', "review": False}},
+            {"label": "supply_duct", "confidence": 0.96, "line": [[100, 400], [500, 400]], "length_ft": 10.0,
+             "attrs": {"attached_size": "UNLABELED (VERIFY)", "review": False}},
+        ],
+    }
+    got = hvac_model.rows(v31)
+    assert [r["condition_name"] for r in got["runs"]] == ["Supply duct 12x10", "Supply duct — Needs size"]
+    assert got["runs"][0]["sheet_metal_sf"] == 55.0 and not got["runs"][0]["review"]
+    assert got["runs"][1]["review"] and got["runs"][1]["label"] == "Needs size (check)"
 
 
 def test_review_reasons_are_plain_words():
@@ -108,14 +139,17 @@ def test_client_sends_one_page_with_the_scale_and_the_account_token(tmp_path, mo
     assert hvac_model.configured()
     assert hvac_model.start(tmp_path / "one.pdf", 0, 8.0, transport=t, project_id="p1")["id"] == "hv_2"
     r = seen[0]
-    assert r.url.params["ft_per_in"] == "8.000000" and r.url.params["page"] == "0"
+    assert r.url.params["ft_per_in"] == "8.000000" and r.url.params["page"] == "0" and r.url.params["use_tta"] == "false"
+    # leaving scale blank omits ft_per_in so the model's auto-detect kicks in
+    assert hvac_model.start(tmp_path / "one.pdf", 0, None, transport=t, project_id="p1")["id"] == "hv_2"
+    assert "ft_per_in" not in seen[1].url.params and seen[1].url.params["use_tta"] == "false"
     assert r.headers["authorization"] == "Bearer ctl-token" and r.headers["content-type"] == "application/pdf" and r.read().startswith(b"%PDF")
     ann = {hvac_model.JOBS_KEY: {"hv_2": {"created": 0}}}
-    st = {"status": "done", "charged_usd": 1.0}
+    st = {"status": "done", "charged_usd": 1.0, "model_version": "hvac-v3-612-push4"}
     assert hvac_model.charged(ann, "hv_2", st, "p1") is True
     assert hvac_model.charged(ann, "hv_2", st, "p1") is False          # polled again: logged once
     [rec] = ai_log.read_recent(days=1)
-    assert rec["kind"] == "hvac_model" and ai_log.record_cost(rec) == 1.0
+    assert rec["kind"] == "hvac_model" and rec["model"] == "hvac-v3-612-push4" and ai_log.record_cost(rec) == 1.0
     assert hvac_model.health(transport=t)["status"] == "on"
 
 
@@ -207,33 +241,61 @@ def test_propose_needs_a_finished_job(env):
 def test_propose_puts_runs_and_counts_on_the_sheet_as_suggestions_under_mechanical_conditions(env):
     client, root, calls = env
     client.post(BASE + "/start", json={"sheet_id": SHEET})
-    calls["status"]["hv_1"] = {**RESULT}
+    calls["status"]["hv_1"] = {**RESULT, "model_version": "hvac-v3-612-push4"}
+    st = client.get(BASE, params={"sheet_id": SHEET}).json()
+    assert st["model_version"] == "hvac-v3-612-push4" and st["fitting_count"] == 72 and st["accessory_count"] == 16
     r = client.post(BASE + "/propose", json={"sheet_id": SHEET})
     assert r.status_code == 200, r.text
     out = r.json()
-    assert out["ok"] and out["proposed_count"] == 10 and out["review_count"] == 2
-    assert out["by_condition"] == {"Supply duct": 2, "Return duct": 1, "Exhaust duct": 1, "Outside air duct": 1, "Flex duct": 1,
-                                   "Grilles, registers & diffusers": 3, "Equipment (air handlers, fans, units)": 1}
-    assert out["not_added"] == {"fitting": 1, "accessory": 1} and "check" in out["message"]
+    # All 12 items land: 6 duct/flex runs (System x Size + Needs size) + 3 grilles + 1 equipment + 1 fitting + 1 accessory
+    assert out["ok"] and out["proposed_count"] == 12 and out["review_count"] == 3
+    assert out["by_condition"] == {
+        'Supply duct 8"Ø': 2,
+        'Return duct 6"Ø': 1,
+        "Exhaust duct — Needs size": 1,
+        "Outside air duct 30x10": 1,
+        "Flex duct": 1,
+        "Grilles, registers & diffusers": 3,
+        "Equipment (air handlers, fans, units)": 1,
+        "Duct fittings": 1,
+        "Dampers, valves & risers": 1,
+    }
+    assert out["not_added"] == {} and "check" in out["message"]
     doc = _read_doc(root)
     conds = {c["finish_tag"]: c for c in doc["conditions"]}
-    assert conds["Supply duct"]["trade"] == "mechanical" and conds["Supply duct"]["measure_kind"] == "linear"
+    assert conds['Supply duct 8"Ø']["trade"] == "mechanical" and conds['Supply duct 8"Ø']["measure_kind"] == "linear"
+    assert conds["Exhaust duct — Needs size"]["measure_kind"] == "linear"
+    assert conds["Duct fittings"]["measure_kind"] == "count" and conds["Dampers, valves & risers"]["measure_kind"] == "count"
     assert conds["Grilles, registers & diffusers"]["measure_kind"] == "count" and conds["Equipment (air handlers, fans, units)"]["measure_kind"] == "count"
     shapes = [s for s in doc["shapes"] if s["sheet_id"] == SHEET]
-    assert len(shapes) == 10 and all(s["origin"]["reviewed"] is False for s in shapes)     # Suggested until the estimator keeps them
+    assert len(shapes) == 12 and all(s["origin"]["reviewed"] is False for s in shapes)     # Suggested until the estimator keeps them
     by_cond = {}
     for s in shapes:
         by_cond.setdefault(next(c["finish_tag"] for c in doc["conditions"] if c["id"] == s["condition_id"]), []).append(s)
-    sup = by_cond["Supply duct"]
+    sup = by_cond['Supply duct 8"Ø']
     assert all(s["measure_role"] == "linear" and len(s["verts_norm"]) == 2 and s["computed"]["perimeter_lf"] > 0 for s in sup)
     assert all(s["measure_role"] == "count" and s["computed"]["count"] == 1 for s in by_cond["Grilles, registers & diffusers"])
+    assert all(s["measure_role"] == "count" and s["computed"]["count"] == 1 for s in by_cond["Duct fittings"])
+    assert all(s["measure_role"] == "count" and s["computed"]["count"] == 1 for s in by_cond["Dampers, valves & risers"])
     checked = [s for s in shapes if s["origin"]["hvac"]["review"]]
-    assert len(checked) == 2 and all(s["label"].endswith("(check)") and s["origin"]["hvac"]["review_note"] for s in checked)
+    assert len(checked) == 3 and all(s["label"].endswith("(check)") and s["origin"]["hvac"]["review_note"] for s in checked)
     assert any("CFM" in s["label"] for s in by_cond["Grilles, registers & diffusers"])
-    assert next(s for s in by_cond["Return duct"])["origin"]["hvac"]["length_model_ft"] > 0
+    assert next(s for s in by_cond['Return duct 6"Ø'])["origin"]["hvac"]["length_model_ft"] > 0
     again = client.post(BASE + "/propose", json={"sheet_id": SHEET}).json()        # pressed twice: nothing doubles
     assert again["proposed_count"] == 0
-    assert len([s for s in _read_doc(root)["shapes"] if s["sheet_id"] == SHEET]) == 10
+    assert len([s for s in _read_doc(root)["shapes"] if s["sheet_id"] == SHEET]) == 12
+
+
+def test_artifact_route_proxies_pdf_and_csv_downloads(env, monkeypatch):
+    client, _root, _calls = env
+    client.post(BASE + "/start", json={"sheet_id": SHEET})
+    monkeypatch.setattr(hvac_model, "artifact", lambda jid, kind: (b"%PDF-1.4\n" if kind == "pdf" else b"sys,size,lf\n",
+                                                                   "application/pdf" if kind == "pdf" else "text/csv; charset=utf-8",
+                                                                   "overlay_by_size.pdf" if kind == "pdf" else "bidsheet.csv"))
+    r_pdf = client.get(BASE + "/artifact", params={"sheet_id": SHEET, "kind": "pdf"})
+    assert r_pdf.status_code == 200 and r_pdf.content.startswith(b"%PDF") and "overlay_by_size.pdf" in r_pdf.headers["content-disposition"]
+    r_csv = client.get(BASE + "/artifact", params={"sheet_id": SHEET, "kind": "csv"})
+    assert r_csv.status_code == 200 and b"sys,size,lf" in r_csv.content and "bidsheet.csv" in r_csv.headers["content-disposition"]
 
 
 def test_a_scale_change_after_the_run_is_refused(env):

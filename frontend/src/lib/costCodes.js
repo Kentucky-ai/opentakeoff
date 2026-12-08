@@ -45,6 +45,7 @@ export const TRADE_CODE_SETS = {
   "fire alarm": [["28 46 00", "Fire detection and alarm"]],
   sitework: [["31 00 00", "Earthwork"], ["32 12 00", "Flexible paving"], ["32 16 00", "Curbs and gutters"], ["33 00 00", "Utilities"]],
   landscaping: [["32 84 00", "Planting irrigation"], ["32 90 00", "Planting"]],
+  demolition: [["02 41 00", "Demolition"], ["02 41 19", "Selective demolition"]],
 };
 
 const digits = (code) => String(code || "").replace(/\D+/g, "");

@@ -817,6 +817,10 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
   width: 64px; height: 58px !important; padding: 0 !important; border-radius: 9px !important; font: 600 11px/1 var(--f-body) !important; }
 .cv-root .cv-dock .cv-dock-btn svg { width: 18px; height: 18px; flex-shrink: 0; }
 .cv-root .cv-dock .cv-dock-btn .cv-kbd { display: none !important; }
+/* the fold: a low button under the panel buttons; folded, the bar is one small tab on the edge (components/CanvasDock.jsx) */
+.cv-root .cv-dock .cv-dock-btn.cv-dock-fold { height: 20px !important; color: var(--cv-glass-mut); }
+.cv-root .cv-dock[data-folded] { padding: 3px !important; border-radius: 9px !important; }
+.cv-root .cv-dock[data-folded] .cv-dock-btn.cv-dock-fold { width: 22px; height: 52px !important; }
 .cv-root .cv-dock .cv-dock-n { position: absolute !important; top: 6px; right: 9px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px;
   display: inline-grid; place-items: center; background: var(--cv-hi-12); color: var(--cv-glass-ink); font: 700 9px/1 var(--f-mono); }
 .cv-root { --cv-dock-w: 0px; }    /* the docked Schedules no longer leaves room for the old launcher rail: the tabs are in the flow */
@@ -838,6 +842,22 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 .cv-root .cv-float-tools[data-wide] [data-tool-rail].cv-tool-row { overflow: visible !important; }
 .cv-root .cv-float-tools[data-wide] :is(.cv-tile, .cv-menu-face.cv-tile) { width: 40px !important; height: 40px !important; min-height: 40px !important; padding: 0 !important; justify-content: center !important; }
 .cv-root .cv-float-tools[data-wide] :is(.cv-tile-text, .cv-tile-key) { display: none !important; }
+/* primary measuring tools on the bottom bar: icon over compact label (Select, Area, Rect, Linear, Count, Cut) so tools are unmistakable at a glance */
+.cv-root .cv-float-tools .cv-tool-primary .cv-tile,
+.cv-root .cv-float-tools[data-wide] .cv-tool-primary .cv-tile {
+  width: auto !important; min-width: 46px !important; height: 44px !important; min-height: 44px !important;
+  flex-direction: column !important; justify-content: center !important; align-items: center !important;
+  gap: 3px !important; padding: 4px 7px !important;
+}
+.cv-root .cv-float-tools .cv-tool-primary .cv-tile-text,
+.cv-root .cv-float-tools[data-wide] .cv-tool-primary .cv-tile-text {
+  display: block !important; flex: 0 0 auto !important; text-align: center !important;
+  font: 550 10px/1 var(--f-body) !important; letter-spacing: 0.01em; opacity: 0.9;
+}
+.cv-root .cv-float-tools .cv-tool-primary .cv-tile[data-armed] .cv-tile-text,
+.cv-root .cv-float-tools[data-wide] .cv-tool-primary .cv-tile[data-armed] .cv-tile-text {
+  color: var(--cv-accent) !important; opacity: 1;
+}
 .cv-root .cv-float-tools[data-wide] .cv-rail-wide > span { display: none; }
 /* the expanded tools: every tool by name, in a panel that rises from the bar */
 .cv-pal-pop { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); width: 300px; max-height: min(62vh, 560px);

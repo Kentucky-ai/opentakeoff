@@ -32,7 +32,7 @@ JOB_TTL_S = 7 * 24 * 3600
 TIMEOUT_S = 30.0
 MAX_JOBS = 200
 # Bump when the way a finished job becomes candidates changes: a result kept by older code is read again from the service.
-PUBLISH_VERSION = 1
+PUBLISH_VERSION = 2
 LOW_CONFIDENCE = 0.8     # below this an item is shown as "check" (the model's own review flag counts too)
 
 NOT_ON_ACCOUNT = ("the HVAC model is not on this company's Kentucky AI account (add it from the Marketplace)")
@@ -147,19 +147,23 @@ def _raise(r: httpx.Response) -> None:
     raise HvacModelError(502 if r.status_code >= 500 else r.status_code, msg)
 
 
-def start(source_pdf: Path, page: int, ft_per_in: float, transport=None, project_id: str | None = None) -> dict:
-    """-> the job ({id, status, deduplicated, ...}). The sheet is charged to the account when its job ends done; a page already run is free."""
+def start(source_pdf: Path, page: int, ft_per_in: float | None = None, transport=None, project_id: str | None = None,
+          *, use_tta: bool = False) -> dict:
+    """-> the job ({id, status, deduplicated, ...}). Sends the sheet's scale as ``ft_per_in`` when set (omits it when
+    None so the model's scale auto-detect runs) and ``use_tta=false`` by default for fast turnaround."""
     data = floor_model.page_pdf(source_pdf, page)     # the one page, byte-identical every time, rotation kept
     t0 = time.monotonic()
-    r = _send(transport, "POST", "/jobs", content=data, params={"page": "0", "ft_per_in": f"{ft_per_in:.6f}"},
-              headers={"Content-Type": "application/pdf"})
+    params = {"page": "0", "use_tta": "true" if use_tta else "false"}
+    if ft_per_in is not None and float(ft_per_in) > 0:
+        params["ft_per_in"] = f"{float(ft_per_in):.6f}"
+    r = _send(transport, "POST", "/jobs", content=data, params=params, headers={"Content-Type": "application/pdf"})
     if r.status_code == 404:
         note_absent(404)
         raise HvacModelError(404, NOT_ON_ACCOUNT)
     _raise(r)
     out = r.json()
     if out.get("deduplicated") is False and "charged_usd" in out:
-        _log(out["charged_usd"], int((time.monotonic() - t0) * 1000), project_id)
+        _log(out["charged_usd"], int((time.monotonic() - t0) * 1000), project_id, out.get("model_version") or out.get("model"))
     return out
 
 
@@ -169,15 +173,33 @@ def status(job_id: str, transport=None) -> dict:
     return r.json()
 
 
+ARTIFACT_MEDIA = {
+    "pdf": ("application/pdf", "overlay_by_size.pdf"),
+    "csv": ("text/csv; charset=utf-8", "bidsheet.csv"),
+}
+
+
+def artifact(job_id: str, kind: str, transport=None) -> tuple[bytes, str, str]:
+    """Download an optional job output (``pdf`` -> overlay_by_size.pdf, ``csv`` -> bidsheet.csv) via the platform."""
+    if kind not in ARTIFACT_MEDIA:
+        raise HvacModelError(400, f"unsupported HVAC artifact kind: {kind}")
+    r = _send(transport, "GET", f"/jobs/{job_id}/{kind}", timeout=60.0)
+    if r.status_code == 404:
+        raise HvacModelError(404, f"the {kind.upper()} output is not available for this HVAC job")
+    _raise(r)
+    media, fname = ARTIFACT_MEDIA[kind]
+    return r.content, r.headers.get("content-type") or media, fname
+
+
 MODEL_LOG_NAME = "hvac-v3"
 
 
-def _log(usd: float, latency_ms: int, project_id: str | None) -> None:
+def _log(usd: float, latency_ms: int, project_id: str | None, model_version: str | None = None) -> None:
     """The per-sheet charge into the workspace AI log, so /api/ai-spend shows HVAC-model credits beside token spend."""
     import ai_context
     import ai_log
-    ai_log.log_call(model=MODEL_LOG_NAME, kind="hvac_model", project_id=project_id, user=ai_context.USER.get() or None,
-                    latency_ms=latency_ms, usd=float(usd or 0.0))
+    ai_log.log_call(model=str(model_version or MODEL_LOG_NAME)[:80], kind="hvac_model", project_id=project_id,
+                    user=ai_context.USER.get() or None, latency_ms=latency_ms, usd=float(usd or 0.0))
 
 
 def charged(ann: dict, job_id: str, st: dict, project_id: str | None) -> bool:
@@ -186,7 +208,8 @@ def charged(ann: dict, job_id: str, st: dict, project_id: str | None) -> bool:
     if rec is None or "charged_usd" not in st or rec.get("charged_usd") is not None:
         return False
     rec["charged_usd"] = float(st["charged_usd"] or 0.0)
-    _log(rec["charged_usd"], int(max(0.0, time.time() - float(rec.get("created") or time.time())) * 1000), project_id)
+    _log(rec["charged_usd"], int(max(0.0, time.time() - float(rec.get("created") or time.time())) * 1000), project_id,
+         st.get("model_version") or st.get("model"))
     return True
 
 
@@ -251,8 +274,12 @@ def cached(project_dir: Path, job_id: str) -> dict | None:
 
 
 def keep(project_dir: Path, job_id: str, st: dict) -> dict:
-    """The finished job's answer (items, audit, frame) as kept: nothing the platform did not send, plus the version."""
-    got = {k: st[k] for k in ("schema", "scale_ft_per_in", "is_vector_pdf", "audit", "items", "frame", "n_review") if k in st}
+    """The finished job's answer (items, audit, frame, model_version) as kept: nothing the platform did not send, plus the version."""
+    keys = ("schema", "model_version", "scale_ft_per_in", "is_vector_pdf", "audit", "items", "frame",
+            "render_width_px", "render_height_px", "px_per_ft", "n_review")
+    got = {k: st[k] for k in keys if k in st}
+    if "model_version" not in got and st.get("model"):
+        got["model_version"] = str(st["model"])
     got["publish_version"] = PUBLISH_VERSION
     path = cache_path(project_dir, job_id)
     try:
@@ -266,7 +293,7 @@ def keep(project_dir: Path, job_id: str, st: dict) -> dict:
 
 
 # ── an answer as takeoff rows ─────────────────────────────────────────────────────────────────
-# label (the platform's item label) -> (condition name, how it is measured)
+# label (the platform's item label) -> (condition base name, how it is measured)
 CONDITIONS = {
     "supply_duct": ("Supply duct", "linear"),
     "return_duct": ("Return duct", "linear"),
@@ -277,9 +304,44 @@ CONDITIONS = {
     "pipe": ("Piping", "linear"),
     "grille": ("Grilles, registers & diffusers", "count"),
     "equipment": ("Equipment (air handlers, fans, units)", "count"),
+    "fitting": ("Duct fittings", "count"),
+    "accessory": ("Dampers, valves & risers", "count"),
 }
-# what the model reads but this takeoff does not place: counted in the summary only
-NOT_PLACED = {"fitting": "duct fittings", "accessory": "dampers, valves and risers"}
+# Rigid duct & piping runs carry one condition per System x Size (e.g. "Supply duct 12x10"); unlabeled runs land under
+# "<System> — Needs size" and are explicitly flagged for verification (never hidden, never guessed).
+SIZED_KINDS = frozenset({"supply_duct", "return_duct", "exhaust_duct", "outside_air_duct", "duct", "pipe"})
+NOT_PLACED: dict[str, str] = {}
+_UNLABELED = re.compile(r"^\s*(?:unlabeled(?:\s*\(verify\))?|unknown|none|n/?a|-+|—)\s*$", re.I)
+
+
+def clean_size(raw) -> str | None:
+    """Normalized duct/pipe size label (e.g. '12x10', '8\"Ø'), or None when blank / UNLABELED (VERIFY)."""
+    s = " ".join(str(raw or "").split())
+    if not s or _UNLABELED.match(s):
+        return None
+    # compact rect dimensions like 12"x10" or 12" x 10" -> 12x10 while preserving round diameter marks (8"Ø)
+    m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*"?\s*[xX×]\s*(\d+(?:\.\d+)?)\s*"?', s)
+    if m:
+        return f"{m.group(1)}x{m.group(2)}"
+    return s
+
+
+def condition_name(kind: str, size: str | None) -> str:
+    """Condition name for one HVAC item: System x Size for sized duct/pipe/flex, '<System> — Needs size' when unlabeled."""
+    base, _measure = CONDITIONS[kind]
+    if kind in SIZED_KINDS:
+        return f"{base} {size}" if size else f"{base} — Needs size"
+    if kind == "flex_duct" and size:
+        return f"{base} {size}"
+    return base
+
+
+def _frame(result: dict) -> tuple[float, float]:
+    """Rendered pixel dimensions: prefers ``frame.{width_px, height_px}`` or schema v3.1 top-level ``render_*_px``."""
+    frame = result.get("frame") or {}
+    w = float(frame.get("width_px") or result.get("render_width_px") or 0)
+    h = float(frame.get("height_px") or result.get("render_height_px") or 0)
+    return w, h
 
 
 def review_text(reason: str, confidence: float) -> str:
@@ -302,25 +364,30 @@ def _norm(pt, w: float, h: float) -> list:
     return [round(_clamp(float(pt[0]) / w), 6), round(_clamp(float(pt[1]) / h), 6)]
 
 
-def _label(item: dict) -> str:
+def _label(item: dict, size: str | None = None) -> str:
     a = item.get("attrs") or {}
     kind = item.get("label")
-    if kind in ("supply_duct", "return_duct", "exhaust_duct", "outside_air_duct", "duct", "flex_duct"):
-        return str(a.get("attached_size") or ("Flex" if kind == "flex_duct" else "Size not printed"))
+    if kind in SIZED_KINDS:
+        return size or "Needs size"
+    if kind == "flex_duct":
+        return size or "Flex"
     if kind == "grille":
         parts = [str(a["attached_tag"]) if a.get("attached_tag") else "", f"{a['attached_cfm']:g} CFM" if isinstance(a.get("attached_cfm"), (int, float)) else ""]
         return " · ".join(p for p in parts if p) or "Grille"
     if kind == "equipment":
         return str(a.get("attached_tag") or "Equipment")
+    if kind == "fitting":
+        return str(a.get("attached_tag") or size or "Fitting")
+    if kind == "accessory":
+        return str(a.get("attached_tag") or size or "Damper / valve / riser")
     return str(kind or "")
 
 
 def rows(result: dict) -> dict:
     """A kept answer -> {'runs': [...], 'markers': [...], 'skipped': {...}}: rows for candidates.register. Every row carries ``condition``
-    (CONDITIONS key), ``label``, ``confidence``, ``review`` / ``review_note`` (the model's own flag, or a score under LOW_CONFIDENCE) and, for
-    a run, ``length_model_ft`` (the model's own length: the app measures the geometry again at the sheet's scale)."""
-    frame = result.get("frame") or {}
-    w, h = float(frame.get("width_px") or 0), float(frame.get("height_px") or 0)
+    (CONDITIONS key), ``condition_name`` (System x Size for duct/pipe, '<System> — Needs size' when unlabeled), ``measure_kind``,
+    ``label``, ``confidence``, ``review`` / ``review_note`` and, for a run, ``length_model_ft`` (+ ``sheet_metal_sf`` when present)."""
+    w, h = _frame(result)
     if w <= 0 or h <= 0:
         raise HvacModelError(422, "the HVAC model did not say how big the page is; run it again")
     runs, markers, skipped = [], [], {}
@@ -332,14 +399,22 @@ def rows(result: dict) -> dict:
             continue
         a = it.get("attrs") or {}
         conf = float(it.get("confidence") if it.get("confidence") is not None else 1.0)
-        review = bool(a.get("review")) or conf < LOW_CONFIDENCE
-        label = _label(it) + (" (check)" if review else "")
-        row = {"condition": kind, "label": label, "confidence": conf, "review": review,
-               **({"review_note": review_text(a.get("review_reason"), conf)} if review else {}),
-               **({"size": a["attached_size"]} if a.get("attached_size") else {}),
+        size = clean_size(a.get("attached_size"))
+        missing_size = kind in SIZED_KINDS and size is None
+        reason = a.get("review_reason") or ("unlabeled_size_verify" if missing_size else "")
+        review = bool(a.get("review")) or conf < LOW_CONFIDENCE or missing_size
+        label = _label(it, size) + (" (check)" if review else "")
+        cond_name = condition_name(kind, size)
+        measure_kind = CONDITIONS[kind][1]
+        sm_sf = it.get("sheet_metal_sf") if it.get("sheet_metal_sf") is not None else a.get("sheet_metal_sf")
+        row = {"condition": kind, "condition_name": cond_name, "measure_kind": measure_kind,
+               "label": label, "confidence": conf, "review": review,
+               **({"review_note": review_text(reason, conf)} if review else {}),
+               **({"size": size} if size else {}),
+               **({"sheet_metal_sf": float(sm_sf)} if isinstance(sm_sf, (int, float)) else {}),
                **({"tag": a["attached_tag"]} if a.get("attached_tag") else {}),
                **({"cfm": a["attached_cfm"]} if isinstance(a.get("attached_cfm"), (int, float)) else {})}
-        if CONDITIONS[kind][1] == "linear":
+        if measure_kind == "linear":
             line = it.get("line")
             if not (isinstance(line, list) and len(line) >= 2):
                 continue
@@ -352,8 +427,12 @@ def rows(result: dict) -> dict:
             runs.append(row)
         else:
             b = it.get("box")
-            if not (isinstance(b, list) and len(b) >= 4):
+            if isinstance(b, list) and len(b) >= 4:
+                row["center_norm"] = _norm([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], w, h)
+            elif isinstance(it.get("line"), list) and it["line"]:
+                mid = it["line"][len(it["line"]) // 2]
+                row["center_norm"] = _norm(mid, w, h)
+            else:
                 continue
-            row["center_norm"] = _norm([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], w, h)
             markers.append(row)
     return {"runs": runs, "markers": markers, "skipped": skipped}

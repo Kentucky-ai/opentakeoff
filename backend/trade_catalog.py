@@ -113,6 +113,10 @@ TRADES: tuple[Trade, ...] = (
     Trade("specialties", "Specialties", "count",
           aliases=("division 10", "toilet partitions", "toilet accessories", "signage", "lockers", "visual display boards",
                    "wall protection", "fire extinguishers", "window treatments"), measures=("count", "linear")),
+    # 2026-12-08: selective demolition is bid as its own trade (D-sheets: remove doors, partitions, flooring); it was
+    # typed by hand and fell to General's area measure. Doors and fixtures removed are counted, partitions run linear.
+    Trade("demolition", "Demolition", "area",
+          aliases=("demo", "selective demolition", "demolition and removal", "interior demolition"), measures=("area", "linear", "count")),
 )
 
 _KEY = lambda text: " ".join(str(text or "").lower().replace("&", " and ").replace("_", " ").replace("/", " ").replace("-", " ").split())  # noqa: E731
@@ -164,7 +168,7 @@ def project_trades(record) -> set[str]:
 
 def procedure_selected(name: str, record) -> bool:
     """Is this takeoff procedure one of the project's own trades? Generic ones (counts, runs, generic:<code>) always are;
-    a procedure no catalog trade covers (cladding, demolition) only when the project typed that trade."""
+    a procedure no catalog trade covers (cladding) only when the project typed that trade."""
     name = str(name or "").strip().lower()
     if not name or name in GENERIC_PROCEDURES or name.startswith("generic:"):
         return True
@@ -227,6 +231,7 @@ COST_CODES: dict[str, tuple[tuple[str, str], ...]] = {
     "fire alarm": (("28 46 00", "Fire detection and alarm"),),
     "sitework": (("31 00 00", "Earthwork"), ("32 12 00", "Flexible paving"), ("32 16 00", "Curbs and gutters"), ("33 00 00", "Utilities")),
     "landscaping": (("32 84 00", "Planting irrigation"), ("32 90 00", "Planting")),
+    "demolition": (("02 41 00", "Demolition"), ("02 41 19", "Selective demolition")),
 }
 
 

@@ -64,16 +64,25 @@ export const refreshPaidFeatures = refreshKentuckyExtensions;
 // Which drawing models the company has ADDED in the Marketplace (GET /api/ka/added-models): {loaded, doors, walls,
 // windows, floors, hvac}. Run models, the model suites and AI takeoff offer only these; a model not added is not offered at all
 // (owner 2026-12-05). One request per page load (and after a sign-in change), shared; nothing added until it answers.
-const NONE_ADDED = { loaded: false, doors: false, walls: false, windows: false, floors: false, hvac: false, prices: {} };
+// `error`: the question itself failed (HTTP 500, no network) — not the same as "nothing added": the Run models menu says
+// it could not check and offers a retry instead of sending the person to add models they may already have.
+const NONE_ADDED = { loaded: false, error: false, doors: false, walls: false, windows: false, floors: false, hvac: false, prices: {} };
 let addedNow = NONE_ADDED;
 let addedPending = null;
 const addedListeners = new Set();
 export function refreshAddedModels() {
-  addedPending = api.kaAddedModels().then((r) => ({ added: r?.added || {}, prices: r?.prices || {} }), () => ({ added: {}, prices: {} })).then(({ added: a, prices }) => {
+  addedPending = api.kaAddedModels().then((r) => ({ added: r?.added || {}, prices: r?.prices || {} }), () => null).then((got) => {
+    if (!got) {
+      // a failed check keeps what an earlier answer said (a model added a minute ago stays offered); never an answer: the error
+      addedNow = addedNow.loaded && !addedNow.error ? { ...addedNow, error: true } : { ...NONE_ADDED, loaded: true, error: true };
+      for (const l of addedListeners) l(addedNow);
+      return addedNow;
+    }
+    const { added: a, prices } = got;
     // prices: {kind: dollars per sheet} for the models that list one (the Run models menu says it before the click)
     // analytics: a model that was not added at the previous answer and is now (never the first answer: that is only what was already there)
-    if (addedNow.loaded) for (const id of ["doors", "walls", "windows", "floors", "hvac"]) if (!addedNow[id] && a[id]) track("model_added", { model: id });
-    addedNow = { loaded: true, doors: !!a.doors, walls: !!a.walls, windows: !!a.windows, floors: !!a.floors, hvac: !!a.hvac, prices: prices && typeof prices === "object" ? prices : {} };
+    if (addedNow.loaded && !addedNow.error) for (const id of ["doors", "walls", "windows", "floors", "hvac"]) if (!addedNow[id] && a[id]) track("model_added", { model: id });
+    addedNow = { loaded: true, error: false, doors: !!a.doors, walls: !!a.walls, windows: !!a.windows, floors: !!a.floors, hvac: !!a.hvac, prices: prices && typeof prices === "object" ? prices : {} };
     for (const l of addedListeners) l(addedNow);
     return addedNow;
   });

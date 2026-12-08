@@ -15,7 +15,7 @@ async function more(name){await hit(headerMore(),'More');await hit(headerItem(na
 async function closePin(){const close=page.getByRole('button',{name:'Close pin',exact:true});if(await close.count())await hit(close)}
 // the markup tools were a rail "Create annotation" menu and an Annotate workbench menu; both are now tiles in the
 // More tools tray (Mark up column), under their short names (frontend/src/components/ToolPalette.jsx SHORT)
-const MARKUP_TILE={'Highlighter':'Highlight','Revision cloud':'Cloud','Cloud + note':'Cloud','Callout':'Callout','Text note':'Text','Dimension line':'Dimension','Image — marquee a region, or upload in the Markups panel':'Image','Arrow':'Arrow','Select markups':'Select notes','Favorites':'Styles'};
+const MARKUP_TILE={'Highlighter':'Highlight','Revision cloud':'Cloud','Cloud + note':'Cloud','Callout':'Callout','Text note':'Text','Dimension line':'Dimension','Image — marquee a region, or upload in the Markups panel':'Image','Arrow':'Arrow','Select markups':'Select markups','Favorites':'Saved styles'};
 async function legacy(name){await armTool(page,MARKUP_TILE[name]);coverage.push({control:`Mark up: ${name}`,status:'clicked'})}
 try{
  await page.goto(base+`/projects/${pid}/canvas`);await page.locator('[data-tool-rail]').waitFor();await page.waitForTimeout(900);await closePin();

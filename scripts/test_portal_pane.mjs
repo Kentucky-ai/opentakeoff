@@ -3,7 +3,7 @@
 // the pane itself), plus what the Marketplace route must NOT contain any more (its own marketplace UI).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { APP_MODE, COMMAND_PATH, FINISH_IN_BROWSER, UNREACHABLE, browserUrl, commandUrl, openBody, paneEvent, paneState, paneUrl, portalHref, portalNext, rectParams, themeOf, validNext, validProof, withQuery } from "../frontend/src/lib/portal.js";
+import { APP_MODE, COMMAND_PATH, FINISH_IN_BROWSER, UNREACHABLE, browserUrl, commandUrl, openBody, paneEvent, paneHistory, paneState, paneUrl, portalHref, returnTarget, noteAppRoute, appRouteBefore, portalNext, rectParams, themeOf, validNext, validProof, withQuery } from "../frontend/src/lib/portal.js";
 
 let failed = 0;
 function test(name, fn) {
@@ -140,6 +140,27 @@ test("the pane opens the portal in app mode, with the app's theme and language; 
   assert.ok(!/api\.portalOpen\(\{/.test(page), "no pane address without the flag");
   const shell = readFileSync(new URL("../desktop/src-tauri/src/shell.rs", import.meta.url), "utf8");
   assert.ok(shell.includes("portal::browser_url(&u)"), "the desktop shell opens the normal portal too");
+});
+
+test("Back steps inside the portal only; Return goes to the app page the Marketplace was opened from", () => {
+  let h = paneHistory([], { url: "https://p.test/ka/" });
+  assert.deepEqual(h, ["https://p.test/ka/"]);
+  assert.deepEqual(paneHistory(h, { url: "https://p.test/ka/" }), h, "a reload is not a page");
+  h = paneHistory(h, { url: "https://p.test/ka/models/" });
+  assert.equal(h.length, 2);
+  assert.deepEqual(paneHistory(h, { url: "https://p.test/ka/", back: true }), ["https://p.test/ka/"], "a load after Back pops");
+  assert.deepEqual(paneHistory(["x"], { back: true }), ["x"], "never below the first page");
+  assert.equal(paneHistory(paneHistory([], {}), {}).length, 2, "a browser frame's loads (no address) each count");
+  assert.deepEqual(returnTarget("/projects/p1/canvas?sheet=a.pdf%232&ai_takeoff=1"), { path: "/projects/p1/canvas", kind: "canvas" });
+  assert.deepEqual(returnTarget("/projects/p1"), { path: "/projects/p1", kind: "project" });
+  assert.deepEqual(returnTarget("/settings#contacts"), { path: "/settings#contacts", kind: "settings" });
+  for (const bad of ["", null, "https://evil.test/", "//evil.test/x", "/marketplace?next=/ka/", "/\\evil"]) assert.deepEqual(returnTarget(bad), { path: "/", kind: "projects" }, String(bad));
+  noteAppRoute("/projects/p2/canvas");
+  noteAppRoute("/marketplace");
+  assert.equal(appRouteBefore(), "/projects/p2/canvas", "the Marketplace itself is never the page to return to");
+  const page = readFileSync(new URL("../frontend/src/pages/Marketplace.jsx", import.meta.url), "utf8");
+  assert.ok(page.includes('data-testid="mk-return"') && page.includes("disabled={!canBack}"), "Return and an in-portal Back that is off with nowhere to go");
+  assert.ok(!/history\.back\(\)\)/.test(page.split("const back = ")[1]?.split("\n")[0] || ""), "no bare history.back() on Back");
 });
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }

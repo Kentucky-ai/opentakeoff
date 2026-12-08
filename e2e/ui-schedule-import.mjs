@@ -34,7 +34,7 @@ try {
   const dialog = page.getByText(/^Import from schedule —/).locator('..').locator('..');
   async function openImport() {
     await hit(page.getByRole('button', { name: 'More tools' }).first(), 'More tools');
-    await hit(page.locator('#cv-tool-tray').getByRole('button', { name: 'From schedule', exact: true }), 'Import from schedule');
+    await hit(page.locator('#cv-tool-tray').getByRole('button', { name: 'Import a schedule', exact: true }), 'Import from schedule');
     // the docks open a beat after load and move the canvas; box only once its layout has settled
     for (let last = '', i = 0; i < 20; i++) { const now = JSON.stringify(await page.locator('[data-presence-stage] > canvas').first().boundingBox()) + await page.evaluate(() => document.elementFromPoint(innerWidth * .6, innerHeight * .5)?.tagName); if (now === last) break; last = now; await page.waitForTimeout(400); }
     const b = await page.locator('[data-presence-stage] > canvas').first().boundingBox(); assert(b);

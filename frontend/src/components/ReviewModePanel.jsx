@@ -32,7 +32,7 @@ const ownedElsewhere = (t) => !!(t && t.closest && (t.closest("input, select, te
 
 export default function ReviewModePanel({ queue, currentId, startId = "", sheetLabel = (k) => k, multiSheet = false, filter = null, flaggedOf = () => false, note = null, onUndo,
   hereKeep = 0, onStep, onKeep, onDismiss, onKeepHere, onDismissHere, onClearFilter, onClose,
-  checked = null, onCheck = null, onShowChecked = null, onKeepChecked = null, maxSheets = 4, readOnly = false }) {
+  checked = null, onCheck = null, onShowChecked = null, onKeepChecked = null, onDismissChecked = null, maxSheets = 4, readOnly = false }) {
   const items = queue.items;
   const idx = items.findIndex((s) => s.id === currentId);
   const [collapsed, setCollapsed] = useState(() => new Set());
@@ -120,12 +120,18 @@ export default function ReviewModePanel({ queue, currentId, startId = "", sheetL
       <div className="rv-mode-nav">
         <button type="button" className="ot-btn ot-btn-sm" aria-label={tx("Previous suggestion")} title={tx("Previous (←)")} disabled={!items.length}
           onClick={() => items.length && onStep(items[idx <= 0 ? items.length - 1 : idx - 1].id)}><Icon name="chevronLeft" size={13} /></button>
-        <span className="rv-mode-pos">{items.length ? `${idx + 1} / ${items.length}` : "0 / 0"}</span>
+        <span className="rv-mode-pos">{items.length ? (idx >= 0 ? `${idx + 1} / ${items.length}` : `— / ${items.length}`) : "0 / 0"}</span>
         <button type="button" className="ot-btn ot-btn-sm" aria-label={tx("Next suggestion")} title={tx("Next (→)")} disabled={!items.length}
           onClick={() => items.length && onStep(items[(idx + 1) % items.length].id)}><Icon name="chevronRight" size={13} /></button>
         <span style={{ flex: 1 }} />
-        {/* Keep / Dismiss for this one live on its card beside it on the drawing (and ↵ / ⌫ here); all-on-the-sheet lives in
-            the top bar's Suggestions control — the panel is the list and the way through it, nothing repeated */}
+        {!readOnly && cur && (
+          <>
+            <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" title={tx("Keep this suggestion (↵)")}
+              onClick={() => onKeep([cur.id], next)}><Icon name="check" size={12} />{tx("Keep")}</button>
+            <button type="button" className="ot-btn ot-btn-sm" title={tx("Dismiss this suggestion (⌫)")}
+              onClick={() => onDismiss([cur.id], next)}>{tx("Dismiss")}</button>
+          </>
+        )}
       </div>
       {ticks && items.length > 0 && (
         <div className="rv-subset" role="group" aria-label={tx("Ticked suggestions")} data-review-subset>
@@ -144,6 +150,9 @@ export default function ReviewModePanel({ queue, currentId, startId = "", sheetL
               {!readOnly && <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" disabled={!subset.keepIds.length} onClick={() => onKeepChecked(subset.keepIds)}
                 title={tx("Keep only the ticked suggestions; the rest stay suggested. Undo brings the whole group back.")}>
                 <Icon name="check" size={13} />{tx("Keep {{n}} ticked", { n: subset.keepIds.length.toLocaleString(appLocale()) })}</button>}
+              {!readOnly && onDismissChecked && <button type="button" className="ot-btn ot-btn-sm" disabled={!subset.rows.length} onClick={() => onDismissChecked(subset.rows.map((s) => s.id))}
+                title={tx("Dismiss the ticked suggestions. Undo brings them back.")}>
+                {tx("Dismiss {{n}}", { n: subset.rows.length.toLocaleString(appLocale()) })}</button>}
             </div>
           )}
           {tooManySheets && <p className="rv-subset-note">{tx("Show on plan opens up to {{n}} sheets side by side — tick fewer sheets.", { n: maxSheets })}</p>}

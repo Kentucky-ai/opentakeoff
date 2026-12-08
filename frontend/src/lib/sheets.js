@@ -8,6 +8,9 @@ export const RENDER_SCALE = 2.0;
 // open-side-by-side gate so the two can never disagree. Each panel renders at
 // the full auto budget, so a 4-up of large sheets is memory-heavy.
 export const MAX_GROUP = 4;
+// "Open all selected" opens at most this many tabs at once (a whole 112-sheet set opened as 112 tabs, saved and restored
+// on every open); the rest stay in the gallery
+export const MAX_OPEN_AT_ONCE = 12;
 
 // Standard architectural/engineering scales → units_per_px (real feet per image
 // pixel). A plan PDF plotted to size has 72 pt = 1 paper inch; we raster at

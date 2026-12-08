@@ -18,7 +18,7 @@ import { useAddedModels, usePaidFeatures } from "../hooks/useKentuckyExtensions.
 import PaidFeatureLocked, { paidFeatureOf } from "./PaidFeatureLocked.jsx";
 import CvSuitePanel from "./CvSuitePanel.jsx";
 import { doorMarkBox } from "../lib/doorMarker.js";
-import { doorsSuite, doorsView, doorReviewAnswers, modelView, MISSING, suiteTakeoff } from "../lib/cvSuite.js";
+import { doorsSuite, doorsView, doorReviewAnswers, modelReviewAnswers, modelView, MISSING, suiteTakeoff } from "../lib/cvSuite.js";
 export { suiteTakeoff };
 import { tx } from "../i18n/index.js";
 
@@ -190,11 +190,19 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
           const cross = (X(l.tip) - X(l.hinge)) * (Y(l.end) - Y(l.hinge)) - (Y(l.tip) - Y(l.hinge)) * (X(l.end) - X(l.hinge));
           return <path key={j} d={`M${X(l.hinge)},${Y(l.hinge)} L${X(l.tip)},${Y(l.tip)} A${R},${R} 0 0 ${cross > 0 ? 1 : 0} ${X(l.end)},${Y(l.end)}`} />;
         });
-        paths.push(<path key="jamb" d={`M${X(p.jamb[0])},${Y(p.jamb[0])} L${X(p.jamb[1])},${Y(p.jamb[1])}`} />);
+        if (p.jamb?.length >= 2) paths.push(<path key="jamb" d={`M${X(p.jamb[0])},${Y(p.jamb[0])} L${X(p.jamb[1])},${Y(p.jamb[1])}`} />);
         const m = doorMarkBox(p.bbox, w, h, 14 * k);
+        const isEtr = it.review === "existing";
         shape = <g>
-          <rect x={m[0]} y={m[1]} width={m[2] - m[0]} height={m[3] - m[1]} rx={2 * k} style={{ fill: it.color, fillOpacity: sel ? 0.3 : 0.12, stroke: it.color, strokeWidth: (sel ? 3 : 1.6) * k, strokeOpacity: 0.95 }} />
-          <g style={stroke}>{paths}</g>
+          <rect x={m[0]} y={m[1]} width={m[2] - m[0]} height={m[3] - m[1]} rx={2 * k}
+            style={{ fill: it.color, fillOpacity: sel ? 0.3 : isEtr ? 0.14 : 0.12, stroke: it.color, strokeWidth: (sel ? 3 : 1.8) * k, strokeOpacity: 0.95,
+              strokeDasharray: isEtr ? `${5 * k} ${3 * k}` : undefined }} />
+          <g style={{ ...stroke, strokeDasharray: isEtr ? `${4 * k} ${3 * k}` : stroke.strokeDasharray }}>{paths}</g>
+          {isEtr && <g style={{ pointerEvents: "none" }}>
+            <rect x={m[2] - 11 * k} y={m[1] - 6 * k} width={22 * k} height={11 * k} rx={3 * k} fill="#475569" stroke={darkMode ? "#0b0e14" : "#ffffff"} strokeWidth={1 * k} />
+            {/* i18n-ignore: "ETR" (existing to remain) is the abbreviation printed on drawings */}
+            <text x={m[2]} y={m[1] + 2.2 * k} textAnchor="middle" fontSize={7.2 * k} fontWeight={800} fontFamily="JetBrains Mono, monospace" fill="#ffffff">ETR</text>
+          </g>}
           {it.status === "question" && <g style={{ pointerEvents: "none" }}>
             <circle cx={m[2]} cy={m[1]} r={6 * k} fill="#fff" stroke="var(--c-warning, #d97706)" strokeWidth={1.4 * k} />
             <text x={m[2]} y={m[1] + 3.2 * k} textAnchor="middle" fontSize={9 * k} fontWeight={800} style={{ fill: "var(--c-warning, #d97706)" }}>?</text>
@@ -228,7 +236,7 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
       out.push(
         // once a sheet's walls are in the estimate their takeoff lines are under this layer: it lets the pointer through so
         // the lines' points can be grabbed and dragged (Michael 2026-12-01: "I can't move, extend or clean up wall points")
-        <g key={it.id} data-cv-item={it.id} opacity={it.out ? 0.3 : 1} style={{ pointerEvents: interactive && !(s.view.added && p.kind === "line") ? "auto" : "none" }}>
+        <g key={it.id} data-cv-item={it.id} opacity={it.review === "existing" ? 0.88 : it.out ? 0.3 : 1} style={{ pointerEvents: interactive && !(s.view.added && p.kind === "line") ? "auto" : "none" }}>
           {shape}
           {s.view.added && p.kind === "line" ? null : p.kind === "line" || p.kind === "area"
             ? <g style={{ cursor: "pointer" }} onPointerDown={(e) => e.stopPropagation()} onClick={pick}>{p.kind === "line" && !p.outline
@@ -327,7 +335,11 @@ export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
     locked={s.locked ? <PaidFeatureLocked feature={s.locked.feature || "hosted_models"} detail={s.locked} compact /> : null}
     switcher={switcher}
     onWallMode={v.kind === "walls" ? s.setWallMode : null}
-    onReview={v.kind === "doors" ? (it, verdict) => { for (const [id, val] of doorReviewAnswers(v, it, verdict, s.answers)) s.answer(id, val); s.setSel(it.id); } : null}
+    onReview={(it, verdict) => {
+      const pairs = v.kind === "doors" ? doorReviewAnswers(v, it, verdict, s.answers) : modelReviewAnswers(v, it, verdict, s.answers);
+      for (const [id, val] of pairs) s.answer(id, val);
+      s.setSel(it.id);
+    }}
     coach={null} />;
 }
 
@@ -347,7 +359,7 @@ export function SuiteSwitcher({ kinds, value, onChange }) {
 export function reviewLeft(view) {
   if (!view) return 0;
   if (view.kind === "doors" || (view.items || []).some((i) => i && i.review)) {
-    return (view.items || []).filter((i) => i && !i.hidden && !["kept", "dismissed", "out"].includes(i.review)).length;
+    return (view.items || []).filter((i) => i && !i.hidden && !["kept", "dismissed", "out", "existing"].includes(i.review)).length;
   }
   return (view.open || []).length;
 }
