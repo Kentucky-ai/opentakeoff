@@ -472,7 +472,7 @@ const LOOKS = [
 const lookName = (v) => (LOOKS.find(([k]) => k === v) || [])[1] || "Light";
 
 // "Hide the sample project": the sample project in the project list (lib/tourPref.js). The card tour it also hid was
-// replaced by Foreman, the setup guide, which hides with its own ×.
+// replaced by the setup guide, which hides with its own ×.
 function HideTour() {
   const [hidden, setHidden] = useState(tourHidden);
   return (

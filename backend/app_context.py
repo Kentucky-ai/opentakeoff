@@ -1,0 +1,75 @@
+"""What this workspace's setup looks like, in one call: ``GET /api/app/context``.
+
+The company setup checklist and its progress, the company's trades (as catalog ids, primary first) and units, its name and whether it
+has a logo, whether a card is on file with Kentucky AI and the Plan Indexer's free allowance and page price, the projects a first takeoff
+can use, and whether the caller may change company setup. Read by the setup guide (compiled in, or the module the platform serves:
+app_modules_api.py), which needs all of it at once to know where a person is. Nothing here is sent anywhere.
+"""
+from __future__ import annotations
+
+import logging
+
+from fastapi import APIRouter, Depends, Request
+
+from config import VERSION
+from deps import current_user, is_real_manager, require_auth
+
+log = logging.getLogger(__name__)
+router = APIRouter(dependencies=[Depends(require_auth)])
+
+
+def _signed_in() -> bool:
+    try:
+        import ka_account
+
+        return bool(ka_account.signed_in())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def facts(request: Request) -> dict:
+    user = current_user(request)
+    import company_setup
+    import settings as app_settings
+    import trade_catalog
+
+    admin = bool(is_real_manager(request))
+    s = app_settings.get_settings() if hasattr(app_settings, "get_settings") else {}
+    setup = company_setup.view()
+    try:
+        import ka_account
+
+        card = ka_account.card_on_file()
+        bill = ka_account.billing() or {}
+    except Exception:  # noqa: BLE001
+        card, bill = None, {}
+    projects = []
+    try:
+        import store
+
+        for p in store.list_projects()[:50]:
+            pid = p.get("id")
+            if not pid or pid == "demo-tour" or p.get("archived") or p.get("sample"):
+                continue
+            projects.append({"id": pid, "name": p.get("name") or pid, "sheets": p.get("sheet_count") or p.get("sheets") or 0})
+    except Exception as e:  # noqa: BLE001
+        log.info("app context: projects not listed: %s", e)
+    # the company's trades as catalog ids ("Drywall & framing" -> "drywall"), primary first
+    trade_ids = trade_catalog.company_trade_ids(([s.get("primary_trade")] if s.get("primary_trade") else []) + list(s.get("trades_in_scope") or []))
+    indexer = bill.get("indexer") or {}
+    free = bill.get("first_set_free") or {}
+    return {
+        "app": VERSION, "admin": admin, "user": {"name": (user or {}).get("name") or ""},
+        "signed_in": _signed_in(),
+        "checklist": setup.get("checklist", []), "progress": setup.get("progress", {}), "open": setup.get("open", []),
+        "trades": list(s.get("trades_in_scope") or []), "primary_trade": s.get("primary_trade") or "",
+        "trade_ids": trade_ids, "trade_label": trade_catalog.label_for(trade_ids[0]) if trade_ids else "",
+        "units": s.get("units_system") or "imperial", "company": s.get("company_name") or "", "logo": bool(s.get("company_logo")),
+        "card_on_file": card, "free_pages": free.get("pages") or free.get("drawing_pages") or 50,
+        "page_price": indexer.get("drawing_page_usd") or "0.05", "projects": projects,
+    }
+
+
+@router.get("/api/app/context")
+def app_context(request: Request) -> dict:
+    return facts(request)

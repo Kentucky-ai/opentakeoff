@@ -1,7 +1,7 @@
 // Product analytics, as the app's components see it: the only module they import for it.
 //
 // The analytics code itself is not in the open-source app. It reaches the app one of two ways:
-//  * the Kentucky AI build may compile it in (lib/analytics.js through an optional glob, the way Shell.jsx reaches Foreman). The glob is
+//  * the Kentucky AI build may compile it in (lib/analytics.js through an optional glob, the way Shell.jsx reaches the setup guide). The glob is
 //    eager, so the module is there from the start and every call below goes straight to it;
 //  * otherwise (the open-source app, which is what people install) the Kentucky AI platform serves it at runtime, like its other paid
 //    parts: this file asks the app's own server for the platform's module manifest (GET /api/app/modules/analytics; backend
