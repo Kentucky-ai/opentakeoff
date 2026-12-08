@@ -1573,7 +1573,7 @@ export async function runOs(name, args, ctx) {
         note: "Quantities per condition from each shape's computed value: SF for areas, LF for linear runs, EA for counts. 'pencil' is still awaiting the person's review; the estimate prices accepted work." });
     }
     case "export_takeoff": {
-      // csv / xlsx are the app's estimate-line files; json (or none) is the open-source canvas file below (review
+      // csv / xlsx are the app's estimate-line files; json (or none) is the open-source canvas file below (Michael
       // 2026-12-03: format "json" with a path wrote estimate lines that import_takeoff could not read back)
       if (a.format && a.format !== "json") return pass();
       // the open-source tool: the canvas payload itself (conditions, shapes, scales), the file import_takeoff reads back.
@@ -1592,7 +1592,7 @@ export async function runOs(name, args, ctx) {
       const pid = ctx.pid(a);
       // the open-source report (opentakeoff.report.v1), figured from the shapes with each condition's x N multiplier,
       // pencil kept apart and labelled unreviewed (MCP audit 2026-12-02 ask 4). Always this document: it used to be the
-      // estimate-line export whenever the estimate had lines, the same bytes as export_takeoff (review 2026-12-03).
+      // estimate-line export whenever the estimate had lines, the same bytes as export_takeoff (Michael 2026-12-03).
       const { s, shapes, rows } = await conditionRows(pid);
       const mult = new Map((s.conditions || []).map((c) => [c.id, Math.max(1, Number(c.multiplier) || 1)]));
       const conditions = rows.map((r) => { const n = mult.get(r.condition_id) || 1;
@@ -1620,7 +1620,7 @@ export async function runOs(name, args, ctx) {
     case "export_estimate": {
       // the Estimate workbook (Estimate, Materials and, while anything is unentered, Unpriced tabs), never the takeoff
       // data file; a file with unpriced lines is still the file (ok, complete:false), an estimate with no lines is an
-      // error naming what to do (review 2026-12-03: "Takeoff data (bid prices).xlsx" with ok:false)
+      // error naming what to do (Michael 2026-12-03: "Takeoff data (bid prices).xlsx" with ok:false)
       const pid = ctx.pid(a);
       const res = await save(await ctx.call("export_takeoff", pid, { format: "xlsx", prices: "bid", view: "estimate" }), a.path);
       if (res.is_error) return answer(res);
@@ -1658,7 +1658,7 @@ export async function runOs(name, args, ctx) {
       let doc;
       try { doc = JSON.parse(await readFile(path.resolve(String(a.path)), "utf8")); } catch (e) { return ctx.fail(`Could not read ${a.path} as a takeoff file: ${e.message}`); }
       // only a takeoff file: anything else (an estimate-line export, a report) was accepted and added nothing, with no
-      // error (review 2026-12-03)
+      // error (Michael 2026-12-03)
       if (!isCanvasFile(doc)) {
         const got = doc && typeof doc === "object" && !Array.isArray(doc) ? doc.schema : undefined;
         return ctx.fail(`${path.basename(String(a.path))} is not a takeoff file: expected schema "${TAKEOFF_SCHEMA}"` +

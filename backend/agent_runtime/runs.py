@@ -99,9 +99,12 @@ def _transaction(run_id):
                     output.write(text)
                     output.flush()
                     os.fsync(output.fileno())
-                # durable.replace fsyncs the folder where the system allows it. Opening a folder directly fails on
-                # Windows, which stopped every Assistant turn there ("Paused to keep your work safe").
                 durable.replace(temporary, path)
+                directory = os.open(root, os.O_RDONLY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
             finally:
                 Path(temporary).unlink(missing_ok=True)
 

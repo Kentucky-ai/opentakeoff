@@ -600,7 +600,7 @@ _N8 = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1))
 
 def _trace_all(skel) -> list[list[tuple[int, int]]]:
     """Every branch of a skeleton, as (row, col) cell paths between its ends and junctions (each edge once); a closed
-    loop with no junction (a wall ring around a room) walked once (approach from the wall-geometry demo, 2026-12-01)."""
+    loop with no junction (a wall ring around a room) walked once (approach from Michael's demo_wall_geom, 2026-12-01)."""
     import numpy as np
     on = set(map(tuple, np.argwhere(skel)))
     nb = lambda q: [(q[0] + a, q[1] + b) for a, b in _N8 if (q[0] + a, q[1] + b) in on]  # noqa: E731
@@ -818,8 +818,8 @@ def _clean_branch_polyline(pts, thick: float, r_u: float, r_v: float, deg_u: int
 
 
 def wall_network(outline, holes=None) -> tuple[list[list[list[float]]], float]:
-    """Every centreline branch of a wall outline (image px) and the network's length in px (review 2026-12-01, on
-    a clinic plan (A1.0); rectified 2026-12-03 after a centreline review). Non-room pinholes and skinny hollow-wall
+    """Every centreline branch of a wall outline (image px) and the network's length in px (owner 2026-12-01, Michael on
+    a clinic plan (A1.0); rectified 2026-12-03 after Michael's centreline review). Non-room pinholes and skinny hollow-wall
     slots are ignored before thinning; local wall thickness guides spur/loop pruning and X-crossing contraction; orthogonal
     runs are snapped and coordinate-locked across junctions for crisp 90 deg corners and T-junctions while angled walls stay
     angled; free ends extend flush along their rectified axis to the wall end-cap. -> ([branch polylines], network length px)."""
@@ -1389,6 +1389,8 @@ def predict(kind: str, png: bytes, px_per_ft: float, pdf: bytes | None = None) -
         raise ModelError(502, f"the {spec(kind)['noun']} returned an unreadable answer") from e
     if not isinstance(js, dict):
         raise ModelError(502, f"the {spec(kind)['noun']} returned an invalid answer")
+    import app_events
+    app_events.first_paid_result("model")   # the first answer a company gets from a paid model (the feature name only)
     return js
 
 
@@ -1401,7 +1403,7 @@ def cache_path(project_dir, kind: str) -> Path:
 
 
 # ── existing walls only where the sheet says so ──────────────────────────────────────────────────────────────────────
-# Review 2026-12-03 (a multifamily A101C): the wall model calls a grey-filled (poched) wall "existing_poche", and a new
+# Review 2026-12-03 (Taunton A101C): the wall model calls a grey-filled (poched) wall "existing_poche", and a new
 # building's interior partitions are often drawn grey-filled: 352 LF came back "existing" on a new building and fell out
 # of the takeoff. A poched wall is existing only on a sheet whose text says the plan shows existing or demolished work
 # (a legend or keynote: EXISTING WALL, EXISTING TO REMAIN, TO BE REMOVED, DEMO/DEMOLITION, (E) WALL); everywhere else it
@@ -1595,7 +1597,7 @@ def run(project_id: str, sheet_key: str, kind: str, again: bool = False) -> dict
     downscaled = None
     if W * z * H * z > MAX_PIXELS:
         # a small-scale sheet (1/16", 1/32": warehouses, plants, site plans) is read at the largest render the cap allows, not
-        # refused (review 2026-12-03: 2 of 22 graded sheets were 422'd). The same pxf goes to the model and to every length,
+        # refused (Michael 2026-12-03: 2 of 22 graded sheets were 422'd). The same pxf goes to the model and to every length,
         # area and thickness below, so feet stay right
         z = (MAX_PIXELS / max(W * H, 1.0)) ** 0.5
         downscaled = {"px_per_ft": round(z / fpp, 2), "model_px_per_ft": pxf}
@@ -1650,7 +1652,7 @@ def run(project_id: str, sheet_key: str, kind: str, again: bool = False) -> dict
             branches, faces = [w["points"]], []
             if w.get("outline"):
                 # every branch of the wall's centreline network (a T, a row of offices), measured whole: the model's own
-                # length_ft counts one run and undercounts a connected network (review 2026-12-01, a clinic plan (A1.0))
+                # length_ft counts one run and undercounts a connected network (Michael 2026-12-01, a clinic plan (A1.0))
                 branches, net_px = wall_network(w["outline"], w.get("holes"))
                 faces = wall_faces(w["outline"], w.get("holes"))
                 length = net_px / pxf
@@ -1711,14 +1713,10 @@ def _keep_main_plan(project_dir, sheet_key: str, kind: str, m: dict, read: dict)
     drawings come from their title strips (plan_views); a sheet with no titled main plan, or a read the box would empty,
     keeps every find. -> {"plan_drawing", "left_out_of_plan", "other_drawings"} for the receipt, or {}."""
     import plan_views
-    import sheet_image
     finds = read.get(kind) or []
     if not finds or NOT_FLOOR_PLAN_MODELS.search(f"{kind} {m.get('noun', '')} {slug(kind)}"):
         return {}
-    try:
-        views = sheet_image.find_tags(Path(project_dir) / "source", sheet_key, [], linework=False).get("views") or []
-    except Exception:  # noqa: BLE001 - no title strips read (set not indexed yet): every find is kept
-        return {}
+    views = plan_views.sheet_views(Path(project_dir) / "source", sheet_key)
     boxes = plan_views.main_plan_boxes(views)
     if not boxes:
         return {}

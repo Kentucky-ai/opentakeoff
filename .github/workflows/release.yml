@@ -266,11 +266,7 @@ jobs:
           if [ -f ../build/tauri.appimage-libs.conf.json ]; then configs+=(--config ../build/tauri.appimage-libs.conf.json); fi
           # macOS runners sometimes time out detaching the DMG image (hdiutil "timeout for DiskArbitration expired").
           # Only that error is retried (the compile is cached, so a retry is quick); any other failure fails at once.
-          # GitHub macOS runners: XProtect scans each new disk image and holds it open, so hdiutil detach times out
-          # ("DiskArbitration expired"). Stop it before every attempt (actions/runner-images#7522).
-          unhold() { if [ "$RUNNER_OS" = macOS ]; then sudo pkill -9 XProtect >/dev/null 2>&1 || true; while pgrep -q XProtect; do sleep 3; done; fi; }
           for attempt in 1 2 3; do
-            unhold
             # (bash -eo pipefail: the pipeline fails when the build does)
             if tauri build --target "${{ matrix.target }}" --features updater --bundles "${{ matrix.bundles }}" "${configs[@]}" 2>&1 | tee build.log; then break; fi
             if [ "$attempt" = 3 ] || ! grep -Eq 'hdiutil: (detach|create)|DiskArbitration|Resource busy|NSURLErrorDomain|Internet connection appears to be offline|timed out' build.log; then exit 1; fi

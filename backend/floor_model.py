@@ -48,8 +48,18 @@ class FloorModelError(Exception):
         self.status = status
 
 
+def _direct_override() -> tuple[str, str]:
+    """Optional dev override (OTP_FLOOR_MODEL_URL + OTP_FLOOR_MODEL_API_KEY) to test a live Modal floor model directly."""
+    url = os.getenv("OTP_FLOOR_MODEL_URL", "").strip().rstrip("/")
+    key = os.getenv("OTP_FLOOR_MODEL_API_KEY", "").strip()
+    return url, key
+
+
 def mode() -> str:
-    """'gateway' (Kentucky AI hosted models on the signed-in account) or 'off'."""
+    """'direct' (dev Modal override), 'gateway' (Kentucky AI hosted models on the signed-in account), or 'off'."""
+    url, _ = _direct_override()
+    if url:
+        return "direct"
     try:
         import kentucky_ai
         return "gateway" if kentucky_ai.has("hosted_models") else "off"
@@ -102,7 +112,7 @@ def available(transport=None) -> bool:
         return bool(_AVAILABLE["ok"])
     ok = False
     try:
-        r = _send(transport, "GET", "", timeout=AVAILABLE_PROBE_S)
+        r = _send(transport, "GET", "", timeout=30.0 if mode() == "direct" else AVAILABLE_PROBE_S)
         if r.status_code == 404:
             note_absent(404)
             return False
@@ -123,6 +133,10 @@ def _client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
     m = mode()
     if m == "off":
         raise FloorModelError(503, "the floor model is not set up on this workspace")
+    if m == "direct":
+        url, key = _direct_override()
+        headers = {"x-api-key": key} if key else {}
+        return httpx.Client(base_url=url, timeout=60.0, transport=transport, headers=headers)
     import claude
     import ai_context
     headers = {"Authorization": "Bearer " + claude.hosted_token(), **ai_context.headers()}
@@ -135,7 +149,7 @@ def _send(transport, method: str, path: str, **kw) -> httpx.Response:
     refreshed once and the request sent again (_client reads the token on each call); any other answer is returned."""
     with _client(transport) as c:
         r = c.request(method, path, **kw)
-    if r.status_code in (401, 403):
+    if mode() == "gateway" and r.status_code in (401, 403):
         import ka_account
         if ka_account.expired_token(r.status_code, r) and ka_account.refreshed_token():
             with _client(transport) as c:
@@ -228,7 +242,7 @@ def health(transport=None) -> dict:
     if not_on_account():
         return {**out, "status": "off", "reason": NOT_ON_ACCOUNT}
     try:
-        r = _send(transport, "GET", "", timeout=5.0)
+        r = _send(transport, "GET", "", timeout=30.0 if m == "direct" else 5.0)
         if r.status_code == 404:
             note_absent(404)
             return {**out, "status": "off", "reason": NOT_ON_ACCOUNT}
@@ -322,7 +336,8 @@ def rows(feature_collection: dict) -> list[dict]:
         rings, repaired = _repaired(f["geometry"]["coordinates"])
         ext = [list(p) for p in rings[0][:-1]] if rings and rings[0][:1] == rings[0][-1:] else [list(p) for p in rings[0]]
         row = {"verts_norm": ext, "room": "", "area_sf_model": f["properties"].get("area_sf"), "index": f["properties"].get("index"),
-               "source": f["properties"].get("source", "room")}
+               "source": f["properties"].get("source", "room"),
+               **({"closed_by": f["properties"]["closed_by"]} if f["properties"].get("closed_by") else {})}
         if len(rings) > 1:
             row["holes_norm"] = [[list(p) for p in r] for r in rings[1:]]
         if row["source"] == "face":

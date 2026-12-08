@@ -814,6 +814,7 @@ def preview(intake_id: str, body: PreviewBody, request: Request) -> dict:
                   and bool(result["added"] or result["changed"]))
     return {"intake_id": intake_id, "preview_id": result["preview_id"], "sheet": body.sheet, "kind": body.kind,
             "mapping": result.get("mapping"), "needs_mapping": result.get("needs_mapping"),
+            "suggested_mapping": result.get("suggested_mapping") or {},
             "added": result["added"], "changed": result["changed"], "unchanged": result["unchanged"],
             "rows": len(rows), "errors": errors[:15], "error_count": len(errors),
             "warnings": (warnings + list(result.get("warnings") or []))[:8],

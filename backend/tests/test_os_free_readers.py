@@ -352,7 +352,7 @@ def test_page_text_and_find_text_are_free_with_no_plan_indexer_read(client, monk
 
 
 def test_walls_and_drawn_doors_are_not_read_off_a_reflected_ceiling_plan(client, monkeypatch, tmp_path):
-    # review 2026-12-03 (a multifamily set): framing_takeoff read 43 of 65 wall runs off the RCPs, read_drawn_doors counted
+    # review 2026-12-03 (Taunton Woods): framing_takeoff read 43 of 65 wall runs off the RCPs, read_drawn_doors counted
     # doors there too. A sheet whose every plan is a ceiling plan says so; the floor plan is read as before.
     import plan_views
     _account(monkeypatch, False)
@@ -399,7 +399,7 @@ def test_read_drawn_doors_names_its_scale_in_the_sheet_scales_unit_and_claims_no
 
 
 def test_an_rcp_sheet_named_only_in_its_title_block_and_file_is_not_framed(client, monkeypatch, tmp_path):
-    # review 2026-12-03 (a multifamily A104C): the RCP was framed at 2,264 LF because its view titles did not say RCP (a KEY PLAN
+    # review 2026-12-03 (Taunton A104C): the RCP was framed at 2,264 LF because its view titles did not say RCP (a KEY PLAN
     # in the title block, an unlabelled unit drawing). The sheet's own name (title block, one-page file name) says it;
     # framing_takeoff refuses before any scale read, Decision or write, propose:false included.
     import plan_views
@@ -431,7 +431,7 @@ def test_an_rcp_sheet_named_only_in_its_title_block_and_file_is_not_framed(clien
     assert main._ceiling_plan_refusal(client.pid, "plan.pdf", "walls") == ""
 
 
-def _rcp_page(path, lines):
+def _taunton_rcp_page(path, lines):
     """One 36x24 sheet with a drawn plan, the given texts placed where a sheet prints them, and a title block strip."""
     doc = fitz.open()
     p = doc.new_page(width=2592, height=1728)
@@ -444,7 +444,7 @@ def _rcp_page(path, lines):
 
 
 @pytest.mark.parametrize("name, lines", [
-    # Review 2026-12-03, a multifamily set as printed: A104C's view title says RCP; the file name never does
+    # Michael 2026-12-03, Taunton Woods Bldg C as printed: A104C's view title says RCP; the file name never does
     ("A104C-FIRST-FLOOR-REFLECTED-CEILING-PLAN-Rev.1.pdf",
      [((200, 1460), "1", 16), ((240, 1460), "GROUND LEVEL RCP", 16), ((2100, 300), "RCP LEGEND", 10),
       ((2100, 900), "REFLECTED", 10), ((2380, 1500), "CEILING PLAN", 10)]),
@@ -453,10 +453,10 @@ def _rcp_page(path, lines):
      [((2100, 300), "RCP LEGEND", 10), ((2100, 700), "REFLECTED CEILING GENERAL NOTES", 10),
       ((2380, 1500), "CEILING PLAN", 10)]),
 ])
-def test_multifamily_rcp_sheets_are_not_framed_as_one_page_files_or_inside_a_set(client, monkeypatch, tmp_path, name, lines):
+def test_taunton_rcp_sheets_are_not_framed_as_one_page_files_or_inside_a_set(client, monkeypatch, tmp_path, name, lines):
     import plan_views
     _account(monkeypatch, False)
-    _rcp_page(tmp_path / "src.pdf", lines)
+    _taunton_rcp_page(tmp_path / "src.pdf", lines)
     with open(tmp_path / "src.pdf", "rb") as fh:
         assert client.post(f"/api/projects/{client.pid}/upload", files={"files": (name, fh, "application/pdf")}).status_code == 200
     assert main._ceiling_plan_refusal(client.pid, name, "walls").startswith(f"{name} is a reflected ceiling plan")
@@ -466,7 +466,7 @@ def test_multifamily_rcp_sheets_are_not_framed_as_one_page_files_or_inside_a_set
     doc.insert_pdf(fitz.open(tmp_path / "src.pdf"))
     doc.save(tmp_path / "set.pdf")
     with open(tmp_path / "set.pdf", "rb") as fh:
-        assert client.post(f"/api/projects/{client.pid}/upload", files={"files": ("multifamily-set.pdf", fh, "application/pdf")}).status_code == 200
-    assert main._ceiling_plan_refusal(client.pid, "multifamily-set.pdf#2", "walls").startswith("multifamily-set.pdf#2 is a reflected ceiling plan")
-    assert main._ceiling_plan_refusal(client.pid, "multifamily-set.pdf#1", "walls") == ""
+        assert client.post(f"/api/projects/{client.pid}/upload", files={"files": ("Taunton-set.pdf", fh, "application/pdf")}).status_code == 200
+    assert main._ceiling_plan_refusal(client.pid, "Taunton-set.pdf#2", "walls").startswith("Taunton-set.pdf#2 is a reflected ceiling plan")
+    assert main._ceiling_plan_refusal(client.pid, "Taunton-set.pdf#1", "walls") == ""
     assert plan_views.ceiling_plans_only([], ("A105C SECOND AND THIRD FLOOR REFLECTED CEILING",))

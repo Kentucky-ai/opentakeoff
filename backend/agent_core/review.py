@@ -16,6 +16,7 @@ TAKEOFF_TOOLS = ("takeoff", "run_takeoff", "floor_takeoff", "doors_windows_takeo
 
 _TRADES = (
     ("walls", re.compile(r"\b(walls?|partitions?|framing|drywall|studs?)\b", re.I)),
+    ("windows", re.compile(r"\b(windows?|storefronts?|glazing|curtain\s*walls?)\b", re.I)),
     ("doors", re.compile(r"\b(doors?|frames?|hardware|openings?)\b", re.I)),
     ("plumbing", re.compile(r"\b(plumbing|piping|pipe|sanitary|waste|vent|domestic water|water and gas|gas piping|"
                             r"cw|hw|hwr|lavs?|water closets?|urinals?)\b", re.I)),
@@ -25,23 +26,32 @@ _TRADES = (
 )
 
 CHECK = {
-    "walls": ("CHECK the wall runs against the sheet: get_sheet_vectors on the plan area (tight crops, in parallel) and "
-              "get_sheet_image overlay:true; every drawn wall (a pair of parallel face lines or a poche band) with no run "
-              "over it is a MISS. FIX: propose_missed_items (linear) each missed wall as a centreline line between its two faces "
-              "(vector endpoints verbatim) under the wall condition the takeoff used (add_condition if none); withdraw_"
-              "proposal runs that sit on no drawn wall (dimension lines, casework, hatch, grid). Count walls through "
-              "glazing; leave out door leaves and openings."),
-    "doors": ("CHECK the door counts against the sheet: find_text the door marks / tags on the sheet and get_sheet_image "
-              "overlay:true; every door swing (leaf + arc) or scheduled mark with no counted marker is a MISS, a marker on "
-              "a cased opening or with no door is a false positive. FIX: propose_missed_items (count) "
-              "a marker at each missed door under its type's condition (add_condition 'DR-<type>' if none); "
-              "withdraw_proposal the false positives. Cased / frameless openings are not doors."),
-    "floors": ("CHECK the rooms against the sheet: find_text the room names / numbers and get_sheet_image overlay:true; "
-               "every labelled room with no floor shape is a MISS, a shape outside the building or over wall bands is "
-               "bad. FIX: get_sheet_vectors on a tight crop per missed room (all in ONE step, in parallel), ring it on "
-               "the inner wall faces with doors crossed on the wall centreline, propose_floor_from_walls them in one batch under "
-               "the room's finish condition; withdraw_proposal + re-propose bad rings; then derive_base. Never flood fill, "
-               "one-click or auto-detect rooms."),
+    "walls": ("CHECK the wall runs against the sheet quickly: take ONE get_sheet_image overlay:true overview (and tight "
+              "crops ONLY on obvious major missed walls or clear false positives like dimension lines, casework, coolers, "
+              "or hatch — NEVER call get_sheet_vectors over clean walls already placed by the wall model!). FIX ONLY "
+              "genuine misses/errors: propose_missed_items (linear) any major missed wall under the wall condition the "
+              "takeoff used (add_condition if none) and withdraw_proposal clear false runs; if the overlay looks clean, "
+              "skip vector tracing and summarize immediately. Count walls through glazing; leave out door leaves and openings."),
+    "doors": ("CHECK the door counts against the sheet quickly: take ONE get_sheet_image overlay:true overview (do NOT "
+              "spam find_text across every room label when the door model already ran!). Every clear door swing (leaf + "
+              "arc) with no marker is a MISS; a marker on a cased opening, toilet stall, or non-door is a false positive. "
+              "FIX ONLY genuine misses/errors: propose_missed_items (count) missed doors under the door condition "
+              "(add_condition 'DR-CHECK' if none) and withdraw_proposal clear false positives; if the overlay looks clean, "
+              "summarize immediately. Cased / frameless openings are not doors."),
+    "windows": ("CHECK the windows and storefront glazing against the sheet quickly: take ONE get_sheet_image overlay:true "
+                "overview (do NOT spam symbol_sweep or find_text when the window model already ran!). Every clear exterior "
+                "window or interior storefront/borrowed-lite run with no marker is a MISS; a marker on stairs, hatch, or "
+                "non-glazing is a false positive. FIX ONLY genuine misses/errors: propose_missed_items (count) missed "
+                "windows/storefronts under the window condition and withdraw_proposal clear false positives; if the overlay "
+                "looks clean, summarize immediately."),
+    "floors": ("CHECK the rooms against the sheet quickly: take ONE get_sheet_image overlay:true overview (and tight crops "
+               "ONLY on flagged qa_spots or obvious misses — NEVER re-trace or call get_sheet_vectors on clean CAD-snapped "
+               "vf* floor-model rooms, and do NOT call schedule_facts/room_facts/spec_facts if the receipt already says no "
+               "schedule/record is present!). Every labelled room with no floor shape is a MISS; a shape outside the "
+               "building or badly merged across a wall is an error. FIX ONLY genuine misses/errors: get_sheet_vectors on a "
+               "tight crop per missed room (in parallel), propose_floor_from_walls in one batch, or withdraw_proposal + "
+               "re-propose bad rings; if all rooms look clean on the overlay, skip tracing and summarize immediately. Never "
+               "flood fill, one-click or auto-detect rooms."),
     "electrical": ("CHECK the device counts against the sheet: read the symbol legend (find_text 'LEGEND' on this sheet "
                    "and the E-sheet with the legend, e.g. E0/E1) and list every device type it shows: receptacles by type "
                    "(duplex, GFI, IG, quad), switches, junction boxes, special-purpose outlets, motor switches, data. Run "
@@ -54,7 +64,7 @@ CHECK = {
                    "by looking at them (list_candidates images): each is another legend type (count it there) or not a "
                    "device (leave it); report only the ones you could not tell. If this sheet has no electrical devices, "
                    "say which sheets do. COVER EVERY LEGEND TYPE, not only the common ones: a type with no condition yet "
-                   "is a miss. Owner 2026-12-04 (an electrical plan) the check missed kitchen-line / equipment-line "
+                   "is a miss. Owner 2026-12-04 (Pizza Hut E2.0) the check missed kitchen-line / equipment-line "
                    "receptacles (by their +48\"/+52\" counter heights), junction boxes ('J', J-box with conduit stub) and "
                    "manual motor starting switches ('Sm'); find_text each legend abbreviation (J, Sm, IG, GFI, WP) on the "
                    "plan and count every hit that is a device. WIRING: a full electrical takeoff also carries the branch "
@@ -63,7 +73,7 @@ CHECK = {
                    "never raise a Decision asking which system a wire run belongs to."),
     "plumbing": ("CHECK every piping system on the sheet, by size: find_text the line-type legend / abbreviations and "
                  "the size callouts (3\"SS, 2\"V, 3/4\"CW, 1/2\"HW, HWR / HWC, 1-1/4\"GAS, CD) and list_systems the plan. "
-                 "Owner 2026-12-04 (a plumbing plan): sanitary was traced but the dashed vents (2\"V, 3\"V), cold, hot and "
+                 "Owner 2026-12-04 (Pizza Hut P2.0): sanitary was traced but the dashed vents (2\"V, 3\"V), cold, hot and "
                  "hot-water-return water and gas were not taken at all. ONE condition per system + size (e.g. '2\" VENT', "
                  "'3/4\" DOMESTIC COLD WATER'); measure_systems the runs of each into it; propose_missed_items (linear) a "
                  "run the tracer cannot follow. COUNT every fixture / connection tag on the plan, not only the schedule's "

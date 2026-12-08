@@ -1,0 +1,83 @@
+name: i18n sync
+
+# When the English changes on main (frontend/src/locales/en.json, which scripts/i18n_catalog.mjs keeps in step with the
+# code), machine-translate the new and changed strings into every language, offline on the runner (Argos Translate
+# models on CTranslate2: no API, no secrets), check every catalogue, and commit the locale files back to main.
+# Translations a person or an agent imported (scripts/i18n_sync.py --import) are never overwritten unless their English
+# changed. The bot commit touches only locales/<code>.json and locales/.i18n-lock/, never en.json, so it cannot trigger
+# this workflow again (and it carries [skip ci]). docs/I18N.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/src/locales/en.json'
+  workflow_dispatch:
+    inputs:
+      lang:
+        description: 'languages (comma-separated) or all'
+        default: 'all'
+      limit:
+        description: 'at most this many strings per language (empty: all)'
+        default: ''
+
+permissions:
+  contents: read
+
+# one run at a time; a newer push waits for the running one instead of cancelling it (its commits must land)
+concurrency:
+  group: i18n-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          ref: main
+      - uses: actions/setup-python@v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install the offline translation engine
+        run: |
+          pip install -r scripts/i18n-mt-requirements.txt
+          pip install --no-deps argostranslate==1.11.0
+      # the pinned models (about 1.2 GB for twelve languages) are downloaded once and kept in the Actions cache
+      - uses: actions/cache@v4.2.3
+        with:
+          path: ~/.cache/i18n-mt
+          key: i18n-mt-argos-${{ hashFiles('scripts/i18n_mt.py') }}
+          restore-keys: i18n-mt-argos-
+      - name: Download models
+        run: python scripts/i18n_sync.py --fetch-models
+      - name: Status before
+        run: python scripts/i18n_sync.py --status
+      - name: Machine-translate what is pending
+        env:
+          LANGS: ${{ github.event.inputs.lang || 'all' }}
+          LIMIT: ${{ github.event.inputs.limit || '' }}
+        # a first fill of a whole language takes long; what is left after the budget waits for the next run
+        run: python scripts/i18n_sync.py --lang "$LANGS" ${LIMIT:+--limit "$LIMIT"} --budget-minutes 100
+      - name: Check the catalogues
+        run: |
+          (cd frontend && npm ci --ignore-scripts)
+          node scripts/i18n_catalog.mjs --check
+          python scripts/i18n_sync.py --status
+      - name: Commit the translations to main
+        run: |
+          git add frontend/src/locales
+          if git diff --cached --quiet; then echo "Nothing to commit."; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "i18n: machine-translate new English strings [skip ci]"
+          for i in 1 2 3; do
+            git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
+            sleep $((i * 10))
+          done
+          echo "::error::could not push the translations to main"; exit 1

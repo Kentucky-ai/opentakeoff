@@ -77,7 +77,7 @@ export function focusTarget({ selectedIds = [], selectedMarkupId = null, shapes 
 
 // The view transform that frames `items` on the stage. panels: [{ key, xOffset, img: { w, h } }] (stage = panel px +
 // xOffset). A shape FILLS the view (small margin); a markup is centred with room around it; the active condition's work
-// keeps the conditions locate's margin and its 1.5× cap. Returns null when nothing lands on a sized panel.
+// keeps the conditions locate's margin and its 1.5× cap; a region (the setup guide's room) fills the view. Returns null when nothing lands on a sized panel.
 export function focusTransform(target, panels, vw, vh, { minScale = 0.05, maxScale = 8 } = {}) {
   if (!target?.items?.length || !(vw > 0) || !(vh > 0)) return null;
   const byKey = new Map((panels || []).map((p) => [p.key, p]));
@@ -90,7 +90,8 @@ export function focusTransform(target, panels, vw, vh, { minScale = 0.05, maxSca
   }
   if (!Number.isFinite(x0)) return null;
   const w = Math.max(x1 - x0, 1), h = Math.max(y1 - y0, 1);
-  const look = { shape: { pad: 48, cap: maxScale }, markup: { pad: Math.min(vw, vh) * 0.35, cap: 2.5 }, condition: { pad: 90, cap: 1.5 } }[target.kind]
+  const look = { shape: { pad: 48, cap: maxScale }, markup: { pad: Math.min(vw, vh) * 0.35, cap: 2.5 }, condition: { pad: 90, cap: 1.5 },
+    region: { pad: 40, cap: maxScale } }[target.kind]
     || { pad: 90, cap: 1.5 };
   const fit = Math.min((vw - look.pad) / w, (vh - look.pad) / h);
   const scale = Math.max(minScale, Math.min(maxScale, look.cap, fit > 0 ? fit : minScale));

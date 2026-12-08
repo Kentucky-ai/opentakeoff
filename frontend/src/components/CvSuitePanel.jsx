@@ -491,7 +491,7 @@ export default function CvSuitePanel({
   );
 }
 
-// ── doors: the ONE review list (review 2026-12-03: "it makes you click around like 5 windows") ─────────────────────────
+// ── doors: the ONE review list (owner 2026-12-03: "it makes you click around like 5 windows") ─────────────────────────
 // Every door on the sheet in one list: the doors read off the plan (tagged and matched to the schedule, drawn with no
 // tag, found by the door model), the ones held out with the reason, and the schedule rows with no door found. Each row
 // says what the door is and its schedule row; Keep / Dismiss on the row; clicking the row zooms the plan to the door.

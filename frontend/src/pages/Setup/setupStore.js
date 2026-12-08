@@ -7,6 +7,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { api } from "../../api.js";
 import { tx } from "../../i18n/index.js";
+import { trackOnce } from "../../lib/track.js";
 
 export const SETUP_CHANGED = "ot:company-setup-progress";   // components/Shell.jsx recounts its sidebar on this event
 
@@ -15,7 +16,16 @@ let pending = null;
 let loadedAt = 0;
 const listeners = new Set();
 const emit = () => listeners.forEach((l) => l());
-const set = (patch) => { state = { ...state, ...patch }; emit(); };
+// analytics: a checklist step turned done between two views of this session (never the first view: that is only what was
+// already done), by its id: company_setup.checklist, incl. ai_signin / ai_card / ai_index / ai_models
+function noteSteps(before, after) {
+  try {
+    const was = new Map((before?.checklist || []).map((c) => [c.id, !!c.done]));
+    if (!was.size) return;
+    for (const c of after?.checklist || []) if (c.done && was.get(c.id) === false) trackOnce(`setup:${c.id}`, "setup_step_completed", { step_id: String(c.id) });
+  } catch { /* analytics never breaks setup */ }
+}
+const set = (patch) => { if (patch.view) noteSteps(state.view, patch.view); state = { ...state, ...patch }; emit(); };
 
 export function loadSetup(force = false) {
   if (pending && !force) return pending;

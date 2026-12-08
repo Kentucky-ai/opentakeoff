@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { openPortal } from "./portal.js";
 import { refreshNow } from "./account.js";
+import { track, setAccountProperties } from "./track.js";
 
 export const BILLING_PAGE = "/ka/billing/";
 export const CARD_ADDED = "spline:card-added";
@@ -20,7 +21,9 @@ function publish(view) {
   const was = current.loaded ? current.card_on_file : true;   // the first answer is not a change
   current = { ...EMPTY, ...v, loaded: true, card_on_file: typeof v.card_on_file === "boolean" ? v.card_on_file : null };
   for (const l of listeners) l(current);
+  if (typeof current.card_on_file === "boolean") setAccountProperties({ card_on_file: current.card_on_file });   // a super property of every event
   if (was !== true && current.card_on_file === true) {   // no card (or not known) -> a card on file
+    cardFormEnded("card_added");
     refreshNow();   // the features run now: the app asks Kentucky AI again
     // and the plan-set status at once (hooks/usePlanIndex), so "Add a card" gives way to the Plan Indexer reading
     try { window.dispatchEvent(new Event(CARD_ADDED)); } catch { /* no window (tests) */ }
@@ -38,6 +41,18 @@ try {
     if (person !== undefined && who !== person && current.loaded) refreshBilling(true);
     person = who;
   });
+} catch { /* no window (tests) */ }
+
+// Analytics (lib/track.js): the add-a-card form is the platform's Billing page in the pane. It was opened `from` somewhere; it
+// ends with a card (card_added) or is left (the person goes elsewhere in the app, or ten minutes pass): card_form_abandoned.
+let cardForm = null;   // { from } while it is open
+function cardFormEnded(event) {
+  if (!cardForm) return;
+  const { from } = cardForm; cardForm = null;
+  track(event, { from });
+}
+try {
+  window.addEventListener("popstate", () => { if (cardForm && !String(window.location.pathname).startsWith("/marketplace")) cardFormEnded("card_form_abandoned"); });
 } catch { /* no window (tests) */ }
 
 /** The last answer, without asking again. */
@@ -68,14 +83,17 @@ export function watchForCard(ms = 10 * 60_000) {
   const until = Date.now() + ms;
   if (watching) return;
   watching = setInterval(() => {
-    if (Date.now() > until) { clearInterval(watching); watching = null; return; }
+    if (Date.now() > until) { clearInterval(watching); watching = null; cardFormEnded("card_form_abandoned"); return; }
     if (document.visibilityState === "hidden") return;
     refreshBilling(true).then((v) => { if (v.card_on_file !== false && watching) { clearInterval(watching); watching = null; } });
   }, 4_000);
 }
 
 /** "Add a card": the platform's Billing page in the Marketplace pane, then watch for the card. */
-export function openAddCard() {
+export function openAddCard(from) {
+  const where = typeof from === "string" && /^[a-z_]{1,24}$/.test(from) ? from : "other";   // a click handler passes its event: not a place
+  cardForm = { from: where };
+  track("card_form_opened", { from: where });
   openPortal(BILLING_PAGE);
   watchForCard();
 }

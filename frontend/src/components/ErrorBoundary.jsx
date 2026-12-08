@@ -6,6 +6,7 @@
 // a page reload where a retry cannot help.
 import { Component } from "react";
 import { tx } from "../i18n/index.js";
+import { captureException } from "../lib/track.js";
 
 export default class ErrorBoundary extends Component {
   constructor(props) {
@@ -21,6 +22,7 @@ export default class ErrorBoundary extends Component {
   componentDidCatch(error) {
 
     console.warn(`[${this.props.name || "boundary"}]`, error);
+    captureException(error, { boundary: String(this.props.name || "boundary").slice(0, 40) });   // error tracking (consent-gated, no-op when off)
   }
   render() {
     if (!this.state.error) return this.props.children;

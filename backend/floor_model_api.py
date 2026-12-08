@@ -95,6 +95,162 @@ def job_progress(project_id:str,job_id:str,user=Depends(authorized)):
     started=float(st.get('created') or rec.get('created') or time.time())
     out={'job_id':job_id,'sheet_id':rec.get('sheet_id'),'status':st.get('status'),
          'queue_position':st.get('position'),'elapsed_s':max(0,int(time.time()-started))}
+    for k in ('stage','stage_label','progress_pct'):
+        if st.get(k) is not None:out[k]=st[k]
     if st.get('status')=='done':out['rooms_found']=len(((st.get('rooms') or {}).get('features')) or [])
     if st.get('status')=='failed':out['error']=st.get('error')
     return out
+
+
+# ── CV-only Floor Model (Beta) — one click from the canvas, zero Assistant / zero LLM ──
+
+def _cv_latest_job(project_id: str, sheet_id: str, owner=None):
+    import floor_model as hosted
+    jobs = [(rec.get('created', 0), jid, rec)
+            for jid, rec in (annotations(project_id).get(hosted.JOBS_KEY) or {}).items()
+            if rec.get('sheet_id') == sheet_id]
+    mine = [j for j in jobs if owner is None or j[2].get('owner') == owner]
+    pick = max(mine, key=lambda j: j[0]) if mine else (max(jobs, key=lambda j: j[0]) if jobs else None)
+    return (pick[1], pick[2]) if pick else (None, None)
+
+
+@router.get('/cv')
+def cv_status(project_id: str, request: Request = None, sheet_id: str = Query(...), user=Depends(authorized)):
+    """CV-only floor model status for a sheet (no Assistant, no Plan Indexer required)."""
+    import time
+    import floor_model as hosted
+    if not hosted.configured():
+        return {'state': 'disabled', 'sheet_id': sheet_id, 'beta': True,
+                'message': 'Add the Floors & Rooms Model (Beta) in the Marketplace to run it on this sheet.'}
+    jid, rec = _cv_latest_job(project_id, sheet_id, _owner(request, user))
+    if not jid:
+        return {'state': 'not_started', 'sheet_id': sheet_id, 'beta': True}
+    try:
+        st = hosted.status(jid)
+    except hosted.FloorModelError as error:
+        if getattr(error, 'status', 0) == 404:
+            return {'state': 'not_started', 'sheet_id': sheet_id, 'beta': True}
+        raise HTTPException(error.status if 400 <= error.status < 600 else 502, str(error)) from error
+    raw_status = str(st.get('status') or 'running')
+    state = 'done' if raw_status == 'done' else ('failed' if raw_status == 'failed' else 'running')
+    started = float(st.get('created') or (rec or {}).get('created') or time.time())
+    out = {
+        'state': state,
+        'job_id': jid,
+        'sheet_id': sheet_id,
+        'beta': True,
+        'model': st.get('model') or '',
+        'elapsed_seconds': max(0, int(time.time() - started)),
+        'queue_position': st.get('position'),
+    }
+    for k in ('stage', 'stage_label', 'progress_pct'):
+        if st.get(k) is not None:
+            out[k] = st[k]
+    if state == 'done':
+        out['room_count'] = len(((st.get('rooms') or {}).get('features')) or [])
+        out['progress_pct'] = 100
+        out['stage_label'] = 'Complete'
+    elif state == 'failed':
+        out['message'] = str(st.get('error') or 'Floor model failed on this sheet')
+    return out
+
+
+@router.post('/cv/start')
+async def cv_start(project_id: str, body: SheetRequest, request: Request, user=Depends(authorized)):
+    """Start the CV-only Beta floor model directly on one sheet for a browser user (zero Assistant / zero LLM)."""
+    from pathlib import Path
+    from starlette.concurrency import run_in_threadpool
+    import floor_model as hosted
+    from agent_runtime import candidates, receipts
+    from canvas_export import _parse_key
+    from main import (_ANN_LOCK, _floor_job_watch, _read_annotations, _write_annotations,
+                      ensure_verified_scale, project_write_lock)
+    if is_read_only(user) or not can_access(project_id, user, 'edit'):
+        raise HTTPException(403, 'project editing permission required to run the floor model')
+    if not hosted.configured():
+        return {'state': 'disabled', 'sheet_id': body.sheet_id, 'beta': True,
+                'message': 'Add the Floors & Rooms Model (Beta) in the Marketplace to run it on this sheet.'}
+
+    def _capture():
+        with project_write_lock(project_id), _ANN_LOCK:
+            return candidates.capture(project_id, _read_annotations(project_id), [body.sheet_id], limit=1)
+
+    before = await run_in_threadpool(_capture)
+    if before and not next(iter(before.values()))['upp'] and await run_in_threadpool(ensure_verified_scale, project_id, body.sheet_id):
+        before = await run_in_threadpool(_capture)
+    if not before:
+        raise HTTPException(422, 'Open this source sheet on the canvas first.')
+    dep = next(iter(before.values()))
+    if not dep['upp']:
+        raise HTTPException(422, 'Set the sheet scale first; the floor model measures in feet.')
+    name, page = _parse_key(dep['sheet_id'])
+    source = store.PROJECTS_DIR / project_id / 'source' / Path(name).name
+    try:
+        started = await run_in_threadpool(
+            lambda: hosted.start(source, page, 1.0 / (2.0 * float(dep['upp'])), project_id=project_id)
+        )
+    except hosted.FloorModelError as error:
+        raise HTTPException(error.status if 400 <= error.status < 600 else 502, str(error)) from error
+    except (FileNotFoundError, IndexError) as error:
+        raise HTTPException(404, 'Source sheet not found.') from error
+
+    owner_id = _owner(request, user) or receipts.owner(request, user)
+
+    def _remember():
+        with project_write_lock(project_id), _ANN_LOCK:
+            ann = _read_annotations(project_id)
+            hosted.remember(ann, started['id'], dep['sheet_id'], owner_id, before)
+            _write_annotations(project_id, ann, server_state=True)
+
+    await run_in_threadpool(_remember)
+    await run_in_threadpool(_floor_job_watch, project_id, started['id'], owner_id)
+    st_raw = str(started.get('status') or 'running')
+    return {
+        'state': 'done' if st_raw == 'done' else 'running',
+        'job_id': started['id'],
+        'sheet_id': dep['sheet_id'],
+        'beta': True,
+        'stage': 'done' if st_raw == 'done' else 'warming',
+        'stage_label': 'Complete' if st_raw == 'done' else 'Starting GPU worker',
+        'progress_pct': 100 if st_raw == 'done' else 5,
+        'elapsed_seconds': 0,
+    }
+
+
+@router.post('/cv/propose')
+async def cv_propose(project_id: str, body: SheetRequest, request: Request, user=Depends(authorized)):
+    """Propose all detected floor-model rooms onto the sheet as Suggested (pencil) shapes — zero Assistant / zero LLM."""
+    from types import SimpleNamespace
+    from starlette.datastructures import Headers
+    import agent_tokens
+    from deps import AGENT_TOKEN_HEADER
+    from main import FloorTakeoffBody, _floor_takeoff_on
+    if is_read_only(user) or not can_access(project_id, user, 'edit'):
+        raise HTTPException(403, 'project editing permission required to propose rooms')
+    import config as _cfg
+    who = (user or {}).get('name') or ''
+    uid = (user or {}).get('user_id') or None
+    if not uid and who not in _cfg.ROSTER:
+        who = next(iter(_cfg.ROSTER), 'Michael')
+    tok = agent_tokens.mint_turn(who, sheets=[body.sheet_id], user_id=uid)
+    hdrs = dict(request.headers)
+    hdrs[AGENT_TOKEN_HEADER.lower()] = tok
+    scoped_req = SimpleNamespace(
+        headers=Headers(hdrs),
+        state=getattr(request, 'state', SimpleNamespace()),
+        cookies=getattr(request, 'cookies', {}),
+        url=getattr(request, 'url', None),
+        client=getattr(request, 'client', None),
+    )
+    try:
+        res = await _floor_takeoff_on(project_id, FloorTakeoffBody(sheet_id=body.sheet_id, wait_s=30.0, skip_vision=True), scoped_req)
+    finally:
+        agent_tokens.revoke_turn(tok)
+    return {
+        'ok': res.get('status') not in ('failed', 'refused', 'needs_scale'),
+        'status': res.get('status') or 'done',
+        'sheet_id': body.sheet_id,
+        'proposed_count': int(res.get('proposed_count') or 0),
+        'model': res.get('model') or '',
+        'message': res.get('message') or res.get('summary') or '',
+    }

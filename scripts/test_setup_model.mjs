@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import {
   SHEETS, SHEET_IDS, nextSheet, prevSheet, sheetIndexItems, indexIdFor, REGIONS, regionPatch, loadedRate, marginToMarkup, markupToMargin,
-  markupErrors, markupPatch, marginAsMarkup, pctDiffers, pctLabel, exampleStepLabel, savedMarkupValue, STACK, checklistItems, CHECKLIST_LABELS, CHECKLIST_SHEET, exclusionSuggestions, guessTrades, toLines,
+  markupErrors, markupPatch, marginAsMarkup, pctDiffers, pctLabel, exampleStepLabel, savedMarkupValue, STACK, checklistItems, AI_STEPS, CHECKLIST_LABELS, CHECKLIST_SHEET, exclusionSuggestions, guessTrades, toLines,
   canonicalTrade, savedCondition, splitSaved, setupProgress, savedMarkupBasis, hiddenSheets, sheetShown,
 } from "../frontend/src/lib/setupModel.js";
 
@@ -145,7 +145,13 @@ const cl = checklistItems({ checklist: [
 assert.deepEqual(cl[0], { id: "company", label: "Company and region", done: true, count: undefined, detail: undefined, href: "/setup/company" });
 assert.equal(cl[1].href, "/library?tab=cost_items"); assert.equal(cl[1].count, 23);
 assert.equal(checklistItems({ checklist: [{ id: "samples", sheet: "cost_data" }] }, { firstRun: true })[0].href, "/setup/cost_data");
-assert.deepEqual(Object.keys(CHECKLIST_LABELS).sort(), Object.keys(CHECKLIST_SHEET).sort());
+assert.deepEqual(Object.keys(CHECKLIST_LABELS).filter((k) => !AI_STEPS.includes(k)).sort(), Object.keys(CHECKLIST_SHEET).sort());
+// the AI steps link where they are done (server link), "Add a card" says its action; a done one carries no action
+const ai = checklistItems({ checklist: [
+  { id: "ai_signin", sheet: "", link: "/marketplace", done: true }, { id: "ai_card", sheet: "", link: "/marketplace", action: "add_card" },
+  { id: "ai_index", sheet: "", link: "/projects/p1" }, { id: "ai_models", sheet: "", link: "/projects/p1/canvas" }] });
+assert.deepEqual(ai.map((x) => x.href), ["/marketplace", "/marketplace", "/projects/p1", "/projects/p1/canvas"]);
+assert.deepEqual(ai.map((x) => x.action), [undefined, "add_card", undefined, undefined]);
 for (const sheet of Object.values(CHECKLIST_SHEET)) assert.ok(SHEET_IDS.includes(sheet), sheet);
 
 // exclusions offered for the company's own trades, never one already listed

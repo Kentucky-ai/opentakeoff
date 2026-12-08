@@ -142,10 +142,7 @@ async function runSet(app, m, set, { staged, out }) {
   return record;
 }
 
-// By default, every set whose reference is in this checkout: the open-source tree ships only "control".
-const shippedSets = () => Object.keys(SETS).filter((set) => existsSync(join(here, "plan-set", set, "reference.json")));
-
-export async function runBench({ out, sets = shippedSets(), strict = true }) {
+export async function runBench({ out, sets = Object.keys(SETS), strict = true }) {
   if (existsSync(out)) throw new Error(`${out} already exists; choose a new --out directory`);
   mkdirSync(out, { recursive: true });
   const started = Date.now();

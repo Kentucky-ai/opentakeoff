@@ -14,7 +14,7 @@ import { platformShortcut } from "../lib/canvasFeedback.js";
 import { marketplaceOpenNow } from "../lib/marketplace.js";
 import { tx } from "../i18n/index.js";
 
-export default function CommandPalette({ open, onClose, onStartTour }) {
+export default function CommandPalette({ open, onClose, onOpenGuide }) {
   const nav = useNavigate();
   const loc = useLocation();
   const { isManager, signedIn, logout } = useAuth();
@@ -86,7 +86,7 @@ export default function CommandPalette({ open, onClose, onStartTour }) {
       if (v !== look) cmds.push({ id: `look:${v}`, group: tx("Account"), icon, label: tx("Switch to the {{label}} look", { label }), hint: "theme", run: () => setAppearance(v) });
     }
     cmds.push({ id: "guide", group: tx("Account"), icon: "help", label: tx("User guide & shortcuts"), hint: "?", run: () => nav("/guide") });
-    if (onStartTour) cmds.push({ id: "tour", group: tx("Account"), icon: "sparkle", label: tx("Take the tour"), run: onStartTour });
+    if (onOpenGuide) cmds.push({ id: "guide", group: tx("Account"), icon: "sparkle", label: tx("Setup guide"), run: onOpenGuide });
     if (signedIn) cmds.push({ id: "feedback", group: tx("Account"), icon: "feedback", label: tx("Send feedback"), hint: tx("A bug, an idea or a question"), run: () => openFeedback() });
     if (signedIn) cmds.push({ id: "signout", group: tx("Account"), icon: "logout", label: tx("Sign out"), run: () => logout() });
     if (!q.trim()) return cmds;
@@ -98,7 +98,7 @@ export default function CommandPalette({ open, onClose, onStartTour }) {
       .map((r) => ({ ...r, run: () => nav(r.href) }));
     const seen = new Set(hits.map((h) => h.label.toLowerCase()));
     return [...hits, ...cmds.filter((c) => !seen.has(c.label.toLowerCase()) && (c.label.toLowerCase().includes(Q) || (c.hint || "").toLowerCase().includes(Q)))];
-  }, [projects, found, inProject, q, isManager, signedIn, nav, logout, onStartTour, loc.pathname, open]);
+  }, [projects, found, inProject, q, isManager, signedIn, nav, logout, onOpenGuide, loc.pathname, open]);
 
   useEffect(() => { if (sel >= commands.length) setSel(0); }, [commands.length, sel]);
   useEffect(() => {

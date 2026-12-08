@@ -318,7 +318,7 @@ def test_large_takeoff_workbook_builds_in_linear_time():
     """openpyxl's ws.max_row scans every cell, so asking it per appended row made a 9,000-line
     takeoff take about 80 seconds (3,000 rows x 30 columns: 3.6 s; 6,000: ~15 s). Linear it is ~0.4 s.
 
-    Timed against a baseline in the same process, interleaved with it (five pairs, fastest of each): the baseline writes
+    Timed against a baseline in the same process, interleaved with it (three pairs, median ratio): the baseline writes
     the same cells with ws.cell and nothing else, the least any writer must do. Both are timed in this thread's CPU
     time (time.thread_time), not wall time: a wall-clock budget failed at load average 100+ across sweeps, and a
     wall-clock ratio still read 6-16 under xdist -n 8 at load ~30, where the scheduler stalls one half of a pair and
@@ -334,24 +334,16 @@ def test_large_takeoff_workbook_builds_in_linear_time():
             for c, value in enumerate(row, 1):
                 ws.cell(row=r, column=c, value=value)
 
-    import gc
-    builds, baselines, ws = [], [], None
-    gc.collect()
-    gc.disable()   # after 8,000 earlier tests the heap is large, and a full collection landing in one half of a pair skews it
-    try:
-        for _ in range(5):
-            started = time.thread_time()
-            ws = takeoff_export.sheet(Workbook(), "Big", rows)
-            builds.append(time.thread_time() - started)
-            started = time.thread_time()
-            baseline()
-            baselines.append(time.thread_time() - started)
-    finally:
-        gc.enable()
-    # Load only ever adds time, so the fastest run of each is the closest to its true cost (timeit's rule). A per-pair
-    # median still read 4.3-4.9 on shared CI runners while another pair in the same run read 1.2.
-    ratio = min(builds) / max(min(baselines), 1e-6)
-    assert ratio < 4, (ratio, builds, baselines)
+    ratios, ws = [], None
+    for _ in range(3):
+        started = time.thread_time()
+        ws = takeoff_export.sheet(Workbook(), "Big", rows)
+        built = time.thread_time() - started
+        started = time.thread_time()
+        baseline()
+        ratios.append(built / max(time.thread_time() - started, 1e-6))
+    ratio = sorted(ratios)[1]
+    assert ratio < 4, ratios
     assert ws.max_row == 6000 and ws["A1"].data_type == "s" and ws["B2"].value == 1
 
 

@@ -1,4 +1,4 @@
-// One marker for every counted door (review 2026-12-03, "three different looks for one door"): the door's opening boxed in
+// One marker for every counted door (owner 2026-12-03, "three different looks for one door"): the door's opening boxed in
 // its colour. Shared by the Doors suite's overlay (components/CvSuite.jsx) and the canvas's door count shapes
 // (pages/TakeoffCanvas.jsx), so a schedule-matched door, a drawn door with no tag and a door-model find all look alike.
 // Pure: no React, no DOM.

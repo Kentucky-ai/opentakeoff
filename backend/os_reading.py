@@ -480,7 +480,7 @@ def _main_scale(notes: list[dict], detected_label: str | None) -> dict | None:
 
 def scale_suggestion(project_id: str, sheet: str) -> dict | None:
     """The printed scale to suggest: on a sheet that prints several (plans and details, elevations and enlarged plans),
-    the main views' scale, not the first note found (review 2026-12-03: A200C prints 1/8" four times, 1/4" and 1/2" once
+    the main views' scale, not the first note found (Michael 2026-12-03: A200C prints 1/8" four times, 1/4" and 1/2" once
     each, and the suggestion was 1/2"). Every scale found comes back with its count (found_scales)."""
     p = page(project_id, sheet)
     got = (p or {}).get("detected_scale")

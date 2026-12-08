@@ -95,7 +95,7 @@ def test_without_the_indexer_the_free_reader_answers_and_with_it_the_indexer_doe
     assert served_reading.free_for(project_id=client.pid)
     assert served_reading.reader_for(client.pid) == "free_text_layer"
     out = agent_tools._with_reader(client.pid, "count_takeoff", {"status": "done"})
-    assert out["reader"] == "free_text_layer" and "Plan Indexer would add" in out["reader_note"]
+    assert out["reader"] == "free_text_layer" and "The Plan Indexer reads every sheet" in out["reader_note"]
     assert list(out)[:2] == ["reader", "reader_note"]
     assert agent_tools._with_reader(client.pid, "roof_takeoff", {})["reader"] == "free_linework"
     monkeypatch.setattr(kentucky_ai, "me", lambda force=False: {
@@ -128,7 +128,7 @@ def test_doors_and_painter_trim_read_the_door_schedule_from_the_text_layer(clien
 
 def test_plan_finishes_reads_the_code_inside_the_room_and_names_the_reader(client):
     out = _post(client, "plan-finishes", {})
-    assert out["reader"] == "free_text_layer" and "Plan Indexer would add" in out["reader_note"]
+    assert out["reader"] == "free_text_layer" and "The Plan Indexer reads every sheet" in out["reader_note"]
     row = next(r for r in out["rows"] if r["shape_id"] == "s1")
     assert row["floor"] == ["CPT-2"], row
 
@@ -165,7 +165,7 @@ def test_the_record_questions_answer_from_the_text_layer(client):
         r = client.get(f"{client.base}/record-answer", headers=client.h, params={"op": op, "q": q, **kw})
         assert r.status_code == 200, r.text[:300]
         out = r.json()
-        assert out["reader"] == "free_text_layer" and "Plan Indexer would add" in out["reader_note"]
+        assert out["reader"] == "free_text_layer" and "The Plan Indexer reads every sheet" in out["reader_note"]
         return out
     out = ask("lookup_mark", "P2")
     assert out["status"] == "partial" and out["tag_count"] == 3
@@ -181,9 +181,9 @@ def test_the_record_questions_answer_from_the_text_layer(client):
     assert out["status"] == "not_found_on_text_layer" and "not found" in out["say"]
 
 
-def test_the_locked_message_no_longer_says_only_counting_works():
-    msg = kentucky_ai.FEATURES["plan_indexer"]["message"]
-    assert "text layer" in msg and "Measuring, counting and markups work without it" not in msg
+def test_the_locked_message_sells_the_indexer_and_never_oversells_the_free_read():
+    msg = kentucky_ai.FEATURES["plan_indexer"]["message"]   # founder 2026-12-07: the free read is thin; say so
+    assert "needs the Plan Indexer" in msg and "missing" in msg and "for free:" not in msg and "one-call takeoffs" not in msg
 
 
 def test_door_swings_come_from_the_open_source_door_reader_without_the_indexer(client, monkeypatch):

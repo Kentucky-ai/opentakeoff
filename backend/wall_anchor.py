@@ -68,7 +68,7 @@ def _strokes(source_dir: str, sheet_key: str, mtime_ns: int, ft_per_pt: float):
 
 
 # ── dimension strings: never a wall face ────────────────────────────────────────────────────────────────────────────
-# Live 2026-12-04 (a floor plan): the Assistant's lobby ring stepped down along the 3'-4" / 7'-4" dimension line by the
+# Live 2026-12-04 (Pizza Hut A1.0): the Assistant's lobby ring stepped down along the 3'-4" / 7'-4" dimension line by the
 # counter and the kitchen / lobby split ran up the 14'-0" dimension line, because a dimension line is a long straight
 # wall-weight stroke like any face. A dimension string is drawn as a line through short 45-degree ticks (architectural
 # ticks) with its extension lines crossing it at the same ticks: any long straight stroke that passes through the MIDDLE of

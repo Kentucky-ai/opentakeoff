@@ -45,7 +45,7 @@ def test_unlocks_follow_the_items():
 
 
 def test_a_stack_with_teams_is_offered_only_in_a_hosted_workspace():
-    # Teams is offered in hosted workspaces; a stack carrying it is left out whole elsewhere
+    # owner 2026-12-04: Teams is kept for hosted workspaces; a stack carrying it is left out whole elsewhere
     team = stack("t", items=[{"kind": "extension", "key": "teams", "name": "Teams"}])
     stacks = ka_stacks.normalize({"stacks": [stack("a"), team]}, NO_PAGE)["stacks"]
     assert [s["key"] for s in ka_stacks.offered(stacks, hosted=False)] == ["a"]
@@ -210,3 +210,17 @@ def test_a_member_asks_the_owner_once_and_is_told_it_was_sent(platform, client):
     platform.users["pat"]["can_add_paid"] = True
     platform.owner_asks.clear()
     assert client.post("/api/marketplace/ask-owner", json=body).status_code == 400
+
+
+def test_billing_passes_on_the_free_model_sheets_only_when_sent():
+    b = ka_stacks.billing_of({"billing": {"card_on_file": False, "first_set_free": {"pages": 50},
+                                          "first_model_sheets": {"granted": 10, "used": 3, "left": 7}}})
+    assert b["first_set_free"]["pages"] == 50 and b["first_model_sheets"] == {"granted": 10, "used": 3, "left": 7}
+    assert "first_model_sheets" not in ka_stacks.billing_of({"billing": {"card_on_file": True}})
+    assert "first_model_sheets" not in ka_stacks.billing_of({"billing": {"card_on_file": True, "first_model_sheets": {"granted": "10"}}})
+
+def test_first_model_sheets_are_kept_only_as_whole_counts():
+    ok = ka_stacks.billing_of({"billing": {"card_on_file": True, "first_model_sheets": {"granted": 10, "used": 3, "left": 7}}})
+    assert ok["first_model_sheets"] == {"granted": 10, "used": 3, "left": 7}
+    assert "first_model_sheets" not in ka_stacks.billing_of({"billing": {"card_on_file": True}})
+    assert "first_model_sheets" not in ka_stacks.billing_of({"billing": {"card_on_file": True, "first_model_sheets": {"granted": "x", "used": 0, "left": -1}}})

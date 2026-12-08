@@ -35,7 +35,7 @@ _TAKEOFF_ASK = re.compile(r"\b(take ?off|trace|floor|flooring|base|cove|tile|car
 # A sheet-scale ask always gets the scale tools, whatever the search ranks (customer 2026-12-05: the Assistant answered
 # "I can't set or change scales" — set_scale exists, and the person can confirm or change it on the scale chip).
 _SCALE_ASK = re.compile(r"\b(scales?|scaled|calibrat\w*|1/\d+\s*(\"|in(ch)?)\s*=)", re.I)
-SCALE_KIT = ("read_printed_scale", "set_scale", "confirm_printed_scales")
+SCALE_KIT = ("read_printed_scale", "set_scale")
 
 
 def scale_ask(message: str) -> bool:
@@ -463,7 +463,7 @@ class Registry:
         units = len(calls) if calls else _units(entry, inputs)
         # the person's own words in this message decide ("yes" to a quote, "the cost is approved"): a model that asks
         # again after the person approved, or forgets confirmed, never blocks the run; without them it never runs,
-        # unless the call costs no more than the company's per-call auto-approve amount (default $25; the owner may set 0)
+        # unless the call costs no more than the company's per-call auto-approve amount (default $5; the owner may set 0)
         auto = usd > 0 and usd <= self.ctx.auto_approve_usd()      # per call / per sheet; the monthly limit caps the total
         if usd > 0 and not self.ctx.approved and not auto:
             return {"json": {"status": "needs_confirmation", "model": entry.title, "price": entry.price_text(),

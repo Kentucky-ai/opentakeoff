@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { pollPlanIndex } from "../lib/planIndexPoll.js";
 import { CARD_ADDED, billingNow, refreshBilling } from "../lib/billing.js";
+import { track, noteIndexed } from "../lib/track.js";
 
 // One source of indexing state per page, shared by the canvas, gallery and
 // processing card. Poll ready projects too: another seat can add a PDF.
@@ -11,7 +12,7 @@ export default function usePlanIndex(projectId, sourceKey = "", enabled = true, 
   const [snapshot, setSnapshot] = useState(null);
   useEffect(() => {
     if (!projectId || !enabled) return undefined;
-    let alive = true, timer, memo = null, running = false, last = null, askedCard = false;
+    let alive = true, timer, memo = null, running = false, last = null, askedCard = false, indexingSince = 0, spendNoted = false;
     const tick = async () => {
       if (document.hidden && memo && !memo.busy) return;
       running = true;
@@ -21,7 +22,18 @@ export default function usePlanIndex(projectId, sourceKey = "", enabled = true, 
         if (!alive) return;
         memo = out.memo;
         delay = out.delay;
-        if (out.index) { last = out.index; setSnapshot({ key, index: out.index }); }
+        if (out.index) {
+          last = out.index; setSnapshot({ key, index: out.index });
+          // analytics (lib/track.js): one start, then one finish or failure, counts and codes only
+          try {
+            const st = out.index.state, pages = Number(out.index.pages ?? out.index.page_count ?? out.index.progress?.total ?? out.index.sheets?.length) || 0;
+            noteIndexed(projectId, st === "ready");
+            if (st === "indexing" && !indexingSince) { indexingSince = Date.now(); track("plan_index_started", { pages }); }
+            else if (st === "ready" && indexingSince) { track("plan_index_finished", { pages, seconds: Math.round((Date.now() - indexingSince) / 1000) }); indexingSince = 0; }
+            if (st === "error" && out.index.indexer?.code === "spend_limit" && !spendNoted) { spendNoted = true; track("spend_limit_hit", { feature: "indexer" }); }   // the platform refused for the monthly limit (once per project view)
+            if (st === "error" && indexingSince) { track("plan_index_failed", { reason_code: String(out.index.code || out.index.locked?.code || "error") }); indexingSince = 0; }
+          } catch { /* analytics never breaks the poll */ }
+        }
         // waiting for a card that is already on file (added on the website, or before the app was opened): ask the
         // platform once, fresh; a card it reports is treated like one added just now. A change from "no card" is
         // announced by lib/billing.js itself (CARD_ADDED), so it is not acted on twice here.

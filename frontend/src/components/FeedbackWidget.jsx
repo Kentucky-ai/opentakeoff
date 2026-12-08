@@ -11,6 +11,8 @@ import { useLocation } from "react-router";
 import { api } from "../api.js";
 import { Icon } from "../brand/icons.jsx";
 import { tx } from "../i18n/index.js";
+import { track } from "../lib/track.js";
+import { SupportLink } from "./SupportPanel.jsx";
 
 const KINDS = [
   { key: "bug", label: tx("Bug"), hint: tx("What went wrong, and what you expected instead") },
@@ -96,6 +98,7 @@ export default function FeedbackWidget() {
         project_id: currentProjectId(loc.pathname) || "",
         attachments: atts,
       });
+      track("feedback_sent", { kind: KINDS.some((k) => k.key === kind) ? kind : "other" });
       setDone(true); setText(""); setAtts([]);
       setTimeout(close, 1600);
     } catch (e) {
@@ -156,6 +159,7 @@ export default function FeedbackWidget() {
                 ))}
               </div>
             )}
+            <SupportLink lead={tx("Problem with billing or the app itself?")} />
             {err && <div className="ot-notice is-danger" role="alert"><span className="ot-notice-body">{err}</span></div>}
           </div>
           <div className="ot-dialog-foot">

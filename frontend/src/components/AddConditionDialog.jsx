@@ -26,6 +26,7 @@ import { entriesForTrade, entryPriceStatus, shownLibraryRows, libraryAddition, P
 import { toast } from "../lib/toast.js";
 import LengthInput from "./LengthInput.jsx";
 import { tradeOfWord, tradeWord } from "../lib/tradeWords.js";
+import { findTrade, useTradeCatalog } from "../lib/tradeCatalog.js";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
@@ -47,7 +48,14 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
   const [tradeText, setTradeText] = useState(() => tradeWord(defaultTrade === 'flooring' ? 'general' : defaultTrade));
   const trade = tradeOfWord(tradeText);
   const setTrade = (t) => setTradeText(tradeWord(t));
-  const [measureKind, setMeasureKind] = useState("area");
+  const [measureKind, setMeasure] = useState("area");
+  // a new condition starts on its trade's own measure (plumbing and electrical count, casework runs linear, concrete is
+  // volume), until the person picks one: a plumber's first condition is never an area by accident
+  const catalog = useTradeCatalog(api.trades);
+  const measureTouched = useRef(false);
+  const setMeasureKind = (m) => { measureTouched.current = true; setMeasure(m); };
+  const tradeMeasure = mode === "flooring" ? "area" : (() => { const t = findTrade(catalog.trades, trade); return t?.draw || t?.measure; })();   // drywall: drawn as wall runs
+  useEffect(() => { if (!measureTouched.current && tradeMeasure) setMeasure(tradeMeasure); }, [tradeMeasure]);
   const [color, setColor] = useState(() => nextColor(conditions));
   const [paramsText, setParamsText] = useState("");
   const [height, setHeight] = useState('');

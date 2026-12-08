@@ -270,7 +270,7 @@ def test_one_progress_count_and_steps_tick_only_on_real_work(tmp_path, monkeypat
 
 
 def test_outside_a_hosted_workspace_team_is_not_a_step_and_saved_team_answers_still_load(tmp_path, monkeypatch):
-    """The app on someone's own computer is single-user (no seats, roles or "Invite your team"); Team setup is offered in
+    """Owner 2026-12-04: the app on someone's own computer offers no Team (seats, roles, "Invite your team"); it is kept for
     hosted workspaces. The setup view leaves the Team sheet and its checklist item out and does not count them; a team
     answer saved earlier still loads and still counts once the workspace is hosted."""
     monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)

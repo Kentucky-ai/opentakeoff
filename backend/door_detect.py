@@ -260,6 +260,8 @@ def predict(png: bytes, px_per_ft: float) -> dict:
     out = (js.get("outputs") or js) if isinstance(js, dict) else {}
     if not isinstance(out, dict):
         raise DoorDetectError(502, "the door detector returned an invalid answer")
+    import app_events
+    app_events.first_paid_result("model")   # the first answer a company gets from a paid model (the feature name only)
     # the model's own description: "model" in its raw answer; the platform's answer puts its slug there and the model's
     # dict under endpoint.model (live 2026-12-02, A100: subtypes unread, v2's single swings fused as v1 doorway strips)
     ep = out.get("endpoint") if isinstance(out.get("endpoint"), dict) else {}
@@ -273,7 +275,7 @@ def predict(png: bytes, px_per_ft: float) -> dict:
         for d in items:
             b = d.get("bbox_pt") or d.get("box") or d.get("xyxy")
             # the door is its opening, jamb to jamb on the wall (p1-p2), not the detector's box, which covers the swing arc
-            # beside it (review 2026-12-03, a multifamily door plan: every door's box sat off its opening, in the room it swings into)
+            # beside it (Michael 2026-12-03, Porterville A3-101: every door's box sat off its opening, in the room it swings into)
             p1, p2 = d.get("p1"), d.get("p2")
             seg = None
             if all(isinstance(q, list) and len(q) == 2 for q in (p1, p2)):
@@ -421,8 +423,6 @@ def _model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> d
         file, page = page_tools.parse_key(sheet_key)
         source = project_dir / "source" / Path(file).name
     upp = _sheet_upp(main._read_annotations(project_id), sheet_key)
-    if not upp and main.ensure_verified_scale(project_id, sheet_key):    # its printed scale, applied when unambiguous
-        upp = _sheet_upp(main._read_annotations(project_id), sheet_key)
     if not upp:
         return {"status": "no_scale", "message": "Set this sheet's scale first: the detector reads doors at a known size."}
     reader = indexed_doors(project_dir, sheet_key, 2.0 * upp)
@@ -449,6 +449,7 @@ def _model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> d
     t0 = time.monotonic()
     js = predict(png, pxf)
     det = [[b[0] / z, b[1] / z, b[2] / z, b[3] / z, float(b[4]), int(b[5])] for b in js["boxes"]]
+    det, off_plan = _on_main_plan(source, sheet_key, det, W, H)
     fused = core.fuse(reader_boxes, det, ppf, v2_settings(js.get("classes")))
     classes = js.get("classes") or core.SETTINGS["model"]["classes"]
     name = lambda i: classes[i] if 0 <= i < len(classes) else str(i)  # noqa: E731
@@ -472,12 +473,44 @@ def _model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> d
     return {"status": "ok", "sheet_id": sheet_key, "doors": doors, "reader_doors": len(reader_boxes), "agreed": len(fused["agreed"]),
             "fused_with": "plan_indexer" if reader else ("open_source_reader" if drawn is not None else "none"),
             "detector_boxes": len(det), "already_found": len(det) - len(fused["added"]), "model": slug(), **({"left_out_existing": existing} if existing else {}),
+            **off_plan,
             **({"left_out_walkin": len(walkin), "walkin_note": "walk-in box door(s) (usually by the equipment vendor): not counted"}
                if walkin else {}),
             **({"charged_credits": js["charged_credits"]} if "charged_credits" in js else {}),
             "note": ("Doors from the door model (no Plan Indexer read of this sheet to compare with): each is a suggestion to check."
                      if alone else "Doors the door reader did not find drawn on this sheet, from the door model: each is a suggestion to check."
                      if drawn is not None else "Doors the Plan Indexer's door read does not have, from the door model: each is a suggestion to check.")}
+
+
+def _on_main_plan(source: Path, sheet_key: str, det: list, W: float, H: float) -> tuple[list, dict]:
+    """The detector's boxes on the sheet's main floor plan, when the sheet also draws a finish plan, a ceiling plan or
+    details of the same floor (plan_views.main_plan_boxes), and what was left out: {"left_out_of_plan", "plan_drawing",
+    "other_drawings"} or {}. Live 2026-12-03, Porterville ADU A3-101: the model's doors on the GROUND FLOOR FINISH PLAN
+    and the three porch details were placed beside the GROUND FLOOR PLAN's, one floor counted four times. A sheet with no
+    titled main plan, or none of whose boxes falls in it, keeps every box. ``det``: [x0, y0, x1, y1, ...] PDF points of
+    the page as drawn (W x H)."""
+    import plan_views
+    if not det:
+        return det, {}
+    try:
+        views = plan_views.sheet_views(Path(source).parent, sheet_key)
+    except Exception:  # noqa: BLE001 - no drawings read: every box counts
+        return det, {}
+    boxes = plan_views.main_plan_boxes(views)
+    if not boxes:
+        return det, {}
+    centre = lambda b: ((b[0] + b[2]) / 2 / W, (b[1] + b[3]) / 2 / H)  # noqa: E731
+    keep = [b for b in det if plan_views.in_boxes(centre(b), boxes)]
+    if not keep or len(keep) == len(det):
+        return det, {}
+    others = []
+    for b in det:
+        if not plan_views.in_boxes(centre(b), boxes):
+            i = plan_views.view_of(centre(b), views)
+            if i is not None and views[i]["title"] not in others:
+                others.append(views[i]["title"])
+    return keep, {"left_out_of_plan": len(det) - len(keep), "plan_drawing": " / ".join(b["title"] for b in boxes),
+                  "other_drawings": others}
 
 
 def turn_box_norm(box, rotation: int) -> list:

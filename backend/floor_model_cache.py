@@ -27,7 +27,12 @@ ACTIVE = {'submitting', 'queued', 'running', 'submission_unknown'}
 
 
 def settings():
-    """The floor model on Kentucky AI's hosted models, with the signed-in account's token (kentucky_ai.py)."""
+    """The floor model on Kentucky AI's hosted models (or direct dev Modal override via OTP_FLOOR_MODEL_URL)."""
+    direct_url = os.getenv("OTP_FLOOR_MODEL_URL", "").strip().rstrip("/")
+    if direct_url:
+        if urlparse(direct_url).scheme != 'https' or not urlparse(direct_url).hostname or urlparse(direct_url).username:
+            raise HTTPException(503, 'Floor service requires an HTTPS endpoint')
+        return direct_url, os.getenv("OTP_FLOOR_MODEL_API_KEY", "").strip(), True
     import claude
     import kentucky_ai
     import floor_model as hosted
@@ -105,11 +110,14 @@ def public(row):
 
 
 def _authed(method, url, **kw):
-    """One request with the account token. Refused as expired (401, or 403 "unauthorized"): the token is refreshed once
-    and the request sent again; any other answer is returned."""
+    """One request with the account token (or direct x-api-key when OTP_FLOOR_MODEL_URL is set)."""
+    send = httpx.post if method == 'POST' else httpx.get
+    if os.getenv("OTP_FLOOR_MODEL_URL", "").strip():
+        key = os.getenv("OTP_FLOOR_MODEL_API_KEY", "").strip()
+        hdrs = {'x-api-key': key} if key else {}
+        return send(url, headers=hdrs, **kw)
     import claude
     import ka_account
-    send = httpx.post if method == 'POST' else httpx.get
     r = send(url, headers={'Authorization': 'Bearer ' + claude.hosted_token()}, **kw)
     status = getattr(r, 'status_code', None)
     if status in (401, 403) and ka_account.expired_token(status, r) and ka_account.refreshed_token():

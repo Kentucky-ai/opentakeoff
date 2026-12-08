@@ -47,14 +47,14 @@ const doors = [door(0, 0, 2), door(200, 0), door(400, 0), door(600, 0)];
 const pt = (d) => ({ frame: [d.box[0] + 5, d.box[1] + 5], hardware: [d.box[0] + 8, d.box[1] + 8], leaves: d.leaves.map((l) => [l.hinge[0] + 4, l.hinge[1] + 10]) });
 const readFree = { status: "done", sheet: "a.pdf", doors, withheld: [false, false, false, false], tone: [null, null, null, "gray"], marks: ["100A", "101", "112", null],
   ambiguous: {}, fpp: 1 / 9, rot: 0, w0: 1000, h0: 500, points: doors.map(pt) };
-// paid: the Plan Indexer's door takeoff (tags located on the plan, schedule rows) — the Doors panel shows it (review 2026-12-03)
+// paid: the Plan Indexer's door takeoff (tags located on the plan, schedule rows) — the Doors panel shows it (owner 2026-12-03)
 const takeoff = { located: { "100A": [[0.03, 0.03]], "101": [[0.21, 0.03]], "112": [[0.41, 0.03]] }, existing: [], walkin: [],
   rows: { "100A": { mark: "100A", size: "6'-0\" x 7'-0\"", type: "FG 2", frame: "HM", material: "HM", hand: "LH" },
           "101": { mark: "101", size: "3'-0\" x 7'-0\"", type: "F", frame: "HM", material: "HM" },
           "112": { mark: "112", size: "3'-0\" x 7'-0\"", type: "F", frame: "HM", material: "HM" } } };
 const read = { ...readFree, takeoff };
 {
-  // free: drawn doors only, no schedule matching (review 2026-12-03)
+  // free: drawn doors only, no schedule matching (owner 2026-12-03)
   const fv = doorsView({ view: doorsSuite({ docs, read: readFree, answers: {}, sheetLabel: "A101" }), docs, read: readFree, answers: {}, sheetLabel: "A101", status: {} });
   ok(fv.summary.countText === "4 openings · 5 door leaves" && fv.summary.matched === 0 && fv.summary.matchedText === null, "free: every drawn door counted, nothing matched to a schedule", JSON.stringify(fv.summary));
   ok(fv.items.every((i) => i.rowText === null && i.source === "drawn on plan") && fv.rows.list.length === 0 && fv.rows.sheet === null, "free: no schedule rows, no schedule split");
@@ -73,7 +73,7 @@ ok(JSON.stringify(doorSetOrder(docs)) === JSON.stringify(["1", "3", "8"]), "hard
 ok(dv.items[3].color === DOOR_NEUTRAL, "an untagged door neutral");
 ok(dv.items[3].status === "question" && dv.open.some((q) => q.kind === "untagged" && q.tag === "Door with no number"), "an untagged door waits for an answer (To review)");
 ok(dv.items.every((i) => i.plan?.kind === "door" && i.plan.leaves.length >= 1 && i.plan.bbox.length === 4), "every door carries its swing for the plan");
-ok(dv.rows.list.length === 0 && dv.rows.sheet === null, "doors open no Schedules drawer: each door shows its row inline (review 2026-12-03)");
+ok(dv.rows.list.length === 0 && dv.rows.sheet === null, "doors open no Schedules drawer: each door shows its row inline (owner 2026-12-03)");
 ok(dv.rows.tab === "Schedule" && dv.types.tab === "Hardware sets (3)" && dv.allTab === "All doors (4)", "tabs: To review / All doors / Hardware sets / Schedule");
 {
   // the Doors panel's one list (review 2026-12-03): Keep / Dismiss on every door, the schedule row on each, held reasons

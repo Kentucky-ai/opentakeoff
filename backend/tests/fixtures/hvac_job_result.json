@@ -1,0 +1,304 @@
+{
+ "schema": "sfg-hvac-production-v3.0",
+ "scale_ft_per_in": 8.0,
+ "is_vector_pdf": true,
+ "audit": {
+  "n_objects": 244,
+  "n_duct_segments": 89,
+  "duct_lf_by_sys": {
+   "SA": 420.3,
+   "RA": 10.2,
+   "EA_KEX": 21.9,
+   "OA_MA": 15.7
+  },
+  "total_duct_lf": 468.1,
+  "total_flex_lf": 41.4,
+  "total_pipe_lf": 0,
+  "n_equip": 13,
+  "n_grd": 34,
+  "n_fit": 72,
+  "n_acc_riser": 16,
+  "grd_cfm_detected": {
+   "SA": 4310,
+   "RA": 0,
+   "EA": 0
+  },
+  "n_review_flagged": 14,
+  "pct_high_confidence": 94.3,
+  "graph_edges": 49,
+  "total_duct_plan_sf": 454.2,
+  "total_labeled_sheet_metal_sf": 1302.2,
+  "total_equip_plan_sf": 29.0
+ },
+ "items": [
+  {
+   "label": "supply_duct",
+   "confidence": 0.999,
+   "box": [
+    3884.0,
+    1477.0,
+    3897.0,
+    1706.0
+   ],
+   "line": [
+    [
+     3890.031,
+     1476.998
+    ],
+    [
+     3889.961,
+     1705.002
+    ]
+   ],
+   "length_ft": 11.88,
+   "attrs": {
+    "attached_size": "8\"\u00d8",
+    "width_in": 7.5,
+    "sys_name": "SA",
+    "review": false
+   }
+  },
+  {
+   "label": "supply_duct",
+   "confidence": 1.0,
+   "box": [
+    4267.0,
+    1529.0,
+    4281.0,
+    1767.0
+   ],
+   "line": [
+    [
+     4273.528,
+     1528.998
+    ],
+    [
+     4273.454,
+     1766.002
+    ]
+   ],
+   "length_ft": 12.34,
+   "attrs": {
+    "attached_size": "8\"\u00d8",
+    "width_in": 8.2,
+    "sys_name": "SA",
+    "review": false
+   }
+  },
+  {
+   "label": "return_duct",
+   "confidence": 0.507,
+   "box": [
+    2767.0,
+    1901.0,
+    2912.0,
+    1925.0
+   ],
+   "line": [
+    [
+     2911.055,
+     1911.903
+    ],
+    [
+     2766.953,
+     1912.625
+    ]
+   ],
+   "length_ft": 7.51,
+   "attrs": {
+    "attached_size": "6\"\u00d8",
+    "width_in": 14.6,
+    "sys_name": "RA",
+    "review_reason": "ambiguous_sys=RA(0.51)",
+    "review": true
+   }
+  },
+  {
+   "label": "exhaust_duct",
+   "confidence": 0.863,
+   "box": [
+    1555.0,
+    2089.0,
+    1567.0,
+    2109.0
+   ],
+   "line": [
+    [
+     1559.215,
+     2088.798
+    ],
+    [
+     1562.389,
+     2107.935
+    ]
+   ],
+   "length_ft": 1.01,
+   "attrs": {
+    "width_in": 6.7,
+    "sys_name": "EA_KEX",
+    "review": false
+   }
+  },
+  {
+   "label": "outside_air_duct",
+   "confidence": 0.719,
+   "box": [
+    3393.0,
+    2136.0,
+    3447.0,
+    2408.0
+   ],
+   "line": [
+    [
+     3422.449,
+     2135.724
+    ],
+    [
+     3418.412,
+     2407.378
+    ]
+   ],
+   "length_ft": 14.15,
+   "attrs": {
+    "attached_size": "30x10",
+    "width_in": 31.1,
+    "sys_name": "OA_MA",
+    "review_reason": "low_fg_conf=0.72",
+    "review": true
+   }
+  },
+  {
+   "label": "flex_duct",
+   "confidence": 0.947,
+   "box": [
+    3886.0,
+    1464.0,
+    3893.0,
+    1477.0
+   ],
+   "line": [
+    [
+     3889.668,
+     1463.899
+    ],
+    [
+     3888.731,
+     1476.208
+    ]
+   ],
+   "length_ft": 1.35,
+   "attrs": {
+    "width_in": 4.0,
+    "sys_name": "SA",
+    "review": false
+   }
+  },
+  {
+   "label": "grille",
+   "confidence": 1.0,
+   "box": [
+    3871.0,
+    1426.0,
+    3908.0,
+    1462.0
+   ],
+   "attrs": {
+    "attached_tag": "S1",
+    "attached_cfm": 275,
+    "width_in": 22.6,
+    "sys_name": "SA",
+    "review": false
+   }
+  },
+  {
+   "label": "grille",
+   "confidence": 1.0,
+   "box": [
+    3106.0,
+    1456.0,
+    3143.0,
+    1492.0
+   ],
+   "attrs": {
+    "attached_tag": "S1",
+    "attached_cfm": 275,
+    "width_in": 23.3,
+    "sys_name": "SA",
+    "review": false
+   }
+  },
+  {
+   "label": "grille",
+   "confidence": 0.932,
+   "box": [
+    3129.0,
+    1914.0,
+    3167.0,
+    1950.0
+   ],
+   "attrs": {
+    "attached_tag": "R1",
+    "width_in": 23.8,
+    "sys_name": "RA",
+    "review": false
+   }
+  },
+  {
+   "label": "equipment",
+   "confidence": 0.99,
+   "box": [
+    3193.0,
+    1667.0,
+    3226.0,
+    1694.0
+   ],
+   "attrs": {
+    "width_in": 18.6,
+    "sys_name": "SA",
+    "review": false
+   }
+  },
+  {
+   "label": "fitting",
+   "confidence": 0.991,
+   "box": [
+    2652.0,
+    1523.0,
+    2680.0,
+    1550.0
+   ],
+   "attrs": {
+    "width_in": 15.7,
+    "sys_name": "SA",
+    "review": false
+   }
+  },
+  {
+   "label": "accessory",
+   "confidence": 0.989,
+   "box": [
+    3882.0,
+    1702.0,
+    3899.0,
+    1711.0
+   ],
+   "attrs": {
+    "width_in": 5.0,
+    "sys_name": "SA",
+    "review": false
+   }
+  }
+ ],
+ "n_review": 2,
+ "frame": {
+  "px_per_pt": 2.133,
+  "width_px": 5529.6,
+  "height_px": 3686.4,
+  "basis": "assumed"
+ },
+ "status": "done",
+ "id": "job1",
+ "charged_usd": 1.0,
+ "deduplicated": false,
+ "_note": "The platform job answer (kentucky/hvac_jobs.py) for a trimmed real takeoff (Ike Skelton M-106, 2592 x 1728 pt drawn, 1\" = 8 ft)."
+}

@@ -51,6 +51,7 @@ import { DockGhost, FloatIcon, Grip, MoreIcon, ResizeEdges, useFloatPanel, useMe
 import { assistantRect, pageAssistantRect } from "../../lib/canvasPanels.js";
 import { openCompanySetup } from "../CompanySetup.jsx";
 import { tx, appLocale } from "../../i18n/index.js";
+import { track, isIndexed } from "../../lib/track.js";
 
 // The project sub-page as a word the assistant can use ("estimate", "bid", "review" …), not a raw route.
 function projectPage(pathname) {
@@ -492,6 +493,7 @@ export default function Assistant() {
     const patch = (fn) => { if (scopeRef.current === scope && ownerRef.current === seat) setTurns((ts) => ts.map((t, i) => (i === ts.length - 1 ? fn(t) : t))); };
     // Streamed events fold into the turn at most once per frame (a long answer is hundreds of deltas).
     const batch = frameBatcher((events) => patch((t) => events.reduce(applyEvent, t)));
+    try { track("assistant_question_asked", { has_selection: !!selectionContextRef.current, project_has_index: !!pid && isIndexed(pid) }); } catch { /* analytics never breaks the Assistant */ }
     const ctx = getAssistantContext();
     const body = {
       project_id: pid, message: text, turn_id: id, conversation_id: convId, replace_last: replaceLast,
@@ -880,7 +882,7 @@ export default function Assistant() {
   }
 
   return (
-    <aside ref={float.panelRef} className={`as-panel ot-panel-modern${narrow ? " as-panel-narrow" : (float.floating ? float.rect.w : width) < 400 ? " as-panel-slim" : ""}${float.floating ? " as-floating ot-floating" : ""}`}
+    <aside ref={float.panelRef} className={`as-panel ph-mask ot-panel-modern${narrow ? " as-panel-narrow" : (float.floating ? float.rect.w : width) < 400 ? " as-panel-slim" : ""}${float.floating ? " as-floating ot-floating" : ""}`}
       style={narrow ? undefined : float.floating ? float.style : { width }} aria-label={prod.assistant} {...float.windowProps}
       onDragOver={onPanelDragOver} onDragLeave={onPanelDragLeave} onDrop={onPanelDrop}>
       <DockGhost float={float} />

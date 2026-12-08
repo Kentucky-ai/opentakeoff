@@ -891,9 +891,7 @@ def sample_chat_turns(annotations: dict, first_set_usd: str = "", shas: dict | N
               "**Try it on your own plans:** upload a plan set, and once the Plan Indexer has read it, ask the Assistant anything "
               "about the job, like door hardware, finish schedules, spec sections or quantities, with the sheet it came from.")
     if str(first_set_usd).endswith(" pages"):
-        reply3 += f" Your first {first_set_usd} are free once a card is on file."
-    elif first_set_usd:
-        reply3 += f" Your first plan set is on us, up to {first_set_usd}, once a card is on file."
+        reply3 += f" Your first {first_set_usd} of Plan Indexer reading are free once a card is on file."
     now = __import__("time").time()
 
     def turn(n, ask, reply, tool, label, cites):

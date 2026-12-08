@@ -290,7 +290,7 @@ def _pipe_system(name) -> str:
     return PIPE_SYSTEMS.get(k, "")
 
 
-# a size callout whose fraction bar the text layer dropped: 1/2"HW reads "12", 1-1/4"GAS "114" (a plumbing plan)
+# a size callout whose fraction bar the text layer dropped: 1/2"HW reads "12", 1-1/4"GAS "114" (Pizza Hut P2.0)
 _LOST_FRACTION = {"12": '1/2"', "34": '3/4"', "38": '3/8"', "14": '1/4"', "114": '1-1/4"', "112": '1-1/2"',
                   "212": '2-1/2"', "312": '3-1/2"'}
 
@@ -329,8 +329,8 @@ def m_systems(run, args):
         return m_circuits(run, args)
     keys = {canonical(c["label"]): c for c in run.scope_codes()}
     # a word of a code's label stands for it only when it could name a system (two letters or more, not a number):
-    # "C" of a conduit callout matched equipment tag C-951 (live 2026-12-04, an electrical plan)
-    # ...and never a scheduled mark's letters: 'HWC' of water closet HWC-1 is not a system (live 2026-12-04, a plumbing plan)
+    # "C" of a conduit callout matched equipment tag C-951 (live 2026-12-04, Pizza Hut E2.0)
+    # ...and never a scheduled mark's letters: 'HWC' of water closet HWC-1 is not a system (live 2026-12-04, P2.0)
     words = {canonical(w): c for c in run.scope_codes() if not _MARK_LABEL.fullmatch((c.get("label") or "").strip().upper())
              for w in re.findall(r"[A-Z0-9]{1,6}", (c.get("label") or "").upper())
              if len(w) >= 2 and not w.isdigit()}
@@ -340,7 +340,7 @@ def m_systems(run, args):
     for sheet in run.sheets:
         if run.stopped():
             break
-        # every run, not the longest 60: a plumbing plan's branches are short (a plumbing plan: 94 runs, the drops 5-8 ft)
+        # every run, not the longest 60: a plumbing plan's branches are short (P2.0: 94 runs, the drops 5-8 ft)
         listed = _call(run, "list_systems", {"sheet_id": sheet, "limit": 200, "min_ft": 1.0})
         if not listed:
             continue
@@ -359,9 +359,9 @@ def m_systems(run, args):
                 picks.append({"id": int(net["id"]), "system": code["label"]})
             elif own:
                 # a piping system the sheet names (2"V, 3/4"CW, GAS) with no legend code: its own condition per
-                # system + size, never a question (owner 2026-12-04, a plumbing plan: vents, water and gas not taken)
+                # system + size, never a question (owner 2026-12-04, Pizza Hut P2.0: vents, water and gas not taken)
                 # ...named by the reader per run, not per pick: a network joining the cold and hot water mains at a
-                # crossing carries both, and a pick's system would book every run of it to one (a plumbing plan: CW as HW)
+                # crossing carries both, and a pick's system would book every run of it to one (P2.0: CW as HW)
                 picks.append({"id": int(net["id"])})
                 own_ids[int(net["id"])] = own
             elif float(net.get("length_ft") or 0) >= float(run.spec.params.get("min_unknown_ft", 20.0)):
@@ -401,7 +401,7 @@ def m_systems(run, args):
 def m_circuits(run, args):
     """Electrical branch wiring by circuit: one home run per circuit tag printed on the plan (A-12, B-27; never an
     equipment tag or a scheduled mark), booked under the wiring condition of the conductor / conduit callout the sheet
-    prints ('2#12, 1#12G; 3/4"C'), counted EA at its tag. Never a question (live 2026-12-04, an electrical plan: 100 casework / wall
+    prints ('2#12, 1#12G; 3/4"C'), counted EA at its tag. Never a question (live 2026-12-04, E2.0: 100 casework / wall
     networks matched to equipment tag C-951 as "wire", and 12 junk Decisions). Home-run length is not drawn on such a
     sheet: a note says so instead of inventing LF."""
     from . import circuits as C

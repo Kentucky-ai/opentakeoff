@@ -1,4 +1,4 @@
-// The export / import round trip through the open-source tools (review 2026-12-03, bug 3): export_takeoff writes the
+// The export / import round trip through the open-source tools (Michael 2026-12-03, bug 3): export_takeoff writes the
 // opentakeoff.takeoff_canvas.v1 file import_takeoff reads back (json or no format); import_takeoff refuses any other
 // file with a clear error; export_report writes opentakeoff.report.v1, never the takeoff bytes; export_estimate writes
 // the Estimate workbook and answers ok:true (complete:false while lines are unpriced), or an honest error.

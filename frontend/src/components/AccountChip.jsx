@@ -17,7 +17,7 @@ export default function AccountChip({ rail }) {
   const sub = inside ? (a.state === "offline" ? SUB.offline : a.profile?.name || "Kentucky AI") : SUB[a.state] || SUB.signed_out;
   const onClick = () => (inside || a.state === "not_allowed" ? nav("/settings#account-ai") : startSignIn().catch(() => nav("/settings#account-ai")));
   return (
-    <button type="button" className={`ka-chip${rail ? " is-rail" : ""}`} data-state={a.state} data-testid="account-chip" onClick={onClick}
+    <button type="button" className={`ka-chip ph-mask${rail ? " is-rail" : ""}`} data-state={a.state} data-testid="account-chip" onClick={onClick}
       title={rail ? `${title} — ${sub}` : inside ? tx("Kentucky AI account") : tx("Sign in to use your company's Kentucky AI extensions")}
       aria-label={tx("Kentucky AI account: {{title}}, {{sub}}", { title, sub })}>
       <span className="ka-dot" aria-hidden="true" />

@@ -239,6 +239,31 @@ def local_views(pdf_path, page_index: int) -> list[dict]:
         return views_from_words(page.get_text("words"), place)
 
 
+def sheet_views(source_dir, sheet_key: str) -> list[dict]:
+    """The drawings on one canvas sheet ("file.pdf#11") for main_plan_boxes: read from the page's own text layer here
+    (local_views), and only for a page with no text layer from the Plan Indexer's find_tags views.
+
+    Live 2026-12-03, Porterville ADU A3-101: the doors takeoff counted the GROUND FLOOR FINISH PLAN and the three porch
+    details beside the GROUND FLOOR PLAN. The main-plan filter read its views from find_tags, and those never gave a box:
+    the hosted Plan Indexer's views carry no title extents (tx0 / tx1, which main_plan_boxes needs) nor the bubbled porch
+    titles, the free reader answers no views, and the sample project's queries are refused. [] when none can be read."""
+    from pathlib import Path
+    from canvas_export import _parse_key
+    fname, page_no = _parse_key(str(sheet_key))
+    pdf = Path(source_dir) / Path(fname).name
+    try:
+        views = local_views(pdf, page_no)
+    except Exception:   # noqa: BLE001 - an unreadable page: the Plan Indexer's read below, else none
+        views = []
+    if views:
+        return views
+    try:
+        import sheet_image
+        return sheet_image.find_tags(Path(source_dir), sheet_key, [], linework=False).get("views") or []
+    except Exception:   # noqa: BLE001 - no title strips read (not indexed yet, no Plan Indexer): no views
+        return []
+
+
 # a key plan is the building footprint in the title block, drawn on every sheet: it says nothing of what the sheet draws
 _KEY_PLAN = re.compile(r"\bKEY\s+PLANS?\b")
 # a sheet title that names a floor plan beside its RCP ("FLOOR PLAN AND REFLECTED CEILING PLAN") is a floor plan sheet
@@ -256,7 +281,7 @@ def ceiling_plans_only(views: list[dict], titles: tuple = ()) -> bool:
     """True when every plan drawn on the sheet is a reflected ceiling plan (review 2026-12-03: walls and doors were read
     off the RCPs). ``titles``: the sheet's own names (title block, file name). A key plan is never the sheet's drawing;
     a sheet named a reflected ceiling plan is one unless it, or one of its drawings, is also named a floor plan (review
-    2026-12-03, a multifamily A104C RCP framed at 2,264 LF: its view titles alone did not say so)."""
+    2026-12-03, Taunton A104C RCP framed at 2,264 LF: its view titles alone did not say so)."""
     from project_record.sheets import is_ceiling_plan
     plans = [v["title"] for v in views or [] if v.get("kind") == "plan" and not _KEY_PLAN.search(v.get("title") or "")]
     if plans and all(is_ceiling_plan(t) for t in plans):

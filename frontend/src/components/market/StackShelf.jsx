@@ -12,6 +12,7 @@ import { SIGNED_IN, refreshNow, useAccount } from "../../lib/account.js";
 import { canAddFeatures } from "../../lib/kaAccess.js";
 import { openPortal } from "../../lib/portal.js";
 import { addStep, addedState, activeStack, indexerPrices, money, shelfMode, unlocksOf, usdToCents } from "../../lib/stacks.js";
+import { FreeUseNotes } from "../AddCardCard.jsx";
 import { openAddCard, useBilling } from "../../lib/billing.js";
 import { usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
 import { tx } from "../../i18n/index.js";
@@ -149,7 +150,7 @@ export default function StackShelf() {
             <span className="sshelf-muted"> {on.items.map((i) => i.name).join(" + ")}</span>
             <Unlocks stack={on} waiting={addedState(true, view?.billing) === "needs_card"} />
           </div>
-          {addedState(true, view?.billing) === "needs_card" && <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" onClick={openAddCard} data-testid="stack-using-add-card">{tx("Add a card")}</button>}
+          {addedState(true, view?.billing) === "needs_card" && <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" onClick={() => openAddCard("marketplace")} data-testid="stack-using-add-card">{tx("Add a card")}</button>}
           {stacks.length > 1 && <button type="button" className="ot-btn ot-btn-sm" onClick={() => setExpanded((v) => !v)} aria-expanded={mode === "both"}>{mode === "both" ? tx("Hide other stacks") : tx("Other stacks")}</button>}
           <button type="button" className="sshelf-x" aria-label={tx("Dismiss")} title={tx("Dismiss")} onClick={() => { write(dismissKey(on.key), "1"); setDismissed(on.key); setJustOn(""); }}><Icon name="close" size={13} /></button>
         </div>
@@ -165,7 +166,8 @@ export default function StackShelf() {
               {pending ? (
                 <div className="sshelf-card-step" role="status" data-testid="stack-card-step">
                   <div><b>{tx("Add a card to start {{name}}", { name: pending.name })}</b>
-                    <div className="sshelf-muted">{tx("Your card is entered on Kentucky AI's secure billing page, below. It finishes adding {{name}} by itself when the card is saved.", { name: pending.name })}</div></div>
+                    <div className="sshelf-muted">{tx("Your card is entered on Kentucky AI's secure billing page, below. It finishes adding {{name}} by itself when the card is saved.", { name: pending.name })}</div>
+                    <FreeUseNotes billing={view?.billing} className="sshelf-muted" /></div>
                   <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" onClick={() => openPortal("/ka/billing/")} data-testid="stack-open-billing">{tx("Add a card")}</button>
                   <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => setCard("")}>{tx("Cancel")}</button>
                 </div>

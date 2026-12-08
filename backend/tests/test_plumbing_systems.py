@@ -1,4 +1,4 @@
-"""Plumbing piping by system + size, and its check (owner 2026-12-04, a plumbing plan)."""
+"""Plumbing piping by system + size, and its check (owner 2026-12-04, Pizza Hut Fox Lake P2.0)."""
 from agent_core import review
 from procedures import assign, measure
 from procedures.trades.plumbing import PLUMBING_PIPING

@@ -84,7 +84,7 @@ export function doorSetOrder(docs) {
 }
 
 /** The Doors suite's view of one sheet (lib/os/doorSuite.ts buildDoorSuite) from the free reads, with the answers. */
-// ONE door view (review 2026-12-03): with the Plan Indexer the panel shows the Assistant's door takeoff (read.takeoff, the
+// ONE door view (owner 2026-12-03): with the Plan Indexer the panel shows the Assistant's door takeoff (read.takeoff, the
 // backend's doors_windows_takeoff result: its schedule rows, where each tag sits, the existing and walk-in doors it
 // leaves out); free, it lists the doors drawn on the plan with no schedule matching at all.
 const CHECK_ANSWERS = ["Count it as a new door", "Existing, leave it out"];
@@ -130,7 +130,7 @@ export function doorsSuite({ docs, read, answers = {}, sheetLabel }) {
   const live = v.openings.filter((o) => !o.leftOut);
   v = { ...v, counts: { ...v.counts, openings: live.length, frames: live.length, leaves: live.reduce((n, o) => n + o.leaves, 0),
     matched: live.filter((o) => o.row).length }, linked: !!read.takeoff };
-  // Dismiss on the Doors panel (review 2026-12-03: one list, Keep / Dismiss on every door) leaves a door out whatever else
+  // Dismiss on the Doors panel (owner 2026-12-03: one list, Keep / Dismiss on every door) leaves a door out whatever else
   // was answered; lib/os stays verbatim, so it is applied here and the counts follow
   const sheet = read.sheet || "";
   if (!v.openings.some((o) => answers[dismissId(sheet, o.door)])) return v;
@@ -170,7 +170,7 @@ export function doorReviewAnswers(view, item, verdict, answers = {}) {
 export function doorsView({ view, docs, read, answers = {}, sheetLabel, scheduleLabel, status }) {
   const order = doorSetOrder(docs);
   const rows = docs?.schedule?.rows || [];
-  // a door's colour is its hardware set's; with no hardware sets read, its door type's (review 2026-12-03: colour by type)
+  // a door's colour is its hardware set's; with no hardware sets read, its door type's (owner 2026-12-03: colour by type)
   const byType = !order.length;
   const tOrder = byType ? sortKeys(rows.map((r) => r.doorType)) : order;
   const rowColor = (r) => typeColor(r ? (byType ? r.doorType : r.hwSet) : null, tOrder);
@@ -281,7 +281,7 @@ export const lfText = (v) => fmt(v, "LF");
 export const sfText = (v) => fmt(v, "SF");
 // i18n: translate values
 // a wall with no wall type is coloured by what it is, so exterior and interior read apart on the plan instead of one grey
-// (review 2026-12-03). Not amber: dashed amber already means a schedule row with nothing found (MISSING).
+// (Michael 2026-12-03). Not amber: dashed amber already means a schedule row with nothing found (MISSING).
 export const WALL_KIND_COLOR = { exterior: "#1d4ed8", interior: "#0f766e" };
 const KIND_WORD = { window: "window", storefront: "storefront", interior: "interior", exterior: "exterior", existing_poche: "existing" };
 const kindWord = (k) => (KIND_WORD[k] ? tx(KIND_WORD[k]) : String(k || "").replace(/_/g, " "));
@@ -307,7 +307,7 @@ export function modelView({ kind, suite, sheet, sheetLabel, answers = {}, status
       cells: [kindWord(x.kind) + (x.via === "note" ? ` · ${tx("by note")}` : ""), measured, pct(x.score) || "—"],
       status: q ? "question" : x.left_out ? "out" : "counted", confidence: x.score, mark: key,
       // a wall: its whole centreline network (every branch of a T or an office row) and its faces (outline and inner
-      // rings), so it is taken off as centreline LF or as faces (review 2026-12-01)
+      // rings), so it is taken off as centreline LF or as faces (Michael 2026-12-01)
       plan: kind === "walls" ? { kind: "line", points: x.points, ...(x.outline ? { outline: x.outline } : {}),
         ...(x.branches?.length ? { branches: x.branches } : {}), ...(x.faces?.length ? { faces: x.faces } : {}) }
         : kind === "floors" ? { kind: "area", points: x.points } : { kind: "box", box: x.box },
@@ -321,7 +321,7 @@ export function modelView({ kind, suite, sheet, sheetLabel, answers = {}, status
     return s + ((faces ? y.faces_ft : null) ?? y.length_ft ?? 0); }, 0);
   const hasFaces = kind === "walls" && here.some((y) => y.faces_ft);
   // the wall height: the person's own answer, else the legend's (a carried default when no height is printed), so wall
-  // area is known and the added walls carry it (review 2026-12-01: no height on any wall)
+  // area is known and the added walls carry it (Michael 2026-12-01: no height on any wall)
   const legendH = kind === "walls" ? types.find((y) => Number(y.height_ft) > 0) : null;
   const wallHeight = kind === "walls" ? (Number(answers.wall_height) > 0 ? Number(answers.wall_height) : legendH ? Number(legendH.height_ft) : null) : null;
   const heightFrom = kind !== "walls" ? null : Number(answers.wall_height) > 0 ? "yours" : !legendH ? "none" : legendH.height_status === "read" ? "legend" : "carried";
@@ -466,7 +466,7 @@ export function suiteTakeoff(s) {
     return out;
   }
   for (const it of v.items) {
-    // a wall the documents do not type still goes in, under WALL UNTYPED (review 2026-12-01: with no wall-type legend
+    // a wall the documents do not type still goes in, under WALL UNTYPED (Michael 2026-12-01: with no wall-type legend
     // linked every wall was a question and "Add to estimate" added nothing); its question stays open in the panel
     if (it.out || (it.status === "question" && v.kind !== "walls")) continue;
     const p = it.plan;

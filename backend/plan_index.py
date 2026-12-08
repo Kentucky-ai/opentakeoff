@@ -1124,7 +1124,7 @@ def _card_detail(pages: int, indexer: dict) -> dict:
         pass
     quote = ka_stacks.indexer_quote(pages, (got or {}).get("indexer"))
     return {"code": "card_required", "feature": "plan_indexer", "title": "Index this set with the Plan Indexer",
-            "message": "Add a card to start the Plan Indexer. Sheet numbers, printed scales and page text are read free.",
+            "message": "Add a card to start the Plan Indexer. Until then the app has only the text printed into each PDF, which is often missing or scrambled.",
             "quote": quote, "billing_path": "/ka/billing/", "signed_in": True,
             **({"platform_message": indexer["message"]} if indexer.get("message") else {})}
 

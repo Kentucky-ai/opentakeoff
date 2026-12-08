@@ -471,14 +471,14 @@ const LOOKS = [
 ];
 const lookName = (v) => (LOOKS.find(([k]) => k === v) || [])[1] || "Light";
 
-// "Hide the tour and sample project": the Take-the-tour menu item, the first-visit tour and the sample project in the
-// project list (lib/tourPref.js).
+// "Hide the sample project": the sample project in the project list (lib/tourPref.js). The card tour it also hid was
+// replaced by Foreman, the setup guide, which hides with its own ×.
 function HideTour() {
   const [hidden, setHidden] = useState(tourHidden);
   return (
     <label style={{ display: "flex", alignItems: "center", gap: 8, font: "13.5px var(--f-body)" }}>
       <input type="checkbox" checked={hidden} onChange={(e) => { setTourHidden(e.target.checked); setHidden(e.target.checked); }} />
-      {tx("Hide the tour and sample project")}
+      {tx("Hide the sample project")}
     </label>
   );
 }

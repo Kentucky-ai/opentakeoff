@@ -1,4 +1,4 @@
-"""set_pricing with the local agent token (review 2026-12-03): on a local install (OTP_LOCAL=1, one person on this
+"""set_pricing with the local agent token (Michael 2026-12-03): on a local install (OTP_LOCAL=1, one person on this
 computer) the shared agent token may REQUEST a price change for that person. It answers awaiting approval and applies
 nothing until the person approves on the card; every other protected action still needs a personal agent identity."""
 import pytest

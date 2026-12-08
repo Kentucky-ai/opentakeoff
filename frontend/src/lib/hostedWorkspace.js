@@ -1,5 +1,5 @@
-// Is this a hosted workspace? The one switch for the Team features' UI: Team features are offered in hosted
-// workspaces; the app on someone's own computer is a single-user workspace. The server says so on GET /api/auth/config
+// Is this a hosted workspace? The ONE switch for the Team features' UI (owner 2026-12-04: "Remove teams from the
+// marketplace, as we will save that function for a hosted workspace"). The server says so on GET /api/auth/config
 // (hosted_workspace, backend/hosted_workspace.py: a Team workspace Kentucky AI runs). The desktop app and any copy on
 // someone's own computer are not one, and the answer is "no" until the server has said otherwise, so nothing about
 // Teams flashes on load.

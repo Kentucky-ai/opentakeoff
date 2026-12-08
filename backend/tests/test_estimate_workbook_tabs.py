@@ -1,4 +1,4 @@
-"""The Estimate workbook export_estimate writes (review 2026-12-03, bug 3): an Estimate tab, a Materials tab (supply
+"""The Estimate workbook export_estimate writes (Michael 2026-12-03, bug 3): an Estimate tab, a Materials tab (supply
 lines, labor left out, an unentered price an empty cell) and, while any line has no price, an Unpriced tab."""
 import io
 

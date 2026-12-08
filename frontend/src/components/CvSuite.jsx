@@ -23,11 +23,12 @@ export { suiteTakeoff };
 import { tx } from "../i18n/index.js";
 
 import { isDoorsTrade, isWindowsTrade, isWallsTrade } from "../lib/tradeSuites.js";
+import { track } from "../lib/track.js";
 export { isDoorsTrade, isWindowsTrade, isWallsTrade };
 const bare = (k) => String(k || "").replace(/#1$/, "");
 
 /** The suites a trade opens: Doors → doors, Windows → windows (the legacy Doors & windows → both); drywall / framing →
- *  walls. (No floors model yet, review 2026-12-01: the floors adapter in lib/cvSuite.js is ready for one.) */
+ *  walls. (No floors model yet, owner 2026-12-01: the floors adapter in lib/cvSuite.js is ready for one.) */
 export function suitesFor(pkg) {
   return [...(isDoorsTrade(pkg) ? ["doors"] : []), ...(isWindowsTrade(pkg) ? ["windows"] : []), ...(isWallsTrade(pkg) ? ["walls"] : [])];
 }
@@ -87,8 +88,9 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
     if (!on || kind !== "doors" || !key || !docs || asked.current.has(key)) return;
     asked.current.add(key);
     setReads((m) => ({ ...m, [key]: { status: "reading" } }));
-    api.doorSuiteSheet(projectId, key).then((r) => setReads((m) => ({ ...m, [key]: { status: "done", ...r } })))
-      .catch((e) => setReads((m) => ({ ...m, [key]: { status: "failed", error: e?.message || "" } })));
+    const startedAt = Date.now();
+    api.doorSuiteSheet(projectId, key).then((r) => { track("model_run_finished", { model: "doors", seconds: Math.round((Date.now() - startedAt) / 1000), items_found: Array.isArray(r?.doors) ? r.doors.length : 0 }); setReads((m) => ({ ...m, [key]: { status: "done", ...r } })); })
+      .catch((e) => { track("model_run_failed", { model: "doors", reason_code: e?.timeout ? "timeout" : `http_${e?.status || 0}` }); setReads((m) => ({ ...m, [key]: { status: "failed", error: e?.message || "" } })); });
   }, [projectId, kind, on, sheet, !!docs]); // eslint-disable-line react-hooks/exhaustive-deps
   // the suite works on the PLAN sheet: a sheet with no doors (the schedule, opened beside it) keeps the last plan
   const [planKey, setPlanKey] = useState(null);
@@ -109,11 +111,17 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   const run = useCallback(async (key) => {
     if (!key) return;
     setRunning((m) => ({ ...m, [key]: { status: "running" } }));
+    const startedAt = Date.now();
     try {
       const reply = await api.runPlanModel(projectId, kind, key);
+      // analytics: the run's outcome, counts and a code only (lib/track.js)
+      if (reply?.status === "ok") track("model_run_finished", { model: kind, seconds: Math.round((Date.now() - startedAt) / 1000), items_found: Number(reply.found) || 0 });
+      else track("model_run_failed", { model: kind, reason_code: String(reply?.status || "no_result") });
       setRunning((m) => ({ ...m, [key]: { status: "done", reply } }));
       await load();
     } catch (e) {
+      if (e?.detail?.code === "spend_limit" || e?.detail === "spend_limit") track("spend_limit_hit", { feature: "model" });
+      track("model_run_failed", { model: kind, reason_code: paidFeatureOf(e) ? "paid_feature_locked" : e?.timeout ? "timeout" : `http_${e?.status || 0}` });
       if (paidFeatureOf(e)) setLocked(paidFeatureOf(e));
       setRunning((m) => ({ ...m, [key]: { status: "error", error: e?.message || tx("The model could not read this sheet.") } }));
     }
@@ -167,7 +175,7 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
       const p = it.plan;
       if (!p) continue;
       const sel = s.sel === it.id || (!!it.mark && it.mark === s.hover);
-      // doors wear ONE marker (review 2026-12-03: three looks for one counted door): the opening boxed in its colour with its
+      // doors wear ONE marker (owner 2026-12-03: three looks for one counted door): the opening boxed in its colour with its
       // swing traced, solid; a door that needs a check differs only by a small badge, never a dashed or different shape
       const dash = it.asked && p.kind !== "door" ? `${6 * k} ${4 * k}` : undefined;
       const stroke = { fill: "none", stroke: it.color, strokeWidth: (sel ? 4 : 2.6) * k, strokeOpacity: 0.9, strokeDasharray: dash, strokeLinecap: "round" };
@@ -219,7 +227,7 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
       const pick = (e) => { e.stopPropagation(); s.setSel(it.id); s.setPanel(true); };
       out.push(
         // once a sheet's walls are in the estimate their takeoff lines are under this layer: it lets the pointer through so
-        // the lines' points can be grabbed and dragged (review 2026-12-01: "I can't move, extend or clean up wall points")
+        // the lines' points can be grabbed and dragged (Michael 2026-12-01: "I can't move, extend or clean up wall points")
         <g key={it.id} data-cv-item={it.id} opacity={it.out ? 0.3 : 1} style={{ pointerEvents: interactive && !(s.view.added && p.kind === "line") ? "auto" : "none" }}>
           {shape}
           {s.view.added && p.kind === "line" ? null : p.kind === "line" || p.kind === "area"
@@ -265,7 +273,7 @@ export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
   // fewer hooks and blanked the page (React error #300, owner 2026-12-02 on closing the doors panel)
   const flying = useRef(false);
   // picking a find on the plan drops an earlier highlight (a decision's box stayed pinned while walls were clicked
-  // through, review 2026-12-01); "Show on plan" frames its own find instead
+  // through, Michael 2026-12-01); "Show on plan" frames its own find instead
   useEffect(() => { if (flying.current) { flying.current = false; return; } if (s.sel != null) canvas?.clearFocus?.(); }, [s.sel]); // eslint-disable-line react-hooks/exhaustive-deps
   // closed, the results are reopened from Schedules (owner 2026-12-02): no chip left floating over the plan
   if (!s.open || !s.view || !s.panel) return null;
@@ -276,7 +284,7 @@ export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
     if (!p) return null;
     if (p.kind === "door") return p.bbox;
     if (p.kind === "box") return p.box;
-    // a wall: its whole outline (all its branches), not one centreline (review 2026-12-01: Show on plan boxed text
+    // a wall: its whole outline (all its branches), not one centreline (Michael 2026-12-01: Show on plan boxed text
     // beside the wall, on a rotated sheet whose line sat 90 degrees off)
     const all = p.outline || (p.branches ? p.branches.flat() : p.points);
     const xs = all.map((q) => q[0]), ys = all.map((q) => q[1]);

@@ -75,7 +75,7 @@ def library_setup(request: Request):
     where = {'prices': '/library?tab=cost_items', 'samples': '/library?tab=cost_items', 'conditions': '/library?tab=conditions',
              'labor': '/library?tab=labor_crews', 'letterhead': '/library?tab=letterhead'}
     steps = [{'id': it['id'], 'label': it['label'], 'done': it['done'], 'detail': it['detail'],
-              'href': where.get(it['id']) or f"/setup/{it['sheet']}", **({'count': it['count']} if it.get('count') else {})}
+              'href': where.get(it['id']) or it.get('link') or f"/setup/{it['sheet']}", **({'count': it['count']} if it.get('count') else {})}
              for it in company_setup.checklist(company_setup.facts())]
     return {'steps': steps, 'can_edit': _can_edit(request), 'revision': costbook.revision(book),
             'counts': {k: len(book[k]) for k in costbook.KINDS}}

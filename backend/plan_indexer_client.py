@@ -808,6 +808,7 @@ def index_plans(project_id: str, project_dir: Path, files: list[dict], pages_pat
         _save_ledger(project_dir, led)
         import app_events
         app_events.track("plan_set_indexed")   # the event name only (app_events.py)
+        app_events.first_paid_result("indexer")
         return graph
     except PaidFeatureLocked as e:
         if _card_refusal(e):

@@ -12,8 +12,10 @@ import { openExternal, refreshAccount, refreshNow, SIGNED_IN, useAccount } from 
 import { startSignIn } from "../lib/account.js";
 import { FINISH_IN_BROWSER, browserUrl, commandUrl, openBody, paneEvent, paneState, paneUrl, portalNext, rectParams, themeOf, validProof, withQuery } from "../lib/portal.js";
 import StackShelf from "../components/market/StackShelf.jsx";
+import { SupportLink } from "../components/SupportPanel.jsx";
 import "../styles/account.css";
 import { tx, appLanguage } from "../i18n/index.js";
+import { track } from "../lib/track.js";
 
 // Tell the desktop shell what to do with the pane. The page has no IPC: a navigation the shell cancels is the message.
 function send(op, params) {
@@ -52,6 +54,7 @@ export default function Marketplace() {
   const intent = params.get("intent") === "create" ? "create" : params.get("intent") === "signin" ? "signin" : "";
   const next = portalNext({ next: params.get("next"), want: params.get("want") });
   const [info, setInfo] = useState(PANE.info);   // the last answer at once; refreshed below
+  useEffect(() => { track("marketplace_viewed"); }, []);   // analytics (lib/track.js): the page was viewed
   const [error, setError] = useState("");
   const [url, setUrl] = useState("");
   const reuseRef = useRef(false);   // this visit re-shows the pane as it is (no navigation)
@@ -211,6 +214,7 @@ export default function Marketplace() {
           <div className="mk-center" data-testid="mk-unreachable">
             <p><b>{state.message}</b></p>
             <button type="button" className="ot-btn ot-btn-primary" onClick={retry} data-testid="mk-retry">{tx("Retry")}</button>
+            <SupportLink lead={tx("Problem with billing or the app itself?")} />
           </div>
         )}
         {state.kind === "frame-blocked" && (

@@ -16,8 +16,7 @@ GROUPS = {
 }
 # Tools that never had a bundle sat in "other" and were only offered when the person typed their exact name.
 GROUPS["measurement"].update(("floor_model_click", "get_wall_model", "get_candidates_image"))
-GROUPS["measurement"].add("set_scale")
-GROUPS["measurement"].add("confirm_printed_scales")   # the printed scales applied where unambiguous (owner 2026-12-05)   # an agent proposes a sheet scale; the person confirms (test 2026-11-21 ISSUE-06)
+GROUPS["measurement"].add("set_scale")   # an agent proposes a sheet scale; the person confirms (test 2026-11-21 ISSUE-06)
 # The systems tracer (owner 2026-10-21, MEP and AEC linear takeoff): numbered networks the model names, not points it places.
 GROUPS["measurement"].update(("list_systems", "get_systems_image", "list_system_stops", "measure_systems",
                                "read_riser_diagram"))

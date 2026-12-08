@@ -636,9 +636,10 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
     if cards_open:
         reply = _approval_reply(reply, actions, cards=len(cards_open))
     if locked and "plan indexer" not in reply.lower():
-        reply += ("\n\nPart of this read needs the Plan Indexer on your Kentucky AI account (Add Plan Indexer in the "
-                  "Marketplace): scanned sheets, schedule-to-tag linking, rooms, the project record and spec books. "
-                  "The sheets' own text layer and linework are read free.")
+        reply += ("\n\nThis needs the Plan Indexer on your Kentucky AI account (Add Plan Indexer in the Marketplace). "
+                  "Without it I only have the text printed into each PDF, which is often missing or scrambled, so treat "
+                  "what I found as incomplete. The Plan Indexer reads every sheet, scanned ones too: titles, schedules, "
+                  "legends, rooms and the spec book, tied to the tags on the plans.")
     return {"reply": reply.strip(), "actions": actions, "stopped": False, "suggestions": [], "usage": usage,
             "project_id": opened, "route": {"name": "agent_core", "rounds": usage["rounds"]}}
 
@@ -671,7 +672,7 @@ _ASKS_TO_CONTINUE = re.compile(
     r"\bunless you (?:want|would like|prefer)\b|\bor wait (?:until|for)\b|\bin batches\b|"
     r"\b(?:let me know|tell me) (?:if|when|whether) (?:you want me to |i should )?(?:keep going|continue|proceed|go on)\b|"
     r"\bconfirm (?:you want|that you want|before i)\b|\bready (?:for me )?to (?:continue|proceed|keep going)\?|"
-    # stopped short with the job unfinished (live 2026-12-04, an apartment floor plan: "Still to do: trace each unit room
+    # stopped short with the job unfinished (live 2026-12-04, taunton woods A101C: "Still to do: trace each unit room
     # by room" after 12 of 60 rounds, nothing placed)
     r"\bstill to (?:do|trace)\b|\bnot (?:traced|tried|done|started) yet\b|\bnext round\b|\bhaven'?t traced\b|"
     r"\bstill (?:needs?|need) (?:to be )?trac", re.I)

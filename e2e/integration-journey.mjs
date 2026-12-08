@@ -188,7 +188,7 @@ try {
     await page.getByLabel(/Blended hourly rate/).fill("58.50");
     await page.getByRole("button", { name: /Save and continue/ }).click();
     await page.waitForURL(/\/setup\/markups/);
-    for (const want of [/\/setup\/proposal/, /\/setup\/first_bid/]) {
+    for (const want of [/\/setup\/proposal/, /\/setup\/team/, /\/setup\/first_bid/]) {
       await page.getByRole("button", { name: /^(Save and continue|Continue)/ }).last().click();
       await page.waitForURL(want);
     }

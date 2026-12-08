@@ -690,10 +690,13 @@ def test_the_owner_sets_what_the_agent_may_spend_without_asking(monkeypatch):
     ctx = lambda: Context(project_id="p1", user_message="count the tiles", local_runner=lambda n, a: world.run(n, a),
                           catalogue_source=lambda: (entries, {}), local_schemas=SCHEMAS,
                           model_invoker=lambda e, i: {"detections": []})
-    # default $25 a call (owner, 2026-12-02: no asking before spending a dollar; the monthly spend limit caps the total)
-    assert settings.auto_approve_usd() == settings.MAX_USD
+    # default $5 a call (the ceiling stays $25; the monthly spend limit caps the total)
+    assert settings.DEFAULT_USD == 5.0 and settings.MAX_USD == 25.0
+    assert settings.auto_approve_usd() == settings.DEFAULT_USD
     ran = Registry(ctx()).execute("run_model", {"model": "tile_counter_predict", "input": {"image": "x"}})["json"]
-    assert ran["status"] == "ok" and ran["auto_approved_under_usd"] == settings.MAX_USD
+    assert ran["status"] == "ok" and ran["auto_approved_under_usd"] == settings.DEFAULT_USD
+    settings.write(25)                                           # an amount a company set stays, up to the ceiling
+    assert settings.auto_approve_usd() == 25.0
     settings.write(0)                                            # the owner may still have it ask every time
     assert Registry(ctx()).execute("run_model", {"model": "tile_counter_predict", "input": {"image": "x"}})["json"][
         "status"] == "needs_confirmation"
@@ -713,7 +716,7 @@ def test_only_the_owner_may_change_the_spending_setting(monkeypatch):
     import main
     with TestClient(main.app) as c:
         monkeypatch.setattr(kentucky_ai, "can_add_paid", lambda: False)
-        assert c.get("/api/agent/settings").json() == {"auto_approve_usd_per_call": 25.0, "can_change": False}
+        assert c.get("/api/agent/settings").json() == {"auto_approve_usd_per_call": 5.0, "can_change": False}
         assert c.put("/api/agent/settings", json={"auto_approve_usd_per_call": 0.1}).status_code == 403
         monkeypatch.setattr(kentucky_ai, "can_add_paid", lambda: True)
         assert c.put("/api/agent/settings", json={"auto_approve_usd_per_call": 0.1}).json()["auto_approve_usd_per_call"] == 0.1

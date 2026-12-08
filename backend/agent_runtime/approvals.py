@@ -21,7 +21,7 @@ def _now():
 
 
 def _local_pricing_seat(action, arguments):
-    """The person a shared agent token may ask on a local install, for set_pricing only (review 2026-12-03: set_pricing
+    """The person a shared agent token may ask on a local install, for set_pricing only (Michael 2026-12-03: set_pricing
     with the local agent token answered "Protected actions require a personal agent identity"). OTP_LOCAL=1 has one
     person on this computer (local_mode.identity); a price-only propose_estimate_changes (what set_pricing sends) is
     still only a REQUEST: the approval card waits for that person's signed-in decision and nothing applies before it.

@@ -162,7 +162,7 @@ function FloorJobCard({ link, onOpenCanvas }) {
         const j = await api.floorJobProgress(link.project_id, link.job_id);
         if (!live) return;
         setJob(j); setErr(""); setTick(0);
-        if (FLOOR_ACTIVE.has(j.status) && ++tries < 400) timer = setTimeout(poll, 6000);
+        if (FLOOR_ACTIVE.has(j.status) && ++tries < 400) timer = setTimeout(poll, 2500);
       } catch (e) {
         if (!live) return;
         setErr(plainError(e, tx("Couldn't check on the rooms")));
@@ -181,8 +181,15 @@ function FloorJobCard({ link, onOpenCanvas }) {
   const sheet = (link.sheet_id || "").replace(/\.pdf(#|$)/i, "$1");
   const done = status === "done", failed = status === "failed" || status === "unavailable";
   const tone = err ? "bad" : done ? "ok" : failed ? "bad" : "run";
+  const pct = typeof job?.progress_pct === "number" && Number.isFinite(job.progress_pct)
+    ? Math.max(2, Math.min(100, Math.round(job.progress_pct)))
+    : null;
+  const stageLabel = job?.stage_label || "";
   const title = err ? tx("Checking on the rooms again shortly") : done ? tx("Rooms found{{v1}}", { v1: job.rooms_found != null ? `: ${job.rooms_found}` : "" })
-    : failed ? tx("Couldn't find the rooms on this sheet") : status === "queued" ? tx("Finding rooms: waiting for a slot") : tx("Finding rooms");
+    : failed ? tx("Couldn't find the rooms on this sheet")
+    : status === "queued" ? tx("Finding rooms: waiting for a slot")
+    : stageLabel ? `${tx("Finding rooms")} · ${stageLabel}${pct != null ? ` (${pct}%)` : ""}`
+    : tx("Finding rooms");
   const detail = err ? err : done ? "Take them off, then review each outline before you keep it."
     : failed ? "Retry, or take the sheet off from its own lines in AI takeoff."
     : [sheet, elapsed != null ? `${mmss(elapsed)} so far` : "", job?.queue_position ? `${job.queue_position} ahead` : ""].filter(Boolean).join(" · ");
@@ -207,7 +214,19 @@ function FloorJobCard({ link, onOpenCanvas }) {
       <div className="as-job-body">
         <strong>{title}</strong>
         <small>{detail}</small>
-        {tone === "run" && <div className="as-job-bar" role="progressbar" aria-label={tx("Room finding progress")} aria-valuetext={elapsed != null ? `${mmss(elapsed)} elapsed` : "running"}><span /></div>}
+        {tone === "run" && (
+          <div
+            className={`as-job-bar${pct != null ? " as-job-bar-det" : ""}`}
+            role="progressbar"
+            aria-label={tx("Room finding progress")}
+            aria-valuenow={pct != null ? pct : undefined}
+            aria-valuemin={pct != null ? 0 : undefined}
+            aria-valuemax={pct != null ? 100 : undefined}
+            aria-valuetext={stageLabel ? `${stageLabel}${pct != null ? ` (${pct}%)` : ""}` : (elapsed != null ? `${mmss(elapsed)} elapsed` : "running")}
+          >
+            <span style={pct != null ? { width: `${pct}%` } : undefined} />
+          </div>
+        )}
       </div>
       {done ? <button type="button" className="as-btn as-btn-quiet" onClick={takeOff}>{tx("Take off rooms")}</button>
         : failed && link.sheet_id ? <button type="button" className="as-btn as-btn-quiet" disabled={retrying} onClick={retry}>{retrying ? tx("Starting…") : tx("Retry")}</button>

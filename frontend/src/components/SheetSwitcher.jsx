@@ -49,7 +49,7 @@ export default function SheetSwitcher({ entries = [], current = "", presence = n
   const saveName = () => { const v = draft.trim(); setRenaming(false); if (v && cur && onRename) onRename(cur.key, v); };
 
   return (
-    <span className="cv-sheet-switch">
+    <span className="cv-sheet-switch" data-guide="sheet-switcher">
       <button type="button" className="ot-icon-btn" onClick={() => onStep(-1)} disabled={!canPrev} aria-label={tx("Previous sheet")} title={tx("Previous sheet (Page Up)")}><Icon name="chevronLeft" size={14} /></button>
       {renaming ? (
         <input autoFocus className="ot-input cv-sheet-rename" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={tx("Sheet name")}

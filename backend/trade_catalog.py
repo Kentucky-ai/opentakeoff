@@ -36,10 +36,14 @@ class Trade:
     aliases: tuple[str, ...] = ()
     measures: tuple[str, ...] = ()
     legacy: bool = False      # still understood (saved companies and projects), no longer offered as a pick
+    draw: str = ""            # how it is drawn on a plan when that differs from how it is priced: drywall is priced in
+                              # SF of board but drawn as wall runs (linear, times a height). Defaults to `measure`.
 
     def __post_init__(self):
         if not self.measures:
             object.__setattr__(self, "measures", (self.measure,))
+        if not self.draw:
+            object.__setattr__(self, "draw", self.measure)
         if not self.trade:
             object.__setattr__(self, "trade", self.id)
         if not self.package:
@@ -58,12 +62,15 @@ TRADES: tuple[Trade, ...] = (
           aliases=("floor", "floors", "floor covering", "floor coverings", "carpet", "resilient", "resilient flooring",
                    "tile", "ceramic tile", "lvt", "vct", "terrazzo", "epoxy flooring", "division 9 flooring"), measures=("area", "linear")),
     Trade("drywall", "Drywall & framing", "area", "drywall",
-          aliases=("gypsum board", "gwb", "metal framing", "metal studs", "partitions", "interior framing", "drywall and framing"), measures=("area", "linear")),
-    Trade("paint", "Paint", "area", aliases=("painting", "painter", "coatings", "wall finishes"), measures=("area", "linear", "count")),
+          aliases=("gypsum board", "gwb", "metal framing", "metal studs", "partitions", "interior framing", "drywall and framing"), measures=("area", "linear"),
+          draw="linear"),
+    Trade("paint", "Paint", "area", aliases=("painting", "painter", "coatings", "wall finishes"), measures=("area", "linear", "count"),
+          draw="linear"),
     Trade("acoustical ceiling", "Acoustical ceiling", "area", "acoustical_ceilings",
           aliases=("acoustical ceilings", "ceiling", "ceilings", "act", "acoustical"), measures=("area", "linear", "count")),
-    Trade("wall covering", "Wall covering", "area", aliases=("wallcovering", "wallpaper", "vinyl wall covering"), measures=("area", "linear")),
-    # Doors and Windows are two trades (review 2026-12-03: "they should be different in app, especially if they have a
+    Trade("wall covering", "Wall covering", "area", aliases=("wallcovering", "wallpaper", "vinyl wall covering"), measures=("area", "linear"),
+          draw="linear"),
+    # Doors and Windows are two trades (owner 2026-12-03: "they should be different in app, especially if they have a
     # model dedicated to each"): doors, frames and hardware and windows are usually bid by different subs, and a doors
     # takeoff never counts windows. Both use the Doors & Windows suite, each for its own object. The combined trade stays
     # for companies and projects that saved it (legacy: understood, not offered).

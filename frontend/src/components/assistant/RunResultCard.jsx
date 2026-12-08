@@ -167,14 +167,6 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
         <span className="as-run-status">{STATUS[status] || status}</span>
       </header>
       <p className="as-run-summary">{card.summary}</p>
-      {card.scale_rows?.length > 0 && (
-        <ul className="as-run-scales" data-testid="run-scales">
-          {card.scale_rows.map((r) => (
-            <li key={r.sheet_id}>{r.said}{r.auto ? <>{", "}<button type="button" className="as-link-btn" onClick={() => openSheet(r.sheet_id)}
-              title={tx("Open the sheet: pick another scale in the Scale menu or calibrate; your choice replaces this one.")}>{tx("change")}</button></> : null}</li>
-          ))}
-        </ul>
-      )}
       {card.rejected_sheets?.length > 0 && (
         <p className="as-run-note">{card.rejected_sheets.map((s) => tx("{{label}} was not used: {{why}}.", { label: s.label, why: s.why })).join(" ")}</p>
       )}
