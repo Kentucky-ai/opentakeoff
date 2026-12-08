@@ -1301,6 +1301,12 @@ def get_projects(request: Request, archived: bool = False) -> list[dict]:
         # trades) is not listed: nothing of a trade the company did not pick appears (e2e round 2, P0-1)
         from modules import demo_tour
         projects = [p for p in projects if not p.get("is_demo") or demo_tour.sample_matches_company(p)]
+    if any(p.get("is_demo") for p in projects):
+        # "Hide the tour and sample project", kept on disk per person (ui_prefs.py): it holds even when the desktop
+        # app's address changes and the browser's own storage starts empty
+        import ui_prefs
+        if ui_prefs.sample_hidden(u.get("name", "") or ""):
+            projects = [p for p in projects if not p.get("is_demo")]
     if not sees_all_projects(u):
         projects = [p for p in projects if can_access(p["id"], u, "read")]
     # the bid total and estimate state as last priced (audit #44): read beside the record, never priced here
@@ -3929,6 +3935,20 @@ def get_my_prefs(request: Request) -> dict:
     """My waste default (null = none of my own), the company's, and which one my new
     conditions take."""
     return _waste_prefs_payload(current_user(request).get("name", "") or "")
+
+
+@app.get("/api/me/ui-prefs")
+def get_my_ui_prefs(request: Request) -> dict:
+    """My interface choices kept on disk (ui_prefs.py): the page copies them into its browser storage on start."""
+    import ui_prefs
+    return {"prefs": ui_prefs.get(current_user(request).get("name", "") or "")}
+
+
+@app.post("/api/me/ui-prefs")
+def set_my_ui_prefs(body: dict, request: Request) -> dict:
+    """Set (a string) or clear (null) my interface choices; keys outside ui_prefs.ALLOWED are ignored."""
+    import ui_prefs
+    return {"prefs": ui_prefs.set_many(current_user(request).get("name", "") or "", (body or {}).get("prefs") or {})}
 
 
 @app.get("/api/me/mention-email")

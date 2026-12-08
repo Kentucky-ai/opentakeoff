@@ -212,3 +212,8 @@ backend/analytics_config.py
 backend/tests/test_analytics_config.py
 scripts/test_analytics.mjs
 scripts/private_npm_packages.txt
+
+# Machine-translation cache for the language tables (scripts/i18n_mt.py): its entries name private strings too
+frontend/src/locales/.i18n-lock/
+# Translation sync writes the private machine-translation cache back to main: it runs from the private tree only
+.github/workflows/i18n-sync.yml

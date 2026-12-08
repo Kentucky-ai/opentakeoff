@@ -4,6 +4,7 @@
 // Width tiers: desktop shows the full sidebar (the seat can rail it); under 1100px it rails
 // to icons by itself so a tablet keeps its width for the page; under 760px it becomes an
 // overlay drawer behind a menu button. The takeoff canvas rails it too (below).
+import { syncUiPrefs } from "../lib/uiPrefs.js";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
@@ -239,6 +240,9 @@ export default function Shell() {
   const [setupChecked, setSetupChecked] = useState(false);
   const [setupLeft, setSetupLeft] = useState([]);       // steps still to do, for the sidebar checklist
   const [setupListOpen, setSetupListOpen] = useState(false);
+  useEffect(() => {
+    if (signedIn) syncUiPrefs();   // choices kept on disk (Hide the tour and sample project) back into this browser
+  }, [signedIn]);
   useEffect(() => {
     if (!signedIn) return undefined;
     // the first-visit rule: the dashboard, in a browser that has not seen it (e2e seats preset spline_tour_seen)

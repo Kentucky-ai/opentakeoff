@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   shell:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: github.repository == 'Kentucky-ai/opentakeoff' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     strategy:
       fail-fast: false
       matrix:
@@ -78,7 +78,7 @@ jobs:
           OTP_DESKTOP_E2E=1 cargo test --no-default-features --test e2e_backend -- --nocapture
 
   bundle:
-    if: github.event_name == 'workflow_dispatch' && inputs.bundle
+    if: github.repository == 'Kentucky-ai/opentakeoff' && (github.event_name == 'workflow_dispatch' && inputs.bundle)
     needs: shell
     strategy:
       fail-fast: false

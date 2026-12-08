@@ -149,6 +149,20 @@ def export(dest: Path) -> list[str]:
             kept.append(rel)
     npm_names = private_npm_packages()
     npm_removed = clean_npm(dest, npm_names)
+    # the language tables carry the private screens' strings too (Foreman's among them): keep only what the public
+    # code uses, so no private copy ships and the public i18n check sees no stale entries
+    if (dest / "scripts/i18n_catalog.mjs").exists():
+        # the catalog parses with the frontend's own packages: borrow this checkout's node_modules for the run
+        mods, link = ROOT / "frontend/node_modules", dest / "frontend/node_modules"
+        borrowed = mods.is_dir() and not link.exists()
+        if borrowed:
+            link.symlink_to(mods, target_is_directory=True)
+        try:
+            subprocess.run(["node", "scripts/i18n_catalog.mjs", "--write", "--prune"], cwd=dest, check=True,
+                           stdout=subprocess.DEVNULL)
+        finally:
+            if borrowed:
+                link.unlink()
     print(f"public build: {len(kept)} files written to {dest}, {len(dropped)} private files left out, "
           f"{scrubbed} client/project name(s) rewritten, {len(npm_names)} private npm package(s) and "
           f"{npm_removed} lockfile entr(ies) left out")

@@ -46,7 +46,7 @@ concurrency:
 jobs:
   plan:
     # the public repository releases; the private one may dispatch a signed build to test it (nothing is published there)
-    if: github.repository == 'Kentucky-ai/opentakeoff' || (github.repository == 'Kentucky-ai/opentakeoff-premium' && github.event_name == 'workflow_dispatch')
+    if: github.repository == 'Kentucky-ai/opentakeoff'
     runs-on: ubuntu-latest
     outputs:
       channel: ${{ steps.plan.outputs.channel }}
@@ -86,6 +86,7 @@ jobs:
           fi
 
   build:
+    if: github.repository == 'Kentucky-ai/opentakeoff'   # public repo only: the private repo spends no Actions minutes
     needs: plan
     strategy:
       fail-fast: false
@@ -95,10 +96,16 @@ jobs:
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             bundles: appimage,deb
+          # Windows installers build side by side: each one compresses the ~1.2 GB app, and one after the other
+          # they were 20-30 of the Windows job's ~36 minutes. setup.exe (NSIS) is what nearly everyone installs.
           - name: windows-x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
-            bundles: msi,nsis
+            bundles: nsis
+          - name: windows-x86_64-msi
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: msi
           - name: macos-aarch64
             os: macos-latest
             target: aarch64-apple-darwin
@@ -182,7 +189,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2.8.1
         with:
           workspaces: desktop/src-tauri
-          key: ${{ matrix.target }}
+          key: ${{ matrix.target }}-v2   # v2: the v1 caches restored but saved no compiled crates
       - uses: actions/setup-node@v4.4.0
         with:
           node-version-file: .nvmrc
@@ -311,7 +318,8 @@ jobs:
           mkdir -p dist
           case "${{ matrix.name }}" in
             linux-*)   cp "$B"/appimage/*.AppImage* "$B"/deb/*.deb* dist/ ;;
-            windows-*) cp "$B"/msi/*.msi* "$B"/nsis/*-setup.exe* dist/ ;;
+            windows-*-msi) cp "$B"/msi/*.msi* dist/ ;;
+            windows-*) cp "$B"/nsis/*-setup.exe* dist/ ;;
             macos-*)
               cp "$B"/dmg/*.dmg dist/ 2>/dev/null || cp "$B"/dmg/*.app.zip dist/
               # The updater archive is named OpenTakeoff.app.tar.gz on both architectures: give it the arch.

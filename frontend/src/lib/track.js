@@ -4,8 +4,9 @@
 // open-source app. This file reaches it the way Shell.jsx reaches Foreman: an optional glob, empty in the open-source build,
 // where every function below is a harmless no-op (track sends nothing, the "once" helpers report false, flags are off).
 // The glob is eager, so in the Kentucky AI build the module is loaded with the app and no call is ever made before it is
-// there; the module queues what it receives until it knows whether it may send (its own consent and key rules).
-const MODULE = Object.values(import.meta.glob("./analytics.js", { eager: true }))[0] || null;   // public-build: optional
+// there; the module queues what it receives until it knows whether it may send (its own consent and key rules). Outside Vite
+// (the Node test scripts) import.meta.glob does not exist: the shim is then the open-source no-op, not a crash.
+const MODULE = (() => { try { return Object.values(import.meta.glob("./analytics.js", { eager: true }))[0] || null; } catch { return null; } })();   // public-build: optional
 
 const forward = (name, fallback) => (...args) => {
   try {

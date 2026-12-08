@@ -472,6 +472,8 @@ function makeApi(sendRequest = req) {
   getSettings: () => sendRequest(`/settings`),
   // the waste ladder — MY default finish waste (percent; null = none of my own) + the company's
   myPrefs: () => sendRequest(`/me/prefs`),
+  uiPrefs: () => sendRequest(`/me/ui-prefs`),
+  saveUiPrefs: (prefs) => sendRequest(`/me/ui-prefs`, { method: "POST", body: JSON.stringify({ prefs }) }),
   myMentionEmail: () => sendRequest(`/me/mention-email`),
   // job email alerts (backend/job_alerts.py): bid due, plans read / takeoff ready, Inbox items, the daily summary
   myAlerts: () => sendRequest(`/me/alerts`),
