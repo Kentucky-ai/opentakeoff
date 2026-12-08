@@ -17,7 +17,7 @@ export function SupportLink({ lead, className = "ot-help" }) {
   return (
     <p className={className} data-testid="support-link">
       {lead ? `${lead} ` : ""}
-      <button type="button" className="ot-link" onClick={() => openSupport("link")} style={{ background: "none", border: 0, padding: 0, font: "inherit", color: "var(--ot-accent, inherit)", textDecoration: "underline", cursor: "pointer" }}>
+      <button type="button" className="ot-link" onClick={() => openSupport("link")} style={{ background: "none", border: 0, padding: 0, font: "inherit", textDecoration: "underline", cursor: "pointer" }}>
         {tx("Contact Kentucky AI support")}
       </button>
     </p>

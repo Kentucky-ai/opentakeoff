@@ -143,6 +143,10 @@ async function runSet(app, m, set, { staged, out }) {
 }
 
 export async function runBench({ out, sets = Object.keys(SETS), strict = true }) {
+  // the client plan sets are private (scripts/private_paths.txt): a public checkout runs the sets it has
+  const missing = sets.filter((set) => !existsSync(join(here, "plan-set", set, "reference.json")));
+  if (missing.length) console.log(`skipped (plan set not in this checkout): ${missing.join(", ")}`);
+  sets = sets.filter((set) => !missing.includes(set));
   if (existsSync(out)) throw new Error(`${out} already exists; choose a new --out directory`);
   mkdirSync(out, { recursive: true });
   const started = Date.now();

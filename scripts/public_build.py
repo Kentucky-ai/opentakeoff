@@ -110,7 +110,8 @@ def _read_text(path: Path) -> str | None:
 def export(dest: Path) -> list[str]:
     pats = private_patterns()
     rules = client_rules()
-    if not rules:
+    if not rules and any(is_private(rel, pats) for rel in tracked()):
+        # the private tree must be scrubbed; the public tree (no private files, no client list) has nothing to scrub
         raise SystemExit(f"public build: {CLIENTS} is missing or empty; refusing to export without the client-name scrub")
     dest = Path(dest)
     if dest.exists():

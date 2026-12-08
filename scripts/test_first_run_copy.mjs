@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 const np = fs.readFileSync(new URL("../frontend/src/pages/NewProject.jsx", import.meta.url), "utf8");
 assert.ok(!/Both are free, without AI/.test(np), "New project must not call plan reading free");
-assert.ok(/The Plan Indexer \(5¢ a drawing page/.test(np), "New project names the Plan Indexer and its price, so nobody thinks it is free");
+assert.ok(/(?:The|Add the) Plan Indexer \(5¢ a drawing page/.test(np), "New project names the Plan Indexer and its price, so nobody thinks it is free");
 assert.ok(!/read by the Plan Indexer, without AI/.test(np), "no unconditional 'read by the Plan Indexer'");
 
 const home = fs.readFileSync(new URL("../frontend/src/pages/project/HomeTab.jsx", import.meta.url), "utf8");
