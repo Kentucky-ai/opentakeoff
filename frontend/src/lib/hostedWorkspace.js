@@ -5,7 +5,8 @@
 // Teams flashes on load.
 //
 // Off: no Teams section or "Share with team", no Team sheet in setup or Settings › Company, no Teams in the
-// Marketplace. The Teams code itself (api.team*, TeamShareButton, TeamsSection, the Team sheet) is kept for hosted
+// Marketplace; no Team in the sidebar or the command palette (the /dashboard rollup), no Team block in a project's Settings.
+// The Teams code itself (api.team*, TeamShareButton, TeamsSection, the Team sheet) is kept for hosted
 // workspaces. The setup sheets read the same answer from the setup view (view.hosted_workspace, lib/setupModel.js).
 import { useEffect, useState } from "react";
 

@@ -6890,7 +6890,6 @@
  "only": "chỉ",
  "Only": "Chỉ",
  "Only {{v1}}'s work": "Chỉ công việc của {{v1}}",
- "Only {{who}} can add the company's card, or someone they allow on the Team page.": "Chỉ {{who}} mới có thể thêm thẻ của công ty, hoặc người mà họ cho phép trên trang Nhóm.",
  "Only a company admin can change auto-import.": "Chỉ quản trị viên công ty mới đổi được tự động nhập.",
  "Only actions <0/>–<1/> will be included. Other recorded actions stay outside this workflow.": "Chỉ các thao tác <0/>–<1/> được đưa vào. Các thao tác đã ghi khác nằm ngoài quy trình này.",
  "Only affects conditions you create.": "Chỉ ảnh hưởng đến các hạng mục đo bóc bạn tạo.",

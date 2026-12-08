@@ -6890,7 +6890,6 @@
  "only": "tylko",
  "Only": "Tylko",
  "Only {{v1}}'s work": "Tylko prace użytkownika {{v1}}",
- "Only {{who}} can add the company's card, or someone they allow on the Team page.": "Tylko {{who}} może dodać kartę firmy lub ktoś, komu na to zezwoli na stronie Zespół.",
  "Only a company admin can change auto-import.": "Tylko administrator firmy może zmieniać automatyczny import.",
  "Only actions <0/>–<1/> will be included. Other recorded actions stay outside this workflow.": "Uwzględnione będą tylko akcje <0/>–<1/>. Inne zapisane akcje pozostają poza tym przepływem pracy.",
  "Only affects conditions you create.": "Dotyczy tylko pozycji obmiaru, które tworzysz.",

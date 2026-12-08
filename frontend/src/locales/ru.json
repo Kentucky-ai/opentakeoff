@@ -6890,7 +6890,6 @@
  "only": "только",
  "Only": "Только",
  "Only {{v1}}'s work": "Только работа {{v1}}",
- "Only {{who}} can add the company's card, or someone they allow on the Team page.": "Только {{who}} может добавить карту компании, либо тот, кому они разрешат на странице «Команда».",
  "Only a company admin can change auto-import.": "Только администратор компании может менять автоимпорт.",
  "Only actions <0/>–<1/> will be included. Other recorded actions stay outside this workflow.": "Будут включены только действия <0/>–<1/>. Остальные записанные действия остаются вне этого процесса.",
  "Only affects conditions you create.": "Влияет только на создаваемые вами позиции замера.",

@@ -12,12 +12,14 @@ import { getAssistantContext } from "../lib/assistantContext.js";
 import { paletteResults } from "../lib/paletteSearch.js";
 import { platformShortcut } from "../lib/canvasFeedback.js";
 import { marketplaceOpenNow } from "../lib/marketplace.js";
+import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
 import { tx } from "../i18n/index.js";
 
 export default function CommandPalette({ open, onClose, onOpenGuide }) {
   const nav = useNavigate();
   const loc = useLocation();
   const { isManager, signedIn, logout } = useAuth();
+  const hosted = useHostedWorkspace();
   const [q, setQ] = useState("");
   const [projects, setProjects] = useState([]);
   const [found, setFound] = useState({});   // what the search reads: the library, and the open project's sheets, lines and scope
@@ -70,7 +72,8 @@ export default function CommandPalette({ open, onClose, onOpenGuide }) {
       cmds.push({ id: "canvas-keys", group: tx("Actions"), icon: "keyboard", label: tx("Keyboard shortcuts"), hint: tx("Over the drawing · ?"), run: () => window.dispatchEvent(new Event("otp:canvas-shortcuts")) });
       if (getAssistantContext()?.planView) cmds.unshift({ id: "assistant", group: tx("Actions"), icon: "robot", label: tx("Open the assistant"), hint: tx("Ask about the open plans"), run: () => window.dispatchEvent(new Event("spline:ask-open")) });
     }
-    if (isManager) cmds.push({ id: "team", group: tx("Actions"), icon: "team", label: tx("Team overview"), hint: tx("Every active project by estimator"), run: () => nav("/dashboard") });
+    // Team overview: a hosted workspace's only (lib/hostedWorkspace.js); the desktop app has no Team
+    if (isManager && hosted) cmds.push({ id: "team", group: tx("Actions"), icon: "team", label: tx("Team overview"), hint: tx("Every active project by estimator"), run: () => nav("/dashboard") });
     if (!q.trim()) for (const p of projects) {
       const owner = p.owner || (p.bid && p.bid.claimed_by) || "";
       cmds.push({ id: `p:${p.id}`, group: tx("Projects"), icon: "document", label: p.name, hint: [p.gc, owner].filter(Boolean).join(" · "), run: () => nav(`/projects/${p.id}`) });
@@ -94,7 +97,7 @@ export default function CommandPalette({ open, onClose, onOpenGuide }) {
     // a query searches everything a person names (lib/paletteSearch.js): pages and stages, sheets, estimate lines,
     // conditions, library items and projects — then the actions whose words match
     const here = inProject ? projects.find((p) => p.id === inProject) || { id: inProject, name: "this project" } : null;
-    const hits = paletteResults(q, { ...found, project: here, projects, admin: isManager })
+    const hits = paletteResults(q, { ...found, project: here, projects, admin: isManager, hosted })
       .map((r) => ({ ...r, run: () => nav(r.href) }));
     const seen = new Set(hits.map((h) => h.label.toLowerCase()));
     return [...hits, ...cmds.filter((c) => !seen.has(c.label.toLowerCase()) && (c.label.toLowerCase().includes(Q) || (c.hint || "").toLowerCase().includes(Q)))];

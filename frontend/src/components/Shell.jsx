@@ -42,6 +42,7 @@ import { getFocusMode, onFocusModeChange } from "../lib/focusMode.js";
 import { platformShortcut } from "../lib/canvasFeedback.js";
 import { useMarketplaceOpen } from "../lib/marketplace.js";
 import { noteAppRoute } from "../lib/portal.js";
+import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
 import { tx } from "../i18n/index.js";
 import { usePlatformComponent } from "../lib/moduleHost.js";
 
@@ -197,6 +198,8 @@ export default function Shell() {
   const prod = useProduct();
   const companyLogo = useCompanyLogo();
   const { user, signedIn, isManager, isOwner, logout, mode: authMode } = useAuth();
+  // Team (the manager rollup at /dashboard) is a hosted workspace's only (lib/hostedWorkspace.js): the desktop app shows no Team in the sidebar. The page and its route are kept for a hosted version.
+  const hosted = useHostedWorkspace();
   const isAdmin = isManager;
   const platformGuide = usePlatformComponent("guide", !LocalGuide && !!signedIn);
   const GuideHost = LocalGuide || platformGuide.Component;
@@ -511,8 +514,8 @@ export default function Shell() {
 
           {(isAdmin || isOwner) && (
             <NavGroup label={tx("Company")}>
-              {isAdmin && <NavItem to="/dashboard" icon="team" label={tx("Team")} about={tx("who is estimating what, and AI use")} active={path === "/dashboard"} rail={rail} />}
-              {isOwner && <NavItem to="/owner" icon="audit" label={tx("Company overview")} active={path === "/owner"} rail={rail} />}
+              {isAdmin && hosted && <NavItem to="/dashboard" icon="team" label={tx("Team")} about={tx("who is estimating what, and AI use")} active={path === "/dashboard"} rail={rail} />}
+              {(isOwner || isAdmin) && <NavItem to="/owner" icon="audit" label={tx("Company overview")} active={path === "/owner"} rail={rail} />}
               <NavItem to={isAdmin ? "/settings#company" : "/settings#account"} icon="settings" label={tx("Settings")} active={path === "/settings"} rail={rail} />
             </NavGroup>
           )}
