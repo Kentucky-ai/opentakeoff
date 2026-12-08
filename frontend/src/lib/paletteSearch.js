@@ -52,7 +52,7 @@ export const APP_PAGES = [
   { id: "pg:lib-templates", label: tx("Library · Templates"), hint: tx("Proposal, estimate, RFI and bid-sheet templates"), href: "/library?tab=templates", icon: "library" },
   { id: "pg:settings-account", label: tx("Settings · My account"), hint: tx("Password, look, notifications"), href: "/settings#account", icon: "user" },
   { id: "pg:settings-company", label: tx("Settings · Company"), hint: tx("Name, region, logo, proposal terms"), href: "/settings#company", icon: "building", admin: true },
-  { id: "pg:team", label: tx("Team"), hint: tx("Who is estimating what"), href: "/dashboard", icon: "team", admin: true },
+  { id: "pg:team", label: tx("Team"), hint: tx("Who is estimating what"), href: "/dashboard", icon: "team", admin: true, hosted: true },   // Team: a hosted workspace's only (lib/hostedWorkspace.js)
   { id: "pg:guide", label: tx("User guide"), hint: tx("How-tos and keyboard shortcuts"), href: "/guide", icon: "help" },
 ];
 // the project's tabs (pages/project/ProjectHeader.jsx); takeoff happens on the canvas, found as "Takeoff canvas"
@@ -60,7 +60,7 @@ export const PROJECT_STAGES = [
   ["overview", "00 Overview", "Where the bid stands and what is next"], ["documents", "01 Documents", "The plan set by sheet, addenda and specs"],
   ["estimate", "03 Estimate", "Price and review every line"],
   ["proposal", "04 Proposal", "What the client reads; send and track"], ["questions", "Questions", "Open calls and RFIs"],
-  ["purchasing", "Purchasing", "Quotes, buyout and change orders"], ["settings", "Project settings", "Trades, team and markups"],
+  ["purchasing", "Purchasing", "Quotes, buyout and change orders"], ["settings", "Project settings", "Trades and markups"],
 ];
 
 const GROUP_ORDER = ["Pages", "Sheets", "Estimate lines", "Conditions", "Library items", "Projects"];
@@ -78,6 +78,7 @@ const GROUP_ORDER = ["Pages", "Sheets", "Estimate lines", "Conditions", "Library
  * @param {object[]} [src.items]        costbook items
  * @param {object[]} [src.conditions]   company library conditions
  * @param {boolean}  [src.admin]
+ * @param {boolean}  [src.hosted]  a hosted workspace (lib/hostedWorkspace.js): only then is Team offered
  * @returns {{id,group,icon,label,hint,href}[]}
  */
 export function paletteResults(q, src = {}, { perGroup = 6 } = {}) {
@@ -87,7 +88,7 @@ export function paletteResults(q, src = {}, { perGroup = 6 } = {}) {
   const at = src.project || src.recent || null;
   const pid = at?.id;
   const pname = at?.name || "this project";
-  for (const p of APP_PAGES) if (!p.admin || src.admin) push("Pages", { id: p.id, icon: p.icon, label: p.label, hint: p.hint || "", href: p.href }, { label: p.label, hint: p.hint });
+  for (const p of APP_PAGES) if ((!p.admin || src.admin) && (!p.hosted || src.hosted)) push("Pages", { id: p.id, icon: p.icon, label: p.label, hint: p.hint || "", href: p.href }, { label: p.label, hint: p.hint });
   if (pid) {
     for (const [stage, label, hint] of PROJECT_STAGES) {
       push("Pages", { id: `st:${stage}`, icon: "document", label: `${label.replace(/^\d\d /, "")} · ${pname}`, hint, href: `/projects/${encodeURIComponent(pid)}#${stage}` }, { label: label.replace(/^\d\d /, ""), hint });

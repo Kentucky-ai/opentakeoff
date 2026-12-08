@@ -10369,7 +10369,7 @@
  "Card added": "Tarjeta agregada",
  "This question was asked before the card was on file, so it was not answered. Nothing was charged.": "Esta pregunta se hizo antes de que hubiera una tarjeta registrada, así que no se respondió. No se cobró nada.",
  "Ask {{who}} to add a card": "Pedir a {{who}} que añada una tarjeta",
- "Only {{who}} can add the company's card, or someone they allow on the Team page.": "Solo {{who}} puede añadir la tarjeta de la empresa, o alguien a quien lo permita en la página Equipo.",
+ "Only {{who}} can add the company's card, or someone they let add paid features.": "Solo {{who}} puede añadir la tarjeta de la empresa, o alguien a quien le permita añadir funciones de pago.",
  "Sample project: these answers were recorded from the sample's sheets.": "Proyecto de ejemplo: estas respuestas se grabaron a partir de las hojas del ejemplo.",
  "Sent. {{who}} gets an email with the price and a link to add the card. This starts by itself once they do.": "Enviado. {{who}} recibe un correo con el precio y un enlace para añadir la tarjeta. Esto empieza solo en cuanto lo haga.",
  "The request could not be sent.": "No se pudo enviar la solicitud.",

@@ -6890,7 +6890,6 @@
  "only": "仅",
  "Only": "仅",
  "Only {{v1}}'s work": "仅 {{v1}} 的工作",
- "Only {{who}} can add the company's card, or someone they allow on the Team page.": "只有 {{who}} 可添加公司的银行卡，或由其在“团队”页面授权的人员。",
  "Only a company admin can change auto-import.": "只有公司管理员可更改自动导入。",
  "Only actions <0/>–<1/> will be included. Other recorded actions stay outside this workflow.": "仅包含操作 <0/>–<1/>。其他已记录的操作不属于此工作流程。",
  "Only affects conditions you create.": "仅影响您创建的计量项。",

@@ -6197,7 +6197,7 @@
  "Only": "Only",
  "Only {{tag}}": "Only {{tag}}",
  "Only {{v1}}'s work": "Only {{v1}}'s work",
- "Only {{who}} can add the company's card, or someone they allow on the Team page.": "Only {{who}} can add the company's card, or someone they allow on the Team page.",
+ "Only {{who}} can add the company's card, or someone they let add paid features.": "Only {{who}} can add the company's card, or someone they let add paid features.",
  "Only a company admin can change auto-import.": "Only a company admin can change auto-import.",
  "Only actions <0/>–<1/> will be included. Other recorded actions stay outside this workflow.": "Only actions <0/>–<1/> will be included. Other recorded actions stay outside this workflow.",
  "Only affects conditions you create.": "Only affects conditions you create.",

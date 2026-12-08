@@ -122,7 +122,7 @@ export default function AddCardCard({ kind = "indexer", quote = null, compact = 
       </div>
       <p>{message}</p>
       <FreeUseNotes billing={billing} pages={kind !== "models"} />
-      {!mayAdd && <p className="pf-locked-note">{tx("Only {{who}} can add the company's card, or someone they allow on the Team page.", { who: billing?.owner_name || tx("your company owner") })}</p>}
+      {!mayAdd && <p className="pf-locked-note">{tx("Only {{who}} can add the company's card, or someone they let add paid features.", { who: billing?.owner_name || tx("your company owner") })}</p>}
       {kind !== "indexer" && <p className="pf-locked-note">{tx("Measuring on the canvas, conditions, estimates and exports work without it.")}</p>}
       <div className="pf-locked-actions">
         {kind === "models" ? <AddFeatureAction feature="hosted_models" />
