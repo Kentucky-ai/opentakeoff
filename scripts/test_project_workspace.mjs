@@ -174,6 +174,16 @@ t("the plan set by discipline, in drawing-set order", () => {
   assert.deepEqual(g[1].sheets.map((s) => s.sheet_no), ["A101", "A102"]);
 });
 
+t("a sheet a person renamed keeps the discipline of the number that was read", () => {
+  // backend/sheet_names.py apply_to_rows: a rename blanks sheet_no and keeps the read number as sheet_no_read
+  const renamed = { sheet_no: "", sheet_no_read: "M-102", title: "Boiler room", named_by_estimator: true };
+  const g = sheetsByDiscipline([{ sheet_no: "M-103" }, renamed, { sheet_no: "M-101" }, { sheet_no: "" }]);
+  assert.deepEqual(g.map((x) => [x.name, x.sheets.length]), [["Mechanical", 3], ["Unnumbered", 1]], "not filed under Unnumbered");
+  assert.deepEqual(g[0].sheets.map((s) => s.sheet_no_read || s.sheet_no), ["M-101", "M-102", "M-103"], "in number order");
+  // the title rules read the title off the drawing, not the name given: a renamed roof plan stays Architectural
+  assert.equal(sheetsByDiscipline([{ sheet_no: "", sheet_no_read: "R1.01", title: "Upper deck", title_read: "ROOF PLAN" }])[0].name, "Architectural");
+});
+
 t("lifecycle: the project list's own status word until it goes out, then Submitted / Won / Lost", () => {
   assert.equal(lifecycle({ status: "intake" }).word, "New", "the same word the project lists show (e2e: \"Bidding\" here, \"New\" there)");
   assert.equal(lifecycle({ status: "in_review" }).word, "In review");

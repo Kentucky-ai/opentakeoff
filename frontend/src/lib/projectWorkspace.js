@@ -177,12 +177,15 @@ export function disciplineOf(sheetNo, title = "") {
 }
 /** How many sheets the Plan set shows: every page of the current issue (a revised-away sheet is kept, not listed). */
 export const currentSheetCount = (sheets = []) => (sheets || []).filter((sh) => sh && !sh.superseded_by).length;
+/** The number a sheet is filed by: the one read off the title block. A sheet a person renamed shows their name, and its
+ *  row keeps the read number as sheet_no_read (backend/sheet_names.py apply_to_rows), so it stays in its discipline. */
+const fileNumber = (sh) => sh?.sheet_no || sh?.sheet_no_read || "";
 /** Sheets (plan index rows) grouped by discipline in drawing-set order, sheets in number order within each. */
 export function sheetsByDiscipline(sheets = []) {
   const groups = new Map();
   for (const sh of sheets || []) {
     if (sh?.superseded_by) continue;
-    const d = disciplineOf(sh.sheet_no, sh.title);
+    const d = disciplineOf(fileNumber(sh), sh.title_read || sh.title);
     if (!groups.has(d)) groups.set(d, []);
     groups.get(d).push(sh);
   }
@@ -192,7 +195,7 @@ export function sheetsByDiscipline(sheets = []) {
   };
   // unnumbered sheets keep their file together: by file, then page (they were interleaved "big p.1, other p.1, big p.2…",
   // trade check 2026-11-21)
-  const cmp = (a, b) => String(a.sheet_no || "").localeCompare(String(b.sheet_no || ""), undefined, { numeric: true })
+  const cmp = (a, b) => fileNumber(a).localeCompare(fileNumber(b), undefined, { numeric: true })
     || String(a.file || "").localeCompare(String(b.file || ""), undefined, { numeric: true }) || (a.page || 0) - (b.page || 0);
   return [...groups.entries()].map(([name, list]) => ({ name, sheets: list.sort(cmp) })).sort((a, b) => rank(a.name) - rank(b.name));
 }
