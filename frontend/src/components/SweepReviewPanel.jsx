@@ -184,7 +184,7 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
           </button>
         </div>
         {filterNotes.length > 0 && (
-          <div data-sweep-filter-summary style={{ display: "flex", flexDirection: "column", gap: 2, padding: "5px 8px", background: "var(--tint-04, rgba(128,128,128,0.06))", border: "1px solid var(--ink-faint)", fontSize: "var(--fs-xs)", lineHeight: 1.4, color: "var(--ink-soft)" }}>
+          <div data-sweep-filter-summary style={{ display: "flex", flexDirection: "column", gap: 2, padding: "5px 8px", background: "var(--tint-08)", border: "1px solid var(--ink-faint)", fontSize: "var(--fs-xs)", lineHeight: 1.4, color: "var(--ink-soft)" }}>
             {filterNotes.map((line, i) => <span key={i}>{line}</span>)}
           </div>
         )}
