@@ -58,6 +58,33 @@ class NotIndexed(PaidServiceError):
     """The Plan Indexer has not indexed this page (or the set) yet."""
 
 
+# A page the job did not index answers 402 page_not_indexed for every reader: said once per (job, file, page) and
+# remembered for the app's run, so a takeoff's many reads of that page do not each ask the platform (2026-12: page after
+# page answered 402 in rapid succession). A new job (the set indexed again) has a new uid and asks afresh.
+_NOT_INDEXED: dict = {}
+
+
+def _refused(r, where: str, not_indexed_key=None):
+    """The error a 402 query answer stands for: NotIndexed for page_not_indexed (remembered under ``not_indexed_key``),
+    else the platform's refusal (spending limit, card) as PaidFeatureLocked, held so the next pages do not ask again."""
+    code = ""
+    try:
+        err = (r.json() or {}).get("error")
+        code = str(err.get("code") or "") if isinstance(err, dict) else ""
+    except (ValueError, AttributeError):
+        pass
+    if code in ("page_not_indexed", ""):
+        error = NotIndexed(f"The Plan Indexer has not indexed {where}. Index the set again.")
+        if not_indexed_key is not None:
+            with _LOCK:
+                if len(_NOT_INDEXED) > 4096:
+                    _NOT_INDEXED.clear()
+                _NOT_INDEXED[not_indexed_key] = str(error)
+        return error
+    kentucky_ai.forget()
+    return kentucky_ai.refusal_from(FEATURE, r)
+
+
 # ── the free text-layer reader (owner 2026-12-03: the Plan Indexer is the upgrade, not the gate) ─────────────────────
 # Without the Plan Indexer on the account, the page-text calls are answered from the sheet's own text layer on this
 # computer (free_reading.py): basic quality, same shapes. OCR stays the Plan Indexer's (scanned sheets).
@@ -193,14 +220,16 @@ def query_job(project_dir: Path, reader: str, body: dict | None = None, *, timeo
     if got is None:
         try:
             r = kentucky_ai.call(FEATURE, "POST", f"/v1/indexer/jobs/{uid}/query/{reader}", json_body=body,
-                                 timeout=timeout_s or QUERY_TIMEOUT_S)
+                                 timeout=timeout_s or QUERY_TIMEOUT_S, passthrough=(402,))
         except PaidServiceError as error:
             raise PaidServiceError(f"Kentucky AI could not be reached to read the plan set: {error}") from error
         import plan_indexer_client as pic
         if r.status_code in pic.GONE:
             pic.mark_gone(project_dir, uid)
             raise NotIndexed("The Plan Indexer's copy of this plan set expired. Index the set again to read its text.")
-        if r.status_code in (402, 409):
+        if r.status_code == 402:
+            raise _refused(r, "this plan set")
+        if r.status_code == 409:
             raise NotIndexed("The Plan Indexer has not finished indexing this plan set. Try again when it is ready.")
         if r.status_code != 200:
             detail = ""
@@ -242,11 +271,14 @@ def query(path: Path, page_no: int, reader: str, body: dict | None = None, *, ti
     if got is None:
         kentucky_ai.require(FEATURE)
         uid = _job(project_dir, sha)
+        said = _NOT_INDEXED.get((uid, sha, page_no))
+        if said is not None:
+            raise NotIndexed(said)
         import document_split
         payload = {"sha256": document_split.indexer_sha(_project_dir(path), sha), "page": page_no + 1, "sheet_id": sheet_id(path, page_no), **body}
         try:
             r = kentucky_ai.call(FEATURE, "POST", f"/v1/indexer/jobs/{uid}/query/{reader}", json_body=payload,
-                                 timeout=timeout_s or QUERY_TIMEOUT_S)
+                                 timeout=timeout_s or QUERY_TIMEOUT_S, passthrough=(402,))
         except PaidServiceError as error:
             raise PaidServiceError(f"Kentucky AI could not be reached to read {sheet_id(path, page_no)}: {error}") \
                 from error
@@ -255,7 +287,7 @@ def query(path: Path, page_no: int, reader: str, body: dict | None = None, *, ti
             pic.mark_gone(project_dir, uid)
             raise NotIndexed("The Plan Indexer's copy of this plan set expired. Index the set again to read its text.")
         if r.status_code == 402:
-            raise NotIndexed(f"The Plan Indexer has not indexed {sheet_id(path, page_no)}. Index the set again.")
+            raise _refused(r, sheet_id(path, page_no), (uid, sha, page_no))
         if r.status_code != 200:
             detail = ""
             try:

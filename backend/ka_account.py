@@ -679,6 +679,8 @@ def remember_billing(payload) -> dict | None:
     value = None if got is None else {**got, "indexer": ka_stacks.indexer_prices(payload), **_typical_job(payload)}
     with _lock:
         _billing.update(at=time.monotonic(), value=value)
+    if value is not None and value.get("card_on_file") and not value.get("problem"):
+        _clear_refusals()               # the card works again (funds added on the web): the next paid call asks
     return value
 
 
@@ -699,6 +701,16 @@ def forget_billing(person_changed: bool = False) -> None:
         _billing["at"] = 0.0
         if person_changed:
             _billing["value"] = None
+    if person_changed:
+        _clear_refusals()               # another person, another company: its card is asked afresh
+
+
+def _clear_refusals() -> None:
+    try:
+        import kentucky_ai
+        kentucky_ai.clear_refusals()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def billing(force: bool = False) -> dict | None:

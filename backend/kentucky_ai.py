@@ -159,6 +159,48 @@ def money_refusal(e: BaseException) -> bool:
     return isinstance(e, PaidFeatureLocked) and getattr(e, "code", "") in MONEY_REFUSALS
 
 
+# A money refusal is held for a short while: a takeoff asks about every page, and asking again at once only meets the
+# same refusal (2026-12: page after page answered 402 in rapid succession). Within the hold the call is refused here,
+# with the platform's own words, without a request; after it (or once the person signs in again) the next call asks.
+REFUSAL_HOLD_S = 60.0
+_REFUSED: dict[str, tuple[float, str, str]] = {}   # feature -> (monotonic time, message, code)
+
+
+def _held_refusal(feature: str) -> PaidFeatureLocked | None:
+    import time
+    hit = _REFUSED.get(feature)
+    if hit is None:
+        return None
+    if time.monotonic() - hit[0] >= REFUSAL_HOLD_S:
+        _REFUSED.pop(feature, None)
+        return None
+    return PaidFeatureLocked(feature, hit[1], signed_in=True, code=hit[2])
+
+
+def _hold_refusal(feature: str, message: str, code: str) -> None:
+    import time
+    if code in MONEY_REFUSALS:
+        _REFUSED[feature] = (time.monotonic(), message, code)
+
+
+def clear_refusals() -> None:
+    """Forget held money refusals (a sign-in, or the person says they added funds): the next call asks the platform."""
+    _REFUSED.clear()
+
+
+def refusal_from(feature: str, r) -> PaidFeatureLocked:
+    """The PaidFeatureLocked a 402/403 answer stands for, in the platform's words and code (held when it is for money)."""
+    msg, code = "", ""
+    try:
+        body = r.json() or {}
+        msg = str(body.get("detail") or (body.get("error") or {}).get("message") or "")[:500]
+        code = str((body.get("error") or {}).get("code") or "") if isinstance(body.get("error"), dict) else ""
+    except (ValueError, AttributeError):
+        pass
+    _hold_refusal(feature, msg, code)
+    return PaidFeatureLocked(feature, msg, signed_in=True, code=code)
+
+
 class PaidServiceError(Exception):
     """Kentucky AI could not be reached or answered something unusable (the feature is paid for; retry later)."""
 
@@ -275,6 +317,9 @@ def call(feature: str, method: str, path: str, *, json_body: Any = None, content
         raise PaidServiceError(f"{path.split('?', 1)[0]} is not a Kentucky AI platform route")
     if gate:
         require(feature)
+    held = _held_refusal(feature)
+    if held is not None:
+        raise held
     token = access_token()
     if not token:
         raise PaidFeatureLocked(feature, signed_in=False)
@@ -299,14 +344,7 @@ def call(feature: str, method: str, path: str, *, json_body: Any = None, content
         return r          # the caller reads the platform's own error code (a Cloud Backup 403 can mean not_admin, not "locked")
     if r.status_code in (402, 403):
         forget()
-        msg, code = "", ""
-        try:
-            body = r.json() or {}
-            msg = str(body.get("detail") or (body.get("error") or {}).get("message") or "")[:500]
-            code = str((body.get("error") or {}).get("code") or "") if isinstance(body.get("error"), dict) else ""
-        except (ValueError, AttributeError):
-            pass
-        raise PaidFeatureLocked(feature, msg, signed_in=True, code=code)
+        raise refusal_from(feature, r)
     if r.status_code >= 500 or r.status_code == 429:
         error = PaidServiceError(f"Kentucky AI answered {r.status_code}")
         # a rate limit says when to come back: the caller waits that long rather than asking again at once
@@ -373,6 +411,9 @@ def stream(feature: str, path: str, *, timeout: float = 600.0, gate: bool = True
         raise PaidServiceError(f"{path.split('?', 1)[0]} is not a Kentucky AI platform route")
     if gate:
         require(feature)
+    held = _held_refusal(feature)
+    if held is not None:
+        raise held
     token = access_token()
     if not token:
         raise PaidFeatureLocked(feature, signed_in=False)

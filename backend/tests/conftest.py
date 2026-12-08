@@ -105,6 +105,17 @@ def _floor_model_answers(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_held_refusals(monkeypatch):
+    # A money refusal is held for a minute and a page the job did not index is remembered for the app's run
+    # (kentucky_ai._REFUSED, served_reading._NOT_INDEXED): per test, as they are per process in the app
+    import sys
+    for name, attr in (("kentucky_ai", "_REFUSED"), ("served_reading", "_NOT_INDEXED")):
+        mod = sys.modules.get(name)          # never imported here: a test checks the free path loads no Plan Indexer code
+        if mod is not None:
+            monkeypatch.setattr(mod, attr, {})
+
+
+@pytest.fixture(autouse=True)
 def _no_capture_mirror(monkeypatch):
     # config loads .env into os.environ at import — without this, a test run on
     # a host whose .env points SPLINE_CAPTURE_MIRROR_DIR at the real OneDrive
