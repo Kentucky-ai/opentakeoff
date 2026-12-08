@@ -23,6 +23,45 @@ export function usableAnswer(a) {
     && typeof a.integrity === "string" && /^sha(256|384|512)-[A-Za-z0-9+/=]+$/.test(a.integrity) && a.config && typeof a.config === "object");
 }
 
+// A module that is this person's but arrived after this page was served (load, not ready: its hosts were not in this page's
+// Content-Security-Policy, which the server builds from the answer it keeps) runs from the next page load. Two moments bring that about,
+// and both happen with nothing on the page yet: the first launch after an update (no kept answer) and signing in on the welcome card
+// (the answer is asked for only then). At those moments the page reloads itself once; anywhere else it waits for the next launch.
+export const RELOAD_KEY = "ot-modules-reloaded";
+export const QUIET_MS = 15000;   // "nothing on the page yet": this long after the page loaded or the account changed
+const quiet = { born: Date.now(), account: 0, lastKey: null };
+if (typeof window !== "undefined") {
+  try {
+    window.addEventListener("otp:account", (ev) => {
+      try {
+        const a = ev?.detail || {};
+        if (a.loaded === false) return;
+        const key = `${a.state || ""}:${a.profile?.user_id || ""}`;
+        if (quiet.lastKey !== null && key !== quiet.lastKey) quiet.account = Date.now();
+        quiet.lastKey = key;
+      } catch { /* never */ }
+    });
+  } catch { /* never */ }
+}
+
+/** Reload the page once (per window) when ANSWER is a module for this person that this page cannot run yet, and nothing is on the page
+ *  yet (QUIET_MS after it loaded or the account changed). True when it reloads. */
+export function reloadForModule(answer, o = {}) {
+  try {
+    if (!(answer && answer.load === true && answer.ready === false)) return false;
+    const now = o.now ?? Date.now();
+    const born = o.born ?? quiet.born;
+    const account = o.account ?? quiet.account;
+    if (now - born > QUIET_MS && !(account && now - account <= QUIET_MS)) return false;
+    const win = o.window ?? (typeof window !== "undefined" ? window : null);
+    const store = o.session ?? win?.sessionStorage;
+    if (!win || !store || store.getItem(RELOAD_KEY)) return false;
+    store.setItem(RELOAD_KEY, String(now));
+    win.location.reload();
+    return true;
+  } catch { return false; }
+}
+
 const authHeaders = (storage) => {
   try { const tok = storage?.getItem("spline_token"); if (tok) return { Authorization: `Bearer ${tok}` }; } catch { /* no storage */ }
   return {};
@@ -92,7 +131,10 @@ export function loadPlatformModule(name, o = {}) {
     const e = env(o);
     if (!e.win || !e.doc) return { ok: false, reason: "no_page" };
     const answer = await askManifest(name, o);
-    if (!usableAnswer(answer)) return { ok: false, reason: answer?.load === true ? "not_ready" : (answer?.reason || "unavailable") };
+    if (!usableAnswer(answer)) {
+      if (reloadForModule(answer, o)) return { ok: false, reason: "reloading" };
+      return { ok: false, reason: answer?.load === true ? "not_ready" : (answer?.reason || "unavailable") };
+    }
     const got = registered(e.win, name) ? { ok: true, module: registered(e.win, name) } : await addScript(name, answer, e);
     if (!got.ok) return got;
     try { got.module.configure?.(answer.config); } catch { return { ok: false, reason: "failed" }; }

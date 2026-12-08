@@ -18,6 +18,7 @@ const server = (dir) => createServer({ root: dir, configFile: false, logLevel: "
 const lone = fs.mkdtempSync(path.join(os.tmpdir(), "track-shim-"));
 fs.mkdirSync(path.join(lone, "lib"));
 fs.copyFileSync(path.join(fe, "src/lib/track.js"), path.join(lone, "lib/track.js"));
+fs.copyFileSync(path.join(fe, "src/lib/platformModules.js"), path.join(lone, "lib/platformModules.js"));
 let vite = await server(lone);
 try {
   const sent = [];
@@ -104,6 +105,7 @@ async function page({ manifest, script = "load", module = fakeModule() }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "track-loader-"));
   fs.mkdirSync(path.join(dir, "lib"));
   fs.copyFileSync(path.join(fe, "src/lib/track.js"), path.join(dir, "lib/track.js"));
+  fs.copyFileSync(path.join(fe, "src/lib/platformModules.js"), path.join(dir, "lib/platformModules.js"));
   const listeners = {};
   const win = {
     addEventListener: (t, f) => { (listeners[t] ||= []).push(f); },
