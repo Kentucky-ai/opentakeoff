@@ -12,6 +12,7 @@
 // Until that is settled, calls wait in a short queue (at most MAX_WAITING); then they go to exactly one place: the platform's module
 // when it is running, else the relay below. Nothing is ever sent by both. Outside a page (the Node test scripts) import.meta.glob and
 // window do not exist: the shim is then the relay, not a crash. Nothing here throws into the app.
+import { reloadForModule } from "./platformModules.js";
 const MODULE = (() => { try { return Object.values(import.meta.glob("./analytics.js", { eager: true }))[0] || null; } catch { return null; } })();   // public-build: optional
 
 const GLOBAL = "__otAnalytics";
@@ -117,6 +118,9 @@ function onAnswer(answer) {
     addScript(answer);
     return;
   }
+  // this person's, but this page was served before the answer (first launch after an update, or just signed in): reload once while the
+  // page is still empty (lib/platformModules.js); otherwise the next launch runs it
+  if (!remote.api && reloadForModule(answer)) return;
   // not (or no longer) for this person: a running module is told to stop and forget them; steps go to the relay
   if (remote.api) { try { remote.api.configure({ config: null }); remote.api.reset?.(); } catch { /* never */ } }
   settle("relay");

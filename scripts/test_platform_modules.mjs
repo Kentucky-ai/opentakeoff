@@ -124,4 +124,26 @@ for (const [behave, reason] of [["error", "failed"], ["silent", "not_registered"
   assert.deepEqual(await M.loadPlatformModule("x", { fetch: p.fetch }), { ok: false, reason: "no_page" });
 }
 
+// load but not ready (the page predates the answer): one reload, only while the page is still empty, never twice in a window
+{
+  const mk = () => { const kept = {}; let reloads = 0;
+    return { session: { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } },
+      window: { location: { reload: () => { reloads += 1; } } }, reloads: () => reloads }; };
+  const NOT_READY = { ...ANSWER, ready: false };
+  const t = 1_000_000;
+  let w = mk();
+  assert.equal(M.reloadForModule(NOT_READY, { ...w, born: t, now: t + 2000 }), true, "just launched: reload");
+  assert.equal(w.reloads(), 1);
+  assert.equal(M.reloadForModule(NOT_READY, { ...w, born: t, now: t + 3000 }), false, "never twice");
+  assert.equal(w.reloads(), 1);
+  w = mk();
+  assert.equal(M.reloadForModule(NOT_READY, { ...w, born: t, account: 0, now: t + 60_000 }), false, "a page in use: wait for next launch");
+  assert.equal(M.reloadForModule(NOT_READY, { ...w, born: t, account: t + 59_000, now: t + 60_000 }), true, "just signed in: reload");
+  w = mk();
+  for (const a of [ANSWER, { load: false, reason: "signed_out" }, null, { load: true }])
+    assert.equal(M.reloadForModule(a, { ...w, born: t, now: t + 1 }), false);
+  assert.equal(w.reloads(), 0);
+  assert.equal(M.reloadForModule(NOT_READY, { born: t, now: t + 1, window: { location: {} }, session: null }), false, "no storage: no reload");
+}
+
 console.log("platform modules loader: ok");
