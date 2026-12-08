@@ -74,7 +74,8 @@ assert.equal(stale.current_rev, 20);
 
 // Exercise the real API signatures, including header-only and optional arguments.
 const requests = [];
-globalThis.fetch = async (url, init) => { requests.push({ url, init }); return { ok: true, status: 200, json: async () => ({ rev: 4 }) }; };
+// usage events (track() → POST /api/app/activity) are not estimate API calls
+globalThis.fetch = async (url, init) => { if (!String(url).includes("/api/app/activity")) requests.push({ url, init }); return { ok: true, status: 200, json: async () => ({ rev: 4 }) }; };
 const samples = {
   edit: ["p", "addon_update", { id: "a", fields: { qty: 5 } }], createRfi: ["p", { title: "Check tile" }],
   resolveRfi: ["p", "r", {}], deleteRfi: ["p", "r"], setScopeMeasure: ["p", "s", { area_sf: 50 }],
