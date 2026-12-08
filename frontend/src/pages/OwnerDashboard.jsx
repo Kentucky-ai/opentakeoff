@@ -3,8 +3,7 @@
 // company this month (its own key, billed to its own account). Built from the project list
 // every seat can read; the AI figure comes from /api/owner/summary when the seat may see it. Below the projects, the
 // company's AI use (7 / 30 days, by model and by project) and the product feedback people sent, both manager-only on the
-// server (components/CompanyAiFeedback.jsx; they were on the Team rollup, /dashboard, which the desktop app no longer
-// offers: owner 2026-12-08).
+// server (components/CompanyAiFeedback.jsx; also on the hosted Team rollup, /dashboard).
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api.js";

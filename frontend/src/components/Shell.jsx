@@ -198,8 +198,7 @@ export default function Shell() {
   const prod = useProduct();
   const companyLogo = useCompanyLogo();
   const { user, signedIn, isManager, isOwner, logout, mode: authMode } = useAuth();
-  // Team (the manager rollup at /dashboard) is a hosted workspace's only (lib/hostedWorkspace.js; owner 2026-12-08: "Team isn't even a
-  // thing in our app anymore"): the desktop app shows no Team in the sidebar. The page and its route are kept for a hosted version.
+  // Team (the manager rollup at /dashboard) is a hosted workspace's only (lib/hostedWorkspace.js): the desktop app shows no Team in the sidebar. The page and its route are kept for a hosted version.
   const hosted = useHostedWorkspace();
   const isAdmin = isManager;
   const platformGuide = usePlatformComponent("guide", !LocalGuide && !!signedIn);

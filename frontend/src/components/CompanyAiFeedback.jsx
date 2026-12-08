@@ -1,8 +1,7 @@
 // The company's AI use (/api/ai-spend: by model and by project, 7 or 30 days) and the product feedback people sent from
 // the per-page widget (/api/feedback, with its status button). Both are manager-only on the server. Shown on Company
 // overview (pages/OwnerDashboard.jsx); the hosted version's Team rollup (pages/ManagerDashboard.jsx, /dashboard) shows
-// the same two sections. Moved here unchanged from ManagerDashboard (owner 2026-12-08: Team left the desktop app, its
-// AI use and feedback stay useful to a single company).
+// the same two sections. Moved here unchanged from ManagerDashboard.
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import ListMore from "./ListMore.jsx";
