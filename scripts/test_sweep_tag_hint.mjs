@@ -20,6 +20,10 @@ console.log("asTag");
 {
   for (const t of ["SD-3", "RG-1", "EF-2", "SD3A", "(SD-3)", "sd-3,"]) ok(!!asTag(t), `${t} is a tag`);
   for (const t of ["101", "12x12", "4'-0\"", "400", "CFM", "A1.01", "A.1", "SUPPLY", "SD-3000", ""]) ok(!asTag(t), `${JSON.stringify(t)} is not a tag`);
+  // numbers-only type tags split too (the screen recording, 2026-12): "3" and "3A" are two types, "12" a third
+  for (const t of ["3", "12", "3A", "(3)"]) ok(!!asTag(t), `${t} is a tag`);
+  ok(asTag("3") !== asTag("3A"), "3 and 3A are different tags");
+  for (const t of ["3.5", "1/2", "123"]) ok(!asTag(t), `${JSON.stringify(t)} is not a tag`);
 }
 
 console.log("tagNear — the four fixtures");

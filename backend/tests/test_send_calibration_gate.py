@@ -1,4 +1,4 @@
-"""send_takeoff_to_estimate's scale gate (review 2026-12-03, bug 1): a dry run reports what a real send would refuse
+"""send_takeoff_to_estimate's scale gate (Michael 2026-12-03, bug 1): a dry run reports what a real send would refuse
 instead of refusing; only the sheets carrying the shapes being sent need a confirmed scale; the message and the reply
 say who may confirm and who did (a person, or the agent with set_scale confirm:true, recorded as the agent's)."""
 from fastapi.testclient import TestClient

@@ -63,7 +63,7 @@ console.log("launcher scope");
   const trade = { trade: "floors", sheets: [{ sheet_id: "set.pdf#1", label: "A100" }, { sheet_id: "set.pdf#2", label: "A101" }] };
   ok(launchScope(trade, "sheet", { screenSheet: "set.pdf#2" }).sheets[0].label === "A101", "this sheet");
   const off = launchScope(trade, "sheet", { screenSheet: "other.pdf" });
-  ok(off.mode === "sheet" && !off.ok && /isn't one for this trade/.test(off.why), "a sheet on screen that is not for the trade says why", J(off));
+  ok(off.mode === "all" && off.ok && off.count === 2 && off.fellBack && !off.why, "a sheet on screen that is not for the trade falls back to all its sheets (never 0 sheets)", J(off));
   ok(launchScope(trade, "pick", { picked: ["set.pdf#1"] }).count === 1 && !launchScope(trade, "pick", { picked: [] }).ok, "pick sheets");
   ok(launchScope(trade, "all").count === 2, "all of them");
   const job = launchScope({ ...trade, job_wide: true }, "sheet", { screenSheet: "set.pdf#2" });

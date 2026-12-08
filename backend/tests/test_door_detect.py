@@ -521,7 +521,7 @@ def test_the_platform_wrapped_answer_reads_the_models_subtypes_under_endpoint(mo
 
 def test_a_door_sits_on_its_opening_line_not_the_swing_box(monkeypatch):
     """The detector's box covers a swing's arc, in the room the door swings into; the answer's p1-p2 is the opening, jamb
-    to jamb on the wall. The door is placed on the opening, half a foot either side (a multifamily door plan, 2026-12-03)."""
+    to jamb on the wall. The door is placed on the opening, half a foot either side (Porterville A3-101, 2026-12-03)."""
     import sys
     import door_detect
 

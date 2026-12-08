@@ -1,15 +1,14 @@
 // Opening the local app: create a free Kentucky AI account or sign in (both on the platform, in the system browser).
-// The desktop app requires the account (founder 2026-12-04: "Okay lets start requiring an account"; backend
-// ka_account.sign_in_required): the card has no "Continue without an account" and stays until the app is signed in.
-// It is asked once: the sign-in is kept on this computer, counts offline, and is refreshed as the app is used (unused for
-// 90 days, the platform asks again). A browser, developer or self-hosted install asks once and offers "Continue without
-// an account" (or Escape) unless OTP_REQUIRE_SIGN_IN=1; OTP_REQUIRE_SIGN_IN=0 turns the card off everywhere.
+// Founder 2026-12-07: "a free account is required regardless". So the card stays until the app is signed in (a remembered
+// sign-in counts offline) and offers only "Create a free account" and "Sign in"; takeoff, estimating and bids stay free.
+// OTP_REQUIRE_SIGN_IN=0 stated (a developer checkout, an e2e run, a self-host without Kentucky AI) brings back "Continue
+// without an account" (or Escape), and the sidebar's Finish setup list keeps nudging (backend: ka_account.sign_in_required).
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { OpenTakeoffMark } from "../brand/marks.jsx";
 import UsageSetting from "./UsageSetting.jsx";
 import { useDesktopUsage } from "../lib/desktopUsage.js";
-import { continueWithoutAccount, openExternal, startSignIn, useAccount } from "../lib/account.js";
+import { continueWithoutAccount, startSignIn, useAccount } from "../lib/account.js";
 import "../styles/account.css";
 import { tx } from "../i18n/index.js";
 
@@ -21,7 +20,6 @@ export default function FirstRunAccount() {
   const a = useAccount();
   const { pathname } = useLocation();
   const [waiting, setWaiting] = useState(false);
-  const [stuckUrl, setStuckUrl] = useState("");   // set after a wait with nothing to show for it: a manual way out
   const [err, setErr] = useState("");
   const [retry, setRetry] = useState(null);   // "signin" | "create" when sign-in was unavailable
   const [usage, changeUsage] = useDesktopUsage();
@@ -61,20 +59,10 @@ export default function FirstRunAccount() {
   useEffect(() => {
     if (shown && !usage.notice_seen) changeUsage({ notice_seen: true }).catch(() => {});
   }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
-  const stuckTimer = useRef(null);
-  useEffect(() => () => clearTimeout(stuckTimer.current), []);
   if (!open) return null;
   const go = async (intent) => {
-    setErr(""); setRetry(null); setStuckUrl("");
-    clearTimeout(stuckTimer.current);
-    try {
-      const url = await startSignIn(intent);
-      setWaiting(true);
-      // The system browser didn't open, or didn't answer (seen on some Linux desktops: builds before this fix sent
-      // window.open a "noopener" flag that, on WebKitGTK, could make the intercepted request unreadable and drop it
-      // silently). Offer a manual way to open the same page instead of waiting forever with nothing to show for it.
-      stuckTimer.current = setTimeout(() => setStuckUrl(url), 12_000);
-    } catch (e) { setErr(e.message); setRetry(e.retryIntent || null); }
+    setErr(""); setRetry(null);
+    try { await startSignIn(intent); setWaiting(true); } catch (e) { setErr(e.message); setRetry(e.retryIntent || null); }
   };
   return (
     <div className="ka-firstrun-backdrop" role="presentation">
@@ -87,11 +75,6 @@ export default function FirstRunAccount() {
         <UsageSetting usage={usage} change={changeUsage} compact />
         {a.state === "not_allowed" && <p role="alert" style={{ color: "var(--danger, #a33a2b)" }}><b>{tx("Your account can't use this app yet.")}</b> {a.message}</p>}
         {waiting && <p role="status">{tx("Opening Kentucky AI…")}</p>}
-        {stuckUrl && <p role="status">
-          {tx("Nothing opened yet.")}{" "}
-          <button type="button" className="ot-link" style={{ background: "none", border: 0, padding: 0, font: "inherit", color: "var(--accent, #2b6cb0)", cursor: "pointer" }}
-            onClick={() => openExternal(stuckUrl).catch(() => {})}>{tx("Open the sign-in page")}</button>
-        </p>}
         {err && <p role="alert" style={{ color: "var(--danger, #a33a2b)" }}>{err}
           {retry && <> <button type="button" className="ot-btn ot-btn-sm" onClick={() => go(retry)}>{tx("Retry")}</button></>}</p>}
         <div className="ka-actions">

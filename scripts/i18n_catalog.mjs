@@ -5,6 +5,7 @@
 //
 //   node scripts/i18n_catalog.mjs            report: keys in the code, and per language what is missing or stale
 //   node scripts/i18n_catalog.mjs --write    rewrite locales/en.json from the code (the list a translator starts from)
+//   node scripts/i18n_catalog.mjs --prune    drop each language's entries for strings the code no longer has
 //   node scripts/i18n_catalog.mjs --check    exit 1 unless en.json matches the code and every language's entries are well
 //                                             formed: the same {{placeholders}} and <0>tags</0> as the English, tags
 //                                             properly nested, no key en.json lacks. A language missing keys is only a
@@ -140,6 +141,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (args.includes("--write")) {
     writeFileSync(join(LOCALES, "en.json"), JSON.stringify(english, null, 1) + "\n");
     console.log(`en.json: ${sorted.length} keys`);
+  }
+  if (args.includes("--prune")) {
+    // drop every language's entries for strings the code no longer has (the public build: private screens' strings go)
+    for (const code of localeCodes().filter((c) => c !== "en")) {
+      const table = readLocale(code);
+      const kept = Object.fromEntries(Object.entries(table).filter(([k]) => keys.has(k)));
+      if (Object.keys(kept).length !== Object.keys(table).length) writeFileSync(join(LOCALES, `${code}.json`), JSON.stringify(kept, null, 1) + "\n");
+    }
   }
   const todo = args.indexOf("--todo");
   if (todo >= 0) {

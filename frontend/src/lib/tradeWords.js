@@ -33,6 +33,7 @@ export const TRADE_WORDS = Object.freeze({
   "glazing": "Glazing & storefront",
   "siding": "Siding, soffit & fascia",
   "specialties": "Specialties",
+  "demolition": "Demolition",
 });
 
 /** "doors_windows" → "Doors & windows"; a trade nobody catalogued stays as typed. */

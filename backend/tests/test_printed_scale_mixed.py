@@ -1,4 +1,4 @@
-"""read_printed_scale on a sheet that prints several scales (review 2026-12-03, bug 2): the suggestion is the main
+"""read_printed_scale on a sheet that prints several scales (Michael 2026-12-03, bug 2): the suggestion is the main
 views' scale, every scale found comes back with its count, and set_scale neither warns about nor refuses (409) the
 scale the main views print. Fictional sheets only."""
 import pdf_fixtures as fitz

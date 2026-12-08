@@ -224,8 +224,54 @@ def facts() -> dict:
         out["people"] = 1
     import hosted_workspace
     out["hosted_workspace"] = hosted_workspace.enabled()
+    out.update(_ai_facts(out["projects"]))
     out["saved_markups"] = sorted(k for k in settings_mod.MARKUP_DEFAULTS if settings_mod.saved_value(k) is not None)
     out["markups_saved"] = bool(out["saved_markups"])
+    return out
+
+
+def _ai_facts(has_projects: int) -> dict:
+    """What the AI steps decide from, all from state the app already holds (never asks the platform beyond the card answer
+    the app already caches for a minute): signed in to Kentucky AI, a card on file, a plan set the Plan Indexer has read
+    (a project's index/plan_indexer.json holds a "ready" set), a drawing model run (index/plan_models/<kind>.json).
+    ``ai`` is False when the Marketplace is closed or Kentucky AI is not offered: the steps are then not shown."""
+    out = {"ai": False, "ai_signed_in": False, "ai_card": False, "ai_card_pages": 50, "ai_indexed": False, "ai_models": False,
+           "ai_project": ""}
+    try:
+        import ka_account
+        import kentucky_ai
+        if not (kentucky_ai.marketplace_open() and ka_account.available()):
+            return out
+        out["ai"] = True
+        out["ai_signed_in"] = ka_account.signed_in()
+        if out["ai_signed_in"]:
+            bill = ka_account.billing() or {}
+            out["ai_card"] = bill.get("card_on_file") is True
+            free = bill.get("first_set_free") or {}
+            if isinstance(free.get("pages"), int) and free["pages"] > 0:
+                out["ai_card_pages"] = free["pages"]
+    except Exception:  # noqa: BLE001 - not known: the steps read as not done, never an error
+        return out
+    try:
+        import json
+        import store
+        from config import PROJECTS_DIR
+        rows = [p for p in store.list_projects() if p.get("id") not in SAMPLE_PROJECTS and not p.get("archived") and not p.get("sample")]
+        out["ai_project"] = str(rows[0].get("id") or "") if rows else ""
+        for p in rows:
+            idx = PROJECTS_DIR / str(p.get("id")) / "index"
+            if not out["ai_models"] and any((idx / "plan_models").glob("*.json")):
+                out["ai_models"] = True
+            if not out["ai_indexed"]:
+                try:
+                    sets = (json.loads((idx / "plan_indexer.json").read_text()) or {}).get("sets") or {}
+                    out["ai_indexed"] = any(isinstance(v, dict) and v.get("state") == "ready" for v in sets.values())
+                except (OSError, ValueError, AttributeError):
+                    pass
+            if out["ai_indexed"] and out["ai_models"]:
+                break
+    except Exception:  # noqa: BLE001
+        pass
     return out
 
 
@@ -322,6 +368,18 @@ def checklist(f: dict) -> list[dict]:
         {"id": "first_bid", "label": "Start your first bid", "done": f["projects"] > 0,
          "detail": "Upload plans or open the sample project", "sheet": "first_bid"},
     ]
+    if f.get("ai"):
+        pid = f.get("ai_project") or ""
+        out += [
+            {"id": "ai_signin", "label": "Sign in to Kentucky AI", "done": bool(f["ai_signed_in"]),
+             "detail": "Unlocks the Plan Indexer, drawing models and the Assistant", "sheet": "", "link": "/marketplace"},
+            {"id": "ai_card", "label": "Add a card", "done": bool(f["ai_card"]),
+             "detail": f"First {f['ai_card_pages']} Plan Indexer pages free", "sheet": "", "link": "/marketplace", "action": "add_card"},
+            {"id": "ai_index", "label": "Index a plan set", "done": bool(f["ai_indexed"]),
+             "detail": "The Plan Indexer reads every sheet", "sheet": "", "link": f"/projects/{pid}" if pid else "/projects/new"},
+            {"id": "ai_models", "label": "Run a drawing model", "done": bool(f["ai_models"]),
+             "detail": "Finds doors, windows and walls on a sheet", "sheet": "", "link": f"/projects/{pid}/canvas" if pid else "/projects/new"},
+        ]
     return out if f.get("hosted_workspace") else [i for i in out if i["id"] not in HOSTED_ONLY]
 
 

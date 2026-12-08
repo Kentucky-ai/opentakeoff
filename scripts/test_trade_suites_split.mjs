@@ -1,4 +1,4 @@
-// Doors and Windows are separate trades (review 2026-12-03): a Doors package opens only the Doors suite, a Windows
+// Doors and Windows are separate trades (owner 2026-12-03): a Doors package opens only the Doors suite, a Windows
 // package only Windows; the legacy combined Doors & windows package opens both (lib/tradeSuites.js).
 import assert from 'node:assert/strict';
 import { isDoorsTrade, isWindowsTrade, isWallsTrade } from '../frontend/src/lib/tradeSuites.js';

@@ -115,3 +115,14 @@ export function keepChipTarget(text, items) {
     : list.filter((i) => i.band !== "review");
   return { ids: chosen.map((i) => i.id), tag: [...tags, ...sheets].join(", "), flaggedLeft: pick ? 0 : list.length - chosen.length };
 }
+
+// "Keep all" away from the canvas (the Estimate tab, a run's result card): the pending suggestions, on `sheets` when
+// given, that the canvas's own Keep everything keeps by default: the unflagged ones; flagged ones stay for a look.
+// Same { ids, tag, flaggedLeft } shape as keepChipTarget, so both run through components/assistant/keepSuggestions.js.
+export function keepAllTarget(items, sheets = []) {
+  const one = (k) => String(k || "").replace(/#1$/, "");
+  const on = new Set((sheets || []).map(one));
+  const list = (items || []).filter((i) => !on.size || on.has(one(i.sheet_id)));
+  const ids = list.filter((i) => i.band !== "review").map((i) => i.id);
+  return { ids, tag: "", flaggedLeft: list.length - ids.length };
+}

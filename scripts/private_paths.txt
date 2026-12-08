@@ -186,3 +186,35 @@ scripts/mail_bars.py
 scripts/mail_report.py
 # an internal retest report, not for the public tree
 MICHAEL_FIXES_REPORT.md
+e2e/platform/
+
+# optional modules a release build adds (release.yml); never in the public tree
+build_addon/
+
+# Foreman, the setup guide (premium only; the public app keeps its setup checklist). Its brain is on the platform.
+frontend/src/guide/
+backend/setup_guide.py
+backend/setup_guide_flow.json
+backend/setup_guide_strings.json
+backend/tests/test_setup_guide.py
+backend/tests/test_foreman_intake.py
+scripts/test_guide_pure.mjs
+e2e/foreman-guide.mjs
+backend/data/practice_set/
+scripts/practice_set/
+
+# Product analytics (owner, 2026-12-08): the Kentucky AI build only. Components record events through frontend/src/lib/track.js,
+# a no-op without these; the backend route answers without analytics_config (desktop_usage_api.py) and the CSP names no
+# analytics host (security.py). The npm packages they need are left out of the exported package.json and lockfile
+# (scripts/private_npm_packages.txt, read by public_build.py export).
+frontend/src/lib/analytics.js
+frontend/src/lib/analyticsBoot.js
+backend/analytics_config.py
+backend/tests/test_analytics_config.py
+scripts/test_analytics.mjs
+scripts/private_npm_packages.txt
+
+# Machine-translation cache for the language tables (scripts/i18n_mt.py): its entries name private strings too
+frontend/src/locales/.i18n-lock/
+# Translation sync writes the private machine-translation cache back to main: it runs from the private tree only
+.github/workflows/i18n-sync.yml

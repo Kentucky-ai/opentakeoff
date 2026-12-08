@@ -149,7 +149,7 @@ def test_an_agent_cannot_confirm_a_scale_the_sheet_s_printed_scale_contradicts(w
 
 
 def test_an_agent_confirms_only_a_scale_printed_on_the_sheet_and_says_where_it_came_from(ws, monkeypatch):  # noqa: F811
-    # owner rule 2026-12-03 (UI run, multifamily walls: "set now at 1/4\" and confirmed"): an agent's confirm:true counts, but only
+    # owner rule 2026-12-03 (UI run, MF5 walls: "set now at 1/4\" and confirmed"): an agent's confirm:true counts, but only
     # for a scale read printed on the sheet; a guess lands unconfirmed, and the answer says where the scale came from
     client, root = ws
     r = client.post(SET, json={"sheet_id": "plan.pdf#10", "label": Q, "confirm": True}, headers=HDR)

@@ -220,7 +220,7 @@ def test_marketplace_signed_out_shows_prices_signed_in_shows_the_stack(platform,
 
 
 def test_outside_a_hosted_workspace_the_marketplace_does_not_offer_teams(platform, client):
-    """Teams is offered in hosted workspaces. The app on someone's own computer (hosted_workspace.enabled()
+    """Owner 2026-12-04: Teams is kept for hosted workspaces. The app on someone's own computer (hosted_workspace.enabled()
     False, the default) lists no Teams, signed out or signed in, even on an account that has it; the account still says it has it."""
     out = client.get("/api/marketplace").json()
     assert [e["id"] for e in out["extensions"]] == ["plan-indexer"]
@@ -495,36 +495,21 @@ def test_sign_in_is_required_when_the_app_opens(platform, client, monkeypatch):
     assert client.post("/api/account/skip").status_code == 200
 
 
-def test_the_desktop_app_requires_an_account_by_default(platform, client, monkeypatch):
-    # founder 2026-12-04: "Okay lets start requiring an account": the desktop app (OTP_DESKTOP=1) keeps the welcome card
-    # until it is signed in, with no skip; OTP_REQUIRE_SIGN_IN=0 stated still turns it off (e2e, a developer's shell)
+def test_a_free_account_is_required_by_default(platform, client, monkeypatch):
+    # founder 2026-12-07: "free account is required regardless": with OTP_REQUIRE_SIGN_IN unset the welcome card stays
+    # until the app is signed in and "Continue without an account" is refused; only a stated 0 turns it off
     monkeypatch.delenv("OTP_REQUIRE_SIGN_IN", raising=False)
-    monkeypatch.setenv("OTP_DESKTOP", "1")
     view = client.get("/api/account").json()
     assert view["required"] is True and view["state"] == "signed_out"
     assert client.post("/api/account/skip").status_code == 409
+    for on in ("", "1", "true", "on", "maybe"):
+        monkeypatch.setenv("OTP_REQUIRE_SIGN_IN", on)
+        assert client.get("/api/account").json()["required"] is True, on
     for off in ("0", "no", "false", "off"):
         monkeypatch.setenv("OTP_REQUIRE_SIGN_IN", off)
         assert client.get("/api/account").json()["required"] is False, off
-    monkeypatch.setenv("OTP_REQUIRE_SIGN_IN", "maybe")   # not a stated off: the desktop default holds
-    assert client.get("/api/account").json()["required"] is True
-
-
-def test_free_use_needs_no_account_outside_the_desktop_app(platform, client, monkeypatch):
-    # a browser, developer checkout or self-hosted install (no OTP_DESKTOP): with OTP_REQUIRE_SIGN_IN unset the welcome
-    # card is asked once and "Continue without an account" works; only a stated 1 keeps the gate
-    monkeypatch.delenv("OTP_REQUIRE_SIGN_IN", raising=False)
-    monkeypatch.delenv("OTP_DESKTOP", raising=False)
-    view = client.get("/api/account").json()
-    assert view["required"] is False and view["state"] == "signed_out" and view["first_run"] is True
     after = client.post("/api/account/skip")
-    assert after.status_code == 200 and after.json()["first_run"] is False and after.json()["skipped"] is True
-    for off in ("", "0", "no", "maybe"):
-        monkeypatch.setenv("OTP_REQUIRE_SIGN_IN", off)
-        assert client.get("/api/account").json()["required"] is False, off
-    for on in ("1", "true", "on"):
-        monkeypatch.setenv("OTP_REQUIRE_SIGN_IN", on)
-        assert client.get("/api/account").json()["required"] is True, on
+    assert after.status_code == 200 and after.json()["skipped"] is True
 
 
 @pytest.mark.ka_signed_out_mcp

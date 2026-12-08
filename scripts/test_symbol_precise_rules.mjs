@@ -136,16 +136,19 @@ console.log("a filled variant of the same outline is a question");
 console.log("lettering inside the symbol is part of its identity; numbering is not");
 {
   const sh = sheetOf();
-  const xs = [100, 200, 300, 400];
+  const xs = [100, 200, 300, 400, 500];
   xs.forEach((x) => sh.put(box(x - 10, 90, x + 10, 110).concat([x - 10, 90, x + 10, 110])));
   const span = (x, str) => ({ str, x0: x - 6, y0: 95, x1: x + 6, y1: 105 });
   const out = computeCanvasSweep({ segs: sh.segs, lum: sh.lum, meta: sh.meta, rect: [[88, 88], [112, 112]],
     spans: [span(100, "WAP"), span(200, "WAP"), span(300, "MM"), span(400, "WAP")] });
   ok(out.ok && out.matches.length === 2, "the two other WAP boxes match", out.ok ? `matches ${out.matches.map((m) => Math.round(m.at[0]))}` : out.refusal);
-  ok(out.ok && out.questions.some((q) => q.at[0] > 280 && q.at[0] < 320 && /lettered "MM"/.test(q.reason)), "the MM box is a question naming its lettering");
+  ok(out.ok && out.filtered_lettering?.count === 1 && out.filtered_lettering?.labels?.MM === 1 && !out.questions.some((q) => q.at[0] > 280 && q.at[0] < 320),
+    "the MM box is filtered out and disclosed (never queued to click through)", JSON.stringify({ fl: out.filtered_lettering, q: out.questions }));
+  ok(out.ok && out.questions.some((q) => q.at[0] > 480 && q.at[0] < 520 && /without the seed's lettering "WAP"/.test(q.reason)),
+    "the blank box without lettering stays a question");
   const tags = computeCanvasSweep({ segs: sh.segs, lum: sh.lum, meta: sh.meta, rect: [[88, 88], [112, 112]],
-    spans: [span(100, "101"), span(200, "102"), span(300, "103A"), span(400, "104")] });
-  ok(tags.ok && tags.matches.length === 3, "numbered tags all match", tags.ok ? `matches ${tags.matches.length}` : tags.refusal);
+    spans: [span(100, "101"), span(200, "102"), span(300, "103A"), span(400, "104"), span(500, "105")] });
+  ok(tags.ok && tags.matches.length === 4, "numbered tags all match", tags.ok ? `matches ${tags.matches.length}` : tags.refusal);
 }
 
 console.log("a background pattern in another pen is counted, not listed");

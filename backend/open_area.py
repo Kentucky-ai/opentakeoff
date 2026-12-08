@@ -1772,8 +1772,8 @@ CLIP_MIN_SF = 0.5            # a ring over the walls by less than this is left a
 
 def hatched_bands(sh: dict, fpp: float) -> list:
     """Wall bands drawn as two parallel axis-aligned faces with diagonal hatch between them (a stud wall, an S.S. panel
-    wall drawn hatched), as polygons in page points. The Plan Indexer's runs can miss these thin hatched walls (
-    a floor plan 2026-12-04: the kitchen's 3-5/8" and 6" stud walls), and a floor ring then ran over them. Each band spans the
+    wall drawn hatched), as polygons in page points. The Plan Indexer's runs can miss these thin hatched walls (Pizza Hut
+    A1.0 2026-12-04: the kitchen's 3-5/8" and 6" stud walls), and a floor ring then ran over them. Each band spans the
     stretch both faces run. Cached on the sheet record."""
     import numpy as np
     memo = sh.setdefault("_hatched", {})

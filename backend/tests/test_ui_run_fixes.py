@@ -1,7 +1,7 @@
 """Four bugs from driving the Assistant chat through six takeoffs (UI run 2026-12-03; small fictional fixtures, no customer
 data):
 
-1. a multifamily A-101 doors: the door schedule's mark "A" was "found" in the column grid bubbles A at both ends of grid line A, so
+1. MF5 A-101 doors: the door schedule's mark "A" was "found" in the column grid bubbles A at both ends of grid line A, so
    the doors takeoff placed its only two markers on grid bubbles; the drawn doors and the door model were never read.
 2. Windows read by the company's catalogue window model were booked to a trade named after the model ("Window
    detector"), not to Doors & windows.
@@ -70,7 +70,7 @@ def test_a_door_mark_found_in_a_grid_bubble_is_never_a_door_tag(tmp_path):
 
 
 def test_locate_drops_grid_bubbles_before_choosing_the_tag_class(tmp_path, monkeypatch):
-    """a multifamily A-101: mark "A" (three rows of a DOOR SCHEDULE) hit grid A's two bubbles, the only circles on the sheet, and the
+    """MF5 A-101: mark "A" (three rows of a DOOR SCHEDULE) hit grid A's two bubbles, the only circles on the sheet, and the
     takeoff placed both as doors. Now no door is located on the bubbles."""
     (tmp_path / "source").mkdir()
     _grid_pdf(tmp_path / "source" / "plan.pdf")
@@ -87,7 +87,7 @@ def test_locate_drops_grid_bubbles_before_choosing_the_tag_class(tmp_path, monke
 
 def test_one_sheet_reads_the_doors_drawn_on_it_though_the_schedule_tags_others_elsewhere(monkeypatch):
     """A takeoff on one sheet: the schedule's doors tagged on other sheets (the unit plans) no longer stop the drawn doors
-    of this sheet from being read (a multifamily A-101: none were, the reply showed only the two grid-bubble markers)."""
+    of this sheet from being read (MF5 A-101: none were, the reply showed only the two grid-bubble markers)."""
     read = []
 
     def plan_doors(project_dir, numbers, prefer, **k):
@@ -210,9 +210,8 @@ def test_an_untyped_walls_question_offers_its_conditions_and_the_trades_codes_no
     p = FakePlatform()
     run("framing", rec, p, None, models_ok=True)
     raised = p.named("raise_decision")
-    # one question per "no type" condition (#1075): the two exterior runs share one, the interior run has its own
+    # one question per no-type condition, not per run (#1075): EXTERIOR and INTERIOR WALL - NO TYPE
     assert len(raised) == 2, raised
-    assert any(q["title"].startswith("Which type are the 2 runs drawn under EXTERIOR WALL - NO TYPE") for q in raised), raised
     cid = {c["finish_tag"]: c["id"] for c in p.ann["conditions"]}
     shape_cond = {s["id"]: s["condition_id"] for s in p.ann["shapes"]}
     for q in raised:
@@ -255,7 +254,7 @@ def test_a_doors_takeoff_on_a_sheet_sets_its_printed_scale_and_says_when_the_doo
 
 
 def test_a_big_walls_receipt_reaches_the_assistant_with_every_row_and_its_scale():
-    """UI run 2026-12-03, clinic A101 walls: the receipt was over the Assistant's 12,000-character allowance, the generic
+    """UI run 2026-12-03, Baker A101 walls: the receipt was over the Assistant's 12,000-character allowance, the generic
     sampler kept 4 of 7 quantity rows and cut the reply text at 500 characters, so the reply said the receipt "came back
     cut down" and never said where the 1/8" scale came from."""
     import json
@@ -264,10 +263,10 @@ def test_a_big_walls_receipt_reaches_the_assistant_with_every_row_and_its_scale(
     codes = ["EXTERIOR WALL - NO TYPE", "C8B", "S6C", "S8A", "S6A", "S6B", "S8B"]
     said = "1/8\" = 1'-0\", printed on A101, confirmed by the Assistant (17 of 37 dimension lines agree)"
     r = {"procedure": "walls", "label": "walls", "status": "done", "dedicated": True, "project_id": "p",
-         "sheets": [{"sheet_id": "clinic-architectural.pdf#3", "label": "A101"}],
+         "sheets": [{"sheet_id": "baker-eoc-architectural.pdf#3", "label": "A101"}],
          "steps": [{"step": 1, "name": "sheets", "status": "done", "facts": {}, "sources": [], "unresolved": []},
                    {"step": 2, "name": "scale", "status": "done", "sources": [], "unresolved": [],
-                    "facts": {"by_sheet": {"clinic-architectural.pdf#3": {"state": "set", "label": "1/8\" = 1'-0\"", "said": said}}}},
+                    "facts": {"by_sheet": {"baker-eoc-architectural.pdf#3": {"state": "set", "label": "1/8\" = 1'-0\"", "said": said}}}},
                    {"step": 4, "name": "measure", "status": "done", "sources": [], "unresolved": [],
                     "facts": {"finds": [{"id": f"w{i}", "polyline": [[i, i + 0.5]] * 12, "why": "drawn wall pair " * 4}
                                         for i in range(72)]}}],

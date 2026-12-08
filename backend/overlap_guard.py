@@ -643,7 +643,7 @@ def find_overlaps(shapes: list[dict], conditions: list[dict], sheets: dict | Non
             by_tag: dict = {}
             for i, it in enumerate(items):
                 # a schedule tag (101, 106A, D-3), not a word every mark of a model carries: the door detector labels
-                # each of its marks "check", and every pair of them came back a possible double count (review
+                # each of its marks "check", and every pair of them came back a possible double count (Michael
                 # 2026-12-01: "1,033 possible double counts" after accepting 46 doors)
                 if _is_tag(_label(it)) and not _is_type_mark(_label(it), it.cond) and it.cond.get("id") is not None:
                     by_tag.setdefault((it.cond.get("id"), _label(it)), []).append(i)

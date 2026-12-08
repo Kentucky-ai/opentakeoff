@@ -63,6 +63,10 @@ import Toaster from "./components/Toaster.jsx";
 import DialogHost from "./components/DialogHost.jsx";
 import { tx } from "./i18n/index.js";
 
+// Product analytics start-up (lib/analyticsBoot.js): the Kentucky AI build only, so this glob is empty in the open-source app
+// (components record events through lib/track.js, a no-op there).
+const ANALYTICS_BOOT = Object.values(import.meta.glob("./lib/analyticsBoot.js"))[0];   // public-build: optional
+
 initTheme();   // index.html set data-theme pre-paint; this keeps it live
 {
   const config = api.authConfig();   // one request for both flags
@@ -76,6 +80,8 @@ installTabKeys();   // every [role=tablist]: one Tab stop, arrow keys between ta
 installSingleKeyGuard();   // WCAG 2.1.4: the canvas's bare-letter shortcuts can be switched off
 installFocusRescue();   // focus lost to <body> because its element was removed: back to the page heading
 installModalFocus();   // every aria-modal dialog: focus in on open, Tab kept inside, focus back to the opener on close
+// product analytics: signed-in Kentucky AI accounts only, and only where the account's terms or the person's consent allow it
+ANALYTICS_BOOT?.().then((m) => m.startAnalytics()).catch(() => {});
 
 // A deploy replaces the hashed chunks this tab was built against, so its next lazy import 404s
 // (vite:preloadError). Reload once to pick up the new build; the stamp stops a reload loop when the

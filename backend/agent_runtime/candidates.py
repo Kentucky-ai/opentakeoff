@@ -335,6 +335,11 @@ def register(project_id: str, ann: dict, output: dict, tool: str, scope: str, be
     elif tool == "measure_systems":
         for row in out.get("runs", []):
             add(row, out["sheet"], row.get("points_norm"), "linear", str(row.get("label") or ""))
+    elif tool == "hvac_model":    # the HVAC model's duct / flex / pipe runs (linear) and its grilles and equipment (one point each)
+        for row in out.get("runs", []):
+            add(row, out["sheet"], row.get("points_norm"), "linear", str(row.get("label") or ""))
+        for row in out.get("markers", []):
+            add(row, out["sheet"], [row["center_norm"]], "count", str(row.get("label") or ""))
     elif tool == "symbol_sweep":
         for row in out.get("sheets", []):
             if row.get("source") and not out["seed"].get("thin"):
@@ -391,6 +396,7 @@ def register(project_id: str, ann: dict, output: dict, tool: str, scope: str, be
         'detect_rooms':'Narrow the region, then trace_room at each missing room label; draw unresolved rooms manually.',
         'trace_room':'Try a smaller region or another seed; draw this room manually if its boundary stays open.',
         'trace_line':'Trace shorter segments through the intended line; use manual linear drawing for unresolved segments.',
+        'hvac_model':'Inspect the returned run and count IDs against the source; draw what the HVAC model missed by hand.',
         'measure_systems':'Name other networks (list_systems), or one run of a network between two stops; draw an undrawn run manually.',
         'symbol_sweep':'Marquee a complete legend symbol or a user-picked example; count unresolved instances manually.',
     }[tool]

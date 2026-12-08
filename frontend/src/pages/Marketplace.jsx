@@ -5,15 +5,17 @@
 // in, it opens already signed in through a one-time portal login link. After anything changes in the pane the app asks
 // Kentucky AI again, so a feature that was just added unlocks without a restart.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { api } from "../api.js";
 import { Icon } from "../brand/icons.jsx";
 import { openExternal, refreshAccount, refreshNow, SIGNED_IN, useAccount } from "../lib/account.js";
 import { startSignIn } from "../lib/account.js";
-import { FINISH_IN_BROWSER, browserUrl, commandUrl, openBody, paneEvent, paneState, paneUrl, portalNext, rectParams, themeOf, validProof, withQuery } from "../lib/portal.js";
+import { FINISH_IN_BROWSER, appRouteBefore, browserUrl, commandUrl, openBody, paneEvent, paneHistory, paneState, paneUrl, portalNext, rectParams, returnTarget, themeOf, validProof, withQuery } from "../lib/portal.js";
 import StackShelf from "../components/market/StackShelf.jsx";
+import { SupportLink } from "../components/SupportPanel.jsx";
 import "../styles/account.css";
 import { tx, appLanguage } from "../i18n/index.js";
+import { track } from "../lib/track.js";
 
 // Tell the desktop shell what to do with the pane. The page has no IPC: a navigation the shell cancels is the message.
 function send(op, params) {
@@ -33,12 +35,15 @@ const modalOpen = () => !!document.querySelector('[aria-modal="true"], .ot-modal
 // minting a new one-time sign-in link and loading the portal from the top on every visit (it flashed and re-signed in each
 // time the tab was clicked). The pane is navigated again only for a different page asked for (next), a change of
 // sign-in, Reload, or an error. Module state: one app window, one pane.
-const PANE = { info: null, url: "", next: null, signedIn: null, loaded: false };
+// `history`: the portal pages the pane has shown since it was last navigated (lib/portal.js paneHistory), so Back steps
+// back inside the portal only; `back`: a Back was sent and the next load is that step.
+const PANE = { info: null, url: "", next: null, signedIn: null, loaded: false, history: [], back: false };
+const notePaneLoad = (url) => { PANE.history = paneHistory(PANE.history, { url, back: PANE.back }); PANE.back = false; };
 // The pane can finish loading after the person has left the tab: note it here, not only while the page is mounted, or
 // the next visit navigates (and flashes) the pane again.
 if (typeof window !== "undefined" && !window.__otpPaneLoaded) {
   window.__otpPaneLoaded = true;
-  window.addEventListener("otp:portal", (ev) => { if (paneEvent(ev.detail).loaded) PANE.loaded = true; });
+  window.addEventListener("otp:portal", (ev) => { if (paneEvent(ev.detail).loaded) { PANE.loaded = true; notePaneLoad(String(ev.detail?.url || "")); } });
 }
 // Ask Kentucky AI for what was added at most every few seconds: each portal page (every tab click there) reports a load,
 // and refreshing the app on each one re-rendered it under the pane.
@@ -48,10 +53,14 @@ const refreshSoon = () => { const now = Date.now(); if (now - lastRefresh < 4_00
 export default function Marketplace() {
   const account = useAccount();
   const loc = useLocation();
+  const navigate = useNavigate();
+  // "Return to …": the app page the person came from (noted by the Shell before this page opened), never the portal's history
+  const [from] = useState(() => returnTarget(appRouteBefore()));
   const params = new URLSearchParams(loc.search);
   const intent = params.get("intent") === "create" ? "create" : params.get("intent") === "signin" ? "signin" : "";
   const next = portalNext({ next: params.get("next"), want: params.get("want") });
   const [info, setInfo] = useState(PANE.info);   // the last answer at once; refreshed below
+  useEffect(() => { track("marketplace_viewed"); }, []);   // analytics (lib/track.js): the page was viewed
   const [error, setError] = useState("");
   const [url, setUrl] = useState("");
   const reuseRef = useRef(false);   // this visit re-shows the pane as it is (no navigation)
@@ -60,7 +69,7 @@ export default function Marketplace() {
   const proofRef = useRef("");
   const [authorize, setAuthorize] = useState(false);
   const [external, setExternal] = useState(false);
-  const [loads, setLoads] = useState(0);
+  const [depth, setDepth] = useState(() => PANE.history.length);   // pages in the pane's own history (Back needs 2)
   const [reloadKey, setReloadKey] = useState(0);
   const paneRef = useRef(null);
   const frameRef = useRef(null);
@@ -89,7 +98,7 @@ export default function Marketplace() {
       return undefined;
     }
     reuseRef.current = false;
-    const show = (r, authorizeUrl, proof = "") => { if (alive) { proofRef.current = validProof(proof) ? proof : ""; PANE.url = authorizeUrl ? "" : r; PANE.next = next; PANE.signedIn = signedIn; PANE.loaded = false; setUrl(r); setAuthorize(authorizeUrl); setLoads(0); setRetryIntent(""); if (force) setReloadKey((k) => k + 1); } };
+    const show = (r, authorizeUrl, proof = "") => { if (alive) { proofRef.current = validProof(proof) ? proof : ""; PANE.url = authorizeUrl ? "" : r; PANE.next = next; PANE.signedIn = signedIn; PANE.loaded = false; PANE.history = []; PANE.back = false; setUrl(r); setAuthorize(authorizeUrl); setDepth(0); setRetryIntent(""); if (force) setReloadKey((k) => k + 1); } };
     const fail = (e) => { if (alive) { setError(e?.message || tx("Kentucky AI can't be reached.")); setRetryIntent(e?.retryIntent || ""); } };
     if (wantIntent) {
       // the app's own OAuth page in the pane: signing in there signs the app in too (the loopback callback)
@@ -116,7 +125,8 @@ export default function Marketplace() {
     const e = paneEvent(raw);
     if (e.external) setExternal(true);
     if (e.signedIn) { refreshAccount(true).finally(() => { refreshNow(); }); }   // the account state then reopens the pane signed in
-    if (e.loaded) { PANE.loaded = true; if (!info?.desktop) setLoads((n) => n + 1); refreshSoon(); }   // loads: the iframe's Back only
+    // the desktop shell's loads are noted by the listener above (also while this page is away); a browser frame's here
+    if (e.loaded) { PANE.loaded = true; if (!info?.desktop) notePaneLoad(""); setDepth(PANE.history.length); refreshSoon(); }
   }, [next, open, info?.desktop]);
   useEffect(() => {
     const fromShell = (ev) => onPane(ev.detail);
@@ -179,7 +189,15 @@ export default function Marketplace() {
     return () => { cancelAnimationFrame(raf); ro.disconnect(); mo.disconnect(); clearInterval(poll); window.removeEventListener("resize", again); send("hide"); };
   }, [state.kind, state.mode, url, reloadKey]);
 
-  const back = () => (state.mode === "webview" ? send("back") : window.history.back());
+  // Back inside the portal only, and only when the pane has a page to go back to (never out of the frame into the app)
+  const canBack = state.kind === "pane" && depth > 1;
+  const back = () => {
+    if (!canBack) return;
+    PANE.back = true;
+    if (state.mode === "webview") send("back"); else window.history.back();
+  };
+  const returnLabel = { canvas: tx("Return to the canvas"), project: tx("Return to the project"), projects: tx("Return to Projects"),
+    settings: tx("Return to Settings"), library: tx("Return to the library") }[from.kind] || tx("Return to where you were");
   const reload = () => (state.mode === "webview" ? send("reload") : open(true));
   // "Open in browser": the normal portal, not the pane's app mode (the desktop shell does the same: portal.rs browser_url)
   const external_ = () => (state.mode === "webview" ? send("external") : openExternal(info?.origin ? browserUrl(info.origin, next) : withQuery(url, { app: "off" })));
@@ -190,7 +208,10 @@ export default function Marketplace() {
     <div className="ot-page mk-pane" data-testid="marketplace" data-state={state.kind}>
       <h1 className="ot-sr">{tx("Marketplace")}</h1>
       <div className="mk-bar" role="toolbar" aria-label={tx("Kentucky AI portal")}>
-        <button type="button" className="ot-btn ot-btn-sm" onClick={back} disabled={state.kind !== "pane" || (state.mode === "iframe" && loads < 2)} data-testid="mk-back"><Icon name="chevronLeft" size={13} />{" "}{tx("Back")}</button>
+        <button type="button" className="ot-btn ot-btn-sm" onClick={() => navigate(from.path)} data-testid="mk-return"
+          title={tx("Leave the Marketplace and go back to the page you opened it from")}><Icon name="chevronLeft" size={13} />{" "}{returnLabel}</button>
+        <button type="button" className="ot-btn ot-btn-sm" onClick={back} disabled={!canBack} data-testid="mk-back"
+          title={tx("The previous page inside the Kentucky AI portal")}>{tx("Back")}</button>
         <button type="button" className="ot-btn ot-btn-sm" onClick={reload} disabled={state.kind !== "pane"} data-testid="mk-reload">{tx("Reload")}</button>
         <span className="mk-bar-title">Kentucky AI{authorize ? " " + tx("· sign in") : ""}</span>
         <button type="button" className="ot-btn ot-btn-sm" onClick={external_} disabled={state.kind !== "pane"} data-testid="mk-external">{tx("Open in browser")}{" "}<Icon name="external" size={13} /></button>
@@ -211,6 +232,7 @@ export default function Marketplace() {
           <div className="mk-center" data-testid="mk-unreachable">
             <p><b>{state.message}</b></p>
             <button type="button" className="ot-btn ot-btn-primary" onClick={retry} data-testid="mk-retry">{tx("Retry")}</button>
+            <SupportLink lead={tx("Problem with billing or the app itself?")} />
           </div>
         )}
         {state.kind === "frame-blocked" && (

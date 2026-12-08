@@ -474,7 +474,7 @@ def test_two_marks_of_one_condition_a_tags_width_apart_or_at_one_tag_are_a_possi
     at = lambda sid, x, label: {**mark(sid, DOOR, x, 10), "label": label}                                 # noqa: E731
     tag = og.find_overlaps([at("a", 10, "102"), at("b", 40, "102"), at("c", 70, "103")], conds, SHEETS)
     assert [(p["possible"], p["tag"]) for p in tag] == [("same_tag", "102")]                            # 30 ft apart, one tag
-    # a word every mark of a model carries is no schedule tag (review 2026-12-01: the door detector labels its marks
+    # a word every mark of a model carries is no schedule tag (Michael 2026-12-01: the door detector labels its marks
     # "check", and accepting 46 of them showed 1,033 possible double counts)
     model = og.find_overlaps([at(f"d{i}", 10 + 5 * i, "check") for i in range(8)], conds, SHEETS)
     assert model == []

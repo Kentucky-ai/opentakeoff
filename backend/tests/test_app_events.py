@@ -114,3 +114,23 @@ def test_the_app_sends_them_from_where_they_happen(desk):
     events = [e["event"] for e in _queue(desk)["pending"]]
     assert events[:2] == ["first_launch", "project_created"]
     assert "Smith" not in json.dumps(_queue(desk)) and "Acme" not in json.dumps(_queue(desk))
+
+
+def test_funnel_events_carry_only_a_fixed_feature_and_go_once(desk, monkeypatch):
+    monkeypatch.setattr(app_events, "_shown", set())
+    monkeypatch.setattr(app_events, "_got", set())
+    monkeypatch.setattr(app_events, "_company", lambda: "co1")
+    assert app_events.track("paywall_shown") is False and app_events.track("paywall_shown", "teams") is False
+    assert app_events.track("project_created", "model") is False            # a feature rides only the two funnel events
+    assert app_events.paywall_shown("model") is True and app_events.paywall_shown("model") is False   # once per session
+    assert app_events.first_paid_result("indexer") is True and app_events.first_paid_result("indexer") is False
+    assert app_events.first_paid_result("assistant") is True
+    monkeypatch.setattr(app_events, "_got", set())                           # a new run of the app: still once per company
+    assert app_events.first_paid_result("indexer") is False
+    monkeypatch.setattr(app_events, "_company", lambda: "co2")
+    assert app_events.first_paid_result("indexer") is True                   # another company on this machine: its own first
+    app_events.flush()
+    got = [(e["event"], e.get("feature")) for e in desk["sent"][0]["body"]["events"]]
+    assert got == [("paywall_shown", "model"), ("first_paid_result", "indexer"), ("first_paid_result", "assistant"),
+                   ("first_paid_result", "indexer")]
+    assert len(got) == 4 and all(f in app_events.FEATURES for _, f in got)

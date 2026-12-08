@@ -714,6 +714,9 @@ def spec_facts(project_id: str, query: str, *, project_dir: Path | None = None, 
     from . import answers, api, storage
     pdir = api._dir(project_id, project_dir)
     record = storage.ensure(pdir)
+    if not record:
+        return {"status": "not_in_record", "query": query, "sections": [], "conflicts": [], "sources": [],
+                "say": "No project record has been built for this project yet."}
     v = answers._View(record)
     E = v.E
     cov = coverage(record)

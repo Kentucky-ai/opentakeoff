@@ -16,7 +16,7 @@ const tuples = (n, path = "", out = []) => {
   return out;
 };
 
-// what the Anthropic API needs of every array (review 2026-12-03: "every nested items a {type} schema"): one
+// what the Anthropic API needs of every array (Michael's review 2026-12-03: "every nested items a {type} schema"): one
 // items schema that names its type (or anyOf/$ref/enum), never a tuple list, never additionalItems
 const untyped = (n, path = "", out = []) => {
   if (Array.isArray(n)) n.forEach((v, i) => untyped(v, `${path}[${i}]`, out));

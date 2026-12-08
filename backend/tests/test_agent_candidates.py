@@ -742,7 +742,7 @@ def test_the_model_never_gets_a_blind_cut_through_a_result():
 
 
 def test_a_second_sweep_placed_through_candidates_does_not_double_the_devices(environment, monkeypatch):
-    """Live 2026-12-04, an electrical plan: two passes of the same electrical count booked every device twice (28 -> 56) because the
+    """Live 2026-12-04, E2.0: two passes of the same electrical count booked every device twice (28 -> 56) because the
     canvas_dupes repeat check ran only on coordinate proposals. A fresh sweep's matches that sit on markers already under
     the same condition are skipped and reported as already_on_canvas; a new one still lands."""
     client, root = environment

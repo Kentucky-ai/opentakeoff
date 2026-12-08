@@ -6,7 +6,7 @@ export const REVIEW_STATES = {
   supported: { label: tx("Supported"), hint: tx("Every value traces to a cited source region") },
   review: { label: tx("Needs review"), hint: tx("Evidence is partial or ambiguous — check the source") },
   // saved (a version, a record) but nothing names the source region it came from: never "Supported" (audit #64)
-  unchecked: { label: tx("Saved, not source-checked"), hint: tx("Saved, but no cited source region backs it — check it against the drawing") },
+  unchecked: { label: tx("Saved — not checked against the drawing"), hint: tx("Saved, but no cited source region backs it — check it against the drawing") },
   unresolved: { label: tx("Unresolved"), hint: tx("A conflict or missing source blocks acceptance") },
   verified: { label: tx("Verified"), hint: tx("A person checked this against the source") },
   edited: { label: tx("Edited"), hint: tx("A person changed the extracted value") },

@@ -144,8 +144,8 @@ def normalize(payload, page_path: Callable[[dict], str | None]) -> dict:
     return {"stacks": out, "billing": billing_of(payload), "job": job_of(payload), "can_add": can_add}
 
 
-# Marketplace items offered only in a hosted workspace (hosted_workspace.py): Teams belongs to hosted workspaces, not
-# to the single-user app on someone's own computer.
+# Marketplace items offered only in a hosted workspace (hosted_workspace.py): Teams is kept for hosted workspaces, not
+# sold to the app on someone's own computer (owner 2026-12-04).
 HOSTED_ONLY = frozenset({"teams"})
 
 
@@ -165,11 +165,18 @@ def billing_of(payload) -> dict | None:
     # the company's free pages (None once used; owner 2026-12-03: "first 50 pages should be free"), and whether this person adds
     # the card or asks the owner. ``pages`` is the count a newer platform sends; an older one sends only usd / drawing_pages.
     free = b.get("first_set_free")
-    if isinstance(free, dict) and _usd(free.get("usd")):
-        count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None  # noqa: E731
+    count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None  # noqa: E731
+    if isinstance(free, dict) and (_usd(free.get("usd")) or count(free.get("pages"))):
         out["first_set_free"] = {"usd": _usd(free.get("usd")), "drawing_pages": count(free.get("drawing_pages"))}
         if count(free.get("pages")):
             out["first_set_free"]["pages"] = count(free.get("pages"))
+    # the company's free drawing-model sheets ({granted, used, left}, one time per company; absent on an older platform)
+    models = b.get("first_model_sheets")
+    if isinstance(models, dict):
+        nonneg = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None  # noqa: E731
+        granted, used, left = nonneg(models.get("granted")), nonneg(models.get("used")), nonneg(models.get("left"))
+        if granted is not None and left is not None:
+            out["first_model_sheets"] = {"granted": granted, "used": used if used is not None else max(0, granted - left), "left": left}
     if isinstance(b.get("can_add"), bool):
         out["can_add"] = b["can_add"]
         out["owner_name"] = _text(b.get("owner_name"), 80)

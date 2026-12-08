@@ -1,4 +1,4 @@
-"""Electrical branch wiring read as runs by circuit (owner 2026-12-04, an electrical plan).
+"""Electrical branch wiring read as runs by circuit (owner 2026-12-04, Pizza Hut Fox Lake E2.0).
 
 A full electrical takeoff carries every device AND the branch circuit runs / home runs, each run named for the circuit
 printed at its leader ("A-12", "B-27": panel letter, dash, circuit number) and booked under a wiring condition named for
@@ -93,7 +93,7 @@ def sheet_lines(project_id: str, sheet_id: str) -> list[tuple]:
 
 def _in_column(c, callouts, tol=0.004) -> bool:
     """A callout one of three or more printed in one column is a schedule row's (an equipment connection schedule), not
-    a run's: an electrical plan prints 3#12 / 2#12 / 3#4 rows at x 0.245, beside motor and fan tags."""
+    a run's: Pizza Hut E2.0 prints 3#12 / 2#12 / 3#4 rows at x 0.245, beside motor and fan tags."""
     if not c.get("at"):
         return True
     return sum(1 for o in callouts if o.get("at") and abs(o["at"][0] - c["at"][0]) <= tol) >= 3
@@ -148,7 +148,7 @@ def wiring_networks(nets: list[dict], is_record_mark=None, min_ft: float = 3.0) 
             pens[n.get("pen")] += 1
     if not tagged:
         return [], []
-    # untagged runs are NOT taken: on an electrical plan the circuit pens also draw casework and walls (overlay check 2026-12-04),
+    # untagged runs are NOT taken: on E2.0 the circuit pens also draw casework and walls (overlay check 2026-12-04),
     # so a run with no circuit tag at it is never booked as wiring
     untagged: list = []
     return tagged, untagged
@@ -156,7 +156,7 @@ def wiring_networks(nets: list[dict], is_record_mark=None, min_ft: float = 3.0) 
 
 def homeruns(lines, is_record_mark=None, callouts=None) -> list[dict]:
     """One home run per circuit printed on the plan: [{circuit, at, spec}]. Many power plans draw no branch runs at all,
-    only the curved home-run arrow with its circuit tag (an electrical plan: every drawn network a circuit tag sat beside was
+    only the curved home-run arrow with its circuit tag (Pizza Hut E2.0: every drawn network a circuit tag sat beside was
     casework or a wall, overlay 2026-12-04), so the circuit tags ARE the wiring takeoff: one home run each, located at
     its tag. A tag repeated with "(TIE)" is tied into that circuit, not another home run. Schedule columns are skipped."""
     callouts = callouts or []

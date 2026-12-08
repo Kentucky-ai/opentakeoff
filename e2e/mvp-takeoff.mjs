@@ -63,7 +63,7 @@ try {
   await page.reload(); await page.locator('[data-tour="canvas-scale"]').waitFor(); await page.waitForTimeout(1000);
   await page.locator('[title^="CPT-1 — press"]').click(); await armTool(page, 'One-click area'); await click(160,140,900,600); await page.waitForTimeout(900); await page.keyboard.press('Enter');
   const room = await waitSaved(a => a.shapes.some(s => s.origin?.method === 'one_click_v1')); const original = room.shapes.find(s => s.origin?.method === 'one_click_v1'); const originalArea = original.computed.area_sf;
-  await page.getByRole('button', { name: 'More tools' }).first().click(); const propose = page.locator('#cv-tool-tray').getByRole('button', { name: 'Rooms', exact: true }); assert(!(await propose.isDisabled()), 'Reviewed schedule mappings must enable binder after reload'); await propose.click(); await page.waitForTimeout(1400);
+  await page.getByRole('button', { name: 'More tools' }).first().click(); const propose = page.locator('#cv-tool-tray').getByRole('button', { name: 'Rooms from schedule', exact: true }); assert(!(await propose.isDisabled()), 'Reviewed schedule mappings must enable binder after reload'); await propose.click(); await page.waitForTimeout(1400);
   const proposed = await ann(); assert.equal(proposed.shapes.filter(s => s.origin?.room_number === '101' && s.condition_id === original.condition_id && s.measure_role === 'floor_area').length, 0, 'Existing room 101 must not be proposed a second time');
   assert.equal(proposed.shapes.filter(s => s.origin?.room_number === '103' && s.condition_id === original.condition_id && s.measure_role === 'floor_area').length, 1, 'A different room with the same finish must remain');
   await page.screenshot({ path: path.join(evidence, 'room-duplicate-skipped.png') });

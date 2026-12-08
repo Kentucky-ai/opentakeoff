@@ -1,4 +1,4 @@
-"""Doors and Windows are two trades (review 2026-12-03: "they should be different in app, especially if they have a model
+"""Doors and Windows are two trades (owner 2026-12-03: "they should be different in app, especially if they have a model
 dedicated to each"). The catalog offers Doors and Windows, not the combined trade; saved "doors and windows" still
 resolves; a Doors takeoff reads doors only and books Doors conditions, a Windows takeoff the same for windows."""
 import trade_catalog

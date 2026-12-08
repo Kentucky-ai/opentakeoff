@@ -11,6 +11,7 @@ import { useAuth } from "../auth.jsx";
 import { SetupChecklist } from "./set/index.js";
 import { checklistItems } from "../lib/setupModel.js";
 import { toast } from "../lib/toast.js";
+import { openAddCard } from "../lib/billing.js";
 import { setView, useSetup } from "../pages/Setup/setupStore.js";
 import "../pages/Setup/setup.css";
 import { tx } from "../i18n/index.js";
@@ -19,7 +20,7 @@ export default function SetupChecklistCard() {
   const { isManager } = useAuth() || {};
   const { view } = useSetup(!!isManager);
   if (!isManager || !view || view.dismissed) return null;
-  const items = checklistItems(view, { firstRun: !view.finished });
+  const items = checklistItems(view, { firstRun: !view.finished }).map((x) => (x.action === "add_card" ? { ...x, href: undefined, onClick: () => openAddCard("checklist") } : x));
   if (!items.length || items.every((x) => x.done)) return null;
   async function dismiss(hide) {
     try {

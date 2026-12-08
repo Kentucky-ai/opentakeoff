@@ -56,3 +56,15 @@ def test_the_first_run_notice_is_remembered(client, tmp_path):
 
 def test_unknown_fields_are_refused(client):
     assert client.post("/api/desktop/usage", json={"install_id": "x"}).status_code == 422
+
+
+def test_the_analytics_route_answers_none_without_the_analytics_module(monkeypatch):
+    """The open-source app has no product-analytics module: the route says there is nothing to send and the CSP adds no host."""
+    import sys
+
+    import security
+    monkeypatch.setitem(sys.modules, "analytics_config", None)     # an import of it now fails as it does in the open-source app
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    client = TestClient(main.app, base_url="http://127.0.0.1:8765")
+    assert client.get("/api/analytics/config").json() == {"consent": False, "capture": None}
+    assert security._analytics() is None and security.analytics_sources() == {} and security._extra("connect") == ""

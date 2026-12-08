@@ -384,7 +384,7 @@ def estimate_xlsx(data):
     book = Workbook()
     book.remove(book.active)
     sheet(book, "Estimate", estimate_rows(data))
-    # the Estimate panel's other tabs (review 2026-12-03: export_estimate described Estimate / Materials / Unpriced)
+    # the Estimate panel's other tabs (Michael 2026-12-03: export_estimate described Estimate / Materials / Unpriced)
     sheet(book, "Materials", materials_rows(data))
     holes = unpriced_rows(data)
     if holes:

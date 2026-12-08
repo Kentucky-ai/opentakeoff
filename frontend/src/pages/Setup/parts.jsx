@@ -48,7 +48,7 @@ export function SheetFoot({ flow, id, onSave, label, canSkip = true, busy = fals
       <span className="setup-foot-hint" role="status">{hint}</span>
       <div className="setup-foot-go">
         {canSkip && <button type="button" className="ot-btn ot-btn-ghost" onClick={() => flow.skip(id)} disabled={busy}>{tx("Skip for now")}</button>}
-        <button type="button" className="ot-btn ot-btn-primary setup-next" onClick={onSave} disabled={busy || disabled}>
+        <button type="button" className="ot-btn ot-btn-primary setup-next" data-guide="setup-next" onClick={onSave} disabled={busy || disabled}>
           {busy ? tx("Saving…") : <>{label || tx("Save and continue")}<Icon name="arrowRight" size={15} /></>}</button>
       </div>
     </>

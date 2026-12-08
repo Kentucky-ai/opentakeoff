@@ -6,6 +6,8 @@ change it. A server that is not run by the desktop shell (a browser install, a h
 setting is "not available" and nothing is sent anywhere.
 
     GET  /api/desktop/usage   -> {available, send_install_id, notice_seen}   (never the ID itself)
+    GET  /api/analytics/config -> product-analytics settings for the page (analytics_config.py, the Kentucky AI build only); the
+                                  open-source app answers {consent: false, capture: null}: it has no analytics
     POST /api/desktop/usage   {send_install_id?: bool, notice_seen?: bool}   turning it off deletes the ID
 """
 from __future__ import annotations
@@ -59,6 +61,16 @@ def view() -> dict:
     data = _load(path)
     return {"available": True, "send_install_id": data.get("send_install_id", True) is not False,
             "notice_seen": bool(data.get("usage_notice_seen"))}
+
+
+@router.get("/api/analytics/config")
+def analytics_config(_: None = Depends(require_auth)) -> dict:
+    """Product-analytics settings for the page and whether it may send (analytics_config.py); none in the open-source app."""
+    try:
+        import analytics_config  # public-build: optional (the Kentucky AI build only)
+    except ImportError:
+        return {"consent": False, "capture": None}
+    return analytics_config.view()
 
 
 class UsageBody(BaseModel):

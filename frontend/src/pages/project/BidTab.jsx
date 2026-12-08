@@ -142,7 +142,7 @@ function LivePreview({ preview, onFull }) {
   }, []);
   const internal = preview.document === "internal-draft";
   return (
-    <aside ref={box} className="pp-preview" style={{ "--pp-top": `${top}px` }} aria-label={tx("Live preview")}>
+    <aside ref={box} className="pp-preview" data-guide="proposal-preview" style={{ "--pp-top": `${top}px` }} aria-label={tx("Live preview")}>
       <div className="pp-preview-bar">
         <span className="pp-preview-h">{tx("Preview")}</span>
         {preview.html && <span className={`pp-doc-kind${internal ? " is-internal" : ""}`}>{internal ? tx("Internal draft · open items") : tx("Client document")}</span>}
@@ -473,7 +473,7 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
         <div className="ds-tools">
           {step === "compose" && <>
             <button type="button" className="ot-btn ot-btn-sm pp-full-btn" onClick={() => setFull(true)} disabled={!preview.html}><Icon name="external" size={14} />{tx("Preview")}</button>
-            <button type="button" className="ot-btn ot-btn-sm" data-testid="compose-download-pdf" onClick={() => outs.proposal("pdf")} disabled={!!outs.busy}
+            <button type="button" className="ot-btn ot-btn-sm" data-testid="compose-download-pdf" data-guide="proposal-download" onClick={() => outs.proposal("pdf")} disabled={!!outs.busy}
               title={tx("The proposal as the GC will read it. With open items it downloads as an Internal draft.")}><Icon name="download" size={14} />{outs.busy === "proposal-pdf" ? tx("Building…") : tx("Download PDF")}</button>
             <button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("proposal", "send")}>{tx("Continue to Send")}<Icon name="arrowRight" size={14} /></button>
           </>}

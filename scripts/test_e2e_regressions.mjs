@@ -20,6 +20,6 @@ ok(/const cellBtn = \(bbox, children, title, key\) =>\s*\(?\s*<button key=\{key\
 ok(/cellBtn\([^]*?tx\("Show where this row was read"\), i\)/.test(rf), "RoomFinishPanel passes the row index as the key");
 
 const shell = src("components/Shell.jsx");
-ok(/if \(!isOwner(?: && !isVisitor)?\) api\.resetDemo\(\)/.test(shell), "the tour does not reset the demo from the read-only owner seat (or a public-demo visitor)");
+ok(!/api\.resetDemo\(/.test(shell) || /if \(!isOwner(?: && !isVisitor)?\) api\.resetDemo\(\)/.test(shell), "the shell never resets the demo from the read-only owner seat (or a public-demo visitor); only an explicit Open the sample does");
 if (failed) process.exit(1);
 console.log("test_e2e_regressions: all green");

@@ -958,6 +958,14 @@ from specifications.api import router as _specifications_router  # noqa: E402
 app.include_router(_specifications_router)
 from floor_model_api import router as _floor_model_router
 app.include_router(_floor_model_router)
+from hvac_model_api import router as _hvac_model_router
+app.include_router(_hvac_model_router)
+try:  # Foreman, the setup guide: premium only (scripts/private_paths.txt), so the public build has none
+    from setup_guide import router as _setup_guide_router  # noqa: E402
+except ImportError:
+    _setup_guide_router = None
+if _setup_guide_router is not None:
+    app.include_router(_setup_guide_router)
 from agent_runtime.provider_api import router as _assistant_provider_router  # noqa: E402  (the Kentucky AI model choice)
 app.include_router(_assistant_provider_router)
 from ka_account_api import router as _ka_account_router  # noqa: E402  (Kentucky AI sign-in, Marketplace)
@@ -1076,7 +1084,8 @@ def reading_health(_: None = Depends(require_auth)) -> dict:
     if hit and hit[0] == key and time.monotonic() - hit[1] < _READING_HEALTH_TTL_S:
         return copy.deepcopy(hit[2])
     # the rooms engine the chat uses: the hosted floor model (through the gateway or a direct key), else tracing from the walls
-    report = {**health.reading_health(), "floor_model": floor_model.health()}
+    import hvac_model
+    report = {**health.reading_health(), "floor_model": floor_model.health(), "hvac_model": hvac_model.health()}
     _READING_HEALTH["report"] = (key, time.monotonic(), copy.deepcopy(report))
     return report
 
@@ -1292,6 +1301,12 @@ def get_projects(request: Request, archived: bool = False) -> list[dict]:
         # trades) is not listed: nothing of a trade the company did not pick appears (e2e round 2, P0-1)
         from modules import demo_tour
         projects = [p for p in projects if not p.get("is_demo") or demo_tour.sample_matches_company(p)]
+    if any(p.get("is_demo") for p in projects):
+        # "Hide the tour and sample project", kept on disk per person (ui_prefs.py): it holds even when the desktop
+        # app's address changes and the browser's own storage starts empty
+        import ui_prefs
+        if ui_prefs.sample_hidden(u.get("name", "") or ""):
+            projects = [p for p in projects if not p.get("is_demo")]
     if not sees_all_projects(u):
         projects = [p for p in projects if can_access(p["id"], u, "read")]
     # the bid total and estimate state as last priced (audit #44): read beside the record, never priced here
@@ -1463,13 +1478,19 @@ def ai_spend(request: Request, days: int = 7) -> dict:
         "by_turn":ai_log.rollup([record for record in recs if record.get('turn_id')], 'turn_id'),
         "max_prompt_tokens":max((ai_log.prompt_tokens(record.get('usage') or {}) for record in recs),default=0),
         "floor_model": _floor_model_spend(recs),
+        "hvac_model": _model_sheet_spend(recs, "hvac_model"),
     })
 
 
 def _floor_model_spend(recs: list[dict]) -> dict:
     """Floor-model sheets run on Kentucky AI's hosted models, and what they cost."""
+    return _model_sheet_spend(recs, "floor_model")
+
+
+def _model_sheet_spend(recs: list[dict], kind: str) -> dict:
+    """Sheets a hosted drawing model (floor_model, hvac_model) ran, and what they cost."""
     import ai_log
-    floor = [r for r in recs if r.get("kind") == "floor_model"]
+    floor = [r for r in recs if r.get("kind") == kind]
     usd = round(sum(ai_log.record_cost(r) for r in floor), 4)
     return {"sheets_started": len(floor), "sheets_charged": sum(1 for r in floor if ai_log.record_cost(r) > 0),
             "cost_usd": usd}
@@ -3916,6 +3937,20 @@ def get_my_prefs(request: Request) -> dict:
     return _waste_prefs_payload(current_user(request).get("name", "") or "")
 
 
+@app.get("/api/me/ui-prefs")
+def get_my_ui_prefs(request: Request) -> dict:
+    """My interface choices kept on disk (ui_prefs.py): the page copies them into its browser storage on start."""
+    import ui_prefs
+    return {"prefs": ui_prefs.get(current_user(request).get("name", "") or "")}
+
+
+@app.post("/api/me/ui-prefs")
+def set_my_ui_prefs(body: dict, request: Request) -> dict:
+    """Set (a string) or clear (null) my interface choices; keys outside ui_prefs.ALLOWED are ignored."""
+    import ui_prefs
+    return {"prefs": ui_prefs.set_many(current_user(request).get("name", "") or "", (body or {}).get("prefs") or {})}
+
+
 @app.get("/api/me/mention-email")
 def get_my_mention_email(request: Request) -> dict:
     """"Email me when I'm mentioned": true/false, or null when this tenant has no mention storage
@@ -5043,13 +5078,6 @@ def _stamp_scale_origins(body: dict, prior: dict, user: dict) -> None:
         if not isinstance(s, dict) or not s.get("sheet_id"):
             continue
         p = prior_by.get(s["sheet_id"])
-        if p and "calibration_regions" not in s and p.get("calibration_regions") \
-                and isinstance(p.get("scale_origin"), dict) and p["scale_origin"].get("via") == "auto_printed":
-            # the views "Confirm all printed scales" just boxed: a canvas that saves before it has loaded them sends no
-            # regions at all (removing them sends an empty list), so they stay with the sheet's scale
-            s["calibration_regions"] = p["calibration_regions"]
-            if s.get("units_per_px") == p.get("units_per_px") and "scale_origin" not in s:
-                s["scale_origin"] = p["scale_origin"]
         if is_agent and p:
             # Unsupported method records cannot disappear in an agent autosave
             # and thereby launder their global scalar into a supported ruler.
@@ -5937,8 +5965,10 @@ def schedule_reconciliation(project_id: str, _: None = Depends(require_auth)) ->
     """Per schedule row, the drawn tags the plan index observed on the drawings (reading/schedule_reconcile.py):
     observations for the Schedules workspace to reconcile against the takeoff, never counted quantities."""
     from reading.schedule_reconcile import summarize
+    import doors_windows_takeoff as dwt
     context = _reading_context(project_id)
-    return summarize(context['graph'].get('source_links'))
+    # a bare-number door or window tag the index links to no row: the doors & windows takeoff's located count stands in
+    return dwt.fill_reconciliation(store.PROJECTS_DIR / project_id, summarize(context['graph'].get('source_links')))
 
 
 class ScheduleReviewItem(BaseModel):
@@ -6612,7 +6642,20 @@ def _door_takeoff_for_panel(project_id: str, sheet_key) -> dict | None:
                        "material": next(iter(g.get("materials") or {}), ""), "hand": ((doors.get("hands") or {}).get("of") or {}).get(m)}
     located = {m: ats for m, (k, ats) in ((res.get("_located") or {}).get("doors") or {}).items() if on(k)}
     walkin = [at for n in res.get("needs_you") or [] if n.get("kind") == "walkin_box_door" and on(n.get("sheet_id")) for at in n.get("at") or []]
-    return {"rows": rows, "located": located, "existing": list(doors.get("existing") or []), "walkin": walkin}
+    hands_of = (doors.get("hands") or {}).get("of") or {}
+    existing_rows = {m: {**er, "hand": hands_of.get(m)} for m, er in (res.get("_existing_rows") or {}).items()}
+    pair_marks = {
+        m for m, r in {**rows, **existing_rows}.items()
+        if re.search(r"(?:^[5-9]'|\bPR\b|\bPAIR\b)", str(r.get("size") or ""), re.I)
+    }
+    import doors_windows_takeoff as _dwt
+    sheet_name = sheet_key[0] if isinstance(sheet_key, tuple) else str(sheet_key or "")
+    if isinstance(sheet_key, tuple) and len(sheet_key) > 1 and sheet_key[1]:
+        sheet_name = f"{sheet_key[0]}#{int(sheet_key[1]) + 1}"
+    located_boxes = _dwt.located_swing_boxes(store.PROJECTS_DIR / project_id, sheet_name, located, pair_marks=pair_marks)
+    return {"rows": rows, "located": located, "located_boxes": located_boxes,
+            "existing": list(doors.get("existing") or []),
+            "existing_rows": existing_rows, "walkin": walkin}
 
 
 @app.get("/api/projects/{project_id}/canvas/drawn-doors")
@@ -6641,11 +6684,27 @@ def get_drawn_doors(project_id: str, sheet: str = Query(..., min_length=1, max_l
     if refused:
         raise HTTPException(status_code=422, detail=refused)
     try:
-        return os_reading.doors(project_id, sheet, fpp)
+        got = os_reading.doors(project_id, sheet, fpp)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="source sheet not found")
     except os_reading.Unavailable as e:
         raise HTTPException(status_code=503, detail=str(e))
+    # Rotate unrotated reader boxes into visual (canvas) page fractions so /Rotate 90/180/270 sheets (e.g. AC100)
+    # align with the rendered canvas, doorTagBox, and DoorsPanel overlays instead of floating off-plan.
+    import door_detect
+    rot = door_detect.sheet_rotation(project_id, sheet)
+    if rot and isinstance(got, dict) and isinstance(got.get("doors"), list):
+        turned = []
+        for d in got["doors"]:
+            nd = dict(d)
+            if isinstance(d.get("bbox_norm"), list) and len(d["bbox_norm"]) == 4:
+                nd["bbox_norm"] = door_detect.turn_box_norm(d["bbox_norm"], rot)
+            jl = d.get("jamb_line_norm")
+            if isinstance(jl, list) and len(jl) == 2 and all(isinstance(p, list) and len(p) == 2 for p in jl):
+                nd["jamb_line_norm"] = [door_detect.turn_point_norm(jl[0], rot), door_detect.turn_point_norm(jl[1], rot)]
+            turned.append(nd)
+        got = {**got, "doors": turned, "frame": "visual page fractions", "rotation": rot}
+    return got
 
 
 class OcrTextBody(BaseModel):
@@ -7277,7 +7336,7 @@ def _wall_anchor_split(project_id: str, shapes: list, tol_in: float) -> tuple[li
                **({"raster": True} if r["raster"] else {}), **({"hairline_sheet": True} if r["hairline_sheet"] else {})}
         dim_sides = []
         if r["ok"] and role == "floor_area" and not r["raster"]:
-            # a floor side never follows a dimension or extension line (Michael 2026-12-04, a floor plan lobby): refused
+            # a floor side never follows a dimension or extension line (Michael 2026-12-04, Pizza Hut A1.0 lobby): refused
             try:
                 dim_sides = wall_anchor.dimension_sides(source_dir, sid, verts, upp[sid])
             except (FileNotFoundError, ValueError, IndexError, OSError):
@@ -7290,7 +7349,7 @@ def _wall_anchor_split(project_id: str, shapes: list, tol_in: float) -> tuple[li
         elif r["ok"]:
             if role == "floor_area" and not r["raster"]:
                 # floor never runs over a wall band: the drawn walls (and hatched stud walls) are taken out of the ring,
-                # and a tab cut off past a wall is dropped (Michael 2026-12-04, a floor plan kitchen)
+                # and a tab cut off past a wall is dropped (Michael 2026-12-04, Pizza Hut A1.0 kitchen)
                 cl = _clip_to_walls(source_dir, sid, verts, upp[sid])
                 if cl:
                     s = {**s, "verts_norm": cl["verts_norm"]}
@@ -7405,7 +7464,18 @@ async def agent_append_wall_shapes(project_id: str, request: Request) -> dict:
     straight, report = await run_in_threadpool(_straighten_agent_floors, project_id, keep) if keep else (keep, [])
     out = (await _append_agent_shapes(project_id, straight, request, u, operation_payload={"shapes": keep}) if keep
            else {"ok": True, "proposed": 0, "shape_ids": [], "pending_review": False})
-    return _shapes_receipt({**out, "refused": refused, "anchor": reports, "tol_in": tol,
+    placed = []
+    if out.get("shape_ids"):
+        want_ids = set(out["shape_ids"])
+        with project_write_lock(project_id), _ANN_LOCK:
+            ann_saved = _read_annotations(project_id)
+        for sh in ann_saved.get("shapes") or []:
+            if sh.get("id") in want_ids:
+                c = sh.get("computed") or {}
+                placed.append({"id": sh.get("id"), "label": sh.get("label") or "",
+                               **({"area_sf": round(float(c["area_sf"]), 2)} if isinstance(c.get("area_sf"), (int, float)) else {}),
+                               **({"length_ft": round(float(c["length_ft"]), 2)} if isinstance(c.get("length_ft"), (int, float)) else {})})
+    return _shapes_receipt({**({"placed": placed} if placed else {}), **out, "refused": refused, "anchor": reports, "tol_in": tol,
                             **({"straightened": report} if report else {})})
 
 
@@ -8199,13 +8269,6 @@ WALL_SURFACE_LINEAR = ("{tag} measures wall surface area (SF at a height), so li
                        "schedule does not list it (enlarged plans, elevations, a finish note).")
 
 
-def _input_ids(n: int, added: list, already: list) -> list:
-    """Per input shape: its new id, or the id of the shape it repeats (in input order)."""
-    dup = {d["index"]: d["same_as"] for d in already}
-    new = iter(s["id"] for s in added)
-    return [dup[i] if i in dup else next(new, None) for i in range(n)]
-
-
 def _wall_band(raw) -> dict | None:
     """A wall run's drawn body: {kind, thickness_in, width_norm} (width as a fraction of the page width). Display only:
     the run's LF stays its centreline's."""
@@ -8221,6 +8284,13 @@ def _wall_band(raw) -> dict | None:
     kind = str(raw.get("kind") or "")
     return {"kind": kind if kind in ("exterior", "interior", "existing_poche") else "interior", "width_norm": round(w, 6),
             **({"thickness_in": round(t, 1)} if 0 < t <= 48 else {})}
+
+
+def _input_ids(n: int, added: list, already: list) -> list:
+    """Per input shape: its new id, or the id of the shape it repeats (in input order)."""
+    dup = {d["index"]: d["same_as"] for d in already}
+    new = iter(s["id"] for s in added)
+    return [dup[i] if i in dup else next(new, None) for i in range(n)]
 
 
 async def _append_agent_shapes(project_id: str, shapes: list, request: Request, u: dict,
@@ -8339,7 +8409,7 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
             validate_wall_edit(project_id, None, shape, "shape", u,
                                {condition["id"]: condition for condition in ann.get("conditions", [])})
             # the same repeat check for candidate selections (propose_candidates / propose-analysis): two sweeps of
-            # an electrical plan booked every device twice (live 2026-12-04, 28 -> 56). A repeat is skipped and reported as
+            # E2.0 booked every device twice (live 2026-12-04, 28 -> 56). A repeat is skipped and reported as
             # already_on_canvas; its candidate points at the shape already there so it is not offered again.
             import canvas_dupes
             same = canvas_dupes.duplicate_of(shape, list(ann.get("shapes") or []) + added)
@@ -10569,7 +10639,7 @@ NOTE_LABEL_MAX = 140
 
 
 def _note_label(text: str) -> str:
-    """An agent's note label stays short enough to read on the sheet (review 2026-11-21: a long note drew as one line
+    """An agent's note label stays short enough to read on the sheet (Michael 2026-11-21: a long note drew as one line
     across the drawing): up to NOTE_LABEL_MAX characters, cut at a sentence or word end with "…"; the whole text goes in
     the markup's detail."""
     t = " ".join(text.split())
@@ -12887,7 +12957,7 @@ def _ceiling_plan_refusal(project_id: str, sheet_id: str, what: str) -> str:
         fname, page_no = sheet_image._parse_key(sheet_id)
         pdf = store.PROJECTS_DIR / project_id / "source" / Path(fname).name
         views = plan_views.local_views(pdf, page_no)
-        # the sheet's own name too (title block, a one-page file's name): a multifamily A104C's view titles alone did not say
+        # the sheet's own name too (title block, a one-page file's name): Taunton A104C's view titles alone did not say
         # RCP and its 2,264 LF of "walls" were framed (review 2026-12-03)
         names = plan_views.sheet_names(pdf, page_no, sheet_id)
     except Exception:   # noqa: BLE001 - an unreadable page is read as before
@@ -14462,7 +14532,7 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
     one = bool(sheet)
     if one and body.only != "windows":
         # the door model reads doors at a known size: an unscaled floor plan gets its printed scale first (a printed read
-        # its dimensions confirm; never a guess), else the model answers "no_scale" and never runs (a multifamily A-101, 2026-12-03:
+        # its dimensions confirm; never a guess), else the model answers "no_scale" and never runs (MF5 A-101, 2026-12-03:
         # the doors takeoff placed two markers on grid bubbles and the door model was never run)
         await run_in_threadpool(ensure_verified_scale, project_id, sheet)
     if one and body.only == "doors":
@@ -14482,13 +14552,20 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
                          "doors_windows_takeoff again with the same arguments in about 20 s to collect it; do not "
                          "count the doors another way meanwhile.")}
     takeoff_jobs.forget(job_key, run)     # the next call reads the kept result (its key follows the scales)
-    if res["status"] == "nothing_found":
+    import door_detect as _dd_check
+    _allow_door_model_alone = (
+        body.only != "windows"
+        and bool(sheet)
+        and _dd_check.status().get("available")
+        and _dd_check.run_allowed(request.headers, 1)
+    )
+    if res["status"] == "nothing_found" and not _allow_door_model_alone:
         return {**dwt.compact(res), "proposed_count": 0,
                 "next": ("No door schedule rows and no door swing on the plan sheets read (skipped_sheets says why: a sheet "
                          "with no scale is not read). Set the floor plan's scale, then call doors_windows_takeoff again in "
                          "this turn; nothing placed.")}
     op = receipts.operation_id(request) or "doors-windows-" + uuid.uuid4().hex
-    located = res["_located"]
+    located = res.get("_located") or {"doors": {}, "windows": {}}
     shapes, created, conds, opened = [], [], {}, set()
     refused, errors = [], []        # writes the server refused / its own failures (_receipt)
     plan: list = []        # (condition tag, product, remarks, [(mark, sheet, at)])
@@ -14507,6 +14584,14 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
         count = f"{g['count'] * leaves} EA ({g['count']} pair{'s' if g['count'] != 1 else ''})" if leaves == 2 else f"{g['count']} EA"
         plan.append((dwt.condition_tag("DR", (g["type"], g["size"])), product,
                      f"{count} {source}: doors {', '.join(g['marks'])}"[:200], [(*sp, leaves, bool(g.get("from_plan"))) for sp in spots]))
+    # Existing-to-remain doors located on the plan: mark under DR-ETR so estimators can see and verify them on the plan
+    # apart from new door counts (never mixed into new DR-* groups).
+    etr_marks = list(dict.fromkeys(res["doors"].get("existing") or []))
+    etr_spots = [(f"{m} (ETR)", located["doors"][m][0], at, 1, False) for m in etr_marks if m in located["doors"]
+                 for at in located["doors"][m][1]]
+    if etr_spots:
+        plan.append(("DR-ETR", "Existing door to remain (excluded from new door count — verify hardware/paint scope)",
+                     f"{len(etr_marks)} EA existing to remain: {', '.join(etr_marks)}"[:200], etr_spots))
     for t in res["windows"]["types"]:
         sheet_id, ats = located["windows"].get(t["mark"], (None, []))
         product = f"Window {t['mark']}, {t['size']}" + (f", {t['description']}" if t["description"] else "")
@@ -14569,6 +14654,10 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
                            **({"leaves": 2} if leaves == 2 else {})})
     door_model = ({"ran": False, "note": ""} if body.only == "windows" else
                   await _door_model_finds(project_id, sheet, res, shapes, conds, created, request, u, refused, errors))
+    # Any scheduled door still without a box_norm (door model off or missed one): snap onto its rotated drawn-door box
+    # so the count highlights and hit-tests the actual door opening instead of falling back to the text tag.
+    if body.only != "windows" and shapes:
+        await run_in_threadpool(_attach_drawn_door_boxes, project_id, shapes, conds)
     shape_ids = []
     if shapes and TOOL_COUNT_MARKERS:
         shape_ids = await _propose_or_refuse(project_id, shapes, request, u, refused, cap=1000, operation_id_override=op)
@@ -14613,6 +14702,65 @@ def _box_norm(b):
     return [x0, y0, x1, y1] if x0 < x1 and y0 < y1 else None
 
 
+def _attach_door_boxes(shapes: list[dict], sheet_id: str, boxes: list[list[float]], *, reach: float = 0.06,
+                       cond_ids: set | None = None) -> int:
+    """Pair door count shapes on ``sheet_id`` that carry no sweep.box_norm with door opening boxes (visual page
+    fractions), one-to-one nearest edge first. Moves each matched shape's verts_norm onto the box centre and stores
+    sweep.box_norm so both rendering and hit-testing live on the door opening instead of the text tag."""
+    cands = [(i, sh) for i, sh in enumerate(shapes)
+             if sh.get("sheet_id") == sheet_id and sh.get("measure_role") == "count"
+             and (cond_ids is None or sh.get("condition_id") in cond_ids)
+             and sh.get("verts_norm") and not (sh.get("sweep") or {}).get("box_norm")]
+    clean = [b for raw in boxes or [] if (b := _box_norm(raw)) is not None]
+    if not cands or not clean:
+        return 0
+    pairs = []
+    for ci, (_, sh) in enumerate(cands):
+        px, py = sh["verts_norm"][0]
+        for bi, b in enumerate(clean):
+            dx = max(b[0] - px, 0.0, px - b[2])
+            dy = max(b[1] - py, 0.0, py - b[3])
+            d = math.hypot(dx, dy)
+            if d <= reach:
+                pairs.append((d, ci, bi))
+    pairs.sort(key=lambda x: x[0])
+    used_c, used_b, attached = set(), set(), 0
+    for _, ci, bi in pairs:
+        if ci in used_c or bi in used_b:
+            continue
+        used_c.add(ci)
+        used_b.add(bi)
+        sh = cands[ci][1]
+        b = clean[bi]
+        sh.setdefault("sweep", {})["box_norm"] = b
+        sh["verts_norm"] = [[round((b[0] + b[2]) / 2, 6), round((b[1] + b[3]) / 2, 6)]]
+        attached += 1
+    return attached
+
+
+def _attach_drawn_door_boxes(project_id: str, shapes: list[dict], conds: dict) -> int:
+    """Fallback door boxes from the rotated open-source drawn-door reader for any door shape still missing box_norm."""
+    import door_detect
+    door_cids = {cid for tag, cid in (conds or {}).items() if str(tag).startswith("DR")}
+    if not door_cids:
+        return 0
+    sheets = list(dict.fromkeys(sh["sheet_id"] for sh in shapes
+                                if sh.get("condition_id") in door_cids and not (sh.get("sweep") or {}).get("box_norm")))
+    if not sheets:
+        return 0
+    with project_write_lock(project_id), _ANN_LOCK:
+        ann = _read_annotations(project_id)
+    total = 0
+    for s_id in sheets:
+        try:
+            upp = door_detect._sheet_upp(ann, s_id)
+            boxes = door_detect.visual_drawn_door_boxes(project_id, s_id, 2.0 * upp if upp else None)
+            total += _attach_door_boxes(shapes, s_id, boxes, cond_ids=door_cids)
+        except Exception:  # noqa: BLE001 - best-effort box attachment
+            continue
+    return total
+
+
 async def _door_model_finds(project_id, sheet, res, shapes, conds, created, request, u, refused, errors) -> dict:
     """The door model (door_detect.py) as part of the doors takeoff: when the company has it in My models, it reads each
     door sheet and its finds are merged with the Plan Indexer's door read; doors only the model found are appended to
@@ -14649,7 +14797,7 @@ async def _door_model_finds(project_id, sheet, res, shapes, conds, created, requ
         return {"ran": False, "needs_ok": True, "model": p.get("model"),
                 "note": f"Your company's {p['title']} ({each}) can also read these sheets for doors with no tag; "
                         "it runs only when the person approves its cost."}
-    per, finds = [], []
+    per, finds, all_by_sheet = [], [], {}
     for s_id in sheets[:MODEL_DOOR_SHEETS]:
         try:
             r = await run_in_threadpool(door_detect.model_doors, project_id, s_id)
@@ -14666,7 +14814,14 @@ async def _door_model_finds(project_id, sheet, res, shapes, conds, created, requ
                     **({"walkin_box_doors": r["left_out_walkin"], "walkin_note": r.get("walkin_note")}
                        if r.get("left_out_walkin") else {})})
         finds += [(s_id, d) for d in r.get("doors") or []]
+        all_by_sheet[s_id] = [d["box_norm"] for d in (r.get("all_doors") or r.get("doors") or []) if d.get("box_norm")]
+    # Attach the door model's real opening boxes onto scheduled doors on each sheet BEFORE deduping unmatched finds,
+    # so scheduled doors carry sweep.box_norm and verts_norm on the door opening instead of circling text tags.
+    door_cids_now = {cid for tag, cid in (conds or {}).items() if str(tag).startswith("DR")}
+    boxed_by_model = sum(_attach_door_boxes(shapes, s_id, boxes, cond_ids=door_cids_now or None)
+                         for s_id, boxes in all_by_sheet.items() if boxes)
     out = {"ran": True, "model": door_detect.slug(), "sheets": per, "found": len(finds),
+           **({"boxed_scheduled": boxed_by_model} if boxed_by_model else {}),
            **({"not_read": [s for s in sheets[MODEL_DOOR_SHEETS:]]} if len(sheets) > MODEL_DOOR_SHEETS else {})}
     unscaled = [x["sheet_id"] for x in per if x.get("status") == "no_scale"]
     if unscaled:
@@ -16072,9 +16227,18 @@ async def _floor_model_finish(project_id: str, job_id: str, rec: dict, st: dict,
         floor_preview.put(project_id, rec["sheet_id"], _preview_rings(rows, project_id, rec["sheet_id"]))   # shown now
     import time as _step_clock
     t_clean = _step_clock.monotonic()
-    notches, straightened, outside, openings, transitions, outside_building = await _floor_rows_cleanup(project_id, rec, rows)
-    log.warning("floor model rows on %s %s: outlines cleaned up in %.1f s", project_id, rec["sheet_id"],
-                _step_clock.monotonic() - t_clean)
+    model_id = str((fc.get("properties") or {}).get("model") or st.get("model") or "")
+    if model_id.startswith("vf"):
+        # Vector-First CAD Room Engine (vf10) already snaps every room polygon to exact CAD inner wall faces
+        # and door-centerline seals on the GPU service; skip the legacy raster-blob floor_edges/floor_notches
+        # pass (~25-40 s of local CPU) so publish finishes in <1 s and exact CAD faces stay intact.
+        notches = straightened = outside = openings = transitions = outside_building = []
+        log.warning("floor model rows on %s %s: vf10 CAD-snapped (%d rooms), skipped legacy raster cleanup (%.2f s)",
+                    project_id, rec["sheet_id"], len(rows), _step_clock.monotonic() - t_clean)
+    else:
+        notches, straightened, outside, openings, transitions, outside_building = await _floor_rows_cleanup(project_id, rec, rows)
+        log.warning("floor model rows on %s %s: outlines cleaned up in %.1f s", project_id, rec["sheet_id"],
+                    _step_clock.monotonic() - t_clean)
     boxes = {r.get("index"): floor_model.box(r.get("verts_norm")) for r in rows}
     # Room check: each room against the sheet's own room tags and schedule tables (deterministic, no model call), so the
     # chat acts on facts (one tag = a room; several = merged; on a table = not floor) instead of guessing from boxes.
@@ -16259,6 +16423,8 @@ class FloorTakeoffBody(BaseModel):
     # seconds for the route's own work after the floor model answers; set by the chat's stream route, which waits that
     # long (agent_tools.FLOOR_STREAM_AFTER_S). Unset = FLOOR_ROUTE_AFTER_S, the blocking route's proxy-safe allowance.
     work_s: float | None = Field(default=None, ge=0, le=300)
+    # CV-only mode (Run models -> Floors without Assistant): skip LLM vision-finish read so propose is <1s & $0.00 LLM.
+    skip_vision: bool = False
 
 
 FLOOR_TAKEOFF_WAIT_S = 55.0        # how long one floor_takeoff call waits for the model before answering "running"
@@ -17661,10 +17827,18 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     if name_conflicts:
         schedule = {k: v for k, v in schedule.items() if k not in name_conflicts}
     if not schedule and not name_conflicts:
-        # Never take off blind while the set is still being read (live 2026-10-19, finaltrial: floor_takeoff ran at 6 of
-        # 36 pages, the room finish schedule was not indexed yet, rooms came back with no finishes and nothing said why).
-        reading = await run_in_threadpool(plan_index.summary, project_id, sheets=False)
-        if reading.get("state") in ("indexing", "stale"):
+        # Never take off blind while the set is still mid-read (live 2026-10-19, finaltrial: floor_takeoff ran at 6 of
+        # 36 pages, the room finish schedule was not indexed yet). If the set is only 'stale' (all pages already read
+        # on disk, e.g. a set with no finish schedule sheet), kick off a background refresh WITHOUT aborting and
+        # wiping the Modal rooms off the canvas — propose them under UNASSIGNED FLOOR so the estimator sees them now.
+        try:
+            reading = await run_in_threadpool(plan_index.summary, project_id, sheets=False)
+        except kentucky_ai.PaidFeatureLocked:
+            reading = {"state": "disabled"}
+        st_idx = reading.get("state")
+        p_read = int(reading.get("pages_read") or 0)
+        p_tot = int(reading.get("pages_total") or 0)
+        if st_idx == "indexing" or (st_idx == "stale" and p_tot > 0 and p_read < p_tot):
             import jobs
             await run_in_threadpool(lambda: jobs.hurry_index(project_id, stale=True))   # read this project next
             return {"status": "index_reading", "sheet_id": sheet, "job_id": job_id, "proposed_count": 0,
@@ -17674,6 +17848,9 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
                              "rooms would come back without their finishes. Nothing was proposed. Tell the person, and call "
                              "floor_takeoff again with the same sheet_id when get_plan_index says ready (the floor model "
                              "job is kept, so it answers at once).")}
+        if st_idx == "stale":
+            import jobs
+            await run_in_threadpool(lambda: jobs.hurry_index(project_id, stale=True))
     # One building, one floor takeoff (live 2026-10-17, Office: A100 floor plan and A801 finish plan both got the same
     # rooms, so every room counted twice). If another sheet already carries floor shapes over most of this sheet's room
     # numbers, propose nothing here and say where they are.
@@ -17868,6 +18045,9 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
             else:
                 needs.append({"candidate_id": r["candidate_id"], "room": "", "sf": r.get("area_sf"),
                               "why": "small untagged model piece: propose it only if it is real floor (closet, alcove)"})
+        elif not verdict and r.get("candidate_id"):
+            # CV-only / unindexed sheet (no Plan Indexer): propose every CAD-snapped Modal room directly under UNASSIGNED FLOOR!
+            no_finish.append((r["candidate_id"], r.get("room") or "Room", r.get("area_sf"), None))
         elif verdict == "merged" and len({condition_for(t)[0] for t in rtags}) == 1 and None not in {condition_for(t)[0] for t in rtags} \
                 and len(_finish_codes(condition_for(rtags[0])[0])) == 1 and condition_for(rtags[0])[1]:
             # Every room tag inside maps to the SAME schedule floor code (live 2026-10-18, Office AE-102: Open Office A merged
@@ -17981,7 +18161,10 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     # closet) carry it below as neighbours, and base follows the plan's floor / base stack.
     unit_booked: dict = {}       # candidate_id -> origin note, stamped on the shape once proposed
     if no_finish:
-        units = await run_in_threadpool(_unit_finish_rooms, project_id, sheet, [x[0] for x in no_finish])
+        try:
+            units = await run_in_threadpool(_unit_finish_rooms, project_id, sheet, [x[0] for x in no_finish])
+        except kentucky_ai.PaidFeatureLocked:
+            units = {}
         if units:
             _floor_step(project_id, sheet, t0, f"unit finish plans read ({len(units)} rooms)")
         still = []
@@ -18030,7 +18213,10 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
         # upload: no room numbers, only "T-M1 / B-M1" callout stacks, so all 5 model rooms, 1,408 SF, landed as UNASSIGNED
         # FLOOR and the schedule check, base and transitions found nothing to work on).
         import floor_auto
-        callouts = await run_in_threadpool(floor_auto.floor_callouts, store.PROJECTS_DIR / project_id, sheet)
+        try:
+            callouts = await run_in_threadpool(floor_auto.floor_callouts, store.PROJECTS_DIR / project_id, sheet)
+        except kentucky_ai.PaidFeatureLocked:
+            callouts = []
         _floor_step(project_id, sheet, t0, "callouts read")
         callout_sheet = bool(callouts) and not schedule      # finishes given ONLY by callout: no room-finish schedule
         if callouts:
@@ -18074,7 +18260,10 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     # A plan keyed by numbered finish groups (a FINISH GROUPS legend, bubbles with leaders into the areas): each room a
     # bubble points into takes its group's floor (finish_groups; live 2026-10-20, Georgetown A-1, 33 untagged model rooms).
     if no_finish:
-        groups_sheet, grouped = await run_in_threadpool(_finish_group_rooms, project_id, sheet, [x[0] for x in no_finish])
+        try:
+            groups_sheet, grouped = await run_in_threadpool(_finish_group_rooms, project_id, sheet, [x[0] for x in no_finish])
+        except kentucky_ai.PaidFeatureLocked:
+            groups_sheet, grouped = False, {}
         _floor_step(project_id, sheet, t0, "finish groups read")
         # the plan names each area's finish by bubble: a room no bubble points into is not carried a neighbour's floor
         # (Georgetown A-1: the unshaded offices around the LVT corridor are outside the work area)
@@ -18140,9 +18329,11 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     # The sheet read by eye (_vision_finishes): the rooms still without a finish, when the call's deadline has room for it.
     vision_read: list = []
     vision_skipped = ""
-    if no_finish and _clock.monotonic() + VISION_FINISH_S > finish_by:
+    if body.skip_vision:
+        vision_skipped = "cv-only mode (no LLM vision call)"
+    elif no_finish and _clock.monotonic() + VISION_FINISH_S > finish_by:
         vision_skipped = f"no time left in this call ({max(0.0, finish_by - _clock.monotonic()):.0f} s)"
-    if no_finish and _clock.monotonic() + VISION_FINISH_S <= finish_by:
+    if not body.skip_vision and no_finish and _clock.monotonic() + VISION_FINISH_S <= finish_by:
         seen = await run_in_threadpool(_vision_finishes, project_id, sheet, [(cid, label, tag) for cid, label, _sf, tag in no_finish
                                                                             ])
         _floor_step(project_id, sheet, t0, "vision finishes read")
@@ -18404,10 +18595,28 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     coverage_points = [{"n": i, **x} for i, x in enumerate(spots[:COVERAGE_POINTS_MAX], 1)]
     coverage = await run_in_threadpool(_coverage_view, project_id, sheet, coverage_points)
     refused += failed
+    # Surgical QA triage for the Assistant: instead of paging through every room, surface ONLY the few spots that
+    # genuinely merit an eye (open-boundary env-closed rooms, withheld rooms, unsettled tags / enclosed gaps).
+    env_closed = [
+        {"kind": "open_boundary", "room": r.get("room") or "untagged", "sf": r.get("area_sf") or r.get("area_sf_model"),
+         "box": r.get("box"), "why": "closed by outer floor envelope (no drawn closing wall on at least one side): verify edge"}
+        for r in rooms if r.get("closed_by") == "env" and r.get("box")
+    ]
+    qa_spots = (env_closed[:4] + [{"kind": "missing_or_gap", **x} for x in spots[:4]])[:6]
+    is_vf10_model = str(st.get("model") or "").startswith("vf")
+    vf10_qa_note = (
+        "FAST QA (vf10 CAD-snapped): All wall-bounded rooms are already snapped to exact CAD wall faces on GPU — "
+        "do NOT call list_candidates in a loop or re-trace wall-bounded rooms. Inspect ONLY qa_spots and actionable "
+        "review.flags (1-2 tight get_sheet_image crops max), apply any needed surgical fix with revise_proposal / "
+        "withdraw_proposal, and report totals right away. "
+        if is_vf10_model else ""
+    )
     # "done" only when something was proposed (live 2026-10-27, Office Building A161A: 31 rooms found, every write refused, and
     # status "done" with 0 proposed read as a finished takeoff)
     return {"status": "done" if n else "none_proposed", "sheet_id": sheet, "job_id": job_id,
             "seconds": round(_clock.monotonic() - t0, 1),
+            **({"model": st["model"]} if st.get("model") else {}),
+            **({"qa_spots": qa_spots} if qa_spots else {}),
             **({"review": review} if review.get("flags") else {}),
             **({"coverage_image": coverage, "coverage": {
                 "points": coverage_points, "more": max(0, len(spots) - COVERAGE_POINTS_MAX),
@@ -18431,7 +18640,7 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
                                                    "finish: each was read off the sheet itself (where: seen); list them in "
                                                    "one line so the person can check them")} if vision_read else {}),
             **({"finish_read_skipped": vision_skipped} if vision_skipped else {}),
-            "next": _floor_refused_next(n, refused, errors) + (REVIEW_NEXT if review.get("actionable") else "")
+            "next": _floor_refused_next(n, refused, errors) + vf10_qa_note + (REVIEW_NEXT if review.get("actionable") else "")
                     + (f"floor_takeoff proposed {n} shape(s) as pencil awaiting Accept. Finish choices the documents leave "
                      "open are already raised as Decisions with option A carried (decisions_raised): mention them, never ask "
                      "them as a question. Report rooms and SF per finish; dropped rows were schedule/legend areas, not "
@@ -18658,9 +18867,9 @@ async def agent_floor_model_click(project_id: str, job_id: str, body: FloorModel
         return {"job_id": job_id, "found": False, "candidate_count": 0,
                 "message": "What closes at that point is the sheet frame or a whole floor plate, not a room. Trace the room "
                            "with trace_room or draw it."}
-    if any(len(r.get("holes_norm") or []) > CLICK_MAX_HOLES for r in rows):
-        # a click that leaked into a whole wing comes back with hundreds of holes and is withheld at publish anyway;
-        # the cleanup first cost 111 s on Delta #5 (2026-10-21, floor_outside on a 200+ hole region) for nothing
+    job_model_id = str(((rec.get("published") or {}).get("model")) or "")
+    if job_model_id.startswith("vf") or any(len(r.get("holes_norm") or []) > CLICK_MAX_HOLES for r in rows):
+        # vf10 rooms are already CAD-snapped on the GPU service; and a leaked click with hundreds of holes is withheld anyway
         notches = straightened = outside = openings = transitions = []
     else:
         notches, straightened, outside, openings, transitions, _gone = await _floor_rows_cleanup(project_id, rec, rows)
@@ -20553,7 +20762,7 @@ def _printed_scale_labels(project_id: str, sheet_id: str) -> list[str]:
                 if free and free.get("label"):
                     labels.append(str(free["label"]))
                 # every scale the sheet prints (main views first): a sheet of elevations at 1/8" with a detail at 1/2"
-                # prints both, so neither contradicts it (review 2026-12-03: 1/8" was refused 409 on A200C)
+                # prints both, so neither contradicts it (Michael 2026-12-03: 1/8" was refused 409 on A200C)
                 labels += [str(r["label"]) for r in (free or {}).get("found_scales") or [] if r.get("label") not in labels]
     except Exception:  # noqa: BLE001 - no printed scale read: nothing to compare against
         log.debug("printed scale not read for %s %s", project_id, sheet_id, exc_info=True)
@@ -20684,40 +20893,6 @@ def confirm_scale(project_id: str, body: ConfirmScaleBody, request: Request) -> 
         log.warning("floor auto after a chat scale failed for %s", project_id, exc_info=True)
     return {"sheet_id": entry["sheet_id"], "units_per_px": upp, "label": body.label, "rev": rev,
             **({"also_confirmed": also} if also else {})}
-
-
-class AutoScalesBody(BaseModel):
-    apply: bool = True
-    sheet_ids: list[str] | None = None
-    confirm_views: bool = False     # a person's own click: confirm each boxed view of a several-scale sheet
-
-
-@app.post("/api/projects/{project_id}/canvas/auto-scales")
-def auto_scales(project_id: str, body: AutoScalesBody, request: Request) -> dict:
-    """"Confirm all printed scales" (the canvas Scale menu and the Assistant's confirm_printed_scales): every sheet with no
-    confirmed scale gets its printed scale where the sheet leaves no doubt (auto_scale.decide); the rest come back as ONE
-    question with one-click choices from the views each prints. A confirmed scale is never replaced."""
-    import auto_scale
-    user = current_user(request)
-    if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
-        raise HTTPException(status_code=404, detail="project not found")
-    if body.sheet_ids:
-        sheets = [str(s) for s in body.sheet_ids][:400]
-        for s in sheets:
-            _require_source_sheet(project_id, s)
-    else:
-        from agent_core import sheet_input
-        sheets = list(dict.fromkeys(k.removesuffix("#1") for k in sheet_input._sheet_keys(project_id).values()))
-        sheets.sort(key=lambda k: (k.split("#")[0], int(k.split("#")[1]) if "#" in k else 1))
-    # boxing views writes per-view scales, which only a person may confirm (agent_runtime.calibration.validate_edit)
-    out = auto_scale.survey(project_id, sheets, apply=body.apply, person=body.confirm_views and (user or {}).get("role") != "agent")
-    if body.apply and out["applied"]:
-        try:
-            import floor_auto
-            floor_auto.on_scale_confirmed(project_id, [a["sheet_id"] for a in out["applied"]])
-        except Exception:  # noqa: BLE001 - the automatic run is a convenience; the scales are set
-            log.warning("floor auto after auto scales failed for %s", project_id, exc_info=True)
-    return {**out, "checked": len(sheets)}
 
 
 class AgentScaleBody(BaseModel):
@@ -20906,18 +21081,7 @@ def turn_scale_offers(project_id: str, since: float) -> list[dict]:
 def ensure_verified_scale(project_id: str, sheet_id: str) -> dict | None:
     """A sheet with no scale gets its printed scale (set_verified_scale), whoever started the takeoff (live 2026-10-20,
     Retail Store A3.1: the chat picked the sheet itself, so the turn's own check never saw it, and the reply sent a new user to
-    calibrate by hand). None when the sheet has a scale or states none.
-
-    First the printed scale applied by itself (auto_scale, owner 2026-12-05: "the most automated ... the most reliable"):
-    one plan scale, unambiguous, checked by the drawing's dimension strings where it draws any, lands confirmed as
-    "auto (printed)" with where it was read; a confirmed scale is never replaced."""
-    try:
-        import auto_scale
-        got = auto_scale.ensure(project_id, sheet_id)
-        if got:
-            return got
-    except Exception:  # noqa: BLE001 - the earlier reads below still run
-        log.warning("auto printed scale failed for %s %s", project_id, sheet_id, exc_info=True)
+    calibrate by hand). None when the sheet has a scale or states none."""
     try:
         import floor_auto
         if not floor_auto.scale_missing(project_id, sheet_id):
@@ -21899,7 +22063,7 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     scope_by_id = {row.id: row for row in model.scope_items}
     explicit_packages = "work_packages" in (store.get_project(project_id) or {})
     # The calibration gate asks only of the shapes this send carries: accepted ones on sheets still counted. A pencil
-    # proposal, or a shape on a voided sheet, is not sent, so its sheet's scale does not hold the send (review 2026-12-03:
+    # proposal, or a shape on a voided sheet, is not sent, so its sheet's scale does not hold the send (Michael 2026-12-03:
     # the send needed EVERY sheet confirmed). A dry run never refuses on it: it reports what a real send would refuse.
     import voided as _voided
     _voided_map = _voided.voided_map(store.get_project(project_id))
@@ -22046,7 +22210,7 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
         floor = str(cond.get("variant_label") or "").strip() or level or "Unassigned"
         room = str(shape.get("label") or "").strip()
         # a label that is only a condition's tag ("LVT-1", the default an agent's shape takes, copied onto the wall base
-        # derived from it) names no room: the proposal read "WB-1 ...: LVT-1" (review 2026-12-03)
+        # derived from it) names no room: the proposal read "WB-1 ...: LVT-1" (Michael 2026-12-03)
         if room and norm_tag(room) in condition_tags:
             room = ""
         return floor, room or "Unassigned"
@@ -23078,8 +23242,7 @@ async def reset_demo(request: Request, _: None = Depends(require_auth)) -> dict:
         try:
             import ka_account
             got = (ka_account.billing_known() or {}).get("first_set_free") or {}   # what is known: never asks, never caches
-            free = (f"{int(got['pages'])} pages" if got.get("pages") else
-                    f"${float(got['usd']):,.2f}".removesuffix(".00") if got.get("usd") else "")
+            free = f"{int(got.get('pages') or 50)} pages" if got else ""   # the first 50 pages, whatever else an older platform sent
         except Exception:  # noqa: BLE001 - signed out or offline: no offer named
             free = ""
         demo_tour.seed_sample_chat(_assistant_user_key(current_user(request)), _read_annotations(pid), free)
@@ -23170,6 +23333,16 @@ def export_marked_set(project_id: str, request: Request, dark: bool = False,
     headers = {"Content-Disposition": _content_disposition(f"{stem} - {middle}{variant}.pdf", plain_ok=True)}
     if skipped:
         headers["X-Spline-Skipped-Sheets"] = ", ".join(skipped)
+    # the DXF export's pair of headers: how many unreviewed shapes this file draws (include_pencil) or leaves out (the
+    # canvas Export menu's default), so the assistant hands over a draft with pencil in it as one, never as kept work
+    waiting = sum(1 for s in ann.get("shapes") or []
+                  if s.get("verts_norm") and (s.get("origin") or {}).get("reviewed") is False)
+    if include_pencil:
+        if waiting:
+            headers["X-Spline-Unreviewed-Shapes"] = str(waiting)
+        headers["X-Spline-Excluded-Pending-Shapes"] = "0"
+    else:
+        headers["X-Spline-Excluded-Pending-Shapes"] = str(waiting)
     import watermark
     pdf = watermark.stamp_pdf(pdf)                   # the OpenTakeoff mark on what leaves the app (owner 2026-11-21)
     return Response(content=pdf, media_type="application/pdf", headers=headers)
@@ -26432,7 +26605,7 @@ def agent_settings_read(request: Request) -> dict:
 
 @app.put("/api/agent/settings")
 def agent_settings_write(body: AgentSettingsBody, request: Request) -> dict:
-    """Set how much one AI-model call may cost before the agent asks (default $0: always ask). Only a person who may
+    """Set how much one AI-model call may cost before the agent asks (default $5; 0 = always ask). Only a person who may
     add paid features on the Kentucky AI account (the owner) may change it."""
     current_user(request)
     import kentucky_ai
@@ -26641,6 +26814,8 @@ def _assistant_stream(body: ChatBody, request: Request):
                 if ah.adopt(out["project_id"], history_user, conv["id"], from_project=pid):
                     nonlocal_pid[0] = out["project_id"]
             on_event("final", {**out, "conversation_id": conv["id"] if conv else None, "turn_id": turn_id, "run_id": record["run_id"]})
+            import app_events
+            app_events.first_paid_result("assistant")   # the first answer a company gets from the Assistant
         except Exception as e:  # noqa: BLE001 — surfaced to the viewer, not swallowed
             code, message = chat_runtime.classify_error(e)
             if code == "error":
@@ -26786,18 +26961,41 @@ def kentucky_account(request: Request) -> dict:
 def kentucky_added_models(request: Request) -> dict:
     """Which drawing models the company has ADDED in the Marketplace (its My models): {added: {doors, walls, windows}}.
     Run models, the model suites and AI takeoff offer only these; a model not added is not offered at all (owner
-    2026-12-05). Signed out or unreachable: nothing added. Never raises."""
+    2026-12-05). ``prices`` {kind: dollars per sheet} for the ones that list a price. Signed out or unreachable: nothing added. Never raises."""
     current_user(request)
     import door_detect
+    import floor_model
+    import hvac_model
     import plan_models
-    added = {}
+    added, prices = {}, {}
     for kind, read in (("doors", door_detect.status), ("walls", lambda: plan_models.status("walls")),
-                       ("windows", lambda: plan_models.status("windows"))):
+                       ("windows", lambda: plan_models.status("windows")),
+                       ("floors", lambda: {"available": floor_model.configured()}),
+                       ("hvac", lambda: {"available": hvac_model.configured()})):
         try:
-            added[kind] = bool((read() or {}).get("available"))
+            got = read() or {}
+            added[kind] = bool(got.get("available"))
+            if added[kind] and got.get("price_usd") not in (None, ""):
+                import ka_stacks
+                usd = ka_stacks._usd(got.get("price_usd"))   # the model's price per sheet, as the platform lists it
+                if usd:
+                    prices[kind] = usd
         except Exception:  # noqa: BLE001 - unreadable reads as not added
             added[kind] = False
-    return {"added": added, "marketplace_url": "/marketplace"}
+    return {"added": added, "prices": prices, "marketplace_url": "/marketplace"}
+
+
+class PaywallShownBody(BaseModel):
+    feature: str = Field(max_length=20)
+
+
+@app.post("/api/app-events/paywall-shown")
+def app_events_paywall_shown(body: PaywallShownBody, request: Request) -> dict:
+    """A paid-feature lock card was shown (the frontend reports it once per feature per session): the funnel event
+    ``paywall_shown`` {feature: indexer | model | assistant} (app_events.py: desktop only, sending allowed, no other data)."""
+    current_user(request)
+    import app_events
+    return {"queued": app_events.paywall_shown(body.feature)}
 
 
 @app.get("/api/kentucky/extensions")

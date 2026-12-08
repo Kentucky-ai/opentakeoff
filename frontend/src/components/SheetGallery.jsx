@@ -14,7 +14,8 @@ import SheetPreview from "./SheetPreview.jsx";
 import PlanIndexChip from "./PlanIndexChip.jsx";
 import { AvatarStack } from "./presence/Avatar.jsx";
 import { Icon } from "../brand/icons.jsx";
-import { parseSheetKey, MAX_GROUP } from "../lib/sheets.js";
+import { parseSheetKey, MAX_GROUP, MAX_OPEN_AT_ONCE } from "../lib/sheets.js";
+import { toast } from "../lib/toast.js";
 import { scaleFromSuggestion, scaleFromIndexRow } from "../lib/servedPlanText.js";
 import { api } from "../api.js";
 import { freePlanReading } from "../lib/planContentGate.js";
@@ -390,6 +391,20 @@ export default function SheetGallery({
   const matchesQuery = (key) => `${labelOf(key)} ${titleOf(key)} ${key}`.toLowerCase().includes(query.trim().toLowerCase());
   const visibleKeys = groups.flatMap((grp) => grp.keys).filter(matchesQuery);
   const allSelected = visibleKeys.length > 0 && visibleKeys.every((k) => sel.includes(k));
+  // Open all selected: at most MAX_OPEN_AT_ONCE new tabs per click (Select all on a 112-sheet set opened 112 tabs, and
+  // that list came back on every open); the rest stay in the gallery, and the person is told so
+  const openSelected = () => {
+    const take = [], rest = [];
+    let fresh = 0;
+    for (const k of sel) {
+      if (openTabs.includes(k)) take.push(k);
+      else if (fresh < MAX_OPEN_AT_ONCE) { take.push(k); fresh += 1; }
+      else rest.push(k);
+    }
+    if (rest.length) toast.info(tx("Opened {{opened}} of {{total}} selected sheets as tabs. The other {{rest}} stay in the sheet gallery (G).",
+      { opened: take.length, total: sel.length, rest: rest.length }), { key: "open-selected-cap", ms: 8000 });
+    onOpen(take, false);
+  };
   const levelNames0 = [...new Set(Object.values(levels).filter(Boolean))].sort(cmp);
   const saveLevel = () => { if (levelDraft === null) return; onAssignLevel?.(sel, levelDraft.trim()); setLevelDraft(null); setSel([]); };
   // the Tree view: the sheet number alone (never the file-name fallback), a plain file · page label, and page tools
@@ -466,7 +481,7 @@ export default function SheetGallery({
             : sel.length > MAX_GROUP ? tx("Group takes up to {{MAX_GROUP}} sheets — open these as tabs", { MAX_GROUP })
             : sel.length === 1 ? tx("Pick one more to group side by side") : tx("The order you picked is the left-to-right order")}
         </span>
-        <button type="button" className="ssb-primary" disabled={!sel.length} onClick={() => onOpen(sel, false)}
+        <button type="button" className="ssb-primary" disabled={!sel.length} onClick={openSelected}
           aria-label={sel.length ? tx("Open all selected ({{length}})", { length: sel.length }) : tx("Open all selected")} title={tx("Open every selected sheet as its own tab")}>
           <Icon name="sheets" size={14} />{tx("Open all selected")}{sel.length ? <span className="ssb-badge">{sel.length}</span> : null}
         </button>

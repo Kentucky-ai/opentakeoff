@@ -166,7 +166,7 @@ if (Test-Path $McpBuild) {
 
 Write-Host "== precompiling bytecode"
 # Best effort, as in assemble-resources.sh (`|| true`): a file that does not compile is compiled at first import.
-& { $PSNativeCommandUseErrorActionPreference = $false; & $Py -m compileall -q -j 0 (Join-Path $Out "app\backend") $Site | Out-Null }
+& { $PSNativeCommandUseErrorActionPreference = $false; & $Py -m compileall -q -j 0 --invalidation-mode unchecked-hash (Join-Path $Out "app\backend") $Site | Out-Null }
 
 $commit = (git -C $Root rev-parse HEAD).Trim()
 Assert-Exit "git rev-parse HEAD"

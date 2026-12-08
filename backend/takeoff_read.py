@@ -103,7 +103,12 @@ def _note(project_dir: Path, name: str, args: dict, payload: dict) -> dict | Non
         if status != "done":
             return None     # running / fallback / no_rooms already say what to do next
         import plan_index
-        graph = plan_index.graph(project_dir) or {}
+        try:
+            graph = plan_index.graph(project_dir) or {}
+        except Exception as exc:
+            if type(exc).__name__ == "PaidFeatureLocked":
+                return None
+            raise
         srcs = sources(graph)
         table = rows_by_room(graph)
         tags = _plan_tags(project_dir, str(args.get("sheet_id") or payload.get("sheet_id") or ""), graph)

@@ -4,19 +4,20 @@
 // Width tiers: desktop shows the full sidebar (the seat can rail it); under 1100px it rails
 // to icons by itself so a tablet keeps its width for the page; under 760px it becomes an
 // overlay drawer behind a menu button. The takeoff canvas rails it too (below).
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { syncUiPrefs } from "../lib/uiPrefs.js";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
-import TourGuide from "./TourGuide.jsx";
 import { OpenTakeoffMark, OpenTakeoffWordmark } from "../brand/marks.jsx";
 import { Icon } from "../brand/icons.jsx";
 import Assistant from "./assistant/Assistant.jsx";
 import ErrorBoundary from "./ErrorBoundary.jsx";
 import { useProduct } from "../product.jsx";
 import FeedbackWidget, { openFeedback } from "./FeedbackWidget.jsx";
+import SupportPanel, { openSupport } from "./SupportPanel.jsx";
 import AnnouncementModal from "./AnnouncementModal.jsx";
-import CompanySetup, { isStepRequest, loadSetupRemaining, needsSetup, STEP_NEED, SETUP_DONE_EVENT, SETUP_OPEN_EVENT, SETUP_PROGRESS_EVENT } from "./CompanySetup.jsx";
-import { toast, clearToast } from "../lib/toast.js";
+import CompanySetup, { aiStepGo, isStepRequest, loadSetupRemaining, needsSetup, STEP_NEED, SETUP_DONE_EVENT, SETUP_OPEN_EVENT, SETUP_PROGRESS_EVENT } from "./CompanySetup.jsx";
+import { toast } from "../lib/toast.js";
 import "../styles/intake.css";
 import "../styles/platform.css";   // R4: the platform outside the canvas, in the canvas's language
 import CommandPalette from "./CommandPalette.jsx";
@@ -38,55 +39,19 @@ import { useAccount, signOut as accountSignOut, startSignIn } from "../lib/accou
 import { companyRole } from "../lib/signedInAs.js";
 import { companyToAdopt, sidebarPerson } from "../lib/sidebarIdentity.js";
 import { getFocusMode, onFocusModeChange } from "../lib/focusMode.js";
-import { onTourPref, tourHidden } from "../lib/tourPref.js";
 import { platformShortcut } from "../lib/canvasFeedback.js";
 import { useMarketplaceOpen } from "../lib/marketplace.js";
+import { noteAppRoute } from "../lib/portal.js";
 import { tx } from "../i18n/index.js";
 
-// Guided tour. Steps with a `target` spotlight a real element (data-tour attrs; a list = the first one on screen);
-// `path` navigates there first (a #hash opens a project tab: #overview, #documents, #estimate, #questions, #proposal).
-// Steps 1–4 walk sign-in → a new project; 5+ walk a REAL takeoff on a pre-seeded sample project (`demo-tour`, rebuilt
-// by POST /api/demo/reset when the tour starts) in the order the project's tabs run: Overview, Documents, the canvas
-// (the head's "Open the canvas"), Estimate, Questions, Proposal. The tour is optional: it is offered once (a toast
-// after the first-run setup), never started over the setup dialog, and always available under Help (UX audit #42, #43).
-// Every step points at a tab or view that exists (2026-10-31: the last steps still opened #scope and #audit).
-const DEMO = "/projects/demo-tour";
-export const TOUR_STEPS = [
-  { path: "/", target: null, title: tx("Welcome to OpenTakeoff"), body: tx("A quick walk from a plan set to a priced bid. A couple of minutes; skip anytime with Esc.") },
-  { path: "/", target: null, title: tx("What makes an automated takeoff great"), body: tx("Four Kentucky AI pieces do the work. The Plan Indexer reads every sheet first. Drawing models find what is drawn on the sheet for your trade. Your labels (what you keep, fix or dismiss) make the result yours. The Assistant, an AI language model, answers questions about the set and works the takeoff with you. Skip any of them and the AI takeoff has less to go on. The next cards show where each one lives.") },
-  { path: "/", target: '[data-tour="nav-marketplace"]', title: tx("The Marketplace: turn the AI on"), body: tx("Open Marketplace, pick the Plan Indexer, a drawing model or a language model, and turn it on for your company. The company owner adds a card and sets a monthly spend limit; you pay only for what runs. Without them OpenTakeoff still measures and prices by hand.") },
-  { path: "/", target: '[data-tour="new-project"]', title: tx("Start a project"), body: tx("New project names the job, sets the bid due date and takes the plan set — drop the PDFs or a .zip.") },
-  { path: "/", target: '[data-tour="projects"]', title: tx("Your projects"), body: tx("Every job is a file here: search it, sort by the most recent, open it, or archive it. Bids shows the pipeline by due date and result.") },
-  { path: "/projects/new", target: '[data-tour="np-bid-date"]', title: tx("Set the bid due date"), body: tx("The due date drives the bid pipeline and the due-soon flags. Then drop the plans below and create the project.") },
-  // ── a sample project, tab by tab ─────────────────────────────────────────────────
-  { path: DEMO + "#overview", target: '[data-tour="overview-tiles"]', title: tx("The project at a glance"), body: tx("Overview shows where the bid stands: documents, takeoff, estimate and proposal, each with what is left. Click one to go there.") },
-  { path: DEMO + "#documents", target: '[data-tour="documents-views"]', title: tx("Documents"), body: tx("The plan set by discipline, with addenda and specifications. Every sheet is indexed: its number, title, scale and schedules.") },
-  { path: DEMO + "#documents", target: '[data-tour="plan-index"]', title: tx("The Plan Indexer comes first"), body: tx("When plans arrive, the Plan Indexer reads every page: sheet numbers, titles, scales, text, schedules, rooms and tags. AI takeoff, search and the Assistant all work from it, so a set it hasn't read gets a weaker takeoff. This chip shows its progress and the schedules it found.") },
-  { path: DEMO + "#overview", target: '[data-tour="open-canvas"]', title: tx("Open the canvas"), body: tx("Takeoff happens on the canvas. This button is on every project tab.") },
-  // ── the takeoff canvas ───────────────────────────────────────────────────────────
-  { path: DEMO + "/canvas", target: '[data-tour="canvas-zoom"]', title: tx("Getting around"), body: tx("Fit the whole sheet in view here. Scroll to zoom in and out, and right-drag (or hold Space and drag) to pan.") },
-  { path: DEMO + "/canvas", target: '[data-tour="canvas-scale"]', title: tx("Set the scale"), body: tx("Everything measures off scale. Pick the drawing's scale here — or calibrate off a known dimension. It's remembered per sheet.") },
-  { path: DEMO + "/canvas", target: '[data-tour="canvas-measure"]', title: tx("Measure: Area · Linear · Count"), body: tx("Area (A) traces areas for SF, Linear (L) runs lines for LF (base, pipe, wire, trim), Count (C) drops EA (fixtures, devices, doors). Each of the sample's conditions is drawn with the tool for its measure.") },
-  { path: DEMO + "/canvas", target: '[data-tour="canvas-conditions"]', title: tx("Conditions"), body: tx("Every takeoff belongs to a condition, and each condition belongs to its trade. The sample's conditions are your own, from your library: each with its trade, its measure and what it is priced with. Click a condition to arm it, then measure.") },
-  { path: DEMO + "/canvas", target: '[data-tour="cond-materials"]', title: tx("Supporting materials"), body: tx("A condition's supporting materials are grouped by category: choose one per group, and capture color, size and shape in the spec.") },
-  { path: DEMO + "/canvas", target: '[data-tour="ai-takeoff"]', title: tx("Run an AI takeoff"), body: tx("AI takeoff: choose a trade and the sheets, check the scope it read from the schedules, legends and specs, and run it. What a drawing model finds opens under Schedules, beside the plan. Turn more models on in the Marketplace.") },
-  { path: DEMO + "/canvas", target: "[data-suggestions]", title: tx("Labels: keep, fix or dismiss"), body: tx("What the AI finds arrives here as Suggested: dashed on the plan and not in your quantities until you keep it. Click one to check it, fix it if needed, then Keep (↵) or Dismiss (⌫). Those labels are what make the numbers yours. The sample has none: its takeoff is already yours.") },
-  { path: DEMO + "/canvas", target: '[data-tour="send-to-scope"]', title: tx("Saved to the estimate"), body: tx("There's nothing to press: what you draw and keep saves to the estimate a few seconds after you stop. This line says when it landed, and asks only the question it can't answer for you.") },
-  { path: DEMO + "/canvas", target: ['[data-tour="canvas-export"]', "[data-bar-end]"], title: tx("Export the takeoff"), body: tx("Export a marked-set PDF, an Excel or CSV quantity workbook, or a JSON report: the same numbers, for the GC or your team. Export is in the ⋯ menu at the right end of the top bar.") },
-  // ── back on the project: price, settle the questions, send ─────────────────────────
-  { path: DEMO + "#estimate", target: '[data-tour="estimate-price"]', title: tx("Price it"), body: tx("What you measured lands here as estimate lines, by trade. Price them from your company's library, review each line and set the markups. Prices never change the takeoff's quantities.") },
-  { path: DEMO + "#questions", target: '[data-tour="questions-list"]', title: tx("Questions"), body: tx("Calls the documents leave open land here, each with its sources and what the estimate carries meanwhile: answer one, or send it to the GC as an RFI. The sample has none open; a real plan set's appear as its plans are read.") },
-  { path: DEMO + "#questions", target: '[data-tour="assistant"]', title: tx("Ask the Assistant"), body: tx("The Assistant is an AI language model that has read the indexed set. Ask what a sheet or schedule says, where a tag is, or what is missing from the scope, and it answers with the sheets it used. Choose its model in Settings › Account & AI from the language models your company turned on.") },
-  { path: DEMO + "#proposal", target: '[data-tour="proposal-views"]', title: tx("Send the proposal"), body: tx("Compose what the GC reads, check it is ready, send it, then track the result. That's the full loop: plans → takeoff → a priced bid.") },
-];
-
-// The tour without the sample project's steps, ending on why there is none (no conditions for the company's trades yet):
-// it never opens a job of a trade the company does not bid.
-export function withoutSample(message) {
-  return [...TOUR_STEPS.filter((s) => !String(s.path || "").startsWith(DEMO)),
-    { path: "/", target: null, title: tx("No sample project for your trades yet"),
-      body: tx("{{v1}} Start your first bid with New project.", { v1: message || tx("The sample project is built from your own conditions, and your trades have none yet.") }) }];
-}
+// Foreman, the setup guide (frontend/src/guide: premium only, so in the public build this glob is empty and the app keeps
+// its setup checklist alone). It replaced the card-by-card tour (2026-12-07). GUIDE_STATUS is its answer to "can I run?":
+// when it can't (no flow, not signed in to Kentucky AI), the first-run setup dialog opens as before.
+const GUIDE = Object.values(import.meta.glob("../guide/GuideHost.jsx"))[0];   // public-build: optional
+const GuideHost = GUIDE ? lazy(GUIDE) : null;
+export const GUIDE_OPEN = "ot:guide-open";
+export const GUIDE_STATUS = "ot:guide-status";
+const openGuide = () => window.dispatchEvent(new CustomEvent(GUIDE_OPEN, { detail: { from: "menu" } }));
 
 const ROLE_LABEL = { precon_manager: tx("Admin"), estimator: tx("Estimator"), lead: tx("Lead"), owner: tx("Owner") };
 
@@ -265,27 +230,8 @@ export default function Shell() {
   const userBtnRef = useRef(null);
   const [showLogin, setShowLogin] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [tourActive, setTourActive] = useState(false);
-  // Settings → My account: "Hide the tour and sample project" (lib/tourPref.js)
-  const [tourOff, setTourOff] = useState(tourHidden);
-  useEffect(() => onTourPref(() => setTourOff(tourHidden())), []);
-  const markTourSeen = () => { try { localStorage.setItem("spline_tour_seen", "1"); } catch { /* storage blocked */ } };
-  const endTour = () => { setTourActive(false); markTourSeen(); };
-  // Rebuild the sample project the tour's canvas/scope/pricing steps walk, then
-  // start. Fire-and-forget: the reset runs while the user reads steps 1–4, so the
-  // demo is ready by the time the tour reaches the canvas. A failure just means
-  // those later steps fall back to centered explainer cards. The sample is the company's own (its trades' conditions);
-  // with none to build it from, the tour stops before the sample and says why instead of opening another trade's job.
-  const [tourSteps, setTourSteps] = useState(TOUR_STEPS);
-  const startTour = () => {
-    clearToast("tour-offer");   // the offer must not sit over the tour it offered
-    setTourSteps(TOUR_STEPS);
-    // the read-only owner seat cannot reset the demo (403)
-    if (!isOwner) api.resetDemo().then((r) => { if (r && r.ok === false) setTourSteps(withoutSample(r.message)); }).catch(() => {});
-    setTourActive(true);
-  };
-  // A new workspace's admin is walked through company setup first (CompanySetup.jsx); the guided tour starts once it
-  // closes. Settings → Company reopens setup through SETUP_OPEN_EVENT.
+  // A new workspace's admin is walked through company setup first: by Foreman where the guide runs, else by the
+  // first-run dialog (CompanySetup.jsx). Settings → Company reopens setup through SETUP_OPEN_EVENT.
   // First run asks only for the company name and trades (CompanySetup mode "quick"); the rest is the "Finish setup"
   // checklist in the sidebar (setupRemaining) and inline prompts where each step first matters.
   const [setupOpen, setSetupOpen] = useState(false);
@@ -296,14 +242,23 @@ export default function Shell() {
   const [setupLeft, setSetupLeft] = useState([]);       // steps still to do, for the sidebar checklist
   const [setupListOpen, setSetupListOpen] = useState(false);
   useEffect(() => {
+    if (signedIn) syncUiPrefs();   // choices kept on disk (Hide the tour and sample project) back into this browser
+  }, [signedIn]);
+  useEffect(() => {
     if (!signedIn) return undefined;
-    // the tour's own first-visit rule: the dashboard, in a browser that has not seen the tour (e2e seats preset it)
+    // the first-visit rule: the dashboard, in a browser that has not seen it (e2e seats preset spline_tour_seen)
     let seen = false;
     try { seen = !!localStorage.getItem("spline_tour_seen"); } catch { /* storage blocked */ }
     if (!isAdmin || loc.pathname !== "/" || seen) { setSetupChecked(true); return undefined; }
     let live = true;
-    api.getSettings().then((s) => { if (live && needsSetup(s)) { setSetupMode("quick"); setSetupOpen(true); } }).catch(() => {}).finally(() => live && setSetupChecked(true));
-    return () => { live = false; };
+    const quick = () => api.getSettings().then((s) => { if (live && needsSetup(s)) { setSetupMode("quick"); setSetupOpen(true); } }).catch(() => {}).finally(() => live && setSetupChecked(true));
+    if (!GuideHost) { quick(); return () => { live = false; }; }
+    // Foreman runs setup; only when it says it can't does the dialog open (it answers once, also to a late listener)
+    const onStatus = (e) => { if (e?.detail?.enabled === false) quick(); else if (live) setSetupChecked(true); };
+    if (window.__otGuideStatus) onStatus({ detail: window.__otGuideStatus });
+    window.addEventListener(GUIDE_STATUS, onStatus);
+    const late = setTimeout(() => { if (!window.__otGuideStatus) quick(); }, 15000);   // the guide never loaded
+    return () => { live = false; clearTimeout(late); window.removeEventListener(GUIDE_STATUS, onStatus); };
   }, [signedIn, isAdmin]);
   useEffect(() => {
     const open = (e) => {
@@ -326,24 +281,6 @@ export default function Shell() {
     return () => { live = false; window.removeEventListener(SETUP_PROGRESS_EVENT, load); window.removeEventListener(SETUP_DONE_EVENT, load); };
     // recount on each page: a project made on New project or a rate typed in Library ticks its step (e2e P1-3)
   }, [signedIn, isAdmin, authMode, loc.pathname]);
-  // The tour is OFFERED once (never started over the setup dialog): a toast on the first signed-in visit to the
-  // dashboard, after the first-run setup closes. Help → Take the tour starts it any time.
-  useEffect(() => {
-    let seen = false;
-    try { seen = !!localStorage.getItem("spline_tour_seen"); } catch { seen = true; }
-    if (!signedIn || tourHidden() || !setupChecked || setupOpen || welcomeOpen || loc.pathname !== "/" || seen) return;
-    let live = true;
-    // not offered once company setup is finished: an admin who walked the setup sheets to a first bid has seen the
-    // product (e2e P2 "tour toast after setup is finished")
-    api.getSettings().catch(() => null).then((st) => {
-      if (!live) return;
-      if (String(st?.setup_done || "").startsWith("20")) { markTourSeen(); return; }
-      markTourSeen();
-      toast(tx("New here? A two-minute tour walks a plan set to a priced takeoff."), { tone: "info", key: "tour-offer", ms: 15000,
-        action: { label: tx("Take the tour"), onClick: startTour } });
-    });
-    return () => { live = false; };
-  }, [signedIn, setupChecked, setupOpen, welcomeOpen]);  // eslint-disable-line react-hooks/exhaustive-deps
   const updateReady = useUpdateAvailable();
 
   // The takeoff-canvas route has NO topbar row — the canvas is where vertical px
@@ -395,6 +332,8 @@ export default function Shell() {
     if (preCanvas.current !== null) return;   // the canvas's forced rail is not a preference
     try { localStorage.setItem("ot.sidebar.rail", collapsed ? "1" : "0"); } catch { /* private mode */ }
   }, [collapsed]);
+  // The app page the person is on, for the Marketplace's "Return to …" (lib/portal.js noteAppRoute; the Marketplace itself is skipped)
+  useEffect(() => { noteAppRoute(`${loc.pathname}${loc.search}${loc.hash}`); }, [loc.pathname, loc.search, loc.hash]);
   // Navigating closes the phone drawer, the tablet expansion and the account menu.
   useEffect(() => { setDrawerOpen(false); setNarrowOpen(false); setMenuOpen(false); }, [loc.pathname, loc.hash]);
   // A new page (not the first load, not a tab switch inside a page): put keyboard and screen-reader focus on its heading so the
@@ -556,7 +495,7 @@ export default function Shell() {
                 <ul className="ot-setup-list" aria-label={tx("Setup still to do")} style={{ padding: "0 var(--sp-2) var(--sp-2)" }}>
                   {accountStep && <li key="account"><button type="button" data-testid="setup-account" onClick={() => { setSetupListOpen(false); startSignIn("create").catch((e) => toast.error(e.message)); }}>
                     <Icon name="plus" size={14} />{tx("Create your free Kentucky AI account")}</button></li>}
-                  {isAdmin && setupLeft.map((id) => <li key={id}><button type="button" onClick={() => { setSetupListOpen(false); setSetupStart(id); setSetupDraft(null); setSetupMode("full"); setSetupOpen(true); }}>
+                  {isAdmin && setupLeft.map((id) => <li key={id}><button type="button" onClick={() => { setSetupListOpen(false); if (aiStepGo(id, nav)) return; setSetupStart(id); setSetupDraft(null); setSetupMode("full"); setSetupOpen(true); }}>
                     <Icon name="plus" size={14} />{STEP_NEED[id] || id}</button></li>)}
                 </ul>
               )}
@@ -574,8 +513,9 @@ export default function Shell() {
 
           <NavGroup label={tx("Help")}>
             <NavItem to="/guide" icon="help" label={tx("User guide")} hint="?" active={path === "/guide"} rail={rail} />
-            {!tourOff && <NavItem onClick={startTour} icon="sparkle" label={tx("Take the tour")} rail={rail} />}
+            {GuideHost && signedIn && <NavItem onClick={openGuide} icon="sparkle" label={tx("Setup guide")} tour="guide" rail={rail} />}
             {signedIn && <NavItem onClick={() => openFeedback()} icon="feedback" label={tx("Send feedback")} rail={rail} />}
+            <NavItem onClick={() => openSupport("sidebar")} icon="help" label={tx("Contact support")} rail={rail} />
           </NavGroup>
 
           {rail && !phone && (
@@ -619,7 +559,8 @@ export default function Shell() {
         </div>
       </aside>
 
-      <main className="ot-main" id="ot-main" tabIndex={-1}>
+      {/* ph-mask: session replay hides the text of every page that can show customer data (project, client, price, contact); the guide and About carry none (lib/track.js) */}
+      <main className={`ot-main${/^\/(guide|about)(\/|$)/.test(path) ? "" : " ph-mask"}`} id="ot-main" tabIndex={-1}>
         {/* focus mode hides the topbar, but a live deploy must still surface —
             the refresh chip floats over the canvas instead of vanishing */}
         {hideTopbar && !shellSlot && updateReady && (
@@ -656,12 +597,15 @@ export default function Shell() {
       </main>
       {signedIn && <ErrorBoundary name="assistant" label={tx("The Assistant hit an error")}><Assistant /></ErrorBoundary>}
       <FeedbackWidget />
+      <SupportPanel />
       {setupOpen ? <CompanySetup key={setupDraft ? JSON.stringify(setupDraft) : `${setupMode}:${setupStart || ""}`} draft={setupDraft} mode={setupMode} startAt={setupStart}
         onClose={() => { setSetupOpen(false); setSetupDraft(null); setSetupStart(null); }} /> : <AnnouncementModal />}
       {showLogin && <Login onClose={() => setShowLogin(false)} />}
       {signedIn && <FirstRunAccount />}
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onStartTour={startTour} />
-      <TourGuide steps={tourSteps} active={tourActive} onClose={endTour} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onOpenGuide={GuideHost && signedIn ? openGuide : undefined} />
+      {GuideHost && signedIn && !welcomeOpen && (
+        <ErrorBoundary name="guide" silent><Suspense fallback={null}><GuideHost isAdmin={isAdmin} isOwner={isOwner} setupOpen={setupOpen} /></Suspense></ErrorBoundary>
+      )}
     </div>
   );
 }

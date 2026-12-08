@@ -54,15 +54,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: |
-            mcp/package-lock.json
-            frontend/package-lock.json
+          cache-dependency-path: mcp/package-lock.json
 
       - name: Install and test
         run: |
           npm ci --no-audit --no-fund
-          # include_svg and the occlusion tests import frontend packages (flatbush), as the CI mcp job installs
-          (cd ../frontend && npm ci --no-audit --no-fund)
           npm run check
           npm test
 

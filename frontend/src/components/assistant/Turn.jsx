@@ -14,7 +14,8 @@ import { answeredChoice, browserStore, rememberAnswer } from "../../lib/assistan
 import { evidenceWalk } from "../../lib/planEvidence.js";
 import { encodeFocus } from "../../lib/decisionFocus.js";
 import { requestOpenEvidence } from "../../lib/assistantContext.js";
-import { keepChipTarget, requestProposals, proposalItems, docSheetLabel } from "../../lib/proposalReview.js";
+import { keepChipTarget } from "../../lib/proposalReview.js";
+import { keepSuggestions } from "./keepSuggestions.js";
 import { assistantApi } from "./assistantApi.js";
 import { toast } from "../../lib/toast.js";
 import { Ico } from "./icons.jsx";
@@ -162,7 +163,7 @@ function FloorJobCard({ link, onOpenCanvas }) {
         const j = await api.floorJobProgress(link.project_id, link.job_id);
         if (!live) return;
         setJob(j); setErr(""); setTick(0);
-        if (FLOOR_ACTIVE.has(j.status) && ++tries < 400) timer = setTimeout(poll, 6000);
+        if (FLOOR_ACTIVE.has(j.status) && ++tries < 400) timer = setTimeout(poll, 2500);
       } catch (e) {
         if (!live) return;
         setErr(plainError(e, tx("Couldn't check on the rooms")));
@@ -181,8 +182,15 @@ function FloorJobCard({ link, onOpenCanvas }) {
   const sheet = (link.sheet_id || "").replace(/\.pdf(#|$)/i, "$1");
   const done = status === "done", failed = status === "failed" || status === "unavailable";
   const tone = err ? "bad" : done ? "ok" : failed ? "bad" : "run";
+  const pct = typeof job?.progress_pct === "number" && Number.isFinite(job.progress_pct)
+    ? Math.max(2, Math.min(100, Math.round(job.progress_pct)))
+    : null;
+  const stageLabel = job?.stage_label || "";
   const title = err ? tx("Checking on the rooms again shortly") : done ? tx("Rooms found{{v1}}", { v1: job.rooms_found != null ? `: ${job.rooms_found}` : "" })
-    : failed ? tx("Couldn't find the rooms on this sheet") : status === "queued" ? tx("Finding rooms: waiting for a slot") : tx("Finding rooms");
+    : failed ? tx("Couldn't find the rooms on this sheet")
+    : status === "queued" ? tx("Finding rooms: waiting for a slot")
+    : stageLabel ? `${tx("Finding rooms")} · ${stageLabel}${pct != null ? ` (${pct}%)` : ""}`
+    : tx("Finding rooms");
   const detail = err ? err : done ? "Take them off, then review each outline before you keep it."
     : failed ? "Retry, or take the sheet off from its own lines in AI takeoff."
     : [sheet, elapsed != null ? `${mmss(elapsed)} so far` : "", job?.queue_position ? `${job.queue_position} ahead` : ""].filter(Boolean).join(" · ");
@@ -207,7 +215,19 @@ function FloorJobCard({ link, onOpenCanvas }) {
       <div className="as-job-body">
         <strong>{title}</strong>
         <small>{detail}</small>
-        {tone === "run" && <div className="as-job-bar" role="progressbar" aria-label={tx("Room finding progress")} aria-valuetext={elapsed != null ? `${mmss(elapsed)} elapsed` : "running"}><span /></div>}
+        {tone === "run" && (
+          <div
+            className={`as-job-bar${pct != null ? " as-job-bar-det" : ""}`}
+            role="progressbar"
+            aria-label={tx("Room finding progress")}
+            aria-valuenow={pct != null ? pct : undefined}
+            aria-valuemin={pct != null ? 0 : undefined}
+            aria-valuemax={pct != null ? 100 : undefined}
+            aria-valuetext={stageLabel ? `${stageLabel}${pct != null ? ` (${pct}%)` : ""}` : (elapsed != null ? `${mmss(elapsed)} elapsed` : "running")}
+          >
+            <span style={pct != null ? { width: `${pct}%` } : undefined} />
+          </div>
+        )}
       </div>
       {done ? <button type="button" className="as-btn as-btn-quiet" onClick={takeOff}>{tx("Take off rooms")}</button>
         : failed && link.sheet_id ? <button type="button" className="as-btn as-btn-quiet" disabled={retrying} onClick={retry}>{retrying ? tx("Starting…") : tx("Retry")}</button>
@@ -424,37 +444,10 @@ function Turn({ turn, details, isLast, busy, jobs, onRetry, onChip, onOpenCanvas
   // (the same Keep, undo included) instead of asking the model, which cannot keep for them. true when handled.
   const keepChip = (text) => {
     if (!projectId || !keepChipTarget(text, [])) return false;
-    const items = requestProposals(projectId, "list", {});
-    if (!items) {
-      // No canvas open: the same Keep runs on the server, on whatever sheet the suggestions are (live 2026-11-06, run D:
-      // "keep the A610 faces" stayed pencil because that sheet was not open). A keep chip never goes to the model.
-      keepOnServer(text);
-      return true;
-    }
-    runKeep(text, items);
+    // No canvas open: the same Keep runs on the server, on whatever sheet the suggestions are (live 2026-11-06, run D:
+    // "keep the A610 faces" stayed pencil because that sheet was not open). A keep chip never goes to the model.
+    keepSuggestions(projectId, (items) => keepChipTarget(text, items), text);
     return true;
-  };
-  const keepOnServer = async (text) => {
-    try {
-      const doc = await api.getAnnotations(projectId);
-      const target = keepChipTarget(text, proposalItems(doc?.shapes, doc?.conditions, { labelOf: docSheetLabel(doc) }));
-      if (!target?.ids.length) { toast.info(target?.tag ? tx("Nothing suggested on {{tag}} is left to keep.", { tag: target.tag }) : tx("Nothing is left to keep.")); return; }
-      const r = await assistantApi.shapeReview(projectId, { op: "keep", shape_ids: target.ids, reason: text });
-      const detail = { projectId };
-      window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail }));
-      window.dispatchEvent(new CustomEvent("otp:estimate-changed", { detail }));
-      toast.success(tx("Kept {{changed}}{{v1}}.{{v2}}{{v3}}", { changed: r.changed, v1: target.tag ? ` on ${target.tag}` : "", v2: target.flaggedLeft ? " " + tx("{{flaggedLeft}} flagged stay for a look.", { flaggedLeft: target.flaggedLeft }) : "", v3: r.note ? ` ${r.note}` : "" }),
-        { key: "keep", action: { label: tx("Undo"), onClick: () => assistantApi.undoShapeReview(projectId, r.undo_id)
-          .then(() => { window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail })); toast.info(tx("Undone: back to suggestions.")); })
-          .catch((e) => toast.warn(e.message)) } });
-    } catch (e) { toast.warn(tx("Could not keep them: {{message}}", { message: e.message })); }
-  };
-  const runKeep = (text, items) => {
-    const target = keepChipTarget(text, items);
-    if (!target.ids.length) { toast.info(target.tag ? tx("Nothing suggested on {{tag}} is left to keep.", { tag: target.tag }) : tx("Nothing is left to keep.")); return true; }
-    const r = requestProposals(projectId, "accept", { ids: target.ids });
-    if (!r || r.refused) { toast.info(r?.refused || tx("Open the canvas to keep these suggestions.")); return true; }
-    toast.success(tx("Kept {{done}}{{v1}}.{{v2}} Undo is on the canvas.", { done: r.done, v1: target.tag ? ` on ${target.tag}` : "", v2: target.flaggedLeft ? " " + tx("{{flaggedLeft}} flagged stay for a look.", { flaggedLeft: target.flaggedLeft }) : "" }));
   };
 
   const copy = async () => {

@@ -472,7 +472,9 @@ export function createTileCompositor({ onSheetError } = {}) {
       // translation at 0.08 correlation confidence — the signature of a stretch,
       // not a move. #113 fixed the sharp->blurry->sharp half of this; the
       // geometry half stayed eager. (OpenTakeoff carries the same rule.)
-      canvas.width = bw; canvas.height = bh;
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw; canvas.height = bh;
+      }
       canvas.style.left = `${panelXOffset + x0}px`; canvas.style.top = `${panelYOffset + y0}px`;
       canvas.style.width = `${x1 - x0}px`; canvas.style.height = `${y1 - y0}px`;
       canvas.style.display = "block";

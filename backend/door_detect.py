@@ -38,6 +38,8 @@ import door_detect_core as core
 
 log = logging.getLogger("otp.door_detect")
 DEFAULT_SLUG = "kai-door-detector"
+SLUG_ALIASES = ("kai-door-detector", "door-detector", "kentucky-ai-door-detector")
+_RESOLVED_SLUG: str | None = None
 TIMEOUT_S = 290.0
 MAX_PIXELS = 60_000_000          # a page this big at 20 px/ft is not a floor plan sheet; refuse instead of sending it
 # what the person is shown for each detector class: a swing's doorway strip (fuse.ts adds the strip before the swing
@@ -54,7 +56,15 @@ class DoorDetectError(Exception):
 
 
 def slug() -> str:
-    return (os.getenv("OTP_DOOR_DETECT_MODEL", "") or DEFAULT_SLUG).strip()
+    env = os.getenv("OTP_DOOR_DETECT_MODEL", "").strip()
+    if env:
+        return env
+    return (_RESOLVED_SLUG or DEFAULT_SLUG).strip()
+
+
+def _slug_aliases() -> tuple[str, ...]:
+    env = os.getenv("OTP_DOOR_DETECT_MODEL", "").strip()
+    return tuple(dict.fromkeys(x for x in (env, DEFAULT_SLUG, *SLUG_ALIASES) if x))
 
 
 def tool_name() -> str:
@@ -119,6 +129,7 @@ def _not_added(ka) -> dict:
 
 def catalogue_row() -> dict | None:
     """The door detector's row in GET /api/ka/v1/tools, or None when the company has not added it."""
+    global _RESOLVED_SLUG
     ka = _ka()
     r = ka.call("hosted_models", "GET", "/v1/tools", timeout=30.0)
     if r.status_code == 404:
@@ -128,12 +139,20 @@ def catalogue_row() -> dict | None:
     except ValueError as e:
         raise DoorDetectError(502, "Kentucky AI returned an unreadable tool catalogue") from e
     rows = js.get("tools") if isinstance(js, dict) else js
+    aliases = _slug_aliases()
+    wanted = set(aliases) | {a.replace("-", "_") + "_predict" for a in aliases}
     for row in rows or []:
         if not isinstance(row, dict):
             continue
-        if {slug(), tool_name()} & {row.get("slug"), row.get("id"), row.get("name")}:
+        m = row.get("model") if isinstance(row.get("model"), dict) else {}
+        if wanted & {row.get("slug"), row.get("id"), row.get("name"), m.get("slug")}:
             added = row.get("in_my_models", row.get("added", row.get("enabled", True)))
-            return row if added else None
+            if not added:
+                return None
+            matched = str(m.get("slug") or row.get("slug") or "").strip()
+            if matched and matched in aliases:
+                _RESOLVED_SLUG = matched
+            return row
     return None
 
 
@@ -260,6 +279,8 @@ def predict(png: bytes, px_per_ft: float) -> dict:
     out = (js.get("outputs") or js) if isinstance(js, dict) else {}
     if not isinstance(out, dict):
         raise DoorDetectError(502, "the door detector returned an invalid answer")
+    import app_events
+    app_events.first_paid_result("model")   # the first answer a company gets from a paid model (the feature name only)
     # the model's own description: "model" in its raw answer; the platform's answer puts its slug there and the model's
     # dict under endpoint.model (live 2026-12-02, A100: subtypes unread, v2's single swings fused as v1 doorway strips)
     ep = out.get("endpoint") if isinstance(out.get("endpoint"), dict) else {}
@@ -273,7 +294,7 @@ def predict(png: bytes, px_per_ft: float) -> dict:
         for d in items:
             b = d.get("bbox_pt") or d.get("box") or d.get("xyxy")
             # the door is its opening, jamb to jamb on the wall (p1-p2), not the detector's box, which covers the swing arc
-            # beside it (review 2026-12-03, a multifamily door plan: every door's box sat off its opening, in the room it swings into)
+            # beside it (Michael 2026-12-03, Porterville A3-101: every door's box sat off its opening, in the room it swings into)
             p1, p2 = d.get("p1"), d.get("p2")
             seg = None
             if all(isinstance(q, list) and len(q) == 2 for q in (p1, p2)):
@@ -421,8 +442,6 @@ def _model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> d
         file, page = page_tools.parse_key(sheet_key)
         source = project_dir / "source" / Path(file).name
     upp = _sheet_upp(main._read_annotations(project_id), sheet_key)
-    if not upp and main.ensure_verified_scale(project_id, sheet_key):    # its printed scale, applied when unambiguous
-        upp = _sheet_upp(main._read_annotations(project_id), sheet_key)
     if not upp:
         return {"status": "no_scale", "message": "Set this sheet's scale first: the detector reads doors at a known size."}
     reader = indexed_doors(project_dir, sheet_key, 2.0 * upp)
@@ -449,14 +468,19 @@ def _model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> d
     t0 = time.monotonic()
     js = predict(png, pxf)
     det = [[b[0] / z, b[1] / z, b[2] / z, b[3] / z, float(b[4]), int(b[5])] for b in js["boxes"]]
+    det, off_plan = _on_main_plan(source, sheet_key, det, W, H)
     fused = core.fuse(reader_boxes, det, ppf, v2_settings(js.get("classes")))
     classes = js.get("classes") or core.SETTINGS["model"]["classes"]
     name = lambda i: classes[i] if 0 <= i < len(classes) else str(i)  # noqa: E731
-    doors = [{"at_norm": [round((b[0] + b[2]) / 2 / W, 6), round((b[1] + b[3]) / 2 / H, 6)],
-              "box_norm": [round(b[0] / W, 6), round(b[1] / H, 6), round(b[2] / W, 6), round(b[3] / H, 6)],
-              "kind": DOOR_KIND.get(name(b[5]), name(b[5]).replace("_", " ")),
-              "detected_as": name(b[5]), "score": round(b[4], 3)}
-             for b in fused["added"]]
+    def _row(b):
+        return {"at_norm": [round((b[0] + b[2]) / 2 / W, 6), round((b[1] + b[3]) / 2 / H, 6)],
+                "box_norm": [round(b[0] / W, 6), round(b[1] / H, 6), round(b[2] / W, 6), round(b[3] / H, 6)],
+                "kind": DOOR_KIND.get(name(b[5]), name(b[5]).replace("_", " ")),
+                "detected_as": name(b[5]), "score": round(b[4], 3)}
+    doors = [_row(b) for b in fused["added"]]
+    # Every detected door box (including those that agreed with the Plan Indexer / reader): used by doors-windows-takeoff
+    # to place real door opening bounding boxes on scheduled doors instead of falling back to circles on text tags.
+    all_doors = [_row(b) for b in det if float(b[4]) >= V2_MIN_SCORE]
     import existing_zone   # doors in the sheet's existing (E) area are not new work (live 2026-12-01)
     gone = existing_zone.flags(project_id, sheet_key, [d["at_norm"] for d in doors])
     existing = sum(gone)
@@ -469,9 +493,10 @@ def _model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> d
     doors = [d for d in doors if d not in walkin]
     log.info("door detect %s/%s: %d boxes, %d indexed doors, %d found in %.1fs", project_id, sheet_key, len(det),
              len(reader), len(doors), time.monotonic() - t0)
-    return {"status": "ok", "sheet_id": sheet_key, "doors": doors, "reader_doors": len(reader_boxes), "agreed": len(fused["agreed"]),
+    return {"status": "ok", "sheet_id": sheet_key, "doors": doors, "all_doors": all_doors, "reader_doors": len(reader_boxes), "agreed": len(fused["agreed"]),
             "fused_with": "plan_indexer" if reader else ("open_source_reader" if drawn is not None else "none"),
             "detector_boxes": len(det), "already_found": len(det) - len(fused["added"]), "model": slug(), **({"left_out_existing": existing} if existing else {}),
+            **off_plan,
             **({"left_out_walkin": len(walkin), "walkin_note": "walk-in box door(s) (usually by the equipment vendor): not counted"}
                if walkin else {}),
             **({"charged_credits": js["charged_credits"]} if "charged_credits" in js else {}),
@@ -480,18 +505,89 @@ def _model_doors(project_id: str, sheet_key: str, fuse_drawn: bool = False) -> d
                      if drawn is not None else "Doors the Plan Indexer's door read does not have, from the door model: each is a suggestion to check.")}
 
 
+def _on_main_plan(source: Path, sheet_key: str, det: list, W: float, H: float) -> tuple[list, dict]:
+    """The detector's boxes on the sheet's main floor plan, when the sheet also draws a finish plan, a ceiling plan or
+    details of the same floor (plan_views.main_plan_boxes), and what was left out: {"left_out_of_plan", "plan_drawing",
+    "other_drawings"} or {}. Live 2026-12-03, Porterville ADU A3-101: the model's doors on the GROUND FLOOR FINISH PLAN
+    and the three porch details were placed beside the GROUND FLOOR PLAN's, one floor counted four times. A sheet with no
+    titled main plan, or none of whose boxes falls in it, keeps every box. ``det``: [x0, y0, x1, y1, ...] PDF points of
+    the page as drawn (W x H)."""
+    import plan_views
+    if not det:
+        return det, {}
+    try:
+        views = plan_views.sheet_views(Path(source).parent, sheet_key)
+    except Exception:  # noqa: BLE001 - no drawings read: every box counts
+        return det, {}
+    boxes = plan_views.main_plan_boxes(views)
+    if not boxes:
+        return det, {}
+    centre = lambda b: ((b[0] + b[2]) / 2 / W, (b[1] + b[3]) / 2 / H)  # noqa: E731
+    keep = [b for b in det if plan_views.in_boxes(centre(b), boxes)]
+    if not keep or len(keep) == len(det):
+        return det, {}
+    others = []
+    for b in det:
+        if not plan_views.in_boxes(centre(b), boxes):
+            i = plan_views.view_of(centre(b), views)
+            if i is not None and views[i]["title"] not in others:
+                others.append(views[i]["title"])
+    return keep, {"left_out_of_plan": len(det) - len(keep), "plan_drawing": " / ".join(b["title"] for b in boxes),
+                  "other_drawings": others}
+
+
+def turn_point_norm(pt, rotation: int) -> list:
+    """A point [u, v] in fractions of the unrotated page -> visual fractions of the page as drawn (/Rotate applied)."""
+    u, v = float(pt[0]), float(pt[1])
+    r = int(rotation or 0) % 360
+    if r == 90:
+        return [round(1 - v, 6), round(u, 6)]
+    if r == 180:
+        return [round(1 - u, 6), round(1 - v, 6)]
+    if r == 270:
+        return [round(v, 6), round(1 - u, 6)]
+    return [round(u, 6), round(v, 6)]
+
+
 def turn_box_norm(box, rotation: int) -> list:
     """A box in fractions of the unrotated page -> the same box in fractions of the page as drawn (its /Rotate applied,
     pdfdoc._rotation_about: 90 maps (u, v) to (1 - v, u), 180 to (1 - u, 1 - v), 270 to (v, 1 - u))."""
     x0, y0, x1, y1 = (float(v) for v in box)
     r = int(rotation or 0) % 360
     if r == 90:
-        return [1 - y1, x0, 1 - y0, x1]
+        return [round(1 - y1, 6), round(x0, 6), round(1 - y0, 6), round(x1, 6)]
     if r == 180:
-        return [1 - x1, 1 - y1, 1 - x0, 1 - y0]
+        return [round(1 - x1, 6), round(1 - y1, 6), round(1 - x0, 6), round(1 - y0, 6)]
     if r == 270:
-        return [y0, 1 - x1, y1, 1 - x0]
-    return [x0, y0, x1, y1]
+        return [round(y0, 6), round(1 - x1, 6), round(y1, 6), round(1 - x0, 6)]
+    return [round(x0, 6), round(y0, 6), round(x1, 6), round(y1, 6)]
+
+
+def sheet_rotation(project_id: str, sheet_key: str) -> int:
+    """The PDF /Rotate angle (0, 90, 180, 270) of one sheet, or 0 when unreadable."""
+    import page_tools
+    import pdfdoc
+    import store
+    try:
+        file, page = page_tools.parse_key(sheet_key)
+        source = store.PROJECTS_DIR / project_id / "source" / Path(file).name
+        if not source.exists():
+            return 0
+        with pdfdoc.open_pdf(source) as doc:
+            if not 1 <= page <= doc.page_count:
+                return 0
+            return int(getattr(doc[page - 1], "rotation", 0) or 0) % 360
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def visual_drawn_door_boxes(project_id: str, sheet_key: str, fpp: float | None = None) -> list[list[float]]:
+    """Open-source drawn-door boxes in visual (rotated) page fractions for one sheet."""
+    raw = _drawn_door_boxes(project_id, sheet_key, fpp) or []
+    if not raw:
+        return []
+    rot = sheet_rotation(project_id, sheet_key)
+    return [turn_box_norm(b, rot) for b in raw] if rot else raw
 
 
 def _drawn_door_boxes(project_id: str, sheet_key: str, fpp: float) -> list | None:

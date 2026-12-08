@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   bench:
-    if: github.event.pull_request.draft == false
+    if: github.repository == 'Kentucky-ai/opentakeoff' && (github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

@@ -81,7 +81,7 @@ export function noteLines(text, limit = 36) {
   return lines;
 }
 /** The lines a note box shows: at most NOTE_BOX_LINES, the last ending in "…" when the note is longer (the full text
- *  stays in the note's panel); the canvas and the marked-set PDF draw the same box (review 2026-11-21: long agent notes
+ *  stays in the note's panel); the canvas and the marked-set PDF draw the same box (Michael 2026-11-21: long agent notes
  *  ran across the drawing). */
 export const NOTE_BOX_LINES = 5;
 export function noteBoxLines(text, limit = 36, max = NOTE_BOX_LINES) {

@@ -552,7 +552,7 @@ _ACTIVITY: dict = {}
 ACTIVITY_LIVE_S = 20.0
 _VERBS = {"propose_takeoff": "placing shapes", "count_takeoff": "counting", "find_doors": "finding doors",
           "derive_base": "deriving base", "derive_transitions": "deriving transitions", "annotate": "adding notes",
-          "add_condition": "adding conditions", "set_scale": "setting scales", "confirm_printed_scales": "setting printed scales", "correct_accepted_shapes": "correcting shapes",
+          "add_condition": "adding conditions", "set_scale": "setting scales", "correct_accepted_shapes": "correcting shapes",
           "doors_windows_takeoff": "counting doors and windows", "trace_line": "tracing lines"}
 
 
@@ -694,7 +694,7 @@ def ka_call(body: KaCall, request: Request) -> dict:
     """Run one catalogue tool with the app's sign-in. Billed per use to the company, as in the app.
 
     The owner's spend control applies however a model is called: a call priced above the company's
-    ``auto_approve_usd_per_call`` per unit (agent_core.settings, default $25; the monthly spend limit caps the total) answers ``needs_confirmation`` with the quote and
+    ``auto_approve_usd_per_call`` per unit (agent_core.settings, default $5; the monthly spend limit caps the total) answers ``needs_confirmation`` with the quote and
     runs only when called again with ``confirmed: true`` — after the agent asked the person, exactly as the in-app agent
     does. A call at or below the setting runs straight away."""
     from agent_core import catalogue

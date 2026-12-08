@@ -49,7 +49,7 @@ export default function SheetSwitcher({ entries = [], current = "", presence = n
   const saveName = () => { const v = draft.trim(); setRenaming(false); if (v && cur && onRename) onRename(cur.key, v); };
 
   return (
-    <span className="cv-sheet-switch">
+    <span className="cv-sheet-switch" data-guide="sheet-switcher">
       <button type="button" className="ot-icon-btn" onClick={() => onStep(-1)} disabled={!canPrev} aria-label={tx("Previous sheet")} title={tx("Previous sheet (Page Up)")}><Icon name="chevronLeft" size={14} /></button>
       {renaming ? (
         <input autoFocus className="ot-input cv-sheet-rename" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={tx("Sheet name")}
@@ -80,7 +80,8 @@ export default function SheetSwitcher({ entries = [], current = "", presence = n
               <div key={e.key} id={`${listId}-${i}`} data-i={i} role="option" aria-selected={e.key === current}
                 className="cv-sheet-switch-row" data-hi={i === hi || undefined} onMouseEnter={() => setHi(i)} onClick={() => pick(e.key)}>
                 <b>{e.named ? e.number : ""}</b>
-                <span>{e.named ? e.title : e.full}</span>
+                <span>{e.named ? e.title : (e.pageCount > 1 && e.fileBase ? e.fileBase : e.full)}</span>
+                {!e.named && e.pageCount > 1 && <span className="cv-sheet-switch-tag">{tx("p. {{n}}", { n: e.page || 1 })}</span>}
                 {presence?.get(e.key) && <AvatarStack people={presence.get(e.key)} max={3} size={18} label={tx("{{map2}} on this sheet", { map2: presence.get(e.key).map((p) => p.name).join(", ") })} />}
                 {e.level && <span className="cv-sheet-switch-tag">{e.level}</span>}
                 {e.unscaled && <span className="cv-sheet-switch-tag" title={tx("No scale set yet — open the sheet and set it from the Scale chip")}>{tx("set scale")}</span>}

@@ -258,8 +258,8 @@ def sheet_ok(spec: TradeSpec, sheet: dict, asked: bool = False) -> tuple[bool, s
                   and not any(re.search(r"\b(?:ELEVATIONS?|SECTIONS?|DETAILS?|ENLARGED|ISOMETRIC|RISER)\b", t, re.I)
                               for t in titles))
     if spec.sheet_types and stype and stype not in spec.sheet_types and not digit_only:
-        # an MEP sheet typed by its number's digit alone (a plumbing plan 'PLUMBING WASTE AND VENT PLAN' read as elevations,
-        # live 2026-12-04): MEP offices number plans 1-2-3, nothing on the sheet says it is not a plan
+        # an MEP sheet typed by its number's digit alone (P2.0 'PLUMBING WASTE AND VENT PLAN' read as elevations,
+        # live 2026-12-04 Pizza Hut): MEP offices number plans 1-2-3, nothing on the sheet says it is not a plan
         kind = stype.replace('_', ' ')
         why = f"it is {'an' if kind[:1] in 'aeiou' else 'a'} {kind} sheet, not {' / '.join(t.replace('_', ' ') for t in spec.sheet_types)}"
         if stype == "elevations" and "wall" in spec.families:
@@ -268,7 +268,7 @@ def sheet_ok(spec: TradeSpec, sheet: dict, asked: bool = False) -> tuple[bool, s
         return False, why
     if (any_ or not_) and not good and disc in _MEP_DISCIPLINES and titles and all(
             re.fullmatch(r"\s*(?:PLUMBING|MECHANICAL|ELECTRICAL|HVAC|FIRE\s+PROTECTION|POWER|LIGHTING)\s*", t, re.I) for t in titles):
-        return True, ""     # the title read is only the discipline word (a plumbing plan "PLUMBING"): nothing says it is not a plan
+        return True, ""     # the title read is only the discipline word (P2.0 "PLUMBING"): nothing says it is not a plan
     if (any_ or not_) and not good:
         if asked and not (not_ and any(not_.search(t) for t in titles)):
             # a picked sheet whose title is only something that does not say what it is (Kamai bench sheet_14, 2026-11-01:
@@ -400,13 +400,10 @@ FALLBACK_PLAN_TYPES = {
 
 def _say_scales(run, facts: dict) -> None:
     """Each set scale's provenance as the reply says it (facts[sheet]["said"]): the scale printed on the sheet, and who
-    confirmed it — the reply never says only "set and confirmed" (UI run 2026-12-03, multifamily walls)."""
+    confirmed it — the reply never says only "set and confirmed" (UI run 2026-12-03, MF5 walls)."""
     import scale_labels
     for s, st in facts.items():
-        if st.get("state") in ("set", "set_now") and st.get("label") and st.get("auto_said"):
-            # applied by itself from the printed scale: where it was read, and the change link on the card
-            st["said"] = st["auto_said"]
-        elif st.get("state") in ("set", "set_now") and st.get("label"):
+        if st.get("state") in ("set", "set_now") and st.get("label"):
             st["said"] = scale_labels.provenance(st["label"], run.record.sheet_label(s), printed=bool(st.get("printed")),
                                                  confirmed=st.get("confirmed", True) is not False,
                                                  by=st.get("confirmed_by"), why=st.get("why") or "")
@@ -415,7 +412,7 @@ def _say_scales(run, facts: dict) -> None:
 def _door_scale(run) -> None:
     """A doors takeoff counts tags with no scale, but the door model and the drawn-door read measure the doors at a known
     size: the sheet the takeoff runs on gets its printed scale (a printed read its dimensions confirm, never a guess) when
-    it has none, and the run goes on either way (a multifamily A-101, 2026-12-03: "Scale step skipped (counts need no scale)", the
+    it has none, and the run goes on either way (MF5 A-101, 2026-12-03: "Scale step skipped (counts need no scale)", the
     door model never ran and the only two markers sat on grid bubbles)."""
     facts = {}
     for s in measure_mod.model_sheets(run):
@@ -452,21 +449,10 @@ def check_scale(run) -> bool:
         facts[s] = st
         (missing if st.get("state") == "missing" else ok).append(s)
     _say_scales(run, facts)
-    asked = []
     for s in missing:
         offer = run.platform.scale_offer(s)
         if offer:
             run.scale_offers.append(offer)
-        got = run.platform.scale_choices(s) if hasattr(run.platform, "scale_choices") else {}
-        name = run.record.sheet_label(s)
-        if got:
-            asked.append({"sheet": name, **got})
-        # a sheet with several scales never gets one value from a click here: its views are confirmed each at its own
-        # scale ("Confirm all printed scales" boxes them) or boxed by the person
-        for c in ((got or {}).get("choices") or []) if (got or {}).get("reason") not in ("several", "views") else []:
-            if not any((o.get("sheet_id") == s and o.get("label") == c.get("label")) for o in run.scale_offers):
-                run.scale_offers.append({"sheet_id": s, "sheet": name, "label": c.get("label"), "view": c.get("title") or "",
-                                         "why": f"printed under {c['title']}" if c.get("title") else "printed on the sheet"})
     unresolved = [{"kind": "sheet_without_scale", "sheet_id": s, "label": run.record.sheet_label(s),
                    "why": "no confirmed scale" + (" (a one-click scale is offered)" if any(
                        (o.get("sheet_id") or o.get("sheet")) in (s, run.record.sheet_label(s)) for o in run.scale_offers) else
@@ -480,10 +466,6 @@ def check_scale(run) -> bool:
                             f"its scale was set to {facts[s].get('label') or 'a scale'}, which the sheet does not print: not "
                             "confirmed; check one dimension on the sheet and confirm the scale before the numbers go out")}
                    for s in ok if facts.get(s, {}).get("state") == "set_now" and facts[s].get("confirmed") is False]
-    if len(asked) > 1 or (asked and not ok):
-        # one question for the set, not one sheet at a time (owner 2026-12-05)
-        import auto_scale
-        unresolved.insert(0, {"kind": "scales_needed", "why": auto_scale.ask_summary(asked), "sheets": [a["sheet"] for a in asked]})
     if not ok:
         run.step(2, "scale", "needs_scale", {"by_sheet": facts}, [], unresolved)
         return False
@@ -785,8 +767,8 @@ def do_propose(run, q) -> None:
             continue
         if a.get("status") == "decision" and it.get("model_kind") and write and not it.get("shape_id"):
             # a wall / window the company's model found that the documents do not type: drawn under its printed tag or a
-            # "no type" condition so the person sees it on the plan, its question kept beside it (live 2026-12-01, a
-            # clinic A101: 10 exterior walls found by the wall model, the 104.6 LF north wall among them, became
+            # "no type" condition so the person sees it on the plan, its question kept beside it (live 2026-12-01, Baker
+            # County EOC A101: 10 exterior walls found by the wall model, the 104.6 LF north wall among them, became
             # questions and were never drawn)
             kind = str(it["model_kind"]).replace("_", " ")
             tag = str(it.get("code") or (f"{kind} wall - no type" if run.read_by_model == "walls" else f"{kind} - no mark")).upper()
@@ -1054,7 +1036,7 @@ def _existing_height(run, cid: str, conds: dict, shapes: list) -> None:
 def _held_choices(run, held: dict) -> None:
     """The question about a find drawn under a 'no type' condition offers the real choices: the condition it is drawn
     under first (what the canvas carries), the trade's other conditions of this run and its codes, then "Not this trade"
-    (UI run 2026-12-03, multifamily walls: 25 questions "Which framing and drywall condition does this item belong to?" offered
+    (UI run 2026-12-03, MF5 walls: 25 questions "Which framing and drywall condition does this item belong to?" offered
     only "Not this trade", while the finds sat under EXTERIOR / INTERIOR WALL - NO TYPE)."""
     conds = [(info["label"], info["condition_id"]) for key, info in held.items()
              if isinstance(key, str) and info.get("condition_id")]
@@ -1230,13 +1212,30 @@ def _steps(r: Run) -> str:
     record = r.options.get("record")
     r.record = RecordView(record if record is not None else r.platform.record())
     if not r.record.ready:
-        r.step(1, "sheets", "failed", {}, [], [{"kind": "no_record", "why": "the plans are not read yet (or reading "
-                                                "them failed), so there is nothing to take off from"}])
-        return "failed"
-    gate()
-    select_sheets(r)
-    if not r.sheets:
-        return "failed"
+        # Zero-Plan-Indexer CV-model fast path: when an explicit sheet (asked or open on screen) is targeted
+        # and the company has the hosted CV model for this trade (walls, doors, windows, or catalogue model),
+        # run the CV model directly instead of aborting with "plans are not read yet" (which forced slow,
+        # expensive manual hand-tracing or 0-item failures).
+        explicit_sheets = list(dict.fromkeys([s for s in (r.asked or ([r.options.get("screen_sheet")] if r.options.get("screen_sheet") else [])) if s]))
+        obj = str(r.options.get("object") or "")
+        has_cv_model = bool(
+            (obj != "doors" and measure_mod.company_model(r) is not None)
+            or (obj != "windows" and measure_mod._door_model(r) is not None)
+        )
+        if explicit_sheets and has_cv_model:
+            r.sheets = explicit_sheets[:1]
+            r.step(1, "sheets", "done",
+                   {"sheets": [{"sheet_id": s, "why": "CV model direct on sheet (no Plan Indexer record yet)"} for s in r.sheets],
+                    "no_record_cv_fast_path": True}, [], [])
+        else:
+            r.step(1, "sheets", "failed", {}, [], [{"kind": "no_record", "why": "the plans are not read yet (or reading "
+                                                    "them failed), so there is nothing to take off from"}])
+            return "failed"
+    else:
+        gate()
+        select_sheets(r)
+        if not r.sheets:
+            return "failed"
     gate()
     if not check_scale(r):
         return "needs_scale"

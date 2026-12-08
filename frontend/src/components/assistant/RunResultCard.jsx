@@ -13,7 +13,8 @@ const SUITES_OPENED = new Set();   // runs whose suite already opened by itself 
 import { evidenceWalk } from "../../lib/planEvidence.js";
 import { encodeFocus } from "../../lib/decisionFocus.js";
 import { canvasScales, pushCanvasScales, requestCalibrate, requestOpenEvidence, requestOpenSheet } from "../../lib/assistantContext.js";
-import { requestProposals } from "../../lib/proposalReview.js";
+import { keepAllTarget, requestProposals } from "../../lib/proposalReview.js";
+import { keepSuggestions } from "./keepSuggestions.js";
 import { answeredChoice, browserStore, rememberAnswer } from "../../lib/assistantMemory.js";
 import { REVIEW } from "../../lib/vocabulary.js";
 import { toast } from "../../lib/toast.js";
@@ -111,6 +112,13 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
       toast.error(tx("Couldn't save the answer: {{plainError}}", { plainError: plainError(e, tx("the server didn't take it")) }), { action: { label: tx("Retry"), onClick: () => answer(item, key, label) } });
     } finally { setBusy(""); }
   };
+  // Keep all: this run's sheets' suggestions, through the canvas's own Keep when it is open (else the same Keep on the
+  // server); flagged ones stay for a look, as on the canvas
+  const keepAll = async () => {
+    setBusy("keep_all");
+    try { if (await keepSuggestions(projectId, (list) => keepAllTarget(list, sheets), "Keep all (run result)")) refresh(); }
+    finally { setBusy(""); }
+  };
   const dismissShape = (item) => {
     const r = requestProposals(projectId, "reject", { ids: item.shape_ids || [item.shape_id] });
     if (!r) { showOnSheet(item); toast.info(tx("Open on the sheet: select it and press Dismiss.")); return; }
@@ -167,14 +175,6 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
         <span className="as-run-status">{STATUS[status] || status}</span>
       </header>
       <p className="as-run-summary">{card.summary}</p>
-      {card.scale_rows?.length > 0 && (
-        <ul className="as-run-scales" data-testid="run-scales">
-          {card.scale_rows.map((r) => (
-            <li key={r.sheet_id}>{r.said}{r.auto ? <>{", "}<button type="button" className="as-link-btn" onClick={() => openSheet(r.sheet_id)}
-              title={tx("Open the sheet: pick another scale in the Scale menu or calibrate; your choice replaces this one.")}>{tx("change")}</button></> : null}</li>
-          ))}
-        </ul>
-      )}
       {card.rejected_sheets?.length > 0 && (
         <p className="as-run-note">{card.rejected_sheets.map((s) => tx("{{label}} was not used: {{why}}.", { label: s.label, why: s.why })).join(" ")}</p>
       )}
@@ -196,7 +196,9 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
               ))}
             </tbody>
           </table>
-          {anySuggested && <small className="as-run-fine">{tx("Only kept quantities reach the estimate.")}</small>}
+          {anySuggested && <small className="as-run-fine">{tx("Only kept quantities reach the estimate.")}{" "}
+            <button type="button" className="as-mini" disabled={busy === "keep_all"} onClick={keepAll}
+              title={tx("Keep this run's suggestions, as Keep on the canvas does; flagged ones stay for a look")}>{busy === "keep_all" ? tx("Working…") : tx("Keep all")}</button></small>}
         </div>
       )}
       {card.measured_without_shapes?.map((m) => <p key={m.kind} className="as-run-note">{m.kind}: {fmtQty(m.sf, "SF")}{" "}{tx("SF measured, not drawn.")}</p>)}

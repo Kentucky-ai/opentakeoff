@@ -64,20 +64,11 @@ def sign_in_switched_off() -> bool:
 def sign_in_required() -> bool:
     """Whether the app refuses to open past the welcome card until it is signed in.
 
-    On in the desktop app (``OTP_DESKTOP=1``, set by the desktop shell): opening the app asks for a free Kentucky AI account
-    and there is no "Continue without an account" (founder 2026-12-04: "Okay lets start requiring an account"). Off in a
-    browser, developer checkout or self-hosted install unless ``OTP_REQUIRE_SIGN_IN=1`` is stated (a managed install that
-    wants every seat signed in). ``OTP_REQUIRE_SIGN_IN=0`` stated turns it off everywhere, the desktop app included
-    (e2e, a developer running the desktop shell). Free takeoff, estimating and bids stay free; only the account is asked
-    for."""
-    if not available():
-        return False
-    value = os.getenv("OTP_REQUIRE_SIGN_IN", "").strip().lower()
-    if value in ("1", "true", "yes", "on"):
-        return True
-    if value in ("0", "false", "no", "off"):
-        return False
-    return os.getenv("OTP_DESKTOP", "") == "1"
+    On (founder 2026-12-07: "a free account is required regardless"): the welcome card offers "Create a free account" and
+    "Sign in", nothing else. Takeoff, estimating and bids stay free; the account is free. ``OTP_REQUIRE_SIGN_IN=0`` stated
+    turns it off (a developer checkout, an e2e run, a self-host without Kentucky AI): the card then also offers "Continue
+    without an account", and the MCP stops asking too (``sign_in_switched_off``)."""
+    return available() and not sign_in_switched_off()
 
 
 def platform_url() -> str:
@@ -581,7 +572,10 @@ def _profile_from(me: dict) -> dict:
     company = me.get("company") if isinstance(me.get("company"), dict) else {}
     can_add = company.get("can_add_paid", me.get("can_add_paid"))
     return {
-        "name": str(user.get("name") or me.get("name") or user.get("email") or me.get("email") or ""),
+        # the stable platform user id: what product analytics identifies a person by (never the email; analytics_config.py)
+        "user_id": str(user.get("id") or me.get("sub") or ""),
+        "signed_up_at": str(user.get("date_joined") or user.get("created_at") or ""),
+        "name": str(user.get("name") or me.get("name") or user.get("email") or ""),
         "email": str(user.get("email") or me.get("email") or ""),
         "email_verified": bool(user.get("email_verified")),
         "company": str(company.get("name") or ""),

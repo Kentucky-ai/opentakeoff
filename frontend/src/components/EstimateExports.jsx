@@ -79,8 +79,8 @@ export function useOutputActions(projectId, exportWithReadiness) {
 }
 
 /**
- * Export ▾ — the main files in one button on the Estimate and the Proposal:
- * Proposal PDF / Word, Estimate XLSX / CSV, Bid sheet, Marked set, and "Every format…" to the Files box.
+ * Export ▾ — the main files from wherever you are (owner 2026-12-04: "I couldn't find an export button for estimate
+ * or proposals"): Proposal PDF / Word, Estimate XLSX / CSV, Bid sheet, Marked set, and "Every format…" to the Files box.
  */
 export function ExportMenu({ projectId, exportWithReadiness, onMore }) {
   const out = useOutputActions(projectId, exportWithReadiness);

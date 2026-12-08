@@ -6,7 +6,7 @@ the same random install ID as the daily update check (``desktop.json``: ``send_i
 
 What is sent: the install ID (header ``X-OT-Install``), the event name and the UTC day, and, when signed in, the app's usual Kentucky AI
 token, so the platform can count the account and company it already knows from that token. Never project names, file names, plan
-content, prices or any text. The events (``EVENTS``) are a fixed list; ``first_launch`` and ``first_takeoff`` go once per install, the
+content, prices or any text. The events (``EVENTS``) are a fixed list (``paywall_shown`` and ``first_paid_result`` also carry which paid feature, indexer | model | assistant, from a fixed list too); ``first_launch`` and ``first_takeoff`` go once per install, the
 others at most once a day each.
 
 Batched and offline-tolerant: ``track`` writes the event to a small queue file next to ``desktop.json`` and a background thread sends
@@ -25,8 +25,11 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-EVENTS = ("first_launch", "signed_in", "project_created", "plan_set_indexed", "first_takeoff", "estimate_exported", "assistant_used")
+EVENTS = ("first_launch", "signed_in", "project_created", "plan_set_indexed", "first_takeoff", "estimate_exported", "assistant_used",
+          "paywall_shown", "first_paid_result")
 ONCE = ("first_launch", "first_takeoff")   # once per install, ever
+FEATURES = ("indexer", "model", "assistant")   # the paid features paywall_shown / first_paid_result name (a fixed list: no free text)
+WITH_FEATURE = ("paywall_shown", "first_paid_result")
 QUEUE_NAME = "app-events.json"
 MAX_QUEUE = 200
 BATCH = 50
@@ -75,9 +78,10 @@ def _load(path: Path) -> dict:
         data = {}
     if not isinstance(data, dict):
         data = {}
-    pending = [e for e in data.get("pending") or [] if isinstance(e, dict) and e.get("event") in EVENTS and isinstance(e.get("day"), str)]
-    return {"pending": pending, "once": [e for e in data.get("once") or [] if e in ONCE],
-            "last": {k: v for k, v in (data.get("last") or {}).items() if k in EVENTS and isinstance(v, str)}}
+    pending = [e for e in data.get("pending") or [] if isinstance(e, dict) and e.get("event") in EVENTS and isinstance(e.get("day"), str)
+               and (e["event"] not in WITH_FEATURE or e.get("feature") in FEATURES)]
+    return {"pending": pending, "once": [e for e in data.get("once") or [] if isinstance(e, str) and (e in ONCE or e.startswith("first_paid_result:"))],
+            "last": {k: v for k, v in (data.get("last") or {}).items() if isinstance(k, str) and k.split(":")[0] in EVENTS and isinstance(v, str)}}
 
 
 def _save(path: Path, data: dict) -> None:
@@ -92,9 +96,45 @@ def _fresh(pending: list[dict]) -> list[dict]:
     return [e for e in pending if e["day"] >= cut][-MAX_QUEUE:]
 
 
-def track(event: str) -> bool:
-    """Queue one event (True when it was new) and send the queue shortly. Nothing at all when sending is off."""
-    if event not in EVENTS:
+def _company() -> str:
+    """The Kentucky AI company the person is signed in with ("" when not known): "first" is kept per company."""
+    try:
+        import kentucky_ai
+        return str(((kentucky_ai.me().get("account")) or {}).get("company_id") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+_got: set[str] = set()
+_shown: set[str] = set()   # paywall_shown goes once per feature per run of the app
+
+
+def paywall_shown(feature: str) -> bool:
+    """A paid-feature lock / upsell card was shown: once per feature per session."""
+    if feature in _shown or feature not in FEATURES:
+        return False
+    _shown.add(feature)
+    return track("paywall_shown", feature)
+
+
+def first_paid_result(feature: str) -> bool:
+    """The company got a result from a paid feature: the first time only, kept on this machine per company (the file next to
+    desktop.json). Cheap after the first: one small file read."""
+    if feature not in FEATURES:
+        return False
+    key = f"first_paid_result:{feature}:{_company()}"
+    if key in _got:
+        return False
+    new = track("first_paid_result", feature, once_key=key)
+    if key.rsplit(":", 1)[-1]:   # a known company: nothing more to read for this feature this run
+        _got.add(key)
+    return new
+
+
+def track(event: str, feature: str | None = None, once_key: str | None = None) -> bool:
+    """Queue one event (True when it was new) and send the queue shortly. Nothing at all when sending is off.
+    ``feature`` (indexer | model | assistant) rides only paywall_shown and first_paid_result; ``once_key`` makes an event once ever."""
+    if event not in EVENTS or (event in WITH_FEATURE) != (feature is not None) or (feature is not None and feature not in FEATURES):
         return False
     try:
         if install_id() is None:
@@ -103,14 +143,19 @@ def track(event: str) -> bool:
         day = _today()
         with _lock:
             data = _load(path)
+            key = f"{event}:{feature}" if feature else event
             if event in ONCE and event in data["once"]:
                 return False
-            if data["last"].get(event) == day:
+            if once_key and once_key in data["once"]:
                 return False
-            data["pending"] = _fresh(data["pending"] + [{"event": event, "day": day}])
-            data["last"][event] = day
+            if not once_key and data["last"].get(key) == day:
+                return False
+            data["pending"] = _fresh(data["pending"] + [{"event": event, "day": day, **({"feature": feature} if feature else {})}])
+            data["last"][key] = day
             if event in ONCE:
                 data["once"].append(event)
+            if once_key:
+                data["once"].append(once_key)
             _save(path, data)
     except Exception:  # noqa: BLE001 - counting never gets in the way of the app
         log.debug("app event %s not queued", event, exc_info=True)
@@ -188,8 +233,8 @@ def flush() -> dict:
                     log.info("app events refused by the platform (400); dropped")
                 with _lock:
                     data = _load(path)
-                    done = {(e["event"], e["day"]) for e in batch}
-                    data["pending"] = [e for e in data["pending"] if (e["event"], e["day"]) not in done]
+                    done = {(e["event"], e["day"], e.get("feature")) for e in batch}
+                    data["pending"] = [e for e in data["pending"] if (e["event"], e["day"], e.get("feature")) not in done]
                     _save(path, data)
                 sent += len(batch) if status == 200 else 0
                 if install_id() is None:

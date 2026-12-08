@@ -133,6 +133,48 @@ def hold_workspace(workspace: Path):
     return handle
 
 
+PORT_FILE = "local_port.txt"
+
+
+def _try_bind(port: int) -> socket.socket | None:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if os.name != "nt":
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(("127.0.0.1", port))
+        return sock
+    except OSError:
+        sock.close()
+        return None
+
+
+def _bind(port: int, workspace) -> socket.socket:
+    """Bind the server's socket. ``--port 0`` (the desktop app) reuses the port of the last start when it is free: the
+    page's address, and so the browser storage that holds the interface's choices (layout, theme, Hide the tour and
+    sample project), stays the same from one start to the next. A taken port falls back to any free one."""
+    if port:
+        sock = _try_bind(port)
+        if sock is None:
+            raise OSError(f"port {port} is in use")
+        return sock
+    remembered = Path(workspace) / PORT_FILE
+    try:
+        last = int(remembered.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        last = 0
+    sock = _try_bind(last) if 1024 <= last <= 65535 else None
+    if sock is None:
+        sock = _try_bind(0)
+        if sock is None:
+            raise OSError("no free port on 127.0.0.1")
+        try:
+            remembered.parent.mkdir(parents=True, exist_ok=True)
+            remembered.write_text(str(sock.getsockname()[1]), encoding="utf-8")
+        except OSError:
+            pass   # a read-only workspace: the next start simply picks again
+    return sock
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", type=int, default=int(os.environ.get("OTP_LOCAL_PORT") or 8765))
@@ -157,10 +199,7 @@ def main(argv: list[str] | None = None) -> None:
     _server_lock = hold_workspace(config.WORKSPACE_DIR)
 
     # Bind first so the chosen port is known (and owned) before the app imports; uvicorn serves on this socket.
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    if os.name != "nt":
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    sock.bind(("127.0.0.1", options.port))
+    sock = _bind(options.port, config.WORKSPACE_DIR)
     port = sock.getsockname()[1]
     os.environ["OTP_LOCAL_PORT"] = str(port)
     print(f"OTP_LOCAL_PORT={port}", flush=True)

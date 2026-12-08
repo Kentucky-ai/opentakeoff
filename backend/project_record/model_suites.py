@@ -252,7 +252,7 @@ def wall_types(record) -> list[dict]:
 
 def _width_norm(read: dict, thickness_in) -> float | None:
     """A wall's drawn thickness as a fraction of the page's width (the units of points_norm's x), so a run can be drawn as
-    a filled band between its two faces (review 2026-12-03: "it could show both faces of the wall and fill it in")."""
+    a filled band between its two faces (owner 2026-12-03: "it could show both faces of the wall and fill it in")."""
     try:
         t, fpp, w = float(thickness_in or 0), float(read.get("fpp") or 0), float((read.get("page_pt") or [0])[0] or 0)
     except (TypeError, ValueError):

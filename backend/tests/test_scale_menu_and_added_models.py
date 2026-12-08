@@ -31,22 +31,31 @@ def client(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("have, want", [
-    (set(), {"doors": False, "walls": False, "windows": False}),
-    ({"doors"}, {"doors": True, "walls": False, "windows": False}),
-    ({"doors", "walls", "windows"}, {"doors": True, "walls": True, "windows": True}),
+    (set(), {"doors": False, "walls": False, "windows": False, "floors": False, "hvac": False}),
+    ({"doors"}, {"doors": True, "walls": False, "windows": False, "floors": False, "hvac": False}),
+    ({"hvac"}, {"doors": False, "walls": False, "windows": False, "floors": False, "hvac": True}),
+    ({"doors", "walls", "windows", "floors", "hvac"}, {"doors": True, "walls": True, "windows": True, "floors": True, "hvac": True}),
 ])
 def test_added_models_follow_the_companys_my_models(client, monkeypatch, have, want):
     import door_detect
+    import floor_model
+    import hvac_model
     import plan_models
+    monkeypatch.setattr(hvac_model, "configured", lambda: "hvac" in have)
     monkeypatch.setattr(door_detect, "status", lambda: {"available": "doors" in have})
     monkeypatch.setattr(plan_models, "status", lambda kind, fresh=False: {"available": kind in have})
+    monkeypatch.setattr(floor_model, "configured", lambda: "floors" in have)
     got = client.get("/api/ka/added-models")
     assert got.status_code == 200 and got.json()["added"] == want
 
 
 def test_an_unreadable_model_reads_as_not_added(client, monkeypatch):
     import door_detect
+    import floor_model
+    import hvac_model
     import plan_models
+    monkeypatch.setattr(hvac_model, "configured", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
     monkeypatch.setattr(door_detect, "status", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
     monkeypatch.setattr(plan_models, "status", lambda kind, fresh=False: {"available": False, "reason": "not_added"})
-    assert client.get("/api/ka/added-models").json()["added"] == {"doors": False, "walls": False, "windows": False}
+    monkeypatch.setattr(floor_model, "configured", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
+    assert client.get("/api/ka/added-models").json()["added"] == {"doors": False, "walls": False, "windows": False, "floors": False, "hvac": False}

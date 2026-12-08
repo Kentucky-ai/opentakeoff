@@ -875,7 +875,7 @@ def _parse_size(word: str):
         lost = re.fullmatch(r"([1-9])(14|12|34)", m.group(1).strip())
         if lost and v and v > 72:
             # a mixed number whose fraction bar the text layer dropped: '212"GAS' is 2-1/2", '114"GAS' 1-1/4"
-            # (a plumbing plan's gas mains, every one read as unsized or 2")
+            # (Pizza Hut P2.0's gas mains, every one read as unsized or 2")
             v = int(lost.group(1)) + {"14": 0.25, "12": 0.5, "34": 0.75}[lost.group(2)]
         if v and 0 < v <= 72:
             return {"kind": "pipe", "nps_in": round(v, 3)}
@@ -910,7 +910,7 @@ def _stacked_points(page, rm) -> list:
 
 def _stacked_fractions(page, rm, words: list) -> list:
     """'12"CW' -> '1/2"CW', '112"CW' -> '1 1/2"CW' where the glyphs show a diagonal fraction (field test 2026-12-04:
-    1/2" water read as 12" on a plumbing plan; 34" for 3/4")"""
+    1/2" water read as 12" on a restaurant P2.0; 34" for 3/4")"""
     if not any(_STACKED_WORD.match(w[4]) for w in words):
         return words
     pts = _stacked_points(page, rm)
@@ -1109,7 +1109,7 @@ def _join_fractions(toks: list) -> list:
         lost = re.match(r'^(2|4|8|16)(["\u201d].*)$', t) if out and re.fullmatch(r"[1357]|1[135]", out[-1]) else None
         if lost and int(out[-1]) < int(lost.group(1)):
             # a stacked fraction whose bar is a drawn line: '3' over '4"CW' is 3/4"CW, never a 4" pipe (live
-            # 2026-12-04, a plumbing plan: 245 LF of 3/4" cold water booked as 4")
+            # 2026-12-04, Pizza Hut P2.0: 245 LF of 3/4" cold water booked as 4")
             out[-1] = f"{out[-1]}/{lost.group(1)}{lost.group(2)}"
         elif out and _WHOLE.match(out[-1]) and _FRACTION.match(t):
             out[-1] = out[-1] + " " + t
@@ -2295,7 +2295,7 @@ def _merged_words(words):
         stacked = re.match(r'^(2|4|8|16)(["\u201d].*)$', b[4]) if re.fullmatch(r"[1357]|1[135]", a[4]) else None
         if stacked and int(a[4]) < int(stacked.group(1)):
             # a stacked fraction the text layer split, numerator touching its denominator: '3' + '4"CW' is 3/4"CW,
-            # in a pipe's label gap as much as in a tag beside it (a plumbing plan: the 3/4"CW main read as 4")
+            # in a pipe's label gap as much as in a tag beside it (Pizza Hut P2.0: the 3/4"CW main read as 4")
             gap = max(b[0] - a[2], a[0] - b[2], b[1] - a[3], a[1] - b[3], 0.0)
             if gap <= 0.3 * max(b[2] - b[0], b[3] - b[1], 1.0):
                 out.append((min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]),
@@ -2359,7 +2359,7 @@ def _attach_labels(page, nets, radius=30.0):
             in_note.update(id(w) for w in phrase)
         elif len(phrase) == 2 and _system_word(phrase[0][4]) and re.fullmatch(r"\d{1,2}[A-Z]?", phrase[1][4].strip()):
             # a scheduled mark whose hyphen the text layer split ('HWC 1' = water closet HWC-1, 'MV 1'): an equipment
-            # tag, never a system's name (live 2026-12-04, a plumbing plan: 597 LF booked to fixture mark HWC-1)
+            # tag, never a system's name (live 2026-12-04, Pizza Hut P2.0: 597 LF booked to fixture mark HWC-1)
             in_note.update(id(w) for w in phrase)
     for wi, (x0, y0, x1, y1, word) in enumerate(words):
         if id(words[wi]) in in_note:
@@ -2373,7 +2373,7 @@ def _attach_labels(page, nets, radius=30.0):
             n_, (a, b, _g, _k) = gap_list[gi]
             d, t = _dist_point_seg(cx, cy, a[0], a[1], b[0], b[1])
             # the word sits IN the gap: across the line by its own thickness, never by its length (a 3/4"CW written
-            # in the cold water main reached the hot water main 12 pt under it, a plumbing plan)
+            # in the cold water main reached the hot water main 12 pt under it, Pizza Hut P2.0)
             if 0 < t < 1 and d <= max(3.0, min(y1 - y0, x1 - x0) * 0.8):
                 in_gap = n_
                 break
@@ -2476,7 +2476,7 @@ def _attach_labels(page, nets, radius=30.0):
             ranked = [c for c in ranked if not (_background(owner_seg[c[1]], page) and _grey(owner_seg[c[1]], page))]
         if (sizes or systems) and any(not not_trade(owner_seg[s_], page) for _d, s_, _a in ranked):
             # a size or a system is the trade's run, never the grey plan under it nor a line off the plan, when a
-            # run in the trade's own ink is in reach (a plumbing plan: '1"HW' read onto the walk-in cooler's grey
+            # run in the trade's own ink is in reach (Pizza Hut P2.0: '1"HW' read onto the walk-in cooler's grey
             # panels, '3/4"CW' onto the exterior wall)
             ranked = [c for c in ranked if not not_trade(owner_seg[c[1]], page)]
         if sizes and any(not _architecture(owner_seg[s_], page) for _d, s_, _a in ranked):
@@ -2513,8 +2513,8 @@ def _attach_labels(page, nets, radius=30.0):
             _no_head, d, far, at, held = min(led, key=lambda c: c[:2])
             best = (d, far, at)
         # a drawn leader is its own line: a pipe run that 'leads' from the tag onto the main it tees into is the
-        # tagged pipe itself (a plumbing plan: the floor sink's 1-1/4" drop), never a leader to the main
-        # ...and only an arrowed leader is sure enough to size the pipe it points at (a plumbing plan's untagged drops in a
+        # tagged pipe itself (P2.0: the floor sink's 1-1/4" drop), never a leader to the main
+        # ...and only an arrowed leader is sure enough to size the pipe it points at (P2.0's untagged drops in a
         # thinner pen 'lead' from a size written beside them onto the main)
         by_leader = best is not None and not _no_head and owner_seg.get(best[1]) is not held
         for d, s, at in ([] if best else ranked):
@@ -2629,7 +2629,7 @@ def _grey_pen(page, pen) -> bool:
 
 def underlay(page) -> dict | None:
     """The architectural plan a trade sheet is drawn over, when the sheet draws it in grey and the trade in black
-    (a plumbing plan: walls, the walk-in cooler, doors and casework in #808080, the piping in black): the grey pens,
+    (Pizza Hut P2.0: walls, the walk-in cooler, doors and casework in #808080, the piping in black): the grey pens,
     and the extent the plan covers (0.5-99.5 percentile of its ink, padded) outside which nothing is the trade's run.
     None when grey is not most of the sheet's ink (a set that draws its ducts in light grey, Lambda M403)."""
     got = page.get("_underlay", False)
@@ -2689,7 +2689,7 @@ def _tag_box(net, words) -> str | None:
 
 def _symbol(net) -> str | None:
     """a small closed figure with no size written in it (a meter, a backflow preventer's box, a floor sink's box and
-    cross): a device symbol the tags beside it name, never a run of pipe (a plumbing plan: the BFP box took '1"CW' beside it)"""
+    cross): a device symbol the tags beside it name, never a run of pipe (P2.0: the BFP box took '1"CW' beside it)"""
     x0, y0, x1, y1 = net["bbox"]
     if max(x1 - x0, y1 - y0) > TAG_BOX_MAX_PT or any(lb.get("size") and lb.get("in_run") for lb in net.get("labels", ())):
         return None
@@ -2998,7 +2998,7 @@ def _same_linetype(nets) -> None:
             continue
         if sum(1 for n_ in group if n_.get("system")) * SAME_LINETYPE_SHARE < len(group):
             # two tagged runs in the sheet's main pen are not that pen's system: the fixtures, walls and every other
-            # run drawn in it would take it (live 2026-12-04, a plumbing plan: 2 '3/4"CW' tags named 24 networks CW)
+            # run drawn in it would take it (live 2026-12-04, Pizza Hut P2.0: 2 '3/4"CW' tags named 24 networks CW)
             continue
         (system,) = named
         for n_ in group:
@@ -3031,7 +3031,7 @@ TAG_PAST_END_PT = 30.0     # ...and within this far past the edge's end is that 
 def _followed_tags(n_: dict, tags: list) -> dict:
     """edge -> the sized tag of the line it is on, followed through the network the way a drafter writes it: a size
     and system hold along the pipe from their tag until the next tag, through elbows and tees, never jumping to the
-    parallel pipe beside it (a plumbing plan: the 1"CW main, the 1/2"HW loop and the 3/4"CW branch joined at a
+    parallel pipe beside it (Pizza Hut P2.0: the 1"CW main, the 1/2"HW loop and the 3/4"CW branch joined at a
     crossing). Seeds: edges with a tag in their own line; every other edge takes the nearest seed along the pipe."""
     import heapq
     nodes, edges = n_["nodes"], n_["edges"]
@@ -3046,7 +3046,7 @@ def _followed_tags(n_: dict, tags: list) -> dict:
     for lb in tags:
         if not (lb.get("leader") and lb.get("system")):
             # a tag read by its text position alone is placed by the in-line rule below; so is a bare size ('3"' by a
-            # floor drain on a plumbing plan), which is the fixture's connection more often than the pipe its arrow lands on
+            # floor drain on P2.0), which is the fixture's connection more often than the pipe its arrow lands on
             continue
         for k in by_seg.get(lb.get("seg"), ()):
             seeds.setdefault(k, lb)
@@ -3107,7 +3107,7 @@ def _followed_tags(n_: dict, tags: list) -> dict:
                     if tee and not tee_turns and turn > FOLLOW_TEE_TURN_DEG:
                         # first pass: a size never turns off its pipe at a tee or wye, so a branch's tag stays on the
                         # branch and never runs out along the main (field test 2026-12-04: a 3" branch tag took the 4"
-                        # building drain; a plumbing plan: the floor sink's 1-1/4" took the 4" SS main)
+                        # building drain; P2.0: the floor sink's 1-1/4" took the 4" SS main)
                         continue
                     # a size follows its pipe straight on before it turns: each degree turned costs
                     nd = d + edges[k2][2] + FOLLOW_TURN_PT_PER_DEG * turn
@@ -3150,7 +3150,7 @@ def _describe(page, n_):
     # a tag naming another system ('2" SAN DN' beside the CW main) never sizes this run
     # ...but a supply and its return joined into one network (Potosi M105's (E) HWS / HWR pairs, tied at each branch)
     # are each sized by their own tags: any system this network was voted at the same footing counts
-    # ...and a network that joins two systems' pipes at a crossing (a plumbing plan: the 1"CW main and the 1/2"HW
+    # ...and a network that joins two systems' pipes at a crossing (Pizza Hut P2.0: the 1"CW main and the 1/2"HW
     # loop, one pen) is sized by every system written on it with its size, each edge by the tag on its own line
     multi = {lb["system"] for lb in n_["labels"] if lb.get("size") and lb.get("system") and not lb.get("note")
              and (lb.get("in_run") or (lb.get("d") or 99) <= RUN_NAME_D_PT * 3)}
@@ -3874,7 +3874,7 @@ def run_system(net: dict, pts: list, systems=None, segs=None) -> str | None:
             continue
         d = lb.get("d", 0.0) or 0.0
         x, y = lb["at"]
-        # in the run's own line past its end: the label gap the run stops at (a plumbing plan's '1"CW', its main
+        # in the run's own line past its end: the label gap the run stops at (Pizza Hut P2.0's '1"CW', its main
         # broken for the text and read as two networks either side)
         in_line = bool(lb.get("size")) and pairs and any(_line_distance((x, y), a, b) <= RUN_END_TAG_PT
                                                          for a, b in (pairs[:1] + pairs[-1:]))
@@ -3899,8 +3899,8 @@ def _one_run_system(net: dict, pts: list, segs=None) -> str | None:
             count[lb["system"]] += 1
             if lb.get("size"):
                 sized.add(lb["system"])
-    # ...or once with its size: a sized tag ('1"CW', '1/2"HWR') is never a crossing pipe's stray letter (
-    # a plumbing plan: the 1"CW main joined to the 1/2"HW loop at a crossing, booked as hot water return)
+    # ...or once with its size: a sized tag ('1"CW', '1/2"HWR') is never a crossing pipe's stray letter (Pizza Hut
+    # P2.0: the 1"CW main joined to the 1/2"HW loop at a crossing, booked as hot water return)
     named = {k for k, v in count.items() if v >= RUN_NAME_MIN} | sized
     if len(named) > 1 and len(pts) >= 2:
         own = run_system(net, pts, named, segs)

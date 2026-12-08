@@ -43,10 +43,13 @@ DEFAULT_URL = "https://app.kentucky-ai.com"
 FEATURES: dict[str, dict] = {
     "plan_indexer": {
         "id": "plan-indexer", "title": "Add Plan Indexer",
-        "message": "This read is the Plan Indexer on your Kentucky AI account. Without it the app reads each sheet's "
-                   "own text layer and linework for free: search, tags, schedules, scale notes, the one-call "
-                   "takeoffs, measuring, counting and markups. The Plan Indexer adds scanned sheets, schedule-to-tag "
-                   "linking, rooms, legends, the project record and spec books.",
+        # Founder 2026-12-07: the free read does far less than the old copy claimed, and not well. Say plainly what is
+        # missing without it and why the Plan Indexer is the answer; never sell the free read as a substitute.
+        "message": "This needs the Plan Indexer. Without it the app has only the text printed into each PDF, which is "
+                   "often missing, scrambled or out of order, so search, schedules and AI answers on these sheets will be "
+                   "thin or wrong. The Plan Indexer reads every sheet, scanned ones too: sheet titles, every schedule, "
+                   "legends, rooms and the spec book, tied to the tags on the plans, so search works and the Assistant "
+                   "answers from your set. 5¢ a drawing page, 3¢ a spec page. Measuring and counting by hand stay free.",
     },
     "hosted_models": {
         "id": "models", "title": "Sign in to Kentucky AI",

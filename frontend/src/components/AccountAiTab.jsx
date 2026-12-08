@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import Notice from "./Notice.jsx";
 import UsageSetting from "./UsageSetting.jsx";
-import { useDesktopUsage } from "../lib/desktopUsage.js";
+import { ANALYTICS_ALWAYS, ANALYTICS_ASK, useAnalyticsCapture, useDesktopUsage } from "../lib/desktopUsage.js";
 import { openExternal, signOut, startSignIn, useAccount } from "../lib/account.js";
 import { companyRole, signedInAs } from "../lib/signedInAs.js";
 import { openPortal } from "../lib/portal.js";
@@ -342,10 +342,15 @@ function OtherSoftware() {
 
 function Privacy() {
   const [usage, change] = useDesktopUsage();
-  if (!usage.available) return null;   // only the desktop app has anything to send
+  // product analytics of the signed-in account (Kentucky AI build only): "always" (the account's terms) or "ask" (EU/EEA, UK,
+  // Switzerland: the switch is the consent, so only where the switch is); null when there are none (lib/desktopUsage.js)
+  const capture = useAnalyticsCapture();
+  const note = capture === "always" ? ANALYTICS_ALWAYS : capture === "ask" && usage.available ? ANALYTICS_ASK : "";
+  if (!usage.available && !note) return null;   // nothing to send here
   return (
     <Section id="aa-privacy" title={tx("What OpenTakeoff sends")} sub={tx("Your plans and projects stay on this computer.")}>
       <UsageSetting usage={usage} change={change} />
+      {note && <p className="ot-help" style={{ margin: "10px 0 0" }} data-testid="analytics-terms">{note}</p>}
     </Section>
   );
 }

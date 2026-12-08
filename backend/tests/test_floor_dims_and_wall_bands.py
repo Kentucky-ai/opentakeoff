@@ -1,4 +1,4 @@
-"""A floor ring never follows a dimension line and never runs over a wall band (Michael 2026-12-04, a floor plan).
+"""A floor ring never follows a dimension line and never runs over a wall band (Michael 2026-12-04, Pizza Hut A1.0).
 
 Live: the Assistant's kitchen ring ran over the hatched 6" and 3-5/8" stud walls on its edges, and the lobby ring stepped
 down along the 3'-4" / 7'-4" dimension string by the counter, leaving a tab past the wall. A synthetic plan at

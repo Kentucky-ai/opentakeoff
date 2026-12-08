@@ -47,14 +47,14 @@ const doors = [door(0, 0, 2), door(200, 0), door(400, 0), door(600, 0)];
 const pt = (d) => ({ frame: [d.box[0] + 5, d.box[1] + 5], hardware: [d.box[0] + 8, d.box[1] + 8], leaves: d.leaves.map((l) => [l.hinge[0] + 4, l.hinge[1] + 10]) });
 const readFree = { status: "done", sheet: "a.pdf", doors, withheld: [false, false, false, false], tone: [null, null, null, "gray"], marks: ["100A", "101", "112", null],
   ambiguous: {}, fpp: 1 / 9, rot: 0, w0: 1000, h0: 500, points: doors.map(pt) };
-// paid: the Plan Indexer's door takeoff (tags located on the plan, schedule rows) — the Doors panel shows it (review 2026-12-03)
+// paid: the Plan Indexer's door takeoff (tags located on the plan, schedule rows) — the Doors panel shows it (owner 2026-12-03)
 const takeoff = { located: { "100A": [[0.03, 0.03]], "101": [[0.21, 0.03]], "112": [[0.41, 0.03]] }, existing: [], walkin: [],
   rows: { "100A": { mark: "100A", size: "6'-0\" x 7'-0\"", type: "FG 2", frame: "HM", material: "HM", hand: "LH" },
           "101": { mark: "101", size: "3'-0\" x 7'-0\"", type: "F", frame: "HM", material: "HM" },
           "112": { mark: "112", size: "3'-0\" x 7'-0\"", type: "F", frame: "HM", material: "HM" } } };
 const read = { ...readFree, takeoff };
 {
-  // free: drawn doors only, no schedule matching (review 2026-12-03)
+  // free: drawn doors only, no schedule matching (owner 2026-12-03)
   const fv = doorsView({ view: doorsSuite({ docs, read: readFree, answers: {}, sheetLabel: "A101" }), docs, read: readFree, answers: {}, sheetLabel: "A101", status: {} });
   ok(fv.summary.countText === "4 openings · 5 door leaves" && fv.summary.matched === 0 && fv.summary.matchedText === null, "free: every drawn door counted, nothing matched to a schedule", JSON.stringify(fv.summary));
   ok(fv.items.every((i) => i.rowText === null && i.source === "drawn on plan") && fv.rows.list.length === 0 && fv.rows.sheet === null, "free: no schedule rows, no schedule split");
@@ -63,7 +63,7 @@ const read = { ...readFree, takeoff };
   // paid: existing-to-remain rows are left out and say why
   const r2 = { ...readFree, takeoff: { ...takeoff, existing: ["112"] } };
   const e = doorsView({ view: doorsSuite({ docs, read: r2, answers: {}, sheetLabel: "A101" }), docs, read: r2, answers: {}, sheetLabel: "A101", status: {} });
-  ok(e.summary.countText === "2 openings · 3 door leaves" && e.items[2].review === "out" && /Existing to remain/.test(e.items[2].held), "an existing-to-remain door is left out, with its reason", JSON.stringify(e.items[2]));
+  ok(e.summary.countText === "2 openings · 3 door leaves" && e.items[2].review === "existing" && /Existing to remain/.test(e.items[2].held), "an existing-to-remain door is left out, with its reason", JSON.stringify(e.items[2]));
 }
 const v = doorsSuite({ docs, read, answers: {}, sheetLabel: "A101" });
 const dv = doorsView({ view: v, docs, read, answers: {}, sheetLabel: "A101", scheduleLabel: "A601", status: {} });
@@ -73,7 +73,7 @@ ok(JSON.stringify(doorSetOrder(docs)) === JSON.stringify(["1", "3", "8"]), "hard
 ok(dv.items[3].color === DOOR_NEUTRAL, "an untagged door neutral");
 ok(dv.items[3].status === "question" && dv.open.some((q) => q.kind === "untagged" && q.tag === "Door with no number"), "an untagged door waits for an answer (To review)");
 ok(dv.items.every((i) => i.plan?.kind === "door" && i.plan.leaves.length >= 1 && i.plan.bbox.length === 4), "every door carries its swing for the plan");
-ok(dv.rows.list.length === 0 && dv.rows.sheet === null, "doors open no Schedules drawer: each door shows its row inline (review 2026-12-03)");
+ok(dv.rows.list.length === 0 && dv.rows.sheet === null, "doors open no Schedules drawer: each door shows its row inline (owner 2026-12-03)");
 ok(dv.rows.tab === "Schedule" && dv.types.tab === "Hardware sets (3)" && dv.allTab === "All doors (4)", "tabs: To review / All doors / Hardware sets / Schedule");
 {
   // the Doors panel's one list (review 2026-12-03): Keep / Dismiss on every door, the schedule row on each, held reasons
@@ -225,15 +225,16 @@ console.log("the gates and the canvas");
   const build = (answers) => { const v = doorsSuite({ docs: null, read, answers, sheetLabel: "A1" }); return doorsView({ view: v, docs: null, read, answers, sheetLabel: "A1" }); };
   let v = build({});
   const d1 = v.items.find((i) => i.mark === "1");
-  ok(d1 && d1.review === "out" && /Schedule row 1/.test(d1.rowText) && /existing to remain/.test(d1.rowText) && /Existing to remain/.test(d1.held),
+  ok(d1 && d1.review === "existing" && /Schedule row 1/.test(d1.rowText) && /existing to remain/.test(d1.rowText) && /Existing to remain/.test(d1.held),
     "an existing-to-remain door is matched to its schedule row and left out", JSON.stringify(d1 && [d1.review, d1.rowText, d1.held]));
   ok(v.add.n === 1, "the existing door is not an opening to add", String(v.add.n));
   const checks = () => v.items.filter((i) => i.review === "check").length;
   ok(v.open.length === 2 && checks() === 2, "need your answer = the cards marked Needs a check", `${v.open.length}/${checks()}`);
   v = build({ [keepId(sheet, 0)]: "Kept", [keepId(sheet, 1)]: "Kept", [keepId(sheet, 3)]: "Kept" });
-  ok(v.items.find((i) => i.mark === "1").review === "out", "Keep does not count an existing-to-remain door");
+  // an existing-to-remain door is out of the new count until the person keeps it: Keep is their override and counts it (#1095)
+  ok(v.items.find((i) => i.mark === "1").review === "kept", "Keep on an existing-to-remain door counts it (the person's override)");
   ok(v.open.length === 1 && checks() === 1 && v.items.find((i) => i.index === 3).review === "kept", "Keep settles a door's question", `${v.open.length}/${checks()}`);
-  ok(v.add.n === 2, "a kept untagged door is counted", String(v.add.n));
+  ok(v.add.n === 3, "a kept untagged door is counted, and so is the kept existing-to-remain door", String(v.add.n));
   const panel = readFileSync(new URL("../frontend/src/components/CvSuitePanel.jsx", import.meta.url), "utf8");
   ok(/data-testid="cv-need-answer"/.test(panel) && /i\.review === "check"/.test(panel), "the need-your-answer tile filters the door list to its cards");
 }

@@ -70,9 +70,11 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   const tradeRow = useMemo(() => (scope?.trades || []).find((t) => t.trade === trade) || null, [scope, trade]);
   useEffect(() => {
     if (!listed.length || tradeRow) return;
-    // the first of the listed trades with the sheet on screen, else the first listed trade
-    setTrade((listed.find((t) => !t.job_wide && t.sheets.some((s) => same(s.sheet_id, sheetId))) || listed[0]).trade);
-  }, [listed, tradeRow, sheetId]);
+    // the first trade with the sheet on screen — the listed ones first, then one behind "Show all trades" (a demolition
+    // sheet on screen opens on demolition, not on a trade with nothing on it) — else the first listed trade
+    const here = (t) => !t.job_wide && t.sheets.some((s) => same(s.sheet_id, sheetId));
+    setTrade((listed.find(here) || (scope?.trades || []).find(here) || listed[0]).trade);
+  }, [listed, tradeRow, sheetId, scope]);
   const chosen = launchScope(tradeRow, mode, { screenSheet: sheetId, picked, max: scope?.max_sheets || 12 });
   useEffect(() => { if (tradeRow && chosen.mode !== mode) setMode(chosen.mode); }, [tradeRow, chosen.mode, mode]);
 
@@ -191,7 +193,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
       if (autostart) {
         const sc = launchScope(row, valid.length === 1 && same(valid[0], sheetId) ? "sheet" : valid.length ? "pick" : row.job_wide ? "all" : "sheet",
           { screenSheet: sheetId, picked: valid, max: s?.max_sheets || 12 });
-        if (sc.ok) start(row.trade, sc.sheets.map((x) => x.sheet_id), approve);
+        if (sc.ok && !sc.fellBack) start(row.trade, sc.sheets.map((x) => x.sheet_id), approve);
       }
     } else if (t) {
       toast.warn(tx("There's no AI takeoff for that trade on these sheets yet. Choose one below."));
@@ -348,7 +350,8 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
                 <button type="button" className="ot-btn ot-btn-primary" disabled={!chosen.ok || starting || running || readOnly}
                   title={readOnly ? tx("This seat can't run AI takeoff") : running ? tx("A takeoff is already running") : undefined}
                   onClick={() => start(tradeRow.trade, chosen.sheets.map((s) => s.sheet_id))}>
-                  {starting ? tx("Starting…") : tx("Take off {{label2}} on {{countN}} sheet{{v1}}", { label2: tradeRow.label.toLowerCase(), countN: chosen.count, v1: chosen.count === 1 ? "" : "s" })}
+                  {starting ? tx("Starting…") : chosen.count ? tx("Take off {{label2}} on {{countN}} sheet{{v1}}", { label2: tradeRow.label.toLowerCase(), countN: chosen.count, v1: chosen.count === 1 ? "" : "s" })
+                    : tx("Take off {{label2}}", { label2: tradeRow.label.toLowerCase() })}
                 </button>
               </div>
             </>

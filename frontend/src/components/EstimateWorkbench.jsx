@@ -28,6 +28,8 @@ import { sourceFileLine, sourceSheetLabel } from "../lib/projectNav.js";
 import usePlanSheets from "../hooks/usePlanSheets.js";
 import SourceSheetThumb from "./SourceSheetThumb.jsx";
 import { confirmDialog } from "../lib/dialogs.js";
+import { keepAllTarget } from "../lib/proposalReview.js";
+import { keepSuggestions } from "./assistant/keepSuggestions.js";
 import { toast } from "../lib/toast.js";
 import { plural } from "../lib/vocabulary.js";
 import { Icon } from "../brand/icons.jsx";
@@ -140,6 +142,7 @@ export default function EstimateWorkbench({ exportMenu = null, id, model, projec
   const [checked, setChecked] = useState(() => new Set());
   const [errors, setErrors] = useState({});
   const [marking, setMarking] = useState({});
+  const [keeping, setKeeping] = useState(false);   // Keep all of the canvas's suggestions in flight
   useEffect(() => { try { sessionStorage.setItem(storeKey, JSON.stringify({ groupBy, filters, selectedId, inspecting })); } catch { /* per-tab only */ } }, [storeKey, groupBy, filters, selectedId, inspecting]);
   useEffect(() => { setMarking({}); }, [pricing]);
   // Alt+N opens Add line from anywhere on the estimate (lib/addLineShortcut.js); openAddRef keeps the latest target
@@ -248,6 +251,12 @@ export default function EstimateWorkbench({ exportMenu = null, id, model, projec
   const noAmount = view.rows.filter((r) => r.extended == null && !r.by_others && !r.by_owner && !r.responsibility_pending).length;
   const method = pricing?.pricing_method || model.pricing_method || "separate";
   const waiting = pending ? waitingWithoutLines(pending, view.rows) : [];
+  // every suggestion still waiting on the canvas, kept from here by the canvas's own Keep (Keep all, flagged ones left)
+  const waitingN = pending ? [...pending.values()].reduce((n, row) => n + (row.count || 0), 0) : 0;
+  const keepAllWaiting = async () => {
+    setKeeping(true);
+    try { await keepSuggestions(id, (list) => keepAllTarget(list), "Keep all (Estimate)"); } finally { setKeeping(false); }
+  };
   const order = groups.flatMap((g) => g.rows);
   const selected = view.rows.find((r) => r.id === selectedId) || null;
   const update = (patch) => setFilters((f) => ({ ...f, ...patch }));
@@ -686,7 +695,7 @@ export default function EstimateWorkbench({ exportMenu = null, id, model, projec
           <ProjectMenu items={menu.map((item) => typeof item === "object" && item.run ? { ...item, run: () => { setInspecting(false); item.run(); } } : item)} />
         </span>
         {/* what needs you, as chips — one each, never a banner and a button for the same thing */}
-        {(unsent.length > 0 && !locked) || waiting.length > 0 || needN > 0 || (readiness && readiness.open > 0 && !locked) ? <div className="eg-chips">
+        {(unsent.length > 0 && !locked) || waiting.length > 0 || (waitingN > 0 && canEdit && !locked) || needN > 0 || (readiness && readiness.open > 0 && !locked) ? <div className="eg-chips">
           {/* labor with no cost (QA 2026-11-30: "Labor $0 on every line"): said in the estimate, with the setup rate offered */}
           {readiness?.labor && !locked && <span className="eg-chip is-change" role="status" data-testid="labor-unpriced" title={readiness.labor.detail}>
             <StatusMark status="needs" decorative size="sm" />{tx("Labor not priced on {{pl}}", { pl: plural(readiness.labor.count, "line") })}
@@ -696,6 +705,9 @@ export default function EstimateWorkbench({ exportMenu = null, id, model, projec
             <span className="eg-chip-delta" aria-hidden="true">△</span>{sending ? tx("Bringing in…") : tx("{{plural}} · bring in", { plural: plural(unsent.length, "canvas change") })}</button>}
           {waiting.length > 0 && <Link className="eg-chip" to={reviewLink(id, waiting[0].id, waiting[0].sheets[0]?.id)} title={waiting.map((w) => `${w.tag}: ${waitingText(w)}`).join("\n")}>
             <StatusMark status="needs" decorative size="sm" />{plural(waiting.length, "condition")}{" "}{tx("waiting on the canvas")}</Link>}
+          {waitingN > 0 && canEdit && !locked && <button type="button" className="eg-chip" disabled={keeping} onClick={keepAllWaiting} data-testid="estimate-keep-all"
+            title={tx("Keep the {{plural}} waiting on the canvas, as Keep on the canvas does; flagged ones stay for a look there", { plural: plural(waitingN, "suggestion") })}>
+            <StatusMark status="needs" decorative size="sm" />{keeping ? tx("Keeping…") : tx("Keep all · {{plural}}", { plural: plural(waitingN, "suggestion") })}</button>}
           {/* the same △ count as the Estimate tab (lib/projectWorkspace.js estimateNeeds): one number, one source */}
           {needN > 0 && <button type="button" className="eg-chip" aria-pressed={filters.show === "review"} onClick={() => update({ show: filters.show === "review" ? "" : "review" })}
             title={[placeholders.count && `${plural(placeholders.count, "line")} at the $1 placeholder`, "lines without a price, changed since reviewed or touched by an answer"].filter(Boolean).join(" · ")}>

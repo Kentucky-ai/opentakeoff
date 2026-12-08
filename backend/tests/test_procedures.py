@@ -1013,7 +1013,7 @@ def test_walls_the_model_finds_but_the_documents_do_not_type_are_drawn_with_thei
 
 
 def test_a_piping_system_the_sheet_names_without_a_legend_code_is_taken_by_system_and_size():
-    """Owner 2026-12-04, a plumbing plan: vents, water and gas runs named on the plan (2"V, 1/2"HW, GAS) were not taken."""
+    """Owner 2026-12-04, Pizza Hut P2.0: vents, water and gas runs named on the plan (2"V, 1/2"HW, GAS) were not taken."""
     rec, sheet, code, label, _ = _fixture("plumbing_piping")
     p = FakePlatform(tool_results={
         "list_systems": {"networks": [{"id": 4, "system_hint": "V", "length_ft": 40.0},
@@ -1039,7 +1039,7 @@ def test_named_piping_runs_are_drawn_under_their_own_conditions():
 
 
 def test_named_piping_runs_land_by_candidate_id_when_measure_returns_no_points():
-    """Live 2026-12-04, a plumbing plan: measure_systems hands back candidate IDs and no points, so none of the 90 pipe
+    """Live 2026-12-04, Pizza Hut P2.0: measure_systems hands back candidate IDs and no points, so none of the 90 pipe
     runs was proposed and their conditions were dropped empty."""
     rec, sheet, code, label, _ = _fixture("plumbing_piping")
     p = FakePlatform(tool_results={
@@ -1053,7 +1053,7 @@ def test_named_piping_runs_land_by_candidate_id_when_measure_returns_no_points()
 
 
 def test_a_fixture_marks_letters_are_not_a_piping_system_unless_the_legend_draws_it():
-    """Live 2026-12-04, a plumbing plan: 597 LF booked to water closet HWC-1 because a run near its tag read 'HWC'."""
+    """Live 2026-12-04, Pizza Hut P2.0: 597 LF booked to water closet HWC-1 because a run near its tag read 'HWC'."""
     from procedures import measure as measure_mod
 
     class R:

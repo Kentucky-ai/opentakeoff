@@ -18,9 +18,8 @@ import ReferencePins, { PinButton } from "../components/ReferencePins.jsx";
 import RunPickPanel, { runSizeWords, fittingWords } from "../components/RunPickPanel.jsx";
 import { systemConditions, systemFamily, systemWords, takenBy, lineElbows } from "../lib/runSizes.js";
 import RunBreakdown from "../components/RunBreakdown.jsx";
-import { toast, clearToast } from "../lib/toast.js";
+import { toast, clearToast, toastShowing } from "../lib/toast.js";
 import { confirmDialog, promptDialog } from "../lib/dialogs.js";
-import ScaleAskList from "../components/ScaleAskList.jsx";
 import { canvasToastSpec, buildupProvenance, keyGlyphs, platformShortcut, isMacPlatform } from "../lib/canvasFeedback.js";
 import { historyLabel, entryLabel, historyKey, conditionEditEntry, foldConditionEdit, applyConditionEdit } from "../lib/canvasHistory.js";
 // Takeoff Canvas — Phase 1 (+ pan/zoom + standard scales).
@@ -82,7 +81,7 @@ import SheetSwitcher from "../components/SheetSwitcher.jsx";
 import ShortcutsOverlay from "../components/ShortcutsOverlay.jsx";
 import SelectionMenu from "../components/SelectionBar.jsx";
 import { ScaleSetCard, CalibrateCard, ViewportCard } from "../components/ScaleCards.jsx";
-import { sheetName, firstPlanSheet, stepSheet, landingSheet } from "../lib/sheetNames.js";
+import { sheetName, firstPlanSheet, stepSheet, landingSheet, sortSheetEntries } from "../lib/sheetNames.js";
 import { describeScale, scaleDisagrees } from "../lib/scaleCheck.js";
 import { describeShapes } from "../lib/canvasHistory.js";
 import { defaultAppearance, normalizeMeasure, MEASURES, pitchFactor } from "../lib/conditionDefaults.js";
@@ -223,6 +222,8 @@ import { REVIEW, plural as pluralWord } from "../lib/vocabulary.js";
 import { mergeRings, splitRing } from "../lib/suggestionEdit.js";
 import AiTakeoffLauncher from "../components/AiTakeoffLauncher.jsx";
 import RunModelsButton from "../components/RunModelsButton.jsx";
+import FloorModelPanel from "../components/FloorModelPanel.jsx";
+import HvacModelPanel from "../components/HvacModelPanel.jsx";
 import ToolPalette from "../components/ToolPalette.jsx";
 import { trayGroups } from "../lib/toolTray.js";
 import { safeFilename } from "../lib/downloadFilename.js";
@@ -235,6 +236,7 @@ import { usePaidFeatures, useAddedModels } from "../hooks/useKentuckyExtensions.
 import { canAddFeatures, hostedModelsReady, marketplacePath } from "../lib/kaAccess.js";
 import { freePlanReading, freePlanReadingAllowed, isPlanIndexerLocked, planContentAllowedNow, planContentKnown } from "../lib/planContentGate.js";
 import { notePlanIndexer, notePlanIndexerOnce } from "../components/PaidFeatureLocked.jsx";
+import { useGuideActive } from "../lib/guideActive.js";
 import { useTeamPresence } from "../hooks/useTeamPresence.js";
 import TeamShareButton from "../components/TeamShareButton.jsx";
 import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
@@ -334,7 +336,7 @@ const sweepFocusBox = (at, seedRect, rotation = 0) => matchBox(at, normRect(seed
   || (Array.isArray(at) ? { x0: at[0] - 24, y0: at[1] - 24, x1: at[0] + 24, y1: at[1] + 24, w: 48, h: 48 } : null);
 import { countableConditions, defaultTarget, resolveTarget, newCountInput, worthConfirmingDiscard, discardLabel, countedMessage } from "../lib/sweepCommitTarget.js";
 import { NO_TAG, annotateTagHints, hintedTarget, commitEntries, groupByTag, defaultGroupState, planGroupedCommit } from "../lib/sweepTagHint.js";
-import { saveDraft, loadDraft, clearDraft, draftSummary } from "../lib/sweepDraft.js";
+import { saveDraft, loadDraft, clearDraft, hideDraft, draftAnswered, draftSummary } from "../lib/sweepDraft.js";
 import { buildLineIndex, traceSummary, committedTraceOrigin } from "../lib/linetrace/lineTrace.js";
 import { pageText } from "../lib/shxText.js";   // Symbol Sweep's label masking only (ensureTextSpans: a free manual tool)
 import { buildRuleFromSeed, applyRuleToProject } from "../lib/rules.js";
@@ -402,6 +404,8 @@ import { setShellSlot } from "../lib/shellSlot.js";
 const TOPBAR_FOLDS = ["edit"];
 import { Z } from "../lib/ui.js";
 import { capture } from "../lib/capture.js";
+import { track, bucket } from "../lib/track.js";
+import { appAction } from "../lib/appActivity.js";
 import { groupByTrade, loadHiddenTrades, saveHiddenTrades, tradeConditionIds, tradeCount, withHiddenTrades } from "../lib/conditionTrades.js";
 import { authedFetch, authHeaders } from "../authToken.js";
 import { publishAssistantContext, canvasAssistantContext, viewportNorm, calibrationState } from "../lib/assistantContext.js";
@@ -534,7 +538,10 @@ const CURVABLE = new Set(["area", "deduct", "linear", "surface"]);
 const DISK_CODES = { disk_full: "the disk is full", workspace_read_only: "the workspace folder is read-only", workspace_no_permission: "no permission to write in the workspace folder" };
 // Click-select against a curved line's DRAWN path: flatten the control points and
 // hand hitShape a stand-in shape (lib/geometry.js stays byte-identical with OT).
-function hitShapeC(s, x, y, w, h, thr) {
+function hitShapeC(s, x, y, w, h, thr, boxOverride = null) {
+  if (s.measure_role === "count" && !countBox(s) && boxOverride) {
+    return hitShape({ ...s, sweep: { ...(s.sweep || {}), box_norm: boxOverride } }, x, y, w, h, thr);
+  }
   if (!s.curved) return hitShape(s, x, y, w, h, thr);
   const flat = flattenCurve((s.verts_norm || []).map(([nx, ny]) => [nx * w, ny * h]));
   return hitShape({ ...s, verts_norm: flat.map(([px, py]) => [px / w, py / h]) }, x, y, w, h, thr);
@@ -546,7 +553,6 @@ function hitShapeC(s, x, y, w, h, thr) {
 const SNAP_CELL = 12;
 // toolbar menus — the menu face shows the armed tool
 const MEASURE_TOOLS = [
-  { id: "oneclick", icon: "oneClick", label: tx("One-Click Area"), shortcut: "O" },
   { id: "area", icon: "area", label: tx("Area"), shortcut: "A" },
   { id: "rect", icon: "rectTool", label: tx("Rectangle"), shortcut: "R" },
   { id: "linear", icon: "linear", label: tx("Linear"), shortcut: "L" },
@@ -721,6 +727,11 @@ export default function TakeoffCanvas() {
   const readyCardSeen = (key) => { try { return localStorage.getItem(`otp.readyCard.${id}`) === key; } catch { return false; } };
   const markReadyCardSeen = (key) => { try { localStorage.setItem(`otp.readyCard.${id}`, key); } catch { /* storage off: it shows again next open */ } };
   const readySeenRef = useRef({});   // read once per open, so the card that is showing now stays until hidden
+  // Reopening the canvas lands on the sheet this viewer last had on screen (kept per project in this browser): the
+  // overview's "Open the canvas" link carries no ?sheet=, and a sheet picked from the switcher is not always a tab
+  const lastSheetKey = `otp.lastSheet.${id}`;
+  const readLastSheet = () => { try { return localStorage.getItem(lastSheetKey) || ""; } catch { return ""; } };
+  const saveLastSheet = (key) => { try { localStorage.setItem(lastSheetKey, key); } catch { /* storage off: it opens on the first tab */ } };
   const readySeenAtOpen = (key) => (readySeenRef.current[`${id}|${key}`] ??= readyCardSeen(key));
   const [active, setActive] = useState("");      // active source PDF file name
   const [page, setPage] = useState(1);           // 1-based page within the active PDF
@@ -730,6 +741,7 @@ export default function TakeoffCanvas() {
   // A Kentucky AI paid feature an action on the canvas needed (402 paid_feature_locked, e.g. conditions from the
   // documents): one card over the canvas says so, in place of a generic "failed" line.
   const [paidLock, setPaidLock] = useState(null);
+  const guideActive = useGuideActive();   // Foreman running: hold the one-time Plan Indexer card (lib/guideActive.js)
   // Schedules come from the Plan Indexer (a Kentucky AI paid feature): the tab always shows, and without the feature the
   // panel shows PaidFeatureLocked instead of the tables (components/PlanSchedules.jsx).
   // the tool rail opens wide to show every tool by name (More tools, Mark up, Scale, Aids laid out); remembered per browser
@@ -775,7 +787,7 @@ export default function TakeoffCanvas() {
   const [projectName, setProjectName] = useState("");
   useEffect(() => {
     let live = true;
-    api.getProject(id).then((p) => { if (live) setProjectName(p?.name || ""); }).catch(() => {});
+    api.getProject(id).then((p) => { if (live) { setProjectName(p?.name || ""); capture.setProject(id, p?.created_at); } }).catch(() => {});
     return () => { live = false; };
   }, [id]);
   // a floating Schedules window leaves the drawing its full width and its side rails
@@ -1320,6 +1332,7 @@ export default function TakeoffCanvas() {
   const [sweepTargetPick, setSweepTargetPick] = useState(null);
   const [sweepCommitErr, setSweepCommitErr] = useState("");
   const [sweepDiscardArmed, setSweepDiscardArmed] = useState(false);
+  const sweepToastRef = useRef(null);   // {text, notes}: the sweep's found / sure / to-check toast, kept in step with the tally
   // every caller of clearSweep is a commit or an explicit discard (Discard,
   // a second Escape, Cancel): the review's reload draft goes with it
   const sweepStore = () => { try { return window.localStorage; } catch { return null; } };
@@ -2639,7 +2652,7 @@ export default function TakeoffCanvas() {
   const suitePackage = (capabilities?.work_packages || []).find(p => p.id === activeWorkPackageId);
   // a takeoff that read the plans with the company's model opens that suite whatever the trade picker says (otp:open-suite)
   const [suiteForced, setSuiteForced] = useState(null);
-  // opened from the rail or a takeoff's result, every model suite is offered whatever the trade picker says (review
+  // opened from the rail or a takeoff's result, every model suite is offered whatever the trade picker says (Michael
   // 2026-12-01: walls only showed under a Drywall/Framing trade added as a work package)
   // owner 2026-12-02 (an HVAC estimator was shown "3 doors ready to price" on a mechanical demo plan): a model's finds show
   // only for the model that was run, never the free door finder or another suite alongside it, and they open in Schedules
@@ -2668,7 +2681,7 @@ export default function TakeoffCanvas() {
   // without a drywall / framing package)
   // a find the Models panel framed ("Show on plan") lets go once the person picks a takeoff on the plan: with a sheet's
   // walls added, their clicks select the takeoff lines, not the panel's finds, and the frame stayed pinned over them
-  // (triage 2026-12-02, the "DECISION · S6B" box)
+  // (triage 2026-12-02, Michael's "DECISION · S6B" box)
   useEffect(() => {
     if (selectedIds.length && (decisionFocus?.kind === "Find" || decisionFocus?.kind === "Door")) setDecisionFocus(null);
   }, [selectedIds]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2706,7 +2719,7 @@ export default function TakeoffCanvas() {
       if (d.projectId !== id || !["walls", "windows", "doors"].includes(d.kind)) return;
       e.preventDefault();
       setSuiteForced(d.kind); setSuiteChoice(d.kind); setView("canvas"); setSchedulesOpen(false);
-      cvOpenRef.current = { kind: d.kind, compare: false };
+      cvOpenRef.current = { kind: d.kind, compare: false, autoRun: !!d.autoRun };
     };
     window.addEventListener("otp:open-suite", onSuite);
     return () => window.removeEventListener("otp:open-suite", onSuite);
@@ -2715,6 +2728,15 @@ export default function TakeoffCanvas() {
     const want = cvOpenRef.current;
     if (!want || !cvSuite || cvSuite.kind !== want.kind || !cvSuite.open || !cvSuite.view) return;
     if (!cvSuite.panel) cvSuite.setPanel(true);
+    if (want.autoRun && want.kind !== "doors") {
+      if (!cvSuite.suite) return;   // wait for GET /plan-models/<kind> so we don't re-run a sheet that already has a read
+      const bareKey = String(sheetKey || "").replace(/#1$/, "");
+      const readHere = (cvSuite.suite.sheets || []).includes(bareKey);
+      const runState = cvSuite.running?.[bareKey]?.status;
+      if (bareKey && !readHere && runState !== "running" && cvSuite.suite?.model?.available !== false) {
+        cvSuite.run(bareKey);
+      }
+    }
     if (!want.compare) { cvOpenRef.current = null; return; }   // the schedule split opens from "Show the schedule", not by itself
     const k = cvSuite.view.rows?.sheet;
     if (!k) return;
@@ -2727,7 +2749,7 @@ export default function TakeoffCanvas() {
   useEffect(() => {   // the Takeoffs panel is closed while the suite's panel holds the right edge (the rail follows)
     if (cvPanelOn) document.documentElement.style.setProperty("--otp-canvas-right-dock", "0px");
   }, [cvPanelOn, takeoffsOpen, panelW, schedulesDocked, view]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The Doors panel is the one place doors are reviewed (review 2026-12-03: "it makes you click around like 5 windows"):
+  // The Doors panel is the one place doors are reviewed (owner 2026-12-03: "it makes you click around like 5 windows"):
   // opening the suite or picking a door no longer opens the Schedules drawer by itself; "Show the schedule" opens it.
   // The doors read on each sheet, as boxes, for the canvas's door counts to sit on (lib/doorMarker.js)
   const doorBoxesBySheet = useMemo(() => {
@@ -2757,6 +2779,8 @@ export default function TakeoffCanvas() {
     }
     return m;
   }, [visibleShapes, condByIdAll, doorBoxesBySheet]);
+  const doorTagBoxRef = useRef(doorTagBox);
+  doorTagBoxRef.current = doorTagBox;
   const { readDrawn: readDoorBoxes } = doorSuite;
   useEffect(() => {
     const want = new Set();
@@ -2894,9 +2918,10 @@ export default function TakeoffCanvas() {
       autoGalleryRef.current = false;
       // ...or on the sheet the takeoff work is on, when there is any (live 2026-11-05: the cover G000, "0 shapes on this
       // sheet", with all 42 shapes on A601)
-      const landing = landingSheet(sheets[0].name, shapes.filter((x) => names.has(parseSheetKey(String(x.sheet_id || "")).file)));
+      const last = lastSheetLive(readLastSheet());
+      const landing = last || landingSheet(sheets[0].name, shapes.filter((x) => names.has(parseSheetKey(String(x.sheet_id || "")).file)));
       setOpenTabs((t) => (t.length ? t : [landing]));
-      if (landing !== sheets[0].name) setCommitMsg(tx("Opened {{landingName}}, where your takeoff is. All sheets: G.", { landingName: landingName(landing) }), { tone: "info" });
+      if (!last && landing !== sheets[0].name) setCommitMsg(tx("Opened {{landingName}}, where your takeoff is. All sheets: G.", { landingName: landingName(landing) }), { tone: "info" });
       setView((v) => (v === "gallery" ? "canvas" : v));
     }
     setOpenTabs((t) => { const f = t.filter(keyLive); return f.length === t.length ? t : f; });
@@ -2918,12 +2943,29 @@ export default function TakeoffCanvas() {
     setCommitMsg(tx("Opened {{full}} — the first floor plan in the set. All sheets: G.", { full: nm.full }), { tone: "info" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planIndex, sheets, openTabs.length, view]);
+  // the remembered last sheet, while it still resolves (a removed file, a dropped page or a deleted stitch → "")
+  const lastSheetLive = (key) => {
+    if (!key) return "";
+    if (isStitchKey(key)) return stitchById[key] ? key : "";
+    const t = parseSheetKey(key);
+    const s = sheets.find((x) => x.name === t.file);
+    if (!s) return "";
+    const pages = s.pages > 0 ? s.pages : (pagesByFileRef.current.get(s.name) || 0);
+    return !pages || t.page <= pages ? key : "";
+  };
   // land on the first restored tab (the sheet-list effect defaults to sheets[0])
   useEffect(() => {
     if (sessionBoot?.id !== id || tabInitRef.current || !openTabs.length || !sheets.length || sheetGroup.length) return;
     tabInitRef.current = true;
     // a restored tab with nothing on it (the cover, opened once) gives way to the sheet the takeoff work is on
     const files = new Set(sheets.map((x) => x.name));
+    // ...unless this viewer was last on another sheet that is still in the set: reopening lands back there
+    const last = lastSheetLive(readLastSheet());
+    if (last) {
+      setOpenTabs((t) => (t.includes(last) ? t : [...t, last]));
+      goToSheet(last);
+      return;
+    }
     const landing = isStitchKey(openTabs[0]) ? openTabs[0]
       : landingSheet(openTabs[0], shapes.filter((x) => files.has(parseSheetKey(String(x.sheet_id || "")).file)));
     if (landing !== openTabs[0]) {
@@ -3350,6 +3392,7 @@ export default function TakeoffCanvas() {
   // EVERY tick, state-mirror-skip or not, and the effect below is just the
   // "also run after a structural render" path (load, dark toggle, group
   // change, panel resize, visibility recovery).
+  const lastDemoteScaleRef = useRef(0);
   const syncTilePanelsRef = useRef(() => {});
   useEffect(() => {
     syncTilePanelsRef.current = () => {
@@ -3368,7 +3411,10 @@ export default function TakeoffCanvas() {
       // un-pixelates a drafted boundary after a scroll-zoom.
       // (not on a constrained device: there the re-raster at the landed zoom is what ends the tab, so the stage stays one
       // composited layer and the shapes keep their gesture-time sharpness)
-      if (!CONSTRAINED && stageRef.current && stageRef.current.style.willChange !== "auto") stageRef.current.style.willChange = "auto";
+      if (!CONSTRAINED && stageRef.current && stageRef.current.style.willChange !== "auto" && Math.abs(t.scale - lastDemoteScaleRef.current) > 1e-4) {
+        lastDemoteScaleRef.current = t.scale;
+        stageRef.current.style.willChange = "auto";
+      }
       const r = cont.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
       const density = tileRequiredDensity(t.scale, dpr);
@@ -4160,9 +4206,12 @@ export default function TakeoffCanvas() {
     };
     const onAssistantWrote = (e) => {
       if (e.detail?.projectId && e.detail.projectId !== id) return;
+      if (e.detail?.revealPackage && lensRef.current?.lensOn && lensRef.current?.activePackageId !== e.detail.revealPackage) {
+        setCondScope("all");
+      }
       forceDue = true;
       clearTimeout(wroteTimer);
-      wroteTimer = setTimeout(tick, 300);   // a burst of tool results is one fetch
+      wroteTimer = setTimeout(tick, e.detail?.revealPackage ? 50 : 300);   // a burst of tool results is one fetch
       Promise.resolve(refreshCapsRef.current?.()).catch(() => {});   // a new work package (e.g. "Plumbing") joins the switcher
     };
     const t = setInterval(tick, LIVE_POLL_MS);
@@ -4183,7 +4232,10 @@ export default function TakeoffCanvas() {
   // ── capture v4 Phase 2: event-stream context + selection events ────────────
   // The emitter is fire-and-forget module state (lib/capture.js) — these
   // effects only observe state that ALREADY changed; they add no renders.
-  useEffect(() => { capture.setSheet(focusPanel.key || null); }, [focusPanel.key]);
+  useEffect(() => {
+    capture.setSheet(focusPanel.key || null);
+    try { const at = sheetOrder.indexOf(focusPanel.key); if (at >= 0) track("sheet_opened", { sheet_index_bucket: bucket(at + 1) }); } catch { /* analytics never breaks the canvas */ }
+  }, [focusPanel.key]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (prevToolRef.current !== tool) {
       capture.emit("tool_select", { tool, prev: prevToolRef.current, via: toolViaRef.current });
@@ -4543,7 +4595,7 @@ export default function TakeoffCanvas() {
         repeatSelected();
         return;
       }
-      const map = { v: "select", a: "area", r: "rect", l: "linear", s: "surface", c: "count", d: "deduct", o: "oneclick", h: "highlight", k: "check", n: "dimension" };
+      const map = { v: "select", a: "area", r: "rect", l: "linear", s: "surface", c: "count", d: "deduct", h: "highlight", k: "check", n: "dimension" };
       const t = map[lower];
       if (t && !toolAllowed(aCond, t)) { if (!visitorArmRef.current(t)) setCommitMsg(policyMessage(aCond)); return; }
       if (t) { toolViaRef.current = "key"; setTool(t); }
@@ -4913,7 +4965,7 @@ export default function TakeoffCanvas() {
       // SEED (one symbol instance), never a region and never a shape. Clicking
       // the SAME spot twice uses the symbol under it instead (stamped block →
       // exact; flattened ink → cluster growth), the hover-highlighted one.
-      if (!sweepAnchor) { setSweepResult(null); setSweepAnchor(p); setCommitMsg(tx("Click the opposite corner to box one whole symbol (or click the same spot again to use the symbol there); Esc cancels.")); }
+      if (!sweepAnchor) startSweepBox(p);
       else {
         const a = sweepAnchor;
         setSweepAnchor(null);
@@ -4932,6 +4984,32 @@ export default function TakeoffCanvas() {
     else if (tool === "stamp") placeStamp(p);
     else if (tool === "approve") placeApproval(p);
     else if (tool === "stitch-align") stitchAlignAt(p);
+  }
+  // The first corner of a new symbol box. It never silently drops reviewed work (the screen recording, 2026-12: one
+  // click threw away a review's answers, and the new sweep then wrote over its saved draft): the review on screen, or a
+  // kept draft with answers on this sheet, is asked about first in the app's own dialog (lib/dialogs.js).
+  async function startSweepBox(p) {
+    if (sweepResult && worthConfirmingDiscard(sweepResult)) {
+      const ok = await confirmDialog({ title: tx("Start a new box and drop this review?"),
+        body: tx("{{discard}} — nothing is counted until you Keep it.", { discard: discardLabel(sweepResult) }),
+        confirmLabel: tx("Drop it and start a new box"), cancelLabel: tx("Keep reviewing"), tone: "danger" });
+      if (!ok) return;
+      clearSweep();
+    } else {
+      const k = panelAt(p[0])?.key;
+      const kept = k && !isStitchKey(k) && sweepResult?.key !== k ? loadDraft(sweepStore(), { projectId: id, sheetKey: k, sha: sweepShaFor(k) }) : null;
+      if (kept && draftAnswered(kept)) {
+        const ok = await confirmDialog({ title: tx("Replace the unfinished sweep on this sheet?"),
+          body: tx("{{draftSummary}}. A new box replaces it and its answers — Resume it instead to finish that review.", { draftSummary: draftSummary(kept) }),
+          confirmLabel: tx("Replace it"), cancelLabel: tx("Keep it"), tone: "danger" });
+        // kept: offered again to Resume, even if its banner was closed
+        if (!ok) { setSweepResult(null); setSweepDraftReplace(k); return; }
+        clearDraft(sweepStore(), id, k);
+        sweepDraftSkipRef.current.add(k);
+      }
+    }
+    setSweepDraftReplace(null);
+    setSweepResult(null); setSweepAnchor(p); setCommitMsg(tx("Click the opposite corner to box one whole symbol (or click the same spot again to use the symbol there); Esc cancels."));
   }
   // ── stitch align (OT #161 port) — the Calibrate idiom on the composite: click
   // a point near the match line, then the SAME point where the other sheet
@@ -4979,7 +5057,7 @@ export default function TakeoffCanvas() {
     const thr = 8 / tfRef.current.scale;
     const topHit = () => [...stackedShapes].reverse().find((s) => {
       const sp = panelByKey(s.sheet_id);
-      return hitShapeC(s, p[0] - sp.xOffset, p[1], sp.img.w, sp.img.h, thr);
+      return hitShapeC(s, p[0] - sp.xOffset, p[1], sp.img.w, sp.img.h, thr, doorTagBoxRef.current.get(s.id));
     });
     // ⇧: toggle the hit shape in/out of the selection; on open canvas, start
     // an ADDITIVE marquee that keeps what's already selected
@@ -5079,7 +5157,7 @@ export default function TakeoffCanvas() {
       const members = visibleShapes.filter((s) => selSet.has(s.id));
       const hitSel = [...members].reverse().find((s) => {
         const sp = panelByKey(s.sheet_id);
-        return hitShapeC(s, p[0] - sp.xOffset, p[1], sp.img.w, sp.img.h, thr);
+        return hitShapeC(s, p[0] - sp.xOffset, p[1], sp.img.w, sp.img.h, thr, doorTagBoxRef.current.get(s.id));
       });
       if (hitSel) {
         const mp0 = panelByKey(members[0].sheet_id);
@@ -5625,7 +5703,7 @@ export default function TakeoffCanvas() {
     const thr = 8 / tfRef.current.scale;
     const hit = [...stackedShapes].reverse().find((s) => {
       const sp = panelByKey(s.sheet_id);
-      return hitShapeC(s, pt[0] - sp.xOffset, pt[1], sp.img.w, sp.img.h, thr);
+      return hitShapeC(s, pt[0] - sp.xOffset, pt[1], sp.img.w, sp.img.h, thr, doorTagBoxRef.current.get(s.id));
     });
     if (!hit) { el.style.display = "none"; hoverIdRef.current = ""; return; }
     if (hoverIdRef.current !== hit.id) { el.textContent = (isSuggestion(hit) ? tx("Suggested by OpenTakeoff ·") + " " : "") + describeShape(hit); hoverIdRef.current = hit.id; }
@@ -6313,7 +6391,10 @@ export default function TakeoffCanvas() {
   // sheets into ONE panel where a spanning trace is legitimate (OT #161 port).
   const SPAN_MSG = tx("That trace crosses onto another sheet — the gap between sheets isn't real distance. To work a floor split at a match line as one surface, stitch the sheets (Sheets → gallery → select both → Stitch).");
   const spansPanels = (points) => panels.length > 1 && points.some((q) => panelAt(q[0]).key !== panelAt(points[0][0]).key);
-  function commitPoly(points, asDeduct, curvePts = 0) {
+  function commitPoly(points, asDeduct, curvePts = 0) { return commitPolyWith(points, asDeduct, curvePts, activeCond, aCond); }
+  // The `With` forms take the active condition by value (the parameters shadow the render's), so a draw with none picked can
+  // make one (autoCondition) and carry on in the same gesture instead of discarding the shape.
+  function commitPolyWith(points, asDeduct, curvePts, activeCond, aCond) {
     if (points.length < 3) { capture.abortEpisode("draw"); return; }
     if (spansPanels(points)) { capture.abortEpisode("draw"); setCommitMsg(SPAN_MSG); return; }
     const tp = panelAt(points[0][0]);
@@ -6337,7 +6418,7 @@ export default function TakeoffCanvas() {
       eraseAt(tp, points, upp);
       return;
     }
-    if (!activeCond) { capture.abortEpisode("draw"); setCommitMsg(tx("Pick or add a condition first.")); return; }
+    if (!activeCond) { const made = autoCondition("area"); if (made) return commitPolyWith(points, asDeduct, curvePts, made.id, made); capture.abortEpisode("draw"); return; }
     if (!roleAllowed(aCond, "floor_area")) { capture.abortEpisode("draw"); setCommitMsg(policyMessage(aCond)); return; }
     const gid = newGid();
     let computed;
@@ -6359,7 +6440,8 @@ export default function TakeoffCanvas() {
       ...(activeLabel ? { label: activeLabel } : {}),
     }] });
   }
-  function commitLinear(points, curved = false, curvePts = 0) {
+  function commitLinear(points, curved = false, curvePts = 0) { return commitLinearWith(points, curved, curvePts, activeCond, aCond); }
+  function commitLinearWith(points, curved, curvePts, activeCond, aCond) {
     if (points.length < 2) { capture.abortEpisode("draw"); return; }
     if (spansPanels(points)) { capture.abortEpisode("draw"); setCommitMsg(SPAN_MSG); return; }
     const tp = panelAt(points[0][0]);
@@ -6367,7 +6449,7 @@ export default function TakeoffCanvas() {
     const resolved = resolveCalibration(calibrationFor(tp.key), "linear", draftShape);
     const upp = resolved.status === "resolved" ? resolved.upp / factorFor(tp.key) : null;
     if (!upp) { capture.abortEpisode("draw"); setCommitMsg(resolved.reason || tx("Set the scale for {{labelFor}} first.", { labelFor: labelFor(tp) })); return; }
-    if (!activeCond) { capture.abortEpisode("draw"); setCommitMsg(tx("Pick or add a condition first.")); return; }
+    if (!activeCond) { const made = autoCondition("linear"); if (made) return commitLinearWith(points, curved, curvePts, made.id, made); capture.abortEpisode("draw"); return; }
     if (!roleAllowed(aCond, "linear")) { capture.abortEpisode("draw"); setCommitMsg(policyMessage(aCond)); return; }
     // curved: verts stay the clicked CONTROL points (drag one → re-smooths);
     // length always comes from the flattened spline
@@ -6414,7 +6496,7 @@ export default function TakeoffCanvas() {
     const resolved = resolveCalibration(calibrationFor(tp.key), "surface_area", draftShape);
     const upp = resolved.status === "resolved" ? resolved.upp / factorFor(tp.key) : null;
     if (!upp) { capture.abortEpisode("draw"); setCommitMsg(resolved.reason || tx("Set the scale for {{labelFor}} first.", { labelFor: labelFor(tp) })); return; }
-    if (!activeCond) { capture.abortEpisode("draw"); setCommitMsg(tx("Pick or add a condition first.")); return; }
+    if (!activeCond) { capture.abortEpisode("draw"); setCommitMsg(tx("Surface Area needs a condition with a wall height. Pick or add one first.")); return; }
     if (!roleAllowed(aCond, "surface_area")) { capture.abortEpisode("draw"); setCommitMsg(policyMessage(aCond)); return; }
     const h = conditionSurfaceHeight(aCond) || 0;
     if (!(h > 0)) { capture.abortEpisode("draw"); setCommitMsg(tx("Set a height for {{v1}} (H in the Conditions column) — Surface Area = traced LF × height.", { v1: aCond?.finish_tag || tx("this condition") })); return; }
@@ -6470,8 +6552,9 @@ export default function TakeoffCanvas() {
     setCommitMsg(`${changes.upserts.length ? tx("Updated {{length}} linked transition{{v1}} — {{num}} LF. Review and keep the proposals; later boundary edits update the same items.", { length: changes.upserts.length, v1: changes.upserts.length === 1 ? "" : "s", num: num(lf) }) : tx("Transitions are up to date — no duplicate quantities added.")}`
       + (changes.held.length ? " " + tx("{{length}} wall-separated edge{{v1}} withheld: locate the doorway thresholds by hand.", { length: changes.held.length, v1: changes.held.length === 1 ? "" : "s" }) : ""));
   }
-  function commitCount(p) {
-    if (!activeCond) { setCommitMsg(tx("Pick or add a condition first.")); return; }
+  function commitCount(p) { return commitCountWith(p, activeCond, aCond); }
+  function commitCountWith(p, activeCond, aCond) {
+    if (!activeCond) { const made = autoCondition("count"); if (made) return commitCountWith(p, made.id, made); return; }
     if (!roleAllowed(aCond, "count")) { setCommitMsg(policyMessage(aCond)); return; }
     const tp = panelAt(p[0]);
     if (coincidentCount(shapes, tp.key, activeCond, [p[0]-tp.xOffset,p[1]], tp.img, 4/tfRef.current.scale)) {
@@ -6542,8 +6625,12 @@ export default function TakeoffCanvas() {
     // countedPoints / markCounted); re-checked below when "Count as" names another condition
     const countedFor = activeCond || "";
     const counts = countedPoints(shapes, tp.key, tp.img, countedFor);
-    setSweepResult(annotateTagHints({ ...markCounted({ key: tp.key, ...r, ms, accepted: [], dismissed: [], qIndex: 0, excludedTags: [], seedCounted: true, seedRect: seedRect || null },
-      counts, symbolRadius(seedRect)), countedFor }, textSpansRef.current.get(tp.key) || []));
+    // reviewId: this review, not another one of the same sheet — a kept draft with answers is never overwritten by a new
+    // sweep (lib/sweepDraft.js saveDraft)
+    const staged = annotateTagHints({ ...markCounted({ key: tp.key, ...r, ms, accepted: [], dismissed: [], qIndex: 0, excludedTags: [], seedCounted: true, seedRect: seedRect || null,
+      reviewId: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` },
+      counts, symbolRadius(seedRect)), countedFor }, textSpansRef.current.get(tp.key) || []);
+    setSweepResult(staged);
     setSweepTargetPick(null); setSweepCommitErr("");
     if (r.exact) {
       // block identity, not geometry: the count can neither confuse a
@@ -6567,9 +6654,17 @@ export default function TakeoffCanvas() {
     const thinNote = thin
       ? " " + tx("· what you boxed is very small (a tick or a letter, not a symbol) — box the whole symbol before you trust the count")
       : "";
-    setCommitMsg(r.matches.length || r.withheld.length
-      ? tx("{{v1}} found: {{v2}} sure, {{length}} to check{{capNote}}{{thinNote}}{{cropNote}}", { v1: r.matches.length + r.withheld.length + 1, v2: r.matches.length + 1, length: r.withheld.length, capNote, thinNote, cropNote })
-      : tx("No other one of that symbol on this sheet{{capNote}}{{thinNote}}{{cropNote}}", { capNote, thinNote, cropNote }));
+    // the found / sure / to-check line is the review's one tally (sweepTally) — the panel and the bar read the same
+    // one, and the toast follows each answer (the effect on sweepResult below), so the three never disagree
+    if (r.matches.length || r.withheld.length) {
+      const notes = `${capNote}${thinNote}${cropNote}`;
+      const text = sweepTally(staged).text + notes;
+      sweepToastRef.current = { text, notes };
+      setCommitMsg(text);
+    } else {
+      sweepToastRef.current = null;
+      setCommitMsg(tx("No other one of that symbol on this sheet{{capNote}}{{thinNote}}{{cropNote}}", { capNote, thinNote, cropNote }));
+    }
   }
   // The constellation sweep, on the worker (lib/canvasSweep.ts computeSweep),
   // always with the precise engine: the seed's fingerprint with the PDF's own
@@ -6715,13 +6810,14 @@ export default function TakeoffCanvas() {
     setCommitMsg(tx("Run {{chip}}{{v1}}. ⏎ commits it{{v2}}, Esc discards.", { chip, v1: other ? " " + tx("— another line also joins these points ({{walk_ft}} LF): Tab to switch, or click once on the run you mean", { walk_ft: other.walk_ft }) : "", v2: aCond ? ` as ${aCond.finish_tag}` : "" }));
   }
   // ⇧⏎ chains: the run is committed and its end becomes the next run's start, the route following the cursor again
-  function acceptRunProposal(chain = false) {
+  function acceptRunProposal(chain = false) { return acceptRunProposalWith(chain, activeCond, aCond); }
+  function acceptRunProposalWith(chain, activeCond, aCond) {
     const t = runProposal;
     if (!t) return;
     const tp = panels.find((q) => q.key === t.key);
     if (!tp?.img?.w) { setCommitMsg(tx("That sheet isn't open any more.")); return; }
     if (readOnly) { setCommitMsg(READ_ONLY_HINT); return; }
-    if (!activeCond) { setCommitMsg(tx("Pick or add a condition first.")); return; }
+    if (!activeCond) { const made = autoCondition("linear"); if (made) return acceptRunProposalWith(chain, made.id, made); return; }
     if (!roleAllowed(aCond, "linear")) { setCommitMsg(policyMessage(aCond)); return; }
     const gid = newGid(), add = [];
     for (const [k, r] of t.runs.entries()) {
@@ -6921,7 +7017,8 @@ export default function TakeoffCanvas() {
     setCommitMsg(tx("{{length}} runs drawn like this one, {{v1}} LF{{v2}}. Untick any that are not the run's kind, then ⏎ or Accept.", { length: got.networks.length, v1: +got.total_lf.toFixed(1), v2: taken ? " " + tx("({{taken}} already taken, left unticked)", { taken }) : "" }));
   }
   // ``bySystem``: each run to the condition its system names (Accept by system), the rest to the active condition
-  function acceptNetPick(given = null, bySystem = false) {
+  function acceptNetPick(given = null, bySystem = false) { return acceptNetPickWith(given, bySystem, activeCond, aCond); }
+  function acceptNetPickWith(given, bySystem, activeCond, aCond) {
     const t = given?.items ? given : netPick;          // (the Accept button passes its click event)
     if (!t) return;
     const tp = panels.find((q) => q.key === t.key);
@@ -6931,6 +7028,7 @@ export default function TakeoffCanvas() {
     if (!on.length) { setCommitMsg(tx("No runs are ticked.")); return; }
     // no condition yet: runs that each name their system are taken by system, a condition made for each
     if (!activeCond && !bySystem && on.every((it) => it.system)) bySystem = true;
+    if (!activeCond && !bySystem) { const made = autoCondition("linear"); if (made) return acceptNetPickWith(given, bySystem, made.id, made); return; }
     if (!activeCond && (!bySystem || !on.every((it) => it.system))) {
       setCommitMsg(bySystem ? tx("Pick or add a condition first: {{length}} of the runs name no system.", { length: on.filter((it) => !it.system).length }) : tx("Pick or add a condition first.")); return;
     }
@@ -7021,12 +7119,13 @@ export default function TakeoffCanvas() {
     setTraceProposal({ key: r.tp.key, ...r.res, chip: summary });
     setCommitMsg(tx("Traced {{summary}} — ⏎ {{v1}}{{v2}}, Esc discards.", { summary, v1: r.res.partial ? tx("reviews the fragment") : tx("commits it"), v2: aCond ? ` as ${aCond.finish_tag}` : "" }));
   }
-  function acceptTraceProposal(confirmedFragment = false) {
+  function acceptTraceProposal(confirmedFragment = false) { return acceptTraceProposalWith(confirmedFragment, activeCond, aCond); }
+  function acceptTraceProposalWith(confirmedFragment, activeCond, aCond) {
     const t = traceProposal;
     if (!t) return;
     const tp = panels.find((q) => q.key === t.key);
     if (!tp?.img?.w) { setCommitMsg(tx("That sheet isn't open any more.")); return; }
-    if (!activeCond) { setCommitMsg(tx("Pick or add a condition first.")); return; }
+    if (!activeCond) { const made = autoCondition("linear"); if (made) return acceptTraceProposalWith(confirmedFragment, made.id, made); return; }
     if (!roleAllowed(aCond, "linear")) { setCommitMsg(policyMessage(aCond)); return; }
     if (t.partial && !t.partial_ack && !confirmedFragment) {
       setTraceProposal({ ...t, partial_ack: true });
@@ -7206,6 +7305,19 @@ export default function TakeoffCanvas() {
   };
   // any change to the staged review (an answer, a toggle, a re-run) disarms a pending discard
   useEffect(() => { setSweepDiscardArmed(false); }, [sweepResult, sweepAll]);
+  // the sweep's toast says what the panel says: while it is still the one on screen, each answer or leave-out rewrites it
+  // from the same tally; once the review is gone (kept, dismissed), it goes with it
+  useEffect(() => {
+    const t = sweepToastRef.current;
+    if (!t) return;
+    const showing = feedbackRef.current.text === t.text && toastShowing(feedbackRef.current.key) === canvasToastSpec(t.text).message;
+    if (!sweepResult) { sweepToastRef.current = null; if (showing) setCommitMsg(""); return; }
+    if (!showing) { sweepToastRef.current = null; return; }
+    const text = sweepTally(sweepResult).text + t.notes;
+    if (text === t.text) return;
+    sweepToastRef.current = { ...t, text };
+    setCommitMsg(text);
+  }, [sweepResult]); // eslint-disable-line react-hooks/exhaustive-deps
   // Reload drafts (lib/sweepDraft.js): the staged review — answers, target,
   // grouping — is kept per project+sheet in this browser, tied to the sheet
   // file's sha256 and a week's age. Never re-staged silently: reopening the
@@ -7217,6 +7329,8 @@ export default function TakeoffCanvas() {
   }, [sweepResult, sweepTargetPick, id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sweepDraftOffer, setSweepDraftOffer] = useState(null);   // {key, draft}
   const sweepDraftSkipRef = useRef(new Set());                     // keys answered this session
+  // a kept draft the estimator chose to keep over a new box (startSweepBox): offered again to Resume, closed or not
+  const [sweepDraftReplace, setSweepDraftReplace] = useState(null);
   const openPanelSig = panels.map((pn) => pn.key).join("|");
   useEffect(() => {
     // before the sheet list (and its shas) arrives a draft would read as
@@ -7224,18 +7338,22 @@ export default function TakeoffCanvas() {
     if (sweepResult || sweepAll || sweepAnchor || !sheets.length) { setSweepDraftOffer(null); return; }
     const store = sweepStore();
     let offer = null;
-    for (const pn of panels) {
-      if (isStitchKey(pn.key) || sweepDraftSkipRef.current.has(pn.key)) continue;
+    for (const pn of sweepDraftReplace ? [...panels].sort((a, b) => (b.key === sweepDraftReplace) - (a.key === sweepDraftReplace)) : panels) {
+      if (isStitchKey(pn.key) || (sweepDraftSkipRef.current.has(pn.key) && pn.key !== sweepDraftReplace)) continue;
       const draft = loadDraft(store, { projectId: id, sheetKey: pn.key, sha: sweepShaFor(pn.key) });
-      if (draft) { offer = { key: pn.key, draft }; break; }
+      // a closed banner stays closed — unless the estimator just kept that draft over a new box
+      if (draft && (!draft.hidden || pn.key === sweepDraftReplace)) { offer = { key: pn.key, draft }; break; }
     }
     setSweepDraftOffer(offer);
-  }, [openPanelSig, sheets, sweepResult, sweepAll, sweepAnchor, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [openPanelSig, sheets, sweepResult, sweepAll, sweepAnchor, sweepDraftReplace, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // …until the tool or the open sheets change
+  useEffect(() => { setSweepDraftReplace(null); }, [tool, openPanelSig]);
   const resumeSweepDraft = () => {
     const o = sweepDraftOffer;
     if (!o) return;
     sweepDraftSkipRef.current.add(o.key);
     setSweepDraftOffer(null);
+    setSweepDraftReplace(null);
     setSweepAll(null);
     setSweepResult(o.draft.sweep);
     setSweepTargetPick(o.draft.extra?.targetPick ?? null);
@@ -7248,6 +7366,17 @@ export default function TakeoffCanvas() {
     sweepDraftSkipRef.current.add(o.key);
     clearDraft(sweepStore(), id, o.key);
     setSweepDraftOffer(null);
+    setSweepDraftReplace(null);
+  };
+  // the banner's ×: out of the way, the draft and its answers kept (lib/sweepDraft.js hideDraft — it lasts as long as the
+  // draft does); Resume comes back before a new box on that sheet would replace it
+  const closeSweepDraft = () => {
+    const o = sweepDraftOffer;
+    if (!o) return;
+    sweepDraftSkipRef.current.add(o.key);
+    hideDraft(sweepStore(), id, o.key);
+    setSweepDraftOffer(null);
+    setSweepDraftReplace(null);
   };
   // The global Escape's sweep step: nothing reviewed → today's one-press
   // clear; reviewed matches/answers → the first press arms, the second clears.
@@ -8017,7 +8146,7 @@ export default function TakeoffCanvas() {
     const tp = panelAt(p[0]);
     const upp = uppFor(tp.key);
     if (!upp) return say(tx("Set the scale for {{labelFor}} first.", { labelFor: labelFor(tp) }));
-    if (!(direct ? direct.conditionId : activeCond)) return say(tx("Pick or add a condition first."));
+    if (direct && !direct.conditionId) return say(tx("Pick or add a condition first."));   // a voice command names its condition; a click makes one at Create
     // a click may EXTEND a same-sheet proposal; voice deixis commits whole and
     // must never swallow a selection the human is still reviewing — ANY pending
     // proposal rejects the utterance
@@ -8087,7 +8216,7 @@ export default function TakeoffCanvas() {
   // derivation keys on method, client and server, and stays untouched).
   function commitOneClickRegions(prop, direct) {
     const tp = panelByKey(prop.key);
-    const condId = direct ? direct.conditionId : activeCond;
+    const condId = direct ? direct.conditionId : (activeCond || autoCondition("area")?.id);
     const label = direct && direct.label !== undefined ? direct.label : (activeLabel || undefined);
     const acceptedTs = new Date().toISOString();   // Create IS the accept gate
     const condition=condById[condId] || condsLiveRef.current.find(c=>c.id===condId);
@@ -8886,7 +9015,7 @@ export default function TakeoffCanvas() {
     // topmost committed shape under the click — the click-picker scan, this panel only
     const thr = 8 / tfRef.current.scale;
     const shape = [...stackedShapes].reverse().find((s) => s.sheet_id === tp.key
-      && hitShapeC(s, p[0] - tp.xOffset, p[1], tp.img.w, tp.img.h, thr));
+      && hitShapeC(s, p[0] - tp.xOffset, p[1], tp.img.w, tp.img.h, thr, doorTagBoxRef.current.get(s.id)));
     dispatchApproval({ type: "add", approvals: [{ actor: "estimator", sheet_id: tp.key, at: [nx, ny], ...(shape ? { shape_id: shape.id } : {}) }] });
     setCommitMsg(shape
       ? tx("Approved — seal on {{v1}} (⌘Z undoes).", { v1: condById[shape.condition_id]?.finish_tag || "shape" })
@@ -9275,6 +9404,12 @@ export default function TakeoffCanvas() {
       }
     }
     setShapes(res.shapes);
+    if (!reset && !cmd.restore && cmd.type === "add" && cmd.shapes?.length) {
+      // lib/appActivity.js: "a shape was added" with its measure and numbers only (an onboarding guide, e2e)
+      const s0 = cmd.shapes[0], c0 = s0?.computed || {};
+      appAction("canvas:shape-added", { shapes: cmd.shapes.length, measure_role: s0?.measure_role || "", condition_id: s0?.condition_id || "",
+        area_sf: Number(c0.area_sf) || 0, perimeter_lf: Number(c0.perimeter_lf) || 0, count: Number(c0.count) || 0 });
+    }
     if (!reset && !cmd.restore && (cmd.type === "add" || cmd.type === "ruleApply") && cmd.shapes?.length) qaLayerRef.current?.drawn(res.shapes.slice(-cmd.shapes.length).map((x) => x.id));
     if (reset) { setStacks([], []); return res; }
     if (record && res.inverse) {
@@ -10018,6 +10153,8 @@ export default function TakeoffCanvas() {
   // the parsed finishes that aren't drawn yet — adopting one carries its tag,
   // flooring type AND its scope_item_id. (It also retires a prompt() call, which
   // freezes CDP-driven sessions.)
+  // analytics (lib/track.js): a condition was made; kind and route only, never its name
+  const trackConditionCreated = (measure, via) => { const m = String(measure || "area"); track("condition_created", { kind: ["linear", "count", "surface"].includes(m) ? m : "area", via }); };
   function addCondition() { setAddCondOpen(true); }
   // What the picker hands back — the prompt's old tail, unchanged.
   // `via` says where the tag came from (audit #18): "typed" (the estimator named it), "plans" (a parsed scope item),
@@ -10028,6 +10165,7 @@ export default function TakeoffCanvas() {
     const t = String(tag || "").trim();
     if (!t) return;
     let c = mintCondition(t, scopeItem, generic, { via, measure, color });
+    trackConditionCreated(measure, via === "library" ? "library" : (generic?.trade && via !== "plans" && via !== "schedule") ? "trade" : "dialog");
     if (patch) {
       const merged = { ...c, ...patch };
       condsLiveRef.current = condsLiveRef.current.map((x) => (x.id === c.id ? merged : x));
@@ -10041,6 +10179,38 @@ export default function TakeoffCanvas() {
     // tag (UI flow only — a voice mint stays populate-free, the binder
     // precedent, so an async recipe fetch can never clobber a waste rider)
     if (!c.trade && c.flooring_type !== "unknown" && !patch?.buildup?.length) populateInto(c.id, c, { openPanel: false, createdByYou: via === "typed" && !scopeItem });
+  }
+  // The first measurement is never thrown away. A draw with no condition picked makes one for the tool ("Area 1",
+  // "Linear 1", "Count 1": the next free number), in the active trade's package (mintCondition books to the active
+  // suite, else it is unassigned = General), and the shape lands on it. Minted through mintCondition, like the Add
+  // condition dialog, so its colour, defaults and package rules cannot drift. kind: "area" | "linear" | "count".
+  function autoCondition(kind) {
+    const word = { area: tx("Area"), linear: tx("Linear"), count: tx("Count") }[kind];
+    if (!word) return null;
+    const taken = new Set(condsLiveRef.current.map((x) => String(x.finish_tag || "").trim().toLowerCase()));
+    let n = 1;
+    while (taken.has(`${word} ${n}`.toLowerCase())) n++;
+    const name = `${word} ${n}`;
+    // in a trade's package the condition is that trade's, measured the way the tool measures; else a plain flooring-style one
+    const trade = conditionDefaults(capabilities).trade;
+    const generic = trade ? { trade, measure_kind: kind, params: {}, buildup: [] } : null;
+    const c = mintCondition(name, null, generic, { via: "auto", measure: kind });
+    trackConditionCreated(kind, "auto");
+    condToolRef.current.set(c.id, MEASURES[kind].tool);
+    setActiveCond(c.id);
+    const cid = c.id;
+    toast.info(tx("Saved to {{name}}. Rename it any time.", { name }), { key: "auto-condition", action: { label: tx("Rename"), onClick: async () => {
+      const live = condsLiveRef.current.find((x) => x.id === cid);
+      if (!live) return;
+      const v = String((await promptDialog({ title: tx("Rename {{name}}", { name: live.finish_tag }), label: tx("Condition name"), defaultValue: live.finish_tag, confirmLabel: tx("Rename") })) || "").trim();
+      if (!v || v === live.finish_tag) return;
+      if (condsLiveRef.current.some((x) => x.id !== cid && String(x.finish_tag || "").trim().toLowerCase() === v.toLowerCase())) { setCommitMsg(tx("{{v}} is already a condition. Pick another name.", { v })); return; }
+      const ts = new Date().toISOString();
+      const rename = (x) => (x.id === cid ? { ...x, finish_tag: v, edits: [...(x.edits || []), { field: "finish_tag", from: x.finish_tag ?? null, to: v, ts }] } : x);
+      condsLiveRef.current = condsLiveRef.current.map(rename);
+      setConditions((cs) => cs.map(rename));
+    } } });
+    return c;
   }
   // Twin a condition — same finish, one floor down. Opens the dialog; the tail is
   // twinConditionFromDialog. (It used to be a bare window.prompt for a tag, which both
@@ -10617,6 +10787,21 @@ export default function TakeoffCanvas() {
       setExporting(false);
     }
   }
+  // ⌘P / Ctrl+P prints: the desktop app blocks the browser's own print, so the shortcut makes the marked set PDF the
+  // Export menu makes (the printable takeoff). Typing in a field keeps the key; the ref keeps the handler current.
+  const printMarkedSetRef = useRef(null);
+  printMarkedSetRef.current = () => { if (!exporting) exportMarkedSet(); };
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "p") return;
+      const t = e.target;
+      if (t?.tagName === "INPUT" || t?.tagName === "SELECT" || t?.tagName === "TEXTAREA" || t?.isContentEditable) return;
+      e.preventDefault();
+      printMarkedSetRef.current?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   // Excel workbook — Summary / By sheet / Materials / Shapes tabs, same numbers
   // as the Takeoffs panel (lib/totals.js). Client-built (lib/xlsx.js, lazy-loaded
   // with fflate at click time); no server round-trip.
@@ -12863,6 +13048,17 @@ export default function TakeoffCanvas() {
     setReviewTicks([]); setSubsetFrame(null);
     if (selectedIds.some((sid) => want.has(sid))) setSelectedIds([]);
   };
+  const dismissTicked = (ids) => {
+    const want = new Set(ids || []);
+    const list = tickedSubset.locatable.filter((s) => want.has(s.id) && isSuggestion(s)).map((s) => s.id);
+    if (!list.length) return;
+    const n = rejectProposals(list);
+    if (!n) return;
+    setReviewNote(n === 1 ? tx("Dismissed 1 ticked suggestion.")
+      : tx("Dismissed {{n}} ticked suggestions.", { n: n.toLocaleString(appLocale()) }));
+    setReviewTicks([]); setSubsetFrame(null);
+    if (selectedIds.some((sid) => want.has(sid))) setSelectedIds([]);
+  };
   useEffect(() => { setReviewTicks([]); setSubsetFrame(null); }, [review?.condId]);
   const reviewDismiss = (ids, nextId) => {
     const n = rejectProposals(ids);
@@ -12934,9 +13130,6 @@ export default function TakeoffCanvas() {
   }
   const selRooms = selSuggestions.filter((s) => (s.measure_role || "floor_area") === "floor_area");
   const suggestionTools = readOnly ? [] : selSuggestions.length === 1 && selRooms.length === 1 ? [
-    { id: "split-gap", label: tx("Close gap"), title: tx("The room leaks through an opening: close the boundary, then pick the room again"), onSelect: () => repairSuggestion("split") },
-    { id: "cutout", label: tx("Exclude object"), title: tx("Cut a column, casework or a shaft out of the room"), onSelect: () => repairSuggestion("cutout") },
-    { id: "exclude", label: tx("Area continues"), title: tx("Ink inside the area (furniture, hatching) stopped the outline: ignore it and pick again"), onSelect: () => repairSuggestion("exclude") },
     { id: "trace", label: tx("Trace boundary"), title: tx("Draw the room's outline yourself with Area"), onSelect: () => repairSuggestion("trace") },
     { id: "split", label: tx("Split in two…"), title: tx("Click two points across the room — it becomes two suggestions"), onSelect: () => { setSplitArm({ id: selRooms[0].id }); toast.info(tx("Click two points across the room to split it — Esc cancels."), { key: "split" }); } },
   ] : selRooms.length >= 2 ? [
@@ -13194,7 +13387,19 @@ export default function TakeoffCanvas() {
   const ownedOwed = collabModeRef.current ? ownedConditionIds(dirtyConds, ownConds).size : dirtyConds.size;
   const saveStatus = sendStatus({ saveFailed: !readOnly && saveState === "error" ? (saveWhy ? `Not saved — ${saveWhy.short}` : "Not saved — retrying") : "", saveFailedDetail: saveWhy?.full || "", committing, reconcileOpen: !!reconcile, owed: readOnly ? 0 : ownedOwed, others: readOnly ? 0 : dirtyConds.size - ownedOwed, held: sendHeld, failed: sendFailed, sentAt: sentAt || lastSentAt(conditions), locked: bidLocked === true,
     // honest about what is NOT in the estimate (audit #4): suggestions are left out until kept
-    pending: suggestSum.shapes, kept: shapes.length - suggestSum.shapes });
+    pending: suggestSum.shapes, kept: shapes.length - suggestSum.shapes,
+    // review progress: AI shapes already kept (origin kept, reviewed flipped true) and dismissed (rejection tombstones)
+    reviewedKept: shapes.filter((x) => x.origin?.reviewed === true && x.origin.proposed_ts).length,
+    reviewedDismissed: rejectedProposals.filter((r) => r && r.reject_mode === "deleted_before_accept").length });
+  // analytics: a review batch of AI suggestions finished (the pending ones went to zero after some were reviewed): counts only
+  const reviewSeen = useRef(0);
+  useEffect(() => {
+    const pending = suggestSum.shapes;
+    const kept = shapes.filter((x) => x.origin?.reviewed === true && x.origin.proposed_ts).length;
+    const dismissed = rejectedProposals.filter((r) => r && r.reject_mode === "deleted_before_accept").length;
+    if (reviewSeen.current > 0 && pending === 0 && kept + dismissed > 0) track("ai_suggestions_reviewed", { kept, dismissed, pending });
+    reviewSeen.current = pending;
+  }, [suggestSum.shapes]);   // eslint-disable-line react-hooks/exhaustive-deps
   const onSaveStatusAction = () => { commit({ lockedOk: bidLocked === true }); };
   // ── Quick takeoff ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -13478,7 +13683,27 @@ export default function TakeoffCanvas() {
     window.addEventListener("otp:canvas-focus", onFocus);
     return () => window.removeEventListener("otp:canvas-focus", onFocus);
   }, []);
-  const sheetOrder = sheets.flatMap((s) => Array.from({ length: Math.max(1, s.pages || pagesByFileRef.current.get(s.name) || (s.name === active ? pageCount : 1)) }, (_, i) => (i ? `${s.name}#${i + 1}` : s.name)));
+  // otp:canvas-frame {sheetId?, box: [x0, y0, x1, y1] as page fractions}: frame that part of a sheet (the setup guide
+  // zooms to the room a practice takeoff is in). Without a sheetId, the first open sheet.
+  const frameRef = useRef(null);
+  frameRef.current = (detail) => {
+    const el = containerRef.current, box = detail?.box;
+    if (!el || !Array.isArray(box) || box.length !== 4) return false;
+    const key = detail.sheetId && panels.some((p) => p.key === detail.sheetId) ? detail.sheetId : panels.find((p) => p.img?.w)?.key;
+    if (!key) return false;
+    const r = el.getBoundingClientRect();
+    const t = focusTransform({ kind: "region", items: [{ sheet_id: key, box }] }, panels, r.width, r.height, { minScale: MIN_SCALE, maxScale: MAX_SCALE });
+    if (!t) return false;
+    setTfNow(t);
+    return true;
+  };
+  useEffect(() => {
+    const onFrame = (e) => { if (frameRef.current?.(e.detail)) e.detail.handled = true; };
+    window.addEventListener("otp:canvas-frame", onFrame);
+    return () => window.removeEventListener("otp:canvas-frame", onFrame);
+  }, []);
+  const rawSheetOrder = sheets.flatMap((s) => Array.from({ length: Math.max(1, s.pages || pagesByFileRef.current.get(s.name) || (s.name === active ? pageCount : 1)) }, (_, i) => (i ? `${s.name}#${i + 1}` : s.name)));
+  const pageCountByFile = Object.fromEntries(sheets.map((s) => [s.name, Math.max(1, s.pages || pagesByFileRef.current.get(s.name) || (s.name === active ? pageCount : 1))]));
   const indexedByKey = Object.fromEntries((planIndex?.sheets || []).map((s) => [s.sheet_id, s]));
   suiteLabelRef.current = (k) => nameOf(k).number || sheetBaseLabel(k);
   const nameOf = (key) => {
@@ -13490,7 +13715,11 @@ export default function TakeoffCanvas() {
   };
   presenceNameRef.current = (key) => { try { return nameOf(key)?.full || tabLabel(key); } catch { return tabLabel(key); } };   // presence: "A111 REFLECTED CEILING PLAN"
   const needsScale = (key) => !(scales[key] > 0) && !sheetCalibrations[key]?.calibration_regions?.length && !sheetCalibrations[key]?.calibration_axes;
-  const sheetEntries = sheetOrder.map((key) => ({ key, ...nameOf(key), level: sheetLevels[key] || "", unscaled: needsScale(key) }));
+  const sheetEntries = sortSheetEntries(rawSheetOrder.map((key) => {
+    const file = parseSheetKey(key).file;
+    return { key, ...nameOf(key), pageCount: pageCountByFile[file] || 1, level: sheetLevels[key] || "", unscaled: needsScale(key) };
+  }));
+  const sheetOrder = sheetEntries.map((e) => e.key);
   const curSheetKey = sheetGroup.length ? (focusPanel?.key || sheetGroup[0]) : sheetKey;
   // Sheet locks (collab/claims.py): the gate every edit path above reads, refreshed each render.
   const sheetLockedByOther = lockedByOther(sheetLocks, curSheetKey);
@@ -13544,6 +13773,13 @@ export default function TakeoffCanvas() {
       window.history.replaceState(window.history.state, "", u);
     } catch { /* the view works without it */ }
   }, [curSheetKey, sheets.length]);
+  // remember the sheet on screen for the next open — only once the open has landed (before that the list's default,
+  // sheets[0], is on screen and would overwrite the sheet to come back to)
+  useEffect(() => {
+    if (!curSheetKey || !sheets.length || !tabInitRef.current || view !== "canvas") return;
+    saveLastSheet(curSheetKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [curSheetKey, sheets.length, view, id]);
   const stepSheetBy = (dir) => {
     const next = stepSheet(sheetOrder, curSheetKey, dir);
     if (next) goToSheet(next);
@@ -13553,40 +13789,6 @@ export default function TakeoffCanvas() {
   // ── scale: one path for every way a sheet gets its scale (audit #11, #12, #49, #50) ──
   const SCALE_TOOLS = new Set(["area", "rect", "linear", "surface", "oneclick", "trace", "deduct", "deduct-rect", "zone", "runpoint", "runpick"]);
   const NTS_WARNING = tx("This sheet is marked not to scale — measurements may be wrong.");
-  const [autoScaleBusy, setAutoScaleBusy] = useState(false);
-  // "Confirm all printed scales": the server applies each unambiguous printed scale and lists the rest as one question
-  const confirmPrintedScales = async () => {
-    setAutoScaleBusy(true);
-    try {
-      const r = await api.autoScales(id, true, null, true);
-      window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail: { projectId: id } }));
-      const n = (r.applied || []).length;
-      const kept = (r.kept || []).length;
-      const msg = [n ? tx("Printed scale set on {{n}} sheet(s).", { n }) : tx("No printed scale could be set by itself."),
-        kept ? tx("{{kept}} already had a scale (kept).", { kept }) : ""].filter(Boolean).join(" ");
-      if (!(r.ask || []).length) { toast.success(msg, { key: "auto-scales" }); return; }
-      const reload = () => window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail: { projectId: id } }));
-      await confirmDialog({ title: `${msg} ${r.summary.split(":")[0]}`,
-        body: <ScaleAskList projectId={id} ask={r.ask} onSet={reload} />, confirmLabel: tx("Done"), cancelLabel: tx("Later") });
-    } catch (e) {
-      toast.error(tx("Couldn't read the printed scales: {{why}}", { why: e?.message || String(e) }));
-    } finally { setAutoScaleBusy(false); }
-  };
-  // A sheet opened with no scale gets its printed scale by itself when the sheet leaves no doubt (one plan scale, checked
-  // against its own dimensions where it has any; owner 2026-12-05), so measuring never starts at "not set". Asked once
-  // per sheet per visit; a scale already set or confirmed is never touched (the server keeps a confirmed one).
-  const autoScaleTriedRef = useRef(new Set());
-  useEffect(() => {
-    const key = focusPanel?.key;
-    if (!key || readOnly || unitsPerPx || status !== "ready" || isStitchKey(key) || autoScaleTriedRef.current.has(key)) return;
-    autoScaleTriedRef.current.add(key);
-    api.autoScales(id, true, [key]).then((r) => {
-      const a = (r?.applied || [])[0];
-      if (!a) return;
-      window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail: { projectId: id } }));
-      toast.info(tx("{{said}}. Change it in the Scale menu.", { said: a.said }), { key: `auto-scale-${key}`, duration: 9000 });
-    }).catch(() => {});
-  }, [focusPanel?.key, unitsPerPx, readOnly, status, id]);
   const applySheetScale = (key, upp, via, label, ai = false) => {
     setScales((s) => ({ ...s, [key]: upp }));
     stampScaleOrigin(key, via, { selected_label: label, units_per_px: upp });
@@ -13704,7 +13906,7 @@ export default function TakeoffCanvas() {
       <button key={id} type="button" disabled={dis} onPointerEnter={opts.onHover}
         onClick={onArm || (() => { setTool(id); if (MARKUP_IDS.includes(id)) setMarkupDraft(null); })}
         title={roLocked ? tx("Read-only seat — {{v1}} is off", { v1: label.split(" — ")[0] }) : (opts.title || (shortcut ? `${label} (${shortcut})` : label))} aria-label={opts.text || label} aria-keyshortcuts={shortcut || undefined} aria-pressed={armed}
-        className="cv-tile" data-armed={armed || undefined} data-text={opts.text ? "" : undefined}
+        className="cv-tile" data-guide={`tool-${id}`} data-armed={armed || undefined} data-text={opts.text ? "" : undefined}
         style={{ background: armed ? (opts.tint || "var(--cobalt)") : undefined, color: armed ? "var(--accent-contrast)" : (opts.tint || undefined), opacity: dis ? 0.4 : 1, cursor: dis ? "default" : "pointer" }}>
         <Icon name={iconName} size={16} />
         {opts.text && <span className="cv-tile-text">{opts.text}</span>}
@@ -13895,7 +14097,7 @@ export default function TakeoffCanvas() {
   const PRIMARY = [
     ["select", "select", "Select", "V", "Select / pan — click a takeoff, drag to pan, ⇧-drag to box-select, drag a point to reshape"],
     ["area", "area", "Area", "A", "Area — click each corner; ↵ or double-click finishes"],
-    ["rect", "rectTool", "Rectangle", "R", "Rectangle — click two opposite corners; it measures as an area"],
+    ["rect", "rectTool", "Rect", "R", "Rectangle — click two opposite corners; it measures as an area"],
     ["linear", "linear", "Linear", "L", "Linear — click along the run; ↵ finishes"],
     ["count", "count", "Count", "C", "Count — click each item"],
     ["cut", "scissors", "Cut", "D", "Cut — polygon cutout (D) or rectangle cutout (⇧D)"],
@@ -13905,8 +14107,12 @@ export default function TakeoffCanvas() {
     if (tid === "cut") return railTile(tid, icon, text, key, () => setTool(lastCutRef.current), { text, armed: isCutTool(tool), title: `${tip}` });
     const ok = toolAllowed(aCond, tid);
     const fit = !ok ? fitFor(tid) : null;
+    // Count off with no count condition to switch to: say why, and what to do (an area condition can't take a count)
+    const off = tid === "count" && !ok && !fit
+      ? tx("Count is off: {{who}} is measured in {{unit}}, so it can't take a count. Pick a count condition, or add one, to count.", { who: aCond?.finish_tag || tx("this condition"), unit: policyFor(aCond)?.unit || "SF" })
+      : policyMessage(aCond);
     return railTile(tid, icon, text, key, fit ? () => armWithCondition(tid, fit) : null,
-      { text, disabled: !ok && !fit, title: fit ? tx("{{text}} — switches to {{finish_tag}}", { text, finish_tag: fit.finish_tag }) : ok ? `${tip} (${key})` : policyMessage(aCond) });
+      { text, disabled: !ok && !fit, title: fit ? tx("{{text}} — switches to {{finish_tag}}", { text, finish_tag: fit.finish_tag }) : ok ? `${tip} (${key})` : off });
   };
   const moreTool = (tid, icon, label, shortcut, extra = {}) => {
     const ok = toolAllowed(aCond, tid);
@@ -13918,7 +14124,6 @@ export default function TakeoffCanvas() {
   };
   const moreItems = [
     { section: "Measure" },
-    moreTool("oneclick", "oneClick", tx("One-click area — click inside a room"), "O"),
     moreTool("trace", "traceLine", tx("Trace a drawn line"), "⇧L", { title: tx("Click a drawn line to review the measured run. Alt-click reviews only the picked stroke.") }),
     moreTool("surface", "surface", tx("Surface (wall) area"), "S"),
     { section: "Check & find" },
@@ -13970,8 +14175,6 @@ export default function TakeoffCanvas() {
     { id: "snap", icon: "snap", label: tx("Snap to plan lines and corners"), checked: snapOn, stayOpen: true, onSelect: toggleSnap },
     { id: "angle", icon: "angle", label: tx("45° / 90° guides (hold ⇧ to force)"), checked: angleOn, stayOpen: true, onSelect: toggleAngle },
     ...(CURVABLE.has(tool) ? [{ id: "curve", custom: <div className="cv-menu-row">{curveSwitch}</div> }] : []),
-    { section: "One-click fill" },
-    { id: "fill", custom: <div className="cv-menu-row" title={fillTip} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>{fillControls}</div> },
   ];
   const scaleItems = [
     { section: `Scale · ${nameOf(focusPanel.key).full}` },
@@ -13982,13 +14185,6 @@ export default function TakeoffCanvas() {
     ...(!focusDet && !unitsPerPx && scaleReadOn && status === "ready" ? [{ id: "ai-scale", icon: "target", label: aiScaleBusy === focusPanel.key ? tx("Reading the title block…") : tx("Read the scale with AI"),
       disabled: aiScaleBusy === focusPanel.key, title: tx("Sends one snapshot of the title block to the AI reader; you confirm what it reads."), onSelect: readScaleWithAi }] : []),
     ...(scaleMismatch ? [{ note: tx("The plan notes {{label}}; this sheet is set to {{scaleText}}. Check a known dimension (K) before tracing.", { label: focusDet.label, scaleText }) }] : []),
-    ...((scaleOrigins[focusPanel.key]?.views || []).length ? [{ note: tx("Each view is at its own printed scale: {{list}}. A measurement uses the scale of the view it is drawn in.", {
-      list: scaleOrigins[focusPanel.key].views.map((v) => `${v.title || tx("view")} ${v.label}`).join("; ") }) }] : []),
-    ...(scales[focusPanel.key] > 0 && scaleOrigins[focusPanel.key]?.via === "auto_printed" && !(scaleOrigins[focusPanel.key]?.views || []).length
-      ? [{ note: tx("Set automatically: {{label}} read from {{where}}{{single}}. Choosing a scale here or calibrating makes it yours.", {
-          label: scaleOrigins[focusPanel.key]?.selected_label || scaleText,
-          where: scaleOrigins[focusPanel.key]?.auto_read?.view_title ? tx("the view title {{title}}", { title: scaleOrigins[focusPanel.key].auto_read.view_title }) : tx("the sheet's scale note"),
-          single: scaleOrigins[focusPanel.key]?.auto_read?.single_source ? tx(" (single source: no dimension checked it)") : "" }) }] : []),
     ...(scales[focusPanel.key] > 0 && scaleOrigins[focusPanel.key]?.confirmed === true && scaleOrigins[focusPanel.key]?.via === "mcp/agent"
       ? [{ note: tx("The agent confirmed this scale, not a person. Check it against a known dimension (K); choosing a scale here makes it yours.") }] : []),
     ...(scales[focusPanel.key] > 0 && scaleOrigins[focusPanel.key]?.confirmed === false ? [{ id: "confirm-agent", icon: "warning",
@@ -14006,9 +14202,6 @@ export default function TakeoffCanvas() {
         </select>
       </label>) },
     { id: "calibrate", icon: "calibrate", label: tx("Calibrate from a known length"), shortcut: "⇧K", active: tool === "calibrate", disabled: readOnly, onSelect: armCalibrate },
-    { id: "confirm-printed", icon: "check", label: autoScaleBusy ? tx("Reading the printed scales…") : tx("Confirm all printed scales"), disabled: readOnly || autoScaleBusy,
-      title: tx("Every sheet with no confirmed scale gets the scale printed on it, where the sheet leaves no doubt (one plan scale, checked against its dimensions where it has any). Sheets that print several scales, none, or NTS are listed for you to pick. A scale already confirmed is never changed."),
-      onSelect: confirmPrintedScales },
     { id: "check", icon: "check", label: tx("Check a dimension"), shortcut: "K", active: tool === "check", onSelect: () => setTool("check") },
     { id: "viewport", icon: "regionScale", label: tx("Viewport scale — box a detail"), active: tool === "viewport",
       disabled: readOnly || isStitchKey(focusPanel.key) || !focusPanel.img.w || !!sheetCalibrations[focusPanel.key]?.calibration_axes,
@@ -14178,7 +14371,7 @@ export default function TakeoffCanvas() {
         {/* this sheet's scale, beside its name — every measurement depends on it, so it never hides in a tool menu */}
         {view === "canvas" && focusPanel && <span className="cv-bar-scale">
           {/* Scale: the chip names the sheet's scale and flashes when it changes (audit #50) */}
-          <span key={`scale-${scaleFlash}`} data-tour="canvas-scale" className="cv-scale-chip" data-flash={scaleFlash ? "" : undefined} data-state={!unitsPerPx ? "unset" : scaleMismatch ? "mismatch" : "set"}>
+          <span key={`scale-${scaleFlash}`} data-tour="canvas-scale" className="cv-scale-chip" data-confirmed={focusPanel && scaleOrigins[focusPanel.key]?.confirmed === false ? "false" : "true"} data-flash={scaleFlash ? "" : undefined} data-state={!unitsPerPx ? "unset" : scaleMismatch ? "mismatch" : "set"}>
             <ToolMenu label={tx("Scale")} title={tx("Scale — set, calibrate (⇧K) or check (K) this sheet's scale")} faceClassName="cv-tile cv-tile-menu"
               active={tool === "calibrate" || tool === "viewport"} onOpenChange={menuOpenChange} items={scaleItems} menuStyle={{ minWidth: 300 }}
               face={<><Icon name="scaleRule" size={16} /><span className="cv-tile-text"><span className="cv-scale-word">{tx("Scale")}</span> <b>{unitsPerPx ? scaleText : tx("not set")}</b></span></>} />
@@ -14214,6 +14407,8 @@ export default function TakeoffCanvas() {
         {/* Suggested by OpenTakeoff — job-wide Keep all + Review sheet by sheet (Full only: Quick has no review steps) */}
         {/* Run models: the Kentucky AI drawing models (floors, walls, doors, windows) one click from the plan, no Assistant */}
         {!quick && !readOnly && sheetKey && <RunModelsButton projectId={id} sheetId={sheetKey} reviews={cvReviews} onReview={reopenReview} />}
+        {!quick && !readOnly && sheetKey && <FloorModelPanel projectId={id} sheet={sheetKey} />}
+        {!quick && !readOnly && sheetKey && <HvacModelPanel projectId={id} sheet={sheetKey} />}
         {!quick && !readOnly && sheetKey && <AiTakeoffLauncher projectId={id} sheetId={sheetKey} readOnly={readOnly} />}
         {!quick && !readOnly && <SuggestionsBar summary={suggestSum} jobSummary={jobSuggestSum} herePlan={herePlan} currentKeys={groupKeys} sheetLabel={sheetLabel} condRows={suggestCondRows}
           compact={compact} onKeepAll={keepAllSuggestions} onKeepHere={keepHere} onReview={() => openReview()} onDismissHere={dismissHere} existingCount={existingIds.length} onDismissExisting={dismissExisting}
@@ -14261,7 +14456,7 @@ export default function TakeoffCanvas() {
             { id: "import-takeoff", icon: "document", label: tx("Import takeoff (JSON)…"), title: tx("Load an OpenTakeoff export — shapes land as dashed proposals on open, scaled sheets; Accept turns them to ink"), onSelect: () => importInputRef.current?.click() },
             ...(view === "canvas" ? [] : panelTools.filter(p => p.annotate).map(p => ({ id: p.label, icon: p.icon, label: p.label, count: p.count, checked: !!p.on, onSelect: p.click }))),
             { section: "Export" },
-            { id: "marked", icon: "document", label: exporting ? tx("Exporting…") : tx("Export marked set (PDF)"), disabled: exporting, onSelect: exportMarkedSet },
+            { id: "marked", icon: "document", label: exporting ? tx("Exporting…") : tx("Export marked set (PDF)"), shortcut: "⌘P", disabled: exporting, onSelect: exportMarkedSet },
             { id: "xlsx", icon: "takeoffs", label: exportingXlsx ? tx("Exporting…") : tx("Export Excel (.xlsx)"), disabled: exportingXlsx, onSelect: exportExcel },
             { id: "csv", icon: "audit", label: tx("Export CSV"), onSelect: exportCsv },
             { id: "json", icon: "database", label: tx("Export report (JSON)"), onSelect: exportJson },
@@ -14387,7 +14582,7 @@ export default function TakeoffCanvas() {
               <Icon name="sideBySide" size={14} />{splitView ? tx("Close reference") : tx("Reference")}</button>
             {layerEntries.length > 0 && (
               <button type="button" className="ot-btn ot-btn-sm" data-layers-toggle aria-pressed={layersOpen} onClick={() => setLayersOpen((v) => !v)}
-                title={tx("Layers — what this drawing's PDF layers are, and whether One-Click treats each as a wall, ignores it, or follows its stated role")}>
+                title={tx("Layers — inspect this drawing's PDF layers and their stated roles")}>
                 <Icon name="layers" size={14} />{tx("Layers")}</button>
             )}
             {!sheetGroup.length && lastGroup.length >= 2 && (
@@ -14525,7 +14720,7 @@ export default function TakeoffCanvas() {
                   onDragOver={(e) => { if (e.dataTransfer.types.includes(CONDITION_DND_MIME) && pinned) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "move"; } }}
                   onDrop={(e) => { if (!e.dataTransfer.types.includes(CONDITION_DND_MIME)) return; e.preventDefault(); e.stopPropagation(); const dragId = e.dataTransfer.getData(CONDITION_DND_MIME); if (!dragId) return; if (palette.includes(dragId) && pinned) movePalette(dragId, palette.indexOf(c.id)); else pinToPalette(dragId); }}
                   title={reassign ? tx("Reassign the selected takeoff to {{finish_tag}}", { finish_tag: c.finish_tag }) : tx("{{finish_tag}}{{v1}}{{v2}} · click activates, double-click opens the panel{{v3}}", { finish_tag: c.finish_tag, v1: hot ? " " + tx("— press {{v1}}", { v1: hIdx + 1 }) : "", v2: c.variant_of ? " " + tx("· a twin of {{v1}}{{v2}}", { v1: conditions.find((x) => x.id === c.variant_of)?.finish_tag || tx("another condition"), v2: nLocal ? " " + tx("· {{nLocal}} row{{v1}} of its own", { nLocal, v1: nLocal === 1 ? "" : "s" }) : " " + tx("· following the family") }) : "", v3: pinned ? tx(", drag to reorder the hotkeys") : "" })}
-                  className="cv-cond-row" data-active={on || undefined}
+                  className="cv-cond-row" data-guide="cond-row" data-cond-id={c.id} data-trade={c.trade || undefined} data-measure={c.measure_kind || undefined} data-active={on || undefined}
                   style={{ display: "flex", alignItems: "center", gap: 6, padding: railOpen ? `5px 6px 5px ${8 + depth * 11}px` : "5px 0",
                     justifyContent: railOpen ? "flex-start" : "center",
                     borderLeft: `3px solid ${on ? c.color : "transparent"}`,
@@ -14655,7 +14850,7 @@ export default function TakeoffCanvas() {
             )}
             <button type="button" onClick={addCondition} disabled={readOnly}
               title={readOnly ? tx("Read-only seat — conditions can't be added") : flooringOn ? tx("Add a condition — adopt an item the documents already found, or name a new one") : tx("Add a condition")}
-              aria-label={tx("Add a condition")} className="cv-add-cond"
+              aria-label={tx("Add a condition")} data-guide="add-condition" className="cv-add-cond"
               style={{ width: railOpen ? "calc(100% - 16px)" : 30, margin: railOpen ? "8px" : "8px auto" }}>
               <Icon name="plus" size={13} />{railOpen ? tx("Add condition") : null}
             </button>
@@ -15167,7 +15362,7 @@ export default function TakeoffCanvas() {
                 the backing store is NOT sheet-sized, only its CSS box is */}
             {drawPanels.filter((d) => !d.clip).map((d) => (
               <canvas key={d.drawKey} ref={(el) => { if (el) panelCanvasRefs.current.set(d.drawKey, el); else panelCanvasRefs.current.delete(d.drawKey); }}
-                style={{ position: "absolute", left: d.x, top: d.y, width: d.w || undefined, height: d.h || undefined, boxShadow: "0 2px 20px rgba(0,0,0,.18)" }} />
+                style={{ position: "absolute", left: d.x, top: d.y, width: d.w || undefined, height: d.h || undefined, background: darkMode ? "#000" : "#fff", boxShadow: "0 2px 20px rgba(0,0,0,.18)" }} />
             ))}
             {/* detail layer — one PER SOURCE, a crop of the visible region + margin
                 composited from cached tiles at the current zoom (see the tile-sync
@@ -15184,7 +15379,7 @@ export default function TakeoffCanvas() {
             {drawPanels.filter((d) => d.clip).map((d) => (
               <div key={`wrap-${d.drawKey}`} style={{ position: "absolute", left: d.clip.x, top: d.clip.y, width: d.clip.w, height: d.clip.h, overflow: "hidden", boxShadow: "0 2px 20px rgba(0,0,0,.18)" }}>
                 <canvas ref={(el) => { if (el) panelCanvasRefs.current.set(d.drawKey, el); else panelCanvasRefs.current.delete(d.drawKey); }}
-                  style={{ position: "absolute", left: d.x - d.clip.x, top: d.y - d.clip.y, width: d.w || undefined, height: d.h || undefined }} />
+                  style={{ position: "absolute", left: d.x - d.clip.x, top: d.y - d.clip.y, width: d.w || undefined, height: d.h || undefined, background: darkMode ? "#000" : "#fff" }} />
                 <canvas ref={(el) => { if (el) detailCanvasRefs.current.set(d.drawKey, el); else detailCanvasRefs.current.delete(d.drawKey); }}
                   style={{ position: "absolute", left: 0, top: 0, display: "none", pointerEvents: "none" }} />
               </div>
@@ -15248,7 +15443,7 @@ export default function TakeoffCanvas() {
                         // a find that carries a box (the door model's match, or a plan door's swing measured from its arc)
                         // is drawn AS that box: the swing shaded in the condition's colour, no circle or dot on top of it
                         // (owner, 2026-12-02: "these aren't highlighting doors, they're putting a circle on them")
-                        // a door count wears the ONE door marker (lib/doorMarker.js, review 2026-12-03): the opening boxed, whether
+                        // a door count wears the ONE door marker (lib/doorMarker.js, owner 2026-12-03): the opening boxed, whether
                         // the count came from the schedule (placed on the door's tag: moved onto the nearest door read on this
                         // sheet), the drawn-door reader or the door model; a flagged one differs only by its small "!" badge
                         const door = isDoorCondition(cond);
@@ -15339,7 +15534,7 @@ export default function TakeoffCanvas() {
                           if (span > 36) mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
                         }
                         // a wall run: both faces and the filled body, coloured by kind, the centreline (what it measures) thin
-                        // down the middle (review 2026-12-03)
+                        // down the middle (owner 2026-12-03)
                         const band = !surf && s.wall_band?.width_norm > 0 ? wallBand(lpts, s.wall_band.width_norm * p.img.w) : null;
                         const bandCol = band ? (WALL_BAND_COLOR[s.wall_band.kind] || col) : null;
                         return (
@@ -16427,7 +16622,7 @@ export default function TakeoffCanvas() {
             onKeepHere={keepHere} onDismissHere={dismissHere}
             note={reviewNote} onUndo={readOnly ? null : () => { undoShapeCommand(); setReviewNote(""); }}
             onClearFilter={() => { const r = { condId: "" }; setReview(r); syncReviewUrl(r); }} onClose={closeReview}
-            checked={reviewTicks} onCheck={setReviewTicks} onShowChecked={showTicked} onKeepChecked={keepTicked} maxSheets={MAX_GROUP} readOnly={readOnly} />
+            checked={reviewTicks} onCheck={setReviewTicks} onShowChecked={showTicked} onKeepChecked={keepTicked} onDismissChecked={readOnly ? undefined : dismissTicked} maxSheets={MAX_GROUP} readOnly={readOnly} />
         )}
         {/* the suggestions key, lens and Review live in the top bar's Suggestions menu; a read-only seat has no such
             menu, so it keeps this on-plan legend */}
@@ -16542,9 +16737,9 @@ export default function TakeoffCanvas() {
               );
             })()
           ) : (
-            <div style={{ fontSize: "var(--fs-s)", color: (!unitsPerPx && SCALE_TOOLS.has(tool)) || (!activeCond && TOOL_ROLE[tool]) ? "var(--c-warning)" : "var(--ink-muted)" }}>
+            <div style={{ fontSize: "var(--fs-s)", color: (!unitsPerPx && SCALE_TOOLS.has(tool)) ? "var(--c-warning)" : "var(--ink-muted)" }}>
               {!unitsPerPx && needsScale(focusPanel.key) && SCALE_TOOLS.has(tool) ? tx("Set this sheet's scale first — the first click asks for it")
-                : !activeCond && TOOL_ROLE[tool] ? tx("Pick or add a condition first")
+                : !activeCond && TOOL_ROLE[tool] ? tx("Draw to start a condition, or pick one")
                 : IDLE_HINT[tool] || tx("Choose a tool to start")}</div>
           )}
           <div style={{ height: 1, background: "var(--divider-soft)", margin: "8px 0" }} />
@@ -16719,6 +16914,8 @@ export default function TakeoffCanvas() {
               style={{ padding: "4px 12px", background: "var(--paper-bright)", border: "1.5px solid var(--cobalt)", color: "var(--cobalt)", fontSize: 12, fontWeight: 700, cursor: "pointer", borderRadius: "var(--cv-r, 0)" }}>{tx("Resume")}</button>
             <button onClick={discardSweepDraft}
               style={{ padding: "4px 12px", background: "var(--paper-bright)", border: "1px solid var(--ink-faint)", color: "var(--ink-muted)", fontSize: 12, cursor: "pointer", borderRadius: "var(--cv-r, 0)" }}>{tx("Discard")}</button>
+            <button onClick={closeSweepDraft} data-sweep-draft-close aria-label={tx("Close")} title={tx("Close — the unfinished sweep is kept; it is offered again before a new box on this sheet replaces it")}
+              style={{ padding: "2px 6px", background: "transparent", border: "none", color: "var(--ink-muted)", fontSize: 16, lineHeight: 1, cursor: "pointer" }}>×</button>
           </div>
         )}
         {sweepResult && !sweepAll && (
@@ -17109,7 +17306,9 @@ export default function TakeoffCanvas() {
       {showNextStepCard({ view, tool, sweepResult, traceProposal, sheets: sheets.length, indexStatus,
         dismissed: hiddenIndexCard === indexSourceKey || (!!indexStatus?.locked && lockedShownRef.current !== indexSourceKey && lockedCardClosed(id, indexSourceKey)),
         booted: sessionBoot?.id === id, shapes: shapes.length,
-        readySeen: !shapes.length && readySeenAtOpen(readyKey), trayOpen: railWide, reviewOpen: qaReviewOpen }) && (
+        readySeen: !shapes.length && readySeenAtOpen(readyKey), trayOpen: railWide, reviewOpen: qaReviewOpen })
+        // Foreman is walking a first takeoff: the card waits for the next visit (it is marked shown only once it shows)
+        && !(guideActive && indexStatus.locked) && (
         indexStatus.locked
           // no Plan Indexer: nothing is being read, so the card is the locked one (never "reading" or "failed")
           ? <div className="pf-locked-float" ref={(el) => { if (el && lockedShownRef.current !== indexSourceKey) { lockedShownRef.current = indexSourceKey; closeLockedCard(id, indexSourceKey); } }}><PaidFeatureLocked feature="plan_indexer" detail={indexStatus.locked} compact

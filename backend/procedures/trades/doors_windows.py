@@ -21,7 +21,7 @@ GLAZING = TradeSpec(
 SPECS = (DOORS_WINDOWS, GLAZING)
 
 
-# The Doors and Windows trades (trade_catalog, review 2026-12-03): one procedure, held to one object. "doors" runs the door
+# The Doors and Windows trades (trade_catalog, owner 2026-12-03): one procedure, held to one object. "doors" runs the door
 # schedule, tags, swings and door model and books Doors conditions; "windows" the window schedule and tags, booked to
 # Windows. The legacy "doors_windows" (and "doors and windows") keeps reading both.
 DOOR_WORDS = frozenset({"doors", "door", "door_hardware", "hardware", "frames", "doors_frames_hardware",

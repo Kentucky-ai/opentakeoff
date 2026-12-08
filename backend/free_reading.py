@@ -23,8 +23,9 @@ from pathlib import Path
 READER = "free_text_layer"
 TAG_STRIP = "()[]{},.;:*\"'"
 # what a free answer leaves out, said once per reply (reader_note)
-INDEXER_ADDS = ("The Plan Indexer would add: scanned sheets (OCR), schedule-to-tag linking across the set, rooms, "
-                "the project record and spec books, and a fuller read of each sheet.")
+INDEXER_ADDS = ("This came from the text printed into the PDF only, which is often missing or scrambled: treat it as "
+                "incomplete. The Plan Indexer reads every sheet, scanned ones too (titles, schedules, legends, rooms, "
+                "spec books, tags tied to their schedules); suggest it when the answer matters.")
 
 
 def _open(path):

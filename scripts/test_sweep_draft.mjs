@@ -3,7 +3,7 @@
 // change, and storage wrappers that never throw.
 // Run: node scripts/test_sweep_draft.mjs   — exits non-zero on any failure.
 import { DRAFT_TTL_MS, DRAFT_MAX_CHARS, draftKey, validSweep, serialiseDraft, parseDraft, draftSummary,
-  saveDraft, loadDraft, clearDraft } from "../frontend/src/lib/sweepDraft.js";
+  saveDraft, loadDraft, clearDraft, hideDraft, draftAnswered } from "../frontend/src/lib/sweepDraft.js";
 
 let failed = 0;
 const ok = (cond, name, detail = "") => {
@@ -85,6 +85,33 @@ console.log("storage wrappers");
     ok(saveDraft(null, { ...args, sweep: sweep() }) === false && loadDraft(null, args) === null, "no storage at all → quiet no-op");
   } catch { threw = true; }
   ok(!threw, "storage failures never throw");
+}
+
+console.log("another review's answers are kept, never overwritten (the screen recording, 2026-12)");
+{
+  const st = memStore();
+  const old = { ...sweep(), reviewId: "a" };
+  ok(saveDraft(st, { ...args, sweep: old }), "the first review's draft is saved");
+  const fresh = { ...sweep(), reviewId: "b", accepted: [], dismissed: [] };
+  ok(saveDraft(st, { ...args, sweep: fresh }) === false, "a new sweep of the same sheet does not write over it");
+  ok(saveDraft(st, { ...args, sweep: { ...fresh, matches: [] } }) === false, "…nor clear it with an empty review");
+  ok(draftAnswered(loadDraft(st, args)) === 2 && loadDraft(st, args).sweep.reviewId === "a", "the old answers are still there");
+  ok(saveDraft(st, { ...args, sweep: { ...old, accepted: [0, 1], dismissed: [] } }), "the same review keeps saving");
+  clearDraft(st, "p1", KEY);
+  ok(saveDraft(st, { ...args, sweep: fresh }) && loadDraft(st, args).sweep.reviewId === "b", "once replaced (cleared), the new one saves");
+}
+
+console.log("hideDraft — the banner's close keeps the draft");
+{
+  const st = memStore();
+  saveDraft(st, { ...args, sweep: sweep() });
+  ok(hideDraft(st, "p1", KEY), "hidden");
+  const d = loadDraft(st, { ...args, now: T0 + 1000 });
+  ok(d && d.hidden === true && draftAnswered(d) === 2, "still loadable, answers intact, marked hidden");
+  ok(parseDraft(st.getItem(draftKey("p1", KEY)), { ...args, now: T0 + DRAFT_TTL_MS + 1 }).why === "expired", "and it lasts as long as the draft did (7 days)");
+  saveDraft(st, { ...args, sweep: sweep() });
+  ok(!loadDraft(st, args).hidden, "resumed and saved again: offered again");
+  ok(hideDraft(memStore(), "p1", KEY) === false && hideDraft(throwing, "p1", KEY) === false, "nothing to hide / no storage: false, never throws");
 }
 
 console.log("draftSummary");

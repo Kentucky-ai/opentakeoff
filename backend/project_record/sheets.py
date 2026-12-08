@@ -153,7 +153,7 @@ def is_finish_plan(*titles: str) -> bool:
     return any(check(t) for t in titles if t)
 
 
-# "REFLECTED CEILING" alone or hyphenated too (review 2026-12-03: a multifamily set's A105C file is "...-REFLECTED-CEILING-PLAN-...")
+# "REFLECTED CEILING" alone or hyphenated too (Michael 2026-12-03: Taunton's A105C file is "...-REFLECTED-CEILING-PLAN-...")
 _CEILING_PLAN = re.compile(r"\bREFLECTED[\s_-]+CEILING(?:[\s_-]+PLANS?)?\b|\bRCP\b|\bCEILING[\s_-]+(?:FINISH[\s_-]+)?PLANS?\b", re.I)
 _NOT_CEILING_PLAN = re.compile(r"\bDETAILS?\b|\bSECTIONS?\b|\bELEVATIONS?\b|\bLEGEND\b|\bNOTES?\b|\bSCHEDULE\b", re.I)
 

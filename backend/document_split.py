@@ -127,10 +127,8 @@ def apply(project_id: str, project_dir: Path, documents: list) -> dict:
             saved[at:at + 1] = new_rows
         for r in saved:
             d = by_sha.get(str(r.get("sha256") if isinstance(r, dict) else ""))
-            # Only a type a person chose by hand stands. The upload box's type ("upload") is not sent to the Plan Indexer
-            # (plan_indexer_client._typed_roles), which sorts the file by its pages: a spec book dropped in the plans box
-            # was indexed as a spec but kept showing as drawings here.
-            typed = r.get("document_role_origin") == "human"
+            typed = r.get("document_role_origin") == "human" or (
+                r.get("document_role_origin") == "upload" and r.get("document_role") in ("drawing", "specification"))
             if d and d.get("document_role") in ("drawing", "specification") and not r.get("unsplit") and not typed \
                     and r.get("document_role") != d["document_role"]:
                 r["document_role"], r["document_role_origin"] = d["document_role"], "content"

@@ -61,7 +61,7 @@ def model_view(r: dict, limit: int) -> str | None:
     """The receipt as the Assistant reads it when the whole dict is over its allowance: the rendered reply (`text`) whole,
     every quantity row, the scale and where it came from, the counts and the next steps; the bulky parts (each step's
     facts, every item, per-room detail) stay in the run's result card. The generic sampler cut `text` at 500 characters
-    and kept 4 of 7 quantity rows (UI run 2026-12-03, clinic A101 walls: the reply said the receipt "came back cut down"
+    and kept 4 of 7 quantity rows (UI run 2026-12-03, Baker A101 walls: the reply said the receipt "came back cut down"
     and never said where its 1/8" scale came from, though the receipt had both). None when it is not a receipt."""
     import json
     if not isinstance(r, dict) or not isinstance(r.get("steps"), list) or "procedure" not in r:
@@ -117,7 +117,7 @@ def next_actions(r: dict) -> list[dict]:
         for o in r.get("scale_offers") or []:
             name = o.get("sheet") or o.get("sheet_id")
             acts.append({"action": "confirm_scale", "sheet_id": o.get("sheet_id"), "scale": o.get("label"), "label": o.get("label"),
-                         "button": f"Use {o.get('label')} on {name}" + (f" ({o['view']})" if o.get("view") else ""),
+                         "button": f"Use {o.get('label')} on {name}",
                          "text": f"Set the scale of {name} to {o.get('label')}"})
         if not acts:
             sheet = next((u.get("sheet_id") for s in r.get("steps") or [] if s.get("step") == 2
@@ -159,14 +159,6 @@ def scale_lines(r: dict) -> list[str]:
     needed no scale."""
     by = (_step(r, 2).get("facts") or {}).get("by_sheet") or {}
     return [str(st["said"]) for st in by.values() if isinstance(st, dict) and st.get("said")]
-
-
-def scale_rows(r: dict) -> list[dict]:
-    """scale_lines per sheet, for the card: {sheet_id, said, auto} (auto: applied by itself from the printed scale, the
-    card offers "change")."""
-    by = (_step(r, 2).get("facts") or {}).get("by_sheet") or {}
-    return [{"sheet_id": s, "said": str(st["said"]), "auto": bool(st.get("auto"))}
-            for s, st in by.items() if isinstance(st, dict) and st.get("said")]
 
 
 def _qty(v: float, unit: str) -> str:
@@ -270,13 +262,8 @@ def render(r: dict) -> str:
         return "\n".join(lines + [f"The {label} takeoff did not run: {why}."])
     where = _sheets(r)
     if st == "needs_scale":
-        miss = [u for u in _step(r, 2).get("unresolved") or [] if u.get("kind") != "scales_needed"]
+        miss = [u for u in _step(r, 2).get("unresolved") or []]
         names = ", ".join(u.get("label") or u.get("sheet_id") for u in miss) or where
-        asked = next((u.get("why") for u in _step(r, 2).get("unresolved") or [] if u.get("kind") == "scales_needed"), "")
-        if asked:
-            return "\n".join(lines + [f"The {label} takeoff did not run. {asked}. "
-                                      + ("Pick each one below (one click each) and run it again." if r.get("scale_offers")
-                                         else "Set each on the canvas and run it again. Nothing was measured or guessed.")])
         return "\n".join(lines + [f"The {label} takeoff did not run: {names} has no confirmed scale yet. "
                                   + ("Confirm the printed scale (button below) and run it again." if r.get("scale_offers")
                                      else "Set the scale on the canvas and run it again. Nothing was measured or guessed.")])
@@ -528,7 +515,7 @@ def view(r: dict) -> dict:
             "matched_by": [{"how": METHOD.get(k, str(k).replace("_", " ")), "count": v}
                            for k, v in sorted((r.get("assigned_by") or {}).items(), key=lambda kv: -kv[1])],
             "proposed_count": n, "revised": int(r.get("revised") or 0), "already_on_canvas": int(r.get("already_on_canvas") or 0),
-            "scale_offers": [{k: o.get(k) for k in ("sheet_id", "sheet", "label", "why", "view")} for o in r.get("scale_offers") or []][:12],
+            "scale_offers": [{k: o.get(k) for k in ("sheet_id", "sheet", "label", "why")} for o in r.get("scale_offers") or []][:4],
             "next_actions": [{k: v for k, v in a.items() if k in ("action", "kind", "button", "text", "sheet_id", "scale")}
                              for a in r.get("next_actions") or []],
-            "scales": scale_lines(r), "scale_rows": scale_rows(r), "elapsed_s": r.get("elapsed_s")}
+            "scales": scale_lines(r), "elapsed_s": r.get("elapsed_s")}

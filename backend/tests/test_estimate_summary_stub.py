@@ -1,4 +1,4 @@
-"""estimate_summary's stub flag agrees with its stub_lines count on every path (review 2026-12-03, bug 9: stub:true
+"""estimate_summary's stub flag agrees with its stub_lines count on every path (Michael 2026-12-03, bug 9: stub:true
 beside stub_lines 0). stub means a line carries a sample rate; a price source that is the sample book with no line at
 a sample rate says so apart."""
 import agent_tools

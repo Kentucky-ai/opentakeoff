@@ -60,6 +60,9 @@ _ANY_HEADING = re.compile(r"^\s*(" + "|".join(SECTIONS.values()) + r"|(?:add\s+|
 # Bullets as PDFs and Word files extract them: real bullet characters, the symbol-font private-use ones, and the "?" a
 # PDF writes for a bullet its font cannot map (seen on a generated proposal, 2026-10-21).
 _BULLET = re.compile(r"^\s*(?:[-*?•·▪◦●‣⁃∙]|\(?\d{1,2}[.)]|\(?[a-z][.)])\s+", re.I)
+# The client's signature block under the terms: "Accepted by: ________ Date: _____", "Signature: ____", "X_______".
+_SIGNATURE = re.compile(r"_{4,}|^\s*(?:accepted|approved|agreed|authorized|acknowledged)(?:\s+(?:and\s+agreed\s+)?(?:by|to))?\s*:"
+                        r"|^\s*(?:signature|signed|customer\s+signature|owner\s+signature|print\s+name|by|date)\s*:", re.I)
 MAX_ITEMS = 40
 MAX_TEXT = 4000
 WRAP_CHARS = 90      # a PDF line this long ran to the margin: the next line continues it
@@ -227,8 +230,8 @@ def read_proposal(text: str) -> dict:
                 if rest:
                     found[current].append(rest)
             continue
-        if _ANY_HEADING.match(line):
-            current = None
+        if _ANY_HEADING.match(line) or _SIGNATURE.search(line):
+            current = None   # an acceptance block ("Accepted by: ____ Date: ____") is the client's, never the terms
             continue
         if current:
             found[current].append(line)

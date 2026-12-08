@@ -1,6 +1,7 @@
 """The public, open-source OpenTakeoff is made ONLY from this script's output (RELEASING.md).
 
-  python scripts/public_build.py export DIR      the tracked tree minus scripts/private_paths.txt, written to DIR
+  python scripts/public_build.py export DIR      the tracked tree minus scripts/private_paths.txt, written to DIR; the npm packages
+        listed in scripts/private_npm_packages.txt (private) are left out of frontend/package.json and package-lock.json
   python scripts/public_build.py check-imports DIR
         no file in DIR refers to a private path: Python imports (static and inside functions), JS/TS imports and dynamic
         import() specifiers, Node script paths, subprocess / run_json / ``-m`` module names, page-worker targets
@@ -65,6 +66,8 @@ def tracked() -> list[str]:
 
 
 CLIENTS = ROOT / "scripts" / "client_names.tsv"      # private: never exported (scripts/private_paths.txt)
+NPM_PRIVATE = ROOT / "scripts" / "private_npm_packages.txt"   # private: npm packages only private code uses
+NPM_TREES = ("frontend",)                              # folders whose package.json / package-lock.json are cleaned
 OVERLAY = "scripts/public_overlay/"                    # files that replace their private counterparts in the public tree
 _TEXT_LIMIT = 8 * 1024 * 1024
 
@@ -107,6 +110,9 @@ def _read_text(path: Path) -> str | None:
 def export(dest: Path) -> list[str]:
     pats = private_patterns()
     rules = client_rules()
+    if not rules and any(is_private(rel, pats) for rel in tracked()):
+        # the private tree must be scrubbed; the public tree (no private files, no client list) has nothing to scrub
+        raise SystemExit(f"public build: {CLIENTS} is missing or empty; refusing to export without the client-name scrub")
     dest = Path(dest)
     if dest.exists():
         shutil.rmtree(dest)
@@ -142,9 +148,122 @@ def export(dest: Path) -> list[str]:
             (dest / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / src_rel, dest / rel)
             kept.append(rel)
+    npm_names = private_npm_packages()
+    npm_removed = clean_npm(dest, npm_names)
+    # the language tables carry the private screens' strings too (Foreman's among them): keep only what the public
+    # code uses, so no private copy ships and the public i18n check sees no stale entries
+    if (dest / "scripts/i18n_catalog.mjs").exists():
+        # the catalog parses with the frontend's own packages: borrow this checkout's node_modules for the run
+        mods, link = ROOT / "frontend/node_modules", dest / "frontend/node_modules"
+        borrowed = mods.is_dir() and not link.exists()
+        if borrowed:
+            link.symlink_to(mods, target_is_directory=True)
+        try:
+            subprocess.run(["node", "scripts/i18n_catalog.mjs", "--write", "--prune"], cwd=dest, check=True,
+                           stdout=subprocess.DEVNULL)
+        finally:
+            if borrowed:
+                link.unlink()
     print(f"public build: {len(kept)} files written to {dest}, {len(dropped)} private files left out, "
-          f"{scrubbed} client/project name(s) rewritten")
+          f"{scrubbed} client/project name(s) rewritten, {len(npm_names)} private npm package(s) and "
+          f"{npm_removed} lockfile entr(ies) left out")
     return dropped
+
+
+# ── npm packages only private code uses ───────────────────────────────────────
+
+_DEP_KEYS = ("dependencies", "optionalDependencies", "peerDependencies")
+
+
+def private_npm_packages(path: Path = NPM_PRIVATE) -> list[str]:
+    """The npm package names the public tree must not carry; [] without the private list."""
+    try:
+        return _patterns(Path(path))
+    except OSError:
+        return []
+
+
+def drop_from_package_json(doc: dict, names) -> dict:
+    """Remove ``names`` from a package.json (or a lockfile's root entry): dependencies of every kind and overrides."""
+    for key in (*_DEP_KEYS, "devDependencies", "overrides"):
+        section = doc.get(key)
+        if isinstance(section, dict):
+            for name in names:
+                section.pop(name, None)
+    return doc
+
+
+def _lock_resolve(packages: dict, at: str, name: str) -> str | None:
+    """Node's lookup from the package at ``at``: its own node_modules, then each enclosing one, then the root's."""
+    base = at
+    while True:
+        cand = f"{base}/node_modules/{name}" if base else f"node_modules/{name}"
+        if cand in packages:
+            return cand
+        if not base:
+            return None
+        cut = base.rfind("/node_modules/")
+        base = base[:cut] if cut >= 0 else ""
+
+
+def _lock_reachable(packages: dict) -> set[str]:
+    """Every lockfile entry an install of the root (and any workspace folder) reaches: dependencies, optional and peer
+    dependencies of each package, devDependencies of the roots only, and the targets of links."""
+    roots = [k for k in packages if not k.startswith("node_modules/") and "/node_modules/" not in k]
+    seen: set[str] = set()
+    stack = list(roots)
+    while stack:
+        key = stack.pop()
+        if key in seen or key not in packages:
+            continue
+        seen.add(key)
+        entry = packages[key] or {}
+        if entry.get("link") and isinstance(entry.get("resolved"), str):
+            stack.append(entry["resolved"])
+        for kind in (*_DEP_KEYS, *(("devDependencies",) if key in roots else ())):
+            for name in entry.get(kind) or {}:
+                hit = _lock_resolve(packages, key, name)
+                if hit:
+                    stack.append(hit)
+    return seen
+
+
+def drop_from_lock(doc: dict, names) -> list[str]:
+    """Remove ``names`` from an npm lockfile (v2/v3 ``packages``): from the root entry, then every entry that only they made
+    reachable. Entries that were already unreachable are left as they were. Raises ValueError when the lockfile is of a form
+    this cannot clean safely (a v1 ``dependencies`` tree) or a named package is still needed by another one."""
+    packages = doc.get("packages")
+    if not isinstance(packages, dict) or "" not in packages:
+        raise ValueError("not an npm v2/v3 lockfile")
+    if "dependencies" in doc:
+        raise ValueError("a v1 dependencies tree: regenerate the lockfile with npm 7 or later")
+    before = _lock_reachable(packages)
+    drop_from_package_json(packages[""], names)
+    after = _lock_reachable(packages)
+    gone = sorted(k for k in before - after)
+    for key in gone:
+        del packages[key]
+    still = [k for k in packages if any(k == f"node_modules/{n}" or k.endswith(f"/node_modules/{n}") for n in names)]
+    if still:
+        raise ValueError(f"still needed by another package: {', '.join(still)}")
+    return gone
+
+
+def clean_npm(dest: Path, names) -> int:
+    """Apply drop_from_package_json / drop_from_lock to the exported NPM_TREES. Returns the number of lockfile entries removed."""
+    removed = 0
+    if not names:
+        return 0
+    for tree in NPM_TREES:
+        pkg, lock = Path(dest) / tree / "package.json", Path(dest) / tree / "package-lock.json"
+        if pkg.exists():
+            doc = json.loads(pkg.read_text(encoding="utf-8"))
+            pkg.write_text(json.dumps(drop_from_package_json(doc, names), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        if lock.exists():
+            doc = json.loads(lock.read_text(encoding="utf-8"))
+            removed += len(drop_from_lock(doc, names))
+            lock.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return removed
 
 
 def check_clients(public: Path, rules_path: Path = CLIENTS) -> int:

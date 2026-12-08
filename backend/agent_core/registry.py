@@ -35,7 +35,7 @@ _TAKEOFF_ASK = re.compile(r"\b(take ?off|trace|floor|flooring|base|cove|tile|car
 # A sheet-scale ask always gets the scale tools, whatever the search ranks (customer 2026-12-05: the Assistant answered
 # "I can't set or change scales" — set_scale exists, and the person can confirm or change it on the scale chip).
 _SCALE_ASK = re.compile(r"\b(scales?|scaled|calibrat\w*|1/\d+\s*(\"|in(ch)?)\s*=)", re.I)
-SCALE_KIT = ("read_printed_scale", "set_scale", "confirm_printed_scales")
+SCALE_KIT = ("read_printed_scale", "set_scale")
 
 
 def scale_ask(message: str) -> bool:
@@ -49,10 +49,11 @@ def takeoff_ask(message: str) -> bool:
 # "trace everything", "do all the sheets", "take off every room", "finish the rest": the person approved the whole job.
 # Live walkthrough 2026-12-04 (owner): "trace everything" was answered "I'll do it in batches ... unless you want a
 # different order", and asked again when he repeated it. An approved job runs to the end without asking at every step.
-_WHOLE_JOB = re.compile(r"\b(?:trace|do|run|take ?off|measure|count|finish|draw|propose|keep going|go|carry on|continue)\b"
-                        r"[^.?!\n]{0,40}?\b(?:everything|all|every|whole|entire|rest|remaining)\b"
+_WHOLE_JOB = re.compile(r"\b(?:trace|do|run|take ?off|measure|count|finish|draw|propose|fill|keep going|go|carry on|continue)\b"
+                        r"[^.?!\n]{0,80}?\b(?:everything|all|every|whole|entire|rest|remaining)\b"
                         r"|\b(?:everything|all (?:of )?(?:it|them|the (?:sheets|rooms|units|pages|floors)))\b"
-                        r"[^.?!\n]{0,20}?\b(?:traced|done|taken off)\b", re.I)
+                        r"[^.?!\n]{0,20}?\b(?:traced|done|taken off)\b"
+                        r"|\b(?:keep going|carry on|finish (?:the )?(?:rest|sheet|rooms|take ?off))\b", re.I)
 
 
 def whole_job_ask(message: str) -> bool:
@@ -120,9 +121,11 @@ _FIRM = re.compile(r"\b(approved?|go ahead|confirm(ed)?|cost is (fine|ok(ay)?|ap
 
 
 # a refusal anywhere in the message wins over any approval word in it ("No, don't run it" holds "run it"; architecture
-# review 2026-12-03: it read as approval)
+# review 2026-12-03: it read as approval). "stop" is only a refusal as a command ("stop", "please stop it"), never inside
+# a question asking why the assistant stopped ("keep going why did you stop", live 2026-12-07).
 _REFUSAL = re.compile(r"^\s*(no(?!\s+(problem|worries))|nope|nah|stop|cancel|wait|hold on)\b|\b(don'?t|do not|dont|never|not now|no need|"
-                      r"hold off|skip (it|that|the model)|cancel( it| that)?|stop|refuse|decline|not (yet|today|approved)|"
+                      r"hold off|skip (it|that|the model)|cancel( it| that)?|(?:please\s+)?stop(?:\s+(?:it|that|now|running|tracing|working|the\s+\w+))|"
+                      r"refuse|decline|not (yet|today|approved)|"
                       r"too (much|expensive)|without (the|a|any) (model|detector|ai))\b", re.I)
 
 
@@ -463,7 +466,7 @@ class Registry:
         units = len(calls) if calls else _units(entry, inputs)
         # the person's own words in this message decide ("yes" to a quote, "the cost is approved"): a model that asks
         # again after the person approved, or forgets confirmed, never blocks the run; without them it never runs,
-        # unless the call costs no more than the company's per-call auto-approve amount (default $25; the owner may set 0)
+        # unless the call costs no more than the company's per-call auto-approve amount (default $5; the owner may set 0)
         auto = usd > 0 and usd <= self.ctx.auto_approve_usd()      # per call / per sheet; the monthly limit caps the total
         if usd > 0 and not self.ctx.approved and not auto:
             return {"json": {"status": "needs_confirmation", "model": entry.title, "price": entry.price_text(),

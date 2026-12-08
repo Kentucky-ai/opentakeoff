@@ -54,31 +54,44 @@ IMPORT_FIELDS['labor_classes'] += DAY_RATE
 NUMBERS = {'unit_cost', 'suggested_waste', 'coverage', 'hours_per_unit', 'base_wage', 'burden_pct', 'fringe',
            'overtime_multiplier', 'rate', 'hours_per_period', 'units_per_hour', 'rate_pct', *SPLIT_COSTS, *DAY_RATE}
 ALIASES = {
-    'unit_cost': ('price', 'unit price', 'cost', 'unit cost'),
+    'unit_cost': ('price', 'unit price', 'cost', 'unit cost',
+                  # Spanish, French, Portuguese (matched without accents: "Precio unitario", "Prix unitaire", "Preço")
+                  'precio', 'precio unitario', 'costo', 'costo unitario', 'coste', 'valor unitario', 'importe unitario',
+                  'prix', 'prix unitaire', 'cout', 'cout unitaire', 'preco', 'preco unitario', 'custo', 'custo unitario'),
     'base_wage': ('wage', 'base wage', 'hourly wage', 'base rate', 'hourly rate', 'rate per hour', 'rate / hr', 'rate/hr',
                   'rate hr', 'wage rate', 'pay rate', 'rate per hr', 'base wage $/hr', 'base wage ($/hr)', 'journeyman rate',
                   'journeyman wage', 'journeyman', 'hourly', 'hourly pay', 'hr rate', 'hourly cost', 'wage/hr', 'wage per hour',
-                  'wage ($/hr)', 'rate ($/hr)', 'rate $/hr', '$/hr', '$ / hr', 'base pay', 'pay'),
-    'burden_pct': ('burden', 'burden %', 'burden percent', 'labor burden', 'burden pct'),
+                  'wage ($/hr)', 'rate ($/hr)', 'rate $/hr', '$/hr', '$ / hr', 'base pay', 'pay',
+                  'salario', 'salario base', 'sueldo', 'salario por hora', 'tarifa por hora', 'salaire', 'salaire de base',
+                  'taux horaire', 'salario hora', 'valor hora'),
+    'burden_pct': ('burden', 'burden %', 'burden percent', 'labor burden', 'burden pct', 'carga social', 'cargas sociales',
+                   'carga social %', 'charges sociales', 'charges sociales %', 'encargos', 'encargos sociais', 'encargos %'),
     'day_rate': ('day rate', 'crew day', 'crew day rate', 'crew-day rate', 'daily rate', 'rate per day', 'per day',
                  'crew day $'),
     'hours_per_day': ('hours per day', 'hours / day', 'hours/day', 'hrs/day', 'hrs per day', 'day hours',
                       'hours in day'), 'rate_pct': ('tax rate', 'tax %', 'rate %'),
-    'fringe': ('fringe', 'fringe per hour', 'fringe / hr', 'fringe/hr', 'fringe ($/hr)', 'fringe $/hr', 'fringes'),
+    'fringe': ('fringe', 'fringe per hour', 'fringe / hr', 'fringe/hr', 'fringe ($/hr)', 'fringe $/hr', 'fringes',
+               'prestaciones', 'beneficios', 'avantages sociaux', 'beneficios por hora'),
     'labor_label': ('labor label', 'labor'),
     'crew_id': ('crew', 'crew id'), 'units_per_hour': ('productivity', 'units per hour', 'units per crew hour'),
     'parent_id': ('parent', 'parent id', 'parent code'), 'cost_code': ('cost code',),
     'labor_class_id': ('labor class', 'class', 'worker class', 'member', 'crew member', 'labor classification',
-                       'role', 'position', 'worker', 'labor category'), 'count': ('count', 'headcount', 'members count'),
+                       'role', 'position', 'worker', 'labor category', 'oficio', 'puesto', 'categoria laboral', 'metier',
+                       'funcao'),
+    'count': ('count', 'headcount', 'members count', 'cantidad', 'quantite', 'quantidade', 'numero'),
     'equipment_id': ('equipment', 'equipment name'), 'equipment_count': ('equipment count',),
     'period': ('period', 'billing period', 'unit', 'billing unit'),
     'name': ('item name', 'labor class name', 'equipment name'),
-    'unit': ('uom', 'unit of measure', 'purchase unit', 'production unit'),
+    'unit': ('uom', 'unit of measure', 'purchase unit', 'production unit', 'unidad', 'unidad de medida', 'unite',
+             'unite de mesure', 'unidade', 'unidade de medida', 'um', 'u/m'),
     'hours_per_period': ('hours per billing period',),
-    'code': ('item code', 'item no', 'item number', 'sku', 'part number', 'product code'),
+    'code': ('item code', 'item no', 'item number', 'sku', 'part number', 'product code', 'codigo', 'clave',
+             'codigo de producto', 'referencia', 'reference', 'ref', 'code article', 'codigo do produto'),
     'suggested_waste': ('waste', 'waste %', 'waste pct', 'waste percent'),
-    'material_cost': ('material', 'material cost', 'material price', 'material unit cost', 'mat cost'),
-    'labor_cost': ('labor', 'labor cost', 'labor price', 'labor unit cost', 'install cost', 'installation cost'),
+    'material_cost': ('material', 'material cost', 'material price', 'material unit cost', 'mat cost', 'costo material',
+                      'costo de material', 'precio material', 'cout materiel', 'custo material'),
+    'labor_cost': ('labor', 'labor cost', 'labor price', 'labor unit cost', 'install cost', 'installation cost',
+                   'mano de obra', 'costo mano de obra', 'main d oeuvre', 'main doeuvre', 'mao de obra'),
     # a trade price list's install hours per unit (trade check 2026-10-30: "Labor Hours" was dropped, so every estimate
     # read "Hours not set"); they belong to the row's labor item and give the estimate its labor hours
     'hours_per_unit': ('labor hours', 'labor hrs', 'labor hours per unit', 'hours per unit', 'hrs per unit', 'hrs/unit',
@@ -844,24 +857,34 @@ def _name_index(book, kind):
     return index
 
 
-def _id_for_name(book, kind, name, category=None, index=None):
+def _id_for_name(book, kind, name, category=None, index=None, code=None):
     """An import row with no id column re-uses the id of the one existing entry of that
     name (typed in the UI or imported earlier). Minting a twin would make the name
     ambiguous and silently drop the price from every bid that matched it.
 
     A split material / labor row (SPLIT_COSTS) names its category: the material and the
     labor item share a name, so each re-uses the entry of that name AND category, and a
-    new one never takes the id of another entry."""
+    new one never takes the id of another entry.
+
+    A row with a code (`code`: the file maps a Code column and this row fills it) is matched
+    by code before name: an entry of the same name that carries a DIFFERENT code is another
+    product (another supplier's "Carpet tile 24x24"), so the row never takes it over and
+    overwrites its code and price; it comes in as its own item (a code already in the library
+    under another name is asked about in the review: library_duplicate). An entry of that
+    name with no code, or the same code, is still this row's."""
     key = _text(name).lower()
     rows = index.get(key, ()) if index is not None else [r for r in book[kind].values() if _text(r.get('name')).lower() == key]
+    code = _text(code).lower()
+    if code:
+        rows = [r for r in rows if _text(r.get('code')).lower() in ('', code)]
     same = [row['id'] for row in rows if category is None or row.get('category') == category]
     if len(same) == 1:
         return same[0]
     if len(same) > 1:
         raise lib.LibraryError(422, 'name matches multiple library entries; map an explicit ID')
-    if category is None:
+    if category is None and not code:
         return hashlib.sha256((kind + ':' + key).encode()).hexdigest()[:12]
-    seed = kind + ':' + key + ('' if category == 'material' else ':' + category)
+    seed = kind + ':' + key + ('' if category in (None, 'material') else ':' + category)
     minted = hashlib.sha256(seed.encode()).hexdigest()[:12]
     while minted in book[kind]:
         minted = hashlib.sha256((seed := seed + '+').encode()).hexdigest()[:12]
@@ -1339,16 +1362,17 @@ def preview(kind, data, filename, mapping=None, by='', *, sheet=None, header_row
     table = imports.read(data, filename, kind=kind, max_bytes=MAX_BYTES, max_rows=MAX_ROWS,
                          sheet=sheet, header_row=header_row)
     headers, rows = table.headers, table.rows
-    normalized = lambda s: re.sub(r'[^a-z0-9]', '', str(s).lower())
+    normalized = lambda s: re.sub(r'[^a-z0-9]', '', imports.fold(s))   # "Código" reads as "codigo"
     detected, ambiguous = {}, []
     for field in ('id',) + IMPORT_FIELDS[kind]:
         names = {normalized(field), *(normalized(a) for a in ALIASES.get(field, ())) }
         if kind == 'crews' and field == 'name':
-            names.update(('crew', 'crewname'))
+            names.update(('crew', 'crewname', 'cuadrilla', 'equipo', 'equipe'))
         if kind == 'labor_classes' and field == 'name':
             # a sub's or union's rate sheet names its rows by craft or crew
             names.update(('craft', 'classification', 'trade', 'position', 'crew', 'crewname', 'worker', 'laborclass',
-                          'class', 'role', 'laborcategory', 'laborclassification', 'workerclass'))
+                          'class', 'role', 'laborcategory', 'laborclassification', 'workerclass',
+                          'oficio', 'puesto', 'categoria', 'clase', 'metier', 'qualification', 'funcao', 'cargo'))
         found = [h for h in headers if normalized(h) in names]
         if len(found) == 1:
             detected[field] = found[0]
@@ -1428,7 +1452,7 @@ def preview(kind, data, filename, mapping=None, by='', *, sheet=None, header_row
         file_checks = bool(checks)
         document = table.source_format in ('pdf', 'image', 'text')
         header_unit = _header_unit(detected) if kind == 'items' and 'unit' not in detected else ''
-        price_units, header_unit_rows = {}, []
+        price_units, header_unit_rows, name_unit_rows = {}, [], []
         comma_columns = decimal_comma_columns(rows, headers, detected) if not needs_mapping else set()
         if comma_columns:
             warnings.append('Decimal commas read as decimal points (every value in the column is written that way): '
@@ -1494,6 +1518,12 @@ def preview(kind, data, filename, mapping=None, by='', *, sheet=None, header_row
             if header_unit and kind == 'items' and _blank_cell(raw.get('unit')):
                 raw['unit'] = header_unit
                 header_unit_rows.append(n)
+            if kind == 'items' and 'unit' not in detected and _blank_cell(raw.get('unit')):
+                # no Unit column: a unit the description ends with ("Carpet tile 24x24 (SF)", "Broadloom, per SY")
+                written = imports.unit_in_text(raw.get('name'))
+                if written:
+                    raw['unit'] = written
+                    name_unit_rows.append(n)
             if checks_on:
                 notes[n] = ' '.join(str(cells[i]) for i in unmapped_columns if i < len(cells) and cells[i] not in (None, '', imports.MISSING))
             entries.append((n, raw))
@@ -1544,7 +1574,9 @@ def preview(kind, data, filename, mapping=None, by='', *, sheet=None, header_row
                 if (n, category or '') in skip_rows:
                     continue
                 raw = dict(raw)
-                item_id = str(raw['id'] if raw.get('id') not in (None, '') else _id_for_name(book, kind, raw.get('name'), category, name_index)).strip()
+                item_id = str(raw['id'] if raw.get('id') not in (None, '') else _id_for_name(
+                    book, kind, raw.get('name'), category, name_index,
+                    code=raw.get('code') if 'code' in detected else None)).strip()
                 old = book[kind].get(item_id)
                 if file_checks:
                     outcome = _review_reader(review, n, category, raw, item_id, table.row_flags.get(n) or {},
@@ -1615,12 +1647,20 @@ def preview(kind, data, filename, mapping=None, by='', *, sheet=None, header_row
             changes = [c for c in changes if c['row'] not in skipped_rows]
             proposed = [r for r in proposed if r['id'] not in dropped]
             errors = [e for e in errors if e.get('row') not in skipped_rows]
-        if kind == 'items' and not needs_mapping and 'unit' not in detected and not header_unit and rows \
+        if name_unit_rows:
+            shown = ', '.join(str(r) for r in name_unit_rows[:10]) + ('…' if len(name_unit_rows) > 10 else '')
+            warnings.append(f'No Unit column: the unit was read from the description (rows {shown}). Check it before '
+                            'pricing quantities from this list.')
+        unit_less = sorted({c['row'] for c in changes if kind == 'items' and not _text((c['before'] or {}).get('unit'))
+                            and c['row'] not in name_unit_rows and c['row'] not in price_units})
+        if kind == 'items' and not needs_mapping and 'unit' not in detected and not header_unit and rows and unit_less \
                 and any(f in detected for f in ('unit_cost', *SPLIT_COSTS)):
             # a price list with no Unit column priced every row "each" without a word (imports lane, 2026-11-21): a
             # quantity measured in SF would then be priced per piece
-            warnings.append('No Unit column is mapped: rows with no unit written in the price are saved as "ea" (each). '
-                            'Map the unit column, or set the units in Library, before pricing quantities from this list.')
+            shown = ', '.join(str(r) for r in unit_less[:10]) + ('…' if len(unit_less) > 10 else '')
+            warnings.append(f'No Unit column is mapped: rows with no unit written in the price or the description are '
+                            f'saved as "ea" (each) (rows {shown}). Map the unit column, or set the units in Library, before '
+                            'pricing quantities from this list.')
         if header_unit_rows:
             shown = ', '.join(str(r) for r in header_unit_rows[:10]) + ('…' if len(header_unit_rows) > 10 else '')
             warnings.append(f'Unit {header_unit.upper()} comes from the price column\'s header '
@@ -1643,9 +1683,26 @@ def preview(kind, data, filename, mapping=None, by='', *, sheet=None, header_row
                         references = [part[ref] for part in row[field]]
                         if len(references) != len(set(references)):
                             raise lib.LibraryError(422, f"crew {row['name']} repeats a {field} rate; consolidate its count before importing")
-            validate_references(candidate)
+            if kind == 'crews':
+                # a crew whose member is no labor rate in the library: named with its row and what to do, not the
+                # whole file refused as "crew members reference an unknown rate"
+                for change in changes:
+                    crew = change['after']
+                    for field, target, ref, what in (('members', 'labor_classes', 'labor_class_id', 'labor rates'),
+                                                     ('equipment', 'equipment', 'equipment_id', 'equipment rates')):
+                        unknown = [c[ref] for c in crew.get(field) or [] if c[ref] not in candidate[target]]
+                        if unknown:
+                            errors.append({'row': change['row'], 'message':
+                                f"crew {crew['name']}: {', '.join(unknown[:3])} {'is' if len(unknown) == 1 else 'are'} "
+                                f"not in your library's {what}. Import the {what} first, then this file."})
+            if not any(e.get('row') is not None and 'not in your library' in e['message'] for e in errors):
+                validate_references(candidate)
             if len(candidate[kind]) > MAX_ROWS:
-                raise lib.LibraryError(422, 'costbook kinds are limited to 20000 rows')
+                noun = {'items': 'items', 'labor_classes': 'labor rates', 'crews': 'crews'}.get(kind, 'rows')
+                have = len(book[kind])
+                raise lib.LibraryError(422, f'Your library would go over {MAX_ROWS:,} {noun} (you have {have:,}, this '
+                                            f'file adds {len(candidate[kind]) - have:,}). Import part of the file, or '
+                                            f'remove {noun} you no longer use first.')
         except lib.LibraryError as exc:
             errors.append({'row': None, 'message': exc.message})
         counts = {'added': 0, 'changed': 0, 'unchanged': 0}

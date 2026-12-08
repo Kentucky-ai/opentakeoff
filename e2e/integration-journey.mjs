@@ -188,7 +188,7 @@ try {
     await page.getByLabel(/Blended hourly rate/).fill("58.50");
     await page.getByRole("button", { name: /Save and continue/ }).click();
     await page.waitForURL(/\/setup\/markups/);
-    for (const want of [/\/setup\/proposal/, /\/setup\/first_bid/]) {
+    for (const want of [/\/setup\/proposal/, /\/setup\/team/, /\/setup\/first_bid/]) {
       await page.getByRole("button", { name: /^(Save and continue|Continue)/ }).last().click();
       await page.waitForURL(want);
     }
@@ -415,7 +415,7 @@ try {
     if (!page.url().includes("/canvas")) await openCanvas();
     // One-click area: hover previews the room the walls close, Enter keeps it
     await activate("NG-VCT-12");
-    await tray("One-click");
+    await tray("Fill a room");
     let wait = await nextShape("the one-click room");
     const shapesBefore = (await ann()).shapes.length;
     await moveFt(66, 20);
@@ -430,7 +430,7 @@ try {
     assert(storage.computed.area_sf > 630 && storage.computed.area_sf <= 646.25, `Storage one-click ${storage.computed.area_sf} SF`);
     // Symbol Sweep: box one fixture, every match on the sheet is proposed for review, kept as FX-1 counts
     await activate("FX-1");
-    await tray("Symbol sweep");
+    await tray("Count all like this");
     const before = (await shapesOf("FX-1")).length;
     await clickFt(39.6, 33.6); await page.waitForTimeout(200); await clickFt(42.4, 37.3);
     const panel = page.getByText(/^\d+ found: /).first();
@@ -460,7 +460,7 @@ try {
     // Snap (More tools › Aids): off by default; on, a click 0.3' off a wall corner lands on it
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "More tools" }).first().click();
-    const snapButton = page.locator("#cv-tool-tray").getByRole("button", { name: "Snap", exact: true }).first();
+    const snapButton = page.locator("#cv-tool-tray").getByRole("button", { name: "Snap to lines", exact: true }).first();
     if ((await snapButton.getAttribute("aria-pressed")) !== "true") await snapButton.click();
     await page.keyboard.press("Escape");
     await activate("NG-RB-4");
@@ -489,14 +489,14 @@ try {
     near(wall.computed.area_sf, 94, 0.05, "23.5 LF of wall x 4 ft");
     // Check a dimension: the printed 40'-0" measures 40' at this scale; nothing is saved
     const count = (await ann()).shapes.length;
-    await tray("Check");
+    await tray("Check a dimension");
     await clickFt(0, 52); await page.waitForTimeout(150); await clickFt(40, 52);
     const reading = page.getByText(/^40′ 0″/).first();
     await reading.waitFor({ timeout: 10000 });
     const check = await reading.innerText();
     assert.match(check, /^40′ 0″/, "the check reads 40' 0\"");
     // Zone check: trace around the Office, every condition inside listed; nothing saved
-    await tray("Zone check");
+    await tray("Totals in an area");
     for (const [x, y] of [[-1, -1], [25, -1], [25, 29], [-1, 29]]) { await clickFt(x, y); await page.waitForTimeout(120); }
     await page.keyboard.press("Enter");
     const zone = page.getByText(/NG-CT-2424/).last();

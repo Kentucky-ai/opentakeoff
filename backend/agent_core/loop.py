@@ -525,18 +525,20 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
             msgs.append({"role": "assistant", "content": said})
             msgs.append({"role": "user", "content": CANNOT_NUDGE})
             continue
-        if (not calls and tools and reviewed and not placed_nudged and rnd < rounds - 3
+        if (not calls and tools and (reviewed or whole_job) and not placed_nudged and rnd < rounds - 3
                 and not review.placed_any(results)):
-            # never a failed takeoff: a check that ends with nothing placed while it holds sure matches / traced runs
-            # is sent back once to place them (live 2026-12-04, E2.0: 19 conditions made, 0 devices placed)
+            # never a failed takeoff: a check or continuation turn that ends with nothing placed while it holds sure
+            # matches / traced runs / vector reads is sent back once to place them (live 2026-12-04 E2.0; 2026-12-07 AC102)
             placed_nudged = True
             msgs.append({"role": "assistant", "content": said or "(no answer)"})
             msgs.append({"role": "user", "content": review.PLACE_NUDGE})
             continue
-        if (whole_job and not calls and tools and continue_nudges < MAX_CONTINUE_NUDGES and not cards_open
-                and rnd < rounds - 3 and asks_to_continue(said)):
-            # the person said do it all: a reply that stops to ask "should I keep going / which order" goes back once
-            # to keep going (owner, live walkthrough 2026-12-04: "trace everything" asked twice)
+        if (not calls and tools and continue_nudges < MAX_CONTINUE_NUDGES and not cards_open and rnd < rounds - 3
+                and ((whole_job and asks_to_continue(said)) or (rounds >= TAKEOFF_ROUNDS and stopped_short(said)))):
+            # a whole-job turn that stops to ask goes back to keep going; any takeoff turn that stops mid-sheet ("Still
+            # to place...", "Say 'continue'...") goes back to finish the sheet instead of forcing a second prompt (live
+            # 2026-12-04; 2026-12-07 AC100/AC102). A scoped ask ("trace room 101") that ends on a real question to the
+            # person ("Should I keep going with the north row?") is left to the person.
             continue_nudges += 1
             msgs.append({"role": "assistant", "content": said or "(no answer)"})
             msgs.append({"role": "user", "content": CONTINUE_NUDGE})
@@ -636,9 +638,10 @@ def run(message: str, history, ctx: Context, *, client=None, model: str = "", on
     if cards_open:
         reply = _approval_reply(reply, actions, cards=len(cards_open))
     if locked and "plan indexer" not in reply.lower():
-        reply += ("\n\nPart of this read needs the Plan Indexer on your Kentucky AI account (Add Plan Indexer in the "
-                  "Marketplace): scanned sheets, schedule-to-tag linking, rooms, the project record and spec books. "
-                  "The sheets' own text layer and linework are read free.")
+        reply += ("\n\nThis needs the Plan Indexer on your Kentucky AI account (Add Plan Indexer in the Marketplace). "
+                  "Without it I only have the text printed into each PDF, which is often missing or scrambled, so treat "
+                  "what I found as incomplete. The Plan Indexer reads every sheet, scanned ones too: titles, schedules, "
+                  "legends, rooms and the spec book, tied to the tags on the plans.")
     return {"reply": reply.strip(), "actions": actions, "stopped": False, "suggestions": [], "usage": usage,
             "project_id": opened, "route": {"name": "agent_core", "rounds": usage["rounds"]}}
 
@@ -670,16 +673,25 @@ _ASKS_TO_CONTINUE = re.compile(
     r"\b(?:want|like) me to (?:keep going|continue|carry on|go on|proceed|do the rest|trace)\b|"
     r"\bunless you (?:want|would like|prefer)\b|\bor wait (?:until|for)\b|\bin batches\b|"
     r"\b(?:let me know|tell me) (?:if|when|whether) (?:you want me to |i should )?(?:keep going|continue|proceed|go on)\b|"
-    r"\bconfirm (?:you want|that you want|before i)\b|\bready (?:for me )?to (?:continue|proceed|keep going)\?|"
-    # stopped short with the job unfinished (live 2026-12-04, an apartment floor plan: "Still to do: trace each unit room
-    # by room" after 12 of 60 rounds, nothing placed)
-    r"\bstill to (?:do|trace)\b|\bnot (?:traced|tried|done|started) yet\b|\bnext round\b|\bhaven'?t traced\b|"
-    r"\bstill (?:needs?|need) (?:to be )?trac", re.I)
+    r"\bconfirm (?:you want|that you want|before i)\b|\bready (?:for me )?to (?:continue|proceed|keep going)\?", re.I)
+_STOPPED_SHORT = re.compile(
+    # stopped short with the job unfinished (live 2026-12-04, taunton woods A101C; 2026-12-07, Elmwood AC100/AC102:
+    # "only partly done", "Still not traced", "Still to place", 'Say "continue"')
+    r"\bstill to (?:do|trace|place|finish|measure|count)\b|\bnot (?:traced|tried|done|started|placed) yet\b|"
+    r"\bstill not (?:traced|placed|done|finished)\b|\bonly partly done\b|\bisn'?t finished yet\b|"
+    r"\bsay [\"']?(?:continue|keep going|go ahead|yes)\b|\bran out before\b|"
+    r"\bnext round\b|\bhaven'?t traced\b|\bstill (?:needs?|need) (?:to be )?trac", re.I)
 MAX_CONTINUE_NUDGES = 3     # an approved whole job is sent back to keep going at most this often, then answers
 
 
+def stopped_short(reply: str) -> bool:
+    """The reply ends with the takeoff unfinished ("Still to place...", "Say 'continue'", "ran out before")."""
+    return bool(_STOPPED_SHORT.search(reply or ""))
+
+
 def asks_to_continue(reply: str) -> bool:
-    return bool(_ASKS_TO_CONTINUE.search(reply or ""))
+    """The reply stops to ask permission or order to go on, or stops short with the job unfinished."""
+    return bool(_ASKS_TO_CONTINUE.search(reply or "")) or stopped_short(reply)
 
 
 CANNOT_NUDGE = ("Before you tell the person something cannot be done: you have not called find_tools this turn. Call "

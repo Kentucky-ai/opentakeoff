@@ -1869,11 +1869,6 @@ def run(project_id: str, key: str, *, only_sheets: list[str] | None = None, call
                 continue
             entry = {**p, "floor": {}}
             status = scale_status(ann, sid)
-            if status == "no_scale" and main.ensure_verified_scale(project_id, sid):
-                # the printed scale applied by itself (auto_scale) or a verified read: the floor runs on it
-                with main.project_write_lock(project_id), main._ANN_LOCK:
-                    ann = main._read_annotations(project_id)
-                status = scale_status(ann, sid)
             if status != "ok":
                 entry["floor"] = {"status": status}
                 needs.append({"step": "floors", "sheet_id": sid, "sheet_no": p["sheet_no"],

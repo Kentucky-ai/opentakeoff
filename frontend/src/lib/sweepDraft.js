@@ -68,10 +68,19 @@ export function draftSummary(d) {
 
 // ── storage wrappers: never throw ──────────────────────────────────────────
 
+/** How many of a draft's questions the estimator answered. */
+export function draftAnswered(d) {
+  return (d?.sweep?.accepted?.length || 0) + (d?.sweep?.dismissed?.length || 0);
+}
+
 export function saveDraft(storage, args) {
   try {
-    const text = serialiseDraft(args);
     const k = draftKey(args.projectId, args.sheetKey);
+    // another review's answers are never written over (nor cleared) by this one: a new sweep of the same sheet keeps
+    // the old draft until the estimator resumes it, discards it or confirms replacing it (the canvas asks first)
+    const kept = parseDraft(storage.getItem(k), { projectId: args.projectId, sheetKey: args.sheetKey, sha: args.sha, now: args.now ?? Date.now() });
+    if (kept.ok && draftAnswered(kept.draft) && (kept.draft.sweep.reviewId || null) !== (args.sweep?.reviewId || null)) return false;
+    const text = serialiseDraft(args);
     if (text) storage.setItem(k, text);
     else storage.removeItem(k);   // nothing worth keeping (or too big): no stale draft either
     return !!text;
@@ -87,6 +96,18 @@ export function loadDraft(storage, { projectId, sheetKey, sha = "", now = Date.n
   if (r.ok) return r.draft;
   if (r.why !== "missing") clearDraft(storage, projectId, sheetKey);
   return null;
+}
+
+/** Close the Resume banner without throwing the draft away: the draft stays (Resume comes back before a new sweep
+ * replaces it) but is no longer offered on its own. Kept in the draft itself, so it lasts exactly as long as the draft. */
+export function hideDraft(storage, projectId, sheetKey) {
+  try {
+    const k = draftKey(projectId, sheetKey);
+    const d = JSON.parse(storage.getItem(k) || "null");
+    if (!d || typeof d !== "object") return false;
+    storage.setItem(k, JSON.stringify({ ...d, hidden: true }));
+    return true;
+  } catch { return false; }
 }
 
 export function clearDraft(storage, projectId, sheetKey) {

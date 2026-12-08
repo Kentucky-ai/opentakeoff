@@ -157,7 +157,7 @@ else
     -r "$DESKTOP/requirements.lock"
   # Bytecode here, inside the stage, so it is part of what the stamp records (the app runs with
   # PYTHONDONTWRITEBYTECODE=1). Best effort: a file that does not compile is compiled at first import.
-  "$PY" -m compileall -q -j 0 "$SITE" >/dev/null || true
+  "$PY" -m compileall -q -j 0 --invalidation-mode unchecked-hash "$SITE" >/dev/null || true
   bc done "$STAMPS" site-packages "$SITE_KEY"
 fi
 took "site-packages"
@@ -284,7 +284,7 @@ took "mcp-server"
 
 echo "== precompiling bytecode (the app runs with PYTHONDONTWRITEBYTECODE=1; site-packages was compiled above)"
 # Up-to-date .pyc files (same source mtime and size) are left as they are, so this is quick when little changed.
-"$PY" -m compileall -q -j 0 "$OUT/app/backend" >/dev/null || true
+"$PY" -m compileall -q -j 0 --invalidation-mode unchecked-hash "$OUT/app/backend" >/dev/null || true
 took "bytecode"
 
 # ---- Linux: the native libraries WeasyPrint and the window need that linuxdeploy never bundles ---------------

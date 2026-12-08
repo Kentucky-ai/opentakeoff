@@ -19,6 +19,7 @@ import { indexLockDetail, indexLocked } from "../lib/planContentGate.js";
 import { toast } from "../lib/toast.js";
 import { marketplaceOpenNow, useMarketplaceOpen } from "../lib/marketplace.js";
 import AddCardCard from "./AddCardCard.jsx";
+import { usePaywallShown } from "../lib/paywallEvent.js";
 import "./paidFeatureLocked.css";
 import "../styles/account.css";
 import { tx } from "../i18n/index.js";
@@ -101,6 +102,7 @@ export default function PaidFeatureLocked({ feature, detail = null, compact = fa
   const market = useMarketplaceOpen();
   const [checking, setChecking] = useState(false);
   const key = detail?.feature || feature || "plan_indexer";
+  usePaywallShown(key, market);
   if (!market) {
     // Marketplace closed until it opens: the Indexer leaves no trace; anything else says one plain line, no upsell
     if (key === "plan_indexer") return null;

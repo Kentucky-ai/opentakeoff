@@ -1294,14 +1294,13 @@ TOOLS: list[dict[str, Any]] = [
     # model cannot run (credits, no answer, failed job) it says so at once and the rooms are traced ──
     {
         "name": "floor_model_start",
-        "description": ("Run the floor model on ONE floor or finish plan sheet: it finds every floor room and outlines it on the "
-                        "wall faces, with door openings sealed (Kentucky AI's own model, not a tracer). A page already run returns "
-                        "at once; a new dense sheet can take several minutes, so it returns a job_id at once; check it with "
-                        "floor_model_status. The sheet must be open on the canvas with its scale set AND confirmed (an unconfirmed "
-                        "scale is refused before any credits are used). Use on plan sheets only: an RCP, elevation, enlarged plan or detail sheet "
-                        "gets no floor. Nothing is proposed by this call. If the floor model cannot run (not set up, out of "
-                        "credits, busy, failed) it answers at once with fallback_reason and no rooms: tell the person "
-                        "in one line and trace the rooms from the wall lines (takeoff_method floor)."),
+        "description": ("LOW-LEVEL raw room detector on ONE floor/finish plan sheet. For any normal floor takeoff request, "
+                        "ALWAYS call `floor_takeoff` instead — `floor_takeoff` runs this same GPU model AND proposes all "
+                        "rooms straight onto the canvas in one call (saving 10+ list_candidates rounds). Use "
+                        "floor_model_start ONLY when you specifically need a raw job_id for floor_model_click or raw "
+                        "candidate inspection. The sheet must be open on the canvas with its scale confirmed. Use on plan "
+                        "sheets only (never RCPs, elevations, or details). If the floor model cannot run, it answers at "
+                        "once with fallback_reason: tell the person in one line and trace from wall lines (takeoff_method floor)."),
         "input_schema": _obj({
             "sheet_id": {"type": "string", "description": "sheet key \"file.pdf#page\""},
         }, ["sheet_id"]),
@@ -1669,8 +1668,8 @@ TOOLS: list[dict[str, Any]] = [
         "description": ("THE room/floor takeoff of ONE floor or finish plan sheet in one call: runs the floor model (or reuses its "
                         "finished job), checks every room against the plan's room tags, splits rooms the model merged at open "
                         "doorways, proposes every room whose schedule floor code matches one condition as pencil, then the open "
-                        "area (lobby, corridor) left in merged rooms. Usually 40-60 s. Returns proposed rooms per finish, what "
-                        "was dropped (schedule/legend areas) and needs_you: candidate IDs it could not place, each with what to "
+                        "area (lobby, corridor) left in merged rooms. Usually 15-30 s (fast CAD-snapped Beta model). Returns proposed rooms per finish, what "
+                        "was dropped (schedule/legend areas), qa_spots, and needs_you: candidate IDs it could not place, each with what to "
                         "do. Make it your FIRST call on a floor, flooring or room takeoff of a plan sheet (add_condition for "
                         "missing floor codes first only if TAKEOFF STATE shows none). It leaves the floors pencil; base and "
                         "transitions are NOT held for Accept: derive them from these pencil rooms in the same turn "
@@ -1679,9 +1678,10 @@ TOOLS: list[dict[str, Any]] = [
                         "refused (not drawing gaps): say so. The sheet must be open on the canvas with its scale confirmed; never on an RCP, "
                         "elevation, enlarged plan or detail. The result's read block names the room finish schedule it used and each "
                         "room's matched row: do not re-search, re-read or re-view the sheet to confirm it unless read.unresolved "
-                        "or needs_you lists something. Its rooms are drafts: each must sit on the drawn wall faces (the "
-                        "result's review lists off_wall_faces shapes with suggested_verts; revise_proposal them) and a "
-                        "room it missed is traced from get_sheet_vectors (takeoff_method floor)."),
+                        "or needs_you lists something. When the result is from a vf* model (vf10/vf11/vf12 CAD-snapped Beta), "
+                        "rooms are ALREADY snapped to drawn wall faces and door centerlines: DO NOT hand-trace rooms from "
+                        "get_sheet_vectors, DO NOT page list_candidates, and DO NOT visually inspect clean rooms. Only inspect "
+                        "the top 1-2 flagged qa_spots (closed_by: env or merged) with tight crops, fix clear errors, and finish fast."),
         "input_schema": _obj({
             "sheet_id": {"type": "string", "description": "sheet key \"file.pdf#page\""},
         }, ["sheet_id"]),
@@ -1924,23 +1924,6 @@ TOOLS: list[dict[str, Any]] = [
         }, ["sheet_id", "label"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/agent-scale",
         "body": ("sheet_id", "label", "confirm", "override", "seen_printed"), "kind": "write",
-    },
-    {
-        "name": "confirm_printed_scales",
-        "description": ("Apply the printed scale to every sheet of the set that has none confirmed, where the sheet leaves "
-                        "no doubt: one plan scale (the view title of the plan, or the sheet's only scale), checked by the "
-                        "drawing's own dimension strings where it draws any. Each lands confirmed as \"auto (printed)\" "
-                        "with where it was read; a scale a person (or you) confirmed is never replaced. Answers {applied: "
-                        "[{sheet, label, said, single_source}], ask: [{sheet, reason, choices: [{label, title}]}], summary}: "
-                        "say the applied ones as `said` puts them, and ask the person ONCE for the sheets in `ask` (summary "
-                        "is that one question; each choice is a one-click set_scale). apply:false only previews. Free: no "
-                        "model runs."),
-        "input_schema": _obj({
-            "apply": {"type": "boolean", "description": "default true: apply them; false: preview what would be applied and asked"},
-            "sheet_ids": {"type": "array", "items": {"type": "string"}, "description": "optional: only these sheet keys (\"file.pdf#page\"); default every sheet"},
-        }, []),
-        "method": "POST", "path": "/api/projects/{project_id}/canvas/auto-scales",
-        "body": ("apply", "sheet_ids"), "kind": "write",
     },
     {
         "name": "duplicate_condition",
@@ -2730,13 +2713,16 @@ TOOLS: list[dict[str, Any]] = [
                         "shapes or markups, drawn in condition colors with quantity labels, plus a legend page of "
                         "per-condition totals and per-sheet quantities. Geometry and quantities only, never dollars. "
                         "The deliverable a takeoff ends with. Pass sheet for one sheet (legend + that sheet); omit "
-                        "for the whole set. Pending (pencil) proposals are not ink: tell the person to Keep them first "
-                        "when the set should include them."),
+                        "for the whole set. Like the Export menu, it prints kept work only: pending (pencil) "
+                        "proposals are left out (the result counts them) and a set with nothing kept is refused. When "
+                        "the set should include them, tell the person to Keep them first."),
         "input_schema": _obj({
             "sheet": {"type": "string", "description": "sheet key (\"plan.pdf#2\"); omit for every sheet with takeoff"},
             "dark": {"type": "boolean", "description": "negative print (inverted sheets); default false"},
-            "include_pencil": {"type": "boolean", "description": ("also draw the pending (pencil) shapes, labelled not yet "
-                                                                   "reviewed; default false: kept work only")},
+            "include_pencil": {"type": "boolean", "description": ("headless use only, where nobody can Keep: also draw the "
+                                                                   "pending (pencil) shapes; the legend and the result say "
+                                                                   "they are not reviewed. Default false: kept work only, as "
+                                                                   "the Export menu prints")},
         }),
         "method": "GET", "path": "/api/projects/{project_id}/canvas/export",
         "query": {"sheet": "sheet", "dark": "dark", "include_pencil": "include_pencil"}, "kind": "binary",
@@ -5436,10 +5422,15 @@ def _run_tool(project_id: str, name: str, args: dict | None, base_url: str, toke
         return {"json": {
             "ok": not empty, "filename": filename or "download", "bytes": len(resp.content),
             "download_path": path,
-            **({"excluded_pending_shapes": int(resp.headers["x-spline-excluded-pending-shapes"])}
+            **({"excluded_pending_shapes": int(resp.headers["x-spline-excluded-pending-shapes"]),
+                **({"excluded_pending_note": ("Suggestions still waiting for review are left out of this file, as the "
+                                              "Export menu leaves them out: say how many, and that keeping them (Keep "
+                                              "on the canvas) puts them in the next export.")}
+                   if resp.headers["x-spline-excluded-pending-shapes"] != "0" else {})}
                if resp.headers.get("x-spline-excluded-pending-shapes", "").isdigit() else {}),
             **({"unreviewed_shapes": int(resp.headers["x-spline-unreviewed-shapes"]),
-                "unreviewed_note": "Unreviewed agent shapes are drawn in this file: say so when you hand it over."}
+                "unreviewed_note": ("Unreviewed agent shapes are drawn in this file: say so when you hand it over, and that "
+                                    "the Export menu leaves them out until they are kept (Keep on the canvas).")}
                if resp.headers.get("x-spline-unreviewed-shapes", "").isdigit() else {}),
             # an empty file is not a deliverable (QA: an empty estimate and a $0 bid sheet were announced "ready")
             **({"unpriced": True, "reason": empty,
@@ -5952,6 +5943,34 @@ def _h_object_takeoff(project_id, args, base_url, token, attachments):
     receipts = []
     extra = {k: args[k] for k in ("levels", "measure_kind") if args.get(k)}
     for trade in names:
+        # Fast direct floor-model path: when the floor model is turned on and a single sheet is targeted, try the
+        # procedure first (uses Plan Indexer schedule if ready), and if Plan Indexer isn't on/ready or placed 0 rooms,
+        # call our fast CAD-snapped Modal floor_takeoff endpoint directly so the Assistant NEVER falls back to slow
+        # hand-tracing from scratch!
+        if trade == "floors" and len(keys) == 1:
+            import floor_model as _fm
+            if _fm.configured():
+                js = None
+                try:
+                    got = _h_run_takeoff(project_id, {"trade": trade, "as_named": True, **extra,
+                                                      "sheets": keys, "only_these": True,
+                                                      **({"screen_sheet": screen} if screen else {})},
+                                         base_url, token, attachments)
+                    js = got.get("json") if isinstance(got.get("json"), dict) else None
+                except Exception:  # noqa: BLE001 - fall through to direct floor_takeoff
+                    js = None
+                if not js or (js.get("status") not in ("done", "needs_model_ok") and int(js.get("proposed_count") or 0) == 0):
+                    got_ft = run_tool(project_id, "floor_takeoff", {"sheet_id": keys[0]}, base_url, token)
+                    js = got_ft.get("json") if isinstance(got_ft.get("json"), dict) else {"text": str(got_ft.get("json"))}
+                    if isinstance(js, dict) and not js.get("text"):
+                        pc = int(js.get("proposed_count") or 0)
+                        mod = js.get("model") or "floor-model"
+                        js["text"] = f"Floor model ({mod}) proposed {pc} CAD-snapped room(s) on {keys[0]}."
+                if isinstance(js, dict):
+                    if js.get("status") == "needs_model_ok":
+                        return {"json": {"what": what, "trades": names, **js}}
+                    receipts.append({"trade": trade, **js})
+                    continue
         # the trade the words named, kept: "wall finishes" names the walls trade (wall finish area), never the wall
         # model's framing run, which only a bare walls ask reaches (the object route above)
         got = _h_run_takeoff(project_id, {"trade": trade, "as_named": True, **extra,

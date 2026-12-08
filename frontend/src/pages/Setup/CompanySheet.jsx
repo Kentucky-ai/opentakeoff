@@ -58,13 +58,13 @@ export default function CompanySheet({ flow }) {
         label={flow.mode === "setup" ? tx("Save and continue") : tx("Save")} />}>
       {!d ? <SheetSkeleton /> : <>
         <Field id="g1-name" label={tx("Company name")} error={errs.name}>
-          <input id="g1-name" ref={nameRef} className="ot-input setup-input-lg" value={d.company_name} autoComplete="organization" maxLength={120}
+          <input id="g1-name" data-guide="setup-company-name" ref={nameRef} className="ot-input setup-input-lg" value={d.company_name} autoComplete="organization" maxLength={120}
             autoFocus={flow.mode === "setup"} onChange={(e) => { update({ company_name: e.target.value }); setErrs((x) => ({ ...x, name: "" })); }}
             aria-invalid={!!errs.name || undefined} aria-describedby={errs.name ? "g1-name-err" : undefined} />
         </Field>
         <fieldset className="setup-fieldset">
           <legend className="setup-label">{tx("Where you work")}</legend>
-          <div className="setup-regions" role="radiogroup" aria-describedby={errs.region ? "g1-region-err" : undefined}>
+          <div className="setup-regions" data-guide="setup-region" role="radiogroup" aria-describedby={errs.region ? "g1-region-err" : undefined}>
             {REGIONS.map((r) => (
               <label key={r.id} className="setup-region" data-on={d.company_region === r.id ? "" : undefined}>
                 <input type="radio" id={`g1-region-${r.id}`} name="g1-region" value={r.id} checked={d.company_region === r.id}

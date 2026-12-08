@@ -15,7 +15,8 @@ export async function armTool(page, name) {
   }
   if (await rail(name).count()) { await rail(name).click(); return; }
   // anything else is in More tools, under the tray's short label (frontend/src/components/ToolPalette.jsx SHORT)
-  const TRAY = { 'Check a dimension': 'Check', 'Approval stamp': 'Approve', 'Pick a drawn run': 'Pick run', 'One-click area': 'One-click', 'Import from schedule': 'From schedule', 'Propose rooms': 'Rooms' };
+  const TRAY = { 'Pick a drawn run': 'Take a drawn run', 'One-click area': 'Fill a room', 'Import from schedule': 'Import a schedule', 'Propose rooms': 'Rooms from schedule',
+    'Zone check': 'Totals in an area', 'Symbol sweep': 'Count all like this', 'Run ends': 'Run between 2 ends' };
   const tile = TRAY[name] || name;
   await page.getByRole('button', { name: 'More tools' }).first().click();
   await page.locator('#cv-tool-tray').getByRole('button', { name: tile, exact: true }).first().click();

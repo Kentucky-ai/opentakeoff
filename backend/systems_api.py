@@ -731,7 +731,7 @@ def listing(sheet: str, page: dict, nets: list[dict], ftpp: float | None, region
             and inside_share(n) < 0.15}
     rows = [n for n in rows if n["id"] not in wide] + [n for n in rows if n["id"] in wide]
     # the grey plan a trade is drawn over, the title block and the tag boxes (linear_networks.not_trade) after every
-    # run: on a plumbing plan the plan's walls filled the first 60 places and half the piping was never listed
+    # run: on Pizza Hut P2.0 the plan's walls filled the first 60 places and half the piping was never listed
     rows = [n for n in rows if not n.get("not_trade")] + [n for n in rows if n.get("not_trade")]
     dist_ft = {}
     pattern_pens = _pattern_pens(page, inside, ftpp)

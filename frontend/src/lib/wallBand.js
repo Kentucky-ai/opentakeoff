@@ -1,5 +1,5 @@
 // A wall run drawn as what it is on the plan: both faces and the filled body between them, the centreline it is measured
-// on down the middle (review 2026-12-03: "it just drew a line. it could show both faces of the wall and fill it in as
+// on down the middle (owner 2026-12-03: "it just drew a line. it could show both faces of the wall and fill it in as
 // well"; standing rule 11-26/11-28: clean vector shapes on the faces, never raw mask paint). Display only: the run's LF is
 // still its centreline's.
 

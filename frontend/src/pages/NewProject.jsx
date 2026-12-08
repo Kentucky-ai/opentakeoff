@@ -9,7 +9,8 @@ import { api } from "../api.js";
 import { Icon } from "../brand/icons.jsx";
 import { createProjectUpload, isCancelled, refusedWords, uploadLabel, uploadOutcome } from "../lib/projectUpload.mjs";
 import Notice from "../components/Notice.jsx";
-import { takePlanFiles, PLAN_FILE } from "../lib/pendingFiles.js";
+import { takePlanFiles, takeSpecFiles, takeProjectName, takeProjectSource, PLAN_FILE } from "../lib/pendingFiles.js";
+import { trackOnce } from "../lib/track.js";
 // a spec book (project manual) is a PDF, or a .zip of them; the server's spec reader takes nothing else
 const SPEC_FILE = /\.(pdf|zip)$/i;
 import { defaultActivePackageId } from '../lib/projectPackages.js';
@@ -45,6 +46,7 @@ export default function NewProject() {
   if (!uploadSession.current) uploadSession.current = createProjectUpload(api);
   const [created, setCreated] = useState(null);
   const submitting = useRef(false);
+  const sourceRef = useRef("");   // analytics: "practice_set" when the setup guide handed over its practice set
   const lastPct = useRef(null);   // how far the plans got when an upload stopped
   const [name, setName] = useState("");
   const [gc, setGc] = useState("");
@@ -95,7 +97,7 @@ export default function NewProject() {
     if (kind === "plan") setName((n) => n || (ok.length === 1 ? nameFromFile(ok[0]) : ""));
   }
   const addFiles = (list) => addTo("plan", list);
-  useEffect(() => { const pending = takePlanFiles(); if (pending.length) addFiles(pending); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const pending = takePlanFiles(), specBook = takeSpecFiles(), named = takeProjectName(); sourceRef.current = takeProjectSource() || sourceRef.current; if (pending.length) addFiles(pending); if (named) setName(named); if (specBook.length) addTo("spec", specBook); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   async function submit(e) {
     e.preventDefault();
@@ -108,7 +110,8 @@ export default function NewProject() {
       const work_packages = packages.map(({ id, label, trade, suite_id }) => ({ id, label, trade, suite_id: suite_id || null }));
       if (!work_packages.length) throw new Error(tx("Add at least one trade."));
       const proj = await uploadSession.current.run({ name, gc, market, bid_due_date: bidDate,
-        work_packages, active_work_package_id: defaultActivePackageId(work_packages) }, files, (p) => { lastPct.current = p?.pct ?? lastPct.current; setProg(p); }, setCreated, { roleOf });
+        work_packages, active_work_package_id: defaultActivePackageId(work_packages) }, files, (p) => { lastPct.current = p?.pct ?? lastPct.current; setProg(p); },
+        (p) => { setCreated(p); trackOnce(`np:${p?.id}`, "project_source_chosen", { source: sourceRef.current === "practice_set" ? "practice_set" : "blank", has_files: files.length > 0 }); }, { roleOf });
       const refused = uploadSession.current.refusedFiles();
       if (refused.length) { setBusy(false); setProg(null); setOutcome({ kind: "refused", words: refusedWords(refused) }); }   // read it before the project opens
       else nav(`/projects/${proj.id}`);
@@ -179,7 +182,7 @@ export default function NewProject() {
 
           <section aria-labelledby="np-docs" className="np-section">
             <h2 className="set-h" id="np-docs"><span className="set-h-n">03</span>{tx("Plans and specifications")}</h2>
-            <p className="setup-help np-section-lead">{tx("Uploading, opening and measuring on plans is free and needs no account.")}{" "}{tx("Free on this computer: sheet numbers, printed scales, page text, and finding and counting drawn doors. The Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.")}</p>
+            <p className="setup-help np-section-lead">{tx("Uploading, opening and measuring on plans is free.")}{" "}{tx("Add the Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) and it reads every sheet, scanned ones too: sheet titles, every schedule, legends and the spec book, so the set is searchable and the Assistant can answer from it. Without it the app has only the text printed into each PDF, which is often missing or scrambled. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.")}</p>
             <div className="np-drops">
               <DropBox kind="plan" title={tx("Plans")} empty={tx("Drop the plan set here")} sub={tx("PDF, DXF, PNG, JPG or a .zip")} accept="application/pdf,application/zip,image/png,image/jpeg,.zip,.pdf,.dxf,.png,.jpg,.jpeg"
                 list={plans} busy={busy} inputRef={fileRef} onAdd={(l) => addTo("plan", l)} />
@@ -241,7 +244,7 @@ export default function NewProject() {
 
           <footer className="set-sheet-foot np-foot">
             <button type="button" className="ot-btn ot-btn-ghost" onClick={() => nav(fromSetup ? "/setup/first_bid" : "/")} disabled={busy}>{tx("Cancel")}</button>
-            <button type="submit" className="ot-btn ot-btn-primary setup-next" disabled={busy}>{primary}{!busy && <Icon name="arrowRight" size={15} />}</button>
+            <button type="submit" className="ot-btn ot-btn-primary setup-next" data-guide="np-create" disabled={busy}>{primary}{!busy && <Icon name="arrowRight" size={15} />}</button>
           </footer>
         </div>
 
@@ -263,7 +266,7 @@ export default function NewProject() {
 function DropBox({ kind, title, empty, sub, accept, list, busy, inputRef, onAdd }) {
   const [over, setOver] = useState(false);
   return (
-    <div className={`np-drop ${over ? "is-over" : ""}`} data-kind={kind} data-has-files={list.length ? "" : undefined} role="button" tabIndex={0}
+    <div className={`np-drop ${over ? "is-over" : ""}`} data-kind={kind} data-guide={`np-${kind}s`} data-has-files={list.length ? "" : undefined} role="button" tabIndex={0}
       aria-label={`${kind === "spec" ? tx("Add the spec book") : tx("Add plan files")}${list.length ? tx(", {{length}} added", { length: list.length }) : ""}`} aria-disabled={busy || undefined}
       onClick={() => !busy && inputRef.current?.click()}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inputRef.current?.click(); } }}
