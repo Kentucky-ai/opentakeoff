@@ -9,6 +9,8 @@ setting is "not available" and nothing is sent anywhere.
     GET  /api/analytics/config -> product-analytics settings for the page (analytics_config.py, the Kentucky AI build only); the
                                   open-source app answers {consent: false, capture: null}: it has no analytics
     POST /api/desktop/usage   {send_install_id?: bool, notice_seen?: bool}   turning it off deletes the ID
+    POST /api/app/activity    {event, props?}   one step the person took (app_events.ACTIVITY: a fixed list of names and properties),
+                              queued and sent to Kentucky AI while the choice is on; ignored when it is off or outside the desktop app
 """
 from __future__ import annotations
 import durable
@@ -71,6 +73,20 @@ def analytics_config(_: None = Depends(require_auth)) -> dict:
     except ImportError:
         return {"consent": False, "capture": None}
     return analytics_config.view()
+
+
+class ActivityBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event: str
+    props: dict | None = None
+
+
+@router.post("/api/app/activity")
+def app_activity(body: ActivityBody, _: None = Depends(require_auth)) -> dict:
+    """The page reports one step the person took (lib/track.js). Kept only when it is on the fixed list (app_events.ACTIVITY) and
+    sending is on; the answer is the same either way, so the page never learns or waits on anything."""
+    import app_events
+    return {"queued": app_events.activity(body.event, body.props)}
 
 
 class UsageBody(BaseModel):

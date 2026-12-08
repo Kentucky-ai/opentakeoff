@@ -19,6 +19,8 @@ import os
 #  connect-src blob: data:        pdf.js and exports fetch() their own blob:/data: URLs
 #  product analytics (the Kentucky AI build only): the hosts its module names (analytics_config.STATIC_CSP_SOURCES, and
 #    csp_sources() for a configured region or self-hosted host); the open-source app has no such module and adds nothing
+#  modules the Kentucky AI platform serves at runtime (app_modules_api.py, the local app only): script-src gets the platform's own
+#    origin (ka_account.platform_url()) and connect-src the https hosts the module's manifest lists, once a manifest is kept
 # frame-ancestors none + object-src none: the app is never embedded and never needs plugins.
 
 
@@ -76,6 +78,11 @@ def csp(path: str = "") -> str:
     cloud = _cloud_sources()
     for kind, hosts in analytics_sources().items():
         cloud[kind] = [*cloud.get(kind, []), *hosts]
+    modules = module_sources() if portal else {}
+    for kind, hosts in modules.items():
+        cloud[kind] = [*cloud.get(kind, []), *(h for h in hosts if h not in cloud.get(kind, []))]
+    if _is_document(path):
+        _note_document(modules)
     out = []
     for directive in CSP.split("; "):
         kind = directive.split(" ", 1)[0][:-4]   # "script-src" → "script"
@@ -98,6 +105,30 @@ def analytics_sources() -> dict:
         return mod.csp_sources() or {}
     except Exception:  # noqa: BLE001 — headers must never fail a request
         return {}
+
+
+def module_sources() -> dict:
+    """The hosts a module the Kentucky AI platform serves to this app needs (app_modules_api.py: the platform's own origin for the
+    script, and the https hosts its manifest lists), from the kept manifest; {} without one. Only in the local app (csp())."""
+    try:
+        import app_modules_api
+        return app_modules_api.csp_sources() or {}
+    except Exception:  # noqa: BLE001 — headers must never fail a request
+        return {}
+
+
+def _is_document(path: str) -> bool:
+    """A page (the SPA's index.html for "/" and its routes), not an API call or a static file: its policy is the one scripts run under."""
+    last = path.rsplit("/", 1)[-1]
+    return not path.startswith(("/api/", "/assets/", "/auth/")) and "." not in last
+
+
+def _note_document(sources: dict) -> None:
+    try:
+        import app_modules_api
+        app_modules_api.note_document_policy(sources)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _cloud_sources() -> dict:

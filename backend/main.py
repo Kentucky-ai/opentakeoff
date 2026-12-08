@@ -972,6 +972,8 @@ from ka_account_api import router as _ka_account_router  # noqa: E402  (Kentucky
 app.include_router(_ka_account_router)
 from desktop_usage_api import router as _desktop_usage_router  # noqa: E402  ("Help improve OpenTakeoff": the shell's install-ID choice)
 app.include_router(_desktop_usage_router)
+from app_modules_api import router as _app_modules_router  # noqa: E402  (modules the Kentucky AI platform serves: product analytics)
+app.include_router(_app_modules_router)
 import suites  # noqa: E402  (route gate: Depends(suites.require_suite("flooring")))
 
 
