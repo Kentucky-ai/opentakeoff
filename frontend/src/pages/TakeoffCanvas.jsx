@@ -5640,7 +5640,7 @@ export default function TakeoffCanvas() {
   function describeShape(s) {
     const tag = condById[s.condition_id]?.finish_tag || "?";
     const a = s.computed?.area_sf || 0, lf = s.computed?.perimeter_lf || 0;
-    if (s.measure_role === "count") return `${tag} · ${num(s.computed?.count || 1, 0)} EA`;
+    if (s.measure_role === "count") return `${tag} · ${num(s.computed?.count || 1, 0)} ${tx("EA")}`;
     // closed shapes carry their ring length too (OT #283) — a footprint's LF is
     // as much a takeoff number as its SF, and it is already computed
     if (s.measure_role === "deduct") return tx("{{tag}} · −{{fa}} deduct{{v1}}", { tag, fa: fa(a), v1: lf > 0 ? " " + tx("· {{fl}} perim", { fl: fl(lf) }) : "" });
@@ -10659,7 +10659,7 @@ export default function TakeoffCanvas() {
       const tot = [
         totals.sf ? `${num(areaVal(totals.sf, units), 0)} ${areaUnit(units)}` : "",
         totals.lf ? `${num(lenVal(totals.lf, units), 0)} ${lenUnit(units)}` : "",
-        totals.ea ? `${num(totals.ea, 0)} EA` : "",
+        totals.ea ? `${num(totals.ea, 0)} ${tx("EA")}` : "",
         totals.cy ? `${num(volumeVal(totals.cy, units), 2)} ${volumeUnit(units)}` : "",
       ].filter(Boolean).join(" · ") || "no measured quantity";
       const lc = r.labels_captured ? ` · +${r.labels_captured} training row${r.labels_captured === 1 ? "" : "s"}` : "";
@@ -16840,7 +16840,7 @@ export default function TakeoffCanvas() {
               if (zr.sf) parts.push(faSY(zr.sf));
               if (zr.wall) parts.push(`${fa(zr.wall)} wall`);
               if (zr.lf) parts.push(fl(zr.lf));
-              if (zr.ea) parts.push(`${num(zr.ea, 0)} EA`);
+              if (zr.ea) parts.push(`${num(zr.ea, 0)} ${tx("EA")}`);
               const mats = (zr.cond.buildup || []).filter((r) => r.role !== "finish");
               const open = zoneExpand === zr.cond.id;
               return (

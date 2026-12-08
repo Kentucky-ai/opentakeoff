@@ -1334,7 +1334,7 @@ function TakeoffsPanel({
     { basis: "wall_sf", qty: visRow?.wall_sf || 0, text: tx("{{fa}} of wall", { fa: fa(visRow?.wall_sf || 0) }) },
     { basis: "perimeter_lf", qty: visRow?.lf || 0, text: fl(visRow?.lf || 0) },
     { basis: "seam_lf", qty: rollSeamByCond[activeCond] || 0, text: tx("{{num}} LF of seams", { num: num(rollSeamByCond[activeCond] || 0) }) },
-    { basis: "count", qty: visRow?.ea || 0, text: `${num(visRow?.ea || 0)} EA` },
+    { basis: "count", qty: visRow?.ea || 0, text: `${num(visRow?.ea || 0)} ${tx("EA")}` },
     // a stairs condition's figured flights (lib/stairs.js): the bases its labor / nosing rows read
     ...(visRow?.stair ? STAIR_BASIS_KEYS.map((b) => ({ basis: b, qty: Number(visRow.stair[b]) || 0, text: `${num(Number(visRow.stair[b]) || 0)} ${BASIS_LABEL[b] || b}` })) : []),
   ].filter((m) => m.qty > 0).sort((a, b) => b.qty - a.qty);
@@ -1384,7 +1384,7 @@ function TakeoffsPanel({
     // whole-project Σ suffix (flat view only — grouped views already reconcile
     // the whole project): shown ONLY when the project holds more than the open
     // sheets, so the common everything-on-this-sheet case stays one number.
-    const qtys = (o) => [o.sf ? fa(o.sf) : "", o.wsf ? `${fa(o.wsf)} wall` : "", o.lf ? fl(o.lf) : "", o.ea ? `${num(o.ea, 0)} EA` : ""].filter(Boolean).join(" · ");
+    const qtys = (o) => [o.sf ? fa(o.sf) : "", o.wsf ? `${fa(o.wsf)} ${tx("wall")}` : "", o.lf ? fl(o.lf) : "", o.ea ? `${num(o.ea, 0)} ${tx("EA")}` : ""].filter(Boolean).join(" · ");
     // Whole-project totals in BOTH views. This used to be flat-view-only, on the
     // reasoning that grouped views already reconcile the project — but the Σ is
     // what keeps a condition traced on a CLOSED sheet from reading as a dead "—".
@@ -1516,7 +1516,7 @@ function TakeoffsPanel({
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
         <div data-takeoffs-header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "7px 10px", background: "var(--ink)", color: "var(--paper-cream)", flexShrink: 0 }}>
           <span style={{ display: "inline-flex", gap: 2, minWidth: 0, overflow: "hidden" }}>
-            {[["takeoffs", "Takeoffs"], ["library", `Plays${plays.length ? ` (${plays.length})` : ""}`], ["materials", `Materials${matLib.length ? ` (${matLib.length})` : ""}`], ["labels", `Labels${shapeLabels.length ? ` (${shapeLabels.length})` : ""}`], ["report", "Report"]].map(([tid, label]) => (
+            {[["takeoffs", tx("Takeoffs")], ["library", `${tx("Plays")}${plays.length ? ` (${plays.length})` : ""}`], ["materials", `${tx("Materials")}${matLib.length ? ` (${matLib.length})` : ""}`], ["labels", `${tx("Labels")}${shapeLabels.length ? ` (${shapeLabels.length})` : ""}`], ["report", tx("Report")]].map(([tid, label]) => (
               <button key={tid} aria-pressed={panelTab === tid} onClick={() => setPanelTab(tid)}
                 style={{ padding: "3px 7px", border: "none", borderBottom: panelTab === tid ? "2px solid var(--paper-cream)" : "2px solid transparent", background: "none", color: "var(--paper-cream)", opacity: panelTab === tid ? 1 : 0.65, cursor: "pointer", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>{label}</button>
             ))}
@@ -1528,7 +1528,7 @@ function TakeoffsPanel({
         {/* view controls — All (flat, visible sheets) · By sheet · By label
             (grouped, whole project) + the live filter. All VIEW-ONLY. */}
         <div style={{ display: "flex", alignItems: "center", gap: 4, padding: "7px 10px", borderBottom: "1px solid var(--ink-faint)", flexShrink: 0, flexWrap: "wrap" }}>
-          {[["all", "All"], ["sheet", "By sheet"], ...((anyLabeledShape || shapeLabels.length) ? [["label", "By label"]] : [])].map(([v, lbl]) => (
+          {[["all", tx("All")], ["sheet", tx("By sheet")], ...((anyLabeledShape || shapeLabels.length) ? [["label", tx("By label")]] : [])].map(([v, lbl]) => (
             <button key={v} type="button" onClick={() => setTakeoffsView(v)}
               style={{ padding: "3px 8px", border: `1px solid ${tv === v ? "var(--cobalt)" : "var(--ink-faint)"}`, background: tv === v ? "var(--cobalt)" : "transparent", color: tv === v ? "var(--paper-bright)" : "var(--ink)", cursor: "pointer", fontSize: 11.5, fontFamily: "var(--f-body)", lineHeight: 1.4 }}>{lbl}</button>
           ))}
