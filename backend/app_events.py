@@ -307,6 +307,13 @@ def _token() -> str:
         return ""
 
 
+def _version() -> str:
+    """This release (config.VERSION, from the desktop shell), so the platform can tag the events it forwards."""
+    import config
+
+    return str(config.VERSION)
+
+
 def _post(url: str, headers: dict, body: dict):
     import httpx
     return httpx.post(url, headers=headers, json=body, timeout=TIMEOUT_S)
@@ -330,7 +337,7 @@ def flush() -> dict:
                 batch = data["pending"][:BATCH]
             if not batch:
                 break
-            headers = {"X-OT-Install": iid, "Content-Type": "application/json", "Accept": "application/json"}
+            headers = {"X-OT-Install": iid, "X-OT-Version": _version(), "Content-Type": "application/json", "Accept": "application/json"}
             token = _token()
             if token:
                 headers["Authorization"] = f"Bearer {token}"
@@ -377,7 +384,7 @@ def _flush_activity(path: Path) -> int:
             batch = data["activity"][:ACTIVITY_BATCH]
         if not batch:
             return sent
-        headers = {"X-OT-Install": iid, "Content-Type": "application/json", "Accept": "application/json"}
+        headers = {"X-OT-Install": iid, "X-OT-Version": _version(), "Content-Type": "application/json", "Accept": "application/json"}
         token = _token()
         if token:
             headers["Authorization"] = f"Bearer {token}"

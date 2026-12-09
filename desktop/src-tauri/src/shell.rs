@@ -189,8 +189,9 @@ fn prepare(app: &AppHandle) -> Result<LaunchSpec, (String, Option<PathBuf>, Stri
     if inner.lock.is_none() {
         inner.lock = Some(WorkspaceLock::acquire(&paths.workspace).map_err(|e| (e.to_string(), None, String::new()))?);
     }
-    #[cfg_attr(not(feature = "updater"), allow(unused_mut))]
     let mut spec = LaunchSpec::new(inner.runtime.clone().unwrap(), &paths, inner.secrets.clone().unwrap());
+    // the release version (the build sets it in tauri.conf.json; Cargo.toml keeps 1.0.0): the server reports it
+    spec.extra_env.push(("OTP_APP_VERSION".into(), app.package_info().version.to_string()));
     // Builds that check for updates keep an anonymous install ID (made on the first launch, deleted when the person
     // turns "Help improve OpenTakeoff" off) in the settings file; the page's Settings reaches it through the server.
     #[cfg(feature = "updater")]

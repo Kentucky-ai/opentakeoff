@@ -70,6 +70,9 @@ def test_a_batch_carries_the_install_id_and_event_names_only(desk, monkeypatch):
     (req,) = desk["sent"]
     assert req["url"].endswith("/v1/app/events")
     assert req["headers"]["X-OT-Install"] == desk["iid"] and req["headers"]["Authorization"] == "Bearer app-token-1"
+    import config
+
+    assert req["headers"]["X-OT-Version"] == config.VERSION                  # the release, so PostHog can split by it
     assert [set(e) for e in req["body"]["events"]] == [{"event", "day"}] * 3 and set(req["body"]) == {"events"}
     assert "/w" not in json.dumps(req)                                      # nothing from the workspace
 

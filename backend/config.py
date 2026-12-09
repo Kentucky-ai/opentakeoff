@@ -168,5 +168,6 @@ WHISPER_BIN   = os.getenv("SPLINE_MLX_WHISPER", "").strip() or str(Path.home() /
 WHISPER_MODEL = os.getenv("SPLINE_WHISPER_MODEL", "").strip() or "mlx-community/whisper-large-v3-turbo"
 
 
-VERSION = "0.1.0"
+# the release version, from the desktop shell (OTP_APP_VERSION); a dev server or the cloud keeps the placeholder
+VERSION = (os.getenv("OTP_APP_VERSION", "").strip() or "0.1.0")
 APP_NAME = "OpenTakeoff"
