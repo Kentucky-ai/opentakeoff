@@ -129,7 +129,7 @@ def test_public_routes_leak_no_names():
 
 
 @pytest.mark.anonymous
-def test_roster_says_whether_this_browser_has_a_session():
+def test_roster_says_whether_this_browser_has_a_session(persisted_test_seats):
     """The sign-in page asks /api/me only when the roster says there is a session (no 401 in a signed-out console);
     the flag is about the caller's own cookie only and names nobody."""
     import users

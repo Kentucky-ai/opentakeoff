@@ -401,6 +401,7 @@ def test_display_name_equal_to_another_account_id_cannot_adopt_private_history(t
 
 
 def test_stable_private_history_remains_readable_after_files_fallback(team, monkeypatch):
+    import json
     import assistant_history as ah
 
     pid, _ = team
@@ -408,6 +409,10 @@ def test_stable_private_history_remains_readable_after_files_fallback(team, monk
     conv = ah.create(pid, "sam@example.invalid")
     sam = _client("Sam Estimator")
     monkeypatch.setenv("OTP_COLLAB_STORE", "files")
+    # Restored files carry their own project permissions after a storage switch.
+    record = store.PROJECTS_DIR / pid / "project.json"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps({"id": pid, "name": "Sample clinic", "assigned_to": "Sam Estimator"}))
     path = f"/api/assistant/conversations/{conv['id']}?project_id={pid}"
     assert sam.get(path).status_code == 200
     listed = sam.get(f"/api/assistant/conversations?project_id={pid}").json()["conversations"]

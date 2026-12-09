@@ -202,6 +202,26 @@ def test_conversations_are_private_and_per_project(ws, fake_chat):
     assert pat.get(f"/api/assistant/conversations/{cid}", params={"project_id": "p-pat"}).status_code == 404
 
 
+def test_history_follows_current_project_access_in_files_mode(ws):
+    sam = client_as("Sam Estimator")
+    saved = ah.create("p-sam", "Sam Estimator")
+    collection = "/api/assistant/conversations"
+    detail = f"{collection}/{saved['id']}"
+    project = {"project_id": "p-sam"}
+    sam.get(detail, params=project).raise_for_status()
+
+    store.update_project("p-sam", owner="Pat Manager")
+    assert sam.get(collection, params=project).status_code == 403
+    assert sam.get(detail, params=project).status_code == 403
+    assert sam.delete(detail, params=project).status_code == 403
+    assert sam.get(collection, params={"project_id": "missing"}).status_code == 404
+    sam.get(collection).raise_for_status()
+
+    store.update_project("p-sam", assigned_to="Sam Estimator")
+    assert sam.get(detail, params=project).json()["id"] == saved["id"]
+    sam.delete(detail, params=project).raise_for_status()
+
+
 def test_failed_and_stopped_turns_are_not_replayed():
     conv = {"turns": [
         {"ask": "a", "reply": "ra"},

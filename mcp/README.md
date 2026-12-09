@@ -36,9 +36,10 @@ your computer; with a ChatGPT plan, use Codex as above.
 
 Point `command` at `npx`/`node` directly, never `npm start`: stdout is the MCP wire.
 
-The server finds the app by itself: `$OPENTAKEOFF_URL` if set, else the discovery file, else the app's usual local
-ports (each checked with `GET /api/mcp/hello`). A restarted app on a new port, or a token replaced in Settings, is
-picked up on the next call without restarting your agent.
+The local connector reads the workspace connection from the private discovery file and verifies the running app’s
+TLS certificate on each request. Closing and reopening the same workspace keeps its connection across port changes.
+Choose **Connect** once for each workspace and once after upgrading from an older connector that stored only a port
+and token. A hosted connection uses an explicit HTTPS URL and its own configured agent token.
 
 | Variable | Use |
 |---|---|

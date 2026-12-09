@@ -6,6 +6,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { rootCertificates } from "node:tls";
+import { AppClient, AppUnavailable } from "../app/client.js";
 import { createHash } from "node:crypto";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { ROOT, pythonBin, startLocalApp, mcpClient } from "./harness.mjs";
@@ -25,7 +27,19 @@ test("an agent connected from Settings drives the local app over stdio", { skip,
     assert.equal(connected.install.claude_code, "claude mcp add --scope user opentakeoff -- npx -y opentakeoff-mcp");
     const disc = JSON.parse(readFileSync(join(app.home, "mcp.json"), "utf8"));
     assert.equal(disc.url, app.url);
-    assert.ok(disc.agent_token);
+    const grant = disc.grants[disc.apps[app.url].workspace];
+    assert.equal(grant, connected.token);
+    assert.ok(disc.apps[app.url].tls.certificate.startsWith("-----BEGIN CERTIFICATE-----"));
+
+    // Pin a different trust anchor at the correct listener address. The actual TLS request must fail.
+    const discoveryPath = join(app.home, "mcp.json");
+    const wrong = structuredClone(disc);
+    wrong.apps[app.url].tls.certificate = rootCertificates[0];
+    writeFileSync(discoveryPath, JSON.stringify(wrong));
+    const pinned = new AppClient({ env: { OPENTAKEOFF_HOME: app.home } });
+    await assert.rejects(pinned.request("GET", "/api/mcp/whoami"), AppUnavailable);
+    writeFileSync(discoveryPath, JSON.stringify(disc));
+    assert.equal((await pinned.request("GET", "/api/mcp/whoami")).personal, true);
 
     m = await mcpClient({ home: app.home, staged: true });
     const init = m.client.getInstructions();
@@ -41,7 +55,7 @@ test("an agent connected from Settings drives the local app over stdio", { skip,
     assert.equal(status.data.tools.app_tools, snapshot().total);  // the catalog's own count (pinned in unit/catalog.test.mjs)
     // every tool this server serves, the number discover_tools gives (review 2026-12-03: 200 here, 243 there)
     assert.equal(status.data.tools.count, (await m.call("discover_tools", {})).data.available_count);
-    assert.ok(!status.text.includes(disc.agent_token));
+    assert.ok(!status.text.includes(grant));
 
     const pid = (await m.call("create_project", { name: "E2E fictional clinic" })).data.project.id;
     const up = await m.call("upload_documents", { project_id: pid, paths: [PLAN] });

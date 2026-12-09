@@ -131,11 +131,8 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       SIGNED: ${{ needs.plan.outputs.signed }}
-      # Mapped under other names so an unset secret never reaches the tools as an empty variable.
-      UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      UPDATER_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-      APPLE_CERTIFICATE_B64: ${{ secrets.APPLE_CERTIFICATE }}
+      HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+      HAS_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
       # Azure Artifact Signing (Windows): ids, not secrets. On since the 'opentakeoff' certificate profile exists (CN=Kentucky AI).
       AZURE_SIGNING: 'on'
       AZURE_TENANT_ID: f56f8b1a-bdc1-4f24-b88f-1b8b952d0cca
@@ -195,7 +192,7 @@ jobs:
           node-version-file: .nvmrc
       - uses: astral-sh/setup-uv@v6.8.0
       - name: Tauri CLI
-        run: npm install -g @tauri-apps/cli@2
+        run: npm install -g @tauri-apps/cli@2.13.0
 
       - name: Assemble resources
         run: |
@@ -205,40 +202,14 @@ jobs:
             desktop/scripts/assemble-resources.sh --target "${{ matrix.target }}"
           fi
 
-      - name: Updater signing key
-        if: env.SIGNED == 'true'
-        run: |
-          {
-            echo "TAURI_SIGNING_PRIVATE_KEY<<__KEY__"; echo "$UPDATER_KEY"; echo "__KEY__"
-            echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$UPDATER_KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
-
-      # OPTIONAL HOOK (off until the secrets exist): macOS Developer ID signing + notarisation. tauri build picks
-      # these variables up by itself; without them the .app/.dmg are unsigned (see the first-launch note in
-      # desktop/RELEASING.md).
-      - name: macOS signing hook (optional)
-        if: runner.os == 'macOS' && env.APPLE_CERTIFICATE_B64 != ''
-        env:
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          {
-            echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE_B64"
-            echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
-            echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
-            echo "APPLE_ID=$APPLE_ID"
-            echo "APPLE_PASSWORD=$APPLE_PASSWORD"
-            echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
-          } >> "$GITHUB_ENV"
-
       # Notarisation rejects the bundle unless every bundled Mach-O (python-build-standalone, Node add-ons, ONNX
       # Runtime, Tcl/Tk) carries our Developer ID signature, hardened runtime and a secure timestamp; tauri build
       # signs only the app's own executable. Signs from a temporary keychain that is deleted with the runner.
       - name: macOS sign bundled binaries
-        if: runner.os == 'macOS' && env.APPLE_CERTIFICATE_B64 != ''
+        if: runner.os == 'macOS' && env.HAS_APPLE_CERTIFICATE == 'true'
+        env:
+          APPLE_CERTIFICATE_B64: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: |
           KEYCHAIN="$RUNNER_TEMP/resources-sign.keychain-db"
           KC_PASS="$(openssl rand -hex 16)"
@@ -266,7 +237,20 @@ jobs:
 
       - name: Build
         working-directory: desktop/src-tauri
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
         run: |
+          if [ "$SIGNED" != true ]; then unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; fi
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          fi
           configs=(--config tauri.bundle.conf.json
                    --config "{\"version\":\"$VERSION\",\"bundle\":{\"windows\":{\"wix\":{\"version\":\"${{ needs.plan.outputs.wix_version }}\"}}}}")
           if [ "$SIGNED" = true ]; then configs+=(--config tauri.updater.conf.json); fi
@@ -366,6 +350,9 @@ jobs:
           exclude-interactive-browser-credential: true
       - name: Updater signatures for the signed Windows installers
         if: runner.os == 'Windows' && env.AZURE_SIGNING == 'on' && env.SIGNED == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           for f in dist/*.msi dist/*-setup.exe; do
             [ -e "$f" ] || continue
@@ -378,7 +365,7 @@ jobs:
       # updater verifies the exact bytes it downloads.
       - name: Upload unsigned Windows installers for SignPath (optional)
         id: unsigned
-        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != '' && env.AZURE_SIGNING != 'on'
+        if: runner.os == 'Windows' && env.HAS_SIGNPATH == 'true' && env.AZURE_SIGNING != 'on'
         uses: actions/upload-artifact@v4.6.2
         with:
           name: windows-unsigned
@@ -386,7 +373,7 @@ jobs:
             dist/*.msi
             dist/*-setup.exe
       - name: Sign with SignPath (optional)
-        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != '' && env.AZURE_SIGNING != 'on'
+        if: runner.os == 'Windows' && env.HAS_SIGNPATH == 'true' && env.AZURE_SIGNING != 'on'
         uses: signpath/github-action-submit-signing-request@v1
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -398,7 +385,10 @@ jobs:
           wait-for-completion: true
           output-artifact-directory: dist-signed
       - name: Use the signed Windows installers (optional)
-        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != '' && env.AZURE_SIGNING != 'on'
+        if: runner.os == 'Windows' && env.HAS_SIGNPATH == 'true' && env.AZURE_SIGNING != 'on'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           for f in dist-signed/*; do
             cp -f "$f" dist/

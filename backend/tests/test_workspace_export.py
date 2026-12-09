@@ -278,8 +278,18 @@ def test_abandoned_staging_from_a_dead_process_is_removed(ws):
     assert not old.exists() and fresh.exists()
 
 
+def seed_role_for_access_check(who):
+    import otp_users
+    rows = otp_users.load()
+    if not any(seat["name"] == who for seat in rows):
+        rows.append({"name": who, "email": who.split()[0] + "@example.invalid",
+                     "role": config.ROSTER[who], "pw": rows[0]["pw"]})
+        otp_users.save(rows)
+
+
 @pytest.mark.parametrize("who,status", [("Pat Manager", 200), ("Olive Owner", 200), ("Sam Estimator", 403), ("Lee Lead", 403)])
 def test_only_admins_and_the_owner_may_export(ws, who, status):
+    seed_role_for_access_check(who)
     client = TestClient(main.app)
     client.cookies.set("spline_session", users.make_token(who))
     assert _download(client).status_code == status
@@ -475,3 +485,44 @@ def test_replica_mode_export_materialises_r2_and_shared_documents(postgres_ws, r
     assert SECRET not in response.content
     assert not any(n.startswith("workspace/.r2-cache") for n in archive.namelist())
     assert json.loads(archive.read("workspace/projects/p1/project.json"))["name"] == "Maple Clinic"
+
+@pytest.mark.parametrize("name", [".git", ".git/config", "projects/p1/.GiT/HEAD", ".git./HEAD",
+                                  ".git/.gitattributes", "secrets/provider.json", "agent_tokens.json"])
+def test_archive_import_rejects_reserved_members_before_writing(tmp_path, name):
+    content = b"fixture"
+    manifest = {"schema": workspace_export.SCHEMA, "files": [{"path": name, "bytes": len(content),
+                "sha256": _sha(content)}], "byte_count": len(content), "file_count": 1}
+    archive = tmp_path / "fixture.zip"
+    with zipfile.ZipFile(archive, "w") as out:
+        out.writestr("manifest.json", json.dumps(manifest))
+        out.writestr("workspace/" + name, content)
+    destination = tmp_path / "destination"
+    with pytest.raises(workspace_export.WorkspaceImportError, match="excluded workspace path"):
+        workspace_export.import_export(archive, destination)
+    assert not destination.exists()
+
+
+@pytest.mark.parametrize("name", ["folder_backup.json", "library/.gitattributes", ".gitmodules"])
+def test_legacy_host_settings_are_verified_but_not_restored(tmp_path, name):
+    data = json.dumps({"folder": "/old-host/backups", "keep": 1}).encode()
+    manifest = {"schema": workspace_export.SCHEMA, "files": [{"path": name, "bytes": len(data), "sha256": _sha(data)}],
+                "byte_count": len(data), "file_count": 1}
+    archive = tmp_path / "old-export.zip"
+    with zipfile.ZipFile(archive, "w") as out:
+        out.writestr("manifest.json", json.dumps(manifest))
+        out.writestr("workspace/" + name, data)
+    destination = tmp_path / "new-host"
+    workspace_export.import_export(archive, destination)
+    assert not (destination / name).exists()
+    report = json.loads((destination / ".workspace_import.json").read_text())
+    assert report["discarded_host_settings"] == [name]
+
+@pytest.mark.skipif(os.name == "nt", reason="a colon cannot name an ordinary Windows file")
+def test_nested_posix_filename_round_trips(ws, tmp_path):
+    name = "library/A:notes.txt"
+    (ws / name).write_text("schedule note")
+    archive = tmp_path / "backup.zip"
+    workspace_export.export_to_file(archive, ws, live=False)
+    destination = tmp_path / "restored"
+    workspace_export.import_export(archive, destination)
+    assert (destination / name).read_text() == "schedule note"

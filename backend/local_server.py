@@ -182,11 +182,14 @@ def main(argv: list[str] | None = None) -> None:
     options = parser.parse_args(argv)
     os.environ["OTP_LOCAL"] = "1"
     # No token from the shell (a browser install, a dev run): make one, Jupyter-style. Every API call then needs it (the
-    # header, or the HttpOnly SameSite=Strict cookie the one-time URL below sets), so no other process or page on this
-    # machine can drive the app. The desktop shell and tests that need a fixed value set OTP_LOCAL_TOKEN themselves.
+    # header, or the HttpOnly SameSite=Strict cookie the one-use URL below sets). The desktop shell and tests that
+    # need a fixed value set OTP_LOCAL_TOKEN themselves.
     if not os.environ.get("OTP_LOCAL_TOKEN", "").strip():
         import secrets
         os.environ["OTP_LOCAL_TOKEN"] = secrets.token_urlsafe(32)
+    if not os.environ.get("OTP_LOCAL_HANDOFF_KEY", "").strip() and os.environ.get("OTP_DESKTOP") != "1":
+        import secrets
+        os.environ["OTP_LOCAL_HANDOFF_KEY"] = secrets.token_hex(32)
     backend = Path(__file__).resolve().parent
     os.chdir(backend)
     if str(backend) not in sys.path:
@@ -201,23 +204,27 @@ def main(argv: list[str] | None = None) -> None:
     # Bind first so the chosen port is known (and owned) before the app imports; uvicorn serves on this socket.
     sock = _bind(options.port, config.WORKSPACE_DIR)
     port = sock.getsockname()[1]
+    import mcp_transport
+    mcp_transport.browser_port = port
     os.environ["OTP_LOCAL_PORT"] = str(port)
     print(f"OTP_LOCAL_PORT={port}", flush=True)
-    import urllib.parse
-    start_url = (f"http://127.0.0.1:{port}/api/local/session?token="
-                 f"{urllib.parse.quote(os.environ['OTP_LOCAL_TOKEN'], safe='')}&next=%2F")
-    print(f"OpenTakeoff is running. Open this address once in your browser (it signs this browser in):\n  {start_url}", flush=True)
-    if sys.stdout.isatty():
-        try:
-            import webbrowser
-            webbrowser.open(start_url)
-        except Exception:   # noqa: BLE001 - the printed address is enough
-            pass
+    import local_mode
+    # The desktop shell obtains its own code after the server is healthy. Only a standalone browser run prints one.
+    if os.environ.get("OTP_DESKTOP") != "1":
+        import urllib.parse
+        start_url = (f"http://127.0.0.1:{port}/api/local/session?code="
+                     f"{urllib.parse.quote(local_mode.issue_handoff(port), safe='')}&next=%2F")
+        print(f"OpenTakeoff is running. Open this address once in your browser within five minutes:\n  {start_url}", flush=True)
+        if sys.stdout.isatty():
+            try:
+                import webbrowser
+                webbrowser.open(start_url)
+            except Exception:   # noqa: BLE001 - the printed address is enough
+                pass
 
     config = uvicorn.Config("main:app", host="127.0.0.1", port=port, workers=1, proxy_headers=False,
                             forwarded_allow_ips="", server_header=False, log_level=options.log_level)
-    import local_mode
-    local_mode.redact_access_log()   # the access line carries /api/local/session?token=…
+    local_mode.redact_access_log()   # the access line may carry a one-use /api/local/session?code=…
     import child_guard
 
     class GuardedServer(uvicorn.Server):
@@ -228,6 +235,12 @@ def main(argv: list[str] | None = None) -> None:
         async def startup(self, sockets=None):
             watch_stop_signals()   # here, on the running loop's thread: the loop has taken the wake-up descriptor by now
             await super().startup(sockets=sockets)
+
+        async def shutdown(self, sockets=None):
+            # Agent tools still call the browser listener internally. Keep its socket bound until
+            # authenticated connector requests finish so a recycled port cannot receive a turn token.
+            await mcp_transport.stop()
+            await super().shutdown(sockets=sockets)
 
         def handle_exit(self, sig, frame):
             if self.should_exit:

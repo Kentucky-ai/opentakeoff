@@ -9,6 +9,8 @@ use crate::http;
 use crate::paths::{DesktopPaths, Runtime};
 use crate::procs::{self, Tree};
 use crate::secrets::Secrets;
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -44,13 +46,27 @@ pub fn encode_component(value: &str) -> String {
     out
 }
 
-/// The URL that signs the window (or a browser) into the local seat and redirects into the app.
-pub fn session_url(port: u16, token: &str, next: &str) -> String {
-    format!(
-        "http://127.0.0.1:{port}/api/local/session?token={}&next={}",
-        encode_component(token),
+fn handoff_code(port: u16, key: &str, issued_at: u64, nonce: &str) -> Result<String, String> {
+    let key = hex::decode(key).map_err(|_| "invalid local handoff key".to_string())?;
+    if key.len() != 32 {
+        return Err("invalid local handoff key length".into());
+    }
+    let mut mac = Hmac::<Sha256>::new_from_slice(&key).map_err(|_| "invalid local handoff key".to_string())?;
+    mac.update(format!("otp-local-handoff-v1|{port}|{issued_at}|{nonce}").as_bytes());
+    Ok(format!("1.{issued_at}.{nonce}.{}", hex::encode(mac.finalize().into_bytes())))
+}
+
+/// Mint a one-use browser URL locally. Only the per-process key, passed to the child at launch, can sign it.
+pub fn session_url(port: u16, key: &str, next: &str) -> Result<String, String> {
+    let issued_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| format!("invalid system clock: {e}"))?.as_secs();
+    let nonce = crate::secrets::random_hex(16).map_err(|e| e.to_string())?;
+    let code = handoff_code(port, key, issued_at, &nonce)?;
+    Ok(format!(
+        "http://127.0.0.1:{port}/api/local/session?code={}&next={}",
+        encode_component(&code),
         encode_component(next)
-    )
+    ))
 }
 
 pub fn base_url(port: u16) -> String {
@@ -87,6 +103,8 @@ pub struct LaunchSpec {
     pub cache: PathBuf,
     pub log_path: PathBuf,
     pub secrets: Secrets,
+    /// Fresh per-launch key for signing one-use browser links. The child receives it only in its environment.
+    pub handoff_key: String,
     pub stop: StopChannel,
     /// Extra environment (e.g. `OTP_LOCAL_USER_NAME`). Values may be sensitive: never printed.
     pub extra_env: Vec<(String, String)>,
@@ -125,6 +143,7 @@ impl LaunchSpec {
             cache: paths.cache.clone(),
             log_path: paths.backend_log(),
             secrets,
+            handoff_key: crate::secrets::random_hex(32).expect("no secure random source for local handoff"),
             stop: StopChannel::for_os(&paths.logs),
             extra_env: Vec::new(),
             port_timeout: Duration::from_secs(180),
@@ -141,6 +160,7 @@ impl LaunchSpec {
             ("OTP_CACHE_DIR".into(), self.cache.clone().into_os_string()),
             ("OTP_BACKEND_DIR".into(), self.runtime.backend_dir.clone().into_os_string()),
             ("OTP_DESKTOP".into(), "1".into()),
+            ("OTP_LOCAL_HANDOFF_KEY".into(), self.handoff_key.clone().into()),
             ("PYTHONUNBUFFERED".into(), "1".into()),
             ("PYTHONUTF8".into(), "1".into()),
             ("PYTHONDONTWRITEBYTECODE".into(), if self.runtime.bundled { "1" } else { "0" }.into()),
@@ -290,19 +310,18 @@ impl CrashBudget {
     }
 }
 
-/// Redact `token=<value>` in a log line (the access log records `/api/local/session?token=…`; the token must not
-/// end up in a file).
+/// Redact both older token URLs and one-use codes in log lines.
 pub fn redact_line(line: &[u8]) -> std::borrow::Cow<'_, [u8]> {
-    const KEY: &[u8] = b"token=";
-    if !line.windows(KEY.len()).any(|w| w == KEY) {
+    const KEYS: [&[u8]; 2] = [b"token=", b"code="];
+    if !KEYS.iter().any(|key| line.windows(key.len()).any(|w| w == *key)) {
         return std::borrow::Cow::Borrowed(line);
     }
     let mut out = Vec::with_capacity(line.len());
     let mut i = 0;
     while i < line.len() {
-        if line[i..].starts_with(KEY) {
-            out.extend_from_slice(KEY);
-            i += KEY.len();
+        if let Some(key) = KEYS.iter().find(|key| line[i..].starts_with(**key)) {
+            out.extend_from_slice(key);
+            i += key.len();
             let start = i;
             while i < line.len() && !matches!(line[i], b'&' | b' ' | b'"' | b'\'' | b'\n' | b'\r' | b'#') {
                 i += 1;
@@ -549,11 +568,22 @@ mod tests {
     }
 
     #[test]
-    fn session_url_encodes_token_and_next() {
-        assert_eq!(
-            session_url(4321, "ab+/=c", "/projects?x=1"),
-            "http://127.0.0.1:4321/api/local/session?token=ab%2B%2F%3Dc&next=%2Fprojects%3Fx%3D1"
-        );
+    fn session_url_encodes_code_and_next() {
+        let url = session_url(4321, &"11".repeat(32), "/projects?x=1").unwrap();
+        let parsed = url::Url::parse(&url).unwrap();
+        assert_eq!(parsed.host_str(), Some("127.0.0.1"));
+        assert_eq!(parsed.port(), Some(4321));
+        assert_eq!(parsed.path(), "/api/local/session");
+        let params: std::collections::HashMap<_, _> = parsed.query_pairs().collect();
+        assert!(params["code"].starts_with("1."));
+        assert_eq!(params["next"], "/projects?x=1");
+        assert!(!url.contains(&"11".repeat(32)));
+    }
+
+    #[test]
+    fn handoff_signature_matches_backend_vector() {
+        assert_eq!(handoff_code(4321, &"11".repeat(32), 1_700_000_000, &"22".repeat(16)).unwrap(),
+            format!("1.1700000000.{}.6991e3ba8e23619f2b8c93d7a596941656ab15bcb3099e402442e319cbcd6970", "22".repeat(16)));
     }
 
     fn fake_spec(dir: &Path, script: &str) -> LaunchSpec {
@@ -581,8 +611,10 @@ mod tests {
         assert_eq!(env[&OsString::from("OTP_LOCAL")], OsString::from("1"));
         assert_eq!(env[&OsString::from("SPLINE_WORKSPACE")], dir.path().join("workspace").into_os_string());
         assert_eq!(env[&OsString::from("OTP_SECRET_KEY")], OsString::from(&spec.secrets.secret_key));
+        assert_eq!(env[&OsString::from("OTP_LOCAL_HANDOFF_KEY")], OsString::from(&spec.handoff_key));
         let shown = format!("{spec:?}");
-        assert!(!shown.contains(&spec.secrets.secret_key) && !shown.contains(&spec.secrets.local_token));
+        assert!(!shown.contains(&spec.secrets.secret_key) && !shown.contains(&spec.secrets.local_token)
+                && !shown.contains(&spec.handoff_key));
         assert!(!env.contains_key(&OsString::from("OTP_MCP_BUNDLE_DIR")), "no bundled MCP server, no variable");
         let mut with_mcp = spec.clone();
         with_mcp.runtime.mcp_bundle = Some(dir.path().join("mcp-server"));
@@ -751,6 +783,7 @@ srv.serve_forever()
             b"INFO: 127.0.0.1:5 - \"GET /api/local/session?token=<redacted>&next=%2F HTTP/1.1\" 303\n".as_slice()
         );
         assert_eq!(redact_line(b"x?token=abc").as_ref(), b"x?token=<redacted>".as_slice());
+        assert_eq!(redact_line(b"x?code=abc&next=%2F").as_ref(), b"x?code=<redacted>&next=%2F".as_slice());
         assert_eq!(redact_line(b"token= empty").as_ref(), b"token= empty".as_slice());
         assert!(matches!(redact_line(b"no secrets here\n"), std::borrow::Cow::Borrowed(_)));
     }

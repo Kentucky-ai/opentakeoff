@@ -13,6 +13,13 @@ Code: `backend/workspace_export.py` (snapshot, zip stream, import), `backend/wor
   the browser supports it and streams straight to that file; otherwise collects the zip and saves it.
   Shows progress against the `X-OTP-Export-Bytes` estimate.
 
+## Scheduled folder backups
+
+In **Settings → AI & data → Back up to my own folder**, a company manager chooses an existing private directory
+outside the workspace and the public web files. After upgrading a hosted installation, a manager must save the
+destination again before nightly backups resume. If an older installation wrote backups under a web root, move
+those archives to private storage and check any copies served directly by the web server or its cache.
+
 ## The zip
 
 ```
@@ -57,4 +64,8 @@ python scripts/workspace_import.py FILE DEST                         # open as a
 The import refuses a non-empty destination, unsafe or unlisted paths, and any size/sha256 mismatch (removing what
 it wrote). Seats arrive with an unusable password: set a new one for each with `scripts/otp_user.py`. Mailbox
 connections are made again in Settings, and the Kentucky AI sign-in on the next start (the app keeps no AI key).
+
+During restore, older archives can supply project data even if they include `folder_backup.json`, `.gitattributes`
+or `.gitmodules`. The importer verifies and discards these files. It rejects archives containing Git repository
+metadata such as a `.git` directory with files. Choose a backup folder on the destination machine after restoring.
 

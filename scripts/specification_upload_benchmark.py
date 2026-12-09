@@ -34,9 +34,11 @@ def main():
     code_hashes={name:hashlib.sha256((ROOT/name).read_bytes()).hexdigest() for name in [
         'backend/main.py','backend/jobs.py','backend/specifications/intake.py','backend/specifications/service.py',
         'backend/specifications/pipeline.py','backend/specifications/worker.py','scripts/specification_upload_benchmark.py']}
-    client=TestClient(app.app);client.cookies.set('spline_session',users.make_token('Fixture reviewer'))
+    client=TestClient(app.app)
     reports=[]
-    with patch('otp_users.roster',lambda:dict(roster)),patch.object(background_jobs,'wake_worker',lambda:None),patch.object(app.plan_index,'schedule',lambda *a:None):
+    seats = [{'name': 'Fixture reviewer', 'role': 'precon_manager', 'email': 'reviewer@example.invalid', 'pw': ''}]
+    with patch('otp_users.load', return_value=seats),patch.object(background_jobs,'wake_worker',lambda:None),patch.object(app.plan_index,'schedule',lambda *a:None):
+        client.cookies.set('spline_session',users.make_token('Fixture reviewer'))
         for number,path in enumerate(args.source):
             payload=path.read_bytes();chunk=4*1024*1024;total=(len(payload)+chunk-1)//chunk
             for i in range(total):

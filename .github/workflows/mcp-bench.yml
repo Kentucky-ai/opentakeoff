@@ -13,6 +13,7 @@ on:
       - 'evals/mcp-workflow-bench/**'
       - 'backend/agent_tools.py'
       - 'backend/mcp_api.py'
+      - 'backend/mcp_transport.py'
       - 'backend/scale_warn.py'
       - 'backend/agent_runtime/**'
       - 'backend/agent_core/**'
