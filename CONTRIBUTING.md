@@ -139,6 +139,10 @@ and a still of every surface, including the exported PDF.
 Example: [#547, room-engine scan pruning](https://github.com/Kentucky-ai/opentakeoff/pull/547): 24/24 sheets with
 zero difference on the exact-output check, mutants that fail as expected, and a timing table per stage.
 
+**Gathering it.** [`.claude/skills/pr-evidence`](.claude/skills/pr-evidence/SKILL.md) is a step-by-step guide to this
+evidence, with scripts that run `main` and your branch side by side and capture both. A coding agent can follow it for
+you (Claude Code loads it as the `pr-evidence` skill); you can follow it by hand too.
+
 **Every PR ends with notes for the reviewer**: the coordinate spaces involved, limits you chose on purpose, and
 anything you did not verify. Write "unverified" when you mean it. A passing test is not a person's approval, and a
 synthetic fixture is not a real plan.

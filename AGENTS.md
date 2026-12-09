@@ -70,6 +70,10 @@ A fresh clone or `git worktree add` has no JavaScript packages: without them the
 Run the checks that cover your change before opening a pull request, and follow
 `.github/pull_request_template.md`. Do not weaken a test to make it pass.
 
+For the PR's evidence (before/after screenshots, a recording, a test that fails without the fix, and a note on how
+each was gathered), follow `.claude/skills/pr-evidence/SKILL.md`. Claude Code loads it as the `pr-evidence` skill;
+other agents can read it as plain instructions.
+
 ## Data
 
 Use fictional fixtures. No customer drawings, vendor prices, real company or person names, credentials or keys in

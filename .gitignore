@@ -42,7 +42,9 @@ deploy/Caddyfile
 .env
 .env.*
 !.env.example
-.claude/
+# Personal Claude Code settings stay local; the team's shared skills are tracked
+.claude/*
+!.claude/skills/
 
 # Control plane local venv / test artifacts
 controlplane/.venv/
