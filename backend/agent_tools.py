@@ -2406,29 +2406,36 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "list_sheet_revisions",
         "description": ("Addenda / ASIs / bulletins recorded on the project and, per addendum PAGE, what it "
-                        "supersedes: the sheet number read off its title block, status (linked — matched by sheet "
-                        "number and corroborated, starts unconfirmed; suggested; ambiguous — the number is on "
-                        "several pages; new; unread — no number readable; unlinked; document — narrative/spec), "
-                        "confidence, candidates and each record's live link_targets. `lineage` is the per-page "
-                        "view: rev, revises, superseded_by, logical (the chain root). Read-only; ink on a "
-                        "superseded page still counts — nothing moves in this phase."),
+                        "supersedes: the title-block sheet number (read by the Plan Indexer, or without it by the free "
+                        "open-source reader on this computer; null only when neither found one), status "
+                        "(linked — paired by hand, or matched by sheet number and corroborated, starting unconfirmed; "
+                        "suggested — the same printed number, waiting for a person to confirm; ambiguous — the number is "
+                        "on several pages; new; unread; unlinked; attached — a sketch; document — "
+                        "narrative/spec), confidence, candidates and each record's live link_targets. `lineage` is the "
+                        "per-page view: rev, revises, superseded_by, logical (the chain root): pass a page and the page "
+                        "it revises to compare_sheets. `acknowledged` is what the proposal lists as acknowledged. "
+                        "Read-only; ink on a superseded page still counts until the estimator carries it."),
         "input_schema": _obj({}),
         "method": "GET", "path": "/api/projects/{project_id}/addenda", "kind": "read",
     },
     {
         "name": "compare_sheets",
         "description": ("Visual revision compare of two sheets — an earlier issue (sheet_a) and the page that re-issues "
-                        "it (sheet_b, from list_sheet_revisions' revises/superseded_by): aligns them by drawing frame, "
-                        "diffs the PDF linework (raster pixels for scans, said in notes), and returns the changed "
-                        "regions (removed / added / modified, bounds_norm in sheet_a's 0..1 frame) and `hits`: every "
-                        "takeoff shape on sheet_a a region crosses, with its condition and quantity. That is the list "
-                        "of takeoffs the addendum may have invalidated — report it with the sheet numbers; a shape "
-                        "not hit sits on unchanged linework. Read-only: carrying takeoffs onto the new sheet is the "
-                        "estimator's slip-sheet in the canvas, never this tool. Misaligned sets (most linework "
-                        "differs) say so in notes; pass alignment then. `ledger` ties each change to the takeoff "
-                        "quantity it moves: per entry the takeoffs touched with before / after / delta (exposure "
-                        "while nothing is carried onto the new sheet yet), retyped text before → after, and per unit "
-                        "delta = attributed + unattributed."),
+                        "it (sheet_b: a lineage pair from list_sheet_revisions, revises → page): aligns them by drawing "
+                        "frame, diffs the PDF linework (raster pixels for scans, said in notes) and the page text, and "
+                        "returns the changed regions (removed / added / modified, bounds_norm in sheet_a's 0..1 frame), "
+                        "each with its text_changes (retyped, added or removed text, before → after: a dimension "
+                        "20'-0\" → 26'-0\", a revision row, a footing tag), and `hits`: every takeoff shape on sheet_a a "
+                        "region crosses, with its condition and quantity, and before any carry `proposed` (what it would measure "
+                        "re-fitted to the new sheet, with proposed_delta and proposed_state). `sheets` names both sides' sheet numbers; "
+                        "`warnings` says when the pair is reversed (sheet_b is the earlier issue) or is not one sheet's "
+                        "lineage (two different drawings) — say so before reporting any change. Report changes by sheet "
+                        "number and region id, quoting text_changes; a takeoff not hit sits on unchanged linework. "
+                        "Read-only: carrying takeoffs onto the new sheet is the estimator's slip-sheet in the canvas, "
+                        "never this tool. Misaligned sets (most linework differs) say so in notes; pass alignment then. "
+                        "`ledger` ties each change to the takeoff quantity it moves: per entry the takeoffs touched with "
+                        "before / after / delta (exposure while nothing is carried onto the new sheet yet), retyped text "
+                        "before → after, and per unit delta = attributed + unattributed."),
         "input_schema": _obj({
             "sheet_a": {"type": "string", "description": "the EARLIER sheet key \"file.pdf#page\" (the base)"},
             "sheet_b": {"type": "string", "description": "the revised sheet key that re-issues it"},
@@ -2446,10 +2453,13 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "record_addendum",
         "description": ("Record an addendum (or ASI / bulletin / sketch / revision) whose files are already "
-                        "uploaded: banks a 'Before <label>' takeoff snapshot, reads every page's title-block sheet "
-                        "number, matches each page to the live prior page with the same number, and acknowledges "
-                        "the label on the proposal. Auto-links need corroboration and arrive unconfirmed; "
-                        "ambiguous / unread pages are listed, never guessed. Moves no quantity."),
+                        "uploaded: banks a 'Before <label>' takeoff snapshot and lists every page of its files. With the "
+                        "Plan Indexer each page's title-block sheet number is read and matched to the live prior page "
+                        "with the same number (auto-links need corroboration and arrive unconfirmed; ambiguous pages are "
+                        "listed, never guessed); without it the free open-source reader's numbers only SUGGEST the pair "
+                        "(status suggested: a person confirms it), and a page with no number is 'unread' for a person, or "
+                        "link_sheet_revision, to pair by hand. Moves no quantity. Whether the proposal lists it as "
+                        "acknowledged is the estimator's call: read `acknowledged` in the answer, never claim it."),
         "input_schema": _obj({
             "files": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1},
                       "description": "uploaded plan file names this addendum delivered"},
@@ -2477,6 +2487,32 @@ TOOLS: list[dict[str, Any]] = [
         }, ["sheet_id"]),
         "method": "POST", "path": "/api/projects/{project_id}/sheet-revisions/link",
         "body": ("sheet_id", "revises", "unlink"), "kind": "pencil",
+    },
+    {
+        "name": "addendum_changes",
+        "description": ("What one recorded addendum changed on the drawings, page by page: for every page it pairs with "
+                        "an earlier sheet (list_sheet_revisions), the changed regions with their text changes (before → "
+                        "after), the takeoffs each region crosses, and the lineage warnings — the same compare as "
+                        "compare_sheets, for the whole record at once. Write 'what changed for my trade' from this: one "
+                        "bullet per change, citing the sheet number and region id and whether it is linework or text; when "
+                        "regions_total is 0 say 'no changes found'. Pages still to pair are listed in `unpaired`. "
+                        "Read-only and free: nothing is acknowledged, priced or carried."),
+        "input_schema": _obj({"addendum_id": {"type": "string", "minLength": 1, "description": "a record id from list_sheet_revisions"}},
+                             ["addendum_id"]),
+        "method": "GET", "path": "/api/projects/{project_id}/addenda/{addendum_id}/changes", "path_args": ("addendum_id",),
+        "kind": "read", "result_limit": 16000, "timeout": 300.0,
+    },
+    {
+        "name": "addendum_item_suggestions",
+        "description": ("The sheet numbers and six-digit MasterFormat spec sections one recorded addendum's own page text "
+                        "names (its narrative pages when it has them), and that text cut into suggested items (kind "
+                        "drawing / spec_section / bid_form / qa / date_change / general). A regex over the PDF's text "
+                        "layer: suggestions, never facts — read the text (read_sheet_text) before you rely on one; `known` "
+                        "says whether the project has that sheet number. Free; read-only."),
+        "input_schema": _obj({"addendum_id": {"type": "string", "minLength": 1, "description": "a record id from list_sheet_revisions"}},
+                             ["addendum_id"]),
+        "method": "GET", "path": "/api/projects/{project_id}/addenda/{addendum_id}/item-suggestions", "path_args": ("addendum_id",),
+        "kind": "read", "result_limit": 12000,
     },
     # ── RFI lifecycle ────────────────────────────────────────────────────────
     {
@@ -4614,32 +4650,118 @@ def _view_plan_search(data: Any, args: dict) -> Any:
     return out
 
 
+# what compare_sheets leaves out of each region: the hull polygon and the canvas-px box (bounds_norm says the same box),
+# and the ink the carry reads (never sent anyway). Every other key passes through, so a field the compare adds later
+# (hints, words, …) reaches the agent without a change here.
+_COMPARE_REGION_DROP = ("hull", "bounds", "segments", "cells")
+_COMPARE_TOP_DROP = ("segments", "_regions", "_refit", "regions", "ledger", "hits")
+_COMPARE_LEDGER_SHARE = 0.35     # of _COMPARE_BUDGET: the ledger entries that touch a takeoff
+_COMPARE_WORDS_SHARE = 0.1      # of _COMPARE_BUDGET: changes_in_words
+_COMPARE_TEXT_CAP = 8           # text changes per region (the rest counted)
+_COMPARE_LIST_CAP = 20          # any other list a region carries
+_COMPARE_BUDGET = 15000         # the tool's result_limit is 16000: room for the summary
+
+
+def _compare_value(v: Any, depth: int = 0) -> Any:
+    """A passed-through value, bounded: long lists cut (with a count), nested canvas-px boxes and hulls dropped."""
+    if isinstance(v, dict):
+        return {k: _compare_value(x, depth + 1) for k, x in v.items() if k not in _COMPARE_REGION_DROP}
+    if isinstance(v, list):
+        return [_compare_value(x, depth + 1) for x in v[:_COMPARE_LIST_CAP]]
+    if isinstance(v, str) and len(v) > 400:
+        return v[:400] + "…"
+    return v
+
+
+def _compare_region(r: dict, text_cap: int = _COMPARE_TEXT_CAP) -> dict:
+    out = {}
+    for k, v in r.items():
+        if k in _COMPARE_REGION_DROP:
+            continue
+        if k == "text_changes" and isinstance(v, list):
+            out[k] = [{kk: vv for kk, vv in t.items() if kk != "bounds"} if isinstance(t, dict) else t for t in v[:text_cap]]
+            if len(v) > text_cap:
+                out["text_changes_omitted"] = len(v) - text_cap
+        else:
+            out[k] = _compare_value(v)
+    return out
+
+
 def _view_sheet_compare(data: Any, args: dict) -> Any:
-    """compare_sheets: the regions without their hull polygons (bounds carry the same box), the biggest first and at
-    most 60, and every hit — the model reports which takeoffs an addendum touched, not the linework."""
+    """compare_sheets: every region (biggest first, at most 60) with what it says changed — its text changes (capped) and
+    any other field the compare gives it, without hull polygons or canvas-px boxes; both sides' sheet numbers and the
+    lineage warnings; every hit; the ledger entries that touch a takeoff. An agent reports what changed on a sheet with
+    no takeoff from the text changes (audit B16: a dimension 20'-0" → 26'-0" was dropped before)."""
     if not isinstance(data, dict):
         return data
-    regions = sorted(data.get("regions") or [], key=lambda r: -int(r.get("segment_count") or 0))
-    keep = [{k: r.get(k) for k in ("id", "type", "bounds_norm", "segment_count", "shape_ids")} for r in regions[:60]]
-    out = {k: data.get(k) for k in ("base", "incoming", "method", "alignment", "stats", "shapes_on_base", "hits", "notes", "dpi")
-           if data.get(k) is not None}
-    out["regions"] = keep
-    if len(regions) > len(keep):
-        out["regions_omitted"] = len(regions) - len(keep)
-    out["summary"] = (f"{len(regions)} changed region(s); {len(data.get('hits') or [])} of "
-                      f"{data.get('shapes_on_base', 0)} takeoff shape(s) on {data.get('base')} cross changed linework")
+    # the compare's own order (worded, uncovered changes first); a region it could not word keeps its line count as rank
+    raw = list(data.get("regions") or [])
+    pos = {id(r): i for i, r in enumerate(raw)}
+    regions = sorted(raw, key=lambda r: (0 if (r.get("summary") or r.get("words") or r.get("text_changes") or r.get("schedule")) else 1,
+                                         -int(bool(r.get("outside_cloud"))), pos[id(r)] if r.get("summary") or r.get("words")
+                                         else -int(r.get("segment_count") or 0)))
+    out = {k: _compare_value(v) for k, v in data.items() if k not in _COMPARE_TOP_DROP and v is not None}
+    if "hits" in data:
+        out["hits"] = data.get("hits")
+    size = lambda v: len(json.dumps(v, default=str))   # noqa: E731
+    # the ledger and the changes in words have fixed shares of the budget, so the regions shrink to what is left and
+    # the answer never outgrows the budget because of them
     led = data.get("ledger")
     if isinstance(led, dict):   # which change moved which quantity (OpenTakeoff #677): the entries that touch a takeoff
         entries = [e for e in led.get("entries") or [] if e.get("lines")]
-        out["ledger"] = {"measured": led.get("measured"), "pending": led.get("pending"),
-                         "reconciliation": led.get("reconciliation"),
-                         "entries": [{"id": e.get("id"), "kind": e.get("kind"), "status": e.get("status"),
-                                      "reasons": e.get("reasons"), "text_changes": e.get("text_changes"),
-                                      "quantities": e.get("quantities"),
-                                      "lines": [{k: l.get(k) for k in ("shape_id", "condition", "unit", "before", "after", "delta", "state")}
-                                                for l in (e.get("lines") or [])[:20]]} for e in entries[:30]]}
-        if len(entries) > 30:
-            out["ledger"]["entries_omitted"] = len(entries) - 30
+        def rows(n, lcap):
+            return [{"id": e.get("id"), "kind": e.get("kind"), "status": e.get("status"),
+                     "reasons": e.get("reasons"), "text_changes": e.get("text_changes"),
+                     "summary": e.get("summary"),
+                     "quantities": e.get("quantities"),
+                     "lines": [{k: l.get(k) for k in ("shape_id", "condition", "unit", "before", "after", "delta", "state", "proposed", "fit")}
+                               for l in (e.get("lines") or [])[:lcap]],
+                     **({"lines_omitted": len(e.get("lines") or []) - lcap} if len(e.get("lines") or []) > lcap else {})}
+                    for e in entries[:n]]
+        n, lcap = min(30, len(entries)), 20
+        ledger = {"measured": led.get("measured"), "pending": led.get("pending"),
+                  "reconciliation": led.get("reconciliation"), "entries": rows(n, lcap)}
+        while size(ledger) > _COMPARE_BUDGET * _COMPARE_LEDGER_SHARE:
+            if n > 3:
+                n = max(3, n * 2 // 3)
+            elif lcap > 2:
+                lcap = max(2, lcap // 3)
+            elif n > 1:
+                n = 1
+            else:
+                break
+            ledger["entries"] = rows(n, lcap)
+        if len(entries) > len(ledger["entries"]):
+            ledger["entries_omitted"] = len(entries) - len(ledger["entries"])
+        out["ledger"] = ledger
+    worded = [r.get("summary") for r in regions if r.get("summary")][:30]
+    while len(worded) > 5 and size(worded) > _COMPARE_BUDGET * _COMPARE_WORDS_SHARE:
+        worded = worded[:max(5, len(worded) * 2 // 3)]
+    keep_n, text_cap = 60, _COMPARE_TEXT_CAP
+    while True:
+        out["regions"] = [_compare_region(r, text_cap) for r in regions[:keep_n]]
+        kept_words = [w for w in worded if w in {r.get("summary") for r in regions[:keep_n]}]
+        if kept_words:
+            out["changes_in_words"] = kept_words
+        else:
+            out.pop("changes_in_words", None)
+        if size(out) <= _COMPARE_BUDGET or keep_n <= 10:
+            break
+        keep_n, text_cap = max(10, keep_n * 2 // 3), max(3, text_cap - 2)
+    if len(regions) > keep_n:
+        out["regions_omitted"] = len(regions) - keep_n
+    texts = sum(len(r.get("text_changes") or []) for r in regions)
+    names = data.get("sheets") or {}
+    a = (names.get("base") or {}).get("sheet_no") or data.get("base")
+    b = (names.get("incoming") or {}).get("sheet_no") or data.get("incoming")
+    sched = int((data.get("stats") or {}).get("schedule_changes") or 0)
+    out["summary"] = (f"{a} → {b}: {len(regions)} changed region(s), {texts} text change(s)"
+                      + (f", {sched} schedule row change(s)" if sched else "")
+                      + f"; {len(data.get('hits') or [])} of "
+                      f"{data.get('shapes_on_base', 0)} takeoff shape(s) on {data.get('base')} cross changed linework"
+                      + (f". WARNING: {'; '.join(w.get('message', '') for w in data.get('warnings') or [] if isinstance(w, dict))}"
+                         if data.get("warnings") else "")
+                      + (f". ALIGNMENT: {(data.get('alignment') or {}).get('warning')}" if (data.get("alignment") or {}).get("warning") else ""))
     return out
 
 

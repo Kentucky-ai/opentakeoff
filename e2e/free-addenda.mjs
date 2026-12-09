@@ -1,15 +1,19 @@
-// The addendum flow, FREE and by hand: no account, no Plan Indexer (owner, 2026-11-21). A signed-out app, synthetic PDFs
-// (e2e/revision-fixtures.py), a real browser, light and dark.
+// The addendum flow, FREE and by hand: no account, no Plan Indexer (owner, 2026-11-21). A signed-out local app, synthetic
+// PDFs (e2e/revision-fixtures.py), a real browser, light and dark, at the width you give it (1280 and 1600 are the two
+// checked: below ~1450 px the canvas header hides the word "Sheets", so the button is found by its aria-label/test id).
 //
 //   python e2e/revision-fixtures.py /tmp/rev-fx
-//   OTP_LOCAL=1 ... any signed-out app (uvicorn main:app)
-//   (the server now needs a token on every call: see e2e/README.md "The local token" for the start command and the NODE_OPTIONS preload)
-//   OTP_E2E_URL=http://127.0.0.1:8765 OTP_E2E_SEATS_FILE=<tenant>/seats.json OTP_REVISION_FIXTURES=/tmp/rev-fx \
-//   OTP_REVISION_SHOTS=/tmp/free-addenda node e2e/free-addenda.mjs
+//   OTP_LOCAL=1 OTP_REQUIRE_SIGN_IN=0 OTP_LOCAL_TOKEN=<token> ... python backend/local_server.py --port 8765 &   (e2e/README.md)
+//   OTP_LOCAL_TOKEN=<token> OTP_E2E_URL=http://127.0.0.1:8765 OTP_REVISION_FIXTURES=/tmp/rev-fx \
+//   OTP_E2E_WIDTH=1280 OTP_REVISION_SHOTS=/tmp/free-addenda node e2e/free-addenda.mjs
+//
+// The session is the local one (the token exchanged at /api/local/session for the cookie): a local app has no
+// /api/login (it answered 401 and the script stopped there, audit B46).
 //
 // Flow: record the addendum (name, date, the file) → pair each page by hand in the two-column picker (A101 → the old A101,
-// A103 → a new sheet; A102 is not re-issued, so it is unchanged) → Auto-match shows its locked card and nothing else
-// changes → carry the takeoff (kept shapes move, shapes crossing the changes wait as suggestions; the counted area never
+// A103 → a new sheet; A102 is not re-issued, so it is unchanged). Since revisions plan 1.1 the free open-source reader
+// reads the printed numbers: A101 arrives SUGGESTED over the old A101 (never linked until a person says so) and A103 as
+// a new sheet; Auto-match re-suggests from the same free numbers (no locked card) and keeps the hand decisions → carry the takeoff (kept shapes move, shapes crossing the changes wait as suggestions; the counted area never
 // moves) → the superseded banner and Compare → remove the addendum and everything goes back.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -18,7 +22,8 @@ import path from "node:path";
 const { chromium } = await import(process.env.OTP_PLAYWRIGHT_MODULE || "playwright");
 const base = process.env.OTP_E2E_URL || "http://127.0.0.1:8765";
 if (!["127.0.0.1", "localhost"].includes(new URL(base).hostname)) throw Error("Use a disposable local tenant");
-const seats = JSON.parse(fs.readFileSync(process.env.OTP_E2E_SEATS_FILE, "utf8"));
+const token = (process.env.OTP_LOCAL_TOKEN || "").trim();
+const width = Number(process.env.OTP_E2E_WIDTH || 1600);
 const fx = process.env.OTP_REVISION_FIXTURES;
 const shots = process.env.OTP_REVISION_SHOTS || "";
 if (shots) fs.mkdirSync(shots, { recursive: true });
@@ -40,10 +45,12 @@ const errors = [];
 let pid;
 
 async function session(theme) {
-  const ctx = await browser.newContext({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 1 });
-  await ctx.addInitScript((t) => { try { localStorage.setItem("spline.workspace-look.v1", t === "dark" ? "graphite" : "light"); } catch { /* none */ } }, theme);
-  const r = await ctx.request.post(`${base}/api/login`, { data: { name: seats[0].email, password: seats[0].password, accept_terms: true } });
-  assert.equal(r.status(), 200);
+  const ctx = await browser.newContext({ viewport: { width, height: width >= 1600 ? 1100 : 800 }, deviceScaleFactor: 1,
+    ...(token ? { extraHTTPHeaders: { "X-OTP-Local-Token": token } } : {}) });
+  await ctx.addInitScript((t) => { try { localStorage.setItem("spline.workspace-look.v1", t === "dark" ? "graphite" : "light"); localStorage.setItem("spline_tour_seen", "1"); } catch { /* none */ } }, theme);
+  // the local session: the server's token becomes the session cookie (a local app has no /api/login)
+  const r = await ctx.request.get(`${base}/api/local/session?token=${encodeURIComponent(token)}&next=%2F`, { maxRedirects: 0 });
+  assert.ok([200, 302, 303, 307].includes(r.status()), `local session: ${r.status()}`);
   await ctx.request.post(`${base}/api/account/skip`);                // the first-run sign-in card would cover the canvas
   return ctx;
 }
@@ -52,15 +59,27 @@ const api = (ctx) => async (method, p, data) => {
   return { status: r.status(), json: await r.json().catch(() => null) };
 };
 const ok = async (res, what) => { assert.equal(res.status, 200, `${what}: ${res.status} ${JSON.stringify(res.json).slice(0, 300)}`); return res.json; };
+async function until(fn, what, ms = 60000) {
+  const end = Date.now() + ms;
+  for (;;) { if (await fn()) return; if (Date.now() > end) throw Error(`timed out waiting for ${what}`); await new Promise((r) => setTimeout(r, 500)); }
+}
 const counted = (a) => Math.round(a.shapes.filter((s) => s.origin?.reviewed !== false && s.measure_role === "floor_area")
   .reduce((t, s) => t + (s.computed?.area_sf ?? NaN), 0) * 100) / 100;
 
 async function openAddenda(page) {
   await page.goto(`${base}/projects/${pid}/canvas`);
-  await page.getByRole("button", { name: /Sheets/ }).first().click();
-  await page.getByRole("button", { name: /Addenda/ }).first().waitFor();
-  await page.waitForTimeout(3000);                                   // the gallery re-renders as its pages load
-  await page.getByRole("button", { name: /Addenda/ }).first().click({ timeout: 60000 });
+  // the canvas first opens its sheet (it leaves the gallery a click made before then): wait for the sheet to be drawn
+  await page.locator("canvas").first().waitFor({ timeout: 90000 });
+  await page.waitForTimeout(1500);
+  // the Sheets button by its stable label and test id: its word is hidden below a ~1450 px header (canvas.css)
+  const sheets = page.getByTestId("canvas-sheets");
+  assert.equal(await sheets.getAttribute("aria-label"), "Sheets");
+  const addenda = page.getByRole("button", { name: /Addenda/ }).first();
+  for (let i = 0; i < 3 && !(await addenda.isVisible().catch(() => false)); i++) {
+    await sheets.click();
+    await addenda.waitFor({ timeout: 20000 }).catch(() => {});
+  }
+  await addenda.click({ timeout: 60000 });
   await page.getByText("Record an addendum").waitFor({ timeout: 60000 });
 }
 
@@ -96,18 +115,22 @@ try {
   const picker = page.locator("[data-sheet-picker]");
   await picker.waitFor({ timeout: 120000 });
   assert.equal(await page.locator("[data-addendum] [data-locked-feature], [data-addendum] [data-paid-feature-locked], [data-addendum] [data-auto-match-locked]").count(), 0, "no locked card in the addendum flow before Auto-match is pressed");
-  assert.match(await picker.locator("[data-picker-summary]").innerText(), /2 pages · 2 left to pair/);
+  // these synthetic sheets print no title-block number the free reader finds, so both pages wait to be paired (on sheets
+  // it can read, e2e/revision-identity.mjs pins the suggested pairs); either way nothing is linked by itself
+  assert.match(await picker.locator("[data-picker-summary]").innerText(), /2 pages · .*left to pair/);
+  assert.equal(await picker.locator('[data-status="linked"]').count(), 0, "nothing links by itself");
   await page.screenshot({ path: path.join(shots || ".", "free-1-recorded-light.png") });
 
   // ── 2. pair by hand: A101 → the old A101; A103 → a new sheet; A102 is not re-issued ─────────────────────────
   await picker.locator(`[data-page="${ADD}"] .slp-pick`).click();
   await picker.locator(`[data-target="${BID}"] .slp-pick`).click();
   await picker.locator(`[data-page="${ADD}"][data-status="linked"]`).waitFor();
-  assert.match(await picker.locator("[data-picker-summary]").innerText(), /1 paired · 1 left to pair/);
-  // the picker moved on to the next page: A103 is selected; it is a new sheet
-  await picker.locator(`[data-page="${ADD2}"].is-selected`).waitFor();
-  await picker.locator(`[data-page="${ADD2}"]`).getByRole("button", { name: "New sheet" }).click();
-  await picker.locator(`[data-page="${ADD2}"][data-status="new"]`).waitFor();
+  // A103: the free number already said it is new; otherwise the person marks it
+  if (!(await picker.locator(`[data-page="${ADD2}"][data-status="new"]`).count())) {
+    await picker.locator(`[data-page="${ADD2}"] .slp-pick`).click();
+    await picker.locator(`[data-page="${ADD2}"]`).getByRole("button", { name: "New sheet" }).click();
+    await picker.locator(`[data-page="${ADD2}"][data-status="new"]`).waitFor();
+  }
   assert.match(await picker.locator("[data-picker-summary]").innerText(), /1 paired · 1 new sheet · all decided/);
   assert.equal(await picker.locator(`[data-target="${BID2}"]`).getAttribute("class").then((c) => /is-taken|is-current/.test(c)), false, "A102 stays unchanged");
   await page.screenshot({ path: path.join(shots || ".", "free-2-paired-light.png") });
@@ -122,13 +145,14 @@ try {
   await details.locator("summary").click();
   assert.equal(await picker.getByRole("button", { name: "Side by side" }).count(), 1, "the picker also offers Side by side on a paired page");
 
-  // ── 3. Auto-match is the one locked step: its card sits beside it, the rest of the flow is untouched ──────
+  // ── 3. Auto-match without the Plan Indexer re-suggests from the free numbers (plan 1.1): no locked card, and the
+  //       hand decisions are kept ─────────────────────────────────────────────────────────────────────────────
   await page.getByRole("button", { name: "Auto-match sheets" }).click();
-  await page.locator("[data-auto-match-locked]").waitFor({ timeout: 30000 });
-  assert.match(await page.locator("[data-auto-match-locked]").innerText(), /Plan Indexer/);
+  await until(async () => (await call("get", `/api/projects/${pid}/addenda`)).json.addenda[0].rematched_at, "rematch");
+  assert.equal(await page.locator("[data-auto-match-locked]").count(), 0, "no locked card: the numbers are read free");
   assert.equal(await picker.count(), 1, "the picker is still there");
   assert.equal(await picker.locator(`[data-page="${ADD}"][data-status="linked"]`).count(), 1, "the hand pairing survived");
-  await page.screenshot({ path: path.join(shots || ".", "free-3-auto-match-locked-light.png") });
+  await page.screenshot({ path: path.join(shots || ".", "free-3-auto-match-free-light.png") });
 
   const rec = (await ok(await call("get", `/api/projects/${pid}/addenda`), "addenda")).addenda[0];
   assert.ok(rec.baseline?.id, "the Before-addendum snapshot is banked");
@@ -164,8 +188,16 @@ try {
   await compareBtn.click();
   const overlay = page.getByRole("dialog", { name: "Compare revisions" });
   await overlay.waitFor();
-  await overlay.locator(".rvo-list button").first().waitFor({ timeout: 90000 });
-  assert.equal(await overlay.locator(".rvo-list").first().locator("button").count(), 3, "the three changes");
+  const regionList = overlay.locator(".rvo-list").first();
+  await regionList.locator("button").first().waitFor({ timeout: 90000 });
+  // the fixture's true drawing changes (e2e/revision-fixtures.py): C1 the moved wall, C2 the door, C3 the delta triangle
+  // (unlabelled: one small object), C4 the retyped dimension 40'-0" → 41'-0" — 4. The re-issue's own "ADDENDUM 1" note
+  // sits in the title block, which plan 2.1 diffs apart as sheet issue info (it was the fifth row before that).
+  const rows = await regionList.locator("button").allInnerTexts();
+  assert.equal(rows.length, 4, `the four changes: ${rows.join(" | ")}`);
+  // worded since plan 2.2: "dimension 40'-0" → 41'-0"" (it read “40'-0"” → “41'-0"” before)
+  assert.ok(rows.some((t) => /40'-0"”? → “?41'-0"/.test(t)), `the retyped dimension is listed: ${rows.join(" | ")}`);
+  assert.ok(!rows.some((t) => /ADDENDUM 1/.test(t)), `the issue text is not a drawing change: ${rows.join(" | ")}`);
   await page.screenshot({ path: path.join(shots || ".", "free-5-compare-light.png") });
 
   // ── 6. dark ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -177,8 +209,9 @@ try {
   await dpage.locator("[data-sheet-picker]").waitFor({ timeout: 60000 });
   await dpage.screenshot({ path: path.join(shots || ".", "free-6-paired-dark.png") });
   await dpage.getByRole("button", { name: "Auto-match sheets" }).click();
-  await dpage.locator("[data-auto-match-locked]").waitFor({ timeout: 30000 });
-  await dpage.screenshot({ path: path.join(shots || ".", "free-7-auto-match-locked-dark.png") });
+  await dpage.locator(`[data-sheet-picker] [data-page="${ADD}"][data-status="linked"]`).waitFor({ timeout: 30000 });
+  assert.equal(await dpage.locator("[data-auto-match-locked]").count(), 0);
+  await dpage.screenshot({ path: path.join(shots || ".", "free-7-auto-match-free-dark.png") });
 
   // ── 7. undo: remove the addendum, everything goes back ──────────────────────────────────────────────────
   await dpage.locator(`[data-addendum="${rec.id}"]`).getByRole("button", { name: "Delete record" }).click();

@@ -36,9 +36,12 @@ function CellValue({ cell }) {
       <span className="set-tb-text">{body}</span>
     </>
   );
-  if (cell.href) return <a className="set-tb-value set-tb-link" href={cell.href} title={cell.title}>{inner}</a>;
-  if (cell.onClick) return <button type="button" className="set-tb-value set-tb-link" onClick={cell.onClick} title={cell.title}>{inner}</button>;
-  return <span className="set-tb-value" title={cell.title}>{inner}</span>;
+  // A value that goes somewhere looks like it (underlined, with an arrow) before the pointer finds it; a plain value looks like
+  // text and takes no click (dead clicks 2026-12: people clicked plain values that looked the same as links).
+  const go = <span className="set-tb-go" aria-hidden="true">›</span>;
+  if (cell.href) return <a className="set-tb-value set-tb-link" href={cell.href} title={cell.title}>{inner}{go}</a>;
+  if (cell.onClick) return <button type="button" className="set-tb-value set-tb-link" onClick={cell.onClick} title={cell.title}>{inner}{go}</button>;
+  return <span className="set-tb-value" data-plain="" title={cell.title}>{inner}</span>;
 }
 
 /**

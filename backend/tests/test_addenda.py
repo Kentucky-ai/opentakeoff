@@ -197,11 +197,17 @@ def test_record_addendum_matches_pages_snapshots_and_moves_nothing(ws):
     assert snap["name"] == "Before Addendum 1 (auto)" and snap["auto"] == "before_addendum"
     assert snap["payload"] == {k: doc[k] for k in ("units", "conditions", "shapes", "markups")}
     listed = c.get("/api/projects/p1/canvas/revisions").json()["revisions"]
-    assert listed[0]["auto"] == "before_addendum" and listed[0]["addendum_id"] == "addendum-1"
+    takeoff_base = next(x for x in listed if x["auto"] == "before_addendum")
+    assert takeoff_base["addendum_id"] == "addendum-1"
+    # the takeoff had no estimate yet: one is seeded from the canvas and banked too, so "before" is never empty by
+    # accident (research plan 3.1 / D08 test 1)
+    assert rec["estimate_baseline"]["auto"] == "before_addendum_estimate"
 
-    # acknowledged on the proposal, the estimator's own line untouched
+    # NOT acknowledged on the proposal: recording only files it, the estimator acknowledges it (research plan 0.2, B07;
+    # this used to assert the record ticked it). The acknowledgement is pending, the estimator's own line untouched.
     proj = json.loads((tmp / "p1" / "project.json").read_text())
-    assert proj["addenda"] == ["Addendum 0 (typed)", "Addendum 1"]
+    assert proj["addenda"] == ["Addendum 0 (typed)"]
+    assert c.get("/api/projects/p1/addenda").json()["addenda"][0]["ack"] == "pending"
     # NOTHING moved: the canvas doc is byte-identical
     assert (tmp / "p1" / "takeoff_canvas" / "annotations.json").read_bytes() == before
 
@@ -210,7 +216,10 @@ def test_record_refuses_unknown_attachment_or_claimed_files(ws):
     c, _ = ws
     _base_and_addendum(c)
     assert c.post("/api/projects/p1/addenda", json={"files": ["nope.pdf"]}).status_code == 404
-    assert c.post("/api/projects/p1/addenda", json={"files": []}).status_code == 400
+    # a record with NO file is a real addendum (bid date moved, Q&A; revisions plan 1.6 — this used to be a 400)
+    assert c.post("/api/projects/p1/addenda", json={"files": [], "description": "Bid date moved to 12/18"}).status_code == 200
+    # the project's bid set is never a file an addendum delivered (plan 0.9, B25)
+    assert c.post("/api/projects/p1/addenda", json={"files": ["Bid Set.pdf"]}).status_code == 422
     assert c.post("/api/projects/p1/addenda", json={"files": ["ADD1-NARRATIVE.pdf"], "kind": "memo"}).status_code == 400
     assert c.post("/api/projects/p1/addenda", json={"files": ["ADD1-NARRATIVE.pdf"]}).status_code == 200
     assert c.post("/api/projects/p1/addenda", json={"files": ["ADD1-NARRATIVE.pdf"]}).status_code == 409
@@ -320,10 +329,16 @@ def test_signed_out_records_an_addendum_and_links_its_pages_by_hand(ws, monkeypa
     assert r.status_code == 200, r.text
     rec = r.json()["recorded"]
     st = {row["sheet_id"]: row["status"] for row in rec["pages"]}
-    # no sheet numbers without the Plan Indexer: drawing pages wait for a hand link, letter pages are the narrative
-    assert st == {"ADD1-DRAWINGS-2026-09-11.pdf": "unread", "ADD1-DRAWINGS-2026-09-11.pdf#2": "unread",
+    # the free open-source reader reads the printed sheet numbers (AGENTS.md: free; revisions plan 1.1, B02 — this used
+    # to assert every drawing page "unread"): A-102 is SUGGESTED over the bid A102 (never linked: a person confirms),
+    # A201 is a new sheet, the page with no number waits for a hand link, letter pages are the narrative
+    assert st == {"ADD1-DRAWINGS-2026-09-11.pdf": "suggested", "ADD1-DRAWINGS-2026-09-11.pdf#2": "new",
                   "ADD1-DRAWINGS-2026-09-11.pdf#3": "unread",
                   "ADD1-NARRATIVE.pdf": "document", "ADD1-NARRATIVE.pdf#2": "document"}
+    sug = rec["pages"][0]
+    assert sug["revises"] is None and sug["candidates"][0]["sheet_id"] == "Bid Set.pdf#2"
+    assert sug["match"] == {"by": "sheet_number (open-source reader)", "confidence": sug["match"]["confidence"], "confirmed": False}
+    assert not c.get("/api/projects/p1/addenda").json()["lineage"].get("Bid Set.pdf#2", {}).get("superseded_by")
     link = c.post("/api/projects/p1/sheet-revisions/link",
                   json={"sheet_id": "ADD1-DRAWINGS-2026-09-11.pdf", "revises": "Bid Set.pdf#2"})
     assert link.status_code == 200, link.text
@@ -331,7 +346,7 @@ def test_signed_out_records_an_addendum_and_links_its_pages_by_hand(ws, monkeypa
     lin = c.get("/api/projects/p1/addenda").json()["lineage"]
     assert lin["Bid Set.pdf#2"]["superseded_by"] == "ADD1-DRAWINGS-2026-09-11.pdf"
 
-def test_signed_out_an_addendum_keeps_its_before_snapshot_and_acknowledgement(ws, monkeypatch):
+def test_signed_out_an_addendum_keeps_its_before_snapshot_and_can_be_acknowledged(ws, monkeypatch):
     """Owner decision 2026-11-21 (concrete trade check): recording an addendum answered 402 signed out. Recording,
     the "Before" snapshot, the proposal acknowledgement and linking pages by hand are free; the Plan Indexer only
     automates reading the sheet numbers. Without it every page is recorded unread."""
@@ -351,7 +366,11 @@ def test_signed_out_an_addendum_keeps_its_before_snapshot_and_acknowledgement(ws
         ("ADD1-DRAWINGS-2026-09-11.pdf", "unread"), ("ADD1-DRAWINGS-2026-09-11.pdf#2", "unread"),
         ("ADD1-DRAWINGS-2026-09-11.pdf#3", "unread")]
     assert rec["baseline"]["id"]
-    assert json.loads((tmp / "p1" / "project.json").read_text())["addenda"][-1] == "Addendum 1"
+    # recording never acknowledges (research plan 0.2); acknowledging is free and the estimator's own act
+    assert json.loads((tmp / "p1" / "project.json").read_text())["addenda"] == ["Addendum 0 (typed)"]
+    ack = c.post("/api/projects/p1/addenda/addendum-1/acknowledge", json={"acknowledged": True})
+    assert ack.status_code == 200, ack.text
+    assert json.loads((tmp / "p1" / "project.json").read_text())["addenda"][-1] == "Addendum No. 1"
     link = c.post("/api/projects/p1/sheet-revisions/link", json={"sheet_id": "ADD1-DRAWINGS-2026-09-11.pdf", "revises": "Bid Set.pdf#2"})
     assert link.status_code == 200, link.text
     assert link.json()["page"]["match"]["confirmed"] is True
@@ -366,8 +385,10 @@ def test_signed_out_records_an_addendum_and_links_its_sheet_by_hand(ws):
     r = c.post("/api/projects/p1/addenda", json={"files": ["REV1.pdf"], "kind": "revision", "date": "2026-11-21"})
     assert r.status_code == 200, r.text
     rec = r.json()["recorded"]
-    # nothing read the title blocks: the page waits to be linked by hand, and says why
-    assert [(row["sheet_id"], row["status"], row["read_by"]) for row in rec["pages"]] == [("REV1.pdf", "unread", "not_read")]
+    # the free reader read the number (plan 1.1; this used to be "unread"): offered, not linked, and nothing asked the
+    # Plan Indexer (the account has none: plan_reading_locked)
+    assert [(row["sheet_id"], row["status"], row["read_by"]) for row in rec["pages"]] == [("REV1.pdf", "suggested", "open_source_reader")]
+    assert rec["pages"][0]["candidates"][0]["sheet_id"] == "Bid Set.pdf#2" and rec["pages"][0]["revises"] is None
     assert rec["label"] == "Revision 1" and rec["kind"] == "revision"
     link = c.post("/api/projects/p1/sheet-revisions/link", json={"sheet_id": "REV1.pdf", "revises": "Bid Set.pdf#2"})
     assert link.status_code == 200, link.text

@@ -7,6 +7,7 @@
 // Frames: canvas px of each sheet (2 per PDF point, the canvas's RENDER_SCALE). An alignment maps an INCOMING point
 // onto the BASE sheet:  p_base = scale · R(rotation°) · p_incoming + (dx, dy).
 import { tx } from "../i18n/index.js";
+import { fitLabel, fitQuantity, fitTone } from "./carryFit.js";
 
 const rad = (deg) => (deg * Math.PI) / 180;
 
@@ -153,7 +154,12 @@ export function supersededNotice(pageRevisions, key, shapes) {
   const by = node.superseded_by;
   const next = lin[by] || lin[one(by)] || {};
   const count = (shapes || []).filter((s) => one(s.sheet_id) === one(key) && s.origin?.reviewed !== false).length;
-  return { by, count, fileLevel: !!node.file_level, label: next.addendum_label || (node.file_level ? tx("a newer upload of this file") : tx("an addendum")) };
+  // the current issue at the end of the chain (B49: a twice-superseded bid sheet opens Revision 2's, not Addendum 2's)
+  let current = by;
+  const seen = new Set();
+  while ((lin[current] || lin[one(current)] || {}).superseded_by && !seen.has(current)) { seen.add(current); current = (lin[current] || lin[one(current)]).superseded_by; }
+  const tip = lin[current] || lin[one(current)] || next;
+  return { by, current, count, fileLevel: !!node.file_level, label: tip.addendum_label || next.addendum_label || (node.file_level ? tx("a newer upload of this file") : tx("an addendum")) };
 }
 
 /** Is this a carried-forward suggestion waiting for "Check after revision"? */
@@ -176,7 +182,10 @@ export function revisionReviewItems(shapes, conditions, { sheetId = "" } = {}) {
     const unit = s.measure_role === "count" ? "EA" : Number(comp.area_sf) > 0 && s.measure_role !== "linear" ? "SF" : qty ? "LF" : "";
     rows.push({ id: s.id, replaces: o.replaces_shape_id || null, sheet: s.sheet_id, from: o.carried.from_sheet,
       condition: c.name || c.finish_tag || c.label || s.condition_id || "", qty, unit,
-      reason: o.review_reason || tx("Check after revision"), regions: (o.intersected_change_regions || []).filter((r) => r !== "linked") });
+      reason: o.review_reason || tx("Check after revision"), regions: (o.intersected_change_regions || []).filter((r) => r !== "linked"),
+      // the re-fit (plan 2.6): its state, its words and "416 SF (was 320)" — never the earlier sheet's number as the new one
+      fit: o.refit?.state || null, fitLabel: o.refit?.state ? fitLabel(o.refit.state) : "", fitTone: fitTone(o.refit?.state),
+      fitWhy: o.refit?.why || "", qtyLine: fitQuantity(s), label: s.label || "" });
   }
   rows.sort((a, b) => one(a.sheet).localeCompare(one(b.sheet)) || a.condition.localeCompare(b.condition));
   return rows;

@@ -78,13 +78,18 @@ def sheet_info(project_id: str, ann: dict, sheet_ids) -> dict:
     import sheet_image
     rows = _plan_rows(project_id)
     upp = {s.get("sheet_id"): s.get("units_per_px") for s in ann.get("sheets") or [] if isinstance(s, dict)}
+    try:   # an addendum page that re-issues a sheet supersedes it, whatever the Plan Indexer knows (plan 0.4)
+        import addenda
+        lineage = addenda.lineage(store.get_project(project_id) or {})
+    except Exception:   # noqa: BLE001 - lineage is a supplement
+        lineage = {}
     source = store.PROJECTS_DIR / project_id / "source"
     out = {}
     for sid in sorted({str(s) for s in sheet_ids if s}):
         row = rows.get(sid) or {}
         number = " ".join(str(row.get("sheet_no") or "").upper().split())
         info: dict[str, Any] = {"group": f"no:{number}" if number else f"id:{sid}", "label": number or _page_label(sid),
-                                "superseded": bool(row.get("superseded_by"))}
+                                "superseded": bool(row.get("superseded_by") or (lineage.get(sid) or lineage.get(f"{sid}#1") or {}).get("superseded_by"))}
         try:
             w, h, _rot = sheet_image.sheet_page_pt(source, sid)
             if w > 0 and h > 0:
@@ -107,7 +112,7 @@ def authors(project_id: str, shapes: list[dict]) -> dict:
     out: dict = {}
     for s in shapes:
         origin = s.get("origin") if isinstance(s.get("origin"), dict) else {}
-        if str(origin.get("actor") or "").startswith("agent:") or origin.get("reviewed") is False:
+        if str(origin.get("actor") or "").startswith("agent:"):
             out[s.get("id")] = {"user_id": "agent", "name": "AI draft"}
     if not read_enabled(project_id):
         return out

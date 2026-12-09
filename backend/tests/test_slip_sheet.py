@@ -279,6 +279,11 @@ def test_a_stale_base_rev_is_refused(ws):
     r = c.post("/api/projects/p1/canvas/slip-sheet/apply",
                json={"pairs": [{"base": "Bid Set.pdf", "incoming": "ADD1.pdf"}], "base_rev": 1})
     assert r.status_code == 409
+    # the rev the plan named is the one the dialog sends: that carry goes through
+    rev = c.get("/api/projects/p1/canvas/slip-sheet/plan", params={"files": ["ADD1.pdf"]}).json()["rev"]
+    r = c.post("/api/projects/p1/canvas/slip-sheet/apply",
+               json={"pairs": [{"base": "Bid Set.pdf", "incoming": "ADD1.pdf"}], "base_rev": rev})
+    assert r.status_code == 200, r.text
 
 
 def test_an_agent_cannot_apply(ws):
@@ -572,14 +577,17 @@ def test_plan_pairs_a_same_name_reupload_with_the_file_it_revises(ws, monkeypatc
 
 
 def test_the_slip_sheet_dialog_words_every_pairing_source():
-    # the dialog prints SOURCE[r.source]; a source the plan route returns without a word showed as "file_revision"
+    # the dialog says each pair's source through lib/slipSheetText.js sourceText (translated; it was an English SOURCE
+    # map in the dialog until verify-b): a source the plan route returns without a word showed as "file_revision"
     import re
     from pathlib import Path
-    src = (Path(__file__).resolve().parents[2] / "frontend/src/components/SlipSheetDialog.jsx").read_text()
-    words = re.search(r"const SOURCE = \{([^}]*)\}", src).group(1)
+    root = Path(__file__).resolve().parents[2] / "frontend/src"
+    dialog = (root / "components/SlipSheetDialog.jsx").read_text()
+    assert "sourceText(r.source" in dialog
+    words = re.search(r"export function sourceText\([^)]*\) \{(.*?)\n\}", (root / "lib/slipSheetText.js").read_text(), re.S).group(1)
     api_src = (Path(__file__).resolve().parents[1] / "revision_api.py").read_text()
     for code in ("addendum", "plan_index", "file_revision"):
-        assert f'"{code}"' in api_src and re.search(rf"\b{code}:", words), code
+        assert f'"{code}"' in api_src and re.search(rf'source === "{code}" \? tx\(', words), code
 
 
 def test_the_sheet_list_carries_each_sheets_hand_set_scale(ws):
@@ -689,3 +697,31 @@ def test_a_text_reader_that_fails_leaves_the_linework_answer(ws, monkeypatch):
     out = c.get("/api/projects/p1/canvas/sheet-compare", params={"base": "Bid Set.pdf", "incoming": "ADD1.pdf"}).json()
     assert any(not r.get("ink") for r in out["regions"])
     assert any("text could not be compared" in n for n in out["notes"])
+
+
+def test_staging_never_hides_the_bid_set_or_a_file_holding_takeoffs(ws):
+    c, tmp = ws
+    _set(c, tmp)
+    _seed(tmp)
+    r = c.post("/api/projects/p1/documents/staging", json={"files": ["Bid Set.pdf", "ADD1.pdf"], "staged": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["changed"] == ["ADD1.pdf"] and r.json()["refused"] == ["Bid Set.pdf"]
+
+
+def test_a_stored_alignment_must_be_finite_and_name_the_projects_pages(ws):
+    c, tmp = ws
+    _set(c, tmp)
+    url = "/api/projects/p1/sheet-pairs/alignment"
+    ok = {"base": "Bid Set.pdf", "incoming": "ADD1.pdf", "dx": 3.0, "dy": -2.0}
+    assert c.put(url, json=ok).status_code == 200
+    assert c.put(url, content=json.dumps({**ok, "dx": float("inf")}), headers={"content-type": "application/json"}).status_code in (400, 422)
+    assert c.put(url, json={**ok, "base": "Nope.pdf"}).status_code == 400
+    assert c.put(url, json={**ok, "points": {"base": [["a", 1]]}}).status_code == 400
+
+
+def test_the_slip_sheet_plan_names_the_rev_the_carry_checks(ws):
+    c, tmp = ws
+    _set(c, tmp)
+    _seed(tmp)
+    plan = c.get("/api/projects/p1/canvas/slip-sheet/plan", params={"files": ["ADD1.pdf"]}).json()
+    assert plan["rev"] == 3

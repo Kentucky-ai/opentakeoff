@@ -403,6 +403,18 @@ span.trade-chip { cursor: default; }
 .np-drop[data-has-files] { min-height: 84px; }
 .np-drop:hover, .np-drop.is-over { border-color: var(--set-accent); background: var(--set-select); }
 .np-drop:focus-visible { outline: 2px solid var(--set-accent); outline-offset: 2px; }
+/* the box is one target: its children never take the click, and a busy box does not look clickable */
+.np-drop > * { pointer-events: none; }
+.np-drop[aria-disabled] { cursor: default; opacity: .7; }
+.np-drop[aria-disabled]:hover { border-color: color-mix(in srgb, var(--ink) 28%, transparent); background: var(--set-sheet); }
+.np-drop-pick { margin-top: 4px; }
+.np-drop:hover .np-drop-pick { border-color: var(--set-accent); color: var(--set-accent); }
+/* the next step stays in view while the form scrolls */
+.np-foot[data-sticky] { position: sticky; bottom: 0; z-index: 2; background: var(--set-page); padding-block: 12px; border-top: 1px solid var(--set-rule); align-items: center; }
+.np-foot-hint { flex: 1; min-width: 0; font: 400 13px/1.3 var(--f-body); color: var(--ink-muted); }
+/* "What happens next" is read-only notes: no hover, pointer or numbered-step accent that reads as a stepper */
+.np-aside[data-static], .np-aside[data-static] * { cursor: default; }
+.np-aside[data-static] .setup-steps-mini > li[data-on]::before, .np-aside[data-static] .setup-steps-mini > li[data-on] b { color: inherit; }
 .np-drop-title { font: 600 15px/1.3 var(--f-body); color: var(--ink); }
 .np-drop-sub { font: 400 13px/1.4 var(--f-body); color: var(--ink-muted); }
 .np-files td[data-wrap] { word-break: break-all; }

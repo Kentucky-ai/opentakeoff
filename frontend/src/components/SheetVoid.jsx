@@ -40,7 +40,7 @@ export function SheetVoidControl({ api, projectId, sheetId, sheetName, voided, o
   return (
     <button type="button" className="ot-btn ot-btn-sm" data-void-sheet={isVoid ? "restore" : "void"} disabled={busy || fromAddendum} onClick={run}
       title={fromAddendum ? tx("{{reason}}: unlink that addendum page to bring the sheet back", { reason: voided.reason }) : isVoid ? tx("Count this sheet's takeoff again") : tx("This sheet was deleted: keep its takeoff but stop counting it")}>
-      <Icon name={isVoid ? "unlock" : "flag"} size={13} /> {isVoid ? tx("Restore sheet") : tx("Void sheet")}
+      <Icon name={isVoid ? "unlock" : "flag"} size={13} /> <span className="cv-bar-word">{isVoid ? tx("Restore sheet") : tx("Void sheet")}</span>
     </button>
   );
 }

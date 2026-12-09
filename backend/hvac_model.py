@@ -38,6 +38,13 @@ LOW_CONFIDENCE = 0.8     # below this an item is shown as "check" (the model's o
 NOT_ON_ACCOUNT = ("the HVAC model is not on this company's Kentucky AI account (add it from the Marketplace)")
 
 
+try:
+    from kentucky_ai import PaidFeatureLocked as _Locked
+except Exception:  # noqa: BLE001 - the module is always there in the app; tests may stub it
+    class _Locked(Exception):
+        pass
+
+
 class HvacModelError(Exception):
     def __init__(self, status: int, message: str):
         super().__init__(message)
@@ -94,7 +101,7 @@ def available(transport=None) -> bool:
             return False
         js = r.json() if r.status_code == 200 else {}
         ok = bool(js.get("ok")) and js.get("configured", True) is not False
-    except (httpx.HTTPError, ValueError, HvacModelError):
+    except (httpx.HTTPError, ValueError, HvacModelError, _Locked):
         ok = False
     _AVAILABLE.update(ok=ok, until=now + (AVAILABLE_UP_S if ok else AVAILABLE_DOWN_S))
     return ok
@@ -133,6 +140,11 @@ def _send(transport, method: str, path: str, **kw) -> httpx.Response:
 def _raise(r: httpx.Response) -> None:
     if r.status_code < 400:
         return
+    if r.status_code in (401, 402, 403):
+        # a paid or permission refusal (no card, credits used up, the spending limit, the model not on the account, signed out):
+        # the app's paid-feature lock (402 paid_feature_locked: "Add the model" / "Add a card"), in the platform's words, never
+        # the platform's raw status passed through as an error (analytics 2026-12: HVAC runs ended in raw 402/403)
+        raise _locked(r)
     try:
         err = r.json().get("error") or {}
     except ValueError:
@@ -140,11 +152,18 @@ def _raise(r: httpx.Response) -> None:
     msg = err.get("message") or f"the HVAC model service returned {r.status_code}"
     if r.status_code == 429:
         msg = f"{msg}; try again in {err.get('retry_after_s') or r.headers.get('Retry-After') or 'a while'} s"
-    if r.status_code == 401:
-        msg = "the HVAC model rejected this workspace's key; an admin needs to check it"
-    if r.status_code == 402:
-        msg = err.get("message") or "this company's AI credits are used up"
     raise HvacModelError(502 if r.status_code >= 500 else r.status_code, msg)
+
+def _locked(r: httpx.Response):
+    """The kentucky_ai.PaidFeatureLocked a 401/402/403 from the model's route stands for (hosted_models)."""
+    import kentucky_ai
+    try:
+        kentucky_ai.forget()     # the card or the account may have changed: ask again next time
+    except Exception:  # noqa: BLE001
+        pass
+    if r.status_code == 401:
+        return kentucky_ai.PaidFeatureLocked("hosted_models", signed_in=False)
+    return kentucky_ai.refusal_from("hosted_models", r)
 
 
 def start(source_pdf: Path, page: int, ft_per_in: float | None = None, transport=None, project_id: str | None = None,
@@ -228,7 +247,7 @@ def health(transport=None) -> dict:
             note_absent(404)
             return {**out, "status": "off", "reason": NOT_ON_ACCOUNT}
         js = r.json() if r.status_code == 200 else {}
-    except (httpx.HTTPError, ValueError, HvacModelError):
+    except (httpx.HTTPError, ValueError, HvacModelError, _Locked):
         js = {}
     if js.get("ok") and js.get("configured", True) is not False:
         out.update(status="on", model=js.get("model"))

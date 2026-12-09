@@ -114,8 +114,8 @@ def voided_notes(record: dict | None, ann: dict | None) -> list[dict]:
 
 
 def addenda_items(record: dict | None, ann: dict | None) -> list[tuple[str, str, str]]:
-    """What an addendum left open. The proposal lists "Addendum 1" as acknowledged the moment it is recorded, so a bid
-    can say it covers a revision whose pages were never paired, or still price a sheet the revision replaced:
+    """What an addendum left open. A bid can acknowledge an addendum whose pages were never paired, or still price a
+    sheet the revision replaced (acknowledgement itself is addenda_ack.gate_items):
       * ``addenda_unpaired``: recorded pages nobody paired (or marked new / unlinked) yet;
       * ``takeoff_on_superseded``: takeoff that still counts on a sheet a later one replaced (the carry moves what the
         changes do not touch; what stays is the estimator's call, and the sheet banner says so)."""
@@ -188,6 +188,9 @@ def evaluate(*, readiness: dict | None, ctx: dict | None, ann: dict | None = Non
             count=sug["shapes"] + sug["rows"], sheets=sug["sheets"])
     for key, label, detail in addenda_items(record, ann):
         add(key, "warn", label, detail, "canvas")
+    import addenda_ack   # research plan 0.2: an unacknowledged addendum blocks; a hole in the numbering warns
+    for key, severity, label, detail in addenda_ack.gate_items(record):
+        add(key, severity, label, detail, "bid")
     notes = voided_notes(record, ann)
     if review:
         if review.get("stale"):

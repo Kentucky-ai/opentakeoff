@@ -41,6 +41,32 @@ def _owner(request, user):
         return None
 
 
+def _scale_set(project_id: str, sheet_id: str) -> bool:
+    """Whether the sheet has a scale on the canvas: the model measures in feet, so the panel's Run waits for one (and offers
+    "Set scale") instead of a run the start route refuses (analytics 2026-12: HVAC runs ended in 422 "Set the sheet scale first")."""
+    try:
+        import floor_auto
+        return not floor_auto.scale_missing(project_id, sheet_id)
+    except Exception:  # noqa: BLE001 - not known: the start route still checks
+        return True
+
+
+def _scale_offered(project_id: str, sheet_id: str) -> bool:
+    """Whether the start route would set this unscaled sheet's scale itself (main.ensure_verified_scale): the Plan Indexer
+    read a printed scale off it. A kept read only, never a vision call, so the panel's Run is offered instead of waiting
+    for a scale the run sets on its own."""
+    try:
+        import scale_labels
+        from main import _plan_scale_offer
+        offer = _plan_scale_offer(project_id, sheet_id)
+        if not offer:
+            return False
+        return bool(scale_labels.label_upp(offer.get('label') or '')) or bool(
+            offer.get('measured_scale') and offer.get('verified') and offer.get('upp'))
+    except Exception:  # noqa: BLE001 - not known: Run waits for a scale as before
+        return False
+
+
 class SheetRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     sheet_id: str
@@ -71,7 +97,9 @@ def status(project_id: str, request: Request = None, sheet_id: str = Query(...),
         return {'state': 'disabled', 'sheet_id': sheet_id, 'beta': True, 'message': DISABLED}
     jid, rec = hosted.latest(annotations(project_id), sheet_id, _owner(request, user))
     if not jid:
-        return {'state': 'not_started', 'sheet_id': sheet_id, 'beta': True}
+        scale_set = _scale_set(project_id, sheet_id)
+        return {'state': 'not_started', 'sheet_id': sheet_id, 'beta': True, 'scale_set': scale_set,
+                'scale_offer': not scale_set and _scale_offered(project_id, sheet_id)}
     pdir = store.PROJECTS_DIR / project_id
     started = float((rec or {}).get('created') or time.time())
     got = hosted.cached(pdir, jid)
@@ -82,7 +110,9 @@ def status(project_id: str, request: Request = None, sheet_id: str = Query(...),
         st = hosted.status(jid)
     except hosted.HvacModelError as error:
         if error.status == 404:
-            return {'state': 'not_started', 'sheet_id': sheet_id, 'beta': True}
+            scale_set = _scale_set(project_id, sheet_id)
+            return {'state': 'not_started', 'sheet_id': sheet_id, 'beta': True, 'scale_set': scale_set,
+                    'scale_offer': not scale_set and _scale_offered(project_id, sheet_id)}
         raise HTTPException(error.status if 400 <= error.status < 600 else 502, str(error)) from error
     raw = str(st.get('status') or 'running')
     out = {'state': 'done' if raw == 'done' else ('failed' if raw == 'failed' else 'running'), 'job_id': jid, 'sheet_id': sheet_id,

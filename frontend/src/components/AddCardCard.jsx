@@ -20,8 +20,10 @@ import { AddFeatureAction } from "./PaidFeatureLocked.jsx";
 import "./paidFeatureLocked.css";
 import { tx } from "../i18n/index.js";
 
-export function AddCardButton({ className = "ot-btn ot-btn-primary", label }) {
-  return <button type="button" className={className} onClick={() => openAddCard("add_card_card")} data-testid="add-card">{label || tx("Add a card")}</button>;
+/** "Add a card": the card form at once (lib/billing.js openAddCard). `resume` ({label, event, detail} or {label, run}): what the person was blocked on, offered
+ *  again once the card is saved (a paid action is never re-run on its own). */
+export function AddCardButton({ className = "ot-btn ot-btn-primary", label, from = "add_card_card", resume = null }) {
+  return <button type="button" className={className} onClick={() => openAddCard(from, { resume })} data-testid="add-card">{label || tx("Add a card")}</button>;
 }
 
 /** "Ask Dana to add a card": one email to the owner with what this is and its price; once an hour per person. */
@@ -85,7 +87,7 @@ function assistantWords(billing) {
     : tx("The Assistant answers from your plans with a language model and the Plan Indexer, which reads the set. Pay as you go, with a monthly spending limit you set on Billing.");
 }
 
-export default function AddCardCard({ kind = "indexer", quote = null, compact = false, className = "", refresh = false }) {
+export default function AddCardCard({ kind = "indexer", quote = null, compact = false, className = "", refresh = false, from = "add_card_card", resume = null, title: customTitle = "", message: customMessage = "", buttonLabel = "" }) {
   const billing = useBilling();
   // a refusal just said "no card": the shared answer is asked again, so every surface shows the card state
   useEffect(() => { if (refresh) refreshBilling(true); }, [refresh]);
@@ -102,6 +104,10 @@ export default function AddCardCard({ kind = "indexer", quote = null, compact = 
       : q ? (q.minimum ? tx("Index these {{pages}} pages: {{price}} (the minimum)", q) : tx("Index these {{pages}} pages: {{price}}", q))
       : tx("Index this set with the Plan Indexer");
     message = tx("The Plan Indexer reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. It starts once a card is on file; nothing is charged until it runs. Sheet numbers, printed scales and page text are read free on this computer meanwhile.");
+  } else if (kind === "model_run") {
+    // a model run refused for the card (the platform's payment_required / card_required): the run, not the add-on
+    title = tx("Add a card to use Kentucky AI models");
+    message = tx("Kentucky AI models are billed per use to your company's account. Add a card, then try again; nothing is charged until it runs.");
   } else if (kind === "models") {
     title = tx("Add Kentucky AI models");
     message = assistantWords(billing);
@@ -109,6 +115,8 @@ export default function AddCardCard({ kind = "indexer", quote = null, compact = 
     title = tx("The Assistant runs once a card is on file");
     message = assistantWords(billing);
   }
+  if (customTitle) title = customTitle;
+  if (customMessage) message = customMessage;
   const check = async () => {
     setChecking(true);
     try { await Promise.all([refreshBilling(true), refreshNow()]); } finally { setChecking(false); }
@@ -121,13 +129,13 @@ export default function AddCardCard({ kind = "indexer", quote = null, compact = 
         <h2 id={`pf-card-${kind}`}>{title}</h2>
       </div>
       <p>{message}</p>
-      <FreeUseNotes billing={billing} pages={kind !== "models"} />
+      <FreeUseNotes billing={billing} pages={kind !== "models" && kind !== "model_run"} />
       {!mayAdd && <p className="pf-locked-note">{tx("Only {{who}} can add the company's card, or someone they let add paid features.", { who: billing?.owner_name || tx("your company owner") })}</p>}
       {kind !== "indexer" && <p className="pf-locked-note">{tx("Measuring on the canvas, conditions, estimates and exports work without it.")}</p>}
       <div className="pf-locked-actions">
         {kind === "models" ? <AddFeatureAction feature="hosted_models" />
-          : mayAdd ? <AddCardButton label={free ? tx("Add a card, {{pages}} pages free", { pages: freePages.toLocaleString() }) : undefined} />
-          : <AskOwnerButton kind={kind} quote={quote} ownerName={billing?.owner_name} />}
+          : mayAdd ? <AddCardButton from={from} resume={resume} label={buttonLabel || (free && kind !== "model_run" ? tx("Add a card, {{pages}} pages free", { pages: freePages.toLocaleString() }) : undefined)} />
+          : <AskOwnerButton kind={kind === "model_run" ? "models" : kind} quote={quote} ownerName={billing?.owner_name} />}
         <button type="button" className="ot-btn" onClick={check} disabled={checking}>{checking ? tx("Checking…") : tx("Check again")}</button>
       </div>
     </section>

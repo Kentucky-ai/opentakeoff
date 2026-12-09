@@ -66,8 +66,11 @@ def read(project_id, number):
 
 
 def _info(value):
-    return {k: value.get(k) for k in ("number", "created_at", "reason", "seal", "model_sha256",
-                                     "estimate_snapshot_id", "verified")}
+    out = {k: value.get(k) for k in ("number", "created_at", "reason", "seal", "model_sha256",
+                                    "estimate_snapshot_id", "verified")}
+    if value.get("addendum_id"):
+        out["addendum_id"] = value["addendum_id"]
+    return out
 
 
 def load_or_seed(project_id):
@@ -124,7 +127,7 @@ def context_for(project_id, *, model=None, pricing=None, live=False, offline=Fal
         return effective, priced, company
 
 
-def write(project_id, reason, *, snapshot_hook, actor="server", force=False):
+def write(project_id, reason, *, snapshot_hook, actor="server", force=False, addendum_id=None):
     """Atomically publish N once. A retry of submit/award reuses its first freeze."""
     with project_write_lock(project_id), _LOCK:
         if store.get_project(project_id) is None:
@@ -148,9 +151,15 @@ def write(project_id, reason, *, snapshot_hook, actor="server", force=False):
                                  model_bytes=raw, saved_by=actor)
         value = {"number": number, "created_at": datetime.now(timezone.utc).isoformat(),
                  "reason": reason, "created_by": actor, "priced": priced,
-                 "pricing_source": {k: priced.get(k) for k in ("source", "stub", "currency", "costbook_revision")},
+                 # ``stub`` here is whether any line went out at the $1.00 placeholder (stub_lines), the rule every reader
+                 # of a priced estimate uses; the source list is kept beside it (verify-b H06-15)
+                 "pricing_source": {**{k: priced.get(k) for k in ("source", "currency", "costbook_revision")},
+                                    "stub": bool(priced.get("stub_lines", priced.get("stub"))),
+                                    "stub_lines": priced.get("stub_lines")},
                  "settings": settings.get_settings(), "model": model.model_dump(by_alias=True),
                  "model_sha256": hashlib.sha256(raw).hexdigest(), "estimate_snapshot_id": snapshot["id"]}
+        if addendum_id:
+            value["addendum_id"] = str(addendum_id)   # "Reprice bid from this addendum": the freeze says which one
         value["seal"] = seal(value)
         directory = _dir(project_id)
         directory.mkdir(parents=True, exist_ok=True)
@@ -167,7 +176,8 @@ def write(project_id, reason, *, snapshot_hook, actor="server", force=False):
         return {**value, "verified": True}
 
 
-def reprice(project_id, reason, *, snapshot_hook, actor="server", actor_record: dict, expected_number=None):
+def reprice(project_id, reason, *, snapshot_hook, actor="server", actor_record: dict, expected_number=None,
+            addendum_id=None, addendum_label=None):
     reason = str(reason or "").strip()
     if not reason or len(reason) > 2000:
         raise HTTPException(400, "Reprice requires a reason (1–2000 characters)")
@@ -181,11 +191,13 @@ def reprice(project_id, reason, *, snapshot_hook, actor="server", actor_record: 
         # successful response is lost and the caller retries the same action.
         if expected_number is not None and (not prior or prior["number"] != expected_number):
             raise HTTPException(409, {"code": "bid_changed", "message": "Saved bid changed. Reload the bid before repricing."})
-        value = write(project_id, reason, snapshot_hook=snapshot_hook, actor=actor, force=True)
+        value = write(project_id, reason, snapshot_hook=snapshot_hook, actor=actor, force=True, addendum_id=addendum_id)
         # A bid submitted before the ledger existed has no earlier saved total to differ from.
         delta = round(value["priced"]["totals"]["bid_total"] - prior["priced"]["totals"]["bid_total"], 2) if prior else 0.0
-        pipeline.append_decision(project_id, {"target": "bid_reprice", "id": str(value["number"]),
-                                             "fields": {"reason": reason, "delta": delta, "by": actor}},
+        fields = {"reason": reason, "delta": delta, "by": actor}
+        if addendum_id:
+            fields.update({"addendum_id": str(addendum_id), "addendum_label": str(addendum_label or addendum_id)})
+        pipeline.append_decision(project_id, {"target": "bid_reprice", "id": str(value["number"]), "fields": fields},
                                 actor=actor_record)
         return {"freeze": _info(value), "delta": delta, "priced": value["priced"]}
 

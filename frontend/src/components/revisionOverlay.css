@@ -14,7 +14,12 @@
 .rvo-view.rvo-picking { cursor: crosshair; }
 .rvo-view:active { cursor: grabbing; }
 .rvo-view.rvo-picking:active { cursor: crosshair; }
-.rvo-paper { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .18); }
+/* no blurred shadow on the paper: it is repainted at the zoomed size on every wheel step, which halved the frame rate
+   at 1920 (plan 2.7, measured); a hairline outline costs nothing */
+.rvo-paper { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; outline: 1px solid rgba(0, 0, 0, .22); }
+/* its own layer during a wheel or drag only, so a step only moves it; at rest it is rastered at the settled zoom (a
+   layer kept as will-change: transform stays rastered at its first scale: the zoomed cross-fade was blurry, H01-18) */
+.rvo-paper.is-moving { will-change: transform; }
 .rvo-paper img { position: absolute; left: 0; top: 0; display: block; user-select: none; -webkit-user-drag: none; }
 .rvo-paper canvas, .rvo-paper svg { position: absolute; left: 0; top: 0; pointer-events: none; }
 .rvo-region { position: absolute; border: 1.5px dashed var(--c-warning); pointer-events: none; }
@@ -42,7 +47,7 @@
 .rvo-err { color: var(--c-danger); font-size: 12.5px; }
 /* slip-sheet dialog */
 .slp-scrim { position: fixed; inset: 0; z-index: 80; background: rgba(22, 26, 27, .38); display: flex; align-items: center; justify-content: center; }
-.slp-dialog { width: min(940px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; background: var(--paper-cream); border: 1px solid var(--ink); box-shadow: 0 10px 40px rgba(0, 0, 0, .3); }
+.slp-dialog { width: min(940px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; background: var(--surface-pop, var(--paper-bright)); border: 1px solid var(--ink); box-shadow: 0 10px 40px rgba(0, 0, 0, .3); }
 .slp-dialog > header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--ink-faint); background: var(--paper-bright); }
 .slp-dialog > header strong { font-family: var(--f-display); font-size: 16px; }
 .slp-body { overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
@@ -81,3 +86,27 @@ body:has(.rvo-root) [data-next-step] { display: none; }
 .rvo-entry-foot .rvo-muted { font-size: 11.5px; }
 .rvo-entry-foot .ot-btn { flex: none; }
 .rvo-approved { color: var(--c-positive); border-color: var(--c-positive); font-size: 12px; }
+/* compare words (revisions 2.1 / 2.2): a region's phrase, where it sits against the revision clouds */
+.rvo-layer { position: absolute; left: 0; top: 0; pointer-events: none; }
+.rvo-region.is-unclouded { border-color: var(--c-danger); }
+.rvo-region.is-unclouded > span { background: var(--c-danger); }
+.rvo-region-words { display: inline; min-width: 0; color: var(--ink-soft); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.rvo-region-words .rvo-chip { margin-left: 6px; display: inline-block; }
+.rvo-chip-out { border-color: var(--c-danger); color: var(--c-danger); }
+.rvo-chip-cloud { border-color: var(--c-warning); color: var(--c-warning); }
+.rvo-list .rvo-n-hint { color: var(--c-warning); font-weight: 700; }
+.rvo-kind-dot { flex: none; font-size: 9px; line-height: 1; }
+/* the side panel's Changes tab (a tabpanel, plan 1.7) keeps the sections' spacing */
+.rvo-panel { display: flex; flex-direction: column; gap: 14px; }
+/* a changed region on the sheet is reachable with Tab (Enter zooms to it) */
+.rvo-region:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 3px; }
+/* carried takeoff fit states (plan 2.5 / 2.6): re-fitted / unchanged, look at it, a new room */
+.rvo-fit { margin-left: 6px; display: inline-block; }
+.rvo-fit-ok { border-color: var(--c-positive); color: var(--c-positive); }
+.rvo-fit-warn { border-color: var(--c-warning); color: var(--c-warning); }
+.rvo-fit-new { border-color: var(--accent); color: var(--accent); }
+.rvo-possible-new { margin: 4px 0 0; }
+.rvo-chip.rvo-st-possible_new { border-color: var(--c-warning); color: var(--c-warning); }
+/* the embedded Addenda view's last-child card rule (premiumWorkspace.css) cleared this dialog's background, so the
+   page showed through it (B08): the dialog is always opaque */
+.pw-addenda .addenda-embedded .slp-scrim > div.slp-dialog[role="dialog"] { background: var(--surface-pop, var(--paper-bright)) !important; border: 1px solid var(--ink) !important; max-width: none !important; padding: 0 !important; }

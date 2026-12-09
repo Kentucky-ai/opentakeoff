@@ -46,6 +46,13 @@ NOT_ON_ACCOUNT = ("the floor model is not on this company's Kentucky AI account 
                   "traced from the wall lines")
 
 
+try:
+    from kentucky_ai import PaidFeatureLocked as _Locked
+except Exception:  # noqa: BLE001 - the module is always there in the app; tests may stub it
+    class _Locked(Exception):
+        pass
+
+
 class FloorModelError(Exception):
     def __init__(self, status: int, message: str):
         super().__init__(message)
@@ -151,7 +158,7 @@ def available(transport=None) -> bool:
         else:
             js = r.json() if r.status_code == 200 else {}
             ok = bool(js.get("ok")) and js.get("configured", True) is not False
-    except (httpx.HTTPError, ValueError, FloorModelError):
+    except (httpx.HTTPError, ValueError, FloorModelError, _Locked):
         ok = False
     _AVAILABLE.update(ok=ok, until=now + (AVAILABLE_UP_S if ok else AVAILABLE_DOWN_S))
     return ok
@@ -201,6 +208,11 @@ def FLOOR_SLUG() -> str:   # noqa: N802 - read per call: the company's model lis
 def _raise(r: httpx.Response) -> None:
     if r.status_code < 400:
         return
+    if r.status_code in (401, 402, 403) and mode() != "direct":
+        # a paid or permission refusal (no card, credits used up, the spending limit, the model not on the account, signed out):
+        # the app's paid-feature lock (402 paid_feature_locked: "Add the model" / "Add a card"), in the platform's words, never
+        # the platform's raw status passed through as an error (analytics 2026-12: HVAC runs ended in raw 402/403)
+        raise _locked(r)
     try:
         err = r.json().get("error") or {}
     except ValueError:
@@ -208,11 +220,18 @@ def _raise(r: httpx.Response) -> None:
     msg = err.get("message") or f"floor model service returned {r.status_code}"
     if r.status_code == 429:
         msg = f"{msg}; try again in {err.get('retry_after_s') or r.headers.get('Retry-After') or 'a while'} s"
-    if r.status_code == 401:
-        msg = "the floor model rejected this workspace's key; an admin needs to check it"
-    if r.status_code == 402:
-        msg = err.get("message") or "this company's AI credits are used up"
     raise FloorModelError(502 if r.status_code >= 500 else r.status_code, msg)
+
+def _locked(r: httpx.Response):
+    """The kentucky_ai.PaidFeatureLocked a 401/402/403 from the model's route stands for (hosted_models)."""
+    import kentucky_ai
+    try:
+        kentucky_ai.forget()     # the card or the account may have changed: ask again next time
+    except Exception:  # noqa: BLE001
+        pass
+    if r.status_code == 401:
+        return kentucky_ai.PaidFeatureLocked("hosted_models", signed_in=False)
+    return kentucky_ai.refusal_from("hosted_models", r)
 
 
 def page_pdf(source_pdf: Path, page: int) -> bytes:
@@ -344,7 +363,7 @@ def health(transport=None) -> dict:
             note_absent(404)
             return {**out, "status": "off", "reason": NOT_ON_ACCOUNT}
         js = r.json() if r.status_code == 200 else {}
-    except (httpx.HTTPError, ValueError, FloorModelError):
+    except (httpx.HTTPError, ValueError, FloorModelError, _Locked):
         js = {}
     if m == "gateway" and js and not js.get("configured", True):
         return {**out, "status": "off", "reason": "the control plane has no floor-model key; rooms are traced from the wall lines"}

@@ -19,6 +19,7 @@ Nothing here sends mail.
 """
 from __future__ import annotations
 
+import durable
 import json
 import logging
 import threading
@@ -181,7 +182,7 @@ def keep_raw(message_id: str, raw: bytes) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     tmp = folder / (RAW + ".tmp")
     tmp.write_bytes(raw)
-    tmp.replace(folder / RAW)
+    durable.os_replace(tmp, folder / RAW)
 
 
 def _llm():

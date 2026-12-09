@@ -202,3 +202,32 @@ def test_the_page_reports_steps_through_the_app_route(desk):
     assert r.status_code == 200 and r.json() == {"queued": False}
     assert client.post("/api/app/activity", json={"event": "x", "extra": 1}).status_code == 422
     assert [a["event"] for a in _queue(desk)["activity"]] == ["takeoff_tool_used"]
+
+
+def test_the_friction_fix_events_reach_the_platform_on_the_relay(desk):
+    """Friction fixes 2026-12: the desktop app's relay (no analytics module) used to drop card_added (never sent), the hash-tab
+    views and the per-session measurement summary; plans_uploaded is one bucketed event per batch; a bulk scale set is one event."""
+    client = TestClient(main.app)
+    sent = [
+        ("card_form_opened", {"from": "hvac_model"}), ("card_added", {"from": "elsewhere"}), ("card_form_abandoned", {"from": "add_card_card"}),
+        ("estimate_viewed", {}), ("tab_viewed", {"page": "project", "tab": "estimate"}),
+        ("takeoff_session_summary", {"measurements": "26-100", "tools": 3, "sheets": "2-5"}),
+        ("plans_uploaded", {"file_count_bucket": "2-5", "page_count_bucket": "101-250"}),
+        ("scale_set", {"method": "same_size", "was_detected": False, "bulk": True, "sheets": 11}),
+        ("model_run_failed", {"model": "hvac", "reason_code": "locked_card_required"}),
+    ]
+    for event, props in sent:
+        assert client.post("/api/app/activity", json={"event": event, "props": props}).json() == {"queued": True}, event
+    acts = _queue(desk)["activity"]
+    assert [(a["event"], a["props"]) for a in acts] == sent
+    # values off the lists are dropped, never sent as free text (a place, a page, a bucket)
+    assert app_events.clean_activity("card_added", {"from": "Bob's billing page"}) == {}
+    assert app_events.clean_activity("tab_viewed", {"page": "Smith Residence", "tab": "estimate"}) == {"tab": "estimate"}
+    assert app_events.clean_activity("plans_uploaded", {"file_count_bucket": "7", "page_count_bucket": "26-50"}) == {"page_count_bucket": "26-50"}
+
+def test_measured_goes_once_a_day_with_nothing_else(desk):
+    """A day someone saved a measurement: one ``measured`` a day however many shapes they draw, never a property."""
+    assert app_events.track("measured") is True
+    assert app_events.track("measured") is False
+    pending = [e for e in _queue(desk)["pending"] if e["event"] == "measured"]
+    assert len(pending) == 1 and set(pending[0]) == {"event", "day"}

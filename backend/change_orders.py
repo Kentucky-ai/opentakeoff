@@ -203,9 +203,27 @@ def _calculate_per_line(lines, steps):
             "needs_qty": sum(line["qty"] is None for line in lines)}
 
 
-def calculate(lines, steps, rule=None):
+CREDIT_RULES = ("net_increase", "full")
+
+
+def credit_steps(lines, steps, credit_rule=None):
+    """Overhead and profit on credits (company setting ``co_markup_on_credits``). ``net_increase`` (the default, A201
+    §7.3.8): a change that nets to a DECREASE is credited at its net cost — no overhead, profit or fee is taken off; only
+    tax follows the material. A net increase is marked up on the net (adds and credits together, line by line, as the
+    bid prices). ``full``: credits carry the bid's markups like additions. An order made before the setting existed has
+    no rule and keeps how it was priced."""
+    if credit_rule != "net_increase":
+        return steps
+    net = sum((decimal(line["extended"]) for line in lines if line.get("extended") is not None), ZERO)
+    if net >= 0:
+        return steps
+    return [step for step in steps if step.get("kind") == "tax"]
+
+
+def calculate(lines, steps, rule=None, credit_rule=None):
     """`rule` "per_line": the bid's rule (every change order made from 2026-11-20). Anything else is the aggregate rule a
     sealed or older draft was priced by and keeps (a sealed order is never re-priced)."""
+    steps = credit_steps(lines, steps, credit_rule)
     try:
         if rule == "per_line":
             return _calculate_per_line(lines, steps)
@@ -215,7 +233,12 @@ def calculate(lines, steps, rule=None):
 
 
 def _payload(value):
-    return {key: value[key] for key in ("id", "title", "description", "currency", "bid_number", "bid_seal", "markup", "lines", "totals")}
+    out = {key: value[key] for key in ("id", "title", "description", "currency", "bid_number", "bid_seal", "markup", "lines", "totals")}
+    # fields added later are sealed only when the order has them, so an order sealed before them still verifies
+    for key in ("time_days", "credit_markup", "document"):
+        if value.get(key) is not None:
+            out[key] = value[key]
+    return out
 
 
 def read(project_id, co_id):
@@ -308,12 +331,45 @@ def create(project_id, body, *, actor="server"):
         origins = {}
         if "from_takeoff" in body and not isinstance(body["from_takeoff"], bool):
             raise HTTPException(422, "from_takeoff must be true or false")
-        if any(body.get(key) is not None and not isinstance(body[key], str) for key in ("from", "to")):
+        if any(body.get(key) is not None and not isinstance(body[key], str) for key in ("from", "to", "addendum_id")):
             raise HTTPException(422, "Estimate references must be strings")
+        time_days = _time_days(body.get("time_days"))
+        document, keep_scopes, sheets_by_scope = None, None, {}
+        if body.get("addendum_id"):
+            # A change order for one addendum (or ASI, bulletin…): its own window, its own lines, its sheets on each line
+            import addenda_money
+            project = store.get_project(project_id) or {}
+            rec = addenda_money.find(project, body["addendum_id"])
+            # one change order per addendum: a second one would bill its window again
+            taken = next((co for co in list_orders(project_id) if co["status"] != "void"
+                          and (co.get("document") or {}).get("addendum_id") == rec["id"]), None)
+            if taken is not None:
+                raise HTTPException(409, {"code": "addendum_has_change_order", "change_order": taken["id"],
+                                          "message": f"{taken['id']} already prices {rec.get('label') or rec['id']}. "
+                                                     "Edit or void it instead of creating another."})
+            win = addenda_money.window_for(project_id, rec, project)
+            if win["empty"]:
+                raise HTTPException(409, {"code": "empty_baseline", "message":
+                    f"No priced estimate existed when {rec.get('label')} was recorded, so there is no change to price. "
+                    "Enter the change order's lines by hand."})
+            view = addenda_money.money(project_id, rec["id"])
+            mine = [row for row in view["lines"] if body.get("include_unattributed") or row["attributed"] == "this_addendum"]
+            keep_scopes = {row.get("scope_item_ref") or "" for row in mine}
+            sheets_by_scope = {row.get("scope_item_ref") or "": row.get("sheets") or [] for row in view["lines"]}
+            drawn = [addenda_money._canon(r["sheet_id"]) for r in rec.get("pages") or [] if r.get("status") in ("linked", "new")]
+            delivered = addenda_money.sheet_rows(project_id, project, sorted(set(drawn) or addenda_money.addendum_sheets(rec)[0]))
+            document = {"addendum_id": rec["id"], "label": rec.get("label") or rec["id"], "kind": rec.get("kind") or "addendum",
+                        "phase": view["addendum"]["phase"], "date": rec.get("date") or "",
+                        "sheets": [{"sheet_number": r["sheet_number"], "label": r["label"], "rev": r["rev"]} for r in delivered.values()][:40]}
+            body = {**body, "from_takeoff": True, "from": win["from"], "to": win["to"],
+                    "title": body.get("title") or f"{rec.get('label')} — change"}
         if body.get("from_takeoff"):
             # Price each changed quantity at the original bid rate, never the live feed.
             baseline = body.get("from") or f"bid:{frozen['number']}"
+            _refuse_baseline_before_bid(project_id, baseline, frozen, document)
             source = estimate_diff.diff(project_id, baseline, body.get("to") or "live")
+            if not body.get("from") and not sheets_by_scope:
+                sheets_by_scope = _sheets_since_bid(project_id, frozen)
             from modules.estimator_guide.model import WorksheetModel
             frozen_lines = estimate_diff._group(frozen["priced"], WorksheetModel.model_validate(frozen["model"]))
             import package_cost_policy
@@ -324,21 +380,24 @@ def create(project_id, body, *, actor="server"):
             if any(row.get("responsibility_pending") for row in frozen_lines.values()):
                 raise HTTPException(409, "The submitted bid has unresolved package responsibility. Resolve the scope transfer before generating a change order from takeoff.")
             source_keys = {estimate_diff._key(row) for row in source["lines"]}
-            approved = {}
+            approved, approved_all = {}, {}
             for order in list_orders(project_id):
                 if order["status"] != "approved" or order["bid_number"] != frozen["number"]:
                     continue
                 if order["verified"] is not True:
                     raise HTTPException(409, "An approved change-order seal does not match")
-                if body.get("from") and (order.get("source_diff") or {}).get("from") != baseline:
-                    continue
+                same = not body.get("from") or (order.get("source_diff") or {}).get("from") == baseline
                 for line in order["lines"]:
                     key = tuple(line.get("origin", {}).get("key") or [])
                     if key and line["qty"] is not None:
                         key = _approved_identity(key, frozen_lines, source_keys)
-                        approved[key] = approved.get(key, ZERO) + decimal(line["qty"])
+                        approved_all[key] = approved_all.get(key, ZERO) + decimal(line["qty"])
+                        if same:
+                            approved[key] = approved.get(key, ZERO) + decimal(line["qty"])
             lines = []
             for row in source["lines"]:
+                if keep_scopes is not None and (row.get("scope_item_ref") or "") not in keep_scopes:
+                    continue   # changed, but not on this addendum's sheets: not this addendum's change order
                 key = estimate_diff._key(row)
                 # A re-coded component (cost code only) keeps its baseline identity for
                 # the frozen price and for quantities already approved under either code.
@@ -346,6 +405,9 @@ def create(project_id, body, *, actor="server"):
                 done = approved.get(key, ZERO) + (approved.get(prior, ZERO) if prior != key else ZERO)
                 delta = None if row["qty_delta"] is None else decimal(row["qty_delta"]) - done
                 original = frozen_lines.get(prior) or frozen_lines.get(key, {})
+                if document is not None and delta is not None:
+                    delta = _unbilled_since_bid(delta, row, original, approved_all, key, prior)
+                    done = decimal(row["qty_delta"]) - delta
                 if row["by_owner"] or original.get("by_owner") or original.get("by_others") or delta == 0:
                     continue
                 original_price = original.get("unit_price")
@@ -357,11 +419,22 @@ def create(project_id, body, *, actor="server"):
                                 "after_qty": row["after_qty"], "new_item": row["new_item"],
                                 "key": list(key), "approved_qty": format(done, "f"),
                                 "frozen_unit_cost": original_price,
-                                "placeholder": original.get("matched_by") == "stub"}
+                                "placeholder": original.get("matched_by") == "stub",
+                                # drawing provenance: the sheets (number, revision) the change was measured on
+                                "sheets": [{k: s.get(k) for k in ("sheet_number", "label", "rev", "addendum_id")}
+                                           for s in sheets_by_scope.get(row.get("scope_item_ref") or "", [])][:12],
+                                **({"addendum_id": document["addendum_id"]} if document else {})}
+            if not lines:
+                # B58: an empty change order is not a change order
+                what = document["label"] if document else (f"bid #{frozen['number']}" if not body.get("from") else "the comparison baseline")
+                raise HTTPException(409, {"code": "nothing_changed",
+                                          "message": (f"Nothing in {what} changes a priced quantity since bid #{frozen['number']}."
+                                                      if document else f"Nothing changed since {what}.")})
         normalized = _lines(lines, [{"id": lid, "origin": origin} for lid, origin in origins.items()])
         for line in normalized:
             if line["id"] in origins:
                 line["origin"] = origins[line["id"]]
+        credit_rule = credit_rule_setting()
         value = {"id": cid, "number": number, "revision": 1, "status": "draft",
                  # the GC's own request this order answers (an Inbox change order request: their number, kind, who
                  # asked, when pricing is due, the message and its documents); a reference only, never priced
@@ -369,12 +442,30 @@ def create(project_id, body, *, actor="server"):
                  "title": str(body.get("title") or ("Takeoff change" if source else "Change order"))[:200],
                  "description": str(body.get("description") or "")[:4000], "currency": frozen["priced"].get("currency") or "USD",
                  "bid_number": frozen["number"], "bid_seal": frozen["seal"], "markup": copy.deepcopy(steps),
-                 "lines": normalized, "totals": calculate(normalized, steps, "per_line"), "pricing_rule": "per_line", "source_diff": source,
+                 "lines": normalized, "totals": calculate(normalized, steps, "per_line", credit_rule), "pricing_rule": "per_line",
+                 "credit_markup": credit_rule, **({"time_days": time_days} if time_days is not None else {}),
+                 **({"document": document} if document else {}), "source_diff": source,
                  **({"client_request": {"id": request_id, "fingerprint": fingerprint}} if request_id else {}),
                  "created_at": _now(), "updated_at": _now(), "created_by": actor,
                  "history": [{"status": "draft", "at": _now(), "by": actor}]}
         _write(_path(project_id, cid), value)
         return {**value, "verified": None}
+
+
+def _unbilled_since_bid(delta, row, original, approved_all, key, prior):
+    """An addendum's window delta, capped at what the bid and every approved order on it have not billed yet: a quantity
+    already charged by a takeoff change order (from the bid) or another addendum's order is not billed again."""
+    after = row.get("raw_after_qty")
+    if after is None or (original and original.get("qty") is None):
+        return delta
+    since_bid = decimal(estimate_diff._q(float(after) - float((original or {}).get("qty") or 0)), negative=True)
+    billed = approved_all.get(key, ZERO) + (approved_all.get(prior, ZERO) if prior != key else ZERO)
+    left = since_bid - billed
+    if delta > 0:
+        return max(ZERO, min(delta, left))
+    if delta < 0:
+        return min(ZERO, max(delta, left))
+    return delta
 
 
 def update(project_id, co_id, body, *, actor="server"):
@@ -389,9 +480,15 @@ def update(project_id, co_id, body, *, actor="server"):
                 value[key] = str(body[key] or "").strip()[:limit]
         if "lines" in body:
             value["lines"] = _lines(body["lines"], value["lines"])
+        if "time_days" in body:
+            days = _time_days(body["time_days"])
+            if days is None:
+                value.pop("time_days", None)
+            else:
+                value["time_days"] = days
         # A draft saved before rounding was excluded is still editable; drop it here too.
         value["markup"] = change_order_steps(value["markup"])
-        value["totals"] = calculate(value["lines"], value["markup"], value.get("pricing_rule"))
+        value["totals"] = calculate(value["lines"], value["markup"], value.get("pricing_rule"), value.get("credit_markup"))
         value["revision"] += 1
         value["updated_at"] = _now()
         value["updated_by"] = actor
@@ -451,3 +548,118 @@ def contract_value(project_id):
             "approved_count": len(approved),
             **({"bid_number": current, "superseded_orders": [{"id": co["id"], "bid_number": co.get("bid_number")}
                                                             for co in superseded]} if superseded else {})}
+
+
+def credit_rule_setting():
+    import settings
+    rule = settings.get_settings().get("co_markup_on_credits") or "net_increase"
+    return rule if rule in CREDIT_RULES else "net_increase"
+
+
+def _time_days(raw):
+    """The change in contract time, in days (G701). Blank = not stated."""
+    if raw in (None, ""):
+        return None
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Contract time change must be a whole number of days") from None
+    if abs(value) > 3650:
+        raise HTTPException(422, "Contract time change must be within ten years")
+    return value
+
+
+def _ref_time(project_id, ref):
+    """When an estimate reference was taken, and the addendum it was banked for (rev_/snap_ refs only)."""
+    if re.fullmatch(r"rev_[a-f0-9]+_[a-f0-9]+", ref or ""):
+        path = store.PROJECTS_DIR / project_id / "takeoff_canvas" / "revisions" / f"{ref}.json"
+        try:
+            rec = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return None, None
+        return rec.get("created_at"), rec.get("addendum_id")
+    if (ref or "").startswith("snap_"):
+        import bid_snapshots
+        try:
+            snap = bid_snapshots.read(project_id, ref)
+        except HTTPException:
+            return None, None
+        return snap.get("created_at"), None
+    if re.fullmatch(r"v[1-9][0-9]*", ref or ""):
+        # a saved version is dated by when its model was written (estimate_diff.versions)
+        path = store.PROJECTS_DIR / project_id / "versions" / ref / "model.json"
+        try:
+            return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(), None
+        except OSError:
+            return None, None
+    return None, None
+
+
+def _refuse_baseline_before_bid(project_id, baseline, frozen, document=None):
+    """B01: a change order measured from a state OLDER than the frozen bid re-bills what that bid already contains
+    (an addendum recorded and priced before bid #1 went out). Refuse it, naming the addendum."""
+    if baseline == frozen.get("estimate_snapshot_id"):
+        return
+    earlier = re.fullmatch(r"bid:([1-9][0-9]*)", baseline or "")
+    if earlier and int(earlier.group(1)) < frozen["number"]:
+        # an earlier bid: bid #N (the current one) already carries what changed since it
+        raise HTTPException(409, {"code": "bid_includes_change", "bid_number": frozen["number"],
+                                  "message": f"Bid #{frozen['number']} already includes what changed since bid "
+                                             f"#{earlier.group(1)}. Use Create from takeoff change for what changed "
+                                             "since the current bid."})
+    at, addendum_id = _ref_time(project_id, baseline)
+    if not at or str(at) >= str(frozen.get("created_at") or ""):
+        return
+    label = (document or {}).get("label")
+    if not label and addendum_id:
+        import addenda
+        rec = next((a for a in addenda.records(store.get_project(project_id) or {}) if a.get("id") == addendum_id), None)
+        label = (rec or {}).get("label") or addendum_id
+    what = label or "this change"
+    raise HTTPException(409, {"code": "bid_includes_change", "bid_number": frozen["number"],
+                              "message": f"Bid #{frozen['number']} already includes {what}: it was frozen after {what} was "
+                                         "recorded. Use Create from takeoff change for what changed since the bid."})
+
+
+def _sheets_since_bid(project_id, frozen):
+    """scope item → sheets its takeoff changed on since the bid froze (the freeze banks the takeoff beside the model)."""
+    try:
+        import addenda_money
+        import main
+        before = (addenda_money._read_revision(project_id, frozen.get("estimate_snapshot_id")) or {}).get("payload") or {}
+        if not before:
+            return {}
+        after = main._read_annotations(project_id) if main._annotations_exist(project_id) else {}
+        moved = addenda_money.changed_sheets(before, after, [])
+        project = store.get_project(project_id) or {}
+        labels = addenda_money.sheet_rows(project_id, project, sorted({x for v in moved.values() for x in v}))
+        return {k: [labels[x] for x in sorted(v) if x in labels] for k, v in moved.items()}
+    except Exception:   # noqa: BLE001 - provenance is a label; it never refuses the order
+        return {}
+
+
+def g701(project_id, value, orders=None):
+    """The G701-style summary for one order: the original contract sum (the award, else the frozen bid it was
+    awarded on), the net of earlier approved orders on the current bid, the sum before this order, this change, the new
+    sum, and the change in contract time. Numbers as text to the cent (money.text)."""
+    record = store.get_project(project_id) or {}
+    award = (record.get("award") or {}).get("total")
+    frozen = bid_freeze.latest(project_id)
+    source = "award"
+    if award is None and frozen:
+        award, source = frozen["priced"]["totals"]["bid_total"], "bid"
+    current = frozen["number"] if frozen else None
+    prior = [co for co in (list_orders(project_id) if orders is None else orders) if co["status"] == "approved" and co["id"] != value["id"]
+             and co.get("number", 0) < value.get("number", 0) and (current is None or co.get("bid_number") == current)]
+    prior_total = sum((decimal(co["totals"]["total"]) for co in prior), ZERO)
+    original = decimal(award) if award is not None else None
+    this = decimal(value["totals"]["total"])
+    by_cat = value["totals"].get("by_category") or {}
+    return {"original": text(original) if original is not None else None, "original_source": source if original is not None else None,
+            "prior_approved": text(prior_total), "prior_count": len(prior),
+            "sum_prior": text(original + prior_total) if original is not None else None,
+            "this_change": text(this), "new_sum": text(original + prior_total + this) if original is not None else None,
+            "time_days": value.get("time_days"),
+            "breakdown": {"labor": by_cat.get("labor", "0.00"), "material": by_cat.get("material", "0.00"),
+                          "equipment": by_cat.get("equipment", "0.00"), "sub": by_cat.get("subcontract", "0.00"),
+                          "other": text(sum((decimal(by_cat.get(k, "0")) for k in ("other", "travel")), ZERO))}}

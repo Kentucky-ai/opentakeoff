@@ -13,7 +13,7 @@ import { useBilling } from "../lib/billing.js";
 import { refreshAddedModels, useAddedModels } from "../hooks/useKentuckyExtensions.js";
 import { ScanStar } from "../brand/marks.jsx";
 import { tx } from "../i18n/index.js";
-import { track } from "../lib/track.js";
+import { modelRuns } from "../lib/modelRunEvents.js";
 import "./aiTakeoffLauncher.css";
 
 const MODELS = [
@@ -70,7 +70,9 @@ export default function RunModelsButton({ projectId, sheetId, reviews = {}, onRe
   const run = (id) => {
     setOpen(false);
     const usd = Number(added.prices?.[id]);   // analytics: which model, how many sheets, what it costs, whether free (lib/track.js)
-    track("model_run_started", { model: id, sheets: 1, price_usd: Number.isFinite(usd) ? usd : -1, free_sheet: !!freeLine });
+    // the run starts (model_run_started, once) where it is really sent: the panel's Run or the suite's run; this click only notes
+    // the price the person saw, which rides that start (lib/modelRuns.js)
+    modelRuns.intend(id, { sheets: 1, price_usd: Number.isFinite(usd) ? usd : -1, free_sheet: !!freeLine });
     if (id === "floors") {
       window.dispatchEvent(new CustomEvent("otp:open-floor-model", { detail: { projectId, sheetId, autoRun: true }, cancelable: true }));
       return;
@@ -85,7 +87,7 @@ export default function RunModelsButton({ projectId, sheetId, reviews = {}, onRe
     <span ref={wrap} className="rm-wrap" style={{ position: "relative", display: "inline-flex" }}>
       <button type="button" className="ait-trigger" aria-haspopup="menu" aria-expanded={open} data-testid="run-models"
         title={tx("Run the Kentucky AI drawing models on this sheet")} onClick={() => setOpen((o) => !o)}>
-        <ScanStar size={13} /><span>{tx("Run models")}</span>
+        <ScanStar size={13} /><span className="cv-bar-word">{tx("Run models")}</span>
         {waitingN > 0 && <span data-testid="run-models-badge" aria-label={tx("{{n}} waiting for review", { n: waitingN })}
           style={{ minWidth: 18, height: 18, padding: "0 5px", borderRadius: 9, background: "var(--cobalt)", color: "var(--paper-bright)",
             font: "600 var(--fs-xs)/18px var(--f-body)", textAlign: "center" }}>{waitingN}</span>}

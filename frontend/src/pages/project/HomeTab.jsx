@@ -24,6 +24,7 @@ import CatchUpPanel from "../../components/CatchUpPanel.jsx";
 import EstimateChangesCard from "../../components/EstimateChangesCard.jsx";
 import { Section } from "./Workspace.jsx";
 import { tx } from "../../i18n/index.js";
+import { AddendaDashboardRows } from "../../components/AddendumMoney.jsx";
 
 // A project that came in by email: where its plans and specs reading stands, until the person puts the card away.
 function FromEmail({ id, project, onTab }) {
@@ -274,9 +275,8 @@ export default function OverviewStage({ id, project, model, priced, docs, indexR
               {flags.size > 0 && <Change n={flags.size} text={tx("{{plural}} touched by an answered question", { plural: plural(flags.size, "line") })}
                 detail={answered.slice(0, 2).map((q) => q.title).join(" · ")}
                 action={<button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("estimate", "answered")}>{tx("Check")}</button>} />}
-              {(addenda || []).length > 0 && <Change n={(addenda || []).length} text={`${plural((addenda || []).length, "addendum", "addenda")} recorded`}
-                detail={unacked ? unacked.detail : tx("Acknowledged on the proposal.")}
-                action={<button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("documents", "addenda")}>{tx("Open")}</button>} />}
+              {/* each latest addendum: arrived, sheets, pairing, its price impact and whether it is acknowledged (plan 3.3) */}
+              <AddendaDashboardRows projectId={id} records={addenda || []} version={unacked ? unacked.detail : ""} onOpen={() => onGo("documents", "addenda")} />
               {conflict && <Change n={1} text={tx("The plans and the project disagree on the address")} detail={conflict.message}
                 action={<button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("proposal", "compose/project")}>{tx("Check")}</button>} />}
             </ul>

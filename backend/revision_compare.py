@@ -239,8 +239,9 @@ def refine_alignment(base: list, incoming: list, al: dict, *, reach: float = 4.0
             if sc > best[0] or (sc == best[0] and abs(i) + abs(j) < abs(best[1]) + abs(best[2])):
                 best = (sc, i * step, j * step)
     if best[0] <= base_score:
-        return {**al, "refined": False}
+        return {**al, "refined": False, "match_ratio": round(base_score / max(1, len(pts)), 4)}
     out = dict(al)
+    out["match_ratio"] = round(best[0] / max(1, len(pts)), 4)     # the share of sampled lines that coincide
     out["dx"] = al["dx"] + best[1]
     out["dy"] = al["dy"] + best[2]
     out["refined"] = True
@@ -572,14 +573,16 @@ def cluster(items: list[tuple[tuple, str]], dist: float = CLUSTER_PX, pad: float
                             parent[rj] = ri
     groups: dict[int, dict] = {}
     for i, (seg, kind) in enumerate(items):
-        g = groups.setdefault(find(i), {"box": list(boxes[i]), "kinds": set(), "n": 0, "first": i, "items": []})
+        g = groups.setdefault(find(i), {"box": list(boxes[i]), "kinds": set(), "n": 0, "first": i, "items": [], "item_kinds": []})
         g["items"].append(seg)
+        g["item_kinds"].append(kind)
         b = boxes[i]
         g["box"] = [min(g["box"][0], b[0]), min(g["box"][1], b[1]), max(g["box"][2], b[2]), max(g["box"][3], b[3])]
         g["kinds"].add(kind)
         g["n"] += 1
     merged = sorted(groups.values(), key=lambda g: g["first"])
     changed = True
+    area = lambda b: max(1.0, (b[2] - b[0])) * max(1.0, (b[3] - b[1]))
     while changed:   # the group-box flood: a group near another group's box joins it
         changed = False
         out: list[dict] = []
@@ -587,11 +590,20 @@ def cluster(items: list[tuple[tuple, str]], dist: float = CLUSTER_PX, pad: float
             for h in out:
                 gx, gy = _gap(g["box"], h["box"])
                 if gx <= dist and gy <= dist:
+                    if keep == "segments" and (gx > 0 or gy > 0):
+                        # changed linework joins by its ink, not by a box that grew: two groups whose boxes only come
+                        # near each other merge when the merged box is not mostly empty (a long changed line's box
+                        # swallowed every change along it)
+                        u = [min(h["box"][0], g["box"][0]), min(h["box"][1], g["box"][1]),
+                             max(h["box"][2], g["box"][2]), max(h["box"][3], g["box"][3])]
+                        if area(u) > 4.0 * (area(g["box"]) + area(h["box"]) + dist * dist):
+                            continue
                     h["box"] = [min(h["box"][0], g["box"][0]), min(h["box"][1], g["box"][1]),
                                 max(h["box"][2], g["box"][2]), max(h["box"][3], g["box"][3])]
                     h["kinds"] |= g["kinds"]
                     h["n"] += g["n"]
                     h["items"] += g["items"]
+                    h["item_kinds"] += g["item_kinds"]
                     changed = True
                     break
             else:
@@ -605,6 +617,8 @@ def cluster(items: list[tuple[tuple, str]], dist: float = CLUSTER_PX, pad: float
         reg = {"id": f"{prefix}-{k}", "type": typ, "bounds": box, "hull": bbox_polygon(box, pad), "segment_count": g["n"]}
         if keep:
             reg[keep] = [tuple(v) for v in g["items"]]
+            if keep == "segments":
+                reg["kinds"] = list(g["item_kinds"])    # removed / added per segment (the moved-object test reads it)
             if keep == "segments" and typ == "added" and is_revision_cloud(g["items"], box):
                 reg["cloud"] = True
         regions.append(reg)
@@ -781,7 +795,18 @@ def diff_raster(base_px: bytes | list, inc_px: bytes | list, width: int, height:
         x1, y1 = min(width, x0 + bin_size), min(height, y0 + bin_size)
         items.append(((x0 * to_canvas, y0 * to_canvas, x1 * to_canvas, y1 * to_canvas), "modified"))
         centres.append(((x0 + x1) / 2 * to_canvas, (y0 + y1) / 2 * to_canvas, n))
-    regions = cluster(items, dist=0.5 * to_canvas, pad=2.0 * to_canvas, prefix="crg-r", keep="cells")
+    try:   # touching hot bins are one region: a labelling of the bin grid (the generic cluster is quadratic on noise)
+        import numpy as np
+        import revision_raster
+        rows, cols = -(-height // bin_size), -(-width // bin_size)
+        grid = np.zeros((rows, cols), dtype=bool)
+        cnt = np.zeros((rows, cols), dtype=np.int64)
+        for r, c, n in hot:
+            grid[r, c] = True
+            cnt[r, c] = n
+        regions = revision_raster.cells_to_regions(grid, cnt, bin_size, width, height, to_canvas)
+    except ImportError:   # pragma: no cover — numpy is a backend requirement
+        regions = cluster(items, dist=0.5 * to_canvas, pad=2.0 * to_canvas, prefix="crg-r", keep="cells")
     for reg in regions:   # segment_count = changed pixels under the region
         x0, y0, x1, y1 = reg["bounds"]
         reg["segment_count"] = sum(n for cx, cy, n in centres if x0 <= cx <= x1 and y0 <= cy <= y1)
@@ -1124,11 +1149,21 @@ def diff_text(base_runs: list[dict], inc_runs: list[dict], alignment: dict | Non
     text at the same place is unchanged; other text at the same place is retyped ("modified", before → after);
     the rest is removed or added. → {unchanged_count, items: [{id, type, before?, after?, bounds}]}."""
     al = normalize_alignment(alignment)
-    bl = coalesce_text_lines(base_runs)
+    return diff_text_lines(coalesce_text_lines(base_runs), lines_to_base(coalesce_text_lines(inc_runs), al), pos_tol)
+
+
+def lines_to_base(lines: list[dict], alignment: dict | None) -> list[dict]:
+    """Printed lines of the incoming sheet moved into the base frame through the alignment (boxes stay upright)."""
+    al = normalize_alignment(alignment)
     il = []
-    for ln in coalesce_text_lines(inc_runs):
+    for ln in lines:
         (ax, ay), (bx, by) = apply(al, ln["x0"], ln["y0"]), apply(al, ln["x1"], ln["y1"])
         il.append({**ln, "x0": min(ax, bx), "y0": min(ay, by), "x1": max(ax, bx), "y1": max(ay, by)})
+    return il
+
+
+def diff_text_lines(bl: list[dict], il: list[dict], pos_tol: float = TEXT_POS_TOL_PX) -> dict:
+    """diff_text on printed lines already coalesced, both in the base frame."""
     centre = lambda l: ((l["x0"] + l["x1"]) / 2, (l["y0"] + l["y1"]) / 2)
     near = lambda a, b, pad: a["x0"] - pad <= b["x1"] and a["x1"] + pad >= b["x0"] and a["y0"] - pad <= b["y1"] and a["y1"] + pad >= b["y0"]
     grid: dict = {}
@@ -1249,28 +1284,14 @@ def attach_text_changes(regions: list[dict], items: list[dict], pad: float = TEX
 # Per sheet and unit, delta = attributed + unattributed: each line is attributed to the first change it touches, and a
 # quantity that moved where the drawing did not is named in an "unattributed" entry. Read-only: nothing here writes.
 
-LEDGER_UNITS = ("SF", "LF", "EA")
+LEDGER_UNITS = ("SF", "LF", "EA", "CY")
 
 
-def shape_quantity(shape: dict) -> tuple:
-    """(quantity, unit) one shape contributes, unrounded: counts EA, walls their net SF, areas SF (a deduct
-    negative), runs LF; (None, "") with nothing measured (no scale)."""
-    c = shape.get("computed") or {}
-    role = shape.get("measure_role") or "floor_area"
-    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-    if role == "count":
-        n = c.get("count")
-        return (float(n) if num(n) and n > 0 else 1.0), "EA"
-    if role == "surface_area":
-        for k in ("wall_sf_net", "wall_sf"):
-            if num(c.get(k)) and c[k] > 0:
-                return float(c[k]), "SF"
-    if role != "linear" and num(c.get("area_sf")) and c["area_sf"] > 0:
-        return float(c["area_sf"]) * (-1 if role == "deduct" else 1), "SF"
-    for k in ("length_lf", "perimeter_lf"):
-        if num(c.get(k)) and c[k] > 0:
-            return float(c[k]), "LF"
-    return None, ""
+def shape_quantity(shape: dict, cond: dict | None = None) -> tuple:
+    """(quantity, unit) one shape contributes in its condition's priced unit, unrounded (revision_quantity: the one
+    quantity function); (None, "") with nothing measured (no scale)."""
+    import revision_quantity
+    return revision_quantity.priced_quantity(shape, cond)
 
 
 def _r2(v):
@@ -1282,7 +1303,12 @@ def _canon_key(k) -> str:
 
 
 def build_ledger(regions: list[dict], shapes: list[dict], conditions: list[dict], base: str, incoming: str,
-                 alignment: dict, base_px: tuple, inc_px: tuple, *, scale_differs: bool = False) -> dict:
+                 alignment: dict, base_px: tuple, inc_px: tuple, *, scale_differs: bool = False,
+                 before_by_condition: dict | None = None) -> dict:
+    """Which drawing change moved which takeoff quantity, before → after, by CONDITION in its priced unit (plan 2.5:
+    roof and floor SF, two fixture types, a slab's CY are separate rows). ``before_by_condition``: the condition totals
+    on the earlier sheet when it was carried (the slip-sheet run log), so a carried takeoff deleted and redrawn since
+    still has its before (B32)."""
     al = normalize_alignment(alignment)
     (bw, bh), (iw, ih) = base_px, inc_px
     conds = {c.get("id"): c for c in conditions or [] if isinstance(c, dict)}
@@ -1318,7 +1344,7 @@ def build_ledger(regions: list[dict], shapes: list[dict], conditions: list[dict]
         sheet = _canon_key(s.get("sheet_id"))
         o = s.get("origin") or {}
         c = o.get("carried") if isinstance(o.get("carried"), dict) else None
-        q, unit = shape_quantity(s)
+        q, unit = shape_quantity(s, conds.get(s.get("condition_id")))
         if sheet == b_key:
             if o.get("reviewed") is False:
                 continue                               # a suggestion on the earlier sheet: decided where it was drawn
@@ -1331,12 +1357,17 @@ def build_ledger(regions: list[dict], shapes: list[dict], conditions: list[dict]
             if o.get("reviewed") is False:
                 pend.append((s, q, unit, from_base))
                 continue
-            key = (c.get("from_shape") or s.get("id")) if from_base else s.get("id")
+            # a kept piece a new wall split off shares its room's from_shape: it is its own line, new (0 → its area),
+            # so the room's line and the piece's add up instead of one overwriting the other (H07 verify)
+            split = from_base and bool(c.get("split"))
+            key = (c.get("from_shape") or s.get("id")) if from_base and not split else s.get("id")
             ln = line(key, s)
             ln.update(after=q, unit=unit or ln["unit"], shape_id=s.get("id"), condition_id=s.get("condition_id"),
                       condition=cond_name(s.get("condition_id")), label=s.get("label") or ln["label"])
             ln["geoms"].append(in_base_frame(s))
-            if from_base:
+            if split:
+                ln["before"], ln["state"] = 0.0, "new"
+            elif from_base:
                 rec = c.get("before") if isinstance(c.get("before"), dict) else None
                 if rec is not None and (rec.get("qty") is None or isinstance(rec.get("qty"), (int, float))):
                     ln["before"] = rec.get("qty")
@@ -1348,9 +1379,15 @@ def build_ledger(regions: list[dict], shapes: list[dict], conditions: list[dict]
                 ln["state"] = "new"
     for s, q, unit, from_base in pend:
         orig = (s.get("origin") or {}).get("replaces_shape_id")
+        fit = ((s.get("origin") or {}).get("refit") or {}).get("state")
         if from_base and orig in lines:
             ln = lines[orig]
-            ln.update(pending_id=s.get("id"), proposed=q, state="review")
+            ln.update(pending_id=s.get("id"), proposed=q, state="review", fit=fit)
+            ln["geoms"].append(in_base_frame(s))
+        elif from_base and fit == "new":
+            # a room a new wall split off: proposed, counts nothing yet (before 0, after 0, proposed its area)
+            ln = line(s.get("id"), s)
+            ln.update(before=0.0, after=0.0, unit=unit, pending_id=s.get("id"), proposed=q, state="review", fit="new")
             ln["geoms"].append(in_base_frame(s))
     for ln in lines.values():
         if ln["state"] == "on_earlier":
@@ -1387,20 +1424,27 @@ def build_ledger(regions: list[dict], shapes: list[dict], conditions: list[dict]
         out.update(before=_r2(ln["before"]), after=_r2(ln["after"]), delta=_r2(d), shared=shared)
         if ln["pending_id"]:
             out.update(pending_id=ln["pending_id"], proposed=_r2(ln["proposed"]))
+            if ln.get("fit"):
+                out["fit"] = ln["fit"]
         if not ln["before_recorded"]:
             out["before_recorded"] = False
         return out
 
-    def sums(keys):
+    def sums(keys, touched_only=False):
+        """Per condition (in its priced unit): before, after, delta — or, before the carry, the quantity at risk."""
         out = []
-        for unit in LEDGER_UNITS:
-            ls = [lines[k] for k in keys if lines[k]["unit"] == unit]
-            if not ls:
+        groups: dict = {}
+        for k in keys:
+            ln = lines[k]
+            if not ln["unit"]:
                 continue
+            groups.setdefault((ln["condition_id"], ln["unit"]), []).append(ln)
+        for (cid, unit), ls in sorted(groups.items(), key=lambda kv: (LEDGER_UNITS.index(kv[0][1]) if kv[0][1] in LEDGER_UNITS else 9, str(kv[1][0]["condition"]))):
             before = sum(l["before"] or 0.0 for l in ls)
             after = sum(l["after"] or 0.0 for l in ls) if measured else None
-            out.append({"unit": unit, "before": _r2(before), "after": _r2(after),
-                        "delta": _r2(after - before) if measured else None, "exposure": _r2(0.0 if measured else before)})
+            out.append({"condition_id": cid, "condition": ls[0]["condition"], "unit": unit, "before": _r2(before),
+                        "after": _r2(after), "delta": _r2(after - before) if measured else None,
+                        "exposure": _r2(0.0 if measured else before)})
         return out
 
     entries = []
@@ -1455,22 +1499,52 @@ def build_ledger(regions: list[dict], shapes: list[dict], conditions: list[dict]
                         "text_changes": [], "lines": [line_out(lines[k]) for k in unattributed],
                         "quantities": sums(unattributed), "status": "unattributed", "reasons": ["unattributed"]})
     recon = []
-    for unit in LEDGER_UNITS:
-        ls = [l for l in lines.values() if l["unit"] == unit]
-        if not ls:
-            continue
+    groups: dict = {}
+    for k, ln in lines.items():
+        if ln["unit"]:
+            groups.setdefault((ln["condition_id"], ln["unit"]), []).append(k)
+    snap = before_by_condition or {}
+    seen_conds = set()
+    for (cid, unit), keys in sorted(groups.items(), key=lambda kv: (LEDGER_UNITS.index(kv[0][1]) if kv[0][1] in LEDGER_UNITS else 9,
+                                                                    str(lines[kv[1][0]]["condition"]))):
+        ls = [lines[k] for k in keys]
+        name = ls[0]["condition"]
+        seen_conds.add(str(cid))
         before = sum(l["before"] or 0.0 for l in ls)
+        touched_keys = [k for k in keys if k in owner]
         if not measured:
-            recon.append({"unit": unit, "before": _r2(before), "after": None, "delta": None, "attributed": None,
-                          "unattributed": None, "reconciles": True, "exposure": _r2(before)})
+            # at risk: only the takeoffs a change touches (B40: untouched rooms are not exposure)
+            risk = sum(lines[k]["before"] or 0.0 for k in touched_keys)
+            recon.append({"condition_id": cid, "condition": name, "unit": unit, "before": _r2(before), "after": None,
+                          "delta": None, "attributed": None, "unattributed": None, "reconciles": True, "exposure": _r2(risk)})
             continue
+        rec = snap.get(str(cid)) if isinstance(snap.get(str(cid)), dict) else None
+        gone = 0.0
+        if rec is not None and rec.get("unit") == unit and isinstance(rec.get("qty"), (int, float)):
+            # carried shapes deleted since the carry take their "before" with them: the run's own total keeps it
+            gone = max(0.0, float(rec["qty"]) - before)
+            before += gone
         after = sum(l["after"] or 0.0 for l in ls)
-        attr = sum(delta(l) or 0.0 for k, l in lines.items() if l["unit"] == unit and k in owner)
-        unat = sum(delta(l) or 0.0 for k, l in lines.items() if l["unit"] == unit and k not in owner)
+        attr = sum(delta(l) or 0.0 for k, l in zip(keys, ls) if k in owner)
+        unat = sum(delta(l) or 0.0 for k, l in zip(keys, ls) if k not in owner) - gone
         d = after - before
-        recon.append({"unit": unit, "before": _r2(before), "after": _r2(after), "delta": _r2(d), "attributed": _r2(attr),
-                      "unattributed": _r2(unat), "reconciles": abs(_r2(attr) + _r2(unat) - _r2(d)) <= 0.011,
-                      "exposure": 0.0})
+        row = {"condition_id": cid, "condition": name, "unit": unit, "before": _r2(before), "after": _r2(after),
+               "delta": _r2(d), "attributed": _r2(attr), "unattributed": _r2(unat),
+               "reconciles": abs(_r2(attr) + _r2(unat) - _r2(d)) <= 0.011, "exposure": 0.0}
+        if gone >= 0.01:
+            row["before_from_carry"] = _r2(gone)
+        recon.append(row)
+    for cid, rec in snap.items():
+        # a condition whose every carried shape was deleted since the carry still shows what it was
+        if cid in seen_conds or not isinstance(rec, dict) or not measured or not rec.get("unit"):
+            continue
+        q = float(rec.get("qty") or 0.0)
+        if q < 0.01:
+            continue
+        name = (conds.get(cid) or {}).get("name") or (conds.get(cid) or {}).get("finish_tag") or cid
+        recon.append({"condition_id": cid, "condition": name, "unit": rec["unit"], "before": _r2(q), "after": 0.0,
+                      "delta": _r2(-q), "attributed": 0.0, "unattributed": _r2(-q), "reconciles": True, "exposure": 0.0,
+                      "before_from_carry": _r2(q)})
     unmeasured = sorted(k for k, l in lines.items() if not l["unit"])
     return {"base": base, "incoming": incoming, "measured": measured, "entries": entries, "reconciliation": recon,
             "lines": len(lines), "pending": sum(1 for l in lines.values() if l["state"] == "review"),

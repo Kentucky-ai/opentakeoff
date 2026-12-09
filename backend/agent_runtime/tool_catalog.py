@@ -42,6 +42,7 @@ GROUPS["measurement"].update(("stitch_sheets", "align_stitch"))
 GROUPS["measurement"].add("propose_shape_review")
 GROUPS["review"].add("propose_shape_review")   # the floor / wall tile / base method, loaded on demand (2026-11-06)
 GROUPS["review"].add("compare_sheets")   # which takeoffs an addendum's changed linework crosses (revision_api.py)
+GROUPS["review"].update(("addendum_changes", "addendum_item_suggestions"))   # what one addendum changed / names (addendum_ai.py)
 GROUPS["documents"].update(("reconcile_rooms", "add_attachments_to_project"))
 GROUPS["estimating"].add("list_alternates")
 # Project information the proposal prints (address, architect, owner, plan date, who it goes to), read off the plans or
