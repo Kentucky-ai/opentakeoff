@@ -67,9 +67,11 @@ ok(rows[0] === "Earlier sheet,Bid Set,New sheet,ADD1", "names both sheets", rows
 ok(rows.some((r) => r.startsWith("1,linework,changed,4 changed lines,CPT-1,SF,400,450,50,") && r.includes(",Dana,")), "a touched takeoff row with its approval");
 ok(rows.some((r) => r.startsWith("2,text,no takeoff,") && r.includes("07/16/2025")), "a text change with no takeoff");
 ok(rows.some((r) => r.startsWith("—,unattributed,") && r.includes("\"CPT-1, \"\"Lobby\"\"\"") && r.includes("-5.12")), "the unattributed row, quoted");
-ok(rows.at(-1) === "SF,600.5,645.38,44.88,50,-5.12,yes,0", "reconciliation row", rows.at(-1));
+// the reconciliation rows lead with their condition and end with possible new items since the ledger is per condition
+// (revisions plan 2.5); this fixture's row names no condition
+ok(rows.at(-1) === ",SF,600.5,645.38,44.88,50,-5.12,yes,0,", "reconciliation row", rows.at(-1));
 const metric = ledgerCsv(ledger, { units: "metric" });
-ok(metric.trim().split("\n").at(-1).startsWith("m²,55.79,"), "metric CSV in m²");
+ok(metric.trim().split("\n").at(-1).startsWith(",m²,55.79,"), "metric CSV in m²");
 ok(ledgerCsv(null) === "", "no ledger, no CSV");
 
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }

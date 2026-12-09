@@ -210,6 +210,11 @@ def match_pages(new_pages: list[dict], pool: list[dict], *, inked: set[str] | fr
         n = norm_sheet_no(p.get("sheet_no"))
         if n:
             by_no.setdefault(n, []).append(p)
+    # earlier drawing pages nobody read a number off (a scanned bid sheet): a page whose number no earlier page carries
+    # may still replace one of them, so it is not "new" by itself (verify-a, H03 replay: a scanned bid A1.1 revised by
+    # the vector Addendum 2 had A2.1, E1.1 and A2.2 marked new with no question)
+    unnumbered = [c for c in pool if not norm_sheet_no(c.get("sheet_no"))
+                  and not (0 < max(c.get("page_pt") or [0, 0]) <= _DOCUMENT_MAX_PT)]
     new_count: dict[str, int] = {}
     for p in new_pages:
         n = norm_sheet_no(p.get("sheet_no"))
@@ -271,6 +276,11 @@ def match_pages(new_pages: list[dict], pool: list[dict], *, inked: set[str] | fr
                 row["candidates"] = [_cand(twin, None)]
                 row["reason"] = (f"no prior sheet numbered {p.get('sheet_no')}, but {twin.get('sheet_no')} has the same title "
                                  f"and size — if it was renumbered, accept it; otherwise mark this a new sheet")
+            elif unnumbered:
+                row["status"] = "unread"
+                row["reason"] = (f"no earlier sheet numbered {p.get('sheet_no')}, but {len(unnumbered)} earlier "
+                                 f"page{'s have' if len(unnumbered) != 1 else ' has'} no number read (a scan?) — pick the one "
+                                 f"it replaces, or mark it a new sheet")
         elif len(cands) > 1:
             row["status"] = "ambiguous"
             row["reason"] = f"{len(cands)} prior pages carry sheet number {p.get('sheet_no')} — pick one"

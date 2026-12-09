@@ -103,8 +103,9 @@ def test_reconciliation_attributed_plus_unattributed():
     ]
     led = rc.build_ledger(regions, shapes, CONDS, "a.pdf", "b.pdf", rc.identity(), PX, PX)
     rec = led["reconciliation"][0]
-    assert rec == {"unit": "SF", "before": 300.75, "after": 307.97, "delta": 7.22, "attributed": 12.34,
-                   "unattributed": -5.12, "reconciles": True, "exposure": 0.0}
+    # one row per condition in its priced unit (plan 2.5, B31: the row used to be per unit only)
+    assert rec == {"condition_id": "c1", "condition": "CPT-1", "unit": "SF", "before": 300.75, "after": 307.97,
+                   "delta": 7.22, "attributed": 12.34, "unattributed": -5.12, "reconciles": True, "exposure": 0.0}
     un = next(e for e in led["entries"] if e["kind"] == "unattributed")
     assert [l["key"] for l in un["lines"]] == ["room-2"]
     wall = next(e for e in led["entries"] if e["kind"] == "linework" and e["lines"])

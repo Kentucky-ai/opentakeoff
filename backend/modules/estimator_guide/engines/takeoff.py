@@ -1439,6 +1439,15 @@ def run_takeoff(model: WorksheetModel, scenario: str | None = None) -> Worksheet
         ))
         return True
 
+    def _wall_sides(m) -> float:
+        """The condition's ``sides`` parameter (a partition boarded on both faces): a whole number 1-10, else 1. Only a
+        line with no build-up reads it here; an assembly's own formula (wall_sf * sides * layers) applies it itself."""
+        try:
+            v = float((getattr(m, "params", None) or {}).get("sides") or 1)
+        except (TypeError, ValueError):
+            return 1
+        return v if v.is_integer() and 1 <= v <= 10 else 1
+
     _MEASURED_UNITS = (("area_sf", "sf"), ("perimeter_lf", "lf"), ("wall_sf", "sf"), ("volume_cy", "cy"))
 
     def emit_measured(si, finish_label, tbd) -> bool:
@@ -1453,7 +1462,16 @@ def run_takeoff(model: WorksheetModel, scenario: str | None = None) -> Worksheet
         if (getattr(m, "count", None) or 0) > 0 or getattr(m, "source", "") not in ("canvas", "manual", "takeoff"):
             return False
         found = [(f, u) for f, u in _MEASURED_UNITS if (getattr(m, f, None) or 0) > 0]
-        if any(f == "wall_sf" for f, _ in found) and not (getattr(m, "area_sf", None) or 0) > 0:
+        area, wall = getattr(m, "area_sf", None) or 0, getattr(m, "wall_sf", None) or 0
+        if any(f == "volume_cy" for f, _ in found):
+            # a volume condition (a footing, a slab with its depth): its area and outline are only how the cubic yards
+            # were measured; the CY is what is bought (audit B14: FTG-F2's 8.89 CY read "Needs quantity")
+            found = [(f, u) for f, u in found if f == "volume_cy"]
+        elif wall > 0 and area > 0 and abs(area - wall) <= 1e-6 * max(1.0, area):
+            # every square foot is wall surface (Wall-area runs on an Area condition: TILE-1's 208 SF of wall): the wall SF
+            # is the one measure, its run length only how it was drawn (audit B14)
+            found = [(f, u) for f, u in found if f == "wall_sf"]
+        if any(f == "wall_sf" for f, _ in found) and not area > 0:
             # wall-surface runs carry their run length too; the surface is what is bought (beta.2 2026-11-21: FRP-1's
             # 193 SF wall read "Needs quantity" with a blank unit because its 9 runs' LF made it two measures)
             found = [(f, u) for f, u in found if f == "wall_sf"]
@@ -1465,15 +1483,19 @@ def run_takeoff(model: WorksheetModel, scenario: str | None = None) -> Worksheet
             return False
         field, unit = found[0]
         qty = float(getattr(m, field))
+        sides = _wall_sides(m) if field == "wall_sf" else 1
+        qty *= sides          # a wall boarded both sides is bought twice: params.sides (audit B38: GWB-1 read one side)
         counter[0] += 1
         label = finish_label or si.finish_tag or "Measured item"
         lines.append(EstimateLine(
             id=f"EL-{counter[0]:04d}", scope_item_ref=si.id, finish_tag=si.finish_tag,
             flooring_type=_ft(si.flooring_type), recipe="_measured", item=label,
             role="finish", unit=unit, basis=field, base_qty=qty, qty=qty, price_tbd=tbd,
-            rationale=(f"{si.finish_tag or 'This item'}: {_g(qty)} {unit.upper()} measured on the canvas, priced per "
-                       f"{unit.upper()}. Type its unit price, or apply an assembly to price its materials and labor separately."),
-            notes=[f"measured item — no build-up; priced per {unit.upper()}"],
+            rationale=(f"{si.finish_tag or 'This item'}: {_g(qty)} {unit.upper()} measured on the canvas"
+                       + (f" ({_g(sides)} sides of {_g(qty / sides)} {unit.upper()})" if sides != 1 else "")
+                       + f", priced per {unit.upper()}. Type its unit price, or apply an assembly to price its materials and "
+                       "labor separately."),
+            notes=[f"measured item — no build-up; priced per {unit.upper()}"] + ([f"{_g(sides)} sides"] if sides != 1 else []),
         ))
         return True
 

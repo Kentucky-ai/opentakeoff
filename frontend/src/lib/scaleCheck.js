@@ -42,3 +42,31 @@ export function detectedScalePlan(keys = [], { scales = {}, detected = {} } = {}
     return { key, apply: true, reason: det.ai ? tx("read by the AI reader") : tx("printed on the sheet"), label: det.label, upp: det.upp, ai: !!det.ai };
   });
 }
+
+// "Use this scale on the other N sheets with the same sheet size?" (friction fix 2026-12: scale is per sheet, and people set it
+// sheet after sheet, one six times). The sheets the offer covers: every OTHER sheet still without a scale whose page is the same
+// size as `key`'s (within `tol`, same orientation), is not marked not-to-scale (`nts`), does not print multiple scales
+// (`detected[k].multi`), and whose printed scale, if one was read, does not disagree with `upp` (a sheet printed at another scale
+// is left for its own). `sizes`: {sheetKey: {w, h}} in any one unit; `isScaled(k)`: the canvas's own test (a scale, or calibrated regions).
+// `printed[k]` (the Plan Indexer's list of the scales a sheet prints): more than one is left for a person too.
+export function sameSizeScaleTargets(key, { keys = [], sizes = {}, isScaled = () => false, detected = {}, nts = {}, printed = {}, upp, tol = 0.01 } = {}) {
+  const home = sizes[key];
+  if (!(upp > 0) || !home || !(home.w > 0) || !(home.h > 0)) return [];
+  const close = (a, b) => Math.abs(a / b - 1) <= tol;
+  const isNts = (k) => (nts instanceof Set ? nts.has(k) : !!nts?.[k]);
+  return keys.filter((k) => {
+    if (k === key || isScaled(k) || isNts(k)) return false;
+    const det = detected[k];
+    if (det?.multi || printed?.[k]?.length > 1) return false;
+    const s = sizes[k];
+    if (!s || !(s.w > 0) || !(s.h > 0) || !close(s.w, home.w) || !close(s.h, home.h)) return false;
+    return !scaleDisagrees(upp, det);
+  });
+}
+
+/** A same-size target with no printed scale read off it: the scale is a guess from its neighbour, so it is set unconfirmed (it
+ *  carries the confirm flag until a person checks it); one whose printed scale agrees is as good as reading it. */
+export const sameSizeUnconfirmed = (k, detected = {}) => !(detected[k]?.upp > 0);
+
+/** The offer is made once per project (this computer): the storage key that remembers it. */
+export const sameSizeOfferKey = (projectId) => `otp.scale-same-size-offered:${String(projectId || "")}`;

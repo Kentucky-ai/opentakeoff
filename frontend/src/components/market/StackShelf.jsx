@@ -10,7 +10,6 @@ import { api } from "../../api.js";
 import { Icon } from "../../brand/icons.jsx";
 import { SIGNED_IN, refreshNow, useAccount } from "../../lib/account.js";
 import { canAddFeatures } from "../../lib/kaAccess.js";
-import { openPortal } from "../../lib/portal.js";
 import { addStep, addedState, activeStack, indexerPrices, money, shelfMode, unlocksOf, usdToCents } from "../../lib/stacks.js";
 import { FreeUseNotes } from "../AddCardCard.jsx";
 import { openAddCard, useBilling } from "../../lib/billing.js";
@@ -168,7 +167,7 @@ export default function StackShelf() {
                   <div><b>{tx("Add a card to start {{name}}", { name: pending.name })}</b>
                     <div className="sshelf-muted">{tx("Your card is entered on Kentucky AI's secure billing page, below. It finishes adding {{name}} by itself when the card is saved.", { name: pending.name })}</div>
                     <FreeUseNotes billing={view?.billing} className="sshelf-muted" /></div>
-                  <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" onClick={() => openPortal("/ka/billing/")} data-testid="stack-open-billing">{tx("Add a card")}</button>
+                  <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" onClick={() => openAddCard("marketplace")} data-testid="stack-open-billing">{tx("Add a card")}</button>
                   <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => setCard("")}>{tx("Cancel")}</button>
                 </div>
               ) : (

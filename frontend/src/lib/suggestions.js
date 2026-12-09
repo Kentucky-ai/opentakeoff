@@ -27,6 +27,7 @@ import { lockedSaveStatus } from "./bidLock.js";
 import { proposalFlags, proposalMeasure } from "./proposalReview.js";
 import { REVIEW } from "./vocabulary.js";
 import { tx, appLocale } from "../i18n/index.js";
+import { fitLabel, fitQuantity } from "./carryFit.js";
 
 /** An agent's unreviewed proposal — a shape or a build-up row. Same test the
  *  server, the renderer and annReconcile use: origin.reviewed === false exactly. */
@@ -268,8 +269,13 @@ function foundBy(s) {
   if (o.trace) return tx("Run traced along the drawn line");
   if (o.carried && o.flagged_for_revision) {
     // a takeoff carried onto a re-issued sheet that crosses changed linework (slip-sheet, revisions P1)
-    const from = String(o.carried.from_sheet || "").replace(/\.pdf(#\d+)?$/i, (m, p) => p || "");
-    return tx("{{v1}}: carried from {{v2}}{{v3}}", { v1: o.review_reason || tx("Check after revision"), v2: from || tx("the earlier sheet"), v3: room ? " " + tx("(room {{room}})", { room }) : "" });
+    // "A2.1 clinic_bid_set p.3", never "clinic_bid_set#3" (verify-a H02 replay)
+    const fm = String(o.carried.from_sheet || "").match(/^(.*?)(?:\.pdf)?(?:#(\d+))?$/i);
+    const from = fm?.[1] ? [o.carried.from_sheet_no, `${fm[1]} p.${fm[2] || 1}`].filter(Boolean).join(" ") : "";
+    const head = tx("{{v1}}: carried from {{v2}}{{v3}}", { v1: o.review_reason || tx("Check after revision"), v2: from || tx("the earlier sheet"), v3: room ? " " + tx("(room {{room}})", { room }) : "" });
+    // the re-fit's state and quantity (plan 2.6): "re-fitted to the new walls · 416 SF (was 320)"
+    if (o.refit?.state) return [head, fitLabel(o.refit.state), fitQuantity(s)].filter(Boolean).join(" · ");
+    return head;
   }
   if (o.replaces_shape_id) {
     // an agent fix to a kept shape (audit #27): the quantity before and after, and why
@@ -299,7 +305,9 @@ export function suggestionEvidence(shape, conditions) {
   const citation = conditionCitation(cond);
   const tag = tagOf(cond);
   const why = foundBy(shape);
-  const reason = citation ? `${why} → ${citation.ref || `${citation.sheet_label} · ${tag}`}` : tx("{{why}} → {{tag}} (no schedule row cited)", { why, tag });
+  // a takeoff carried across a revision comes from the person's own earlier takeoff, not a schedule: no citation to miss
+  const carried = !!(shape.origin?.carried && shape.origin?.flagged_for_revision);
+  const reason = citation ? `${why} → ${citation.ref || `${citation.sheet_label} · ${tag}`}` : carried ? `${why} → ${tag}` : tx("{{why}} → {{tag}} (no schedule row cited)", { why, tag });
   const band = flags.length ? "review" : citation ? "supported" : "unchecked";
   return { band, flags, reason, citation, tag };
 }

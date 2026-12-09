@@ -114,3 +114,12 @@
 .ot-sched-flag, .ot-sched-take small, .ot-sched-reason, .ps-grid .ps-col-num small,
 .ps-grid .ot-sched-actions button, .ot-panel-modern .ps-grid .ot-sched-actions button { font-size: 12px; }
 .ot-sched-reason { line-height: 1.4; max-width: 300px; }
+
+/* Plan set revision state (pages/project/DocsTab.jsx, revisions plan 1.3) */
+.ds-card .ds-rev { grid-column: 1 / -1; justify-self: start; display: inline-block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--cobalt); }
+.ds-superseded { margin: 14px 0 4px; }
+.ds-superseded > summary { cursor: pointer; font-size: 14px; color: var(--ink); }
+.ds-old { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.ds-old li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; font-size: 13px; color: var(--ink-muted); }
+.ds-old li b { font-family: var(--f-mono); color: var(--ink); }
+.ds-indexer-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

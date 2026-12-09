@@ -320,7 +320,7 @@ def test_cost_code_reassignment_is_one_component_not_removal_plus_new_work(tmp_p
     either code.
     """
     import costbook
-    from test_generic_diff_identity import approve, create, freeze, model as paint_model
+    from test_generic_diff_identity import approve, create, freeze, model as paint_model, nothing_left
     monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
     monkeypatch.setenv("SPLINE_PRICING_FILE", "/nonexistent")
     (tmp_path / "p1").mkdir()
@@ -343,7 +343,7 @@ def test_cost_code_reassignment_is_one_component_not_removal_plus_new_work(tmp_p
     first = create(client)
     assert [(line["qty"], line["unit_cost"], line["cost_code"]) for line in first["lines"]] == [("1.0", "5.0", "New")]
     approve(client, first)
-    assert create(client)["lines"] == []
+    assert nothing_left(client)
 
 
 # ── bid sheet alternates tab ────────────────────────────────────────────────

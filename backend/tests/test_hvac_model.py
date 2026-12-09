@@ -168,10 +168,106 @@ def test_a_failed_start_maps_the_services_error(tmp_path, monkeypatch):
     doc.new_page(width=200, height=300)
     doc.save(tmp_path / "one.pdf")
     doc.close()
-    t = httpx.MockTransport(lambda r: httpx.Response(402, json={"error": {"message": "credits used up"}}))
+    t = httpx.MockTransport(lambda r: httpx.Response(429, json={"error": {"message": "busy", "retry_after_s": 5}}))
     with pytest.raises(hvac_model.HvacModelError) as e:
         hvac_model.start(tmp_path / "one.pdf", 0, 8.0, transport=t)
-    assert e.value.status == 402 and "credits" in str(e.value)
+    assert e.value.status == 429 and "busy" in str(e.value) and "5 s" in str(e.value)
+
+
+@pytest.mark.parametrize("status, body, reason", [
+    (402, {"error": {"message": "credits used up", "code": "payment_required"}}, "payment_required"),
+    (403, {"error": {"message": "Add the HVAC model first", "code": "model_not_added"}}, "model_not_added"),
+    # the platform's structured refusal: its words and reason, never the dict printed as text
+    (402, {"detail": {"code": "paid_feature_locked", "reason": "card_required", "message": "Add a card to run this model"}}, "card_required"),
+    # Platform PR #81 top-level structured 402 fields
+    (402, {"code": "paid_feature_locked", "reason": "spend_limit", "title": "Monthly limit hit", "message": "Raise your limit on Billing",
+           "action": "raise_limit", "action_url": "/ka/billing/", "owner_name": "Dana"}, "spend_limit"),
+])
+def test_a_paid_or_permission_refusal_is_the_paid_feature_lock(tmp_path, monkeypatch, status, body, reason):
+    """A 402/403 from the model's route is the app's paid-feature lock (Add the model / Add a card), not a raw error."""
+    import kentucky_ai
+    _hosted(monkeypatch)
+    kentucky_ai.clear_refusals()
+    doc = fitz.open()
+    doc.new_page(width=200, height=300)
+    doc.save(tmp_path / "one.pdf")
+    doc.close()
+    t = httpx.MockTransport(lambda r: httpx.Response(status, json=body))
+    with pytest.raises(kentucky_ai.PaidFeatureLocked) as e:
+        hvac_model.start(tmp_path / "one.pdf", 0, 8.0, transport=t)
+    detail = e.value.detail()
+    assert detail["code"] == "paid_feature_locked" and detail["feature"] == "hosted_models"
+    assert detail["reason"] == reason and "{" not in detail["message"] and detail["message"]
+    if "action" in body:
+        assert detail["action"] == body["action"]
+        assert detail["action_url"] == body["action_url"]
+        assert detail["title"] == body["title"]
+        assert detail["owner_name"] == body["owner_name"]
+    kentucky_ai.clear_refusals()
+
+
+def test_hvac_status_404_not_started_fallback_includes_scale_set(env):
+    client, root, calls = env
+    client.post(BASE + "/start", json={"sheet_id": SHEET})
+
+    def vanished(job_id, transport=None):
+        raise hvac_model.HvacModelError(404, "not found")
+
+    calls_orig = hvac_model.status
+    hvac_model.status = vanished
+    try:
+        r = client.get(BASE, params={"sheet_id": SHEET})
+        assert r.status_code == 200
+        js = r.json()
+        assert js["state"] == "not_started" and js["scale_set"] is True
+    finally:
+        hvac_model.status = calls_orig
+
+
+def test_a_refused_start_answers_402_paid_feature_locked(env, monkeypatch):
+    import kentucky_ai
+    client, root, calls = env
+
+    def refused(*a, **k):
+        raise kentucky_ai.PaidFeatureLocked("hosted_models", "Add a card to run this model", signed_in=True, code="card_required")
+    monkeypatch.setattr(hvac_model, "start", refused)
+    r = client.post(BASE + "/start", json={"sheet_id": SHEET})
+    assert r.status_code == 402, r.text
+    d = r.json()["detail"]
+    assert d["code"] == "paid_feature_locked" and d["feature"] == "hosted_models" and d["reason"] == "card_required"
+
+
+def test_a_refused_health_probe_reads_as_unavailable(monkeypatch):
+    import kentucky_ai
+    _hosted(monkeypatch)
+    kentucky_ai.clear_refusals()
+    t = httpx.MockTransport(lambda r: httpx.Response(403, json={"error": {"message": "not allowed", "code": "model_not_added"}}))
+    assert hvac_model.available(transport=t) is False
+    kentucky_ai.clear_refusals()
+
+
+def test_status_says_whether_the_sheet_has_a_scale_before_a_run(env):
+    client, root, calls = env
+    r = client.get(BASE, params={"sheet_id": SHEET})
+    assert r.status_code == 200 and r.json()["state"] == "not_started" and r.json()["scale_set"] is True
+    doc = _read_doc(root)
+    doc["sheets"][0]["units_per_px"] = 0
+    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    r = client.get(BASE, params={"sheet_id": SHEET})
+    assert r.json()["state"] == "not_started" and r.json()["scale_set"] is False and r.json()["scale_offer"] is False
+
+
+def test_status_says_a_printed_scale_the_run_sets_itself_is_offered(env, monkeypatch):
+    # the start route sets a printed scale the Plan Indexer read (ensure_verified_scale): Run is offered, not held for a scale
+    client, root, calls = env
+    doc = _read_doc(root)
+    doc["sheets"][0]["units_per_px"] = 0
+    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    monkeypatch.setattr(main, "_plan_scale_offer", lambda pid, sid: {"label": '1/8" = 1\'-0"', "verified": True})
+    r = client.get(BASE, params={"sheet_id": SHEET})
+    assert r.json()["scale_set"] is False and r.json()["scale_offer"] is True
+    monkeypatch.setattr(main, "_plan_scale_offer", lambda pid, sid: {"label": "", "verified": False})
+    assert client.get(BASE, params={"sheet_id": SHEET}).json()["scale_offer"] is False
 
 
 # ── the routes ─────────────────────────────────────────────────────────────────────────────
@@ -307,3 +403,34 @@ def test_a_scale_change_after_the_run_is_refused(env):
     (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
     r = client.post(BASE + "/propose", json={"sheet_id": SHEET})
     assert r.status_code == 409 and "run it again" in r.text
+
+
+@pytest.mark.parametrize("status", [401, 402, 403])
+def test_the_floor_model_maps_refusals_to_the_lock_too(status, monkeypatch):
+    """Every model run, not only HVAC: the floor model's route refusing is the same paid-feature lock."""
+    import floor_model
+    import kentucky_ai
+    monkeypatch.setattr(floor_model, "mode", lambda: "gateway")   # never a direct override the machine running the tests may have
+    kentucky_ai.clear_refusals()
+    r = httpx.Response(status, json={"error": {"message": "credits used up", "code": "payment_required"}},
+                       request=httpx.Request("POST", "https://floor.test/jobs"))
+    with pytest.raises(kentucky_ai.PaidFeatureLocked) as e:
+        floor_model._raise(r)
+    assert e.value.feature == "hosted_models"
+    assert e.value.signed_in is (False if status == 401 else True)
+    kentucky_ai.clear_refusals()
+    with pytest.raises(floor_model.FloorModelError):
+        floor_model._raise(httpx.Response(500, request=httpx.Request("POST", "https://floor.test/jobs")))
+
+
+@pytest.mark.parametrize("status", [401, 402, 403])
+def test_the_floor_model_direct_mode_keeps_refusals_as_floor_model_errors(monkeypatch, status):
+    """In dev direct-override mode (OTP_FLOOR_MODEL_URL), 401/402/403 is from the direct endpoint, not Kentucky AI."""
+    import floor_model
+    monkeypatch.setenv("OTP_FLOOR_MODEL_URL", "https://modal.example.test")
+    assert floor_model.mode() == "direct"
+    r = httpx.Response(status, json={"error": {"message": "bad direct key"}},
+                       request=httpx.Request("POST", "https://modal.example.test/jobs"))
+    with pytest.raises(floor_model.FloorModelError) as e:
+        floor_model._raise(r)
+    assert e.value.status == status and "bad direct key" in str(e.value)

@@ -22,6 +22,7 @@ import { toast, clearToast, toastShowing } from "../lib/toast.js";
 import { confirmDialog, promptDialog } from "../lib/dialogs.js";
 import { canvasToastSpec, buildupProvenance, keyGlyphs, platformShortcut, isMacPlatform } from "../lib/canvasFeedback.js";
 import { historyLabel, entryLabel, historyKey, conditionEditEntry, foldConditionEdit, applyConditionEdit } from "../lib/canvasHistory.js";
+import { carriedScaleOnly, carriedScaleWaiting, carrySummary } from "../lib/carryFit.js";
 // Takeoff Canvas — Phase 1 (+ pan/zoom + standard scales).
 // Persistent, condition-driven 2D takeoff. Pick a color-coded condition (finish
 // tag), click to trace areas; each shape computes SF + perimeter from geometry ×
@@ -82,7 +83,8 @@ import ShortcutsOverlay from "../components/ShortcutsOverlay.jsx";
 import SelectionMenu from "../components/SelectionBar.jsx";
 import { ScaleSetCard, CalibrateCard, ViewportCard } from "../components/ScaleCards.jsx";
 import { sheetName, firstPlanSheet, stepSheet, landingSheet, sortSheetEntries } from "../lib/sheetNames.js";
-import { describeScale, scaleDisagrees } from "../lib/scaleCheck.js";
+import { conditionCreatedProps } from "../lib/conditionEvents.js";
+import { describeScale, sameSizeOfferKey, sameSizeScaleTargets, sameSizeUnconfirmed, scaleDisagrees } from "../lib/scaleCheck.js";
 import { describeShapes } from "../lib/canvasHistory.js";
 import { defaultAppearance, normalizeMeasure, MEASURES, pitchFactor } from "../lib/conditionDefaults.js";
 import LengthInput from "../components/LengthInput.jsx";
@@ -228,7 +230,7 @@ import ToolPalette from "../components/ToolPalette.jsx";
 import { trayGroups } from "../lib/toolTray.js";
 import { safeFilename } from "../lib/downloadFilename.js";
 import { applyBaseDoors, baseDoorsSummary } from "../lib/baseDoors.js";
-import { showNextStepCard, lockedCardClosed, closeLockedCard, dismissLockedCardEverywhere } from "../lib/nextStepCard.js";
+import { showNextStepCard, lockedCardClosed } from "../lib/nextStepCard.js";
 import { attachScheduleRooms } from "../lib/scheduleRooms.js";
 import CanvasDock from "../components/CanvasDock.jsx";
 import PaidFeatureLocked, { paidFeatureOf } from "../components/PaidFeatureLocked.jsx";
@@ -719,9 +721,6 @@ export default function TakeoffCanvas() {
   const indexStatus = planIndexStatus(planIndex);
   const [hiddenIndexCard, setHiddenIndexCard] = useState(null);
   const [qaReviewOpen, setQaReviewOpen] = useState(false);   // the double-count / QA panel is open: no next-step card over it
-  // the locked Plan Indexer card shown on this visit (doors' rule: once shown it is closed for the next visit, in the one
-  // store lib/nextStepCard.js closeLockedCard keeps; this visit keeps it until it is closed)
-  const lockedShownRef = useRef("");
   // "Your drawings are ready" is news once per reading of a set, not on every open (e2e3 #33): the first time it
   // shows (or is hidden) for this set it is remembered in this browser
   const readyCardSeen = (key) => { try { return localStorage.getItem(`otp.readyCard.${id}`) === key; } catch { return false; } };
@@ -998,6 +997,9 @@ export default function TakeoffCanvas() {
   const [activeLabel, setActiveLabel] = useState(null);
   const wantSheetRef = useRef(new URLSearchParams(window.location.search).get("sheet") || "");
   const wantCalibrateRef = useRef(new URLSearchParams(window.location.search).get("calibrate") === "1");   // a run's "Set the scale"
+  // ?compare=1 with ?sheet=: open Compare on that sheet once it is shown (Compare from Documents, plan 1.4)
+  const wantCompareRef = useRef(new URLSearchParams(window.location.search).get("compare") === "1");
+  const wantCompareSheetRef = useRef(String(new URLSearchParams(window.location.search).get("sheet") || "").replace(/#1$/, ""));
   const armCalibrateRef = useRef(null);
   const openingSheetRef = useRef("");
   // Decisions evidence deep link (?focus=…, lib/decisionFocus.js): open the cited
@@ -1073,6 +1075,12 @@ export default function TakeoffCanvas() {
   // the open panels' dims, plus a page-size lookup for sheets that are not open (the
   // plan is the whole project's, so it cannot depend on which sheet is on screen)
   const [sheetDims, setSheetDims] = useState({});
+  const sheetDimsRef = useRef({});
+  sheetDimsRef.current = sheetDims;
+  const planIndexRef = useRef(null);
+  planIndexRef.current = planIndex;
+  const sheetsRef = useRef([]);
+  sheetsRef.current = sheets;
   const dimsAskedRef = useRef(new Set());
   const [tf, setTf] = useState({ x: 0, y: 0, scale: 1 }); // render mirror of tfRef
 
@@ -1082,11 +1090,30 @@ export default function TakeoffCanvas() {
   // confirmed:false and quantities wear the flag until the estimator confirms it.
   const [scaleOrigins, setScaleOrigins] = useState({});
   const [sheetCalibrations, setSheetCalibrationsRaw] = useState({});
-  const stampScaleOrigin = (key, via, selection = {}) =>
-    setScaleOrigins((o) => ({ ...o, [key]: { ...selection, actor: "human", via, confirmed: true, ts: new Date().toISOString() } }));
+  const needsScaleRef = useRef(() => false);        // the latest needsScale (an async offer reads it after awaits)
+  const offerSameSizeRef = useRef(null);             // the same-size scale offer (defined by applySheetScale below)
+  const applyScaleToSheetsRef = useRef(null);
+  const sameSizeAskedRef = useRef(false);
+  const sameSizeGenRef = useRef(0);                  // incremented on project switch or unmount to cancel in-flight same-size scans
+  const detectedScalesRef = useRef({});
+  const ntsSheetsRef = useRef({});
+  const stampScaleOrigin = (key, via, selection = {}, confirmed = true) =>
+    setScaleOrigins((o) => ({ ...o, [key]: { ...selection, actor: "human", via, confirmed, ts: new Date().toISOString() } }));
   const [ntsSheets, setNtsSheets] = useState({});   // sheets the Plan Indexer's read marks NOT TO SCALE (and that print no scale)
+  ntsSheetsRef.current = ntsSheets;
   const [printedScales, setPrintedScales] = useState({}); // { sheetKey: ["1/8\" = 1'-0\"", ...] } the sheet prints several scales (Plan Indexer only)
+  const printedScalesRef = useRef({});
+  printedScalesRef.current = printedScales;
   const [detectedScales, setDetectedScales] = useState({}); // { sheetKey: {upp,label,multi} } read off the plan text
+  detectedScalesRef.current = detectedScales;
+  useEffect(() => {
+    sameSizeAskedRef.current = false;
+    const gen = ++sameSizeGenRef.current;
+    return () => {
+      if (sameSizeGenRef.current === gen) sameSizeGenRef.current += 1;
+      clearToast("scale-same-size");
+    };
+  }, [id]);
   // Always RENDER_SCALE per key since the tile pyramid landed (nothing is
   // rastered at panel scope anymore, only bounded tiles) — kept as state so
   // factorFor and the ~10 vector-transform call sites read unchanged. The old
@@ -1315,6 +1342,8 @@ export default function TakeoffCanvas() {
   // the newest seed wins: a worker answer to an older marquee/click (or one
   // that lands after Discard) is dropped when it arrives
   const sweepTicketRef = useRef(0);
+  const drawOnOldOkRef = useRef(new Set());     // sheets an addendum replaced where the estimator chose "Draw anyway" (B29)
+  const dispatchLatestRef = useRef(null);       // the latest dispatchShape (a dialog answered later re-applies through it)
   // Count on all sheets (2026-09-27): the seed's fingerprint matched on every
   // sheet of the project — the engine's cross-sheet split (symbolsweep.js
   // sweepAcrossSheets) finally driven. REVIEW state like sweepResult: a
@@ -1411,6 +1440,7 @@ export default function TakeoffCanvas() {
   const [committing, setCommitting] = useState(false);
   const commitRef = useRef(null);                 // this render's commit, for the auto-send timer (lib/autosend.js)
   const autoSendRef = useRef({ lastKey: "" });    // the unsent-work key the last auto attempt ran on
+  const scaleWaitToldRef = useRef("");          // the sheet whose unconfirmed carried scale held the auto-send (said once)
   // collab: the conditions THIS person changed since their last send — the only ones their canvas sends on its own
   const [ownConds, setOwnConds] = useState(() => new Set());
   const ownLoadedRef = useRef("");
@@ -1879,6 +1909,12 @@ export default function TakeoffCanvas() {
 
   // page 1 keeps the bare file name (pre-paging takeoffs still load); pages 2+ → "name#page"
   const sheetKey = page > 1 ? `${active}#${page}` : active;
+  useEffect(() => {   // ?sheet=…&compare=1: Compare opens on that sheet once its lineage is known (plan 1.4)
+    if (!wantCompareRef.current || !sheetKey) return;
+    const want = wantCompareSheetRef.current;   // as the URL named it on arrival (the canvas rewrites ?sheet= while it loads)
+    if (want && want !== String(sheetKey).replace(/#1$/, "")) return;
+    if (earlierIssues(revisionLineage, sheetKey).length) { wantCompareRef.current = false; setShowCompare(true); }
+  }, [sheetKey, revisionLineage]);
 
   // the Assistant reads which sheet is on screen, so "this sheet" means this one
   useEffect(() => {
@@ -2724,6 +2760,41 @@ export default function TakeoffCanvas() {
     window.addEventListener("otp:open-suite", onSuite);
     return () => window.removeEventListener("otp:open-suite", onSuite);
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Mount-safe resume for HVAC / Floors model panels (e.g. clicking "Run HVAC now" / "Find rooms now" after returning from Billing):
+  // if the canvas hasn't finished loading the target sheet or is in gallery view when the event fires, open that sheet first and
+  // re-dispatch once the live panel is mounted.
+  const pendingModelOpenRef = useRef(null);
+  const modelReadyRef = useRef({});
+  modelReadyRef.current = { quick, readOnly, sheetKey, view };
+  useEffect(() => {
+    const onModel = (e) => {
+      const d = e.detail || {};
+      if (d.projectId && d.projectId !== id) return;
+      const st = modelReadyRef.current;
+      const wantSheet = d.sheetId || "";
+      const ready = !st.quick && !st.readOnly && !!st.sheetKey && st.view === "canvas" && (!wantSheet || wantSheet === st.sheetKey);
+      if (ready) return;
+      pendingModelOpenRef.current = { event: e.type, detail: d };
+      if (st.view !== "canvas") setView("canvas");
+      if (wantSheet && wantSheet !== st.sheetKey) {
+        if (sheetsRef.current.length) openSheetKeyRef.current?.(wantSheet);
+        else wantSheetRef.current = wantSheet;
+      }
+    };
+    window.addEventListener("otp:open-hvac-model", onModel);
+    window.addEventListener("otp:open-floor-model", onModel);
+    return () => {
+      window.removeEventListener("otp:open-hvac-model", onModel);
+      window.removeEventListener("otp:open-floor-model", onModel);
+    };
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const pending = pendingModelOpenRef.current;
+    if (!pending || quick || readOnly || !sheetKey || view !== "canvas") return;
+    if (pending.detail?.sheetId && pending.detail.sheetId !== sheetKey) return;
+    pendingModelOpenRef.current = null;
+    window.dispatchEvent(new CustomEvent(pending.event, { detail: pending.detail, cancelable: true }));
+  }, [id, sheetKey, quick, readOnly, view]);
   useEffect(() => {   // once the suite has loaded its rows: the panel open, and the legend / schedule below the plan
     const want = cvOpenRef.current;
     if (!want || !cvSuite || cvSuite.kind !== want.kind || !cvSuite.open || !cvSuite.view) return;
@@ -5658,7 +5729,11 @@ export default function TakeoffCanvas() {
     // L × W: the smallest rectangle around the ring (exact for a rectangle, the enclosing box otherwise)
     let lxw = null;
     try { lxw = shapeLxW(s, measurementDims(s.sheet_id), scales[s.sheet_id] || 0); } catch { lxw = null; }
-    return `${tag} · ${faSY(a)}${lf > 0 ? " " + tx("· {{fl}} perim", { fl: fl(lf) }) : ""}${lxw ? ` · ${fmtCheckLen(lxw.w, units)} × ${fmtCheckLen(lxw.h, units)} L × W` : ""}`;
+    // a volume condition is priced in CY: its volume first (verify-b H05, B10: a slab read only SF / SY)
+    const vc = condById[s.condition_id];
+    const depth = vc?.measure_kind === "volume" ? Number(vc?.depth_ft ?? vc?.params?.depth_ft) || 0 : 0;
+    const vol = depth > 0 && a > 0 ? (units === "metric" ? `${num((a * depth / 27) * 0.764555, 2)} m³ · ` : `${num(a * depth / 27, 2)} CY · `) : "";
+    return `${tag} · ${vol}${faSY(a)}${lf > 0 ? " " + tx("· {{fl}} perim", { fl: fl(lf) }) : ""}${lxw ? ` · ${fmtCheckLen(lxw.w, units)} × ${fmtCheckLen(lxw.h, units)} L × W` : ""}`;
   }
   // Hover readout: small, follows the cursor, gone on hover-off.
   // Silent while a draft is open (poly / rect corner / calibrate / markup):
@@ -6112,6 +6187,9 @@ export default function TakeoffCanvas() {
     // Say what changed, not what was looked at: a sheet's viewport (or X / Y) scales govern the takeoffs inside them, so a
     // new sheet scale re-measured nothing there ("updated 1 takeoff" while the quantity stayed put; sweep-05, 2026-11-20)
     const moved = refigured.reduce((a, s, i) => a + (s !== shapes[i] && JSON.stringify(s.computed) !== JSON.stringify(shapes[i].computed) ? 1 : 0), 0);
+    // A carry (Slip-sheet) gives the new sheet the earlier sheet's scale together with the takeoffs it moved there: its
+    // own summary says so, so no scale warning follows it (H01-11, H03-B05)
+    if (carriedScaleOnly(changed, prev, calibrationSignature)) return;
     if (moved) setCommitMsg(tx("Calibration changed — updated {{moved}} takeoff{{v1}}. Physical quantities require a supported, confirmed scale.", { moved, v1: moved === 1 ? "" : "s" }));
     else setCommitMsg(tx("Scale changed — no takeoff on this sheet moved: those inside a viewport or an X / Y scale keep that scale; count markers have none."), { tone: "warn" });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire on scale change only; shapes/recomputeShape read from the same commit
@@ -6178,10 +6256,14 @@ export default function TakeoffCanvas() {
         if (!img) continue;
         const comma = img.indexOf(",");
         const media = (/^data:([^;]+);base64$/.exec(img.slice(0, comma)) || [])[1] || "image/jpeg";
+        if (comma < 0 || !img.slice(comma + 1)) continue;   // an empty snapshot has nothing to read
+        // a read that fails (the model service, a bad snapshot) is "no scale read": the person calibrates instead. A
+        // locked feature, the Scale-read-off switch, AI not set up (a 503 with no code) and a snapshot too large (413)
+        // still say so with their own message (the catch below).
         const r = await api.readScale(id, {
           image_b64: img.slice(comma + 1), media_type: media,
           labels: STANDARD_SCALES.map((s) => s.label),
-        }, key);
+        }, key).catch((e) => { if (e?.paidFeature || e?.status === 402 || e?.status === 409 || e?.status === 413 || (e?.status === 503 && !e?.detail?.code)) throw e; return null; });
         det = scaleFromLabel(r?.label || "");
         if (det) break;
       }
@@ -6265,6 +6347,7 @@ export default function TakeoffCanvas() {
     stampScaleOrigin(pa.key, "calibrate");
     showScaleGuide(pa.key, calibratedUpp, "calibrated");
     capture.emit("scale_set", { sheet: pa.key, via: "calibrate", upp: calibratedUpp });
+    offerSameSizeRef.current?.(pa.key, calibratedUpp, describeScale(calibratedUpp, STANDARD_SCALES));
     resolveScaleRead(pa.key, "overridden", { chosen_label: "calibrated", chosen_upp: calibratedUpp, chosen_method: "calibrate" });
     setCalib([]); setPendingLen("");
     // disarm: back to the tool in hand before Calibrate, and the Scale chip flashes its new value (audit #50)
@@ -9403,6 +9486,40 @@ export default function TakeoffCanvas() {
         }
       }
     }
+    // a sheet an ADDENDUM replaced (revisions plan 0.11, B29): asked once per sheet, never silently counted. The estimator
+    // may finish takeoff on the old issue before carrying it, so "Draw anyway" keeps it (with the reason on the shape)
+    if (!READ_ONLY_SHAPE_COMMANDS.has(cmd.type) && !reset && !cmd.restore && cmd.shapes?.length) {
+      const had = new Set((base || shapes).map((x) => x.id));
+      const hit = res.shapes.find((x) => !had.has(x.id) && typeof x.sheet_id === "string" && x.origin?.reviewed !== false && !x.origin?.on_superseded
+        && !drawOnOldOkRef.current.has(String(x.sheet_id).replace(/#1$/, "")) && supersededNotice(revisionLineage, x.sheet_id, []));
+      if (hit) {
+        const sup = supersededNotice(revisionLineage, hit.sheet_id, []);
+        const cur = presenceNameRef.current?.(sup.current || sup.by) || sup.current || sup.by;
+        setShapes(base || shapes);
+        confirmDialog({ title: tx("This sheet was replaced by {{cur}} ({{label}}). Draw here?", { cur, label: sup.label }),
+          body: tx("Takeoff drawn on an earlier issue still counts. Draw on {{cur}} unless you mean to finish this issue before carrying it forward.", { cur }),
+          confirmLabel: tx("Draw anyway"), cancelLabel: tx("Don't draw") }).then((ok) => {
+          if (!ok) {
+            // a draw with no condition picked minted one for this shape ("Area 1"): with the shape not drawn, it goes too
+            const now = condDeleteStateRef.current, cid = hit.condition_id;
+            const made = condsLiveRef.current.find((c) => c.id === cid);
+            if (made?.created_via === "auto" && !now.shapes.some((x) => x.condition_id === cid)) {
+              removeConditionsNowRef.current(new Set([cid]), { record: false, state: { ...now, conditions: condsLiveRef.current } });
+              condsLiveRef.current = condsLiveRef.current.filter((c) => c.id !== cid);
+              setActiveCond("");
+              clearToast("auto-condition");
+            }
+            setCommitMsg(tx("Not drawn: open {{cur}} to draw on the current sheet.", { cur }), { tone: "warn" }); return;
+          }
+          const sheet = String(hit.sheet_id).replace(/#1$/, "");
+          drawOnOldOkRef.current.add(sheet);
+          const stamp = { reason: "drawn on an earlier issue on purpose", replaced_by: sup.current || sup.by, at: new Date().toISOString() };
+          const again = { ...cmd, shapes: cmd.shapes.map((x) => (String(x.sheet_id).replace(/#1$/, "") === sheet ? { ...x, origin: { ...(x.origin || {}), on_superseded: stamp } } : x)) };
+          dispatchLatestRef.current?.(again, { record, tombs, extra });
+        });
+        return { shapes: base || shapes, inverse: null, refused: true };
+      }
+    }
     setShapes(res.shapes);
     if (!reset && !cmd.restore && cmd.type === "add" && cmd.shapes?.length) {
       // lib/appActivity.js: "a shape was added" with its measure and numbers only (an onboarding guide, e2e)
@@ -9411,7 +9528,9 @@ export default function TakeoffCanvas() {
         area_sf: Number(c0.area_sf) || 0, perimeter_lf: Number(c0.perimeter_lf) || 0, count: Number(c0.count) || 0 });
     }
     if (!reset && !cmd.restore && (cmd.type === "add" || cmd.type === "ruleApply") && cmd.shapes?.length) qaLayerRef.current?.drawn(res.shapes.slice(-cmd.shapes.length).map((x) => x.id));
-    if (reset) { setStacks([], []); return res; }
+    // a reset (a recalibration re-figured every quantity) drops the shape history, but never a carry's step: Ctrl+Z
+    // takes a carry back on the server, which no local quantity froze (a carry sets the new sheet's scale itself)
+    if (reset) { const keepCarry = (x) => x?.family === "carry"; setStacks(undoStackRef.current.filter(keepCarry), redoStackRef.current.filter(keepCarry)); return res; }
     if (record && res.inverse) {
       const { undo, redo } = recordCommand(undoStackRef.current, stampEntry(
         { apply: recordedCmd, revert: res.inverse, kind: cmd.type, label: historyLabel(cmd, base || shapes, condById), ...(tombs?.length ? { tombs } : {}), ...(extra || {}) },
@@ -9420,6 +9539,7 @@ export default function TakeoffCanvas() {
     }
     return res;
   };
+  dispatchLatestRef.current = dispatchShape;
   // ── the approval-command wrapper ──────────────────────────────────────────
   // dispatchShape one size smaller: pure apply (lib/approvals.js) +
   // setApprovals + the SHARED undo/redo stacks, entries tagged family:
@@ -9505,6 +9625,20 @@ export default function TakeoffCanvas() {
     const undoNext = undoStackRef.current.slice(0, -1);
     const said = `Undid ${entryLabel(e)}.`;
     const redoAction = { label: tx("Redo"), onClick: () => historyRef.current.redo() };
+    if (e.family === "carry") {   // a slip-sheet carry (plan 1.8, B30): the server takes that one carry back
+      setStacks(undoNext, redoNext);
+      api.slipSheetUndo(id, e.carryId).then((r) => {
+        setStacks(undoStackRef.current, [...redoStackRef.current, e]);
+        window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail: { projectId: id } }));
+        void r;
+        setCommitMsg(tx("Undid the carry: the takeoffs are back where they were and its suggestions are gone. The addendum record and its pairing stay."),
+          { tone: "info", action: redoAction });
+      }).catch((err) => {
+        setStacks([...undoStackRef.current, e], redoStackRef.current);
+        setCommitMsg(tx("Could not undo the carry: {{msg}}", { msg: err?.message || String(err) }), { tone: "warn" });
+      });
+      return;
+    }
     if (e.family === "buildup") {
       applyBuildupHistory(e.buildup, "undo");
       setStacks(undoNext, [...redoNext, e]);
@@ -9573,6 +9707,18 @@ export default function TakeoffCanvas() {
     let undoNext = undoStackRef.current;
     const said = `Redid ${entryLabel(e)}.`;
     const undoAction = { label: tx("Undo"), onClick: () => historyRef.current.undo() };
+    if (e.family === "carry") {   // carry the same pairs again (a new carry: new suggestion ids)
+      setStacks(undoNext, redoNext);
+      api.slipSheetApply(id, { pairs: e.pairs || [], base_rev: serverRevRef.current }).then((res) => {
+        setStacks([...undoStackRef.current, { ...e, carryId: res?.carry_id || e.carryId }], redoStackRef.current);
+        window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail: { projectId: id } }));
+        setCommitMsg(tx("Carried again: {{summary}}", { summary: carrySummary(res) || tx("nothing to carry") }), { tone: "info", action: undoAction });
+      }).catch((err) => {
+        setStacks(undoStackRef.current, [...redoStackRef.current, e]);
+        setCommitMsg(tx("Could not carry again: {{msg}}", { msg: err?.message || String(err) }), { tone: "warn" });
+      });
+      return;
+    }
     if (e.family === "buildup") {
       applyBuildupHistory(e.buildup, "redo");
       setStacks([...undoNext, e], redoNext);
@@ -9617,6 +9763,24 @@ export default function TakeoffCanvas() {
     capture.emit("undo", { kind: "command_redo", cmd_type: e.kind });
     setCommitMsg(e.label ? said : tx("Redid {{v1}}.", { v1: CMD_DESC[e.kind] || e.kind }), { tone: "info", action: undoAction });
   };
+  // A slip-sheet carry (SlipSheetDialog) is ONE step of this history (plan 1.8, B30): Ctrl+Z takes that carry back on
+  // the server and the record and its pairing stay; a carry undone in the dialog leaves the history.
+  useEffect(() => {
+    const onCarry = (e) => {
+      if (!e.detail?.carryId || (e.detail.projectId && e.detail.projectId !== id)) return;
+      const { undo, redo } = recordCommand(undoStackRef.current, { family: "carry", kind: "carry", carryId: e.detail.carryId,
+        pairs: e.detail.pairs || [], label: tx("carry forward") });
+      setStacks(undo, redo);
+    };
+    const onUndone = (e) => {
+      if (!e.detail?.carryId || (e.detail.projectId && e.detail.projectId !== id)) return;
+      const keep = (x) => !(x.family === "carry" && x.carryId === e.detail.carryId);
+      setStacks(undoStackRef.current.filter(keep), redoStackRef.current.filter(keep));
+    };
+    window.addEventListener("otp:carry-applied", onCarry);
+    window.addEventListener("otp:carry-undone", onUndone);
+    return () => { window.removeEventListener("otp:carry-applied", onCarry); window.removeEventListener("otp:carry-undone", onUndone); };
+  }, [id]);   // eslint-disable-line react-hooks/exhaustive-deps
   // A toast's Undo/Redo runs long after the render that raised it — always through the CURRENT handlers.
   const historyRef = useRef({ undo: () => {}, redo: () => {} });
   historyRef.current = { undo: () => runCanvasHistory(false), redo: () => runCanvasHistory(true) };
@@ -9994,6 +10158,7 @@ export default function TakeoffCanvas() {
     const { kept } = attachScheduleRooms([...conditions, ...made], scheduleRooms, roomOpts);
     setConditions((cs) => attachScheduleRooms([...cs, ...made], scheduleRooms, roomOpts).conditions);
     if (made.length) setActiveCond(made[0].id);
+    for (let i = 0; i < made.length; i++) trackConditionCreated(made[i].measure_kind || "area", "schedule");
     const roomNote = kept ? tx("; retained {{kept}} reviewed room mapping{{v1}} for Propose rooms", { kept, v1: kept === 1 ? "" : "s" })
       : scheduleRooms.length ? tx("; the room mappings were not kept: Propose rooms needs flooring conditions (add a Flooring work package)") : "";
     setCommitMsg(tx("Created {{length}} condition{{v1}}{{roomNote}}.", { length: made.length, v1: made.length === 1 ? "" : "s", roomNote }));
@@ -10154,7 +10319,7 @@ export default function TakeoffCanvas() {
   // flooring type AND its scope_item_id. (It also retires a prompt() call, which
   // freezes CDP-driven sessions.)
   // analytics (lib/track.js): a condition was made; kind and route only, never its name
-  const trackConditionCreated = (measure, via) => { const m = String(measure || "area"); track("condition_created", { kind: ["linear", "count", "surface"].includes(m) ? m : "area", via }); };
+  const trackConditionCreated = (measure, via) => track("condition_created", conditionCreatedProps(measure, via));
   function addCondition() { setAddCondOpen(true); }
   // What the picker hands back — the prompt's old tail, unchanged.
   // `via` says where the tag came from (audit #18): "typed" (the estimator named it), "plans" (a parsed scope item),
@@ -10596,6 +10761,16 @@ export default function TakeoffCanvas() {
   // a locked bid (autoSendDecision holds it); the server refuses it anyway (423).
   async function commit({ skipReconcile = false, auto = false, lockedOk = false } = {}) {
     if (auto && bidLocked !== false) return;   // belt and braces: the gate already held
+    // a carried scale nobody confirmed yet: the estimate refuses the send (422) until it is, so the automatic send waits
+    // and says what to do, once, instead of failing on every edit (verify-a H03 replay; Retry still sends and asks)
+    const scaleWait = auto ? carriedScaleWaiting(shapes, scaleOrigins) : "";
+    if (scaleWait) {
+      const msg = tx("Not saved to the estimate yet: confirm the scale carried onto {{sheet}} (Scale chip › Confirm the scale carried from the earlier sheet).", { sheet: tabLabel(scaleWait) });
+      setSendFailed(msg);
+      if (scaleWaitToldRef.current !== scaleWait) { scaleWaitToldRef.current = scaleWait; setCommitMsg(msg, { tone: "warn" }); }
+      return;
+    }
+    scaleWaitToldRef.current = "";
     setCommitting(true); setCommitMsg("");
     const owedTags = conditions.filter((c) => dirtyConds.has(c.id)).map((c) => c.finish_tag);
     try {
@@ -12825,7 +13000,10 @@ export default function TakeoffCanvas() {
     }
     dispatchShape(replaced.length ? { type: "derived", commands: [reviewCmd, { type: "delete", ids: replaced }] } : reviewCmd, { extra: { ...(extra || {}), label: "keep" } });
     if (!quiet) {
-      toast.success(`${keptReceipt({ shapes: ids.size, sheets: new Set(pendingList.map((s) => s.sheet_id)).size, rows: rowsKept })}${replaced.length ? " " + tx("{{pluralWord}} replaced by the fix.", { pluralWord: pluralWord(replaced.length, "kept shape") }) : ""}${corrections.size ? " " + tx("{{size}} carried your corrections — OpenTakeoff learns from those.", { size: corrections.size }) : ""}`,
+      toast.success(`${keptReceipt({ shapes: ids.size, sheets: new Set(pendingList.map((s) => s.sheet_id)).size, rows: rowsKept })}${replaced.length ? " " + (pendingList.every((s) => !s.origin?.replaces_shape_id || s.origin?.carried)
+        // a revision carry: the kept proposal retires the takeoff on the earlier sheet (verify-b H05, B10: "replaced by the fix")
+        ? (replaced.length === 1 ? tx("The takeoff on the earlier sheet stops counting.") : tx("{{n}} takeoffs on the earlier sheets stop counting.", { n: replaced.length }))
+        : tx("{{pluralWord}} replaced by the fix.", { pluralWord: pluralWord(replaced.length, "kept shape") })) : ""}${corrections.size ? " " + tx("{{size}} carried your corrections — OpenTakeoff learns from those.", { size: corrections.size }) : ""}`,
         { key: "keep", action: { label: tx("Undo"), onClick: () => undoShapeCommand() } });
       setCommitMsg("");
     }
@@ -13043,8 +13221,11 @@ export default function TakeoffCanvas() {
     if (!list.length) return;
     const n = acceptBinderShapes(list, { quiet: true });
     if (!n) return;   // held (an agent scale to confirm first): the ticks stay for the retry
-    setReviewNote(n === 1 ? tx("Kept 1 ticked suggestion — the rest stay suggested.")
-      : tx("Kept {{n}} ticked suggestions — the rest stay suggested.", { n: n.toLocaleString(appLocale()) }));
+    // "the rest stay suggested" only when some are left (H06: said with nothing left to review)
+    const left = (reviewQ.items || []).filter((s) => !want.has(s.id) && isSuggestion(s)).length > 0;
+    setReviewNote(left ? (n === 1 ? tx("Kept 1 ticked suggestion — the rest stay suggested.")
+      : tx("Kept {{n}} ticked suggestions — the rest stay suggested.", { n: n.toLocaleString(appLocale()) }))
+      : (n === 1 ? tx("Kept 1 suggestion — nothing is left to review.") : tx("Kept {{n}} suggestions — nothing is left to review.", { n: n.toLocaleString(appLocale()) })));
     setReviewTicks([]); setSubsetFrame(null);
     if (selectedIds.some((sid) => want.has(sid))) setSelectedIds([]);
   };
@@ -13151,6 +13332,8 @@ export default function TakeoffCanvas() {
     const pend = shapes.filter(isSuggestion);
     const seen = seenSuggestRef.current;
     seenSuggestRef.current = new Set(pend.map((s) => s.id));
+    // nothing waits any more (an undone carry took its suggestions back): the arrival news is stale
+    if (!pend.length) setAnnounce((a) => (a ? null : a));
     if (!seen || !arrived || arrived === lastArrivedRef.current) return;
     lastArrivedRef.current = arrived;
     const fresh = pend.filter((s) => !seen.has(s.id));
@@ -13715,10 +13898,15 @@ export default function TakeoffCanvas() {
   };
   presenceNameRef.current = (key) => { try { return nameOf(key)?.full || tabLabel(key); } catch { return tabLabel(key); } };   // presence: "A111 REFLECTED CEILING PLAN"
   const needsScale = (key) => !(scales[key] > 0) && !sheetCalibrations[key]?.calibration_regions?.length && !sheetCalibrations[key]?.calibration_axes;
+  needsScaleRef.current = needsScale;
   const sheetEntries = sortSheetEntries(rawSheetOrder.map((key) => {
     const file = parseSheetKey(key).file;
-    return { key, ...nameOf(key), pageCount: pageCountByFile[file] || 1, level: sheetLevels[key] || "", unscaled: needsScale(key) };
-  }));
+    return { key, ...nameOf(key), pageCount: pageCountByFile[file] || 1, level: sheetLevels[key] || "", unscaled: needsScale(key),
+      superseded: !!supersededNotice(revisionLineage, key, []), compare: earlierIssues(revisionLineage, key).length > 0 };
+  })).sort((a, b) => (a.superseded ? 1 : 0) - (b.superseded ? 1 : 0))   // B50: earlier issues after the current sheets, marked
+    // an addendum's narrative (a page its record classed as a document) is no sheet: not in the header list, as the
+    // gallery leaves it out (H02-B19; kept while it is the open page)
+    .filter((e) => revisionLineage?.[e.key]?.status !== "document" || e.key === sheetKey);
   const sheetOrder = sheetEntries.map((e) => e.key);
   const curSheetKey = sheetGroup.length ? (focusPanel?.key || sheetGroup[0]) : sheetKey;
   // Sheet locks (collab/claims.py): the gate every edit path above reads, refreshed each render.
@@ -13789,11 +13977,99 @@ export default function TakeoffCanvas() {
   // ── scale: one path for every way a sheet gets its scale (audit #11, #12, #49, #50) ──
   const SCALE_TOOLS = new Set(["area", "rect", "linear", "surface", "oneclick", "trace", "deduct", "deduct-rect", "zone", "runpoint", "runpick"]);
   const NTS_WARNING = tx("This sheet is marked not to scale — measurements may be wrong.");
+  // "Use this scale on the other N sheets with the same sheet size?" — offered once per project, after the first scale the person
+  // sets (friction fix 2026-12: scale is per sheet, and people set it sheet after sheet). The sheets: still unscaled, the same
+  // page size, and no printed scale that disagrees (lib/scaleCheck.js sameSizeScaleTargets). Accepting sets them all at once, the
+  // same bulk path as the gallery's "Use detected scales".
+  const applyScaleToSheets = (keys, upp, label) => {
+    const live = keys.filter((k) => needsScaleRef.current(k));
+    if (!live.length || readOnly) return;
+    setScales((s) => ({ ...s, ...Object.fromEntries(live.map((k) => [k, upp])) }));
+    live.forEach((k, i) => {
+      // a sheet with no printed scale read off it only took its neighbour's: set, but flagged until a person confirms it
+      stampScaleOrigin(k, "same_size", { selected_label: label, units_per_px: upp }, !sameSizeUnconfirmed(k, detectedScalesRef.current));
+      capture.emit("scale_set", { sheet: k, via: "same_size", upp, bulk: true, bulk_first: i === 0, bulk_count: live.length });
+    });
+    setScaleFlash((n) => n + 1);
+    setCommitMsg(tx("Scale {{label}} set on {{n}} more sheet{{v1}} with the same sheet size.", { label, n: live.length, v1: live.length === 1 ? "" : "s" }), { tone: "positive" });
+  };
+  applyScaleToSheetsRef.current = applyScaleToSheets;
+  offerSameSizeRef.current = async (key, upp, label) => {
+    if (readOnly || !(upp > 0) || !key || isStitchKey(key) || sameSizeAskedRef.current) return;
+    const projectId = id;
+    const gen = sameSizeGenRef.current;
+    const cancelled = () => sameSizeGenRef.current !== gen;
+    const store = sameSizeOfferKey(projectId);
+    try { if (localStorage.getItem(store)) { sameSizeAskedRef.current = true; return; } } catch { /* no storage: once per open */ }
+    const others = sheetOrder.filter((k) => k !== key && !isStitchKey(k) && needsScaleRef.current(k)).slice(0, 400);
+    if (!others.length) return;
+    sameSizeAskedRef.current = true;   // one look per open, whatever it finds
+    const sizes = {};
+    // Prefer already-known sheet sizes (sheetDims, planIndex width_pt/height_pt, uniform manifest page_sizes, or already-loaded
+    // pdf.js docs) and cap uncached PDF fetches so a large multi-file project never downloads hundreds of PDFs on the first scale set.
+    const dimsNow = sheetDimsRef.current || {};
+    const indexedBySheet = new Map((planIndexRef.current?.sheets || []).map((s) => [s.sheet_id, s]));
+    const uniformByFile = new Map();
+    for (const s of sheetsRef.current || []) {
+      const ps = Array.isArray(s?.page_sizes) ? s.page_sizes : null;
+      if (ps && ps.length === 1 && ps[0]?.w_in > 0 && ps[0]?.h_in > 0) {
+        uniformByFile.set(s.name, { w: ps[0].w_in * 72, h: ps[0].h_in * 72 });
+      }
+    }
+    const homeFile = parseSheetKey(key).file;
+    const MAX_UNCACHED_PDFS = 8;
+    const uncachedOpened = new Set();
+    for (const k of [key, ...others]) {
+      if (cancelled()) return;
+      const d = dimsNow[k];
+      if (d && d.w > 0 && d.h > 0) {
+        sizes[k] = { w: d.w / RENDER_SCALE, h: d.h / RENDER_SCALE };
+        continue;
+      }
+      const idx = indexedBySheet.get(k);
+      if (idx && idx.width_pt > 0 && idx.height_pt > 0) {
+        sizes[k] = { w: idx.width_pt, h: idx.height_pt };
+        continue;
+      }
+      const { file, page } = parseSheetKey(k);
+      const uniform = uniformByFile.get(file);
+      if (uniform && k !== key) {
+        sizes[k] = uniform;
+        continue;
+      }
+      const cacheKey = `${file}@${shaByFileRef.current.get(file) || ""}`;
+      const alreadyLoaded = file === homeFile || session.docs.has(cacheKey);
+      if (!alreadyLoaded) {
+        if (!uncachedOpened.has(file) && uncachedOpened.size >= MAX_UNCACHED_PDFS) continue;
+        uncachedOpened.add(file);
+      }
+      try {
+        const pdf = await docFor(file);
+        if (cancelled()) return;
+        const vp = (await pdf.getPage(Math.min(Math.max(1, page || 1), pdf.numPages || 1))).getViewport({ scale: 1 });
+        if (cancelled()) return;
+        sizes[k] = { w: vp.width, h: vp.height };
+      } catch { /* a page that will not open is left out */ }
+    }
+    if (cancelled()) return;
+    const targets = sameSizeScaleTargets(key, {
+      keys: others, sizes, isScaled: (k) => !needsScaleRef.current(k),
+      detected: detectedScalesRef.current, nts: ntsSheetsRef.current, printed: printedScalesRef.current, upp,
+    });
+    if (!targets.length) { sameSizeAskedRef.current = false; return; }   // nothing to offer yet: a later scale may have something
+    try { localStorage.setItem(store, "1"); } catch { /* once per open */ }
+    toast(tx("Use this scale on the other {{n}} sheet{{v1}} with the same sheet size?", { n: targets.length, v1: targets.length === 1 ? "" : "s" }), {
+      tone: "info", sticky: true, key: "scale-same-size",
+      action: { label: tx("Use on {{n}} sheet{{v1}}", { n: targets.length, v1: targets.length === 1 ? "" : "s" }),
+        onClick: () => { if (!cancelled()) applyScaleToSheetsRef.current?.(targets, upp, label); } },
+    });
+  };
   const applySheetScale = (key, upp, via, label, ai = false) => {
     setScales((s) => ({ ...s, [key]: upp }));
     stampScaleOrigin(key, via, { selected_label: label, units_per_px: upp });
     showScaleGuide(key, upp, label);
     capture.emit("scale_set", { sheet: key, via, upp });
+    offerSameSizeRef.current?.(key, upp, label);
     if (via === "standard_select") resolveScaleRead(key, "overridden", { chosen_label: label, chosen_upp: upp, chosen_method: "standard_select" });
     else if (ai) resolveScaleRead(key, "accepted", { chosen_label: label, chosen_upp: upp });
     setScaleCard(null); setScaleFlash((n) => n + 1); clearToast("scale-needed");
@@ -14095,12 +14371,12 @@ export default function TakeoffCanvas() {
   // ── the tool row (audit #51): one labelled primary row — Select, Area, Linear, Count, Scale — then More tools,
   // Mark up (the two markup systems merged, every tool kept) and Aids. Tooltips are short and carry the shortcut.
   const PRIMARY = [
-    ["select", "select", "Select", "V", "Select / pan — click a takeoff, drag to pan, ⇧-drag to box-select, drag a point to reshape"],
-    ["area", "area", "Area", "A", "Area — click each corner; ↵ or double-click finishes"],
-    ["rect", "rectTool", "Rect", "R", "Rectangle — click two opposite corners; it measures as an area"],
-    ["linear", "linear", "Linear", "L", "Linear — click along the run; ↵ finishes"],
-    ["count", "count", "Count", "C", "Count — click each item"],
-    ["cut", "scissors", "Cut", "D", "Cut — polygon cutout (D) or rectangle cutout (⇧D)"],
+    ["select", "select", tx("Select"), "V", tx("Select / pan — click a takeoff, drag to pan, ⇧-drag to box-select, drag a point to reshape")],
+    ["area", "area", tx("Area"), "A", tx("Area — click each corner; ↵ or double-click finishes")],
+    ["rect", "rectTool", tx("Rect"), "R", tx("Rectangle — click two opposite corners; it measures as an area")],
+    ["linear", "linear", tx("Linear"), "L", tx("Linear — click along the run; ↵ finishes")],
+    ["count", "count", tx("Count"), "C", tx("Count — click each item")],
+    ["cut", "scissors", tx("Cut"), "D", tx("Cut — polygon cutout (D) or rectangle cutout (⇧D)")],
   ];
   const primaryTile = ([tid, icon, text, key, tip]) => {
     if (tid === "select") return railTile(tid, icon, text, key, null, { text, title: `${tip} (${key})` });
@@ -14353,12 +14629,14 @@ export default function TakeoffCanvas() {
         </span>
         <span className="cv-bar-rule" aria-hidden="true" />
         <button type="button" className="cv-bar-btn" onClick={() => setView("gallery")} aria-pressed={view === "gallery"}
+          aria-label={tx("Sheets")} data-testid="canvas-sheets" aria-keyshortcuts="G"
           title={tx("Plan set — every sheet as a picture; open one or several, side by side (G)")}>
           <Icon name="sheets" size={15} /><span className="cv-bar-btn-word">{tx("Sheets")}</span><kbd className="cv-kbd">{tx("G")}</kbd></button>
         <div ref={topbarSpacerRef} style={{ flex: 1 }} />
         </span>
         {/* the sheet in hand, centred: its name, search across the set, ‹ › / PageUp PageDown stepping (audit #79) */}
         {sheets.length > 0 && <SheetSwitcher entries={sheetEntries} current={curSheetKey} presence={presenceBySheet} onPick={goToSheet} onStep={stepSheetBy} onBrowse={() => setView("gallery")}
+          onCompare={(k) => { if (k !== curSheetKey) goToSheet(k); setShowCompare(true); }}
           canPrev={!!stepSheet(sheetOrder, curSheetKey, -1)} canNext={!!stepSheet(sheetOrder, curSheetKey, 1)}
           onRename={readOnly ? null : renameSheet} onMenuOpenChange={menuOpenChange} badgeFor={(k) => <SheetBadge state={sheetLocks} sheetId={k} />} />}
         <span className="cv-bar-side" data-side="right">
@@ -14371,7 +14649,10 @@ export default function TakeoffCanvas() {
         {/* this sheet's scale, beside its name — every measurement depends on it, so it never hides in a tool menu */}
         {view === "canvas" && focusPanel && <span className="cv-bar-scale">
           {/* Scale: the chip names the sheet's scale and flashes when it changes (audit #50) */}
-          <span key={`scale-${scaleFlash}`} data-tour="canvas-scale" className="cv-scale-chip" data-confirmed={focusPanel && scaleOrigins[focusPanel.key]?.confirmed === false ? "false" : "true"} data-flash={scaleFlash ? "" : undefined} data-state={!unitsPerPx ? "unset" : scaleMismatch ? "mismatch" : "set"}>
+          <span key={`scale-${scaleFlash}`} data-tour="canvas-scale" className="cv-scale-chip" data-confirmed={focusPanel && scaleOrigins[focusPanel.key]?.confirmed === false ? "false" : "true"}
+            title={focusPanel && unitsPerPx && scaleOrigins[focusPanel.key]?.confirmed === false ? (scaleOrigins[focusPanel.key]?.method === "slip_sheet"
+              ? tx("Scale not confirmed: carried from {{from}} — open Scale to confirm it", { from: scaleOrigins[focusPanel.key]?.carried_from ? nameOf(scaleOrigins[focusPanel.key].carried_from).full : tx("the earlier sheet") })
+              : tx("Scale not confirmed — open Scale to confirm it")) : undefined} data-flash={scaleFlash ? "" : undefined} data-state={!unitsPerPx ? "unset" : scaleMismatch ? "mismatch" : "set"}>
             <ToolMenu label={tx("Scale")} title={tx("Scale — set, calibrate (⇧K) or check (K) this sheet's scale")} faceClassName="cv-tile cv-tile-menu"
               active={tool === "calibrate" || tool === "viewport"} onOpenChange={menuOpenChange} items={scaleItems} menuStyle={{ minWidth: 300 }}
               face={<><Icon name="scaleRule" size={16} /><span className="cv-tile-text"><span className="cv-scale-word">{tx("Scale")}</span> <b>{unitsPerPx ? scaleText : tx("not set")}</b></span></>} />
@@ -14408,7 +14689,8 @@ export default function TakeoffCanvas() {
         {/* Run models: the Kentucky AI drawing models (floors, walls, doors, windows) one click from the plan, no Assistant */}
         {!quick && !readOnly && sheetKey && <RunModelsButton projectId={id} sheetId={sheetKey} reviews={cvReviews} onReview={reopenReview} />}
         {!quick && !readOnly && sheetKey && <FloorModelPanel projectId={id} sheet={sheetKey} />}
-        {!quick && !readOnly && sheetKey && <HvacModelPanel projectId={id} sheet={sheetKey} />}
+        {!quick && !readOnly && sheetKey && <HvacModelPanel projectId={id} sheet={sheetKey} hasScale={!needsScale(sheetKey)}
+          onSetScale={() => setScaleCard({ key: sheetKey, kept: 0 })} />}
         {!quick && !readOnly && sheetKey && <AiTakeoffLauncher projectId={id} sheetId={sheetKey} readOnly={readOnly} />}
         {!quick && !readOnly && <SuggestionsBar summary={suggestSum} jobSummary={jobSuggestSum} herePlan={herePlan} currentKeys={groupKeys} sheetLabel={sheetLabel} condRows={suggestCondRows}
           compact={compact} onKeepAll={keepAllSuggestions} onKeepHere={keepHere} onReview={() => openReview()} onDismissHere={dismissHere} existingCount={existingIds.length} onDismissExisting={dismissExisting}
@@ -14599,12 +14881,12 @@ export default function TakeoffCanvas() {
       {(() => {
         const sup = sheetKey && supersededNotice(revisionLineage, sheetKey, shapes);
         if (!sup) return null;
-        const newer = nameOf(sup.by);
+        const newer = nameOf(sup.current || sup.by);
         return (
           <div role="status" data-superseded-sheet style={{ flexShrink: 0, padding: "5px 12px", fontSize: 12, lineHeight: 1.4, background: "var(--paper-bright)", color: "var(--ink-muted)", borderBottom: "1px solid var(--c-warning)", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <span><Tx k={"<0>Superseded by <1/> (<2/>)</0> — takeoff here still counts"} c={[<b style={{ color: "var(--ink)" }} />, typeof newer === "string" ? newer : newer?.full || sup.by, sup.label]} />{sup.count ? " " + tx("({{countN}} {{v1}} on this sheet)", { countN: sup.count, v1: sup.count === 1 ? tx("shape") : tx("shapes") }) : ""}.</span>
-            <button className="ot-btn ot-btn-sm" onClick={() => openSheets([sup.by])}>{tx("Open the new sheet")}</button>
-            {earlierIssues(revisionLineage, sup.by).length > 0 && <button className="ot-btn ot-btn-sm" onClick={() => { openSheets([sup.by]); setShowCompare(true); }}>{sup.fileLevel ? tx("Compare with the previous version") : tx("Compare")}</button>}
+            <button className="ot-btn ot-btn-sm" data-open-current onClick={() => openSheets([sup.current || sup.by])}>{sup.current && sup.current !== sup.by ? tx("Open the current sheet") : tx("Open the new sheet")}</button>
+            {earlierIssues(revisionLineage, sup.by).length > 0 && <button className="ot-btn ot-btn-sm" onClick={() => { openSheets([sup.current || sup.by]); setShowCompare(true); }}>{sup.fileLevel ? tx("Compare with the previous version") : tx("Compare")}</button>}
           </div>
         );
       })()}
@@ -16730,6 +17012,14 @@ export default function TakeoffCanvas() {
                 <>
                   {big(`${ded ? "−" : ""}${num(areaVal(a, units))}`, areaUnit(units), ded ? "var(--c-danger)" : undefined)}
                   {sub2(units === "metric" ? `${fl(lf)} perim` : tx("{{num}} SY  ·  {{num2}} LF perim", { num: num(a / 9), num2: num(lf) }))}
+                  {(() => {   // a volume condition is priced in CY: say it beside the area (verify-b H05, B10: a slab read only SF / SY)
+                    const vc = condById[selShape.condition_id];
+                    const d = Number(vc?.depth_ft ?? vc?.params?.depth_ft) || 0;
+                    if (vc?.measure_kind !== "volume" || !(d > 0) || !(a > 0)) return null;
+                    const cy = (a * d) / 27;
+                    return sub2(units === "metric" ? tx("{{v}} m³ at {{d}} m deep", { v: num(cy * 0.764555, 2), d: num(d * 0.3048, 2) })
+                      : tx("{{v}} CY at {{d}} ft deep", { v: num(cy, 2), d: num(d, 2) }));
+                  })()}
                   {lxw && <div data-shape-lxw style={{ fontSize: 12.5, color: "var(--ink-secondary)", marginTop: 2 }}
                     title={tx("Smallest rectangle around the shape: length × width")}>{fmtCheckLen(lxw.w, units)} × {fmtCheckLen(lxw.h, units)} <span style={{ fontSize: 11, color: "var(--ink-muted)" }}>{tx("L × W")}</span></div>}
                   {foot}
@@ -17304,15 +17594,17 @@ export default function TakeoffCanvas() {
           save state. Survives focus mode. */}
       {/* not before the takeoff loads (an empty first frame read as "no takeoff yet"); not over the open More tools tray */}
       {showNextStepCard({ view, tool, sweepResult, traceProposal, sheets: sheets.length, indexStatus,
-        dismissed: hiddenIndexCard === indexSourceKey || (!!indexStatus?.locked && lockedShownRef.current !== indexSourceKey && lockedCardClosed(id, indexSourceKey)),
+        dismissed: hiddenIndexCard === indexSourceKey || (!!indexStatus?.locked && lockedCardClosed(id, indexSourceKey)),
         booted: sessionBoot?.id === id, shapes: shapes.length,
         readySeen: !shapes.length && readySeenAtOpen(readyKey), trayOpen: railWide, reviewOpen: qaReviewOpen })
         // The setup guide is walking a first takeoff: the card waits for the next visit (it is marked shown only once it shows)
-        && !(guideActive && indexStatus.locked) && (
+        // …and the locked card waits for a first measurement: opening a sheet is for measuring, which is free by hand
+        && !(indexStatus.locked && (guideActive || !shapes.length)) && (
         indexStatus.locked
-          // no Plan Indexer: nothing is being read, so the card is the locked one (never "reading" or "failed")
-          ? <div className="pf-locked-float" ref={(el) => { if (el && lockedShownRef.current !== indexSourceKey) { lockedShownRef.current = indexSourceKey; closeLockedCard(id, indexSourceKey); } }}><PaidFeatureLocked feature="plan_indexer" detail={indexStatus.locked} compact
-              onClose={() => { closeLockedCard(id, indexSourceKey); dismissLockedCardEverywhere(); setHiddenIndexCard(indexSourceKey); }} /></div>
+          // no Plan Indexer: nothing is being read. The locked card no longer floats over the drawing (revisions plan
+          // 0.12, B27: it covered rooms during review on every addendum upload); the status bar's "Add Plan Indexer"
+          // chip (PlanIndexProgress compact) and each paid action's own lock stay one click away
+          ? null
           : <NextStepCard state={indexStatus.busy || planIndex.state === "reconnecting" ? "reading" : indexStatus.ready ? "ready" : "failed"}
           title={indexStatus.title} message={indexStatus.message}
           onOpenTakeoff={() => setView("gallery")} onOpenSchedules={() => setView("gallery")}
@@ -17388,11 +17680,11 @@ export default function TakeoffCanvas() {
             if (f) { decisionZoomedRef.current = ""; setDecisionFocus(f); } }}
           onApplyScales={readOnly ? null : (rows) => {
             setScales((s) => ({ ...s, ...Object.fromEntries(rows.map((r) => [r.key, r.upp])) }));
-            for (const r of rows) {
+            rows.forEach((r, i) => {
               stampScaleOrigin(r.key, r.ai ? "ai_read" : "detected", { selected_label: r.label, units_per_px: r.upp });
-              capture.emit("scale_set", { sheet: r.key, via: r.ai ? "ai_read" : "detected", upp: r.upp, bulk: true });
+              capture.emit("scale_set", { sheet: r.key, via: r.ai ? "ai_read" : "detected", upp: r.upp, bulk: true, bulk_first: i === 0, bulk_count: rows.length });
               if (r.ai) resolveScaleRead(r.key, "accepted", { chosen_label: r.label, chosen_upp: r.upp });
-            }
+            });
             setScaleFlash((n) => n + 1);
             setCommitMsg(tx("Scale set on {{length}} sheet{{v1}} from the scale printed on each.", { length: rows.length, v1: rows.length === 1 ? "" : "s" }), { tone: "positive" });
           }}
@@ -17521,6 +17813,7 @@ export default function TakeoffCanvas() {
             setSheets(r.sheets || []); setPageRevisions(r.page_revisions || {}); setVoidedMap(r.voided || {});
           }).catch(() => {})}
           onOpenSheets={(keys, sideBySide) => { setShowAddenda(false); openSheets(keys.filter(Boolean), sideBySide); }}
+          onCompare={(sid) => { setShowAddenda(false); openSheets([sid]); setShowCompare(true); }}
           onClose={() => setShowAddenda(false)}
         />
       )}

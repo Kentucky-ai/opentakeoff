@@ -1,23 +1,30 @@
 // Revisions on a fictional pair with KNOWN changes (e2e/revision-fixtures.py), in a real browser, numbers to the cent.
 //
 // What it pins (the real-pair check, e2e/revision-overlay.mjs, cannot: nobody knows what 942 Olive "should" give):
-//  * the compare finds exactly the three linework changes (wall moved, door added, delta triangle) and nothing on the
-//    rooms the extended wall runs bound, though the re-issue is plotted offset with every wall split (CAD re-export);
+//  * the compare finds exactly the fixture's four changes C1-C4 (wall moved, door added, the unlabelled delta triangle
+//    as one small object, and the retyped dimension 40'-0" → 41'-0" as text) and nothing on the rooms the extended wall
+//    runs bound, though the re-issue is plotted offset with every wall split (CAD re-export);
 //  * the carry moves the untouched takeoff exactly (areas identical to the cent) and turns what crosses a change into
-//    pencil suggestions; the sum of what counts never changes by a hundredth, through the carry, Keep, Undo and a reload;
+//    pencil suggestions, R2 re-fitted to its moved east wall (C1: 50 ft x 33.333 ft = 1666.67 SF, plan 2.6) and R3 / R4
+//    unchanged (the door is drawn on their partition); what counts never changes until a suggestion is kept, and
+//    Keep changes it by exactly the kept room's true change, through Undo and a reload;
 //  * the carried scale is confirmed (same drawing scale), so the saved quantities survive the canvas's own save;
-//  * a half-size re-plot aligned by two points clicked a hair off compares clean.
+//  * the half-size re-plot aligns itself by its drawing frame (scale 2) and compares clean; aligned by two points
+//    clicked a hair off it gives the same four changes.
 //
-// Run: python e2e/revision-fixtures.py /tmp/rev-fx && OTP_E2E_URL=http://127.0.0.1:8003 OTP_E2E_SEATS_FILE=<tenant>/seats.json \
+// Run: python e2e/revision-fixtures.py /tmp/rev-fx && OTP_E2E_URL=http://127.0.0.1:8003 \
+//      (OTP_LOCAL_TOKEN=<the local app's token> | OTP_E2E_SEATS_FILE=<tenant>/seats.json) \
 //      OTP_REVISION_FIXTURES=/tmp/rev-fx [OTP_REVISION_SHOTS=<dir>] node e2e/revision-known-changes.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-const { chromium } = await import(process.env.OTP_PLAYWRIGHT_MODULE || "playwright");
+const pw = await import(process.env.OTP_PLAYWRIGHT_MODULE || "playwright");
+const { chromium } = pw.chromium ? pw : pw.default;          // a CommonJS install imports as its default
 const base = process.env.OTP_E2E_URL || "http://127.0.0.1:8003";
 if (!["127.0.0.1", "localhost"].includes(new URL(base).hostname)) throw Error("Use a disposable local tenant");
-const seats = JSON.parse(fs.readFileSync(process.env.OTP_E2E_SEATS_FILE, "utf8"));
+const token = (process.env.OTP_LOCAL_TOKEN || "").trim();       // a local app: the token, never /api/login (it answers 401)
+const seats = token ? null : JSON.parse(fs.readFileSync(process.env.OTP_E2E_SEATS_FILE, "utf8"));
 const fx = process.env.OTP_REVISION_FIXTURES;
 const shots = process.env.OTP_REVISION_SHOTS || "";
 if (shots) fs.mkdirSync(shots, { recursive: true });
@@ -37,7 +44,8 @@ const SHAPES = [
 ];
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.OTP_CHROMIUM_PATH });
-const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1 });
+const ctx = await browser.newContext({ viewport: { width: Number(process.env.OTP_E2E_WIDTH || 1600), height: Number(process.env.OTP_E2E_HEIGHT || 1000) },
+  deviceScaleFactor: 1, ...(token ? { extraHTTPHeaders: { "X-OTP-Local-Token": token } } : {}) });
 const errors = [];
 let pid;
 const call = async (method, p, data) => {
@@ -51,7 +59,12 @@ const sumSf = (ann) => Math.round(counting(ann).reduce((t, s) => t + (s.computed
 const inside = (r, x0, y0, x1, y1) => r.bounds_norm[0] >= x0 / W - 0.002 && r.bounds_norm[2] <= x1 / W + 0.002 && r.bounds_norm[1] >= y0 / H - 0.002 && r.bounds_norm[3] <= y1 / H + 0.002;
 
 try {
-  await call("post", "/api/login", { name: seats[0].email, password: seats[0].password, accept_terms: true });
+  if (token) {
+    const s = await ctx.request.get(`${base}/api/local/session?token=${encodeURIComponent(token)}&next=%2F`, { maxRedirects: 0 });
+    assert.ok([200, 302, 303, 307].includes(s.status()), `local session: ${s.status()}`);
+  } else {
+    await call("post", "/api/login", { name: seats[0].email, password: seats[0].password, accept_terms: true });
+  }
   await call("post", "/api/account/skip");                       // the first-run sign-in card would cover the canvas
   pid = (await call("post", "/api/projects", { name: "Clinic — Addendum 1, known changes" })).id;
   for (const f of [BID, ADD, REPLOT]) {
@@ -74,25 +87,34 @@ try {
   const before = sumSf(await call("get", `/api/projects/${pid}/canvas/annotations`));
   assert.equal(before, Math.round(4 * SF * 100) / 100, `four rooms of ${SF.toFixed(2)} SF (${before})`);
 
-  // ── the compare: the three changes, nothing else ─────────────────────────────────────────────────────────
+  // ── the compare: the four changes, nothing else ──────────────────────────────────────────────────────────
   const cmp = await call("get", `/api/projects/${pid}/canvas/sheet-compare?${new URLSearchParams({ base: BID, incoming: ADD })}`);
   assert.equal(cmp.method, "vector");
-  assert.equal(cmp.regions.length, 3, `regions: ${cmp.regions.map((r) => r.bounds.map(Math.round))}`);
+  // C1-C4 of e2e/revision-fixtures.py: three linework changes and the text-only dimension (the compare reads the
+  // sheets' text since the revisions compare package; it used to list only the three linework ones)
+  assert.equal(cmp.regions.length, 4, `regions: ${cmp.regions.map((r) => r.bounds.map(Math.round))}`);
   const by = (f) => cmp.regions.find(f);
-  assert.ok(by((r) => inside(r, 920, 200, 1010, 500)), "the moved east wall, from the old wall to the new one only");
-  assert.ok(by((r) => inside(r, 560, 640, 596, 676)), "the door");
-  assert.ok(by((r) => inside(r, 1030, 312, 1050, 330)), "the delta triangle");
+  assert.ok(by((r) => inside(r, 920, 200, 1010, 500)), "C1: the moved east wall, from the old wall to the new one only");
+  assert.ok(by((r) => inside(r, 560, 640, 596, 676)), "C2: the door");
+  assert.ok(by((r) => inside(r, 1030, 312, 1050, 330)), "C3: the delta triangle (no label: one small object)");
+  const dim = by((r) => r.text && r.text_changes?.some((t) => t.before === "40'-0\"" && t.after === "41'-0\""));
+  assert.ok(dim && inside(dim, 320, 820, 380, 845), "C4: the retyped dimension under R3, text only");
   // r2's east edge is on the moved wall; r3 and r4 share the partition the door was cut in; r1 touches nothing
   assert.deepEqual(cmp.hits.map((h) => h.shape_id).sort(), ["r2", "r3", "r4"], "only the rooms whose edge is on a change");
-  console.log(`  ok  compare: 3 regions, hits ${cmp.hits.map((h) => h.shape_id)}; alignment ${cmp.alignment.method} ${cmp.alignment.dx.toFixed(1)}, ${cmp.alignment.dy.toFixed(1)}`);
+  console.log(`  ok  compare: ${cmp.regions.length} regions, hits ${cmp.hits.map((h) => h.shape_id)}; alignment ${cmp.alignment.method} ${cmp.alignment.dx.toFixed(1)}, ${cmp.alignment.dy.toFixed(1)}`);
 
   // ── a half-size re-plot, two points clicked a hair off ───────────────────────────────────────────────────
   const rp = await call("get", `/api/projects/${pid}/canvas/sheet-compare?${new URLSearchParams({
     base: BID, incoming: REPLOT, dx: 3, dy: -2.5, scale: 1.9963, rotation: 0.09, align_method: "manual_two_point" })}`);
   assert.ok(Math.abs(rp.alignment.scale - 2) < 0.001 && Math.abs(rp.alignment.rotation) < 0.01, JSON.stringify(rp.alignment));
-  assert.equal(rp.regions.length, 3, "the re-plot shows the same three changes once aligned");
-  const bad = await call("get", `/api/projects/${pid}/canvas/sheet-compare?${new URLSearchParams({ base: BID, incoming: REPLOT })}`);
-  assert.ok(bad.notes.some((t) => /misaligned/.test(t)), "unaligned, the half-size re-plot is called misaligned");
+  assert.equal(rp.regions.length, 4, "the re-plot shows the same four changes once aligned");
+  // with no alignment given, the half-size re-plot now aligns itself by its drawing frame at scale 2 (the compare
+  // package, OpenTakeoff #677) and shows the same four changes, with no "misaligned" note (it used to say misaligned)
+  const auto = await call("get", `/api/projects/${pid}/canvas/sheet-compare?${new URLSearchParams({ base: BID, incoming: REPLOT })}`);
+  assert.ok(Math.abs(auto.alignment.scale - 2) < 0.002, `auto-aligned at scale 2: ${JSON.stringify(auto.alignment)}`);
+  assert.ok(!auto.notes.some((t) => /misaligned/.test(t)) && !auto.alignment.warning, auto.notes.join(" | "));
+  assert.deepEqual(auto.regions.map((r) => r.bounds.map(Math.round)).sort(), cmp.regions.map((r) => r.bounds.map(Math.round)).sort(),
+    "the same four changes as the full-size re-issue");
 
   // ── the browser: Compare, slip-sheet ─────────────────────────────────────────────────────────────────────
   const page = await ctx.newPage();
@@ -105,8 +127,8 @@ try {
   const overlay = page.getByRole("dialog", { name: "Compare revisions" });
   await overlay.waitFor();
   await overlay.locator(".rvo-list button .rvo-kind-modified, .rvo-list button .rvo-kind-added").first().waitFor({ timeout: 90000 });
-  assert.equal(await overlay.locator(".rvo-list").first().locator("button").count(), 3, "three regions listed");
-  await shot(page, "01-three-known-changes");
+  assert.equal(await overlay.locator(".rvo-list").first().locator("button").count(), 4, "four changes listed");
+  await shot(page, "01-four-known-changes");
   await overlay.getByRole("button", { name: "Slip-sheet…" }).click();
   const dlg = page.getByRole("dialog", { name: "Slip-sheet" });
   await dlg.locator("table").waitFor({ timeout: 60000 });
@@ -123,6 +145,13 @@ try {
     assert.ok(a.shapes.some((s) => s.origin?.replaces_shape_id === id && s.origin.reviewed === false && s.sheet_id === ADD), `${id} suggested`);
   }
   assert.equal(sumSf(a), before, "what counts is exactly what counted");
+  // R2 follows its east wall (C1: 920 → 1010 pt, so 450 x 300 pt = 50 ft x 33.333 ft); R3 / R4 keep their outline (C2 is
+  // a door drawn on their partition) — plan 2.6
+  const sugOf = (id) => a.shapes.find((s) => s.origin?.replaces_shape_id === id && s.origin.reviewed === false);
+  const TRUE_R2 = Math.round((450 / 9) * (300 / 9) * 100) / 100;
+  assert.equal(sugOf("r2").origin.refit?.state, "refit", JSON.stringify(sugOf("r2").origin.refit));
+  assert.ok(Math.abs(sugOf("r2").computed.area_sf - TRUE_R2) < 0.01 * TRUE_R2, `R2 re-fitted ${sugOf("r2").computed.area_sf} (true ${TRUE_R2})`);
+  for (const id of ["r3", "r4"]) assert.ok(Math.abs(sugOf(id).computed.area_sf - SF) < 0.01, `${id} unchanged (${sugOf(id).computed.area_sf})`);
   const r1 = a.shapes.find((s) => s.id === "r1");
   const dxn = -cmp.alignment.dx / (W * 2), dyn = -cmp.alignment.dy / (H * 2);       // the carry's shift, in page fractions
   SHAPES[0].verts_norm.forEach((p, i) => {
@@ -142,19 +171,26 @@ try {
   await page.goto(`${base}/projects/${pid}/canvas?sheet=${encodeURIComponent(BID)}`);
   const banner = page.locator("[data-superseded-sheet]");
   await banner.waitFor({ timeout: 60000 });
-  assert.match(await banner.innerText(), /Superseded by .*Addendum 1.*takeoff here still counts \(3 shapes on this sheet\)/s);
+  // the shape count joins the banner once the sheet's takeoff has loaded: wait for it rather than read it once
+  const want = /Superseded by .*Addendum 1.*takeoff here still counts \(3 shapes on this sheet\)/s;
+  await page.waitForFunction((src) => new RegExp(src, "s").test(document.querySelector("[data-superseded-sheet]")?.innerText || ""),
+    want.source, { timeout: 30000 }).catch(() => {});
+  assert.match(await banner.innerText(), want);
   await banner.getByRole("button", { name: "Open the new sheet" }).click();
   await page.waitForFunction(() => !document.querySelector("[data-superseded-sheet]"), null, { timeout: 30000 });
 
   // ── Keep, Undo, reload ───────────────────────────────────────────────────────────────────────────────────
   await page.goto(`${base}/projects/${pid}/canvas?sheet=${encodeURIComponent(ADD)}`);
   await page.waitForTimeout(5000);
-  await page.getByRole("button", { name: /Review 3 flagged/ }).click();
+  await page.getByRole("button", { name: /^Review 3( flagged)?$/ }).click();      // "Review 3" below ~1450 px
   await page.getByRole("button", { name: /^Keep/ }).first().click();
   await page.waitForTimeout(4000);
   a = await call("get", `/api/projects/${pid}/canvas/annotations`);
   assert.equal(counting(a).length, 4, "kept: one suggestion became takeoff, its original retired");
-  assert.equal(sumSf(a), before, "Keep changes no quantity (the same room)");
+  const keptR2 = !a.shapes.some((s) => s.id === "r2");
+  // Keep changes the count by exactly the kept room's true change: R2 grows to 1666.67 SF, R3 / R4 change nothing
+  const trueAfterKeep = Math.round((before + (keptR2 ? TRUE_R2 - SF : 0)) * 100) / 100;
+  assert.ok(Math.abs(sumSf(a) - trueAfterKeep) < 0.01 * SF, `Keep (${keptR2 ? "R2" : "R3/R4"}): ${sumSf(a)} vs ${trueAfterKeep}`);
   await page.keyboard.press("Control+z");
   await page.waitForTimeout(4000);
   a = await call("get", `/api/projects/${pid}/canvas/annotations`);
@@ -168,7 +204,7 @@ try {
   assert.equal(a.shapes.filter((s) => s.origin?.reviewed === false).length, 3);
   await shot(page, "03-after-undo-and-reload");
   assert.deepEqual(errors, [], `page errors: ${errors.join(" | ")}`);
-  console.log(`revision-known-changes: ok (project ${pid}); counted area ${before} SF throughout`);
+  console.log(`revision-known-changes: ok (project ${pid}); counted area ${before} SF until a re-fitted suggestion is kept`);
 } finally {
   await browser.close();
 }

@@ -207,6 +207,11 @@ _LISTS = {"standard_inclusions", "standard_exclusions", "setup_steps", "setup_sk
 # image data URL is refused in update_settings rather than stored.
 DEFAULTS["company_logo"] = ""
 _NON_NUMERIC = _NON_NUMERIC + ("company_logo",)
+# Change orders: overhead and profit on credits. "net_increase" (A201 §7.3.8): a net decrease is credited at net cost,
+# without the markups; "full": credits carry the bid's markups like additions.
+DEFAULTS["co_markup_on_credits"] = "net_increase"
+_NON_NUMERIC = _NON_NUMERIC + ("co_markup_on_credits",)
+_CHOICES["co_markup_on_credits"] = ("net_increase", "full")
 TEXT_LIMITS = {"company_name": 120, "company_address": 300}   # characters; company_email is held to 254 (RFC 5321)
 _EMAIL = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]{2,}$")
 LOGO_MAX_CHARS = 400_000   # ≈ 290 KB of image once base64-decoded

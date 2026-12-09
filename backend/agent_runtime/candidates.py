@@ -39,7 +39,9 @@ def _identity(path: Path) -> tuple:
 
 
 def snapshot(project_id: str, sheet: str, ann: dict) -> dict:
-    rec = next((s for s in ann.get("sheets", []) if _parse_key(s["sheet_id"]) == _parse_key(sheet)), None)
+    # a sheets[] entry with no sheet_id (an API client's PUT) is no sheet: never a KeyError (500) here (audit B64)
+    rec = next((s for s in ann.get("sheets") or [] if isinstance(s, dict) and isinstance(s.get("sheet_id"), str)
+                and _parse_key(s["sheet_id"]) == _parse_key(sheet)), None)
     if rec is None:
         raise HTTPException(422, "open this source sheet on the canvas before requesting candidate IDs")
     name, page = _parse_key(sheet)

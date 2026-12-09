@@ -103,16 +103,41 @@ FREE_REASON = ("pair it by hand: pick the earlier sheet it replaces, or mark it 
                "(the Plan Indexer pre-fills this from the sheet numbers)")
 
 
+FREE_READ_BY = "open_source_reader"
+FREE_UNREAD_REASON = ("no sheet number found in its title block on this computer — pair it by hand: pick the earlier "
+                      "sheet it replaces, or mark it a new sheet")
+FREE_MATCH_BY = "sheet_number (open-source reader)"
+
+
+def free_pages(project_dir: Path, entry: dict) -> list[dict]:
+    """A file's pages without the Plan Indexer: page number and size (file metadata) and the sheet number the free
+    open-source reader reads off the title block (sheet_identity, AGENTS.md: sheet numbers are free; revisions plan 1.1,
+    B02). A page whose number it could not read waits to be paired by hand, as before. Titles stay the Plan Indexer's."""
+    import sheet_identity
+    got = sheet_identity.file_numbers(Path(project_dir), entry, read=True)
+    pages = _bare_pages(project_dir, entry, FREE_UNREAD_REASON)
+    for p in pages:
+        no = got.get(int(p["page"]))
+        if no:
+            p.update({"sheet_no": no, "read_by": FREE_READ_BY})
+            p.pop("unread_reason", None)
+    return pages
+
+
 def file_pages(project_dir: Path, entry: dict) -> list[dict]:
     """The file's pages as match inputs: sheet id + the cached title-block read. With the Plan Indexer these carry the
-    sheet number and title it read; without it (signed out, or the feature not added) they are bare pages, so recording
-    an addendum, linking pages by hand, Compare and the carry all work for free."""
+    sheet number and title it read; without it (signed out, or the feature not added) they carry the sheet number the
+    free open-source reader read (free_pages), so recording an addendum, pairing pages, Compare and the carry all work
+    for free. The free path never asks the Plan Indexer (plan_reading.allowed only reads the account's grant)."""
+    import plan_reading
     name = entry["name"]
     out = []
+    if not plan_reading.allowed():
+        return free_pages(project_dir, entry)
     try:
         pages = sheet_index.index_file(project_dir, name, entry.get("sha256", ""))
     except kentucky_ai.PaidFeatureLocked:
-        return _bare_pages(project_dir, entry, FREE_REASON)
+        return free_pages(project_dir, entry)
     except kentucky_ai.PaidServiceError:
         # the addendum's titles come with the Plan Indexer's answer: index the set now, then read them
         import plan_index
@@ -120,7 +145,7 @@ def file_pages(project_dir: Path, entry: dict) -> list[dict]:
             plan_index.build(Path(project_dir).name, Path(project_dir))
             pages = sheet_index.index_file(project_dir, name, entry.get("sha256", ""))
         except kentucky_ai.PaidFeatureLocked:
-            return _bare_pages(project_dir, entry, FREE_REASON)
+            return free_pages(project_dir, entry)
     for p in pages:
         out.append({**p, "file": name, "sheet_id": sheet_index.sheet_key(name, int(p["page"]))})
     return out
@@ -133,27 +158,85 @@ def _linked_rows(recs: list[dict]):
                 yield a, r
 
 
+def _num_key(n) -> tuple:
+    m = re.match(r"\s*(\d+)", str(n or ""))
+    return (int(m.group(1)) if m else 10**9, str(n or ""))
+
+
+def issue_key(a: dict) -> tuple:
+    """Where a record sits in the issue sequence: its issue date (else received, else when it was recorded), then its
+    number, then when it was recorded. A record deleted and recorded again goes back to its place (B09), not last."""
+    when = str(a.get("date") or a.get("received") or str(a.get("created_at") or "")[:10])
+    return (when, _num_key(a.get("number")), str(a.get("created_at") or ""))
+
+
+def ordered(record: dict) -> list[dict]:
+    """The records in issue order (issue_key); ties keep the order they were recorded in."""
+    return sorted(records(record), key=issue_key)
+
+
+def _staged(entry: dict) -> bool:
+    return bool(entry.get("staged"))
+
+
+def document_pages(record: dict) -> set[str]:
+    """Pages a record classed as a document (its narrative, an ASI form, a spec section): never a sheet to replace (B47)."""
+    return {r["sheet_id"] for a in records(record) for r in a.get("pages") or [] if r.get("status") == "document"}
+
+
+def dependents(record: dict, sheet_ids) -> list[tuple[dict, dict]]:
+    """(record, row) for every LINKED row of any record that replaces one of ``sheet_ids``: what a later issue built on."""
+    want = set(sheet_ids)
+    return [(a, r) for a, r in _linked_rows(records(record)) if r.get("revises") in want]
+
+
+def _sheet_name(record: dict, sheet_id: str) -> str:
+    for a in records(record):
+        for r in a.get("pages") or []:
+            if r.get("sheet_id") == sheet_id and r.get("sheet_no"):
+                return str(r["sheet_no"])
+            for c in r.get("candidates") or []:
+                if isinstance(c, dict) and c.get("sheet_id") == sheet_id and c.get("sheet_no"):
+                    return str(c["sheet_no"])
+    file, _, page = sheet_id.partition("#")
+    return f"{Path(file).stem} p.{page or 1}"
+
+
+def dependent_message(record: dict, sheet_id: str, a: dict, row: dict) -> str:
+    """"Addendum 2 replaces this A2.1 — undo that pairing first" (B51 wording: sheet numbers and the button's name)."""
+    return (f"{a.get('label') or a.get('id')} replaces this {_sheet_name(record, sheet_id)} — "
+            f"undo that pairing in {a.get('label') or a.get('id')} first")
+
+
 def prior_pool(record: dict, project_dir: Path, addendum_id: str | None,
-               files: list[str]) -> list[dict]:
+               files: list[str], probe: dict | None = None) -> list[dict]:
     """The LIVE prior pages an addendum's pages may supersede: pages of plan
     files that are neither this addendum's own nor delivered by a LATER record,
     minus pages an EARLIER record already superseded (their successor is the
     live page — Addendum 2's A131 revises Addendum 1's A131, not the bid set's),
-    minus files the CO-1 same-name link already superseded."""
-    recs = records(record)
-    idx = next((i for i, a in enumerate(recs) if a["id"] == addendum_id), len(recs))
+    minus files the CO-1 same-name link already superseded. Earlier and later
+    are the ISSUE order (issue_key), not the order the records were made in (B09).
+    Document pages (a narrative, an ASI form) and files waiting to be recorded
+    are never targets (B47, B25)."""
+    recs = ordered(record)
+    idx = next((i for i, a in enumerate(recs) if a["id"] == addendum_id), None)
+    if idx is None:
+        # a record being made: it sits where its issue date puts it (an Addendum 1 recorded again after Addendum 2)
+        key = issue_key({"created_at": now(), **(probe or {})})
+        idx = sum(1 for a in recs if issue_key(a) <= key) if probe else len(recs)
     earlier, later = recs[:idx], recs[idx + 1:]
     excluded = set(files)
     for a in later:
         excluded.update(a.get("files") or [])
     superseded = {r["revises"] for _, r in _linked_rows(earlier)}
+    docs = document_pages(record)
     pool: list[dict] = []
     order = [e["name"] for e in _entries(record)]
     owners = owner_of(record)
     own = [order.index(f) for f in files if f in order]
     after = max(own) if own else None
     for e in _entries(record):
-        if not is_sheet_file(e) or e.get("kind") == "spec" or e["name"] in excluded or e.get("superseded_by"):
+        if not is_sheet_file(e) or e.get("kind") == "spec" or e["name"] in excluded or e.get("superseded_by") or _staged(e):
             continue
         # A plan file uploaded AFTER this addendum's own and not recorded yet is the NEXT addendum arriving, not a sheet
         # of the set this one revises: Addendum 2's A-102 would make Addendum 1's A-102 "ambiguous" (two prior pages)
@@ -166,8 +249,14 @@ def prior_pool(record: dict, project_dir: Path, addendum_id: str | None,
             pages = file_pages(project_dir, e)
         except kentucky_ai.PaidFeatureLocked:
             pages = [{k: r[k] for k in ("sheet_id", "file", "page")} for r in _unread_rows(project_dir, [e])]   # link by hand
-        pool.extend(p for p in pages if p["sheet_id"] not in superseded)
+        pool.extend(p for p in pages if p["sheet_id"] not in superseded and p["sheet_id"] not in docs and not _narrative(p))
     return pool
+
+
+def _narrative(p: dict) -> bool:
+    """A letter / legal page with no sheet number: a narrative or form, not a drawing (sheet_index's rule)."""
+    pt = p.get("page_pt") or [0, 0]
+    return not p.get("sheet_no") and 0 < max(pt) <= sheet_index._NARRATIVE_MAX_PT
 
 
 def _decided(row: dict) -> bool:
@@ -177,7 +266,7 @@ def _decided(row: dict) -> bool:
 
 
 def match_addendum(record: dict, project_dir: Path, addendum_id: str | None, files: list[str],
-                   inked: set[str], prior_rows: list[dict] | None = None) -> list[dict]:
+                   inked: set[str], prior_rows: list[dict] | None = None, probe: dict | None = None) -> list[dict]:
     """Rows for every page of ``files`` against the live pool. Rows that were
     DECIDED before (manual / agent / confirmed) survive a rematch verbatim."""
     by_name = {e["name"]: e for e in _entries(record)}
@@ -189,14 +278,31 @@ def match_addendum(record: dict, project_dir: Path, addendum_id: str | None, fil
             if e is None or not (project_dir / "source" / Path(f).name).exists():
                 continue
             new_pages.extend(file_pages(project_dir, e))
-        pool = prior_pool(record, project_dir, addendum_id, files)
+        pool = prior_pool(record, project_dir, addendum_id, files, probe)
         rows = sheet_index.match_pages(new_pages, pool, inked=inked)
     except kentucky_ai.PaidFeatureLocked:
         # Recording an addendum is free; reading its sheet numbers is the Plan Indexer. Without it every page is
         # recorded unread for the estimator to link by hand (owner decision 2026-11-21: a signed-out revision flow
         # answered 402 and nothing was recorded).
         rows = _unread_rows(project_dir, [by_name[f] for f in files if f in by_name])
+    rows = [_free_suggestion(r) for r in rows]
     return [keep.get(r["sheet_id"], r) for r in rows]
+
+
+def _free_suggestion(row: dict) -> dict:
+    """A pair the free reader's numbers make is OFFERED, never linked: equal printed numbers are a strong hint, but the
+    free read has no title or revision table to corroborate it, so a person confirms (plan 1.1). One click accepts it
+    (confirm on a suggested row, or "Confirm N suggested pairs")."""
+    if row.get("read_by") != FREE_READ_BY:
+        return row
+    if row.get("status") == LINKED and (row.get("match") or {}).get("by") == "sheet_no":
+        conf = (row.get("match") or {}).get("confidence")
+        row = {**row, "status": "suggested", "revises": None,
+               "match": {"by": FREE_MATCH_BY, "confidence": conf, "confirmed": False},
+               "reason": f"{row.get('reason') or ''} — read by the free open-source reader: confirm the pair".lstrip(" —")}
+    elif row.get("status") == "suggested":
+        row = {**row, "match": {"by": FREE_MATCH_BY, "confidence": row.get("confidence"), "confirmed": False}}
+    return row
 
 
 def _unread_rows(project_dir: Path, entries: list[dict]) -> list[dict]:
@@ -256,9 +362,22 @@ def acknowledge(record: dict, label: str) -> None:
     record["addenda"] = lines
 
 
-def validate_files(record: dict, files: list[str], addendum_id: str | None = None) -> list[str]:
+def base_files(record: dict) -> set[str]:
+    """The project's base set: the plan files it was started with (stamped ``set: "base"`` when they were uploaded into
+    a project with no plan yet). A project from before the stamp: its first plan file. Never an addendum's file (B25)."""
+    plans = [e for e in _entries(record) if is_sheet_file(e) and e.get("kind") != "spec"]
+    stamped = {e["name"] for e in plans if e.get("set") == "base"}
+    if stamped or any("set" in e for e in plans):
+        return stamped
+    owners = owner_of(record)
+    first = next((e["name"] for e in plans if not owners.get(e["name"]) and not _staged(e)), None)
+    return {first} if first else set()
+
+
+def validate_files(record: dict, files: list[str], addendum_id: str | None = None, *, allow_none: bool = False) -> list[str]:
     names = {e["name"]: e for e in _entries(record)}
     owners = owner_of(record)
+    base = base_files(record)
     clean: list[str] = []
     for f in files:
         f = Path(str(f)).name
@@ -269,9 +388,11 @@ def validate_files(record: dict, files: list[str], addendum_id: str | None = Non
             raise AddendumError(f"{f}: attachments and non-PDF files cannot be addendum pages")
         if owners.get(f) and owners[f] != addendum_id:
             raise AddendumError(f"{f}: already recorded under {owners[f]}", 409)
+        if f in base and not (addendum_id and owners.get(f) == addendum_id):
+            raise AddendumError(f"{f} is the project's bid set, not a file an addendum delivered", 422)
         if f not in clean:
             clean.append(f)
-    if not clean:
+    if not clean and not allow_none:
         raise AddendumError("name at least one uploaded plan file the addendum delivered")
     return clean
 
@@ -283,7 +404,7 @@ def lineage(record: dict) -> dict[str, dict]:
     ``logical`` is the chain ROOT's sheet id — the key a quantity compare
     groups by so "A601 changed" never reads as "A601 removed, A601 added"."""
     out: dict[str, dict] = {}
-    for a in records(record):
+    for a in ordered(record):
         for r in a.get("pages") or []:
             sid = r["sheet_id"]
             node = out.setdefault(sid, {})
@@ -336,6 +457,12 @@ def apply_link(record: dict, project_dir: Path, sheet_id: str, *, revises: str |
     pattern: the agent proposes, a person says yes."""
     a, row = find_row(record, sheet_id)
     stamp = {"actor": actor, "ts": now()}
+    if (mark_new or unlink or revises) and row.get("status") == LINKED:
+        # a later record pairs over this page: undoing (or moving) this pairing would leave two current sheets and the
+        # later issue's chain broken — refused, as Delete record is (B10)
+        for other_a, other in dependents(record, [sheet_id]):
+            if other is not row:
+                raise AddendumError(dependent_message(record, sheet_id, other_a, other), 409)
     if mark_new:
         row.update({"status": "new", "revises": None, "confidence": None,
                     "match": {"by": "agent" if is_agent else "manual", "confirmed": not is_agent, **stamp},
@@ -370,9 +497,15 @@ def apply_link(record: dict, project_dir: Path, sheet_id: str, *, revises: str |
         if is_agent:
             raise AddendumError("an agent cannot confirm a sheet link — a person confirms it in the canvas", 403)
         if row.get("status") == "suggested" and row.get("candidates"):
-            # one-click accept of the lone suggestion
-            return apply_link(record, project_dir, sheet_id, revises=row["candidates"][0]["sheet_id"],
-                              unlink=False, confirm=False, actor=actor, is_agent=False)
+            # one-click accept of the lone suggestion: a person's confirmed pair that keeps how it was found ("suggested
+            # by sheet number, confirmed", not "paired by hand"; verify-a H01 replay)
+            found_by = (row.get("match") or {}).get("by")
+            out = apply_link(record, project_dir, sheet_id, revises=row["candidates"][0]["sheet_id"],
+                             unlink=False, confirm=False, actor=actor, is_agent=False)
+            if found_by and found_by not in ("manual", "agent"):
+                out["match"]["by"] = found_by
+                out["reason"] = f"suggested by sheet number, confirmed by {actor}"
+            return out
         if row.get("status") != LINKED:
             raise AddendumError(f"{sheet_id} has no link to confirm (status {row.get('status')})", 409)
         m = row.setdefault("match", {})

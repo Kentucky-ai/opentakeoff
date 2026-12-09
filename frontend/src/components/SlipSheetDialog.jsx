@@ -10,16 +10,18 @@ import React, { useEffect, useMemo, useState } from "react";
 import { api } from "../api.js";
 import "./revisionOverlay.css";
 import { tx } from "../i18n/index.js";
-import { Tx } from "../i18n/Tx.jsx";
+import { carrySummary, nameSheetsIn, numbered, withoutNumber } from "../lib/carryFit.js";
+import { noteText } from "../lib/revisionText.js";
+import { markupsText, movedText, pairsText, reasonText, resultNoteText, runText, scaleNoteText, skippedText, sourceText } from "../lib/slipSheetText.js";
 
-const SOURCE = { addendum: "addendum link", plan_index: "Plan Indexer", file_revision: "same file uploaded again" };
-
-export default function SlipSheetDialog({ projectId, files, prefer = null, labelOf = (k) => k, onClose, onApplied }) {
+export default function SlipSheetDialog({ projectId, files, prefer = null, labelOf = (k) => k, onClose, onApplied , checking = false}) {
   const [plan, setPlan] = useState(null);
   const [pick, setPick] = useState({});           // incoming key → base key ("" = not a re-issue)
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [result, setResult] = useState(null);
+  const [progress, setProgress] = useState(null);   // {done, total, current} while the server compares the pairs (B53)
+  const [undone, setUndone] = useState(null);       // the carry taken back from this dialog (plan 1.8)
 
   useEffect(() => {
     let live = true;
@@ -41,22 +43,52 @@ export default function SlipSheetDialog({ projectId, files, prefer = null, label
   }, [busy, onClose]);
 
   const shapesOn = useMemo(() => Object.fromEntries((plan?.base_options || []).map((o) => [o.key, o.shapes])), [plan]);
+  // every sheet the plan names, with its number: the result and the server's notes read "A2.1 clinic_bid_set p.3", never
+  // "clinic_bid_set.pdf#3" or a file and page with no number (verify-a H02 / verify-b H04 replays)
+  const noOf = useMemo(() => Object.fromEntries([...(plan?.base_options || []).map((o) => [o.key, o.sheet_no]),
+    ...(plan?.pairs || []).map((r) => [r.incoming, r.sheet_no])].filter(([, n]) => n)), [plan]);
+  const nameOf = (k) => numbered(labelOf(k), noOf[k] || noOf[String(k || "").replace(/#1$/, "")]);
+  const say = (text) => nameSheetsIn(text, [...Object.keys(noOf), ...(result?.runs || []).flatMap((r) => [r.base, r.incoming])], nameOf);
   const chosen = Object.entries(pick).filter(([, b]) => b);
   const dupes = new Set(chosen.map(([, b]) => b).filter((b, i, a) => a.indexOf(b) !== i));
   const total = chosen.reduce((n, [, b]) => n + (shapesOn[b] || 0), 0);
 
   async function carry() {
-    setBusy(true); setErr("");
+    setBusy(true); setErr(""); setProgress(null);
+    const progressId = `slp${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    let polling = true;
+    const poll = async () => {
+      while (polling) {
+        await new Promise((r) => setTimeout(r, 350));
+        if (!polling) break;
+        try { const p = await api.slipSheetProgress(projectId, progressId); if (polling && p?.total) setProgress(p); } catch { /* progress is a courtesy */ }
+      }
+    };
+    poll();
     try {
       const pairs = chosen.map(([incoming, base]) => {
         const p = { base, incoming };
         if (prefer?.alignment && String(prefer.incoming).replace(/#1$/, "") === incoming && prefer.base === base) p.alignment = prefer.alignment;
         return p;
       });
-      const res = await api.slipSheetApply(projectId, { pairs });
+      const res = await api.slipSheetApply(projectId, { pairs, progress_id: progressId, ...(Number.isInteger(plan?.rev) ? { base_rev: plan.rev } : {}) });
       setResult(res);
-      // the canvas folds the server's write in (the same refresh an assistant write triggers)
+      // the canvas folds the server's write in (the same refresh an assistant write triggers), and records one history
+      // step for the carry so Ctrl+Z takes it back (B30)
       window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail: { projectId } }));
+      if (res?.carry_id) window.dispatchEvent(new CustomEvent("otp:carry-applied", { detail: { projectId, carryId: res.carry_id, pairs, summary: carrySummary(res) } }));
+    } catch (e) { setErr(e.message || String(e)); }
+    finally { polling = false; setBusy(false); setProgress(null); }
+  }
+
+  async function undoCarry() {
+    if (!result?.carry_id) return;
+    setBusy(true); setErr("");
+    try {
+      const r = await api.slipSheetUndo(projectId, result.carry_id);
+      setUndone(r);
+      window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail: { projectId } }));
+      window.dispatchEvent(new CustomEvent("otp:carry-undone", { detail: { projectId, carryId: result.carry_id } }));
     } catch (e) { setErr(e.message || String(e)); }
     finally { setBusy(false); }
   }
@@ -75,7 +107,12 @@ export default function SlipSheetDialog({ projectId, files, prefer = null, label
           {!plan && !err && <p className="rvo-muted">{tx("Pairing the sheets…")}</p>}
           {plan && !result && (
             <>
-              {!plan.indexed && <p className="rvo-muted" style={{ margin: 0 }}>{tx("The Plan Indexer has not read every page of this set, so some sheets have no number to pair by — pick the earlier sheet for each by hand.")}</p>}
+              {!plan.indexed && (plan.free_numbers
+                ? <p className="rvo-muted" style={{ margin: 0 }}>{tx("Sheet numbers were read on this computer. Confirm the suggested pairs in Documents › Addenda, or pick the earlier sheet for each here.")}</p>
+                : plan.free
+                  // free and nothing numbered (a scan has no text to read): not the Plan Indexer's doing (verify-a H03 replay)
+                  ? <p className="rvo-muted" style={{ margin: 0 }}>{tx("No sheet number was read on this computer for these pages (a scan has no text to read): pick the earlier sheet for each by hand, or keep the pair the addendum record made.")}</p>
+                  : <p className="rvo-muted" style={{ margin: 0 }}>{tx("The Plan Indexer has not read every page of this set, so some sheets have no number to pair by — pick the earlier sheet for each by hand.")}</p>)}
               <table className="slp-table">
                 <thead><tr><th>{tx("New sheet")}</th><th>{tx("Re-issues")}</th><th>{tx("Paired by")}</th><th style={{ textAlign: "right" }}>{tx("Takeoffs")}</th></tr></thead>
                 <tbody>
@@ -84,23 +121,23 @@ export default function SlipSheetDialog({ projectId, files, prefer = null, label
                     const auto = b && b === r.base;
                     return (
                       <tr key={r.incoming}>
-                        <td><strong>{r.sheet_no || "—"}</strong> <span className="rvo-muted">{labelOf(r.incoming)}</span></td>
+                        <td><strong>{r.sheet_no || "—"}</strong> <span className="rvo-muted">{withoutNumber(labelOf(r.incoming), r.sheet_no)}</span></td>
                         <td>
                           <select value={b} onChange={(e) => setPick({ ...pick, [r.incoming]: e.target.value })} aria-label={tx("Earlier sheet for {{labelOf}}", { labelOf: labelOf(r.incoming) })} name={`pair-${r.incoming}`}>
                             <option value="">{tx("— not a re-issue —")}</option>
                             {r.candidates?.length > 0 && <optgroup label={tx("Carry {{sheet_no}}", { sheet_no: r.sheet_no })}>
                               {plan.base_options.filter((o) => r.candidates.includes(o.key)).map((o) =>
-                                <option key={`c-${o.key}`} value={o.key}>{o.sheet_no || "?"} · {labelOf(o.key)}{o.shapes ? ` (${o.shapes})` : ""}</option>)}
+                                <option key={`c-${o.key}`} value={o.key}>{nameOf(o.key)}{o.shapes ? ` (${o.shapes})` : ""}</option>)}
                             </optgroup>}
                             <optgroup label={tx("Earlier sheets")}>
                               {plan.base_options.filter((o) => !r.candidates?.includes(o.key)).map((o) =>
-                                <option key={o.key} value={o.key}>{o.sheet_no || "?"} · {labelOf(o.key)}{o.shapes ? ` (${o.shapes})` : ""}</option>)}
+                                <option key={o.key} value={o.key}>{nameOf(o.key)}{o.shapes ? ` (${o.shapes})` : ""}</option>)}
                             </optgroup>
                           </select>
-                          {r.reason && !auto && <div className="rvo-muted" style={{ marginTop: 3 }}>{r.reason}</div>}
+                          {r.reason && !auto && <div className="rvo-muted" style={{ marginTop: 3 }}>{reasonText(r.reason)}</div>}
                           {dupes.has(b) && <div className="rvo-err" style={{ marginTop: 3 }}>{tx("picked for two new sheets")}</div>}
                         </td>
-                        <td>{b ? <span className={`slp-src${auto ? "" : " is-hand"}`}>{auto ? SOURCE[r.source] || r.source : tx("by hand")}{auto && r.source === "addendum" && r.confirmed === false ? " · unconfirmed" : ""}</span> : null}</td>
+                        <td>{b ? <span className={`slp-src${auto ? "" : " is-hand"}`}>{sourceText(r.source, { auto, confirmed: r.confirmed })}</span> : null}</td>
                         <td style={{ textAlign: "right" }}>{b ? shapesOn[b] || 0 : ""}</td>
                       </tr>
                     );
@@ -111,31 +148,39 @@ export default function SlipSheetDialog({ projectId, files, prefer = null, label
           )}
           {result && (
             <div role="status">
-              <p style={{ margin: "0 0 8px" }}><strong>{result.moved}</strong> {" "}<Tx k={"takeoff<0/> moved onto the new sheets; <1/> cross changed linework and wait in <2>Check after revision</2>"} c={[result.moved === 1 ? "" : "s", <strong className="rvo-flag">{result.flagged}</strong>, <em />]} />.</p>
-              {(result.markups_moved + result.markups_flagged) > 0 && <p style={{ margin: "0 0 8px" }}>{result.markups_moved + result.markups_flagged} {" "}<Tx k={"markup<0/> moved with them"} c={[result.markups_moved + result.markups_flagged === 1 ? "" : "s"]} />{result.markups_flagged ? tx("; {{markups_flagged}} on changed linework are flagged to check", { markups_flagged: result.markups_flagged }) : ""}.</p>}
+              {carrySummary(result) && <p style={{ margin: "0 0 8px" }} data-testid="carry-summary">{carrySummary(result)}</p>}
+              {undone && <p className="rvo-note" data-testid="carry-undone" style={{ margin: "0 0 8px" }}>{tx("Carry undone: the takeoffs are back where they were and its suggestions are gone. The addendum record and its pairing stay.")}</p>}
+              <p style={{ margin: "0 0 8px" }} data-testid="carry-moved">{movedText(result.moved, result.flagged)}</p>
+              {(result.markups_moved + result.markups_flagged) > 0 && <p style={{ margin: "0 0 8px" }}>{markupsText(result.markups_moved + result.markups_flagged, result.markups_flagged)}</p>}
               {result.runs.map((run) => (
                 <div key={run.id} style={{ marginBottom: 8 }}>
-                  <div><strong>{labelOf(run.incoming)}</strong> <span className="rvo-muted"><Tx k={"from <0/> · <1/> compare · <2/> changed region"} c={[labelOf(run.base), run.method, run.regions]} />{run.regions === 1 ? "" : "s"}</span></div>
-                  {run.scale_note && <div className="rvo-muted">{run.scale_note}</div>}
-                  {run.skipped?.length > 0 && <div className="rvo-muted">{run.skipped.length}{" "}{tx("left where they were (")}{run.skipped[0].reason})</div>}
-                  {run.notes?.map((n, i) => <div key={i} className="rvo-muted">{n}</div>)}
+                  <div><strong>{nameOf(run.incoming)}</strong> <span className="rvo-muted">{runText(nameOf(run.base), run.method, run.regions)}</span></div>
+                  {run.scale_note && <div className="rvo-muted">{scaleNoteText(say(run.scale_note))}</div>}
+                  {run.skipped?.length > 0 && <div className="rvo-muted">{skippedText(run.skipped)}</div>}
+                  {run.notes?.map((n, i) => <div key={i} className="rvo-muted">{noteText(say(n))}</div>)}
                 </div>
               ))}
-              <p className="rvo-muted" style={{ margin: 0 }}>{result.note}</p>
+              <p className="rvo-muted" style={{ margin: 0 }}>{resultNoteText(result.note)}</p>
             </div>
           )}
         </div>
         <footer>
           {!result ? (
             <>
-              <span className="rvo-muted">{chosen.length} {" "}<Tx k={"pair<0/> · <1/> takeoff<2/> to carry"} c={[chosen.length === 1 ? "" : "s", total, total === 1 ? "" : "s"]} /></span>
+              <span className="rvo-muted">{pairsText(chosen.length, total)}</span>
               <div style={{ flex: 1 }} />
               <button className="ot-btn ot-btn-sm" onClick={onClose} disabled={busy}>{tx("Cancel")}</button>
-              <button className="ot-btn ot-btn-sm ot-btn-primary" onClick={carry} disabled={busy || !chosen.length || dupes.size > 0}>
-                {busy ? tx("Comparing and carrying…") : tx("Carry takeoffs forward")}</button>
+              <button className="ot-btn ot-btn-sm ot-btn-primary" onClick={carry} disabled={busy || checking || !chosen.length || dupes.size > 0}>
+                {checking && !busy ? tx("Checking how the sheets line up…") : busy ? (progress?.total > 1 && progress.state === "running"
+                  ? tx("Comparing {{done}} of {{total}} · {{sheet}}", { done: Math.min(progress.total, (progress.done || 0) + 1), total: progress.total, sheet: progress.current ? nameOf(progress.current) : "" })
+                  : progress?.state === "reading" ? tx("Reading the sheets' text…") : tx("Comparing and carrying…")) : tx("Carry takeoffs forward")}</button>
             </>
           ) : (
-            <><div style={{ flex: 1 }} /><button className="ot-btn ot-btn-sm ot-btn-primary" onClick={() => onApplied?.(result)}>{tx("Done")}</button></>
+            <>
+              {!undone && result.carry_id && <button className="ot-btn ot-btn-sm" onClick={undoCarry} disabled={busy} data-testid="carry-undo"
+                title={tx("Put the takeoffs back where they were and drop the suggestions this carry made; the addendum record stays")}>{tx("Undo carry")}</button>}
+              <div style={{ flex: 1 }} /><button className="ot-btn ot-btn-sm ot-btn-primary" onClick={() => (undone ? onClose?.() : onApplied?.(result))} disabled={busy}>{tx("Done")}</button>
+            </>
           )}
         </footer>
       </div>

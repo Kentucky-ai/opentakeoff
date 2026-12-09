@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { api, PAID_FEATURES } from "../api.js";
 import { canAddFeatures } from "../lib/kaAccess.js";
 import { setPlanContentAllowed, setPlanContentLoader } from "../lib/planContentGate.js";
-import { track } from "../lib/track.js";
+import { noteModelAdded } from "../lib/modelRunEvents.js";
 
 const OFF_FEATURES = Object.fromEntries(PAID_FEATURES.map((f) => [f, false]));
 const OFF = { loaded: false, signed_in: false, account: null, features: OFF_FEATURES, error: null, can_add_features: false, sign_in_url: "/marketplace", add_urls: {}, ...OFF_FEATURES };
@@ -81,7 +81,7 @@ export function refreshAddedModels() {
     const { added: a, prices } = got;
     // prices: {kind: dollars per sheet} for the models that list one (the Run models menu says it before the click)
     // analytics: a model that was not added at the previous answer and is now (never the first answer: that is only what was already there)
-    if (addedNow.loaded && !addedNow.error) for (const id of ["doors", "walls", "windows", "floors", "hvac"]) if (!addedNow[id] && a[id]) track("model_added", { model: id });
+    if (addedNow.loaded && !addedNow.error) for (const id of ["doors", "walls", "windows", "floors", "hvac"]) if (!addedNow[id] && a[id]) noteModelAdded(id);
     addedNow = { loaded: true, error: false, doors: !!a.doors, walls: !!a.walls, windows: !!a.windows, floors: !!a.floors, hvac: !!a.hvac, prices: prices && typeof prices === "object" ? prices : {} };
     for (const l of addedListeners) l(addedNow);
     return addedNow;

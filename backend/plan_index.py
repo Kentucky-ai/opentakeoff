@@ -1045,6 +1045,44 @@ def _resolved_identities(project_id: str, rows: list[dict]) -> None:
         row["sheet_label"] = display_label(ident) if not untitled else (row.get("sheet_no") or "")
 
 
+def _page_lineage(record: dict, rows: list[dict]) -> None:
+    """The addendum records' PAGE lineage on the sheet list (revisions plan 1.3, B06): a page an addendum replaced is
+    ``superseded_by`` its successor (so the Plan set counts and groups the current sheets only), each row says which
+    issue it is (``rev``, ``addendum_label``) and a superseded one names the current tip of its chain (``current``) and
+    the issue that replaced it. Derived from project.json alone (addenda.lineage): no reading."""
+    import addenda
+    lin = addenda.lineage(record)
+    if not lin:
+        return
+    labels = {a["id"]: a.get("label") for a in addenda.records(record)}
+    dates = {a["id"]: a.get("date") or "" for a in addenda.records(record)}
+    for row in rows:
+        node = lin.get(row.get("sheet_id"))
+        if not node:
+            continue
+        if node.get("status") == "document":
+            row["addendum_document"] = True     # an addendum's narrative or form page: not a sheet of the set (B47)
+        if node.get("rev"):
+            row["rev"] = int(node["rev"])
+        if node.get("status"):
+            row["addendum_status"] = node["status"]    # linked / new / suggested / … : a suggested pair is not "new"
+        if node.get("addendum_id"):
+            row["addendum_id"] = node["addendum_id"]
+            row["addendum_label"] = node.get("addendum_label")
+            if dates.get(node["addendum_id"]):
+                row["addendum_date"] = dates[node["addendum_id"]]
+        if node.get("revises"):
+            row["revises"] = node["revises"]
+        if node.get("superseded_by") and not row.get("superseded_by"):
+            row["superseded_by"] = node["superseded_by"]
+            row["superseded_in"] = labels.get(node.get("superseded_in")) or node.get("superseded_in")
+            tip, seen = node["superseded_by"], set()
+            while (lin.get(tip) or {}).get("superseded_by") and tip not in seen:
+                seen.add(tip)
+                tip = lin[tip]["superseded_by"]
+            row["current"] = tip
+
+
 def name_rows(project_id: str, rows: list[dict], *, keep_numbers: bool = False) -> None:
     """Sheet rows anywhere the app shows a sheet (plan search, addenda) named as the Documents list names them: the
     project record's resolved number and title (by title_basis; a sheet whose title was not read says its number, with
@@ -1064,8 +1102,8 @@ def name_rows(project_id: str, rows: list[dict], *, keep_numbers: bool = False) 
     for row, named in zip(rows, view):
         number = row.get("sheet_no")
         row.update(named)
-        if keep_numbers:
-            row["sheet_no"] = number
+        if keep_numbers and (number or not row.get("sheet_no")):
+            row["sheet_no"] = number      # the printed number as read; never None over a number resolved since (B02)
 
 
 _PAGE_COUNTS: dict = {}     # (path, sha) -> page count of a file not read yet (summary only; the build counts its own)
@@ -1214,7 +1252,10 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
                 # number and printed scale note, as the open-source app does; the summary only shows what they have
                 # read already and starts them in the background otherwise. Titles stay the Plan Indexer's.
                 import os_reading
-                free = {p["page"]: p for p in (os_reading.peek_file_pages(project_id, f["name"], f["sha256"]) or [])}
+                # the full read, else the light read the addenda flow / upload made (sheet_identity): never read here
+                got_pages = os_reading.peek_file_pages(project_id, f["name"], f["sha256"]) or os_reading.file_overview(
+                    project_id, {"name": f["name"], "path": str(project_dir / "source" / f["name"]), "sha256": f["sha256"]}, read=False) or []
+                free = {p["page"]: p for p in got_pages}
                 if not free:
                     free_pending = os_reading.warm(project_id) or free_pending
                 for page in range(1, n + 1):
@@ -1227,7 +1268,7 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
                                        "scale": hand_scales.get(sheet_key(f["name"], page)) or (
                                            {"label": printed["label"], "upp": printed["upp"], "multi": bool(printed.get("multi")),
                                             "set_by": "printed", "source": os_reading.SOURCE} if printed else None),
-                                       "has_text": bool(got.get("spans")), "shx_labels": 0,
+                                       "has_text": bool(got.get("spans") or got.get("has_text")), "shx_labels": 0,
                                        **({"read_by": os_reading.SOURCE} if got else {}),
                                        **({"superseded_by": f["superseded_by"]} if f.get("superseded_by") else {})})
             continue
@@ -1254,6 +1295,7 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
                 })
     uploaded = _uploaded_pages(project_dir, record, {f["name"]: f["pages"] for f in out_files})
     if out_sheets:
+        _page_lineage(record, out_sheets)
         _resolved_identities(project_id, out_sheets)
         import sheet_names
         sheet_names.apply_to_rows(project_id, out_sheets)   # a name a person gave wins (the canvas shows the same)

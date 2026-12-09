@@ -921,7 +921,10 @@ def page_segments(source_dir: Path, sheet_key: str) -> dict:
     if VIEW_ROTATION.get():
         pv = _rotated_view(pv, VIEW_ROTATION.get())
     return {"segs": pv["segs"], "flags": pv["flags"], "page_pt": [pv["W"], pv["H"]], "rotation": pv["rotation"],
-            "seg_total": len(pv["flags"]), "image_frac": pv["image_frac"], "truncated": False}
+            "seg_total": len(pv["flags"]), "image_frac": pv["image_frac"], "truncated": False,
+            # which PDF path each segment came from: the compare keeps a revision cloud's arcs together (one path, or
+            # a chain of arc paths) to classify them as annotation before matching
+            "seg_drawing": pv["seg_drawing"]}
 
 
 def _seg_boxes(pv: dict) -> tuple:

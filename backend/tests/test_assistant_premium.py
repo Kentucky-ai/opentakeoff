@@ -101,8 +101,22 @@ def fake_chat(monkeypatch):
     return calls
 
 
-def test_no_key_is_a_503_the_panel_can_explain(ws, monkeypatch):
+def test_signed_out_is_the_paid_lock_not_no_key(ws, monkeypatch):
+    # revisions audit B62 (AGENTS.md: a paid feature without access answers 402 paid_feature_locked). This used to assert
+    # 503 no_key for a signed-out turn; signed out is the paid lock now, and the 503 is kept for a company whose models
+    # are on its account but do not answer here (below).
+    import kentucky_ai
     monkeypatch.setattr(claude, "is_configured", lambda: False)
+    monkeypatch.setattr(kentucky_ai, "me", lambda: {"signed_in": False, "account": None, "features": {}, "error": None})
+    r = client_as("Pat Manager").post("/api/assistant/stream", json={"message": "hi"})
+    assert r.status_code == 402
+    assert r.json()["detail"]["code"] == "paid_feature_locked" and r.json()["detail"]["feature"] == "hosted_models"
+
+
+def test_no_key_is_a_503_the_panel_can_explain(ws, monkeypatch):
+    import kentucky_ai
+    monkeypatch.setattr(claude, "is_configured", lambda: False)
+    monkeypatch.setattr(kentucky_ai, "require", lambda feature: None)     # the company has the models, none answer here
     r = client_as("Pat Manager").post("/api/assistant/stream", json={"message": "hi"})
     assert r.status_code == 503
     assert r.json()["detail"]["code"] == "no_key"

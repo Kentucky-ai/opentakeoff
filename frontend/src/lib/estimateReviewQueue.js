@@ -11,6 +11,7 @@
 //
 // Pure (no React, no fetches): scripts/test_estimate_review_queue.mjs pins it.
 import { isSuggestion } from "./suggestions.js";
+import { proposalFlags } from "./proposalReview.js";
 import { plural } from "./vocabulary.js";
 import { tx } from "../i18n/index.js";
 
@@ -30,8 +31,10 @@ export function sheetLabeler(sheets = []) {
 }
 
 /**
- * Pending suggestions per canvas condition: Map(conditionId → { id, tag, count, kept, sheets: [{ id, label, count }] }),
- * sheets by count (most first). `kept` is how many of the condition's shapes are already kept.
+ * Pending suggestions per canvas condition: Map(conditionId → { id, tag, count, flagged, kept, sheets: [{ id, label, count }] }),
+ * sheets by count (most first). `kept` is how many of the condition's shapes are already kept; `flagged` how many of the
+ * pending ones carry a flag (a revision carry crossing changed linework, a weak trace…): Keep all leaves those for a
+ * look on the canvas, so the Estimate offers it only for the rest (verify-b, H05 B8).
  */
 export function pendingByCondition(annotations, sheets = []) {
   const label = sheetLabeler(sheets);
@@ -41,9 +44,10 @@ export function pendingByCondition(annotations, sheets = []) {
     const c = conds.get(shape.condition_id);
     if (!c) continue;
     let row = out.get(c.id);
-    if (!row) out.set(c.id, row = { id: c.id, tag: c.finish_tag || "", count: 0, kept: 0, bySheet: new Map() });
+    if (!row) out.set(c.id, row = { id: c.id, tag: c.finish_tag || "", count: 0, flagged: 0, kept: 0, bySheet: new Map() });
     if (!isSuggestion(shape)) { row.kept++; continue; }
     row.count++;
+    if (proposalFlags(shape.origin || {}).length) row.flagged++;
     row.bySheet.set(shape.sheet_id || "", (row.bySheet.get(shape.sheet_id || "") || 0) + 1);
   }
   for (const row of out.values()) {

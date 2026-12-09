@@ -836,10 +836,7 @@ def _add_addendum(msg: dict, offered: dict, project_id: str, user: dict) -> dict
              "message_id": msg["id"]}
 
     def write(rec):
-        listed = list(rec.get("addenda") or [])
-        if label not in listed:
-            listed.append(label)     # printed on the proposal as acknowledged
-        rec["addenda"] = listed
+        # filed only: acknowledging it on the proposal is the estimator's own act (addenda_ack, B07)
         rec["addenda_log"] = (list(rec.get("addenda_log") or []) + [entry])[-50:]
     store.mutate_project(project_id, write)
     return {"project_id": project_id, **{k: entry[k] for k in ("label", "files", "revised", "sheets", "summary",
@@ -919,9 +916,18 @@ def _apply_sub_quote(msg: dict, offered: dict, project_id: str, user: dict) -> d
     sub = offered.get("sub") or {}
     who = sub.get("sub_company") or "Subcontractor"
     trade = sub.get("trade") or ""
+    # which addenda the sub says it priced, read from its own words (regex, free: research plan 3.6)
+    import addenda_included
+    import store as _store
+    stated = addenda_included.missing(" ".join(str(x or "") for x in (msg.get("subject"), msg.get("body"),
+                                                                       sub.get("scope_note"), sub.get("notes"))),
+                                      addenda_included.recorded_numbers(_store.get_project(project_id) or {}))
     note = " ".join(x for x in (
         f"Bid by email from {msg.get('from', '')} ({str(msg.get('received_at') or '')[:10]}).",
         f"Valid through {sub['valid_through']}." if sub.get("valid_through") else "",
+        (f"Addenda included: {', '.join(str(n) for n in stated['included']) or 'none'}." if stated["stated"] else
+         "Addenda included: not stated.") if stated["recorded"] else "",
+        (f"Addendum {', '.join(str(n) for n in stated['missing'])} not confirmed." if stated["missing"] else ""),
         ("Exclusions: " + "; ".join(sub["exclusions"])) if sub.get("exclusions") else "") if x)[:2000]
     alternates = {_alt_key(a.label): a for a in getattr(model, "alternates", None) or [] if _alt_key(a.label)}
     base_id = "sub_" + re.sub(r"[^\w]", "", msg["id"])[-16:]
@@ -956,7 +962,7 @@ def _apply_sub_quote(msg: dict, offered: dict, project_id: str, user: dict) -> d
                 actor=actor_fields(user))
             applied.append({"line": f"{who} — {alt.label or label}", "amount": amt, "alternate": alt.label or label})
     return {"project_id": project_id, "applied": applied, "not_applied": not_applied, "unpriced": base is None,
-            "kept_files": _keep_files(msg, project_id, "subcontractor quote")}
+            "addenda": stated, "kept_files": _keep_files(msg, project_id, "subcontractor quote")}
 
 
 def _award_call(project_id: str, user: dict, *, total, award_date, extra: dict) -> dict:

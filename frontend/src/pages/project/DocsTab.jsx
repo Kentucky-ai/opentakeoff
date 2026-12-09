@@ -15,6 +15,8 @@ import { pageSizesLabel } from "../../lib/pageSizes.js";
 import SplitNotices from "../../components/SplitNotices.jsx";
 import SpecificationLibrary from "../../components/SpecificationLibrary.jsx";
 import AddendaPanel, { pageLabel } from "../../components/AddendaPanel.jsx";
+import RevisionDetectDialog, { checkUpload } from "../../components/RevisionDetectDialog.jsx";
+import { supersededRows, revChip } from "../../lib/planSetRevisions.js";
 import ListMore from "../../components/ListMore.jsx";
 import { useSheetLocks } from "../../hooks/useSheetLocks.js";
 import { SheetBadge } from "../../components/SheetCoordination.jsx";
@@ -321,9 +323,12 @@ function SheetCard({ projectId, sheet, locks, canEdit = false, override = null, 
           <span className="ds-no">{named != null ? tx("p.{{page}}", { page: sheet.page }) : sheet.sheet_no || tx("p.{{page}}", { page: sheet.page })}</span>
           <span className="ds-title">{cell.added ? cell.title : cell.addTitle ? <span className="is-faint" title={cell.note || undefined}>{tx("Title not read")}</span> : named != null ? (named || tx("Untitled")) : sheet.named_from_file ? sheet.title : sheet.title ? sheet.title.toLowerCase().replace(/(^|[\s/(-])([a-z])/g, (m, a, b) => a + b.toUpperCase()) : tx("Untitled")}</span>
           <span className="ds-scale">{sheet.scale?.label ? scaleWords(sheet.scale) : sheetScaleLabel(sheet)}{!sheet.has_text && !sheet.named_from_file ? " · scanned" : ""}</span>
+          {revChip(sheet) && <span className="ds-rev" data-rev-chip title={revChip(sheet).title}>{revChip(sheet).text}</span>}
           {locks && <SheetBadge state={locks} sheetId={sheet.sheet_id} />}
         </span>
       </Link>
+      {sheet.revises && !sheet.superseded_by && <Link className="ot-btn ot-btn-sm ds-compare" data-compare-card to={`${canvasHref(projectId, sheet.sheet_id)}&compare=1`}
+        aria-label={tx("Compare {{v1}} with the issue it replaces", { v1: sheet.sheet_no || `page ${sheet.page}` })}>{tx("Compare")}</Link>}
       {canEdit && onRename && !editing && (
         cell.addTitle || cell.added
           ? <button type="button" className={cell.added ? "ot-icon-btn ds-rename" : "ot-btn ot-btn-sm ds-rename ds-add-title"} title={cell.added ? tx("Edit this title") : cell.note || tx("Add a title")}
@@ -356,7 +361,8 @@ function SheetGrid({ projectId, sheets, state, q, discipline, locks, canEdit = f
     .filter((g) => !discipline || g.name === discipline);
   if (!groups.length) return <p className="pw-note">{tx("No sheet matches “")}{q}”.</p>;
   const all = !!needle || !!discipline;
-  return groups.map((g) => {
+  const old = supersededRows(sheets).filter((s) => !needle || `${s.sheet_no} ${s.title}`.toUpperCase().includes(needle));
+  return <>{groups.map((g) => {
     const open = all || opened.has(g.name);
     const list = open ? g.sheets : g.sheets.slice(0, GROUP_CARDS);
     const toggle = () => setOpened((s0) => { const s1 = new Set(s0); if (s1.has(g.name)) s1.delete(g.name); else s1.add(g.name); return s1; });
@@ -368,7 +374,18 @@ function SheetGrid({ projectId, sheets, state, q, discipline, locks, canEdit = f
           {open ? tx("Show the first {{GROUP_CARDS}}", { GROUP_CARDS }) : tx("Show all {{length}} {{name2}} sheets", { length: g.sheets.length, name2: g.name.toLowerCase() })}</button></div>}
       </section>
     );
-  });
+  })}
+  {old.length > 0 && <details className="ds-superseded" data-superseded-fold>
+    <summary>{tx("Superseded ({{n}})", { n: old.length })} <span className="ot-help" style={{ margin: 0 }}>{tx("earlier issues an addendum replaced; their takeoff still counts until you carry it")}</span></summary>
+    <ul className="ds-old">{old.map((s) => (
+      <li key={s.sheet_id} data-old-sheet={s.sheet_id}>
+        <b>{s.sheet_no || tx("p.{{page}}", { page: s.page })}</b> <span>{pageLabel(s.sheet_id)}</span>
+        <span className="ot-help" style={{ margin: 0 }}>{tx("replaced by {{by}}", { by: s.superseded_in || pageLabel(s.superseded_by) })}</span>
+        <Link className="ot-link" to={canvasHref(projectId, s.sheet_id)}>{tx("Open old")}</Link>
+        <Link className="ot-link" to={canvasHref(projectId, s.current || s.superseded_by)}>{tx("Open current")}</Link>
+      </li>))}</ul>
+  </details>}
+  </>;
 }
 
 // The plan set as a drawing index: discipline groups, sheet number (mono), title, scale, revision, open on the canvas.
@@ -436,12 +453,39 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
   const [documentType, setDocumentType] = useState("unknown");
   const [sheets, setSheets] = useState(null);
   const sig = (planIndex?.files || []).map((f) => `${f.sha256}:${f.indexed}`).join("|");
+  // the plan set re-reads when an addendum record changes the page lineage (B06: superseded pages leave the count)
+  const lineageSig = (addenda || []).map((a) => `${a.id}:${(a.pages || []).map((p) => `${p.status}${p.revises || ""}`).join(",")}`).join("|");
+  const [reissue, setReissue] = useState(null);   // revision-check of an upload that re-issues sheets (plan 1.2)
+  // Upload from Documents: a file whose pages re-use sheet numbers the project has is held out of the plan set and
+  // the person is asked what it is (RevisionDetectDialog). Everything else is a plain upload, as before.
+  const [holding, setHolding] = useState(false);   // the plan set waits for the re-issue check (no 6 → 11 → 6 flash)
+  const [setTick, setSetTick] = useState(0);
+  const uploadChecked = async (files, type) => {
+    const before = new Set(docs.map((d) => d.name));
+    setHolding(true);
+    try {
+      await uploadMore(files, type);
+      let names = [];
+      try { names = ((await api.listAddenda(id)).files || []).map((f) => f.name).filter((n) => !before.has(n)); } catch { names = []; }
+      const check = await checkUpload(id, names, type);
+      if (check) { setReissue(check); onProjectChanged?.(); }
+    } finally { setHolding(false); setSetTick((n) => n + 1); }
+  };
   useEffect(() => {
-    let live = true;
+    let live = true, timer = null, tries = 0;
     if (!docs.length) { setSheets([]); return undefined; }
-    api.planIndex(id, true).then((r) => { if (live) setSheets(r.sheets || []); }).catch(() => { if (live) setSheets([]); });
-    return () => { live = false; };
-  }, [id, sig, planIndex?.state, docs.length]);
+    if (holding) return undefined;
+    // B28: while the free reader is still numbering pages (free_reading.state "reading"), ask again until it is done, so
+    // the cards regroup under their sheet numbers without a reload
+    const load = () => api.planIndex(id, true).then((r) => {
+      if (!live) return;
+      // an addendum's narrative / form pages are not sheets of the set (B47): they stay in All files and Addenda
+      setSheets((r.sheets || []).filter((s) => !s.addendum_document));
+      if (r.free_reading?.state === "reading" && tries++ < 120) timer = setTimeout(load, 2500);
+    }).catch(() => { if (live) setSheets([]); });
+    load();
+    return () => { live = false; clearTimeout(timer); };
+  }, [id, sig, planIndex?.state, docs.length, lineageSig, holding, setTick]);
   const drawings = docs.filter((d) => d.kind !== "attachment" && !SPEC_ROLES.has(d.document_role) && d.kind !== "spec");
   const specs = docs.filter((d) => SPEC_ROLES.has(d.document_role) || d.kind === "spec");
   const other = docs.filter((d) => d.kind === "attachment" || d.document_role === "reference");
@@ -457,17 +501,21 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
   const groups = useMemo(() => sheetsByDiscipline(sheets || []), [sheets]);
   const fileRef = useRef(null);
   const idx = planIndexStatus(planIndex);
-  const showRead = !docs.length || running || idx?.busy || idx?.warning || idx?.locked || !idx;
+  // B27: without the Plan Indexer the locked card is not a page header over the free flow: one inline line on the plan
+  // set, the card itself in "AI reading" (where reading is the subject)
+  const showRead = !docs.length || running || idx?.busy || idx?.warning || (!idx && !planIndex?.locked);
   const views = [
-    ["sheets", "Plan set", currentSheetCount(sheets) || null],
-    ["specs", "Specifications", specs.length || null],
-    ["addenda", "Addenda", (addenda || []).length || null],
-    ["files", "All files", docs.length || null],
-    docs.length > 0 && ["reading", "AI reading", null],
+    ["sheets", tx("Plan set"), currentSheetCount(sheets) || null],
+    ["specs", tx("Specifications"), specs.length || null],
+    ["addenda", tx("Addenda"), (addenda || []).length || null],
+    ["files", tx("All files"), docs.length || null],
+    docs.length > 0 && ["reading", tx("AI reading"), null],
   ].filter(Boolean);
   return (
     <div className="pw-docs ds">
-      {showRead && <ReadStatus planIndex={planIndex} docs={docs.length} job={job} running={running} />}
+      {showRead && !idx?.locked && <ReadStatus planIndex={planIndex} docs={docs.length} job={job} running={running} />}
+      {reissue && <RevisionDetectDialog projectId={id} check={reissue} onClose={() => { setReissue(null); onProjectChanged?.(); }}
+        onRecord={() => setView("addenda")} onAdded={() => onProjectChanged?.()} />}
       {!running && job?.state === "error" && <Notice tone="danger"><b>{tx("Reading the documents didn’t finish.")}</b> {job.message}{" "}
         <button type="button" className="ot-btn ot-btn-sm" onClick={() => generate()} disabled={!canGenerate} title={generateWhy}>{tx("Try again")}</button></Notice>}
       {!running && project?.extraction_degraded?.length ? (
@@ -487,7 +535,7 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
       ) : <>
       <div className="ds-bar" data-tour="documents-views">
         <div className="ds-views" role="tablist" aria-label={tx("Documents")}>
-          {views.map(([k, label, n]) => <button key={k} type="button" role="tab" aria-selected={view === k} className="ds-view" onClick={() => setView(k)}>{label}{n != null && <span>{n}</span>}</button>)}
+          {views.map(([k, label, n]) => <button key={k} type="button" role="tab" aria-selected={view === k} className="ds-view" data-guide={k === "addenda" ? "addenda-tab" : undefined} onClick={() => setView(k)}>{label}{n != null && <span>{n}</span>}</button>)}
         </div>
         <div className="ds-tools">
           {view === "sheets" && sheets?.length > 0 && <>
@@ -496,7 +544,7 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
             <select className="ot-input ot-input-sm ds-disc" aria-label={tx("Discipline")} value={discipline} onChange={(e) => setDiscipline(e.target.value)}>
               <option value="">{tx("Every discipline")}</option>{groups.map((g) => <option key={g.name} value={g.name}>{g.name} · {g.sheets.length}</option>)}</select>
           </>}
-          <input ref={fileRef} type="file" multiple hidden onChange={(e) => { const f = Array.from(e.target.files || []); if (f.length) uploadMore(f, "unknown"); e.target.value = ""; }} />
+          <input ref={fileRef} type="file" multiple hidden onChange={(e) => { const f = Array.from(e.target.files || []); if (f.length) uploadChecked(f, "unknown"); e.target.value = ""; }} />
           <button type="button" className="ot-btn ot-btn-sm" disabled={uploading} onClick={() => fileRef.current?.click()}><Icon name="upload" size={14} />{uploading ? tx("Uploading…") : tx("Upload")}</button>
         </div>
       </div>
@@ -505,15 +553,18 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
       <div hidden={view !== "sheets"} data-section="sheets">
         {revised.length > 0 && <p className="pw-note ds-note"><Delta count={revised.length} size="sm" changes={revised.map((d) => `${d.name} revises ${d.revises}`)} since={tx("the earlier issue")} />{" "}
           {plural(revised.length, "file")}{" "}{tx("revise an earlier issue; the earlier sheets are kept and your takeoff still points at them until you move it.")}</p>}
+        {idx?.locked && <p className="pw-note ds-indexer-line" data-indexer-inline>{tx("Sheet numbers and printed scales are read on this computer. Sheet titles and scanned sheets: Plan Indexer")}{" "}
+          <AddFeatureAction feature="plan_indexer" className="ot-btn ot-btn-sm" /></p>}
         <SheetGrid projectId={id} sheets={sheets} state={planIndex?.state} q={q} discipline={discipline} locks={sheetLocks} canEdit={canEdit} />
         {planIndex && <UnreadPages projectId={id} index={planIndex} />}
       </div>
 
-      <div hidden={view !== "addenda"}>
+      <div hidden={view !== "addenda"} data-guide="addenda-view">
       <Section id="addenda">
         <div className="pw-addenda"><AddendaPanel embedded projectId={id} onUploaded={onProjectChanged} filesVersion={docs.map((d) => d.name).join("|")}
           onLineage={() => api.listAddenda(id).then((r) => onAddenda?.(r?.addenda || r?.records || [])).catch(() => {})}
-          onOpenSheets={(sheetIds) => { const first = [].concat(sheetIds || [])[0]; if (first) nav(canvasHref(id, first)); }} /></div>
+          onOpenSheets={(sheetIds) => { const first = [].concat(sheetIds || [])[0]; if (first) nav(canvasHref(id, first)); }}
+          onCompare={(sheetId) => nav(`${canvasHref(id, sheetId)}&compare=1`)} /></div>
         {(addenda || []).length > 0 && <div className="pw-row"><button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("proposal", "compose/addenda")}>{tx("Acknowledge on the proposal")}<Icon name="arrowRight" size={14} /></button></div>}
       </Section>
 
@@ -532,7 +583,7 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
       <Section id="upload" title={tx("Add documents")} aside={<label className="pw-inline">{tx("As")}{" "}<select className="ot-input ot-input-sm" value={documentType} onChange={(e) => setDocumentType(e.target.value)} disabled={uploading} aria-label={tx("Upload as")}>
         <option value="unknown">{tx("Let OpenTakeoff sort them")}</option><option value="drawing">{tx("Drawings")}</option><option value="specification">{tx("Specifications")}</option><option value="reference">{tx("Reference")}</option>
       </select></label>}>
-        <DropZone onFiles={(files) => uploadMore(files, documentType)} accept="" disabled={uploading} busy={uploading}
+        <DropZone onFiles={(files) => uploadChecked(files, documentType)} accept="" disabled={uploading} busy={uploading}
           title={tx("Drop more files here, or click to choose")}
           hint={tx("Plan sets and specs as PDF, CAD drawings as DXF, plan scans as PNG or JPG, or a .zip. Other files are kept for reference.")} />
       </Section>

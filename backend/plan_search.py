@@ -46,7 +46,7 @@ NEAR_MAX = 4
 NEAR_CHARS = 300
 
 
-def plan_files(record: dict, source_dir: Path) -> list[dict]:
+def plan_files(record: dict, source_dir: Path, include_staged: bool = False) -> list[dict]:
     """The PDFs the canvas lists as sheets (same rule as /canvas/sheets):
     non-attachment PDF sources that exist on disk, in upload order."""
     out = []
@@ -59,6 +59,8 @@ def plan_files(record: dict, source_dir: Path) -> list[dict]:
         if not (source_dir / base).exists():
             continue
         e = entry if isinstance(entry, dict) else {}
+        if e.get("staged") and not include_staged:   # an addendum waiting to be recorded is not a sheet of the set yet (sheet_identity.stage)
+            continue
         out.append({"name": base, "sha256": e.get("sha256", ""), "superseded_by": e.get("superseded_by") or ""})
     return out
 

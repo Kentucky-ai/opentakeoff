@@ -133,8 +133,15 @@ export function logicalSheetResolver(lineage) {
 //   changed:    n,                  // condition rows that aren't unchanged
 // }
 // `opts.logicalOf` (optional): sheet id → logical sheet id, see perSheet.
+/** The shapes that count: everything but a suggestion still waiting for review (origin.reviewed === false). */
+export const countedShapes = (shapes) => (shapes || []).filter((s) => s?.origin?.reviewed !== false);
+
 export function diffTakeoffs(a, b, opts = {}) {
   const logicalOf = typeof opts.logicalOf === "function" ? opts.logicalOf : undefined;
+  // a suggestion waiting for review counts nothing (the Estimate and Change since agree): a carry with nothing kept is
+  // no change (B11)
+  a = a ? { ...a, shapes: countedShapes(a.shapes) } : a;
+  b = b ? { ...b, shapes: countedShapes(b.shapes) } : b;
   const rowsA = conditionTotals(a?.conditions || [], a?.shapes || []);
   const rowsB = conditionTotals(b?.conditions || [], b?.shapes || []);
 

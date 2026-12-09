@@ -151,6 +151,11 @@ def test_automatic_change_order_uses_captured_contractor_responsibility_and_rate
     pipeline.save_model("p1",model)
     costbook.put("items","board",{"name":"Fictional board","category":"material","unit":"sheet","unit_cost":999})
     response = client.post("/api/projects/p1/change-orders",json={"from_takeoff":True})
+    if not expected:
+        # all of it by others: nothing to bill, so no (empty) order is written (research plan 0.1, B58)
+        assert response.status_code == 409 and response.json()["detail"]["code"] == "nothing_changed"
+        assert client.get("/api/projects/p1/change-orders").json()["orders"] == []
+        return
     response.raise_for_status()
     rows = response.json()["lines"]
     assert {row["description"] for row in rows} == expected

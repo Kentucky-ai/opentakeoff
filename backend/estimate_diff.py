@@ -19,6 +19,15 @@ from modules.estimator_guide import pipeline
 from modules.estimator_guide.model import WorksheetModel
 
 MEASURES = ("area_sf", "perimeter_lf", "wall_sf", "joint_lf", "count", "volume_cy")
+QTY_DECIMALS = 2
+
+
+def _q(value):
+    """A quantity to the display precision; None and non-numbers kept."""
+    if isinstance(value, bool) or not isinstance(value, float):
+        return value
+    out = round(value, QTY_DECIMALS)
+    return 0.0 if out == 0 else out
 
 
 def _key(line):
@@ -114,8 +123,12 @@ def compare(before_model, after_model, before_priced, after_priced):
                       "category": base.get("cost_category") or ("labor" if base.get("role") == "labor" else "material"),
                       "cost_code": base.get("cost_code", ""), "by_owner": base.get("by_owner", False),
                       "taxable": old.get("taxable", base.get("taxable", True)),
-                      "before_qty": bqty, "after_qty": aqty,
-                      "qty_delta": None if bqty is None or aqty is None else aqty - bqty,
+                      # quantities to the unit's display precision (the hundredth, as the estimate shows them);
+                      # the ruler's exact values stay in raw_* for exports (B21: "100.80000000000001")
+                      "before_qty": _q(bqty), "after_qty": _q(aqty),
+                      "qty_delta": None if bqty is None or aqty is None else _q(aqty - bqty),
+                      "raw_before_qty": bqty, "raw_after_qty": aqty,
+                      "raw_qty_delta": None if bqty is None or aqty is None else aqty - bqty,
                       "before_cost": bext, "after_cost": aext,
                       "cost_delta": None if bext is None or aext is None else round(aext - bext, 2),
                       "frozen_unit_price": old.get("unit_price"), "after_unit_price": new.get("unit_price"),
@@ -128,8 +141,18 @@ def compare(before_model, after_model, before_priced, after_priced):
                           "productivity_ref": base.get("productivity_ref") or ""} if base.get("trade") else {})})
     before_total = before_priced["totals"]["bid_total"]
     after_total = after_priced["totals"]["bid_total"]
+    for m in measures:
+        shown = {k: _q(m.get(k)) for k in ("before", "after", "delta")}
+        if shown != {k: m.get(k) for k in shown}:
+            m.update({**{f"raw_{k}": m.get(k) for k in shown}, **shown})
+    # the headline counts the rows listed; measures (area and perimeter per scope item) are counted on their own
     return {"measures": measures, "lines": lines, "bid_total_before": before_total,
-            "bid_total_after": after_total, "bid_total_delta": round(after_total - before_total, 2)}
+            "bid_total_after": after_total, "bid_total_delta": round(after_total - before_total, 2),
+            "counts": {"lines": len(lines), "measures": len(measures),
+                       "new_items": sum(1 for ln in lines if ln["new_item"]),
+                       "removed_items": sum(1 for ln in lines if not ln["new_item"] and not ln["after_qty"]),
+                       "unpriced": sum(1 for ln in lines if ln["cost_delta"] is None)},
+            "rounding": {"qty_decimals": QTY_DECIMALS, "money": "cents"}}
 
 
 def reference(project_id, ref):
@@ -194,6 +217,7 @@ def versions(project_id, limit=25):
             continue
         priced = value.get("priced") or {}
         rows.append({"ref": f"bid:{int(path.stem)}", "kind": "bid", "label": f"Bid #{int(path.stem)}",
+                     **({"addendum_id": value["addendum_id"]} if value.get("addendum_id") else {}),
                      "note": value.get("reason") or "", "created_at": value.get("created_at") or "",
                      "author": value.get("created_by") or "", "bid_total": (priced.get("totals") or {}).get("bid_total"),
                      "currency": priced.get("currency") or "USD"})

@@ -527,11 +527,41 @@ def _ref(item: _Item, sheets: dict, authors: dict) -> dict:
             "condition_id": c.get("id"), "tag": c.get("finish_tag") or c.get("name") or "", "trade": trade_label(c),
             "color": c.get("color") or c.get("fill") or "", "measure": round(item.measure, 2),
             "author_id": who.get("user_id") or "", "author_name": who.get("name") or "",
-            "ai": origin.get("reviewed") is False or str(origin.get("actor") or "").startswith("agent:")}
+            # "AI" is who drew it, never its review state: a carried suggestion is the estimator's own takeoff (B20)
+            "ai": str(origin.get("actor") or "").startswith("agent:"),
+            **({"pending": True} if origin.get("reviewed") is False else {}),
+            **({"carried_from": _carried_from(origin, sheets), "revision_check": True}
+               if origin.get("proposal_id") == "revision-check" else {})}
+
+
+def _carried_from(origin: dict, sheets: dict) -> str | None:
+    """The sheet a carried takeoff came from, by its number when the sheet info has one ("A2.1"), else its page key."""
+    c = origin.get("carried") if isinstance(origin.get("carried"), dict) else {}
+    key = c.get("from_sheet")
+    return ((sheets.get(key) or {}).get("label") or key) if key else None
+
+
+def _carry_related(a: dict, b: dict) -> bool:
+    """One is the other carried across a revision (a slip-sheet suggestion and the original it would replace, or two
+    pieces of one carried room): the same takeoff, never a double count (B20)."""
+    def src(s):
+        o = s.get("origin") if isinstance(s.get("origin"), dict) else {}
+        c = o.get("carried") if isinstance(o.get("carried"), dict) else {}
+        return {x for x in (o.get("replaces_shape_id"), c.get("from_shape"), (o.get("refit") or {}).get("split_from")
+                            if isinstance(o.get("refit"), dict) else None) if x}
+    sa, sb = src(a), src(b)
+    return a.get("id") in sb or b.get("id") in sa or bool(sa & sb)
+
+
+def _pending(s: dict) -> bool:
+    o = s.get("origin") if isinstance(s.get("origin"), dict) else {}
+    return o.get("reviewed") is False
 
 
 def _pair(a: _Item, b: _Item, reason: str, sheets: dict, authors: dict, same_tag: bool = False) -> dict | None:
     """``b`` is the newer (or the one just drawn)."""
+    if _carry_related(a.shape, b.shape):
+        return None
     if a.sheet != b.sheet and abs(a.aspect - b.aspect) > ASPECT_MATCH * max(a.aspect, b.aspect):
         return None
     hit = _compare(a, b, same_tag)
@@ -673,6 +703,10 @@ def apply_reviews(pairs: list[dict], reviews: dict) -> list[dict]:
     for p in pairs:
         r = (reviews or {}).get(p["key"]) or ((reviews or {}).get(p["carried_key"]) if p.get("carried_key") else None) or {}
         status, reopened = "open", False
+        if (p.get("older") or {}).get("pending") or (p.get("newer") or {}).get("pending"):
+            # a suggestion waiting for review counts nothing yet: not a double count until it is kept (B20)
+            out.append({**p, "status": "pending"})
+            continue
         if r.get("status") == "intentional":
             covered = _f(r.get("quantity")) * (1 + REOPEN_GROWTH) + 0.5
             if p["quantity"] <= covered:
@@ -759,4 +793,5 @@ def summarize(pairs: list[dict], rates: dict | None = None) -> dict:
     # `sure`: the open pairs that are not merely possible (TAG_RADIUS_PAGE / a shared schedule tag): only these hold the bid
     return {"open": len(open_pairs), "sure": sum(1 for p in open_pairs if not p.get("possible")),
             "intentional": sum(1 for p in pairs if p.get("status") == "intentional"),
+            "pending": sum(1 for p in pairs if p.get("status") == "pending"),
             "by_unit": by_unit, "usd_at_risk": round(usd, 2), "priced": priced}

@@ -112,7 +112,8 @@ def report_daily(journal: Path, *, now=None):
     target.parent.mkdir(parents=True,exist_ok=True)
     temporary=target.with_suffix(".tmp")
     temporary.write_text(json.dumps(report,allow_nan=False))
-    os.replace(temporary,target)
+    import durable   # here, not at the top: scripts/reading_metrics.py imports this module without backend/ on sys.path
+    durable.os_replace(temporary,target)
     return report
 
 

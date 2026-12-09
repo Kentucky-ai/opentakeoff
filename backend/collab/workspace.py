@@ -14,6 +14,8 @@ import re
 import threading
 import uuid
 
+import durable
+
 
 def enabled():
     return os.getenv('OTP_MULTI_REPLICA', '0') == '1'
@@ -124,7 +126,7 @@ def atomic_write(path, data, *, mode=None, parents=True, before_replace=None):
             temp.chmod(mode)
         if before_replace is not None:
             before_replace(path)
-        temp.replace(path)
+        durable.os_replace(temp, path)   # retried on Windows while antivirus or an indexer briefly holds the file
     finally:
         temp.unlink(missing_ok=True)   # only still there when the write failed
     fsync_dir(path.parent)

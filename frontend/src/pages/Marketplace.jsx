@@ -16,6 +16,7 @@ import { SupportLink } from "../components/SupportPanel.jsx";
 import "../styles/account.css";
 import { tx, appLanguage } from "../i18n/index.js";
 import { track } from "../lib/track.js";
+import { cardFormLeft } from "../lib/billing.js";
 
 // Tell the desktop shell what to do with the pane. The page has no IPC: a navigation the shell cancels is the message.
 function send(op, params) {
@@ -50,6 +51,8 @@ if (typeof window !== "undefined" && !window.__otpPaneLoaded) {
 let lastRefresh = 0;
 const refreshSoon = () => { const now = Date.now(); if (now - lastRefresh < 4_000) return; lastRefresh = now; refreshNow(); };
 
+let leftTimer = 0;   // the card form's "left" check, pending until the page is really gone (see below)
+
 export default function Marketplace() {
   const account = useAccount();
   const loc = useLocation();
@@ -61,6 +64,12 @@ export default function Marketplace() {
   const next = portalNext({ next: params.get("next"), want: params.get("want") });
   const [info, setInfo] = useState(PANE.info);   // the last answer at once; refreshed below
   useEffect(() => { track("marketplace_viewed"); }, []);   // analytics (lib/track.js): the page was viewed
+  // leaving the pane with the card form open and no card saved is what "abandoned" means (lib/cardFlow.js), not a timer
+  // deferred a tick: StrictMode's mount, unmount, mount (and a remount of the page) is not leaving it
+  useEffect(() => {
+    clearTimeout(leftTimer);
+    return () => { clearTimeout(leftTimer); leftTimer = setTimeout(() => { leftTimer = 0; cardFormLeft(); }, 0); };
+  }, []);
   const [error, setError] = useState("");
   const [url, setUrl] = useState("");
   const reuseRef = useRef(false);   // this visit re-shows the pane as it is (no navigation)

@@ -210,7 +210,7 @@ this, and nothing else, so we can count how many installs are in use:
   these are part of the update request itself, as for any updater.
 
 With the same choice on, the app also sends a few anonymous **product events** so we can see which steps people reach:
-`first_launch`, `signed_in`, `project_created`, `plan_set_indexed`, `first_takeoff`, `estimate_exported` and
+`first_launch`, `signed_in`, `project_created`, `plan_set_indexed`, `first_takeoff`, `measured`, `estimate_exported` and
 `assistant_used`. Each is just the event's name and the day (first launch and first takeoff once per install, the others
 at most once a day), with the same install ID and, when you are signed in, the app's usual Kentucky AI token (so the
 platform counts the account and company that token already belongs to). They are queued in `app-events.json` next to

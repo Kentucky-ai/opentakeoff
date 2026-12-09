@@ -892,12 +892,32 @@ app.include_router(_coverage_router)
 # Revision overlay and slip-sheet carry-forward (revision_api.py, docs/design/REVISION_OVERLAY.md).
 from revision_api import router as _revision_router  # noqa: E402
 app.include_router(_revision_router)
+# What an addendum says and changed: free suggestions and per-pair changes, paid items and trade brief, mail drafts
+# (addendum_ai.py, revisions plan 4.1-4.3)
+from addendum_ai import router as _addendum_ai_router  # noqa: E402
+app.include_router(_addendum_ai_router)
+# Addendum records that match real addenda (items, progress, no-file records) and revision-aware upload (free sheet
+# numbers, staged addendum files): addenda_records.py, revisions plan 0.9 / 1.1 / 1.2 / 1.6
+from addenda_records import router as _addenda_records_router  # noqa: E402
+app.include_router(_addenda_records_router)
+# A person's two-point alignment per sheet pair, reused by Compare, the ledger and the carry (pair_alignment.py, plan 1.4)
+from pair_alignment import router as _pair_alignment_router  # noqa: E402
+app.include_router(_pair_alignment_router)
+# Door and room-finish schedule changes an addendum makes, and the takeoff that follows (schedule_changes.py, plan 3.4)
+from schedule_changes import router as _schedule_changes_router  # noqa: E402
+app.include_router(_schedule_changes_router)
 from library_intake import router as _library_intake_router  # noqa: E402
 app.include_router(_library_intake_router)
 from estimating_workspace import router as _estimating_workspace_router
 app.include_router(_estimating_workspace_router)
 from ledger_api import router as _ledger_router  # noqa: E402
 app.include_router(_ledger_router)
+# Addenda money and acknowledgement (addenda_money_api.py): price impact per addendum, mark priced, acknowledge.
+from addenda_money_api import router as _addenda_money_router  # noqa: E402
+app.include_router(_addenda_money_router)
+# The whole-addendum compare report and saved compares (addenda_report.py, revisions plan 2.8; free).
+from addenda_report import router as _addenda_report_router  # noqa: E402
+app.include_router(_addenda_report_router)
 from estimating_exports_api import router as _estimating_exports_router
 app.include_router(_estimating_exports_router)
 # The bid to the GC by email, and purchase orders to vendors (outbound_docs.py, purchase_orders.py).
@@ -2606,10 +2626,36 @@ def _save_upload_sources(project_id: str, saved: list, classifications=None) -> 
     """Keep human source classifications made while upload bytes were awaited."""
     from specifications.roles import preserve_upload_classifications
     def merge(record):
-        saved[:] = preserve_upload_classifications(record.get('source_files', []), saved,
-                                                   classifications=classifications)
+        before = record.get('source_files', []) or []
+        saved[:] = preserve_upload_classifications(before, saved, classifications=classifications)
+        _stamp_base_set(before, saved)
         record['source_files'] = saved
     store.mutate_project(project_id, merge)
+    _read_sheet_numbers_soon(project_id, saved)
+
+
+def _stamp_base_set(before: list, saved: list) -> None:
+    """The plan files uploaded into a project with no plan yet are its base set (``set: "base"``): an addendum can never
+    name them as the files it delivered (addenda.base_files, B25)."""
+    def plan(e):
+        return isinstance(e, dict) and e.get("kind") != "attachment" and str(e.get("name", "")).lower().endswith(".pdf")
+    if any(plan(e) for e in before):
+        return
+    known = {e.get("name") for e in before if isinstance(e, dict)}
+    for e in saved:
+        if plan(e) and e.get("name") not in known and e.get("kind") != "spec":
+            e.setdefault("set", "base")
+
+
+def _read_sheet_numbers_soon(project_id: str, saved: list) -> None:
+    """Without the Plan Indexer the free reader reads the new files' sheet numbers now, in the background, so the
+    addenda rows and money rows name A2.1, not "file p.2" (B02). Never the Plan Indexer."""
+    try:
+        import sheet_identity
+        if sheet_identity.free_path():
+            sheet_identity.read_soon(project_id, [e.get("name") for e in saved if isinstance(e, dict) and not e.get("set")])
+    except Exception:   # noqa: BLE001 - labels only
+        log.debug("sheet numbers not queued for %s", project_id, exc_info=True)
 
 
 def _upload_type(saved, base_len, document_type, touched):
@@ -3162,6 +3208,63 @@ async def upload_chunk(
 _MAX_CHUNKS = 10_000
 
 
+UPLOAD_PAGE_COUNT_WAIT_S = 2.0   # how long the upload's answer waits for page counts; the rest finish in the background
+
+
+def _count_new_pages(project_id: str, entries: list, wait_s: float | None = None) -> int:
+    """The pages of the PDFs one upload just added (out of process, sha-cached; a PDF that will not count is 0), stamped onto
+    the manifest so the canvas need not count them again. Counts already known (the manifest's, or the sha cache's) answer at
+    once; the others are counted in the background and the answer waits at most `wait_s` for them (a count runs out of
+    process with a timeout of up to a minute per file: never the upload's response time). Never raises: a count is a
+    nicety, never the upload's outcome."""
+    try:
+        from modules.estimator_guide import pipeline
+        src = store.PROJECTS_DIR / project_id / "source"
+        total = 0
+        todo: list[tuple[str, str]] = []
+        for e in entries[:50]:
+            if not isinstance(e, dict) or e.get("kind") == "attachment" or not str(e.get("name", "")).lower().endswith(".pdf"):
+                continue
+            sha = str(e.get("sha256", "") or "")
+            known = int(e.get("pages") or 0) or (pipeline._PAGE_CACHE.get(sha, 0) if sha else 0)
+            if known > 0:
+                total += known
+                if not e.get("pages"):
+                    store.patch_source_pages(project_id, {(e["name"], sha): known})
+            elif not (sha and sha in pipeline._PAGE_CACHE):     # a cached 0 is a PDF that will not count: not again
+                todo.append((str(e["name"]), sha))
+        if not todo:
+            return total
+        counted: dict[tuple[str, str], int] = {}
+        lock = threading.Lock()
+
+        def count():
+            try:
+                for name, sha in todo:
+                    try:
+                        n = pipeline._pdf_page_count(src / Path(name).name, sha)
+                    except Exception:  # noqa: BLE001 - one PDF that will not count is 0
+                        n = 0
+                    if n > 0:
+                        with lock:
+                            counted[(name, sha)] = n
+                with lock:
+                    got = dict(counted)
+                if got:
+                    store.patch_source_pages(project_id, got)
+            except Exception:  # noqa: BLE001
+                log.debug("page count after upload failed for %s", project_id, exc_info=True)
+
+        worker = threading.Thread(target=count, name="upload-page-count", daemon=True)
+        worker.start()
+        worker.join(UPLOAD_PAGE_COUNT_WAIT_S if wait_s is None else wait_s)
+        with lock:
+            return total + sum(counted.values())
+    except Exception:  # noqa: BLE001
+        log.debug("page count after upload failed for %s", project_id, exc_info=True)
+        return 0
+
+
 def _receive_upload_chunk(project_id: str, upload_id: str, name: str, index: int, total: int, data: bytes, document_type=None) -> dict:
     # Hold the project lock in one worker thread, never across an async yield.
     # This also serializes source-file updates from simultaneous chunk uploads.
@@ -3264,6 +3367,18 @@ def _finish_chunk_upload(project_id: str, name: str, total: int, document_type, 
                                                           "hashes": hashes, "result": result})
                 if shared_workspace.enabled(): shared_workspace.delete_tree(cdir)
             shutil.rmtree(cdir, ignore_errors=True)
+            pages = _count_new_pages(project_id, saved[base_len:])
+            if pages:
+                # analytics: plans_uploaded {page_count} per batch (the page sums it); the receipt keeps it, so a retried last
+                # part answers exactly as the first did
+                result = {**result, "pages_added": pages}
+                try:
+                    with project_write_lock(project_id):
+                        kept = shared_workspace.read_json(receipt_path)
+                        if kept and kept.get("result", {}).get("done"):
+                            shared_workspace.write_json(receipt_path, {**kept, "result": result})
+                except Exception:  # noqa: BLE001 - the count is a nicety; the upload stands
+                    log.debug("upload receipt not updated with its page count", exc_info=True)
             return result
     finally:
         assembled.unlink(missing_ok=True)
@@ -4667,6 +4782,8 @@ def canvas_sheets(project_id: str, _: None = Depends(require_auth)) -> dict:
             continue  # supporting docs aren't takeoff sheets
         if not name or not str(name).lower().endswith(".pdf"):
             continue
+        if isinstance(entry, dict) and entry.get("staged"):
+            continue  # an addendum waiting to be recorded joins the sheets when it is recorded (sheet_identity.stage)
         if (src / Path(str(name)).name).exists():
             sha = entry.get("sha256", "") if isinstance(entry, dict) else ""
             sheet = {"name": Path(str(name)).name, "kind": kind, "sha256": sha}
@@ -4676,10 +4793,12 @@ def canvas_sheets(project_id: str, _: None = Depends(require_auth)) -> dict:
                 for k in ("rev", "revises", "superseded_by", "superseded_reason", "merged_from"):
                     if entry.get(k):
                         sheet[k] = entry[k]
-                # page count when the manifest knows it — the gallery lays out
-                # its grid from this instead of opening every PDF client-side
+                # page count & page_sizes when the manifest knows them — the gallery lays out
+                # its grid and the canvas checks same-size sheets without opening every PDF client-side
                 if entry.get("pages"):
                     sheet["pages"] = entry["pages"]
+                if entry.get("page_sizes"):
+                    sheet["page_sizes"] = entry["page_sizes"]
             sheets.append(sheet)
     # Backfill missing counts in the BACKGROUND (out-of-process pypdf via the
     # sha cache, persisted onto the manifest) — this response never waits on a
@@ -5158,6 +5277,13 @@ async def put_annotations(project_id: str, request: Request,
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="annotations must be an object")
     base_rev = body.pop("base_rev", None)
+    # every sheets[] entry names its sheet: one without a sheet_id answered 500 (KeyError) and reset the connection (B64)
+    sheets_in = body.get("sheets")
+    if sheets_in is not None and not isinstance(sheets_in, list):
+        raise HTTPException(status_code=422, detail="sheets must be a list of {sheet_id, ...}")
+    for i, sh in enumerate(sheets_in or []):
+        if not isinstance(sh, dict) or not isinstance(sh.get("sheet_id"), str) or not sh["sheet_id"].strip():
+            raise HTTPException(status_code=422, detail=f"sheets[{i}]: every sheet needs its sheet_id (\"file.pdf\" or \"file.pdf#2\")")
     # a role the canvas has never drawn (an API client's "area") counted as nothing and read as a silent zero: refuse it
     for i, sh in enumerate(body.get("shapes") or []):
         role = sh.get("measure_role") if isinstance(sh, dict) else None
@@ -5171,6 +5297,7 @@ async def put_annotations(project_id: str, request: Request,
     if any(isinstance(sh, dict) and sh.get("measure_role") for sh in body.get("shapes") or []):
         import app_events
         app_events.track("first_takeoff")     # once per install (app_events.ONCE)
+        app_events.track("measured")          # at most once a day: a measurement was saved that day
     return {"ok": True, "shapes": len(body.get("shapes", []) or []),
             "rev": rev, "captured": captured,
             **({"dropped_withdrawn": dropped_withdrawn} if dropped_withdrawn else {}),
@@ -5344,7 +5471,7 @@ def _save_annotations(project_id: str, body: dict, base_rev, user: dict, prior_d
             if gone and isinstance(body.get("shapes"), list):
                 body["shapes"] = [s for s in body["shapes"] if not (isinstance(s, dict) and s.get("id") in gone)]
         # Delegations/history are exclusively owned by their dedicated routes.
-        for key in _CORRECTION_SERVER_FIELDS:
+        for key in _CORRECTION_SERVER_FIELDS + _CARRY_SERVER_FIELDS:
             body.pop(key, None)
             if key in cur_doc:
                 body[key] = cur_doc[key]
@@ -8764,6 +8891,9 @@ async def agent_withdraw_shapes(project_id: str, request: Request) -> dict:
 # change the setting itself, including through whole-document autosave, and every fix is in the correction history.
 WITHDRAW_REASON_MIN = 8   # characters: a floor-model room is withdrawn with a reason, never silently
 _CORRECTION_SERVER_FIELDS = ("agent_correction_permission", "agent_correction_history")
+# the slip-sheet's run log and re-based suggestions (revision_api): the ledger's "before" and Undo carry read them, and a
+# canvas save never sends them
+_CARRY_SERVER_FIELDS = ("slip_sheets", "carry_rebased")
 CORRECTIONS_DEFAULT_BY = "project default (off until a manager turns it on)"
 
 
@@ -15872,6 +16002,9 @@ async def agent_floor_model_start(project_id: str, body: FloorModelStartBody, re
         if getattr(error, "status", 0) in (502, 503, 504):
             floor_model.mark_down()
         return await _floor_model_fallback(project_id, dep["sheet_id"], str(error), request, u)
+    except kentucky_ai.PaidFeatureLocked as error:
+        # a paid refusal (no card, credits used up, signed out): the assistant says why and traces from the walls instead
+        return await _floor_model_fallback(project_id, dep["sheet_id"], error.message or str(error), request, u)
     except httpx.HTTPError:
         floor_model.mark_down()
         return await _floor_model_fallback(project_id, dep["sheet_id"], "the floor model did not answer", request, u)
@@ -18852,6 +18985,8 @@ async def agent_floor_model_events(project_id: str, job_id: str, request: Reques
                 else:
                     event.update(kind="failed", error=st.get("error"),
                                  next="call floor_model_status: it reports the failure; trace the rooms from the wall lines")
+            except kentucky_ai.PaidFeatureLocked as error:   # refused mid-watch (card, credits): say so and stop watching
+                event = {"kind": "failed", "job_id": job_id, "error": str(error), "paid_feature_locked": error.detail()}
             except floor_model.FloorModelError as error:
                 event = {"kind": "progress", "job_id": job_id, "status": "unknown", "error": str(error)}
             yield "data: " + json.dumps(event) + "\n\n"
@@ -20163,13 +20298,14 @@ def delete_canvas_revision(project_id: str, rev_id: str,
 # Design: docs/design/REVISIONS_P0_ADDENDA.md.
 
 class AddendumBody(BaseModel):
-    files: list[str]
+    files: list[str] = []   # none: a record with no drawings (a bid date move, Q&A, a spec section; plan 1.6)
     kind: str = "addendum"
     number: str = ""
     label: str = ""
     date: str = ""          # issue date on the document (ISO)
     received: str = ""      # when we received it (ISO)
     description: str = ""
+    items: list[dict] = []  # what it says, item by item (addendum_items.py; plan 1.6)
 
 
 class SheetLinkBody(BaseModel):
@@ -20192,9 +20328,12 @@ def _addenda_payload(project_id: str, record: dict) -> dict:
     delivered each), and — per record — the live prior pages a manual link may
     target (from the sha-keyed title-block cache; cold files are read once)."""
     import addenda
+    import addenda_ack
     pdir = store.PROJECTS_DIR / project_id
     owners = addenda.owner_of(record)
     recs = []
+    import addenda_records
+    free_nos = addenda_records.free_numbers(project_id, record)
     for a in addenda.records(record):
         pool = addenda.prior_pool(record, pdir, a["id"], a.get("files") or [])
         pages = [dict(p) for p in a.get("pages") or []]
@@ -20202,14 +20341,21 @@ def _addenda_payload(project_id: str, record: dict) -> dict:
         for p in pages:
             p["candidates"] = [dict(c) for c in p.get("candidates") or [] if isinstance(c, dict)]
         # titles shown as the Documents list shows them (the record's resolved title; the reader's rows stay as stored)
-        plan_index.name_rows(project_id, [p for p in pages if p.get("sheet_id")] + targets
-                             + [c for p in pages for c in p["candidates"] if c.get("sheet_id")], keep_numbers=True)
-        recs.append({**a, "pages": pages, "summary": addenda.summarize(a.get("pages") or []), "link_targets": targets})
+        rows = [p for p in pages if p.get("sheet_id")] + targets + [c for p in pages for c in p["candidates"] if c.get("sheet_id")]
+        plan_index.name_rows(project_id, rows, keep_numbers=True)
+        addenda_records.fill_numbers(rows, free_nos)    # the free reader's number where nothing else named the page (B02)
+        recs.append({**a, "pages": pages, "summary": addenda.summarize(a.get("pages") or []), "link_targets": targets,
+                     **addenda_ack.annotate(record, a), **addenda_records.annotate(record, a)})
+    base = addenda.base_files(record)
     files = [{"name": e["name"], "kind": e.get("kind", ""), "pages": e.get("pages"),
-              "addendum_id": owners.get(e["name"])}
+              "addendum_id": owners.get(e["name"]), "base": e["name"] in base, "staged": bool(e.get("staged")),
+              **({"revision_choice": e["revision_choice"].get("choice")} if isinstance(e.get("revision_choice"), dict) else {})}
              for e in (record.get("source_files") or []) if isinstance(e, dict) and addenda.is_sheet_file(e)]
     return {"project_id": project_id, "addenda": recs, "lineage": addenda.lineage(record),
-            "files": files, "acknowledged": list(record.get("addenda") or [])}
+            "files": files, "acknowledged": list(record.get("addenda") or []),
+            "numbering": addenda_ack.numbering_gaps(record),
+            # the Inbox's PCO / CCD requests as post-award change documents beside the records (plan 3.5)
+            "change_requests": __import__("change_documents").change_requests(project_id)}
 
 
 def _addendum_error(e) -> HTTPException:
@@ -20226,8 +20372,9 @@ def list_addenda(project_id: str, _: None = Depends(require_auth)) -> dict:
 @app.post("/api/projects/{project_id}/addenda")
 def record_addendum(project_id: str, body: AddendumBody, request: Request) -> dict:
     """Record an uploaded addendum: validate its files, bank a "Before <label>"
-    takeoff snapshot, match every page to the live prior set by sheet number,
-    and acknowledge it on the proposal. Moves no quantity."""
+    takeoff snapshot, match every page to the live prior set by sheet number.
+    Recording never acknowledges it on the proposal: that is the estimator's own
+    act (addenda_ack.py; POST .../addenda/{id}/acknowledge). Moves no quantity."""
     import addenda
     u = current_user(request)
     _require_canvas_project(project_id)
@@ -20235,8 +20382,10 @@ def record_addendum(project_id: str, body: AddendumBody, request: Request) -> di
     if kind not in addenda.KINDS:
         raise HTTPException(status_code=400, detail=f"kind must be one of {', '.join(addenda.KINDS)}")
     record = store.get_project(project_id)
+    import addenda_records
     try:
-        files = addenda.validate_files(record, body.files)
+        files = addenda.validate_files(record, body.files, allow_none=True)
+        items = addenda_records.clean_items(body.items)
     except addenda.AddendumError as e:
         raise _addendum_error(e)
     number = (body.number or "").strip()[:20] or addenda.next_number(record, kind)
@@ -20244,16 +20393,22 @@ def record_addendum(project_id: str, body: AddendumBody, request: Request) -> di
     aid = addenda.new_id(record, kind, number)
     pdir = store.PROJECTS_DIR / project_id
     # the slow half (PDF reads) runs OUTSIDE the store lock, against the record
-    # as read above; the write below re-checks what could have raced
-    rows = addenda.match_addendum(record, pdir, None, files, _inked_sheets(project_id))
+    # as read above; the write below re-checks what could have raced. The record
+    # sits where its issue date puts it (an Addendum 1 recorded again after Addendum 2, B09).
+    probe = {"date": (body.date or "").strip()[:10], "received": (body.received or "").strip()[:10], "number": number}
+    rows = addenda.match_addendum(record, pdir, None, files, _inked_sheets(project_id), probe=probe)
+    rows = addenda_records.sketch_rows(kind, rows)      # a sketch attaches to a sheet, it supersedes nothing (plan 1.6)
     actor = u.get("name") or u.get("role") or ""
     with project_write_lock(project_id):
         baseline = _snapshot_takeoff(project_id, f"Before {label} (auto)", auto="before_addendum",
                                      addendum_id=aid, saved_by=actor or "server")
         from modules.estimator_guide import pipeline
         import bid_freeze
-        estimate_bytes = pipeline.model_bytes(project_id)
+        import addenda_money
+        estimate_bytes = addenda_money.seed_estimate_bytes(project_id)
         estimate_baseline = None
+        if estimate_bytes is None:
+            estimate_baseline = dict(addenda_money.EMPTY_BASELINE)   # nothing priced or drawn yet: no "change since"
         if estimate_bytes is not None:
             estimate_baseline = _snapshot_before_estimate_save(
                 project_id, f"Estimate before {label}", auto="before_addendum_estimate", model_bytes=estimate_bytes,
@@ -20262,16 +20417,18 @@ def record_addendum(project_id: str, body: AddendumBody, request: Request) -> di
         rec = {"id": aid, "number": number, "label": label, "kind": kind,
                "date": (body.date or "").strip()[:10], "received": (body.received or "").strip()[:10],
                "description": (body.description or "").strip()[:2000], "files": files, "pages": rows,
+               "items": items, "marks": {"received": {"at": addenda.now(), "by": actor}},
                "baseline": baseline, "estimate_baseline": estimate_baseline, "created_at": addenda.now(), "created_by": actor,
                "created_by_role": u.get("role") or ""}
 
         def write(cur: dict) -> None:
-            addenda.validate_files(cur, files)                 # a racing record may have claimed a file
+            addenda.validate_files(cur, files, allow_none=True)   # a racing record may have claimed a file
             cur.setdefault("addendum_records", [])
             if any(a.get("id") == aid for a in addenda.records(cur)):
                 rec["id"] = addenda.new_id(cur, kind, number)
             cur["addendum_records"].append(rec)
-            addenda.acknowledge(cur, label)
+            import sheet_identity
+            sheet_identity.unstage(cur, files, actor=actor)    # recorded: its sheets join the set now (B25)
 
         try:
             cur = store.mutate_project(project_id, write)
@@ -20287,9 +20444,12 @@ def rematch_addendum(project_id: str, addendum_id: str, _: None = Depends(requir
     """Re-run the sheet-number match for one record (after more files landed or
     the reader improved). Decided rows — manual, agent, confirmed — survive."""
     import addenda
-    import plan_reading
+    import sheet_identity
     _require_canvas_project(project_id)
-    plan_reading.require()   # Auto-match sheets is the Plan Indexer's read of the sheet numbers; linking by hand is free
+    if not sheet_identity.free_path():
+        import plan_reading
+        plan_reading.require()   # with the Plan Indexer, Auto-match reads its sheet numbers (titles, revision tables)
+    # without it the free open-source reader's numbers SUGGEST the pairs (never linked, a person confirms; plan 1.1)
     record = store.get_project(project_id)
     a = next((x for x in addenda.records(record) if x.get("id") == addendum_id), None)
     if a is None:
@@ -20314,9 +20474,11 @@ def rematch_addendum(project_id: str, addendum_id: str, _: None = Depends(requir
 @app.delete("/api/projects/{project_id}/addenda/{addendum_id}")
 def delete_addendum(project_id: str, addendum_id: str, _: None = Depends(require_auth)) -> dict:
     """Remove a mis-recorded addendum record (its files stay uploaded, its
-    baseline snapshot stays in Revisions, the acknowledged line stays for the
-    estimator to edit). Refused while a LATER record links over its pages."""
+    baseline snapshot stays in Revisions). Its acknowledgement goes with it: a
+    deleted record is never printed as acknowledged (B07). Refused while a LATER
+    record links over its pages."""
     import addenda
+    import addenda_ack
 
     def write(cur: dict) -> None:
         recs = addenda.records(cur)
@@ -20324,13 +20486,12 @@ def delete_addendum(project_id: str, addendum_id: str, _: None = Depends(require
         if idx is None:
             raise addenda.AddendumError("addendum not found", 404)
         mine = {r["sheet_id"] for r in recs[idx].get("pages") or []}
-        for later in recs[idx + 1:]:
-            for r in later.get("pages") or []:
-                if r.get("status") == addenda.LINKED and r.get("revises") in mine:
-                    raise addenda.AddendumError(
-                        f"{later.get('label')} links {r['sheet_id']} over {r['revises']} — delete or unlink that first", 409)
+        for later, r in addenda.dependents(cur, mine):      # any record that pairs over its pages (B09: not list order)
+            if later.get("id") != addendum_id:
+                raise addenda.AddendumError(addenda.dependent_message(cur, r["revises"], later, r), 409)
         gone["pages"] = [r["sheet_id"] for r in recs[idx].get("pages") or []]
         cur["addendum_records"] = [x for x in recs if x.get("id") != addendum_id]
+        addenda_ack.on_delete(cur, recs[idx])
 
     _require_canvas_project(project_id)
     gone: dict = {}
@@ -20414,6 +20575,11 @@ def link_sheet_revision(project_id: str, body: SheetLinkBody, request: Request) 
     result: dict = {}
 
     def write(cur: dict) -> None:
+        try:
+            _, before = addenda.find_row(cur, body.sheet_id)
+            result["was"] = before.get("revises") if before.get("status") == addenda.LINKED else None
+        except addenda.AddendumError:
+            result["was"] = None
         result["row"] = addenda.apply_link(cur, pdir, body.sheet_id, revises=body.revises, unlink=body.unlink,
                                            confirm=body.confirm, actor=actor, is_agent=is_agent,
                                            mark_new=body.mark_new, void=body.void)
@@ -20422,8 +20588,16 @@ def link_sheet_revision(project_id: str, body: SheetLinkBody, request: Request) 
         cur = store.mutate_project(project_id, write)
     except addenda.AddendumError as e:
         raise _addendum_error(e)
+    row = result.get("row") or {}
+    undone = None
+    if result.get("was") and row.get("revises") != result["was"]:
+        # the pairing this page had is gone (Undo / New sheet / another target): the takeoff it carried goes back (B10)
+        import revision_api
+        undone = revision_api.undo_carries(project_id, {body.sheet_id})
     out = _addenda_payload(project_id, cur)
     out["page"] = result.get("row")
+    if undone:
+        out["undone"] = undone
     return out
 
 
@@ -20453,7 +20627,8 @@ async def read_scale(project_id: str, request: Request,
                      _: None = Depends(require_auth)) -> dict:
     """Read the stated drawing scale off a title-block snapshot. Gated per
     project (ai_settings["scale_read"]); one small Claude vision call, cost-
-    tracked via ai_log. Returns {"label": <verbatim reply>} only."""
+    tracked via ai_log. Returns {"label": <verbatim reply>} only; "UNKNOWN" when nothing could be read, the read
+    itself failing included (the UI then asks for a calibration)."""
     if not store.is_safe_id(project_id):
         raise HTTPException(status_code=404, detail="not found")
     rec = store.get_project(project_id)
@@ -20498,21 +20673,37 @@ async def read_scale(project_id: str, request: Request,
         raise HTTPException(status_code=400, detail="labels required")
 
     import ai_log
-    client = claude.get_client()
-    scale_model = claude.extract_model()
-    with ai_log.timed_call(model=scale_model, kind="scale_read", project_id=project_id) as _b:
-        _b["resp"] = client.messages.create(
-            model=scale_model, max_tokens=100,
-            # a 100-token label read on a 5.x model: thinking would spend the whole budget.
-            # Older self-host models keep their request exactly as before.
-            **({"extra_body": claude.thinking_off(scale_model)} if claude.hosted_enabled() or scale_model in claude.NO_FORCED_TOOL_MODELS else {}),
-            messages=[{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}},
-                {"type": "text", "text": _scale_read_prompt(labels)},
-            ]}],
-        )
-    label = "".join(b.text for b in _b["resp"].content if getattr(b, "type", None) == "text").strip()
-    return {"label": label[:80]}
+    # Any failure of the read itself (the model service down or slow, a refused or empty reply, the call log) is "no
+    # scale read": the UI then asks the person to calibrate, the same as a title block with no scale on it. Field data
+    # 2026-12: these came back as 500s during the first takeoff's scale step. A locked paid feature still answers 402
+    # (never a quietly smaller answer), and the gates above keep their own answers.
+    try:
+        client = claude.get_client()
+        scale_model = claude.extract_model()
+        with ai_log.timed_call(model=scale_model, kind="scale_read", project_id=project_id) as _b:
+            _b["resp"] = client.messages.create(
+                model=scale_model, max_tokens=100,
+                # a 100-token label read on a 5.x model: thinking would spend the whole budget.
+                # Older self-host models keep their request exactly as before.
+                **({"extra_body": claude.thinking_off(scale_model)} if claude.hosted_enabled() or scale_model in claude.NO_FORCED_TOOL_MODELS else {}),
+                messages=[{"role": "user", "content": [
+                    {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}},
+                    {"type": "text", "text": _scale_read_prompt(labels)},
+                ]}],
+            )
+        label = "".join(str(getattr(b, "text", "") or "") for b in (getattr(_b["resp"], "content", None) or [])
+                        if getattr(b, "type", None) == "text").strip()
+    except (HTTPException, kentucky_ai.PaidFeatureLocked):
+        raise
+    except Exception as exc:  # noqa: BLE001 - any failed read is "set the scale yourself", never a 500
+        # the platform refusing this workspace's model use (signed out, no allowance, refused) arrives as the model
+        # service's 401/402/403: that is a locked feature, said as such, never a quiet UNKNOWN
+        status = _model_failure_status(exc)
+        if status in (401, 402, 403):
+            raise kentucky_ai.PaidFeatureLocked("hosted_models", **({"signed_in": False} if status == 401 else {})) from exc
+        log.warning("scale read failed for project %s: %s", project_id, type(exc).__name__)
+        return {"label": "UNKNOWN"}
+    return {"label": label[:80] or "UNKNOWN"}
 
 
 # ── the plan's printed scale, confirmed with one click ───────────────────────
@@ -26385,6 +26576,9 @@ def record_award(project_id: str, actor: str, *, total: float | None = None, awa
             bid = frozen["priced"]["totals"]["bid_total"]
         else:
             bid = None
+        if award["total"] is None and bid is not None:
+            # B60: an award with no amount stated is the frozen bid it was awarded on (editable on the change-order ledger)
+            award.update({"total": bid, "total_source": "bid"})
         award["vs_bid"] = round(award["total"] - bid, 2) if award["total"] is not None and bid is not None else None
         award.update({k: v for k, v in (extra or {}).items() if k not in award})
         store.update_project(project_id, status="won", award=award)
@@ -26522,6 +26716,10 @@ def _assistant_gate(body: ChatBody, request: Request) -> tuple[dict, list[dict]]
     import llm
     if not llm.assistant_configured():
         import product
+        # signed out, or a company without Kentucky AI models: the paid lock (402 paid_feature_locked, AGENTS.md), not
+        # "no key" (B62). A company that HAS the models but none answer here still gets the 503 the panel explains.
+        import kentucky_ai
+        kentucky_ai.require("hosted_models")
         raise HTTPException(status_code=503, detail={
             "code": "ai_unavailable" if product.ai_included() else "no_key",
             "message": _ai_unavailable_message(),

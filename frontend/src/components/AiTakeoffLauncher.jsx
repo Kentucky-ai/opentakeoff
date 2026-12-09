@@ -266,7 +266,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
       {view === "setup" && (
         <div className="ait-body">
           {!scope && !scopeErr && !locked && <p className="ait-muted" role="status">{tx("Reading the plan set…")}</p>}
-          {!scope && locked && <PaidFeatureLocked feature="hosted_models" detail={locked} compact />}
+          {!scope && locked && <PaidFeatureLocked feature={locked.feature || "hosted_models"} detail={locked} compact />}
           {scopeErr && <p className="ait-bad" role="alert">{scopeErr} <button type="button" className="as-link-btn" onClick={loadScope}>{tx("Retry")}</button></p>}
           {scope && !scope.ready && <p className="ait-muted">{scope.why}</p>}
           {scope?.ready && !scope.trades.length && <p className="ait-muted">{tx("None of these sheets is a plan an AI takeoff reads yet.")}</p>}
