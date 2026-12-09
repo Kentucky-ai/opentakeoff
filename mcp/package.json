@@ -53,7 +53,7 @@
   ],
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "@opendataloader/pdf": "2.5.5",
+    "@opendataloader/pdf": "2.5.24",
     "p-limit": "7.3.3",
     "pdf-lib": "1.17.1",
     "pngjs": "^7.0.0",
