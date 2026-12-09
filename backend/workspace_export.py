@@ -145,16 +145,20 @@ def _unsafe_member_path(name: str) -> bool:
     return unsafe
 
 
+def _normalized_parts(relative: str) -> list[str]:
+    # Apply the same reserved names on case-insensitive and case-sensitive filesystems.
+    parts = [part.split(":", 1)[0].rstrip(" .") for part in PurePosixPath(relative.casefold()).parts]
+    # HFS ignores certain formatting characters when it compares names. Windows
+    # also accepts short aliases for repository control paths.
+    return ["".join(c for c in part if unicodedata.category(c) != "Cf" and not "\ufe00" <= c <= "\ufe0f") for part in parts]
+
+
 def excluded_reason(relative: str, *, is_dir: bool = False) -> str | None:
     """Why this workspace-relative path is never exported, or None when it is kept."""
     if _unsafe_member_path(relative):
         return "unsafe archive path"
-    # Apply the same reserved names on case-insensitive and case-sensitive filesystems.
     original = relative
-    parts = [part.split(":", 1)[0].rstrip(" .") for part in PurePosixPath(relative.casefold()).parts]
-    # HFS ignores certain formatting characters when it compares names. Windows
-    # also accepts short aliases for repository control paths.
-    parts = ["".join(c for c in part if unicodedata.category(c) != "Cf" and not "\ufe00" <= c <= "\ufe0f") for part in parts]
+    parts = _normalized_parts(relative)
     relative = "/".join(parts)
     path = PurePosixPath(relative)
     if parts and parts[0] == "otp_users.json" and original != "otp_users.json":
@@ -734,11 +738,17 @@ def export_to_file(destination: Path, root: Path | None = None, *, live: bool = 
     snapshot = take_snapshot(root, live=live, source=source)
     temporary = destination.with_name(destination.name + "." + uuid.uuid4().hex + ".tmp")
     try:
-        with temporary.open("wb") as out:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        fd = os.open(temporary, flags, 0o600)
+        with os.fdopen(fd, "wb") as out:
             for piece in stream(snapshot):
                 out.write(piece)
             out.flush()
             os.fsync(out.fileno())
+        try:
+            os.chmod(temporary, 0o600)
+        except OSError:
+            pass
         os.replace(temporary, destination)
     finally:
         snapshot.close()
@@ -758,14 +768,46 @@ class WorkspaceImportError(RuntimeError):
     """The zip is not a valid workspace export, or it does not match its manifest."""
 
 
-def _discard_legacy_member(name: str) -> bool:
-    # Genuine older exports could contain these files. Verify their bytes
-    # but never write the source machine's settings or Git directives.
+_LEGACY_EXCLUDED_FILES = {name for name in EXCLUDED_FILES if name != "folder_backup.json"}
+
+
+def _legacy_exporter_excluded(name: str) -> bool:
+    """Whether exporters predating the hardened rules would already have excluded ``name``."""
     path = PurePosixPath(name)
-    if name == "folder_backup.json":
+    if any(part in EXCLUDED_DIRS for part in path.parts[:-1]):
         return True
-    return (path.name in {".gitattributes", ".gitmodules"}
-            and (len(path.parts) == 1 or excluded_reason(path.parent.as_posix(), is_dir=True) is None))
+    if name in _LEGACY_EXCLUDED_FILES:
+        return True
+    for suffix in ("-wal", "-shm", "-journal"):
+        if name.endswith(suffix) and name[: -len(suffix)] in _LEGACY_EXCLUDED_FILES:
+            return True
+    return any(fnmatch.fnmatchcase(path.name, pattern) for pattern, _ in EXCLUDED_PATTERNS)
+
+
+def _is_git_or_seat_control(name: str) -> bool:
+    parts = _normalized_parts(name)
+    if parts and parts[0] == "otp_users.json" and name != "otp_users.json":
+        return True
+    return any(part == ".git" or re.fullmatch(r"(?:git|gitatt|gitmod)~[0-9]+", part) for part in parts)
+
+
+def _discard_legacy_member(name: str) -> bool:
+    # Genuine older exports could contain paths that only the hardened rules exclude
+    # (e.g. folder_backup.json, .gitattributes/.gitmodules, mixed-case or colon-named
+    # paths such as Bids/Secrets/quote.pdf or notes/secrets: draft.pdf, or a file named
+    # .cache). Verify their bytes against the manifest, skip writing them, and list them.
+    if not excluded_reason(name):
+        return False
+    if _unsafe_member_path(name) or _is_git_or_seat_control(name) or _legacy_exporter_excluded(name):
+        return False
+    return True
+
+
+def _expected_byte_count(item: dict, relative: str) -> int:
+    expected_bytes = item.get("bytes")
+    if isinstance(expected_bytes, bool) or not isinstance(expected_bytes, int) or expected_bytes < 0:
+        raise WorkspaceImportError(f"invalid byte count in manifest: {relative!r}")
+    return expected_bytes
 
 
 def _safe_member(name: str) -> str:
@@ -821,18 +863,21 @@ def import_export(zip_path: Path, destination: Path) -> dict:
                 discard = _discard_legacy_member(relative)
                 if not discard:
                     target.parent.mkdir(parents=True, exist_ok=True)
+                expected_bytes = _expected_byte_count(item, relative)
                 digest = hashlib.sha256()
                 size = 0
                 with archive.open(members[relative]) as src, (nullcontext(None) if discard else target.open("xb")) as dst:
                     while True:
-                        chunk = src.read(CHUNK)
+                        chunk = src.read(min(CHUNK, expected_bytes - size + 1))
                         if not chunk:
                             break
+                        size += len(chunk)
+                        if size > expected_bytes:
+                            raise WorkspaceImportError(f"checksum mismatch: {relative!r}")
                         digest.update(chunk)
                         if dst is not None:
                             dst.write(chunk)
-                        size += len(chunk)
-                if size != item["bytes"] or digest.hexdigest() != item["sha256"]:
+                if size != expected_bytes or digest.hexdigest() != item["sha256"]:
                     raise WorkspaceImportError(f"checksum mismatch: {relative!r}")
                 if discard:
                     discarded.append(relative)
@@ -881,12 +926,19 @@ def verify_zip(zip_path: Path) -> dict:
         if manifest.get("schema") != SCHEMA:
             raise WorkspaceImportError(f"unsupported export schema {manifest.get('schema')!r}")
         for item in manifest["files"]:
+            relative = _safe_member(item["path"])
+            expected_bytes = _expected_byte_count(item, relative)
             digest = hashlib.sha256()
             size = 0
-            with archive.open(ROOT + _safe_member(item["path"])) as src:
-                for chunk in iter(lambda: src.read(CHUNK), b""):
-                    digest.update(chunk)
+            with archive.open(ROOT + relative) as src:
+                while True:
+                    chunk = src.read(min(CHUNK, expected_bytes - size + 1))
+                    if not chunk:
+                        break
                     size += len(chunk)
-            if size != item["bytes"] or digest.hexdigest() != item["sha256"]:
+                    if size > expected_bytes:
+                        raise WorkspaceImportError(f"checksum mismatch: {item['path']!r}")
+                    digest.update(chunk)
+            if size != expected_bytes or digest.hexdigest() != item["sha256"]:
                 raise WorkspaceImportError(f"checksum mismatch: {item['path']!r}")
     return manifest

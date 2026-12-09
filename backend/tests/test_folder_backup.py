@@ -59,6 +59,27 @@ def test_legacy_hosted_destination_needs_manager_confirmation(ws, monkeypatch):
     assert not calls
 
 
+def test_hosted_pause_logs_once_until_state_changes(ws, monkeypatch, caplog):
+    import logging
+    tmp, calls = ws
+    monkeypatch.delenv("OTP_LOCAL", raising=False)
+    monkeypatch.setattr(folder_backup, "_paused_logged_folder", None)
+    dest_a = tmp / "dest-a"
+    dest_b = tmp / "dest-b"
+    dest_a.mkdir()
+    dest_b.mkdir()
+    folder_backup._save({"folder": str(dest_a), "keep": 1})
+    with caplog.at_level(logging.WARNING, logger="spline.folder_backup"):
+        assert folder_backup.tick() == "failed"
+        assert folder_backup.tick() == "failed"
+        assert folder_backup.run("nightly")["ok"] is False
+        assert len([r for r in caplog.records if "folder backup paused" in r.message]) == 1
+        folder_backup._save({"folder": str(dest_b), "keep": 1})
+        assert folder_backup.tick() == "failed"
+        assert len([r for r in caplog.records if "folder backup paused" in r.message]) == 2
+    assert not calls
+
+
 def test_public_and_workspace_destinations_are_refused_at_save_and_run(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     import main

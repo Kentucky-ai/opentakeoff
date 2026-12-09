@@ -162,3 +162,37 @@ def test_restore_requires_new_preview_for_staging_from_an_older_release(tmp_path
     (workspace_restore.stage_root() / token / "ws").mkdir(parents=True)
     with pytest.raises(workspace_restore.RestoreError, match="Choose the backup again"):
         workspace_restore.commit(token, {}, [])
+
+
+def test_partial_copy_failure_leaves_no_partial_project_and_hides_paths(backup, monkeypatch):
+    import errno
+    root, data, _ = backup
+    client = TestClient(main.app)
+    token = _preview(client, data).json()["token"]
+    shutil.rmtree(root / "projects" / "p1")
+
+    real_copy2 = shutil.copy2
+    real_copytree = shutil.copytree
+    copied = 0
+
+    def fail_second_file(src, dst, *args, **kwargs):
+        nonlocal copied
+        copied += 1
+        if copied >= 2:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_copy2(src, dst, *args, **kwargs)
+
+    def failing_copytree(src, dst, *args, **kwargs):
+        if len(args) < 3:
+            kwargs["copy_function"] = fail_second_file
+        return real_copytree(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copytree", failing_copytree)
+    r = client.post("/api/workspace/restore/commit", json={"token": token, "projects": {"p1": "restore"}})
+    assert r.status_code == 200, r.text
+    (row,) = r.json()["projects"]
+    assert row["action"] == "failed" and row["ok"] is False
+    assert str(root) not in row["error"]
+    assert "restore_staging" not in row["error"]
+    assert not (root / "projects" / "p1").exists()
+    assert not list((root / "projects").glob(".restore-*"))

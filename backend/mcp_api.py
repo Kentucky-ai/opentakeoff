@@ -127,13 +127,15 @@ def _workspace_id() -> str:
     return hashlib.sha256(os.fsencode(os.path.normcase(str(Path(config.WORKSPACE_DIR).resolve())))).hexdigest()
 
 
-def _registered(token) -> bool:
+def _registered(token, *, strict: bool = False) -> bool:
     import agent_tokens
-    return isinstance(token, str) and token.startswith(agent_tokens.TOKEN_PREFIX) and agent_tokens.lookup(token) is not None
+    return (isinstance(token, str) and token.startswith(agent_tokens.TOKEN_PREFIX)
+            and agent_tokens.lookup(token, strict=strict) is not None)
 
 
 def publish_discovery(url: str, token: str | None = None) -> dict:
     """Bind Connect to this workspace's active token. Keep grants across port changes and port reuse."""
+    import agent_tokens
     import mcp_transport
     from platform_compat import fcntl
     folder = home_dir()
@@ -149,11 +151,17 @@ def publish_discovery(url: str, token: str | None = None) -> dict:
         grants = dict(grants) if isinstance(grants, dict) else {}
         # Pre-upgrade records had no workspace identity. Connect once to bind the workspace explicitly.
         # The registry remains authoritative if a revoke or replacement races a publication.
-        active = token if _registered(token) else grants.get(workspace)
-        if _registered(active):
-            grants[workspace] = active
-        else:
-            grants.pop(workspace, None)
+        existing_grant = grants.get(workspace)
+        try:
+            active = token if _registered(token, strict=True) else existing_grant
+            if _registered(active, strict=True):
+                grants[workspace] = active
+            else:
+                grants.pop(workspace, None)
+        except agent_tokens.RegistryUnreadableError:
+            # Keep the existing grant when the registry is temporarily unreadable (e.g. sharing lock/antivirus).
+            if isinstance(existing_grant, str) and existing_grant.startswith(agent_tokens.TOKEN_PREFIX):
+                grants[workspace] = existing_grant
         apps = {k: v for k, v in apps.items() if isinstance(v, dict) and v.get("workspace")
                 and v["workspace"] != workspace}
         apps[url] = {"workspace": workspace, "tls": mcp_transport.endpoint}
@@ -329,14 +337,19 @@ def connect(request: Request) -> dict:
     import agent_tokens
     import local_mode
     u = _person(request)
+    local = local_mode.enabled()
+    previous = agent_tokens._holder_row(u["name"]) if local else None
     try:
         token = agent_tokens.mint(u["name"])
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
-    out = {"connected": True, "local": local_mode.enabled(), "install": install_info(app_url(request),
-                                                                                       local=local_mode.enabled())}
-    if local_mode.enabled():
-        publish_discovery(app_url(request), token)
+    out = {"connected": True, "local": local, "install": install_info(app_url(request), local=local)}
+    if local:
+        try:
+            publish_discovery(app_url(request), token)
+        except OSError as e:
+            agent_tokens._rollback_mint(u["name"], token, previous)
+            raise HTTPException(503, "Couldn't write the local MCP discovery file. Try Connect again.") from e
         out["discovery_file"] = str(discovery_path())
     out["token"] = token
     return out
@@ -409,10 +422,16 @@ def claude_desktop_connect(request: Request, body: ClaudeDesktopBody | None = No
                                              "once, then click Connect Claude Desktop again."})
     url = app_url(request)
     if not any(h["name"] == u["name"] for h in agent_tokens.holders()) or not _discovered_token(url):
+        previous = agent_tokens._holder_row(u["name"])
         try:
-            publish_discovery(url, agent_tokens.mint(u["name"]))
+            minted = agent_tokens.mint(u["name"])
         except ValueError as e:
             raise HTTPException(409, str(e)) from e
+        try:
+            publish_discovery(url, minted)
+        except OSError as e:
+            agent_tokens._rollback_mint(u["name"], minted, previous)
+            raise HTTPException(503, "Couldn't write the local MCP discovery file. Try Connect again.") from e
     method = (body.method if body else "auto")
     if method == "auto":
         method = "config" if before["via"] == "config" else "extension"
