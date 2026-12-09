@@ -1,6 +1,8 @@
 # Evidence patterns from merged PRs
 
-Each section is one kind of change, the layout that worked, and the PR it comes from. Copy the shape, not the words.
+Each section is one kind of change, the layout that worked, and the PR it comes from. Copy the shape, not the words
+or the numbers: every figure in these examples belongs to its own PR. If you are gathering evidence for one of the PRs
+quoted here, measure everything again and leave out any claim you could not rerun.
 
 ## Contents
 - A visible bug fix: before/after table and paired screenshots (#736)

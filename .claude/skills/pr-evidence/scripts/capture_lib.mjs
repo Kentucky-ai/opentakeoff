@@ -1,13 +1,15 @@
 // Helpers for a PR evidence capture script: open the app started by start_app.sh, take screenshots in light and dark,
 // record a flow, and keep a log of what was done for the "How this evidence was gathered" note.
 //
-//   import { openApp, shot, finish } from "./.claude/skills/pr-evidence/scripts/capture_lib.mjs";
+//   import { openApp, newProject, skipFirstRun, shot, fact, finish } from "./.claude/skills/pr-evidence/scripts/capture_lib.mjs";
 //   const app = await openApp({ env: "/path/app-8766.env", out: "/path/pr-736/after", scheme: "dark", record: true });
 //   await app.page.goto(app.url + "/");
 //   await shot(app, "01-documents-tab", "Documents tab after the rename");
+//   fact(app, "groupsAfterReload", await app.page.locator("section.ds-group").allInnerTexts());
 //   await finish(app);   // closes the browser, saves the video, writes capture.json
 //
-// Run the same script once per side (main, branch) and per color scheme, changing only `env`, `out` and `scheme`.
+// Run the same script once per side (base, branch) and per color scheme, changing only `env`, `out` and `scheme`, plus
+// one recording run per side (record: true).
 import { readFileSync, mkdirSync, writeFileSync, renameSync, existsSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { createRequire } from "node:module";
@@ -30,7 +32,11 @@ function readEnv(file) {
   return env;
 }
 
-export async function openApp({ env, out, scheme = "light", record = false, firstRun = false, width = 1440, height = 900, scale = 2 }) {
+// Stills look best at device scale 2. A recording is made at the viewport's CSS size, and Playwright can draw frames
+// small in a corner of a grey canvas when the scale is 2 or the viewport is tall, so a recording run defaults to scale
+// 1 at 1440x900: record the flow in its own run rather than in the run that takes the stills.
+export async function openApp({ env, out, scheme = "light", record = false, firstRun = false, width = 1440, height = 900,
+                                scale = record ? 1 : 2 }) {
   const app = readEnv(env);
   mkdirSync(out, { recursive: true });
   // OTP_CHROMIUM: a Chrome or Chromium binary, for when the Playwright in frontend/ has no browser of its own downloaded
@@ -63,8 +69,9 @@ export async function openApp({ env, out, scheme = "light", record = false, firs
 }
 
 // Click "Continue without an account" when the first-run dialog shows. Call after the first page.goto. The dialog opens
-// a moment after the page loads, so wait for it a few seconds before deciding it isn't coming.
-export async function skipFirstRun(app, waitMs = 8000) {
+// a moment after the page loads, so wait for it briefly before deciding it isn't coming. In a recording, start the
+// flow after this call and trim the wait out (video.sh <in> <out> <start>).
+export async function skipFirstRun(app, waitMs = 3000) {
   const dialog = app.page.getByTestId("first-run");
   const shown = await dialog.waitFor({ state: "visible", timeout: waitMs }).then(() => true, () => false);
   if (shown) {
@@ -90,11 +97,20 @@ export async function newProject(app, name, pdfPath) {
 }
 
 // A screenshot named <name>-<scheme>.png. `what` is the caption: say what a reviewer should see in it.
-export async function shot(app, name, what, options = {}) {
+// options: anything page.screenshot takes (clip, fullPage), or { locator } to capture one element, e.g.
+//   shot(app, "02-groups", "Mechanical 3 sheets", { locator: page.locator("section.ds-group").first() })
+export async function shot(app, name, what, { locator, ...options } = {}) {
   const file = join(app.out, `${name}-${app.scheme}.png`);
-  await app.page.screenshot({ path: file, ...options });
+  await (locator ? locator.screenshot({ path: file, ...options }) : app.page.screenshot({ path: file, ...options }));
   app.log.shots.push({ file, what, at: new Date().toISOString() });
   return file;
+}
+
+// Record a fact the PR body will quote (a count, a group list, a field read from the page or the API), so the number in
+// the body comes from the run and not from someone reading a screenshot.
+export function fact(app, name, value) {
+  (app.log.facts ||= {})[name] = value;
+  return value;
 }
 
 export async function finish(app) {

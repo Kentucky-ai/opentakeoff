@@ -5,7 +5,8 @@
 #
 #   publish_evidence.sh <folder> <branch> [remote] [--dry-run]
 #
-#   folder   the evidence folder (everything in it is published; keep scratch files elsewhere)
+#   folder   the folder to publish. Hidden files and folders (.run/, .video/) are left out; everything else is published,
+#            so keep scratch files, raw WebM and contact sheets in a hidden folder or elsewhere.
 #   branch   e.g. evidence/pr-736. A second run adds a commit on top, so earlier URLs keep working.
 #   remote   a remote name or URL to push to (default: origin). For a fork PR, the fork, where the author can push.
 #   --dry-run  build the commit and print the URLs, but push nothing.
@@ -26,7 +27,9 @@ slug="$(sed -E 's#^(https://[^/]+/|git@[^:]+:|.*/git/)##; s#\.git$##' <<<"$url")
 
 # Refuse files that should never be published: env files, keys, anything over 25 MB (GitHub's raw limit is 100 MB,
 # but a PR page with large files loads slowly and a recording that long needs cutting anyway).
-bad="$(find "$dir" -type f \( -name '.env*' -o -name '*.pem' -o -name '*.key' -o -name 'id_*' -o -size +25M \) -print)"
+files="$(cd "$dir" && find . -type f -not -path '*/.*' | sed 's#^\./##' | sort)"
+[[ -n "$files" ]] || { echo "nothing to publish in $dir" >&2; exit 1; }
+bad="$(cd "$dir" && find . -type f -not -path '*/.*' \( -name '*.env' -o -name '*.pem' -o -name '*.key' -o -name 'id_*' -o -name '*.webm' -o -size +25M \) -print)"
 [[ -z "$bad" ]] || { echo "refusing to publish:"$'\n'"$bad" >&2; exit 1; }
 
 parent=()
@@ -34,9 +37,9 @@ if git fetch -q "$remote" "refs/heads/$branch" 2>/dev/null; then parent=(-p FETC
 
 index="$(mktemp)"; trap 'rm -f "$index"' EXIT
 rm -f "$index"
-GIT_INDEX_FILE="$index" git --work-tree="$dir" add -A -f .
+printf '%s\n' "$files" | GIT_INDEX_FILE="$index" git --work-tree="$dir" add -f --pathspec-from-file=-
 tree="$(GIT_INDEX_FILE="$index" git write-tree)"
-commit="$(git commit-tree "$tree" "${parent[@]}" -m "Evidence for $branch" -m "Screenshots, recordings and logs referenced from the pull request. Not code.")"
+commit="$(git commit-tree "$tree" ${parent[@]+"${parent[@]}"} -m "Evidence for $branch" -m "Screenshots, recordings and logs referenced from the pull request. Not code.")"
 
 if (( dry )); then
   echo "dry run: commit $commit for $slug $branch (not pushed)" >&2
@@ -47,7 +50,8 @@ fi
 
 short="${commit:0:12}"
 echo "commit: $commit"
-(cd "$dir" && find . -type f ! -path './.video/*' | sed 's#^\./##' | sort) | while read -r f; do
+printf '%s\n' "$files" | while read -r f; do
   enc="$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$f")"
-  echo "$f  https://github.com/$slug/raw/$short/$enc"
+  size="$(du -h "$dir/$f" | cut -f1)"
+  echo "$f  ($size)  https://github.com/$slug/raw/$short/$enc"
 done

@@ -6,10 +6,11 @@
 #
 #   ref           a branch, tag or commit (main, origin/main, HEAD, a PR's head SHA). "." runs the current checkout as is.
 #   port          the port to serve on (8765 for main and 8766 for the branch is a good habit).
-#   evidence-dir  where logs and the run file go (default: $TMPDIR/pr-evidence).
+#   evidence-dir  the evidence folder (default: $TMPDIR/pr-evidence). Worktrees, workspaces, logs and the token file go
+#                 in <evidence-dir>/.run/, which publish_evidence.sh never publishes.
 #
-# Writes <evidence-dir>/app-<port>.env with OTP_E2E_URL, OTP_LOCAL_TOKEN, the commit and the server's PID, for the
-# capture script to source. Stop the server with:  kill "$(. <evidence-dir>/app-<port>.env; echo $APP_PID)"
+# Writes <evidence-dir>/.run/app-<port>.env with OTP_E2E_URL, OTP_LOCAL_TOKEN, the commit and the server's PID, for the
+# capture script to read. Stop the server with:  kill "$(. <evidence-dir>/.run/app-<port>.env; echo $APP_PID)"
 #
 # Reuses the main checkout's backend/.venv (Python packages rarely differ between a PR and main; if the PR changes
 # backend/requirements*.txt, install them into a venv for the worktree instead). Each worktree gets its own
@@ -18,7 +19,7 @@ set -euo pipefail
 
 ref="${1:?usage: start_app.sh <ref> <port> [evidence-dir]}"
 port="${2:?usage: start_app.sh <ref> <port> [evidence-dir]}"
-out="${3:-${TMPDIR:-/tmp}/pr-evidence}"
+out="${3:-${TMPDIR:-/tmp}/pr-evidence}/.run"
 repo="$(git rev-parse --show-toplevel)"
 mkdir -p "$out"
 
