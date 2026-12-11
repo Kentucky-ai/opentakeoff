@@ -10,11 +10,9 @@ Expect a first response within about a week. If a report is valid we'll agree on
 
 Most of the reports this project receives are about caller-supplied file paths. Whether that's a vulnerability depends entirely on where the trust boundary sits, so here it is explicitly.
 
-**The web app (`web/`) is client-only.** React + Vite in the browser: no backend, no database, no accounts, no server-side storage. Plans are parsed by pdf.js in the tab and persisted to IndexedDB on the same machine. Nothing you open is uploaded anywhere.
+**The app is `frontend/` + `backend/`, bundled by `desktop/`.** The React + Vite frontend is served by a FastAPI backend. On your own machine (`backend/local_server.py`, which the desktop app runs with `OTP_LOCAL=1`), the backend keeps projects as JSON files in a local workspace folder, binds 127.0.0.1 only, and serves one person. A browser signs in through a single-use address that expires after five minutes: a standalone run prints it at start, and the desktop app opens it in its own window.
 
-**The MCP server (`mcp/`) is a local stdio subprocess.** It is launched by your own agent host, runs as your own user, and speaks JSON-RPC over stdin/stdout. It opens no socket and listens on no port. Reaching your filesystem is the entire function: `load_plan` reads the plan wherever your plans live, and `export_marked_pdf` writes the marked set wherever the job folder is.
-
-**The optional Python backend (`server/`) is a local development sandbox** for the scale/room/finish AI seams. The `/ai` endpoints are key-gated, it is not deployed with the demo, and it is not intended to be exposed to a network.
+**The MCP server (`mcp/`) is a local stdio subprocess.** It is launched by your own agent host, runs as your own user, and speaks JSON-RPC over stdin/stdout. Some tools open a listener on 127.0.0.1; the server binds no other address. Reaching your filesystem is part of its function: `load_plan` reads the plan wherever your plans live, and `export_marked_pdf` writes the marked set wherever the job folder is.
 
 ## In scope
 
