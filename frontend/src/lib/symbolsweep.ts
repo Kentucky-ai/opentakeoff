@@ -2604,6 +2604,14 @@ export function matchSymbol(fp: SymbolFingerprint, segs: number[], opts: MatchOp
   const placementSurvivors = (input: Scored[]): Scored[] => {
     const preliminary = mergeProposals(input, mergeR);
     const consensus: Scored[] = [];
+    const superseded = new Set<Scored>();
+    // Upstream #738: a reading that only reaches its score under affine refinement's widened tolerance
+    // (tol_px > tol, base score below scoreHigh) is not evidence of where the placement is. A double-outline
+    // symbol casts two such readings ~3 px either side of the true centre, 6.3 px apart (just over mergeR = 6);
+    // the 3 px one used to satisfy the consensus skip below, so the median hypothesis, which scores 1.0 at base
+    // tolerance, was never tried. Widened-only readings neither block the consensus nor outlive it.
+    const widenedOnly = (s: Scored): boolean =>
+      !!s.transform && s.transform.tol_px > tol && (s.baseScore ?? s.score) < scoreHigh;
     const visited = new Set<number>();
     for (let root = 0; root < preliminary.length; root++) {
       if (visited.has(root)) continue;
@@ -2623,7 +2631,7 @@ export function matchSymbol(fp: SymbolFingerprint, segs: number[], opts: MatchOp
       const ys = cluster.map((s) => s.at[1]).sort((a, b) => a - b);
       const mid = (a: number[]): number => a.length % 2 ? a[a.length >> 1] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2;
       const tx = mid(xs), ty = mid(ys);
-      if (cluster.some((s) => Math.hypot(s.at[0] - tx, s.at[1] - ty) <= mergeR)) continue;
+      if (cluster.some((s) => !widenedOnly(s) && Math.hypot(s.at[0] - tx, s.at[1] - ty) <= mergeR)) continue;
       let best: Scored | null = null;
       // Only the ORIGINAL rigid symmetry group here, not every Phase 2 voted
       // continuous rotation — this hypothesis test's own cost stays exactly
@@ -2634,9 +2642,13 @@ export function matchSymbol(fp: SymbolFingerprint, segs: number[], opts: MatchOp
         const row: Scored = { at: [tx, ty], score, rotation: xforms[xi].rotation, mirrored: xforms[xi].mirrored, xf: xi };
         if (!best || row.score > best.score || (row.score === best.score && row.xf < best.xf)) best = row;
       }
-      if (best) consensus.push(best);
+      if (best) {
+        consensus.push(best);
+        // a consensus that clears scoreHigh supersedes the cluster's widened-only readings (#738); below it, nothing
+        if (best.score >= scoreHigh) for (const s of cluster) if (widenedOnly(s)) superseded.add(s);
+      }
     }
-    const kept = mergeProposals([...preliminary, ...consensus], mergeR).filter((s) => s.score >= scoreLow);
+    const kept = mergeProposals([...preliminary.filter((s) => !superseded.has(s)), ...consensus], mergeR).filter((s) => s.score >= scoreLow);
     return ex ? kept.filter((s) => Math.hypot(s.at[0] - ex[0], s.at[1] - ex[1]) > suppressR) : kept;
   };
   const away = placementSurvivors(scored);
