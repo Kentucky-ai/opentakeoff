@@ -49,6 +49,17 @@ def test_757_same_scale_carry_skips_a_sibling_confirmed_during_the_scan(ws, monk
     assert _entry(root, "plan.pdf#6")["units_per_px"] == 1 / 36
 
 
+def test_agent_unconfirmed_scale_keeps_a_person_confirmation_made_meanwhile(ws, monkeypatch):  # noqa: F811
+    client, root = ws
+    from test_agent_shapes import HDR
+    _person_lands_first(monkeypatch, "plan.pdf#8")
+    r = client.post("/api/projects/p1/canvas/agent-scale", json={"sheet_id": "plan.pdf#8", "label": Q}, headers=HDR)
+    assert r.status_code == 200, r.text
+    assert r.json()["kept"] is True
+    e = _entry(root, "plan.pdf#8")
+    assert e["units_per_px"] == 1 / 18 and e["scale_origin"]["actor"] == "person"
+
+
 def test_unguarded_path_still_writes(ws):  # noqa: F811
     _client, root = ws
     out = main._agent_confirm_scale("p1", "plan.pdf#7", Q, 1 / 36, {}, source="seen_printed")

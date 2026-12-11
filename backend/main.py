@@ -21170,7 +21170,11 @@ def set_scale(project_id: str, body: AgentScaleBody, request: Request) -> dict:
                 "detail": "This sheet already has a confirmed scale; it is kept."}
     origin = {"selected_label": body.label, "units_per_px": upp, "actor": u.get("name") or "agent", "via": "agent_mcp",
               "confirmed": False}
-    entry, rev = _set_sheet_scale(project_id, sid, upp, origin)
+    entry, rev = _set_sheet_scale(project_id, sid, upp, origin, only_if=lambda es: not any(
+        e.get("units_per_px") and _person_confirmed(e.get("scale_origin")) for e in es))
+    if rev is None:  # a person confirmed it between the read above and this write: kept, as above
+        return {"sheet_id": sid, "kept": True, "units_per_px": entry.get("units_per_px"),
+                "detail": "This sheet already has a confirmed scale; it is kept."}
     printed_here = bool(_agent_scale_source(project_id, sid, body.label, upp, False, False)[0])
     out = {"sheet_id": entry["sheet_id"], "units_per_px": upp, "label": body.label, "confirmed": False, "rev": rev,
            "said": scale_said(body.label, _sheet_said_label(project_id, sid), printed=printed_here, confirmed=False),
