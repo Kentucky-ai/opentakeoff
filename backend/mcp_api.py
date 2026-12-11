@@ -343,6 +343,8 @@ def connect(request: Request) -> dict:
         token = agent_tokens.mint(u["name"])
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
+    except agent_tokens.RegistryUnreadableError as e:
+        raise HTTPException(503, "Couldn't read the agent token registry. Try Connect again.") from e
     out = {"connected": True, "local": local, "install": install_info(app_url(request), local=local)}
     if local:
         try:
@@ -427,6 +429,8 @@ def claude_desktop_connect(request: Request, body: ClaudeDesktopBody | None = No
             minted = agent_tokens.mint(u["name"])
         except ValueError as e:
             raise HTTPException(409, str(e)) from e
+        except agent_tokens.RegistryUnreadableError as e:
+            raise HTTPException(503, "Couldn't read the agent token registry. Try Connect again.") from e
         try:
             publish_discovery(url, minted)
         except OSError as e:

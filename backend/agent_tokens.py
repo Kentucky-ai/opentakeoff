@@ -364,7 +364,9 @@ def mint(name: str) -> str:
     elif name not in config.ROSTER:
         raise ValueError(f"{name!r} is not on the roster")
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
-    rows = [r for r in _load() if r["name"] != name]
+    # Strict read: an unreadable registry must abort the mint, not look empty —
+    # _save would otherwise drop every other holder's token (see RegistryUnreadableError).
+    rows = [r for r in _load_strict() if r["name"] != name]
     rows.append({"name": name, "sha256": _digest(token),
                  "created": datetime.now(timezone.utc).isoformat()})
     from collab.config import enabled
