@@ -56,6 +56,20 @@ def test_a_name_given_on_the_canvas_shows_in_the_gallery_rows(client):
     assert rows[0]["title"] == "Lobby plan" and rows[0]["sheet_no"] == "" and rows[0]["sheet_label"] == "Lobby plan"
     assert rows[0]["sheet_no_read"] == "A-101" and rows[0]["title_read"] == "FIRST FLOOR PLAN"
     assert rows[1]["title"] == "X" and "named_by_estimator" not in rows[1]          # an unnamed sheet is untouched
+    assert rows[0]["sheet_no_before_name"] == "A-101" and rows[0]["title_before_name"] == "FIRST FLOOR PLAN"
+
+
+def test_a_renamed_sheet_keeps_the_number_it_showed_before_the_name(client):
+    doc = _ann(client)
+    doc["sheet_names"] = {"A101.pdf": "Level 1"}
+    assert client.put(f"/api/projects/{client.pid}/canvas/annotations", json={**doc, "base_rev": doc["rev"]}).status_code == 200
+    # the reader missed the number and the drawing index gave it (plan_index._resolved_identities): sheet_no_read is ""
+    rows = [{"sheet_id": "A101.pdf", "sheet_no": "A-101", "sheet_no_read": "", "title": "FIRST FLOOR PLAN"}]
+    sheet_names.apply_to_rows(client.pid, rows)
+    assert rows[0]["sheet_no"] == "" and rows[0]["sheet_no_before_name"] == "A-101"
+    assert rows[0]["sheet_no_read"] == "", "the read value stays what the reader read"
+    sheet_names.apply_to_rows(client.pid, rows)                    # applied again: the number is not lost
+    assert rows[0]["sheet_no_before_name"] == "A-101"
 
 
 def test_record_identities_take_the_name_without_touching_the_cached_ones(client):

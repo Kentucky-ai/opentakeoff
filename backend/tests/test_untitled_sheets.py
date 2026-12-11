@@ -24,7 +24,7 @@ def _rows():
 
 @pytest.fixture
 def ids(monkeypatch):
-    monkeypatch.setattr(api, "sheet_identities", lambda pid, project_dir=None: {"set.pdf#1": UNTITLED, "set.pdf#2": CORRECTED})
+    monkeypatch.setattr(api, "sheet_identities", lambda pid, project_dir=None, **kw: {"set.pdf#1": UNTITLED, "set.pdf#2": CORRECTED})
     monkeypatch.setattr(sheet_names, "read", lambda pid: {})
 
 
@@ -84,3 +84,49 @@ def test_a_numbered_sheet_with_no_title_read_by_the_app_takes_an_added_title_bes
     rows = [{"sheet_id": "set.pdf#3", "page": 3, "sheet_no": "A-301", "title": ""}]
     sheet_names.apply_to_rows("p", rows)
     assert rows[0]["sheet_no"] == "A-301" and rows[0]["title"] == "Roof plan" and rows[0]["sheet_label"] == "A-301 — Roof plan"
+
+
+# A renamed sheet keeps what the Documents tab showed before the name: the number and title the record resolved, not
+# the reader's raw values and not the name. Read through the real record (sheet_identities) so the name is laid over
+# the rows exactly as the app lays it.
+def _record(tmp_path, monkeypatch, resolved, names):
+    record = {"entities": {f"s{i}": {"kind": "sheet", "key": k, "facts": {"resolved": v}} for i, (k, v) in enumerate(resolved.items())}}
+    monkeypatch.setattr(api.storage, "load", lambda d: record)
+    monkeypatch.setattr(api, "_dir", lambda pid, project_dir=None: tmp_path)
+    monkeypatch.setattr(sheet_names, "read", lambda pid: names)
+    api._IDENTITIES.clear()
+
+
+def _named_rows(rows):
+    plan_index._resolved_identities("p", rows)
+    sheet_names.apply_to_rows("p", rows)
+    return rows
+
+
+def test_a_renamed_sheet_keeps_the_number_the_drawing_index_gave_it(tmp_path, monkeypatch):
+    ident = {"number": "A101", "title": "LEVEL 1 PLAN", "basis": "drawing index", "title_basis": "drawing index",
+             "note": "number from the drawing index", "discipline": "architectural", "label": "A101 — LEVEL 1 PLAN"}
+    _record(tmp_path, monkeypatch, {"set.pdf#3": ident}, {"set.pdf#3": "Penthouse"})
+    row = _named_rows([{"sheet_id": "set.pdf#3", "page": 3, "sheet_no": "", "title": "set p.3"}])[0]
+    assert row["sheet_no"] == "" and row["title"] == "Penthouse" and row["sheet_label"] == "Penthouse"
+    assert row["sheet_no_before_name"] == "A101" and row["title_before_name"] == "LEVEL 1 PLAN"
+    assert row["sheet_no_read"] == "" and row["title_read"] == "set p.3", "the read values stay what the reader read"
+    assert row["identity"]["basis"] == "estimator" and "note" not in row["identity"], "the name is the person's"
+    # the Assistant, proposals and exports still read the named identity
+    assert api.sheet_identities("p")["set.pdf#3"]["title"] == "Penthouse"
+
+
+def test_a_renamed_sheet_keeps_the_title_the_record_corrected(tmp_path, monkeypatch):
+    ident = {"number": "R1.01", "title": "ROOF PLAN", "basis": "printed", "title_basis": "view title",
+             "discipline": "architectural", "label": "R1.01 — ROOF PLAN"}
+    _record(tmp_path, monkeypatch, {"set.pdf#9": ident}, {"set.pdf#9": "Penthouse"})
+    row = _named_rows([{"sheet_id": "set.pdf#9", "page": 9, "sheet_no": "R1.01", "title": "FICTIONAL ARCHITECTS"}])[0]
+    assert row["sheet_no_before_name"] == "R1.01" and row["title_before_name"] == "ROOF PLAN"
+    assert row["title_read"] == "FICTIONAL ARCHITECTS", "title_read stays the raw read title"
+
+
+def test_a_renamed_sheet_with_a_printed_title_keeps_the_readers_title(tmp_path, monkeypatch):
+    ident = {"number": "A-102", "title": "X", "basis": "printed", "title_basis": "printed", "discipline": "architectural"}
+    _record(tmp_path, monkeypatch, {"set.pdf#2": ident}, {"set.pdf#2": "Second floor"})
+    row = _named_rows([{"sheet_id": "set.pdf#2", "page": 2, "sheet_no": "A-102", "title": "FLOOR PLAN"}])[0]
+    assert row["title_before_name"] == "FLOOR PLAN" and row["sheet_no_before_name"] == "A-102"
