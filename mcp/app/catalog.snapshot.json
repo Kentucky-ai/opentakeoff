@@ -4011,6 +4011,12 @@
      "color": {
       "type": "string"
      },
+     "count_diameter_pt": {
+      "description": "a count condition's ring diameter in PDF points (72 per inch): its counts are drawn hollow at that printed size over the symbol they count, so the ring can match the drawing's symbol. Display only. measure_kind count or each only. Ignored when the tag already exists.",
+      "maximum": 288,
+      "minimum": 1,
+      "type": "number"
+     },
      "flooring_type": {
       "description": "e.g. lvt, ceramic, carpet_tile, sheet_vinyl",
       "type": "string"
