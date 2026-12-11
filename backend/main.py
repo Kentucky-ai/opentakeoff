@@ -24059,6 +24059,23 @@ class AddConditionBody(BaseModel):
     substrate: str = ""        # what it goes down on, when known at birth (gypcrete / concrete / …):
                                 # the documents' build-up reads it (a gypcrete floor needs a primer)
     not_priced: bool = False   # shown on the plan, never in the estimate (the walls takeoff's "Existing to remain")
+    count_diameter_pt: float | None = None   # a count condition's ring diameter in PDF points, display only.
+                                # Ignored when the tag already exists (already:true keeps the stored value).
+
+    @model_validator(mode="after")
+    def _count_ring(self):
+        """Refuse a ring size that is not a finite 1-288 pt number, or on a non-count condition; round to 0.1 pt."""
+        v = self.count_diameter_pt
+        if v is None:
+            return self
+        import canvas_export
+        lo, hi = canvas_export.COUNT_DIAMETER_MIN_PT, canvas_export.COUNT_DIAMETER_MAX_PT
+        if not math.isfinite(v) or not (lo <= v <= hi):
+            raise ValueError(f"count_diameter_pt must be a number from {lo:g} to {hi:g} points (72 points per inch); got {v!r}")
+        if self.measure_kind not in ("count", "each"):
+            raise ValueError("count_diameter_pt is only for count conditions (measure_kind count or each): the ring marks counted symbols")
+        self.count_diameter_pt = round(v, 1)
+        return self
 
     @model_validator(mode="after")
     def _real_tag(self):
@@ -24374,6 +24391,8 @@ def _add_condition_locked(project_id: str, body: AddConditionBody, tag: str, est
             cond["unit_type"] = body.unit_type.strip()
         if body.not_priced:
             cond["not_priced"] = True
+        if body.count_diameter_pt is not None:
+            cond["count_diameter_pt"] = float(body.count_diameter_pt)
         cond["work_package_id"] = body.work_package_id
         _mark_assistant_made(cond, actor)
         conds.append(cond)
@@ -24466,6 +24485,8 @@ def _add_condition_locked(project_id: str, body: AddConditionBody, tag: str, est
         cond["unit_type"] = body.unit_type.strip()
     if labor_class:
         cond["labor_class"] = labor_class
+    if body.count_diameter_pt is not None:
+        cond["count_diameter_pt"] = float(body.count_diameter_pt)
     # The waste ladder (waste_rules.py, #365): the condition remembers the default it was
     # minted under, and its primary row — here the documents' schedule row (#368) — takes it
     # now; roll goods the layout rung at 0. (#368: no `material_groups` — a doc-built

@@ -1896,9 +1896,11 @@ TOOLS: list[dict[str, Any]] = [
             "multiplier": {"type": "integer", "minimum": 1, "maximum": 500,
                            "description": "×N unit count when the DOCUMENTS state it (unit schedule / instance list — see get_project_model's unit_types); never estimate one"},
             "unit_type": {"type": "string", "description": "rail label for a ×N condition, e.g. 'ONE BED UNIT'"},
+            "count_diameter_pt": {"type": "number", "minimum": 1, "maximum": 288,
+                                  "description": "a count condition's ring diameter in PDF points (72 per inch): its counts are drawn hollow at that printed size over the symbol they count, so the ring can match the drawing's symbol. Display only. measure_kind count or each only. Ignored when the tag already exists."},
         }, ["tag"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/add-condition",
-        "body": ("trade", "measure_kind", "params", "tag", "flooring_type", "product", "color", "size", "labor_class", "multiplier", "unit_type"), "kind": "write",
+        "body": ("trade", "measure_kind", "params", "tag", "flooring_type", "product", "color", "size", "labor_class", "multiplier", "unit_type", "count_diameter_pt"), "kind": "write",
     },
     {
         "name": "set_scale",
