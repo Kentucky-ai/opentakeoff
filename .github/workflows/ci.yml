@@ -344,6 +344,8 @@ jobs:
           cache-dependency-path: |
             mcp/package-lock.json
             frontend/package-lock.json
+      # the mcp-v* release tags for test/unit/version.test.mjs (the shallow checkout has none); refs only, no file contents
+      - run: git fetch --depth=1 --filter=blob:none origin '+refs/tags/mcp-v*:refs/tags/mcp-v*'
       - run: npm ci
         working-directory: mcp
       # include_svg lazy-loads frontend packages
