@@ -25,11 +25,13 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import config
+from collab.workspace import Lock as _WorkspaceLock
 
 # precon_manager = company admin; lead = estimator who works the whole board;
 # owner = read-only company view (deps.py gives each its access).
 ROLES = ("precon_manager", "lead", "estimator", "owner")
 _N, _R, _P = 2 ** 14, 8, 1
+_REPLICA_LOCK = _WorkspaceLock("otp_users")
 
 
 def users_path() -> Path:
@@ -51,7 +53,9 @@ def load() -> list[dict]:
 
 def session_seat(name: str, user_id: str = "") -> dict | None:
     """Resolve a cookie against the current seats. A legacy display name must be unique."""
-    rows = load()
+    raw = load()
+    rows = [row for row in (raw if isinstance(raw, list) else [])
+            if isinstance(row, dict) and isinstance(row.get("email"), str) and isinstance(row.get("name"), str)]
     if user_id:
         matches = [row for row in rows if row["email"].strip().lower() == user_id]
     else:
@@ -64,7 +68,7 @@ def locked():
     """Serialize seat updates, including the separate CLI process."""
     from collab import workspace
     if workspace.enabled():
-        with workspace.Lock("otp_users"):
+        with _REPLICA_LOCK:
             yield
     else:
         from platform_compat import fcntl

@@ -33,6 +33,7 @@ TICK_S = 600
 PREFIX = "OpenTakeoff-backup-"
 _lock = threading.Lock()
 _run_lock = threading.Lock()
+_paused_logged_folder: str | None = None
 
 
 def _state_path() -> Path:
@@ -94,11 +95,17 @@ def _record_result(state: dict, **updates) -> None:
 
 def run(reason: str = "manual") -> dict:
     """Write one backup into the chosen folder and keep the newest ``keep``. Never raises: the outcome is recorded."""
+    global _paused_logged_folder
     state = load()
     if not state.get("folder"):
+        _paused_logged_folder = None
         return {"ok": False, "error": "Choose a folder first."}
     if _needs_approval(state):
+        if _paused_logged_folder != state["folder"]:
+            _paused_logged_folder = state["folder"]
+            log.warning("folder backup paused until a company manager re-saves the backup folder in Settings")
         return {"ok": False, "error": "A manager must save the backup folder again before backups can run."}
+    _paused_logged_folder = None
     if not _run_lock.acquire(blocking=False):
         return {"ok": False, "error": "A backup is already running."}
     try:
@@ -124,8 +131,10 @@ def run(reason: str = "manual") -> dict:
 
 
 def tick(now: datetime | None = None) -> str:
+    global _paused_logged_folder
     state = load()
     if not state.get("folder"):
+        _paused_logged_folder = None
         return "off"
     if (now or datetime.now()) >= next_due(state, now):
         return "ok" if run("nightly").get("ok") else "failed"
@@ -167,6 +176,7 @@ def get_status(request: Request, _: None = Depends(require_auth)) -> dict:
 
 @router.put("/api/folder-backup")
 def put_settings(body: FolderBody, request: Request, _: None = Depends(require_auth)) -> dict:
+    global _paused_logged_folder
     _admin(request)
     folder = body.folder.strip()
     if folder:
@@ -178,6 +188,7 @@ def put_settings(body: FolderBody, request: Request, _: None = Depends(require_a
         s = load()
         s.update(folder=folder, keep=body.keep, manager_approved=True, last_error="")
         _save(s)
+        _paused_logged_folder = None
     return get_status(request)
 
 

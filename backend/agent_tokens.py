@@ -38,14 +38,42 @@ def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _load() -> list[dict]:
+class RegistryUnreadableError(RuntimeError):
+    """The token registry exists (or replica storage failed) and could not be read."""
+
+
+def _load_strict() -> list[dict]:
     from collab import workspace
-    if workspace.enabled(): return workspace.read_json(_path(), {"tokens":[]})["tokens"]
+    if workspace.enabled():
+        try:
+            data = workspace.read_json(_path(), {"tokens": []})
+            rows = data.get("tokens", []) if isinstance(data, dict) else None
+            if not isinstance(rows, list):
+                raise ValueError("tokens must be a list")
+        except Exception as exc:  # noqa: BLE001 - distinguish transient replica read failure from empty registry
+            raise RegistryUnreadableError(f"cannot read agent token registry: {exc}") from exc
+        return [r for r in rows if isinstance(r, dict) and r.get("sha256") and r.get("name")]
     try:
-        rows = json.loads(_path().read_text()).get("tokens", [])
-    except (OSError, ValueError, AttributeError):
+        raw = _path().read_text()
+    except FileNotFoundError:
         return []
+    except OSError as exc:
+        raise RegistryUnreadableError(f"cannot read agent token registry: {exc}") from exc
+    try:
+        data = json.loads(raw)
+        rows = data.get("tokens", [])
+        if not isinstance(rows, list):
+            raise ValueError("tokens must be a list")
+    except (ValueError, AttributeError) as exc:
+        raise RegistryUnreadableError(f"cannot parse agent token registry: {exc}") from exc
     return [r for r in rows if isinstance(r, dict) and r.get("sha256") and r.get("name")]
+
+
+def _load() -> list[dict]:
+    try:
+        return _load_strict()
+    except RegistryUnreadableError:
+        return []
 
 
 def _save(rows: list[dict]) -> None:
@@ -293,7 +321,7 @@ def _widen(d: str, sheets: list[str], start: bool) -> Optional[list[str]]:
     return list(scope)
 
 
-def lookup(token: str) -> Optional[str]:
+def lookup(token: str, *, strict: bool = False) -> Optional[str]:
     """The roster name a presented token acts for, or None. Constant-time per row."""
     if not token:
         return None
@@ -301,10 +329,28 @@ def lookup(token: str) -> Optional[str]:
         return _turn_lookup(token)
     d = _digest(token)
     hit = None
-    for r in _load():
+    for r in (_load_strict() if strict else _load()):
         if hmac.compare_digest(d, str(r["sha256"])):
             hit = r["name"]
     return hit
+
+
+@synchronized("agent_tokens")
+def _holder_row(name: str) -> dict | None:
+    return next((dict(r) for r in _load() if r["name"] == name), None)
+
+
+@synchronized("agent_tokens")
+def _rollback_mint(name: str, minted_token: str, previous_row: dict | None) -> None:
+    """Restore ``name``'s previous hashed token row if ``minted_token`` is still the active entry."""
+    rows = _load()
+    digest = _digest(minted_token)
+    if not any(r["name"] == name and hmac.compare_digest(digest, str(r["sha256"])) for r in rows):
+        return
+    kept = [r for r in rows if r["name"] != name]
+    if previous_row is not None:
+        kept.append(dict(previous_row))
+    _save(kept)
 
 
 @synchronized("agent_tokens")
@@ -318,7 +364,9 @@ def mint(name: str) -> str:
     elif name not in config.ROSTER:
         raise ValueError(f"{name!r} is not on the roster")
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
-    rows = [r for r in _load() if r["name"] != name]
+    # Strict read: an unreadable registry must abort the mint, not look empty —
+    # _save would otherwise drop every other holder's token (see RegistryUnreadableError).
+    rows = [r for r in _load_strict() if r["name"] != name]
     rows.append({"name": name, "sha256": _digest(token),
                  "created": datetime.now(timezone.utc).isoformat()})
     from collab.config import enabled

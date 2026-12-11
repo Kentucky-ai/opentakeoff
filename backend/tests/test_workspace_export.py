@@ -526,3 +526,86 @@ def test_nested_posix_filename_round_trips(ws, tmp_path):
     destination = tmp_path / "restored"
     workspace_export.import_export(archive, destination)
     assert (destination / name).read_text() == "schedule note"
+
+
+@pytest.mark.parametrize("name", [
+    "Bids/Secrets/quote.pdf",
+    "x/.cache",
+    pytest.param("notes/secrets: draft.pdf", marks=pytest.mark.skipif(os.name == "nt", reason="colon is unsafe on Windows")),
+])
+def test_legacy_newly_excluded_members_are_verified_and_discarded(tmp_path, name):
+    kept = b'{"company_name": "Acme"}'
+    legacy = b"legacy payload"
+    manifest = {
+        "schema": workspace_export.SCHEMA,
+        "files": [
+            {"path": "company_settings.json", "bytes": len(kept), "sha256": _sha(kept)},
+            {"path": name, "bytes": len(legacy), "sha256": _sha(legacy)},
+        ],
+        "byte_count": len(kept) + len(legacy),
+        "file_count": 2,
+    }
+    archive = tmp_path / "legacy.zip"
+    with zipfile.ZipFile(archive, "w") as out:
+        out.writestr("manifest.json", json.dumps(manifest))
+        out.writestr("workspace/company_settings.json", kept)
+        out.writestr("workspace/" + name, legacy)
+    destination = tmp_path / "restored"
+    summary = workspace_export.import_export(archive, destination)
+    assert (destination / "company_settings.json").read_bytes() == kept
+    assert not (destination / name).exists()
+    assert summary["discarded_host_settings"] == [name]
+
+
+def test_import_and_verify_stop_immediately_when_member_exceeds_manifest_bytes(tmp_path):
+    # A 4 MiB deflated payload claiming 10 bytes in the manifest must fail before writing the payload.
+    payload = b"\x00" * (4 * 1024 * 1024)
+    claimed = b"0123456789"
+    manifest = {
+        "schema": workspace_export.SCHEMA,
+        "files": [{"path": "notes.txt", "bytes": len(claimed), "sha256": _sha(claimed)}],
+        "byte_count": len(claimed),
+        "file_count": 1,
+    }
+    archive = tmp_path / "bomb.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as out:
+        out.writestr("manifest.json", json.dumps(manifest))
+        out.writestr("workspace/notes.txt", payload)
+
+    bytes_read = 0
+    real_open = zipfile.ZipFile.open
+
+    def tracking_open(self, name, *args, **kwargs):
+        stream = real_open(self, name, *args, **kwargs)
+        if getattr(name, "filename", name) == "workspace/notes.txt":
+            real_read = stream.read
+
+            def counted_read(n=-1):
+                nonlocal bytes_read
+                chunk = real_read(n)
+                bytes_read += len(chunk)
+                return chunk
+
+            stream.read = counted_read
+        return stream
+
+    destination = tmp_path / "dest"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(zipfile.ZipFile, "open", tracking_open)
+        with pytest.raises(workspace_export.WorkspaceImportError, match="checksum mismatch"):
+            workspace_export.import_export(archive, destination)
+        assert bytes_read <= len(claimed) + 1
+        assert not destination.exists()
+
+        bytes_read = 0
+        with pytest.raises(workspace_export.WorkspaceImportError, match="checksum mismatch"):
+            workspace_export.verify_zip(archive)
+        assert bytes_read <= len(claimed) + 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file mode bits")
+def test_export_to_file_uses_owner_only_permissions(ws, tmp_path):
+    import stat
+    archive = tmp_path / "private-backup.zip"
+    workspace_export.export_to_file(archive, ws, live=False)
+    assert stat.S_IMODE(archive.stat().st_mode) == 0o600

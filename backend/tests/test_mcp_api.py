@@ -635,6 +635,108 @@ def test_workspace_consent_survives_port_reuse_without_granting_another_workspac
     assert mcp_api._discovered_token(url) == second_token
 
 
+def test_publish_discovery_keeps_existing_grant_when_registry_is_unreadable(ws, monkeypatch):
+    from pathlib import Path
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    url = mcp_api.app_url()
+    token = agent_tokens.mint("Pat Manager")
+    mcp_api.publish_discovery(url, token)
+    assert mcp_api._discovered_token(url) == token
+
+    real_read_text = Path.read_text
+    reg_path = agent_tokens._path()
+
+    def failing_read_text(self, *args, **kwargs):
+        if self == reg_path:
+            raise PermissionError("sharing violation")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", failing_read_text)
+    moved = "http://127.0.0.1:9199"
+    data = mcp_api.publish_discovery(moved)
+    workspace_id = mcp_api._workspace_id()
+    assert data["grants"].get(workspace_id) == token
+
+    monkeypatch.setattr(Path, "read_text", real_read_text)
+    assert mcp_api._discovered_token(moved) == token
+
+    assert agent_tokens.revoke("Pat Manager")
+    after_revoke = mcp_api.publish_discovery(moved)
+    assert workspace_id not in after_revoke["grants"]
+
+
+def test_connect_rolls_back_mint_when_discovery_write_fails(ws, monkeypatch):
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    first = ws.post("/api/mcp/connect")
+    assert first.status_code == 200
+    old_token = first.json()["token"]
+    assert agent_tokens.lookup(old_token) == "Pat Manager"
+
+    def fail_publish(*_a, **_k):
+        raise PermissionError("lock failed")
+
+    monkeypatch.setattr(mcp_api, "publish_discovery", fail_publish)
+    second = ws.post("/api/mcp/connect")
+    assert second.status_code == 503
+    assert agent_tokens.lookup(old_token) == "Pat Manager"
+
+
+def _unreadable_registry(monkeypatch, reg_path):
+    from pathlib import Path
+    real_read_text = Path.read_text
+
+    def failing_read_text(self, *args, **kwargs):
+        if self == reg_path:
+            raise PermissionError("sharing violation")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", failing_read_text)
+
+
+def test_mint_refuses_to_overwrite_an_unreadable_registry(ws, monkeypatch):
+    # A transient read failure must abort the mint: treating the registry as empty
+    # would _save a registry holding only the new row, revoking every other holder.
+    token = agent_tokens.mint("Pat Manager")
+    with monkeypatch.context() as m:
+        _unreadable_registry(m, agent_tokens._path())
+        with pytest.raises(agent_tokens.RegistryUnreadableError):
+            agent_tokens.mint("Pat Manager")
+    assert agent_tokens.lookup(token) == "Pat Manager"
+
+
+def test_connect_returns_503_and_keeps_tokens_when_registry_is_unreadable(ws, monkeypatch):
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    first = ws.post("/api/mcp/connect")
+    assert first.status_code == 200
+    old_token = first.json()["token"]
+
+    with monkeypatch.context() as m:
+        _unreadable_registry(m, agent_tokens._path())
+        second = ws.post("/api/mcp/connect")
+    assert second.status_code == 503
+    assert "agent token registry" in second.json()["detail"]
+    assert agent_tokens.lookup(old_token) == "Pat Manager"
+
+
+def test_startup_survives_mcp_transport_failure(ws, monkeypatch, caplog):
+    import asyncio
+    import logging
+    import mcp_transport
+
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    called_publish = []
+    monkeypatch.setattr(mcp_api, "publish_on_startup", lambda: called_publish.append(True))
+
+    async def fail_start(_app):
+        raise OSError("cannot bind TLS listener")
+
+    monkeypatch.setattr(mcp_transport, "start", fail_start)
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(main._publish_mcp_discovery())
+    assert called_publish == []
+    assert any("Unable to start local MCP connector" in r.message for r in caplog.records)
+
+
 def test_a_long_agent_note_keeps_a_short_label_and_the_whole_text_in_detail():
     import main
     long = ("100B / 111A open into (E) TRAINING at new/existing line: confirm new HM frame in existing wall, not "

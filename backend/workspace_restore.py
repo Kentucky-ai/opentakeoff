@@ -16,6 +16,7 @@ workspaces (Postgres) are restored by the operator; this is the local app's rout
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import time
@@ -118,14 +119,43 @@ def cancel(token: str) -> None:
         shutil.rmtree(stage_root() / token, ignore_errors=True)
 
 
+_RESTORE_IO_ERROR = "Couldn't restore this item. Check available disk space and folder permissions, then try again."
+
+
+def _copy_tree_atomic(src: Path, dest: Path, *, ignore=None, before_replace=None) -> None:
+    """Copy a directory into a sibling temporary folder and move it into place so partial copies are never left behind."""
+    tmp = dest.with_name(f".restore-{dest.name}-{uuid.uuid4().hex}.tmp")
+    try:
+        shutil.copytree(src, tmp, ignore=ignore)
+        if before_replace is not None:
+            before_replace(tmp)
+        os.replace(tmp, dest)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+
+
+def _copy_file_atomic(src: Path, dest: Path) -> None:
+    tmp = dest.with_name(f".restore-{dest.name}-{uuid.uuid4().hex}.tmp")
+    try:
+        shutil.copy2(src, tmp)
+        os.replace(tmp, dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def _copy_as_new(src: Path, name: str, rec: dict) -> Path:
     import store
     new_id = store.new_id(name)
     dest = Path(store.PROJECTS_DIR) / new_id
-    shutil.copytree(src, dest, ignore=shutil.ignore_patterns("index", "*.lock", "*.tmp"))
     rec = {**rec, "id": new_id, "name": (name[:200 - len(COPY_SUFFIX)] + COPY_SUFFIX)}
     rec.pop("share_token", None)
-    (dest / "project.json").write_text(json.dumps(rec, indent=2))
+
+    def _write_meta(tmp: Path) -> None:
+        (tmp / "project.json").write_text(json.dumps(rec, indent=2))
+
+    _copy_tree_atomic(src, dest, ignore=shutil.ignore_patterns("index", "*.lock", "*.tmp"), before_replace=_write_meta)
     import main
     import metering
     doc = _read_json(main._ann_path(new_id))
@@ -160,15 +190,15 @@ def commit(token: str, projects: dict[str, str], company: list[str]) -> dict:
                 results.append({"id": pid, "ok": True, "action": "copied", "project_id": dest.name, "name": json.loads(
                     (dest / "project.json").read_text())["name"]})
             elif mode == "restore" and not exists:
-                shutil.copytree(src, proj_dir / pid, ignore=shutil.ignore_patterns("*.lock", "*.tmp"))
+                _copy_tree_atomic(src, proj_dir / pid, ignore=shutil.ignore_patterns("*.lock", "*.tmp"))
                 results.append({"id": pid, "ok": True, "action": "restored", "project_id": pid, "name": name})
             elif mode == "restore":
                 results.append({"id": pid, "ok": False, "action": "kept yours", "name": name,
                                 "error": "This workspace already has that project; it was not touched. Restore it as a copy to have both."})
             else:
                 results.append({"id": pid, "ok": True, "action": "skipped", "name": name})
-        except OSError as e:
-            results.append({"id": pid, "ok": False, "action": "failed", "name": name, "error": f"Couldn't restore it: {e.strerror or e}"})
+        except OSError:
+            results.append({"id": pid, "ok": False, "action": "failed", "name": name, "error": _RESTORE_IO_ERROR})
     company_results = []
     allowed_company = {row["name"] for row in _company_rows(ws, current)}
     for entry in company:
@@ -182,7 +212,10 @@ def commit(token: str, projects: dict[str, str], company: list[str]) -> dict:
             company_results.append({"name": entry, "ok": False, "action": "kept yours",
                                     "error": "This workspace already has its own; it was not touched."})
         else:
-            shutil.copytree(src, current / entry) if src.is_dir() else shutil.copy2(src, current / entry)
-            company_results.append({"name": entry, "ok": True, "action": "restored"})
+            try:
+                _copy_tree_atomic(src, current / entry) if src.is_dir() else _copy_file_atomic(src, current / entry)
+                company_results.append({"name": entry, "ok": True, "action": "restored"})
+            except OSError:
+                company_results.append({"name": entry, "ok": False, "action": "failed", "error": _RESTORE_IO_ERROR})
     cancel(token)
     return {"projects": results, "company": company_results}
