@@ -2,7 +2,9 @@
 
 ## Where the files go
 
-A PR body is Markdown; pictures and video need a URL. Three ways, in order of preference:
+A PR body is Markdown; pictures and video need a URL. Publishing them is the agent's job, like capturing them: the
+evidence branch below needs nothing but a push, so never hand the pictures back to the person to upload. The person
+approves the push and the body; the agent does the rest. Three ways, in order of preference:
 
 1. **An evidence branch (default).** `scripts/publish_evidence.sh <folder> evidence/pr-<n> [remote]` commits the
    folder to a branch with no code history and prints `https://github.com/<owner>/<repo>/raw/<commit>/<file>` for each
@@ -13,10 +15,10 @@ A PR body is Markdown; pictures and video need a URL. Three ways, in order of pr
    - A repository's rules may limit branch names (a session may only push its own branch). Then use the allowed name
      and say so to the user.
    - Delete the branch only after the PR merges and only if the team wants that; the PR's pictures break when it goes.
-2. **Files dragged into the PR on github.com.** GitHub stores them as `https://github.com/user-attachments/assets/…`
-   and plays MP4 inline. There is no API for this, so it needs the person: give them the folder and the order, and
-   leave a placeholder line per file in the body (`<!-- drag 01-before-light.png here -->`). #736 and #346 did this.
-   Best for a recording the reviewer should watch without leaving the page.
+2. **GitHub's own attachments.** Files attached to the PR are stored as `https://github.com/user-attachments/assets/…`
+   and MP4 plays inline in the page. #346 used them. If the agent's tools can attach files to a PR (a GitHub CLI that
+   supports it, or a browser session it may use), it can publish this way too. It is optional: the evidence branch
+   already gives the reviewer every file, with the GIF playing inline and the MP4 one click away.
 3. **Committed in the PR under `docs/`.** Only when the picture *is* documentation (a README capture in
    `docs/img/`, with the capture note `AGENTS.md` asks for). Not for review evidence.
 
