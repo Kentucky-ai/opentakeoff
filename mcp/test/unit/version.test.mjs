@@ -6,7 +6,7 @@
 // mcp job) and are skipped, saying why, when there are none.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const here = (p) => new URL(`../../${p}`, import.meta.url);
@@ -29,15 +29,10 @@ const compare = (a, b) => {
   return 0;
 };
 
-function releaseTags() {
-  try {
-    const out = execFileSync("git", ["tag", "--list", "mcp-v*"], { cwd: new URL("../../", import.meta.url), encoding: "utf8" });
-    return out.split("\n").map((t) => t.trim().replace(/^mcp-v/, "")).filter((v) => SEMVER.test(v));
-  } catch {
-    return [];
-  }
-}
-const tags = releaseTags();
+const git = spawnSync("git", ["tag", "--list", "mcp-v*"], { cwd: new URL("../../", import.meta.url), encoding: "utf8" });
+const tags = git.status === 0
+  ? git.stdout.split("\n").map((t) => t.trim().replace(/^mcp-v/, "")).filter((v) => SEMVER.test(v))
+  : [];
 const newest = tags.sort(compare).at(-1);
 const noTags = tags.length ? false : "no mcp-v* tags in this checkout (a shallow clone without tags)";
 
