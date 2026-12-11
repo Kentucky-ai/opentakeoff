@@ -171,7 +171,7 @@ def test_the_assistant_confirms_its_own_printed_read_only(monkeypatch):
     """set_verified_scale (a takeoff's own scale step): a printed read its dimensions confirm lands confirmed; a vision read
     of the image or a scale measured with no printed label lands unconfirmed, whatever "verified" says."""
     written = []
-    monkeypatch.setattr(main, "_set_sheet_scale", lambda pid, sid, upp, origin: (written.append(origin) or {"sheet_id": sid}, 1))
+    monkeypatch.setattr(main, "_set_sheet_scale", lambda pid, sid, upp, origin, **kw: (written.append(origin) or {"sheet_id": sid}, 1))
     got = main.set_verified_scale("p1", "s.pdf#3", {"label": Q, "printed": True, "verified": True, "source": "plan",
                                                      "why": "printed under A-101 GROUND FLOOR PLAN; 29 of 50 dimension lines agree"})
     assert got["confirmed"] is True and got["printed"] is True and got["confirmed_by"] == "assistant"

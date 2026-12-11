@@ -2319,7 +2319,8 @@ def restore_held(project_id: str, user: dict) -> dict:
     if not held:
         return {"restored": 0, "waiting": 0}
     restored = 0
-    with main._ANN_LOCK, metering.exempt("archive import"):
+    # project lock first, then _ANN_LOCK (project_lock.py's order): _write_annotations takes the project lock (#756)
+    with main.project_write_lock(project_id), main._ANN_LOCK, metering.exempt("archive import"):
         doc = main._read_annotations(project_id)
         for key, items in list(held.items()):
             have = {x.get("id") for x in doc.get(key) or [] if isinstance(x, dict)}
