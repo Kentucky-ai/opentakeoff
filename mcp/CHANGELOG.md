@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The local connector verifies the running app's TLS certificate, read from the private discovery file, before it
+  sends a credential, and port probes carry no token. A hosted workspace takes an explicit HTTPS `OPENTAKEOFF_URL` with
+  its own `OPENTAKEOFF_AGENT_TOKEN`. Choose **Connect** once for each workspace, and once after upgrading from a
+  connector that stored only a port and token (#734).
+
+## 1.0.2 (2026-12-05)
+
+- Same as 1.0.1 (its publish run stopped at a test needing frontend packages; nothing reached npm).
+
+## 1.0.1 (2026-12-05, not published)
+
+- Tool schemas valid for Claude clients: `set_scale`, `stitch_sheets` and `view_sheet` load again (tuple `items` rewritten; every listed schema checked against JSON Schema 2020-12).
+
 - `export_takeoff`, `export_bidsheet`, `export_condition_report`, `export_proposal`, `estimate_summary` and `build_estimate`
   work on a takeoff nobody indexed: with no estimate model, it is seeded from the canvas takeoff (conditions and accepted
   shapes, in the company's units and currency) instead of "no model — run parse first". Indexing stays the Plan Indexer's.
