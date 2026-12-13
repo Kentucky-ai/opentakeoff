@@ -74,7 +74,7 @@ function useUpdateAvailable() {
     let off = false;
     const check = () => api.health().then((h) => {
       if (!off && h.ui && h.ui !== mine) setStale(true);
-    }).catch(() => {});   // transient network noise never shows the chip
+    }).catch(() => { });   // transient network noise never shows the chip
     const t = setInterval(check, 5 * 60 * 1000);
     const onVis = () => { if (document.visibilityState === "visible") check(); };
     document.addEventListener("visibilitychange", onVis);
@@ -259,7 +259,7 @@ export default function Shell() {
     try { seen = !!localStorage.getItem("spline_tour_seen"); } catch { /* storage blocked */ }
     if (!isAdmin || loc.pathname !== "/" || seen) { setSetupChecked(true); return undefined; }
     let live = true;
-    const quick = () => api.getSettings().then((s) => { if (live && needsSetup(s)) { setSetupMode("quick"); setSetupOpen(true); } }).catch(() => {}).finally(() => live && setSetupChecked(true));
+    const quick = () => api.getSettings().then((s) => { if (live && needsSetup(s)) { setSetupMode("quick"); setSetupOpen(true); } }).catch(() => { }).finally(() => live && setSetupChecked(true));
     if (guideWait) return () => { live = false; };
     if (!GuideHost) { quick(); return () => { live = false; }; }
     // the guide runs setup; only when it says it can't does the dialog open (it answers once, also to a late listener)
@@ -398,7 +398,7 @@ export default function Shell() {
   const [inboxUnread, setInboxUnread] = useState(0);
   useEffect(() => {
     let live = true;
-    const poll = () => api.inboxUnread().then((r) => { if (live) setInboxUnread(r.unread || 0); }).catch(() => {});
+    const poll = () => api.inboxUnread().then((r) => { if (live) setInboxUnread(r.unread || 0); }).catch(() => { });
     poll();
     const stop = pollWhileVisible(poll, 60000);
     window.addEventListener("otp-inbox-changed", poll);
@@ -411,7 +411,7 @@ export default function Shell() {
   useEffect(() => {
     if (!projectKey) return undefined;
     let live = true;
-    const load = () => api.getProject(projectKey).then((p) => { if (live && p?.name) setProjectName({ id: projectKey, name: p.name }); }).catch(() => {});
+    const load = () => api.getProject(projectKey).then((p) => { if (live && p?.name) setProjectName({ id: projectKey, name: p.name }); }).catch(() => { });
     load();
     window.addEventListener("otp-project-renamed", load);
     return () => { live = false; window.removeEventListener("otp-project-renamed", load); };
@@ -419,8 +419,8 @@ export default function Shell() {
   const currentName = projectKey && projectName.id === projectKey ? projectName.name : "";
   const routeLabel = (path.startsWith("/projects/") && path !== "/projects/new" && currentName) ? currentName : path === "/" ? tx("Projects") : path === "/projects/new" ? tx("New project") : onCanvas ? tx("Takeoff")
     : path.startsWith("/projects/") ? tx("Project") : path === "/owner" ? tx("Company overview") : path === "/dashboard" ? tx("Team")
-    : path === "/settings" ? tx("Settings") : path === "/guide" ? tx("User guide") : path === "/about" ? tx("About") : path.startsWith("/library") ? tx("Library") : path.startsWith("/marketplace") ? tx("Marketplace")
-    : path.startsWith("/inbox") ? tx("Inbox") : path.startsWith("/bids") ? tx("Bids") : path.startsWith("/setup") ? tx("Company setup") : "";
+      : path === "/settings" ? tx("Settings") : path === "/guide" ? tx("User guide") : path === "/about" ? tx("About") : path.startsWith("/library") ? tx("Library") : path.startsWith("/marketplace") ? tx("Marketplace")
+        : path.startsWith("/inbox") ? tx("Inbox") : path.startsWith("/bids") ? tx("Bids") : path.startsWith("/setup") ? tx("Company setup") : "";
 
   useEffect(() => {
     const base = prod.tenant ? `${prod.tenant} · OpenTakeoff` : "OpenTakeoff";
@@ -453,9 +453,18 @@ export default function Shell() {
             {rail ? <OpenTakeoffMark tile size={34} /> : <OpenTakeoffMark size={22} />}
             {!rail && <OpenTakeoffWordmark size={21} />}
           </Link>
-          {!rail && !phone && (
-            <button type="button" className="ot-icon-btn" onClick={toggleRail} title={tx("Collapse sidebar")} aria-label={tx("Collapse sidebar")} aria-controls="ot-sidebar" aria-expanded="true">
+          {!phone && (
+            <button type="button" className="ot-icon-btn" onClick={toggleRail}
+              title={rail ? tx("Expand sidebar") : tx("Collapse sidebar")}
+              aria-label={rail ? tx("Expand sidebar") : tx("Collapse sidebar")}
+              aria-controls="ot-sidebar" aria-expanded={!rail}>
               <Icon name="sidebar" size={17} />
+            </button>
+          )}
+          {rail && !phone && onCanvas && (
+            <button type="button" className="ot-icon-btn" onClick={() => setCanvasNavHidden(true)} aria-controls="ot-sidebar"
+              title={tx("Hide navigation — more drawing ({{v1}}\\)", { v1: /Mac|iPhone|iPad/.test(navigator.platform || "") ? "⌘" : "Ctrl+" })} aria-label={tx("Hide navigation")}>
+              <Icon name="chevronLeft" size={17} />
             </button>
           )}
           {phone && (
@@ -497,18 +506,18 @@ export default function Shell() {
           {((isAdmin && setupLeft.length > 0) || accountStep) && (() => {
             const left = (isAdmin ? setupLeft.length : 0) + (accountStep ? 1 : 0);
             return (
-            <NavGroup label={rail ? undefined : tx("Finish setup")}>
-              <NavItem onClick={() => setSetupListOpen((o) => !o)} icon="sparkle" rail={rail}
-                label={rail ? tx("Finish setup: {{length}} left", { length: left }) : left === 1 ? tx("1 step left") : tx("{{n}} steps left", { n: left })} />
-              {setupListOpen && !rail && (
-                <ul className="ot-setup-list" aria-label={tx("Setup still to do")} style={{ padding: "0 var(--sp-2) var(--sp-2)" }}>
-                  {accountStep && <li key="account"><button type="button" data-testid="setup-account" onClick={() => { setSetupListOpen(false); startSignIn("create").catch((e) => toast.error(e.message)); }}>
-                    <Icon name="plus" size={14} />{tx("Create your free Kentucky AI account")}</button></li>}
-                  {isAdmin && setupLeft.map((id) => <li key={id}><button type="button" onClick={() => { setSetupListOpen(false); if (aiStepGo(id, nav)) return; setSetupStart(id); setSetupDraft(null); setSetupMode("full"); setSetupOpen(true); }}>
-                    <Icon name="plus" size={14} />{STEP_NEED[id] || id}</button></li>)}
-                </ul>
-              )}
-            </NavGroup>
+              <NavGroup label={rail ? undefined : tx("Finish setup")}>
+                <NavItem onClick={() => setSetupListOpen((o) => !o)} icon="sparkle" rail={rail}
+                  label={rail ? tx("Finish setup: {{length}} left", { length: left }) : left === 1 ? tx("1 step left") : tx("{{n}} steps left", { n: left })} />
+                {setupListOpen && !rail && (
+                  <ul className="ot-setup-list" aria-label={tx("Setup still to do")} style={{ padding: "0 var(--sp-2) var(--sp-2)" }}>
+                    {accountStep && <li key="account"><button type="button" data-testid="setup-account" onClick={() => { setSetupListOpen(false); startSignIn("create").catch((e) => toast.error(e.message)); }}>
+                      <Icon name="plus" size={14} />{tx("Create your free Kentucky AI account")}</button></li>}
+                    {isAdmin && setupLeft.map((id) => <li key={id}><button type="button" onClick={() => { setSetupListOpen(false); if (aiStepGo(id, nav)) return; setSetupStart(id); setSetupDraft(null); setSetupMode("full"); setSetupOpen(true); }}>
+                      <Icon name="plus" size={14} />{STEP_NEED[id] || id}</button></li>)}
+                  </ul>
+                )}
+              </NavGroup>
             );
           })()}
 
@@ -526,20 +535,6 @@ export default function Shell() {
             {signedIn && <NavItem onClick={() => openFeedback()} icon="feedback" label={tx("Send feedback")} rail={rail} />}
             <NavItem onClick={() => openSupport("sidebar")} icon="help" label={tx("Contact support")} rail={rail} />
           </NavGroup>
-
-          {rail && !phone && (
-            <div style={{ marginTop: "auto", paddingTop: 8, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-              {onCanvas && (
-                <button type="button" className="ot-icon-btn" onClick={() => setCanvasNavHidden(true)} aria-controls="ot-sidebar"
-                  title={tx("Hide navigation — more drawing ({{v1}}\\)", { v1: /Mac|iPhone|iPad/.test(navigator.platform || "") ? "⌘" : "Ctrl+" })} aria-label={tx("Hide navigation")}>
-                  <Icon name="chevronLeft" size={17} />
-                </button>
-              )}
-              <button type="button" className="ot-icon-btn" onClick={toggleRail} title={tx("Expand sidebar")} aria-label={tx("Expand sidebar")} aria-controls="ot-sidebar" aria-expanded="false">
-                <Icon name="sidebar" size={17} />
-              </button>
-            </div>
-          )}
         </div>
 
         <div className="ot-side-foot">
