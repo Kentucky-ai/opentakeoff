@@ -14,8 +14,11 @@ function unavailable(intent, cause) {
   return e;
 }
 
-/** start(intent) -> { authorize_url }; open(url) opens it. The browser opens only with an authorize URL in hand. */
-export async function startThenOpen(start, open, intent = "signin") {
+/** start(intent) -> { authorize_url, desktop }; open(url) opens it. The browser opens only with an authorize URL in hand.
+ *  In the desktop app (desktop: true) the URL goes to navigate(url) instead: a top-level navigation the shell turns into
+ *  the system browser (desktop/src-tauri/src/shell.rs on_navigation). A window.open there comes after the await above,
+ *  with no user gesture left, and WebKitGTK drops it: on Linux both buttons did nothing (opentakeoff#766). */
+export async function startThenOpen(start, open, intent = "signin", navigate = null) {
   let reply;
   try {
     reply = await start(intent);
@@ -24,6 +27,7 @@ export async function startThenOpen(start, open, intent = "signin") {
   }
   const url = reply?.authorize_url;
   if (typeof url !== "string" || !/^https?:\/\//.test(url)) throw unavailable(intent);
-  await open(url);
+  if (reply.desktop === true && navigate) navigate(url);
+  else await open(url);
   return url;
 }
