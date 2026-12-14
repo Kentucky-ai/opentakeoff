@@ -248,7 +248,9 @@ def test_the_bundle_runs_on_the_node_the_shell_ships(ws, monkeypatch, tmp_path):
     monkeypatch.setenv("OTP_NODE", str(node))
     b = ws.get("/api/mcp/connect").json()["install"]["bundled"]
     assert b["node"] == str(node)
-    assert b["claude_code"] == f"claude mcp add --scope user opentakeoff -- '{node}' '{d / "index.js"}'"
+    quote = '"' if os.name == "nt" else "'"
+    entry = d / "index.js"
+    assert b["claude_code"] == f"claude mcp add --scope user opentakeoff -- {quote}{node}{quote} {quote}{entry}{quote}"
     assert b["json_config"]["mcpServers"]["opentakeoff"] == {"command": str(node), "args": [str(d / "index.js")]}
     assert _toml(b["codex"]) == {"command": str(node), "args": [str(d / "index.js")]}
 
