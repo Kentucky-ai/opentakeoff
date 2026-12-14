@@ -1,4 +1,5 @@
 {
+ "These files will be left out of the restore": "Эти файлы не будут восстановлены",
  "Drawing area. With a drawing tool chosen: arrow keys move a crosshair, Shift for bigger steps, Alt to jump to a snap point, Enter places a point, Enter twice finishes, Backspace takes back the last point, Escape cancels.": "Область рисования. При выбранном инструменте рисования: клавиши-стрелки двигают перекрестие, Shift — большие шаги, Alt — переход к точке привязки, Enter ставит точку, двойной Enter завершает, Backspace возвращает последнюю точку, Escape отменяет.",
  "Drawing floor areas from the wall lines": "Рисование площадей пола по линиям стен",
  "Drawing reading progress": "Ход чтения чертежей",

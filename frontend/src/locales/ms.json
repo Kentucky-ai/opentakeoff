@@ -1,4 +1,5 @@
 {
+ "These files will be left out of the restore": "Fail ini tidak akan dipulihkan",
  "Drawing area. With a drawing tool chosen: arrow keys move a crosshair, Shift for bigger steps, Alt to jump to a snap point, Enter places a point, Enter twice finishes, Backspace takes back the last point, Escape cancels.": "Kawasan lukisan. Dengan alat lukisan dipilih: kekunci anak panah menggerakkan rerambut silang, Shift untuk langkah lebih besar, Alt untuk melompat ke titik lekap, Enter meletakkan titik, Enter dua kali menyelesaikan, Backspace menarik balik titik terakhir, Escape membatalkan.",
  "Drawing floor areas from the wall lines": "Melukis kawasan lantai daripada garisan dinding",
  "Drawing reading progress": "Kemajuan pembacaan lukisan",

@@ -1,4 +1,5 @@
 {
+ "These files will be left out of the restore": "Te pliki nie zostaną przywrócone",
  "Drawing area. With a drawing tool chosen: arrow keys move a crosshair, Shift for bigger steps, Alt to jump to a snap point, Enter places a point, Enter twice finishes, Backspace takes back the last point, Escape cancels.": "Obszar rysunku. Po wybraniu narzędzia rysowania: klawisze strzałek przesuwają krzyżyk, Shift daje większe kroki, Alt przeskakuje do punktu przyciągania, Enter umieszcza punkt, dwukrotny Enter kończy, Backspace cofa ostatni punkt, Escape anuluje.",
  "Drawing floor areas from the wall lines": "Rysowanie powierzchni posadzek z linii ścian",
  "Drawing reading progress": "Postęp odczytu rysunków",
