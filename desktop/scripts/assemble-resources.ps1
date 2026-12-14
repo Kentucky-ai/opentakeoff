@@ -133,7 +133,7 @@ Invoke-Tar -xf $appTar -C (Join-Path $Out "app")
 Copy-Item -Recurse (Join-Path $Root "backend\static") (Join-Path $Out "app\backend\static")
 New-Item -ItemType Directory -Force -Path (Join-Path $Out "app\desktop") | Out-Null
 Copy-Item (Join-Path $Desktop "python\otp_desktop_entry.py") (Join-Path $Out "app\desktop")
-Copy-Item (Join-Path $Root "LICENSE"), (Join-Path $Root "THIRD-PARTY-NOTICES.md") (Join-Path $Out "app")
+Copy-Item (Join-Path $Root "LICENSE"), (Join-Path $Root "NOTICE"), (Join-Path $Root "THIRD-PARTY-NOTICES.md") (Join-Path $Out "app")
 
 Write-Host "== production node_modules for mcp\ and frontend\"
 $env:PATH = "$NodeDir;$env:PATH"
