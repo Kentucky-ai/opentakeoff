@@ -1,5 +1,6 @@
 """A person's scale confirmation that lands while an agent, a verified read or a same-scale carry is between its check and
 its write is kept (#749, #755, #757); restore_held takes the project lock before _ANN_LOCK (#756)."""
+import pytest
 import main
 from test_agent_scale_confirm import Q, E, _entry, _plan_pdf  # noqa: F401  (fixture)
 from test_agent_shapes import ws  # noqa: F401  (fixture)
@@ -90,3 +91,12 @@ def test_756_restore_held_takes_the_project_lock_before_ann_lock(ws, monkeypatch
     except Exception:  # noqa: BLE001 - only the lock order is under test
         pass
     assert order and order[0] == "project", order
+
+
+def test_first_page_reports_the_protected_scale_even_with_a_stale_alias(monkeypatch):
+    sheets = [{"sheet_id": "plan.pdf", "units_per_px": 1 / 36, "scale_origin": {"confirmed": False}},
+              {"sheet_id": "plan.pdf#1", "units_per_px": 1 / 18, "scale_origin": dict(PERSON)}]
+    monkeypatch.setattr(main, "_read_annotations", lambda pid: {"sheets": sheets})
+    monkeypatch.setattr(main, "_write_annotations", lambda *_: pytest.fail("protected sheet was written"))
+    out = main._agent_confirm_scale("p1", "plan.pdf#1", Q, 1 / 36, {})
+    assert out["kept"] and out["units_per_px"] == 1 / 18

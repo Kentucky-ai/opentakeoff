@@ -21047,18 +21047,11 @@ def _agent_confirm_scale(project_id: str, sheet_id: str, label: str, upp: float,
     by an agent: it is kept, and the answer says so. No automatic floor takeoff starts from an agent's confirmation, and
     it does not carry to other sheets (a person's confirmation does both)."""
     sid = sheet_id.removesuffix("#1")
-    with project_write_lock(project_id), _ANN_LOCK:
-        cur = next((x for x in _read_annotations(project_id).get("sheets") or []
-                    if isinstance(x, dict) and x.get("sheet_id") in (sid, sid + "#1")), None)
-    if cur and cur.get("units_per_px") and _person_confirmed(cur.get("scale_origin")):
-        return {"sheet_id": sid, "kept": True, "units_per_px": cur["units_per_px"], "confirmed": True, "confirmed_by": "person",
-                "detail": "This sheet's scale was confirmed by a person; it is kept. An agent never replaces it."}
     origin = {"selected_label": label, "units_per_px": upp, "actor": "agent", "via": AGENT_CONFIRM_VIA, "confirmed": True,
               "confirmed_by": "agent", "source": source, "printed": source in ("printed", "seen_printed"),
               **({"on_behalf_of": u["on_behalf_of"]} if u.get("on_behalf_of") else {})}
-    entry, rev = _set_sheet_scale(project_id, sid, upp, origin, only_if=lambda es: not any(
-        e.get("units_per_px") and _person_confirmed(e.get("scale_origin")) for e in es))
-    if rev is None:  # a person confirmed it between the read above and this write (#749)
+    entry, rev = _set_sheet_scale(project_id, sid, upp, origin, only_if=_agent_may_set_scale)
+    if rev is None:  # a person owns the scale at write time (#749)
         return {"sheet_id": sid, "kept": True, "units_per_px": entry.get("units_per_px"), "confirmed": True,
                 "confirmed_by": "person",
                 "detail": "This sheet's scale was confirmed by a person; it is kept. An agent never replaces it."}
@@ -21162,17 +21155,10 @@ def set_scale(project_id: str, body: AgentScaleBody, request: Request) -> dict:
                 out["overrode_printed_scale"] = _printed_scale_labels(project_id, body.sheet_id)
             return out
     sid = body.sheet_id.removesuffix("#1")
-    with project_write_lock(project_id), _ANN_LOCK:
-        cur = next((x for x in _read_annotations(project_id).get("sheets") or []
-                    if isinstance(x, dict) and x.get("sheet_id") in (sid, sid + "#1")), None)
-    if cur and cur.get("units_per_px") and _person_confirmed(cur.get("scale_origin")):
-        return {"sheet_id": sid, "kept": True, "units_per_px": cur["units_per_px"],
-                "detail": "This sheet already has a confirmed scale; it is kept."}
     origin = {"selected_label": body.label, "units_per_px": upp, "actor": u.get("name") or "agent", "via": "agent_mcp",
               "confirmed": False}
-    entry, rev = _set_sheet_scale(project_id, sid, upp, origin, only_if=lambda es: not any(
-        e.get("units_per_px") and _person_confirmed(e.get("scale_origin")) for e in es))
-    if rev is None:  # a person confirmed it between the read above and this write: kept, as above
+    entry, rev = _set_sheet_scale(project_id, sid, upp, origin, only_if=_agent_may_set_scale)
+    if rev is None:  # a person owns the scale at write time
         return {"sheet_id": sid, "kept": True, "units_per_px": entry.get("units_per_px"),
                 "detail": "This sheet already has a confirmed scale; it is kept."}
     printed_here = bool(_agent_scale_source(project_id, sid, body.label, upp, False, False)[0])
@@ -21200,7 +21186,7 @@ def _confirm_same_scale(project_id: str, picked: list) -> list[str]:
                 _e, rev = _set_sheet_scale(project_id, sid, float(upp),
                                            {**{k: v for k, v in (origin or {}).items() if k != "ts"},
                                             "via": "canvas_same_printed_scale", "from_sheet": sheet_id, "confirmed": True},
-                                           only_if=lambda es: not any(_has_confirmed_scale(e) for e in es))
+                                           only_if=lambda e: not _has_confirmed_scale(e))
                 if rev is not None:  # a sibling confirmed during the scan keeps its own scale (#757)
                     done.append(sid)
         if done:
@@ -21209,6 +21195,10 @@ def _confirm_same_scale(project_id: str, picked: list) -> list[str]:
     except Exception:  # noqa: BLE001 - the person's own sheet is scaled; the others wait for their own confirmation
         log.warning("same-scale confirmation failed for %s", project_id, exc_info=True)
     return done
+
+
+def _agent_may_set_scale(entry: dict) -> bool:
+    return not (entry.get("units_per_px") and _person_confirmed(entry.get("scale_origin")))
 
 
 def _has_confirmed_scale(entry: dict) -> bool:
@@ -21255,20 +21245,19 @@ def _same_scale_sheets(project_id: str, sheet_id: str, label: str) -> list[str]:
 
 def _set_sheet_scale(project_id: str, sheet_id: str, upp: float, origin: dict, *,
                      only_if=None) -> tuple[dict, object]:
-    """Write one sheet's confirmed scale: (the sheet entry, the annotations rev). ``only_if(entries)``, given the
-    sheet's current entries (bare and "#1"), is checked in the same critical section as the write: False writes
-    nothing and returns (the current entry or {"sheet_id": ...}, None), so a check made earlier outside the lock
-    (a person confirming meanwhile) cannot be overwritten (#749, #755, #757)."""
+    """Check each alias (bare and #1) under the write lock. If a guard refuses the write, return the
+    entry that protected its scale and no revision, even if a stale alias appeared first (#749, #755, #757)."""
     sheet_id = sheet_id.removesuffix("#1")
     origin = {**origin, "ts": datetime.now(timezone.utc).isoformat()}
     with project_write_lock(project_id), _ANN_LOCK:
         ann = _read_annotations(project_id)
         sheets = ann.setdefault("sheets", [])
+        mine = [x for x in sheets if isinstance(x, dict) and x.get("sheet_id") in (sheet_id, sheet_id + "#1")]
         if only_if is not None:
-            mine = [x for x in sheets if isinstance(x, dict) and x.get("sheet_id") in (sheet_id, sheet_id + "#1")]
-            if not only_if(mine):
-                return (dict(mine[0]) if mine else {"sheet_id": sheet_id}), None
-        entry = next((x for x in sheets if isinstance(x, dict) and x.get("sheet_id") in (sheet_id, sheet_id + "#1")), None)
+            for current in mine:
+                if not only_if(current):
+                    return dict(current), None
+        entry = mine[0] if mine else None
         if entry is None:
             entry = {"sheet_id": sheet_id}
             sheets.append(entry)
@@ -21357,7 +21346,7 @@ def set_verified_scale(project_id: str, sheet_id: str, offer: dict) -> dict | No
                                                    "dims": offer.get("dims")}}
     origin["printed"] = printed
     entry, rev = _set_sheet_scale(project_id, sheet_id, upp, origin,
-                                  only_if=lambda es: not any(e.get("units_per_px") for e in es))
+                                  only_if=lambda e: not e.get("units_per_px"))
     if rev is None:  # the sheet got a scale (a person's, say) while the offer was read: it is kept (#755)
         return None
     return {"sheet_id": entry["sheet_id"], "label": offer["label"], "units_per_px": upp, "confirmed": verified,
