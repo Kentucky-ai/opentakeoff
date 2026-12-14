@@ -39,7 +39,7 @@ if platform.startswith("macos"):
     def check_mac(version):
         plist=plistlib.loads((app/"Contents/Info.plist").read_bytes())
         assert plist["CFBundleShortVersionString"]==version,plist["CFBundleShortVersionString"]
-        run("lipo","-verify_arch","arm64" if arch=="aarch64" else arch,app/"Contents/MacOS/opentakeoff")
+        run("lipo",app/"Contents/MacOS/opentakeoff","-verify_arch","arm64" if arch=="aarch64" else arch)
         smoke(app/"Contents/Resources/resources")
     check_mac("1.0.54")
     dmg=next(Path("dist").glob("*.dmg"))
@@ -63,10 +63,12 @@ elif platform.startswith("windows"):
 else:
     for package in [old("amd64.deb"),next(Path("dist").glob("*.deb"))]:
         run("sudo","apt-get","install","-y",package.resolve())
-        paths=subprocess.check_output(["dpkg","-L","opentakeoff"],text=True).splitlines()
+        name=subprocess.check_output(["dpkg-deb","-f",package,"Package"],text=True).strip()
+        paths=subprocess.check_output(["dpkg","-L",name],text=True).splitlines()
+        print("Installed package",name,[p for p in paths if p.endswith("backend/local_server.py")])
         smoke(next(Path(p).parents[2] for p in paths if p.endswith("/resources/app/backend/local_server.py")))
     image=next(Path("dist").glob("*.AppImage"))
     image.chmod(0o755)
     subprocess.run([image.resolve(),"--appimage-extract"],stdout=subprocess.DEVNULL,check=True)
-    smoke(next(Path("squashfs-root").glob("usr/lib/*/resources")))
+    smoke(next(Path("squashfs-root").rglob("resources/app/backend/local_server.py")).parents[2])
 print("Package rehearsal passed",platform,flush=True)
