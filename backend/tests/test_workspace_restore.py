@@ -164,7 +164,7 @@ def test_restore_requires_new_preview_for_staging_from_an_older_release(tmp_path
         workspace_restore.commit(token, {}, [])
 
 
-def test_partial_copy_failure_leaves_no_partial_project_and_hides_paths(backup, monkeypatch):
+def test_partial_copy_failure_leaves_no_partial_project_and_hides_paths(backup, monkeypatch, caplog):
     import errno
     root, data, _ = backup
     client = TestClient(main.app)
@@ -194,5 +194,41 @@ def test_partial_copy_failure_leaves_no_partial_project_and_hides_paths(backup, 
     assert row["action"] == "failed" and row["ok"] is False
     assert str(root) not in row["error"]
     assert "restore_staging" not in row["error"]
+    assert any(r.exc_info and "restore project" in r.message for r in caplog.records)
     assert not (root / "projects" / "p1").exists()
     assert not list((root / "projects").glob(".restore-*"))
+
+
+def test_pending_copy_is_outside_projects_and_backups(backup, monkeypatch):
+    import workspace_restore
+    root, data, _ = backup
+    token = _preview(TestClient(main.app), data).json()["token"]
+    replace = workspace_restore.os.replace
+    seen = []
+
+    def watch(src, dest):
+        if Path(dest).parent == root / "projects":
+            seen.append(Path(src))
+            assert Path(src).parent == workspace_restore.stage_root() / token
+            assert (Path(src) / "project.json").is_file()
+            assert not Path(dest).exists()
+            assert not any(Path(src).name in n for n in zipfile.ZipFile(io.BytesIO(_zip_of_workspace())).namelist())
+        return replace(src, dest)
+
+    monkeypatch.setattr(workspace_restore.os, "replace", watch)
+    result = workspace_restore.commit(token, {"p1": "copy"}, [])
+    assert seen and result["projects"][0]["action"] == "copied"
+    assert not seen[0].parent.exists()
+
+
+def test_preview_lists_legacy_files_that_will_be_skipped(backup):
+    name = "Bids/Secrets/quote.pdf"
+    payload = b"fictional"
+    manifest = {"schema": workspace_export.SCHEMA, "file_count": 1, "byte_count": len(payload),
+                "files": [{"path": name, "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}]}
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as out:
+        out.writestr("manifest.json", json.dumps(manifest))
+        out.writestr("workspace/" + name, payload)
+    result = _preview(TestClient(main.app), data.getvalue())
+    assert result.status_code == 200 and result.json()["skipped_files"] == [name]

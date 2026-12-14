@@ -609,3 +609,17 @@ def test_export_to_file_uses_owner_only_permissions(ws, tmp_path):
     archive = tmp_path / "private-backup.zip"
     workspace_export.export_to_file(archive, ws, live=False)
     assert stat.S_IMODE(archive.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize("invalid", ["1", True, -1, None])
+def test_manifest_rejects_invalid_lengths_before_summing(tmp_path, invalid):
+    archive = tmp_path / "invalid-size.zip"
+    manifest = {"schema": workspace_export.SCHEMA, "file_count": 1, "byte_count": 1,
+                "files": [{"path": "notes.txt", "bytes": invalid, "sha256": _sha(b"x")}]}
+    with zipfile.ZipFile(archive, "w") as out:
+        out.writestr("manifest.json", json.dumps(manifest))
+        out.writestr("workspace/notes.txt", b"x")
+    with pytest.raises(workspace_export.WorkspaceImportError, match="invalid byte count"):
+        workspace_export.import_export(archive, tmp_path / "destination")
+    with pytest.raises(workspace_export.WorkspaceImportError, match="invalid byte count"):
+        workspace_export.verify_zip(archive)

@@ -6,6 +6,7 @@
 // the zip again shows "you already have it", and "Restore as a copy" makes a second project and leaves the first alone.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +40,26 @@ try {
     await page.locator('[data-restore-file]').setInputFiles(zip);
     await page.locator('[data-restore-review]').waitFor({ timeout: 60000 });
   };
+  // A verified but excluded legacy file must be visible before the user decides to restore.
+  execFileSync(process.env.OTP_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-c', `
+import sys, zipfile, json, hashlib
+with zipfile.ZipFile(sys.argv[1]) as z:
+    entries = {p: z.read(p) for p in z.namelist()}
+m = json.loads(entries["manifest.json"])
+name, payload = "Bids/Secrets/quote.pdf", b"fictional"
+m["files"].append({"path": name, "bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()})
+m["file_count"] += 1
+m["byte_count"] += len(payload)
+entries["workspace/" + name] = payload
+entries["manifest.json"] = json.dumps(m).encode()
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    for p, data in entries.items():
+        z.writestr(p, data)
+`, zip]);
   await choose();
+  const review = page.locator('[data-restore-review]');
+  await review.locator('[data-restore-skipped]').getByText('Bids/Secrets/quote.pdf').waitFor();
+  if (evidence) await review.screenshot({ path: path.join(evidence, 'skipped-files.png') });
   const row = page.locator(`[data-restore-project="${pid}"]`);
   await row.getByText('Northside Office Fit-out').waitFor();
   assert.equal(await row.getByText('you already have it').count(), 0);

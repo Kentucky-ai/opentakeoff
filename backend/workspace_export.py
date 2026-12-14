@@ -835,7 +835,9 @@ def import_export(zip_path: Path, destination: Path) -> dict:
             raise WorkspaceImportError(f"unsupported export schema {manifest.get('schema')!r}")
         expected = {}
         for item in manifest["files"]:
-            expected[_safe_member(item["path"])] = item
+            relative = _safe_member(item["path"])
+            _expected_byte_count(item, relative)
+            expected[relative] = item
         members = {}
         for info in archive.infolist():
             if info.is_dir() or info.filename in (MANIFEST, README):

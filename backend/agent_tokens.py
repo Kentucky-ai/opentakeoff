@@ -57,7 +57,7 @@ def _load_strict() -> list[dict]:
         raw = _path().read_text()
     except FileNotFoundError:
         return []
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         raise RegistryUnreadableError(f"cannot read agent token registry: {exc}") from exc
     try:
         data = json.loads(raw)
@@ -335,28 +335,13 @@ def lookup(token: str, *, strict: bool = False) -> Optional[str]:
     return hit
 
 
-@synchronized("agent_tokens")
-def _holder_row(name: str) -> dict | None:
-    return next((dict(r) for r in _load() if r["name"] == name), None)
+# synchronized() creates a new local lock each time. All writers must share this instance.
+_registry_writer = synchronized("agent_tokens")
 
 
-@synchronized("agent_tokens")
-def _rollback_mint(name: str, minted_token: str, previous_row: dict | None) -> None:
-    """Restore ``name``'s previous hashed token row if ``minted_token`` is still the active entry."""
-    rows = _load()
-    digest = _digest(minted_token)
-    if not any(r["name"] == name and hmac.compare_digest(digest, str(r["sha256"])) for r in rows):
-        return
-    kept = [r for r in rows if r["name"] != name]
-    if previous_row is not None:
-        kept.append(dict(previous_row))
-    _save(kept)
-
-
-@synchronized("agent_tokens")
-def mint(name: str) -> str:
-    """Issue a token for ``name``, replacing any they already hold. Returns the
-    token — the only time it exists in the clear."""
+@_registry_writer
+def mint(name: str, *, publish=None) -> str:
+    """Replace a holder's token. Keep the same lock across snapshot, publication and rollback."""
     from collab import workspace
     if workspace.enabled():
         from collab.identity import by_name
@@ -366,7 +351,8 @@ def mint(name: str) -> str:
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
     # Strict read: an unreadable registry must abort the mint, not look empty —
     # _save would otherwise drop every other holder's token (see RegistryUnreadableError).
-    rows = [r for r in _load_strict() if r["name"] != name]
+    previous = _load_strict()
+    rows = [r for r in previous if r["name"] != name]
     rows.append({"name": name, "sha256": _digest(token),
                  "created": datetime.now(timezone.utc).isoformat()})
     from collab.config import enabled
@@ -377,12 +363,19 @@ def mint(name: str) -> str:
             raise ValueError("Choose an unambiguous active account for this token")
         rows[-1]["user_id"] = person["user_id"]
     _save(rows)
+    if publish is not None:
+        try:
+            publish(token)
+        except Exception:
+            # No other writer can intervene. Do not rely on another read after an I/O failure.
+            _save(previous)
+            raise
     return token
 
 
-@synchronized("agent_tokens")
+@_registry_writer
 def revoke(name: str) -> bool:
-    rows = _load()
+    rows = _load_strict()
     kept = [r for r in rows if r["name"] != name]
     if len(kept) == len(rows):
         return False

@@ -26,6 +26,9 @@ from conftest import TEST_ROSTER
 
 @pytest.fixture
 def ws(tmp_path, monkeypatch):
+    # TestClient here runs without lifespan startup. Stand in for the local listener.
+    import mcp_transport
+    monkeypatch.setattr(mcp_transport, "endpoint", {"port": 9124, "certificate": "test-certificate"})
     projects = tmp_path / "projects"
     projects.mkdir()
     monkeypatch.setattr(store, "PROJECTS_DIR", projects)
@@ -828,3 +831,64 @@ def test_rename_project_renames_through_the_apps_own_rename_route(ws, monkeypatc
     assert rec["name"] == "Fictional Clinic - Phase 2" and rec["owner"] == "Pat Manager"
     bad = ws.post("/api/mcp/tools/rename_project", json={"project_id": "p1", "arguments": {"name": ""}}, headers=_agent(ws, token)).json()
     assert bad["is_error"] is True and store.get_project("p1")["name"] == "Fictional Clinic - Phase 2"
+
+
+def test_local_connect_requires_a_running_listener(ws, monkeypatch):
+    import mcp_transport
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    token = ws.post("/api/mcp/connect").json()["token"]
+    monkeypatch.setattr(mcp_transport, "endpoint", None)
+    assert not ws.get("/api/mcp/connect").json()["connected"]
+    assert ws.post("/api/mcp/connect").status_code == 503
+    assert agent_tokens.lookup(token) == "Pat Manager"
+
+
+def test_connect_publishes_the_new_grant_when_registry_read_fails_after_mint(ws, monkeypatch):
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    previous = ws.post("/api/mcp/connect").json()["token"]
+    save = agent_tokens._save
+    with monkeypatch.context() as m:
+        def save_then_lock(rows):
+            save(rows)
+            _unreadable_registry(m, agent_tokens._path())
+        m.setattr(agent_tokens, "_save", save_then_lock)
+        token = ws.post("/api/mcp/connect").json()["token"]
+        assert ws.delete("/api/mcp/connect").status_code == 503
+    assert mcp_api._discovered_token(mcp_api.app_url()) == token
+    assert agent_tokens.lookup(previous) is None
+
+
+@pytest.mark.parametrize("action", ["mint", "revoke"])
+def test_registry_writer_waits_for_publication_and_rollback(ws, action):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    name = "Pat Manager"
+    previous = agent_tokens.mint(name)
+    publishing, release, started = Event(), Event(), Event()
+
+    def fail(_token):
+        publishing.set()
+        assert release.wait(10)
+        raise PermissionError("sharing violation")
+
+    def write():
+        started.set()
+        return getattr(agent_tokens, action)(name)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(agent_tokens.mint, name, publish=fail)
+        try:
+            assert publishing.wait(5)
+            second = pool.submit(write)
+            assert started.wait(5)
+            assert not second.done()
+        finally:
+            release.set()
+        with pytest.raises(PermissionError):
+            first.result(timeout=5)
+        result = second.result(timeout=5)
+    assert agent_tokens.lookup(previous) is None
+    if action == "mint":
+        assert agent_tokens.lookup(result) == name
+    else:
+        assert result and not agent_tokens.holders()

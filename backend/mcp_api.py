@@ -153,15 +153,15 @@ def publish_discovery(url: str, token: str | None = None) -> dict:
         # The registry remains authoritative if a revoke or replacement races a publication.
         existing_grant = grants.get(workspace)
         try:
-            active = token if _registered(token, strict=True) else existing_grant
-            if _registered(active, strict=True):
-                grants[workspace] = active
-            else:
+            if _registered(token, strict=True):
+                grants[workspace] = token
+            elif not _registered(existing_grant, strict=True):
                 grants.pop(workspace, None)
         except agent_tokens.RegistryUnreadableError:
-            # Keep the existing grant when the registry is temporarily unreadable (e.g. sharing lock/antivirus).
-            if isinstance(existing_grant, str) and existing_grant.startswith(agent_tokens.TOKEN_PREFIX):
-                grants[workspace] = existing_grant
+            # Connect publishes while holding the registry lock, immediately after a successful mint.
+            # Startup has no new token and preserves the previous grant on a transient read error.
+            if isinstance(token, str) and token.startswith(agent_tokens.TOKEN_PREFIX):
+                grants[workspace] = token
         apps = {k: v for k, v in apps.items() if isinstance(v, dict) and v.get("workspace")
                 and v["workspace"] != workspace}
         apps[url] = {"workspace": workspace, "tls": mcp_transport.endpoint}
@@ -172,6 +172,7 @@ def publish_discovery(url: str, token: str | None = None) -> dict:
 
 
 def _discovered_token(url: str) -> str:
+    import mcp_transport
     data = _read_discovery()
     workspace = _workspace_id()
     apps = data.get("apps")
@@ -180,7 +181,9 @@ def _discovered_token(url: str) -> str:
         return ""
     entry = apps.get(url)
     token = grants.get(workspace)
-    return token if isinstance(entry, dict) and entry.get("workspace") == workspace and _registered(token) else ""
+    if not mcp_transport.endpoint or not isinstance(entry, dict) or entry.get("tls") != mcp_transport.endpoint:
+        return ""
+    return token if entry.get("workspace") == workspace and _registered(token) else ""
 
 
 def publish_on_startup() -> None:
@@ -331,29 +334,33 @@ def connect_status(request: Request) -> dict:
             "discovery_has_token": found, "install": install_info(url, local=local)}
 
 
-@router.post("/api/mcp/connect")
-def connect(request: Request) -> dict:
-    """Mint (or replace) this person's agent token for the MCP server. The token is in this answer once."""
+def _mint_connection(name: str, local_url: str | None) -> str:
     import agent_tokens
-    import local_mode
-    u = _person(request)
-    local = local_mode.enabled()
-    previous = agent_tokens._holder_row(u["name"]) if local else None
+    import mcp_transport
+    if local_url and not mcp_transport.endpoint:
+        raise HTTPException(503, "The local MCP connector is unavailable. Restart OpenTakeoff and try again.")
     try:
-        token = agent_tokens.mint(u["name"])
+        publish = (lambda token: publish_discovery(local_url, token)) if local_url else None
+        return agent_tokens.mint(name, publish=publish)
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
     except agent_tokens.RegistryUnreadableError as e:
         raise HTTPException(503, "Couldn't read the agent token registry. Try Connect again.") from e
-    out = {"connected": True, "local": local, "install": install_info(app_url(request), local=local)}
+    except OSError as e:
+        raise HTTPException(503, "Couldn't save the MCP connection. Try Connect again.") from e
+
+
+@router.post("/api/mcp/connect")
+def connect(request: Request) -> dict:
+    """Mint (or replace) this person's agent token for the MCP server. The token is in this answer once."""
+    import local_mode
+    u = _person(request)
+    local = local_mode.enabled()
+    url = app_url(request)
+    out = {"connected": True, "local": local, "install": install_info(url, local=local)}
+    out["token"] = _mint_connection(u["name"], url if local else None)
     if local:
-        try:
-            publish_discovery(app_url(request), token)
-        except OSError as e:
-            agent_tokens._rollback_mint(u["name"], token, previous)
-            raise HTTPException(503, "Couldn't write the local MCP discovery file. Try Connect again.") from e
         out["discovery_file"] = str(discovery_path())
-    out["token"] = token
     return out
 
 
@@ -362,7 +369,10 @@ def disconnect(request: Request) -> dict:
     import agent_tokens
     import local_mode
     u = _person(request)
-    revoked = agent_tokens.revoke(u["name"])
+    try:
+        revoked = agent_tokens.revoke(u["name"])
+    except (agent_tokens.RegistryUnreadableError, OSError) as e:
+        raise HTTPException(503, "Couldn't update the agent token registry. Try Disconnect again.") from e
     if local_mode.enabled():
         publish_discovery(app_url(request))
     return {"connected": False, "revoked": revoked}
@@ -424,18 +434,7 @@ def claude_desktop_connect(request: Request, body: ClaudeDesktopBody | None = No
                                              "once, then click Connect Claude Desktop again."})
     url = app_url(request)
     if not any(h["name"] == u["name"] for h in agent_tokens.holders()) or not _discovered_token(url):
-        previous = agent_tokens._holder_row(u["name"])
-        try:
-            minted = agent_tokens.mint(u["name"])
-        except ValueError as e:
-            raise HTTPException(409, str(e)) from e
-        except agent_tokens.RegistryUnreadableError as e:
-            raise HTTPException(503, "Couldn't read the agent token registry. Try Connect again.") from e
-        try:
-            publish_discovery(url, minted)
-        except OSError as e:
-            agent_tokens._rollback_mint(u["name"], minted, previous)
-            raise HTTPException(503, "Couldn't write the local MCP discovery file. Try Connect again.") from e
+        _mint_connection(u["name"], url)
     method = (body.method if body else "auto")
     if method == "auto":
         method = "config" if before["via"] == "config" else "extension"
