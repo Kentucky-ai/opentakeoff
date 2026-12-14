@@ -228,7 +228,7 @@ rm -rf "${BUILD:?}/app-stage"; mkdir -p "$STAGE/desktop" "$STAGE/models/door-det
   | tar --null -T - -cf -) | tar -xf - -C "$STAGE"
 cp -Rp "$ROOT/backend/static" "$STAGE/backend/static"
 cp -p "$DESKTOP/python/otp_desktop_entry.py" "$STAGE/desktop/"
-cp -p "$ROOT/LICENSE" "$ROOT/THIRD-PARTY-NOTICES.md" "$STAGE/"
+cp -p "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/THIRD-PARTY-NOTICES.md" "$STAGE/"
 cp -p "$CACHE/$DM_FILE" "$STAGE/models/door-detector/"
 bc sync "$STAGE" "$OUT/app" --keep mcp/node_modules --keep frontend/node_modules --keep-name __pycache__
 rm -rf "${BUILD:?}/app-stage"

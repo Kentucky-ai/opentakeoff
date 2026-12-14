@@ -1007,7 +1007,9 @@ def _resolved_identities(project_id: str, rows: list[dict]) -> None:
     try:
         from project_record import api as record_api
         from project_record.inventory import display_label
-        ids = record_api.sheet_identities(project_id)
+        # without the names people gave: sheet_names.apply_to_rows lays a name over the row once, after this, and keeps
+        # the number and title the row showed before it (a name laid over here would hide them)
+        ids = record_api.sheet_identities(project_id, named=False)
     except Exception:   # noqa: BLE001 - the rows keep the reader's own labels
         log.warning("plan index: sheet identities unreadable for %s", project_id, exc_info=True)
         return
