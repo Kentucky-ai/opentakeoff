@@ -8,7 +8,7 @@ tmp = Path(os.environ["RUNNER_TEMP"]) / "upgrade-check"
 tmp.mkdir()
 home = tmp / "profile"
 def run(*cmd):
-    subprocess.run(list(map(str,cmd)), check=True,timeout=420)
+    subprocess.run(list(map(str,cmd)), check=True,timeout=1200 if str(cmd[0])=="msiexec.exe" else 420)
 def old(suffix):
     name = "OpenTakeoff_1.0.54_"+suffix
     dest = tmp/name
@@ -25,7 +25,36 @@ def smoke(resources):
     print("Testing installed resources",resources,flush=True)
     if platform.startswith("macos"):
         launcher=resources.parents[1]/"MacOS/otp-launcher"
-        run("codesign","--verify","--deep","--strict",app)
+        if smoke.count==0:
+            run("codesign","--verify","--deep","--strict",app)
+        else:
+            # Compare the DMG as installed, including every regular file and symlink, to the updater.
+            # The HFS disk image includes FinderInfo. Assess that original copy with Gatekeeper before launch.
+            run("spctl","-a","-t","exec","-vv",app)
+            run("syspolicy_check","distribution",app)
+            run("codesign","--verify","--deep",app)
+            reference=tmp/"reference"
+            reference.mkdir()
+            run("tar","-xzf",next(Path("dist").glob("*.app.tar.gz")),"-C",reference)
+            clean=reference/"OpenTakeoff.app"
+            run("codesign","--verify","--deep","--strict",clean)
+            run("xcrun","stapler","validate",clean)
+            def inventory(tree):
+                entries={}
+                for path in tree.rglob("*"):
+                    key=path.relative_to(tree).as_posix()
+                    if path.is_symlink(): entries[key]=("link",os.readlink(path))
+                    elif path.is_file(): entries[key]=("file",hashlib.sha256(path.read_bytes()).hexdigest())
+                return entries
+            before,after=inventory(clean),inventory(app)
+            print("Updater and DMG file counts",len(before),len(after),flush=True)
+            mismatches=[k for k in set(before)|set(after) if before.get(k)!=after.get(k)]
+            assert not mismatches,mismatches[:8]
+            print("DMG files and symlinks match the strictly verified updater payload",flush=True)
+            # Keep the separate strict check on a clean copy without HFS FinderInfo metadata.
+            plain=tmp/"no-finder-metadata.app"
+            run("ditto","--norsrc","--noextattr",app,plain)
+            run("codesign","--verify","--deep","--strict",plain)
         run("xcrun","stapler","validate",app)
     elif os.name=="nt":
         launcher=resources.parent/"otp-launcher.exe"

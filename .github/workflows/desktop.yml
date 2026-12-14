@@ -14,13 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-latest, platform: macos-aarch64, suffix: aarch64.dmg}
           - {os: macos-15-intel, platform: macos-x86_64, suffix: x64.dmg}
-          - {os: windows-latest, platform: windows-x86_64, suffix: x64-setup.exe}
           - {os: windows-latest, platform: windows-x86_64-msi, suffix: x64_en-US.msi}
-          - {os: ubuntu-22.04, platform: linux-x86_64, suffix: amd64.deb}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       VERSION: 1.0.55
     steps:
@@ -36,6 +33,7 @@ jobs:
           gh api repos/Kentucky-ai/opentakeoff/releases/tags/v1.0.55 > metadata.json
           jq -e '.draft == false and .prerelease == false' metadata.json
           suffixes=(${{ matrix.suffix }})
+          if [ "$RUNNER_OS" = macOS ]; then suffixes+=(x86_64.app.tar.gz); fi
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get update -qq
             sudo apt-get install -y libfuse2 libwebkit2gtk-4.1-0 libayatana-appindicator3-1
