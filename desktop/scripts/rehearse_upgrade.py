@@ -1,0 +1,72 @@
+"""Disposable hosted runners only. Rehearse a package upgrade without publishing."""
+import hashlib, json, os, plistlib, subprocess, sys
+from pathlib import Path
+
+assert os.environ.get("GITHUB_ACTIONS") == "true"
+platform = sys.argv[1]
+tmp = Path(os.environ["RUNNER_TEMP"]) / "upgrade-check"
+tmp.mkdir()
+home = tmp / "profile"
+launcher = Path("desktop/src-tauri/target") / sys.argv[2] / "release" / ("otp-launcher.exe" if os.name=="nt" else "otp-launcher")
+def run(*cmd):
+    subprocess.run(list(map(str,cmd)), check=True,timeout=420)
+def old(suffix):
+    name = "OpenTakeoff_1.0.54_"+suffix
+    dest = tmp/name
+    run("curl", "-fsSL", "--retry", "4", "-o", dest, "https://github.com/Kentucky-ai/opentakeoff/releases/download/v1.0.54/"+name)
+    with dest.open("rb") as f:
+        h=hashlib.sha256()
+        for block in iter(lambda:f.read(1024**2),b""):
+            h.update(block)
+    assert h.hexdigest()==digests[name], name
+    print("Verified v1.0.54 SHA256",name,flush=True)
+    return dest
+def smoke(resources):
+    assert (resources/"app/backend/local_server.py").is_file(), resources
+    print("Testing installed resources",resources,flush=True)
+    run(launcher,"--smoke","--ephemeral-secrets","--home",home,"--resources",resources)
+    marker = home/"workspace"/"upgrade-check.txt"
+    if not marker.exists() and not getattr(smoke,"initialized",False):
+        marker.write_text("Fictional workspace 1.0.54")
+        smoke.initialized=True
+    assert marker.read_text()=="Fictional workspace 1.0.54"
+    print("Bundled MCP",json.loads((resources/"mcp-server/package.json").read_text())["version"],flush=True)
+digests = {'OpenTakeoff_1.0.54_aarch64.app.tar.gz': '2625e3ad1dc83e6a5702b69c7c87555272853b36a5a2283adcd64b5cba1852d0', 'OpenTakeoff_1.0.54_amd64.deb': '3835b15702a8ab22b3b9dceb27e72596da7dcc9d16501b0a358c5d2ebd6fc622', 'OpenTakeoff_1.0.54_x64-setup.exe': 'cee4b9d25cdfe58903e480f2170a1401786ea0def33b9f0f4a050198e428fefc', 'OpenTakeoff_1.0.54_x64_en-US.msi': '8ed67dde69ecf52c8ac99028b3029387860e67ae2f3c8bac20c94ba513055631', 'OpenTakeoff_1.0.54_x86_64.app.tar.gz': '7479c2d9c641b97c752269314c86a91bb4a26b42206ef0def12786bf7dde3e9c'}
+if platform.startswith("macos"):
+    arch=platform.split("-",1)[1]
+    app=tmp/"OpenTakeoff.app"
+    run("tar","-xzf",old(arch+".app.tar.gz"),"-C",tmp)
+    def check_mac(version):
+        plist=plistlib.loads((app/"Contents/Info.plist").read_bytes())
+        assert plist["CFBundleShortVersionString"]==version,plist["CFBundleShortVersionString"]
+        run("lipo","-verify_arch","arm64" if arch=="aarch64" else arch,app/"Contents/MacOS/opentakeoff")
+        smoke(app/"Contents/Resources/resources")
+    check_mac("1.0.54")
+    dmg=next(Path("dist").glob("*.dmg"))
+    run("hdiutil","verify",dmg)
+    mount=tmp/"disk"
+    run("hdiutil","attach","-nobrowse","-readonly","-mountpoint",mount,dmg)
+    app.rename(tmp/"previous.app")
+    run("ditto",mount/"OpenTakeoff.app",app)
+    check_mac(os.environ["VERSION"])
+elif platform.startswith("windows"):
+    if platform.endswith("msi"):
+        for package in [old("x64_en-US.msi"),next(Path("dist").glob("*.msi"))]:
+            run("msiexec.exe","/i",package.resolve(),"/qn","/norestart")
+            candidates=[p/"OpenTakeoff"/"resources" for p in map(Path,[os.environ["ProgramFiles"],os.environ["LOCALAPPDATA"],os.environ["ProgramFiles(x86)"]])]
+            smoke(next(p for p in candidates if p.is_dir()))
+    else:
+        folder=tmp/"installed"
+        for package in [old("x64-setup.exe"),next(Path("dist").glob("*-setup.exe"))]:
+            run(package.resolve(),"/S","/D="+str(folder))
+            smoke(folder/"resources")
+else:
+    for package in [old("amd64.deb"),next(Path("dist").glob("*.deb"))]:
+        run("sudo","apt-get","install","-y",package.resolve())
+        paths=subprocess.check_output(["dpkg","-L","opentakeoff"],text=True).splitlines()
+        smoke(next(Path(p).parents[2] for p in paths if p.endswith("/resources/app/backend/local_server.py")))
+    image=next(Path("dist").glob("*.AppImage"))
+    image.chmod(0o755)
+    subprocess.run([image.resolve(),"--appimage-extract"],stdout=subprocess.DEVNULL,check=True)
+    smoke(next(Path("squashfs-root").glob("usr/lib/*/resources")))
+print("Package rehearsal passed",platform,flush=True)
