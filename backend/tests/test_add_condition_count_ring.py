@@ -42,9 +42,10 @@ def test_count_with_diameter_stores_float(client):
     assert canvas_export.count_diameter_pt(conds[0]) == 24.0
 
 
-def test_diameter_rounds_to_one_decimal(client):
+@pytest.mark.parametrize("value", [18.25, 18.26])
+def test_diameter_rounds_to_one_decimal(client, value):
     c, _ = client
-    assert _add(c, count_diameter_pt=18.26).status_code == 200
+    assert _add(c, count_diameter_pt=value).status_code == 200
     assert _conds(c)[0]["count_diameter_pt"] == 18.3
 
 
@@ -54,7 +55,7 @@ def test_omitted_stores_no_key(client):
     assert "count_diameter_pt" not in _conds(c)[0]
 
 
-@pytest.mark.parametrize("bad", [0.5, 300, "abc"])
+@pytest.mark.parametrize("bad", [0.5, 300, "abc", True, "24"])
 def test_out_of_range_or_non_number_is_422(client, bad):
     c, _ = client
     r = _add(c, count_diameter_pt=bad)

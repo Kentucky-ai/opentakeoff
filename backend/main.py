@@ -24059,7 +24059,7 @@ class AddConditionBody(BaseModel):
     substrate: str = ""        # what it goes down on, when known at birth (gypcrete / concrete / …):
                                 # the documents' build-up reads it (a gypcrete floor needs a primer)
     not_priced: bool = False   # shown on the plan, never in the estimate (the walls takeoff's "Existing to remain")
-    count_diameter_pt: float | None = None   # a count condition's ring diameter in PDF points, display only.
+    count_diameter_pt: float | None = Field(default=None, strict=True)  # Display only, in PDF points.
                                 # Ignored when the tag already exists (already:true keeps the stored value).
 
     @model_validator(mode="after")
@@ -24074,7 +24074,8 @@ class AddConditionBody(BaseModel):
             raise ValueError(f"count_diameter_pt must be a number from {lo:g} to {hi:g} points (72 points per inch); got {v!r}")
         if self.measure_kind not in ("count", "each"):
             raise ValueError("count_diameter_pt is only for count conditions (measure_kind count or each): the ring marks counted symbols")
-        self.count_diameter_pt = round(v, 1)
+        # Match parseCountDiameter on the canvas, including half-tenths such as 18.25.
+        self.count_diameter_pt = math.floor(v * 10 + 0.5) / 10
         return self
 
     @model_validator(mode="after")
