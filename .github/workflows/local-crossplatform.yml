@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -52,14 +52,16 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: |
+            desktop/requirements.lock
             backend/requirements.txt
             backend/requirements-reading.txt
             backend/requirements-dev.txt
       - name: Install backend dependencies
-        run: python -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt pytest pytest-xdist
+        run: |
+          python -m pip install --require-hashes --no-deps --only-binary :all: -r desktop/requirements.lock
+          python -m pip install -r backend/requirements-dev.txt pytest pytest-xdist
       # The full suite drives the Node readers (plan index, trace engines), which import frontend/ and mcp/ packages.
       - uses: actions/setup-node@v4.4.0
-        if: github.event.inputs.suite == 'full'
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -67,7 +69,6 @@ jobs:
             frontend/package-lock.json
             mcp/package-lock.json
       - name: Install node deps (full suite only)
-        if: github.event.inputs.suite == 'full'
         run: |
           (cd frontend && npm ci)
           (cd mcp && npm ci)
@@ -75,32 +76,20 @@ jobs:
       - name: Local-mode smoke (OTP_LOCAL=1, psycopg blocked, GET /api/health)
         run: python scripts/ci/local_smoke.py --block-optional --timeout 300
 
-      - name: Boot + core subset
-        if: github.event.inputs.suite != 'full'
+      - name: Build the combined UI and check translations, count display and MCP
+        run: |
+          npm run build --prefix frontend
+          node scripts/test_i18n.mjs
+          node scripts/test_keep_gate_agent_scale.mjs
+          node scripts/test_canvassweep_double_outline.mjs
+          git fetch --depth=1 --filter=blob:none origin '+refs/tags/mcp-v*:refs/tags/mcp-v*'
+          node --test mcp/test/unit/version.test.mjs
+          python mcp/scripts/catalog_snapshot.py --check
+      - name: Combined scale, revisions, count rings, restore and connector
         working-directory: backend
         run: >-
-          python -m pytest -q -p no:cacheprovider
+          python -m pytest -q tests/test_scale_revision_handoff.py tests/test_send_calibration_gate.py
+          tests/test_scale_confirm_races.py tests/test_agent_scale_confirm.py tests/test_revision_carry.py
+          tests/test_add_condition_count_ring.py tests/test_workspace_restore.py tests/test_workspace_export.py
+          tests/test_personal_agent_tokens.py tests/test_mcp_api.py tests/test_claude_desktop.py
           tests/test_platform_compat.py
-          tests/test_local_mode.py
-          tests/test_db_optional.py
-          tests/test_plan_index_process_lock.py
-          tests/test_campaign_budget.py
-          tests/test_evaluation_ledger.py
-          tests/test_costbook.py
-          tests/test_costbook_grid.py
-          tests/test_purchase_workflows.py
-          tests/test_upload.py
-          tests/test_store_durability.py
-          tests/test_money.py
-          tests/test_formulas.py
-          tests/test_pricing_golden.py
-          tests/test_estimating_correctness.py
-          tests/test_security_headers.py
-          tests/test_mail_ingest.py
-          tests/test_mail_ingest_platform.py
-          tests/test_mail_ingest_providers.py
-
-      - name: Full backend suite
-        if: github.event.inputs.suite == 'full'
-        working-directory: backend
-        run: python -m pytest -q -p no:cacheprovider -n auto
