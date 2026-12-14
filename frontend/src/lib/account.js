@@ -68,7 +68,7 @@ function watchForChanges(ms = 3 * 60_000) {
  *  in, so the app moves on by itself when the browser comes back to /auth/callback. */
 export async function startSignIn(intent = "signin", next = "") {
   const url = await startThenOpen((i) => api.accountStart(i === "create" ? "create" : "signin", next), openExternal,
-    intent === "create" ? "create" : "signin");
+    intent === "create" ? "create" : "signin", (u) => window.location.assign(u));
   watchForChanges();
   return url;
 }

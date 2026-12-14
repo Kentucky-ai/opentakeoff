@@ -35,6 +35,30 @@ for (const intent of ["signin", "create"]) {
   });
 }
 
+await test("desktop: the URL goes to navigate (a top-level navigation the shell sends to the browser), not window.open", async () => {
+  const opened = [], navigated = [];
+  const url = await startThenOpen(async () => ({ authorize_url: "https://ka.example.test/oauth/authorize/?i=signin", desktop: true }),
+    async (u) => { opened.push(u); }, "signin", (u) => navigated.push(u));
+  assert.deepEqual(navigated, [url]);
+  assert.equal(opened.length, 0, "no window.open in the desktop app (WebKitGTK drops it after an await: opentakeoff#766)");
+});
+
+await test("a browser (desktop false or absent) still opens a new tab, never navigates away from the app", async () => {
+  for (const desktop of [false, undefined, "true"]) {
+    const opened = [], navigated = [];
+    await startThenOpen(async () => ({ authorize_url: "https://ka.example.test/a", desktop }), async (u) => { opened.push(u); }, "create", (u) => navigated.push(u));
+    assert.equal(opened.length, 1);
+    assert.equal(navigated.length, 0);
+  }
+});
+
+await test("the backend says desktop from OTP_DESKTOP, and startSignIn passes a top-level navigate", () => {
+  const py = readFileSync(new URL("../backend/ka_account_api.py", import.meta.url), "utf8");
+  assert.ok(/"desktop": os\.getenv\("OTP_DESKTOP"\) == "1"\}/.test(py));
+  const js = readFileSync(new URL("../frontend/src/lib/account.js", import.meta.url), "utf8");
+  assert.ok(/startThenOpen\([\s\S]{0,250}window\.location\.assign\(u\)\)/.test(js));
+});
+
 await test("a reply without an authorize URL (an HTML 404 read as {}) opens nothing", async () => {
   const opened = [];
   for (const reply of [{}, null, { authorize_url: "" }, { authorize_url: "javascript:alert(1)" }]) {
