@@ -541,3 +541,12 @@ def test_a_refresh_answer_that_is_not_a_refusal_keeps_the_sign_in(platform, clie
     assert ka_account.token_store().load()["refresh_token"]          # still signed in
     monkeypatch.setattr(ka_account, "_http", real)
     assert ka_account.access_token().startswith("at_")              # and the next refresh works
+
+
+def test_start_says_desktop_so_the_page_navigates_instead_of_window_open(platform, client, monkeypatch):
+    # opentakeoff#766: WebKitGTK drops a window.open made after an await, so the desktop page hands the URL to the shell
+    monkeypatch.delenv("OTP_DESKTOP", raising=False)
+    assert client.post("/api/account/start", json={"intent": "signin"}).json()["desktop"] is False
+    monkeypatch.setenv("OTP_DESKTOP", "1")
+    reply = client.post("/api/account/start", json={"intent": "create"}).json()
+    assert reply["desktop"] is True and reply["authorize_url"].startswith(platform.base + "/oauth/authorize/")
