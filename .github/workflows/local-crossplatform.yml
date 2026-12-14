@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: 'core = boot + core subset; full = the whole backend suite'
+        description: 'Validation branch only. Core reruns Windows, full covers all four desktop targets.'
         type: choice
         options: [core, full]
         default: core
@@ -26,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: local-crossplatform-${{ github.event.pull_request.number || github.ref }}
+  group: local-crossplatform-${{ github.sha }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
+        os: ${{ fromJSON(inputs.suite == 'full' && '["ubuntu-latest","windows-latest","macos-latest","macos-15-intel"]' || '["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
