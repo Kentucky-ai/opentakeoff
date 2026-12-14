@@ -31,4 +31,10 @@ t("note: none, one, several", () => {
   assert.match(agentConfirmedNote(1), /^1 sheet's scale was confirmed by an agent/);
   assert.match(agentConfirmedNote(3), /^3 sheets' scales were confirmed by an agent/);
 });
-console.log(`${pass} passed`);
+
+t("a person carrying an agent confirmation keeps the notice, once per sheet", () => {
+  const carried = { confirmed: true, actor: "Reviewer", carried_by: "Reviewer", confirmed_by: "agent", via: "mcp/agent" };
+  const many = Array.from({ length: 5000 }, () => ({ sheet_id: "revised" }));
+  assert.deepEqual(agentConfirmedSheets(many, { revised: 1 / 18 }, { revised: carried }), ["revised"]);
+});
+console.log(pass, "passed");
