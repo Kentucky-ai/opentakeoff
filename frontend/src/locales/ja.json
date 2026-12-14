@@ -1,4 +1,5 @@
 {
+ "These files will be left out of the restore": "次のファイルは復元されません",
  "— ⏎ creates, Esc discards.": "— ⏎ で作成、Esc で破棄。",
  "— a save problem, not something missing from the drawings:": "— 保存の問題です。図面に不足しているものではありません：",
  "— all answered": "— すべて回答済み",
