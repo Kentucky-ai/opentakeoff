@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        os: [ubuntu-22.04, windows-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -60,7 +60,7 @@ jobs:
         run: python -m pip install -r backend/requirements.txt
       - name: Unit tests (no window)
         working-directory: desktop/src-tauri
-        run: cargo test --no-default-features
+        run: cargo test --locked --no-default-features
       - name: Release scripts and the Python lock (wheels for every target)
         if: runner.os == 'Linux'
         run: |
@@ -69,13 +69,33 @@ jobs:
           python desktop/scripts/check_lock_wheels.py
       - name: Shell builds (window, menu, plugins, updater)
         working-directory: desktop/src-tauri
-        run: cargo build --bin opentakeoff --features updater
+        run: cargo build --locked --bin opentakeoff --features updater
       - name: Launcher smoke against the real backend
         working-directory: desktop/src-tauri
         run: |
           OTP_DESKTOP_PYTHON="$(python -c 'import sys; print(sys.executable)')"
           export OTP_DESKTOP_PYTHON
-          OTP_DESKTOP_E2E=1 cargo test --no-default-features --test e2e_backend -- --nocapture
+          OTP_DESKTOP_E2E=1 cargo test --locked --no-default-features --test e2e_backend -- --nocapture
+
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Build frontend and check Symbol Sweep, scale warnings and MCP version
+        run: |
+          npm ci --prefix frontend
+          npm ci --prefix mcp
+          npm run build --prefix frontend
+          node scripts/test_keep_gate_agent_scale.mjs
+          node scripts/test_canvassweep_double_outline.mjs
+          git fetch --depth=1 --filter=blob:none origin '+refs/tags/mcp-v*:refs/tags/mcp-v*'
+          node --test mcp/test/unit/version.test.mjs
+      - name: Combined regression tests
+        working-directory: backend
+        env:
+          OTP_COLLAB_STORE: files
+        run: |
+          python -m pip install -r requirements-dev.txt pytest
+          python -m pytest -q tests/test_scale_confirm_races.py tests/test_agent_scale_confirm.py tests/test_revision_carry.py tests/test_slip_sheet.py tests/test_add_condition_count_ring.py tests/test_workspace_restore.py tests/test_workspace_export.py tests/test_personal_agent_tokens.py tests/test_mcp_api.py tests/test_claude_desktop.py tests/test_platform_compat.py
 
   bundle:
     if: github.repository == 'Kentucky-ai/opentakeoff' && (github.event_name == 'workflow_dispatch' && inputs.bundle)
