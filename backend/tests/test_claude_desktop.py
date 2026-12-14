@@ -31,6 +31,9 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(h))
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setattr(cd, "_platform", lambda: "darwin")
+    # Keep the host Mac's installed application out of this fictional home.
+    real_is_dir = Path.is_dir
+    monkeypatch.setattr(Path, "is_dir", lambda p: p != Path("/Applications/Claude.app") and real_is_dir(p))
     return h
 
 
@@ -206,6 +209,9 @@ def test_windows_paths_are_quoted_for_the_loader(tmp_path):
 
 @pytest.fixture
 def ws(tmp_path, monkeypatch, home, entry):
+    # TestClient here runs without lifespan startup. Stand in for the local listener.
+    import mcp_transport
+    monkeypatch.setattr(mcp_transport, "endpoint", {"port": 9124, "certificate": "test-certificate"})
     projects = tmp_path / "projects"
     projects.mkdir()
     monkeypatch.setattr(store, "PROJECTS_DIR", projects)
@@ -272,3 +278,13 @@ def test_an_agent_token_cannot_connect_claude_desktop(ws, monkeypatch):
     r = ws.post("/api/mcp/connect/claude-desktop", json={},
                 headers={"X-Spline-Agent-Token": token, "X-OTP-Connector": "opentakeoff-mcp/test"})
     assert r.status_code in (401, 403)
+
+
+def test_unavailable_local_listener_does_not_install_or_mint(ws, monkeypatch, home, opened):
+    import mcp_transport
+    import agent_tokens
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    monkeypatch.setattr(mcp_transport, "endpoint", None)
+    _cfg_path(home).parent.mkdir(parents=True)
+    assert ws.post("/api/mcp/connect/claude-desktop", json={}).status_code == 503
+    assert not opened and not agent_tokens.holders()

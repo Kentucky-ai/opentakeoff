@@ -16,6 +16,8 @@ workspaces (Postgres) are restored by the operator; this is the local app's rout
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
 import shutil
 import time
@@ -31,6 +33,7 @@ _TOKEN = re.compile(r"^[a-f0-9]{32}$")
 _STAGE_TTL_S = 6 * 3600
 # top-level entries that are never company data to restore: seats, bookkeeping, staging, projects themselves
 _NOT_COMPANY = {"projects", "otp_users.json", "folder_backup.json", ".workspace_import.json", "import_staging", "restore_staging", ".export-staging"}
+log = logging.getLogger(__name__)
 COPY_SUFFIX = " (restored copy)"
 
 
@@ -100,7 +103,11 @@ def preview(zip_path: Path) -> dict:
     dest = stage_root() / token
     try:
         summary = workspace_export.import_export(zip_path, dest / _STAGED_WS)
-    except (workspace_export.WorkspaceImportError, OSError, ValueError, KeyError) as e:
+    except OSError:
+        log.warning("Could not stage the workspace backup", exc_info=True)
+        shutil.rmtree(dest, ignore_errors=True)
+        raise RestoreError("Couldn't read this backup. Check disk space and folder permissions.") from None
+    except (workspace_export.WorkspaceImportError, ValueError, KeyError) as e:
         shutil.rmtree(dest, ignore_errors=True)
         raise RestoreError(f"Couldn't read this backup: {e}") from None
     except Exception:
@@ -110,6 +117,7 @@ def preview(zip_path: Path) -> dict:
     current = Path(config.WORKSPACE_DIR)
     have = {p.name for p in (current / "projects").iterdir()} if (current / "projects").is_dir() else set()
     return {"token": token, "created": summary.get("export_created"), "files": summary.get("files"), "bytes": summary.get("bytes"),
+            "skipped_files": summary.get("discarded_host_settings", []),
             "projects": _project_rows(ws, have), "company": _company_rows(ws, current)}
 
 
@@ -118,21 +126,50 @@ def cancel(token: str) -> None:
         shutil.rmtree(stage_root() / token, ignore_errors=True)
 
 
-def _copy_as_new(src: Path, name: str, rec: dict) -> Path:
+_RESTORE_IO_ERROR = "Couldn't restore this item. Check available disk space and folder permissions, then try again."
+
+
+def _copy_tree_atomic(src: Path, dest: Path, staging: Path, *, ignore=None, before_replace=None) -> None:
+    """Keep unfinished copies under the restore token, outside projects and exports, until the final move."""
+    tmp = staging / f"{uuid.uuid4().hex}.tmp"
+    try:
+        shutil.copytree(src, tmp, ignore=ignore)
+        if before_replace is not None:
+            before_replace(tmp)
+        os.replace(tmp, dest)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+
+
+def _copy_file_atomic(src: Path, dest: Path, staging: Path) -> None:
+    tmp = staging / f"{uuid.uuid4().hex}.tmp"
+    try:
+        shutil.copy2(src, tmp)
+        os.replace(tmp, dest)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _copy_as_new(src: Path, name: str, rec: dict, staging: Path) -> Path:
     import store
     new_id = store.new_id(name)
     dest = Path(store.PROJECTS_DIR) / new_id
-    shutil.copytree(src, dest, ignore=shutil.ignore_patterns("index", "*.lock", "*.tmp"))
     rec = {**rec, "id": new_id, "name": (name[:200 - len(COPY_SUFFIX)] + COPY_SUFFIX)}
     rec.pop("share_token", None)
-    (dest / "project.json").write_text(json.dumps(rec, indent=2))
+
+    def _write_meta(tmp: Path) -> None:
+        (tmp / "project.json").write_text(json.dumps(rec, indent=2))
+
+    _copy_tree_atomic(src, dest, staging, ignore=shutil.ignore_patterns("index", "*.lock", "*.tmp"), before_replace=_write_meta)
     import main
     import metering
     doc = _read_json(main._ann_path(new_id))
     if isinstance(doc, dict):
         # the copy's takeoff is stamped with ITS id through the one write seam (the revision moves on, nothing else changes);
         # putting a project's own takeoff back lands no new AI work
-        with main._ANN_LOCK, metering.exempt("archive import"):
+        with main.project_write_lock(new_id), main._ANN_LOCK, metering.exempt("archive import"):
             main._write_annotations(new_id, doc)
     return dest
 
@@ -156,19 +193,20 @@ def commit(token: str, projects: dict[str, str], company: list[str]) -> dict:
         exists = (proj_dir / pid).exists()
         try:
             if mode == "copy":
-                dest = _copy_as_new(src, name, rec)
+                dest = _copy_as_new(src, name, rec, ws.parent)
                 results.append({"id": pid, "ok": True, "action": "copied", "project_id": dest.name, "name": json.loads(
                     (dest / "project.json").read_text())["name"]})
             elif mode == "restore" and not exists:
-                shutil.copytree(src, proj_dir / pid, ignore=shutil.ignore_patterns("*.lock", "*.tmp"))
+                _copy_tree_atomic(src, proj_dir / pid, ws.parent, ignore=shutil.ignore_patterns("*.lock", "*.tmp"))
                 results.append({"id": pid, "ok": True, "action": "restored", "project_id": pid, "name": name})
             elif mode == "restore":
                 results.append({"id": pid, "ok": False, "action": "kept yours", "name": name,
                                 "error": "This workspace already has that project; it was not touched. Restore it as a copy to have both."})
             else:
                 results.append({"id": pid, "ok": True, "action": "skipped", "name": name})
-        except OSError as e:
-            results.append({"id": pid, "ok": False, "action": "failed", "name": name, "error": f"Couldn't restore it: {e.strerror or e}"})
+        except OSError:
+            log.warning("Could not restore project", exc_info=True)
+            results.append({"id": pid, "ok": False, "action": "failed", "name": name, "error": _RESTORE_IO_ERROR})
     company_results = []
     allowed_company = {row["name"] for row in _company_rows(ws, current)}
     for entry in company:
@@ -182,7 +220,14 @@ def commit(token: str, projects: dict[str, str], company: list[str]) -> dict:
             company_results.append({"name": entry, "ok": False, "action": "kept yours",
                                     "error": "This workspace already has its own; it was not touched."})
         else:
-            shutil.copytree(src, current / entry) if src.is_dir() else shutil.copy2(src, current / entry)
-            company_results.append({"name": entry, "ok": True, "action": "restored"})
+            try:
+                if src.is_dir():
+                    _copy_tree_atomic(src, current / entry, ws.parent)
+                else:
+                    _copy_file_atomic(src, current / entry, ws.parent)
+                company_results.append({"name": entry, "ok": True, "action": "restored"})
+            except OSError:
+                log.warning("Could not restore company data", exc_info=True)
+                company_results.append({"name": entry, "ok": False, "action": "failed", "error": _RESTORE_IO_ERROR})
     cancel(token)
     return {"projects": results, "company": company_results}

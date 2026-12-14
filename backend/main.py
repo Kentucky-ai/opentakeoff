@@ -600,7 +600,11 @@ async def _publish_mcp_discovery() -> None:
     if local_mode.enabled():
         import mcp_api
         import mcp_transport
-        await mcp_transport.start(app)
+        try:
+            await mcp_transport.start(app)
+        except Exception:  # noqa: BLE001 - keep the local app usable if the agent connector cannot start
+            logging.getLogger(__name__).warning("Unable to start local MCP connector", exc_info=True)
+            return
         mcp_api.publish_on_startup()
 
 

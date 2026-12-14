@@ -1,4 +1,5 @@
 {
+ "These files will be left out of the restore": "以下文件将不会恢复",
  "Drawing area. With a drawing tool chosen: arrow keys move a crosshair, Shift for bigger steps, Alt to jump to a snap point, Enter places a point, Enter twice finishes, Backspace takes back the last point, Escape cancels.": "绘图区域。选择绘图工具后：方向键移动十字线，Shift 加大步长，Alt 跳到捕捉点，Enter 放置点，连按两次 Enter 完成，Backspace 撤回上一个点，Esc 取消。",
  "Drawing floor areas from the wall lines": "正在根据墙线绘制地面面积",
  "Drawing reading progress": "图纸读取进度",
