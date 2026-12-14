@@ -13,6 +13,7 @@ import { useActionLocks } from "../hooks/useActionLocks.js";
 import usePlanIndex from "../hooks/usePlanIndex.js";
 import PlanIndexProgress from "../components/PlanIndexProgress.jsx";
 import { splitSummary } from "../components/SplitNotices.jsx";
+import { tabViews } from "../lib/tabViewEvents.js";
 import { acquireProjectSync } from "../lib/liveSync.js";
 import { applyModelOps, applyProjectOps, changeActors, modelLists, modelMaps } from "../lib/modelOps.js";
 import { queuedEstimateApi, requestDraftResets } from "../lib/estimateQueue.js";
@@ -270,6 +271,9 @@ export default function ProjectDetail() {
   const [active, setActive] = useState(() => (initialHash && initialHash.stage !== CANVAS_TAB ? initialHash.stage : null));
   const [section, setSection] = useState(() => initialHash?.section || "");
   const [navTick, setNavTick] = useState(0);
+  // analytics: the stage on screen (the #hash is cleaned out of page views): tab_viewed, and estimate_viewed for the Estimate
+  useEffect(() => { if (active) tabViews.shown("project", active, id); }, [active, id]);
+  useEffect(() => () => tabViews.left("project", id), [id]);
   const [modelKnown, setModelKnown] = useState(false);
   useEffect(() => {
     publishAssistantContext({ projectId: id, page: active || undefined, modelRevision: model?.rev, workPackageId: project?.active_work_package_id });

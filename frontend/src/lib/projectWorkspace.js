@@ -10,6 +10,7 @@
 
 import { statusOf } from "./projectStatus.js";
 import { tx } from "../i18n/index.js";
+import { namesRecord } from "./addendaAck.js";
 
 const SENT = ["submitted", "won", "lost"];
 const norm = (s) => String(s || "").toUpperCase().replace(/[\s\-._]+/g, "");
@@ -177,12 +178,18 @@ export function disciplineOf(sheetNo, title = "") {
 }
 /** How many sheets the Plan set shows: every page of the current issue (a revised-away sheet is kept, not listed). */
 export const currentSheetCount = (sheets = []) => (sheets || []).filter((sh) => sh && !sh.superseded_by).length;
+/** The number and title a sheet is filed by. A sheet a person renamed shows their name with no number, and its row keeps
+ *  the number and title it showed before as sheet_no_before_name / title_before_name (backend/sheet_names.py
+ *  apply_to_rows), so it stays in its discipline: the name is a label, not the title the title rules read (an R sheet
+ *  titled ROOF PLAN stays Architectural). A sheet that keeps its number ("Add a title") is filed by the title given. */
+const fileNumber = (sh) => sh?.sheet_no || sh?.sheet_no_before_name || "";
+const fileTitle = (sh) => (sh?.sheet_no ? sh.title : sh?.title_before_name ?? sh?.title) || "";
 /** Sheets (plan index rows) grouped by discipline in drawing-set order, sheets in number order within each. */
 export function sheetsByDiscipline(sheets = []) {
   const groups = new Map();
   for (const sh of sheets || []) {
     if (sh?.superseded_by) continue;
-    const d = disciplineOf(sh.sheet_no, sh.title);
+    const d = disciplineOf(fileNumber(sh), fileTitle(sh));
     if (!groups.has(d)) groups.set(d, []);
     groups.get(d).push(sh);
   }
@@ -192,7 +199,7 @@ export function sheetsByDiscipline(sheets = []) {
   };
   // unnumbered sheets keep their file together: by file, then page (they were interleaved "big p.1, other p.1, big p.2…",
   // trade check 2026-11-21)
-  const cmp = (a, b) => String(a.sheet_no || "").localeCompare(String(b.sheet_no || ""), undefined, { numeric: true })
+  const cmp = (a, b) => fileNumber(a).localeCompare(fileNumber(b), undefined, { numeric: true })
     || String(a.file || "").localeCompare(String(b.file || ""), undefined, { numeric: true }) || (a.page || 0) - (b.page || 0);
   return [...groups.entries()].map(([name, list]) => ({ name, sheets: list.sort(cmp) })).sort((a, b) => rank(a.name) - rank(b.name));
 }
@@ -205,6 +212,7 @@ const ABSORBS = {
   sample: ["sample_prices"],
   suggestions: ["pending_suggestions"],
   questions: ["partial", "rfis_open"],
+  addenda: ["addenda_unacknowledged", "addenda_numbering"],
   markups: ["margin"],
   contact: ["gc_contact"],
   header: ["header_fields"],
@@ -290,10 +298,10 @@ export function readinessChecks({ project = {}, model = null, pricing = null, ga
   const unreviewed = reviewable.filter((l) => !l.review?.current).length;
   const sample = lines.filter((l) => /\b(sample|starter)\b/i.test(`${l.library_source || ""} ${l.price_source || ""}`)).length;
   const openQ = (questions || []).filter((q) => q.status === "open").length;
-  const recorded = (addenda || []).filter((a) => a && (a.kind || "addendum") === "addendum");
-  const acked = new Set((project.addenda || []).map((s) => String(s).toLowerCase()));
-  const unacked = recorded.filter((a) => ![a.label, a.number && `addendum ${a.number}`].filter(Boolean)
-    .some((name) => [...acked].some((x) => x.includes(String(name).toLowerCase())))).length;
+  // every addendum received while bidding needs the bidder's acknowledgement (an ASI after award does not); matched by
+  // whole token on the proposal's lines, so "Addendum 10" never acknowledges Addendum 1 (lib/addendaAck.js, plan 0.2)
+  const recorded = (addenda || []).filter((a) => a && a.ack !== "not_required" && !["asi", "sketch"].includes(a.kind));
+  const unacked = recorded.filter((a) => !(project.addenda || []).some((line) => namesRecord(line, a))).length;
   const t = pricing?.totals || {};
   // Markups are judged from what the estimate carries once it has a cost, and before that from the project's and the
   // company's rates — an empty estimate is not "no margin" (e2e 2026-10-31: "carries no margin" before any line).
@@ -325,8 +333,9 @@ export function readinessChecks({ project = {}, model = null, pricing = null, ga
     { id: "questions", label: tx("No open questions affecting price"), done: !openQ && !gateFor("questions").length, count: openQ,
       detail: openQ ? tx("{{pl}} still open; the estimate carries a default for each.", { pl: pl(openQ, "question") }) : gateFor("questions")[0]?.detail || "",
       target: { stage: "questions", section: gateFor("questions").length && !openQ ? "rfis" : "" } },
-    { id: "addenda", label: tx("Addenda acknowledged"), done: !unacked, count: unacked,
-      detail: unacked ? tx("{{pl}} recorded but not acknowledged on the proposal.", { pl: pl(unacked, "addendum", "addenda") }) : recorded.length ? "" : tx("No addenda recorded."),
+    { id: "addenda", label: tx("Addenda acknowledged"), done: !unacked && !gateFor("addenda").some((g) => g.key === "addenda_numbering"), count: unacked || undefined,
+      detail: unacked ? tx("{{pl}} recorded but not acknowledged on the proposal.", { pl: pl(unacked, "addendum", "addenda") })
+        : gateFor("addenda").find((g) => g.key === "addenda_numbering")?.detail || (recorded.length ? "" : tx("No addenda recorded.")),
       target: { stage: "proposal", section: "compose/addenda" } },
     { id: "markups", label: tx("Markups set"), done: markupsSet && !blockedBy("markups"),
       detail: markupsSet ? "" : priceable ? tx("The bid total carries no margin, overhead or profit.") : tx("No margin, overhead or profit is set for this company or project."),

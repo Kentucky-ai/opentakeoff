@@ -92,9 +92,10 @@ def _sha(path: Path) -> str:
     return h.hexdigest()
 
 
-def files(project_id: str) -> list[dict]:
+def files(project_id: str, include_staged: bool = False) -> list[dict]:
     """The plan PDFs the canvas lists as sheets (plan_search.plan_files: the record's PDF sources on disk, in upload
-    order), each with its path and content hash. Spec books are read by the paid spec reader, never here."""
+    order), each with its path and content hash. Spec books are read by the paid spec reader, never here.
+    ``include_staged``: also a re-issue waiting to be recorded, for a compare that names its page (H08 verify)."""
     import plan_search
     import store
     record = store.get_project(project_id) or {}
@@ -105,7 +106,7 @@ def files(project_id: str) -> list[dict]:
     except Exception:  # noqa: BLE001 - no classification: every PDF is a drawing
         roles = {}
     out = []
-    for f in plan_search.plan_files(record, source):
+    for f in plan_search.plan_files(record, source, include_staged=include_staged):
         if roles.get(f["name"]) == "specification":
             continue
         path = source / f["name"]
@@ -196,20 +197,32 @@ def overview(project_id: str) -> list[dict]:
     (pages) is for what searches the text."""
     out = []
     for f in files(project_id):
-        full = _read(_cache_dir(project_id) / f"file-{f['sha256']}.json")
-        if full is not None and full.get("name") == f["name"] and full.get("v") == _PAGES_V:
-            out += [{**{k: p.get(k) for k in ("key", "file", "page", "width_pt", "height_pt", "sheet_number", "detected_scale")},
-                     "has_text": bool(p.get("spans"))} for p in full["pages"]]
-            continue
-        path = _cache_dir(project_id) / f"quick-{f['sha256']}.json"
-        with _lock(str(path)):
-            doc = _read(path)
-            if doc is None or doc.get("name") != f["name"] or doc.get("v") != _PAGES_V:
-                got = _read_pages(f, quick=True)
-                doc = {"reader": READER, "v": _PAGES_V, "name": f["name"], "pages": got.get("pages") or [], "failed": got.get("failed") or []}
-                _write(path, doc)
-        out += doc["pages"]
+        out += file_overview(project_id, f)
     return out
+
+
+def file_overview(project_id: str, f: dict, read: bool = True) -> list[dict] | None:
+    """One file's pages as overview() lists them (size, title-block number, printed scale): from the full read when it
+    is cached, else the light read cached beside it, read now unless ``read`` is False (then None when neither is
+    cached). ``f`` is {name, path, sha256}: any PDF of the project, also one not in the sheet list yet (a file waiting
+    to be recorded as an addendum)."""
+    full = _read(_cache_dir(project_id) / f"file-{f['sha256']}.json")
+    if full is not None and full.get("name") == f["name"] and full.get("v") == _PAGES_V:
+        return [{**{k: p.get(k) for k in ("key", "file", "page", "width_pt", "height_pt", "sheet_number", "detected_scale")},
+                 "has_text": bool(p.get("spans"))} for p in full["pages"]]
+    path = _cache_dir(project_id) / f"quick-{f['sha256']}.json"
+    doc = _read(path)
+    if doc is not None and doc.get("name") == f["name"] and doc.get("v") == _PAGES_V:
+        return doc["pages"]
+    if not read:
+        return None
+    with _lock(str(path)):
+        doc = _read(path)
+        if doc is None or doc.get("name") != f["name"] or doc.get("v") != _PAGES_V:
+            got = _read_pages(f, quick=True)
+            doc = {"reader": READER, "v": _PAGES_V, "name": f["name"], "pages": got.get("pages") or [], "failed": got.get("failed") or []}
+            _write(path, doc)
+    return doc["pages"]
 
 
 def file_pages(project_id: str, f: dict) -> list[dict]:
@@ -367,7 +380,7 @@ def page_text_runs(project_id: str, sheet: str) -> dict | None:
     key = norm_key(sheet)
     name, _, num = key.partition("#")
     page_no = int(num or 1)
-    for f in files(project_id):
+    for f in files(project_id, include_staged=True):     # the compare names the page, staged or not
         if f["name"] != name:
             continue
         full = _read(_cache_dir(project_id) / f"file-{f['sha256']}.json")
@@ -382,6 +395,44 @@ def page_text_runs(project_id: str, sheet: str) -> dict | None:
             _PAGE_MEMO[memo] = next((p for p in got.get("pages") or [] if int(p.get("page") or 0) == page_no), None)
         return _PAGE_MEMO[memo]
     return None
+
+
+def page_text_runs_many(project_id: str, sheets: list[str]) -> dict[str, dict | None]:
+    """page_text_runs for several pages at once: the cached reads where there are some, and ONE reader run for the rest
+    (the reader's start is most of a one-page read: two pages of a compare, or the 30 of a re-issued set's slip-sheet,
+    cost one start, not one each). Free: the same open-source reader."""
+    out: dict = {}
+    need = []
+    by_name = {f["name"]: f for f in files(project_id, include_staged=True)}
+    for sheet in sheets:
+        key = norm_key(sheet)
+        name, _, num = key.partition("#")
+        page_no = int(num or 1)
+        f = by_name.get(name)
+        if f is None:
+            out[sheet] = None
+            continue
+        full = _read(_cache_dir(project_id) / f"file-{f['sha256']}.json")
+        if full is not None and full.get("name") == f["name"] and full.get("v") == _PAGES_V:
+            out[sheet] = next((p for p in full["pages"] if int(p.get("page") or 0) == page_no), None)
+            continue
+        memo = (f["sha256"], page_no)
+        if memo in _PAGE_MEMO:
+            out[sheet] = _PAGE_MEMO[memo]
+            continue
+        need.append((sheet, f, page_no))
+    if need:
+        uniq = {(f["name"], p): (f, p) for _, f, p in need}
+        got = run("read", {"files": [{"path": f["path"], "name": f["name"], "page_from": p, "page_to": p} for f, p in uniq.values()],
+                           "graph": False})
+        found = {(p.get("file"), int(p.get("page") or 0)): p for p in got.get("pages") or []}
+        if len(_PAGE_MEMO) + len(uniq) > 256:
+            _PAGE_MEMO.clear()
+        for sheet, f, page_no in need:
+            p = found.get((f["name"], page_no))
+            _PAGE_MEMO[(f["sha256"], page_no)] = p
+            out[sheet] = p
+    return out
 
 
 def graph(project_id: str) -> dict:

@@ -74,8 +74,14 @@ t("receipt caps a long list", () => {
 });
 
 // the receipt counts a volume condition in CY, not its footprint area (a slab read "estimate now 100 SF")
+// (rule changed by revisions plan 0.7 / B43: LF counts linear items only, so the slab's outline is not "40 LF")
 assert.deepEqual(commitTotals([{ area_sf: 100, perimeter_lf: 40, count: 0, volume_cy: 1.85 }, { area_sf: 250, perimeter_lf: 0, count: 3 }]),
-  { sf: 250, lf: 40, ea: 3, cy: 1.85 });
+  { sf: 250, lf: 0, ea: 3, cy: 1.85 });
+// B43: two rooms (area, with their perimeters) and a wall base run (linear) → "640 SF · 30 LF", never "640 SF · 144 LF"
+assert.deepEqual(commitTotals([{ area_sf: 320, perimeter_lf: 72, count: 0 }, { area_sf: 320, perimeter_lf: 72, count: 0 }]),
+  { sf: 640, lf: 0, ea: 0, cy: 0 });
+assert.deepEqual(commitTotals([{ area_sf: 640, perimeter_lf: 144, count: 0 }, { area_sf: null, perimeter_lf: 30, count: 0 }]),
+  { sf: 640, lf: 30, ea: 0, cy: 0 });
 assert.deepEqual(commitTotals([]), { sf: 0, lf: 0, ea: 0, cy: 0 });
 assert.deepEqual(commitTotals([{ area_sf: null, perimeter_lf: null, count: 0, volume_cy: null }]), { sf: 0, lf: 0, ea: 0, cy: 0 });
 console.log(`\n${pass} passed`);

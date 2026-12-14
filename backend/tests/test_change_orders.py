@@ -100,8 +100,11 @@ def test_numbering_status_seal_contract_and_document(client, tmp_path):
 
 
 def test_rejected_void_and_missing_award_total(client):
+    # a deductive-only order is credited at net cost: no profit taken off (A201 §7.3.8, the company default
+    # "net_increase"; this used to read -11.00 with the 10% profit applied to the credit — pinned in
+    # test_markup_on_credits_follows_the_company_setting)
     co = create(client, lines=[{"description": "Credit", "qty": -2, "unit_cost": 5, "category": "labor"}])
-    assert co["totals"]["total"] == "-11.00"
+    assert co["totals"]["total"] == "-10.00" and co["credit_markup"] == "net_increase"
     submitted = transition(client, co, "submitted")
     transition(client, submitted, "approved", 409)
     rejected = transition(client, submitted, "rejected")
@@ -173,7 +176,10 @@ def test_next_takeoff_change_deducts_already_approved_quantities(client):
     first = create(client, from_takeoff=True)
     first = transition(client, first, "submitted")
     transition(client, first, "approved")
-    assert create(client, from_takeoff=True)["lines"] == []
+    # nothing left to bill: refused, no empty draft written (B58; this used to create an empty order)
+    nothing = client.post("/api/projects/p1/change-orders", json={"from_takeoff": True})
+    assert nothing.status_code == 409 and "Nothing changed since bid #" in nothing.json()["detail"]["message"]
+    assert len(change_orders.list_orders("p1")) == 1
     model.estimate_lines[0].qty = 17
     pipeline.save_model("p1", model)
     second = create(client, from_takeoff=True)
@@ -208,4 +214,5 @@ def test_document_cent_rounding_reconciles_to_ledger_total(client):
     change_orders._write(change_orders._path("p1", "CO-001"), stored)
     assert change_orders.read("p1", "CO-001")["totals"]["total"] == "0.02"
     response = client.get("/api/projects/p1/change-orders/CO-001/document?format=html")
-    assert "<td>Rounding to cents</td><td>0.01</td>" in response.text
+    # money prints as money on the document (B24; this used to read a bare "0.01")
+    assert "<td>Rounding to cents</td><td class='num'>$0.01</td>" in response.text

@@ -355,6 +355,9 @@ the open-source app pins (`backend/os_ocr.py`), never tracked here.
 are tracked here or downloaded at run time. Dependencies: onnxruntime (MIT), opencv-python (Apache-2.0), pyclipper
 (MIT) and **tqdm 4.70.1** (`MPL-2.0 AND MIT`, a reviewed unmodified-library exception in
 `scripts/license_allowlist.json`). Model weights are outside the blocking licence scope by the owner's instruction.
+The revision compare's scan alignment and ink diff (`backend/revision_raster.py`: ORB features, RANSAC similarity, ECC,
+connected components) use that same **opencv-python** (Apache-2.0) when it is importable, and fall back to NumPy
+without it; nothing new is installed for it.
 
 Specification search models are fetched at image build by `scripts/fetch_spec_retrieval_models.py` at pinned
 revisions as their publishers' ONNX exports, each file SHA-256 checked, and used unmodified offline in the isolated

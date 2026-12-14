@@ -25,6 +25,9 @@ t("the summary counts paired (and those to review), new sheets and what is left"
   assert.equal(pickerSummary(rows), "4 pages · 2 paired (1 to review) · 1 new sheet · 1 left to pair");
   assert.equal(pickerSummary([row("a", "new")]), "1 page · 1 new sheet · all decided");
   assert.equal(pickerSummary([]), "0 pages · all decided");
+  // suggested by the free sheet numbers: said as such, not "left to pair" (H09 verify)
+  assert.equal(pickerSummary([row("a", "suggested"), row("b", "suggested")]), "2 pages · 2 suggested by sheet number: confirm them · nothing else to pair");
+  assert.equal(pickerSummary([row("a", "suggested"), row("b", "unread")]), "2 pages · 1 suggested by sheet number: confirm it · 1 left to pair");
 });
 
 t("after a decision the picker moves to the next page left, wrapping, and stops at none", () => {

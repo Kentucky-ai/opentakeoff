@@ -5363,7 +5363,7 @@
   },
   {
    "available": true,
-   "description": "Addenda / ASIs / bulletins recorded on the project and, per addendum PAGE, what it supersedes: the sheet number read off its title block, status (linked \u2014 matched by sheet number and corroborated, starts unconfirmed; suggested; ambiguous \u2014 the number is on several pages; new; unread \u2014 no number readable; unlinked; document \u2014 narrative/spec), confidence, candidates and each record's live link_targets. `lineage` is the per-page view: rev, revises, superseded_by, logical (the chain root). Read-only; ink on a superseded page still counts \u2014 nothing moves in this phase.",
+   "description": "Addenda / ASIs / bulletins recorded on the project and, per addendum PAGE, what it supersedes: the title-block sheet number (read by the Plan Indexer, or without it by the free open-source reader on this computer; null only when neither found one), status (linked \u2014 paired by hand, or matched by sheet number and corroborated, starting unconfirmed; suggested \u2014 the same printed number, waiting for a person to confirm; ambiguous \u2014 the number is on several pages; new; unread; unlinked; attached \u2014 a sketch; document \u2014 narrative/spec), confidence, candidates and each record's live link_targets. `lineage` is the per-page view: rev, revises, superseded_by, logical (the chain root): pass a page and the page it revises to compare_sheets. `acknowledged` is what the proposal lists as acknowledged. Read-only; ink on a superseded page still counts until the estimator carries it.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {},
@@ -5381,7 +5381,7 @@
   },
   {
    "available": true,
-   "description": "Visual revision compare of two sheets \u2014 an earlier issue (sheet_a) and the page that re-issues it (sheet_b, from list_sheet_revisions' revises/superseded_by): aligns them by drawing frame, diffs the PDF linework (raster pixels for scans, said in notes), and returns the changed regions (removed / added / modified, bounds_norm in sheet_a's 0..1 frame) and `hits`: every takeoff shape on sheet_a a region crosses, with its condition and quantity. That is the list of takeoffs the addendum may have invalidated \u2014 report it with the sheet numbers; a shape not hit sits on unchanged linework. Read-only: carrying takeoffs onto the new sheet is the estimator's slip-sheet in the canvas, never this tool. Misaligned sets (most linework differs) say so in notes; pass alignment then. `ledger` ties each change to the takeoff quantity it moves: per entry the takeoffs touched with before / after / delta (exposure while nothing is carried onto the new sheet yet), retyped text before \u2192 after, and per unit delta = attributed + unattributed.",
+   "description": "Visual revision compare of two sheets \u2014 an earlier issue (sheet_a) and the page that re-issues it (sheet_b: a lineage pair from list_sheet_revisions, revises \u2192 page): aligns them by drawing frame, diffs the PDF linework (raster pixels for scans, said in notes) and the page text, and returns the changed regions (removed / added / modified, bounds_norm in sheet_a's 0..1 frame), each with its text_changes (retyped, added or removed text, before \u2192 after: a dimension 20'-0\" \u2192 26'-0\", a revision row, a footing tag), and `hits`: every takeoff shape on sheet_a a region crosses, with its condition and quantity, and before any carry `proposed` (what it would measure re-fitted to the new sheet, with proposed_delta and proposed_state). `sheets` names both sides' sheet numbers; `warnings` says when the pair is reversed (sheet_b is the earlier issue) or is not one sheet's lineage (two different drawings) \u2014 say so before reporting any change. Report changes by sheet number and region id, quoting text_changes; a takeoff not hit sits on unchanged linework. Read-only: carrying takeoffs onto the new sheet is the estimator's slip-sheet in the canvas, never this tool. Misaligned sets (most linework differs) say so in notes; pass alignment then. `ledger` ties each change to the takeoff quantity it moves: per entry the takeoffs touched with before / after / delta (exposure while nothing is carried onto the new sheet yet), retyped text before \u2192 after, and per unit delta = attributed + unattributed.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -5435,7 +5435,7 @@
   },
   {
    "available": true,
-   "description": "Record an addendum (or ASI / bulletin / sketch / revision) whose files are already uploaded: banks a 'Before <label>' takeoff snapshot, reads every page's title-block sheet number, matches each page to the live prior page with the same number, and acknowledges the label on the proposal. Auto-links need corroboration and arrive unconfirmed; ambiguous / unread pages are listed, never guessed. Moves no quantity.",
+   "description": "Record an addendum (or ASI / bulletin / sketch / revision) whose files are already uploaded: banks a 'Before <label>' takeoff snapshot and lists every page of its files. With the Plan Indexer each page's title-block sheet number is read and matched to the live prior page with the same number (auto-links need corroboration and arrive unconfirmed; ambiguous pages are listed, never guessed); without it the free open-source reader's numbers only SUGGEST the pair (status suggested: a person confirms it), and a page with no number is 'unread' for a person, or link_sheet_revision, to pair by hand. Moves no quantity. Whether the proposal lists it as acknowledged is the estimator's call: read `acknowledged` in the answer, never claim it.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -5526,6 +5526,58 @@
    "service": null,
    "source": "app",
    "stage": "revise",
+   "suite": null
+  },
+  {
+   "available": true,
+   "description": "What one recorded addendum changed on the drawings, page by page: for every page it pairs with an earlier sheet (list_sheet_revisions), the changed regions with their text changes (before \u2192 after), the takeoffs each region crosses, and the lineage warnings \u2014 the same compare as compare_sheets, for the whole record at once. Write 'what changed for my trade' from this: one bullet per change, citing the sheet number and region id and whether it is linework or text; when regions_total is 0 say 'no changes found'. Pages still to pair are listed in `unpaired`. Read-only and free: nothing is acknowledged, priced or carried.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "addendum_id": {
+      "description": "a record id from list_sheet_revisions",
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "addendum_id"
+    ],
+    "type": "object"
+   },
+   "kind": "read",
+   "name": "addendum_changes",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
+   "suite": null
+  },
+  {
+   "available": true,
+   "description": "The sheet numbers and six-digit MasterFormat spec sections one recorded addendum's own page text names (its narrative pages when it has them), and that text cut into suggested items (kind drawing / spec_section / bid_form / qa / date_change / general). A regex over the PDF's text layer: suggestions, never facts \u2014 read the text (read_sheet_text) before you rely on one; `known` says whether the project has that sheet number. Free; read-only.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "addendum_id": {
+      "description": "a record id from list_sheet_revisions",
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "addendum_id"
+    ],
+    "type": "object"
+   },
+   "kind": "read",
+   "name": "addendum_item_suggestions",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
    "suite": null
   },
   {
@@ -10748,5 +10800,5 @@
    "suite": null
   }
  ],
- "total": 204
+ "total": 206
 }

@@ -101,7 +101,7 @@ def _group(names: str, *effects: Effect, authority: Authority = Authority.PROJEC
 _group("get_project_model list_alternates list_rfis list_decisions get_project_library "
        "parse_status estimate_summary scope_duplicates preview_estimate_template get_estimate_proposals", R,
        coverage=Coverage.STATE)
-_group("get_annotations get_plan_index get_sheet_graph resolve_tag list_sheet_revisions compare_sheets list_annotations verify_takeoff", R,
+_group("get_annotations get_plan_index get_sheet_graph resolve_tag list_sheet_revisions compare_sheets addendum_changes addendum_item_suggestions list_annotations verify_takeoff", R,
        coverage=Coverage.FILTERED)
 _group("get_agent_operation", R, coverage=Coverage.OPERATION)
 # the project record's answers (project_record/answers.py): reads of the linked record

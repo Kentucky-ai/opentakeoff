@@ -1238,3 +1238,9 @@ body:has(.pw-stage[data-stage="estimate"]:not([hidden]) .eg-totals) .pw-resume {
 .ds-grid > li:hover .ds-rename, .ds-rename:focus-visible { opacity: 1; }
 @media (hover: none) { .ds-rename { opacity: 1; } }
 .ds-rename-row { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 4px; background: var(--set-sheet); padding: 6px; border: 1px solid var(--set-accent); border-radius: 8px; z-index: 2; }
+/* change order: the G701-style contract sum figures (AddendumMoney / ChangeOrdersPanel, research plan 3.2) */
+.pu-g701 { flex-wrap: wrap; row-gap: 10px; margin: 8px 0 12px; }
+.pu-g701 dd .pu-num { width: 90px; }
+@media (max-width: 640px) { .pu-g701 > div { padding: 0 10px; } }
+/* Compare on a Plan set card that re-issues an earlier sheet (revisions plan 1.4): over the picture, always shown */
+.ds-compare { position: absolute; top: 6px; left: 6px; z-index: 1; background: var(--set-sheet); }

@@ -167,6 +167,8 @@ export const STEP = {
   scope_merge: "Merging scope",
   list_sheet_revisions: "Checking sheet revisions",
   compare_sheets: "Comparing the revised sheet",
+  addendum_changes: "Reading what the addendum changed",
+  addendum_item_suggestions: "Reading the addendum's items",
   record_addendum: "Recording an addendum",
   link_sheet_revision: "Linking a revised sheet",
   list_rfis: "Checking the RFIs",

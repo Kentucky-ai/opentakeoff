@@ -2,12 +2,12 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 import { authedFetch } from '../authToken.js';
-import { track } from '../lib/track.js';
+import { modelRuns } from '../lib/modelRunEvents.js';
 import { Icon } from '../brand/icons.jsx';
 import { plainError } from '../lib/assistantRun.js';
 import { toast } from '../lib/toast.js';
 import './floorModelPanel.css';
-import PaidFeatureLocked, { AddFeatureAction, paidFeatureOf } from './PaidFeatureLocked.jsx';
+import PaidFeatureLocked, { AddFeatureAction, modelLockOf as paidFeatureOf } from './PaidFeatureLocked.jsx';
 import { tx } from "../i18n/index.js";
 
 // HVAC model (Beta), one click from Run models -> HVAC, no Assistant needed. Same shape as the Floors & Rooms panel
@@ -28,44 +28,62 @@ const LABEL = {
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const feet = (n) => (Number.isFinite(Number(n)) ? Math.round(Number(n)).toLocaleString() : '0');
 
+// A status answer as a run outcome (lib/modelRuns.js): done (with what it found), failed, or still going.
+export function hvacOutcome(result) {
+  if (result?.state === 'done') {
+    return { state: 'done', items: (Number(result.grille_count) || 0) + (Number(result.equipment_count) || 0) + (Number(result.duct_count) || 0) };
+  }
+  if (result?.state === 'failed') return { state: 'failed', reason: 'model_failed' };
+  if (result?.state === 'disabled') return { state: 'failed', reason: 'disabled' };
+  if (result?.state === 'not_started') return { state: 'not_started' };
+  return null;
+}
+
+/** "Set the sheet scale first" from the start route (422): the run waits for a scale, it did not fail. */
+export const scaleRefusal = (e) => e?.status === 422 && /scale/i.test(String(e?.message || e?.detail || ''));
+
 export function useHvacModel(projectId, sheet, { enabled = true } = {}) {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
   const [locked, setLocked] = useState(null);
+  const [needsScale, setNeedsScale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   const generation = useRef(0);
-  const started = useRef(0);   // when this panel started a run (analytics: one finished/failed per run)
+  // analytics (lib/modelRuns.js): one run per project sheet; started when the sheet is really sent, ended by a status answer,
+  // an error, the timeout or the app closing, and followed in the background if this panel goes away while it runs
+  const runKey = `hvac:${projectId}:${sheet}`;
 
   useEffect(() => {
     generation.current++;
-    setStatus(null); setError(''); setLocked(null); setBusy(false); setTick(0);
-  }, [projectId, sheet]);
+    setStatus(null); setError(''); setLocked(null); setNeedsScale(false); setBusy(false); setTick(0);
+    return () => {
+      if (modelRuns.isOpen('hvac', runKey)) modelRuns.follow('hvac', () => api.hvacStatus(projectId, sheet).then(hvacOutcome), runKey);
+    };
+  }, [projectId, sheet]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = useCallback(async (submit = false) => {
     const current = generation.current;
     setBusy(true); setError('');
     try {
-      if (submit) { started.current = Date.now(); track("model_run_started", { model: "hvac", sheets: 1 }); }
+      if (submit) { setNeedsScale(false); modelRuns.start('hvac', { sheets: 1 }, runKey); }
       const result = await (submit ? api.hvacStart(projectId, sheet) : api.hvacStatus(projectId, sheet));
       if (current === generation.current) { setStatus(result); setLocked(null); setTick(0); }
-      // analytics: report the end of a run this panel started (once), not a cached answer read on open
-      if (started.current && result?.state === 'done') {
-        track("model_run_finished", { model: "hvac", seconds: Math.round((Date.now() - started.current) / 1000),
-          items_found: (Number(result.grille_count) || 0) + (Number(result.equipment_count) || 0) + (Number(result.duct_count) || 0) });
-        started.current = 0;
-      } else if (started.current && result?.state === 'failed') { track("model_run_failed", { model: "hvac", reason_code: "failed" }); started.current = 0; }
+      modelRuns.observe('hvac', hvacOutcome(result), runKey);   // ends a run this panel started (a cached answer read on open is not one)
       return result;
     } catch (e) {
+      // a refused start ends the run; a status poll that failed once leaves it running (the next poll, the background follow
+      // or the timeout ends it)
+      if (submit || paidFeatureOf(e)) modelRuns.fail('hvac', e, runKey);
       if (current !== generation.current) return null;
-      if (started.current) { track("model_run_failed", { model: "hvac", reason_code: paidFeatureOf(e) ? "paid_feature_locked" : e?.timeout ? "timeout" : `http_${e?.status || 0}` }); started.current = 0; }
       if (paidFeatureOf(e)) setLocked(paidFeatureOf(e));
+      else if (scaleRefusal(e)) setNeedsScale(true);
       else setError(plainError(e, tx("Could not reach the HVAC model")));
       return null;
     } finally {
       if (current === generation.current) setBusy(false);
     }
-  }, [projectId, sheet]);
+  }, [projectId, sheet, runKey]);
 
   const state = status?.state;
   const active = ACTIVE.has(state);
@@ -77,12 +95,25 @@ export function useHvacModel(projectId, sheet, { enabled = true } = {}) {
     return () => { clearInterval(poll); clearInterval(sec); };
   }, [active, run]);
   const elapsed = status?.elapsed_seconds != null ? status.elapsed_seconds + tick : null;
-  return { status, error, locked, busy, run, state, active, elapsed, done: state === 'done', bad: state === 'failed' || !!error };
+  return { status, error, locked, busy, run, state, active, elapsed, needsScale, done: state === 'done', bad: state === 'failed' || !!error };
 }
 
-export function HvacModelBody({ hm, onAdd, onDownload = null, adding = false, downloading = '' }) {
+/** Whether Run must wait for a scale: the canvas knows (hasScale, live), else the server's not_started answer, else a refused start.
+ *  Not when the server offers a printed scale the run sets itself (status.scale_offer), unless a start was refused for it. */
+export function scaleMissing({ hasScale, status, needsScale }) {
+  if (hasScale === true) return false;
+  if (status?.scale_offer === true && !needsScale) return false;
+  if (hasScale === false) return true;
+  return status?.scale_set === false || !!needsScale;
+}
+
+export function HvacModelBody({ hm, projectId = '', sheet = '', onAdd, onDownload = null, adding = false, downloading = '', hasScale, onSetScale = null }) {
   const { status, error, busy, run, state, active, elapsed, done, bad } = hm;
-  if (hm.locked) return <PaidFeatureLocked feature="hosted_models" detail={hm.locked} compact />;
+  // a paid or permission refusal is the paid-feature lock (Add the model / Add a card); once a card is saved the person is
+  // offered the run again via a mount-safe event (never re-run on its own: it is charged, and never a stale unmounted hook closure)
+  if (hm.locked) return <PaidFeatureLocked feature="hosted_models" detail={hm.locked} compact from="hvac_model"
+    resume={{ label: tx("Run HVAC now"), event: "otp:open-hvac-model", detail: { projectId, sheetId: sheet, autoRun: true } }} />;
+  const noScale = scaleMissing({ hasScale, status, needsScale: hm.needsScale }) && (state === 'not_started' || hm.needsScale);
   const pct = typeof status?.progress_pct === 'number' ? Math.max(0, Math.min(100, status.progress_pct)) : null;
   const liveLabel = active && status?.stage_label ? status.stage_label : (LABEL[state] || state);
   const review = Number(status?.review_count) || 0;
@@ -127,10 +158,15 @@ export function HvacModelBody({ hm, onAdd, onDownload = null, adding = false, do
         <div className="fm-status" role="status"><span className="fm-state">{tx("Checking this sheet…")}</span></div>
       )}
       <div className="fm-actions">
-        {state === 'not_started' && (
-          <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" disabled={busy} onClick={() => run(true)}>
+        {(state === 'not_started' || hm.needsScale) && (
+          <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" disabled={busy || noScale} onClick={() => run(true)}
+            aria-describedby={noScale ? 'hvac-needs-scale' : undefined} data-testid="hvac-run"
+            title={noScale ? tx("Set this sheet's scale first") : undefined}>
             {busy ? tx("Starting…") : tx("Find ductwork (Beta)")}
           </button>
+        )}
+        {noScale && onSetScale && (
+          <button type="button" className="ot-btn ot-btn-sm" onClick={onSetScale} data-testid="hvac-set-scale">{tx("Set scale")}</button>
         )}
         {done && onAdd && (
           <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" disabled={adding} onClick={onAdd}>
@@ -161,6 +197,13 @@ export function HvacModelBody({ hm, onAdd, onDownload = null, adding = false, do
           </button>
         )}
       </div>
+      {noScale && (
+        <p className="fm-note" id="hvac-needs-scale" role="status" data-testid="hvac-needs-scale">
+          {tx("Set this sheet's scale first: the HVAC model measures ductwork in feet.")}</p>
+      )}
+      {hm.needsScale && !noScale && (
+        <p className="fm-note" role="status">{tx("The scale is still being saved. Try again in a moment.")}</p>
+      )}
       {state === 'not_started' && (
         <p className="fm-fine">{tx("Runs the Kentucky AI HVAC model (Beta) directly on this sheet — no Assistant required.")}</p>
       )}
@@ -168,26 +211,53 @@ export function HvacModelBody({ hm, onAdd, onDownload = null, adding = false, do
   );
 }
 
-export default function HvacModelPanel({ projectId, sheet }) {
+export default function HvacModelPanel({ projectId, sheet, hasScale, onSetScale = null }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(null);
   const [adding, setAdding] = useState(false);
   const [downloading, setDownloading] = useState('');
+  const [wantAutoRun, setWantAutoRun] = useState(false);
   const btnRef = useRef(null);
   const cardRef = useRef(null);
-  const hm = useHvacModel(projectId, sheet, { enabled: open });
-  const { status, state, active, elapsed, done } = hm;
+  const autoStartedRef = useRef('');
+  const hm = useHvacModel(projectId, sheet, { enabled: open || wantAutoRun });
+  const { status, state, active, elapsed, done, busy, run } = hm;
 
-  // Open when clicked from Run models -> HVAC (Beta)
+  useEffect(() => {
+    autoStartedRef.current = '';
+    setWantAutoRun(false);
+  }, [projectId, sheet]);
+
+  // Open when clicked from Run models -> HVAC (Beta), or resumed after adding a card (autoRun: true)
   useEffect(() => {
     const onOpen = (e) => {
       if (!e.detail || (e.detail.projectId && e.detail.projectId !== projectId)) return;
+      if (e.detail.sheetId && e.detail.sheetId !== sheet) return;
       e.preventDefault();
       setOpen(true);
+      if (e.detail.autoRun) {
+        autoStartedRef.current = '';
+        setWantAutoRun(true);
+      }
     };
     window.addEventListener('otp:open-hvac-model', onOpen);
     return () => window.removeEventListener('otp:open-hvac-model', onOpen);
-  }, [projectId]);
+  }, [projectId, sheet]);
+
+  // Auto-start only when explicitly asked (e.g. user clicked "Run HVAC now" after adding a card)
+  useEffect(() => {
+    if (!wantAutoRun || busy) return;
+    if (scaleMissing({ hasScale, status, needsScale: hm.needsScale })) { setWantAutoRun(false); return; }
+    if (!hm.locked && state !== 'not_started') {
+      if (state) setWantAutoRun(false);
+      return;
+    }
+    const key = `${projectId}|${sheet}`;
+    if (autoStartedRef.current === key) return;
+    autoStartedRef.current = key;
+    setWantAutoRun(false);
+    run(true);
+  }, [wantAutoRun, busy, state, hasScale, status, hm.needsScale, hm.locked, projectId, sheet, run]);
 
   const place = useCallback(() => {
     const anchor = btnRef.current || document.querySelector('[data-testid="run-models"]');
@@ -266,7 +336,8 @@ export default function HvacModelPanel({ projectId, sheet }) {
         <button type="button" className="fm-x" aria-label={tx("Close")} onClick={() => setOpen(false)}><Icon name="close" size={14} /></button>
       </header>
       <p className="fm-lede">{tx("Finds ductwork by system and size (with unlabeled runs flagged as Needs size), plus fittings, dampers, grilles and equipment. Everything lands as Suggested until you Keep it.")}</p>
-      <HvacModelBody hm={hm} onAdd={addToSheet} onDownload={downloadOutput} adding={adding} downloading={downloading} />
+      <HvacModelBody hm={hm} projectId={projectId} sheet={sheet} onAdd={addToSheet} onDownload={downloadOutput} adding={adding} downloading={downloading}
+        hasScale={hasScale} onSetScale={onSetScale ? () => { setOpen(false); onSetScale(); } : null} />
     </section>,
     document.body,
   );

@@ -7,7 +7,7 @@ the same random install ID as the daily update check (``desktop.json``: ``send_i
 What is sent: the install ID (header ``X-OT-Install``), the event name and the UTC day, and, when signed in, the app's usual Kentucky AI
 token, so the platform can count the account and company it already knows from that token. Never project names, file names, plan
 content, prices or any text. The events (``EVENTS``) are a fixed list (``paywall_shown`` and ``first_paid_result`` also carry which paid feature, indexer | model | assistant, from a fixed list too); ``first_launch`` and ``first_takeoff`` go once per install, the
-others at most once a day each.
+others at most once a day each (``measured``: a takeoff measurement was saved that day).
 
 Batched and offline-tolerant: ``track`` writes the event to a small queue file next to ``desktop.json`` and a background thread sends
 the queue a few seconds later; whatever could not be sent (offline, the platform down, rate limited) stays queued and goes with the
@@ -27,8 +27,8 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-EVENTS = ("first_launch", "signed_in", "project_created", "plan_set_indexed", "first_takeoff", "estimate_exported", "assistant_used",
-          "paywall_shown", "first_paid_result")
+EVENTS = ("first_launch", "signed_in", "project_created", "plan_set_indexed", "first_takeoff", "measured", "estimate_exported",
+          "assistant_used", "paywall_shown", "first_paid_result")
 ONCE = ("first_launch", "first_takeoff")   # once per install, ever
 FEATURES = ("indexer", "model", "assistant")   # the paid features paywall_shown / first_paid_result name (a fixed list: no free text)
 WITH_FEATURE = ("paywall_shown", "first_paid_result")
@@ -45,15 +45,22 @@ INT, NUM, BOOL = "int", "num", "bool"
 _CODE = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,39}$")
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$")
 BUCKETS = ("0", "1", "2-5", "6-10", "11-25", "26+")
+PAGE_BUCKETS = ("0", "1", "2-5", "6-10", "11-25", "26-50", "51-100", "101-250", "251+")   # lib/uploadEvents.js
+COUNT_BUCKETS = ("0", "1", "2-5", "6-10", "11-25", "26-100", "100+")                     # lib/capture.js countBucket
+PLACE = re.compile(r"^[a-z_]{1,24}$")   # where a card form was opened from (lib/cardFlow.js placeOf), or "elsewhere"
 ACTIVITY = {
     "app_opened": {"days_since_last_open": INT},
     "project_source_chosen": {"source": ("blank", "practice_set", "sample"), "has_files": BOOL},
-    "plans_uploaded": {"file_count": INT, "page_count": INT},
+    # one per upload batch, bucketed (the per-file file_count / page_count are kept for an older app's events)
+    "plans_uploaded": {"file_count_bucket": BUCKETS, "page_count_bucket": PAGE_BUCKETS, "file_count": INT, "page_count": INT},
     "sheet_opened": {"sheet_index_bucket": BUCKETS},
-    "scale_set": {"method": _CODE, "was_detected": BOOL},
+    "scale_set": {"method": _CODE, "was_detected": BOOL, "bulk": BOOL, "sheets": INT},
     "condition_created": {"kind": _CODE, "via": _CODE},
     "first_measurement_made": {"tool": _CODE, "kind": _CODE, "seconds_since_project_created": INT},
     "takeoff_tool_used": {"tool": _CODE},
+    "takeoff_session_summary": {"measurements": COUNT_BUCKETS, "tools": INT, "sheets": COUNT_BUCKETS},
+    "estimate_viewed": {},
+    "tab_viewed": {"page": ("project", "settings"), "tab": _CODE},
     "first_measurement_completed": {"tool": _CODE, "seconds_since_project_open": INT},
     "takeoff_undo_burst": {"tool": _CODE, "count": INT},
     "takeoff_quick_delete": {"tool": _CODE},
@@ -70,6 +77,9 @@ ACTIVITY = {
     "assistant_question_asked": {"has_selection": BOOL, "project_has_index": BOOL},
     "assistant_answer_rated": {"rating": _CODE},
     "spend_limit_hit": {"feature": _CODE},
+    "card_form_opened": {"from": PLACE},
+    "card_form_abandoned": {"from": PLACE},
+    "card_added": {"from": PLACE},
     "auto_approve_limit_changed": {"usd": NUM},
     "support_opened": {"from": _CODE},
     "feedback_sent": {"kind": _CODE},

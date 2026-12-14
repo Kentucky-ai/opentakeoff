@@ -2,11 +2,13 @@
 
 Contract pinned here:
 - signed out, recording an addendum answers 200 (it used to answer 402 because matching read the sheet numbers through
-  the Plan Indexer): every page is "unread" with the reason "pair it by hand", and the link targets are the earlier
-  sheets, so the estimator links each page to the sheet it replaces or marks it a new sheet;
+  the Plan Indexer): the free open-source reader reads each page's printed sheet number (AGENTS.md: sheet numbers are
+  free; revisions plan 1.1), so a page whose number an earlier sheet carries is SUGGESTED over it (never linked: the
+  person confirms), and the link targets are the earlier sheets, so the estimator confirms, re-pairs or marks it new;
 - after linking, the whole flow runs with no 402: the superseded lineage, the slip-sheet plan, Compare, the carry
   (kept shapes move, shapes crossing a change wait as suggestions), and the "Before <addendum>" baseline in Revisions;
-- Auto-match sheets (rematch) is the one paid step: signed out it answers 402 plan_indexer and changes nothing;
+- Auto-match sheets (rematch) signed out re-suggests pairs from the free reader's numbers (plan 1.1; it used to answer
+  402): suggestions only, every decided row kept, and the Plan Indexer is never asked;
 - with the Plan Indexer (stubbed here) the same record pre-fills the links, unconfirmed, and the person reviews them;
 - removing the addendum record takes its carry back: moved shapes and markups return to their sheets, the suggestions
   it made are dropped, the lineage is gone and the counted quantity is what it was before.
@@ -53,7 +55,10 @@ def test_signed_out_an_addendum_records_and_every_page_waits_to_be_paired_by_han
     rec = r.json()["recorded"]
     assert rec["label"] == "Addendum 1" and rec["date"] == "2026-01-02" and rec["files"] == [ADD]
     (row,) = rec["pages"]
-    assert row["status"] == "unread" and row["revises"] is None and "by hand" in row["reason"]
+    # read free: A101 = A101, offered (this used to assert "unread … by hand"); nothing is linked until a person says so
+    assert row["status"] == "suggested" and row["revises"] is None and row["sheet_no"] == "A101"
+    assert row["candidates"][0]["sheet_id"] == BID and row["match"]["confirmed"] is False
+    assert "confirm" in row["reason"]
     assert BID in {t["sheet_id"] for t in rec["link_targets"]}
     assert rec["baseline"], "the Before-addendum snapshot of the takeoff is banked in Revisions, free"
     # listing it again is free too
@@ -123,15 +128,21 @@ def test_signed_out_compare_the_slip_sheet_and_the_takeoff_flags_all_work(ws, si
     assert sheets["page_revisions"][BID]["superseded_by"] == ADD
 
 
-def test_signed_out_auto_match_is_the_only_locked_step(ws, signed_out):
+@pytest.mark.plan_reading_locked
+def test_signed_out_auto_match_suggests_from_the_free_numbers_and_keeps_decisions(ws, monkeypatch):
+    # revisions plan 1.1 (this used to assert 402 plan_indexer): without the Plan Indexer, Auto-match re-suggests pairs
+    # from the free reader's printed numbers. It never links, never asks the Plan Indexer, and keeps what a person decided.
     c, tmp = ws
     _pair(c, tmp)
+    monkeypatch.setattr(plan_reading, "require", lambda *a, **k: pytest.fail("the free path never asks the Plan Indexer"))
     aid = _record(c).json()["recorded"]["id"]
     r = c.post(f"/api/projects/p1/addenda/{aid}/rematch")
-    assert r.status_code == 402, r.text
-    d = r.json()["detail"]
-    assert d["code"] == "paid_feature_locked" and d["feature"] == "plan_indexer"
-    # nothing was lost: the record and a hand link are untouched
+    assert r.status_code == 200, r.text
+    (row,) = r.json()["addenda"][0]["pages"]
+    assert row["status"] == "suggested" and row["revises"] is None and row["candidates"][0]["sheet_id"] == BID
+    assert _link(c, {"sheet_id": ADD, "mark_new": True}).status_code == 200
+    (row,) = c.post(f"/api/projects/p1/addenda/{aid}/rematch").json()["addenda"][0]["pages"]
+    assert row["status"] == "new"                                          # the person's decision survives
     assert _link(c, {"sheet_id": ADD, "revises": BID}).status_code == 200
     rows = c.get("/api/projects/p1/addenda").json()["addenda"][0]["pages"]
     assert rows[0]["status"] == "linked"

@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { evidenceFocus } from "../lib/planEvidence.js";
 import { useAddedModels, usePaidFeatures } from "../hooks/useKentuckyExtensions.js";
-import PaidFeatureLocked, { paidFeatureOf } from "./PaidFeatureLocked.jsx";
+import PaidFeatureLocked, { modelLockOf as paidFeatureOf } from "./PaidFeatureLocked.jsx";
 import CvSuitePanel from "./CvSuitePanel.jsx";
 import { doorMarkBox } from "../lib/doorMarker.js";
 import { doorsSuite, doorsView, doorReviewAnswers, modelReviewAnswers, modelView, MISSING, suiteTakeoff } from "../lib/cvSuite.js";
@@ -24,6 +24,7 @@ import { tx } from "../i18n/index.js";
 
 import { isDoorsTrade, isWindowsTrade, isWallsTrade } from "../lib/tradeSuites.js";
 import { track } from "../lib/track.js";
+import { modelRuns } from "../lib/modelRunEvents.js";
 export { isDoorsTrade, isWindowsTrade, isWallsTrade };
 const bare = (k) => String(k || "").replace(/#1$/, "");
 
@@ -88,9 +89,11 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
     if (!on || kind !== "doors" || !key || !docs || asked.current.has(key)) return;
     asked.current.add(key);
     setReads((m) => ({ ...m, [key]: { status: "reading" } }));
-    const startedAt = Date.now();
-    api.doorSuiteSheet(projectId, key).then((r) => { track("model_run_finished", { model: "doors", seconds: Math.round((Date.now() - startedAt) / 1000), items_found: Array.isArray(r?.doors) ? r.doors.length : 0 }); setReads((m) => ({ ...m, [key]: { status: "done", ...r } })); })
-      .catch((e) => { track("model_run_failed", { model: "doors", reason_code: e?.timeout ? "timeout" : `http_${e?.status || 0}` }); setReads((m) => ({ ...m, [key]: { status: "failed", error: e?.message || "" } })); });
+    // analytics (lib/modelRuns.js): a run only when Run models -> Doors asked for one; the read each sheet gets as the panel opens
+    // is otherwise passive. One started, one finished or failed.
+    modelRuns.startIfIntended("doors");
+    api.doorSuiteSheet(projectId, key).then((r) => { modelRuns.finish("doors", { items_found: Array.isArray(r?.doors) ? r.doors.length : 0 }); setReads((m) => ({ ...m, [key]: { status: "done", ...r } })); })
+      .catch((e) => { modelRuns.fail("doors", e); if (paidFeatureOf(e)) setLocked(paidFeatureOf(e)); setReads((m) => ({ ...m, [key]: { status: "failed", error: e?.message || "" } })); });
   }, [projectId, kind, on, sheet, !!docs]); // eslint-disable-line react-hooks/exhaustive-deps
   // the suite works on the PLAN sheet: a sheet with no doors (the schedule, opened beside it) keeps the last plan
   const [planKey, setPlanKey] = useState(null);
@@ -111,17 +114,17 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   const run = useCallback(async (key) => {
     if (!key) return;
     setRunning((m) => ({ ...m, [key]: { status: "running" } }));
-    const startedAt = Date.now();
+    modelRuns.start(kind, {}, `${kind}:${key}`);   // analytics (lib/modelRuns.js): once per run, whatever started it
     try {
       const reply = await api.runPlanModel(projectId, kind, key);
       // analytics: the run's outcome, counts and a code only (lib/track.js)
-      if (reply?.status === "ok") track("model_run_finished", { model: kind, seconds: Math.round((Date.now() - startedAt) / 1000), items_found: Number(reply.found) || 0 });
-      else track("model_run_failed", { model: kind, reason_code: String(reply?.status || "no_result") });
+      if (reply?.status === "ok") modelRuns.finish(kind, { items_found: Number(reply.found) || 0 }, `${kind}:${key}`);
+      else modelRuns.fail(kind, String(reply?.status || "no_result"), `${kind}:${key}`);
       setRunning((m) => ({ ...m, [key]: { status: "done", reply } }));
       await load();
     } catch (e) {
       if (e?.detail?.code === "spend_limit" || e?.detail === "spend_limit") track("spend_limit_hit", { feature: "model" });
-      track("model_run_failed", { model: kind, reason_code: paidFeatureOf(e) ? "paid_feature_locked" : e?.timeout ? "timeout" : `http_${e?.status || 0}` });
+      modelRuns.fail(kind, e, `${kind}:${key}`);
       if (paidFeatureOf(e)) setLocked(paidFeatureOf(e));
       setRunning((m) => ({ ...m, [key]: { status: "error", error: e?.message || tx("The model could not read this sheet.") } }));
     }

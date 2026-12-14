@@ -90,7 +90,7 @@ rfi_package read_project_info fill_project_info set_project_info rename_project 
 REVIEW = frozenset("""
 list_rfis create_rfi rfi_email rfi_package resolve_rfi delete_rfi scope_duplicates scope_merge record_addendum mark_verdict delete_verdict link_annotation
 propose_condition_edit withdraw_condition_edit log_correction correct_accepted_shapes compare_takeoffs propose_shape_review
-list_sheet_revisions link_sheet_revision compare_sheets verify_takeoff duplicate_condition split_condition
+list_sheet_revisions link_sheet_revision compare_sheets addendum_changes addendum_item_suggestions verify_takeoff duplicate_condition split_condition
 """.split()) | RECORD_REVIEW
 PLANS = frozenset("""
 get_plan_index get_sheet_graph sheet_references read_drawing_links verify_drawing_evidence find_text start_parse

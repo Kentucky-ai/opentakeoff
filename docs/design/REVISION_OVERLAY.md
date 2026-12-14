@@ -144,6 +144,49 @@ title is the Plan Indexer's (AGENTS.md), so without it every page of a recorded 
   - The open canvas adopts a server-set scale on a sheet it has none on (`annReconcile.adoptServerScales`). Before
     this, its next save erased the carried scale.
 
+## Classes, words and honest statistics (plan 2.1 / 2.2 / 2.3 / 2.7)
+
+The revisions/addenda build plan §4.2, §4.3 and §6. All free, on-device, deterministic.
+
+- **Classes before matching** (`backend/revision_classify.py`, run by `revision_explain.classify_sheet` on each sheet):
+  - *revision clouds*: a loop of short arcs joined at regular sharp cusps (one PDF path, or a chain of one-arc paths;
+    an arc path a PDF engine reads back closed is chained too). A circle has no cusp, a door swing is open;
+  - *delta tags*: a small closed triangle with a 1-2 character label inside (on a sheet with no text layer, a bare
+    triangle beside a cloud). The label is the cloud's `rev`, never a text change;
+  - *title block*: the strip a long divider cuts off at the right or bottom edge, confirmed by title-block words.
+  Clouds and deltas are **annotation**: they are never matched or counted (`stats.annotation_count`); new clouds are
+  `hints[]` (polygon, `rev`, the regions inside, `empty`). The title block is diffed apart: `sheet_issue_changes[]`
+  (revision rows row by row, "DATE before → after", the block's own linework).
+- **Regions in words.** Removed and added linework that one translation lays on each other is a **move** (voted on
+  pairs of equal length and direction; lines a re-export split are joined first), also across clusters: "8'-0" ×
+  6'-0" box moved 10'-0" south". Regions one translation moves merge (a wall and its dimension ticks); a moved room
+  tag joins the change beside it. Other phrases: wall / door / objects added or removed, an object resized, linework
+  flipped (a door swing reversed), linework added / removed / redrawn **by length at the sheet's scale** (its
+  calibration, else its printed scale; paper inches without one). Text: a dimension retyped on its line is
+  "dimension 20'-0" → 26'-0"", the same string further off is a moved tag, one or two characters on their own are
+  `minor_text`, a block of text moved together is a re-flow (minor). Schedules are diffed **row by row** keyed on the
+  first column ("104 FLOOR VCT-1 → LVT-1", "row 111 added", "column REV 2 added"); the table's own rules redrawn for
+  a new row belong to that change. Each region carries `words` (phrase objects the UI words in the reader's language,
+  `lib/revisionLedger.js` `regionWords`) and `summary` (English, for the Assistant, MCP and the ledger CSV).
+- **Inside or outside a cloud.** A region is inside the new cloud that holds most of its changed ink (either side of a
+  move); `outside_cloud` regions are listed first.
+- **Alignment confidence.** `alignment.quality`: the matched linework length fraction (annotation and title block
+  left out), the anchor residual (frame, divider and grid lines), the refinement's match ratio, a measured
+  `confidence`, and `warning`: "misaligned" only when little coincides **and** the anchors disagree; "redrawn" when
+  little coincides but the frame lines up. The old count-ratio test is gone.
+- **Scans** (`backend/revision_raster.py`). The alignment estimates rotation and scale: ORB features on a 1 000 px level
+  restricted to a similarity model (RANSAC), refined by ECC on the 2 000 px render, projected back to a similarity
+  and scored by how much of the earlier page's ink the new one covers; under 55 % it is reported as a failure with
+  "align them by two points", never as an alignment. A person's two points are settled the same way. Ink, not grey
+  levels, is compared: each page's paper and ink normalised, a change is ink with no ink within 2 px on the other
+  page, compact specks smaller than the resolution allows are noise, nothing is compared where either page has no
+  paper, and the title-block strip's pixels are sheet issue info. Raster regions read "N changed pixels".
+- **Performance.** A slip-sheet's pairs are compared in worker processes (started when the dialog loads its plan and
+  kept warm for five minutes), every page's text is read in one reader run, and `GET canvas/slip-sheet/progress?id=`
+  reports `{state, done, total, current}` for the `progress_id` the apply was sent with. The overlay's Changes layer
+  is zoomed by CSS during a gesture and redrawn once it stops (the visible part only past 2×); a scan's coloured
+  compare is made once per result; the zoomed cross-fade loads a sharp crop of what is on screen.
+
 ## Revision delta ledger (OpenTakeoff #677)
 
 Every compare (`GET canvas/sheet-compare`, `ledger` on by default) carries a ledger of which change moved which
@@ -194,7 +237,9 @@ takeoff quantity, built by `build_ledger` from the same regions. Read-only: it c
 - A polygon is "on" a change when changed ink lies inside it or within 4 px (2 pt) of its outline. A room traced
   inside a wall that moved outward by more than about 2 pt (2.7 in at 1/8" scale) is not flagged: look at the changed
   regions in the overlay, not only at the list of takeoffs they cross.
-- When most linework differs, the compare says the sheets look misaligned, whichever alignment was used. Align by two
-  points then.
+- When little linework coincides and the frame does not line up either, the compare says the sheets may be misaligned
+  (with Align by 2 points in the note); when the frame lines up it says the sheet was redrawn.
+- Clouds, deltas and title blocks are found by geometry and the free page text; a cloud drawn as a plain rectangle, or
+  a title block with no divider line, is read as drawing.
 - The two-point align and the refinement fix translation, scale and rotation, not a sheet re-drawn at another
   layout.

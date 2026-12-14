@@ -23,6 +23,7 @@ import { thumbKey, getThumb, putThumb } from "../lib/thumbstore.js";
 import { authedFetch } from "../authToken.js";
 import { detectedScalePlan } from "../lib/scaleCheck.js";
 import { tx } from "../i18n/index.js";
+import { issueChip, matchByText } from "../lib/revisionText.js";
 import { Tx } from "../i18n/Tx.jsx";
 
 const SIZE_KEY = "otp.gallery.size";
@@ -71,6 +72,17 @@ export default function SheetGallery({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planIndex]);
   const [previewSheet, setPreviewSheet] = useState(null);
+  // a project with no plans: its plan set can be picked right here, on the empty canvas (then the canvas reloads with it)
+  const [planUpload, setPlanUpload] = useState("");
+  const planPick = useRef(null);
+  const uploadPlansHere = async (files) => {
+    if (!files.length || !projectId) return;
+    setPlanUpload(tx("Uploading…"));
+    try {
+      const r = await api.uploadDocuments(projectId, files, null, "unknown");
+      window.location.assign(`/projects/${encodeURIComponent(r?.project_id || projectId)}/canvas`);
+    } catch (e) { setPlanUpload(""); toast(e.message || tx("The upload didn't finish. Try again."), { tone: "danger", key: "canvas-plan-upload" }); }
+  };
   const previewOpenRef = useRef(false);
   previewOpenRef.current = !!previewSheet;
   const closePreview = useCallback(() => setPreviewSheet(null), []);
@@ -139,10 +151,11 @@ export default function SheetGallery({
   const specSheets = sheets.filter(isSpec);
   const shownSheets = showSpecs ? sheets : sheets.filter((sh) => !isSpec(sh));
   const specPageCount = specSheets.reduce((n, sh) => n + (pages[sh.name] || 0), 0);
+  // an addendum's narrative or form page is not a sheet of the set (B47): it stays in Documents › Addenda / All files
   const allKeys = shownSheets.flatMap((s) => {
     const n = pages[s.name];
     if (!n) return [];
-    return Array.from({ length: n }, (_, i) => (i ? `${s.name}#${i + 1}` : s.name));
+    return Array.from({ length: n }, (_, i) => (i ? `${s.name}#${i + 1}` : s.name)).filter((k) => pageRevs[k]?.status !== "document");
   });
   keysRef.current = allKeys;
 
@@ -596,7 +609,7 @@ export default function SheetGallery({
                     {titleOf(key) && <span data-sheet-title style={{ fontFamily: "var(--f-body)", fontSize: 11.5, color: "var(--ink-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titleOf(key)}</span>}
                   </span>
                   {levels[key] && <span title={tx("Level")} style={{ fontSize: 9.5, fontFamily: "var(--f-mono)", color: "var(--ink-muted)", border: "1px solid var(--ink-faint)", padding: "1px 5px" }}>{levels[key]}</span>}
-                  {pageRev(key)?.revises && <span data-chip="page-rev" title={tx("{{v1}}: re-issue of {{v2}} ({{revises}}) — matched by sheet number{{v3}}", { v1: pageRev(key).addendum_label || "Addendum", v2: pageRevs[pageRev(key).revises]?.sheet_no || "", revises: pageRev(key).revises, v3: pageRev(key).confirmed ? tx(", confirmed") : tx(", not yet confirmed (Addenda)") })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--cobalt)", border: `1px ${pageRev(key).confirmed ? "solid" : "dashed"} var(--cobalt)`, padding: "1px 5px" }}>{tx("rev")}{" "}{pageRev(key).rev}</span>}
+                  {pageRev(key)?.revises && <span data-chip="page-rev" title={tx("{{v1}}: re-issue of {{v2}} ({{revises}}) — {{how}}{{v3}}", { v1: pageRev(key).addendum_label || tx("Addendum"), v2: pageRevs[pageRev(key).revises]?.sheet_no || "", revises: pageRev(key).revises, how: matchByText(pageRev(key).match_by), v3: pageRev(key).confirmed ? tx(", confirmed") : tx(", not yet confirmed (Addenda)") })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--cobalt)", border: `1px ${pageRev(key).confirmed ? "solid" : "dashed"} var(--cobalt)`, padding: "1px 5px" }}>{issueChip(pageRev(key))}</span>}
                   {pageRev(key)?.superseded_by && <span data-chip="page-superseded" title={tx("Superseded by {{v1}} page {{superseded_by}} — markups here still count; nothing moved", { v1: pageRevs[pageRev(key).superseded_by]?.addendum_label || tx("an addendum"), superseded_by: pageRev(key).superseded_by })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--c-danger)", border: "1px solid var(--c-danger)", padding: "1px 5px" }}>{tx("superseded")}</span>}
                   {pageRev(key)?.status === "new" && <span data-chip="page-new" title={tx("New sheet in {{v1}} — no prior page carries this number", { v1: pageRev(key).addendum_label || tx("an addendum") })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--c-positive)", border: "1px solid var(--c-positive)", padding: "1px 5px" }}>{tx("new")}</span>}
                   {!pageRev(key) && revOf(key).rev && <span title={tx("Revision of {{revises}}", { revises: revOf(key).revises })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--cobalt)", border: "1px solid var(--cobalt)", padding: "1px 5px" }}>{tx("rev")}{" "}{revOf(key).rev}</span>}
@@ -630,8 +643,14 @@ export default function SheetGallery({
             {!sheets.length ? (
               <>
                 <div style={{ fontFamily: "var(--f-display)", fontSize: 16, color: "var(--ink)", marginBottom: 6 }}>{tx("No plan PDFs on this project")}</div>
-                {tx("The Takeoff Canvas works from the plan set — upload plan PDFs on the project page (Documents), then come back here.")}
-                {projectId && <div style={{ marginTop: 14 }}><Link className="ot-btn ot-btn-primary" to={`/projects/${projectId}#docs`}>{tx("Upload plan files")}</Link></div>}
+                {tx("The Takeoff Canvas works from the plan set. Upload the plan PDFs here and they open on this canvas.")}
+                {projectId && <div style={{ marginTop: 14, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+                  <button type="button" className="ot-btn ot-btn-primary" data-guide="canvas-upload-plans" disabled={!!planUpload} onClick={() => planPick.current?.click()}>
+                    {planUpload || tx("Upload plan files")}</button>
+                  <input ref={planPick} type="file" multiple hidden accept=".pdf,.zip,.dxf,.png,.jpg,.jpeg,application/pdf"
+                    onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ""; uploadPlansHere(f); }} />
+                  <Link className="ot-btn" to={`/projects/${projectId}#docs`}>{tx("Open Documents")}</Link>
+                </div>}
               </>
             ) : enumerated ? (
               <>

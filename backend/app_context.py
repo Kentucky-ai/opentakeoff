@@ -18,6 +18,29 @@ log = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_auth)])
 
 
+
+def _plan_pages(project: dict) -> int:
+    """Drawing pages uploaded to a project, counted the way the takeoff canvas lists sheets (main.canvas_sheets): every named
+    PDF source file but an attachment, legacy string entries included, its page count or one when not counted yet. A file named "...spec..."
+    is still a sheet there, so it is here. Imported takeoff files are not canvas sheets and are not counted.
+    The record keeps no sheet count of its own, so without this every project read as empty: the setup guide could not
+    tell a job with plans from one made with none (it then walked people into scale and measure on an empty canvas)."""
+    n = 0
+    for f in project.get("source_files") or []:
+        if isinstance(f, dict):
+            if f.get("kind") == "attachment":
+                continue
+            name, pages = f.get("name"), f.get("pages")
+        else:
+            name, pages = f, None
+        if not name or not str(name).lower().endswith(".pdf"):
+            continue  # the canvas lists only named PDFs
+        try:
+            n += max(int(pages or 1), 1)
+        except (TypeError, ValueError):
+            n += 1
+    return n
+
 def _signed_in() -> bool:
     try:
         import ka_account
@@ -51,7 +74,7 @@ def facts(request: Request) -> dict:
             pid = p.get("id")
             if not pid or pid == "demo-tour" or p.get("archived") or p.get("sample"):
                 continue
-            projects.append({"id": pid, "name": p.get("name") or pid, "sheets": p.get("sheet_count") or p.get("sheets") or 0})
+            projects.append({"id": pid, "name": p.get("name") or pid, "sheets": p.get("sheet_count") or p.get("sheets") or _plan_pages(p)})
     except Exception as e:  # noqa: BLE001
         log.info("app context: projects not listed: %s", e)
     # the company's trades as catalog ids ("Drywall & framing" -> "drywall"), primary first

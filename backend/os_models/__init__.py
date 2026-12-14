@@ -19,6 +19,7 @@ Plan Indexer's OCR. ``VITE_OCR=off`` / ``OTP_OCR=off`` turns it off (the manifes
 """
 from __future__ import annotations
 
+import durable
 import hashlib
 import logging
 import os
@@ -148,7 +149,7 @@ def model_file(name: str) -> Path:
         if got != spec["bytes"] or h.hexdigest() != spec["sha256"]:
             tmp.unlink(missing_ok=True)
             raise NotAvailable(f"the downloaded OCR model {name} is not the pinned file (sha256 mismatch)")
-        tmp.replace(dest)
+        durable.os_replace(tmp, dest)
         log.info("on-device OCR: %s staged (%d bytes)", name, got)
         return dest
 

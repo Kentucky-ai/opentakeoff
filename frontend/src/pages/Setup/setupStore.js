@@ -67,9 +67,26 @@ export async function saveSettings(patch) {
   return saved;
 }
 
-/** Record that a sheet was saved / skipped / visited (the flow resumes there); returns the fresh view. */
-export async function markSheet(sheet, action) {
-  const view = await api.companySetupProgress(sheet, action);
+// A save the workspace refused for a moment (another program briefly holding the settings file, a busy database): the
+// server already retries for about 1.5 s; one more quiet try here means a passing hold never shows the person an error.
+// Field data 2026-12: Windows users saw red "no permission" toasts on first-run setup that a second try would have saved.
+const RETRYABLE_CODES = new Set(["workspace_busy", "workspace_no_permission"]);
+export function isRetryableSaveError(e) {
+  return e?.status === 503 && RETRYABLE_CODES.has(e?.detail?.code);
+}
+export const MARK_RETRY_MS = 800;
+
+/** Record that a sheet was saved / skipped / visited (the flow resumes there); returns the fresh view.
+ *  Recording is idempotent, so a refused save is tried once more, quietly, before the error reaches the caller. */
+export async function markSheet(sheet, action, { retryMs = MARK_RETRY_MS } = {}) {
+  let view;
+  try {
+    view = await api.companySetupProgress(sheet, action);
+  } catch (e) {
+    if (!isRetryableSaveError(e)) throw e;
+    await new Promise((resolve) => setTimeout(resolve, retryMs));
+    view = await api.companySetupProgress(sheet, action);
+  }
   setView(view);
   return view;
 }

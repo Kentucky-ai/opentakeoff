@@ -163,6 +163,9 @@ function ActionCard({ action, busy, onRun, why }) {
         {action.kind === "apply_sub_quote" && (r.applied || []).length > 0 && (
           <div>{tx("Added:")}{" "}{r.applied.map((a) => `${a.line} ${a.amount === null || a.amount === undefined ? tx("(unpriced)") : money(a.amount)}`).join("; ")}</div>
         )}
+        {action.kind === "apply_sub_quote" && (r.addenda?.recorded || []).length > 0 && (r.addenda.missing || []).length > 0 && (
+          <div role="status" data-addenda-lag style={{ color: "var(--c-danger)", fontWeight: 600 }}>{!r.addenda.stated ? tx("Addenda not stated")
+            : r.addenda.missing.length === 1 ? tx("Addendum {{n}} not confirmed", { n: r.addenda.missing[0] }) : tx("Addenda {{list}} not confirmed", { list: r.addenda.missing.join(", ") })}</div>)}
         {r.unpriced && <div>{tx("The mail states no base amount: enter it on the Estimate tab.")}</div>}
         {r.already_won && <div>{tx("This project was already won; its first award is kept.")}</div>}
         {r.award && r.status === "won" && <div>{tx("Won")}{r.award.total !== null && r.award.total !== undefined ? ` at ${money(r.award.total)}` : ""}{r.award.po_number ? " " + tx("· PO {{po_number}}", { po_number: r.award.po_number }) : ""}</div>}

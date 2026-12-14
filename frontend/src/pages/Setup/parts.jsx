@@ -130,7 +130,19 @@ export function useSheetDraft(sheet, fromSaved, ready) {
   const [draft, setDraft] = useState(() => getDraft(sheet));
   const base = useMemo(() => (ready ? fromSaved() : null), [ready, fromSaved]);   // eslint-disable-line react-hooks/exhaustive-deps
   const first = useRef(true);
-  useEffect(() => { if (ready && !draft) setDraft(base); }, [ready, base]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // a stored draft with an empty company name, kept from before the saved name was read, is dropped once the saved name
+  // shows up: it would blank the name on the sheet (checked once, on the draft the sheet opened with)
+  const checked = useRef(false);
+  useEffect(() => {
+    if (checked.current || !base) return;
+    checked.current = true;
+    if (draft && "company_name" in draft && !String(draft.company_name || "").trim() && String(base.company_name || "").trim()) {
+      clearDraft(sheet); setDraft(null);
+    }
+  }, [base]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // No draft until something is typed: the sheet shows the saved settings as they arrive. (A copy of the first read used
+  // to become the draft, so a read made before sign-in had filled the company name in froze an empty name on the sheet,
+  // even across reloads, while the sidebar showed the real one.)
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     if (draft && base && JSON.stringify(draft) !== JSON.stringify(base)) putDraft(sheet, draft);
@@ -138,7 +150,7 @@ export function useSheetDraft(sheet, fromSaved, ready) {
   }, [draft, base, sheet]);
   const update = (patch) => setDraft((d) => ({ ...(d || base || {}), ...(typeof patch === "function" ? patch(d || base || {}) : patch) }));
   const dirty = !!(draft && base && JSON.stringify(draft) !== JSON.stringify(base));
-  const reset = () => { clearDraft(sheet); setDraft(base); };
+  const reset = () => { clearDraft(sheet); setDraft(null); };
   // saved(sent): the save of `sent` (the draft when Save was pressed) succeeded. A draft typed into meanwhile is kept
   // (lib/sheetDraft.js); otherwise the sheet shows the saved settings. saved() with nothing settles the draft.
   const saved = (sent) => { setDraft((current) => { const next = draftAfterSave(current, sent); if (next == null) clearDraft(sheet); return next; }); };

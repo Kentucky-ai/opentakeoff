@@ -73,6 +73,8 @@ const MERGED_NOTES = {
     "unconfirmed (not_confirmed says why); a confirmation the sheet's printed scale contradicts is refused naming the " +
     "printed scale, unless you measured a printed dimension that proves a reduced print and pass override:true. Say " +
     "where the scale came from as `said` puts it.",
+  compare_sheets: "sheet_a / sheet_b also take a printed sheet number; a number that is on several pages (a bid sheet and " +
+    "the addendum page that re-issues it) is refused with the candidate pages: pass page keys then.",
 };
 
 // where this server's behaviour differs from the open-source wording (the open-source load_plan "replaces the whole
@@ -235,11 +237,27 @@ export async function runOs(name, args, ctx) {
     const keys = new Set([...(summary.sheets || []).map((x) => x.sheet_id), ...(summary.source_pages || []).map((x) => x.sheet_id)]);
     if (keys.has(key)) return key;
     if (keys.has(want)) return want;
+    let hits = [];
     try {
       const named = await ctx.raw("name_sheets", pid, {});
-      const hit = (named.sheets || []).find((x) => String(x.number || x.sheet_no || "").toUpperCase() === want.toUpperCase());
-      if (hit) return hit.sheet_id || hit.sheet;
+      hits = (named.sheets || []).filter((x) => String(x.number || x.sheet_no || "").toUpperCase() === want.toUpperCase());
     } catch { /* no sheet numbers read: the key list below says what exists */ }
+    if (hits.length === 1) return hits[0].sheet_id || hits[0].sheet;
+    if (hits.length > 1) {
+      // a number on several pages (the bid page and the addendum page that re-issues it): never the first one silently,
+      // which reversed compare_sheets (audit 2026-12-09, B39). The candidates, with what supersedes what when it is known.
+      let lin = {};
+      try { lin = (await ctx.raw("list_sheet_revisions", pid, {}))?.lineage || {}; } catch { /* no addenda: plain list */ }
+      const ids = [...new Set(hits.map((x) => x.sheet_id || x.sheet))];
+      if (ids.length === 1) return ids[0];
+      const say = ids.map((id) => {
+        const n = lin[id] || {};
+        return n.superseded_by ? `${id} (superseded by ${n.superseded_by})` : n.revises ? `${id} (re-issues ${n.revises})` : id;
+      });
+      const err = new Error(`Sheet number "${want}" is on ${ids.length} pages: ${say.join(", ")}. Pass the page key (e.g. "${ids[ids.length - 1]}") instead of the number.`);
+      err.candidates = ids;
+      throw err;
+    }
     if (String(want).startsWith("stitch")) return want;
     throw new Error(`No sheet "${want}". Sheets: ${[...keys].join(", ") || "none — load_plan first"}.`);
   };

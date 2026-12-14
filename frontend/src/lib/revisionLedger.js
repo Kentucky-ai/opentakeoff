@@ -16,7 +16,22 @@ export function ledgerQty(v, unit, units = "imperial") {
 }
 
 export function displayUnit(unit, units = "imperial") {
-  return unit === "SF" ? areaUnit(units) : unit === "LF" ? lenUnit(units) : unit === "EA" ? "EA" : unit || "";
+  return unit === "SF" ? areaUnit(units) : unit === "LF" ? lenUnit(units) : unit === "EA" ? "EA" : unit === "CY" ? (units === "metric" ? "m³" : "CY") : unit || "";
+}
+
+/** "6 possible new items (FIX-A 4, FIX-B 2)" for an entry or a ledger's possible_new list; "" with none (B15). */
+export function possibleNewText(list) {
+  const rows = (Array.isArray(list) ? list : []).filter((x) => x && x.n > 0);
+  if (!rows.length) return "";
+  const n = rows.reduce((a, x) => a + x.n, 0);
+  const by = rows.map((x) => `${x.condition || x.condition_id} ${x.n}`).join(", ");
+  return n === 1 ? tx("1 possible new item ({{by}}) — not counted yet", { by }) : tx("{{n}} possible new items ({{by}}) — not counted yet", { n, by });
+}
+
+/** One reconciliation row's check mark: ✓ adds up, ⚠ does not, or possible new items are not counted (B15). */
+export function reconMark(r) {
+  if (r?.possible_new > 0) return { mark: "⚠", why: tx("{{n}} possible new items on the new sheet are not counted", { n: r.possible_new }) };
+  return r?.reconciles ? { mark: "✓", why: tx("change = from changes + elsewhere") } : { mark: "⚠", why: tx("does not add up — check the takeoffs on this sheet") };
 }
 
 /** "+12.34" / "−5.12" / "0" for a delta; "" for none. */
@@ -51,6 +66,7 @@ export function approvalForEntry(entry, { base, incoming }) {
 export const STATUS_LABEL = () => ({
   exposure: tx("at risk"), review: tx("waiting for your review"), changed: tx("changed"),
   unchanged: tx("no quantity change"), no_takeoff: tx("no takeoff"), unattributed: tx("moved where the drawing did not"),
+  possible_new: tx("possible new items"),
 });
 
 export const REASON_LABEL = () => ({
@@ -59,8 +75,84 @@ export const REASON_LABEL = () => ({
   no_takeoff: tx("no takeoff touched"), unattributed: tx("quantity changed where the drawing did not"),
 });
 
+const DIRS = () => ({
+  east: tx("east"), west: tx("west"), north: tx("north"), south: tx("south"),
+  northeast: tx("northeast"), northwest: tx("northwest"), southeast: tx("southeast"), southwest: tx("southwest"),
+});
+
+/**
+ * One phrase of what changed (the compare's `words`, backend/revision_explain.py region_words) in the reader's language.
+ * Unknown kinds give "" (a newer server's phrase is skipped, the region's English `summary` still carries it).
+ */
+export function phraseText(p) {
+  if (!p || typeof p !== "object") return "";
+  const dir = DIRS()[p.direction] || p.direction || "";
+  const q = (v) => `“${v ?? ""}”`;
+  switch (p.kind) {
+    case "moved": {
+      const what = p.what === "wall" ? tx("wall") : p.what === "box" && p.size ? tx("{{size}} box", { size: p.size })
+        : p.what === "objects" ? tx("{{n}} objects", { n: p.count || 2 }) : tx("linework");
+      return tx("{{what}} moved {{distance}} {{direction}}", { what, distance: p.distance, direction: dir }).trim();
+    }
+    case "redrawn": return tx("linework redrawn ({{removed}} removed, {{added}} added)", { removed: p.removed, added: p.added });
+    case "added": return tx("{{length}} of linework added", { length: p.length });
+    case "removed": return tx("{{length}} of linework removed", { length: p.length });
+    case "flipped": return p.door ? tx("door swing reversed") : tx("linework flipped ({{axis}})", { axis: p.axis === "up-down" ? tx("up–down") : tx("left–right") });
+    case "doors": return p.type === "removed"
+      ? (p.count > 1 ? tx("{{n}} doors removed", { n: p.count }) : tx("door removed"))
+      : (p.count > 1 ? tx("{{n}} doors added", { n: p.count }) : tx("door added"));
+    case "walls": return p.type === "removed" ? tx("wall removed ({{length}})", { length: p.length }) : tx("wall added ({{length}})", { length: p.length });
+    case "objects": {
+      const n = p.count || 1;
+      const what = n === 1 ? (p.size ? tx("1 object ({{size}})", { size: p.size }) : tx("1 object"))
+        : (p.size ? tx("{{n}} objects ({{size}})", { n, size: p.size }) : tx("{{n}} objects", { n }));
+      return p.type === "removed" ? tx("{{what}} removed", { what }) : tx("{{what}} added", { what });
+    }
+    case "resized": return tx("object resized {{before}} → {{after}}", { before: p.before, after: p.after });
+    case "dimension":
+      if (!p.before) return tx("dimension {{after}} added", { after: p.after });
+      if (!p.after) return tx("dimension {{before}} removed", { before: p.before });
+      return tx("dimension {{before}} → {{after}}", { before: p.before, after: p.after });
+    case "schedule_cell": return tx("{{key}} {{column}} {{before}} → {{after}}", { key: p.key, column: p.column, before: p.before || "—", after: p.after || "—" });
+    case "schedule_row": return p.type === "removed" ? tx("row {{key}} removed", { key: p.key }) : tx("row {{key}} added", { key: p.key });
+    case "schedule_column": return p.type === "removed" ? tx("column {{column}} removed", { column: p.column }) : tx("column {{column}} added", { column: p.column });
+    case "text": {
+      const txt = p.type === "added" ? p.after : p.type === "removed" ? p.before : p.text;
+      const tag = !!txt && String(txt).length <= 5 && !/\s/.test(String(txt));
+      if (p.type === "moved") return tx("tag {{text}} moved {{distance}} {{direction}}", { text: q(p.text), distance: p.distance, direction: dir }).trim();
+      if (p.type === "modified") return tx("“{{before}}” → “{{after}}”", { before: p.before, after: p.after });
+      if (p.type === "added") return tag ? tx("tag {{text}} added", { text: q(txt) }) : tx("text added: “{{after}}”", { after: txt });
+      return tag ? tx("tag {{text}} removed", { text: q(txt) }) : tx("text removed: “{{before}}”", { before: txt });
+    }
+    case "in_cloud": return p.rev ? tx("inside cloud Δ{{rev}}", { rev: p.rev }) : tx("inside a revision cloud");
+    case "outside_cloud": return tx("outside any cloud");
+    case "pixels": return tx("{{n}} changed pixels", { n: (p.n || 0).toLocaleString() });
+    case "ink": return tx("Text or shading changed");
+    default: return "";
+  }
+}
+
+/** A region's words → one line: the changes (at most `max`), then "inside cloud Δ1" / "outside any cloud". */
+export function regionWords(r, { max = 4 } = {}) {
+  const words = Array.isArray(r?.words) ? r.words : [];
+  if (!words.length) return "";
+  const where = words.filter((p) => p.kind === "in_cloud" || p.kind === "outside_cloud");
+  const main = words.filter((p) => p.kind !== "in_cloud" && p.kind !== "outside_cloud").map(phraseText).filter(Boolean);
+  let s = main.slice(0, max).join("; ");
+  if (main.length > max) s += " " + tx("(+{{n}} more)", { n: main.length - max });
+  const w = where.map(phraseText).filter(Boolean)[0];
+  return w ? (s ? `${s} · ${w}` : w) : s;
+}
+
 /** One line of what an entry's change is, for the list and the CSV. */
 export function entrySummary(entry) {
+  if (entry?.kind !== "unattributed" && Array.isArray(entry?.words) && entry.words.length) {
+    const w = regionWords(entry);
+    if (w) return w;
+  }
+  if (entry?.method === "raster" && entry?.kind !== "unattributed" && !entry?.text_changes?.length) {
+    return tx("{{n}} changed pixels", { n: (entry?.segment_count || 0).toLocaleString() });
+  }
   const t = entry?.text_changes || [];
   const first = t[0];
   const more = t.length > 1 ? " " + tx("(+{{n}} more)", { n: t.length - 1 }) : "";
@@ -95,11 +187,11 @@ export function ledgerCsv(ledger, { labelOf = (k) => k, approvals = [], units = 
         b.value ?? "", a.value ?? "", d.value ?? "", ...tail]));
     }
   });
-  out.push("", row([tx("Unit"), tx("Before"), tx("After"), tx("Delta"), tx("Attributed"), tx("Unattributed"), tx("Reconciles"), tx("At risk")]));
+  out.push("", row([tx("Condition"), tx("Unit"), tx("Before"), tx("After"), tx("Delta"), tx("Attributed"), tx("Unattributed"), tx("Reconciles"), tx("At risk"), tx("Possible new items")]));
   for (const r of ledger.reconciliation || []) {
     const q = (v) => ledgerQty(v, r.unit, units).value ?? "";
-    out.push(row([displayUnit(r.unit, units), q(r.before), q(r.after), q(r.delta), q(r.attributed), q(r.unattributed),
-      r.reconciles ? tx("yes") : tx("no"), q(r.exposure)]));
+    out.push(row([r.condition || "", displayUnit(r.unit, units), q(r.before), q(r.after), q(r.delta), q(r.attributed), q(r.unattributed),
+      r.reconciles && !(r.possible_new > 0) ? tx("yes") : tx("no"), q(r.exposure), r.possible_new || ""]));
   }
   return out.join("\n") + "\n";
 }

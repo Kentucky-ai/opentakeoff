@@ -193,3 +193,90 @@ def test_ai_settings_roundtrip_scale_read(client):
     # and back on
     c.post("/api/projects/p1/ai-settings", json={"scale_read": True})
     assert c.get("/api/projects/p1/ai-settings").json()["scale_read"] is True
+
+
+# ── a failed read is "couldn't read the scale", never a 500 ───────────────────
+
+class _Boom:
+    def __init__(self, exc):
+        self.exc = exc
+        self.calls = 0
+
+    def create(self, **kwargs):
+        self.calls += 1
+        raise self.exc
+
+
+@pytest.mark.parametrize("exc", [RuntimeError("model service down"), TimeoutError("read timed out"),
+                                 PermissionError(13, "file in use")])
+def test_failed_read_answers_unknown(client, monkeypatch, exc):
+    c, _ = client
+    boom = _Boom(exc)
+    monkeypatch.setattr(claude, "is_configured", lambda: True)
+    monkeypatch.setattr(claude, "get_client", lambda: SimpleNamespace(messages=boom))
+    r = c.post("/api/projects/p1/canvas/read-scale", json=_body())
+    assert r.status_code == 200
+    assert r.json() == {"label": "UNKNOWN"}
+    assert boom.calls == 1
+
+
+def test_client_that_cannot_start_answers_unknown(client, monkeypatch):
+    c, _ = client
+    monkeypatch.setattr(claude, "is_configured", lambda: True)
+
+    def no_client():
+        raise RuntimeError("no client")
+    monkeypatch.setattr(claude, "get_client", no_client)
+    r = c.post("/api/projects/p1/canvas/read-scale", json=_body())
+    assert r.status_code == 200
+    assert r.json() == {"label": "UNKNOWN"}
+
+
+@pytest.mark.parametrize("content", [None, [], [SimpleNamespace(type="text", text=None)],
+                                     [SimpleNamespace(type="tool_use")]])
+def test_page_with_no_readable_scale_answers_unknown(client, monkeypatch, content):
+    """An empty, refused or odd reply (a title block with nothing to read) is UNKNOWN, not a crash."""
+    c, _ = client
+    monkeypatch.setattr(claude, "is_configured", lambda: True)
+    monkeypatch.setattr(claude, "get_client", lambda: SimpleNamespace(messages=SimpleNamespace(
+        create=lambda **kw: SimpleNamespace(content=content, usage=None))))
+    r = c.post("/api/projects/p1/canvas/read-scale", json=_body())
+    assert r.status_code == 200
+    assert r.json() == {"label": "UNKNOWN"}
+
+
+def test_locked_paid_feature_still_402(client, monkeypatch):
+    """A locked feature is said plainly (402), never turned into a quiet UNKNOWN."""
+    import kentucky_ai
+    c, _ = client
+    monkeypatch.setattr(claude, "is_configured", lambda: True)
+
+    def locked():
+        raise kentucky_ai.PaidFeatureLocked("hosted_models")
+    monkeypatch.setattr(claude, "get_client", locked)
+    r = c.post("/api/projects/p1/canvas/read-scale", json=_body())
+    assert r.status_code == 402
+
+
+@pytest.mark.parametrize("status", [401, 402, 403])
+def test_platform_refusal_surfaces_as_402(client, monkeypatch, status):
+    """The platform refusing the model call (a real provider failure, 401/402/403) is a locked feature, not UNKNOWN."""
+    from agent_runtime.cerebras_provider import ProviderFailure
+    c, _ = client
+    boom = _Boom(ProviderFailure("refused", status_code=status))
+    monkeypatch.setattr(claude, "is_configured", lambda: True)
+    monkeypatch.setattr(claude, "get_client", lambda: SimpleNamespace(messages=boom))
+    r = c.post("/api/projects/p1/canvas/read-scale", json=_body())
+    assert r.status_code == 402
+    assert r.json()["detail"]["code"] == "paid_feature_locked"
+    assert boom.calls == 1
+
+
+def test_provider_server_error_still_unknown(client, monkeypatch):
+    from agent_runtime.cerebras_provider import ProviderFailure
+    c, _ = client
+    monkeypatch.setattr(claude, "is_configured", lambda: True)
+    monkeypatch.setattr(claude, "get_client", lambda: SimpleNamespace(messages=_Boom(ProviderFailure("down", status_code=503))))
+    r = c.post("/api/projects/p1/canvas/read-scale", json=_body())
+    assert r.status_code == 200
+    assert r.json() == {"label": "UNKNOWN"}

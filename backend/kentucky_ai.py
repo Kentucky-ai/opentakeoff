@@ -134,20 +134,33 @@ def can_add_paid() -> bool:
 class PaidFeatureLocked(Exception):
     """A paid feature is not available: signed out, or the company does not have it."""
 
-    def __init__(self, feature: str, message: str = "", *, signed_in: bool | None = None, code: str = ""):
+    def __init__(self, feature: str, message: str = "", *, signed_in: bool | None = None, code: str = "",
+                 title: str = "", action: str = "", action_url: str = "", owner_name: str = ""):
         meta = FEATURES.get(feature, {"title": "Add this Kentucky AI feature", "message": ""})
         self.feature = feature
         self.code = code     # the platform's own error code when it refused (spend_limit, payment_required, ...)
         self.signed_in = signed_in_now() if signed_in is None else signed_in
-        self.title = meta["title"] if self.signed_in else "Sign in to Kentucky AI"
+        self.title = (title or meta["title"]) if self.signed_in else "Sign in to Kentucky AI"
         self.message = message or meta["message"]
+        self.action = action
+        self.action_url = action_url
+        self.owner_name = owner_name
         super().__init__(self.message)
 
     def detail(self, return_to: str = "") -> dict:
         sign_in = SIGN_IN_URL + (f"?{urlencode({'return_to': return_to})}" if return_to else "")
-        return {"code": "paid_feature_locked", "feature": self.feature, "title": self.title, "message": self.message,
-                "signed_in": self.signed_in, "add_url": add_url(self.feature), "sign_in_url": sign_in,
-                "can_add_paid": can_add_paid()}
+        out = {"code": "paid_feature_locked", "feature": self.feature, "title": self.title, "message": self.message,
+               "signed_in": self.signed_in, "add_url": add_url(self.feature), "sign_in_url": sign_in,
+               "can_add_paid": can_add_paid()}
+        if self.code:
+            out["reason"] = self.code   # the platform's own refusal code (payment_required, spend_limit, ...): the app offers "Add a card" for a card
+        if self.action:
+            out["action"] = self.action
+        if self.action_url:
+            out["action_url"] = self.action_url
+        if self.owner_name:
+            out["owner_name"] = self.owner_name
+        return out
 
 
 # Refusals for money, not for a missing feature: the company HAS the feature, but its monthly spending limit (or its
@@ -163,7 +176,7 @@ def money_refusal(e: BaseException) -> bool:
 # same refusal (2026-12: page after page answered 402 in rapid succession). Within the hold the call is refused here,
 # with the platform's own words, without a request; after it (or once the person signs in again) the next call asks.
 REFUSAL_HOLD_S = 60.0
-_REFUSED: dict[str, tuple[float, str, str]] = {}   # feature -> (monotonic time, message, code)
+_REFUSED: dict[str, tuple[float, str, str, dict]] = {}   # feature -> (monotonic time, message, code, extra)
 
 
 def _held_refusal(feature: str) -> PaidFeatureLocked | None:
@@ -174,13 +187,14 @@ def _held_refusal(feature: str) -> PaidFeatureLocked | None:
     if time.monotonic() - hit[0] >= REFUSAL_HOLD_S:
         _REFUSED.pop(feature, None)
         return None
-    return PaidFeatureLocked(feature, hit[1], signed_in=True, code=hit[2])
+    extra = hit[3] if len(hit) > 3 and isinstance(hit[3], dict) else {}
+    return PaidFeatureLocked(feature, hit[1], signed_in=True, code=hit[2], **extra)
 
 
-def _hold_refusal(feature: str, message: str, code: str) -> None:
+def _hold_refusal(feature: str, message: str, code: str, extra: dict | None = None) -> None:
     import time
     if code in MONEY_REFUSALS:
-        _REFUSED[feature] = (time.monotonic(), message, code)
+        _REFUSED[feature] = (time.monotonic(), message, code, dict(extra or {}))
 
 
 def clear_refusals() -> None:
@@ -190,15 +204,31 @@ def clear_refusals() -> None:
 
 def refusal_from(feature: str, r) -> PaidFeatureLocked:
     """The PaidFeatureLocked a 402/403 answer stands for, in the platform's words and code (held when it is for money)."""
-    msg, code = "", ""
+    msg, code, extra = "", "", {}
     try:
         body = r.json() or {}
-        msg = str(body.get("detail") or (body.get("error") or {}).get("message") or "")[:500]
-        code = str((body.get("error") or {}).get("code") or "") if isinstance(body.get("error"), dict) else ""
+        if isinstance(body, dict):
+            detail, err = body.get("detail"), body.get("error")
+            src = detail if isinstance(detail, dict) else {}
+            err_d = err if isinstance(err, dict) else {}
+            # Platform PR #81 top-level structured 402/403 fields, falling back to detail dict / error dict / string detail
+            raw_msg = (body.get("message") or src.get("message")
+                       or (detail if isinstance(detail, str) else "")
+                       or err_d.get("message") or "")
+            msg = str(raw_msg)[:500]
+            raw_code = (body.get("reason") or src.get("reason")
+                        or (body.get("code") if body.get("code") != "paid_feature_locked" else "")
+                        or (src.get("code") if src.get("code") != "paid_feature_locked" else "")
+                        or err_d.get("code") or "")
+            code = str(raw_code)
+            for k, cap in (("title", 200), ("action", 64), ("action_url", 300), ("owner_name", 120)):
+                v = body.get(k) or src.get(k) or err_d.get(k) or ""
+                if isinstance(v, str) and v.strip():
+                    extra[k] = v.strip()[:cap]
     except (ValueError, AttributeError):
         pass
-    _hold_refusal(feature, msg, code)
-    return PaidFeatureLocked(feature, msg, signed_in=True, code=code)
+    _hold_refusal(feature, msg, code, extra)
+    return PaidFeatureLocked(feature, msg, signed_in=True, code=code, **extra)
 
 
 class PaidServiceError(Exception):

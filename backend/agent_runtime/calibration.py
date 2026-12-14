@@ -97,9 +97,31 @@ def context(sheet):
     if sheet.get("calibration_regions") and axes is None and regions_supported(sheet["calibration_regions"]):
         return {"confirmation": "confirmed", "support": "contained_regions", "regions": sheet["calibration_regions"],
                 "physical_unit": "ft", "coordinate_frame": "baseline_pixels_at_2px_per_pdf_point"}
-    return {"confirmation": confirmation,
-            "support": "unsupported_regions_or_axes" if unsupported else "uniform_sheet",
-            "physical_unit": "ft", "coordinate_frame": "baseline_pixels_at_2px_per_pdf_point"}
+    out = {"confirmation": confirmation,
+           "support": "unsupported_regions_or_axes" if unsupported else "uniform_sheet",
+           "physical_unit": "ft", "coordinate_frame": "baseline_pixels_at_2px_per_pdf_point"}
+    if confirmation == "unconfirmed":
+        # who set the scale, so the refusal names them (B03: a person's carry read "an agent set this sheet's scale")
+        out["set_by"] = {k: str(origin[k])[:160] for k in ("method", "actor", "carried_from", "via", "why") if origin.get(k)}
+    return out
+
+
+def _unconfirmed_message(calibration: dict) -> str:
+    who = calibration.get("set_by") or {}
+    tail = ("Confirm it (the person on the canvas or scale chip, or the agent with set_scale confirm:true, recorded as "
+            "the agent's) before measured proposals, precision checks or sending to the estimate")
+    if who.get("method") == "slip_sheet":
+        src = who.get("carried_from") or "the earlier sheet"
+        by = who.get("actor") or "the estimator"
+        why = who.get("why") or "the two sheets do not line up closely enough to be sure it still holds"
+        # a person carried it: they confirm it on the canvas (the agent path is said for agents' own scales, not here)
+        return (f"Physical calibration needs confirmation: this sheet's scale was carried from {src} by {by} with its "
+                f"takeoff, and {why}. Confirm it on the canvas (the Scale chip: Confirm the scale carried from the earlier "
+                f"sheet) before measured proposals, precision checks or sending to the estimate")
+    actor = str(who.get("actor") or "")
+    if actor.startswith("agent") or who.get("via") == "mcp/agent" or not who:
+        return ("Physical calibration needs confirmation: an agent set this sheet's scale and nobody confirmed it. " + tail)
+    return f"Physical calibration needs confirmation: this sheet's scale was set by {actor} and is not confirmed. {tail}"
 
 
 def require_supported(dependencies, role, *, allow_legacy_unconfirmed=False, shape=None):
@@ -139,10 +161,7 @@ def require_supported(dependencies, role, *, allow_legacy_unconfirmed=False, sha
     if calibration.get("confirmation") == "unconfirmed" and not allow_legacy_unconfirmed:
         # Who may confirm follows the scale rules (main.set_scale / confirm_scale): a person, or the agent with set_scale
         # confirm:true, recorded as the agent's (founder 2026-11-28). An agent-set scale nobody confirmed is refused here.
-        raise HTTPException(422, "Physical calibration needs confirmation: an agent set this sheet's scale and nobody confirmed "
-                                 "it. Confirm it (the person on the canvas or scale chip, or the agent with set_scale "
-                                 "confirm:true, recorded as the agent's) before measured proposals, precision checks or "
-                                 "sending to the estimate")
+        raise HTTPException(422, _unconfirmed_message(calibration))
     if calibration.get("support") == "unsupported_regions_or_axes":
         raise HTTPException(422, "Mixed-region or axis calibration is not supported by the current shared ruler; split or review the measurement instead of using the global scale")
 

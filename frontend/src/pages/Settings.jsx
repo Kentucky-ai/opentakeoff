@@ -13,6 +13,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import Contacts from "./Contacts.jsx";
+import { tabViews } from "../lib/tabViewEvents.js";
 import { setTourHidden, tourHidden } from "../lib/tourPref.js";
 import { api } from "../api.js";
 import AccountAiTab from "../components/AccountAiTab.jsx";
@@ -629,6 +630,8 @@ export default function Settings() {
     if (localTeam) nav({ search: "?section=team", hash: "company" }, { replace: true, state: loc.state });
   }, [localTeam]); // eslint-disable-line react-hooks/exhaustive-deps
   const tab = tabs.some(([k]) => k === want) ? want : (!want ? "account-ai" : "account");
+  useEffect(() => { tabViews.shown("settings", tab); }, [tab]);   // analytics: the hash tab on screen (page views drop the #hash)
+  useEffect(() => () => tabViews.left("settings"), []);
   useEffect(() => {
     if (!aaSection || tab !== "account-ai") return undefined;
     // the section renders once the account state has loaded: look for it for a moment

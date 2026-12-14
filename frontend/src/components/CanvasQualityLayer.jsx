@@ -301,7 +301,7 @@ const CanvasQualityLayer = forwardRef(function CanvasQualityLayer({ projectId, p
                     ) : (
                       <div className="qq-row-actions">
                         <button type="button" className="ot-btn ot-btn-sm" onClick={() => show(p, open)}>{tx("Show")}</button>
-                        {canEdit && newerHere && <button type="button" className="ot-btn ot-btn-sm" onClick={() => trim(p, p.newer.shape_id)}>{p.kind === "count" ? tx("Remove the newer") : tx("Trim the newer")}</button>}
+                        {canEdit && newerHere && !p.newer.revision_check && !p.older.revision_check && <button type="button" className="ot-btn ot-btn-sm" onClick={() => trim(p, p.newer.shape_id)}>{p.kind === "count" ? tx("Remove the newer") : tx("Trim the newer")}</button>}
                         {canEdit && dc?.can_review && <button type="button" className="ot-btn ot-btn-sm" onClick={() => { setNoteFor(p.key); setNote(""); }}>{tx("Intentional…")}</button>}
                       </div>
                     )}

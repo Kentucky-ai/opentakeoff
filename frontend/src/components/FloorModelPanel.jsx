@@ -4,8 +4,9 @@ import { api } from '../api.js';
 import { Icon } from '../brand/icons.jsx';
 import { plainError } from '../lib/assistantRun.js';
 import { toast } from '../lib/toast.js';
+import { modelRuns } from '../lib/modelRunEvents.js';
 import './floorModelPanel.css';
-import PaidFeatureLocked, { AddFeatureAction, paidFeatureOf } from './PaidFeatureLocked.jsx';
+import PaidFeatureLocked, { AddFeatureAction, modelLockOf as paidFeatureOf } from './PaidFeatureLocked.jsx';
 import { tx } from "../i18n/index.js";
 
 // CV-only Floors & Rooms Model (Beta): one click from Run models -> Floors & Rooms (Beta), zero Assistant needed.
@@ -25,6 +26,16 @@ const LABEL = {
 };
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
+// A status answer as a run outcome (lib/modelRuns.js): done (with the rooms found), failed, or still going.
+export function floorOutcome(result) {
+  if (result?.state === 'done') return { state: 'done', items: Number(result.room_count ?? result.rooms_found ?? result.object_count) || 0 };
+  if (result?.state === 'failed') return { state: 'failed', reason: 'model_failed' };
+  if (result?.state === 'submission_unknown') return { state: 'failed', reason: 'submission_unknown' };
+  if (result?.state === 'disabled') return { state: 'failed', reason: 'disabled' };
+  if (result?.state === 'not_started') return { state: 'not_started' };
+  return null;
+}
+
 export function useFloorModel(projectId, sheet, { enabled = true } = {}) {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
@@ -32,20 +43,28 @@ export function useFloorModel(projectId, sheet, { enabled = true } = {}) {
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   const generation = useRef(0);
+  // analytics (lib/modelRuns.js): one run per project sheet, started when sent, ended once (followed if the panel goes away)
+  const runKey = `floors:${projectId}:${sheet}`;
 
   useEffect(() => {
     generation.current++;
     setStatus(null); setError(''); setLocked(null); setBusy(false); setTick(0);
-  }, [projectId, sheet]);
+    return () => {
+      if (modelRuns.isOpen('floors', runKey)) modelRuns.follow('floors', () => api.floorCvStatus(projectId, sheet).then(floorOutcome), runKey);
+    };
+  }, [projectId, sheet]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = useCallback(async (submit = false) => {
     const current = generation.current;
     setBusy(true); setError('');
     try {
+      if (submit) modelRuns.start('floors', { sheets: 1 }, runKey);
       const result = await (submit ? api.floorCvStart(projectId, sheet) : api.floorCvStatus(projectId, sheet));
       if (current === generation.current) { setStatus(result); setLocked(null); setTick(0); }
+      modelRuns.observe('floors', floorOutcome(result), runKey);
       return result;
     } catch (e) {
+      if (submit || paidFeatureOf(e)) modelRuns.fail('floors', e, runKey);
       if (current !== generation.current) return null;
       if (paidFeatureOf(e)) setLocked(paidFeatureOf(e));
       else setError(plainError(e, tx("Could not reach the floor model")));
@@ -53,7 +72,7 @@ export function useFloorModel(projectId, sheet, { enabled = true } = {}) {
     } finally {
       if (current === generation.current) setBusy(false);
     }
-  }, [projectId, sheet]);
+  }, [projectId, sheet, runKey]);
 
   const state = status?.state;
   const active = ACTIVE.has(state);
@@ -72,9 +91,10 @@ export function useFloorModel(projectId, sheet, { enabled = true } = {}) {
   };
 }
 
-export function FloorModelBody({ fm, onTakeOff, takeOffBusy = false, compact = false }) {
+export function FloorModelBody({ fm, projectId = '', sheet = '', onTakeOff, takeOffBusy = false, compact = false }) {
   const { status, error, busy, run, state, active, elapsed, done, bad } = fm;
-  if (fm.locked) return <PaidFeatureLocked feature="hosted_models" detail={fm.locked} compact />;
+  if (fm.locked) return <PaidFeatureLocked feature="hosted_models" detail={fm.locked} compact from="floor_model"
+    resume={{ label: tx("Find rooms now"), event: "otp:open-floor-model", detail: { projectId, sheetId: sheet, autoRun: true } }} />;
   const pct = typeof status?.progress_pct === 'number' ? Math.max(0, Math.min(100, status.progress_pct)) : null;
   const liveLabel = active && status?.stage_label ? status.stage_label : (LABEL[state] || state);
   return (
@@ -158,10 +178,11 @@ export default function FloorModelPanel({ projectId, sheet, onTakeOff = null }) 
     setWantAutoRun(false);
   }, [projectId, sheet]);
 
-  // Open & auto-run when clicked from Run models -> Floors & Rooms (Beta)
+  // Open & auto-run when clicked from Run models -> Floors & Rooms (Beta), or resumed after adding a card
   useEffect(() => {
     const onOpen = (e) => {
       if (!e.detail || (e.detail.projectId && e.detail.projectId !== projectId)) return;
+      if (e.detail.sheetId && e.detail.sheetId !== sheet) return;
       e.preventDefault();
       setOpen(true);
       if (e.detail.autoRun) {
@@ -172,7 +193,7 @@ export default function FloorModelPanel({ projectId, sheet, onTakeOff = null }) 
     };
     window.addEventListener('otp:open-floor-model', onOpen);
     return () => window.removeEventListener('otp:open-floor-model', onOpen);
-  }, [projectId]);
+  }, [projectId, sheet]);
 
   const place = useCallback(() => {
     const anchor = btnRef.current || document.querySelector('[data-testid="run-models"]');
@@ -233,14 +254,14 @@ export default function FloorModelPanel({ projectId, sheet, onTakeOff = null }) 
     }
   }, [onTakeOff, projectId, sheet]);
 
-  // Auto-start when opened from Run models -> Floors & Rooms (Beta) and sheet hasn't been processed yet
+  // Auto-start when opened from Run models -> Floors & Rooms (Beta) (or resumed after adding a card) and sheet hasn't been processed yet
   useEffect(() => {
-    if (!wantAutoRun || busy || state !== 'not_started') return;
+    if (!wantAutoRun || busy || (!fm.locked && state !== 'not_started')) return;
     const key = `${projectId}|${sheet}`;
     if (autoStartedRef.current === key) return;
     autoStartedRef.current = key;
     run(true);
-  }, [wantAutoRun, busy, state, projectId, sheet, run]);
+  }, [wantAutoRun, busy, fm.locked, state, projectId, sheet, run]);
 
   // Track active runs so when the GPU worker finishes (active -> done), rooms populate onto the sheet automatically
   useEffect(() => {
@@ -266,7 +287,7 @@ export default function FloorModelPanel({ projectId, sheet, onTakeOff = null }) 
         <button type="button" className="fm-x" aria-label={tx("Close")} onClick={() => setOpen(false)}><Icon name="close" size={14} /></button>
       </header>
       <p className="fm-lede">{tx("Traces every floor room on this sheet straight from CAD walls and doors. Rooms land as Suggested until you Keep them.")}</p>
-      <FloorModelBody fm={fm} onTakeOff={proposeRooms} takeOffBusy={proposing} />
+      <FloorModelBody fm={fm} projectId={projectId} sheet={sheet} onTakeOff={proposeRooms} takeOffBusy={proposing} />
     </section>,
     document.body,
   );

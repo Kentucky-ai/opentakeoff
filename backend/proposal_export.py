@@ -934,6 +934,8 @@ def build_context(model, record: dict | None, settings: dict | None, priced: dic
         "warranty": warranty,
         "terms": (record.get("terms_text") or settings.get("terms_text") or "").strip(),
         "addenda": list(record.get("addenda") or []),
+        # "Addenda 1–3 acknowledged and included." — acknowledged AND priced records only (revisions plan 3.3)
+        "addenda_included": _addenda_included(record),
         "expiration": expiration,
         "valid_days": days,
         "qualifications": qualifications,
@@ -1457,7 +1459,8 @@ def template_fields(ctx: dict, logo_uri: str = "", doc_title: str = "Bid Submitt
         "clarifications": list_block([str(x)[len(CLARIFICATION):].strip() for x in ctx["exclusions"] if str(x).startswith(CLARIFICATION)]
                                      + list(ctx.get("qualifications") or [])),
         "qualifications": list_block(ctx.get("qualifications") or []),
-        "warranty": ctx.get("warranty") or "", "addenda": list_block([re.sub(r"\b\d{4}-\d{2}-\d{2}\b", lambda m: date_text(m.group(0)), str(a)) for a in ctx["addenda"]]),
+        "warranty": ctx.get("warranty") or "", "addenda": _with_included(list_block([re.sub(r"\b\d{4}-\d{2}-\d{2}\b", lambda m: date_text(m.group(0)), str(a)) for a in ctx["addenda"]]),
+                                                                       ctx.get("addenda_included") or "", Block, e),
         "materials_table": materials_table, "labor_table": labor_table, "material_table": material_table,
         "itemized_table": itemized_table,
         "proposal_total": proposal_total,
@@ -1767,3 +1770,23 @@ def sample_context() -> dict:
 def html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
     from pdf_render import html_to_pdf as render
     return render(html_path, pdf_path)
+
+
+def _addenda_included(record: dict) -> str:
+    """The proposal's "Addenda 1–3 acknowledged and included." (addenda_ack.included_sentence); "" when none qualifies."""
+    try:
+        import addenda_ack
+        import bid_freeze
+        from modules.estimator_guide import pipeline
+        # a sent (locked) bid includes only what was priced into its latest freeze
+        freeze = bid_freeze.latest(record["id"]) if record.get("id") and pipeline.bid_is_locked(record) else None
+        return addenda_ack.included_sentence(record, freeze)
+    except Exception:   # noqa: BLE001 - a sentence on the proposal, never a reason to fail it
+        return ""
+
+
+def _with_included(block, sentence: str, Block, e):
+    """The Addenda acknowledged block with its sentence first (a block with no lines still prints the sentence)."""
+    if not sentence:
+        return block
+    return Block(f'<p class="addenda-included">{e(sentence)}</p>' + block.html, sentence + ("\n" + block.text if block.text else ""))

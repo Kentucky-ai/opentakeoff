@@ -59,6 +59,16 @@ def create(client):
     return response.json()
 
 
+def nothing_left(client):
+    """Everything is already approved: the takeoff change is refused and no empty draft is written (research plan 0.1,
+    B58; these tests used to assert an empty order was created)."""
+    before = len(client.get("/api/projects/p1/change-orders").json()["orders"])
+    response = client.post("/api/projects/p1/change-orders", json={"from_takeoff": True})
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "nothing_changed", response.text
+    assert len(client.get("/api/projects/p1/change-orders").json()["orders"]) == before
+    return True
+
+
 def test_frozen_rates_and_approved_deltas_are_separate_for_identical_labels(client):
     freeze(client, model())
     pipeline.save_model("p1", model(2, 1))
@@ -70,7 +80,7 @@ def test_frozen_rates_and_approved_deltas_are_separate_for_identical_labels(clie
     assert first["totals"]["total"] == "5.00"
     assert first["lines"][0]["origin"]["key"][6] == "a"
     approve(client, first)
-    assert create(client)["lines"] == []
+    assert nothing_left(client)
     pipeline.save_model("p1", model(3, 3))
     second = create(client)
     assert {(line["origin"]["key"][6], line["qty"], line["unit_cost"]) for line in second["lines"]} == {("a", "1.0", "5.0"), ("b", "2.0", "10.0")}
@@ -107,7 +117,7 @@ def test_unique_old_generic_origin_deducts_approved_quantity(client):
     old["lines"][0]["origin"]["key"] = old["lines"][0]["origin"]["key"][:5]
     path.write_text(json.dumps(old))
     approve(client, old)
-    assert create(client)["lines"] == []
+    assert nothing_left(client)
 
 
 def test_ambiguous_old_generic_origin_is_not_assigned_to_an_arbitrary_component(client):

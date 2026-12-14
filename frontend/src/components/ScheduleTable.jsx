@@ -2,6 +2,8 @@
 // finish-tag cross-reference. Each row shows where a tag is defined (schedule) and
 // where it's used (rooms/scope), with a coverage status so missed scope is obvious.
 // Click a row to expand the schedule detail + the room list (provenance).
+import { track } from "../lib/track.js";
+import { conditionCreatedProps } from "../lib/conditionEvents.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api } from "../api.js";
@@ -142,6 +144,7 @@ export function useScheduleTable(projectId, rev) {
         remarks: sc.remarks || "", schedule_type: sc.type || "",
       });
       setCondTags((s) => new Set(s).add(ntag(t.tag)));   // optimistic; reload confirms
+      track("condition_created", conditionCreatedProps("area", "schedule"));   // analytics: kind and route only, never the tag
       await reload();
     } catch (e) { setErr(e.message); }
     finally { setBusyTag(""); }

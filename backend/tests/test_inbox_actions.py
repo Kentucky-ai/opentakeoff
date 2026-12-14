@@ -158,7 +158,7 @@ def test_an_addendum_matches_its_project_adds_revisions_and_is_acknowledged(clie
     assert result["revised"] == ["A101-2.pdf (revises A101.pdf)"]
     assert result["summary"] == "Room 104 changes from VCT to LVT."
     rec = store.get_project(pid)
-    assert rec["addenda"] == ["Addendum 2"] and rec["addenda_log"][0]["scope_changes"] == ["Room 104 floor finish VCT-1 to LVT-2"]
+    assert not rec.get("addenda") and rec["addenda_log"][0]["scope_changes"] == ["Room 104 floor finish VCT-1 to LVT-2"]
 
 
 def test_an_addendum_for_no_known_project_asks_which_one(client):

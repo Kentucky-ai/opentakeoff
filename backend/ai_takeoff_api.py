@@ -181,6 +181,8 @@ def scope(project_id: str, request: Request, _: None = Depends(require_auth)) ->
     _project(project_id, request)
     rec = _record(project_id)
     if not rec.ready:
+        import plan_reading
+        plan_reading.require()   # the plans are read by the Plan Indexer: locked → 402, never "wait for reading" (B41)
         return {"ready": False, "why": "The plans aren't read yet. AI takeoff starts once reading finishes.", "trades": []}
     return {"ready": True, "trades": _trades(rec, store.get_project(project_id) or {}), "max_sheets": MAX_SHEETS}
 
@@ -212,6 +214,8 @@ def preview(project_id: str, request: Request, trade: str = Query(..., max_lengt
         raise HTTPException(404, "There is no AI takeoff for that trade yet.")
     rec = _record(project_id)
     if not rec.ready:
+        import plan_reading
+        plan_reading.require()   # B41: without the Plan Indexer the run is locked (402), not a wait that never ends
         raise HTTPException(409, "The plans aren't read yet.")
     keys = [s for s in sheets.split(",") if s][:MAX_SHEETS]
     run = engine.Run(project_id, spec, _ScopePlatform(project_id), {"propose": False}, keys)
@@ -437,6 +441,8 @@ def start(project_id: str, body: StartBody, request: Request, _: None = Depends(
         raise HTTPException(404, "There is no AI takeoff for that trade yet.")
     rec = _record(project_id)
     if not rec.ready:
+        import plan_reading
+        plan_reading.require()   # B41: without the Plan Indexer the run is locked (402), not a wait that never ends
         raise HTTPException(409, "The plans aren't read yet. AI takeoff starts once reading finishes.")
     sheets, bad = [], []
     for key in dict.fromkeys(s.strip() for s in body.sheets if s and s.strip()):

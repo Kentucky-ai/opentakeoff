@@ -221,6 +221,9 @@ body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { 
 .cv-scale-chip { display: inline-flex; border-radius: var(--cv-r, var(--r-1)); }
 .cv-scale-chip[data-state="unset"] .cv-tile:not([data-active]) { border-color: var(--c-warning); color: var(--c-warning); }
 .cv-scale-chip[data-state="mismatch"] .cv-tile:not([data-active]) { border-color: var(--c-danger); }
+/* a scale nobody confirmed (an agent's, or one a carry could not prove still holds): amber, as the popover's warning item (B03) */
+.cv-scale-chip[data-state="set"][data-confirmed="false"] .cv-tile:not([data-active]) { border-color: var(--c-warning); color: var(--c-warning); }
+.cv-scale-chip[data-state="set"][data-confirmed="false"] .cv-tile-text b::after { content: " ?"; }
 .cv-scale-chip[data-flash] { animation: cv-scale-flash 1.4s ease-out 1; }
 @keyframes cv-scale-flash { 0%, 30% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-positive) 55%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .cv-scale-chip[data-flash] { animation: none; outline: 2px solid var(--c-positive); } }
@@ -245,9 +248,11 @@ body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { 
 .cv-sheet-switch-row { display: flex; align-items: baseline; gap: var(--sp-2); min-height: 30px; padding: 6px 8px; border-radius: var(--cv-r, var(--r-1)); cursor: pointer; font-size: var(--fs-s); }
 .cv-sheet-switch-row b { min-width: 52px; font-weight: 700; }
 .cv-sheet-switch-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
+.cv-sheet-switch-row[data-superseded] { opacity: .62; }
 .cv-sheet-switch-row[data-hi] { background: var(--paper-shadow); }
 .cv-sheet-switch-row[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--cobalt); }
 .cv-sheet-switch-row .cv-sheet-switch-tag { flex: 0 0 auto; font-size: var(--fs-xs); padding: 1px 5px; border: 1px solid var(--ink-faint); border-radius: var(--r-1); color: var(--ink-muted); }
+.cv-sheet-switch-row .cv-sheet-switch-compare { background: transparent; font: inherit; font-size: var(--fs-xs); color: var(--cobalt); border-color: var(--cobalt); cursor: pointer; }
 .cv-sheet-switch-row .cv-sheet-switch-tag[data-warn] { color: var(--c-warning); border-color: var(--c-warning); }
 .cv-sheet-switch-empty { padding: var(--sp-3); color: var(--ink-muted); font-size: var(--fs-s); }
 .cv-tab-name { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; max-width: 250px; padding: 4px 2px; border: none; background: none; cursor: pointer;
@@ -477,6 +482,14 @@ body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { 
 @container cvbar (max-width: 1150px) {
   [data-topbar] .cv-sheet-switch-face:has(b) > span { display: none; }
   [data-topbar] .rv-suggest-main .rv-word, [data-topbar] .cv-scale-word { display: none; }
+}
+/* once a carry or the models leave work waiting ("Review N" in the bar), the bar is a chip wider: below ~1300px of bar
+   the sheet tools keep their icon (the word stays as the button's accessible name and tooltip), so the language and
+   notifications stay on screen at 1280 (B57) */
+@container cvbar (max-width: 1300px) {
+  [data-topbar]:has(.rv-suggest-main) .cv-bar-word {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+  }
 }
 [data-topbar] > .cv-sheet-switch { flex-shrink: 0; }
 [data-topbar] .cv-sheet-switch-face { max-width: 340px; }
