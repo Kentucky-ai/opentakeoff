@@ -10849,14 +10849,14 @@ export default function TakeoffCanvas() {
         : "";
       // #748: an agent's confirmation counts, but the person sees which sends rest on one
       const agentN = Object.values(r.scale_confirmed_by || {}).filter((v) => v === "agent").length;
-      const sa = agentN ? ` · ⚠ ${agentConfirmedNote(agentN)}` : "";
+      const agentScaleWarning = agentN ? ` · ⚠ ${agentConfirmedNote(agentN)}` : "";
       // a save that moved a never-committed estimate (or a submitted one) banked it first
       const snap = r.snapshot?.name ? ` · the estimate before this save is in Revisions ("${r.snapshot.name}")` : "";
       setCommitMsg(lockedOk
-        ? `${lockedSaveReceipt(r.estimate_change, r.snapshot)}${mc}${ac}${sw}${sa}`
+        ? `${lockedSaveReceipt(r.estimate_change, r.snapshot)}${mc}${ac}${sw}${agentScaleWarning}`
         : auto
-        ? `${autoSendReceipt(owedTags, tot)}${mc}${ac}${sw}${sa}${snap}`
-        : tx("Committed {{v1}} condition(s) · {{tot}} → estimate{{mc}}{{ac}}{{lc}}{{sw}}{{snap}}", { v1: r.committed?.length || 0, tot, mc, ac, lc, sw: sw + sa, snap }));
+        ? `${autoSendReceipt(owedTags, tot)}${mc}${ac}${sw}${agentScaleWarning}${snap}`
+        : tx("Committed {{v1}} condition(s) · {{tot}} → estimate{{mc}}{{ac}}{{lc}}{{sw}}{{snap}}", { v1: r.committed?.length || 0, tot, mc, ac, lc, sw: sw + agentScaleWarning, snap }));
       // Stamp what actually landed, so the unsent marker clears on exactly those
       // rows (lib/dirty.js). The next autosave persists the stamps; it is not
       // forced here because a failed save must leave the rows reading UNSENT —

@@ -22,13 +22,12 @@ export function isAgentConfirmed(origin) {
   return !!origin && origin.confirmed === true && (origin.via === "mcp/agent" || origin.actor === "agent");
 }
 export function agentConfirmedSheets(list, scales = {}, origins = {}) {
-  const out = [];
+  const out = new Set();
   for (const s of list || []) {
     const k = s?.sheet_id;
-    if (!k || out.includes(k)) continue;
-    if (scales[k] > 0 && isAgentConfirmed(origins[k])) out.push(k);
+    if (k && scales[k] > 0 && isAgentConfirmed(origins[k])) out.add(k);
   }
-  return out;
+  return [...out];
 }
 export function agentConfirmedNote(n) {
   if (!n) return "";
