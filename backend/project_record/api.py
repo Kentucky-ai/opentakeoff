@@ -211,11 +211,12 @@ def coverage(project_id: str, *, project_dir: Path | None = None) -> dict:
 _IDENTITIES: dict[str, tuple[dict, dict]] = {}
 
 
-def sheet_identities(project_id: str, *, project_dir: Path | None = None) -> dict:
+def sheet_identities(project_id: str, *, project_dir: Path | None = None, named: bool = True) -> dict:
     """{sheet key: resolved identity} (inventory.identity: number, title, discipline, sheet_type, levels, basis,
     confidence, note, label, read) of every sheet in the record as last built. Never builds: a label must not wait on
     a rebuild. The record's file stamp keys the read (storage.load), so a rebuilt record's labels replace the old ones
-    at once. {} without a record. A record built before identities were stored computes them from its facts."""
+    at once. {} without a record. A record built before identities were stored computes them from its facts.
+    ``named=False`` leaves out the names people gave (sheet_names), for the plan index rows, which lay them over once."""
     from .inventory import identity
     d = _dir(project_id, project_dir)
     record = storage.load(d)
@@ -223,7 +224,7 @@ def sheet_identities(project_id: str, *, project_dir: Path | None = None) -> dic
         return {}
     hit = _IDENTITIES.get(str(d))
     if hit and hit[0] is record:
-        return _named(project_id, hit[1])
+        return _named(project_id, hit[1]) if named else hit[1]
     out = {}
     for e in (record.get("entities") or {}).values():
         if e.get("kind") != "sheet":
@@ -238,7 +239,7 @@ def sheet_identities(project_id: str, *, project_dir: Path | None = None) -> dic
     if len(_IDENTITIES) > 32:
         _IDENTITIES.pop(next(iter(_IDENTITIES)))
     _IDENTITIES[str(d)] = (record, out)
-    return _named(project_id, out)
+    return _named(project_id, out) if named else out
 
 
 def _named(project_id: str, ids: dict) -> dict:
