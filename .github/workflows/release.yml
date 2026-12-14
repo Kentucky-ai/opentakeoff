@@ -80,6 +80,9 @@ jobs:
               exit 1
             fi
             echo "signed=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ steps.plan.outputs.channel }}" = stable ]; then
+            echo "::error::Stable releases require an updater signing key."
+            exit 1
           else
             echo "::warning::No TAURI_SIGNING_PRIVATE_KEY: building installers without updater signatures; no update manifest will be published."
             echo "signed=false" >> "$GITHUB_OUTPUT"
@@ -122,8 +125,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    # The Intel Mac runner's hdiutil detach times out intermittently; it never blocks the other installers.
-    continue-on-error: ${{ matrix.name == 'macos-x86_64' }}
     timeout-minutes: 120
     defaults:
       run:
@@ -437,7 +438,9 @@ jobs:
       - name: Update manifest
         if: needs.plan.outputs.signed == 'true'
         run: |
-          python3 desktop/scripts/make_update_manifest.py --version "$VERSION" \
+          flags=()
+          if [ "$CHANNEL" = stable ]; then flags+=(--require-complete); fi
+          python3 desktop/scripts/make_update_manifest.py "${flags[@]}" --version "$VERSION" \
             --base-url "https://github.com/$GH_REPO/releases/download/$TAG" \
             --notes "$(head -1 notes.md)" --out "dist/$MANIFEST" dist
       - name: Create the release
