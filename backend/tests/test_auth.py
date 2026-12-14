@@ -187,3 +187,59 @@ def test_lead_and_owner_seats_keep_their_role(tmp_path, monkeypatch):
         {"email": "odd@acme.test", "name": "Odd Role", "role": "superuser", "pw": otp_users.hash_password("x" * 12)},
     ])
     assert otp_users.roster() == {"Lee Lead": "lead", "Olive Owner": "owner", "Odd Role": "estimator"}
+
+
+def test_session_seat_skips_malformed_replica_rows(monkeypatch):
+    import otp_users
+    monkeypatch.setattr(otp_users, "load", lambda: [
+        "not-a-dict",
+        {"name": "Missing Email", "role": "estimator"},
+        {"email": 12345, "name": "Bad Email", "role": "estimator"},
+        {"email": "noname@acme.test", "name": None, "role": "estimator"},
+        {"email": "pat@acme.test", "name": "Pat Manager", "role": "precon_manager"},
+    ])
+    seat = otp_users.session_seat("Pat Manager", "pat@acme.test")
+    assert seat is not None and seat["email"] == "pat@acme.test"
+    assert otp_users.session_seat("Pat Manager") is not None
+    assert otp_users.session_seat("Missing", "missing@acme.test") is None
+
+
+def test_otp_users_locked_serializes_threads_in_replica_mode(monkeypatch):
+    import threading
+    import time
+    from contextlib import nullcontext
+    import otp_users
+    from collab import workspace
+
+    class _FakeReplica:
+        def locked(self, _name):
+            return nullcontext()
+
+    monkeypatch.setenv("OTP_MULTI_REPLICA", "1")
+    monkeypatch.setattr(workspace, "_replica", lambda: _FakeReplica())
+
+    active = 0
+    max_active = 0
+    guard = threading.Lock()
+    entered_first = threading.Event()
+
+    def worker(signal_first: bool):
+        nonlocal active, max_active
+        with otp_users.locked():
+            with guard:
+                active += 1
+                max_active = max(max_active, active)
+            if signal_first:
+                entered_first.set()
+            time.sleep(0.05)
+            with guard:
+                active -= 1
+
+    t1 = threading.Thread(target=worker, args=(True,))
+    t2 = threading.Thread(target=worker, args=(False,))
+    t1.start()
+    assert entered_first.wait(timeout=2)
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+    assert max_active == 1

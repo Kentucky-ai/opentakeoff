@@ -390,6 +390,14 @@ function RestoreBackupCard() {
       {stage === "review" && preview && (
         <div data-restore-review="">
           <p className="ot-help">{preview.source?.kind === "cloud" ? tx("From Cloud Backup ·") + " " : ""}<Tx k={"Backup taken <0/> · <1/> files, <2/> · every file checked against its checksum."} c={[preview.created ? new Date(preview.created).toLocaleString(appLocale()) : "", preview.files?.toLocaleString(appLocale()), formatBytes(preview.bytes)]} /></p>
+          {preview.skipped_files?.length > 0 && (
+            <details data-restore-skipped="" open>
+              <summary>{tx("These files will be left out of the restore")} ({preview.skipped_files.length})</summary>
+              <ul style={{ maxHeight: 160, overflow: "auto", overflowWrap: "anywhere" }}>
+                {preview.skipped_files.map((path) => <li key={path}>{path}</li>)}
+              </ul>
+            </details>
+          )}
           {preview.projects.map((p) => (
             <div key={p.id} data-restore-project={p.id} style={{ display: "flex", gap: 10, alignItems: "baseline", padding: "4px 0", borderBottom: "1px solid var(--ink-faint)" }}>
               <b>{p.name}</b>

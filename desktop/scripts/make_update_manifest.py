@@ -84,8 +84,33 @@ def build_manifest(version: str, base_url: str, folders: list[Path], notes: str 
     }
 
 
+def require_complete(manifest: dict, folder: Path) -> None:
+    """Block a partial stable release before creating the GitHub release."""
+    version = manifest["version"]
+    required = {
+        "darwin-aarch64": "aarch64.app.tar.gz",
+        "darwin-x86_64": "x86_64.app.tar.gz",
+        "windows-x86_64": "x64-setup.exe",
+        "windows-x86_64-msi": "x64_en-US.msi",
+        "linux-x86_64": "amd64.AppImage",
+        "linux-x86_64-deb": "amd64.deb",
+    }
+    for key, suffix in required.items():
+        name = f"OpenTakeoff_{version}_{suffix}"
+        entry = manifest["platforms"].get(key)
+        if not entry or not entry["signature"] or not entry["url"].endswith("/" + name):
+            raise SystemExit(f"missing or incorrectly named signed update for {key}: {name}")
+        if not (folder / name).stat().st_size:
+            raise SystemExit(f"empty update: {name}")
+    for arch in ("aarch64", "x64"):
+        dmg = folder / f"OpenTakeoff_{version}_{arch}.dmg"
+        if not dmg.is_file() or not dmg.stat().st_size:
+            raise SystemExit(f"missing or empty installer: {dmg.name}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--require-complete", action="store_true", help="check all stable installers in one folder")
     parser.add_argument("--version", required=True)
     parser.add_argument("--base-url", required=True, help="where the release assets are downloaded from")
     parser.add_argument("--notes", default="")
@@ -94,6 +119,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("folders", nargs="+", type=Path)
     args = parser.parse_args(argv)
     manifest = build_manifest(args.version, args.base_url, args.folders, args.notes, args.pub_date)
+    if args.require_complete:
+        if len(args.folders) != 1:
+            parser.error("--require-complete needs a single distribution folder")
+        require_complete(manifest, args.folders[0])
     args.out.write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"wrote {args.out}: {', '.join(manifest['platforms'])}")
     return 0

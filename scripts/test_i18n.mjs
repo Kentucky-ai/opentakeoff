@@ -100,7 +100,7 @@ const leaks = shared.filter((f) => f.includes(`${path.sep}i18n${path.sep}`));
 assert.deepEqual(leaks.map((f) => path.relative(root, f)), [], "the MCP/backend closure reaches the translator");
 
 // 5. a few screens, rendered in Spanish and French
-const { createServer } = await import(path.join(fe, "node_modules/vite/dist/node/index.js"));
+const { createServer } = await import("../frontend/node_modules/vite/dist/node/index.js");
 const vite = await createServer({ root: fe, configFile: false, logLevel: "silent", appType: "custom",
   server: { middlewareMode: true, hmr: false }, optimizeDeps: { noDiscovery: true, include: [] } });
 try {

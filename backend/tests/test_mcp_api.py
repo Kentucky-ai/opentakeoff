@@ -26,6 +26,9 @@ from conftest import TEST_ROSTER
 
 @pytest.fixture
 def ws(tmp_path, monkeypatch):
+    # TestClient here runs without lifespan startup. Stand in for the local listener.
+    import mcp_transport
+    monkeypatch.setattr(mcp_transport, "endpoint", {"port": 9124, "certificate": "test-certificate"})
     projects = tmp_path / "projects"
     projects.mkdir()
     monkeypatch.setattr(store, "PROJECTS_DIR", projects)
@@ -245,7 +248,9 @@ def test_the_bundle_runs_on_the_node_the_shell_ships(ws, monkeypatch, tmp_path):
     monkeypatch.setenv("OTP_NODE", str(node))
     b = ws.get("/api/mcp/connect").json()["install"]["bundled"]
     assert b["node"] == str(node)
-    assert b["claude_code"] == f"claude mcp add --scope user opentakeoff -- '{node}' '{d / "index.js"}'"
+    quote = '"' if os.name == "nt" else "'"
+    entry = d / "index.js"
+    assert b["claude_code"] == f"claude mcp add --scope user opentakeoff -- {quote}{node}{quote} {quote}{entry}{quote}"
     assert b["json_config"]["mcpServers"]["opentakeoff"] == {"command": str(node), "args": [str(d / "index.js")]}
     assert _toml(b["codex"]) == {"command": str(node), "args": [str(d / "index.js")]}
 
@@ -635,6 +640,108 @@ def test_workspace_consent_survives_port_reuse_without_granting_another_workspac
     assert mcp_api._discovered_token(url) == second_token
 
 
+def test_publish_discovery_keeps_existing_grant_when_registry_is_unreadable(ws, monkeypatch):
+    from pathlib import Path
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    url = mcp_api.app_url()
+    token = agent_tokens.mint("Pat Manager")
+    mcp_api.publish_discovery(url, token)
+    assert mcp_api._discovered_token(url) == token
+
+    real_read_text = Path.read_text
+    reg_path = agent_tokens._path()
+
+    def failing_read_text(self, *args, **kwargs):
+        if self == reg_path:
+            raise PermissionError("sharing violation")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", failing_read_text)
+    moved = "http://127.0.0.1:9199"
+    data = mcp_api.publish_discovery(moved)
+    workspace_id = mcp_api._workspace_id()
+    assert data["grants"].get(workspace_id) == token
+
+    monkeypatch.setattr(Path, "read_text", real_read_text)
+    assert mcp_api._discovered_token(moved) == token
+
+    assert agent_tokens.revoke("Pat Manager")
+    after_revoke = mcp_api.publish_discovery(moved)
+    assert workspace_id not in after_revoke["grants"]
+
+
+def test_connect_rolls_back_mint_when_discovery_write_fails(ws, monkeypatch):
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    first = ws.post("/api/mcp/connect")
+    assert first.status_code == 200
+    old_token = first.json()["token"]
+    assert agent_tokens.lookup(old_token) == "Pat Manager"
+
+    def fail_publish(*_a, **_k):
+        raise PermissionError("lock failed")
+
+    monkeypatch.setattr(mcp_api, "publish_discovery", fail_publish)
+    second = ws.post("/api/mcp/connect")
+    assert second.status_code == 503
+    assert agent_tokens.lookup(old_token) == "Pat Manager"
+
+
+def _unreadable_registry(monkeypatch, reg_path):
+    from pathlib import Path
+    real_read_text = Path.read_text
+
+    def failing_read_text(self, *args, **kwargs):
+        if self == reg_path:
+            raise PermissionError("sharing violation")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", failing_read_text)
+
+
+def test_mint_refuses_to_overwrite_an_unreadable_registry(ws, monkeypatch):
+    # A transient read failure must abort the mint: treating the registry as empty
+    # would _save a registry holding only the new row, revoking every other holder.
+    token = agent_tokens.mint("Pat Manager")
+    with monkeypatch.context() as m:
+        _unreadable_registry(m, agent_tokens._path())
+        with pytest.raises(agent_tokens.RegistryUnreadableError):
+            agent_tokens.mint("Pat Manager")
+    assert agent_tokens.lookup(token) == "Pat Manager"
+
+
+def test_connect_returns_503_and_keeps_tokens_when_registry_is_unreadable(ws, monkeypatch):
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    first = ws.post("/api/mcp/connect")
+    assert first.status_code == 200
+    old_token = first.json()["token"]
+
+    with monkeypatch.context() as m:
+        _unreadable_registry(m, agent_tokens._path())
+        second = ws.post("/api/mcp/connect")
+    assert second.status_code == 503
+    assert "agent token registry" in second.json()["detail"]
+    assert agent_tokens.lookup(old_token) == "Pat Manager"
+
+
+def test_startup_survives_mcp_transport_failure(ws, monkeypatch, caplog):
+    import asyncio
+    import logging
+    import mcp_transport
+
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    called_publish = []
+    monkeypatch.setattr(mcp_api, "publish_on_startup", lambda: called_publish.append(True))
+
+    async def fail_start(_app):
+        raise OSError("cannot bind TLS listener")
+
+    monkeypatch.setattr(mcp_transport, "start", fail_start)
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(main._publish_mcp_discovery())
+    assert called_publish == []
+    assert any("Unable to start local MCP connector" in r.message for r in caplog.records)
+
+
 def test_a_long_agent_note_keeps_a_short_label_and_the_whole_text_in_detail():
     import main
     long = ("100B / 111A open into (E) TRAINING at new/existing line: confirm new HM frame in existing wall, not "
@@ -726,3 +833,64 @@ def test_rename_project_renames_through_the_apps_own_rename_route(ws, monkeypatc
     assert rec["name"] == "Fictional Clinic - Phase 2" and rec["owner"] == "Pat Manager"
     bad = ws.post("/api/mcp/tools/rename_project", json={"project_id": "p1", "arguments": {"name": ""}}, headers=_agent(ws, token)).json()
     assert bad["is_error"] is True and store.get_project("p1")["name"] == "Fictional Clinic - Phase 2"
+
+
+def test_local_connect_requires_a_running_listener(ws, monkeypatch):
+    import mcp_transport
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    token = ws.post("/api/mcp/connect").json()["token"]
+    monkeypatch.setattr(mcp_transport, "endpoint", None)
+    assert not ws.get("/api/mcp/connect").json()["connected"]
+    assert ws.post("/api/mcp/connect").status_code == 503
+    assert agent_tokens.lookup(token) == "Pat Manager"
+
+
+def test_connect_publishes_the_new_grant_when_registry_read_fails_after_mint(ws, monkeypatch):
+    monkeypatch.setenv("OTP_LOCAL", "1")
+    previous = ws.post("/api/mcp/connect").json()["token"]
+    save = agent_tokens._save
+    with monkeypatch.context() as m:
+        def save_then_lock(rows):
+            save(rows)
+            _unreadable_registry(m, agent_tokens._path())
+        m.setattr(agent_tokens, "_save", save_then_lock)
+        token = ws.post("/api/mcp/connect").json()["token"]
+        assert ws.delete("/api/mcp/connect").status_code == 503
+    assert mcp_api._discovered_token(mcp_api.app_url()) == token
+    assert agent_tokens.lookup(previous) is None
+
+
+@pytest.mark.parametrize("action", ["mint", "revoke"])
+def test_registry_writer_waits_for_publication_and_rollback(ws, action):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    name = "Pat Manager"
+    previous = agent_tokens.mint(name)
+    publishing, release, started = Event(), Event(), Event()
+
+    def fail(_token):
+        publishing.set()
+        assert release.wait(10)
+        raise PermissionError("sharing violation")
+
+    def write():
+        started.set()
+        return getattr(agent_tokens, action)(name)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(agent_tokens.mint, name, publish=fail)
+        try:
+            assert publishing.wait(5)
+            second = pool.submit(write)
+            assert started.wait(5)
+            assert not second.done()
+        finally:
+            release.set()
+        with pytest.raises(PermissionError):
+            first.result(timeout=5)
+        result = second.result(timeout=5)
+    assert agent_tokens.lookup(previous) is None
+    if action == "mint":
+        assert agent_tokens.lookup(result) == name
+    else:
+        assert result and not agent_tokens.holders()

@@ -36,6 +36,28 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(out["platforms"]["linux-x86_64-deb"]["signature"], "sig-of-OpenTakeoff_0.2.0_amd64.deb")
         json.dumps(out)
 
+    def test_stable_release_requires_both_disk_images_and_every_signed_format(self):
+        folder = self._release([
+            "OpenTakeoff_0.2.0_amd64.AppImage", "OpenTakeoff_0.2.0_amd64.deb",
+            "OpenTakeoff_0.2.0_aarch64.app.tar.gz", "OpenTakeoff_0.2.0_x86_64.app.tar.gz",
+            "OpenTakeoff_0.2.0_x64-setup.exe", "OpenTakeoff_0.2.0_x64_en-US.msi",
+        ])
+        for arch in ("x64", "aarch64"):
+            (folder / f"OpenTakeoff_0.2.0_{arch}.dmg").write_bytes(b"x")
+        args = ["--require-complete", "--version", "0.2.0", "--base-url", "https://example.test",
+                "--out", str(folder / "latest.json"), str(folder)]
+        self.assertEqual(m.main(args), 0)
+        for path in list(folder.glob("*.sig")) + list(folder.glob("*.dmg")):
+            with self.subTest(file=path.name):
+                data = path.read_bytes()
+                path.write_bytes(b"")
+                with self.assertRaises(SystemExit):
+                    m.main(args)
+                path.write_bytes(data)
+        (folder / "OpenTakeoff_0.2.0_x86_64.app.tar.gz.sig").unlink()
+        with self.assertRaisesRegex(SystemExit, "darwin-x86_64"):
+            m.main(args)
+
     def test_unsigned_builds_are_refused(self):
         tmp = Path(tempfile.mkdtemp())
         (tmp / "OpenTakeoff_0.2.0_amd64.AppImage").write_bytes(b"x")

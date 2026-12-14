@@ -600,7 +600,11 @@ async def _publish_mcp_discovery() -> None:
     if local_mode.enabled():
         import mcp_api
         import mcp_transport
-        await mcp_transport.start(app)
+        try:
+            await mcp_transport.start(app)
+        except Exception:  # noqa: BLE001 - keep the local app usable if the agent connector cannot start
+            logging.getLogger(__name__).warning("Unable to start local MCP connector", exc_info=True)
+            return
         mcp_api.publish_on_startup()
 
 
@@ -21047,16 +21051,14 @@ def _agent_confirm_scale(project_id: str, sheet_id: str, label: str, upp: float,
     by an agent: it is kept, and the answer says so. No automatic floor takeoff starts from an agent's confirmation, and
     it does not carry to other sheets (a person's confirmation does both)."""
     sid = sheet_id.removesuffix("#1")
-    with project_write_lock(project_id), _ANN_LOCK:
-        cur = next((x for x in _read_annotations(project_id).get("sheets") or []
-                    if isinstance(x, dict) and x.get("sheet_id") in (sid, sid + "#1")), None)
-    if cur and cur.get("units_per_px") and _person_confirmed(cur.get("scale_origin")):
-        return {"sheet_id": sid, "kept": True, "units_per_px": cur["units_per_px"], "confirmed": True, "confirmed_by": "person",
-                "detail": "This sheet's scale was confirmed by a person; it is kept. An agent never replaces it."}
     origin = {"selected_label": label, "units_per_px": upp, "actor": "agent", "via": AGENT_CONFIRM_VIA, "confirmed": True,
               "confirmed_by": "agent", "source": source, "printed": source in ("printed", "seen_printed"),
               **({"on_behalf_of": u["on_behalf_of"]} if u.get("on_behalf_of") else {})}
-    entry, rev = _set_sheet_scale(project_id, sid, upp, origin)
+    entry, rev = _set_sheet_scale(project_id, sid, upp, origin, only_if=_agent_may_set_scale)
+    if rev is None:  # a person owns the scale at write time (#749)
+        return {"sheet_id": sid, "kept": True, "units_per_px": entry.get("units_per_px"), "confirmed": True,
+                "confirmed_by": "person",
+                "detail": "This sheet's scale was confirmed by a person; it is kept. An agent never replaces it."}
     where = _sheet_said_label(project_id, sid)
     said = (scale_said(label, where, printed=True, confirmed=True, by="agent") if source in ("printed", "seen_printed") else
             f"{label} on {where}, confirmed by the Assistant from a measured dimension (the printed scale is reduced)")
@@ -21157,15 +21159,12 @@ def set_scale(project_id: str, body: AgentScaleBody, request: Request) -> dict:
                 out["overrode_printed_scale"] = _printed_scale_labels(project_id, body.sheet_id)
             return out
     sid = body.sheet_id.removesuffix("#1")
-    with project_write_lock(project_id), _ANN_LOCK:
-        cur = next((x for x in _read_annotations(project_id).get("sheets") or []
-                    if isinstance(x, dict) and x.get("sheet_id") in (sid, sid + "#1")), None)
-    if cur and cur.get("units_per_px") and _person_confirmed(cur.get("scale_origin")):
-        return {"sheet_id": sid, "kept": True, "units_per_px": cur["units_per_px"],
-                "detail": "This sheet already has a confirmed scale; it is kept."}
     origin = {"selected_label": body.label, "units_per_px": upp, "actor": u.get("name") or "agent", "via": "agent_mcp",
               "confirmed": False}
-    entry, rev = _set_sheet_scale(project_id, sid, upp, origin)
+    entry, rev = _set_sheet_scale(project_id, sid, upp, origin, only_if=_agent_may_set_scale)
+    if rev is None:  # a person owns the scale at write time
+        return {"sheet_id": sid, "kept": True, "units_per_px": entry.get("units_per_px"),
+                "detail": "This sheet already has a confirmed scale; it is kept."}
     printed_here = bool(_agent_scale_source(project_id, sid, body.label, upp, False, False)[0])
     out = {"sheet_id": entry["sheet_id"], "units_per_px": upp, "label": body.label, "confirmed": False, "rev": rev,
            "said": scale_said(body.label, _sheet_said_label(project_id, sid), printed=printed_here, confirmed=False),
@@ -21188,16 +21187,28 @@ def _confirm_same_scale(project_id: str, picked: list) -> list[str]:
         for sheet_id, label, upp, origin in picked:
             also = [s for s in _same_scale_sheets(project_id, sheet_id, label) if s not in done]
             for sid in also:
-                _set_sheet_scale(project_id, sid, float(upp), {**{k: v for k, v in (origin or {}).items() if k != "ts"},
-                                                               "via": "canvas_same_printed_scale", "from_sheet": sheet_id,
-                                                               "confirmed": True})
-            done += also
+                _e, rev = _set_sheet_scale(project_id, sid, float(upp),
+                                           {**{k: v for k, v in (origin or {}).items() if k != "ts"},
+                                            "via": "canvas_same_printed_scale", "from_sheet": sheet_id, "confirmed": True},
+                                           only_if=lambda e: not _has_confirmed_scale(e))
+                if rev is not None:  # a sibling confirmed during the scan keeps its own scale (#757)
+                    done.append(sid)
         if done:
             import floor_auto
             floor_auto.on_scale_confirmed(project_id, done)
     except Exception:  # noqa: BLE001 - the person's own sheet is scaled; the others wait for their own confirmation
         log.warning("same-scale confirmation failed for %s", project_id, exc_info=True)
     return done
+
+
+def _agent_may_set_scale(entry: dict) -> bool:
+    return not (entry.get("units_per_px") and _person_confirmed(entry.get("scale_origin")))
+
+
+def _has_confirmed_scale(entry: dict) -> bool:
+    """A sheet entry with a scale of its own that a same-scale carry must keep: any scale but an agent's unconfirmed one."""
+    o = entry.get("scale_origin")
+    return bool(entry.get("units_per_px")) and not (isinstance(o, dict) and o.get("confirmed") is False)
 
 
 def _same_scale_sheets(project_id: str, sheet_id: str, label: str) -> list[str]:
@@ -21217,8 +21228,7 @@ def _same_scale_sheets(project_id: str, sheet_id: str, label: str) -> list[str]:
         with project_write_lock(project_id), _ANN_LOCK:
             ann = _read_annotations(project_id)
         # a sheet with a scale of its own keeps it, unless that scale is an agent's unconfirmed one
-        confirmed = {s.get("sheet_id") for s in ann.get("sheets") or [] if isinstance(s, dict) and s.get("units_per_px")
-                     and not (isinstance(s.get("scale_origin"), dict) and s["scale_origin"].get("confirmed") is False)}
+        confirmed = {s.get("sheet_id") for s in ann.get("sheets") or [] if isinstance(s, dict) and _has_confirmed_scale(s)}
         out = []
         for s in summary.get("sheets") or []:
             sid = str(s.get("sheet_id") or "")
@@ -21237,14 +21247,21 @@ def _same_scale_sheets(project_id: str, sheet_id: str, label: str) -> list[str]:
         return []
 
 
-def _set_sheet_scale(project_id: str, sheet_id: str, upp: float, origin: dict) -> tuple[dict, object]:
-    """Write one sheet's confirmed scale: (the sheet entry, the annotations rev)."""
+def _set_sheet_scale(project_id: str, sheet_id: str, upp: float, origin: dict, *,
+                     only_if=None) -> tuple[dict, object]:
+    """Check each alias (bare and #1) under the write lock. If a guard refuses the write, return the
+    entry that protected its scale and no revision, even if a stale alias appeared first (#749, #755, #757)."""
     sheet_id = sheet_id.removesuffix("#1")
     origin = {**origin, "ts": datetime.now(timezone.utc).isoformat()}
     with project_write_lock(project_id), _ANN_LOCK:
         ann = _read_annotations(project_id)
         sheets = ann.setdefault("sheets", [])
-        entry = next((x for x in sheets if isinstance(x, dict) and x.get("sheet_id") in (sheet_id, sheet_id + "#1")), None)
+        mine = [x for x in sheets if isinstance(x, dict) and x.get("sheet_id") in (sheet_id, sheet_id + "#1")]
+        if only_if is not None:
+            for current in mine:
+                if not only_if(current):
+                    return dict(current), None
+        entry = mine[0] if mine else None
         if entry is None:
             entry = {"sheet_id": sheet_id}
             sheets.append(entry)
@@ -21332,7 +21349,10 @@ def set_verified_scale(project_id: str, sheet_id: str, offer: dict) -> dict | No
               "verified" if verified else "read": {"source": offer.get("source"), "why": offer.get("why"),
                                                    "dims": offer.get("dims")}}
     origin["printed"] = printed
-    entry, _rev = _set_sheet_scale(project_id, sheet_id, upp, origin)
+    entry, rev = _set_sheet_scale(project_id, sheet_id, upp, origin,
+                                  only_if=lambda e: not e.get("units_per_px"))
+    if rev is None:  # the sheet got a scale (a person's, say) while the offer was read: it is kept (#755)
+        return None
     return {"sheet_id": entry["sheet_id"], "label": offer["label"], "units_per_px": upp, "confirmed": verified,
             "printed": printed, "confirmed_by": "assistant" if verified else None, "why": offer.get("why") or "",
             "source": offer.get("source") or ""}
@@ -24059,6 +24079,24 @@ class AddConditionBody(BaseModel):
     substrate: str = ""        # what it goes down on, when known at birth (gypcrete / concrete / …):
                                 # the documents' build-up reads it (a gypcrete floor needs a primer)
     not_priced: bool = False   # shown on the plan, never in the estimate (the walls takeoff's "Existing to remain")
+    count_diameter_pt: float | None = Field(default=None, strict=True)  # Display only, in PDF points.
+                                # Ignored when the tag already exists (already:true keeps the stored value).
+
+    @model_validator(mode="after")
+    def _count_ring(self):
+        """Refuse a ring size that is not a finite 1-288 pt number, or on a non-count condition; round to 0.1 pt."""
+        v = self.count_diameter_pt
+        if v is None:
+            return self
+        import canvas_export
+        lo, hi = canvas_export.COUNT_DIAMETER_MIN_PT, canvas_export.COUNT_DIAMETER_MAX_PT
+        if not math.isfinite(v) or not (lo <= v <= hi):
+            raise ValueError(f"count_diameter_pt must be a number from {lo:g} to {hi:g} points (72 points per inch); got {v!r}")
+        if self.measure_kind not in ("count", "each"):
+            raise ValueError("count_diameter_pt is only for count conditions (measure_kind count or each): the ring marks counted symbols")
+        # Match parseCountDiameter on the canvas, including half-tenths such as 18.25.
+        self.count_diameter_pt = math.floor(v * 10 + 0.5) / 10
+        return self
 
     @model_validator(mode="after")
     def _real_tag(self):
@@ -24374,6 +24412,8 @@ def _add_condition_locked(project_id: str, body: AddConditionBody, tag: str, est
             cond["unit_type"] = body.unit_type.strip()
         if body.not_priced:
             cond["not_priced"] = True
+        if body.count_diameter_pt is not None:
+            cond["count_diameter_pt"] = float(body.count_diameter_pt)
         cond["work_package_id"] = body.work_package_id
         _mark_assistant_made(cond, actor)
         conds.append(cond)
@@ -24466,6 +24506,8 @@ def _add_condition_locked(project_id: str, body: AddConditionBody, tag: str, est
         cond["unit_type"] = body.unit_type.strip()
     if labor_class:
         cond["labor_class"] = labor_class
+    if body.count_diameter_pt is not None:
+        cond["count_diameter_pt"] = float(body.count_diameter_pt)
     # The waste ladder (waste_rules.py, #365): the condition remembers the default it was
     # minted under, and its primary row — here the documents' schedule row (#368) — takes it
     # now; roll goods the layout rung at 0. (#368: no `material_groups` — a doc-built
