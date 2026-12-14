@@ -1,6 +1,6 @@
 import { view3dGate } from "../lib/view3dGate.js";
 import { wallBand, WALL_BAND_COLOR, ringPathD, linePathD } from "../lib/wallBand.js";
-import { unconfirmedSheets, CONFIRM_SCALE_FIRST } from "../lib/keepGate.js";
+import { unconfirmedSheets, CONFIRM_SCALE_FIRST, agentConfirmedSheets, agentConfirmedNote } from "../lib/keepGate.js";
 import NoteCallout from "../components/NoteCallout.jsx";
 import AgentActivityChip from "../components/AgentActivityChip.jsx";
 import ConditionTagInput from "../components/ConditionTagInput.jsx";
@@ -10847,13 +10847,16 @@ export default function TakeoffCanvas() {
       const sw = r.scale_unconfirmed?.length
         ? ` · ⚠ ${r.scale_unconfirmed.length} sheet${r.scale_unconfirmed.length === 1 ? "'s scale is" : "s' scales are"} agent-set and unconfirmed — check a dimension and confirm before the numbers go out`
         : "";
+      // #748: an agent's confirmation counts, but the person sees which sends rest on one
+      const agentN = Object.values(r.scale_confirmed_by || {}).filter((v) => v === "agent").length;
+      const sa = agentN ? ` · ⚠ ${agentConfirmedNote(agentN)}` : "";
       // a save that moved a never-committed estimate (or a submitted one) banked it first
       const snap = r.snapshot?.name ? ` · the estimate before this save is in Revisions ("${r.snapshot.name}")` : "";
       setCommitMsg(lockedOk
-        ? `${lockedSaveReceipt(r.estimate_change, r.snapshot)}${mc}${ac}${sw}`
+        ? `${lockedSaveReceipt(r.estimate_change, r.snapshot)}${mc}${ac}${sw}${sa}`
         : auto
-        ? `${autoSendReceipt(owedTags, tot)}${mc}${ac}${sw}${snap}`
-        : tx("Committed {{v1}} condition(s) · {{tot}} → estimate{{mc}}{{ac}}{{lc}}{{sw}}{{snap}}", { v1: r.committed?.length || 0, tot, mc, ac, lc, sw, snap }));
+        ? `${autoSendReceipt(owedTags, tot)}${mc}${ac}${sw}${sa}${snap}`
+        : tx("Committed {{v1}} condition(s) · {{tot}} → estimate{{mc}}{{ac}}{{lc}}{{sw}}{{snap}}", { v1: r.committed?.length || 0, tot, mc, ac, lc, sw: sw + sa, snap }));
       // Stamp what actually landed, so the unsent marker clears on exactly those
       // rows (lib/dirty.js). The next autosave persists the stamps; it is not
       // forced here because a failed save must leave the rows reading UNSENT —
@@ -12904,6 +12907,7 @@ export default function TakeoffCanvas() {
     // never show shapes as kept when the save would refuse them: an agent-set scale nobody confirmed blocks Keep up
     // front, with a Confirm that confirms each sheet (the scale popover's confirm) and then keeps (lib/keepGate.js)
     const needConfirm = unconfirmedSheets(pendingList, scales, scaleOrigins);
+    const agentConfirmed = agentConfirmedSheets(pendingList, scales, scaleOrigins);   // #748: said on the Keep toast
     if (needConfirm.length) {
       setCommitMsg(CONFIRM_SCALE_FIRST, { tone: "warning", action: { label: tx("Confirm"), onClick: () => {
         for (const k of needConfirm) {
@@ -13003,7 +13007,7 @@ export default function TakeoffCanvas() {
       toast.success(`${keptReceipt({ shapes: ids.size, sheets: new Set(pendingList.map((s) => s.sheet_id)).size, rows: rowsKept })}${replaced.length ? " " + (pendingList.every((s) => !s.origin?.replaces_shape_id || s.origin?.carried)
         // a revision carry: the kept proposal retires the takeoff on the earlier sheet (verify-b H05, B10: "replaced by the fix")
         ? (replaced.length === 1 ? tx("The takeoff on the earlier sheet stops counting.") : tx("{{n}} takeoffs on the earlier sheets stop counting.", { n: replaced.length }))
-        : tx("{{pluralWord}} replaced by the fix.", { pluralWord: pluralWord(replaced.length, "kept shape") })) : ""}${corrections.size ? " " + tx("{{size}} carried your corrections — OpenTakeoff learns from those.", { size: corrections.size }) : ""}`,
+        : tx("{{pluralWord}} replaced by the fix.", { pluralWord: pluralWord(replaced.length, "kept shape") })) : ""}${corrections.size ? " " + tx("{{size}} carried your corrections — OpenTakeoff learns from those.", { size: corrections.size }) : ""}${agentConfirmed.length ? " " + agentConfirmedNote(agentConfirmed.length) : ""}`,
         { key: "keep", action: { label: tx("Undo"), onClick: () => undoShapeCommand() } });
       setCommitMsg("");
     }
