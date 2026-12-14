@@ -181,8 +181,12 @@ def account(request: Request, refresh: bool = False):
 def start(body: StartBody, request: Request):
     current_user(request)
     try:
+        # desktop: the page hands the URL to the shell by a top-level navigation (its on_navigation opens the system
+        # browser), never window.open: WebKitGTK drops a window.open made after an await (no user gesture left), so on
+        # Linux "Sign in" and "Create a free account" did nothing (opentakeoff#766)
         return {"authorize_url": ka_account.begin(ka_account.loopback_redirect(_local_port(request)),
-                                                  "create" if body.intent == "create" else "signin", body.next)}
+                                                  "create" if body.intent == "create" else "signin", body.next),
+                "desktop": os.getenv("OTP_DESKTOP") == "1"}
     except ka_account.AccountError as e:
         return _error(e)
 

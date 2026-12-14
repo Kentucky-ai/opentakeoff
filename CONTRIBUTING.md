@@ -85,6 +85,8 @@ the squash-merge commit, so make it read well.
 You need **Python 3.12** (not 3.13, the image-text reader has no build for it yet), **Node** at the version in
 [`.nvmrc`](.nvmrc), and for the desktop shell, Rust (see [`desktop/README.md`](desktop/README.md)).
 
+**Linux / macOS:**
+
 ```bash
 python3.12 -m venv backend/.venv && backend/.venv/bin/pip install -r backend/requirements.txt -r backend/requirements-dev.txt pytest
 (cd frontend && npm ci && npm run build) && (cd mcp && npm ci)
@@ -93,6 +95,26 @@ export OTP_LOCAL=1 SPLINE_WORKSPACE=$HOME/OpenTakeoff \
        OTP_SECRET_KEY=$(python3 -c 'import secrets;print(secrets.token_urlsafe(24))')
 cd backend && .venv/bin/python local_server.py
 ```
+
+**Windows (PowerShell):**
+
+On Windows, Python's `venv` puts executables in `Scripts\` rather than `bin/`. If your default `python` is 3.13+,
+you can install Python 3.12 or create the venv with [`uv`](https://docs.astral.sh/uv/) (`uv venv backend\.venv --python 3.12 --seed`).
+
+```powershell
+python -m venv backend\.venv
+backend\.venv\Scripts\pip install -r backend\requirements.txt -r backend\requirements-dev.txt pytest
+cd frontend; npm ci; npm run build; cd ..
+cd mcp; npm ci; cd ..
+
+$env:OTP_LOCAL = "1"
+$env:SPLINE_WORKSPACE = "$HOME\OpenTakeoff"
+$env:SPLINE_SESSION_SECRET = (backend\.venv\Scripts\python -c "import secrets; print(secrets.token_urlsafe(48))")
+$env:OTP_SECRET_KEY = (backend\.venv\Scripts\python -c "import secrets; print(secrets.token_urlsafe(24))")
+cd backend; .venv\Scripts\python local_server.py
+```
+
+*(In **Git Bash** on Windows, use the `bash` commands above with `backend/.venv/Scripts/pip` and `.venv/Scripts/python`.)*
 
 The server prints a one-use address (`http://127.0.0.1:<port>/api/local/session?code=…`). Open it within five minutes and that
 browser is signed in. For frontend work, `cd frontend && npm run dev` serves the UI with hot reload.
