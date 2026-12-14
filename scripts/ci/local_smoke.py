@@ -41,17 +41,35 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 '''
 
 
-def request(port: int, path: str, host: str | None = None, token: str | None = None) -> tuple[int, bytes]:
+def request(port: int, path: str, host: str | None = None, cookie: str | None = None) -> tuple[int, bytes]:
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}")
     if host:
         req.add_header("Host", host)
-    if token:
-        req.add_header("X-OTP-Local-Token", token)
+    if cookie:
+        req.add_header("Cookie", cookie)
     try:
         with urllib.request.urlopen(req, timeout=30) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         return error.code, error.read()
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def redeem(url: str) -> tuple[int, str]:
+    """Open the printed one-use URL without following the redirect; return its browser cookie."""
+    req = urllib.request.Request(url)
+    try:
+        response = urllib.request.build_opener(NoRedirect).open(req, timeout=30)
+    except urllib.error.HTTPError as error:
+        response = error
+    with response:
+        if response.code != 303:
+            return response.code, ""
+        return response.code, response.headers.get("set-cookie", "").split(";", 1)[0]
 
 
 def main() -> int:
@@ -62,8 +80,9 @@ def main() -> int:
 
     workspace = Path(tempfile.mkdtemp(prefix="otp-local-smoke-"))
     env = {key: value for key, value in os.environ.items()
-           if key not in ("DATABASE_URL", "OTP_COLLAB_STORE", "OTP_ENV")}
-    env.update(OTP_LOCAL="1", SPLINE_WORKSPACE=str(workspace), PYTHONUNBUFFERED="1",
+           if key not in ("DATABASE_URL", "OTP_COLLAB_STORE", "OTP_ENV", "OTP_LOCAL_TOKEN",
+                          "OTP_LOCAL_HANDOFF_KEY", "OTP_DESKTOP")}
+    env.update(OTP_LOCAL="1", SPLINE_WORKSPACE=str(workspace), OPENTAKEOFF_HOME=str(workspace / "home"), PYTHONUNBUFFERED="1",
                SPLINE_SESSION_SECRET=secrets.token_hex(24), OTP_SECRET_KEY=secrets.token_hex(12),
                OTP_CACHE_DIR=str(workspace / "cache"))
     server = str(BACKEND / "local_server.py")
@@ -72,7 +91,7 @@ def main() -> int:
     process = subprocess.Popen(command, cwd=BACKEND, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     lines: list[str] = []
     port_box: list[int] = []
-    token_box: list[str] = []   # the one-time address the server prints carries the token it generated
+    url_box: list[str] = []   # the one-use address the server prints carries a signed handoff code
 
     def pump() -> None:
         for raw in process.stdout:
@@ -81,9 +100,8 @@ def main() -> int:
             print("  server|", line, flush=True)
             if line.startswith("OTP_LOCAL_PORT=") and not port_box:
                 port_box.append(int(line.split("=", 1)[1]))
-            if "/api/local/session?token=" in line and not token_box:
-                import urllib.parse
-                token_box.append(urllib.parse.unquote(line.split("token=", 1)[1].split("&", 1)[0]))
+            if "/api/local/session?code=" in line and not url_box:
+                url_box.append(line.strip())
 
     threading.Thread(target=pump, daemon=True).start()
     failures: list[str] = []
@@ -111,19 +129,27 @@ def main() -> int:
             print("no token:", status)
             if status != 401:
                 failures.append(f"/api/me without the local token answered {status}, expected 401")
-            token = token_box[0] if token_box else None
-            if not token:
-                failures.append("the server did not print its one-time address")
-            status, body = request(port, "/api/me", token=token)
+            url = url_box[0] if url_box else None
+            if not url:
+                failures.append("the server did not print its one-use address")
+            cookie = ""
+            if url:
+                status, cookie = redeem(url)
+                if status != 303 or not cookie.startswith("otp_local="):
+                    failures.append(f"browser handoff answered {status} without a seat cookie")
+                status, _ = redeem(url)
+                if status != 403:
+                    failures.append(f"browser handoff replay answered {status}, expected 403")
+            status, body = request(port, "/api/me", cookie=cookie)
             me = json.loads(body) if status == 200 else {}
             print("me:", status, me)
             if status != 200 or me.get("role") != "precon_manager":
                 failures.append(f"/api/me answered {status} {body[:200]!r}")
-            status, _ = request(port, "/api/me", host="attacker.example", token=token)
+            status, _ = request(port, "/api/me", host="attacker.example", cookie=cookie)
             print("foreign host:", status)
             if status != 403:
                 failures.append(f"a foreign Host header was answered with {status}, expected 403")
-            status, body = request(port, "/api/billing/status", token=token)
+            status, body = request(port, "/api/billing/status", cookie=cookie)
             billing = json.loads(body) if status == 200 else {}
             print("billing:", status, billing)
             if status != 200 or billing.get("access") is not True or billing.get("enabled") is not False:

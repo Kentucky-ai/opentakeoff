@@ -105,7 +105,8 @@ export const assistantApi = {
   // The AI takeoff launcher (backend/ai_takeoff_api.py): no model turn, no chat.
   aiTakeoffScope: (pid) => json(`${pp(pid)}/ai-takeoff/scope`),
   aiTakeoffPreview: (pid, trade, sheets) => json(`${pp(pid)}/ai-takeoff/preview?${new URLSearchParams({ trade, sheets: sheets.join(",") })}`),
-  startAiTakeoff: (pid, trade, sheets) => json(`${pp(pid)}/ai-takeoff`, { method: "POST", body: JSON.stringify({ trade, sheets }) }),
+  // approve: { models_ok: true, max_usd } from the launcher's confirm button (a paid model read, at the price it showed)
+  startAiTakeoff: (pid, trade, sheets, approve = null) => json(`${pp(pid)}/ai-takeoff`, { method: "POST", body: JSON.stringify({ trade, sheets, ...(approve || {}) }) }),
   aiTakeoffRun: (pid, runId) => json(`${pp(pid)}/ai-takeoff/runs/${encodeURIComponent(runId)}`),
   aiTakeoffRuns: (pid, limit = 5) => json(`${pp(pid)}/ai-takeoff/runs?limit=${limit}`).then((r) => r.runs || []),
   stopAiTakeoff: (pid, runId) => json(`${pp(pid)}/ai-takeoff/runs/${encodeURIComponent(runId)}/stop`, { method: "POST", body: "{}" }),

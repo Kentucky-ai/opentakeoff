@@ -167,8 +167,15 @@
 .set-tb-cell[data-tone="error"] .set-tb-value { color: var(--set-error); }
 .set-tb-cell[data-tone="muted"] .set-tb-value { color: var(--ink-muted); }
 .set-tb-err { display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1.3px solid currentColor; border-radius: 50%; font: 700 12px/1 var(--f-body); }
-.set-tb-link { padding: 0; border: 0; background: none; cursor: pointer; text-decoration: none; border-radius: 2px; }
-.set-tb-link:hover .set-tb-text { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: currentColor; }
+/* a link value reads as a link at rest (accent, underline, an arrow); a plain value reads as text (no pointer, nothing on hover) */
+.set-tb-link { padding: 0; border: 0; background: none; cursor: pointer; text-decoration: none; border-radius: 2px; color: var(--set-accent); }
+.set-tb-link .set-tb-text { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+.set-tb-link:hover .set-tb-text, .set-tb-link:focus-visible .set-tb-text { text-decoration-color: currentColor; }
+.set-tb-link:focus-visible { outline: 2px solid var(--set-accent); outline-offset: 2px; }
+.set-tb-go { font-weight: 400; opacity: .75; transition: transform var(--set-t-fast) var(--set-ease); }
+.set-tb-link:hover .set-tb-go { transform: translateX(2px); opacity: 1; }
+.set-tb-value[data-plain] { cursor: default; }
 .set-tb-actions { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-left: 1px solid var(--set-rule); flex-shrink: 0; }
 .set-tb[data-density="compact"] .set-tb-cell { padding: 8px 16px 9px; gap: 5px; }
 .set-tb[data-density="compact"] .set-tb-value { font-size: 15px; }

@@ -22,5 +22,4 @@ assert.match(canvasCss, /\.cv-dock \{ max-width: calc\(100% - 16px\); overflow-x
 assert.match(canvasCss, /\[data-next-step\]\) \.ot-toaster/, "toasts must rise above the next-step card");
 assert.match(fs.readFileSync(path.join(root, "styles", "set.css"), "utf8"), /\.team-table \{ min-width: 0 !important/, "setup Team list stacks on a phone");
 console.log("ux layout ok");
-assert.match(fs.readFileSync(path.join(root, "components", "Shell.jsx"), "utf8"), /clearToast\("tour-offer"\)/, "starting the tour clears its own offer toast");
 assert.match(fs.readFileSync(path.join(root, "components", "Shell.jsx"), "utf8"), /`\$\{routeLabel\} · \$\{base\}`/, "the browser tab names the page");

@@ -12,8 +12,9 @@ import { conditionRows, fmtQty, nextAction, openItems, openLauncher, plainError,
 const SUITES_OPENED = new Set();   // runs whose suite already opened by itself in this window
 import { evidenceWalk } from "../../lib/planEvidence.js";
 import { encodeFocus } from "../../lib/decisionFocus.js";
-import { requestOpenEvidence, requestOpenSheet } from "../../lib/assistantContext.js";
-import { requestProposals } from "../../lib/proposalReview.js";
+import { canvasScales, pushCanvasScales, requestCalibrate, requestOpenEvidence, requestOpenSheet } from "../../lib/assistantContext.js";
+import { keepAllTarget, requestProposals } from "../../lib/proposalReview.js";
+import { keepSuggestions } from "./keepSuggestions.js";
 import { answeredChoice, browserStore, rememberAnswer } from "../../lib/assistantMemory.js";
 import { REVIEW } from "../../lib/vocabulary.js";
 import { toast } from "../../lib/toast.js";
@@ -22,8 +23,8 @@ import { tx } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
 
 const STATUS = { done: "Finished", none_proposed: "Finished", needs_scale: "Needs a scale", still_running: "Still reading",
-                 stopped: "Stopped", failed: "Didn't finish", interrupted: "Interrupted" };
-const TONE = { done: "ok", none_proposed: "ok", needs_scale: "warn", still_running: "run", stopped: "bad", failed: "bad", interrupted: "bad" };
+                 stopped: "Stopped", failed: "Didn't finish", interrupted: "Interrupted", needs_model_ok: "Waiting for your OK" };
+const TONE = { done: "ok", none_proposed: "ok", needs_scale: "warn", needs_model_ok: "warn", still_running: "run", stopped: "bad", failed: "bad", interrupted: "bad" };
 const SHOWN = 6;
 
 export default function RunResultCard({ card, projectId, runId = "", who = "", onRunAgain = null }) {
@@ -52,13 +53,13 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
     return () => { window.removeEventListener("otp:assistant-wrote", again); window.removeEventListener("otp:canvas-saved", again); window.removeEventListener("focus", again); };
   }, [refresh, projectId]);
 
-  if (!card) return null;
-  const rows = conditionRows(card, tally);
-  const qs = questionTally(questions, card.questions?.ids || []);
-  const items = openItems(card).filter((i) => !hidden.has(i.id) && !answeredChoice(store, who, memKey, i.id));
+  // no early return before the hooks below (React error #300 blanked the page when a card had none)
+  const rows = card ? conditionRows(card, tally) : [];
+  const qs = questionTally(questions, card?.questions?.ids || []);
+  const items = (card ? openItems(card) : []).filter((i) => !hidden.has(i.id) && !answeredChoice(store, who, memKey, i.id));
   const shown = allOpen ? items : items.slice(0, SHOWN);
-  const actions = (card.next_actions || []).map(nextAction).filter(Boolean);
-  const status = card.status || "done";
+  const actions = (card?.next_actions || []).map(nextAction).filter(Boolean);
+  const status = card?.status || "done";
   const anySuggested = rows.some((r) => r.suggested > 0);
 
   // a takeoff read with the company's model: its suite (Walls / Windows) opens on the sheet, the legend / schedule below
@@ -68,10 +69,12 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
     if (window.dispatchEvent(ev)) nav(`/projects/${encodeURIComponent(projectId)}/canvas${a.sheet_id ? `?sheet=${encodeURIComponent(a.sheet_id)}` : ""}`);
   };
   useEffect(() => {   // it opens by itself when the result arrives (once per run in this window: an old card never reopens it)
+    if (!card) return;
     const want = actions.find((x) => x.kind === "open_suite");
     const key = `${projectId}|${card.run_id || ""}|${card.label}|${card.elapsed_s || ""}|${want?.suite || ""}`;
     if (want && !SUITES_OPENED.has(key)) { SUITES_OPENED.add(key); openSuite(want); }
   }); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!card) return null;
   const openSheet = (sheetId) => {
     if (!sheetId) return;
     if (requestOpenSheet(projectId, sheetId)) return;
@@ -85,9 +88,9 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
     if (!focus) { openSheet(item.sheet_id); return; }
     if (!requestOpenEvidence(projectId, focus)) nav(`/projects/${encodeURIComponent(projectId)}/canvas?focus=${encodeFocus(focus)}`);
   };
-  const runAgain = () => {
-    if (onRunAgain) { onRunAgain(card.trade, sheets); return; }
-    const href = openLauncher({ projectId, trade: card.trade, sheets, autostart: true });
+  const runAgain = (approve = null) => {
+    if (onRunAgain) { onRunAgain(card.trade, sheets, approve); return; }
+    const href = openLauncher({ projectId, trade: card.trade, sheets, autostart: true, approve });
     if (href) nav(href);
   };
   const resolved = (item, label, note) => {
@@ -109,6 +112,13 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
       toast.error(tx("Couldn't save the answer: {{plainError}}", { plainError: plainError(e, tx("the server didn't take it")) }), { action: { label: tx("Retry"), onClick: () => answer(item, key, label) } });
     } finally { setBusy(""); }
   };
+  // Keep all: this run's sheets' suggestions, through the canvas's own Keep when it is open (else the same Keep on the
+  // server); flagged ones stay for a look, as on the canvas
+  const keepAll = async () => {
+    setBusy("keep_all");
+    try { if (await keepSuggestions(projectId, (list) => keepAllTarget(list, sheets), "Keep all (run result)")) refresh(); }
+    finally { setBusy(""); }
+  };
   const dismissShape = (item) => {
     const r = requestProposals(projectId, "reject", { ids: item.shape_ids || [item.shape_id] });
     if (!r) { showOnSheet(item); toast.info(tx("Open on the sheet: select it and press Dismiss.")); return; }
@@ -128,8 +138,28 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
       } finally { setBusy(""); }
       return;
     }
-    if (a.kind === "calibrate" || a.kind === "review_suggestions") { openSheet(a.sheet_id || sheets[0]); return; }
+    if (a.kind === "calibrate") {
+      const sid = a.sheet_id || sheets[0];
+      // the canvas already holds a scale the person picked for it: that is the scale; run again with it
+      const held = Object.keys(canvasScales(projectId)).some((k) => k.replace(/#1$/, "") === String(sid || "").replace(/#1$/, ""));
+      if (held) {
+        setBusy(a.kind);
+        try {
+          const pushed = await pushCanvasScales(projectId, [sid], api.confirmScale);
+          if (pushed.length) { toast.success(tx("Using the scale set on the sheet. Running the takeoff again.")); runAgain(); return; }
+        } finally { setBusy(""); }
+      }
+      if (!requestCalibrate(projectId, sid)) nav(`/projects/${encodeURIComponent(projectId)}/canvas${sid ? `?sheet=${encodeURIComponent(sid)}&calibrate=1` : ""}`);
+      else toast.info(tx("Click two ends of a known dimension on the sheet to set its scale."), { key: "calibrate" });
+      return;
+    }
+    if (a.kind === "review_suggestions") { openSheet(a.sheet_id || sheets[0]); return; }
     if (a.kind === "run_again") { runAgain(); return; }
+    if (a.kind === "approve_model") {
+      // the button is the confirm and shows the price: the server never charges past it (max_usd)
+      runAgain({ models_ok: true, ...(a.estimate_usd != null ? { max_usd: a.estimate_usd } : {}) });
+      return;
+    }
     if (a.kind === "open_suite") { openSuite(a); return; }
     if (a.kind === "open_decisions") nav(`/projects/${encodeURIComponent(projectId)}#decisions`);
   };
@@ -166,7 +196,9 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
               ))}
             </tbody>
           </table>
-          {anySuggested && <small className="as-run-fine">{tx("Only kept quantities reach the estimate.")}</small>}
+          {anySuggested && <small className="as-run-fine">{tx("Only kept quantities reach the estimate.")}{" "}
+            <button type="button" className="as-mini" disabled={busy === "keep_all"} onClick={keepAll}
+              title={tx("Keep this run's suggestions, as Keep on the canvas does; flagged ones stay for a look")}>{busy === "keep_all" ? tx("Working…") : tx("Keep all")}</button></small>}
         </div>
       )}
       {card.measured_without_shapes?.map((m) => <p key={m.kind} className="as-run-note">{m.kind}: {fmtQty(m.sf, "SF")}{" "}{tx("SF measured, not drawn.")}</p>)}

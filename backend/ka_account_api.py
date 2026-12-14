@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict
 
+import hosted_workspace
 import ka_account
 import ka_stacks
 import kentucky_link
@@ -37,11 +38,13 @@ EXTENSIONS = [
      "what": "Reads every sheet's schedules, legends and tags once, so Schedules opens on the canvas and the Assistant "
              "can find more doors from the door schedule and the tags across the set.",
      "powers": ["Schedules on the canvas", "Find more doors"], "path": "/ka/extensions/plan-indexer/"},
+    # hosted workspaces only (hosted_workspace.py): GET /api/marketplace leaves it out everywhere else
     {"id": "teams", "name": "Teams", "price": "$10 a seat a month", "unit": "seat", "price_cents": 1000,
      "what": "Work on the same projects together, live, each from their own app: shared projects, presence and comments.",
      "powers": ["Shared projects", "Live presence"], "path": "/ka/extensions/teams/"},
 ]
 MODELS_PATH = "/ka/models/"
+BILLING_PATH = "/ka/billing/"
 
 # Which app features a model powers, when the platform does not say (by the model's id).
 _FEATURE_HINTS = [
@@ -178,8 +181,12 @@ def account(request: Request, refresh: bool = False):
 def start(body: StartBody, request: Request):
     current_user(request)
     try:
+        # desktop: the page hands the URL to the shell by a top-level navigation (its on_navigation opens the system
+        # browser), never window.open: WebKitGTK drops a window.open made after an await (no user gesture left), so on
+        # Linux "Sign in" and "Create a free account" did nothing (opentakeoff#766)
         return {"authorize_url": ka_account.begin(ka_account.loopback_redirect(_local_port(request)),
-                                                  "create" if body.intent == "create" else "signin", body.next)}
+                                                  "create" if body.intent == "create" else "signin", body.next),
+                "desktop": os.getenv("OTP_DESKTOP") == "1"}
     except ka_account.AccountError as e:
         return _error(e)
 
@@ -407,7 +414,11 @@ def marketplace(request: Request):
     can_add = bool(profile.get("can_add_paid")) if acct["state"] in ("signed_in", "offline") else False
     owner = profile.get("owner_name") or "the account owner"
     extensions = []
+    # Teams is kept for hosted workspaces (hosted_workspace.py): elsewhere it is not listed, added or not
+    hidden = set() if hosted_workspace.enabled() else set(ka_stacks.HOSTED_ONLY)
     for ext in EXTENSIONS:
+        if ext["id"] in hidden:
+            continue
         row = by_id.get(ext["id"]) if ext["id"] in link["extensions"] else None
         item = {**ext, "on": row is not None}
         if row is not None and _page_path(row):
@@ -423,7 +434,7 @@ def marketplace(request: Request):
     known = {ext["id"] for ext in EXTENSIONS}
     for r in rows:
         rid = str(r.get("id") or "")
-        if rid and rid not in known and (r.get("kind") == "extension" or r.get("source") == "extension"):
+        if rid and rid not in known and rid not in hidden and (r.get("kind") == "extension" or r.get("source") == "extension"):
             extensions.append({"id": rid, "name": str(r.get("name") or rid), "what": str(r.get("description") or r.get("summary") or ""),
                                "price": _row_price(r), "powers": [], "on": True,
                                **({"path": _page_path(r)} if _page_path(r) else {})})
@@ -449,6 +460,7 @@ def marketplace_stacks(request: Request):
         try:
             status, body = ka_account.authorized("GET", "app/stacks/")
             if status == 200:
+                ka_account.remember_billing(body)      # the card check the app makes before anything paid runs on its own
                 found = ka_stacks.normalize(body, _page_path)
                 if found["stacks"]:
                     shelf, source = found, "platform"
@@ -457,8 +469,21 @@ def marketplace_stacks(request: Request):
     if shelf is None:
         shelf = ka_stacks.normalize(ka_stacks.BUILTIN, _page_path)
     have = {str(r.get("id")) for r in kentucky_link.rows() if r.get("id")}
-    return {"stacks": ka_stacks.mark_active(shelf["stacks"], have), "billing": shelf["billing"], "job": shelf["job"], "can_add": shelf["can_add"],
+    stacks = ka_stacks.offered(shelf["stacks"], hosted_workspace.enabled())
+    return {"stacks": ka_stacks.mark_active(stacks, have), "billing": shelf["billing"], "job": shelf["job"], "can_add": shelf["can_add"],
             "source": source}
+
+
+@router.get("/api/marketplace/billing")
+def marketplace_billing(request: Request, fresh: bool = False):
+    """Whether the company has a card on file (``card_on_file`` true / false, or null when not known: signed out, offline,
+    the Marketplace closed, a platform without the catalogue), with the Plan Indexer's prices and a typical bid package's
+    price, for the "add a card" cards (Assistant, Documents). ``fresh`` asks the platform now (after the person added a card)."""
+    current_user(request)
+    got = ka_account.billing(force=fresh)
+    if got is None:
+        return {"card_on_file": None, "indexer": ka_stacks.indexer_prices(None), "billing_path": BILLING_PATH}
+    return {**got, "billing_path": BILLING_PATH}
 
 
 @router.post("/api/marketplace/stacks/{key}/add")
@@ -477,6 +502,15 @@ def marketplace_stack_add(key: str, request: Request):
     detail = body.get("detail") if isinstance(body, dict) and isinstance(body.get("detail"), str) else ""
     if status in (200, 201):
         kentucky_link.refresh()
+        # wake the stack's hosted models now: a model the company just added can sit paused until something starts it
+        # (customer 2026-12-05: card + plan gave "paused or stopped" until they opened the Playground)
+        try:
+            import kentucky_ai
+            for slug in body.get("added") or []:
+                if isinstance(slug, str) and slug != "plan-indexer":
+                    kentucky_ai.warm_model(slug)
+        except Exception:  # noqa: BLE001 - a warm-up never fails the add
+            pass
         found = ka_stacks.normalize({"stacks": [body.get("stack")] if isinstance(body.get("stack"), dict) else []}, _page_path)
         billing = ka_stacks.billing_of(body)
         card_missing = bool(billing and not billing["card_on_file"])
@@ -491,3 +525,31 @@ def marketplace_stack_add(key: str, request: Request):
     if status in (404, 405):
         return refuse("unavailable", "This stack can't be added from the app yet. Open it in the Marketplace.", 502)
     return refuse("refused", detail or "Kentucky AI could not add this stack.", 400 if status == 400 else 502)
+
+
+@router.post("/api/marketplace/ask-owner")
+async def marketplace_ask_owner(request: Request):
+    """A teammate who may not add a card asks the company owner by email (``POST /api/ka/app/stacks/ask-owner/``): what they
+    wanted to run, its pages and its price go in the email, with a link to Billing. Once an hour per person (429 says so)."""
+    current_user(request)
+    try:
+        raw = await request.json()
+    except Exception:  # noqa: BLE001
+        raw = {}
+    raw = raw if isinstance(raw, dict) else {}
+    kind = raw.get("kind") if raw.get("kind") in ("indexer", "assistant", "models") else "indexer"
+    pages = raw.get("pages") if isinstance(raw.get("pages"), int) and not isinstance(raw.get("pages"), bool) else 0
+    payload = {"kind": kind, "what": ka_stacks._text(raw.get("what"), 120), "pages": max(0, min(pages, 100000)),
+               "cost": ka_stacks._text(raw.get("cost"), 40)}
+    try:
+        status, body = ka_account.authorized("POST", "app/stacks/ask-owner/", payload)
+    except ka_account.AccountError as e:
+        return _error(e)
+    detail = body.get("detail") if isinstance(body, dict) and isinstance(body.get("detail"), str) else ""
+    if status == 200:
+        return {"sent": True, "owner_name": ka_stacks._text(body.get("owner_name"), 80)}
+    if status == 429:
+        return JSONResponse({"detail": {"code": "already_asked", "message": detail or "You already asked within the last hour."}}, status_code=429)
+    if status in (404, 405):
+        return JSONResponse({"detail": {"code": "unavailable", "message": "Ask your company owner to add a card on the Billing page."}}, status_code=502)
+    return JSONResponse({"detail": {"code": "refused", "message": detail or "The request could not be sent."}}, status_code=400 if status == 400 else 502)

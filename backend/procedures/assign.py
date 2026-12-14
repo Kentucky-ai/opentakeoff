@@ -279,6 +279,16 @@ def r_linetype(run, item):
     return None
 
 
+def r_circuit(run, item):
+    """An electrical branch run read by its circuit tag: booked under its wiring condition (the conductor / conduit
+    callout), never matched to an equipment tag and never a question (procedures.circuits)."""
+    if not item.get("wiring"):
+        return None
+    return booked(None, "circuit", 0.85, f"run of circuit {item.get('circuit') or '(no tag)'} under {item['wiring']}",
+                  condition_label=item["wiring"], model_class=True,
+                  class_description="Branch circuit home runs by circuit, under the conductor / conduit callout")
+
+
 def r_tool(run, item):
     tag = item.get("condition_tag") or ""
     if canonical(tag) in UNASSIGNED_TAGS:
@@ -324,11 +334,18 @@ def r_label_code(run, item):
     return booked(code, "label_code", 0.95, f"its label names {code['label']} (a piece cut along the plan's finish line)")
 
 
-RULES = {"scope_key": r_scope_key, "label_code": r_label_code, "room_finish": r_room_finish, "callout": r_callout, "hatch": r_hatch,
+RULES = {"circuit": r_circuit, "scope_key": r_scope_key, "label_code": r_label_code, "room_finish": r_room_finish, "callout": r_callout, "hatch": r_hatch,
          "symbol": r_symbol, "mark": r_mark, "linetype": r_linetype, "tool": r_tool, "single_code": r_single_code}
 
 
 def assign(run, item) -> dict:
+    if item.get("wiring"):
+        return r_circuit(run, item)
+    if item.get("pipe_system"):
+        # one condition per piping system + size ('3" SANITARY WASTE', '2" VENT', '3/4" DOMESTIC COLD WATER')
+        lbl = f"{item.get('size') or ''} {item['pipe_system']}".strip().upper()[:40]
+        return booked(None, "pipe_system", 0.85, f"run the sheet labels {item['pipe_system']}", condition_label=lbl,
+                      model_class=True, class_description="Piping by system and size, as labelled on the plan")
     first_pending = None
     for name in run.spec.assign:
         got = RULES[name](run, item)
@@ -337,6 +354,13 @@ def assign(run, item) -> dict:
         if got["status"] in ("booked", "excluded") or got.get("final"):
             return got
         first_pending = first_pending or got
+    if str(run.spec.name).startswith("model:") and item.get("model_kind"):
+        # a catalogue model's find that no schedule row or legend ties to a code: its own class is its type (an RTU, a
+        # supply duct), one condition per class, never a question per find (live 2026-12-03: 7 window finds became 7
+        # "which condition?" questions offering only "Not this trade")
+        cls = str(item.get("code") or item["model_kind"]).replace("_", " ").strip() or run.spec.label
+        return booked(None, "model", 0.75, f"{item.get('via') or 'the model'} classed it as {cls}",
+                      condition_label=cls.upper()[:40], model_class=True)
     if first_pending:
         return first_pending
     return pending("unassigned", f"Which {run.spec.label} condition does this item belong to?",

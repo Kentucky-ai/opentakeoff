@@ -107,7 +107,7 @@ def test_registry_names_are_unique_and_project_scoped():
     workspace = {t["name"] for t in agent_tools.TOOLS if not t.get("scoped", True)}
     assert workspace == {"discover_tools", "list_projects", "create_project", "open_project", "list_library", "resolve_materials", "read_costbook_records", "read_library_assistance", "propose_library_assistance",
         "read_library_intake", "preview_library_import", "draft_library_assemblies", "keep_library_file", "add_attachments_to_library", "draft_company_setup",
-        "list_inbox", "read_inbox_message", "propose_inbox_action"}
+        "list_inbox", "read_inbox_message", "propose_inbox_action", "search_job_mail", "read_mail_quote"}
 
 
 def test_registry_schemas_are_valid_json_schema():

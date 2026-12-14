@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import * as pdfjs from "../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs";
 import { extractVectorGeometry, strokeLuminance } from "../frontend/src/lib/oneclick.js";
-import { computeCanvasSweep, fillIndex, fillNear, FILL_SHARE } from "../frontend/src/lib/canvasSweep.ts";
+import { computeCanvasSweep, fillIndex, fillNear, FILL_SHARE, MAX_REVIEW_QUESTIONS } from "../frontend/src/lib/canvasSweep.ts";
 import { sweepSymbols, matchSymbol, fingerprintSymbol } from "../frontend/src/lib/symbolsweep.js";
 import { fromWorker } from "../frontend/src/lib/sweepReview.js";
 
@@ -177,14 +177,14 @@ console.log("seed cropping: a lighter line drawn across the symbol is left out o
   ok(clean.ok && !clean.seed.cropped, "a clean seed is not reported as cropped");
 }
 
-console.log("keyed notes: a circle holding a 2 is not a circle holding a 1 (digits inside the symbol are identity)");
+console.log("keyed notes: a circle holding a 2 is not a circle holding a 1 (conflicting interior numbers are filtered, never queued to click through)");
 {
   const ring = (cx, cy, r = 10, k = 16) => Array.from({ length: k }, (_, i) => {
     const a = (2 * Math.PI * i) / k, b = (2 * Math.PI * (i + 1)) / k;
     return [cx + r * Math.cos(a), cy + r * Math.sin(a), cx + r * Math.cos(b), cy + r * Math.sin(b)];
   }).flat();
   const tag = (cx, cy, str) => ({ str, x0: cx - 3, y0: cy - 4, x1: cx + 3, y1: cy + 4 });
-  const at = [[50, 50, "2"], [150, 50, "2"], [250, 50, "1"], [350, 50, "2"], [450, 50, "1"]];
+  const at = [[50, 50, "2"], [150, 50, "2"], [250, 50, "1"], [350, 50, "2"], [450, 50, "1"], [550, 50, "3"], [650, 50, "4"], [750, 50, "5"]];
   // a keyed-note circle also carries a tail, so the seed is distinctive
   const segs = at.flatMap(([x, y]) => [...ring(x, y), x + 10, y, x + 24, y]);
   const spans = at.map(([x, y, s]) => tag(x, y, s));
@@ -192,12 +192,78 @@ console.log("keyed notes: a circle holding a 2 is not a circle holding a 1 (digi
   const out = computeCanvasSweep({ segs, rect, spans });
   ok(out.ok, "sweeps", out.refusal || "");
   const near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 12;
-  ok(out.matches.length === 2 && out.matches.every((m) => at.some(([x, y, s]) => s === "2" && near(m.at, [x, y]))), "the other 2s are sure",
+  ok(out.matches.length === 2 && out.matches.every((m) => at.some(([x, y, s]) => s === "2" && near(m.at, [x, y]))), "only the other 2s are sure matches",
     JSON.stringify(out.matches.map((m) => m.at)));
-  ok(out.questions.length === 2 && out.questions.every((q) => /numbered "1" where the seed reads "2"/.test(q.reason)), "the 1s are questions that say so",
+  ok(out.questions.length === 0, "the 1/3/4/5 bubbles are NOT dumped into questions to click through",
     JSON.stringify(out.questions.map((q) => q.reason)));
+  ok(out.filtered_lettering && out.filtered_lettering.count === 5 && out.filtered_lettering.seed === "2" && out.filtered_lettering.labels["1"] === 2 && out.filtered_lettering.labels["5"] === 1,
+    "filtered_lettering discloses the 5 skipped bubbles with other numbers", JSON.stringify(out.filtered_lettering));
   const bare = computeCanvasSweep({ segs, rect, spans: [] });
-  ok(bare.ok && bare.matches.length === 4, "no text layer: behaviour is unchanged (all four circles)", String(bare.matches?.length));
+  ok(bare.ok && bare.matches.length === 7, "no text layer: behaviour is unchanged (all seven other circles)", String(bare.matches?.length));
+}
+
+console.log("stacked detail bubbles (e.g. 1 / A-502): rejects 2/A-502, 3/A-502 and 1/A-501 cleanly");
+{
+  const ring = (cx, cy, r = 18, k = 20) => Array.from({ length: k }, (_, i) => {
+    const a = (2 * Math.PI * i) / k, b = (2 * Math.PI * (i + 1)) / k;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a), cx + r * Math.cos(b), cy + r * Math.sin(b)];
+  }).flat();
+  const bubble = (cx, cy) => [...ring(cx, cy), cx - 18, cy, cx + 18, cy];
+  const entries = [
+    [100, 100, "1", "A-502"], [220, 100, "1", "A-502"],
+    [340, 100, "2", "A-502"], [460, 100, "3", "A-502"], [580, 100, "1", "A-501"],
+  ];
+  const segs = entries.flatMap(([x, y]) => bubble(x, y));
+  // deliberately emit bottom line before top line on one bubble to verify visual line sorting
+  const spans = entries.flatMap(([x, y, top, bot], idx) => {
+    const tSpan = { str: top, x0: x - 4, y0: y - 12, x1: x + 4, y1: y - 3 };
+    const bSpan = { str: bot, x0: x - 12, y0: y + 3, x1: x + 12, y1: y + 12 };
+    return idx === 1 ? [bSpan, tSpan] : [tSpan, bSpan];
+  });
+  const out = computeCanvasSweep({ segs, rect: [[78, 78], [122, 122]], spans });
+  ok(out.ok && out.seed.word === "1/A502", "reads stacked bubble identity 1/A502", JSON.stringify(out.seed));
+  ok(out.ok && out.matches.length === 1 && Math.abs(out.matches[0].at[0] - 220) < 4, "matches only the other 1/A-502", JSON.stringify(out.matches));
+  ok(out.ok && out.questions.length === 0 && out.filtered_lettering?.count === 3, "filters 2/A-502, 3/A-502, 1/A-501 with 0 questions",
+    JSON.stringify({ q: out.questions?.length, fl: out.filtered_lettering }));
+}
+
+console.log("stroked vector (SHX) digits inside bubbles: (1) matches only (1) with zero PDF text layer");
+{
+  const ring = (cx, cy, r = 12, k = 20) => Array.from({ length: k }, (_, i) => {
+    const a = (2 * Math.PI * i) / k, b = (2 * Math.PI * (i + 1)) / k;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a), cx + r * Math.cos(b), cy + r * Math.sin(b)];
+  }).flat();
+  const digits = {
+    "1": (cx, cy) => [cx, cy - 6, cx, cy + 6, cx - 2, cy - 4, cx, cy - 6, cx - 2.5, cy + 6, cx + 2.5, cy + 6],
+    "2": (cx, cy) => [cx - 3.5, cy - 4, cx, cy - 6, cx, cy - 6, cx + 3.5, cy - 4, cx + 3.5, cy - 4, cx - 3.5, cy + 6, cx - 3.5, cy + 6, cx + 3.5, cy + 6],
+    "3": (cx, cy) => [cx - 3.5, cy - 6, cx + 3.5, cy - 6, cx + 3.5, cy - 6, cx + 3.5, cy, cx + 3.5, cy, cx - 2, cy, cx + 3.5, cy, cx + 3.5, cy + 6, cx + 3.5, cy + 6, cx - 3.5, cy + 6],
+    "4": (cx, cy) => [cx, cy - 6, cx, cy + 6, cx, cy - 6, cx - 4, cy + 1, cx - 4, cy + 1, cx + 4, cy + 1],
+    "5": (cx, cy) => [cx + 3.5, cy - 6, cx - 3.5, cy - 6, cx - 3.5, cy - 6, cx - 3.5, cy, cx - 3.5, cy, cx + 3.5, cy, cx + 3.5, cy, cx + 3.5, cy + 6, cx + 3.5, cy + 6, cx - 3.5, cy + 6],
+  };
+  const places = [
+    [100, 100, "1"], [200, 100, "1"], [300, 100, "1"],
+    [400, 100, "2"], [500, 100, "3"], [600, 100, "4"], [700, 100, "5"],
+  ];
+  const segs = places.flatMap(([x, y, d]) => [...ring(x, y), ...digits[d](x, y)]);
+  const out = computeCanvasSweep({ segs, rect: [[84, 84], [116, 116]], spans: [] });
+  ok(out.ok && out.matches.length === 2 && out.matches.every((m) => m.at[0] < 350), "only the two other stroked (1)s match",
+    JSON.stringify(out.matches?.map((m) => Math.round(m.at[0]))));
+  ok(out.ok && out.questions.length === 0 && out.filtered_interior === 4, "stroked (2)/(3)/(4)/(5) are rejected cleanly with 0 questions",
+    JSON.stringify({ q: out.questions?.length, fi: out.filtered_interior }));
+}
+
+console.log("noisy sheets cap review questions at MAX_REVIEW_QUESTIONS and disclose suppressed low-confidence hits");
+{
+  // seed: a square with a tick; 55 partial variants (missing the tick -> ~84% near-misses)
+  const full = (x, y) => [x, y, x + 20, y, x + 20, y, x + 20, y + 20, x + 20, y + 20, x, y + 20, x, y + 20, x, y, x, y, x + 10, y + 10];
+  const partial = (x, y) => [x, y, x + 20, y, x + 20, y, x + 20, y + 20, x + 20, y + 20, x, y + 20, x, y + 20, x, y];
+  const segs = [...full(0, 0), ...full(60, 0)];
+  for (let i = 0; i < 55; i++) segs.push(...partial((i % 11) * 50, 80 + Math.floor(i / 11) * 50));
+  const out = computeCanvasSweep({ segs, rect: [[-2, -2], [22, 22]], spans: [] });
+  ok(out.ok && out.matches.length === 1, "the one real match stays sure");
+  ok(out.ok && out.questions.length === MAX_REVIEW_QUESTIONS && out.suppressed_low_confidence === 15,
+    `caps at ${MAX_REVIEW_QUESTIONS} questions and discloses 15 suppressed`,
+    JSON.stringify({ q: out.questions?.length, sup: out.suppressed_low_confidence }));
 }
 
 console.log("agent source-sheet Precise shares the canvas review pipeline");

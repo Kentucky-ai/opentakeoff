@@ -250,6 +250,18 @@ def wall_types(record) -> list[dict]:
     return sorted(out, key=lambda t: t["label"])
 
 
+def _width_norm(read: dict, thickness_in) -> float | None:
+    """A wall's drawn thickness as a fraction of the page's width (the units of points_norm's x), so a run can be drawn as
+    a filled band between its two faces (owner 2026-12-03: "it could show both faces of the wall and fill it in")."""
+    try:
+        t, fpp, w = float(thickness_in or 0), float(read.get("fpp") or 0), float((read.get("page_pt") or [0])[0] or 0)
+    except (TypeError, ValueError):
+        return None
+    if not (0 < t <= 48) or fpp <= 0 or w <= 0:
+        return None
+    return round(t / 12.0 / fpp / w, 6)
+
+
 def walls(project_dir, reads: dict, graph=None, record=None) -> dict:
     """The Walls panel: every wall run the model found, linked to its wall type where the set is indexed; LF per type."""
     answers = read_answers(project_dir, "walls")
@@ -272,6 +284,7 @@ def walls(project_dir, reads: dict, graph=None, record=None) -> dict:
                           **({"branches": w["branches_norm"]} if w.get("branches_norm") else {}),
                           **({"model_length_ft": w["model_length_ft"]} if w.get("model_length_ft") else {}),
                           **({"faces": w["faces_norm"], "faces_ft": w.get("faces_ft")} if w.get("faces_norm") else {}),
+                          **({"width_norm": _width_norm(read, w["thickness_in"])} if _width_norm(read, w.get("thickness_in")) else {}),
                           "score": w.get("score"), "length_ft": w.get("length_ft") or 0.0, "thickness_in": w.get("thickness_in"),
                           "type": t["label"] if t else None, "via": via, "low": (w.get("score") or 0) < LOW_SCORE,
                           "left_out": _left_out(answers.get(wid))})
@@ -374,8 +387,65 @@ def build(project_dir, kind: str) -> dict:
         return windows(project_dir, reads, graph)
     if kind == "floors":
         return floors(project_dir, reads, graph)
+    if kind != "walls":
+        return finds(project_dir, kind, reads)
     record = None
     if graph is not None:
         import project_record
         record = project_record.load(Path(project_dir))
+    # a read stored before the existing-walls rule or clean centrelines gets upgraded in place ($0, no model call)
+    reads = {k: plan_models.apply_existing_rule(project_dir, k, plan_models.refresh_wall_centrelines(project_dir, k, r))
+             for k, r in reads.items()}
     return walls(project_dir, reads, graph, record)
+
+
+# ── any other model (owner 2026-12-03: "this should work whenever a new model is added") ───────────────────────────────
+def finds(project_dir, kind: str, reads: dict) -> dict:
+    """A plan model without a panel of its own: every find it made, by its class, with its quantity by the model's shape
+    (a box is 1 EA, a line its LF, an area its SF). A catalogue model (shape "generic") is measured find by find
+    (plan_models.measure_outline) and each class takes the unit most of its finds have. The procedure ties them to
+    conditions."""
+    import plan_models
+    shape = plan_models.spec(kind)["shape"]
+    answers = read_answers(project_dir, kind)
+    found, src = [], []
+    for sheet, read in sorted(reads.items()):
+        for i, f in enumerate(read.get(kind) or []):
+            fid = f"{kind}:{sheet}:{i}"
+            src.append(f)
+            if shape == "generic":
+                m = f.get("measure") or "ea"
+                qty = {"ea": 1} if m == "ea" else {"lf": f.get("length_ft") or 0.0} if m == "lf" else {"sf": f.get("area_sf") or 0.0}
+            else:
+                qty = ({"ea": 1} if shape == "boxes" else {"lf": f.get("length_ft") or 0.0} if shape == "lines"
+                       else {"sf": f.get("area_sf") or 0.0})
+            found.append({"id": fid, "sheet": sheet, "kind": f.get("kind") or kind, "score": f.get("score"), "qty": qty,
+                          **({"box": f["box_norm"]} if f.get("box_norm") else {}),
+                          **({"points": f["points_norm"]} if f.get("points_norm") else {}),
+                          **({"line": f["line_norm"]} if f.get("line_norm") else {}),
+                          "low": (f.get("score") or 0) < LOW_SCORE, "left_out": _left_out(answers.get(fid))})
+    if shape == "generic":
+        # one unit per class: the one most of its finds have (a duct class in LF even if one short piece read as a unit)
+        from collections import Counter
+        unit_of = {}
+        for f in found:
+            unit_of.setdefault(f["kind"], Counter())[next(iter(f["qty"]))] += 1
+        unit_of = {k: c.most_common(1)[0][0] for k, c in unit_of.items()}
+        for f, raw in zip(found, src):
+            u = unit_of[f["kind"]]
+            if u not in f["qty"]:
+                f["qty"] = {"ea": 1} if u == "ea" else {"lf": raw.get("length_ft") or 0.0} if u == "lf" else {"sf": raw.get("area_sf") or 0.0}
+    counted = [f for f in found if not f["left_out"]]
+    by_class = {}
+    for f in counted:
+        u = next(iter(f["qty"]))
+        row = by_class.setdefault(f["kind"], {"label": f["kind"], "unit": u.upper(), u: 0.0, "found": 0, "finds": []})
+        row[u] = round(row[u] + f["qty"][u], 2)
+        row["found"] += 1
+        row["finds"].append(f["id"])
+    units = sorted({next(iter(f["qty"])) for f in found}) or [{"boxes": "ea", "lines": "lf", "areas": "sf"}.get(shape, "ea")]
+    totals = {u: round(sum(f["qty"].get(u, 0) for f in counted), 2) for u in units}
+    return {"kind": kind, "shape": shape, "unit": units[0].upper() if len(units) == 1 else "/".join(u.upper() for u in units),
+            "sheets": sorted(reads), "finds": found, "types": list(by_class.values()),
+            "totals": {**totals, "found": len(counted), "left_out": len(found) - len(counted),
+                       "low": sum(1 for f in counted if f["low"])}}

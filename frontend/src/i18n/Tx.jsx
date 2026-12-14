@@ -5,7 +5,7 @@
 // react-i18next's useTranslation re-renders it when the language changes.
 import { cloneElement, Fragment, isValidElement } from "react";
 import { useTranslation } from "react-i18next";
-import i18n from "./index.js";
+import i18n, { isEnglish, isGrammarFragment, localValues } from "./index.js";
 
 const TAG = /<(\/?)(\d+)(\/?)>/g;
 
@@ -45,7 +45,8 @@ function render(nodes, c, keyBase = "") {
 
 export function Tx({ k, c = [], values }) {
   useTranslation("translation", { i18n });   // subscribe: a language change re-renders the copy
-  return <>{render(parseTx(i18n.t(k, values)), c)}</>;
+  const cc = isEnglish() ? c : c.map((x) => (isGrammarFragment(x) ? "" : x));   // English plural glue, as tx() does
+  return <>{render(parseTx(i18n.t(k, localValues(values))), cc)}</>;
 }
 
 export default Tx;

@@ -7,6 +7,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { api } from "../../api.js";
 import { tx } from "../../i18n/index.js";
+import { trackOnce } from "../../lib/track.js";
 
 export const SETUP_CHANGED = "ot:company-setup-progress";   // components/Shell.jsx recounts its sidebar on this event
 
@@ -15,7 +16,16 @@ let pending = null;
 let loadedAt = 0;
 const listeners = new Set();
 const emit = () => listeners.forEach((l) => l());
-const set = (patch) => { state = { ...state, ...patch }; emit(); };
+// analytics: a checklist step turned done between two views of this session (never the first view: that is only what was
+// already done), by its id: company_setup.checklist, incl. ai_signin / ai_card / ai_index / ai_models
+function noteSteps(before, after) {
+  try {
+    const was = new Map((before?.checklist || []).map((c) => [c.id, !!c.done]));
+    if (!was.size) return;
+    for (const c of after?.checklist || []) if (c.done && was.get(c.id) === false) trackOnce(`setup:${c.id}`, "setup_step_completed", { step_id: String(c.id) });
+  } catch { /* analytics never breaks setup */ }
+}
+const set = (patch) => { if (patch.view) noteSteps(state.view, patch.view); state = { ...state, ...patch }; emit(); };
 
 export function loadSetup(force = false) {
   if (pending && !force) return pending;
@@ -57,9 +67,26 @@ export async function saveSettings(patch) {
   return saved;
 }
 
-/** Record that a sheet was saved / skipped / visited (the flow resumes there); returns the fresh view. */
-export async function markSheet(sheet, action) {
-  const view = await api.companySetupProgress(sheet, action);
+// A save the workspace refused for a moment (another program briefly holding the settings file, a busy database): the
+// server already retries for about 1.5 s; one more quiet try here means a passing hold never shows the person an error.
+// Field data 2026-12: Windows users saw red "no permission" toasts on first-run setup that a second try would have saved.
+const RETRYABLE_CODES = new Set(["workspace_busy", "workspace_no_permission"]);
+export function isRetryableSaveError(e) {
+  return e?.status === 503 && RETRYABLE_CODES.has(e?.detail?.code);
+}
+export const MARK_RETRY_MS = 800;
+
+/** Record that a sheet was saved / skipped / visited (the flow resumes there); returns the fresh view.
+ *  Recording is idempotent, so a refused save is tried once more, quietly, before the error reaches the caller. */
+export async function markSheet(sheet, action, { retryMs = MARK_RETRY_MS } = {}) {
+  let view;
+  try {
+    view = await api.companySetupProgress(sheet, action);
+  } catch (e) {
+    if (!isRetryableSaveError(e)) throw e;
+    await new Promise((resolve) => setTimeout(resolve, retryMs));
+    view = await api.companySetupProgress(sheet, action);
+  }
   setView(view);
   return view;
 }

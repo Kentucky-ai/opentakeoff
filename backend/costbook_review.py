@@ -23,23 +23,28 @@ import re
 import statistics
 
 import company_library as lib
+from costbook_imports import fold
 
 # ── column suggestions ──────────────────────────────────────────────────────────────────────────────────────────────
 # Beyond costbook.ALIASES (which auto-map), the headers vendors print. These are SUGGESTIONS: the wizard pre-selects
 # them beside sample values and the estimator confirms the mapping; the name column always stays their choice.
-_norm = lambda s: re.sub(r'[^a-z0-9]', '', str(s).lower())   # noqa: E731
+_norm = lambda s: re.sub(r'[^a-z0-9]', '', fold(s))   # noqa: E731  (accents folded: "Descripción")
 SUGGEST = {
     'name': ('description', 'productdescription', 'itemdescription', 'product', 'productname', 'desc', 'materialdescription',
              'partdescription', 'itemdesc', 'name',
              # a bid-sheet price list heads its names "Item" (after any "Item #" code column is taken) (2026-11-05)
              'item',
              # an installer's labor unit-price sheet names its rows by task
-             'task', 'taskdescription', 'scope', 'workitem', 'activity'),
+             'task', 'taskdescription', 'scope', 'workitem', 'activity',
+             # Spanish, French and Portuguese price lists
+             'descripcion', 'nombre', 'producto', 'articulo', 'concepto', 'designation', 'libelle', 'produit', 'article',
+             'descricao', 'produto', 'nome', 'artigo'),
     # ... and its cost categories "Type" (Material / Labor / Other)
     'category': ('type', 'costtype', 'costcategory', 'category'),
     'code': ('itemno', 'itemnumber', 'partno', 'partnumber', 'catalogno', 'catalognumber', 'catno', 'productno', 'sku',
-             'vendorsku', 'supplierpart', 'mfrpart', 'stockno', 'itemcode', 'code'),
-    'vendor': ('supplier', 'suppliername', 'vendor', 'vendorname', 'distributor'),
+             'vendorsku', 'supplierpart', 'mfrpart', 'stockno', 'itemcode', 'code', 'codigo', 'clave', 'referencia',
+             'reference', 'ref'),
+    'vendor': ('supplier', 'suppliername', 'vendor', 'vendorname', 'distributor', 'proveedor', 'fournisseur', 'fornecedor'),
     'labor_cost': ('laborunit', 'laborperunit', 'laborunitprice', 'labor', 'laborrate', 'installunit', 'laborcost',
                    'laborprice'),
     'material_cost': ('materialunit', 'matunit', 'materialperunit', 'materialunitprice', 'materialcost', 'matcost',

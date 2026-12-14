@@ -393,8 +393,11 @@ def test_start_answers_at_once_with_a_reason_and_never_runs_the_detector(env, mo
     if why == "unset":
         monkeypatch.setattr(floor_model, "mode", lambda: "off")
     elif why == "credits":
-        def refuse(*a, **k):
-            raise floor_model.FloorModelError(402, "You've used this month's AI credits.")
+        import kentucky_ai
+
+        def refuse(*a, **k):   # what floor_model._raise turns a 402 into: the paid-feature lock, not a FloorModelError
+            raise kentucky_ai.PaidFeatureLocked("hosted_models", "You've used this month's AI credits.", signed_in=True,
+                                                code="credits_exhausted")
         monkeypatch.setattr(floor_model, "start", refuse)
     else:
         def down(*a, **k):

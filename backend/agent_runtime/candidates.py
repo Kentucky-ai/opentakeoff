@@ -39,7 +39,9 @@ def _identity(path: Path) -> tuple:
 
 
 def snapshot(project_id: str, sheet: str, ann: dict) -> dict:
-    rec = next((s for s in ann.get("sheets", []) if _parse_key(s["sheet_id"]) == _parse_key(sheet)), None)
+    # a sheets[] entry with no sheet_id (an API client's PUT) is no sheet: never a KeyError (500) here (audit B64)
+    rec = next((s for s in ann.get("sheets") or [] if isinstance(s, dict) and isinstance(s.get("sheet_id"), str)
+                and _parse_key(s["sheet_id"]) == _parse_key(sheet)), None)
     if rec is None:
         raise HTTPException(422, "open this source sheet on the canvas before requesting candidate IDs")
     name, page = _parse_key(sheet)
@@ -335,6 +337,11 @@ def register(project_id: str, ann: dict, output: dict, tool: str, scope: str, be
     elif tool == "measure_systems":
         for row in out.get("runs", []):
             add(row, out["sheet"], row.get("points_norm"), "linear", str(row.get("label") or ""))
+    elif tool == "hvac_model":    # the HVAC model's duct / flex / pipe runs (linear) and its grilles and equipment (one point each)
+        for row in out.get("runs", []):
+            add(row, out["sheet"], row.get("points_norm"), "linear", str(row.get("label") or ""))
+        for row in out.get("markers", []):
+            add(row, out["sheet"], [row["center_norm"]], "count", str(row.get("label") or ""))
     elif tool == "symbol_sweep":
         for row in out.get("sheets", []):
             if row.get("source") and not out["seed"].get("thin"):
@@ -391,6 +398,7 @@ def register(project_id: str, ann: dict, output: dict, tool: str, scope: str, be
         'detect_rooms':'Narrow the region, then trace_room at each missing room label; draw unresolved rooms manually.',
         'trace_room':'Try a smaller region or another seed; draw this room manually if its boundary stays open.',
         'trace_line':'Trace shorter segments through the intended line; use manual linear drawing for unresolved segments.',
+        'hvac_model':'Inspect the returned run and count IDs against the source; draw what the HVAC model missed by hand.',
         'measure_systems':'Name other networks (list_systems), or one run of a network between two stops; draw an undrawn run manually.',
         'symbol_sweep':'Marquee a complete legend symbol or a user-picked example; count unresolved instances manually.',
     }[tool]
@@ -513,17 +521,23 @@ def resolve(project_id: str, ann: dict, ids: list[str], condition_id: str, scope
             # to everything"); live 2026-10-29 a General-only project's floor_takeoff made Flooring conditions and every
             # room it measured was refused here, because Flooring was not among the project's enabled packages
             suite_packages = frozenset({*suite_packages, cond.get("work_package_id")})
+        elif theirs_pkg:
+            # Owner rule 2026-12-04: "nothing should ever result in a failed takeoff with models and the assistant turned
+            # on". Every caller of resolve() is the Assistant / a server suite tool (propose_candidates, propose-analysis,
+            # floor_takeoff): an Assistant takeoff of trade X books to X's own condition whenever X's package is enabled
+            # on the project, whatever package is active (live 1.0.23: Electrical suite open, Flooring still active on
+            # the server, every electrical device refused). Human isolation stays on the canvas, which lists only the
+            # active package's conditions; a package the project does not enable is still refused below.
+            suite_packages = frozenset({*suite_packages, cond.get("work_package_id")})
     if active_package and cond.get("work_package_id") != active_package and cond.get("work_package_id") not in suite_packages:
         # Say which packages and what does work (audit 2026-10-22: "select one in the active package" sent the model to a
         # condition that did not exist, and it retried the same refusal seven times).
         labels = {p.get("id"): p.get("label") or p.get("id") for p in project.get("work_packages") or [] if isinstance(p, dict)}
         theirs, active = labels.get(cond.get("work_package_id"), cond.get("work_package_id")), labels.get(active_package, active_package)
         raise HTTPException(409, f"Condition belongs to a different work package: {cond.get('finish_tag') or condition_id} is "
-                                 f"in {theirs} and {active} is active. propose_candidates books only to the active package, so "
-                                 "every condition outside it is refused the same way (with General active, only a package the "
-                                 "project does not enable); do not retry. Rooms drawn from the wall "
-                                 "lines (propose_floor_from_walls) and floor_takeoff book to their condition whichever package "
-                                 f"is active; otherwise the person switches Suite / trade to {theirs} at the top of the canvas.")
+                                 f"in {theirs}, a package this project does not enable ({active} is active). propose_candidates books to any "
+                                 "package the project enables, so do not retry: book to a condition of an enabled package, "
+                                 f"or the person adds {theirs} in Manage trades & suites.")
     policies = {"area": {"floor_area"}, "volume": {"floor_area"}, "linear": {"linear"}, "count": {"count"}, "each": {"count"}}
     if cond.get("trade") and cond.get("measure_kind") not in policies:
         raise HTTPException(422, "condition has no supported measurement dimension")
@@ -565,7 +579,10 @@ def resolve(project_id: str, ann: dict, ids: list[str], condition_id: str, scope
         # Rerunning an analysis must not evade duplicate protection by issuing
         # new candidate IDs for the same takeoff on the same condition.
         from shapely.geometry import LineString, Polygon
-        for existing in list(ann.get("shapes", [])) + [item["shape"] for item in shapes]:
+        # A count or a run is checked once, within tolerance, by the save itself (canvas_dupes in
+        # main._append_agent_shapes): a repeat is skipped as already_on_canvas and the rest still land (live
+        # 2026-12-04: a second pass refused the whole batch or, a pixel off, doubled every device).
+        for existing in ([] if role in ("count", "linear") else list(ann.get("shapes", [])) + [item["shape"] for item in shapes]):
             if (existing.get("condition_id") != condition_id or
                     _parse_key(existing.get("sheet_id", "")) != _parse_key(record["sheet_id"]) or
                     (existing.get("measure_role") or "floor_area") != role):

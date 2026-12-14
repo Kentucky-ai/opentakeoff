@@ -49,6 +49,7 @@ EXTRA = {
     "GET /api/projects/{x}/canvas/floor-model/{x}/events": "following a floor-model job's progress (floor_auto.py)",
     "PATCH /api/projects/{x}/questions/{x}": "withdrawing or revising the agent's own open question (the questions tools)",
     "DELETE /api/projects/{x}/questions/{x}": "withdrawing the agent's own open question (the questions tools)",
+    "POST /api/projects/{x}/attachments": "MCP upload_documents kind=attachment: a proposal or bid sheet kept for the record, never parsed, free",
 }
 
 # Routes whose other methods the agent must never reach (DELETE /api/projects/{x} deletes the project): a tool spec naming
@@ -120,6 +121,7 @@ ALLOWED: tuple[str, ...] = (
     "/api/inbox",
     "/api/inbox/{x}",
     "/api/inbox/{x}/action",
+    "/api/inbox/{x}/quote",
     "/api/library",
     "/api/library/assistance/{x}",
     "/api/library/assistance/{x}/suggestion",
@@ -132,6 +134,8 @@ ALLOWED: tuple[str, ...] = (
     "/api/materials/for-category",
     "/api/projects",
     "/api/projects/{x}/addenda",
+    "/api/projects/{x}/addenda/{x}/changes",
+    "/api/projects/{x}/addenda/{x}/item-suggestions",
     "/api/projects/{x}/ai-settings",
     "/api/projects/{x}/alternates",
     "/api/projects/{x}/assistant-notes",
@@ -168,6 +172,7 @@ ALLOWED: tuple[str, ...] = (
     "/api/projects/{x}/canvas/ceiling-takeoff",
     "/api/projects/{x}/canvas/commit",
     "/api/projects/{x}/canvas/concrete-card",
+    "/api/projects/{x}/canvas/condition-height",
     "/api/projects/{x}/canvas/count-takeoff",
     "/api/projects/{x}/canvas/derive-base",
     "/api/projects/{x}/canvas/derive-transitions",
@@ -176,6 +181,7 @@ ALLOWED: tuple[str, ...] = (
     "/api/projects/{x}/canvas/drawn-doors",
     "/api/projects/{x}/canvas/duplicate-condition",
     "/api/projects/{x}/canvas/dxf",
+    "/api/projects/{x}/canvas/earthwork-takeoff",
     "/api/projects/{x}/canvas/electrical-rollup",
     "/api/projects/{x}/canvas/elevation-wall-area",
     "/api/projects/{x}/canvas/export",
@@ -186,6 +192,7 @@ ALLOWED: tuple[str, ...] = (
     "/api/projects/{x}/canvas/floor-takeoff",
     "/api/projects/{x}/canvas/framing-takeoff",
     "/api/projects/{x}/canvas/glazing-takeoff",
+    "/api/projects/{x}/canvas/masonry-card",
     "/api/projects/{x}/canvas/painter-trim-takeoff",
     "/api/projects/{x}/canvas/plan-finishes",
     "/api/projects/{x}/canvas/plan-scale",

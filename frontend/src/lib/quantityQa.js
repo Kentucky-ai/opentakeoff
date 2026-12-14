@@ -61,10 +61,17 @@ export function overlapReason(pair) {
   return pair.kind === "area" ? tx("Two {{of}}area takeoffs overlap", { of }) : tx("Two {{of}}runs of the same kind coincide", { of });
 }
 
+/** A takeoff the slip-sheet carried across a revision: "Carried from A2.1 · check after revision" (never "AI draft"). */
+export function carriedLabel(ref) {
+  const from = String(ref?.carried_from || "").replace(/\.pdf(#\d+)?$/i, (m, p) => p || "");
+  return tx("Carried from {{from}} · check after revision", { from: from || tx("the earlier sheet") });
+}
+
 /** One line for a list row: "CPT-1 · 312 SF · A-201 · Dana and Sam". */
 export function overlapRow(pair, me) {
   const a = pair.older || {}, b = pair.newer || {};
-  const people = [...new Set([b, a].map((r) => (whose(r, me) === "your" ? "You" : r.author_name || (r.ai ? tx("AI draft") : ""))).filter(Boolean))];
+  const people = [...new Set([b, a].map((r) => (whose(r, me) === "your" ? "You" : r.author_name || (r.ai ? tx("AI draft")
+    : r.revision_check ? carriedLabel(r) : ""))).filter(Boolean))];
   return {
     title: b.tag === a.tag ? b.tag || tx("Takeoff") : `${b.tag || "Takeoff"} over ${a.tag || "takeoff"}`,
     qty: qtyText(pair.quantity, pair.unit),
@@ -85,7 +92,7 @@ export function overlapSummary(summary, money = (v) => `$${n0(v)}`) {
 /** The pair a just-drawn shape should warn about first: the biggest open one. */
 export function warningFor(pairs, shapeIds) {
   const ids = new Set(shapeIds || []);
-  return (pairs || []).filter((p) => p.status !== "intentional" && ids.has(p.newer?.shape_id))
+  return (pairs || []).filter((p) => p.status !== "intentional" && p.status !== "pending" && ids.has(p.newer?.shape_id))
     .sort((a, b) => (b.quantity * (b.unit === "EA" ? 10 : 1)) - (a.quantity * (a.unit === "EA" ? 10 : 1)))[0] || null;
 }
 

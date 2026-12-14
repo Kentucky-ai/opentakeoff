@@ -92,14 +92,19 @@ def canvas_by_tag(annotations: dict | None) -> dict[str, dict]:
         tag = _norm(level_base_tag(c.get("finish_tag")) or c.get("finish_tag"))
         if tag:
             e = out.setdefault(tag, {"tag": str(c.get("finish_tag") or ""), "condition_ids": [],
-                                     "shape_count": 0, "rooms": set(), "sheet_ids": set()})
+                                     "shape_count": 0, "pencil_shape_count": 0, "rooms": set(), "sheet_ids": set()})
             e["condition_ids"].append(c["id"])
     by_cond = {cid: _norm(level_base_tag(c.get("finish_tag")) or c.get("finish_tag")) for cid, c in conds.items()}
     for s in ann.get("shapes") or []:
-        if not isinstance(s, dict) or (s.get("origin") or {}).get("reviewed") is False:
-            continue                              # a pending draft is not on the canvas yet
+        if not isinstance(s, dict):
+            continue
         e = out.get(by_cond.get(s.get("condition_id")) or "")
         if e is None or s.get("measure_role") in ("deduct", "surface_deduct"):
+            continue
+        if (s.get("origin") or {}).get("reviewed") is False:
+            # a pending draft is not on the canvas yet, but it is counted apart (review 2026-12-03: shape_count 0 read
+            # as "nothing drawn" for conditions holding only pencil shapes)
+            e["pencil_shape_count"] += 1
             continue
         e["shape_count"] += 1
         if str(s.get("label") or "").strip():
@@ -323,7 +328,7 @@ def build_cross_reference(model, annotations: dict | None = None) -> dict:
             # the canvas side of the join: conditions on this tag, their reviewed shapes,
             # the rooms those shapes are labelled with (no quantities — see canvas_by_tag)
             "canvas": ({"condition_ids": cj["condition_ids"], "shape_count": cj["shape_count"],
-                        "rooms": cj["rooms"], "room_count": len(cj["rooms"])} if cj else None),
+                        "pencil_shape_count": cj["pencil_shape_count"], "rooms": cj["rooms"], "room_count": len(cj["rooms"])} if cj else None),
             "documented": documented,
             "measured": measured,
             "check": "",
@@ -336,7 +341,7 @@ def build_cross_reference(model, annotations: dict | None = None) -> dict:
     # tag the documents never name, a document tag nothing on the canvas measures.
     named = [k for k, t in zip(keys, out) if t["documented"] and t["status"] not in ("removed", "other_trade")]
     canvas_only = [{"tag": cj["tag"], "condition_ids": cj["condition_ids"], "shape_count": cj["shape_count"],
-                    "rooms": cj["rooms"], "check": "not_in_documents"}
+                    "pencil_shape_count": cj["pencil_shape_count"], "rooms": cj["rooms"], "check": "not_in_documents"}
                    for k, cj in sorted(canvas.items()) if k not in seen]
     if sched_by_tag:
         basis = {"kind": "schedule", "pages": []}

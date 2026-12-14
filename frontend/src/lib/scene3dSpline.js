@@ -142,7 +142,7 @@ export function buildSplineScene({ shapes, conditions, sheetId, sheet, wallModel
     info.set(`shape:${rb.shapeId}`, shapeChip(s, rb.mode === "flush" ? [["Sits on", `the higher floor, at ${ftIn(rb.z0)}`]]
       : [["Height", h > 0 ? ftIn(h) : isBaseCondition(c) ? "nominal 4\" (not set)" : "nominal (not set)"], ...(rb.kind === "base" ? [["Runs", rb.side === "interior" ? "on its room's side of the wall line" : "on the traced line"]] : [])]));
   }
-  for (const p of base.posts) { const s = byId.get(p.shapeId); if (s) info.set(`shape:${p.shapeId}`, shapeChip(s, [["Height", ftIn(p.z1 - p.z0)]])); }
+  for (const p of base.posts) { const s = byId.get(p.shapeId); if (s) info.set(`shape:${p.shapeId}`, shapeChip(s, p.kind === "device" ? [["Mounted at", `${ftIn((p.z0 + p.z1) / 2)} AFF${p.translucent ? " (proposed)" : ""}`]] : [["Height", ftIn(p.z1 - p.z0)]])); }
 
   // ── drawn vs priced seam LF, per room (the engine's own pairs) ──
   const seamCheck = [];
@@ -161,9 +161,9 @@ export function buildSplineScene({ shapes, conditions, sheetId, sheet, wallModel
   const flatCount = sheetShapes.filter((s) => s.measure_role === "count" && !renderedCounts.has(s.id)).length;
   const sheetConditions = new Set(sheetShapes.map((s) => s.condition_id));
   const unmeasuredCount = (conditions || []).filter((c) => sheetConditions.has(c.id)).reduce((n, c) => n + (c.buildup || []).filter((row) => row.basis === "manual" && row.manual_qty == null && !(row.origin?.reviewed === false && row.origin?.op === "add")).length, 0);
-  if (pendingCount) notes.unshift({ kind: "pending-review", tag: "", text: tx("{{pendingCount}} unreviewed proposal{{v1}} on this sheet. The 3D preview includes proposals; they are not accepted estimate scope.", { pendingCount, v1: pendingCount === 1 ? " is" : tx("s are") }) });
-  if (unmeasuredCount) notes.unshift({ kind: "unmeasured-scope", tag: "", text: tx("{{unmeasuredCount}} quantity row{{v1}} unmeasured. This preview shows measured shapes only.", { unmeasuredCount, v1: unmeasuredCount === 1 ? " is" : tx("s are") }) });
-  if (flatCount) notes.push({ kind: "flat-count", tag: "", text: tx("{{flatCount}} count marker{{v1}} no installed height and no 3D object. Review EA quantities on the plan.", { flatCount, v1: flatCount === 1 ? " has" : tx("s have") }) });
+  if (pendingCount) notes.unshift({ kind: "pending-review", tag: "", text: tx("{{pendingCount}} unreviewed proposal{{v1}} on this sheet. The 3D preview includes proposals; they are not accepted estimate scope.", { pendingCount, v1: pendingCount === 1 ? " is" : "s are" }) });
+  if (unmeasuredCount) notes.unshift({ kind: "unmeasured-scope", tag: "", text: tx("{{unmeasuredCount}} quantity row{{v1}} unmeasured. This preview shows measured shapes only.", { unmeasuredCount, v1: unmeasuredCount === 1 ? " is" : "s are" }) });
+  if (flatCount) notes.push({ kind: "flat-count", tag: "", text: tx("{{flatCount}} count marker{{v1}} no installed height and no 3D object. Review EA quantities on the plan.", { flatCount, v1: flatCount === 1 ? " has" : "s have" }) });
   const off = seamCheck.filter((x) => !x.ok);
   if (off.length) notes.push({ kind: "seam-check", tag: "", text: tx("{{length}} room{{v1}}: drawn seam length differs from the priced seam LF (a seam crossing a notch is clipped to the room) — {{map2}}", { length: off.length, v1: off.length === 1 ? "" : "s", map2: off.slice(0, 3).map((x) => `${x.tag} ${x.drawn} vs ${x.priced} LF`).join("; ") }) });
   for (const t of tileLayoutWarnings(tileLayout, { faceIds: walls.faceIds, shapeIds: new Set(floorSlabs.map((s) => s.shapeId)) })) notes.push({ kind: "tile-layout", tag: "", text: t });

@@ -102,25 +102,8 @@ def current_user(request: Request) -> dict:
     tok = request.cookies.get(SESSION_COOKIE, "")
     if tok:
         u = users.verify_token(tok)
-        from collab.config import enabled
-
-        if u and enabled():
-            from collab import identity
-
-            seat = identity.by_id(u["user_id"]) if u.get("user_id") else identity.by_name(u["name"])
-            if not seat:
-                raise HTTPException(status_code=401, detail="login required")
-            return {"name": seat["name"], "role": seat["role"], "user_id": seat["user_id"], "email": seat.get("email", "")}
-        if u and u.get("name") not in config.ROSTER:
-            # A seat removed or disabled since the cookie was issued: re-read the
-            # tenant's seats once, and refuse the cookie if it is still not there.
-            _reload_roster()
-            if u.get("name") not in config.ROSTER:
-                raise HTTPException(status_code=401, detail="login required")
         if u:
-            # The role is the seat's role NOW, not the one signed into the cookie at sign-in:
-            # a manager demoted to estimator loses manager routes on their next request.
-            return {**u, "role": config.ROSTER.get(u.get("name"), u.get("role"))}
+            return u
     agent_tok = request.headers.get(AGENT_TOKEN_HEADER, "")
     if agent_tok:
         # Constant-time compare (shared-secret pattern); unset

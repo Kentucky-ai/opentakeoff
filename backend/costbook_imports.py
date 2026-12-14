@@ -6,12 +6,20 @@ import io
 import json
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import company_library as lib
 
 MISSING = object()
+
+
+def fold(value) -> str:
+    """Lower-case text without accents, so "Código", "Descripción" and "Préço" read as "codigo", "descripcion", "preco":
+    a header written in Spanish, French or Portuguese matches the same words with or without its accents."""
+    text = unicodedata.normalize('NFKD', str(value).lower())
+    return ''.join(c for c in text if not unicodedata.combining(c))
 CELL_ERRORS = {'#VALUE!', '#REF!', '#DIV/0!', '#NAME?', '#N/A', '#NUM!', '#NULL!'}
 IMAGE_SUFFIXES = ('.png', '.jpg', '.jpeg', '.webp', '.tif', '.tiff', '.bmp', '.gif', '.heic', '.heif')
 HEIC_SUFFIXES = ('.heic', '.heif')   # iPhone photos: converted to JPEG by the operating system's own decoder
@@ -412,11 +420,18 @@ _VOCAB = re.compile(r'^(item(no|number|code|desc(ription)?)?|code|sku|partno|par
                     r'fringe|fringehr|craft|trade|labor(class|rate|cost|unit|perunit|hours)?|crew|dayrate|crewday|'
                     r'hoursday|hoursperday|task|vendor|supplier|manufacturer|category|type|waste|coverage|qty|quantity|'
                     r'costcode|csi|division|equipment|period|tax(rate)?|notes?|section|size|color|finish|mfr|brand|'
-                    r'style|model|ext(ended)?|amount|total)$')
+                    r'style|model|ext(ended)?|amount|total|'
+                    # the same headers in Spanish, French and Portuguese (accents folded): "Código | Descripción |
+                    # Unidad | Precio", "Référence | Désignation | Unité | Prix", "Código | Descrição | Unidade | Preço"
+                    r'codigo|clave|referencia|reference|ref|descripcion|designation|libelle|descricao|producto|produit|'
+                    r'produto|articulo|article|artigo|concepto|nombre|nom|nome|unidad|unidades|unite|unidade|'
+                    r'precio(unitario)?|prix(unitaire)?|preco(unitario)?|costo(unitario)?|cout|custo|importe|montant|'
+                    r'valor(unitario)?|cantidad|quantite|quantidade|proveedor|fournisseur|fornecedor|categoria|'
+                    r'categorie|salario|sueldo|salaire|oficio|metier|cuadrilla|equipe)$')
 
 
 def _vocab_norm(value):
-    return re.sub(r'[^a-z]', '', str(value).lower().replace('#', 'no'))
+    return re.sub(r'[^a-z]', '', fold(value).replace('#', 'no'))
 
 
 def header_score_of(rows):
@@ -458,7 +473,13 @@ _LEADERS = re.compile(r'[\s.·•_:=>~-]+$')
 DOC_HEADERS = ['Code', 'Description', 'Unit', 'Price']
 _HEADER_WORDS = re.compile(r'^(item|items|item#|#|no\.?|code|sku|part|description|desc\.?|product|material|unit|units|u/?m|'
                            r'uom|price|cost|net|amount|rate|qty|quantity|each|ext\.?|extended|total|per|labor|wage|'
-                           r'hourly|craft|task|crew|day)$', re.I)
+                           r'hourly|craft|task|crew|day|'
+                           # a labor or crew sheet's own columns ("Labor class  Base wage  Burden %  Fringe", "Crew
+                           # Labor class  Count"): kept as its columns, so the wage is not read as a price line
+                           r'class|classification|base|burden|fringes?|benefits?|%|journeyman|apprentice|count|members?|'
+                           r'headcount|name|trade|pay|\$/hr|hr|hours|'
+                           r'codigo|descripcion|unidad|precio|cantidad|designation|unite|prix|descricao|unidade|preco)$',
+                           re.I)
 
 
 def _money_value(text):
@@ -534,6 +555,29 @@ def _unit_after(rest):
             continue
         break
     return picked
+
+
+# A unit printed in a description when the list has no Unit column: "Carpet tile 24x24 (SF)", "Broadloom, per SY",
+# "Grout /BAG", "Moisture barrier roll 100 SF (RL)", "Self-leveler 50lb BAG". Only at the end of the text; a bare word
+# only when it is written in capitals and not right after a number ("roll 100 SF" is a size, not the unit).
+_UNIT_PAREN = re.compile(r'\(\s*([A-Za-z][A-Za-z0-9]{0,5})\.?\s*\)\s*$')
+_UNIT_PER = re.compile(r'(?:\bper\s+|/\s*)([A-Za-z][A-Za-z0-9]{0,5})\.?\s*\)?\s*$', re.I)
+_UNIT_BARE = re.compile(r'(?<![\d.])[\s,;–—-]+([A-Z][A-Z0-9]{1,4})\.?\s*$')
+_UNIT_BARE_NOT = {'set', 'can', 'lot', 'pair', 'ft', 'sq', 'yd', 'day', 'week', 'wk', 'month', 'mo', 'hr', 'hour', 'm', 'qt'}
+
+
+def unit_in_text(text):
+    """The unit a description ends with ("(SF)", "per SY", "/bag", " RL"), normalized, or '' when it names none."""
+    from modules.estimator_guide.engines.takeoff import norm_unit
+    text = str(text or '').strip()
+    if not text:
+        return ''
+    for pattern, refuse in ((_UNIT_PAREN, ()), (_UNIT_PER, ()), (_UNIT_BARE, _UNIT_BARE_NOT)):
+        m = pattern.search(text)
+        if m and m.group(1).lower() in UNIT_WORDS and m.group(1).lower() not in refuse and m.start() > 0:
+            word = m.group(1).lower()
+            return 'ea' if word == 'each' else norm_unit(word)
+    return ''
 
 
 def _pasted(data, max_rows):
@@ -834,7 +878,10 @@ def _lines_table(lines):
         table.rows.append((n, _mend_price_cells(table.headers, cells)))
         text = texts[n - 1]
         amounts = [m.group() for m in MONEY.finditer(text) if '$' in m.group() or re.search(r'\.\d{2}\b', m.group())]
-        if len(set(amounts)) > 1 and sum(1 for c in cells if MONEY.fullmatch(c.strip() or 'x')) > 1:
+        # two amounts under two price columns ("List price", "Net price") are a question; a wage beside its fringe in
+        # a labor sheet's own columns is not
+        priced = [i for i, c in enumerate(cells) if MONEY.fullmatch(c.strip() or 'x') and _PRICE_HEADER.search(table.headers[i])]
+        if len(set(amounts)) > 1 and len(priced) > 1:
             table.row_flags[n] = {'ambiguous_price': 'this line states more than one price: ' + ', '.join(amounts),
                                   'text': text[:160]}
         elif low:
@@ -849,7 +896,7 @@ def _uncertain(words):
 
 
 def _header_line(words):
-    named = [w for w in words if _HEADER_WORDS.match(w['text'].strip(':'))]
+    named = [w for w in words if _HEADER_WORDS.match(fold(w['text'].strip(':')))]
     return len(named) >= 2 and len(named) >= 0.6 * len(words) and not any(MONEY.fullmatch(w['text']) for w in words)
 
 

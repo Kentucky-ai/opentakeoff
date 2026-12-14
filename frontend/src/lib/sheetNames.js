@@ -3,6 +3,42 @@
 // what was read (title-block number + drawing title), pick the first floor plan to open, filter the sheet switcher,
 // and step to the next / previous sheet in set order. Pure: no React, no DOM (scripts/test_sheet_names.mjs).
 
+// Generic title-block stamps / clipped note fragments that are never real drawing titles when the filename itself
+// carries the drawing title (e.g. "A600C-WINDOW-AND-DOOR-SCHEDULES-Rev.1.pdf" reading "PERMIT SET", or
+// "A104C-FIRST-FLOOR-REFLECTED-CEILING-PLAN-Rev.1.pdf" reading "ON REFLECTED CEILING PLAN OR").
+const ISSUE_STAMP_RE = /^(?:(?:100%|90%|75%|50%|30%)\s+)?(?:permit|bid|construction|progress|preliminary|design|dd|cd|sd|ifc|ifp|ifb|for\s+(?:permit|bid|construction|review|pricing|information)|issued\s+for\b.*|not\s+for\s+construction|revision|addendum|bulletin|record\s+drawings?|as[- ]?built)(?:\s+(?:set|documents?|issue|drawings?))?$/i;
+const CLIPPED_NOTE_RE = /^(?:on|see|refer\s+to|per|for|notes?\s*:)\b.*\b(?:or|and|of|to|the|in|for|with)$/i;
+
+/** Extract a clean drawing title from a single-sheet PDF filename that begins with its sheet number
+ *  (e.g. "A600C-WINDOW-AND-DOOR-SCHEDULES-Rev.1.pdf" -> "WINDOW AND DOOR SCHEDULES"). Returns "" for generic
+ *  multi-page set filenames ("plans.pdf", "set.pdf") or filenames without a descriptive title after the number. */
+export function filenameSheetTitle(file, sheetNo = "") {
+  const base = String(file || "").replace(/\.pdf$/i, "").trim();
+  if (!base) return "";
+  const num = String(sheetNo || "").trim();
+  let rest = "";
+  if (num) {
+    const esc = num.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[-_\s]+/g, "[-_\\s]*");
+    const m = base.match(new RegExp(`^${esc}(?:\\s*[-_]+\\s*|\\s+)(.+)$`, "i"));
+    if (m) rest = m[1];
+  }
+  if (!rest) return "";
+  // Strip trailing revision tags ("-Rev.1", "_Rev 0", "(Rev 2)") and normalize hyphens/underscores to spaces
+  rest = rest.replace(/(?:[-_\s]+|\()rev\.?\s*[a-z0-9]+(?:\))?$/i, "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  return rest.length >= 3 && /[a-z]/i.test(rest) ? rest : "";
+}
+
+/** Extract a leading architectural/MEP sheet number from a single-sheet filename when no title-block number was read
+ *  yet (e.g. "A101C-FIRST-FLOOR-PLAN.pdf" -> "A101C", "E-102 - Electrical.pdf" -> "E-102"). Ignores dates ("12.09.2025"). */
+export function filenameSheetNumber(file) {
+  const base = String(file || "").replace(/\.pdf$/i, "").trim();
+  const m = base.match(/^([A-Z]{1,3}[-.]?\d{1,4}(?:[.-]\d{1,3})?[A-Z]{0,2})(?:\s*[-_]+\s*|\s+|$)/i);
+  if (!m) return "";
+  const cand = m[1].toUpperCase();
+  if (/^(?:REV|PAGE|PG|SH|SHEET|DOC|FILE|IMG|SCAN|PDF)\d/i.test(cand)) return "";
+  return cand;
+}
+
 // { number, title, full, named }: `named` is false when only the file name/page is known (a quick rename helps there).
 export function sheetName(key, { labels = {}, indexed = {}, revisions = {}, fileBase = null } = {}) {
   const k = String(key || "");
@@ -12,14 +48,73 @@ export function sheetName(key, { labels = {}, indexed = {}, revisions = {}, file
   // the plan index's row carries the record's resolved title (or says none was read: title_note); an addendum page's
   // lineage title is the reader's own snapshot, used only where the index has no word on the page
   const idx = indexed[k];
-  const title = String((idx && (String(idx.title || "").trim() || idx.title_note) ? idx.title : revisions[k]?.title) || "").trim();
+  let title = String((idx && (String(idx.title || "").trim() || idx.title_note) ? idx.title : revisions[k]?.title) || "").trim();
   const base = fileBase ? fileBase(file) : file.replace(/\.pdf$/i, "");
+  // If the title-block reader captured an issue stamp ("PERMIT SET") or clipped note fragment ("ON REFLECTED CEILING
+  // PLAN OR") on a single-sheet PDF whose filename carries the real title, prefer the clean filename title.
+  if (page === 1 && number && (!title || ISSUE_STAMP_RE.test(title) || CLIPPED_NOTE_RE.test(title))) {
+    const fromName = filenameSheetTitle(file, number);
+    if (fromName) title = fromName;
+  }
   // a name the server made from the file and page ("A101 p.1", named_from_file) is a label, not a sheet name: the sheet is unnamed
   const fromFile = !!(idx && idx.named_from_file && !number);
   const named = !fromFile && !!(number || title);
   const fallback = fromFile && title ? title : page > 1 ? `${base} · page ${page}` : base;
   const full = named ? [number, title].filter(Boolean).join(" ") : fallback;
-  return { number: number || (named ? "" : fallback), title, full, named, page };
+  return { number: number || (named ? "" : fallback), title, full, named, page, fileBase: base };
+}
+
+// ── drawing-set sheet order (parity with backend/sheet_order.py) ─────────────────────────────────────────────────────
+// Discipline order: General, Title/Cover, Hazmat, Survey, Geotech, Civil, Landscape, Architectural, Interiors,
+// Equipment, Structural, Fire Protection, Plumbing, Process, Mechanical, Electrical, Telecom, Resource, Other.
+const DISCIPLINES = ["G", "T", "H", "V", "B", "C", "L", "A", "I", "Q", "S", "F", "P", "D", "M", "E", "W", "R", "X", "Z", "O"];
+const DISC_ALIASES = { CS: "G", GI: "G", TS: "G", AD: "A", AS: "A", AC: "A", ID: "I", FP: "F", FA: "F", PL: "P", MP: "M", ME: "M", EL: "E", EP: "E", LS: "E", SD: "S" };
+
+function disciplineRank(prefix) {
+  if (!prefix) return [DISCIPLINES.length + 1, ""];
+  const letter = DISC_ALIASES[prefix] || prefix[0];
+  const idx = DISCIPLINES.indexOf(letter);
+  return [idx >= 0 ? idx : DISCIPLINES.length, prefix];
+}
+
+export function sheetNumberKey(number, key = "") {
+  const [file, pg] = String(key || "").split("#");
+  const page = Number(pg) || 1;
+  const raw = String(number || "").replace(/\s+/g, " ").trim().toUpperCase() || (page === 1 ? filenameSheetNumber(file) : "");
+  if (!raw || !/[A-Z0-9]/.test(raw)) return null;
+  const m = raw.match(/^([A-Z]+)[\s\-_.]*(.*)$/);
+  const prefix = m ? m[1] : "";
+  const rest = m ? m[2] : raw;
+  const tokens = (rest.match(/\d+|[A-Z]+/g) || []).map((t) => (/^\d+$/.test(t) ? [0, Number(t), ""] : [1, 0, t]));
+  return { rank: disciplineRank(prefix), tokens, text: raw, page };
+}
+
+function cmpNumKey(a, b) {
+  if (a.rank[0] !== b.rank[0]) return a.rank[0] - b.rank[0];
+  if (a.rank[1] !== b.rank[1]) return a.rank[1].localeCompare(b.rank[1]);
+  const n = Math.min(a.tokens.length, b.tokens.length);
+  for (let i = 0; i < n; i++) {
+    const ta = a.tokens[i], tb = b.tokens[i];
+    if (ta[0] !== tb[0]) return ta[0] - tb[0];
+    if (ta[1] !== tb[1]) return ta[1] - tb[1];
+    if (ta[2] !== tb[2]) return ta[2].localeCompare(tb[2]);
+  }
+  if (a.tokens.length !== b.tokens.length) return a.tokens.length - b.tokens.length;
+  if (a.text !== b.text) return a.text.localeCompare(b.text);
+  return a.page - b.page;
+}
+
+/** Sort sheet switcher entries in standard drawing-set order (G → C → L → A → I → S → F → P → M → E, natural numeric
+ *  order within each discipline), with unnumbered documents/pages grouped cleanly after numbered sheets in page order. */
+export function sortSheetEntries(entries = []) {
+  const withIdx = entries.map((e, origIdx) => {
+    const numKey = e?.named && e.number ? sheetNumberKey(e.number, e.key) : sheetNumberKey("", e?.key);
+    const [file, pg] = String(e?.key || "").split("#");
+    return { e, origIdx, numKey, file, page: Number(pg) || 1 };
+  });
+  const numbered = withIdx.filter((x) => x.numKey).sort((a, b) => cmpNumKey(a.numKey, b.numKey) || a.origIdx - b.origIdx);
+  const unnumbered = withIdx.filter((x) => !x.numKey).sort((a, b) => a.file.localeCompare(b.file, undefined, { numeric: true }) || a.page - b.page || a.origIdx - b.origIdx);
+  return [...numbered, ...unnumbered].map((x) => x.e);
 }
 
 // Words that mark a sheet nobody takes off from first.

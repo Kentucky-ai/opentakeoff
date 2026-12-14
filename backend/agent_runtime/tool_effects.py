@@ -101,7 +101,7 @@ def _group(names: str, *effects: Effect, authority: Authority = Authority.PROJEC
 _group("get_project_model list_alternates list_rfis list_decisions get_project_library "
        "parse_status estimate_summary scope_duplicates preview_estimate_template get_estimate_proposals", R,
        coverage=Coverage.STATE)
-_group("get_annotations get_plan_index get_sheet_graph resolve_tag list_sheet_revisions compare_sheets list_annotations verify_takeoff", R,
+_group("get_annotations get_plan_index get_sheet_graph resolve_tag list_sheet_revisions compare_sheets addendum_changes addendum_item_suggestions list_annotations verify_takeoff", R,
        coverage=Coverage.FILTERED)
 _group("get_agent_operation", R, coverage=Coverage.OPERATION)
 # the project record's answers (project_record/answers.py): reads of the linked record
@@ -144,7 +144,7 @@ _group("read_sheet_text verify_drawing_evidence find_text read_drawn_doors read_
 _group("search_drawings symbol_sweep reconcile_rooms query_table read_drawing_links find_schedule name_sheets sheet_references compare_takeoffs schedule_plan_match", R, coverage=Coverage.SEARCH)
 _group("read_costbook_records discover_tools takeoff_method list_projects list_library resolve_materials draft_company_setup", R, authority=Authority.SEAT,
        prerequisites=("authenticated_seat",), coverage=Coverage.FILTERED)
-_group("list_inbox read_inbox_message", R, authority=Authority.SEAT, prerequisites=("authenticated_seat",), coverage=Coverage.FILTERED)
+_group("list_inbox read_inbox_message search_job_mail read_mail_quote", R, authority=Authority.SEAT, prerequisites=("authenticated_seat",), coverage=Coverage.FILTERED)
 # reads the action an Inbox message offers; running it is the person's click in the Inbox (inbox_actions.execute)
 _group("propose_inbox_action", R, authority=Authority.SEAT, prerequisites=("authenticated_seat",))
 _group("open_project", R, Effect.CHANGE_TARGET, authority=Authority.SEAT,
@@ -176,6 +176,8 @@ _group("framing_takeoff", R, P, coverage=Coverage.OPERATION,
        prerequisites=("project_access", "source_sheet", "compatible_condition"))
 _group("run_takeoff", R, P, M, coverage=Coverage.OPERATION,
        prerequisites=("project_access", "source_sheet", "compatible_condition"))
+_group("takeoff", R, P, M, coverage=Coverage.OPERATION,
+       prerequisites=("project_access", "source_sheet", "compatible_condition"))
 _group("roof_takeoff", R, P, coverage=Coverage.OPERATION,
        prerequisites=("project_access", "source_sheet", "compatible_condition"))
 _group("count_takeoff", R, P, coverage=Coverage.OPERATION,
@@ -185,12 +187,15 @@ _group("floor_model_status", R, coverage=Coverage.SEARCH,
 _group("floor_model_click", R, coverage=Coverage.REGION,
        prerequisites=("project_access", "own_floor_model_job", "source_revision", "calibration_dependencies"))
 # the trade suites (trade_suites_api.py): figure from shapes already taken off; propose:true writes pending build-up rows
-_group("roof_accessories siding_takeoff soffit_fascia_takeoff glazing_takeoff ceiling_grid electrical_rollup plumbing_rollup concrete_card",
+_group("roof_accessories siding_takeoff soffit_fascia_takeoff glazing_takeoff ceiling_grid electrical_rollup plumbing_rollup concrete_card masonry_card earthwork_takeoff",
        R, P, coverage=Coverage.OPERATION, prerequisites=("project_access", "existing_condition"))
 _group("derive_base", R, coverage=Coverage.SEARCH,
        prerequisites=("project_access", "source_floor_shapes", "physical_scale"), conditional=_propose)
 _group("derive_transitions", R, coverage=Coverage.SEARCH,
        prerequisites=("project_access", "source_conditions", "physical_scale"), conditional=_propose)
+_group("propose_missed_items", R, P, coverage=Coverage.SEARCH,
+       prerequisites=("project_access", "source_sheet", "existing_condition", "overlay_verification"))
+_group("set_condition_height", R, P, coverage=Coverage.OPERATION, prerequisites=("project_access", "existing_condition"))
 _group("propose_takeoff propose_symbol_count", R, P, coverage=Coverage.SEARCH,
        prerequisites=("project_access", "source_sheet", "existing_condition", "overlay_verification"))
 _group("elevation_wall_area", R, P, coverage=Coverage.REGION,

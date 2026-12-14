@@ -24,6 +24,7 @@ import CatchUpPanel from "../../components/CatchUpPanel.jsx";
 import EstimateChangesCard from "../../components/EstimateChangesCard.jsx";
 import { Section } from "./Workspace.jsx";
 import { tx } from "../../i18n/index.js";
+import { AddendaDashboardRows } from "../../components/AddendumMoney.jsx";
 
 // A project that came in by email: where its plans and specs reading stands, until the person puts the card away.
 function FromEmail({ id, project, onTab }) {
@@ -127,7 +128,7 @@ export default function OverviewStage({ id, project, model, priced, docs, indexR
   const openQs = (questions || []).filter((q) => q.status !== "decided" && q.status !== "closed").length;
   const tiles = [
     { id: "documents", label: tx("Documents"), value: !docs ? "No plans yet" : docsFigure || plural(docs, "file"),
-      note: !docs ? tx("Upload the plan set") : idx?.locked ? tx("Named by file and page · add the Plan Indexer to read them") : idx?.busy ? idx.title : (String(idx?.message || "").replace(/^\d+ pages? read\s*·\s*/i, "").replace(/\.$/, "") || idx?.title || ""), tone: !docs ? "muted" : idx?.warning ? "needs" : undefined },
+      note: !docs ? tx("Upload the plan set") : idx?.locked ? (idx.locked.code === "card_required" ? tx("Sheet numbers read free · the Plan Indexer starts once a card is on file") : tx("Sheet numbers read free · the Plan Indexer adds titles and schedules")) : idx?.busy ? idx.title : (String(idx?.message || "").replace(/^\d+ pages? read\s*·\s*/i, "").replace(/\.$/, "") || idx?.title || ""), tone: !docs ? "muted" : idx?.warning ? "needs" : undefined },
     { id: "takeoff", label: tx("Takeoff"), value: scope.length ? `${measured} of ${scope.length} measured` : "Nothing measured",
       note: canvasState?.pending ? tx("{{plural}} waiting on the canvas", { plural: plural(canvasState.pending, "suggestion") }) : unsent.length ? tx("{{plural}} not in the estimate", { plural: plural(unsent.length, "change") }) : scope.length ? tx("Every condition is in the estimate") : tx("Measure on the canvas"),
       tone: canvasState?.pending ? "needs" : !scope.length ? "muted" : undefined },
@@ -274,9 +275,8 @@ export default function OverviewStage({ id, project, model, priced, docs, indexR
               {flags.size > 0 && <Change n={flags.size} text={tx("{{plural}} touched by an answered question", { plural: plural(flags.size, "line") })}
                 detail={answered.slice(0, 2).map((q) => q.title).join(" · ")}
                 action={<button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("estimate", "answered")}>{tx("Check")}</button>} />}
-              {(addenda || []).length > 0 && <Change n={(addenda || []).length} text={`${plural((addenda || []).length, "addendum", "addenda")} recorded`}
-                detail={unacked ? unacked.detail : tx("Acknowledged on the proposal.")}
-                action={<button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("documents", "addenda")}>{tx("Open")}</button>} />}
+              {/* each latest addendum: arrived, sheets, pairing, its price impact and whether it is acknowledged (plan 3.3) */}
+              <AddendaDashboardRows projectId={id} records={addenda || []} version={unacked ? unacked.detail : ""} onOpen={() => onGo("documents", "addenda")} />
               {conflict && <Change n={1} text={tx("The plans and the project disagree on the address")} detail={conflict.message}
                 action={<button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("proposal", "compose/project")}>{tx("Check")}</button>} />}
             </ul>

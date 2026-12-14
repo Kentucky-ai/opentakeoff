@@ -90,7 +90,7 @@ rfi_package read_project_info fill_project_info set_project_info rename_project 
 REVIEW = frozenset("""
 list_rfis create_rfi rfi_email rfi_package resolve_rfi delete_rfi scope_duplicates scope_merge record_addendum mark_verdict delete_verdict link_annotation
 propose_condition_edit withdraw_condition_edit log_correction correct_accepted_shapes compare_takeoffs propose_shape_review
-list_sheet_revisions link_sheet_revision compare_sheets verify_takeoff duplicate_condition split_condition
+list_sheet_revisions link_sheet_revision compare_sheets addendum_changes addendum_item_suggestions verify_takeoff duplicate_condition split_condition
 """.split()) | RECORD_REVIEW
 PLANS = frozenset("""
 get_plan_index get_sheet_graph sheet_references read_drawing_links verify_drawing_evidence find_text start_parse
@@ -102,7 +102,7 @@ add_attachments_to_library
 propose_library_assistance draft_company_setup list_library read_costbook_records
 """.split())
 LEARNING = frozenset("find_saved_workflows get_workflow_memory review_saved_workflow".split())
-INBOX = frozenset("list_inbox read_inbox_message propose_inbox_action".split())
+INBOX = frozenset("list_inbox read_inbox_message search_job_mail read_mail_quote propose_inbox_action".split())
 NOTES = frozenset("read_project_notes read_project_records".split())
 
 GROUPS = {"roofing": ROOFING, "siding": SIDING, "glazing": GLAZING, "floors": FLOORS, "electrical": ELECTRICAL, "plumbing": PLUMBING, "mechanical": MECHANICAL, "doors": DOORS,

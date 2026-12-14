@@ -11,6 +11,7 @@
 //             "I sent it from my own mail" — all through the same gate (POST /mark-submitted, audit S1).
 //   Track   — Sent → client answer → Won / Lost, each send, the versions with their diff, and the files.
 // Bid fields carry real labels and no sample text: an empty field looks empty (audit #26).
+import { recordLabel } from "../../lib/revisionText.js";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
@@ -18,7 +19,7 @@ import { DraftInput, DraftSelect, DraftTextarea } from "./DraftField.jsx";
 import { api } from "../../api.js";
 import { Icon } from "../../brand/icons.jsx";
 import { TemplatePick } from "../../components/LibraryPicker.jsx";
-import { OutputsPanel } from "../../components/EstimateExports.jsx";
+import { ExportMenu, OutputsPanel, useOutputActions } from "../../components/EstimateExports.jsx";
 import EstimateVersions from "../../components/EstimateVersions.jsx";
 import SendProposalPanel from "../../components/SendProposalPanel.jsx";
 import EstimateReview from "../../components/EstimateReview.jsx";
@@ -31,6 +32,8 @@ import { formatDay, formatMoney } from "../../lib/displayFormat.js";
 import ListMore from "../../components/ListMore.jsx";
 import { toast } from "../../lib/toast.js";
 import { plural } from "../../lib/vocabulary.js";
+import { ackLine, namesRecord, withoutRecord } from "../../lib/addendaAck.js";
+import { BidDayChecklist } from "../../components/AddendaExtras.jsx";
 import { openForDraft, readinessVerdict, sendAnywayText } from "../../lib/projectWorkspace.js";
 import { isSample } from "../../lib/projectNext.js";
 import { isUnassigned, scopeLines } from "../../lib/proposalScope.js";
@@ -91,7 +94,7 @@ function ProposalSections({ projectId, onChanged }) {
         <legend className="set-label">{tx("Sections the proposal prints")}</legend>
         {view.sections.map((s) => (
           <label key={s.key} className="pp-toggle" title={s.fixed ? tx("Every proposal states its price") : undefined}>
-            <input type="checkbox" checked={!!lay.sections[s.key]} disabled={s.fixed} onChange={(e) => save({ sections: { [s.key]: e.target.checked } })} />{s.label}
+            <input type="checkbox" checked={!!lay.sections[s.key]} disabled={s.fixed} onChange={(e) => save({ sections: { [s.key]: e.target.checked } })} />{tx(s.label)}
           </label>
         ))}
       </fieldset>
@@ -142,7 +145,7 @@ function LivePreview({ preview, onFull }) {
   }, []);
   const internal = preview.document === "internal-draft";
   return (
-    <aside ref={box} className="pp-preview" style={{ "--pp-top": `${top}px` }} aria-label={tx("Live preview")}>
+    <aside ref={box} className="pp-preview" data-guide="proposal-preview" style={{ "--pp-top": `${top}px` }} aria-label={tx("Live preview")}>
       <div className="pp-preview-bar">
         <span className="pp-preview-h">{tx("Preview")}</span>
         {preview.html && <span className={`pp-doc-kind${internal ? " is-internal" : ""}`}>{internal ? tx("Internal draft · open items") : tx("Client document")}</span>}
@@ -204,6 +207,7 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
   saveList, saveProjectInfo, settings, gate, gateLoading, gateError, refreshGate, checks = [], rsum, onCheck, onOpenReadiness, questions = [], addenda = [],
   conflict, fromPlans, markSubmitted, markWon, markLost, marking, versions = [], exportVersion, exporting, crBusy, downloadConditionReport,
   shareReport, shareUrl, shareCopied, actionBusy, total, section = "", navTick, onGo, currency, acked = new Set(), onAck, downloadProposal, aiReady = false, canEdit = true }) {
+  const outs = useOutputActions(id, exportWithReadiness);   // before any early return: a hook runs on every render
   const [marks, track] = useSaveMarks();
   const [previewKey, setPreviewKey] = useState(0);
   const [fillBusy, setFillBusy] = useState(false);
@@ -304,12 +308,12 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
     const ok = await track("exclusions", () => saveList("exclusions", [...before, CLAR + text].join("\n")));
     if (ok) { changed(); toast.success(tx("Added as a clarification."), { key: "clar", action: { label: tx("Undo"), onClick: () => track("exclusions", () => saveList("exclusions", before.join("\n"))).then(changed) } }); }
   }
-  const acknowledged = new Set((project.addenda || []).map((s) => s.toLowerCase()));
-  const isAcked = (a) => [...acknowledged].some((x) => x.includes(String(a.label || "").toLowerCase()));
+  // whole-token: "Addendum 1" never reads acknowledged because "Addendum 10" is (lib/addendaAck.js; research plan 0.2)
+  const isAcked = (a) => (project.addenda || []).some((line) => namesRecord(line, a));
   async function ackAddendum(a, on) {
-    const label = `${a.label}${a.date ? ` — ${a.date}` : ""}`;
-    const next = on ? [...(project.addenda || []), label] : (project.addenda || []).filter((x) => !x.toLowerCase().includes(String(a.label).toLowerCase()));
-    const ok = await track("addenda", () => saveProjectInfo({ addenda: next }));
+    // a recorded addendum is acknowledged by its record (the server writes "Addendum No. 1 dated <date>" once)
+    const ok = a.id ? await track("addenda", () => api.acknowledgeAddendum(id, a.id, on).then(() => true))
+      : await track("addenda", () => saveProjectInfo({ addenda: on ? [...(project.addenda || []), ackLine(a)] : withoutRecord(project.addenda, a) }));
     if (ok) changed();
   }
   // a block is ● when the proposal prints something deliberate for it — the company standards count (P2: Inclusions
@@ -318,7 +322,7 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
     recipient: !!(project.gc && project.gc_email), project: !!(project.address && !conflict), layout: true,
     inclusions: (model.inclusions || []).length > 0 || (co.standard_inclusions || []).length > 0,
     exclusions: exclusions.length > 0 || (co.standard_exclusions || []).length > 0, warranty: !!(project.warranty_override || co.warranty_text),
-    addenda: !(addenda || []).some((a) => !isAcked(a)), company: !!co.terms_text,
+    addenda: !(addenda || []).some((a) => a.ack !== "not_required" && !isAcked(a)), company: !!co.terms_text,
   };
 
   // the workspace's one readiness list and its acknowledgements (shared with the pre-download dialog): every warning is
@@ -437,9 +441,11 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
       <DraftTextarea id="pp-warranty" legacyKey={JSON.stringify(project.warranty_override || "")} defaultValue={project.warranty_override || ""} onBlur={info("warranty_override")} className="ot-input" rows={3} />
       <small>{co.warranty_text ? tx("Blank prints the company standard warranty.") : tx("Blank prints no warranty: the company has none on file.")}</small></div>,
     addenda: <>
+      <BidDayChecklist projectId={id} bidDue={project.bid_due_date || ""} onGo={onGo}
+        version={JSON.stringify([(project.addenda || []).length, (addenda || []).map((a) => [a.id, a.ack, a.next_step])])} />
       {(addenda || []).length > 0
         ? <><ul className="pp-addenda">{[...addenda].reverse().slice(0, addLimit).map((a) => <li key={a.id || a.label}>
-            <label><input type="checkbox" checked={isAcked(a)} onChange={(e) => ackAddendum(a, e.target.checked)} />{a.label}{a.date ? <small>{tx("issued")}{" "}{formatDay(a.date) || a.date}</small> : null}</label></li>)}</ul>
+            <label><input type="checkbox" checked={isAcked(a)} onChange={(e) => ackAddendum(a, e.target.checked)} />{recordLabel(a)}{a.date ? <small>{tx("issued")}{" "}{formatDay(a.date) || a.date}</small> : null}</label></li>)}</ul>
           <ListMore shown={Math.min(addLimit, addenda.length)} total={addenda.length} page={10} onLimit={setAddLimit} noun={tx("addenda, newest first")} /></>
         : <p className="pp-none">{tx("None recorded ·")}{" "}<button type="button" className="ot-link" onClick={() => onGo("documents", "addenda")}>{tx("Record one under Documents")}</button></p>}
       {(addenda || []).length > 0 && !ackText ? <button type="button" className="ot-link" aria-expanded={false} onClick={() => setAckText(true)}>{tx("Edit the acknowledged list as text…")}</button> :
@@ -472,10 +478,13 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
         <div className="ds-tools">
           {step === "compose" && <>
             <button type="button" className="ot-btn ot-btn-sm pp-full-btn" onClick={() => setFull(true)} disabled={!preview.html}><Icon name="external" size={14} />{tx("Preview")}</button>
+            <button type="button" className="ot-btn ot-btn-sm" data-testid="compose-download-pdf" data-guide="proposal-download" onClick={() => outs.proposal("pdf")} disabled={!!outs.busy}
+              title={tx("The proposal as the GC will read it. With open items it downloads as an Internal draft.")}><Icon name="download" size={14} />{outs.busy === "proposal-pdf" ? tx("Building…") : tx("Download PDF")}</button>
             <button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("proposal", "send")}>{tx("Continue to Send")}<Icon name="arrowRight" size={14} /></button>
           </>}
           {step === "send" && <button type="button" className="ot-btn ot-btn-sm" onClick={refreshGate} disabled={gateLoading}><Icon name="refresh" size={14} />{gateLoading ? tx("Checking…") : tx("Check again")}</button>}
           {step === "track" && !sent && <button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("proposal", "send")}>{tx("Go to Send")}<Icon name="arrowRight" size={14} /></button>}
+          <ExportMenu projectId={id} exportWithReadiness={exportWithReadiness} onMore={() => { onGo("proposal", "track"); requestAnimationFrame(() => document.getElementById("bid-outputs")?.scrollIntoView({ block: "start" })); }} />
         </div>
       </div>
 

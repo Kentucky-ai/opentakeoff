@@ -69,9 +69,7 @@ def test_without_a_generation_the_scan_asks_several_pages_at_once_and_stops_past
     asked = []
     peak = _served(monkeypatch, asked, delay=0.02)
     monkeypatch.setattr(hardware_sets, "_book_pages_with_hardware", lambda path: None)
-    t0 = time.monotonic()
     hardware_sets._spec_book_sets(_book(tmp_path))
-    took = time.monotonic() - t0
+    # several reads in flight at once is what makes it fast; a wall-clock bound only measured the CI machine
     assert peak[0] > 1, "the pages are asked for one at a time"
     assert max(asked) <= SECTION[1] + 1 + hardware_sets.SPEC_FETCH_WORKERS, "it read on long past the section"
-    assert took < (SECTION[1] + 2) * 0.02, took

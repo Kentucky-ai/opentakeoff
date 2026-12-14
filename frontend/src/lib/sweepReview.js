@@ -163,17 +163,98 @@ export function toggleTag(s, tag) {
   return { ...s, excludedTags: ex.includes(tag) ? ex.filter((t) => t !== tag) : [...ex, tag] };
 }
 
+/** Whether a held question is low-confidence (weak/partial score, distorted bounds, density overlap, or heavy extra
+ * linework) rather than a clean close match. */
+export function isLowConfidenceQuestion(q) {
+  if (!q) return true;
+  if (q.hold === "bounds" || q.hold === "density") return true;
+  if (Number(q.extra) > 0.35) return true;
+  const s = Number(q.score);
+  return Number.isFinite(s) && s < 0.85;
+}
+
+/** Dismiss every currently open question in one click (preserving any already accepted). */
+export function dismissAllOpen(s) {
+  const acc = new Set(s.accepted || []);
+  const dis = new Set(s.dismissed || []);
+  let changed = false;
+  for (let i = 0; i < s.withheld.length; i++) {
+    if (!acc.has(i) && !dis.has(i)) { dis.add(i); changed = true; }
+  }
+  return changed ? { ...s, dismissed: [...dis].sort((a, b) => a - b) } : s;
+}
+
+/** Dismiss only the currently open low-confidence questions in one click, leaving close matches open to inspect. */
+export function dismissLowConfidenceOpen(s) {
+  const acc = new Set(s.accepted || []);
+  const dis = new Set(s.dismissed || []);
+  let changed = false;
+  for (let i = 0; i < s.withheld.length; i++) {
+    if (!acc.has(i) && !dis.has(i) && isLowConfidenceQuestion(s.withheld[i])) { dis.add(i); changed = true; }
+  }
+  if (!changed) return s;
+  const next = { ...s, dismissed: [...dis].sort((a, b) => a - b) };
+  const cur = s.qIndex ?? 0;
+  return questionState(next, cur) === "open" ? next : { ...next, qIndex: nextOpen(next, cur, 1) };
+}
+
+/** Exclude every drawn-tag group except `keepTag` in one click. */
+export function onlyTag(s, keepTag) {
+  const tags = tagGroups(s).map((g) => g.tag).filter((t) => t !== keepTag);
+  return { ...s, excludedTags: tags };
+}
+
+/** Plain-English disclosure lines for auto-filtered mismatches and suppressed low-confidence noise. */
+export function sweepFilterSummary(s) {
+  const lines = [];
+  const fl = s?.filteredLettering;
+  if (fl && fl.count > 0) {
+    const top = Object.entries(fl.labels || {})
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 5)
+      .map(([k]) => k);
+    const sample = top.length ? ` (${top.join(", ")}${Object.keys(fl.labels || {}).length > top.length ? "…" : ""})` : "";
+    lines.push(tx("Skipped {{n}} same-shape {{noun}} with other labels{{sample}}", {
+      n: fl.count,
+      noun: fl.count === 1 ? tx("tag") : tx("tags"),
+      sample,
+    }));
+  }
+  if (s?.filteredInterior > 0) {
+    lines.push(tx("Skipped {{n}} same-outline {{noun}} with different interior markings", {
+      n: s.filteredInterior,
+      noun: s.filteredInterior === 1 ? tx("symbol") : tx("symbols"),
+    }));
+  }
+  const hiddenNoise = (s?.suppressedLowConfidence || 0) + (s?.fillPattern || 0) + (s?.offPenPattern || 0);
+  if (hiddenNoise > 0) {
+    lines.push(tx("Hid {{n}} low-confidence or background look-alikes", { n: hiddenNoise }));
+  }
+  return lines;
+}
+
 /** A canvas-worker answer (canvasSweep.ts) in this app's review shape. The
  * aligned `labels` array is kept so every reader of [seed, ...matches,
  * ...withheld] labels keeps working. */
 export function fromWorker(out) {
   const withheld = out.questions.map(({ state: _state, ...q }) => q);
   return {
-    seed: { center: out.seed.center, segments: out.seed.segments, length_px: out.seed.length_px, ...(out.seed.cropped ? { cropped: out.seed.cropped } : {}) },
+    seed: {
+      center: out.seed.center,
+      segments: out.seed.segments,
+      length_px: out.seed.length_px,
+      ...(out.seed.word ? { word: out.seed.word } : {}),
+      ...(out.seed.cropped ? { cropped: out.seed.cropped } : {}),
+    },
     matches: out.matches,
     withheld,
     candidates: { considered: out.considered ?? 0, dropped: out.dropped ?? 0 },
     complete: out.complete !== false,
+    ...(out.filtered_lettering ? { filteredLettering: out.filtered_lettering } : {}),
+    ...(out.filtered_interior ? { filteredInterior: out.filtered_interior } : {}),
+    ...(out.off_pen_pattern ? { offPenPattern: out.off_pen_pattern } : {}),
+    ...(out.fill_pattern ? { fillPattern: out.fill_pattern } : {}),
+    ...(out.suppressed_low_confidence ? { suppressedLowConfidence: out.suppressed_low_confidence } : {}),
     ...(out.transformCompetition ? { transformCompetition: out.transformCompetition } : {}),
     labels: [out.seed.label || null, ...out.matches.map((m) => m.label || null), ...withheld.map((q) => q.label || null)],
   };
@@ -186,11 +267,25 @@ export function fromWorker(out) {
 // same verdict in plain words, and never a raw percentage (bands are never scores,
 // lib/reviewState.js).
 const PLAIN = [
+  // the same outline with other lettering inside (canvasSweep.ts reviewPlacements, hold "lettering"), and its
+  // siblings held for size, fill and pen: each one says plainly how it differs from the one boxed
+  [/same outline numbered "/i, "Same shape, but numbered differently — probably another keynote or device"],
+  [/same outline lettered "/i, "Same shape, but lettered differently — probably another device"],
+  [/without the seed's (number|lettering)/i, "Same shape, but without the number or letters the one you boxed has"],
+  [/drawn at [\d.]+x the seed's size/i, "Same shape at a different size — usually a different symbol"],
+  [/fill or shading the seed/i, "Same outline, filled or shaded differently — maybe an emergency, existing or other variant"],
+  [/drawn in a different pen/i, "Drawn lighter or darker than the one you boxed — maybe existing, demolition or another system"],
   [/centred on text-layer lettering/i, "It sits on text, not on a symbol"],
   [/larger reference shape/i, "A bigger symbol also matches here — it is probably that one"],
   [/already claims this same occurrence/i, "Another match already claims this tag — probably the same one read twice"],
   [/carries no "[^"]*" tag/i, "No tag next to it — an unlabeled one, or a symbol other devices share"],
   [/within one symbol's own footprint/i, "Too close to another match to be a separate one"],
+  [/without the seed's (?:number|lettering)/i, "Same outline, but missing the number or lettering inside the one you boxed"],
+  [/slightly different interior detail/i, "Same outline, but the markings inside look slightly different"],
+  [/different pen/i, "Same shape drawn lighter or darker (existing, demolition, or another layer)"],
+  [/dark fill or shading/i, "Same outline, but with shading the one you boxed doesn't have"],
+  [/without the fill or shading/i, "Same outline, without the shading the one you boxed has"],
+  [/drawn at [0-9.]+x/i, "Same shape drawn at a different size"],
   [/stretch|shear/i, "It matches only when stretched or skewed — maybe a different device drawn alike"],
   [/extra linework/i, "It has extra lines the one you boxed doesn't — maybe a different type"],
   [/widen|loose|RMS/i, "The lines only roughly follow the one you boxed"],

@@ -5,9 +5,9 @@
 //   2. the discovery file the app writes when it starts and when a person clicks Connect in Settings
 //      (~/.opentakeoff/mcp.json, or $OPENTAKEOFF_HOME/mcp.json): its url, checked with GET /api/mcp/hello;
 //   3. the app's usual local ports, each checked the same way.
-// The token: OPENTAKEOFF_AGENT_TOKEN (legacy SPLINE_AGENT_TOKEN), else the discovery file's agent_token.
 // The token is never logged and never put in a tool result.
-import { readFile } from "node:fs/promises";
+import { open } from "node:fs/promises";
+import { constants } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -24,18 +24,24 @@ export function discoveryPath(env = process.env) {
 }
 
 export async function readDiscovery(env = process.env) {
+  let file;
   try {
-    const data = JSON.parse(await readFile(discoveryPath(env), "utf8"));
+    file = await open(discoveryPath(env), constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | constants.O_NONBLOCK);
+    const stat = await file.stat();
+    if (!stat.isFile() || (process.platform !== "win32" && (stat.uid !== process.getuid() || (stat.mode & 0o077)))) return {};
+    const data = JSON.parse(await file.readFile("utf8"));
     return data && typeof data === "object" ? data : {};
   } catch {
     return {};
+  } finally {
+    await file?.close();
   }
 }
 
 /** GET /api/mcp/hello → the hello body when an OpenTakeoff app answers at `url`, else null. */
 export async function probe(url, fetchImpl = fetch, timeoutMs = PROBE_TIMEOUT_MS) {
   try {
-    const r = await fetchImpl(`${url.replace(/\/+$/, "")}/api/mcp/hello`, { signal: AbortSignal.timeout(timeoutMs) });
+    const r = await fetchImpl(`${url.replace(/\/+$/, "")}/api/mcp/hello`, { signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
     if (!r.ok) return null;
     const body = await r.json();
     return body?.app === "opentakeoff" && Number(body.mcp_api) >= 1 ? body : null;
@@ -44,45 +50,53 @@ export async function probe(url, fetchImpl = fetch, timeoutMs = PROBE_TIMEOUT_MS
   }
 }
 
-/** The agent token the discovery file holds for the app at `url` (apps[url]); a file from before apps{} only when its
- * own url is this one. Never another app's token: two apps on one computer each keep their own (2026-11-21). */
-export function tokenFor(file, url) {
-  const norm = (u) => (typeof u === "string" ? u.replace(/\/+$/, "") : "");
-  const apps = file && typeof file.apps === "object" && file.apps ? file.apps : null;
-  if (apps && Object.keys(apps).length) {
-    const hit = Object.entries(apps).find(([k]) => norm(k) === norm(url));
-    return (hit && typeof hit[1]?.agent_token === "string" && hit[1].agent_token) || "";
-  }
-  return norm(file?.url) === norm(url) ? file?.agent_token || "" : "";
+function localOrigin(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname)
+      && !parsed.username && !parsed.password && parsed.origin === url;
+  } catch { return false; }
 }
 
-/**
- * Find the app. Returns { url, token, source, hello } or { url: null, token, reason }.
- * `explicit` urls are trusted without a probe only when the probe cannot be made (an older backend
- * without /api/mcp/hello still answers its tools; the call then says what went wrong).
- */
-export async function discover({ env = process.env, fetchImpl = fetch } = {}) {
+// The app writes the port and TLS certificate together, independently of anything a listener says in hello.
+function localConnection(file, url) {
+  const entry = file.apps?.[url];
+  const workspace = entry?.workspace;
+  const tls = entry?.tls;
+  if (typeof workspace !== "string" || !workspace || !Number.isInteger(tls?.port) || tls.port < 1 || tls.port > 65535 ||
+      typeof tls.certificate !== "string" || !tls.certificate.startsWith("-----BEGIN CERTIFICATE-----")) return { token: "" };
+  const grant = file.grants?.[workspace];
+  return { token: typeof grant === "string" ? grant : "", workspace, tls };
+}
+
+/** An explicit HTTPS server uses its own configured credential and normal TLS trust. Local discovery
+ * only authenticates through the TLS endpoint in the private file. Port probes carry no credentials. */
+export async function discover({ env = process.env, fetchImpl = fetch, workspace } = {}) {
   const file = await readDiscovery(env);
-  const envToken = (env.OPENTAKEOFF_AGENT_TOKEN || env.SPLINE_AGENT_TOKEN || "").trim();
-  const token = (url) => envToken || tokenFor(file, url);
   const explicit = (env.OPENTAKEOFF_URL || env.SPLINE_URL || "").trim().replace(/\/+$/, "");
   if (explicit) {
-    const hello = await probe(explicit, fetchImpl);
-    return { url: explicit, token: token(explicit), source: "env", hello };
+    if (localOrigin(explicit)) {
+      const found = localConnection(file, explicit);
+      if (workspace && workspace !== found.workspace) return { url: null, token: "", reason: "the connected workspace moved" };
+      return { url: explicit, ...found, source: "env", hello: await probe(explicit, fetchImpl) };
+    }
+    try {
+      const parsed = new URL(explicit);
+      if (parsed.protocol === "https:" && !parsed.username && !parsed.password && !parsed.search && !parsed.hash) {
+        const token = (env.OPENTAKEOFF_AGENT_TOKEN || env.SPLINE_AGENT_TOKEN || "").trim();
+        return { url: explicit, token, source: "env", hello: await probe(explicit, fetchImpl) };
+      }
+    } catch { /* unsupported URL */ }
+    return { url: null, token: "", reason: "configure an HTTPS server or connect the local app in Settings" };
   }
-  const tried = [];
-  if (typeof file.url === "string" && file.url) {
-    tried.push(file.url);
-    const hello = await probe(file.url, fetchImpl);
-    const url = file.url.replace(/\/+$/, "");
-    if (hello) return { url, token: token(url), source: "discovery_file", hello };
-  }
-  for (const port of DEFAULT_PORTS) {
-    const url = `http://127.0.0.1:${port}`;
-    if (tried.includes(url)) continue;
-    tried.push(url);
+
+  const urls = workspace
+    ? Object.keys(file.apps || {}).filter(url => file.apps[url]?.workspace === workspace)
+    : new Set([file.url, ...DEFAULT_PORTS.map(port => `http://127.0.0.1:${port}`)]);
+  for (const url of urls) {
+    if (!localOrigin(url)) continue;
     const hello = await probe(url, fetchImpl);
-    if (hello) return { url, token: token(url), source: "port_probe", hello };
+    if (hello) return { url, ...localConnection(file, url), source: url === file.url ? "discovery_file" : "port_probe", hello };
   }
-  return { url: null, token: envToken, reason: `no OpenTakeoff app answered (tried ${tried.join(", ")})` };
+  return { url: null, token: "", reason: "no OpenTakeoff app answered on this computer" };
 }

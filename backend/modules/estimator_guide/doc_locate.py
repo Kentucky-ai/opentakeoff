@@ -27,7 +27,7 @@ from .extract_merge import norm_tag
 
 
 def _clean_file(name: str) -> str:
-    # "Urology-Center-Bloomington-Div9-diet.pdf (p1-8)" -> the file name
+    # "Medical-Office-Div9.pdf (p1-8)" -> the file name
     name = re.sub(r"\s*\(.*\)\s*$", "", (name or "").strip())
     return Path(name).name
 

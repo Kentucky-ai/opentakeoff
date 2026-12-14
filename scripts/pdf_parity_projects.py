@@ -37,6 +37,8 @@ def client_for(workspace):
     store.PROJECTS_DIR = workspace / "projects"
     config.AGENT_TOKEN = "synthetic-pdf-parity-agent"
     config.ROSTER = {"PDF Parity Manager": "precon_manager"}
+    with (workspace / "otp_users.json").open("x") as fixture:
+        json.dump([{"email": "parity@example.invalid", "name": "PDF Parity Manager", "role": "precon_manager", "pw": ""}], fixture)
     client = TestClient(main.app)
     client.cookies.set("spline_session", users.make_token("PDF Parity Manager"))
     return client

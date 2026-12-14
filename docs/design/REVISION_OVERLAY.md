@@ -21,8 +21,9 @@ Premium is now AGPL-3.0 (owner, 2026-11-20). The gate records outside contributi
 [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md). Importing #593 is therefore possible.
 
 The independent version was kept because it is finished and proven on a real revised set
-([verification](revision-overlay-verification.md)). `python scripts/check_provenance.py --opentakeoff <clone>`
-records no OpenTakeoff code in these files.
+([verification](revision-overlay-verification.md)). OpenTakeoff #677 (Pallavi Kumari) is ported into it: the
+ink-level takeoff test, revision clouds, the rescaled re-issue, the text-layer diff and the revision delta ledger
+(credited in THIRD-PARTY-NOTICES.md).
 
 ## Free by hand, faster with the Plan Indexer
 
@@ -110,10 +111,25 @@ title is the Plan Indexer's (AGENTS.md), so without it every page of a recorded 
   over every room the run bounds and the takeoff in them was flagged.
 - **Regions.** A grid union-find groups changed lines whose boxes lie within 30 px. Groups within 30 px of each other
   merge.
-- **Shapes hit.** A shape is tested against a region's outline (its box padded 4 px):
-  - polygons (with holes) as areas;
-  - linear and wall runs as a 2 px band;
-  - counts as a 6 px disc.
+- **Shapes hit** (OpenTakeoff #677). A shape is tested against a region's changed **ink**, not its box: the changed
+  lines a vector region keeps (`segments`, server-side only), the hot cells of a pixel region (`cells`), else its
+  outline (a text change; a revision cloud, which encloses its change):
+  - polygons (with holes) when changed ink lies inside them, crosses their outline or comes within 4 px;
+  - linear and wall runs (2-point runs included) within 6 px;
+  - counts (1-vertex marks included) within 16 px, the size of a drawn count marker.
+
+  A slab inside the box of a long changed dashed line is not on it; a room whose wall moved is. A cluster of short
+  added chords chained round an empty middle is a **revision cloud**: a takeoff inside it is on the change.
+- **Rescaled re-issue.** When the drawing extents keep their proportions (2 %) but differ in size by more than 3 %, the
+  uniform scale that lays one on the other is tried, kept only when more linework coincides than under the
+  translation, and settled on the linework. A half-size re-plot aligns itself.
+- **Text.** The pages' text (the open-source reader on this computer without the Plan Indexer, one page at a time;
+  the Plan Indexer's page text with it, as every other text read) is joined into printed lines and compared in the
+  base frame without spaces: text re-split into other runs is no change, a retyped line is one change, before →
+  after, joined to the region that shows it (or its own region). Pixel regions centred on text that reads the same
+  are noise and are left out (said in the notes); the blobs of one retyped line are one region. A sheet whose text
+  differs almost everywhere lists no text changes and says so. A carry of more than 24 sheets skips the text (a page
+  read each) and compares linework and pixels as before.
 
   A cut-out and the shape it cuts travel together. If either is flagged, both are, and the cut-out suggestion cuts
   the parent's suggestion.
@@ -128,6 +144,72 @@ title is the Plan Indexer's (AGENTS.md), so without it every page of a recorded 
   - The open canvas adopts a server-set scale on a sheet it has none on (`annReconcile.adoptServerScales`). Before
     this, its next save erased the carried scale.
 
+## Classes, words and honest statistics (plan 2.1 / 2.2 / 2.3 / 2.7)
+
+The revisions/addenda build plan §4.2, §4.3 and §6. All free, on-device, deterministic.
+
+- **Classes before matching** (`backend/revision_classify.py`, run by `revision_explain.classify_sheet` on each sheet):
+  - *revision clouds*: a loop of short arcs joined at regular sharp cusps (one PDF path, or a chain of one-arc paths;
+    an arc path a PDF engine reads back closed is chained too). A circle has no cusp, a door swing is open;
+  - *delta tags*: a small closed triangle with a 1-2 character label inside (on a sheet with no text layer, a bare
+    triangle beside a cloud). The label is the cloud's `rev`, never a text change;
+  - *title block*: the strip a long divider cuts off at the right or bottom edge, confirmed by title-block words.
+  Clouds and deltas are **annotation**: they are never matched or counted (`stats.annotation_count`); new clouds are
+  `hints[]` (polygon, `rev`, the regions inside, `empty`). The title block is diffed apart: `sheet_issue_changes[]`
+  (revision rows row by row, "DATE before → after", the block's own linework).
+- **Regions in words.** Removed and added linework that one translation lays on each other is a **move** (voted on
+  pairs of equal length and direction; lines a re-export split are joined first), also across clusters: "8'-0" ×
+  6'-0" box moved 10'-0" south". Regions one translation moves merge (a wall and its dimension ticks); a moved room
+  tag joins the change beside it. Other phrases: wall / door / objects added or removed, an object resized, linework
+  flipped (a door swing reversed), linework added / removed / redrawn **by length at the sheet's scale** (its
+  calibration, else its printed scale; paper inches without one). Text: a dimension retyped on its line is
+  "dimension 20'-0" → 26'-0"", the same string further off is a moved tag, one or two characters on their own are
+  `minor_text`, a block of text moved together is a re-flow (minor). Schedules are diffed **row by row** keyed on the
+  first column ("104 FLOOR VCT-1 → LVT-1", "row 111 added", "column REV 2 added"); the table's own rules redrawn for
+  a new row belong to that change. Each region carries `words` (phrase objects the UI words in the reader's language,
+  `lib/revisionLedger.js` `regionWords`) and `summary` (English, for the Assistant, MCP and the ledger CSV).
+- **Inside or outside a cloud.** A region is inside the new cloud that holds most of its changed ink (either side of a
+  move); `outside_cloud` regions are listed first.
+- **Alignment confidence.** `alignment.quality`: the matched linework length fraction (annotation and title block
+  left out), the anchor residual (frame, divider and grid lines), the refinement's match ratio, a measured
+  `confidence`, and `warning`: "misaligned" only when little coincides **and** the anchors disagree; "redrawn" when
+  little coincides but the frame lines up. The old count-ratio test is gone.
+- **Scans** (`backend/revision_raster.py`). The alignment estimates rotation and scale: ORB features on a 1 000 px level
+  restricted to a similarity model (RANSAC), refined by ECC on the 2 000 px render, projected back to a similarity
+  and scored by how much of the earlier page's ink the new one covers; under 55 % it is reported as a failure with
+  "align them by two points", never as an alignment. A person's two points are settled the same way. Ink, not grey
+  levels, is compared: each page's paper and ink normalised, a change is ink with no ink within 2 px on the other
+  page, compact specks smaller than the resolution allows are noise, nothing is compared where either page has no
+  paper, and the title-block strip's pixels are sheet issue info. Raster regions read "N changed pixels".
+- **Performance.** A slip-sheet's pairs are compared in worker processes (started when the dialog loads its plan and
+  kept warm for five minutes), every page's text is read in one reader run, and `GET canvas/slip-sheet/progress?id=`
+  reports `{state, done, total, current}` for the `progress_id` the apply was sent with. The overlay's Changes layer
+  is zoomed by CSS during a gesture and redrawn once it stops (the visible part only past 2×); a scan's coloured
+  compare is made once per result; the zoomed cross-fade loads a sharp crop of what is on screen.
+
+## Revision delta ledger (OpenTakeoff #677)
+
+Every compare (`GET canvas/sheet-compare`, `ledger` on by default) carries a ledger of which change moved which
+takeoff quantity, built by `build_ledger` from the same regions. Read-only: it changes nothing in the takeoff.
+
+- A takeoff is one **line**: a kept shape on the earlier sheet, the same shape moved by the slip-sheet (same id), or
+  the suggestion that replaced it once kept (`origin.carried.from_shape`). The carry now records each shape's quantity
+  on its trail (`origin.carried.before`): that is the line's **before**. Its **after** is what the estimate counts now:
+  a suggestion still waiting leaves its original counting (after = before, status *review*); a shape still on the
+  earlier sheet keeps counting there. Shapes drawn new on the revised sheet are lines with before 0.
+- Until anything is on the revised sheet, nothing is measured there: an entry's quantity is **exposure** (at risk).
+- One entry per changed region (numbered as on the drawing) lists the lines it touches with before → after → delta,
+  retyped text, and reasons (count mark / run / area / cloud / text / scale). Each line is attributed to the first
+  change it touches; per sheet and unit **delta = attributed + unattributed**, and lines whose quantity moved where
+  the drawing did not are named in an *unattributed* entry.
+- Quantities show in the project's units (m², m in metric). **Approve** puts an estimator approval seal
+  (`lib/approvals.js`, `revision_change` naming the entry) on the new sheet at the change: it is ⌘Z-undoable,
+  saved with the canvas, and Approve again takes it back. **Export CSV** writes the entries, every touched takeoff,
+  the reconciliation and the approvals.
+- Pairing is untouched: the ledger compares the pair the overlay shows (the addendum record's link, by hand or from
+  the Plan Indexer's sheet numbers as before); it reads no sheet number or title itself.
+- The Assistant reads the ledger through `compare_sheets` (read-only); it cannot approve.
+
 ## Where it lives
 
 | Piece | File |
@@ -141,18 +223,23 @@ title is the Plan Indexer's (AGENTS.md), so without it every page of a recorded 
 | Slip-sheet dialog (from the overlay, and per record in Addenda) | `frontend/src/components/SlipSheetDialog.jsx`, `AddendaPanel.jsx` |
 | Dock entry: **Compare** on a sheet whose lineage names an earlier issue | `frontend/src/components/CanvasDock.jsx`, `TakeoffCanvas.jsx` |
 | Two-point align, cross-fade matrix, scan colouring, earlier issues, review list | `frontend/src/lib/revisionView.js` |
+| Ledger units, approval seals, CSV | `frontend/src/lib/revisionLedger.js` (`scripts/test_revision_ledger.mjs`) |
+| Text-layer diff, ink test, ledger (pure) | `backend/revision_compare.py` (`backend/tests/test_revision_ledger.py`) |
 | Suggestion wording and flag ("Check after revision: carried from …", "Crosses linework the revision changed") | `frontend/src/lib/suggestions.js`, `proposalReview.js` |
 
 ## Known limits
 
 - A **raster** compare sees ink within one pixel of the other page's ink as the same; a re-scan still shows noise at
   thin lines (the page is rendered at 2 000 px, 55 dpi on a 36 in sheet). Check every region on the sheet.
-- The **vector** compare reads linework only. A change made in text alone (a dimension, a note, a door tag) is not
-  linework and shows no region; the cross-fade shows it, and so does a raster compare.
-- A shape is "on" a changed region when it crosses the region's outline padded by 4 px (2 pt). A room traced well
-  inside a wall that moved (more than about 2 pt, 2.7 in at 1/8" scale, off the wall line) is not flagged: look at
-  the changed regions in the overlay, not only at the list of takeoffs they cross.
-- When most linework differs, the compare says the sheets look misaligned, whichever alignment was used. Align by two
-  points then.
+- The **vector** compare reads linework; a change made in text alone (a dimension, a note, a door tag) is found by the
+  pixel supplement and the text diff when the pages lie on each other. On a page with no text layer (a scan) only the
+  pixels see it.
+- A polygon is "on" a change when changed ink lies inside it or within 4 px (2 pt) of its outline. A room traced
+  inside a wall that moved outward by more than about 2 pt (2.7 in at 1/8" scale) is not flagged: look at the changed
+  regions in the overlay, not only at the list of takeoffs they cross.
+- When little linework coincides and the frame does not line up either, the compare says the sheets may be misaligned
+  (with Align by 2 points in the note); when the frame lines up it says the sheet was redrawn.
+- Clouds, deltas and title blocks are found by geometry and the free page text; a cloud drawn as a plain rectangle, or
+  a title block with no divider line, is read as drawing.
 - The two-point align and the refinement fix translation, scale and rotation, not a sheet re-drawn at another
   layout.

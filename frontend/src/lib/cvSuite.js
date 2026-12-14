@@ -13,10 +13,12 @@
 // floors: backend project_record/model_suites.py) are the adapters below. Pure: no React, no DOM.
 import { buildDoorSuite, countLine, DOOR_KIND_LABEL, DOOR_NEUTRAL, DOOR_SET_COLORS, doorSetColor, feetInches,
   estimateGroups, openingLine, doorCenter } from "./os/doorSuite.ts";
+import { matchTagsToDoors } from "./doorMarker.js";
 import { tx } from "../i18n/index.js";
 
 export { DOOR_NEUTRAL };
 export const MISSING = "#d97706";            // a schedule row with no item found on the plan: dashed amber
+export const DOOR_EXISTING = "#64748b";      // existing to remain door: dashed slate blue-grey with ETR badge
 
 /** A type key's colour by its place in the order (the Doors suite's palette, for every model). */
 export const typeColor = (key, order) => (key ? doorSetColor(String(key).toUpperCase(), order) : DOOR_NEUTRAL);
@@ -83,41 +85,257 @@ export function doorSetOrder(docs) {
 }
 
 /** The Doors suite's view of one sheet (lib/os/doorSuite.ts buildDoorSuite) from the free reads, with the answers. */
+// ONE door view (owner 2026-12-03): with the Plan Indexer the panel shows the Assistant's door takeoff (read.takeoff, the
+// backend's doors_windows_takeoff result: its schedule rows, where each tag sits, the existing and walk-in doors it
+// leaves out); free, it lists the doors drawn on the plan with no schedule matching at all.
+const CHECK_ANSWERS = ["Count it as a new door", "Existing, leave it out"];
+
+/** The takeoff's doors laid on the drawn doors: each tag (and walk-in door) paired with its drawn door, nearest first. */
+function withTakeoff(v, read, answers) {
+  const t = read.takeoff;
+  const sheet = read.sheet || "";
+  const boxes = v.openings.map((o) => (read.doors[o.door] ? doorShape(read, read.doors[o.door]).bbox : null));
+  const marks = Object.entries(t.located || {}).flatMap(([m, ats]) => (ats || []).map((at) => [m, at]));
+  const pts = [...marks.map(([, at]) => at), ...(t.walkin || [])];
+  const hit = matchTagsToDoors(pts, boxes);
+  const byBox = new Map();
+  hit.forEach((b, i) => { if (b) byBox.set(b, i < marks.length ? { mark: marks[i][0] } : { walkin: true }); });
+  const existing = new Set(t.existing || []);
+  const locatedBoxes = t.located_boxes || {};
+  const isPairSize = (sizeOrW, doorType = "") => /^[5-9]'|\b(?:pr|pair)\b/i.test(String(sizeOrW || "")) || /\b[A-Z]{1,3}\s?2$/.test(String(doorType || "").split(",")[0].trim());
+  const boxUnion = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+  const boxesAbut = (a, b) => {
+    if (!a || !b) return false;
+    const aw = a[2] - a[0], ah = a[3] - a[1], bw = b[2] - b[0], bh = b[3] - b[1];
+    if (Math.abs(aw - bw) > 0.45 * Math.max(aw, bw) || Math.abs(ah - bh) > 0.45 * Math.max(ah, bh)) return false;
+    const vAlign = Math.abs(a[0] - b[0]) <= 0.4 * Math.max(aw, bw) && Math.abs(a[2] - b[2]) <= 0.4 * Math.max(aw, bw);
+    const vTouch = Math.min(Math.abs(a[3] - b[1]), Math.abs(b[3] - a[1])) <= 0.3 * Math.max(ah, bh);
+    const hAlign = Math.abs(a[1] - b[1]) <= 0.4 * Math.max(ah, bh) && Math.abs(a[3] - b[3]) <= 0.4 * Math.max(ah, bh);
+    const hTouch = Math.min(Math.abs(a[2] - b[0]), Math.abs(b[2] - a[0])) <= 0.3 * Math.max(aw, bw);
+    return (vAlign && vTouch) || (hAlign && hTouch);
+  };
+  // If a double door (pair in schedule) matched only ONE leaf of a split pair in read.doors, merge its abutting
+  // unmatched twin leaf into the same opening so the bounding box covers both doubles together.
+  const absorbedIdx = new Set();
+  const mergedPlanByIdx = new Map();
+  v.openings.forEach((o, i) => {
+    const got = byBox.get(boxes[i]);
+    if (!got?.mark || o.pair || absorbedIdx.has(i)) return;
+    const sched = existing.has(got.mark) ? t.existing_rows?.[got.mark] : t.rows?.[got.mark];
+    const lb = locatedBoxes[got.mark];
+    if (!isPairSize(sched?.size, sched?.type) && !lb?.pair) return;
+    // First look for an adjacent unmatched single-leaf drawn door to merge
+    let twin = -1, twinDist = Infinity;
+    for (let j = 0; j < v.openings.length; j++) {
+      if (j === i || absorbedIdx.has(j) || byBox.has(boxes[j]) || v.openings[j].pair) continue;
+      if (!boxesAbut(boxes[i], boxes[j])) continue;
+      const d = Math.hypot((boxes[i][0] + boxes[i][2] - boxes[j][0] - boxes[j][2]) / 2, (boxes[i][1] + boxes[i][3] - boxes[j][1] - boxes[j][3]) / 2);
+      if (d < twinDist) { twinDist = d; twin = j; }
+    }
+    if (twin >= 0 && read.doors[o.door] && read.doors[v.openings[twin].door]) {
+      absorbedIdx.add(twin);
+      const sA = doorShape(read, read.doors[o.door]);
+      const sB = doorShape(read, read.doors[v.openings[twin].door]);
+      const ubox = boxUnion(sA.bbox, sB.bbox);
+      mergedPlanByIdx.set(i, {
+        kind: "door",
+        leaves: [...(sA.leaves || []), ...(sB.leaves || [])],
+        jamb: sA.jamb && sB.jamb ? [sA.jamb[0], sB.jamb[1]] : (sA.jamb || sB.jamb),
+        at: [(ubox[0] + ubox[2]) / 2, (ubox[1] + ubox[3]) / 2],
+        reach: [ubox[2], (ubox[1] + ubox[3]) / 2],
+        bbox: ubox,
+      });
+    } else if (lb?.pair && lb.bbox && boxes[i]) {
+      const sA = read.doors[o.door] ? doorShape(read, read.doors[o.door]) : null;
+      const ubox = boxUnion(boxes[i], lb.bbox);
+      mergedPlanByIdx.set(i, {
+        kind: "door",
+        leaves: sA?.leaves || [],
+        jamb: sA?.jamb || null,
+        at: [(ubox[0] + ubox[2]) / 2, (ubox[1] + ubox[3]) / 2],
+        reach: [ubox[2], (ubox[1] + ubox[3]) / 2],
+        bbox: ubox,
+      });
+    }
+  });
+  const questions = [];
+  const makeExistingRow = (mark) => {
+    const er = t.existing_rows?.[mark] || null;
+    const [ew, eh] = String(er?.size || "").split(/\s*x\s*/i);
+    const erRow = er ? { mark, width: ew || "", height: eh || "", doorType: er.type && er.type !== "-" ? er.type : "",
+      frame: er.frame || "", material: er.material || "", hwSet: er.hw_set || "", hand: er.hand || "" } : null;
+    return { er, erRow };
+  };
+  const openings = [];
+  v.openings.forEach((o, i) => {
+    if (absorbedIdx.has(i)) return;
+    const got = byBox.get(boxes[i]);
+    const mergedPlan = mergedPlanByIdx.get(i) || null;
+    const base = { ...o, mark: null, row: null, why: null, ...(mergedPlan ? { pair: true, leaves: Math.max(2, o.leaves || 1), tagPlan: mergedPlan } : {}) };
+    if (got?.walkin) { openings.push({ ...base, leftOut: true, why: "Walk-in box door (by the equipment vendor): left out" }); return; }
+    // an existing-to-remain row (from explicit schedule remarks or renovation E/EX mark prefix): preserve its schedule
+    // row details so the panel shows size/material/hardware, keep it visibly marked ETR on the plan, and exclude it from
+    // the new-openings count unless the estimator explicitly clicks Keep.
+    if (got?.mark && existing.has(got.mark)) {
+      const { er, erRow } = makeExistingRow(got.mark);
+      const keptByUser = !!answers[keepId(sheet, o.door)];
+      openings.push({ ...base, mark: got.mark, row: erRow, existing: true, existingReason: er?.reason || null, leftOut: !keptByUser,
+        why: er?.reason ? `Existing to remain (${er.reason})` : "Existing to remain (schedule row {{mark}}): not in new count" });
+      return;
+    }
+    const r = got?.mark && t.rows?.[got.mark];
+    if (r) {
+      const [width, height] = String(r.size || "").split(/\s*x\s*/i);
+      openings.push({ ...base, mark: r.mark, row: { mark: r.mark, width: width || "", height: height || "", doorType: r.type, frame: r.frame, material: r.material, hand: r.hand } });
+      return;
+    }
+    const id = `untagged:${i}`;
+    // Keep / Dismiss on the door's row answers its question (owner 2026-12-04: a kept door was still counted as asked)
+    const a = answers[id] || (answers[keepId(sheet, o.door)] ? CHECK_ANSWERS[0] : answers[dismissId(sheet, o.door)] ? CHECK_ANSWERS[1] : undefined);
+    if (!a) questions.push({ id, kind: "untagged", door: o.door, text: "A drawn door with no tag from the door schedule.", why: o.drawnFt != null && o.drawnFt < 2.67 ? "Narrow swing (under 32\"): stall, cabinet or gate?" : "No schedule tag at this door", answers: CHECK_ANSWERS });
+    openings.push({ ...base, mark: got?.mark || null, leftOut: o.leftOut || a !== CHECK_ANSWERS[0] });
+  });
+  // Located schedule doors (new OR existing-to-remain) whose swing wasn't picked up by the vector arc detector
+  // (e.g. double doors, sliding/pocket/recessed openings, or screened existing swings): prefer the exact vector
+  // swing / combined twin-leaf pair box from located_boxes, else place a pair- or single-sized box at the tag.
+  const validBoxes = boxes.filter(Boolean);
+  const med = (arr, fallback) => {
+    if (!arr.length) return fallback;
+    const s = [...arr].sort((a, b) => a - b);
+    return s[Math.floor(s.length / 2)];
+  };
+  const hw = Math.max(0.006, Math.min(0.018, med(validBoxes.map((b) => (b[2] - b[0]) / 2), 0.01)));
+  const hh = Math.max(0.006, Math.min(0.018, med(validBoxes.map((b) => (b[3] - b[1]) / 2), 0.01)));
+  let nextDoor = openings.reduce((mx, o) => Math.max(mx, (typeof o.door === "number" ? o.door : -1) + 1), read.doors?.length || 0);
+  marks.forEach(([mark, at], i) => {
+    if (hit[i] || !Array.isArray(at) || at.length < 2) return;
+    if (/^drawn\s+\d+$/i.test(mark) && validBoxes.some((b) => Math.hypot((b[0] + b[2]) / 2 - at[0], (b[1] + b[3]) / 2 - at[1]) < 0.025)) return;
+    const isExisting = existing.has(mark);
+    const r = t.rows?.[mark];
+    if (!isExisting && !r) return;
+    const doorIdx = nextDoor++;
+    const lb = locatedBoxes[mark];
+    const sched = isExisting ? t.existing_rows?.[mark] : r;
+    const pair = Boolean(lb?.pair || isPairSize(sched?.size, sched?.type));
+    const bbox = lb?.bbox?.length === 4
+      ? lb.bbox
+      : [Math.max(0, at[0] - hw * (pair ? 1.5 : 1)), Math.max(0, at[1] - hh * (pair ? 1.5 : 1)),
+        Math.min(1, at[0] + hw * (pair ? 1.5 : 1)), Math.min(1, at[1] + hh * (pair ? 1.5 : 1))];
+    const center = [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2];
+    const tagPlan = { kind: "door", leaves: [], jamb: null, at: center, reach: [bbox[2], center[1]], bbox };
+    if (isExisting) {
+      const { er, erRow } = makeExistingRow(mark);
+      const keptByUser = !!answers[keepId(sheet, doorIdx)];
+      openings.push({
+        door: doorIdx, mark, row: erRow, pair, leaves: pair ? 2 : 1, existing: true, existingReason: er?.reason || null,
+        leftOut: !keptByUser, hidden: false, withheld: false, tagPlan,
+        why: er?.reason ? `Existing to remain (${er.reason})` : "Existing to remain (schedule row {{mark}}): not in new count",
+      });
+      return;
+    }
+    const [width, height] = String(r.size || "").split(/\s*x\s*/i);
+    openings.push({
+      door: doorIdx, mark: r.mark || mark, pair, leaves: pair ? 2 : 1, leftOut: false, hidden: false, withheld: false, tagPlan,
+      row: { mark: r.mark || mark, width: width || "", height: height || "", doorType: r.type, frame: r.frame, material: r.material, hand: r.hand },
+      why: null,
+    });
+  });
+  return { ...v, sheet, openings, questions: [...v.questions.filter((q) => q.kind === "withheld" || q.kind === "ambiguous"), ...questions], unplaced: [] };
+}
+
 export function doorsSuite({ docs, read, answers = {}, sheetLabel }) {
   if (!read || read.status !== "done") return null;
-  const schedule = docs?.schedule ? { rows: docs.schedule.rows, box: docs.schedule.box } : null;
-  return buildDoorSuite({ doors: read.doors, withheld: read.withheld, marks: read.marks, ambiguous: read.ambiguous, tone: read.tone,
-    fpp: read.fpp, schedule, sets: docs?.sets || [], answers, sheetLabel });
+  let v = buildDoorSuite({ doors: read.doors, withheld: read.withheld, marks: read.takeoff ? read.marks : read.doors.map(() => null),
+    ambiguous: read.ambiguous, tone: read.tone, fpp: read.fpp, schedule: null, sets: [], answers, sheetLabel });
+  if (read.takeoff) v = withTakeoff(v, read, answers);
+  const live = v.openings.filter((o) => !o.leftOut);
+  v = { ...v, counts: { ...v.counts, openings: live.length, frames: live.length, leaves: live.reduce((n, o) => n + o.leaves, 0),
+    matched: live.filter((o) => o.row).length }, linked: !!read.takeoff };
+  // Dismiss on the Doors panel (owner 2026-12-03: one list, Keep / Dismiss on every door) leaves a door out whatever else
+  // was answered; lib/os stays verbatim, so it is applied here and the counts follow
+  const sheet = read.sheet || "";
+  if (!v.openings.some((o) => answers[dismissId(sheet, o.door)])) return v;
+  const openings = v.openings.map((o) => (answers[dismissId(sheet, o.door)] ? { ...o, leftOut: true, dismissed: true } : o));
+  const counted = openings.filter((o) => !o.leftOut);
+  return { ...v, openings, counts: { ...v.counts, openings: counted.length, frames: counted.length,
+    leaves: counted.reduce((n, o) => n + o.leaves, 0), matched: counted.filter((o) => o.row).length } };
+}
+
+/** The answer ids the Doors panel's Keep / Dismiss write for one door (sheet-scoped: door indexes repeat per sheet). */
+export const dismissId = (sheet, door) => `dismiss:${sheet}:${door}`;
+export const keepId = (sheet, door) => `keep:${sheet}:${door}`;
+
+// the answer of a door's open question that keeps (counts) it
+const KEEP_ANSWER = { withheld: (q) => q.answers[0], untagged: () => "Count it as a new door", ambiguous: (q) => q.answers[0],
+  pair: (q) => q.answers[0], hardware: (q) => q.answers[0] };
+const LEAVE_ANSWER = { withheld: (q) => q.answers[1], untagged: () => "Existing, leave it out" };
+
+/** Keep or Dismiss one door on the Doors panel: the answers to write, [[id, value]] (an empty value clears one).
+ *  Keep answers the door's open questions with their "count it" choice; Dismiss leaves it out (and answers a
+ *  count / leave-out question its leave-out way). Pressing the same button again undoes it. */
+export function doorReviewAnswers(view, item, verdict, answers = {}) {
+  if (!view || !item || item.index == null) return [];
+  const sheet = view.sheet || "";
+  const k = keepId(sheet, item.index), d = dismissId(sheet, item.index);
+  const qs = (view.questions || []).filter((q) => q.door === item.index);
+  if (verdict === "keep") {
+    if (answers[k]) return [[k, ""], ...qs.filter((q) => KEEP_ANSWER[q.kind] && answers[q.id] === KEEP_ANSWER[q.kind](q)).map((q) => [q.id, ""])];
+    return [[d, ""], [k, "Kept"], ...qs.filter((q) => KEEP_ANSWER[q.kind]).map((q) => [q.id, KEEP_ANSWER[q.kind](q)])];
+  }
+  if (answers[d]) return [[d, ""], ...qs.filter((q) => LEAVE_ANSWER[q.kind] && answers[q.id] === LEAVE_ANSWER[q.kind](q)).map((q) => [q.id, ""])];
+  return [[k, ""], [d, "Dismissed"], ...qs.filter((q) => LEAVE_ANSWER[q.kind]).map((q) => [q.id, LEAVE_ANSWER[q.kind](q)]),
+    ...qs.filter((q) => !LEAVE_ANSWER[q.kind] && answers[q.id]).map((q) => [q.id, ""])];
 }
 
 /** Doors → SuiteView. */
 export function doorsView({ view, docs, read, answers = {}, sheetLabel, scheduleLabel, status }) {
   const order = doorSetOrder(docs);
   const rows = docs?.schedule?.rows || [];
+  // a door's colour is its hardware set's; with no hardware sets read, its door type's (owner 2026-12-03: colour by type)
+  const byType = !order.length;
+  const tOrder = byType ? sortKeys(rows.map((r) => r.doorType)) : order;
+  const rowColor = (r) => typeColor(r ? (byType ? r.doorType : r.hwSet) : null, tOrder);
   const placed = new Set((view?.openings || []).filter((o) => o.mark && !o.leftOut).map((o) => o.mark));
   const questions = (view?.questions || []).map((q) => ({ ...q, tag: tx(QUESTION_TAG[q.kind] || q.kind), item: q.door != null ? `d${q.door}` : null, row: q.mark || null }));
-  const open = questions.filter((q) => !answers[q.id]);
+  const sheetKey = read?.sheet || "";
+  // a question is settled by its own answer or by Keep / Dismiss on its door; "need your answer" counts exactly the
+  // cards marked "Needs a check" (owner 2026-12-04: the header said 4, one card said so)
+  const settled = (q) => !!answers[q.id] || (q.door != null && !!(answers[keepId(sheetKey, q.door)] || answers[dismissId(sheetKey, q.door)]));
+  const shown = new Set((view?.openings || []).filter((o) => !o.hidden && !o.existing).map((o) => o.door));
+  const open = questions.filter((q) => !settled(q) && (q.door == null || shown.has(q.door)));
   const c = view?.counts;
   const items = (view?.openings || []).filter((o) => !o.hidden).map((o) => {
-    const q = view.questions.find((x) => x.door === o.door && !answers[x.id]);
+    const q = o.existing ? null : questions.find((x) => x.door === o.door && !settled(x));
     const type = o.added && o.leaves === 0 ? tx("Cased opening (no leaf)") : o.pair ? tx("Pair (2 leaves)")
       : o.added && DOOR_KIND_LABEL[o.added] !== "Swing door" ? tx(DOOR_KIND_LABEL[o.added] || "Single") : tx("Single");
+    const sheet = read?.sheet || "";
+    // where the door stands on the one review list: kept / dismissed by the person, existing to remain (ETR), needs a check, or counted as read
+    const review = answers[dismissId(sheet, o.door)] ? "dismissed" : answers[keepId(sheet, o.door)] ? "kept" : o.existing ? "existing" : q ? "check" : o.leftOut ? "out" : "counted";
+    const held = review === "existing" ? (o.why ? tx(o.why, { mark: o.mark }) : tx("Existing to remain — not in new door count"))
+      : o.leftOut && review !== "dismissed" ? (q ? q.why || q.text : o.why ? tx(o.why, { mark: o.mark }) : tx("Left out by your answer")) : null;
     return {
-      id: `d${o.door}`, index: o.door, mark: o.mark, color: o.row ? typeColor(o.row.hwSet, order) : DOOR_NEUTRAL, dim: o.withheld,
+      id: `d${o.door}`, index: o.door, mark: o.mark, existing: !!o.existing,
+      color: review === "existing" ? DOOR_EXISTING : (o.row ? rowColor(o.row) : DOOR_NEUTRAL), dim: o.withheld,
+      review, held, kindTag: q ? tx(QUESTION_TAG[q.kind] || q.kind) : null, source: o.added ? tx("door model") : o.row || o.existing ? tx("door schedule, Plan Indexer") : o.mark ? tx("tag on plan") : tx("drawn on plan"),
+      size: o.row && (o.row.width || o.row.height) ? `${o.row.width} × ${o.row.height}` : o.drawnFt != null ? tx("about {{w}} drawn", { w: feetInches(o.drawnFt) }) : null,
+      rowText: o.row ? [tx("Schedule row {{mark}}", { mark: o.row.mark }), o.row.doorType && tx("type {{t}}", { t: o.row.doorType }), o.row.material && o.row.frame && `${o.row.material}/${o.row.frame}`,
+        o.row.hand, o.row.hwSet && tx("set {{set}}", { set: o.row.hwSet }), o.existing ? tx("existing to remain") : null].filter(Boolean).join(" · ")
+        : o.existing ? [tx("Schedule row {{mark}}", { mark: o.mark }), tx("existing to remain")].join(" · ") : null,
       label: o.mark || tx("no number"), out: o.leftOut,
       cells: [`${type}${o.row?.doorType ? ` · ${o.row.doorType}` : ""}${o.added ? ` · ${tx("detector")}` : ""}`, o.row ? o.row.width : "—", o.row?.hwSet || "—"],
-      status: q ? "question" : o.leftOut ? "out" : "counted", confidence: null,
-      plan: read?.doors?.[o.door] ? { kind: "door", ...doorShape(read, read.doors[o.door]) } : null,
+      status: q ? "question" : review === "existing" ? "existing" : o.leftOut ? "out" : "counted", confidence: null,
+      plan: o.tagPlan || (read?.doors?.[o.door] ? { kind: "door", ...doorShape(read, read.doors[o.door]) } : null),
       asked: !!q || !!o.withheld,
     };
   });
   const sets = new Map((docs?.sets || []).map((s) => [s.set, s]));
   return {
     kind: "doors", title: tx("Doors on {{sheet}}", { sheet: sheetLabel }), status,
-    summary: c ? { countText: countLine(c), matched: c.matched, matchedText: tx("match the door schedule") } : null,
+    summary: c ? { countText: countLine(c), matched: c.matched, matchedText: view?.linked ? tx("match the door schedule") : null } : null,
     add: c ? { n: c.openings, label: answers[`added:${read?.sheet || ""}`] ? tx("Update estimate") : c.openings === 1 ? tx("Add 1 opening to estimate") : tx("Add {{n}} openings to estimate", { n: c.openings }), ready: tx("{{what}} ready", { what: countLine(c) }), disabled: !c.openings } : null,
     allTab: tx("All doors ({{n}})", { n: items.length }), allColumns: [tx("Door"), tx("Type"), tx("Size"), tx("Set")],
-    items, unplaced: (view?.unplaced || []).map((r) => ({ key: r.mark, label: r.mark, cells: [r.doorType || "—", r.width, r.hwSet || "—"], color: typeColor(r.hwSet, order) })),
+    items, unplaced: [].map((r) => ({ key: r.mark, label: r.mark, cells: [r.doorType || "—", r.width, r.hwSet || "—"], color: rowColor(r),
+      question: `unplaced:${r.mark}`, answer: answers[`unplaced:${r.mark}`] || null })),
     questions, open, answeredLabel: (q) => (q.mark ? tx("Door {{mark}}", { mark: q.mark }) : q.kind === "withheld" ? tx("Unsure swing") : q.kind === "ambiguous" ? tx("Door tag") : tx("Door with no number")),
     types: {
       tab: tx("Hardware sets ({{n}})", { n: order.length }),
@@ -134,9 +352,9 @@ export function doorsView({ view, docs, read, answers = {}, sheetLabel, schedule
       tab: tx("Schedule"), source: scheduleLabel,
       note: tx("The schedule sheet is open below the plan. Each row is boxed in its door's color; dashed amber means no door was found for it. Click a row to see its door."),
       closedNote: tx("Open the schedule beside the plan to check each row against its door."),
-      list: rows.map((r) => ({ key: r.mark, label: r.mark, sub: scheduledLabel(r), placed: placed.has(r.mark), color: placed.has(r.mark) ? typeColor(r.hwSet, order) : MISSING,
+      list: [].map((r) => ({ key: r.mark, label: r.mark, sub: scheduledLabel(r), placed: placed.has(r.mark), color: placed.has(r.mark) ? rowColor(r) : MISSING,
         box: docs?.schedule ? [r.box[0] / docs.schedule.w, r.box[1] / docs.schedule.h, r.box[2] / docs.schedule.w, r.box[3] / docs.schedule.h] : null })),
-      sheet: docs?.schedule?.key || null,
+      sheet: null,   // no schedule split for doors: each door shows its row inline (owner 2026-12-03)
     },
     card: (id) => doorCard({ view, id, answers, order, sets, scheduleLabel }),
     estimate: () => estimateGroups(view?.openings || []),
@@ -185,8 +403,26 @@ const fmt = (v, unit) => {
 export const lfText = (v) => fmt(v, "LF");
 export const sfText = (v) => fmt(v, "SF");
 // i18n: translate values
+// a wall with no wall type is coloured by what it is, so exterior and interior read apart on the plan instead of one grey
+// (Michael 2026-12-03). Not amber: dashed amber already means a schedule row with nothing found (MISSING).
+export const WALL_KIND_COLOR = { exterior: "#1d4ed8", interior: "#0f766e" };
 const KIND_WORD = { window: "window", storefront: "storefront", interior: "interior", exterior: "exterior", existing_poche: "existing" };
 const kindWord = (k) => (KIND_WORD[k] ? tx(KIND_WORD[k]) : String(k || "").replace(/_/g, " "));
+
+const MODEL_LEAVE = { walls: "Not a wall, leave out", windows: "Not a window, leave out", floors: "Not a floor area, leave out" };
+const MODEL_LEAVE_SET = new Set(["Not a wall, leave out", "Not a window, leave out", "Not a floor area, leave out", "Not in this phase, leave out", "Existing, leave out"]);
+
+/** Keep or Dismiss one wall / window / floor find on the suite panel: writes [[id, value]] under the item's own id so
+ *  backend/project_record/model_suites.py (LEAVE_OUT / answers[id]) stays in sync with the panel's counts and questions.
+ *  Pressing the same button again clears the verdict. */
+export function modelReviewAnswers(view, item, verdict, answers = {}) {
+  if (!view || !item || !item.id) return [];
+  const keepVal = "Count it";
+  const leaveVal = MODEL_LEAVE[view.kind] || "Not a wall, leave out";
+  const cur = answers[item.id] || "";
+  if (verdict === "keep") return [[item.id, cur === keepVal ? "" : keepVal]];
+  return [[item.id, cur === leaveVal ? "" : leaveVal]];
+}
 
 /** Windows / walls / floors (GET plan-models/<kind>) → SuiteView. */
 export function modelView({ kind, suite, sheet, sheetLabel, answers = {}, status, scheduleLabel, labelOf = (k) => k, wallMode = "centreline" }) {
@@ -199,21 +435,47 @@ export function modelView({ kind, suite, sheet, sheetLabel, answers = {}, status
     why: q.kind === "plan_only" ? tx("The model's confidence and the tags near it decide this.") : "", answers: answerPair(kind, q),
     item: q.window_id || q.wall_id || q.floor_id || null, row: q.mark || null }));
   const qOf = (x) => questions.find((q) => q.item === x.id && !answers[q.id] && !q.answer);
-  const items = here.map((x, i) => {
+  const items = here.map((x) => {
     const key = keyOf(x);
     const q = qOf(x);
+    const ans = answers[x.id] || "";
+    const dismissed = MODEL_LEAVE_SET.has(ans);
+    const kept = ans === "Count it";
+    const out = dismissed || (!!x.left_out && !kept);
+    const shortFrag = kind === "walls" && Number(x.length_ft || 0) > 0 && Number(x.length_ft) < 2.0 && (x.score == null || Number(x.score) < 0.65);
+    const needsCheck = !kept && !out && (!!q || shortFrag);
+    const review = dismissed ? "dismissed" : kept ? "kept" : needsCheck ? "check" : out ? "out" : "counted";
+    const held = needsCheck ? (q ? q.text : tx("Short fragment ({{lf}}, {{p}})", { lf: lfText(x.length_ft), p: pct(x.score) || "—" })) : null;
+    const kindTag = needsCheck ? (q ? q.tag : tx("Short fragment")) : null;
     const measured = kind === "walls" ? lfText(x.length_ft) : kind === "floors" ? sfText(x.area_sf) : x.width_ft ? `${Math.round(x.width_ft * 10) / 10}'` : "—";
+    const confStr = pct(x.score) ? `${pct(x.score)}${band(x.score) ? ` · ${tx(band(x.score))}` : ""}` : null;
+    const rowTitle = kind === "walls"
+      ? (key ? tx("Wall {{t}}", { t: key }) : (x.kind === "exterior" ? tx("Exterior wall") : x.kind === "existing_poche" ? tx("Existing wall") : tx("Interior wall")))
+      : kind === "floors"
+        ? (key ? tx("Floor {{t}}", { t: key }) : tx("Floor area"))
+        : (key ? tx("Window {{mark}}", { mark: key }) : (x.kind === "storefront" ? tx("Storefront") : tx("Window, no mark")));
+    const size = kind === "walls"
+      ? [lfText(x.length_ft), x.thickness_in ? `${x.thickness_in}"` : null, x.branches?.length > 1 ? tx("{{n}} runs", { n: x.branches.length }) : null].filter(Boolean).join(" · ")
+      : kind === "floors"
+        ? sfText(x.area_sf)
+        : [x.width_ft ? `${Math.round(x.width_ft * 10) / 10}'` : null, kindWord(x.kind)].filter(Boolean).join(" · ");
+    const rowText = kind === "walls"
+      ? [key ? (x.via === "note" ? tx("Default note ({{t}})", { t: key }) : tx("Tagged {{t}}", { t: key })) : kindWord(x.kind), confStr].filter(Boolean).join(" · ")
+      : kind === "floors"
+        ? [key ? tx("Finish {{t}}", { t: key }) : tx("No finish schedule match"), confStr].filter(Boolean).join(" · ")
+        : [key ? tx("Schedule row {{mark}}", { mark: key }) : tx("No schedule tag"), confStr].filter(Boolean).join(" · ");
     return {
-      id: x.id, color: typeColor(key, order), dim: band(x.score) === "low",
-      label: key || (kind === "windows" ? tx("no mark") : tx("no type")), out: !!x.left_out,
+      id: x.id, color: key || kind !== "walls" ? typeColor(key, order) : (WALL_KIND_COLOR[x.kind] || DOOR_NEUTRAL), dim: band(x.score) === "low",
+      label: key || (kind === "windows" ? tx("no mark") : tx("no type")), out,
+      review, held, kindTag, rowTitle, size, rowText, source: null,
       cells: [kindWord(x.kind) + (x.via === "note" ? ` · ${tx("by note")}` : ""), measured, pct(x.score) || "—"],
-      status: q ? "question" : x.left_out ? "out" : "counted", confidence: x.score, mark: key,
+      status: needsCheck ? "question" : out ? "out" : "counted", confidence: x.score, mark: key,
       // a wall: its whole centreline network (every branch of a T or an office row) and its faces (outline and inner
       // rings), so it is taken off as centreline LF or as faces (Michael 2026-12-01)
       plan: kind === "walls" ? { kind: "line", points: x.points, ...(x.outline ? { outline: x.outline } : {}),
         ...(x.branches?.length ? { branches: x.branches } : {}), ...(x.faces?.length ? { faces: x.faces } : {}) }
         : kind === "floors" ? { kind: "area", points: x.points } : { kind: "box", box: x.box },
-      asked: !!q || band(x.score) === "low",
+      asked: needsCheck || band(x.score) === "low",
     };
   });
   const counted = items.filter((x) => !x.out);
@@ -234,6 +496,10 @@ export function modelView({ kind, suite, sheet, sheetLabel, answers = {}, status
     : kind === "floors" ? tx("{{n}} floor areas · {{sf}}", { n: counted.length, sf: sfText(counted.reduce((s, x) => s + (here.find((y) => y.id === x.id)?.area_sf || 0), 0)) })
       : tx("{{n}} windows ({{s}} storefront)", { n: counted.length, s: counted.filter((x) => here.find((y) => y.id === x.id)?.kind === "storefront").length });
   const linked = counted.filter((x) => x.mark).length;
+  // walls: how many carry their own tag and how many only the set's default type note (triage 2026-12-02: "34 match the
+  // wall type legend" was S6B laid on every untagged interior wall by the note, which read as 34 tagged walls)
+  const byNote = kind === "walls" ? counted.filter((x) => x.mark && here.find((y) => y.id === x.id)?.via === "note").length : 0;
+  const noteType = byNote ? (types.find((t) => t.default_for === "interior")?.label || "") : "";
   // the schedule (windows) or the wall-type legend (walls) the rows are boxed on: the sheet most of them sit on
   const sheetOf = (t) => (kind === "windows" ? t.row_sheet : t.legend_sheet) || null;
   const rowSheets = types.map(sheetOf).filter(Boolean);
@@ -250,7 +516,9 @@ export function modelView({ kind, suite, sheet, sheetLabel, answers = {}, status
   return {
     kind, title: kind === "walls" ? tx("Walls on {{sheet}}", { sheet: sheetLabel }) : kind === "floors" ? tx("Floors on {{sheet}}", { sheet: sheetLabel }) : tx("Windows on {{sheet}}", { sheet: sheetLabel }), status,
     summary: { countText, matched: linked, matchedText: suite?.linking === "no_index" ? tx("linked (the Plan Indexer links them)")
-      : kind === "windows" ? tx("match the window schedule") : kind === "walls" ? tx("match the wall type legend") : tx("match the finish schedule") },
+      : kind === "windows" ? tx("match the window schedule")
+        : kind === "walls" ? (byNote ? tx("typed: {{t}} by their tag, {{n}} by the default note ({{type}})", { t: linked - byNote, n: byNote, type: noteType || tx("default type") }) : tx("match the wall type legend"))
+          : tx("match the finish schedule") },
     wallMode: hasFaces ? (facesMode ? "faces" : "centreline") : null, added: !!answers[`added:${sheet || ""}`],
     wallHeight, heightFrom, wallSf: wallHeight ? Math.round(wallLf(false) * wallHeight) : null,
     add: { n: addN, label: kind === "walls" && hasFaces ? (facesMode ? tx("Add {{n}} LF of wall faces", { n: addN }) : tx("Add {{n}} LF of wall centreline", { n: addN }))
@@ -258,8 +526,16 @@ export function modelView({ kind, suite, sheet, sheetLabel, answers = {}, status
       ready: tx("{{what}} ready", { what: countText }), disabled: !addN },
     allTab: kind === "walls" ? tx("All walls ({{n}})", { n: items.length }) : kind === "floors" ? tx("All floors ({{n}})", { n: items.length }) : tx("All windows ({{n}})", { n: items.length }),
     allColumns: [kind === "windows" ? tx("Mark") : tx("Type"), tx("Kind"), kind === "walls" ? tx("Length") : kind === "floors" ? tx("Area") : tx("Width"), tx("Confidence")],
-    items, unplaced: kind === "windows" ? types.filter((t) => !t.found && !t.left_out).map((t) => ({ key: t.mark, label: t.mark, cells: [t.type || "—", t.size || "—", "—"], color: typeColor(t.mark, order) })) : [],
-    questions, open: questions.filter((q) => !answers[q.id] && !q.answer),
+    items, unplaced: kind === "windows" ? types.filter((t) => !t.found && !t.left_out).map((t) => ({ key: t.mark, label: t.mark, cells: [t.type || "—", t.size || "—", "—"], color: typeColor(t.mark, order), question: `schedule:${t.mark}`, answer: answers[`schedule:${t.mark}`] || t.answer || null })) : [],
+    questions, open: (() => {
+      const hereIds = new Set(here.map((x) => x.id));
+      const base = questions.filter((q) => !answers[q.id] && !q.answer && (!q.item || hereIds.has(q.item)) && (!q.sheet || String(q.sheet).replace(/#1$/, "") === String(sheet || "").replace(/#1$/, "")));
+      const seen = new Set(base.map((q) => q.item).filter(Boolean));
+      const extra = items.filter((it) => it.review === "check" && !seen.has(it.id)).map((it) => ({
+        id: it.id, kind: "plan_only", item: it.id, tag: it.kindTag || tx("Check"), text: it.held || "", answers: answerPair(kind, { kind: "plan_only" }),
+      }));
+      return [...base, ...extra];
+    })(),
     answeredLabel: (q) => q.mark ? q.mark : q.kind === "untyped" ? tx("Untyped walls") : tx("A find"),
     types: {
       tab: tx("Types ({{n}})", { n: order.length }),

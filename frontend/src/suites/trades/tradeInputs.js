@@ -14,3 +14,8 @@ export function subscribeTradeInputs(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
+/** Replace a condition's typed inputs with what the condition keeps (an undo / redo restored an earlier set). */
+export function replaceTradeInputs(condId, inputs) {
+  store.set(condId, { ...(inputs || {}) });
+  for (const fn of listeners) fn();
+}

@@ -9,6 +9,7 @@ import { api } from "../../api.js";
 import { formatMoney } from "../../lib/displayFormat.js";
 import { MARKUP_KEYS, marginToMarkup, markupErrors, markupPatch, markupToMargin, exampleStepLabel, regionById, savedMarkupBasis, savedMarkupValue, STACK } from "../../lib/setupModel.js";
 import { toast } from "../../lib/toast.js";
+import { companyDoes } from "../../lib/companyTrades.js";
 import { Field, Segmented, SetupSheet, SheetFoot, SheetSkeleton, UnitInput, useSheetDraft } from "./parts.jsx";
 import { saveSettings } from "./setupStore.js";
 import { tx } from "../../i18n/index.js";
@@ -202,8 +203,10 @@ export default function MarkupsSheet({ flow }) {
         </div>}
         <Segmented label={tx("Round money")} value={d.rounding_method} onChange={(v) => update({ rounding_method: v })} options={ROUNDING} />
         <p className="setup-help setup-help-tight">{ROUNDING.find((o) => o.value === d.rounding_method)?.title}{tx(". Totals can differ by a cent between the choices.")}</p>
+        {companyDoes(s, "tile") && <>
         <Segmented label={tx("Tile with a figured layout orders")} value={d.tile_waste_rule} onChange={(v) => update({ tile_waste_rule: v })} options={TILE_WASTE} />
         <p className="setup-help setup-help-tight">{d.tile_waste_rule === "larger" ? tx("Your waste % is a floor: a layout that cuts less still orders net × (1 + waste).") : tx("The layout's whole tiles are the order; the waste % is not added.")}</p>
+        </>}
         <Field id="g7-min" label={tx("Minimum margin")} optional error={errs.min_margin_pct}
           help={tx("Admins only. An estimate whose margin on the work falls below this is flagged before a bid goes out. Blank or 0 for none.")}>
           <UnitInput id="g7-min" value={d.min_margin_pct} onChange={(v) => update({ min_margin_pct: v })} unit="%" max={95} width={160} error={errs.min_margin_pct} />

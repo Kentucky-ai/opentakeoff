@@ -1,6 +1,6 @@
 // Node tests for lib/proposalReview.js — listing a sheet's pending AI proposals for review in the chat, with flags
 // taken from each proposal's own record. Run: node scripts/test_proposal_review.mjs — exits non-zero on any failure.
-import { proposalFlags, proposalItems, proposalSummary, proposalGroups, requestProposals, keepChipTarget, docSheetLabel } from "../frontend/src/lib/proposalReview.js";
+import { proposalFlags, proposalItems, proposalSummary, proposalGroups, requestProposals, keepChipTarget, keepAllTarget, docSheetLabel } from "../frontend/src/lib/proposalReview.js";
 
 let failed = 0;
 const ok = (cond, name, detail = "") => {
@@ -62,6 +62,12 @@ const docItems = proposalItems(doc.shapes, doc.conditions, { labelOf: docSheetLa
 ok(J(keepChipTarget("Keep the A610 faces", docItems).ids) === J(["f1", "f2"]), "a named sheet keeps that sheet's suggestions, flagged included");
 ok(J(keepChipTarget("Keep WT-1 on A610", docItems).ids) === J(["f1"]), "a sheet and a tag narrow together");
 ok(keepChipTarget("Keep the A6100 faces", docItems).ids.length === 2, "a sheet inside another number is not a match");
+
+console.log("keep all (Estimate tab, run result card)");
+ok(J(keepAllTarget(every)) === J({ ids: ["a"], tag: "", flaggedLeft: 3 }), "every unflagged suggestion; flagged ones stay", J(keepAllTarget(every)));
+ok(J(keepAllTarget(every, ["p.pdf#1"]).ids) === J(["a"]) && keepAllTarget(every, ["p.pdf"]).flaggedLeft === 2, "only the named sheets (page one either way)");
+ok(keepAllTarget(every, ["p.pdf#2"]).ids.length === 0 && keepAllTarget(every, ["p.pdf#2"]).flaggedLeft === 1, "a sheet of flagged ones only keeps nothing");
+ok(keepAllTarget([], ["p.pdf"]).ids.length === 0, "nothing to keep");
 
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
 console.log("\nall proposal review checks passed");

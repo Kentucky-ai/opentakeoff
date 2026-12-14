@@ -105,12 +105,25 @@ def test_a_platform_invite_starts_the_job_with_its_zone_and_is_billed_once():
     assert inbox.get_message(mid)["thread"]["project_id"] == rec["id"]       # the invite is filed to its new job
 
 
-def test_an_addendum_in_the_jobs_thread_is_listed_on_that_job():
+def test_an_addendum_in_the_jobs_thread_is_staged_on_that_job_and_not_acknowledged():
+    # revisions plan 4.3 changed this on purpose: an addendum read from mail used to be listed as ACKNOWLEDGED on the
+    # proposal; now it is staged as a draft record for a person to record, and nothing is acknowledged
     e = next(x for x in generator.generate("dev") if x["scenario"] == "addendum" and x["msg"]["in_reply_to"])
     ids = _world(e)
-    st = pipeline.process(_deliver(e))
+    mid = _deliver(e)
+    st = pipeline.process(mid)
     assert st["state"] == "filed" and st["applied"]["project_id"] == ids["J1"]
-    assert any(a.startswith("Addendum") for a in store.get_project(ids["J1"])["addenda"])
+    # logged on the job as arrived; acknowledging it on the proposal stays the estimator's own act (research plan 0.2,
+    # B07: this test used to assert the mail ticked it acknowledged)
+    rec = store.get_project(ids["J1"])
+    assert any(str(a.get("label")).startswith("Addendum") for a in rec["addenda_log"])
+    assert not any(str(a).startswith("Addendum") for a in rec.get("addenda") or [])
+    assert not rec.get("addenda"), "nothing acknowledged on the proposal"
+    (draft,) = rec["addendum_drafts"]
+    assert draft["status"] == "staged" and draft["label"].startswith("Addendum") and draft["message_id"] == mid
+    assert not rec.get("source_files"), "the plan set is unchanged until a person records it"
+    pipeline.undo(mid, {"name": "Terry"})
+    assert not store.get_project(ids["J1"]).get("addendum_drafts")
 
 
 def test_a_bid_date_change_moves_the_date_and_undo_puts_it_back():

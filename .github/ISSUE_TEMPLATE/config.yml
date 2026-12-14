@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Questions, ideas and show-and-tell
+    url: https://github.com/Kentucky-ai/opentakeoff/discussions
+    about: Ask how to do something, float an idea before it's an issue, or show a takeoff you ran.
+  - name: 🔌 Connect your AI agent (MCP setup)
+    url: https://github.com/Kentucky-ai/opentakeoff/blob/main/mcp/README.md
+    about: Setup for Claude Code, Codex, Cursor, Claude Desktop and other MCP clients.
+  - name: 💳 Kentucky AI account, billing or marketplace models
+    url: https://kentucky-ai.com/#contact
+    about: Questions about your account, charges or a hosted model go to Kentucky AI, not this tracker.
+  - name: 🔒 Report a security issue privately
+    url: https://github.com/Kentucky-ai/opentakeoff/security/advisories/new
+    about: Read SECURITY.md first. Never open a public issue for a vulnerability.

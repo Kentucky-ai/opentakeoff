@@ -26,9 +26,10 @@ export interface CanvasSweepInput { segs: ArrayLike<number>; meta?: ArrayLike<nu
 export const PEN_GATE_TOL = 48;
 /** Stroke luminance at or above this is white: invisible on the sheet. */
 export const INVISIBLE_LUM = 250;
+export type FilteredLetteringSummary = { count: number; seed: string; labels: Record<string, number> };
 export type CanvasSweepOutput =
   | { ok: false; refusal: string }
-  | { ok: true; seed: { center: Pt; segments: number; length_px: number; label: unknown; cropped?: { segments: number; share: number } }; matches: any[]; questions: any[]; complete: boolean; considered: number; dropped: number; transformCompetition?: unknown };
+  | { ok: true; seed: { center: Pt; segments: number; length_px: number; label: unknown; word?: string; cropped?: { segments: number; share: number } }; matches: any[]; questions: any[]; complete: boolean; considered: number; dropped: number; off_pen_pattern?: number; fill_pattern?: number; filtered_lettering?: FilteredLetteringSummary; filtered_interior?: number; suppressed_low_confidence?: number; transformCompetition?: unknown };
 
 
 /** The seed at the sizes a plan draws one symbol at (parity with backend/seed_sweep.py, same ratios and rules). A roof curb,
@@ -218,42 +219,428 @@ export function fillNear(ix: FillIndex, at: Pt, r: number): number {
   return t;
 }
 
-/** LETTERING (2026-10-22 corpus benchmark): a box with "WAP" in it and a box with "MM" are different devices; a circle
- * with "SP" (speaker) and one with "N" (nurse call) too. When the seed's own body holds a word of letters only (no
- * digits — "101", "M1", "C4" are numbering, never identity), a placement whose body reads other letters, or none,
- * is a question. Placements are read from the PDF text layer; a sheet with no text there is left as it was. */
-function lettersIn(spans: Span[] | undefined, c: Pt, rx: number, ry: number): string[] {
-  const out: string[] = [];
+/** Maximum low-confidence questions returned to the review panel on noisy sheets: keeps the strongest near-misses
+ * at the top and discloses any suppressed tail instead of forcing an estimator to click through 100+ weak hits. */
+export const MAX_REVIEW_QUESTIONS = 40;
+/** Pattern-flood thresholds for blank/fill look-alikes (mirrors OFFPEN_RATIO / OFFPEN_FLOOR). */
+const FILL_FLOOD_RATIO = 3;
+const FILL_FLOOD_FLOOR = 40;
+const BLANK_LETTERING_RATIO = 3;
+const BLANK_LETTERING_FLOOR = 40;
+
+/** Extreme affine distortion bounds for review questions: a circle squashed to 0.5x width or sheared 18 deg is
+ * another shape altogether (an oval door tag or wall corner), never a near-miss worth asking about. */
+const BOUNDS_MIN_SCALE = 0.75;
+const BOUNDS_MAX_SCALE = 1.33;
+const BOUNDS_MAX_SHEAR_DEG = 12;
+
+type RawSpanBox = { str: string; cx: number; cy: number; h: number };
+
+/** LETTERING & KEYED-NOTE IDENTITY: a box with "WAP" vs "MM", a keyed-note bubble holding "1" vs "2"/"3"/"4"/"5",
+ * or a stacked detail/section bubble holding "1 / A-502" vs "2 / A-502" are DIFFERENT symbols in the same outline.
+ * Reading spans in deterministic visual order (top-to-bottom lines, left-to-right within each line) handles both
+ * single-token tags ("1", "12", "1A", "WAP") and two-line callout bubbles ("1/A300C", "1/A502", "1/A1201") while
+ * leaving sequential 3-digit numbering ("101", "102", "103A") untouched as non-identity. */
+function spansInBox(spans: Span[] | undefined, c: Pt, rx: number, ry: number): RawSpanBox[] {
+  const out: RawSpanBox[] = [];
   for (const sp of spans || []) {
-    const x = (sp.x0 + sp.x1) / 2, y = (sp.y0 + sp.y1) / 2;
-    if (Math.abs(x - c[0]) <= rx && Math.abs(y - c[1]) <= ry) {
-      const t = String((sp as any).str ?? (sp as any).text ?? "").toUpperCase().trim();
-      if (t) out.push(t);
+    const cx = (sp.x0 + sp.x1) / 2, cy = (sp.y0 + sp.y1) / 2;
+    if (Math.abs(cx - c[0]) <= rx && Math.abs(cy - c[1]) <= ry) {
+      const str = String((sp as any).str ?? (sp as any).text ?? "").toUpperCase().trim();
+      if (str) out.push({ str, cx, cy, h: Math.max(1, Math.abs(sp.y1 - sp.y0)) });
     }
   }
   return out;
 }
-function seedWord(spans: Span[] | undefined, rect: [Pt, Pt]): string | null {
-  const c: Pt = [(rect[0][0] + rect[1][0]) / 2, (rect[0][1] + rect[1][1]) / 2];
-  const ws = lettersIn(spans, c, (rect[1][0] - rect[0][0]) / 2, (rect[1][1] - rect[0][1]) / 2);
-  const word = ws.join("").replace(/[^A-Z0-9$]/g, "");
-  // letters are identity ("WAP", "SP"); so is a KEYED NOTE's one or two digits (a circle holding a 2 is not a circle holding
-  // a 1). Longer numbers ("101", "M1", "C4") are numbering, never identity.
-  return word && (/^[A-Z$]{1,6}$/.test(word) || /^[0-9]{1,2}$/.test(word)) ? word : null;
+
+function formatInteriorLines(items: RawSpanBox[]): string[] {
+  if (!items.length) return [];
+  const sorted = [...items].sort((a, b) => a.cy - b.cy || a.cx - b.cx);
+  const lines: RawSpanBox[][] = [];
+  for (const it of sorted) {
+    const cur = lines[lines.length - 1];
+    if (cur) {
+      const avgY = cur.reduce((s, r) => s + r.cy, 0) / cur.length;
+      const avgH = cur.reduce((s, r) => s + r.h, 0) / cur.length;
+      if (Math.abs(it.cy - avgY) <= Math.max(4, 0.45 * avgH)) {
+        cur.push(it);
+        continue;
+      }
+    }
+    lines.push([it]);
+  }
+  return lines
+    .map((ln) => ln.sort((a, b) => a.cx - b.cx).map((r) => r.str).join("").replace(/[^A-Z0-9$]/g, ""))
+    .filter(Boolean);
 }
 
-/** Matches at another size or with another fill → questions; questions on a committed match's own spot (the same
- * placement read again, or a symbol drawn twice in two pens) → dropped. fill: the seed's dark-fill perimeter and
- * ink length, and the target sheet's fill index (omitted without a meta/luminance channel). */
-function reviewPlacements(matches: any[], withheld: any[], rect: [Pt, Pt],
+export function interiorTextAt(spans: Span[] | undefined, c: Pt, rx: number, ry: number): string {
+  const lines = formatInteriorLines(spansInBox(spans, c, rx, ry));
+  return lines.join("/");
+}
+
+export function seedWord(spans: Span[] | undefined, rect: [Pt, Pt]): string | null {
+  const c: Pt = [(rect[0][0] + rect[1][0]) / 2, (rect[0][1] + rect[1][1]) / 2];
+  const lines = formatInteriorLines(spansInBox(spans, c, Math.abs(rect[1][0] - rect[0][0]) / 2, Math.abs(rect[1][1] - rect[0][1]) / 2));
+  if (!lines.length) return null;
+  if (lines.length === 1) {
+    const word = lines[0];
+    // Letters ("WAP", "SP", "$") and 1-2 digit keynote/bubble numbers ("1", "2", "12", "1A") are identity.
+    // Longer numbers ("101", "103A") and mixed fixture codes ("M1", "C4") are numbering, never identity.
+    return (/^[A-Z$]{1,6}$/.test(word) || /^[0-9]{1,2}[A-Z]?$/.test(word)) ? word : null;
+  }
+  if (lines.length === 2) {
+    const [top, bot] = lines;
+    const shortTag = (s: string) => /^[0-9]{1,2}[A-Z]?$/.test(s) || /^[A-Z]{1,3}$/.test(s);
+    const combined = `${top}/${bot}`;
+    // Stacked detail/section/elevation bubble ("1/A300C", "1/A502", "1/A1201", "A/A301"): one short callout index
+    // plus a compact second line (sheet/detail ref).
+    if ((shortTag(top) || shortTag(bot)) && top.length + bot.length <= 12) return combined;
+  }
+  return null;
+}
+
+type InteriorCore = {
+  core: number[][];         // centroid-relative [ax, ay, bx, by, len] segments of the strictly-interior glyph
+  outer: number[][];        // centroid-relative [ax, ay, bx, by, len] segments of the enclosing outer frame
+  coreLen: number;
+  innerBox: [number, number, number, number];  // [x0, y0, x1, y1] inner window in seed-centroid coords
+  outerDiag: number;
+};
+
+/** Detect a framed symbol containing a disconnected stroked interior glyph (e.g. an AutoCAD SHX digit "1" drawn
+ * as vector lines inside a circle/hexagon/box with no PDF text layer). When outer strokes enclose >= 50% of ink
+ * and strictly-interior disconnected strokes carry 4%–48% of ink, candidates must match BOTH the interior glyph's
+ * recall AND its interior precision independently of the outer frame, so stroked (2)/(3)/(4)/(5) cannot ride the
+ * outer circle's ~84% score into matches or questions. */
+function extractInteriorCore(fp: any): InteriorCore | null {
+  const rel: number[][] | undefined = fp?.rel;
+  if (!rel || rel.length < 6 || !(fp.totalLen > 0)) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const s of rel) {
+    x0 = Math.min(x0, s[0], s[2]); x1 = Math.max(x1, s[0], s[2]);
+    y0 = Math.min(y0, s[1], s[3]); y1 = Math.max(y1, s[1], s[3]);
+  }
+  const w = x1 - x0, h = y1 - y0;
+  if (w < 8 || h < 8) return null;
+  // Connected components over seed segments (endpoint join tolerance 1.5 px)
+  const n = rel.length;
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (a: number): number => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+  const unite = (a: number, b: number) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[ra] = rb; };
+  const joinTol2 = 1.5 * 1.5;
+  for (let i = 0; i < n; i++) {
+    const a = rel[i];
+    for (let j = i + 1; j < n; j++) {
+      const b = rel[j];
+      const d00 = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+      const d01 = (a[0] - b[2]) ** 2 + (a[1] - b[3]) ** 2;
+      const d10 = (a[2] - b[0]) ** 2 + (a[3] - b[1]) ** 2;
+      const d11 = (a[2] - b[2]) ** 2 + (a[3] - b[3]) ** 2;
+      if (d00 <= joinTol2 || d01 <= joinTol2 || d10 <= joinTol2 || d11 <= joinTol2) unite(i, j);
+    }
+  }
+  const comps = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const r = find(i);
+    const arr = comps.get(r);
+    if (arr) arr.push(i); else comps.set(r, [i]);
+  }
+  if (comps.size < 2) return null;
+  const mx = 0.14 * w, my = 0.14 * h;
+  const ix0 = x0 + mx, ix1 = x1 - mx, iy0 = y0 + my, iy1 = y1 - my;
+  const core: number[][] = [];
+  const outer: number[][] = [];
+  let coreLen = 0, outerLen = 0;
+  let ox0 = Infinity, oy0 = Infinity, ox1 = -Infinity, oy1 = -Infinity;
+  let cx0 = Infinity, cy0 = Infinity, cx1 = -Infinity, cy1 = -Infinity;
+  for (const idxs of comps.values()) {
+    let strictlyIn = true, cLen = 0;
+    for (const k of idxs) {
+      const s = rel[k];
+      cLen += s[4];
+      if (s[0] < ix0 || s[0] > ix1 || s[2] < ix0 || s[2] > ix1 || s[1] < iy0 || s[1] > iy1 || s[3] < iy0 || s[3] > iy1) {
+        strictlyIn = false;
+      }
+    }
+    if (strictlyIn) {
+      coreLen += cLen;
+      for (const k of idxs) {
+        const s = rel[k];
+        core.push(s);
+        cx0 = Math.min(cx0, s[0], s[2]); cx1 = Math.max(cx1, s[0], s[2]);
+        cy0 = Math.min(cy0, s[1], s[3]); cy1 = Math.max(cy1, s[1], s[3]);
+      }
+    } else {
+      outerLen += cLen;
+      for (const k of idxs) {
+        const s = rel[k];
+        outer.push(s);
+        ox0 = Math.min(ox0, s[0], s[2]); ox1 = Math.max(ox1, s[0], s[2]);
+        oy0 = Math.min(oy0, s[1], s[3]); oy1 = Math.max(oy1, s[1], s[3]);
+      }
+    }
+  }
+  if (!core.length || outerLen < 0.50 * fp.totalLen || coreLen < 0.04 * fp.totalLen || coreLen > 0.48 * fp.totalLen) return null;
+  // Outer component(s) must genuinely enclose the interior component(s)
+  if (!(ox0 < cx0 && ox1 > cx1 && oy0 < cy0 && oy1 > cy1)) return null;
+  return { core, outer, coreLen, innerBox: [ix0, iy0, ix1, iy1], outerDiag: Math.hypot(w, h) };
+}
+
+function candidateMatrix(m: any): [number, number, number, number] {
+  const s = typeof m?.scale === "number" && Number.isFinite(m.scale) ? m.scale : 1;
+  const t = m?.transform;
+  if (t && Number.isFinite(t.rotation_deg) && Number.isFinite(t.scale_x) && Number.isFinite(t.scale_y)) {
+    const rad = (t.rotation_deg * Math.PI) / 180;
+    const cos = Math.cos(rad), sin = Math.sin(rad);
+    const sh = Math.tan(((t.shear_deg || 0) * Math.PI) / 180);
+    const mx = t.mirrored ? -1 : 1;
+    // R * [[1, sh], [0, 1]] * diag(scale_x * mx, scale_y) * s
+    const a00 = s * t.scale_x * mx;
+    const a01 = s * t.scale_y * sh;
+    const a11 = s * t.scale_y;
+    return [cos * a00, cos * a01 - sin * a11, sin * a00, sin * a01 + cos * a11];
+  }
+  const rad = ((m?.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  const mx = m?.mirrored ? -1 : 1;
+  return [cos * mx * s, -sin * s, sin * mx * s, cos * s];
+}
+
+function ptSegDist(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  if (l2 <= 1e-9) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function buildSegBucket(segs: ArrayLike<number>, cell: number) {
+  const cells = new Map<number, number[]>();
+  const key = (cx: number, cy: number) => cx * 73856093 ^ cy * 19349663;
+  const n = segs.length >> 2;
+  for (let i = 0; i < n; i++) {
+    const ax = segs[i * 4], ay = segs[i * 4 + 1], bx = segs[i * 4 + 2], by = segs[i * 4 + 3];
+    const x0 = Math.floor(Math.min(ax, bx) / cell), x1 = Math.floor(Math.max(ax, bx) / cell);
+    const y0 = Math.floor(Math.min(ay, by) / cell), y1 = Math.floor(Math.max(ay, by) / cell);
+    // Skip very long spanning lines from per-cell flood (they are walls/runs, never interior glyph strokes)
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 25) continue;
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+      const k = key(cx, cy);
+      const a = cells.get(k);
+      if (a) a.push(i); else cells.set(k, [i]);
+    }
+  }
+  return { cells, cell, key };
+}
+
+function evaluateInteriorCore(
+  core: InteriorCore,
+  segs: ArrayLike<number>,
+  bucket: ReturnType<typeof buildSegBucket>,
+  m: any,
+): { recall: number; extra: number } {
+  const [m00, m01, m10, m11] = candidateMatrix(m);
+  const cx = m.at[0], cy = m.at[1];
+  const det = m00 * m11 - m01 * m10;
+  if (Math.abs(det) < 1e-6) return { recall: 1, extra: 0 };
+  const inv00 = m11 / det, inv01 = -m01 / det, inv10 = -m10 / det, inv11 = m00 / det;
+  const xf = (x: number, y: number): Pt => [cx + m00 * x + m01 * y, cy + m10 * x + m11 * y];
+  const inv = (x: number, y: number): Pt => {
+    const dx = x - cx, dy = y - cy;
+    return [inv00 * dx + inv01 * dy, inv10 * dx + inv11 * dy];
+  };
+  const [ix0, iy0, ix1, iy1] = core.innerBox;
+  const corners = [xf(ix0, iy0), xf(ix1, iy0), xf(ix1, iy1), xf(ix0, iy1)];
+  const pad = 4;
+  const bx0 = Math.min(...corners.map((p) => p[0])) - pad;
+  const bx1 = Math.max(...corners.map((p) => p[0])) + pad;
+  const by0 = Math.min(...corners.map((p) => p[1])) - pad;
+  const by1 = Math.max(...corners.map((p) => p[1])) + pad;
+  const localIdx = new Set<number>();
+  const gx0 = Math.floor(bx0 / bucket.cell), gx1 = Math.floor(bx1 / bucket.cell);
+  const gy0 = Math.floor(by0 / bucket.cell), gy1 = Math.floor(by1 / bucket.cell);
+  for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+    const a = bucket.cells.get(bucket.key(gx, gy));
+    if (a) for (const idx of a) localIdx.add(idx);
+  }
+  const sheetInCore: [number, number, number, number, number][] = [];
+  const maxGlyphLen = 0.85 * core.outerDiag * Math.sqrt(Math.abs(det));
+  const margin = 1.5;
+  for (const idx of localIdx) {
+    const ax = segs[idx * 4], ay = segs[idx * 4 + 1], bx = segs[idx * 4 + 2], by = segs[idx * 4 + 3];
+    const L = Math.hypot(bx - ax, by - ay);
+    if (L < 0.5 || L > maxGlyphLen) continue;
+    const pa = inv(ax, ay), pb = inv(bx, by);
+    if (pa[0] >= ix0 - margin && pa[0] <= ix1 + margin && pa[1] >= iy0 - margin && pa[1] <= iy1 + margin
+      && pb[0] >= ix0 - margin && pb[0] <= ix1 + margin && pb[1] >= iy0 - margin && pb[1] <= iy1 + margin) {
+      sheetInCore.push([ax, ay, bx, by, L]);
+    }
+  }
+  const scale = Math.max(1, Math.sqrt(Math.abs(det)));
+  const outerTol = 2.6 * scale;
+  const xCore = core.core.map((s) => {
+    const a = xf(s[0], s[1]), b = xf(s[2], s[3]);
+    return [a[0], a[1], b[0], b[1], Math.hypot(b[0] - a[0], b[1] - a[1])] as const;
+  });
+  const xOuter = core.outer.map((s) => {
+    const a = xf(s[0], s[1]), b = xf(s[2], s[3]);
+    return [a[0], a[1], b[0], b[1], Math.hypot(b[0] - a[0], b[1] - a[1])] as const;
+  });
+  let kx0 = Infinity, ky0 = Infinity, kx1 = -Infinity, ky1 = -Infinity;
+  for (const s of xCore) {
+    kx0 = Math.min(kx0, s[0], s[2]); kx1 = Math.max(kx1, s[0], s[2]);
+    ky0 = Math.min(ky0, s[1], s[3]); ky1 = Math.max(ky1, s[1], s[3]);
+  }
+  const coreDiag = Math.max(4, Math.hypot(kx1 - kx0, ky1 - ky0));
+  // Interior digits/glyphs are small (8-20 px); use a tight glyph-proportional tolerance + stroke orientation check
+  // so stroked "2"/"3"/"4"/"5" never pass against a stroked "1" inside the same circle.
+  const coreTol = Math.min(2.0 * scale, Math.max(1.1 * scale, 0.11 * coreDiag));
+  const coveredFrac = (
+    seg: readonly [number, number, number, number, number],
+    against: readonly (readonly [number, number, number, number, number])[],
+    tolPx: number,
+    checkAngle: boolean,
+  ) => {
+    if (!against.length) return 0;
+    const [ax, ay, bx, by, L] = seg;
+    const ux = L > 1e-6 ? (bx - ax) / L : 0, uy = L > 1e-6 ? (by - ay) / L : 0;
+    let hits = 0;
+    const samples = [0.1, 0.3, 0.5, 0.7, 0.9];
+    for (const t of samples) {
+      const px = ax + (bx - ax) * t, py = ay + (by - ay) * t;
+      for (const o of against) {
+        if (ptSegDist(px, py, o[0], o[1], o[2], o[3]) > tolPx) continue;
+        if (checkAngle && L >= 2 && o[4] >= 2) {
+          const ox = (o[2] - o[0]) / o[4], oy = (o[3] - o[1]) / o[4];
+          if (Math.abs(ux * ox + uy * oy) < 0.82) continue;
+        }
+        hits++;
+        break;
+      }
+    }
+    return hits / samples.length;
+  };
+  // Exclude strokes that belong to the symbol's own outer frame (e.g. a circle rim inside the bbox when a tail protrudes)
+  const coreOnlySheet = sheetInCore.filter((s) => coveredFrac(s, xOuter, outerTol, false) < 0.65);
+  // Rigid placements can be quantized up to ±SWEEP_TOL_PX (2 px) from the exact centroid; align the interior glyph's
+  // centroid to the candidate's interior ink (clamped to ±2.2 px) before scoring at the tight glyph tolerance.
+  let alignedCore = xCore;
+  if (!m.transform && coreOnlySheet.length && xCore.length) {
+    const centroidOf = (arr: readonly (readonly [number, number, number, number, number])[]) => {
+      let sx = 0, sy = 0, sw = 0;
+      for (const s of arr) { sx += ((s[0] + s[2]) / 2) * s[4]; sy += ((s[1] + s[3]) / 2) * s[4]; sw += s[4]; }
+      return sw > 0 ? [sx / sw, sy / sw] : [0, 0];
+    };
+    const [cx0, cy0] = centroidOf(xCore), [cx1, cy1] = centroidOf(coreOnlySheet);
+    let dx = cx1 - cx0, dy = cy1 - cy0;
+    const d = Math.hypot(dx, dy), maxShift = 2.2 * scale;
+    if (d > maxShift && d > 1e-6) { dx *= maxShift / d; dy *= maxShift / d; }
+    if (Math.hypot(dx, dy) > 0.05) {
+      alignedCore = xCore.map((s) => [s[0] + dx, s[1] + dy, s[2] + dx, s[3] + dy, s[4]] as const);
+    }
+  }
+  let recNum = 0, recDen = 0;
+  for (const s of alignedCore) { recDen += s[4]; recNum += s[4] * coveredFrac(s, coreOnlySheet, coreTol, true); }
+  const recall = recDen > 0 ? recNum / recDen : 1;
+  let extNum = 0, extDen = 0;
+  for (const s of coreOnlySheet) { extDen += s[4]; extNum += s[4] * (1 - coveredFrac(s, alignedCore, coreTol, true)); }
+  const extra = extDen > 0 ? extNum / extDen : 0;
+  return { recall, extra };
+}
+
+function extremeBounds(q: any): boolean {
+  if (q?.hold !== "bounds" || !q.transform) return false;
+  const sx = Math.abs(q.transform.scale_x || 1), sy = Math.abs(q.transform.scale_y || 1);
+  const sh = Math.abs(q.transform.shear_deg || 0);
+  return sx < BOUNDS_MIN_SCALE || sx > BOUNDS_MAX_SCALE || sy < BOUNDS_MIN_SCALE || sy > BOUNDS_MAX_SCALE || sh > BOUNDS_MAX_SHEAR_DEG;
+}
+
+function questionRank(q: any): number {
+  const s = Number.isFinite(q?.score) ? Number(q.score) : 0;
+  const extra = Number.isFinite(q?.extra) ? Number(q.extra) : 0;
+  let tier = 0;
+  if (q?.hold === "bounds" || q?.hold === "density") tier = -2;
+  else if (extra > 0.5) tier = -1.5;
+  else if (q?.hold === "pen" || q?.hold === "fill" || q?.hold === "size" || q?.hold === "lettering") tier = -0.3;
+  else if (q?.transform?.tol_px && q.transform.tol_px >= 4) tier = -1;
+  return tier + s - 0.4 * extra;
+}
+
+type ReviewSummary = {
+  matches: any[];
+  withheld: any[];
+  filtered_lettering?: FilteredLetteringSummary;
+  filtered_interior?: number;
+  fill_pattern?: number;
+  suppressed_low_confidence?: number;
+};
+
+/** Matches at another size or with another fill → questions; conflicting interior text ("2" when seed is "1",
+ * "MM" when seed is "WAP", "2/A300C" when seed is "1/A300C") or conflicting stroked interior glyphs → rejected
+ * cleanly (disclosed in summary counts rather than flooding the review queue with 100+ wrong bubbles). */
+function reviewPlacements(
+  matches: any[],
+  withheld: any[],
+  rect: [Pt, Pt],
   fill?: { seedFill: number; seedLen: number; target: FillIndex | null },
-  letters?: { word: string | null; spans: Span[] | undefined }): { matches: any[]; withheld: any[] } {
-  const rIn0 = Math.min(rect[1][0] - rect[0][0], rect[1][1] - rect[0][1]) / 2;
+  letters?: { word: string | null; spans: Span[] | undefined; fpCenter?: Pt; textOffset?: Pt; rx?: number; ry?: number },
+  interior?: { core: InteriorCore; segs: ArrayLike<number> },
+): ReviewSummary {
+  const rectRx = Math.abs(rect[1][0] - rect[0][0]) / 2;
+  const rectRy = Math.abs(rect[1][1] - rect[0][1]) / 2;
+  const rIn = Math.min(rectRx, rectRy);
   const word = letters?.word && letters.spans?.length ? letters.word : null;
-  const keep: any[] = [], held: any[] = [...withheld];
-  const rIn = Math.min(rect[1][0] - rect[0][0], rect[1][1] - rect[0][1]) / 2;
+  const keep: any[] = [], held: any[] = [];
+  const fillHeld: any[] = [], blankHeld: any[] = [];
   const seedFilled = fill ? fill.seedFill >= FILL_SHARE * fill.seedLen : false;
+  const filteredLabels: Record<string, number> = {};
+  let filteredLetterCount = 0;
+  let filteredInteriorCount = 0;
+  let suppressedNoise = 0;
+
+  const lookupText = (m: any): string => {
+    const [m00, m01, m10, m11] = candidateMatrix(m);
+    const off = letters?.textOffset || [0, 0];
+    const cx = m.at[0] + m00 * off[0] + m01 * off[1];
+    const cy = m.at[1] + m10 * off[0] + m11 * off[1];
+    const rot = Math.abs(Math.round((m?.transform?.rotation_deg ?? m?.rotation ?? 0) / 90)) % 2;
+    const baseRx = letters?.rx ?? rectRx;
+    const baseRy = letters?.ry ?? rectRy;
+    const rx = (rot ? baseRy : baseRx) + 1.5;
+    const ry = (rot ? baseRx : baseRy) + 1.5;
+    return interiorTextAt(letters!.spans, [cx, cy], rx, ry);
+  };
+
+  const recordWrongLabel = (got: string) => {
+    filteredLetterCount++;
+    filteredLabels[got] = (filteredLabels[got] || 0) + 1;
+  };
+
+  const segBucket = interior ? buildSegBucket(interior.segs, Math.max(16, Math.round(interior.core.outerDiag))) : null;
+
   for (const m of matches) {
+    if (word) {
+      const got = lookupText(m);
+      if (got && got !== word) {
+        recordWrongLabel(got);
+        continue;
+      }
+      if (!got) {
+        blankHeld.push({ ...m, hold: "lettering", reason: `the same outline without the seed's ${/^[0-9]/.test(word) ? "number" : "lettering"} "${word}" — another device in the same outline, or lettering drawn as linework; look before counting it` });
+        continue;
+      }
+    } else if (interior && segBucket) {
+      const ic = evaluateInteriorCore(interior.core, interior.segs, segBucket, m);
+      if (ic.recall < 0.72 || ic.extra > 0.30) {
+        filteredInteriorCount++;
+        continue;
+      }
+      if (ic.recall < 0.85 || ic.extra > 0.22) {
+        held.push({ ...m, hold: "interior", reason: "the same outer outline with slightly different interior detail — look before counting it" });
+        continue;
+      }
+    }
     const k = sizeOf(m);
     if (k != null && Math.abs(k - 1) > SIZE_TOL) {
       held.push({ ...m, hold: "size", reason: `the same shape drawn at ${k.toFixed(2)}x the seed's size — a different size is usually a different symbol (another device, fixture size or scale); count it under its own condition or confirm it is this one` });
@@ -263,26 +650,112 @@ function reviewPlacements(matches: any[], withheld: any[], rect: [Pt, Pt],
       const f = fillNear(fill.target, m.at, rIn);
       const filled = f >= FILL_SHARE * fill.seedLen;
       if (filled !== seedFilled) {
-        held.push({ ...m, hold: "fill", reason: filled
+        fillHeld.push({ ...m, hold: "fill", reason: filled
           ? "the same outline with a dark fill or shading the seed does not have — an emergency, GFCI, switched or existing variant; count it under its own condition or confirm it is this one"
           : "the same outline without the fill or shading the seed has — the plain version of the symbol; count it under its own condition or confirm it is this one" });
         continue;
       }
     }
+    keep.push(m);
+  }
+
+  for (const w of withheld) {
+    if (extremeBounds(w)) {
+      suppressedNoise++;
+      continue;
+    }
     if (word) {
-      const got = lettersIn(letters!.spans, m.at, rIn0, rIn0).join("").replace(/[^A-Z0-9$]/g, "");
-      if (got !== word) {
-        held.push({ ...m, hold: "lettering", reason: got
-          ? `the same outline ${/^[0-9]/.test(got) ? "numbered" : "lettered"} "${got}" where the seed reads "${word}" — another ${/^[0-9]/.test(word) ? "keyed note or device" : "device"} in the same outline; count it under its own condition or confirm it is this one`
-          : `the same outline without the seed's ${/^[0-9]/.test(word) ? "number" : "lettering"} "${word}" — another device in the same outline, or lettering drawn as linework; look before counting it` });
+      const got = lookupText(w);
+      if (got && got !== word) {
+        recordWrongLabel(got);
+        continue;
+      }
+    } else if (interior && segBucket) {
+      const ic = evaluateInteriorCore(interior.core, interior.segs, segBucket, w);
+      if (ic.recall < 0.72 || ic.extra > 0.30) {
+        filteredInteriorCount++;
         continue;
       }
     }
-    keep.push(m);
+    held.push(w);
   }
+
+  let fillPatternSuppressed = 0;
+  if (fillHeld.length > Math.max(FILL_FLOOD_FLOOR, FILL_FLOOD_RATIO * keep.length)) {
+    fillPatternSuppressed = fillHeld.length;
+  } else {
+    held.push(...fillHeld);
+  }
+
+  if (blankHeld.length > Math.max(BLANK_LETTERING_FLOOR, BLANK_LETTERING_RATIO * keep.length)) {
+    suppressedNoise += blankHeld.length;
+  } else {
+    held.push(...blankHeld);
+  }
+
   const r = Math.hypot(rect[1][0] - rect[0][0], rect[1][1] - rect[0][1]) / 2;
-  const free = held.filter((w) => !keep.some((m) => Math.hypot(m.at[0] - w.at[0], m.at[1] - w.at[1]) < r));
-  return { matches: keep, withheld: free };
+  let free = held.filter((w) => !keep.some((m) => Math.hypot(m.at[0] - w.at[0], m.at[1] - w.at[1]) < r));
+  // Drop ultra-noisy loose/heavy-extra hits when we already have confident matches
+  if (keep.length >= 2) {
+    const pruned: any[] = [];
+    for (const q of free) {
+      const heavyExtra = (q.extra ?? 0) > 0.75 && !q.hold;
+      const veryLoose = (q.transform?.tol_px ?? 0) >= 4 && (q.score ?? 0) < 0.95;
+      if (heavyExtra || veryLoose) { suppressedNoise++; continue; }
+      pruned.push(q);
+    }
+    free = pruned;
+  }
+  return {
+    matches: keep,
+    withheld: free,
+    ...(filteredLetterCount ? { filtered_lettering: { count: filteredLetterCount, seed: word as string, labels: filteredLabels } } : {}),
+    ...(filteredInteriorCount ? { filtered_interior: filteredInteriorCount } : {}),
+    ...(fillPatternSuppressed ? { fill_pattern: fillPatternSuppressed } : {}),
+    ...(suppressedNoise ? { suppressed_low_confidence: suppressedNoise } : {}),
+  };
+}
+
+function seedLetterContext(spans: Span[] | undefined, rect: [Pt, Pt], fp: any, wordOverride?: string | null) {
+  const word = wordOverride !== undefined ? wordOverride : seedWord(spans, rect);
+  const rc: Pt = [(rect[0][0] + rect[1][0]) / 2, (rect[0][1] + rect[1][1]) / 2];
+  const rectRx = Math.abs(rect[1][0] - rect[0][0]) / 2;
+  const rectRy = Math.abs(rect[1][1] - rect[0][1]) / 2;
+  let textOffset: Pt = [0, 0];
+  let rx = rectRx, ry = rectRy;
+  if (fp?.center) {
+    textOffset = [rc[0] - fp.center[0], rc[1] - fp.center[1]];
+    if (fp.rel?.length) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const s of fp.rel) {
+        x0 = Math.min(x0, s[0], s[2]); x1 = Math.max(x1, s[0], s[2]);
+        y0 = Math.min(y0, s[1], s[3]); y1 = Math.max(y1, s[1], s[3]);
+      }
+      if (Number.isFinite(x0) && x1 > x0 && y1 > y0) {
+        rx = Math.min(rectRx, Math.max((x1 - x0) / 2, 6));
+        ry = Math.min(rectRy, Math.max((y1 - y0) / 2, 6));
+      }
+    }
+    const items = spansInBox(spans, rc, rectRx, rectRy);
+    if (items.length) {
+      const tcx = items.reduce((s, r) => s + r.cx, 0) / items.length;
+      const tcy = items.reduce((s, r) => s + r.cy, 0) / items.length;
+      textOffset = [tcx - fp.center[0], tcy - fp.center[1]];
+    }
+  }
+  return { word, spans, fpCenter: fp?.center as Pt | undefined, textOffset, rx, ry };
+}
+
+function finalizeQuestions(rawQ: any[], rect: [Pt, Pt], priorSuppressed = 0): { questions: any[]; suppressed: number } {
+  const clustered = clusterSweepQuestions(rawQ, rect);
+  clustered.sort((a: any, b: any) => questionRank(b) - questionRank(a));
+  let suppressed = priorSuppressed;
+  let kept = clustered;
+  if (clustered.length > MAX_REVIEW_QUESTIONS) {
+    suppressed += clustered.length - MAX_REVIEW_QUESTIONS;
+    kept = clustered.slice(0, MAX_REVIEW_QUESTIONS);
+  }
+  return { questions: kept.map((q: any) => ({ ...q, state: "open" })), suppressed };
 }
 
 /** TEXT SYMBOLS (2026-10-22 corpus benchmark, Hurlburt E5): a "$" switch drawn as the font character "S" over a
@@ -320,6 +793,8 @@ export function computeCanvasSweep({ segs: segsIn, meta, rect, lum, spans, varia
   segsIn=ink.segs;lum=ink.lum;
   const segs = segsIn as number[];
   let res: any, fp: any, seedName: any = null, offPenSuppressed = 0;
+  let reviewMeta: Omit<ReviewSummary, "matches" | "withheld"> = {};
+  let detectedWord: string | null = null;
   try {
     // spans before the seed fingerprint, so the PDF's own text layer keeps exploded-tag strokes out of the seed too
     const textBoxes = spans.map((sp) => [sp.x0, sp.y0, sp.x1, sp.y1]);
@@ -338,17 +813,45 @@ export function computeCanvasSweep({ segs: segsIn, meta, rect, lum, spans, varia
       const sized = sizeVariantMatches(fp, segs, sizeOpts, [res.seed.center, ...res.matches.map((m: any) => m.at), ...res.withheld.map((w: any) => w.at)], sizes);
       if (sized.length) res = { ...res, matches: [...res.matches, ...sized] };
     }
-    const offPen = offPenQuestions((res.lum_gate?.at || []) as Pt[], res.matches.length);
-    offPenSuppressed = offPen.suppressed;
-    if (offPen.listed.length) {
-      res = { ...res, withheld: [...res.withheld, ...offPen.listed.map((at) => ({ at, score: 1, rotation: 0, mirrored: false, hold: "pen",
-        reason: OFFPEN_REASON }))] };
-    }
     const fills = fillIndex(segsIn, ink.meta, lum as ArrayLike<number> | undefined);
     const seedAt: Pt = [(rect[0][0] + rect[1][0]) / 2, (rect[0][1] + rect[1][1]) / 2];
-    res = { ...res, ...reviewPlacements(res.matches, res.withheld, rect, fills ? { target: fills, seedLen: fp.totalLen,
-      seedFill: fillNear(fills, seedAt, Math.min(rect[1][0] - rect[0][0], rect[1][1] - rect[0][1]) / 2) } : undefined,
-      { word: seedWord(spans, rect), spans }) };
+    const letterCtx = seedLetterContext(spans, rect, fp);
+    detectedWord = letterCtx.word;
+    const core = !letterCtx.word ? extractInteriorCore(fp) : null;
+    const reviewed = reviewPlacements(
+      res.matches,
+      res.withheld,
+      rect,
+      fills ? { target: fills, seedLen: fp.totalLen, seedFill: fillNear(fills, seedAt, Math.min(Math.abs(rect[1][0] - rect[0][0]), Math.abs(rect[1][1] - rect[0][1])) / 2) } : undefined,
+      letterCtx,
+      core ? { core, segs } : undefined,
+    );
+    // Filter off-pen placements AFTER reviewPlacements so offPenQuestions compares against true surviving matches
+    // (not hundreds of already-rejected different-lettering / different-fill shapes) and drops wrong-label off-pen bubbles.
+    const rawOffPen = ((res.lum_gate?.at || []) as Pt[]).filter((at) => {
+      if (!letterCtx.word || !spans?.length) return true;
+      const got = interiorTextAt(spans, [at[0] + letterCtx.textOffset[0], at[1] + letterCtx.textOffset[1]], letterCtx.rx + 1.5, letterCtx.ry + 1.5);
+      if (got && got !== letterCtx.word) {
+        if (!reviewed.filtered_lettering) reviewed.filtered_lettering = { count: 0, seed: letterCtx.word, labels: {} };
+        reviewed.filtered_lettering.count++;
+        reviewed.filtered_lettering.labels[got] = (reviewed.filtered_lettering.labels[got] || 0) + 1;
+        return false;
+      }
+      return true;
+    });
+    const offPen = offPenQuestions(rawOffPen, reviewed.matches.length);
+    offPenSuppressed = offPen.suppressed;
+    const rDedup = Math.hypot(rect[1][0] - rect[0][0], rect[1][1] - rect[0][1]) / 2;
+    const offPenKept = offPen.listed
+      .filter((at) => !reviewed.matches.some((m: any) => Math.hypot(m.at[0] - at[0], m.at[1] - at[1]) < rDedup))
+      .map((at) => ({ at, score: 1, rotation: 0, mirrored: false, hold: "pen", reason: OFFPEN_REASON }));
+    res = { ...res, matches: reviewed.matches, withheld: [...reviewed.withheld, ...offPenKept] };
+    reviewMeta = {
+      ...(reviewed.filtered_lettering ? { filtered_lettering: reviewed.filtered_lettering } : {}),
+      ...(reviewed.filtered_interior ? { filtered_interior: reviewed.filtered_interior } : {}),
+      ...(reviewed.fill_pattern ? { fill_pattern: reviewed.fill_pattern } : {}),
+      ...(reviewed.suppressed_low_confidence ? { suppressed_low_confidence: reviewed.suppressed_low_confidence } : {}),
+    };
   } catch (e) {
     // every throw out of fingerprintSymbol/assertDistinctiveSymbolSeed/sweepSymbols is a refusal, stated as one —
     // unless the seed is a TEXT symbol (a "$" switch whose S is a font character): then the sheet's text is swept
@@ -403,17 +906,21 @@ export function computeCanvasSweep({ segs: segsIn, meta, rect, lum, spans, varia
   labels = [seedLabel, ...corrected.matchLabels, ...positioned.withheldLabels];
   const L = (i: number) => labels[i] || null;
   const nM = res.matches.length;
-  // One physical spot, ONE question: readings of one near-miss cluster at a quarter of the marquee diagonal, so the
-  // review lane never draws stacked rings or lets two readings of one symbol both be accepted.
+  // One physical spot, ONE question: readings of one near-miss cluster at a quarter of the marquee diagonal, ranked
+  // strongest-first and capped so noisy sheets never dump 100+ low-confidence hits onto the estimator.
   const rawQ = res.withheld.map((w: any, i: number) => ({ ...w, label: L(1 + nM + i) }));
-  const questions: any[] = clusterSweepQuestions(rawQ,rect).map((q: any)=>({...q,state:"open"}));
+  const { questions, suppressed } = finalizeQuestions(rawQ, rect, reviewMeta.suppressed_low_confidence || 0);
   return {
     ok: true,
-    seed: { center: res.seed.center, segments: res.seed.segments, length_px: res.seed.length_px, label: L(0), ...(res.seed.cropped ? { cropped: res.seed.cropped } : {}) },
+    seed: { center: res.seed.center, segments: res.seed.segments, length_px: res.seed.length_px, label: L(0), ...(detectedWord ? { word: detectedWord } : {}), ...(res.seed.cropped ? { cropped: res.seed.cropped } : {}) },
     matches: res.matches.map((m: any, i: number) => ({ ...m, label: L(1 + i) })),
     questions,
     complete: res.complete, considered: res.candidates.considered, dropped: res.candidates.dropped,
     ...(offPenSuppressed ? { off_pen_pattern: offPenSuppressed } : {}),
+    ...(reviewMeta.fill_pattern ? { fill_pattern: reviewMeta.fill_pattern } : {}),
+    ...(reviewMeta.filtered_lettering ? { filtered_lettering: reviewMeta.filtered_lettering } : {}),
+    ...(reviewMeta.filtered_interior ? { filtered_interior: reviewMeta.filtered_interior } : {}),
+    ...(suppressed ? { suppressed_low_confidence: suppressed } : {}),
     ...(transformCompetition ? { transformCompetition } : {}),
   };
 }
@@ -432,7 +939,7 @@ export function canvasSeed({ segs: segsIn, meta, rect, lum, spans }: CanvasSweep
     assertDistinctiveSymbolSeed(fp);
     const fills = fillIndex(ink.segs, ink.meta, ink.lum);
     const seedFill = fills ? fillNear(fills, [(rect[0][0] + rect[1][0]) / 2, (rect[0][1] + rect[1][1]) / 2],
-      Math.min(rect[1][0] - rect[0][0], rect[1][1] - rect[0][1]) / 2) : null;
+      Math.min(Math.abs(rect[1][0] - rect[0][0]), Math.abs(rect[1][1] - rect[0][1])) / 2) : null;
     return { ok: true, fp, seedFill, seedWord: seedWord(spans, rect), seed: { center: [Math.round(fp.rawCenter[0] * 10) / 10, Math.round(fp.rawCenter[1] * 10) / 10],
       segments: fp.segments, length_px: Math.round(fp.totalLen * 10) / 10 } };
   } catch (e) {
@@ -453,15 +960,47 @@ export function computeCanvasSweepAcross({ fp, rect, target, source = false, var
     const sized = sizeVariantMatches(fp, ink.segs as number[], { ...(lum ? { lum } : {}), ...gate, affine: affineOptionsFromWire(AFFINE_WIRE_DEFAULT), textBoxes, variantGuard },
       [...(source ? [fp.center as Pt] : []), ...m.matches.map((x: any) => x.at), ...m.withheld.map((x: any) => x.at)], sizes);
     if (sized.length) m.matches = [...m.matches, ...sized];
-    const offPen = offPenQuestions((m.lum_gate?.at || []) as Pt[], m.matches.length);
-    const withheld = [...m.withheld, ...offPen.listed.map((at) => ({ at, score: 1, rotation: 0, mirrored: false, hold: "pen",
-      reason: OFFPEN_REASON }))];
     const fills = seedFill != null ? fillIndex(ink.segs, ink.meta, lum) : null;
-    const reviewed = reviewPlacements(m.matches, withheld, rect,
+    const letterCtx = seedLetterContext(target.spans, rect, fp, word);
+    const core = !letterCtx.word ? extractInteriorCore(fp) : null;
+    const reviewed = reviewPlacements(
+      m.matches,
+      m.withheld,
+      rect,
       fills ? { target: fills, seedLen: fp.totalLen, seedFill: seedFill as number } : undefined,
-      { word, spans: target.spans });
-    const questions: any[] = clusterSweepQuestions(reviewed.withheld, rect).map((q: any) => ({ ...q, state: "open" }));
-    return { ok: true, matches: reviewed.matches, questions, ...(offPen.suppressed ? { off_pen_pattern: offPen.suppressed } : {}), complete: m.complete, considered: m.candidates.considered, dropped: m.candidates.dropped };
+      letterCtx,
+      core ? { core, segs: ink.segs } : undefined,
+    );
+    const rawOffPen = ((m.lum_gate?.at || []) as Pt[]).filter((at) => {
+      if (!letterCtx.word || !target.spans?.length) return true;
+      const got = interiorTextAt(target.spans, [at[0] + letterCtx.textOffset[0], at[1] + letterCtx.textOffset[1]], letterCtx.rx + 1.5, letterCtx.ry + 1.5);
+      if (got && got !== letterCtx.word) {
+        if (!reviewed.filtered_lettering) reviewed.filtered_lettering = { count: 0, seed: letterCtx.word, labels: {} };
+        reviewed.filtered_lettering.count++;
+        reviewed.filtered_lettering.labels[got] = (reviewed.filtered_lettering.labels[got] || 0) + 1;
+        return false;
+      }
+      return true;
+    });
+    const offPen = offPenQuestions(rawOffPen, reviewed.matches.length);
+    const rDedup = Math.hypot(rect[1][0] - rect[0][0], rect[1][1] - rect[0][1]) / 2;
+    const offPenKept = offPen.listed
+      .filter((at) => !reviewed.matches.some((x: any) => Math.hypot(x.at[0] - at[0], x.at[1] - at[1]) < rDedup))
+      .map((at) => ({ at, score: 1, rotation: 0, mirrored: false, hold: "pen", reason: OFFPEN_REASON }));
+    const { questions, suppressed } = finalizeQuestions([...reviewed.withheld, ...offPenKept], rect, reviewed.suppressed_low_confidence || 0);
+    return {
+      ok: true,
+      matches: reviewed.matches,
+      questions,
+      ...(offPen.suppressed ? { off_pen_pattern: offPen.suppressed } : {}),
+      ...(reviewed.fill_pattern ? { fill_pattern: reviewed.fill_pattern } : {}),
+      ...(reviewed.filtered_lettering ? { filtered_lettering: reviewed.filtered_lettering } : {}),
+      ...(reviewed.filtered_interior ? { filtered_interior: reviewed.filtered_interior } : {}),
+      ...(suppressed ? { suppressed_low_confidence: suppressed } : {}),
+      complete: m.complete,
+      considered: m.candidates.considered,
+      dropped: m.candidates.dropped,
+    };
   } catch (e) {
     return { ok: false, refusal: String((e as Error)?.message || e) };
   }

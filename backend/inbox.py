@@ -152,8 +152,12 @@ def _row(r: sqlite3.Row, *, body: bool = True) -> dict:
 
 
 def list_messages(*, limit: int = 100, unread_only: bool = False, project_id: str = "", include_archived: bool = False,
-                  archived_only: bool = False) -> dict:
+                  archived_only: bool = False, query: str = "") -> dict:
     where, args = [], []
+    # a search ("the tile quote from Daltile"): every word must appear in the sender, subject, text or a file name
+    for word in [w for w in re.findall(r"[\w@.&'-]+", (query or "").lower()) if len(w) >= 2][:8]:
+        where.append("(lower(from_addr) LIKE ? OR lower(subject) LIKE ? OR lower(body) LIKE ? OR lower(files_json) LIKE ?)")
+        args += [f"%{word}%"] * 4
     if unread_only:
         where.append("read_at IS NULL")
     if project_id:

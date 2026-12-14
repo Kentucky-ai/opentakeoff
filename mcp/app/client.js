@@ -3,6 +3,7 @@
 // never has to restart their agent after restarting the app.
 import { randomUUID } from "node:crypto";
 import { discover } from "./discovery.js";
+import { localFetch } from "./local-transport.js";
 import { readFileSync } from "node:fs";
 // "opentakeoff-mcp/<version>": the official connector, always approved by the app (backend/connectors.py)
 const CONNECTOR = (() => {
@@ -23,12 +24,15 @@ export class NotConnected extends Error {
   constructor(message) { super(message); this.code = "not_connected"; }
 }
 
+const BEFORE_REQUEST = new Set(["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH", "ENETUNREACH",
+  "ERR_TLS_CERT_ALTNAME_INVALID", "DEPTH_ZERO_SELF_SIGNED_CERT", "UNABLE_TO_VERIFY_LEAF_SIGNATURE"]);
 const timedOut = (e) => e && (e.name === "TimeoutError" || e.name === "AbortError");
 
 export class AppClient {
-  constructor({ env = process.env, fetchImpl = fetch, sessionId = randomUUID() } = {}) {
+  constructor({ env = process.env, fetchImpl = fetch, localFetchImpl = localFetch, sessionId = randomUUID() } = {}) {
     this.env = env;
     this.fetchImpl = fetchImpl;
+    this.localFetchImpl = localFetchImpl;
     this.sessionId = sessionId;
     this.found = null;
     this.finding = null;
@@ -36,8 +40,9 @@ export class AppClient {
 
   async locate(force = false) {
     if (this.found?.url && !force) return this.found;
-    this.finding ??= discover({ env: this.env, fetchImpl: this.fetchImpl }).finally(() => { this.finding = null; });
+    this.finding ??= discover({ env: this.env, fetchImpl: this.fetchImpl, workspace: this.workspace }).finally(() => { this.finding = null; });
     this.found = await this.finding;
+    if (this.found.token && this.found.workspace) this.workspace = this.found.workspace;
     return this.found;
   }
 
@@ -69,15 +74,21 @@ export class AppClient {
     // the connector names itself: the app only answers Marketplace-approved connectors (backend/connectors.py)
     const headers = { ...extra, "X-Spline-Agent-Token": f.token, "X-OTP-MCP-Session": this.sessionId, "X-OTP-Connector": CONNECTOR, Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
+    const base = f.tls ? `https://127.0.0.1:${f.tls.port}` : f.url;
+    if (!path.startsWith("/api/") || new URL(base + path).origin !== new URL(base).origin) throw new Error("Invalid app route");
     let res;
     try {
-      res = await this.fetchImpl(f.url + path, {
-        method, headers, body: form ?? (body === undefined ? undefined : JSON.stringify(body)), signal: AbortSignal.timeout(timeoutMs),
-      });
+      const init = {
+        method, headers, body: form ?? (body === undefined ? undefined : JSON.stringify(body)), signal: AbortSignal.timeout(timeoutMs), redirect: "manual",
+      };
+      res = f.tls ? await this.localFetchImpl(base + path, init, f.tls.certificate) : await this.fetchImpl(base + path, init);
     } catch (e) {
       if (timedOut(e)) {
         throw new Error(method === "GET" ? "The OpenTakeoff app did not answer in time — retry the read."
           : "The OpenTakeoff app did not answer in time; the change may have been made. Read the current state before retrying.");
+      }
+      if (method !== "GET" && !BEFORE_REQUEST.has(e?.code || e?.cause?.code)) {
+        throw new Error("The connection ended before the app confirmed the change. Read the current state before retrying.");
       }
       if (!retried) {
         await this.locate(true);           // restarted on another port?
@@ -86,6 +97,7 @@ export class AppClient {
       throw new AppUnavailable(`The OpenTakeoff app stopped answering at ${f.url}. ${OPEN_APP}`);
     }
     if (res.status === 401) {
+      await res.body?.cancel();
       if (!retried) {                       // a token re-minted in Settings since this process read it
         await this.locate(true);
         return this.request(method, path, body, { timeoutMs, raw, form, full, headers: extra, retried: true });
@@ -93,6 +105,10 @@ export class AppClient {
       throw new NotConnected(`The app at ${f.url} refused this install's agent token (disconnected or replaced). ${OPEN_APP}`);
     }
     if (full && res.status === 304) return { status: 304, etag: res.headers.get("etag"), data: null };
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel();
+      throw new Error("The OpenTakeoff app redirected the request");
+    }
     if (raw) {
       if (!res.ok) throw new Error(`${method} ${path} → ${res.status}: ${(await res.text()).slice(0, 500)}`);
       return res;

@@ -255,3 +255,55 @@ It flips the profile toggle off and on, checks that an off seat gets the bell bu
 headers off a captured mail, follows the link in a signed-out browser, sends the provider-style one-click POST,
 re-subscribes from the page, and checks the read-only owner seat can flip its own switch. Set
 `OTP_E2E_EVIDENCE_DIR` to save screenshots.
+
+### Revisions and addenda (free, signed out)
+
+The addenda flow is free: these scripts run against a signed-out local app with no account and no Plan Indexer. No CI
+job runs them (the private repository spends no Actions minutes); run them by hand before a change to addenda, Compare,
+the slip-sheet or the canvas header lands, at **1280 and 1600 px** (below about 1450 px the canvas header hides the word
+"Sheets": the button is found by `aria-label="Sheets"` / `data-testid="canvas-sheets"`, never by its text).
+
+```bash
+npm --prefix frontend run build                     # the server serves backend/static
+export OTP_LOCAL_TOKEN=$(python3 -c 'import secrets;print(secrets.token_hex(16))')
+OTP_LOCAL=1 OTP_REQUIRE_SIGN_IN=0 SPLINE_WORKSPACE=$(mktemp -d) SPLINE_SESSION_SECRET=<32+ chars> OTP_SECRET_KEY=<32+ chars> \
+  KENTUCKY_AI_URL=http://127.0.0.1:9 python backend/local_server.py --port 8765 &     # a dead platform address: signed out
+export OTP_E2E_URL=http://127.0.0.1:8765
+
+# the small two-sheet set (A101/A102/A103): record, pair by hand, Auto-match locked, carry, Compare (4 regions), remove
+python e2e/revision-fixtures.py /tmp/rev-fx
+for w in 1280 1600; do OTP_REVISION_FIXTURES=/tmp/rev-fx OTP_E2E_WIDTH=$w OTP_REVISION_SHOTS=/tmp/free-addenda-$w node e2e/free-addenda.mjs; done
+# the same set, numbers to the cent: C1-C4, the half-size re-plot aligning itself, R2 re-fitted, Keep / Undo / reload
+OTP_REVISION_FIXTURES=/tmp/rev-fx OTP_E2E_WIDTH=1280 OTP_E2E_HEIGHT=800 node e2e/revision-known-changes.mjs
+
+# the clinic set and the 60-sheet set (e2e/revision_fixtures.py, made in a temp dir when OTP_REVISION_FX is unset)
+python e2e/revision_fixtures.py /tmp/clinic-fx
+for w in 1280 1600; do OTP_REVISION_FX=/tmp/clinic-fx OTP_E2E_WIDTH=$w OTP_REVISION_SHOTS=/tmp/rev60 node e2e/revision-60.mjs; done
+# carrying takeoff across revisions (plan 0.4-0.8, 1.8, 2.4-2.6, 2.8): re-fit 104/105 to the moved wall, no false
+# double counts, Ctrl+Z undoes a carry, the Addendum 2 chain and split (111 proposed), possible new items, the report
+for wh in 1280x800 1920x1080; do OTP_REVISION_FX=/tmp/clinic-fx OTP_E2E_WIDTH=${wh%x*} OTP_E2E_HEIGHT=${wh#*x} \
+  OTP_REVISION_SHOTS=/tmp/rev-carry-$wh node e2e/revision-carry.mjs; done
+# the revisions UI (plan 0.7, 1.4, 1.6, 1.7, 3.3, 3.4, 3.5): Compare from the record / picker / Plan set / Shift+C as a
+# modal dialog, a kept two-point alignment and the pre-carry warning, Don't draw on a replaced sheet, the door and
+# room-finish schedule changes with the re-tag (other trades' rows locked), the bid-day checklist and the proposal sentence
+for wh in 1280x800 1920x1080; do for t in light dark; do OTP_REVISION_FX=/tmp/clinic-fx OTP_VIEWPORT=$wh OTP_THEME=$t \
+  OTP_REVISION_SHOTS=/tmp/rev-ui-$wh-$t node e2e/revision-ui.mjs; done; done
+```
+
+Playwright is imported as the other scripts do (`OTP_PLAYWRIGHT_MODULE=<…>/playwright/index.mjs` when it is not installed
+beside `e2e/`; `OTP_CHROMIUM_PATH` for a system Chrome). Deliberately breaking the Sheets label (or its test id) fails
+both scripts at their first canvas step.
+
+`e2e/revision_fixtures.py` writes the fictional "Maple Street Clinic" set (Example Architects) with `ground_truth.json`:
+the bid set (A0.1, A1.1, A2.1, A5.1, E1.1, S1.1), Addendum 1 (narrative + A2.1, the 104/105 wall moves 6'-0" east),
+Addendum 2 (narrative + A2.1, A1.1, E1.1 and a new A2.2), a full Revision 2 set, two image-only scans, a renumbered
+sheet (A2.01), an ASI, and a 60-sheet set with a 15-sheet re-issue. Nothing is committed: the PDFs are made on demand
+(about 20 s). Its `clinic_bid_set.pdf` is not the two-sheet set's file of the same name: keep the directories apart.
+
+`e2e/lib/revisionApp.mjs` is the shared helper for these scripts: `connect({viewport, theme})` opens one signed-out
+local session (the token exchanged at `/api/local/session` for the cookie, then `/api/account/skip`; a local app has no
+`/api/login`), and the app object has `api`/`ok`, `createProject(name, files)`, `upload`, `openDocuments(pid, view)`,
+`openAddenda`, `openSheet`, `sheetsButton()`, `recordUI(pid, {number, date, files})`, `pairUI(page, target)`, `scaleAPI`,
+`shot(name)` (to `OTP_REVISION_SHOTS`), `clean()` (throws on page errors, console errors, failed requests or 5xx) and
+`close()`; `fx(name)`, `groundTruth()`, `sheetId(file, page)` and `until(fn)` are exported beside it.
+

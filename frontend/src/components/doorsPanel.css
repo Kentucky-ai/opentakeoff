@@ -69,3 +69,4 @@
 .dw-free-list li button { border: 0; background: none; color: inherit; text-align: left; padding: 3px 0; cursor: pointer; font-size: 13px; }
 .dw-free-list li[aria-current="true"] button { color: var(--accent-fill); font-weight: 600; }
 @media (max-width: 600px) { .dw-free { right: 16px; left: 16px; width: auto; } }
+.dw-free [data-locked-feature], .dw-free [data-locked-feature] button { color: var(--ink); }   /* the locked door suite: its Sign in / Add button reads on the glass panel */

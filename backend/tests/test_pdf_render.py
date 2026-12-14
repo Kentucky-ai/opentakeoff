@@ -169,9 +169,15 @@ def test_protocol_timeout_kills_browser_descendants(tmp_path, monkeypatch):
     assert time.monotonic()-started<3
     pid=int(pid_file.read_text())
     stat=Path('/proc')/str(pid)/'stat'
+
+    def gone():   # no such process any more, or a zombie; it can vanish between two looks, so one read decides
+        try:
+            return stat.read_text().split(') ',1)[1].startswith('Z ')
+        except (FileNotFoundError, ProcessLookupError, IndexError):
+            return True
     # killpg dispatches SIGKILL; reaping the driver does not synchronously
     # schedule every descendant. Require termination within a bounded interval.
     deadline=time.monotonic()+1.5
-    while stat.exists() and not stat.read_text().split(') ',1)[1].startswith('Z ') and time.monotonic()<deadline:
+    while not gone() and time.monotonic()<deadline:
         time.sleep(.01)
-    assert not stat.exists() or stat.read_text().split(') ',1)[1].startswith('Z ')
+    assert gone()

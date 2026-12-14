@@ -484,8 +484,8 @@ def test_floor_takeoff_creates_missing_floor_conditions_from_the_schedule(env, m
     assert out["decisions_raised"] == ["Floor finish for 402 (96 SF): the schedule lists CPT-01/CPT-02"]
     doc = json.loads((root / "p1" / "takeoff_canvas" / "annotations.json").read_text())
     assert sum((c.get("finish_tag") or "") == "VCT-1" for c in doc["conditions"]) == 1
-    q = client.get("/api/projects/p1/questions", headers=HDR).json()["questions"]
-    assert [o["label"] for o in q[0]["options"]] == ["CPT-01 for the whole room", "CPT-02 for the whole room"] and q[0]["carried"] == "A"
+    q = _raised(client, out["decisions_raised"][0])
+    assert [o["label"] for o in q["options"]] == ["CPT-01 for the whole room", "CPT-02 for the whole room"] and q["carried"] == "A"
 
 
 def test_a_condition_the_server_could_not_create_is_reported_refused_and_nothing_proposed_is_not_done(env, monkeypatch):
@@ -635,7 +635,7 @@ def test_floor_takeoff_carries_one_open_area_of_mixed_finishes_and_raises_a_deci
     assert row["finish"] == "CPT-01" and len(row["rooms"]) == 1 and set(row["rooms"][0].split("/")) == {"401", "402", "403"}
     [title] = out["decisions_raised"]
     assert title.startswith("Floor finish for open area") and "CPT-01, VCT-1" in title
-    q = client.get("/api/projects/p1/questions", headers=HDR).json()["questions"][0]
+    q = _raised(client, out["decisions_raised"][0])
     assert q["carried"] == "A" and q["options"][0]["label"].startswith("CPT-01") and "VCT-1 for 401" in q["options"][1]["label"]
     assert any("different floor codes" in n["why"] for n in out["needs_you"])
     floor = [s for s in json.loads((root / "p1" / "takeoff_canvas" / "annotations.json").read_text())["shapes"]
@@ -731,7 +731,7 @@ def test_floor_takeoff_carries_the_neighbor_finish_for_an_untagged_room_and_rais
     out = client.post("/api/projects/p1/canvas/floor-takeoff", json={"sheet_id": SHEET}, headers=HDR).json()
     assert out["proposed"] == [{"condition_id": "c1", "finish": "CPT-01", "rooms": ["401", "untagged"]}]
     assert out["decisions_raised"] == ["Floor finish for untagged (36 SF): not given on the plans"]
-    q = client.get("/api/projects/p1/questions", headers=HDR).json()["questions"][0]
+    q = _raised(client, out["decisions_raised"][0])
     assert q["carried"] == "A" and q["options"][0]["label"].startswith("CPT-01") and q["options"][-1]["label"].startswith("No floor")
     assert "UNASSIGNED FLOOR" not in out["conditions_created"]
 
@@ -826,7 +826,7 @@ def test_floor_takeoff_takes_an_untagged_rooms_finish_from_the_callout_inside_it
     assert any("no floor finish callout" in n["why"] for n in out["needs_you"])
     [title] = out["decisions_raised"]
     assert "not given on the plans" in title
-    q = client.get("/api/projects/p1/questions", headers=HDR).json()["questions"][0]
+    q = _raised(client, out["decisions_raised"][0])
     assert q["options"][0]["label"] == "UNASSIGNED FLOOR"                 # not the neighbour's T-M1
 
 
@@ -1146,3 +1146,12 @@ def test_the_finish_read_goes_to_the_assistants_deepseek_never_to_claude(env, mo
     assert "extra_body" not in asked[0]                                  # Claude's thinking switch is not sent to DeepSeek
     assert sum(1 for b in asked[0]["messages"][0]["content"] if b["type"] == "image") == 2   # the plan crop and the sheet
     assert out.get("cand-1", {}).get("code") in ("CPT-1", "CPT1")
+
+
+def _raised(client, title):
+    """The question floor_takeoff raised, by its title: other decisions (a flooring condition's adhesive, booked since
+    agent-added conditions book to flooring) can sort ahead of it."""
+    from test_floor_model import HDR
+    qs = client.get("/api/projects/p1/questions", headers=HDR).json()["questions"]
+    [q] = [x for x in qs if x.get("title") == title]
+    return q

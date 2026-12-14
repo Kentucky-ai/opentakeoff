@@ -118,7 +118,7 @@ export function SuggestionsBar({ summary, jobSummary = null, herePlan, currentKe
         {mainLabel}
         {plan.flagged > 0 && keepHere && !compact && <span className="rv-flag-count" title={tx("{{plural}} stay for you", { plural: plural(plan.flagged, "flagged suggestion") })}>· {plan.flagged}{" "}{tx("flagged")}</span>}
       </button>
-      <ToolMenu title={tx("Review OpenTakeoff's suggestions")} onOpenChange={onMenuOpenChange}
+      <ToolMenu title={tx("Review OpenTakeoff's suggestions — takeoff the Assistant or a model placed in pencil. None of it is in the estimate until you keep it.")} onOpenChange={onMenuOpenChange}
         faceStyle={{ border: "1px dashed var(--cobalt)", color: "var(--cobalt)", background: "transparent", padding: "0 9px", minHeight: 28, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }}
         face={compact ? null : <span>{plural(summary.total, "suggestion")}</span>}
         menuStyle={{ minWidth: 300 }} items={items} />

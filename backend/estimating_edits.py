@@ -216,7 +216,7 @@ def apply(model, target, did, fields):
                 return
             row = {'id': did, 'package': '', 'vendor': '', 'amount': None, 'cost_code': '', 'selected': False, 'taxable': True}
             model.subcontract_quotes.append(row)
-        for field in ('package', 'vendor', 'cost_code'):
+        for field in ('package', 'vendor', 'cost_code', 'addenda'):   # addenda: what the quote says it includes (3.6)
             if field in fields:
                 row[field] = str(fields[field] or '').strip()[:200]
         if 'amount' in fields:

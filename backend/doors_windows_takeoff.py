@@ -11,6 +11,7 @@ still a door the schedule lists, carried from the schedule and listed in needs_y
 window type counts once per tag drawn on the plans, checked against the schedule's QTY when it has one.
 """
 from __future__ import annotations
+import contextvars
 import durable
 
 import math
@@ -85,6 +86,10 @@ def leaves_per_door(group: dict) -> int:
     size, typ = str(group.get("size") or ""), str(group.get("type") or "")
     if re.match(r"\s*(P|PR|PAIR)\b", size, re.I) or re.search(r"\bPAIR\b", typ, re.I):
         return 2
+    # a type followed by its leaf count: "F 2", "FG 2" at 6'-0" (E2E 2026-12-03, a public bid set's A611: doors 100A and
+    # 108 were counted 1 each against "20 door leaves"); a type written "F2" is a type name, never a count
+    if re.fullmatch(r"\s*[A-Z]{1,3}(?:\s*,\s*[A-Z0-9]+)*\s+2\s*", typ, re.I):
+        return 2
     try:
         return 2 if int(group.get("leaves") or 1) == 2 else 1
     except (TypeError, ValueError):
@@ -106,9 +111,19 @@ def group_doors(rows: list[dict]) -> dict:
     groups: dict = {}
     frames, sets = Counter(), Counter()
     existing, dups = [], []
+    existing_rows: dict[str, dict] = {}
     for r in rows:
         if r.get("existing"):
             existing.append(r["mark"])
+            existing_rows[r["mark"]] = {
+                "mark": r["mark"],
+                "type": door_group_key(r)[0],
+                "size": _size_label(r),
+                "frame": _cell(r, _FRAME_HEADS, contains=("FRAME",)),
+                "material": _cell(r, _MATERIAL_HEADS),
+                "hw_set": _cell(r, _HW_HEADS, contains=("HARDWARE", "HDW")),
+                "reason": r.get("existing_reason") or "existing to remain",
+            }
             continue
         if r.get("duplicate_mark") and r["mark"] not in dups:
             dups.append(r["mark"])
@@ -136,7 +151,8 @@ def group_doors(rows: list[dict]) -> dict:
     for g in sorted(groups.values(), key=lambda g: (g["type"], g["size"])):
         out.append({**g, "frames": dict(g["frames"]), "hardware_sets": dict(g["hardware_sets"]),
                     "ratings": dict(g["ratings"]), "materials": dict(g["materials"])})
-    return {"groups": out, "frames": dict(frames), "hardware_sets": dict(sets), "existing": existing, "duplicate_marks": dups}
+    return {"groups": out, "frames": dict(frames), "hardware_sets": dict(sets), "existing": existing,
+            "duplicate_marks": dups, "_existing_rows": existing_rows}
 
 
 def group_windows(rows: list[dict]) -> list[dict]:
@@ -176,6 +192,11 @@ def unscheduled_candidates(source_dir: Path, sheet: str, marks: set) -> list[str
     return out[:400]
 
 
+# a takeoff on one page reads that page only (owner 2026-12-03: "If you run a door takeoff why would it not just RUN A DOOR
+# TAKEOFF ON THE PAGE YOU ARE ON"): set by the route for takeoff(doors | windows) on a sheet; the whole-set read is minutes
+ONE_SHEET: contextvars.ContextVar = contextvars.ContextVar("dwt_one_sheet", default="")
+
+
 def sheet_candidates(project_dir: Path, graph: dict, marks: list[str], numbers: dict, prefer: list[str]) -> list[dict]:
     """Plan sheets that tag the schedule's marks outside its schedules, most distinct marks first (text scan only)."""
     import sheet_image
@@ -199,6 +220,9 @@ def sheet_candidates(project_dir: Path, graph: dict, marks: list[str], numbers: 
             continue
         for page in range(1, pages + 1):
             key = path.name if page == 1 else f"{path.name}#{page}"
+            one = ONE_SHEET.get()
+            if one and key != one:
+                continue
             number = (numbers.get(key) or "").strip().upper()
             if number and not _PLAN_LETTER.match(number) and key not in prefer:
                 continue
@@ -214,8 +238,13 @@ def sheet_candidates(project_dir: Path, graph: dict, marks: list[str], numbers: 
             # door, so the sheets are ranked by the marks they write unlabelled first (a multifamily set's ceiling plans
             # outranked its floor plans: 147 room labels against 127 hits)
             tagged = {m for m, hs in outside.items() if any(not h.get("label_above") for h in hs)}
-            if len(kinds) >= min(MIN_MARKS_ON_SHEET, len(marks)):
+            if len(kinds) >= (1 if ONE_SHEET.get() else min(MIN_MARKS_ON_SHEET, len(marks))):
                 out.append({"sheet_id": key, "marks": len(kinds), "tagged": len(tagged), "number": number, "_set": tagged})
+    # a schedule sheet tags its own marks in the type drawings beside the table (E2E 2026-12-03: W6 counted 1 off the
+    # SKYLIGHT type drawing on A611, the schedule's own sheet, against QTY 2): read only when no plan sheet tags them
+    roles = {x.get("key"): x.get("role") for x in (graph or {}).get("sheets") or [] if isinstance(x, dict)}
+    if any(roles.get(r["sheet_id"]) != "schedule" for r in out):
+        out = [r for r in out if roles.get(r["sheet_id"]) != "schedule" or r["sheet_id"] in prefer]
     out.sort(key=lambda r: (r["sheet_id"] not in prefer, -r["tagged"], -r["marks"]))
     # the sheets read are chosen for the marks they add: a set whose unit plans all tag the same unit doors must still
     # reach its clubhouse plan (a multifamily set: six unit plans took every slot and the clubhouse's 12 doors went unread)
@@ -267,7 +296,24 @@ LABELLED_ROOMS = 5          # room labels read by their stacked names before an 
 SUFFIXED_DOOR = re.compile(r"^\d{2,4}[A-Z]$")    # "100A": a room's second door; rooms are numbered without the letter
 
 
-def pick_tags(found: dict, allowed: dict) -> tuple[list[dict], str | None]:
+def main_plan_boxes(source, sheet: str) -> list[dict]:
+    """The sheet's main floor plan boxes when it also draws a finish plan, a ceiling plan or details of the same floor
+    (plan_views.main_plan_boxes); [] when it does not or its titles cannot be read."""
+    import plan_views
+    return plan_views.main_plan_boxes(plan_views.sheet_views(source, sheet))
+
+
+def on_main_plan(items: list, boxes: list[dict], at=lambda x: x) -> list:
+    """The items on the main plan (Porterville ADU A3-101, 2026-12-03: four doors of the GROUND FLOOR FINISH PLAN counted
+    again beside the GROUND FLOOR PLAN's). All of them when the sheet has no main plan box or none would be left."""
+    import plan_views
+    if not boxes:
+        return items
+    kept = [x for x in items if plan_views.in_boxes(at(x), boxes)]
+    return kept or items
+
+
+def pick_tags(found: dict, allowed: dict, skip: str | None = None) -> tuple[list[dict], str | None]:
     """The tags of one sheet: the outline class around the schedule marks that is drawn once per door/window, never a
     schedule's mark column, never a named room's tag. Live 2026-10-18, Office AE-100: the door tags carry no outline the
     ink reader sees (symbol "none") while the unmapped schedule column reads as boxes, so the plain door_tags choice kept
@@ -293,6 +339,7 @@ def pick_tags(found: dict, allowed: dict) -> tuple[list[dict], str | None]:
     for r in rows:
         classes[r["symbol"]].append(r)
     score = {}
+    classes.pop(skip, None)     # the other schedule's tags (shared_tag_class): never this schedule's
     for sym in list(classes):
         column = _column_rows(classes[sym])
         classes[sym] = [r for r in classes[sym] if not any(r is c for c in column)]
@@ -319,11 +366,62 @@ def pick_tags(found: dict, allowed: dict) -> tuple[list[dict], str | None]:
     return tags, best
 
 
+GRID_REACH = 0.6      # a tag whose centre is within this many bubble diameters of a column grid bubble's is that bubble
+
+
+def grid_bubbles(source, sheet: str) -> list[tuple]:
+    """The column grid bubbles of a sheet (grids.read_grids): [(label, x, y, rx, ry)] in page fractions of the visual frame
+    (rx, ry: GRID_REACH bubble diameters across, as fractions). [] when the sheet cannot be read or draws no grid."""
+    import grids
+    import pdfdoc
+    import sheet_image
+    fname, page_no = sheet_image._parse_key(sheet)
+    try:
+        with pdfdoc.open_pdf(Path(source) / Path(fname).name) as doc:
+            page = doc[page_no]
+            W, H = page.rect.width, page.rect.height
+            m = page.rotation_matrix if page.rotation else None
+            out = []
+            for g in grids.read_grids(page, keep_bubbles=True):
+                for bx, by, bd in g.get("bubbles") or []:
+                    q = pdfdoc.Point(bx, by) * m if m is not None else pdfdoc.Point(bx, by)
+                    out.append((str(g.get("label") or "").upper(), q.x / W, q.y / H, GRID_REACH * bd / W, GRID_REACH * bd / H))
+            return out
+    except Exception:   # noqa: BLE001 - no grid read: every tag stands as before
+        return []
+
+
+def on_grid_bubble(at, mark: str, bubbles: list[tuple]) -> bool:
+    """The hit sits in a column grid bubble (MF5 A-101, 2026-12-03: the door schedule's mark "A" was "found" in the grid
+    bubbles A at both ends of grid line A, and the doors takeoff placed its only two markers there): a grid's label is
+    never a door or window tag. A bubble whose label was not read counts only for a one- or two-character mark (a grid
+    label's shape)."""
+    if not bubbles or not at:
+        return False
+    m = str(mark or "").upper()
+    for label, x, y, rx, ry in bubbles:
+        if (label == m or (not label and len(m) <= 2)) and abs(at[0] - x) <= rx and abs(at[1] - y) <= ry:
+            return True
+    return False
+
+
+def drop_grid_bubbles(found: dict, bubbles: list[tuple]) -> dict:
+    """door_tags' answer with every hit that is a column grid bubble taken out (rows, tags and unscheduled alike)."""
+    if not bubbles:
+        return found
+    keep = lambda rs: [r for r in rs or [] if not on_grid_bubble(r.get("at"), r.get("mark"), bubbles)]  # noqa: E731
+    out = {**found, "rows": keep(found.get("rows")), "tags": keep(found.get("tags")),
+           "unscheduled": keep(found.get("unscheduled"))}
+    out["grid_bubbles_dropped"] = len(found.get("rows") or []) - len(out["rows"])
+    return out
+
+
 def locate(project_dir: Path, graph: dict, marks: list[str], allowed: dict, numbers: dict, prefer: list[str],
-           *, with_unscheduled: bool) -> dict:
+           *, with_unscheduled: bool, skip: dict | None = None) -> dict:
     """Tags of the schedule marks on the plan sheets: {"located": {mark: (sheet, [at...])}, "sheets": [...],
     "unscheduled": [{mark, sheet_id, at}]}. Each mark is placed on the one sheet that tags it most (a door is drawn on
-    one floor plan; the same number on an enlarged plan or an elevation is not another door)."""
+    one floor plan; the same number on an enlarged plan or an elevation is not another door). ``skip``: {sheet: outline
+    class} that is another schedule's tags on that sheet (shared_tag_class)."""
     source = Path(project_dir) / "source"
     sheets = sheet_candidates(project_dir, graph, marks, numbers, prefer)
     best: dict = {}
@@ -334,8 +432,12 @@ def locate(project_dir: Path, graph: dict, marks: list[str], allowed: dict, numb
             found = wo.door_tags(source, s["sheet_id"], marks, graph, allowed, extra_marks=cand)
         except (FileNotFoundError, IndexError):
             continue
+        if any(len(str(r.get("mark") or "")) <= 3 for r in found.get("rows") or []):
+            # a short mark ("A", "B.1", "3") is how a column grid is labelled: its bubbles are no tags
+            found = drop_grid_bubbles(found, grid_bubbles(source, s["sheet_id"]))
         per: dict = defaultdict(list)
-        tags, symbol = pick_tags(found, allowed)
+        tags, symbol = pick_tags(found, allowed, (skip or {}).get(s["sheet_id"]))
+        tags = on_main_plan(tags, main_plan_boxes(source, s["sheet_id"]), lambda t: t["at"])
         for t in tags:
             per[t["mark"]].append(t["at"])
         stats.append({"sheet_id": s["sheet_id"], "number": s["number"], "tags": len(tags),
@@ -424,6 +526,22 @@ def _page_words(page, lines: list) -> list:
 PLAN_DOORS_BUDGET_S = 40.0     # seconds of swing reading per call (a dense CAD page's drawings take seconds each)
 
 
+OPENING_HALF_FT = 0.5   # a drawn door's box reaches this far either side of its opening line (as door_detect.predict)
+
+
+def opening_box(points, pad_x: float, pad_y: float) -> list | None:
+    """The box (page fractions) of a door's opening: its jamb-to-jamb line (or a pair's two leaves' lines), padded by
+    pad_x / pad_y either side, so it covers the wall the door sits in. Live 2026-12-03: doors read by the free drawn-door
+    reader were shaded as a tiny box at the hinge, never over the opening."""
+    pts = [p for p in points or [] if p is not None]
+    if len(pts) < 2:
+        return None
+    xs, ys = [float(p[0]) for p in pts], [float(p[1]) for p in pts]
+    if max(xs) - min(xs) <= 0 and max(ys) - min(ys) <= 0:
+        return None
+    return [round(max(0.0, min(1.0, v)), 6) for v in (min(xs) - pad_x, min(ys) - pad_y, max(xs) + pad_x, max(ys) + pad_y)]
+
+
 def plan_doors(project_dir, numbers: dict, prefer: list[str], *, lines_for=None, scale_for=None, pages=None) -> dict:
     """Doors read off the plan sheets' swings when no door schedule rows exist.
     -> {"doors": [{sheet_id, at, leaves, width_in, tag}], "untagged": [...], "sheets": [...], "skipped": [{sheet_id, why}]}
@@ -447,6 +565,8 @@ def plan_doors(project_dir, numbers: dict, prefer: list[str], *, lines_for=None,
         for page in range(count):
             key = path.name if page == 0 else f"{path.name}#{page + 1}"
             if pages is not None and key not in pages:
+                continue
+            if ONE_SHEET.get() and key != ONE_SHEET.get():
                 continue
             number = (numbers.get(key) or "").strip().upper()
             if number and not _PLAN_LETTER.match(number) and key not in prefer:
@@ -490,6 +610,11 @@ def plan_doors(project_dir, numbers: dict, prefer: list[str], *, lines_for=None,
             for d in found:
                 q = pdfdoc.Point(*d["at"]) * m if m is not None else pdfdoc.Point(*d["at"])
                 d["at_norm"] = [round(q.x / W, 6), round(q.y / H, 6)]
+                jamb = d.get("jamb")
+                if isinstance(jamb, list) and len(jamb) == 2:
+                    ends = [pdfdoc.Point(*e) * m if m is not None else pdfdoc.Point(*e) for e in jamb]
+                    d["opening_norm"] = opening_box([(e.x / W, e.y / H) for e in ends], OPENING_HALF_FT / fpp / W,
+                                                    OPENING_HALF_FT / fpp / H)
         finally:
             doc.close()
         read.append({"sheet_id": key, "doors": found, "fpp": fpp, "W": W, "H": H})
@@ -521,11 +646,12 @@ def plan_doors(project_dir, numbers: dict, prefer: list[str], *, lines_for=None,
         kept.append(r)
     doors, untagged = [], []
     for r in kept:
+        r["doors"] = on_main_plan(r["doors"], main_plan_boxes(Path(project_dir) / "source", r["sheet_id"]), lambda d: d["at_norm"])
         tagged = sum(1 for d in r["doors"] if d["tag"])
         apart = tagged >= TAGGED_SHARE * len(r["doors"])
         for d in r["doors"]:
             item = {"sheet_id": r["sheet_id"], "at": d["at_norm"], "leaves": d["leaves"], "width_in": d["width_in"], "tag": d["tag"],
-                    "kind": d.get("kind", "swing"),
+                    "kind": d.get("kind", "swing"), **({"opening_norm": d["opening_norm"]} if d.get("opening_norm") else {}),
                     "page_ft": [r["W"] * r["fpp"], r["H"] * r["fpp"]]}
             (untagged if apart and not d["tag"] else doors).append(item)
     return {"doors": doors, "untagged": untagged, "sheets": [r["sheet_id"] for r in kept], "skipped": skipped}
@@ -584,6 +710,10 @@ def plan_window_tags(project_dir, sheets: list[str], *, lines_for=None) -> dict:
                 out[f"{mm.group(1).upper()} {mm.group(2).upper()}"].append((key, [round(c.x / W, 6), round(c.y / H, 6)]))
         finally:
             doc.close()
+    import plan_views
+    boxes = {k: main_plan_boxes(source, k) for k in {k for hits in out.values() for k, _ in hits}}
+    for t in list(out):
+        out[t] = [(k, a) for k, a in out[t] if not boxes[k] or plan_views.in_boxes(a, boxes[k])] or out[t]
     return dict(out)
 
 
@@ -593,6 +723,25 @@ def condition_tag(prefix: str, key: tuple) -> str:
     short = size.replace("'-", "-").replace("'", "").replace('"', "").replace(" x ", "x").strip()
     head = prefix if typ == "" else f"{prefix}-{typ}"        # a door read off the plan (no type at all): "DR 3-0"
     return head + (f" {short}" if short and not short.startswith("size not") else "")
+
+
+WINDOW_TAG_CLASSES = ("diamond", "polygon")    # a window's tag outline by drafting convention; a door's is round or a box
+
+
+def shared_tag_class(door_sheets: list[dict], window_sheets: list[dict]) -> tuple[dict, dict]:
+    """Where the door and window schedules number alike (both 1-8) and both took the same tag outline on a sheet, the
+    outline each must leave to the other: ({sheet: class the doors skip}, {sheet: class the windows skip}). A diamond or
+    hexagon is the window's (Porterville ADU A3-101, 2026-12-03: doors 1-8 in ovals, windows 1-8 in diamonds; the door
+    ovals read 7 marks and one box, so the doors took the diamonds too and every door marker sat on a window tag); a
+    circle, ellipse or box is the door's."""
+    wins = {x["sheet_id"]: x.get("tag_symbol") for x in window_sheets or [] if x.get("tags")}
+    door_skip, win_skip = {}, {}
+    for x in door_sheets or []:
+        sym = x.get("tag_symbol")
+        if not x.get("tags") or sym in (None, "none") or wins.get(x["sheet_id"]) != sym:
+            continue
+        (door_skip if sym in WINDOW_TAG_CLASSES else win_skip)[x["sheet_id"]] = sym
+    return door_skip, win_skip
 
 
 def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_for=None, scale_for=None,
@@ -679,8 +828,15 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
         {"located": {}, "sheets": [], "unscheduled": []}
     wins = locate(project_dir, graph, wmarks, w_allowed, numbers, prefer, with_unscheduled=False) if wmarks else \
         {"located": {}, "sheets": [], "unscheduled": []}
+    if set(dmarks) & set(wmarks):
+        door_skip, win_skip = shared_tag_class(doors["sheets"], wins["sheets"])
+        if door_skip:
+            doors = locate(project_dir, graph, dmarks, d_allowed, numbers, prefer, with_unscheduled=True, skip=door_skip)
+        if win_skip:
+            wins = locate(project_dir, graph, wmarks, w_allowed, numbers, prefer, with_unscheduled=False, skip=win_skip)
 
     grouped = group_doors(drows)
+    existing_rows = grouped.pop("_existing_rows", {})
     by_mark = defaultdict(list)
     for r in drows:
         by_mark[r["mark"]].append(r)
@@ -692,7 +848,16 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
     unlocated = [m for g in grouped["groups"] for m in g["unlocated"]]
     out["doors"] = {**grouped, "scheduled": scheduled, "located": scheduled - len(unlocated), "unlocated": unlocated,
                     "rows": len(drows), "sheets": doors["sheets"]}
-    for m in unlocated:
+    out["_existing_rows"] = existing_rows
+    if ONE_SHEET.get() and unlocated:
+        # one sheet read: a door tagged on another sheet is not missing, it is that sheet's takeoff
+        needs.append({"kind": "doors_on_other_sheets", "count": len(unlocated), "marks": unlocated[:40],
+                      "why": f"{len(unlocated)} door(s) of the schedule have no tag on this sheet: not placed here; run "
+                             "the takeoff on the sheet that shows them"})
+        unlocated_needs = []
+    else:
+        unlocated_needs = unlocated
+    for m in unlocated_needs:
         r = by_mark[m][0]
         needs.append({"kind": "door_not_on_plans", "mark": m, "ref": r["ref"],
                       "why": "listed in the door schedule, no tag found on the plan sheets read: counted from the schedule, no marker placed"})
@@ -724,6 +889,7 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
             out["doors"]["groups"].append(g)
         out["doors"]["drawn_not_scheduled"] = len(drawn["doors"])
         doors["located"].update({d["mark"]: (drawn["sheet"], [d["at"]]) for d in drawn["doors"]})
+        doors.setdefault("openings", {}).update({d["mark"]: [d["opening_norm"]] for d in drawn["doors"] if d.get("opening_norm")})
         sliding = sum(1 for d in drawn["doors"] if d.get("kind") == "sliding")
         needs.append({"kind": "drawn_door_not_scheduled", "count": len(drawn["doors"]), "sliding": sliding,
                       "sheet_id": drawn["sheet"],
@@ -732,6 +898,11 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
                               + (f"; {sliding} sliding, read from the panel beside its wall" if sliding else "")
                               + "): counted as doors at their drawn width. Carried option A: type, frame and hardware as "
                               "the project's standard door (Decision)")})
+    if drawn.get("walkin"):
+        out["doors"]["walkin_box_doors"] = len(drawn["walkin"])
+        needs.append({"kind": "walkin_box_door", "count": len(drawn["walkin"]), "sheet_id": drawn["sheet"],
+                      "at": [w["at"] for w in drawn["walkin"]],
+                      "why": f"{len(drawn['walkin'])} walk-in box door(s) (usually by the equipment vendor): not counted"})
     if drawn["narrow"]:
         needs.append({"kind": "untagged_swings", "count": drawn["narrow"],
                       "why": (f"{drawn['narrow']} narrow untagged swing(s) (under {DRAWN_DOOR_MIN_IN}\"): toilet partition "
@@ -763,7 +934,7 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
                           "why": f"the window schedule lists {t['mark']} {t['repeats'] + 1} times: read as one type (counts come from tags)"})
     out["windows"] = {"types": types, "scheduled_types": len(types), "total": sum(t["count"] for t in types),
                       "sheets": wins["sheets"]}
-    out["_located"] = {"doors": doors["located"], "windows": wins["located"]}
+    out["_located"] = {"doors": doors["located"], "windows": wins["located"], "openings": doors.get("openings") or {}}
     return out
 
 
@@ -1182,12 +1353,22 @@ def _drawn_not_scheduled(project_dir, numbers: dict, doors: dict, unsched: dict,
     "sheet"}. Live 2026-10-22, a bank plan's A-101: the schedule lists 13 doors and the plan also swings the booth doors, which the
     estimator counts; a swing beside a scheduled tag is that door, beside an unscheduled tag it is in needs_you already."""
     per_sheet = Counter(sh for sh, _ in doors["located"].values())
+    one = ONE_SHEET.get()
+    if one:
+        # one sheet read (takeoff on the page the person is on): the doors drawn on it are read whatever the schedule's
+        # other doors do. A door tagged on another sheet is that sheet's takeoff, never a marker here, so a swing here is
+        # not counted twice (MF5 A-101, 2026-12-03: the unit doors are tagged on the unit plans, the ground floor plan's
+        # swings were never read and the takeoff placed two markers, both on grid bubbles)
+        if any(sh != one for sh in per_sheet):
+            return {"doors": [], "narrow": 0, "sheet": None}
+        sheet = one
     # only where the whole schedule is placed on one plan: a scheduled door whose tag was read on another sheet (or not
     # at all) still swings on this one, and would be counted twice (the public demo set's A101: 111B, 106A, 102, 103 and
     # 104 are tagged in rotated hexagons the reader placed on the elevations instead)
-    if len(per_sheet) != 1 or unlocated:
+    elif len(per_sheet) != 1 or unlocated:
         return {"doors": [], "narrow": 0, "sheet": None}
-    sheet = next(iter(per_sheet))
+    else:
+        sheet = next(iter(per_sheet))
     try:
         pd = plan_doors(project_dir, numbers, [sheet], lines_for=lines_for, scale_for=scale_for, pages={sheet})
     except Exception:   # noqa: BLE001 - the schedule's count stands without them
@@ -1195,7 +1376,8 @@ def _drawn_not_scheduled(project_dir, numbers: dict, doors: dict, unsched: dict,
     tags = [a for sh, ats in doors["located"].values() if sh == sheet for a in ats]
     tags += [u["at"] for (m, sh), u in unsched.items() if sh == sheet]
     screened = _screened_ends(project_dir, sheet)
-    out, narrow = [], 0
+    walkin_words = _walkin_words(project_dir, sheet)
+    out, narrow, walkin = [], 0, []
     for d in pd["doors"] + pd["untagged"]:
         fx, fy = d["page_ft"]
         if _screened_swing(d, screened):
@@ -1206,9 +1388,46 @@ def _drawn_not_scheduled(project_dir, numbers: dict, doors: dict, unsched: dict,
         if d["width_in"] < DRAWN_DOOR_MIN_IN and d["leaves"] == 1:
             narrow += 1
             continue
+        if _near_walkin(d, walkin_words):
+            walkin.append({"at": d["at"], "width_in": d["width_in"]})
+            continue                    # a walk-in cooler / freezer box door: the box vendor's, not a building door
         mark = f"drawn {len(out) + 1}"
         out.append({**d, "tag": mark, "mark": mark})
-    return {"doors": out, "narrow": narrow, "sheet": sheet}
+    return {"doors": out, "narrow": narrow, "sheet": sheet, "walkin": walkin}
+
+
+# Walk-in cooler / freezer boxes come with their own doors from the refrigeration vendor (live 2026-12-03: a restaurant's
+# walk-in box doors were counted as building doors under the project's standard type, frame and hardware). A drawn
+# swing whose hinge is within WALKIN_REACH_FT of a COOLER / FREEZER / WALK-IN label goes to needs_you, not the count.
+WALKIN_REACH_FT = 8.0
+_WALKIN = re.compile(r"^(?:COOLER|FREEZER|WALK-?IN)S?\b", re.I)
+
+
+def _walkin_words(project_dir, sheet: str) -> list[tuple[float, float]]:
+    """Centres (page fractions, visual frame) of the sheet's COOLER / FREEZER / WALK-IN words."""
+    import pdfdoc
+    import sheet_image
+    fname, page_no = sheet_image._parse_key(sheet)
+    out = []
+    try:
+        with pdfdoc.open_pdf(Path(project_dir) / "source" / Path(fname).name) as doc:
+            page = doc[page_no]
+            m = page.rotation_matrix if page.rotation else None
+            W, H = (page.rect.width, page.rect.height)
+            for w in page.get_text("words"):
+                if not _WALKIN.match(str(w[4]).strip()):
+                    continue
+                q = pdfdoc.Point((w[0] + w[2]) / 2, (w[1] + w[3]) / 2)
+                q = q * m if m is not None else q
+                out.append((q.x / W, q.y / H))
+    except Exception:   # noqa: BLE001 - no words read: every swing stands
+        return []
+    return out
+
+
+def _near_walkin(d: dict, spots: list) -> bool:
+    fx, fy = d["page_ft"]
+    return any(math.hypot((d["at"][0] - x) * fx, (d["at"][1] - y) * fy) <= WALKIN_REACH_FT for x, y in spots)
 
 
 def _screened_ends(project_dir, sheet: str) -> list[tuple[float, float]]:
@@ -1300,8 +1519,10 @@ def _from_plans(project_dir, graph, wrows, numbers, prefer, out, *, lines_for=No
     grouped = group_plan_doors(pd["doors"])
     total = len(pd["doors"])
     located = {}
+    openings: dict = {}
     for i, d in enumerate(pd["doors"]):
         located.setdefault(d["tag"] or f"swing {i + 1}", (d["sheet_id"], []))[1].append(d["at"])
+        openings.setdefault(d["tag"] or f"swing {i + 1}", []).append(d.get("opening_norm"))
     for g in grouped["groups"]:
         g["located"] = g["count"]
         g["unlocated"] = []
@@ -1333,7 +1554,8 @@ def _from_plans(project_dir, graph, wrows, numbers, prefer, out, *, lines_for=No
     out["windows"] = {"types": types, "scheduled_types": len(types), "total": sum(t["count"] for t in types),
                       "sheets": pd["sheets"]}
     out["_located"] = {"doors": located,
-                       "windows": {t["mark"]: (t["tag_sheet"], t["located_at"]) for t in types if t.get("located_at")}}
+                       "windows": {t["mark"]: (t["tag_sheet"], t["located_at"]) for t in types if t.get("located_at")},
+                       "openings": {k: v for k, v in openings.items() if any(v)}}
     return out
 
 
@@ -1393,7 +1615,108 @@ def model_view(reply: dict, limit: int) -> str | None:
 # analyze() reads every plan sheet's tags and door swings: about a minute on the demo set (2026-10-25), paid again by every
 # call and every copy of the project (the demo's visitors). The result is kept under the project's index folder, keyed by
 # the source files, the sheet numbers, the scales and the sheet asked for.
-RESULT_VERSION = "2026-10-29-trades-hands-1"   # hardware set contents, install items, existing parts, turned tags
+def located_swing_boxes(project_dir, sheet: str, located: dict, pair_marks: set | None = None) -> dict:
+    """Exact visual-frame [x0, y0, x1, y1] bounding boxes for located door marks from the sheet's vector swing arcs.
+    Abutting twin arcs (double doors like D200 / E112) are merged into ONE combined bounding box spanning both leaves
+    together so double-door overlays always enclose the entire pair."""
+    import pdfdoc
+    import sheet_image
+    if not located or not sheet:
+        return {}
+    fname, page_no = sheet_image._parse_key(sheet)
+    path = Path(project_dir) / "source" / Path(fname).name
+    if not path.is_file():
+        return {}
+    try:
+        with pdfdoc.open_pdf(path) as doc:
+            pg = doc[page_no]
+            W, H = float(pg.rect.width or 0), float(pg.rect.height or 0)
+            if W <= 0 or H <= 0:
+                return {}
+            m = pg.rotation_matrix if pg.rotation else None
+            arcs = []
+            for dr in pg.get_drawings():
+                if not any(it[0] == "c" for it in dr.get("items") or ()):
+                    continue
+                pts = []
+                for it in dr["items"]:
+                    for q in it[1:]:
+                        if hasattr(q, "x"):
+                            pt = q * m if m is not None else q
+                            pts.append((pt.x / W, pt.y / H))
+                if not pts:
+                    continue
+                xs = [q[0] for q in pts]
+                ys = [q[1] for q in pts]
+                x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+                bw, bh = x1 - x0, y1 - y0
+                if 0.0035 <= bw <= 0.035 and 0.0035 <= bh <= 0.035 and 0.4 <= (bw * W) / max(bh * H, 1e-6) <= 2.5:
+                    arcs.append([x0, y0, x1, y1])
+    except Exception:   # noqa: BLE001 - vector read optional; fallback boxes still render
+        return {}
+    if not arcs:
+        return {}
+    # Deduplicate overlapping arcs painted twice (e.g. fill + stroke) before pairing
+    dedup = []
+    for a in arcs:
+        if any(max(abs(a[k] - b[k]) for k in range(4)) < 0.0008 for b in dedup):
+            continue
+        dedup.append(a)
+    used: set[int] = set()
+    groups: list[tuple[list[float], bool]] = []
+    for i, a in enumerate(dedup):
+        if i in used:
+            continue
+        best_j, best_d = None, 1e9
+        aw, ah = a[2] - a[0], a[3] - a[1]
+        for j in range(i + 1, len(dedup)):
+            if j in used:
+                continue
+            b = dedup[j]
+            bw, bh = b[2] - b[0], b[3] - b[1]
+            if abs(aw - bw) > 0.4 * max(aw, bw) or abs(ah - bh) > 0.4 * max(ah, bh):
+                continue
+            v_align = abs(a[0] - b[0]) <= 0.35 * max(aw, bw) and abs(a[2] - b[2]) <= 0.35 * max(aw, bw)
+            v_touch = min(abs(a[3] - b[1]), abs(b[3] - a[1])) <= 0.25 * max(ah, bh)
+            h_align = abs(a[1] - b[1]) <= 0.35 * max(ah, bh) and abs(a[3] - b[3]) <= 0.35 * max(ah, bh)
+            h_touch = min(abs(a[2] - b[0]), abs(b[2] - a[0])) <= 0.25 * max(aw, bw)
+            if (v_align and v_touch) or (h_align and h_touch):
+                d = math.hypot((a[0] + a[2] - b[0] - b[2]) / 2, (a[1] + a[3] - b[1] - b[3]) / 2)
+                if d < best_d:
+                    best_d, best_j = d, j
+        if best_j is not None:
+            used.add(i)
+            used.add(best_j)
+            b = dedup[best_j]
+            groups.append(([min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])], True))
+        else:
+            used.add(i)
+            groups.append((a, False))
+    pairs = pair_marks or set()
+    out: dict[str, dict] = {}
+    for mark, ats in located.items():
+        if not ats or not isinstance(ats[0], (list, tuple)) or len(ats[0]) < 2:
+            continue
+        tx, ty = float(ats[0][0]), float(ats[0][1])
+        want_pair = mark in pairs
+        best = None
+        best_score = 1e9
+        for box, is_pair in groups:
+            cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+            d = math.hypot(cx - tx, cy - ty)
+            if d > 0.025:
+                continue
+            # Prefer a combined twin-arc pair box when the schedule marks this door as a pair
+            score = d * (0.65 if (want_pair and is_pair) else 1.0)
+            if score < best_score:
+                best_score = score
+                best = (box, is_pair)
+        if best is not None:
+            out[mark] = {"bbox": [round(v, 6) for v in best[0]], "pair": best[1]}
+    return out
+
+
+RESULT_VERSION = "2026-12-07-existing-etr"   # renovation E/EX existing-to-remain doors and existing_rows details (was: 2026-12-03-grid-bubbles)
 
 
 def result_key(project_dir, numbers: dict, sheet: str, scales: dict) -> str:
@@ -1507,3 +1830,165 @@ def _unnoted_for_scales(project_dir, numbers: dict, sheet: str, scales: dict) ->
                         note_scales(project_dir, numbers, sheet, key, kept, scales)
                         return kept
     return None
+
+
+SWING_R_MIN, SWING_R_MAX = 0.003, 0.06   # a leaf's radius as a share of the page diagonal (a 2'-0" closet to a 4'-0" leaf at 1/8")
+SWING_CHORDS = 3                           # chords on one circle around the hinge that make a flattened arc
+SWING_ROUND = 0.08                         # an arc's two ends lie at the same radius from the hinge, within this share
+
+
+def swing_boxes(project_dir, sheet: str, ats: list) -> list:
+    """The box each plan door's swing covers, measured from the arc drawn around its hinge: [x0, y0, x1, y1] page
+    fractions (visual frame), one per ``at`` (the hinge as the swing reader placed it), None where no arc is drawn there.
+    The canvas shades this box as the door, so the swing itself is what lights up, not a marker on its hinge
+    (owner, 2026-12-02). Free: vector linework only."""
+    import pdfdoc
+    import sheet_image
+    fname, page_no = sheet_image._parse_key(sheet)
+    arcs = []
+    try:
+        with pdfdoc.open_pdf(Path(project_dir) / "source" / Path(fname).name) as doc:
+            page = doc[page_no]
+            W, H = page.rect.width, page.rect.height
+            m = page.rotation_matrix if page.rotation else None
+            for dr in page.get_drawings(styles=False):
+                for it in dr.get("items") or ():
+                    if it[0] == "c" and len(it) >= 5:
+                        ps = [pdfdoc.Point(q.x, q.y) * m if m is not None else q for q in it[1:5]]
+                        mid = (0.125 * ps[0].x + 0.375 * ps[1].x + 0.375 * ps[2].x + 0.125 * ps[3].x,
+                               0.125 * ps[0].y + 0.375 * ps[1].y + 0.375 * ps[2].y + 0.125 * ps[3].y)
+                        arcs.append(("c", (ps[0].x, ps[0].y), mid, (ps[3].x, ps[3].y)))
+                    elif it[0] == "l" and len(it) >= 3:
+                        # CAD exports often flatten an arc into short chords: each is a piece of the swing when both
+                        # its ends sit on the leaf's circle and it is short against the radius
+                        a, b = (pdfdoc.Point(q.x, q.y) * m if m is not None else q for q in it[1:3])
+                        arcs.append(("l", (a.x, a.y), ((a.x + b.x) / 2, (a.y + b.y) / 2), (b.x, b.y)))
+    except Exception:   # noqa: BLE001 - no linework read: the doors keep their points
+        return [None] * len(ats)
+    diag = math.hypot(W, H) or 1.0
+    out = []
+    for at in ats:
+        hx, hy = at[0] * W, at[1] * H
+        best = []
+        for kind, a, mid, b in arcs:
+            r1, r2, rm = (math.hypot(q[0] - hx, q[1] - hy) for q in (a, b, mid))
+            r = max(r1, r2)
+            if not (SWING_R_MIN * diag <= r <= SWING_R_MAX * diag) or abs(r1 - r2) > SWING_ROUND * r or abs(rm - r) > SWING_ROUND * r:
+                continue
+            if kind == "l" and math.hypot(b[0] - a[0], b[1] - a[1]) > 0.6 * r:
+                continue
+            best.append((r, kind, (a, mid, b)))
+        # the swing is the nearest radius drawn as a curve, or as at least SWING_CHORDS chords (one stray line on the
+        # circle is not an arc)
+        radii = sorted({round(r, 3) for r, _, _ in best})
+        pts = None
+        for r0 in radii:
+            near = [(k, seg) for r, k, seg in best if abs(r - r0) <= SWING_ROUND * r0]
+            if any(k == "c" for k, _ in near) or len(near) >= SWING_CHORDS:
+                pts = [(hx, hy)] + [q for _, seg in near for q in seg]
+                break
+        if not pts:
+            out.append(None)
+            continue
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        box = [min(xs) / W, min(ys) / H, max(xs) / W, max(ys) / H]
+        out.append([round(max(0.0, min(1.0, v)), 5) for v in box] if box[2] > box[0] and box[3] > box[1] else None)
+    return out
+
+
+# ── the Schedules panel's plan counts (schedule-reconciliation) ──────────────────────────────────────────────────────
+
+_WINDOW_TITLE = re.compile(r"\b(WINDOWS?|GLAZING|STOREFRONTS?)\b", re.I)
+TAG_BOX = 0.006         # half the side of the box drawn round a located tag for the panel (page fraction)
+
+
+def _latest_kept(project_dir) -> dict | None:
+    """The newest kept doors & windows result that located tags (index/doors_windows/result-*.json)."""
+    import json as _json
+    folder = Path(project_dir) / "index" / "doors_windows"
+    try:
+        paths = sorted(folder.glob("result-*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return None
+    for path in paths:
+        try:
+            data = _json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and (data.get("_located") or {}).get("doors") is not None:
+            return data
+    return None
+
+
+def fill_reconciliation(project_dir, summary: dict) -> dict:
+    """The door and window schedule rows the plan index saw no tag of, counted where the doors & windows takeoff located
+    their tags (its kept result): the Schedules panel and the takeoff read one count. Live 2026-12-03, Porterville ADU
+    A3-101: the index links a bare number ("1".."8", printed by both schedules) to no row, so every DOOR and WINDOW
+    SCHEDULE row said "Not found on plans" while the takeoff had circled each tag. A row the index did see, or one the
+    takeoff did not locate, is left as the index read it. Nothing is read or run here."""
+    kept = _latest_kept(project_dir)
+    if not kept or not summary or not summary.get("tables"):
+        return summary
+    norm = lambda s: str(s or "").removesuffix("#1")  # noqa: E731
+    ours = {(norm(s.get("sheet")), str(s.get("title") or "").upper().strip()) for s in kept.get("schedules") or []}
+    located = kept.get("_located") or {}
+    for table in summary["tables"]:
+        title = str(table.get("title") or "").upper().strip()
+        if (norm(table.get("sheet")), title) not in ours:
+            continue
+        found = located.get("windows" if _WINDOW_TITLE.search(title) else "doors") or {}
+        for key, row in (table.get("rows") or {}).items():
+            where = found.get(key) or found.get(str(key).strip())
+            if row.get("plan") or not (isinstance(where, (list, tuple)) and len(where) == 2 and where[1]):
+                continue
+            sheet, ats = where[0], [a for a in where[1] if isinstance(a, (list, tuple)) and len(a) == 2]
+            if not ats:
+                continue
+            row.update({"plan": len(ats), "by_sheet": {sheet: len(ats)},
+                        "boxes": [[sheet, [round(x - TAG_BOX, 6), round(y - TAG_BOX, 6), round(x + TAG_BOX, 6),
+                                           round(y + TAG_BOX, 6)]] for x, y in ats],
+                        "recognition": sorted({*(row.get("recognition") or []), "doors_windows_takeoff"})})
+    return summary
+
+
+# ── which source found each door, and whether the paid door model ran (bug #25, 2026-12-03) ──────────────────────────
+# A live reply called the takeoff's DR-CHECK finds "the door detector" with no word of where the other doors came from, or
+# of whether the Kentucky AI door model ran at all. The receipt names both.
+DOOR_SOURCES = ("schedule tag", "drawn door reader", "Kentucky AI door model")
+
+
+def door_sources(shapes: list) -> dict:
+    """Count markers per source: a door-model find (sweep method door_model:*), a door read off its drawn swing (label
+    "drawn n" / "swing n"), else a schedule tag on the plan."""
+    out = {k: 0 for k in DOOR_SOURCES}
+    for sh in shapes or []:
+        method = str((sh.get("sweep") or {}).get("method") or "")
+        label = str(sh.get("label") or "")
+        if method.startswith("door_model"):
+            out["Kentucky AI door model"] += 1
+        elif re.match(r"^(?:drawn|swing) \d+$", label):
+            out["drawn door reader"] += 1
+        else:
+            out["schedule tag"] += 1
+    return out
+
+
+def door_model_line(door_model: dict) -> str:
+    """One plain sentence: the Kentucky AI door model ran (on which sheets, how many new doors) or did not, and why."""
+    dm = door_model or {}
+    if dm.get("ran"):
+        sheets = [x for x in dm.get("sheets") or [] if isinstance(x, dict)]
+        bad = [x for x in sheets if x.get("status") not in (None, "ok")]
+        ok = [x for x in sheets if x.get("status") in (None, "ok")]
+        if not ok:
+            why = "; ".join(f"{x.get('sheet_id')}: {x.get('why') or x.get('status')}" for x in bad) or "no sheet read"
+            return f"The Kentucky AI door model did not run ({why})."
+        line = (f"The Kentucky AI door model ran on {', '.join(str(x.get('sheet_id')) for x in ok)}: "
+                f"{int(dm.get('found') or 0)} door(s) the plan read did not have")
+        if bad:
+            line += "; not on " + ", ".join(f"{x.get('sheet_id')} ({x.get('why') or x.get('status')})" for x in bad)
+        return line + "."
+    why = str(dm.get("note") or "").strip().rstrip(".")
+    if dm.get("needs_ok"):
+        why = "its cost was not approved for this turn"
+    return f"The Kentucky AI door model did not run ({why or 'not available on this account'})."

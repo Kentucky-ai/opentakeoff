@@ -125,4 +125,3 @@ that links to the Marketplace.
 - **Browser.** `node e2e/account-marketplace.mjs` runs first run → Marketplace signed out → sign-in → Marketplace →
   Settings → a sign-in refused by the allowlist → a locked feature. It needs a frontend build first.
 
-Screenshots are in [docs/screenshots/account/](screenshots/account/).

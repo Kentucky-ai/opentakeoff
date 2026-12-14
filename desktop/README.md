@@ -51,7 +51,7 @@ desktop/
 5. **Server.** `python otp_desktop_entry.py --port 0` with cwd = `backend/`, `OTP_LOCAL=1`, the secrets, workspace
    and cache in the environment (plus `OTP_NODE` for the bundled Node). The entry runs `backend/local_server.py`
    unchanged; the shell reads `OTP_LOCAL_PORT=<n>` from stdout, waits for `/api/health`, then navigates the window to
-   `http://127.0.0.1:<n>/api/local/session?token=…`, which sets the HttpOnly cookie and redirects into the app. The
+   a one-use `http://127.0.0.1:<n>/api/local/session?code=…`, which sets the HttpOnly cookie and redirects into the app. The
    UI always comes from the local server, never from `tauri://`. Links to other sites open in the default browser.
    New windows (`target="_blank"`, `window.open`): app pages (estimate PDFs, spec sources, "Open the original") and
    the page's own print previews (blob URLs) open in an app popup with the same session and the same guards; other
@@ -143,8 +143,8 @@ OTP_DESKTOP_E2E=1 OTP_DESKTOP_PYTHON=$PWD/../../backend/.venv/bin/python cargo t
 ../scripts/smoke-linux.sh                 # launcher smoke + "shell killed" case (Linux/macOS)
 ```
 
-The smoke starts the real backend, checks `/api/health`, `/api/me` with and without the local token, the session
-redirect, the wrong-token and foreign-Host refusals and the workspace lock, stops it, and fails if any process of the
+The smoke starts the real backend, checks `/api/health`, `/api/me` with and without the local token, a one-use session
+redirect, replay and wrong-code refusals, the foreign-Host guard and the workspace lock, stops it, and fails if any process of the
 server's tree survives.
 
 ## Packaging (scaffolding; not signed yet)
@@ -210,7 +210,7 @@ this, and nothing else, so we can count how many installs are in use:
   these are part of the update request itself, as for any updater.
 
 With the same choice on, the app also sends a few anonymous **product events** so we can see which steps people reach:
-`first_launch`, `signed_in`, `project_created`, `plan_set_indexed`, `first_takeoff`, `estimate_exported` and
+`first_launch`, `signed_in`, `project_created`, `plan_set_indexed`, `first_takeoff`, `measured`, `estimate_exported` and
 `assistant_used`. Each is just the event's name and the day (first launch and first takeoff once per install, the others
 at most once a day), with the same install ID and, when you are signed in, the app's usual Kentucky AI token (so the
 platform counts the account and company that token already belongs to). They are queued in `app-events.json` next to

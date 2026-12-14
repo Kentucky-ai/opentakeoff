@@ -232,6 +232,9 @@ def _rx(p):
     return re.compile(p, re.I) if p else None
 
 
+_MEP_DISCIPLINES = frozenset({"plumbing", "mechanical", "electrical", "fire_protection", "telecommunications"})
+
+
 def sheet_ok(spec: TradeSpec, sheet: dict, asked: bool = False) -> tuple[bool, str]:
     """asked: the person picked this sheet. A picked sheet whose titles could not be read at all (a scan, a redacted or
     title-less sheet) is theirs to call, not refused for a title nobody could read (Kamai AEC-Geometric-Bench sheets,
@@ -251,13 +254,21 @@ def sheet_ok(spec: TradeSpec, sheet: dict, asked: bool = False) -> tuple[bool, s
     # a record built before c17 typed a finish plan numbered A6xx by its digit alone: its view titles decide here too
     from project_record.sheets import sheet_type
     stype = sheet_type(f.get("sheet_type") or "", *titles) if f.get("sheet_type") else ""
-    if spec.sheet_types and stype and stype not in spec.sheet_types:
+    digit_only = (disc in _MEP_DISCIPLINES and stype in ("elevations", "sections", "large_scale_views")
+                  and not any(re.search(r"\b(?:ELEVATIONS?|SECTIONS?|DETAILS?|ENLARGED|ISOMETRIC|RISER)\b", t, re.I)
+                              for t in titles))
+    if spec.sheet_types and stype and stype not in spec.sheet_types and not digit_only:
+        # an MEP sheet typed by its number's digit alone (P2.0 'PLUMBING WASTE AND VENT PLAN' read as elevations,
+        # live 2026-12-04 Pizza Hut): MEP offices number plans 1-2-3, nothing on the sheet says it is not a plan
         kind = stype.replace('_', ' ')
         why = f"it is {'an' if kind[:1] in 'aeiou' else 'a'} {kind} sheet, not {' / '.join(t.replace('_', ' ') for t in spec.sheet_types)}"
         if stype == "elevations" and "wall" in spec.families:
             # the wall faces drawn on interior elevations are measured there, by elevation_wall_area (live 2026-11-06)
             why += "; its wall faces are measured with elevation_wall_area, not this room-by-room procedure"
         return False, why
+    if (any_ or not_) and not good and disc in _MEP_DISCIPLINES and titles and all(
+            re.fullmatch(r"\s*(?:PLUMBING|MECHANICAL|ELECTRICAL|HVAC|FIRE\s+PROTECTION|POWER|LIGHTING)\s*", t, re.I) for t in titles):
+        return True, ""     # the title read is only the discipline word (P2.0 "PLUMBING"): nothing says it is not a plan
     if (any_ or not_) and not good:
         if asked and not (not_ and any(not_.search(t) for t in titles)):
             # a picked sheet whose title is only something that does not say what it is (Kamai bench sheet_14, 2026-11-01:
@@ -340,6 +351,23 @@ def select_sheets(run) -> None:
         if run.asked and chosen:
             for s in chosen:
                 why.setdefault(s["key"], "the sheet asked for is not one for this trade, so the record's own pick")
+    fallback = FALLBACK_PLAN_TYPES.get(spec.name, ())
+    if not chosen and not strict and fallback:
+        # no sheet of the trade's discipline: the plans the Plan Indexer typed as where this trade's items are drawn
+        # (plumbing fixtures on the enlarged and floor plans: A/B 2026-12-03 found 12 on A401). A trade with its own plans
+        # only (HVAC on HVAC plans, electrical on lighting / power plans) finds none in an architectural set and says so
+        # (owner 2026-12-03: "base it on the indexer's plan types, so HVAC/electrical don't grab architectural
+        # sheets")
+        not_rx = _rx(spec.title_not)
+        rank = {t: i for i, t in enumerate(fallback)}
+        plans = [s for s in current if not s["facts"].get("superseded_by")
+                 and set(s["facts"].get("plan_types") or ()) & set(fallback)
+                 and not (not_rx and any(not_rx.search(t) for t in RecordView.titles(s)))]
+        plans.sort(key=lambda s: min(rank[t] for t in s["facts"]["plan_types"] if t in rank))
+        chosen = plans[: int(run.options.get("max_sheets", MAX_SHEETS))]
+        for s in chosen:
+            kinds = " / ".join(t for t in fallback if t in (s["facts"].get("plan_types") or ()))
+            why.setdefault(s["key"], f"no {spec.label} sheet in this set: the {kinds}, where they are drawn")
     run.sheets = [s["key"] for s in chosen]
     facts = {"sheets": [{"sheet_id": s["key"], "number": s["facts"].get("number"), "title": (RecordView.titles(s) or [""])[0],
                          "discipline": s["facts"].get("discipline"), "levels": s["facts"].get("levels"),
@@ -351,13 +379,63 @@ def select_sheets(run) -> None:
                  [{"kind": "no_sheet", "why": (f"none of the chosen sheets is a {spec.label} sheet" if strict else
                                                f"no current sheet in this plan set is a {spec.label} sheet")
                    + (f" (and {', '.join(r.get('label') or r['sheet'] for r in rejected)} is not: {rejected[0]['why']})"
-                      if rejected else "")}])
+                      if rejected else "")
+                   # the sheets that are, so "on this sheet" on the wrong sheet ends in where to run it (owner 2026-12-02)
+                   + (f"; the {spec.label} sheets in this set: "
+                      + ", ".join(str(s["facts"].get("number") or s["key"]) for s in passing[:8])
+                      if strict and passing else "")}])
     else:
         run.step(1, "sheets", "done", facts, sources, [{"kind": "sheet_rejected", **r} for r in rejected])
 
 
+# where a trade's items are drawn when the set has no sheet of its own discipline (the Plan Indexer's plan types, best
+# first); a trade not listed finds no sheet and says so
+FALLBACK_PLAN_TYPES = {
+    "plumbing_fixtures": ("enlarged plan", "floor plan"),
+    "doors_windows": ("floor plan", "enlarged plan"),
+    "mechanical": ("hvac plan",),
+    "electrical": ("lighting plan", "power plan"),
+}
+
+
+def _say_scales(run, facts: dict) -> None:
+    """Each set scale's provenance as the reply says it (facts[sheet]["said"]): the scale printed on the sheet, and who
+    confirmed it — the reply never says only "set and confirmed" (UI run 2026-12-03, MF5 walls)."""
+    import scale_labels
+    for s, st in facts.items():
+        if st.get("state") in ("set", "set_now") and st.get("label"):
+            st["said"] = scale_labels.provenance(st["label"], run.record.sheet_label(s), printed=bool(st.get("printed")),
+                                                 confirmed=st.get("confirmed", True) is not False,
+                                                 by=st.get("confirmed_by"), why=st.get("why") or "")
+
+
+def _door_scale(run) -> None:
+    """A doors takeoff counts tags with no scale, but the door model and the drawn-door read measure the doors at a known
+    size: the sheet the takeoff runs on gets its printed scale (a printed read its dimensions confirm, never a guess) when
+    it has none, and the run goes on either way (MF5 A-101, 2026-12-03: "Scale step skipped (counts need no scale)", the
+    door model never ran and the only two markers sat on grid bubbles)."""
+    facts = {}
+    for s in measure_mod.model_sheets(run):
+        try:
+            st = run.platform.scale(s) or {}
+        except Exception as error:   # noqa: BLE001 - the tag count still runs
+            st = {"state": "missing", "error": str(error)[:200]}
+        facts[s] = st
+    _say_scales(run, facts)
+    unresolved = [{"kind": "door_model_needs_scale", "sheet_id": s, "label": run.record.sheet_label(s),
+                   "why": "no scale set or printed that its dimensions confirm: the tags are counted, the door model and "
+                          "the drawn doors need the scale (set it, then run the doors takeoff again)"}
+                  for s, st in facts.items() if st.get("state") == "missing"]
+    run.step(2, "scale", "done" if not unresolved else "partial",
+             {"by_sheet": facts, "why": "the door model and the drawn doors read at the sheet's scale; the tag count needs none"},
+             [], unresolved)
+
+
 def check_scale(run) -> bool:
     if not run.spec.needs_scale:
+        if run.spec.name == "doors_windows" and str(run.options.get("object") or "") != "windows" and run.sheets:
+            _door_scale(run)
+            return True
         run.step(2, "scale", "skipped", {"why": "counts need no scale"})
         return True
     ok, missing, facts = [], [], {}
@@ -370,6 +448,7 @@ def check_scale(run) -> bool:
             st = {"state": "missing", "error": str(error)[:200]}
         facts[s] = st
         (missing if st.get("state") == "missing" else ok).append(s)
+    _say_scales(run, facts)
     for s in missing:
         offer = run.platform.scale_offer(s)
         if offer:
@@ -378,6 +457,15 @@ def check_scale(run) -> bool:
                    "why": "no confirmed scale" + (" (a one-click scale is offered)" if any(
                        (o.get("sheet_id") or o.get("sheet")) in (s, run.record.sheet_label(s)) for o in run.scale_offers) else
                        ": calibrate it on the canvas")} for s in missing]
+    # a printed scale set now but not confirmed by the drawing's dimensions: the run goes on; the person confirms it
+    # (owner 2026-12-03: "set the printed scale but mark it unconfirmed ... don't stop the run for it")
+    unresolved += [{"kind": "scale_unconfirmed", "sheet_id": s, "label": run.record.sheet_label(s),
+                    "why": (f"its scale was set to the printed {facts[s].get('label') or 'scale'}, not yet confirmed: check "
+                            "one dimension on the sheet and confirm the scale before the numbers go out"
+                            if facts[s].get("printed", True) else
+                            f"its scale was set to {facts[s].get('label') or 'a scale'}, which the sheet does not print: not "
+                            "confirmed; check one dimension on the sheet and confirm the scale before the numbers go out")}
+                   for s in ok if facts.get(s, {}).get("state") == "set_now" and facts[s].get("confirmed") is False]
     if not ok:
         run.step(2, "scale", "needs_scale", {"by_sheet": facts}, [], unresolved)
         return False
@@ -440,7 +528,7 @@ def build_scope(run) -> None:
             info["condition_id"] = same[0]["id"]
     if not _creates_own_conditions(run.spec) and run.options.get("propose", True):
         for info in scope.values():
-            if info.get("condition_id") or not info["used_here"]:
+            if info.get("condition_id") or not info["used_here"] or not documented(info):
                 continue
             cid = ensure_condition(run, info, created, failed)
             if cid:
@@ -465,20 +553,37 @@ def build_scope(run) -> None:
              unresolved)
 
 
+def documented(info: dict) -> bool:
+    """A code earns a condition of its own only when a schedule row or legend entry of the documents names it: a bare
+    family hit (a catalog / keynote / equipment code such as C-951, F-043, U-900) is not a tag the person would know
+    (UI review 2026-12-04: 26 empty electrical conditions from codes with no row or legend)."""
+    return bool(info.get("rows") or info.get("legends"))
+
+
 def ensure_condition(run, info: dict, created: list, failed: list) -> str | None:
     if info.get("condition_id"):
         return info["condition_id"]
     spec = run.spec
     body = {"tag": info["label"]}
     if spec.condition_trade:
-        body.update(trade=spec.condition_trade, measure_kind={"volume": "volume"}.get(spec.measure_kind, spec.measure_kind))
+        mk = info.get("measure_kind") or spec.measure_kind
+        body.update(trade=info.get("trade") or spec.condition_trade, measure_kind={"volume": "volume"}.get(mk, mk))
+    if info.get("not_priced"):
+        body["not_priced"] = True
     pkg = run.platform.package_id(spec.package_trade or ("flooring" if not spec.condition_trade else ""))
     if pkg:
         body["work_package_id"] = pkg
     if info.get("description"):
         body["product"] = info["description"][:120]
     try:
-        res = run.platform.add_condition(body) or {}
+        try:
+            res = run.platform.add_condition(body) or {}
+        except Exception as error:   # noqa: BLE001
+            if "work_package_id" not in body or "does not match the selected work package" not in str(error):
+                raise
+            # the package of another trade (plumbing_piping conditions, the Plumbing package: 90 refused live
+            # 2026-12-04): unnamed, the server files the condition under its own trade's package
+            res = run.platform.add_condition({k: v for k, v in body.items() if k != "work_package_id"}) or {}
     except Exception as error:   # noqa: BLE001 - _trade_condition: the reason goes to the receipt
         failed.append({"code": info["label"], "why": str(error)[:200]})
         run.errors.append({"step": "add_condition", "code": info["label"], "why": str(error)[:200]})
@@ -486,6 +591,7 @@ def ensure_condition(run, info: dict, created: list, failed: list) -> str | None
     cid = res.get("condition_id")
     if cid and not res.get("already"):
         created.append(info["label"])
+        run.__dict__.setdefault("created_conditions", []).append((cid, info["label"], body.get("trade", "")))
     info["condition_id"] = cid
     run._ann = None
     return cid
@@ -530,7 +636,16 @@ def do_assign(run) -> None:
     for i, it in enumerate(run.items):
         if i % 25 == 0 and run.stopped():
             raise Stopped()
-        a = assign_mod.assign(run, it)
+        a = ({"status": "existing", "why": f"existing to remain: drawn under '{measure_mod.EXISTING_TAG}', not priced"}
+             if it.get("existing") else
+             {"status": "check", "why": f"{it['not_a_wall']}: drawn under '{measure_mod.CHECK_TAG}', not priced"}
+             if it.get("not_a_wall") else
+             assign_mod.booked(None, "fur_down", 0.9, f"the documents name it a fur-down / soffit: {it['fur_down']['reason']}",
+                               condition_label=measure_mod.FURDOWN_TAG, model_class=True, fur_down=True)
+             if it.get("fur_down") else
+             assign_mod.booked(None, "legend_hatch", 0.85, it["legend_type"]["reason"], condition_label=it["legend_type"]["label"],
+                               model_class=True, legend_type=it["legend_type"]["text"])
+             if it.get("legend_type") else assign_mod.assign(run, it))
         it["assignment"] = a
         it.pop("_hatch", None)
         key = a["status"] if a["status"] != "booked" else f"booked:{a['method']}"
@@ -604,11 +719,15 @@ def _option_code(run, o: dict) -> str:
     """The code an answer books the item to (its tag), "-" when the answer leaves the item out, "" otherwise."""
     if _LEAVE_OUT.search(str(o.get("label") or "")):
         return "-"
+    if o.get("condition_id") and not o.get("code_id"):
+        return str(o.get("label") or "")      # a condition of this run (a 'no type' one): its tag
     info = run.scope.get(o.get("code_id")) if o.get("code_id") else None
     return str((info or {}).get("label") or "")
 
 
 def _option_condition(run, o: dict) -> str:
+    if o.get("condition_id"):
+        return str(o["condition_id"])
     info = run.scope.get(o.get("code_id")) if o.get("code_id") else None
     return str((info or {}).get("condition_id") or "")
 
@@ -618,8 +737,34 @@ def do_propose(run, q) -> None:
     created, failed = [], []
     new_shapes, revisions, cand_groups = [], [], {}
     held = {}
+    # no description: add_condition would make it a material line ("schedule row Existing to remain") on a condition
+    # that is never priced
+    existing_info = {"label": measure_mod.EXISTING_TAG, "measure_kind": "linear", "not_priced": True}
+    check_info = {"label": measure_mod.CHECK_TAG, "measure_kind": "linear", "not_priced": True}
     for it in run.items:
         a = it.get("assignment") or {}
+        if it.get("not_a_wall") and not it.get("existing"):
+            # two signals say it is not a wall the GC builds (wall_checks): drawn, unpriced, one move from put back
+            if write and not it.get("shape_id") and len(it.get("verts") or []) >= 2:
+                cid = ensure_condition(run, check_info, created, failed)
+                if cid:
+                    a["condition_id"] = cid
+                    shape = {"sheet_id": it["sheet_id"], "condition_id": cid, "measure_role": "linear", "verts_norm": it["verts"],
+                             "label": f"check: {it['not_a_wall']}"[:120],
+                             **({"wall_band": dict(it["wall_band"])} if it.get("wall_band") else {})}
+                    new_shapes.append((it, shape))
+            continue
+        if it.get("existing"):
+            # owner option A (2026-12-04): an existing-to-remain wall is drawn under its own condition, never priced
+            if write and not it.get("shape_id") and len(it.get("verts") or []) >= 2:
+                cid = ensure_condition(run, existing_info, created, failed)
+                if cid:
+                    a["condition_id"] = cid
+                    shape = {"sheet_id": it["sheet_id"], "condition_id": cid, "measure_role": "linear", "verts_norm": it["verts"],
+                             "label": f"existing to remain · {it.get('label') or 'wall'}"[:120],
+                             **({"wall_band": dict(it["wall_band"])} if it.get("wall_band") else {})}
+                    new_shapes.append((it, shape))
+            continue
         if a.get("status") == "decision" and it.get("model_kind") and write and not it.get("shape_id"):
             # a wall / window the company's model found that the documents do not type: drawn under its printed tag or a
             # "no type" condition so the person sees it on the plan, its question kept beside it (live 2026-12-01, Baker
@@ -630,7 +775,8 @@ def do_propose(run, q) -> None:
             info = held.setdefault(tag, {"label": tag[:40], "description": "Found by your company's model; its type is a question in Decisions"})
             cid = ensure_condition(run, info, created, failed)
             if cid and len(it.get("verts") or []) >= 1:
-                shape = {"sheet_id": it["sheet_id"], "condition_id": cid, "measure_role": _role(run, it), "verts_norm": it["verts"]}
+                shape = {"sheet_id": it["sheet_id"], "condition_id": cid, "measure_role": _role(run, it), "verts_norm": it["verts"],
+                         **({"wall_band": dict(it["wall_band"])} if it.get("wall_band") else {})}
                 if it.get("label"):
                     shape["label"] = str(it["label"])[:120]
                 it["held_as"] = info["label"]
@@ -642,6 +788,19 @@ def do_propose(run, q) -> None:
         if not cid and a.get("code_id"):
             info = run.scope.get(a["code_id"])
             cid = ensure_condition(run, info, created, failed) if info and write else (info or {}).get("condition_id")
+        if not cid and a.get("model_class") and write:
+            # a catalogue model's class: its own condition, measured the way its finds are (EA / LF / SF)
+            info = held.setdefault(("class", a["condition_label"]), {
+                "label": a["condition_label"], "measure_kind": {"count": "count", "linear": "linear"}.get(it["kind"], "area"),
+                "description": a.get("class_description") or f"Found by your company's {run.spec.label}"})
+            if a.get("fur_down"):
+                # owner 2026-12-04: a fur-down / soffit is overhead framing, priced by the LF under the framing trade
+                info.update(trade="framing", measure_kind="linear",
+                            description="Overhead framing the documents call a fur-down / soffit (keynote or label)")
+            if a.get("legend_type"):
+                # 12-04: a type the WALL TYPES legend defines by its hatch only, named by its build-up, framing LF
+                info.update(trade="framing", measure_kind="linear", description=str(a["legend_type"])[:300])
+            cid = ensure_condition(run, info, created, failed)
         if not cid:
             continue
         a["condition_id"] = cid
@@ -657,7 +816,8 @@ def do_propose(run, q) -> None:
         elif it.get("candidate_id"):
             cand_groups.setdefault(cid, []).append(it["candidate_id"])
         elif len(it.get("verts") or []) >= 1:
-            shape = {"sheet_id": it["sheet_id"], "condition_id": cid, "measure_role": _role(run, it), "verts_norm": it["verts"]}
+            shape = {"sheet_id": it["sheet_id"], "condition_id": cid, "measure_role": _role(run, it), "verts_norm": it["verts"],
+                     **({"wall_band": dict(it["wall_band"])} if it.get("wall_band") else {})}
             if it.get("label"):
                 shape["label"] = str(it["label"])[:120]
             new_shapes.append((it, shape))
@@ -668,10 +828,13 @@ def do_propose(run, q) -> None:
             batch = new_shapes[i:i + PROPOSE_BATCH]
             try:
                 res = run.platform.tool("propose_takeoff", {"shapes": [s for _, s in batch]}) or {}
-                ids = res.get("shape_ids") or []
-                run.proposed["shapes"] += int(res.get("proposed") or len(ids))
-                for (it, _), sid in zip(batch, ids):
+                ids = res.get("input_shape_ids") or res.get("shape_ids") or []
+                run.proposed["shapes"] += int(res.get("proposed") or 0) if "proposed" in res else len(ids)
+                dup = {d.get("index") for d in res.get("duplicates") or []}
+                for k, ((it, _), sid) in enumerate(zip(batch, ids)):
                     it["shape_id"] = sid
+                    if k in dup:
+                        it["new"] = False     # already on the canvas: counted as already_on_canvas, not a new proposal
                 for row in res.get("refused") or []:
                     run.refused.append(row if isinstance(row, dict) else {"why": str(row)})
             except Exception as error:   # noqa: BLE001
@@ -681,6 +844,13 @@ def do_propose(run, q) -> None:
                 res = run.platform.tool("propose_candidates", {"candidate_ids": ids[:200], "condition_id": cid}) or {}
                 run.proposed["candidates"] += int(res.get("proposed") or len(res.get("shape_ids") or []))
             except Exception as error:   # noqa: BLE001
+                if "proposed: does not satisfy minimum" in str(error):
+                    # every ID was already proposed by an earlier run (the route's repeat check): on the canvas,
+                    # not a save problem (live 2026-12-04, a second plumbing run: 9 groups read "not saved")
+                    for it in run.items:
+                        if it.get("candidate_id") in ids and (it.get("assignment") or {}).get("condition_id") == cid:
+                            it["new"] = False
+                    continue
                 run.refused.append({"step": "propose_candidates", "count": len(ids), "why": str(error)[:300]})
         for i in range(0, len(revisions), REVISE_BATCH):
             batch = revisions[i:i + REVISE_BATCH]
@@ -691,6 +861,8 @@ def do_propose(run, q) -> None:
                     run.refused.append(row if isinstance(row, dict) else {"why": str(row)})
             except Exception as error:   # noqa: BLE001
                 run.refused.append({"step": "revise", "count": len(batch), "why": str(error)[:300]})
+        _existing_wins(run, existing_info)
+        _furdown_heights(run)
         drawn = {it["id"]: it["shape_id"] for it in run.items if it.get("held_as") and it.get("shape_id")}
         for d in run.decisions:   # the question about a drawn find points at its shape (answering it moves the shape)
             if d.get("item") in drawn and not d.get("shape_id"):
@@ -698,6 +870,9 @@ def do_propose(run, q) -> None:
         if drawn:
             run.measure_notes.append(f"{len(drawn)} find(s) the documents do not type are drawn under a 'no type' condition "
                                      "(or their printed tag); answer their questions to book them")
+            _held_choices(run, held)
+            _held_rows(run, q, drawn, held)
+            _collapse_held(run)
         raised = 0
         for d in run.decisions[: int(run.options.get("max_decisions", MAX_DECISIONS))]:
             opts = [o for o in d["options"] if o.get("label")]
@@ -711,8 +886,9 @@ def do_propose(run, q) -> None:
             body = {"title": receipt_mod._plain(d["title"])[:200], "context": receipt_mod._plain(d["why"]),
                     "options": [{"label": o["label"][:160], "citations": [cite]} for o in opts],
                     "recommended": "A", "carried": "A", "audience": "estimator",
-                    "relates_to": {"sheets": [d["sheet_id"]], "procedures": [run.spec.name], "items": [str(d["item"])],
-                                   **({"shapes": [d["shape_id"]]} if d.get("shape_id") else {}),
+                    "relates_to": {"sheets": [d["sheet_id"]], "procedures": [run.spec.name],
+                                   "items": [str(x) for x in (d.get("items") or [d["item"]])],
+                                   **({"shapes": d.get("shape_ids") or [d["shape_id"]]} if d.get("shape_ids") or d.get("shape_id") else {}),
                                    "option_codes": [_option_code(run, o) for o in opts],
                                    "option_conditions": [_option_condition(run, o) for o in opts]}}
             try:
@@ -738,8 +914,213 @@ def do_propose(run, q) -> None:
              [], [{"kind": "condition_not_created", **f} for f in failed])
 
 
+EXISTING_OVERLAP = 0.5     # share of the shorter run lying on the other within canvas_dupes.TOL: the same wall
+
+
+def _existing_wins(run, existing_info: dict) -> None:
+    """A wall drawn under "Existing to remain" is not priced; a priced run on the same sheet along the same line (any
+    condition) would price it anyway. The existing condition wins: a pending (pencil) priced copy is withdrawn, an
+    accepted one is never touched but named as a likely double count (punch list 2026-12-04, the A1.0 restroom: the
+    west and south walls sat under both 'Existing to remain' and the priced exterior run). Then the existing condition
+    takes the height of the walls it sits with (3D is not nominal)."""
+    cid = existing_info.get("condition_id")
+    if not cid:
+        return
+    import canvas_dupes
+    ann = run.canvas(fresh=True)
+    conds = {c.get("id"): c for c in ann.get("conditions") or [] if isinstance(c, dict)}
+    sheets = {it["sheet_id"] for it in run.items if it.get("existing")}
+    shapes = [sh for sh in ann.get("shapes") or [] if isinstance(sh, dict) and sh.get("sheet_id") in sheets]
+    existing = [sh for sh in shapes if sh.get("condition_id") == cid and sh.get("measure_role") == "linear"]
+    if existing:
+        withdraw, named = [], []
+        trade = (conds.get(cid) or {}).get("trade") or run.spec.condition_trade
+        for sh in shapes:
+            c = conds.get(sh.get("condition_id")) or {}
+            if sh.get("condition_id") == cid or sh.get("measure_role") != "linear" or c.get("not_priced"):
+                continue
+            # a wall run only (its band drawn, or a condition of the walls' own trade): a base or transition line along
+            # the same wall is another trade's work, not the wall twice (live A1.0: B-M1 base runs were named)
+            if not (sh.get("wall_band") or (trade and c.get("trade") == trade)):
+                continue
+            hit = next((e for e in existing if canvas_dupes.overlap_share(sh.get("verts_norm") or [], e.get("verts_norm") or [])
+                        >= EXISTING_OVERLAP), None)
+            if hit is None:
+                continue
+            tag = (conds.get(sh.get("condition_id")) or {}).get("finish_tag") or (conds.get(sh.get("condition_id")) or {}).get("tag") or "a priced condition"
+            if (sh.get("origin") or {}).get("reviewed") is False:
+                withdraw.append(sh["id"])
+            else:
+                named.append((sh["id"], tag, sh.get("label") or ""))
+                run.unresolved.append({"kind": "likely_double_count", "sheet_id": sh.get("sheet_id"), "shape_id": sh["id"],
+                                       "same_as": hit.get("id"),
+                                       "why": f"your kept run under {tag} lies on a wall drawn under '{measure_mod.EXISTING_TAG}': "
+                                              "likely a double count; your Keep stands, change it on the canvas if the wall is existing"})
+        if withdraw:
+            try:
+                run.platform.tool("withdraw_proposal", {"shape_ids": withdraw[:200], "reason":
+                                  f"the same wall is drawn under '{measure_mod.EXISTING_TAG}' (existing, not priced)"})
+                run.measure_notes.append(f"{len(withdraw)} suggested priced run(s) on walls drawn under "
+                                         f"'{measure_mod.EXISTING_TAG}' withdrawn: the existing condition wins")
+            except Exception as error:   # noqa: BLE001
+                run.errors.append({"step": "propose", "why": f"withdrawing priced copies of existing walls failed: {str(error)[:200]}"})
+        if named:
+            run.measure_notes.append(f"{len(named)} kept priced run(s) lie on walls drawn under '{measure_mod.EXISTING_TAG}', "
+                                     "likely a double count: " + ", ".join(f"{t}{(' (' + lbl + ')') if lbl else ''} [{i}]"
+                                                                          for i, t, lbl in named[:4]))
+    _existing_height(run, cid, conds, shapes)
+
+
+def _furdown_heights(run) -> None:
+    """The fur-down condition's bottom elevation from its note ("FINISHES AT 6'-8" A.F.F."), stored as a documented
+    bottom_ft (origin source) so 3D shows a soffit band from there up; its top is the ceiling height when the set prints
+    one. Nothing is set from a guess: a note with no height leaves it unset."""
+    fds = [it for it in run.items if it.get("fur_down") and (it.get("assignment") or {}).get("condition_id")]
+    if not fds:
+        return
+    cid = fds[0]["assignment"]["condition_id"]
+    with_h = [it for it in fds if it["fur_down"].get("bottom_ft")]
+    if with_h:
+        fd = with_h[0]["fur_down"]
+        src = f"{run.record.sheet_label(with_h[0]['sheet_id'])} {fd.get('source') or fd['reason']}"
+        try:
+            run.platform.tool("set_condition_height", {"condition_id": cid, "height_ft": round(float(fd["bottom_ft"]), 4),
+                                                       "param": "bottom_ft", "source": src[:200]})
+            run.furdown_height = {"bottom_ft": fd["bottom_ft"], "source": src}
+            run.measure_notes.append(f"'{measure_mod.FURDOWN_TAG}' bottom at {fd['bottom_ft']:.2f} ft AFF, from {src}"[:300])
+        except Exception:   # noqa: BLE001 - a 3D elevation is cosmetic, never a failed takeoff
+            log.warning("procedures: fur-down bottom elevation failed", exc_info=True)
+    try:
+        import main
+        got = (run.options.get("ceiling_height") or main._rcp_ceiling_height)(run.project_id)
+    except Exception:   # noqa: BLE001
+        got = None
+    if got:
+        try:
+            run.platform.tool("set_condition_height", {"condition_id": cid, "height_ft": round(float(got[0]), 2),
+                                                       "source": f"the ceiling height printed on {got[1]}"[:200]})
+        except Exception:   # noqa: BLE001
+            log.warning("procedures: fur-down top failed", exc_info=True)
+    run._ann = None
+
+
+def _existing_height(run, cid: str, conds: dict, shapes: list) -> None:
+    """The existing condition's height: the walls it sits with (the tallest wall height among the other linear wall
+    conditions on the same sheets), else the set's printed ceiling height when read; never a guess. A height the person
+    set stays."""
+    me = conds.get(cid) or {}
+    if (me.get("params") or {}).get("height_ft"):
+        return
+    used = {sh.get("condition_id") for sh in shapes if sh.get("measure_role") == "linear" and sh.get("condition_id") != cid}
+    hs = [float(((conds.get(c) or {}).get("params") or {}).get("height_ft") or 0) for c in used]
+    hs = [h for h in hs if 0 < h <= 60]
+    height, source = (max(hs), "the walls it sits with on this sheet") if hs else (None, "")
+    if height is None:
+        try:
+            import main
+            got = (run.options.get("ceiling_height") or main._rcp_ceiling_height)(run.project_id)
+        except Exception:   # noqa: BLE001 - no ceiling height read: left without one, as before
+            got = None
+        if got:
+            height, source = float(got[0]), f"the ceiling height printed on {got[1]}"
+    if not height:
+        return
+    try:
+        run.platform.tool("set_condition_height", {"condition_id": cid, "height_ft": round(height, 2), "source": source[:200]})
+        run.existing_height = {"height_ft": round(height, 2), "source": source}
+        run._ann = None
+    except Exception:   # noqa: BLE001 - a nominal 3D height is cosmetic, never a failed takeoff
+        log.warning("procedures: existing condition height failed", exc_info=True)
+
+
+def _held_choices(run, held: dict) -> None:
+    """The question about a find drawn under a 'no type' condition offers the real choices: the condition it is drawn
+    under first (what the canvas carries), the trade's other conditions of this run and its codes, then "Not this trade"
+    (UI run 2026-12-03, MF5 walls: 25 questions "Which framing and drywall condition does this item belong to?" offered
+    only "Not this trade", while the finds sat under EXTERIOR / INTERIOR WALL - NO TYPE)."""
+    conds = [(info["label"], info["condition_id"]) for key, info in held.items()
+             if isinstance(key, str) and info.get("condition_id")]
+    by_item = {it["id"]: it for it in run.items}
+    for d in run.decisions:
+        it = by_item.get(d.get("item"))
+        if not it or not it.get("held_as"):
+            continue
+        mine = next(((lbl, cid) for lbl, cid in conds if lbl == it["held_as"]), None)
+        others = [c for c in conds if c != mine]
+        opts = ([{"label": mine[0], "condition_id": mine[1]}] if mine else []) + \
+            [{"label": lbl, "condition_id": cid} for lbl, cid in others] + \
+            [o for o in d["options"] if o.get("code_id")] + [{"label": "Not this trade"}]
+        seen, keep = set(), []
+        for o in opts:
+            k = str(o["label"]).upper()
+            if k not in seen:
+                seen.add(k)
+                keep.append(o)
+        if len(keep) > 6:      # the trade's codes give way; "Not this trade" always stays last
+            keep = keep[:5] + [keep[-1]]
+        d["options"] = keep
+        d["carried"] = 0
+
+
+def _collapse_held(run) -> None:
+    """ONE question per 'no type' condition, not one per run (live 2026-12-03, a restaurant A1.0: 23 wall runs drawn under
+    EXTERIOR / INTERIOR WALL - NO TYPE raised 23 identical "which type" questions). The merged question carries every run's
+    item and shape, so answering it moves them all (decision_apply.plan moves every shape in relates_to.shapes)."""
+    by_item = {it["id"]: it for it in run.items}
+    merged, out = {}, []
+    for d in run.decisions:
+        it = by_item.get(d.get("item"))
+        key = it.get("held_as") if it else None
+        if not key:
+            out.append(d)
+            continue
+        m = merged.get(key)
+        if m is None:
+            m = merged[key] = {**d, "items": [d["item"]], "shape_ids": [d["shape_id"]] if d.get("shape_id") else [],
+                               "_qty": float(quantities._unit(it["kind"], it.get("qty") or {})[1] or 0), "_unit":
+                               quantities._unit(it["kind"], it.get("qty") or {})[0], "_n": 1}
+            out.append(m)
+            continue
+        m["items"].append(d["item"])
+        if d.get("shape_id"):
+            m["shape_ids"].append(d["shape_id"])
+        m["_qty"] += float(quantities._unit(it["kind"], it.get("qty") or {})[1] or 0)
+        m["_n"] += 1
+    for key, m in merged.items():
+        n, qty, unit = m.pop("_n"), m.pop("_qty"), m.pop("_unit")
+        if n > 1:
+            m["title"] = (f"Which type are the {n} runs drawn under {key} ({round(qty):g} {str(unit).upper()})?"
+                          if run.read_by_model == "walls" else f"Which condition do the {n} finds under {key} belong to?")
+            m["why"] = f"{m.get('why') or ''} One answer applies to all {n}; move single runs on the canvas.".strip()
+    run.decisions = out
+
+
+def _held_rows(run, q, drawn: dict, held: dict) -> None:
+    """The finds drawn under a 'no type' condition, summed per condition into the receipt's quantities: the canvas shows
+    EXTERIOR WALL - NO TYPE 200 LF, so the reply says the same, typed or not (UI run 2026-12-03: the reply said the walls
+    were untyped with no quantity while the Conditions panel showed 200 / 188 LF)."""
+    rows: dict = {}
+    cids = {info["label"]: info.get("condition_id") for key, info in held.items() if isinstance(key, str)}
+    for it in run.items:
+        if it.get("id") not in drawn or not it.get("held_as"):
+            continue
+        unit, v = quantities._unit(it["kind"], it.get("qty") or {})
+        cid = cids.get(it["held_as"])
+        row = rows.setdefault((it["held_as"], unit), {"code": it["held_as"], "condition_id": cid, "unit": unit, "qty": 0.0,
+                                                      "items": 0, "held": True,
+                                                      "basis": ["drawn, type not in the documents: a question in Decisions"]})
+        row["qty"] += v
+        row["items"] += 1
+    for row in rows.values():
+        row["qty"] = round(row["qty"], 2)
+    if rows:
+        q.setdefault("rows", [])
+        q["rows"] += list(rows.values())
+
+
 def _key(project_id, spec, sheets):
-    return (project_id, spec.name, tuple(sorted(sheets or [])) or ("*",))
+    # a Doors run and a Windows run (one procedure held to each object) are different runs
+    return (project_id, spec.name, spec.condition_trade, tuple(sorted(sheets or [])) or ("*",))
 
 
 def run(project_id: str, trade, sheets=None, user=None, options: dict | None = None) -> dict:
@@ -747,6 +1128,15 @@ def run(project_id: str, trade, sheets=None, user=None, options: dict | None = N
     from .trades import resolve
     options = dict(options or {})
     spec = trade if isinstance(trade, TradeSpec) else resolve(str(trade or ""), options.get("measure_kind", ""))
+    if spec is not None and spec.name == "doors_windows":
+        # the Doors or the Windows trade: the run reads that object only and books it to that trade
+        from .trades import doors_windows as _dw
+        import re as _re
+        obj = str(options.get("object") or "") or _dw.object_of(_re.sub(r"[^a-z0-9]+", "_", str(trade or "").lower()).strip("_")
+                                                                   if not isinstance(trade, TradeSpec) else "")
+        if obj in ("doors", "windows"):
+            options["object"] = obj
+            spec = _dw.narrowed(spec, obj)
     if spec is None:
         from .trades import names
         out = {"procedure": str(trade), "status": "unknown_trade", "steps": [], "errors": [
@@ -786,9 +1176,33 @@ def run(project_id: str, trade, sheets=None, user=None, options: dict | None = N
     finally:
         with _ACTIVE_GUARD:
             _ACTIVE.pop(key, None)
+    _drop_empty_created(r)
     out = receipt_mod.build(r, status)
     out["text"] = receipt_mod.render(out)
     return out
+
+
+def _drop_empty_created(r) -> None:
+    """A condition this run created and left with no takeoff is removed at the end: an equipment-schedule code with
+    nothing counted (P-925, U-900...) is not a line the person asked for (UI review 2026-12-04: 24 empty conditions
+    reappeared after every electrical run)."""
+    made = {cid for cid, _tag, _trade in (getattr(r, "created_conditions", None) or []) if cid}
+    if not made:
+        return
+    try:
+        import main
+        pid = r.project_id
+        with main.project_write_lock(pid), main._ANN_LOCK:
+            ann = main._read_annotations(pid)
+            used = {sh.get("condition_id") for sh in ann.get("shapes") or [] if isinstance(sh, dict)}
+            drop = made - used
+            if drop:
+                ann["conditions"] = [c for c in ann.get("conditions") or [] if c.get("id") not in drop]
+                ann["removed_conditions"] = sorted(set(ann.get("removed_conditions") or []) | drop)[-2000:]
+                main._write_annotations(pid, ann)
+        r._ann = None
+    except Exception:   # noqa: BLE001 - an empty condition left over is clutter, never a failed takeoff
+        log.warning("procedures: empty-condition cleanup failed", exc_info=True)
 
 
 def _steps(r: Run) -> str:
@@ -798,13 +1212,30 @@ def _steps(r: Run) -> str:
     record = r.options.get("record")
     r.record = RecordView(record if record is not None else r.platform.record())
     if not r.record.ready:
-        r.step(1, "sheets", "failed", {}, [], [{"kind": "no_record", "why": "the plans are not read yet (or reading "
-                                                "them failed), so there is nothing to take off from"}])
-        return "failed"
-    gate()
-    select_sheets(r)
-    if not r.sheets:
-        return "failed"
+        # Zero-Plan-Indexer CV-model fast path: when an explicit sheet (asked or open on screen) is targeted
+        # and the company has the hosted CV model for this trade (walls, doors, windows, or catalogue model),
+        # run the CV model directly instead of aborting with "plans are not read yet" (which forced slow,
+        # expensive manual hand-tracing or 0-item failures).
+        explicit_sheets = list(dict.fromkeys([s for s in (r.asked or ([r.options.get("screen_sheet")] if r.options.get("screen_sheet") else [])) if s]))
+        obj = str(r.options.get("object") or "")
+        has_cv_model = bool(
+            (obj != "doors" and measure_mod.company_model(r) is not None)
+            or (obj != "windows" and measure_mod._door_model(r) is not None)
+        )
+        if explicit_sheets and has_cv_model:
+            r.sheets = explicit_sheets[:1]
+            r.step(1, "sheets", "done",
+                   {"sheets": [{"sheet_id": s, "why": "CV model direct on sheet (no Plan Indexer record yet)"} for s in r.sheets],
+                    "no_record_cv_fast_path": True}, [], [])
+        else:
+            r.step(1, "sheets", "failed", {}, [], [{"kind": "no_record", "why": "the plans are not read yet (or reading "
+                                                    "them failed), so there is nothing to take off from"}])
+            return "failed"
+    else:
+        gate()
+        select_sheets(r)
+        if not r.sheets:
+            return "failed"
     gate()
     if not check_scale(r):
         return "needs_scale"

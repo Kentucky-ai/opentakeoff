@@ -3,6 +3,42 @@ import { downloadFilename, safeFilename } from "./lib/downloadFilename.js";
 import { authHeaders, authedFetch } from "./authToken.js";
 import { withLockedConfirm } from "./lib/lockedRetry.js";
 import { tx } from "./i18n/index.js";
+import { apiDone, apiStart, appAction } from "./lib/appActivity.js";
+import { captureException, cleanPath, track } from "./lib/track.js";
+import { createUploadBatch } from "./lib/uploadEvents.js";
+
+// Error tracking: a 5xx or a network failure is reported (status, method, route template, and the backend's error code
+// with its message when it sent a code: never free text, a body, a query, a path or a name). Field data 2026-12: "503" alone did not say
+// whether a save failed on a busy file, a full disk or permissions.
+const API_ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;
+export function scrubErrorMessage(text) {
+  let out = String(text ?? "")
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "<email>")
+    // C:\..., \\server\..., /home/..., ~/...: to the end of the clause, since a Windows path often holds spaces
+    .replace(/(?<![\w.])(?:[A-Za-z]:[\\/]|\\\\|~?\/)(?:[^"'“”‘’()[\]\n.,;]|[.,;](?!\s|$))*/g, "<path>")
+    .replace(/"[^"]*"|“[^”]*”|'[^'\s][^']*'|‘[^’]*’/g, "\"…\"")                 // quoted text is usually a name the person typed
+    .replace(/\s+/g, " ").trim();
+  if (out.length > 200) out = `${out.slice(0, 199)}…`;
+  return out;
+}
+export function apiFailureReport(path, method, status, kind, detail) {
+  const raw = detail && typeof detail === "object" && !Array.isArray(detail) ? detail.code : undefined;
+  const code = typeof raw === "string" && API_ERROR_CODE.test(raw) ? raw : "";
+  // only a detail that names its code is one of the backend's own fixed messages; free text (a bare string, a message with
+  // no code) can carry file or project names, so it is never sent: the status, route and code say enough
+  const why = code ? scrubErrorMessage(errorMessage(detail, "")) : "";
+  const head = `api ${kind}${status ? ` ${status}` : ""}${code ? ` ${code}` : ""}`;
+  return {
+    message: why ? `${head}: ${why}` : head,
+    props: { kind, status: status || 0, method: String(method || "GET").toUpperCase(), route: cleanPath(`/api${path}`), ...(code ? { code } : {}) },
+  };
+}
+function reportApiFailure(path, method, status, kind, detail) {
+  try {
+    const { message, props } = apiFailureReport(path, method, status, kind, detail);
+    captureException(new Error(message), props);
+  } catch { /* never in the way */ }
+}
 
 // Estimate revisions this tab's own requests produced: the backend names them in an
 // X-Model-Revs header ("<project>:<rev>,..."). The project page advances its baseline across
@@ -66,6 +102,7 @@ async function req(path, opts = {}) {
       const err = new Error(errorMessage(d, `${res.status} ${res.statusText}`));
       err.status = res.status;
       err.detail = d;   // structured detail (e.g. the parse cost estimate on a 409)
+      if (res.status >= 500) reportApiFailure(path, init.method, res.status, "http_5xx", d);
       // A paid feature this workspace has not added (402 paid_feature_locked): callers render PaidFeatureLocked
       // from err.paidFeature instead of a generic failure.
       const locked = paidFeatureDetail(res.status, d);
@@ -79,6 +116,9 @@ async function req(path, opts = {}) {
     if (receipt != null && Number.isSafeInteger(sequence) && body && typeof body === "object") Object.defineProperty(body, "_syncReceipt", { value: { seq: sequence } });
     return body;
   } catch (error) {
+    if (!error?.status && !init.signal?.aborted && !error?.cancelled && !error?.paidFeature && (error instanceof TypeError || deadline?.signal.aborted)) {
+      reportApiFailure(path, init.method, 0, deadline?.signal.aborted ? "timeout" : "network");
+    }
     if (!deadline?.signal.aborted || init.signal?.aborted || error?.status) throw error;
     throw Object.assign(new Error("The server did not answer in time. Check your connection and retry."), { timeout: true, retryable: true });
   } finally { clearTimeout(timer); }
@@ -143,6 +183,7 @@ function guardUnload() {
 async function xhrUploadOnce(url, form, onBytes, signal = null) {
   const h = await authHeaders();
   if (signal?.aborted) throw cancelled();
+  const started = apiStart();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     let timer = null, why = "";
@@ -163,6 +204,7 @@ async function xhrUploadOnce(url, form, onBytes, signal = null) {
     // Last byte is out — from here the wait is on the server, not the wire.
     xhr.upload.onload = () => arm(SERVER_MS, "no-response");
     xhr.onload = settle(() => {
+      apiDone("POST", url, xhr.status, started);   // lib/appActivity.js
       let json = null;
       try { json = JSON.parse(xhr.responseText); } catch { /* non-JSON (proxy error page) */ }
       resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, json });
@@ -234,6 +276,10 @@ export function openItemsParam(open = []) {
 }
 const openParam = (draft, open) => (draft && open?.length ? `&open=${encodeURIComponent(openItemsParam(open))}` : "");
 
+// Product analytics: a file left the app (lib/track.js; the format only, never a name). `event` is quantities_exported or
+// estimate_export_format; `after` is the download promise, which is returned unchanged.
+const exportedAs = (event, format, after) => { after.then(() => track(event, { format: String(format).toLowerCase() }), () => {}); return after; };
+
 function makeApi(sendRequest = req) {
   const uploadSessions = new WeakMap(); // Same File + project resumes after a recoverable failure.
   const estimateReq = (...args) => estimateReqWith(sendRequest, ...args);
@@ -299,6 +345,8 @@ function makeApi(sendRequest = req) {
   setCompanySuites: (on) => sendRequest("/company/suites", { method: "PUT", body: JSON.stringify({ on }) }),
   // Which Kentucky AI paid features the company has (GET /api/ka/account): what the locked states read.
   kaAccount: () => sendRequest("/ka/account"),
+  kaAddedModels: () => sendRequest("/ka/added-models"),
+  appEventPaywallShown: (feature) => sendRequest("/app-events/paywall-shown", { method: "POST", body: JSON.stringify({ feature }) }),
   // The Kentucky AI account (backend ka_account_api.py): sign-in runs in the system browser (loopback PKCE, lib/account.js);
   // tokens never reach this page.
   account: (refresh = false) => sendRequest(`/account${refresh ? "?refresh=true" : ""}`),
@@ -313,8 +361,13 @@ function makeApi(sendRequest = req) {
   marketplace: () => sendRequest("/marketplace"),
   // The Marketplace tab's Stack Shelf: the featured stacks (GET), and one idempotent add of a whole stack (POST; 402 card_required)
   marketplaceStacks: () => sendRequest("/marketplace/stacks"),
+  // whether the company has a card on file (null: not known), the Plan Indexer's prices and a typical bid package's price
+  marketplaceBilling: (fresh = false) => sendRequest(`/marketplace/billing${fresh ? "?fresh=true" : ""}`),
+  // a teammate who may not add a card asks the company owner by email (what, pages, price); 429 already_asked within the hour
+  askOwnerForCard: (body) => sendRequest("/marketplace/ask-owner", { method: "POST", body: JSON.stringify(body) }),
   addMarketplaceStack: (key) => sendRequest(`/marketplace/stacks/${encodeURIComponent(key)}/add`, { method: "POST" }),
   // Connect your own AI agent (backend mcp_api.py): the per-install agent token the opentakeoff MCP server uses
+  analyticsConfig: () => sendRequest("/analytics/config"),
   desktopUsage: () => sendRequest("/desktop/usage"),
   setDesktopUsage: (body) => sendRequest("/desktop/usage", { method: "POST", body: JSON.stringify(body) }),
   mcpConnection: () => sendRequest("/mcp/connect"),
@@ -415,6 +468,12 @@ function makeApi(sendRequest = req) {
   setTakeoffMode: (id, mode) => sendRequest(`/projects/${id}/takeoff-mode`, { method: "POST", body: JSON.stringify({ mode }) }),
   createProject: (body) => sendRequest("/projects", { method: "POST", body: JSON.stringify(body) }),
   resetDemo: () => sendRequest("/demo/reset", { method: "POST" }),
+  // the setup guide's practice set: a clean 11-sheet tenant fit-out, handed to New project as a File
+  guidePracticeSet: async () => {
+    const res = await fetchFile("/guide/practice-set");
+    const blob = await res.blob();
+    return new File([blob], "Suite 100 Practice Set.pdf", { type: "application/pdf" });
+  },
   // what "Open the sample project" builds for this company (its own trades and conditions), without building it
   demoSample: () => sendRequest("/demo/sample"),
   parseProject: (id, confirm = false, mode = "auto", sheets = []) => sendRequest(`/projects/${id}/parse?mode=${encodeURIComponent(mode)}${confirm ? "&confirm=true" : ""}`, { method: "POST", body: JSON.stringify({ sheets }) }),
@@ -428,7 +487,7 @@ function makeApi(sendRequest = req) {
   setAiSettings: (id, body) => sendRequest(`/projects/${id}/ai-settings`, { method: "POST", body: JSON.stringify(body) }),
   getModel: (id) => sendRequest(`/projects/${id}/model`),
   getModelRev: (id) => sendRequest(`/projects/${id}/model/rev`),
-  buildEstimate: (id, baseRev) => estimateReq(`/projects/${id}/estimate`, {}, "POST", baseRev),
+  buildEstimate: (id, baseRev) => estimateReq(`/projects/${id}/estimate`, {}, "POST", baseRev).then((r) => { track("estimate_created"); return r; }),
   // GET, not POST: the route answers both, and the read-only owner seat may not POST (it would get a 403 instead of prices)
   // optional: a project with nothing measured answers { no_estimate: true } instead of a 404 (the canvas chip polls it)
   pricedEstimate: (id, live = false, { optional = false } = {}) => sendRequest(`/projects/${id}/priced-estimate${[live && "live=1", optional && "optional=1"].filter(Boolean).reduce((q, x, i) => `${q}${i ? "&" : "?"}${x}`, "")}`, { cache: "no-store" }),
@@ -442,6 +501,8 @@ function makeApi(sendRequest = req) {
   getSettings: () => sendRequest(`/settings`),
   // the waste ladder — MY default finish waste (percent; null = none of my own) + the company's
   myPrefs: () => sendRequest(`/me/prefs`),
+  uiPrefs: () => sendRequest(`/me/ui-prefs`),
+  saveUiPrefs: (prefs) => sendRequest(`/me/ui-prefs`, { method: "POST", body: JSON.stringify({ prefs }) }),
   myMentionEmail: () => sendRequest(`/me/mention-email`),
   // job email alerts (backend/job_alerts.py): bid due, plans read / takeoff ready, Inbox items, the daily summary
   myAlerts: () => sendRequest(`/me/alerts`),
@@ -595,13 +656,17 @@ function makeApi(sendRequest = req) {
   cloudBackupRun: () => sendRequest(`/workspace/cloud-backup/run`, { method: "POST" }),
   restoreCancel: (token) => sendRequest(`/workspace/restore/${token}`, { method: "DELETE" }),
   restoreHeldShapes: (id) => sendRequest(`/projects/${id}/import/restore-held`, { method: "POST" }),
-  exportBidSheet: (id, opts) => download(`/projects/${id}/bidsheet`, "Bid sheet.xlsx", opts),
+  exportBidSheet: (id, opts) => exportedAs("estimate_export_format", "xlsx", download(`/projects/${id}/bidsheet`, "Bid sheet.xlsx", opts)),
   // The proposal is the client document only when the readiness gate is clear; otherwise the server returns the
   // watermarked Internal draft (draft: true asks for it regardless). Resolves to { name, document }.
-  exportProposal: (id, format = "pdf", { draft = false, open = [] } = {}) => download(`/projects/${id}/proposal?format=${format}${draft ? "&draft=1" : ""}${openParam(draft, open)}`, `Proposal.${format}`),
+  // "proposal:download" tells a watcher (the setup guide's last step) a proposal was saved; the preview's fetch of the same
+  // path is not one (ot:api events carry no query string, so they can't tell the two apart)
+  exportProposal: (id, format = "pdf", { draft = false, open = [] } = {}) => download(`/projects/${id}/proposal?format=${format}${draft ? "&draft=1" : ""}${openParam(draft, open)}`, `Proposal.${format}`)
+    .then((r) => { appAction("proposal:download", { format, draft: !!draft }); return r; }),
   // view "estimate": the Estimate spreadsheet (estimator columns); "data": every field, for integrations
-  exportTakeoff: (id, format = "xlsx", prices = "none", { view = "data", ...opts } = {}) => download(`/projects/${id}/exports/takeoff.${format}?prices=${prices}&view=${view}`, view === "estimate" ? `Estimate.${format}` : `Takeoff data.${format}`, opts),
-  exportBidSummary: (id, format = "pdf", opts) => download(`/projects/${id}/exports/bid-summary?format=${format}`, `Bid summary.${format}`, opts),
+  exportTakeoff: (id, format = "xlsx", prices = "none", { view = "data", ...opts } = {}) => exportedAs(view === "estimate" ? "estimate_export_format" : "quantities_exported", format,
+    download(`/projects/${id}/exports/takeoff.${format}?prices=${prices}&view=${view}`, view === "estimate" ? `Estimate.${format}` : `Takeoff data.${format}`, opts)),
+  exportBidSummary: (id, format = "pdf", opts) => exportedAs("estimate_export_format", format, download(`/projects/${id}/exports/bid-summary?format=${format}`, `Bid summary.${format}`, opts)),
   exportAccounting: (id, profile = "generic", format = "csv", opts) => download(`/projects/${id}/exports/accounting?profile=${profile}&format=${format}`, `Budget-${profile}.${format}`, opts),
   // client readiness (backend bid_gate.py): the open items every client document and Send run
   clientReadiness: (id) => sendRequest(`/projects/${id}/client-readiness`),
@@ -616,11 +681,11 @@ function makeApi(sendRequest = req) {
   proposalAttachment: (id, key, { client = false } = {}) => fileUrl(`/projects/${id}/proposal/attachment/${key}${client ? "?client=1" : ""}`),
   createAcceptLink: (id) => sendRequest(`/projects/${id}/accept-link`, { method: "POST" }),
   // the takeoff room by room (backend room_export.py): every accepted shape, plus totals per condition and per sheet
-  exportRooms: (id, format = "xlsx") => download(`/projects/${id}/exports/rooms.${format}`, `Takeoff by room.${format}`),
+  exportRooms: (id, format = "xlsx") => exportedAs("quantities_exported", format, download(`/projects/${id}/exports/rooms.${format}`, `Takeoff by room.${format}`)),
   // the marked takeoff set as a saved PDF (the canvas's own export renders the same file)
   downloadMarkedSet: (id) => download(`/projects/${id}/canvas/export`, "Marked set.pdf"),
   // CAD: one .dxf for one sheet, a .zip of per-sheet drawings for several (main.py canvas/dxf)
-  exportDxf: (id) => download(`/projects/${id}/canvas/dxf`, "Takeoff.dxf"),
+  exportDxf: (id) => exportedAs("quantities_exported", "dxf", download(`/projects/${id}/canvas/dxf`, "Takeoff.dxf")),
   exportProposalHtml: (id, { draft = false, open = [] } = {}) => download(`/projects/${id}/proposal?format=html${draft ? "&draft=1" : ""}${openParam(draft, open)}`, "Proposal.html"),
   accountingPreset: (profile) => sendRequest(`/library/accounting-presets/${profile}`),
   saveAccountingPreset: (profile, preset) => sendRequest(`/library/accounting-presets/${profile}`, { method: "PUT", body: JSON.stringify(preset) }),
@@ -754,7 +819,7 @@ function makeApi(sendRequest = req) {
   estimateTemplateApply: (id, templateId, baseRev) => estimateReq("/projects/" + id + "/estimate-template/apply", { template_id: templateId }, "POST", baseRev),
   exportRfiDocument: (id, rfiId) => download(`/projects/${id}/rfi/${rfiId}/document`, "RFI.pdf"),
   exportRfiPackageDocument: (id) => download(`/projects/${id}/rfi-package/document`, "RFIs.pdf"),
-  exportConditionReport: (id) => download(`/projects/${id}/condition-report`, "Condition Report.xlsx"),
+  exportConditionReport: (id) => exportedAs("quantities_exported", "xlsx", download(`/projects/${id}/condition-report`, "Condition Report.xlsx")),
   shareLink: (id) => sendRequest(`/projects/${id}/share-link`, { method: "POST" }),
   acceptBid: (id, awardTotal) => sendRequest(`/projects/${id}/accept-bid`, {
     method: "POST",
@@ -793,7 +858,20 @@ function makeApi(sendRequest = req) {
   // where it is not needed and the difference between working and not where it is.
   // `signal` (optional AbortSignal): Cancel stops the chunk in flight and the rest; the session keeps the chunks that
   // landed, so uploading the same File again resumes after them.
-  uploadDocuments: async (id, fileList, onProgress, documentType = null, { signal = null } = {}) => {
+  // One call is one upload batch: plans_uploaded is sent once for it, unless the caller sums several calls into its own batch
+  // (batchEvent: false; lib/uploadEvents.js).
+  uploadDocuments: async (id, fileList, onProgress, documentType = null, { signal = null, batchEvent = true } = {}) => {
+    // The sample project keeps the plan set it ships with: plans uploaded there were listed but never read, so their
+    // sheets never joined the set and the Assistant said they were not in it (customer 2026-12-05). They start a project
+    // of their own, named after the first file; the result's project_id names it and from_sample says the app moved them.
+    if (id === SAMPLE_UPLOAD_PROJECT) {
+      const first = Array.from(fileList || [])[0];
+      const name = String(first?.name || "").replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "My plans";
+      const rec = await api.createProject({ name });
+      track("project_source_chosen", { source: "sample", has_files: true });   // analytics: the sample project's plans start a project of their own
+      const r = await api.uploadDocuments(rec.id, fileList, onProgress, documentType, { signal, batchEvent });
+      return { ...r, project_id: rec.id, from_sample: true };
+    }
     const release = guardUnload();   // closing the tab mid-upload loses the unsent chunks
     try {
       const CHUNK = 4 * 1024 * 1024;
@@ -806,6 +884,7 @@ function makeApi(sendRequest = req) {
         loaded, total: grandTotal, pct: Math.min(100, Math.round((loaded / grandTotal) * 100)),
       });
       let last = null;
+      const batch = createUploadBatch();   // analytics: the files the server stored and their pages, across this call
       const revised = [];   // CO-1: each file's final chunk may report plan revisions — keep them all
       const skipped = [];   // files the server named and did not store (a DWG, a drawing it could not read)
       for (let fi = 0; fi < files.length; fi++) {
@@ -892,6 +971,7 @@ function makeApi(sendRequest = req) {
           if (i + 1 === total) {
             projects.delete(sessionKey);
             last = res.json;
+            batch.add(res.json);
             if (Array.isArray(res.json?.revised)) revised.push(...res.json.revised);
             if (Array.isArray(res.json?.skipped)) skipped.push(...res.json.skipped);
           }
@@ -899,7 +979,8 @@ function makeApi(sendRequest = req) {
       }
       if (documentType === 'specification' && typeof window !== 'undefined')
         window.dispatchEvent(new CustomEvent('otp:specifications-uploaded',{detail:{projectId:id}}));
-      return { ...(last || { added: 0, source_files: [] }), revised, skipped };
+      if (batchEvent && batch.count()) track("plans_uploaded", batch.props());
+      return { ...(last || { added: 0, source_files: [] }), revised, skipped, ...batch.sums() };
     } finally { release(); }
   },
   // Takeoff canvas (Phase 0 spike)
@@ -907,6 +988,13 @@ function makeApi(sendRequest = req) {
   floorModelStatus: (id, sheet) => sendRequest(`/projects/${id}/floor-model?sheet_id=${encodeURIComponent(sheet)}`),
   floorJobProgress: (id, job) => sendRequest(`/projects/${id}/floor-model/jobs/${encodeURIComponent(job)}`),
   processFloorSheet: (id, sheet) => sendRequest(`/projects/${id}/floor-model`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
+  floorCvStatus: (id, sheet) => sendRequest(`/projects/${id}/floor-model/cv?sheet_id=${encodeURIComponent(sheet)}`),
+  floorCvStart: (id, sheet) => sendRequest(`/projects/${id}/floor-model/cv/start`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
+  floorCvPropose: (id, sheet) => sendRequest(`/projects/${id}/floor-model/cv/propose`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
+  hvacStatus: (id, sheet) => sendRequest(`/projects/${id}/hvac-model?sheet_id=${encodeURIComponent(sheet)}`),
+  hvacStart: (id, sheet) => sendRequest(`/projects/${id}/hvac-model/start`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
+  hvacPropose: (id, sheet) => sendRequest(`/projects/${id}/hvac-model/propose`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
+  hvacArtifactUrl: (id, sheet, kind) => `/api/projects/${encodeURIComponent(id)}/hvac-model/artifact?sheet_id=${encodeURIComponent(sheet)}&kind=${encodeURIComponent(kind)}`,
   canvasSheets: (id) => sendRequest(`/projects/${id}/canvas/sheets`),
   // Google Drive / Microsoft 365 sync (backend cloud_sync.py): the providers this computer configured, public ids only
   cloudSyncConfig: () => sendRequest(`/cloud-sync/config`),
@@ -1057,10 +1145,41 @@ function makeApi(sendRequest = req) {
   },
   slipSheetPlan: (id, files) => sendRequest(`/projects/${id}/canvas/slip-sheet/plan?${new URLSearchParams(files.map((f) => ["files", f]))}`),
   slipSheetApply: (id, body) => sendRequest(`/projects/${id}/canvas/slip-sheet/apply`, { method: "POST", body: JSON.stringify(body) }),
+  // how far an apply sent with { progress_id } has got: { state, done, total, current, last } (B53)
+  slipSheetUndo: (id, carryId) => sendRequest(`/projects/${id}/canvas/slip-sheet/undo`, { method: "POST", body: JSON.stringify({ carry_id: carryId }) }),
+  addendumCompareReport: (id, aid) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}/compare-report`),
+  exportAddendumCompare: (id, aid, fmt, name) => download(`/projects/${id}/addenda/${encodeURIComponent(aid)}/compare-report?format=${fmt}`, `${name || aid} compare report.${fmt}`),
+  slipSheetProgress: (id, progressId) => sendRequest(`/projects/${id}/canvas/slip-sheet/progress?${new URLSearchParams({ id: progressId })}`),
+  // a person's two-point alignment of a sheet pair, kept with the project: Compare, the ledger and the carry use it (plan 1.4)
+  savePairAlignment: (id, body) => sendRequest(`/projects/${id}/sheet-pairs/alignment`, { method: "PUT", body: JSON.stringify(body) }),
+  forgetPairAlignment: (id, base, incoming) => sendRequest(`/projects/${id}/sheet-pairs/alignment?${new URLSearchParams({ base, incoming })}`, { method: "DELETE" }),
+  // before a carry: how well each pair lines up ({pairs, misaligned}); read-only
+  checkPairs: (id, pairs) => sendRequest(`/projects/${id}/sheet-pairs/check`, { method: "POST", body: JSON.stringify({ pairs }) }),
+  // the door and room-finish schedule rows an addendum changed, with the takeoff that follows (free); other trades' rows
+  // are the Plan Indexer's (402 paid_feature_locked); re-tag moves the named takeoff to the new finish (plan 3.4)
+  addendumScheduleChanges: (id, aid) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}/schedule-changes`),
+  addendumScheduleChangesOther: (id, aid) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}/schedule-changes/other`),
+  retagScheduleChange: (id, aid, body) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}/schedule-changes/retag`, { method: "POST", body: JSON.stringify(body) }),
   listAddenda: (id) => sendRequest(`/projects/${id}/addenda`),
   recordAddendum: (id, body) => sendRequest(`/projects/${id}/addenda`, { method: "POST", body: JSON.stringify(body) }),
   rematchAddendum: (id, aid) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}/rematch`, { method: "POST" }),
   deleteAddendum: (id, aid) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}`, { method: "DELETE" }),
+  updateAddendum: (id, aid, body) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  addendumItemSuggestions: (id, aid) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}/item-suggestions`),
+  suggestAddendumItems: (id, text) => sendRequest(`/projects/${id}/addenda/suggest-items`, { method: "POST", body: JSON.stringify({ text }) }),
+  // revisions plan 1.2: does an upload re-issue sheet numbers the project has (free reader), and hold its files out of
+  // the plan set until they are recorded (staged) or added as new sheets
+  revisionCheck: (id, files) => sendRequest(`/projects/${id}/revision-check?${(files || []).map((f) => `files=${encodeURIComponent(f)}`).join("&")}`),
+  stageDocuments: (id, files, staged = true, choice = "") => sendRequest(`/projects/${id}/documents/staging`, { method: "POST", body: JSON.stringify({ files, staged, choice }) }),
+  // the money and the acknowledgement of one addendum (backend/addenda_money_api.py)
+  addendumMoney: (id, aid) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}/money`, { cache: "no-store" }),
+  exportAddendumMoney: (id, aid, name) => download(`/projects/${id}/addenda/${encodeURIComponent(aid)}/money.csv`, `${name || aid} price impact.csv`),
+  markAddendumPriced: (id, aid, body = {}) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}/priced`, { method: "POST", body: JSON.stringify(body) }),
+  acknowledgeAddendum: (id, aid, acknowledged = true) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}/acknowledge`, { method: "POST", body: JSON.stringify({ acknowledged }) }),
+  setAddendumMoneyState: (id, aid, body) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}/money-state`, { method: "POST", body: JSON.stringify(body) }),
+  repriceFromAddendum: (id, aid, reason, expectedNumber) => sendRequest(`/projects/${id}/addenda/${encodeURIComponent(aid)}/reprice`, { method: "POST", body: JSON.stringify({ reason, expected_number: expectedNumber }) }),
+  addendaMoney: (id) => sendRequest(`/projects/${id}/addenda-money`, { cache: "no-store" }),
+  setAwardTotal: (id, total) => sendRequest(`/projects/${id}/award`, { method: "POST", body: JSON.stringify({ total }) }),
   // one addendum page: { sheet_id, revises } links it, { sheet_id, unlink: true }, { sheet_id, confirm: true }
   linkSheetRevision: (id, body) => sendRequest(`/projects/${id}/sheet-revisions/link`, { method: "POST", body: JSON.stringify(body) }),
   // Marked-set PDF export — binary download, so fetch directly (sendRequest() JSON-parses)
@@ -1165,6 +1284,8 @@ function makeApi(sendRequest = req) {
   };
 }
 
+// the sample project (backend plan_reading.SAMPLE_PROJECT_ID; lib/projectNext SAMPLE_ID)
+const SAMPLE_UPLOAD_PROJECT = "demo-tour";
 export const api = makeApi();
 export { req as request };   // the bare client, for scripts/test_api_request.mjs
 export const apiWithHeaders = (headers) => makeApi((path, options = {}) => req(path, { ...options, headers: { ...options.headers, ...headers } }));

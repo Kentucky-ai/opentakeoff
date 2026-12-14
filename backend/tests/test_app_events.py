@@ -114,3 +114,120 @@ def test_the_app_sends_them_from_where_they_happen(desk):
     events = [e["event"] for e in _queue(desk)["pending"]]
     assert events[:2] == ["first_launch", "project_created"]
     assert "Smith" not in json.dumps(_queue(desk)) and "Acme" not in json.dumps(_queue(desk))
+
+
+def test_funnel_events_carry_only_a_fixed_feature_and_go_once(desk, monkeypatch):
+    monkeypatch.setattr(app_events, "_shown", set())
+    monkeypatch.setattr(app_events, "_got", set())
+    monkeypatch.setattr(app_events, "_company", lambda: "co1")
+    assert app_events.track("paywall_shown") is False and app_events.track("paywall_shown", "teams") is False
+    assert app_events.track("project_created", "model") is False            # a feature rides only the two funnel events
+    assert app_events.paywall_shown("model") is True and app_events.paywall_shown("model") is False   # once per session
+    assert app_events.first_paid_result("indexer") is True and app_events.first_paid_result("indexer") is False
+    assert app_events.first_paid_result("assistant") is True
+    monkeypatch.setattr(app_events, "_got", set())                           # a new run of the app: still once per company
+    assert app_events.first_paid_result("indexer") is False
+    monkeypatch.setattr(app_events, "_company", lambda: "co2")
+    assert app_events.first_paid_result("indexer") is True                   # another company on this machine: its own first
+    app_events.flush()
+    got = [(e["event"], e.get("feature")) for e in desk["sent"][0]["body"]["events"]]
+    assert got == [("paywall_shown", "model"), ("first_paid_result", "indexer"), ("first_paid_result", "assistant"),
+                   ("first_paid_result", "indexer")]
+    assert len(got) == 4 and all(f in app_events.FEATURES for _, f in got)
+
+
+# ── activity: each step the person takes, from the page (POST /api/app/activity), on the same queue, choice and install ID ─────────
+
+def test_activity_keeps_only_listed_names_and_properties_with_allowed_values(desk):
+    assert app_events.activity("condition_created", {"kind": "area", "via": "dialog"}) is True
+    assert app_events.activity("condition_created", {"kind": "area", "via": "dialog"}) is True     # every occurrence, not once a day
+    assert app_events.activity("opened Smith Residence.pdf", {}) is False                          # not on the list
+    assert app_events.activity("plan_index_started", {"pages": 3}) is False                        # the platform records that one itself
+    assert app_events.activity("model_run_started", {"model": "hvac", "sheets": 2, "price_usd": 0.42, "free_sheet": False,
+                                                     "project_name": "Smith Residence", "note": "call Bob"}) is True
+    assert app_events.activity("scale_set", {"method": "Typed by Bob Smith", "was_detected": "yes"}) is True
+    assert app_events.activity("plans_uploaded", {"file_count": -3, "page_count": 12.0}) is True
+    acts = _queue(desk)["activity"]
+    assert [a["event"] for a in acts] == ["condition_created", "condition_created", "model_run_started", "scale_set", "plans_uploaded"]
+    assert acts[2]["props"] == {"model": "hvac", "sheets": 2, "price_usd": 0.42, "free_sheet": False}   # unknown names dropped
+    assert acts[3]["props"] == {}                                                       # text and a non-boolean dropped
+    assert acts[4]["props"] == {"page_count": 12}                                       # a negative count dropped
+    assert all(a["at"].endswith("Z") and len(a["id"]) == 32 for a in acts)
+    assert "Smith" not in json.dumps(_queue(desk)) and "Bob" not in json.dumps(_queue(desk))
+
+
+def test_activity_is_off_with_sending_off_or_outside_the_desktop_app(monkeypatch, tmp_path):
+    monkeypatch.delenv("OTP_DESKTOP_SETTINGS", raising=False)
+    assert app_events.activity("marketplace_viewed") is False
+    (tmp_path / "desktop.json").write_text(json.dumps({"send_install_id": False}))
+    monkeypatch.setenv("OTP_DESKTOP_SETTINGS", str(tmp_path / "desktop.json"))
+    assert app_events.activity("marketplace_viewed") is False
+    assert not (tmp_path / app_events.QUEUE_NAME).exists()
+
+
+def test_activity_goes_to_its_own_route_after_the_milestones_and_waits_while_offline(desk):
+    app_events.track("project_created")
+    app_events.activity("sheet_opened", {"sheet_index_bucket": "2-5"})
+    app_events.activity("estimate_created")
+    desk["answer"]["status"] = 404                                       # a platform without the route yet: kept for later
+    app_events.flush()
+    assert len(_queue(desk)["activity"]) == 2
+    desk["answer"]["status"] = 200
+    del desk["sent"][:]
+    assert app_events.flush() == {"sent": 3, "pending": 0}                 # the held milestone, then the two steps
+    (req,) = [r for r in desk["sent"] if r["url"].endswith("/v1/app/activity")]
+    assert req["headers"]["X-OT-Install"] == desk["iid"]
+    assert [(e["event"], e["props"]) for e in req["body"]["events"]] == [("sheet_opened", {"sheet_index_bucket": "2-5"}),
+                                                                          ("estimate_created", {})]
+    assert set(req["body"]["events"][0]) == {"id", "event", "at", "props"}
+    assert _queue(desk)["activity"] == []
+    app_events.activity("estimate_created")
+    desk["answer"]["status"] = "offline"
+    app_events.flush()
+    assert len(_queue(desk)["activity"]) == 1
+
+
+def test_turning_sending_off_deletes_queued_activity(desk):
+    app_events.activity("marketplace_viewed")
+    client = TestClient(main.app)
+    assert client.post("/api/desktop/usage", json={"send_install_id": False}).status_code == 200
+    assert _queue(desk) is None
+
+
+def test_the_page_reports_steps_through_the_app_route(desk):
+    client = TestClient(main.app)
+    r = client.post("/api/app/activity", json={"event": "takeoff_tool_used", "props": {"tool": "polyline"}})
+    assert r.status_code == 200 and r.json() == {"queued": True}
+    r = client.post("/api/app/activity", json={"event": "not_a_real_event"})
+    assert r.status_code == 200 and r.json() == {"queued": False}
+    assert client.post("/api/app/activity", json={"event": "x", "extra": 1}).status_code == 422
+    assert [a["event"] for a in _queue(desk)["activity"]] == ["takeoff_tool_used"]
+
+
+def test_the_friction_fix_events_reach_the_platform_on_the_relay(desk):
+    """Friction fixes 2026-12: the desktop app's relay (no analytics module) used to drop card_added (never sent), the hash-tab
+    views and the per-session measurement summary; plans_uploaded is one bucketed event per batch; a bulk scale set is one event."""
+    client = TestClient(main.app)
+    sent = [
+        ("card_form_opened", {"from": "hvac_model"}), ("card_added", {"from": "elsewhere"}), ("card_form_abandoned", {"from": "add_card_card"}),
+        ("estimate_viewed", {}), ("tab_viewed", {"page": "project", "tab": "estimate"}),
+        ("takeoff_session_summary", {"measurements": "26-100", "tools": 3, "sheets": "2-5"}),
+        ("plans_uploaded", {"file_count_bucket": "2-5", "page_count_bucket": "101-250"}),
+        ("scale_set", {"method": "same_size", "was_detected": False, "bulk": True, "sheets": 11}),
+        ("model_run_failed", {"model": "hvac", "reason_code": "locked_card_required"}),
+    ]
+    for event, props in sent:
+        assert client.post("/api/app/activity", json={"event": event, "props": props}).json() == {"queued": True}, event
+    acts = _queue(desk)["activity"]
+    assert [(a["event"], a["props"]) for a in acts] == sent
+    # values off the lists are dropped, never sent as free text (a place, a page, a bucket)
+    assert app_events.clean_activity("card_added", {"from": "Bob's billing page"}) == {}
+    assert app_events.clean_activity("tab_viewed", {"page": "Smith Residence", "tab": "estimate"}) == {"tab": "estimate"}
+    assert app_events.clean_activity("plans_uploaded", {"file_count_bucket": "7", "page_count_bucket": "26-50"}) == {"page_count_bucket": "26-50"}
+
+def test_measured_goes_once_a_day_with_nothing_else(desk):
+    """A day someone saved a measurement: one ``measured`` a day however many shapes they draw, never a property."""
+    assert app_events.track("measured") is True
+    assert app_events.track("measured") is False
+    pending = [e for e in _queue(desk)["pending"] if e["event"] == "measured"]
+    assert len(pending) == 1 and set(pending[0]) == {"event", "day"}

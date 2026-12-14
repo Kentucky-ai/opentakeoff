@@ -64,12 +64,11 @@ def sign_in_switched_off() -> bool:
 def sign_in_required() -> bool:
     """Whether the app refuses to open past the welcome card until it is signed in.
 
-    Off by default (founder 2026-11-30: "We want people to create an account, that is the goal, but they should be able
-    to use the free part without doing so"): the welcome card leads with "Create a free account" and offers "Continue
-    without an account"; paid features ask for the sign-in where they are used. ``OTP_REQUIRE_SIGN_IN=1`` stated turns
-    the hard gate on (a managed install that wants every seat signed in). Connecting an AI agent through the MCP still
-    asks for the free account unless ``OTP_REQUIRE_SIGN_IN=0`` (``sign_in_switched_off``)."""
-    return available() and os.getenv("OTP_REQUIRE_SIGN_IN", "").strip().lower() in ("1", "true", "yes", "on")
+    On (founder 2026-12-07: "a free account is required regardless"): the welcome card offers "Create a free account" and
+    "Sign in", nothing else. Takeoff, estimating and bids stay free; the account is free. ``OTP_REQUIRE_SIGN_IN=0`` stated
+    turns it off (a developer checkout, an e2e run, a self-host without Kentucky AI): the card then also offers "Continue
+    without an account", and the MCP stops asking too (``sign_in_switched_off``)."""
+    return available() and not sign_in_switched_off()
 
 
 def platform_url() -> str:
@@ -417,6 +416,7 @@ def complete(state: str, code: str = "", error: str = "", error_description: str
     with _lock:
         token_store().save(record)
     _last_error.clear()
+    forget_billing(person_changed=True)    # a new sign-in may be another person: their card, their role
     set_prefs(first_run_done=True, skipped=False)
     try:
         import app_events
@@ -479,11 +479,11 @@ def _refresh_locked(record: dict) -> dict:
     if status == 403 or body.get("error") in ("access_denied", "unauthorized_client"):
         _end_session("not_allowed", message or NOT_ALLOWED)
         raise AccountError("not_allowed", message or NOT_ALLOWED, status)
-    if status >= 500:
-        _offline_since = _offline_since or time.time()
-        raise AccountError("offline", "Kentucky AI can't be reached right now.", status)
-    _end_session("session_ended", message or "Your Kentucky AI sign-in ended. Sign in again.")
-    raise AccountError("session_ended", message or "Your Kentucky AI sign-in ended. Sign in again.", status)
+    # Anything else (a 429 rate limit, a 408 or 404 from a proxy, a 5xx, no answer) says nothing about the sign-in: it is
+    # kept and asked again next time. Only the refusals above end it (2026-12-03: one unrecognised answer to a refresh
+    # deleted the stored sign-in, and the door model then read the person as signed out mid-takeoff).
+    _offline_since = _offline_since or time.time()
+    raise AccountError("offline", "Kentucky AI can't be reached right now.", status)
 
 
 def access_token(force_refresh: bool = False) -> str:
@@ -572,7 +572,10 @@ def _profile_from(me: dict) -> dict:
     company = me.get("company") if isinstance(me.get("company"), dict) else {}
     can_add = company.get("can_add_paid", me.get("can_add_paid"))
     return {
-        "name": str(user.get("name") or me.get("name") or user.get("email") or me.get("email") or ""),
+        # the stable platform user id: what product analytics identifies a person by (never the email; analytics_config.py)
+        "user_id": str(user.get("id") or me.get("sub") or ""),
+        "signed_up_at": str(user.get("date_joined") or user.get("created_at") or ""),
+        "name": str(user.get("name") or me.get("name") or user.get("email") or ""),
         "email": str(user.get("email") or me.get("email") or ""),
         "email_verified": bool(user.get("email_verified")),
         "company": str(company.get("name") or ""),
@@ -598,7 +601,9 @@ def clean_language(value) -> str | None:
     if not _LANGUAGE_RE.fullmatch(text):
         return None
     head, _, tail = text.partition("-")
-    return head.lower() + (f"-{tail.upper() if len(tail) == 2 else tail}" if tail else "")
+    # BCP 47 spelling: region upper case ("pt-BR"), script title case ("zh-Hans"); the platform sends both in lower case
+    fix = tail.upper() if len(tail) == 2 else tail.title() if len(tail) == 4 and tail.isalpha() else tail
+    return head.lower() + (f"-{fix}" if tail else "")
 
 
 def save_language(language: str) -> dict:
@@ -658,6 +663,91 @@ def last_link() -> dict | None:
     return (record or {}).get("link")
 
 
+# ── the company's card (billing) ────────────────────────────────────────────────────────────────────────────────────
+# Whether a card is on file, read from the platform's stacks catalogue (GET /api/ka/app/stacks/ -> billing.card_on_file;
+# ka_stacks.py): the app checks it before it sends anything paid on its own (the automatic Plan Indexer job) and shows the
+# Assistant's "add a card" card instead of an input that would fail. None = not known (signed out, offline, the Marketplace
+# closed, an older platform without the catalogue): the app then does what it did before and the platform answers.
+BILLING_TTL_S = 60.0
+_billing: dict = {"at": 0.0, "value": None}
+
+
+def remember_billing(payload) -> dict | None:
+    """Keep what a catalogue answer said about the card (also called by GET /api/marketplace/stacks)."""
+    import ka_stacks
+    got = ka_stacks.billing_of(payload)
+    value = None if got is None else {**got, "indexer": ka_stacks.indexer_prices(payload), **_typical_job(payload)}
+    with _lock:
+        _billing.update(at=time.monotonic(), value=value)
+    if value is not None and value.get("card_on_file") and not value.get("problem"):
+        _clear_refusals()               # the card works again (funds added on the web): the next paid call asks
+    return value
+
+
+def _typical_job(payload) -> dict:
+    """The recommended (or first) stack's typical bid package price, for "about $4 a bid package"."""
+    rows = [s for s in (payload.get("stacks") or []) if isinstance(s, dict)] if isinstance(payload, dict) and isinstance(payload.get("stacks"), list) else []
+    pick = next((s for s in rows if s.get("all_added") is True), None) or next((s for s in rows if s.get("featured") is True), None) or (rows[0] if rows else None)
+    job = pick.get("typical_job") if isinstance(pick, dict) and isinstance(pick.get("typical_job"), dict) else {}
+    import ka_stacks
+    usd = ka_stacks._usd(job.get("usd"))
+    return {"job_usd": usd} if usd else {}
+
+
+def forget_billing(person_changed: bool = False) -> None:
+    """Ask the platform again next time; ``person_changed`` (sign-in, sign-out) also drops the last answer, which was
+    someone else's card and role."""
+    with _lock:
+        _billing["at"] = 0.0
+        if person_changed:
+            _billing["value"] = None
+    if person_changed:
+        _clear_refusals()               # another person, another company: its card is asked afresh
+
+
+def _clear_refusals() -> None:
+    try:
+        import kentucky_ai
+        kentucky_ai.clear_refusals()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def billing(force: bool = False) -> dict | None:
+    """``{card_on_file, problem, indexer: {drawing_page_usd, spec_page_usd, min_job_usd}, job_usd?}`` or None when not known.
+    Asked at most once a minute (BILLING_TTL_S) unless ``force``; never raises."""
+    try:
+        import kentucky_ai
+        if not kentucky_ai.marketplace_open() or not signed_in():
+            return None
+    except Exception:  # noqa: BLE001
+        return None
+    with _lock:
+        if not force and _billing["at"] and time.monotonic() - _billing["at"] < BILLING_TTL_S:
+            return _billing["value"]
+    try:
+        status, body = authorized("GET", "app/stacks/")
+    except Exception:  # noqa: BLE001 - offline or signed out: not known
+        status, body = 0, None
+    if status != 200:
+        with _lock:
+            _billing.update(at=time.monotonic(), value=None)
+        return None
+    return remember_billing(body)
+
+
+def billing_known() -> dict | None:
+    """The last billing answer, without asking the platform (None when none is known)."""
+    with _lock:
+        return _billing["value"]
+
+
+def card_on_file(force: bool = False) -> bool | None:
+    """True / False when the platform said, None when not known."""
+    got = billing(force)
+    return None if got is None else bool(got.get("card_on_file"))
+
+
 def status_view(refresh: bool = False) -> dict:
     """What the app shows: ``state`` signed_in | offline | signed_out | not_allowed, the profile, and first run."""
     record = token_store().load()
@@ -703,6 +793,7 @@ def sign_out() -> dict:
         except AccountError:
             pass    # offline: the local copy is gone, which is what signing out promises here
     _last_error.clear()
+    forget_billing(person_changed=True)    # the next person's card and "may add a card" are theirs, not this one's (e2e 2026-12-02)
     set_prefs(first_run_done=True)
     return status_view()
 

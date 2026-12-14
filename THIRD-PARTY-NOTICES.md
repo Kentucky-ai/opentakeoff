@@ -5,6 +5,10 @@ OpenTakeoff is licensed under the GNU Affero General Public License v3.0 only (A
 earlier Apache-2.0 research tree is relicensed with the rest of the repository under AGPL-3.0-only by its copyright
 holder; the Apache-2.0 attribution it carried is kept where noted.
 
+The desktop shell uses unmodified RustCrypto `hmac` 0.12.1 and `sha2` 0.10.9,
+plus `hex` 0.4.3, for per-launch browser handoff codes. Each is available under
+MIT OR Apache-2.0; their upstream license files remain in the installed crates.
+
 ## OpenTakeoff (AGPL-3.0-only) ports, phase 5 trades
 
 Copyright 2026 Kentucky AI and the OpenTakeoff contributors. Code from the public
@@ -68,6 +72,12 @@ commits (109 Pint and 104 Hypothesis files). An upgrade requires a fresh artifac
 and license review.
 
 Third-party licences do not change the licence of this repository (AGPL-3.0-only, [LICENSE](LICENSE)).
+
+## MCP schema check (test only)
+
+Ajv 8 (MIT, unmodified) is a **dev-only** dependency of `mcp/`: `mcp/test/unit/schema2020.test.mjs` validates every
+listed tool schema against the JSON Schema draft 2020-12 meta-schema. It is already installed with the MCP SDK and is
+not part of the published package's own code.
 
 ## Mail-ingestion test data
 
@@ -183,6 +193,8 @@ licence that AGPL-3.0 cannot take in.
 | `frontend/src/lib/os/oneclick.ts` | `web/src/lib/oneclick.ts` | Kevin N. Murphy | `16cbbbec6b94be716e3be977dbb5f8e3824b5e48` | AGPL-3.0-only |
 | `frontend/src/lib/os/sheetName.ts` | `web/src/lib/sheetName.ts` | Kevin N. Murphy | `b6200d728f11c1dba884ae07f84628a3e7a3e0fe` | AGPL-3.0-only |
 | `frontend/src/lib/os/stitches.ts` | `web/src/lib/stitches.ts` | Pallavi Kumari | `f15ff0fd742271660d45bd80b6fcdc45494955a3` | AGPL-3.0-only |
+| `frontend/src/lib/os/detectRooms.ts` | `web/src/lib/detectRooms.ts` (PR #656: letter-prefixed room numbers) | Odalo Eguabor | `38499b2c4a3654e9b4f5d05bc3dd334ab7d7f593` | AGPL-3.0-only |
+| `scripts/os_tests/detectRooms.test.ts` | `web/test/detectRooms.test.ts` (PR #656) | Odalo Eguabor | `38499b2c4a3654e9b4f5d05bc3dd334ab7d7f593` | AGPL-3.0-only |
 | `frontend/src/lib/os/sheetTree.ts` | `web/src/lib/sheetTree.ts` | Kevin N. Murphy | `b6200d728f11c1dba884ae07f84628a3e7a3e0fe` | AGPL-3.0-only |
 | `frontend/src/lib/osreport/reportColumns.js` | `web/src/lib/reportColumns.js` | Kevin N. Murphy, Rudy Mizrahi Celekli | `a990b43048ce9abef648e42347d66856a5d6e0ee`, `ac433297b4d5c4c0b0d3638c13cb6ed4a14091a8` | AGPL-3.0-only |
 | `frontend/src/lib/pageTransforms.js` | `web/src/lib/pageTransforms.ts` | Michael Edlin, Pallavi Kumari | `fe6c5b68c02d536c7c6b0dfb54f4e897cc91d906`, `008b3c83368cd90730b4b47aa04b981bfaab539e` | AGPL-3.0-only |
@@ -191,6 +203,9 @@ licence that AGPL-3.0 cannot take in.
 | `frontend/src/lib/stitches.js` | `web/src/lib/stitches.ts` | Pallavi Kumari | `f15ff0fd742271660d45bd80b6fcdc45494955a3` | AGPL-3.0-only |
 | `scripts/test_stitches_oss.mjs` | `web/test/stitches.test.ts` | Pallavi Kumari | `f15ff0fd742271660d45bd80b6fcdc45494955a3` | AGPL-3.0-only |
 | `scripts/test_splitview.mjs` | `web/test/splitView.test.ts` | Kevin N. Murphy | `dc7d36a670e7c39c39aa2e01252ffb24939857c1` | AGPL-3.0-only |
+| `backend/revision_compare.py` | `web/src/lib/revisionDiff.ts`, `web/src/lib/slipsheet.ts`, `web/src/lib/revisionLedger.ts` (PR #677, ported to Python) | Pallavi Kumari | `d6f5b55a62ef7d8edb5343fcaa266fee46f34b2d` | AGPL-3.0-only |
+| `backend/tests/test_revision_ledger.py` | `web/test/revisionLedger.test.ts` (PR #677) | Pallavi Kumari | `d6f5b55a62ef7d8edb5343fcaa266fee46f34b2d` | AGPL-3.0-only |
+| `frontend/src/lib/revisionLedger.js` | `web/src/lib/revisionLedger.ts` (PR #677: `ledgerToCsv`) | Pallavi Kumari | `d6f5b55a62ef7d8edb5343fcaa266fee46f34b2d` | AGPL-3.0-only |
 
 ## Resolved package evidence
 
@@ -340,6 +355,9 @@ the open-source app pins (`backend/os_ocr.py`), never tracked here.
 are tracked here or downloaded at run time. Dependencies: onnxruntime (MIT), opencv-python (Apache-2.0), pyclipper
 (MIT) and **tqdm 4.70.1** (`MPL-2.0 AND MIT`, a reviewed unmodified-library exception in
 `scripts/license_allowlist.json`). Model weights are outside the blocking licence scope by the owner's instruction.
+The revision compare's scan alignment and ink diff (`backend/revision_raster.py`: ORB features, RANSAC similarity, ECC,
+connected components) use that same **opencv-python** (Apache-2.0) when it is importable, and fall back to NumPy
+without it; nothing new is installed for it.
 
 Specification search models are fetched at image build by `scripts/fetch_spec_retrieval_models.py` at pinned
 revisions as their publishers' ONNX exports, each file SHA-256 checked, and used unmodified offline in the isolated

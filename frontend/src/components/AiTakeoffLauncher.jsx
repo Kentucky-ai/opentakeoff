@@ -13,10 +13,11 @@ import { createPortal } from "react-dom";
 import { useLocation } from "react-router";
 import { assistantApi } from "./assistant/assistantApi.js";
 import RunResultCard from "./assistant/RunResultCard.jsx";
-import { FloorModelBody, useFloorModel } from "./FloorModelPanel.jsx";
-import PaidFeatureLocked, { AddFeatureAction, paidFeatureOf } from "./PaidFeatureLocked.jsx";
+import PaidFeatureLocked, { paidFeatureOf } from "./PaidFeatureLocked.jsx";
 import { finishNote, launchScope, launcherRequest, plainError, runProgress, sheetName, STAGE_MARK } from "../lib/assistantRun.js";
 import { toast } from "../lib/toast.js";
+import { api } from "../api.js";
+import { canvasScales, pushCanvasScales } from "../lib/assistantContext.js";
 import { useAuth } from "../auth.jsx";
 import { ScanStar } from "../brand/marks.jsx";
 import { Icon } from "../brand/icons.jsx";
@@ -69,9 +70,11 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   const tradeRow = useMemo(() => (scope?.trades || []).find((t) => t.trade === trade) || null, [scope, trade]);
   useEffect(() => {
     if (!listed.length || tradeRow) return;
-    // the first of the listed trades with the sheet on screen, else the first listed trade
-    setTrade((listed.find((t) => !t.job_wide && t.sheets.some((s) => same(s.sheet_id, sheetId))) || listed[0]).trade);
-  }, [listed, tradeRow, sheetId]);
+    // the first trade with the sheet on screen — the listed ones first, then one behind "Show all trades" (a demolition
+    // sheet on screen opens on demolition, not on a trade with nothing on it) — else the first listed trade
+    const here = (t) => !t.job_wide && t.sheets.some((s) => same(s.sheet_id, sheetId));
+    setTrade((listed.find(here) || (scope?.trades || []).find(here) || listed[0]).trade);
+  }, [listed, tradeRow, sheetId, scope]);
   const chosen = launchScope(tradeRow, mode, { screenSheet: sheetId, picked, max: scope?.max_sheets || 12 });
   useEffect(() => { if (tradeRow && chosen.mode !== mode) setMode(chosen.mode); }, [tradeRow, chosen.mode, mode]);
 
@@ -82,7 +85,12 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
     if (!open || !tradeRow || !sheetKey || view !== "setup") return undefined;
     let live = true;
     assistantApi.aiTakeoffPreview(projectId, tradeRow.trade, sheetKey.split(","))
-      .then((p) => { if (live) setPreview(p); }).catch(() => { if (live) setPreview({ failed: true }); });
+      .then((p) => {
+        if (!live) return;
+        // a scale the canvas holds (picked in the Scale menu) counts here too; the run writes it before it starts
+        const held = new Set(Object.keys(canvasScales(projectId)).map((k) => k.replace(/#1$/, "")));
+        setPreview(p && Array.isArray(p.sheets) ? { ...p, sheets: p.sheets.map((s) => (s.scale === "missing" && held.has(String(s.sheet_id).replace(/#1$/, "")) ? { ...s, scale: "set" } : s)) } : p);
+      }).catch(() => { if (live) setPreview({ failed: true }); });
     return () => { live = false; };
   }, [open, projectId, tradeRow, sheetKey, view]);
 
@@ -121,7 +129,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
     if (!progress?.finished || !watched.current.has(run.id) || was === lastState.current) return;
     watched.current.delete(run.id);
     window.dispatchEvent(new CustomEvent("otp:assistant-wrote", { detail: { projectId } }));
-    const tone = run.state === "done" ? "success" : run.state === "needs_scale" ? "warn" : "error";
+    const tone = run.state === "done" ? "success" : ["needs_scale", "needs_model_ok"].includes(run.state) ? "warn" : "error";
     toast[tone](finishNote(run), { key: `ai-run:${run.id}`, action: { label: tx("Show result"), onClick: () => { setView("run"); setOpen(true); } } });
   }, [run, progress?.finished, projectId]);
 
@@ -143,11 +151,13 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
     return () => { live = false; };
   }, [projectId]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const start = useCallback(async (tradeName, sheets) => {
+  const start = useCallback(async (tradeName, sheets, approve = null) => {
     if (readOnly || !tradeName || !sheets?.length) return;
     setStarting(true);
     try {
-      const r = await assistantApi.startAiTakeoff(projectId, tradeName, sheets);
+      // a scale picked in the canvas's Scale menu counts for the run even if its save has not landed yet
+      await pushCanvasScales(projectId, sheets, api.confirmScale);
+      const r = await assistantApi.startAiTakeoff(projectId, tradeName, sheets, approve);
       watched.current.add(r.id);
       lastState.current = "";
       setRun(r); setView("run"); setReconnecting(false);
@@ -168,7 +178,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   };
 
   // ── prefilled from the chat or a link ───────────────────────────────────
-  const prefill = useCallback(async ({ trade: t, sheets = [], autostart = false }) => {
+  const prefill = useCallback(async ({ trade: t, sheets = [], autostart = false, approve = null }) => {
     setOpen(true);
     if (running) { setView("run"); return; }
     setView("setup");
@@ -183,7 +193,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
       if (autostart) {
         const sc = launchScope(row, valid.length === 1 && same(valid[0], sheetId) ? "sheet" : valid.length ? "pick" : row.job_wide ? "all" : "sheet",
           { screenSheet: sheetId, picked: valid, max: s?.max_sheets || 12 });
-        if (sc.ok) start(row.trade, sc.sheets.map((x) => x.sheet_id));
+        if (sc.ok && !sc.fellBack) start(row.trade, sc.sheets.map((x) => x.sheet_id), approve);
       }
     } else if (t) {
       toast.warn(tx("There's no AI takeoff for that trade on these sheets yet. Choose one below."));
@@ -207,7 +217,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
     // handled once: a reload of the same address must not start the takeoff again
     try {
       const q = new URLSearchParams(window.location.search);
-      for (const k of ["ai_takeoff", "ai_trade", "ai_sheets", "ai_start", "ai_run"]) q.delete(k);
+      for (const k of ["ai_takeoff", "ai_trade", "ai_sheets", "ai_start", "ai_run", "ai_ok", "ai_max"]) q.delete(k);
       window.history.replaceState(window.history.state, "", `${window.location.pathname}${q.toString() ? `?${q}` : ""}${window.location.hash}`);
     } catch { /* the address keeps its request; the run itself joins a running one */ }
   }, [loc.search]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -242,7 +252,6 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   useEffect(() => { if (open) setTimeout(() => cardRef.current?.querySelector("select, button")?.focus(), 30); }, [open]);
 
   const elapsed = run ? (progress?.finished ? run.elapsed_s : Math.max(run.elapsed_s || 0, (now / 1000) - (run.started_at || now / 1000))) : 0;
-  const floorsHere = tradeRow?.trade === "floors" && chosen.mode === "sheet" && chosen.here;
 
   const card = open && pos && createPortal(
     <section ref={cardRef} className="ait-card" role="dialog" aria-label={tx("AI takeoff")}
@@ -257,7 +266,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
       {view === "setup" && (
         <div className="ait-body">
           {!scope && !scopeErr && !locked && <p className="ait-muted" role="status">{tx("Reading the plan set…")}</p>}
-          {!scope && locked && <PaidFeatureLocked feature="hosted_models" detail={locked} compact />}
+          {!scope && locked && <PaidFeatureLocked feature={locked.feature || "hosted_models"} detail={locked} compact />}
           {scopeErr && <p className="ait-bad" role="alert">{scopeErr} <button type="button" className="as-link-btn" onClick={loadScope}>{tx("Retry")}</button></p>}
           {scope && !scope.ready && <p className="ait-muted">{scope.why}</p>}
           {scope?.ready && !scope.trades.length && <p className="ait-muted">{tx("None of these sheets is a plan an AI takeoff reads yet.")}</p>}
@@ -335,14 +344,14 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
               )}
 
               {locked && <PaidFeatureLocked feature="hosted_models" detail={locked} compact onClose={() => setLocked(null)} />}
-              {floorsHere && <FloorRooms projectId={projectId} sheetId={chosen.here.sheet_id} busy={starting}
-                onTakeOff={() => start("floors", [chosen.here.sheet_id])} />}
+              {/* no floor model step: it is not hooked up yet (2026-12-05); the floor takeoff below runs without it */}
 
               <div className="ait-actions">
                 <button type="button" className="ot-btn ot-btn-primary" disabled={!chosen.ok || starting || running || readOnly}
                   title={readOnly ? tx("This seat can't run AI takeoff") : running ? tx("A takeoff is already running") : undefined}
                   onClick={() => start(tradeRow.trade, chosen.sheets.map((s) => s.sheet_id))}>
-                  {starting ? tx("Starting…") : tx("Take off {{label2}} on {{countN}} sheet{{v1}}", { label2: tradeRow.label.toLowerCase(), countN: chosen.count, v1: chosen.count === 1 ? "" : "s" })}
+                  {starting ? tx("Starting…") : chosen.count ? tx("Take off {{label2}} on {{countN}} sheet{{v1}}", { label2: tradeRow.label.toLowerCase(), countN: chosen.count, v1: chosen.count === 1 ? "" : "s" })
+                    : tx("Take off {{label2}}", { label2: tradeRow.label.toLowerCase() })}
                 </button>
               </div>
             </>
@@ -362,7 +371,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
             <p className="ait-sheetline" aria-label={tx("Sheets")}>{progress.line}</p>
             {progress.waited_s > 0 && running && <p className="ait-muted"><Tx k={"The drawings are still being read (<0/> so far)."} c={[clock(progress.waited_s)]} /></p>}
             {/* every step while it runs; once it finished cleanly the card below says what it did */}
-            {!(progress.finished && progress.tone === "ok") && <ol className="ait-stages">
+            {!(progress.finished && (progress.tone === "ok" || run.state === "needs_model_ok")) && <ol className="ait-stages">
               {progress.stages.map((s) => (
                 <li key={s.name} data-state={s.state}>
                   <span className="ait-mark" aria-hidden="true">{s.state === "active" ? <ScanStar size={11} working /> : STAGE_MARK[s.state]}</span>
@@ -375,7 +384,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
           </div>
           {progress.finished && run.result && (
             <RunResultCard card={{ ...run.result, elapsed_s: run.elapsed_s }} projectId={projectId} runId={run.id} who={who}
-              onRunAgain={(t, sheets) => start(t, sheets)} />
+              onRunAgain={(t, sheets, approve) => start(t, sheets, approve)} />
           )}
           {progress.finished && !run.result && (
             <p className="ait-muted">{finishNote(run)} <button type="button" className="as-link-btn" onClick={() => start(run.trade, run.sheets.map((s) => s.sheet_id))}>{tx("Run it again")}</button></p>
@@ -391,7 +400,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   if (!open && !running) return card || null;
   return (
     <>
-      <button ref={btnRef} type="button" className={`ait-trigger${running ? " is-running" : ""}${run && !running && run.state === "done" ? " is-done" : ""}`}
+      <button ref={btnRef} type="button" data-tour="ai-takeoff" className={`ait-trigger${running ? " is-running" : ""}${run && !running && run.state === "done" ? " is-done" : ""}`}
         aria-expanded={open} aria-haspopup="dialog" onClick={() => { setOpen((o) => !o); if (run && !open) setView(running ? "run" : view); }}
         title={running ? tx("AI takeoff: {{title}}", { title: progress.title }) : tx("AI takeoff: choose a trade and sheets, see the scope, run it")} data-testid="ai-takeoff">
         {running ? <ScanStar size={13} working /> : <ScanStar size={13} />}
@@ -400,25 +409,5 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
       </button>
       {card}
     </>
-  );
-}
-
-// Floors on this sheet: the floor model's rooms first (AI rooms), then the takeoff of those rooms — one card, no chat.
-function FloorRooms({ projectId, sheetId, onTakeOff, busy }) {
-  const fm = useFloorModel(projectId, sheetId);
-  if (fm.state === "disabled") return (
-    // the floor model is not on this company's account yet: say where it comes from instead of hiding the step
-    <div className="ait-rooms" data-testid="floor-model-locked">
-      <h4>{tx("Rooms on this sheet")}</h4>
-      <p className="ait-muted" style={{ margin: "0 0 8px" }}>{tx("The floor model finds the rooms for you. The takeoff below still works without it.")}</p>
-      <AddFeatureAction feature="hosted_models" className="ot-btn ot-btn-sm" />
-    </div>
-  );
-  if (!fm.status && !fm.error && !fm.locked) return null;
-  return (
-    <div className="ait-rooms">
-      <h4>{tx("Rooms on this sheet")}</h4>
-      <FloorModelBody fm={fm} onTakeOff={onTakeOff} takeOffBusy={busy} compact />
-    </div>
   );
 }

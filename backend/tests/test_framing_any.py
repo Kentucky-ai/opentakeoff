@@ -207,6 +207,21 @@ def test_the_route_frames_a_plan_with_no_hatch_legend_and_raises_its_decisions(w
     assert conds and "never ask" in out["next"]
 
 
+def test_a_propose_false_framing_run_raises_no_decision_and_writes_nothing(ws):
+    # review 2026-12-03: framing_takeoff propose:false left 2 open Decisions; it lists them instead
+    client, root = ws
+    (root / "p1" / "source").mkdir()
+    _plan_pdf(root / "p1" / "source" / "plan.pdf")
+    before = _read_doc(root)
+    out = client.post("/api/projects/p1/canvas/framing-takeoff", json={"sheet_id": "plan.pdf#16", "propose": False},
+                      headers=HDR).json()
+    assert out["proposed_count"] == 0 and out["decisions_raised"] == []
+    assert any("height" in d.lower() for d in out["decisions_not_raised"])
+    assert client.get("/api/projects/p1/questions", headers=HDR).json().get("questions", []) == []
+    after = _read_doc(root)
+    assert after.get("shapes", []) == before.get("shapes", []) and after.get("conditions", []) == before.get("conditions", [])
+
+
 def test_framing_run_twice_never_lands_its_runs_twice(ws):
     """Live 2026-10-19, Bank v2: framing ran on A-1.0 (framed on A-1.1) and on A-1.1 again in one turn: every
     run landed twice, 3,841 LF on the canvas for 1,920 LF of wall."""

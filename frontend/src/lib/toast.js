@@ -39,6 +39,12 @@ export function clearToast(key) {
   if (next.length !== toasts.length) { toasts = next; emit(); }
 }
 
+/** The message of the toast on screen under `key`, or null (gone: replaced by another key's, timed out, dismissed). */
+export function toastShowing(key) {
+  const t = toasts.find((x) => x.key === key);
+  return t ? t.message : null;
+}
+
 export function subscribeToasts(fn) {
   listeners.add(fn);
   fn(toasts);

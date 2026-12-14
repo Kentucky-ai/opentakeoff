@@ -200,7 +200,9 @@ def test_marketplace_prices_added_extensions_from_the_platform_catalogue(platfor
     assert prices["mail-ingestion"] == "$0.015 per message"
 
 
-def test_marketplace_signed_out_shows_prices_signed_in_shows_the_stack(platform, client):
+def test_marketplace_signed_out_shows_prices_signed_in_shows_the_stack(platform, client, monkeypatch):
+    import hosted_workspace
+    monkeypatch.setattr(hosted_workspace, "enabled", lambda: True)   # Teams is listed in a hosted workspace only
     out = client.get("/api/marketplace").json()
     assert out["account"]["state"] == "signed_out" and out["can_add"] is False
     prices = {e["id"]: e["price"] for e in out["extensions"]}
@@ -217,9 +219,22 @@ def test_marketplace_signed_out_shows_prices_signed_in_shows_the_stack(platform,
     assert m["assistant"]["provider"] == "kentucky"
 
 
+def test_outside_a_hosted_workspace_the_marketplace_does_not_offer_teams(platform, client):
+    """Owner 2026-12-04: Teams is kept for hosted workspaces. The app on someone's own computer (hosted_workspace.enabled()
+    False, the default) lists no Teams, signed out or signed in, even on an account that has it; the account still says it has it."""
+    out = client.get("/api/marketplace").json()
+    assert [e["id"] for e in out["extensions"]] == ["plan-indexer"]
+    _sign_in(client, platform)
+    m = client.get("/api/marketplace").json()
+    assert "teams" not in {e["id"] for e in m["extensions"]} and "plan-indexer" in {e["id"] for e in m["extensions"]}
+    assert client.get("/api/auth/config").json()["hosted_workspace"] is False
+
+
 def test_any_extension_the_company_added_shows_in_the_stack_even_one_this_app_does_not_know(platform, client, monkeypatch):
     # owner 2026-11-24: anything added in the Marketplace, now or later, shows up in the app ready, with no app update
+    import hosted_workspace
     import kentucky_link
+    monkeypatch.setattr(hosted_workspace, "enabled", lambda: True)
     _sign_in(client, platform)
     real = kentucky_link.rows
     monkeypatch.setattr(kentucky_link, "rows", lambda: real() + [
@@ -386,7 +401,9 @@ def test_model_rows_page_url_and_source_win_over_the_fallbacks(platform, client)
     assert api._model_path({"id": "slug-1", "model_id": "12"}) == "/ka/models/12/"
 
 
-def test_extension_rows_are_not_models_and_carry_their_page(platform, client):
+def test_extension_rows_are_not_models_and_carry_their_page(platform, client, monkeypatch):
+    import hosted_workspace
+    monkeypatch.setattr(hosted_workspace, "enabled", lambda: True)
     _sign_in(client, platform)
     m = client.get("/api/marketplace").json()
     assert {x["id"] for x in m["models"]} == {"claude-sonnet-5-5", "floor-rooms-v3"}       # no extension listed as a model
@@ -478,20 +495,21 @@ def test_sign_in_is_required_when_the_app_opens(platform, client, monkeypatch):
     assert client.post("/api/account/skip").status_code == 200
 
 
-def test_free_use_needs_no_account_by_default(platform, client, monkeypatch):
-    # founder 2026-11-30: "they should be able to use the free part without [an account]": with OTP_REQUIRE_SIGN_IN
-    # unset the welcome card is asked once and "Continue without an account" works; only a stated 1 keeps the gate
+def test_a_free_account_is_required_by_default(platform, client, monkeypatch):
+    # founder 2026-12-07: "free account is required regardless": with OTP_REQUIRE_SIGN_IN unset the welcome card stays
+    # until the app is signed in and "Continue without an account" is refused; only a stated 0 turns it off
     monkeypatch.delenv("OTP_REQUIRE_SIGN_IN", raising=False)
     view = client.get("/api/account").json()
-    assert view["required"] is False and view["state"] == "signed_out" and view["first_run"] is True
-    after = client.post("/api/account/skip")
-    assert after.status_code == 200 and after.json()["first_run"] is False and after.json()["skipped"] is True
-    for off in ("", "0", "no", "maybe"):
-        monkeypatch.setenv("OTP_REQUIRE_SIGN_IN", off)
-        assert client.get("/api/account").json()["required"] is False, off
-    for on in ("1", "true", "on"):
+    assert view["required"] is True and view["state"] == "signed_out"
+    assert client.post("/api/account/skip").status_code == 409
+    for on in ("", "1", "true", "on", "maybe"):
         monkeypatch.setenv("OTP_REQUIRE_SIGN_IN", on)
         assert client.get("/api/account").json()["required"] is True, on
+    for off in ("0", "no", "false", "off"):
+        monkeypatch.setenv("OTP_REQUIRE_SIGN_IN", off)
+        assert client.get("/api/account").json()["required"] is False, off
+    after = client.post("/api/account/skip")
+    assert after.status_code == 200 and after.json()["skipped"] is True
 
 
 @pytest.mark.ka_signed_out_mcp
@@ -506,3 +524,29 @@ def test_mcp_account_gate_honours_sign_in_off(monkeypatch):
     assert connectors.account_refusal() is None
     monkeypatch.setenv("OTP_REQUIRE_SIGN_IN", "1")
     assert connectors.account_refusal() == connectors.SIGN_IN
+
+
+@pytest.mark.parametrize("status", [429, 408, 404, 409])
+def test_a_refresh_answer_that_is_not_a_refusal_keeps_the_sign_in(platform, client, monkeypatch, status):
+    """2026-12-03: an unrecognised answer to a refresh (a rate limit, a proxy's 408 or 404) ended the session and deleted the
+    stored sign-in; the door model then read the person as signed out mid-takeoff. Only a refused refresh signs out."""
+    _sign_in(client, platform)
+    _expire_access()
+    real = ka_account._http
+    monkeypatch.setattr(ka_account, "_http", lambda method, url, **kw: (status, {"detail": "slow down"})
+                        if url == ka_account.endpoints()["token_endpoint"] else real(method, url, **kw))
+    with pytest.raises(ka_account.AccountError) as e:
+        ka_account.access_token()
+    assert e.value.code == "offline"
+    assert ka_account.token_store().load()["refresh_token"]          # still signed in
+    monkeypatch.setattr(ka_account, "_http", real)
+    assert ka_account.access_token().startswith("at_")              # and the next refresh works
+
+
+def test_start_says_desktop_so_the_page_navigates_instead_of_window_open(platform, client, monkeypatch):
+    # opentakeoff#766: WebKitGTK drops a window.open made after an await, so the desktop page hands the URL to the shell
+    monkeypatch.delenv("OTP_DESKTOP", raising=False)
+    assert client.post("/api/account/start", json={"intent": "signin"}).json()["desktop"] is False
+    monkeypatch.setenv("OTP_DESKTOP", "1")
+    reply = client.post("/api/account/start", json={"intent": "create"}).json()
+    assert reply["desktop"] is True and reply["authorize_url"].startswith(platform.base + "/oauth/authorize/")

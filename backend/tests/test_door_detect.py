@@ -251,9 +251,9 @@ def _platform(monkeypatch, ka):
     return ka
 
 
-def _takeoff(client):
+def _takeoff(client, **extra):
     client.cookies.clear()          # the Assistant's call: agent header only
-    r = client.post("/api/projects/proj1/canvas/doors-windows-takeoff", json={"sheet_id": "plan.pdf"}, headers=HDR)
+    r = client.post("/api/projects/proj1/canvas/doors-windows-takeoff", json={"sheet_id": "plan.pdf", **extra}, headers=HDR)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -291,7 +291,7 @@ def test_the_doors_takeoff_runs_the_model_in_my_models_and_adds_only_doors_the_p
     assert dm["ran"] and dm["found"] == 3 and dm["placed"] == 3 and dm["sheets"][0]["status"] == "ok", dm
     assert "DR-CHECK" in out["conditions_created"] and "labelled 'check'" in out["next"]
     # the reply names the trade the work went to (the Conditions panel's trade filter is strict)
-    assert out["booked_to"] == ["Doors & windows"] and "Booked to the Doors & windows trade" in out["next"]
+    assert out["booked_to"] == ["Doors"] and "Booked to the Doors trade" in out["next"]
     doc = _shapes(client)
     check = [s for s in doc["shapes"] if s["condition_id"] == out["conditions"]["DR-CHECK"]]
     plan_read = [s for s in doc["shapes"] if s["condition_id"] == out["conditions"]["DR 3-0"]]
@@ -299,9 +299,18 @@ def test_the_doors_takeoff_runs_the_model_in_my_models_and_adds_only_doors_the_p
     assert sorted(round(s["verts_norm"][0][0] * 1224) for s in check) == [364, 763, 1053]   # the three scanned doors
     assert all(s["label"] == "check" and s["origin"]["reviewed"] is False for s in check)     # pencil, awaiting Accept
     assert all(s["origin"]["sweep"]["method"] == "door_model:swing" for s in check)
+    # each find keeps the box the model matched, around its marker, so the canvas can outline the door, not only a dot
+    for s in check:
+        x0, y0, x1, y1 = s["origin"]["sweep"]["box_norm"]
+        x, y = s["verts_norm"][0]
+        assert x0 < x1 and y0 < y1 and x0 - 0.02 <= x <= x1 + 0.02 and y0 - 0.02 <= y <= y1 + 0.02
     again = _takeoff(client)                                              # a second run: the same doors, never twice
     assert again["door_model"]["already_on_canvas"] == 3 and "placed" not in again["door_model"]
     assert len([s for s in _shapes(client)["shapes"] if s["condition_id"] == out["conditions"]["DR-CHECK"]]) == 3
+    # takeoff(doors) asks only="doors": a door read off its swing is tagged "DR 3-0" (no type), still a door
+    doors_only = _takeoff(client, only="doors")
+    assert doors_only["conditions"].get("DR 3-0") == out["conditions"]["DR 3-0"]
+    assert len([s for s in _shapes(client)["shapes"] if s["condition_id"] == out["conditions"]["DR 3-0"]]) == 3
 
 
 def test_without_the_model_the_doors_takeoff_runs_the_plan_read_alone_and_says_why(client, tmp_path, monkeypatch):
@@ -369,7 +378,7 @@ def test_a_doors_count_runs_the_model_too_and_another_trade_never_does(client, t
     dm = r.json()["door_model"]
     assert dm["ran"] and dm["placed"] == 3            # merged with the indexer's read: only the doors it missed
     assert "DR-CHECK" in r.json()["conditions_created"]
-    assert r.json()["booked_to"] == ["Doors & windows"] and "Booked to the Doors & windows trade" in r.json()["next"]
+    assert r.json()["booked_to"] == ["Doors"] and "Booked to the Doors trade" in r.json()["next"]
 
 
 # ── the door model is Kentucky AI's door detector v2, through the platform (owner 2026-12-01) ────────────────────────
@@ -470,3 +479,129 @@ def test_without_the_persons_ok_the_doors_takeoff_never_runs_the_paid_door_model
     dm = r.json()["door_model"]
     assert dm["ran"] is False and dm["needs_ok"] and "approves its cost" in dm["note"]
     assert not any(c[2].endswith("/predict") for c in ka.calls)
+
+
+# ── triage 2026-12-02, an EOC plan A100 (a /Rotate 90 sheet at 1/8"): the model saw 48 doors, 47 already read ───────
+
+def test_the_readers_unrotated_boxes_are_turned_onto_the_drawn_page():
+    import door_detect
+    b = [0.1, 0.2, 0.3, 0.5]                              # fractions of the unrotated page
+    assert door_detect.turn_box_norm(b, 0) == b
+    assert door_detect.turn_box_norm(b, 90) == pytest.approx([0.5, 0.1, 0.8, 0.3])      # (u, v) -> (1 - v, u)
+    assert door_detect.turn_box_norm(b, 180) == pytest.approx([0.7, 0.5, 0.9, 0.8])
+    assert door_detect.turn_box_norm(b, 270) == pytest.approx([0.2, 0.7, 0.5, 0.9])     # (u, v) -> (v, 1 - u)
+    for r in (0, 90, 180, 270):                                                         # a box stays a box
+        x0, y0, x1, y1 = door_detect.turn_box_norm(b, r)
+        assert x0 < x1 and y0 < y1
+    # four turns are the identity
+    t = b
+    for _ in range(4):
+        t = door_detect.turn_box_norm(t, 90)
+    assert t == pytest.approx(b)
+
+
+def test_the_platform_wrapped_answer_reads_the_models_subtypes_under_endpoint(monkeypatch):
+    """The platform answers with its slug as "model" and the model's own description under endpoint.model: the subtypes
+    must still be read (A100: v2's single swings were fused as the v1 detector's doorway strips)."""
+    import sys
+    import door_detect
+
+    def wrapped(path, body):
+        return httpx.Response(200, json={"model": "kai-door-detector", "classes": list(core.SETTINGS["model"]["classes"]),
+                                          "doors": [{"subtype": "single_swing", "bbox_pt": [0, 0, 60, 60], "conf": 0.96, "cls_id": 7},
+                                                    {"subtype": "double_swing", "bbox_pt": [100, 0, 220, 60], "conf": 0.9, "cls_id": 0}],
+                                          "openings": [{"subtype": "cased_opening", "bbox_pt": [300, 0, 400, 20], "conf": 0.74, "cls_id": 6}],
+                                          "boxes": [], "endpoint": {"model": {"version": "r12-e01-v1", "subtypes": V2_SUBTYPES}}})
+    monkeypatch.setitem(sys.modules, "kentucky_ai", FakeKA(predict=wrapped))
+    out = door_detect.predict(b"png", 20)
+    assert out["classes"] == V2_SUBTYPES
+    assert [out["classes"][b[5]] for b in out["boxes"]] == ["single_swing", "double_swing", "cased_opening"]
+    assert door_detect.v2_settings(out["classes"])["fusion"]["class_minimums"]["0"] == door_detect.V2_MIN_SCORE
+
+
+def test_a_door_sits_on_its_opening_line_not_the_swing_box(monkeypatch):
+    """The detector's box covers a swing's arc, in the room the door swings into; the answer's p1-p2 is the opening, jamb
+    to jamb on the wall. The door is placed on the opening, half a foot either side (Porterville A3-101, 2026-12-03)."""
+    import sys
+    import door_detect
+
+    def answer(path, body):
+        return httpx.Response(200, json={"doors": [{"subtype": "single_swing", "bbox_pt": [100, 100, 160, 160], "conf": 0.9,
+                                                    "cls_id": 0, "p1": [100, 100], "p2": [160, 100]}],
+                                          "openings": [], "boxes": [],
+                                          "endpoint": {"model": {"version": "r12-e01-v1", "subtypes": V2_SUBTYPES}}})
+    monkeypatch.setitem(sys.modules, "kentucky_ai", FakeKA(predict=answer))
+    b = door_detect.predict(b"png", 20)["boxes"][0]
+    assert b[:4] == pytest.approx([90, 90, 170, 110])      # 0.5 ft = 10 px at 20 px/ft, around the opening line
+
+
+def test_find_more_doors_says_how_many_the_model_saw_and_how_many_were_already_found(client, tmp_path, monkeypatch):
+    import door_detect
+    _platform(monkeypatch, FakeKA(predict=_v2_predict))
+    _seed(client, tmp_path, index=False)
+    _not_indexed(monkeypatch)
+    out = client.post("/api/projects/proj1/canvas/more-doors", params={"sheet": "plan.pdf"}, headers=HDR).json()
+    assert out["detector_boxes"] >= len(out["doors"]) and out["already_found"] == out["detector_boxes"] - len(out["doors"]), out
+
+
+# ── 2026-12-02: the first door run waited 214 s on a cold model service, the next 6.5 s ────────────────────────────────
+
+def test_the_quote_starts_waking_the_door_models_service_and_runs_nothing(client, tmp_path, monkeypatch):
+    """When the doors takeoff asks for the person's ok, the app asks the platform to wake the model's service at the same
+    time, so it boots while they read the quote. Nothing is predicted or billed."""
+    class Warming(FakeKA):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            self.warmed = []
+
+        def warm_model(self, slug):
+            self.warmed.append(slug)
+
+    ka = _platform(monkeypatch, Warming(predict=_predict))
+    _seed(client, tmp_path)
+    client.cookies.clear()
+    r = client.post("/api/projects/proj1/canvas/count-takeoff",
+                    json={"sheet_id": "plan.pdf", "trade": "doors", "marks": [{"mark": "101"}]}, headers=ASK)
+    assert r.status_code == 200, r.text
+    assert r.json()["door_model"]["needs_ok"]
+    assert ka.warmed == ["kai-door-detector"]
+    assert not any(c[2].endswith("/predict") for c in ka.calls)
+
+
+def test_a_warm_up_that_fails_never_breaks_the_quote(client, tmp_path, monkeypatch):
+    class Broken(FakeKA):
+        def warm_model(self, slug):
+            raise RuntimeError("platform down")
+
+    _platform(monkeypatch, Broken(predict=_predict))
+    _seed(client, tmp_path)
+    client.cookies.clear()
+    r = client.post("/api/projects/proj1/canvas/count-takeoff",
+                    json={"sheet_id": "plan.pdf", "trade": "doors", "marks": [{"mark": "101"}]}, headers=ASK)
+    assert r.status_code == 200, r.text and r.json()["door_model"]["needs_ok"]
+
+
+def test_warm_model_posts_in_the_background_once_a_minute(monkeypatch):
+    import threading
+    import kentucky_ai
+    sent, done = [], threading.Event()
+
+    def call(feature, method, path, **kw):
+        sent.append((feature, method, path))
+        done.set()
+
+    monkeypatch.setattr(kentucky_ai, "call", call)
+    monkeypatch.setattr(kentucky_ai, "_warm_sent", {})
+    assert kentucky_ai.warm_model("kai-door-detector") is True
+    assert done.wait(5)
+    assert sent == [("hosted_models", "POST", "/v1/models/kai-door-detector/warm")]
+    assert kentucky_ai.warm_model("kai-door-detector") is False        # within the minute: not sent again
+    assert kentucky_ai.warm_model("../tools") is False and kentucky_ai.warm_model("") is False
+
+
+def test_a_bad_box_is_refused_and_a_good_one_is_cleaned():
+    import main
+    assert main._box_norm([0.1, 0.2, 0.3, 0.4]) == [0.1, 0.2, 0.3, 0.4]
+    assert main._box_norm([-0.1, 0.2, 1.4, 0.4]) == [0.0, 0.2, 1.0, 0.4]
+    assert main._box_norm([0.3, 0.2, 0.1, 0.4]) is None
+    assert main._box_norm(None) is None and main._box_norm(["a", 1, 2, 3]) is None

@@ -23,6 +23,7 @@ jobs:
   # (e2e), which run only when the files they exercise changed.
   # A job skipped by this gate reports "skipped", which is a pass for merge purposes.
   changes:
+    if: github.repository == 'Kentucky-ai/opentakeoff'   # public repo only: the private repo spends no Actions minutes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -60,6 +61,7 @@ jobs:
           cat "$GITHUB_OUTPUT"
 
   provenance:
+    if: github.repository == 'Kentucky-ai/opentakeoff'   # public repo only: the private repo spends no Actions minutes
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -69,9 +71,13 @@ jobs:
           python-version: "3.12"
       # Full public OpenTakeoff history: the post-relicense (AGPL) part of the
       # allowlist and the third-party groups are recomputed from it on every run.
+      # Premium only: it audits this code's origins against the public repository's history, which in the public
+      # repository is this code itself (the paid-code check below runs in both).
       - name: Clone public OpenTakeoff history
+        if: github.repository != 'Kentucky-ai/opentakeoff'
         run: git clone --quiet https://github.com/Kentucky-ai/opentakeoff.git "$RUNNER_TEMP/opentakeoff"
-      - run: python scripts/check_provenance.py --opentakeoff "$RUNNER_TEMP/opentakeoff"
+      - if: github.repository != 'Kentucky-ai/opentakeoff'
+        run: python scripts/check_provenance.py --opentakeoff "$RUNNER_TEMP/opentakeoff"
       # The Plan Indexer's own code stays out of this repository: the app reaches it only through its API
       # (scripts/paid_code_removed.txt lists what was removed; any of it tracked again, or imported, fails here)
       - name: No paid Plan Indexer code
@@ -79,7 +85,7 @@ jobs:
 
   licenses:
     needs: changes
-    if: needs.changes.outputs.ready == 'true'
+    if: github.repository == 'Kentucky-ai/opentakeoff' && (needs.changes.outputs.ready == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -117,9 +123,9 @@ jobs:
 
   backend:
     needs: changes
-    if: needs.changes.outputs.ready == 'true'
+    if: github.repository == 'Kentucky-ai/opentakeoff' && (needs.changes.outputs.ready == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40   # the suite outgrew 20 (cancelled at 91%, nothing failing, 2026-12-01)
     services:
       postgres:
         image: postgres:17-bookworm
@@ -169,7 +175,7 @@ jobs:
   # answers), frontend build, Node suites and leak scan pass.
   public-build:
     needs: changes
-    if: needs.changes.outputs.ready == 'true'
+    if: github.repository == 'Kentucky-ai/opentakeoff' && (needs.changes.outputs.ready == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -196,7 +202,7 @@ jobs:
 
   frontend:
     needs: changes
-    if: needs.changes.outputs.ready == 'true'
+    if: github.repository == 'Kentucky-ai/opentakeoff' && (needs.changes.outputs.ready == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -243,7 +249,7 @@ jobs:
   # scripts is on a condition, not a sleep. System Chrome (preinstalled on ubuntu-latest) is used, so no browser download.
   e2e:
     needs: changes
-    if: needs.changes.outputs.e2e == 'true'
+    if: github.repository == 'Kentucky-ai/opentakeoff' && (needs.changes.outputs.e2e == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -290,7 +296,9 @@ jobs:
   # that have one. Like the MCP parity test, it fails when a feature is missing or refuses on a free account.
   ui-parity:
     needs: changes
-    if: needs.changes.outputs.ready == 'true'
+    # Premium only: it compares this app on a free account with the open-source app, which in the public repository
+    # is this app itself
+    if: false   # premium-only parity check; the private repo runs no Actions (no minutes)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -324,7 +332,7 @@ jobs:
 
   mcp:
     needs: changes
-    if: needs.changes.outputs.ready == 'true'
+    if: github.repository == 'Kentucky-ai/opentakeoff' && (needs.changes.outputs.ready == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -345,6 +353,7 @@ jobs:
         working-directory: mcp
 
   docs:
+    if: github.repository == 'Kentucky-ai/opentakeoff'   # public repo only: the private repo spends no Actions minutes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -357,6 +366,7 @@ jobs:
   # Nothing from a private deployment may ship in this repo (see scripts/leak_scan.sh).
   # Guarded so CI still passes on a branch cut before the script landed.
   leak-scan:
+    if: github.repository == 'Kentucky-ai/opentakeoff'   # public repo only: the private repo spends no Actions minutes
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -377,7 +387,7 @@ jobs:
 
   audit:
     needs: changes
-    if: needs.changes.outputs.ready == 'true'
+    if: github.repository == 'Kentucky-ai/opentakeoff' && (needs.changes.outputs.ready == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

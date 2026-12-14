@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { pollPlanIndex } from "../lib/planIndexPoll.js";
+import { CARD_ADDED, billingNow, refreshBilling } from "../lib/billing.js";
+import { track, noteIndexed } from "../lib/track.js";
 
 // One source of indexing state per page, shared by the canvas, gallery and
 // processing card. Poll ready projects too: another seat can add a PDF.
@@ -10,7 +12,7 @@ export default function usePlanIndex(projectId, sourceKey = "", enabled = true, 
   const [snapshot, setSnapshot] = useState(null);
   useEffect(() => {
     if (!projectId || !enabled) return undefined;
-    let alive = true, timer, memo = null, running = false;
+    let alive = true, timer, memo = null, running = false, last = null, askedCard = false, indexingSince = 0, spendNoted = false;
     const tick = async () => {
       if (document.hidden && memo && !memo.busy) return;
       running = true;
@@ -20,7 +22,27 @@ export default function usePlanIndex(projectId, sourceKey = "", enabled = true, 
         if (!alive) return;
         memo = out.memo;
         delay = out.delay;
-        if (out.index) setSnapshot({ key, index: out.index });
+        if (out.index) {
+          last = out.index; setSnapshot({ key, index: out.index });
+          // analytics (lib/track.js): one start, then one finish or failure, counts and codes only
+          try {
+            const st = out.index.state, pages = Number(out.index.pages ?? out.index.page_count ?? out.index.progress?.total ?? out.index.sheets?.length) || 0;
+            noteIndexed(projectId, st === "ready");
+            if (st === "indexing" && !indexingSince) { indexingSince = Date.now(); track("plan_index_started", { pages }); }
+            else if (st === "ready" && indexingSince) { track("plan_index_finished", { pages, seconds: Math.round((Date.now() - indexingSince) / 1000) }); indexingSince = 0; }
+            if (st === "error" && out.index.indexer?.code === "spend_limit" && !spendNoted) { spendNoted = true; track("spend_limit_hit", { feature: "indexer" }); }   // the platform refused for the monthly limit (once per project view)
+            if (st === "error" && indexingSince) { track("plan_index_failed", { reason_code: String(out.index.code || out.index.locked?.code || "error") }); indexingSince = 0; }
+          } catch { /* analytics never breaks the poll */ }
+        }
+        // waiting for a card that is already on file (added on the website, or before the app was opened): ask the
+        // platform once, fresh; a card it reports is treated like one added just now. A change from "no card" is
+        // announced by lib/billing.js itself (CARD_ADDED), so it is not acted on twice here.
+        if (!askedCard && out.index?.locked?.code === "card_required") {
+          askedCard = true;
+          const before = billingNow();
+          const announced = (v) => before.loaded && before.card_on_file !== true && v.card_on_file === true;
+          refreshBilling(true).then((v) => { if (alive && v.card_on_file === true && !announced(v)) onCard(); }).catch(() => {});
+        }
       } catch {
         if (!alive) return;
         memo = null;
@@ -36,9 +58,22 @@ export default function usePlanIndex(projectId, sourceKey = "", enabled = true, 
       clearTimeout(timer);
       tick();
     };
+    // a card was just added (lib/billing.js): a set that waited for it (or was refused for it) is asked again now, the
+    // way "Index again" does, and the status is read again at once, in full
+    const onCard = async () => {
+      if (last?.locked?.code === "card_required") await api.planIndexRebuild(projectId).catch(() => {});
+      if (running || !alive) return;
+      memo = null;
+      clearTimeout(timer);
+      tick();
+    };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(CARD_ADDED, onCard);
     tick();
-    return () => { alive = false; clearTimeout(timer); document.removeEventListener("visibilitychange", onVisible); };
+    return () => {
+      alive = false; clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible); window.removeEventListener(CARD_ADDED, onCard);
+    };
   }, [projectId, key, enabled, sheets]);
   // The same project's last answer stays until the next one lands: a change of its files (an upload finishing, a hash
   // arriving) restarts the poll but never blanks the progress mid-read (fix round F3: the Overview's band vanished).

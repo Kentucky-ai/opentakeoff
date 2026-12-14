@@ -13,6 +13,7 @@
 import { roleAllowed, policyMessage } from "./measurePolicy.js";
 import { genericConditionSpec } from "./genericConditions.js";
 import { normTag } from "./tags.js";
+import { sweepTally, commitRows } from "./sweepReview.js";
 import { tx } from "../i18n/index.js";
 
 /** Conditions a sweep may count into: the measure policy allows `count`, and
@@ -79,21 +80,26 @@ export function newCountInput(trade, workPackageId = "") {
     parameter_metadata: {}, work_package_id: workPackageId || "" };
 }
 
-/** How much reviewed work Escape would throw away: the staged matches
- * (single-sheet and, when the cross-sheet list is up, every sheet's) and the
- * questions the estimator has already answered. */
+/** How much reviewed work Escape would throw away, read off the review's one
+ * tally (sweepReview.sweepTally) so the Dismiss wording, the panel and the
+ * toast never disagree: the markers Keep would write ("sure": the boxed one
+ * when counted, every match not left out — or, with the cross-sheet list up,
+ * every sheet's matches) and the questions already answered (every question
+ * that is no longer "to check"). `seed` is 1 when the boxed one is among them. */
 export function reviewedWork(sweep, sweepAll = null) {
-  if (!sweep) return { matches: 0, answers: 0 };
-  const single = sweep.matches?.length || 0;
+  if (!sweep) return { matches: 0, answers: 0, seed: 0 };
+  const t = sweepTally({ ...sweep, matches: sweep.matches || [], withheld: sweep.withheld || [] });
+  const seed = commitRows({ ...sweep, matches: sweep.matches || [], withheld: sweep.withheld || [] }).seed ? 1 : 0;
   const across = sweepAll?.rows ? sweepAll.rows.reduce((n, r) => n + (r.matches?.length || 0), 0) : 0;
-  const answers = (sweep.accepted?.length || 0) + (sweep.dismissed?.length || 0);
-  return { matches: Math.max(single, across), answers };
+  const answers = (sweep.withheld?.length || 0) - t.open;
+  return { matches: Math.max(t.sure, across), answers, seed: across > t.sure ? 0 : seed };
 }
 
-/** Escape with nothing reviewed keeps today's one-press behaviour. */
+/** Escape with nothing reviewed keeps today's one-press behaviour (the boxed
+ * one alone is not reviewed work: a new box finds it again). */
 export function worthConfirmingDiscard(sweep, sweepAll = null) {
   const w = reviewedWork(sweep, sweepAll);
-  return w.matches + w.answers > 0;
+  return w.matches - w.seed + w.answers > 0;
 }
 
 /** The Dismiss button / armed-Escape wording: says what goes (Keep / Dismiss, lib/vocabulary.js). */

@@ -31,7 +31,7 @@
     ],
     "createUpdaterArtifacts": false,
     "windows": {
-      "nsis": { "installMode": "currentUser" },
+      "nsis": { "installMode": "currentUser", "compression": "zlib" },
       "wix": { "language": "en-US" }
     },
     "macOS": {

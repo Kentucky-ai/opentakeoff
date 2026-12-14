@@ -252,3 +252,39 @@ def test_a_poll_as_the_run_finishes_never_reads_interrupted(tmp_path, monkeypatc
     path.write_text(json.dumps(running))
     monkeypatch.setattr(ai_takeoff_api, "_path", lambda pid, rid: path)
     assert ai_takeoff_api._load("p1", run_id)["state"] == "interrupted"
+
+
+def test_the_launchers_confirm_passes_the_model_ok_and_its_price_cap_to_the_run(client, monkeypatch):
+    """Punch list 2026-12-04: the launcher could not run the wall model; StartBody had no way to approve its cost."""
+    pid = _project(client)
+    rec, cpt, _ = _floors()
+    rec.room("101", "set.pdf#1", [0.24, 0.24, 0.26, 0.26], codes=[cpt])
+    seen = []
+
+    def measure(run):
+        seen.append((run.options.get("models_ok"), run.options.get("approved_usd")))
+        return [item("area", "set.pdf#1")]
+    _wire(monkeypatch, rec, FakePlatform(), measure)
+    r = client.post(f"/api/projects/{pid}/ai-takeoff", json={"trade": "floors", "sheets": ["set.pdf#1"],
+                                                             "models_ok": True, "max_usd": 1.0})
+    assert r.status_code == 200, r.text
+    _wait(client, pid, r.json()["id"])
+    r = client.post(f"/api/projects/{pid}/ai-takeoff", json={"trade": "floors", "sheets": ["set.pdf#1"]})
+    _wait(client, pid, r.json()["id"])
+    assert seen == [(True, 1.0), (None, None)], seen
+
+
+def test_read_again_reaches_the_run_only_with_the_model_ok(client, monkeypatch):
+    pid = _project(client)
+    rec, cpt, _ = _floors()
+    rec.room("101", "set.pdf#1", [0.24, 0.24, 0.26, 0.26], codes=[cpt])
+    seen = []
+
+    def measure(run):
+        seen.append(run.options.get("read_again"))
+        return [item("area", "set.pdf#1")]
+    _wire(monkeypatch, rec, FakePlatform(), measure)
+    for body in ({"models_ok": True, "max_usd": 1.0, "read_again": True}, {"read_again": True}):
+        r = client.post(f"/api/projects/{pid}/ai-takeoff", json={"trade": "floors", "sheets": ["set.pdf#1"], **body})
+        _wait(client, pid, r.json()["id"])
+    assert seen == [True, None], seen

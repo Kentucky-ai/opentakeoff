@@ -120,3 +120,54 @@ def test_add_plan_indexer_url_is_the_platforms_own_page(monkeypatch):
     assert kentucky_link.add_plan_indexer_url() == "http://127.0.0.1:8080/ka/marketplace/plan-indexer/"
     monkeypatch.setattr(kentucky_link, "_rows_seen", [{"id": "plan-indexer", "page_url": "https://elsewhere.invalid/x"}])
     assert kentucky_link.add_plan_indexer_url().startswith("http://127.0.0.1:8080/")   # never another host
+
+
+def test_a_money_refusal_is_held_so_the_next_pages_do_not_ask_again(platform, client, monkeypatch):
+    """A spending-limit / card refusal (402 payment_required, spend_limit) is said with the platform's words and code,
+    and for REFUSAL_HOLD_S the next paid calls are refused here without a request (no 402 storm across a takeoff's
+    pages); a sign-in by someone else, or the card working again, lets the next call ask."""
+    _sign_in(client, platform, "pat")
+    kentucky_ai.clear_refusals()
+    sent = []
+
+    class R:
+        status_code = 402
+        headers = {}
+
+        def json(self):
+            return {"error": {"code": "spend_limit", "message": "Monthly spending limit reached."}}
+
+    def request(method, url, **k):
+        sent.append(url)
+        return R()
+    monkeypatch.setattr(kentucky_ai.httpx, "request", request)
+    for _ in range(3):
+        with pytest.raises(kentucky_ai.PaidFeatureLocked) as e:
+            kentucky_ai.call("plan_indexer", "POST", "/v1/indexer/jobs", json_body={})
+        assert e.value.code == "spend_limit" and "spending limit" in e.value.message
+        assert kentucky_ai.money_refusal(e.value)
+    assert len([u for u in sent if "/v1/indexer/jobs" in u]) == 1
+    kentucky_ai._REFUSED["plan_indexer"] = (kentucky_ai._REFUSED["plan_indexer"][0] - kentucky_ai.REFUSAL_HOLD_S, "", "spend_limit")
+    with pytest.raises(kentucky_ai.PaidFeatureLocked):
+        kentucky_ai.call("plan_indexer", "POST", "/v1/indexer/jobs", json_body={})   # the hold passed: asked again
+    assert len([u for u in sent if "/v1/indexer/jobs" in u]) == 2
+    import ka_account
+    ka_account.forget_billing(person_changed=True)
+    assert kentucky_ai._REFUSED == {}
+
+
+def test_a_feature_refusal_is_not_held(platform, client, monkeypatch):
+    """Only money is held: a 403 for a feature the company has not added asks again next time (it may have been added)."""
+    _sign_in(client, platform, "pat")
+    kentucky_ai.clear_refusals()
+
+    class R:
+        status_code = 403
+        headers = {}
+
+        def json(self):
+            return {"error": {"code": "extension_required", "message": "Add the Plan Indexer."}}
+    monkeypatch.setattr(kentucky_ai.httpx, "request", lambda *a, **k: R())
+    with pytest.raises(kentucky_ai.PaidFeatureLocked):
+        kentucky_ai.call("plan_indexer", "POST", "/v1/indexer/jobs", json_body={})
+    assert kentucky_ai._REFUSED == {}

@@ -5,11 +5,14 @@ import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import Notice from "./Notice.jsx";
 import UsageSetting from "./UsageSetting.jsx";
-import { useDesktopUsage } from "../lib/desktopUsage.js";
+import { ANALYTICS_ALWAYS, ANALYTICS_ASK, useAnalyticsCapture, useDesktopUsage } from "../lib/desktopUsage.js";
 import { openExternal, signOut, startSignIn, useAccount } from "../lib/account.js";
 import { companyRole, signedInAs } from "../lib/signedInAs.js";
 import { openPortal } from "../lib/portal.js";
 import { useKentuckyExtensions } from "../hooks/useKentuckyExtensions.js";
+import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
+import { needsCard, useBilling } from "../lib/billing.js";
+import { AddCardButton } from "./AddCardCard.jsx";
 import "../styles/account.css";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
@@ -25,6 +28,7 @@ function Section({ id, title, sub, children }) {
 
 function AccountCard({ isAdmin, teams }) {
   const view = useKentuckyExtensions();
+  const hosted = useHostedWorkspace();   // the Teams section: a hosted workspace's only (lib/hostedWorkspace.js)
   const a = useAccount();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -57,7 +61,7 @@ function AccountCard({ isAdmin, teams }) {
           <button type="button" className="ot-btn" onClick={() => go("create")}>{tx("Create an account")}</button>
         </div>
       </>)}
-      {view.features?.teams && teams}
+      {hosted && view.features?.teams && teams}
       {err && <Notice tone={retry ? "warn" : "danger"} onClose={() => { setErr(""); setRetry(null); }}>{err}
         {retry && <> <button type="button" className="ot-btn ot-btn-sm" onClick={() => go(retry)}>{tx("Retry")}</button></>}</Notice>}
     </Section>
@@ -83,6 +87,7 @@ function AiModel({ isAdmin }) {
     api.marketplace().then((m) => setModels((m.models || []).filter((x) => x.kind === "llm" || x.kind === "chat"))).catch(() => {});
   }, [a.state, view.signed_in]);
   const on = !!s?.configured;
+  const billing = useBilling();
   const save = async () => {
     setBusy(true); setMsg({});
     try { const v = await api.assistantProviderConfigure({ provider: "kentucky", model }); setS(v); setMsg({ tone: "positive", text: tx("Saved. Every AI task uses this model.") }); }
@@ -95,7 +100,11 @@ function AiModel({ isAdmin }) {
       {!s ? <p className="ot-help">…</p> : !on ? (
         <p data-testid="aa-current" style={{ margin: 0 }}><b>{tx("Sign in to Kentucky AI to use AI features.")}</b></p>
       ) : (<>
-        <p data-testid="aa-current" style={{ margin: "0 0 10px" }}><Tx k={"On: <0>Kentucky AI</0>"} c={[<b />]} />{s.model ? <> · <code>{s.model}</code></> : null}</p>
+        {needsCard(billing)
+          ? <p data-testid="aa-current" data-state="needs_card" style={{ margin: "0 0 10px", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <span><Tx k={"Added — needs a card: <0>Kentucky AI</0>"} c={[<b />]} />{s.model ? <> · <code>{s.model}</code></> : null}</span>
+              <AddCardButton className="ot-btn ot-btn-sm ot-btn-primary" /></p>
+          : <p data-testid="aa-current" style={{ margin: "0 0 10px" }}><Tx k={"On: <0>Kentucky AI</0>"} c={[<b />]} />{s.model ? <> · <code>{s.model}</code></> : null}</p>}
         <div className="aa-row">
           <select className="ot-input" aria-label={tx("Kentucky AI model")} value={model} onChange={(e) => setModel(e.target.value)} disabled={!isAdmin}>
             {ids.map((id) => <option key={id} value={id}>{models.find((x) => x.id === id)?.name || id}</option>)}
@@ -333,10 +342,15 @@ function OtherSoftware() {
 
 function Privacy() {
   const [usage, change] = useDesktopUsage();
-  if (!usage.available) return null;   // only the desktop app has anything to send
+  // product analytics of the signed-in account (Kentucky AI build only): "always" (the account's terms) or "ask" (EU/EEA, UK,
+  // Switzerland: the switch is the consent, so only where the switch is); null when there are none (lib/desktopUsage.js)
+  const capture = useAnalyticsCapture();
+  const note = capture === "always" ? ANALYTICS_ALWAYS : capture === "ask" && usage.available ? ANALYTICS_ASK : "";
+  if (!usage.available && !note) return null;   // nothing to send here
   return (
     <Section id="aa-privacy" title={tx("What OpenTakeoff sends")} sub={tx("Your plans and projects stay on this computer.")}>
       <UsageSetting usage={usage} change={change} />
+      {note && <p className="ot-help" style={{ margin: "10px 0 0" }} data-testid="analytics-terms">{note}</p>}
     </Section>
   );
 }

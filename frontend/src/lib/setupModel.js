@@ -37,6 +37,15 @@ export const SHEET_IDS = SHEETS.map((s) => s.id);
 export const sheetById = (id) => SHEETS.find((s) => s.id === id) || null;
 export const isSheet = (id) => SHEET_IDS.includes(id);
 
+// Sheets a hosted workspace only offers (backend company_setup.HOSTED_ONLY, hosted_workspace.py): the Team sheet (seats,
+// roles, "Invite your team") is kept for hosted workspaces and is not shown in the app on someone's own computer. The
+// server's setup view says which this is (view.hosted_workspace); until it has, the sheet stays hidden.
+export const HOSTED_ONLY_SHEETS = ["team"];
+/** The sheets this workspace does not offer, as a `skip` list for nextSheet / prevSheet. */
+export const hiddenSheets = (view) => (view?.hosted_workspace === true ? [] : HOSTED_ONLY_SHEETS);
+/** Whether `id` is a sheet this workspace offers. */
+export const sheetShown = (id, view) => isSheet(id) && !hiddenSheets(view).includes(id);
+
 /** The sheet after / before `id` in the flow; `skip` lists sheets that do not apply now (import when no list). */
 export function nextSheet(id, skip = []) {
   const at = SHEET_IDS.indexOf(id);
@@ -58,7 +67,8 @@ const MARK_RANK = { needs: 4, done: 3, progress: 2, none: 1 };
 export const indexIdFor = (id) => (id === "import" ? "cost_data" : id);
 export function sheetIndexItems(view, { hrefFor } = {}) {
   const byId = Object.fromEntries((view?.sheets || []).map((s) => [s.id, s]));
-  const rows = SHEETS.filter((s) => s.id !== "import").map((s) => {
+  const hidden = hiddenSheets(view);
+  const rows = SHEETS.filter((s) => s.id !== "import" && !hidden.includes(s.id)).map((s) => {
     const v = byId[s.id] || {};
     let status = v.skipped && (v.status || "none") === "none" ? "none" : v.status || "none";
     let count = v.count || undefined;
@@ -238,11 +248,16 @@ export function markupPatch(values = {}, basis = "margin") {
 // Where each server checklist item is fixed. Prices and labor live in the Library once setup is done; the rest open
 // their sheet. Items come from the server (company_setup.checklist) so the dashboard, the sidebar and Library agree.
 const LIBRARY_HREF = { samples: "/library?tab=cost_items", conditions: "/library?tab=conditions" };
+// The AI steps (company_setup.checklist, only when Kentucky AI is offered) are not setup sheets: each links straight to
+// where it is done (it.link from the server); "Add a card" carries action "add_card": the caller opens the card page
+// itself (lib/billing.js openAddCard), and the link is the fallback.
+export const AI_STEPS = ["ai_signin", "ai_card", "ai_index", "ai_models"];
 export function checklistItems(view, { firstRun = false } = {}) {
-  return (view?.checklist || []).map((it) => ({
-    id: it.id, label: it.label, done: !!it.done, count: it.count, detail: it.done ? undefined : it.detail,
-    href: (!firstRun && LIBRARY_HREF[it.id]) || `/setup/${it.sheet}`,
-  }));
+  return (view?.checklist || []).map((it) => {
+    const base = { id: it.id, label: it.label, done: !!it.done, count: it.count, detail: it.done ? undefined : it.detail };
+    if (AI_STEPS.includes(it.id)) return { ...base, href: it.link || "/marketplace", ...(it.action && !it.done ? { action: it.action } : {}) };
+    return { ...base, href: (!firstRun && LIBRARY_HREF[it.id]) || `/setup/${it.sheet}` };
+  });
 }
 
 // The sidebar's "Finish setup" list labels (components/Shell.jsx reads STEP_NEED[id] through CompanySetup.jsx).
@@ -250,6 +265,7 @@ export const CHECKLIST_LABELS = {
   company: tx("Company and region"), trades: tx("Pick the trades you bid"), prices: tx("Bring in your prices"), samples: tx("Replace sample prices"),
   conditions: tx("Make conditions from your items"), labor: tx("Set labor rates"), markups: tx("Set markups and tax"),
   letterhead: tx("Letterhead: logo and address"), team: tx("Invite your team"), first_bid: tx("Start your first bid"),
+  ai_signin: tx("Sign in to Kentucky AI"), ai_card: tx("Add a card"), ai_index: tx("Index a plan set"), ai_models: tx("Run a drawing model"),
 };
 export const CHECKLIST_SHEET = {
   company: "company", trades: "trades", prices: "cost_data", samples: "cost_data", conditions: "conditions", labor: "labor",

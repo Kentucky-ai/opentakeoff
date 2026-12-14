@@ -110,7 +110,7 @@ def test_doors_windows_takeoff_counts_scheduled_doors_places_the_tagged_one_and_
     marks = [s for s in doc["shapes"] if s["measure_role"] == "count"]
     assert len(marks) == 1 and marks[0]["label"] == "101" and marks[0]["origin"]["reviewed"] is False
     cond = tags[marks[0]["condition_id"]]
-    assert cond["finish_tag"].startswith("DR-") and cond["trade"] == "doors_windows"
+    assert cond["finish_tag"].startswith("DR-") and cond["trade"] == "doors"   # Doors and Windows are separate trades
     assert "door schedule" in cond["buildup"][0]["source"]["ref"] or cond["buildup"][0]["item"]
     again = client.post("/api/projects/p1/canvas/doors-windows-takeoff", json={}, headers=HDR).json()
     assert again["proposed_count"] == 0, "a re-run adds nothing"

@@ -25,7 +25,7 @@ export function ScaleSetCard({ sheetName, printedScales, detected, standard = []
     <div className="cv-float-card" role="dialog" aria-label={tx("Set the scale for {{sheetName}}", { sheetName })} onPointerDown={(e) => e.stopPropagation()}>
       <div className="cv-float-head"><Icon name="scaleRule" size={16} /><b>{tx("Set the scale for")}{" "}{sheetName}</b>
         <button type="button" className="ot-icon-btn" aria-label={tx("Not now")} onClick={onClose}><Icon name="close" size={13} /></button></div>
-      <p>{keptPoints ? tx("Your {{keptPoints}} point{{v1}} kept — they measure as soon as the scale is set.", { keptPoints, v1: keptPoints === 1 ? " is" : tx("s are") }) : tx("Measurements need a scale first. Nothing has been placed yet.")}</p>
+      <p>{keptPoints ? tx("Your {{keptPoints}} point{{v1}} kept — they measure as soon as the scale is set.", { keptPoints, v1: keptPoints === 1 ? " is" : "s are" }) : tx("Measurements need a scale first. Nothing has been placed yet.")}</p>
       <PrintedScalesHint scales={printedScales} />
       {notToScale && <p className="cv-float-warn" role="status" data-not-to-scale><Icon name="warning" size={13} />{" "}{tx("This sheet is marked not to scale — measurements may be wrong. You can still set a scale.")}</p>}
       <div className="cv-float-actions">

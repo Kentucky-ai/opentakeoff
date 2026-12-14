@@ -4,8 +4,9 @@
                         pre-bid meeting and the plan / platform links (kept on the job; never downloaded on their own)
   bid_invite, a job     fill the job: another GC joins its bidders list (bid.gcs), fields it lacks are filled
   bid_update            the new bid date (or the cancellation / postponement as its bid result)
-  addendum              the addendum is listed on the job (acknowledged on the proposal) and the message filed to it;
-                        adding its files as documents stays the Inbox's one click (it changes a bid being worked)
+  addendum              its PDFs are STAGED on the job as a draft addendum record (addendum_ai.stage) and the message
+                        filed to it; nothing is acknowledged and the Plan set does not change until a person records it
+                        (revisions plan 4.3)
   rfi, correspondence,  the message is filed to the job (a calendar invite also fills the pre-bid meeting)
   plan_room_notice
 
@@ -20,7 +21,7 @@ import inbox
 
 FIELD_KEYS = ("bid_due_date", "bid_due_time", "bid_due_at", "bid_tz", "bid_tz_inferred", "address", "gc", "gc_attn", "gc_email", "gc_phone",
               "project_number", "prebid_meeting", "prebid_at", "plan_links", "mail_refs", "bid", "addenda",
-              "addenda_log", "bid_result", "from_inbox")
+              "addenda_log", "addendum_drafts", "bid_result", "from_inbox")
 
 
 def _refs(dec: dict) -> list[str]:
@@ -134,20 +135,29 @@ def apply(msg: dict, dec: dict, target: str, *, by: str) -> dict:
                     changes["bid_tz"] = f.get("new_bid_tz") or f["bid_tz"]
                     changes["bid_tz_inferred"] = bool(f.get("new_bid_tz_inferred"))
     elif kind == "addendum":
+        # staged, never acknowledged (revisions plan 4.3): its PDFs wait beside the job as a draft record a person opens
+        # in Addenda; the Plan set does not change and the proposal lists nothing until the person records and
+        # acknowledges it. A message already staged is not staged twice.
         n = f.get("addendum_number") or ""
         label = f"Addendum {n}".strip() if n else f"Addendum ({time.strftime('%Y-%m-%d')})"
-        listed = list(rec.get("addenda") or [])
-        if label not in listed:
-            changes["addenda"] = listed + [label]
+        drafts = list(rec.get("addendum_drafts") or [])
+        if not any(isinstance(d, dict) and d.get("message_id") == mid for d in drafts):
+            import addendum_ai
+            files = [p for p in (_pdf(msg, x["name"]) for x in msg.get("files") or []) if p and p[0].lower().endswith(".pdf")]
+            draft = addendum_ai.stage(target, number=n, files=files, message=msg)
+            staged = draft["id"]
+            changes["addendum_drafts"] = drafts + [draft]
             changes["addenda_log"] = (list(rec.get("addenda_log") or []) + [{
                 "label": label, "at": time.time(), "from": msg.get("from", ""), "subject": msg.get("subject", ""),
-                "files": [x["name"] for x in msg.get("files") or []], "message_id": mid, "by": by}])[-50:]
+                "files": [x["name"] for x in msg.get("files") or []], "message_id": mid, "by": by, "staged": staged,
+                "acknowledged": False}])[-50:]
     elif kind == "correspondence" and f.get("prebid") and not rec.get("prebid_meeting"):
         changes.update({"prebid_meeting": f["prebid"], "prebid_at": f["prebid"]})
     if changes:
         store.update_project(target, **changes)
     return {"project_id": target, "created": False, "before": {k: before[k] for k in changes},
-            "changed": sorted(changes), "message": _file_message(mid, target)}
+            "changed": sorted(changes), "message": _file_message(mid, target),
+            **({"staged_draft": changes["addendum_drafts"][-1]["id"]} if "addendum_drafts" in changes else {})}
 
 
 def _pdf(msg: dict, name: str):
@@ -191,6 +201,9 @@ def undo(msg: dict, applied: dict) -> None:
         before = applied.get("before") or {}
         if before:
             store.update_project(pid, **before)
+        if applied.get("staged_draft"):          # the staged files go with the draft
+            import addendum_ai
+            addendum_ai.drop_staged(pid, [applied["staged_draft"]])
     m = applied.get("message") or {}
     with inbox.connection() as conn:
         conn.execute("UPDATE messages SET project_id=?, thread_kind=? WHERE id=?",

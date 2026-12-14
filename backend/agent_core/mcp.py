@@ -14,8 +14,9 @@ from agent_core.registry import Context, Registry
 PREFIX = "ka_"
 
 # The workflow stage of each app tool, for staged exposure (setup / measure / revise / handoff; the MCP server opens a
-# stage with open_tool_stage). Everything not named under measure/revise/handoff is setup: reading, orienting, project
-# and library work.
+# stage with open_tool_stage). Everything not named under measure/revise/handoff is setup: reading, orienting, and the
+# project's own setup, which does write (a sheet's scale, the project's name and info, pages, documents, bid terms, the
+# company library). Setup is not read-only; the MCP server's stage descriptions say so.
 _MEASURE = re.compile(r"(^propose_(takeoff|candidates|symbol_count|line|wall|ceiling|count)|_takeoff$|^trace_|^detect_|"
                       r"^symbol_sweep|^derive_|^floor_model|^process_floor|^combine_candidates|^count_|^measure_|"
                       r"^run_takeoff|^place_|^sweep_|_sweep$|^one_click|^propose_floor|^find_doors$)")
@@ -38,6 +39,9 @@ _STAGE = {
     "set_scale": "setup", "read_printed_scale": "setup", "set_project_info": "setup", "set_project_library": "setup",
     "draft_company_setup": "setup", "draft_library_assemblies": "setup", "keep_library_file": "setup",
     "propose_library_assistance": "setup", "propose_inbox_action": "setup", "review_saved_workflow": "setup",
+    # read-only, whatever the name starts with: what is drawn and where takeoffs overlap is read before any edit
+    # (review 2026-12-03: scope_duplicates sat in "revise" beside the edits)
+    "scope_duplicates": "setup",
     # a takeoff names its conditions as it measures, corrects and checks its own proposals (propose -> verify -> revise
     # or withdraw, the measuring tools' own instructions) and sets a typical unit's multiplier or a roll's setup
     "add_condition": "measure", "duplicate_condition": "measure", "set_multiplier": "measure", "set_roll_setup": "measure",

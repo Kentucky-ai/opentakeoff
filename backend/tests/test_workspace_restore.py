@@ -145,9 +145,20 @@ def test_restore_staging_is_not_part_of_the_next_backup(backup):
 @pytest.mark.parametrize("who,status", [("Pat Manager", 200), ("Olive Owner", 403), ("Sam Estimator", 403), ("Lee Lead", 403)])
 def test_only_company_admins_may_restore(backup, who, status):
     import users
+    from test_workspace_export import seed_role_for_access_check
     _, data, _ = backup
+    seed_role_for_access_check(who)
     client = TestClient(main.app)
     client.cookies.set("spline_session", users.make_token(who))
     assert _preview(client, data).status_code == status
     commit = client.post("/api/workspace/restore/commit", json={"token": "0" * 32})
     assert commit.status_code == (404 if status == 200 else 403)
+
+
+def test_restore_requires_new_preview_for_staging_from_an_older_release(tmp_path, monkeypatch):
+    import workspace_restore
+    monkeypatch.setattr(config, "WORKSPACE_DIR", tmp_path)
+    token = "a" * 32
+    (workspace_restore.stage_root() / token / "ws").mkdir(parents=True)
+    with pytest.raises(workspace_restore.RestoreError, match="Choose the backup again"):
+        workspace_restore.commit(token, {}, [])

@@ -49,11 +49,12 @@ import sqlite3
 import stat
 import sys
 import threading
+import unicodedata
 import uuid
 import zipfile
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Iterator
 
 SCHEMA = "opentakeoff.workspace_export.v1"
@@ -78,6 +79,7 @@ EXCLUDED_DIRS = {
 }
 # Workspace-relative files never exported.
 EXCLUDED_FILES = {
+    "folder_backup.json": "backup destination and approval on this host",
     "agent_tokens.json": "agent access tokens",
     "revoked_sessions.json": "session data",
     "billing.sqlite3": "billing records and payment-provider identifiers",
@@ -134,12 +136,34 @@ class ExportBusy(ExportError):
 _BUSY = threading.Lock()
 
 
+def _unsafe_member_path(name: str) -> bool:
+    path = PurePosixPath(name)
+    unsafe = (not path.parts or name != path.as_posix() or path.is_absolute() or "\\" in name
+              or ".." in path.parts or bool(PureWindowsPath(name).drive))
+    if os.name == "nt":
+        unsafe = unsafe or ":" in name or any(PureWindowsPath(part).is_reserved() for part in path.parts)
+    return unsafe
+
+
 def excluded_reason(relative: str, *, is_dir: bool = False) -> str | None:
     """Why this workspace-relative path is never exported, or None when it is kept."""
+    if _unsafe_member_path(relative):
+        return "unsafe archive path"
+    # Apply the same reserved names on case-insensitive and case-sensitive filesystems.
+    original = relative
+    parts = [part.split(":", 1)[0].rstrip(" .") for part in PurePosixPath(relative.casefold()).parts]
+    # HFS ignores certain formatting characters when it compares names. Windows
+    # also accepts short aliases for repository control paths.
+    parts = ["".join(c for c in part if unicodedata.category(c) != "Cf" and not "\ufe00" <= c <= "\ufe0f") for part in parts]
+    relative = "/".join(parts)
     path = PurePosixPath(relative)
-    for part in (path.parts if is_dir else path.parts[:-1]):
+    if parts and parts[0] == "otp_users.json" and original != "otp_users.json":
+        return "noncanonical seat file cannot be redacted safely"
+    for part in parts:
         if part in EXCLUDED_DIRS:
             return EXCLUDED_DIRS[part]
+        if part in {".gitattributes", ".gitmodules"} or re.fullmatch(r"(?:git|gitatt|gitmod)~[0-9]+", part):
+            return "reserved repository metadata or filesystem alias"
     if is_dir:
         return None
     if relative in EXCLUDED_FILES:
@@ -734,10 +758,22 @@ class WorkspaceImportError(RuntimeError):
     """The zip is not a valid workspace export, or it does not match its manifest."""
 
 
+def _discard_legacy_member(name: str) -> bool:
+    # Genuine older exports could contain these files. Verify their bytes
+    # but never write the source machine's settings or Git directives.
+    path = PurePosixPath(name)
+    if name == "folder_backup.json":
+        return True
+    return (path.name in {".gitattributes", ".gitmodules"}
+            and (len(path.parts) == 1 or excluded_reason(path.parent.as_posix(), is_dir=True) is None))
+
+
 def _safe_member(name: str) -> str:
     path = PurePosixPath(name)
-    if name.startswith("/") or "\\" in name or any(part in ("..", "") for part in path.parts) or re.match(r"^[A-Za-z]:", name):
+    if _unsafe_member_path(name):
         raise WorkspaceImportError(f"unsafe path in export: {name!r}")
+    if excluded_reason(name) and not _discard_legacy_member(name):
+        raise WorkspaceImportError(f"excluded workspace path in export: {name!r}")
     return path.as_posix()
 
 
@@ -775,27 +811,34 @@ def import_export(zip_path: Path, destination: Path) -> dict:
             raise WorkspaceImportError(f"{len(missing)} file(s) listed in the manifest are missing, e.g. {missing[0]!r}")
         if len(members) != manifest.get("file_count") or sum(i["bytes"] for i in expected.values()) != manifest.get("byte_count"):
             raise WorkspaceImportError("manifest counts do not match its file list")
+        discarded = []
         created_destination = not destination.exists()
         destination.mkdir(parents=True, exist_ok=True)
         try:
             for relative in sorted(members):
                 item = expected[relative]
                 target = destination / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
+                discard = _discard_legacy_member(relative)
+                if not discard:
+                    target.parent.mkdir(parents=True, exist_ok=True)
                 digest = hashlib.sha256()
                 size = 0
-                with archive.open(members[relative]) as src, target.open("xb") as dst:
+                with archive.open(members[relative]) as src, (nullcontext(None) if discard else target.open("xb")) as dst:
                     while True:
                         chunk = src.read(CHUNK)
                         if not chunk:
                             break
                         digest.update(chunk)
-                        dst.write(chunk)
+                        if dst is not None:
+                            dst.write(chunk)
                         size += len(chunk)
                 if size != item["bytes"] or digest.hexdigest() != item["sha256"]:
                     raise WorkspaceImportError(f"checksum mismatch: {relative!r}")
-                target.chmod(0o600)
-            _restore_redacted(destination, manifest)
+                if discard:
+                    discarded.append(relative)
+                else:
+                    target.chmod(0o600)
+            _restore_redacted(destination)
         except BaseException:
             if created_destination:
                 shutil.rmtree(destination, ignore_errors=True)
@@ -806,15 +849,17 @@ def import_export(zip_path: Path, destination: Path) -> dict:
     marker = {"schema": SCHEMA, "imported_utc": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               "export_created": manifest.get("created"), "export_app_commit": manifest.get("app_commit"),
               "files": manifest["file_count"], "bytes": manifest["byte_count"], "projects": manifest.get("project_count")}
+    if discarded:
+        marker["discarded_host_settings"] = discarded
     (destination / ".workspace_import.json").write_text(json.dumps(marker, indent=2))
     return {**marker, "redacted": manifest.get("redacted", []), "destination": str(destination)}
 
 
-def _restore_redacted(destination: Path, manifest: dict) -> None:
+def _restore_redacted(destination: Path) -> None:
     """Seats arrive without password hashes. Give each an unusable one, so sign-in refuses it
     cleanly until an operator sets a new password (scripts/otp_user.py)."""
     seats = destination / "otp_users.json"
-    if not any(item.get("path") == "otp_users.json" for item in manifest.get("redacted", [])) or not seats.is_file():
+    if not seats.is_file():
         return
     import secrets
 
@@ -824,7 +869,7 @@ def _restore_redacted(destination: Path, manifest: dict) -> None:
 
     rows = json.loads(seats.read_text())
     for row in rows if isinstance(rows, list) else []:
-        if isinstance(row, dict) and "pw" not in row:
+        if isinstance(row, dict):
             row["pw"] = unusable()
     seats.write_text(json.dumps(rows, indent=2, ensure_ascii=False))
 

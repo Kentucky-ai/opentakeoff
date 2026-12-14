@@ -731,7 +731,7 @@ def _twin_ann(shower_extra_rows, *, shower_first=False, shower_shape=None):
 
 _MEMBRANE = {"key": "b9", "item": "Mapelastic Aquadefense", "role": "membrane", "unit": "gal",
              "basis": "area_sf", "coverage": 60, "waste_pct": 0.07,
-             "product_key": "summit/mapelastic_aquadefense"}
+             "product_key": "acme/waterproofing_membrane"}
 
 
 def _commit(c, tmp, ann, tag="CT-7"):
@@ -1128,9 +1128,47 @@ def test_siding_openings_and_corner_runs_feed_the_card_and_stay_out_of_the_bid(c
     assert items["SD-OSC"]["excluded"] is False
 
 
+def test_sitework_section_lines_feed_the_card_and_stay_out_of_the_bid(client):
+    """The Sitework card's EW-EG / EW-FG section lines (open-source PR #671 port) are measured to feed its cross sections:
+    measure only, like the siding feeders; the EW-CUT condition the rows land on stays a bid line."""
+    import canvas_fingerprint
+    c, root = client
+    ann = {"conditions": [{"id": "x", "finish_tag": "EW-CUT", "trade": "sitework", "measure_kind": "volume"},
+                          {"id": "e", "finish_tag": "EW-EG", "trade": "sitework", "measure_kind": "linear"},
+                          {"id": "f", "finish_tag": "EW-FG", "trade": "sitework", "measure_kind": "linear"}],
+           "shapes": [{"id": "s1", "condition_id": "e", "measure_role": "linear", "computed": {"perimeter_lf": 33.4}},
+                      {"id": "s2", "condition_id": "f", "measure_role": "linear", "computed": {"perimeter_lf": 33.4}}]}
+    assert put_ann(c, ann).status_code == 200
+    assert c.post("/api/projects/p1/canvas/commit").status_code == 200
+    items = {s["finish_tag"]: s for s in json.loads((root / "p1/model.json").read_text())["scope_items"]}
+    assert items["EW-EG"]["excluded"] and items["EW-FG"]["exclude_reason"].startswith("measure only")
+    assert "|swfeed|" in canvas_fingerprint.condition_fingerprint(ann["conditions"][1], [])
+    assert "swfeed" not in canvas_fingerprint.condition_fingerprint(ann["conditions"][0], [])
+
+
 def test_a_siding_feeders_fingerprint_moves_once_so_an_old_estimate_brings_it_out_of_the_bid():
     import canvas_fingerprint
     feeder = {"id": "o", "finish_tag": "SD-OPEN", "trade": "siding"}
     assert "|sdfeed|" in canvas_fingerprint.condition_fingerprint(feeder, [])
     assert "sdfeed" not in canvas_fingerprint.condition_fingerprint({**feeder, "buildup": [{"unit_cost": 4}]}, [])
     assert "sdfeed" not in canvas_fingerprint.condition_fingerprint({"id": "w", "finish_tag": "SD-WALL", "trade": "siding"}, [])
+
+
+def test_a_shape_labelled_with_a_condition_tag_is_no_room(client):
+    """Review 2026-12-03: the proposal listed WB-1's scope as "- LVT-1": a base run carried its floor's tag as a label,
+    and the label became the By Room bucket. A label that is only a condition's tag names no room."""
+    c, tmp = client
+    ann = {
+        "conditions": [{"id": "c1", "finish_tag": "LVT-1", "color": "#000"},
+                       {"id": "c2", "finish_tag": "WB-1", "color": "#111"}],
+        "shapes": [
+            {"id": "s1", "condition_id": "c1", "measure_role": "floor_area", "label": "BATH 104",
+             "computed": {"area_sf": 60, "perimeter_lf": 30}},
+            {"id": "s2", "condition_id": "c2", "measure_role": "linear", "label": "LVT-1", "computed": {"perimeter_lf": 30}},
+        ],
+    }
+    c.put("/api/projects/p1/canvas/annotations", json=ann)
+    assert c.post("/api/projects/p1/canvas/commit").status_code == 200
+    saved = {s["finish_tag"]: s for s in json.loads((tmp / "p1" / "model.json").read_text())["scope_items"]}
+    assert [b["room"] for b in saved["LVT-1"]["measure_by"]] == ["BATH 104"]
+    assert [b["room"] for b in saved["WB-1"]["measure_by"]] == ["Unassigned"]

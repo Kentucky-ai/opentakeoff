@@ -12,12 +12,14 @@ import { getAssistantContext } from "../lib/assistantContext.js";
 import { paletteResults } from "../lib/paletteSearch.js";
 import { platformShortcut } from "../lib/canvasFeedback.js";
 import { marketplaceOpenNow } from "../lib/marketplace.js";
+import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
 import { tx } from "../i18n/index.js";
 
-export default function CommandPalette({ open, onClose, onStartTour }) {
+export default function CommandPalette({ open, onClose, onOpenGuide }) {
   const nav = useNavigate();
   const loc = useLocation();
   const { isManager, signedIn, logout } = useAuth();
+  const hosted = useHostedWorkspace();
   const [q, setQ] = useState("");
   const [projects, setProjects] = useState([]);
   const [found, setFound] = useState({});   // what the search reads: the library, and the open project's sheets, lines and scope
@@ -65,10 +67,13 @@ export default function CommandPalette({ open, onClose, onStartTour }) {
     // on a takeoff canvas: search every sheet's text (the canvas owns the dialog)
     if (/^\/projects\/[^/]+\/canvas/.test(loc.pathname)) {
       cmds.unshift({ id: "find", group: tx("Actions"), icon: "search", label: tx("Find in drawings"), hint: tx("A tag, room or note on every sheet · ⌘F"), run: () => window.dispatchEvent(new Event("otp:plan-search-open")) });
+      // Focus: the same action as the canvas's F and corner button (hide the chrome, zoom to the selection — OpenTakeoff #678)
+      cmds.push({ id: "canvas-focus", group: tx("Actions"), icon: "focus", label: tx("Focus mode"), hint: tx("Hide the chrome and zoom to the selection · F"), run: () => window.dispatchEvent(new Event("otp:canvas-focus")) });
       cmds.push({ id: "canvas-keys", group: tx("Actions"), icon: "keyboard", label: tx("Keyboard shortcuts"), hint: tx("Over the drawing · ?"), run: () => window.dispatchEvent(new Event("otp:canvas-shortcuts")) });
       if (getAssistantContext()?.planView) cmds.unshift({ id: "assistant", group: tx("Actions"), icon: "robot", label: tx("Open the assistant"), hint: tx("Ask about the open plans"), run: () => window.dispatchEvent(new Event("spline:ask-open")) });
     }
-    if (isManager) cmds.push({ id: "team", group: tx("Actions"), icon: "team", label: tx("Team overview"), hint: tx("Every active project by estimator"), run: () => nav("/dashboard") });
+    // Team overview: a hosted workspace's only (lib/hostedWorkspace.js); the desktop app has no Team
+    if (isManager && hosted) cmds.push({ id: "team", group: tx("Actions"), icon: "team", label: tx("Team overview"), hint: tx("Every active project by estimator"), run: () => nav("/dashboard") });
     if (!q.trim()) for (const p of projects) {
       const owner = p.owner || (p.bid && p.bid.claimed_by) || "";
       cmds.push({ id: `p:${p.id}`, group: tx("Projects"), icon: "document", label: p.name, hint: [p.gc, owner].filter(Boolean).join(" · "), run: () => nav(`/projects/${p.id}`) });
@@ -84,7 +89,7 @@ export default function CommandPalette({ open, onClose, onStartTour }) {
       if (v !== look) cmds.push({ id: `look:${v}`, group: tx("Account"), icon, label: tx("Switch to the {{label}} look", { label }), hint: "theme", run: () => setAppearance(v) });
     }
     cmds.push({ id: "guide", group: tx("Account"), icon: "help", label: tx("User guide & shortcuts"), hint: "?", run: () => nav("/guide") });
-    if (onStartTour) cmds.push({ id: "tour", group: tx("Account"), icon: "sparkle", label: tx("Take the tour"), run: onStartTour });
+    if (onOpenGuide) cmds.push({ id: "guide", group: tx("Account"), icon: "sparkle", label: tx("Setup guide"), run: onOpenGuide });
     if (signedIn) cmds.push({ id: "feedback", group: tx("Account"), icon: "feedback", label: tx("Send feedback"), hint: tx("A bug, an idea or a question"), run: () => openFeedback() });
     if (signedIn) cmds.push({ id: "signout", group: tx("Account"), icon: "logout", label: tx("Sign out"), run: () => logout() });
     if (!q.trim()) return cmds;
@@ -92,11 +97,11 @@ export default function CommandPalette({ open, onClose, onStartTour }) {
     // a query searches everything a person names (lib/paletteSearch.js): pages and stages, sheets, estimate lines,
     // conditions, library items and projects — then the actions whose words match
     const here = inProject ? projects.find((p) => p.id === inProject) || { id: inProject, name: "this project" } : null;
-    const hits = paletteResults(q, { ...found, project: here, projects, admin: isManager })
+    const hits = paletteResults(q, { ...found, project: here, projects, admin: isManager, hosted })
       .map((r) => ({ ...r, run: () => nav(r.href) }));
     const seen = new Set(hits.map((h) => h.label.toLowerCase()));
     return [...hits, ...cmds.filter((c) => !seen.has(c.label.toLowerCase()) && (c.label.toLowerCase().includes(Q) || (c.hint || "").toLowerCase().includes(Q)))];
-  }, [projects, found, inProject, q, isManager, signedIn, nav, logout, onStartTour, loc.pathname, open]);
+  }, [projects, found, inProject, q, isManager, signedIn, nav, logout, onOpenGuide, loc.pathname, open]);
 
   useEffect(() => { if (sel >= commands.length) setSel(0); }, [commands.length, sel]);
   useEffect(() => {

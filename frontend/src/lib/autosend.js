@@ -142,11 +142,14 @@ export function autoSendDecision({
 }
 
 /** What a commit's landed scope adds up to, for the receipt: { sf, lf, ea, cy }. A volume item counts in CY and its
- *  footprint area is left out (it is not the quantity: a slab read "estimate now 100 SF" before). */
+ *  footprint area is left out (it is not the quantity: a slab read "estimate now 100 SF" before). LF counts linear items
+ *  only: an area item's perimeter is a by-product of its outline, not a quantity (B43: two rooms read "640 SF · 144 LF"). */
 export function commitTotals(committed = []) {
   return (committed || []).reduce((a, c) => {
     const cy = Number(c?.volume_cy) || 0;
-    return { sf: a.sf + (cy ? 0 : c?.area_sf || 0), lf: a.lf + (c?.perimeter_lf || 0), ea: a.ea + (c?.count || 0), cy: a.cy + cy };
+    const sf = cy ? 0 : Number(c?.area_sf) || 0;
+    const lf = cy || sf ? 0 : Number(c?.perimeter_lf) || 0;
+    return { sf: a.sf + sf, lf: a.lf + lf, ea: a.ea + (Number(c?.count) || 0), cy: a.cy + cy };
   }, { sf: 0, lf: 0, ea: 0, cy: 0 });
 }
 

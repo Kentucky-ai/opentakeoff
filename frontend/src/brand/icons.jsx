@@ -38,6 +38,7 @@ export const icons = {
   sun: (s) => <I size={s} round><circle cx="12" cy="12" r="3.8" /><path d="M12 3 V 4.8 M12 19.2 V 21 M3 12 H 4.8 M19.2 12 H 21 M5.6 5.6 L 6.9 6.9 M17.1 17.1 L 18.4 18.4 M5.6 18.4 L 6.9 17.1 M17.1 6.9 L 18.4 5.6" /></I>,
   moon: (s) => <I size={s} round><path d="M19.5 14.5 A 8 8 0 1 1 9.5 4.5 a 6.3 6.3 0 0 0 10 10 Z" /></I>,
   monitor: (s) => <I size={s} round><rect x="3.5" y="4.5" width="17" height="11.5" rx="1.5" /><path d="M9 20 H 15 M12 16 V 20" /></I>,
+  download: (s) => <I size={s} round><path d="M12 4.5 V 15.5 M7.5 11 L 12 15.5 L 16.5 11" /><path d="M4.5 14.5 V 18.5 a1.5 1.5 0 0 0 1.5 1.5 H 18 a1.5 1.5 0 0 0 1.5 -1.5 V 14.5" /></I>,
   upload: (s) => <I size={s} round><path d="M12 15.5 V 4.5 M7.5 9 L 12 4.5 L 16.5 9" /><path d="M4.5 14.5 V 18.5 a1.5 1.5 0 0 0 1.5 1.5 H 18 a1.5 1.5 0 0 0 1.5 -1.5 V 14.5" /></I>,
   chevronUpDown: (s) => <I size={s} round><path d="M8 9.5 L 12 5.5 L 16 9.5 M8 14.5 L 12 18.5 L 16 14.5" /></I>,
   menu: (s) => <I size={s} round><path d="M4 7 H 20 M4 12 H 20 M4 17 H 20" /></I>,
@@ -81,7 +82,7 @@ export const icons = {
   linear: (s) => <I size={s}><path d="M3 17 L 9 9 L 15 13 L 21 5" /><circle cx="3" cy="17" r="1.1" fill="currentColor" /><circle cx="9" cy="9" r="1.1" fill="currentColor" /><circle cx="15" cy="13" r="1.1" fill="currentColor" /><circle cx="21" cy="5" r="1.1" fill="currentColor" /></I>,
   curve: (s) => <I size={s}><path d="M3 18 C 8 18, 8 6, 12.5 6 C 17 6, 17 13, 21 13" /><circle cx="3" cy="18" r="1.1" fill="currentColor" /><circle cx="12.5" cy="6" r="1.1" fill="currentColor" /><circle cx="21" cy="13" r="1.1" fill="currentColor" /></I>,
   surface: (s) => <I size={s}><line x1="3" y1="20" x2="21" y2="20" /><path d="M8 20 V 7 H 16 V 20" /><path d="M12 16.5 V 10 M12 10 L 10.2 11.8 M12 10 L 13.8 11.8" /></I>,
-  count: (s) => <I size={s}><rect x="4" y="4" width="4.5" height="4.5" fill="currentColor" stroke="none" /><rect x="15" y="5.5" width="4.5" height="4.5" fill="currentColor" stroke="none" /><rect x="6.5" y="13.5" width="4.5" height="4.5" fill="currentColor" stroke="none" /><rect x="15" y="15" width="4.5" height="4.5" /></I>,
+  count: (s) => <I size={s}><path d="M9.5 4.5 L 7.5 19.5 M16.5 4.5 L 14.5 19.5 M4.5 9.2 H 20 M4 14.8 H 19.5" /></I>,
   scissors: (s) => <I size={s}><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M8.2 8.2 L 20 20 M8.2 15.8 L 20 4" /></I>,
   deduct: (s) => <I size={s}><path d="M12 4 L 20 10 L 17 19 L 7 19 L 4 10 Z" /><line x1="9" y1="13" x2="15" y2="13" /></I>,
   deductRect: (s) => <I size={s}><rect x="4" y="6" width="16" height="12" /><line x1="9" y1="12" x2="15" y2="12" /></I>,
@@ -136,8 +137,10 @@ export const icons = {
   // flip selection — a shape and its filled mirror image about a dashed axis
   flipH: (s) => <I size={s}><path d="M9 6 L 3 18 H 9 Z" /><path d="M15 6 L 21 18 H 15 Z" fill="currentColor" stroke="none" /><path d="M12 3 V 5.5 M12 8 V 10.5 M12 13 V 15.5 M12 18 V 20.5" /></I>,
   flipV: (s) => <I size={s}><path d="M6 9 L 18 3 V 9 Z" /><path d="M6 15 L 18 21 V 15 Z" fill="currentColor" stroke="none" /><path d="M3 12 H 5.5 M8 12 H 10.5 M13 12 H 15.5 M18 12 H 20.5" /></I>,
-  // focus mode — corner brackets closing in on the sheet (chrome collapsed)
-  focus: (s) => <I size={s}><path d="M4 9 V 4 H 9 M15 4 H 20 V 9 M20 15 V 20 H 15 M9 20 H 4 V 15" /><line x1="9" y1="12" x2="15" y2="12" /></I>,
+  // focus mode — four arrows closing in on a solid selection (chrome collapsed, zoomed to what is selected). Deliberately
+  // nothing like `fit` (corner brackets, the whole sheet) or `target` (a ring and ticks): the two sat side by side as
+  // near-identical bracket glyphs (OpenTakeoff #676)
+  focus: (s) => <I size={s}><rect x="9.5" y="9.5" width="5" height="5" fill="currentColor" stroke="none" /><path d="M12 2.5 V 7 M9.8 4.8 L 12 7 L 14.2 4.8 M12 21.5 V 17 M9.8 19.2 L 12 17 L 14.2 19.2 M2.5 12 H 7 M4.8 9.8 L 7 12 L 4.8 14.2 M21.5 12 H 17 M19.2 9.8 L 17 12 L 19.2 14.2" /></I>,
 };
 
 export function Icon({ name, size = 18 }) {

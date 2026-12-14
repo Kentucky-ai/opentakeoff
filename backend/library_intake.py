@@ -122,7 +122,8 @@ def upload_chunk(request: Request, upload_id: str = Form(...), offset: int = For
         raise HTTPException(413, "Send the file in pieces of at most 8 MB")
     with _LOCK:
         meta = _meta(upload_id)
-        if meta and (meta.get("owner") != _person(user) or meta.get("size") != total or meta.get("filename") != name):
+        if meta and (meta.get("owner") != _person(user) or meta.get("size") != total
+                     or (meta.get("sent_as") or meta.get("filename")) != name):
             raise HTTPException(409, "That upload ID belongs to another file")
         if meta and meta.get("status") != "uploading":
             return _public(meta)      # a retried last piece after the read started
@@ -211,12 +212,45 @@ def _start_read(intake_id: str) -> None:
     threading.Thread(target=_read_job, args=(intake_id,), name=f"intake-{intake_id[:8]}", daemon=True).start()
 
 
+def sniffed_name(source: Path, filename: str) -> str:
+    """The name a spreadsheet is read under: a ".xlsx" (or .xls, .xlsm, .xlsb, .ods) that is really comma, semicolon or
+    tab separated text (a CSV renamed, or an old system's "Excel export") is read as the CSV it is, instead of refused
+    as a broken workbook. A real workbook (a zip, or an Excel 97 OLE file) keeps its name."""
+    import costbook_imports
+    suffix = Path(filename).suffix.lower()
+    if suffix not in (".xlsx", ".xlsm", ".xls", ".xlsb", ".ods"):
+        return filename
+    with open(source, "rb") as fh:
+        head = fh.read(65536)
+    if head.startswith((b"PK\x03\x04", b"\xd0\xcf\x11\xe0")) or not head.strip():
+        return filename
+    if b"\x00" in head and not head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return filename   # binary: the workbook reader says what is wrong with it
+    try:
+        lines = [ln for ln in costbook_imports._text(head).splitlines() if ln.strip()][:60]
+    except UnicodeError:
+        return filename
+    if len(lines) >= 2 and len(head) == 65536:
+        lines = lines[:-1]   # the last line may be cut in the middle
+    for delimiter, ext in (("\t", ".tsv"), (";", ".csv"), (",", ".csv"), ("|", ".csv")):
+        counts = [len(next(csv.reader([ln], delimiter=delimiter), [])) for ln in lines]
+        if len(lines) >= 2 and max(counts) >= 2 and sum(1 for c in counts if c == max(counts)) >= 0.6 * len(counts):
+            return (Path(filename).stem or "company-file") + ext
+    return filename
+
+
 def _read_job(intake_id: str) -> None:
     try:
         meta = _meta(intake_id)
         started = time.monotonic()
         try:
+            read_as = sniffed_name(_folder(intake_id) / "source", meta["filename"])
+            if read_as != meta["filename"]:
+                meta.update(sent_as=meta["filename"], filename=read_as)
             summary = summarize(_folder(intake_id), meta["filename"])
+            if meta.get("sent_as"):
+                summary.setdefault("notes", []).insert(0, f"{meta['sent_as']} is named as a workbook but holds "
+                                                          f"delimited text: read as {Path(read_as).suffix[1:].upper()}.")
             meta.update(status="ready", summary=summary, read_s=round(time.monotonic() - started, 1))
         except lib.LibraryError as exc:
             meta.update(status="failed", error=exc.message)
@@ -225,7 +259,7 @@ def _read_job(intake_id: str) -> None:
             meta.update(status="failed", error="This file couldn't be read. Open it, save it again (XLSX or CSV), and resend it.")
         with _LOCK:
             fresh = _meta(intake_id)
-            fresh.update({k: meta[k] for k in ("status", "summary", "read_s", "error") if k in meta})
+            fresh.update({k: meta[k] for k in ("status", "summary", "read_s", "error", "filename", "sent_as") if k in meta})
             _save(fresh)
     finally:
         with _LOCK:
@@ -536,19 +570,21 @@ _CUES = {
 
 def guess_kind(headers: list[str], sheet: str = "") -> dict:
     """Best guess of what a sheet holds, from its column names and title, with the scores behind it."""
-    text = " | ".join(headers + [sheet]).lower()
+    import costbook_imports
+    text = costbook_imports.fold(" | ".join(headers + [sheet]))   # accents folded: "Código | Precio"
     scores = {kind: len(re.findall(pattern, text)) for kind, pattern in _CUES.items()}
     for kind in KINDS:
-        normalized = {re.sub(r"[^a-z0-9]", "", h.lower()) for h in headers}
+        normalized = {re.sub(r"[^a-z0-9]", "", costbook_imports.fold(h)) for h in headers}
         known = {re.sub(r"[^a-z0-9]", "", f) for f in costbook.IMPORT_FIELDS[kind]}
         for field in costbook.IMPORT_FIELDS[kind]:
             known |= {re.sub(r"[^a-z0-9]", "", a) for a in costbook.ALIASES.get(field, ())}
         scores[kind] = scores.get(kind, 0) + 2 * len((normalized & known) - {"name", "unit"})
     # a price list has a price, a labor sheet a wage or rate: without one, column names like "Cost code" or "Category"
     # alone are not a materials or labor sheet
-    if not re.search(r"\b(price|cost(?!\s*code)|rate|amount|\$)\b|\$", text):
+    if not re.search(r"\b(price|cost(?!\s*code)|rate|amount|precio|costo|coste|importe|prix|cout|preco|custo|valor|"
+                     r"\$)\b|\$", text):
         scores["items"] = 0
-    if not re.search(r"\b(wage|rate|pay|\$)", text):
+    if not re.search(r"\b(wage|rate|pay|salario|sueldo|salaire|taux|\$)", text):
         scores["labor_classes"] = 0
     if not re.search(r"\b(rate|rental|price|cost(?!\s*code)|\$)", text):
         scores["equipment"] = 0
@@ -754,6 +790,15 @@ def preview(intake_id: str, body: PreviewBody, request: Request) -> dict:
         headers, rows, warnings = sheet_rows(folder, meta["filename"], body.sheet, header_row)
     except lib.LibraryError as exc:
         raise HTTPException(exc.status, exc.message)
+    import costbook_imports
+    suffix0 = Path(meta["filename"]).suffix.lower()
+    if body.kind in ("labor_classes", "crews") and (suffix0 == ".pdf" or suffix0 in IMAGE_SUFFIXES) \
+            and list(headers) == costbook_imports.DOC_HEADERS:
+        # the document reader found no labor table header and read the lines as a price list (Code, Description, Unit,
+        # Price): a wage, burden or crew count would be lost or read as a price
+        raise HTTPException(422, "This PDF's columns couldn't be read as labor rates or crews (it reads as a price "
+                                 "list). Send the labor rates as a spreadsheet (CSV or XLSX), or type them in the "
+                                 "Library.")
     if body.filter:
         if body.filter.column not in headers:
             raise HTTPException(422, "filter.column must be one of the sheet's columns")
@@ -763,8 +808,9 @@ def preview(intake_id: str, body: PreviewBody, request: Request) -> dict:
             raise HTTPException(422, "No rows match that filter")
     if len(rows) > costbook.MAX_ROWS:
         raise HTTPException(422, f"This sheet has {len(rows):,} rows; the cost book holds {costbook.MAX_ROWS:,} per kind. "
-                                 "Import part of it with a filter (by category, vendor or division) and keep the file "
-                                 "as reference for the rest.")
+                                 "Split the file (by category, vendor or division) and import each part, or ask the "
+                                 "assistant to import part of it with a filter and keep the file as reference for the "
+                                 "rest.")
     if body.mapping:
         bad = [k for k, v in body.mapping.items() if k not in ("id",) + costbook.IMPORT_FIELDS[body.kind] or v not in headers]
         if bad:
@@ -799,6 +845,7 @@ def preview(intake_id: str, body: PreviewBody, request: Request) -> dict:
     except lib.LibraryError as exc:
         raise HTTPException(exc.status, exc.message)
     errors = [{**e, "row": line_to_row.get(e.get("row"), e.get("row"))} for e in result.get("row_errors", [])]
+    errors.sort(key=lambda e: e.get("row") is not None)   # what is wrong with the whole file first, then each row
     issues = result.get("issues") or []
     open_issues = [g for g in issues if not g.get("resolved")]
     entry = {"preview_id": result["preview_id"], "sheet": body.sheet, "kind": body.kind,
@@ -810,15 +857,19 @@ def preview(intake_id: str, body: PreviewBody, request: Request) -> dict:
         fresh.setdefault("previews", []).append(entry)
         _save(fresh)
     changes = result.get("diff", [])
+    # a crew's members by their labor class names (the staged rows carry the library ids)
+    names = {r["id"]: r.get("name") for r in costbook.load().get("labor_classes", {}).values()} \
+        if body.kind == "crews" else {}
     can_import = (not errors and not open_issues and not result.get("needs_mapping")
                   and bool(result["added"] or result["changed"]))
     return {"intake_id": intake_id, "preview_id": result["preview_id"], "sheet": body.sheet, "kind": body.kind,
             "mapping": result.get("mapping"), "needs_mapping": result.get("needs_mapping"),
+            "suggested_mapping": result.get("suggested_mapping") or {},
             "added": result["added"], "changed": result["changed"], "unchanged": result["unchanged"],
             "rows": len(rows), "errors": errors[:15], "error_count": len(errors),
-            "warnings": (warnings + list(result.get("warnings") or []))[:8],
+            "warnings": list(dict.fromkeys(warnings + list(result.get("warnings") or [])))[:8],
             # every staged row as it will land (to MAX_SHOWN), so what the chat reports is what the library gets
-            "staged": [_staged_row(body.kind, c) for c in changes[:MAX_SHOWN]],
+            "staged": [_staged_row(body.kind, c, names) for c in changes[:MAX_SHOWN]],
             "staged_more": max(0, len(changes) - MAX_SHOWN),
             "questions": [_question(g) for g in open_issues],
             "answered": [_question(g) for g in issues if g.get("resolved")],
@@ -838,8 +889,9 @@ def preview(intake_id: str, body: PreviewBody, request: Request) -> dict:
 MAX_SHOWN = 60
 
 
-def _staged_row(kind: str, change: dict) -> dict:
+def _staged_row(kind: str, change: dict, names: dict | None = None) -> dict:
     after = change.get("after") or {}
+    before = change.get("before") or {}
     price = {"labor_classes": "base_wage", "equipment": "rate", "taxes": "rate_pct", "productivity": "units_per_hour"}.get(
         kind, "unit_cost")
     row = {"row": change.get("row"), "state": change.get("state"), "name": after.get("name"),
@@ -847,10 +899,17 @@ def _staged_row(kind: str, change: dict) -> dict:
     for field in ("code", "unit", "category", "vendor", "burden_pct", "fringe", "period"):
         if after.get(field) not in (None, ""):
             row[field] = after[field]
+    if kind == "crews" and after.get("members"):
+        row["members"] = ", ".join(f"{c.get('count', 1):g} × {(names or {}).get(c['labor_class_id']) or c['labor_class_id']}"
+                                   for c in after["members"])
     if change.get("after_rate"):
         row["loaded"] = change["after_rate"]
-    if change.get("state") == "changed" and (change.get("before") or {}).get(price) != after.get(price):
-        row["was"] = (change.get("before") or {}).get(price)
+    if change.get("state") == "changed" and before.get(price) != after.get(price):
+        row["was"] = before.get(price)
+    if change.get("state") == "changed":
+        # what an update changes besides the price: another supplier's code or unit is never overwritten unseen
+        row["was_fields"] = {f: before.get(f) for f in ("code", "unit", "name", price)
+                             if f in after and before.get(f) not in (None, "") and before.get(f) != after.get(f)}
     return row
 
 

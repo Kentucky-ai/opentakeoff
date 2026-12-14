@@ -93,9 +93,41 @@ def build(part, pages_by_sheet: dict, info: dict) -> dict:
             if lg is not None and lg["facts"].get("kind") == "walltype":
                 part.link(wt["id"], lg["id"], "defined_by", "exact_key", 1.0, link_source(sheet, own["bbox"] if own else None, label))
             n += 1
+    if not n:
+        n = _swatch_types(part, info, height)
     part.kept["wall_types"] += n
     return {"types": n, "default": (default or {}).get("label"), "legend_sheet": (legend or sched or {}).get("sheet"),
             "height_ft": height.get("height_ft"), "height_status": height.get("height_status")}
+
+
+def _swatch_types(part, info: dict, height: dict) -> int:
+    """A WALL TYPES legend of hatch swatches with no tags (a restaurant A1.0, 2026-12-03: three swatches, each with only its
+    build-up beside it, and the assistant said the set defines no wall types): each swatch entry the legend reader found
+    becomes a wall type named by its build-up, so the walls panel and the takeoff can offer it. It types no wall by tag."""
+    import wall_types as wt_text
+    n = 0
+    for e in list(part.entities.values()):
+        f = e.get("facts") or {}
+        if e.get("kind") != "legend" or f.get("kind") != "walltype" or f.get("code") or not f.get("description"):
+            continue
+        text = str(f["description"]).strip()
+        label = text.upper()[:40].rstrip(" .,")
+        if f"wall_type:{label}" in part.entities:
+            continue
+        sheet = next((x.get("sheet_id") for x in e.get("sources") or [] if isinstance(x, dict) and x.get("sheet_id")), None) \
+            or (e.get("sheet_ids") or [None])[0] or ""
+        box = (f.get("swatch") or {}).get("bbox_norm")
+        facts = {"label": label, "text": text[:400], "legend_sheet": sheet, "legend_title": str(f.get("legend_title") or "WALL TYPES"),
+                 "read_from": "swatch", "swatch_only": True, "default_for": None, "default_note": None,
+                 **{k: v for k, v in wt_text.describe(text).items() if k in _FACTS and v is not None},
+                 "existing": bool(wt_text.is_existing(text)), **height}
+        facts.pop("height_decision", None)
+        number = info.get("number", {}).get(sheet) or sheet
+        wt = part.entity("wall_type", label, f"{label} wall type ({number})", sheet_ids=[sheet] if sheet else [],
+                         facts=facts, sources=[make_source(sheet, box, text[:200], "swatch")])
+        part.link(wt["id"], e["id"], "defined_by", "exact_key", 1.0, link_source(sheet, box, label))
+        n += 1
+    return n
 
 
 def fa_tokens(text) -> list[str]:

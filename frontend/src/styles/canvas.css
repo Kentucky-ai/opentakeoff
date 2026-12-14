@@ -221,6 +221,9 @@ body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { 
 .cv-scale-chip { display: inline-flex; border-radius: var(--cv-r, var(--r-1)); }
 .cv-scale-chip[data-state="unset"] .cv-tile:not([data-active]) { border-color: var(--c-warning); color: var(--c-warning); }
 .cv-scale-chip[data-state="mismatch"] .cv-tile:not([data-active]) { border-color: var(--c-danger); }
+/* a scale nobody confirmed (an agent's, or one a carry could not prove still holds): amber, as the popover's warning item (B03) */
+.cv-scale-chip[data-state="set"][data-confirmed="false"] .cv-tile:not([data-active]) { border-color: var(--c-warning); color: var(--c-warning); }
+.cv-scale-chip[data-state="set"][data-confirmed="false"] .cv-tile-text b::after { content: " ?"; }
 .cv-scale-chip[data-flash] { animation: cv-scale-flash 1.4s ease-out 1; }
 @keyframes cv-scale-flash { 0%, 30% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-positive) 55%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .cv-scale-chip[data-flash] { animation: none; outline: 2px solid var(--c-positive); } }
@@ -245,9 +248,11 @@ body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { 
 .cv-sheet-switch-row { display: flex; align-items: baseline; gap: var(--sp-2); min-height: 30px; padding: 6px 8px; border-radius: var(--cv-r, var(--r-1)); cursor: pointer; font-size: var(--fs-s); }
 .cv-sheet-switch-row b { min-width: 52px; font-weight: 700; }
 .cv-sheet-switch-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
+.cv-sheet-switch-row[data-superseded] { opacity: .62; }
 .cv-sheet-switch-row[data-hi] { background: var(--paper-shadow); }
 .cv-sheet-switch-row[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--cobalt); }
 .cv-sheet-switch-row .cv-sheet-switch-tag { flex: 0 0 auto; font-size: var(--fs-xs); padding: 1px 5px; border: 1px solid var(--ink-faint); border-radius: var(--r-1); color: var(--ink-muted); }
+.cv-sheet-switch-row .cv-sheet-switch-compare { background: transparent; font: inherit; font-size: var(--fs-xs); color: var(--cobalt); border-color: var(--cobalt); cursor: pointer; }
 .cv-sheet-switch-row .cv-sheet-switch-tag[data-warn] { color: var(--c-warning); border-color: var(--c-warning); }
 .cv-sheet-switch-empty { padding: var(--sp-3); color: var(--ink-muted); font-size: var(--fs-s); }
 .cv-tab-name { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; max-width: 250px; padding: 4px 2px; border: none; background: none; cursor: pointer;
@@ -477,6 +482,14 @@ body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { 
 @container cvbar (max-width: 1150px) {
   [data-topbar] .cv-sheet-switch-face:has(b) > span { display: none; }
   [data-topbar] .rv-suggest-main .rv-word, [data-topbar] .cv-scale-word { display: none; }
+}
+/* once a carry or the models leave work waiting ("Review N" in the bar), the bar is a chip wider: below ~1300px of bar
+   the sheet tools keep their icon (the word stays as the button's accessible name and tooltip), so the language and
+   notifications stay on screen at 1280 (B57) */
+@container cvbar (max-width: 1300px) {
+  [data-topbar]:has(.rv-suggest-main) .cv-bar-word {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+  }
 }
 [data-topbar] > .cv-sheet-switch { flex-shrink: 0; }
 [data-topbar] .cv-sheet-switch-face { max-width: 340px; }
@@ -817,6 +830,10 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
   width: 64px; height: 58px !important; padding: 0 !important; border-radius: 9px !important; font: 600 11px/1 var(--f-body) !important; }
 .cv-root .cv-dock .cv-dock-btn svg { width: 18px; height: 18px; flex-shrink: 0; }
 .cv-root .cv-dock .cv-dock-btn .cv-kbd { display: none !important; }
+/* the fold: a low button under the panel buttons; folded, the bar is one small tab on the edge (components/CanvasDock.jsx) */
+.cv-root .cv-dock .cv-dock-btn.cv-dock-fold { height: 20px !important; color: var(--cv-glass-mut); }
+.cv-root .cv-dock[data-folded] { padding: 3px !important; border-radius: 9px !important; }
+.cv-root .cv-dock[data-folded] .cv-dock-btn.cv-dock-fold { width: 22px; height: 52px !important; }
 .cv-root .cv-dock .cv-dock-n { position: absolute !important; top: 6px; right: 9px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px;
   display: inline-grid; place-items: center; background: var(--cv-hi-12); color: var(--cv-glass-ink); font: 700 9px/1 var(--f-mono); }
 .cv-root { --cv-dock-w: 0px; }    /* the docked Schedules no longer leaves room for the old launcher rail: the tabs are in the flow */
@@ -838,6 +855,22 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 .cv-root .cv-float-tools[data-wide] [data-tool-rail].cv-tool-row { overflow: visible !important; }
 .cv-root .cv-float-tools[data-wide] :is(.cv-tile, .cv-menu-face.cv-tile) { width: 40px !important; height: 40px !important; min-height: 40px !important; padding: 0 !important; justify-content: center !important; }
 .cv-root .cv-float-tools[data-wide] :is(.cv-tile-text, .cv-tile-key) { display: none !important; }
+/* primary measuring tools on the bottom bar: icon over compact label (Select, Area, Rect, Linear, Count, Cut) so tools are unmistakable at a glance */
+.cv-root .cv-float-tools .cv-tool-primary .cv-tile,
+.cv-root .cv-float-tools[data-wide] .cv-tool-primary .cv-tile {
+  width: auto !important; min-width: 46px !important; height: 44px !important; min-height: 44px !important;
+  flex-direction: column !important; justify-content: center !important; align-items: center !important;
+  gap: 3px !important; padding: 4px 7px !important;
+}
+.cv-root .cv-float-tools .cv-tool-primary .cv-tile-text,
+.cv-root .cv-float-tools[data-wide] .cv-tool-primary .cv-tile-text {
+  display: block !important; flex: 0 0 auto !important; text-align: center !important;
+  font: 550 10px/1 var(--f-body) !important; letter-spacing: 0.01em; opacity: 0.9;
+}
+.cv-root .cv-float-tools .cv-tool-primary .cv-tile[data-armed] .cv-tile-text,
+.cv-root .cv-float-tools[data-wide] .cv-tool-primary .cv-tile[data-armed] .cv-tile-text {
+  color: var(--cv-accent) !important; opacity: 1;
+}
 .cv-root .cv-float-tools[data-wide] .cv-rail-wide > span { display: none; }
 /* the expanded tools: every tool by name, in a panel that rises from the bar */
 .cv-pal-pop { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); width: 300px; max-height: min(62vh, 560px);
@@ -1094,3 +1127,21 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 .cv-root .cv-float-view[data-dragged], .cv-root .cv-dock[data-dragged] { top: var(--drag-top) !important; transform: none !important; }
 .cv-root .cv-float-view { touch-action: none; }
 .cv-root .cv-float-view[data-dragging], .cv-root .cv-dock[data-dragging] { cursor: grabbing; z-index: 60; user-select: none; }
+
+/* A located count's pulse (OpenTakeoff #660): the ring grows out from the selected count's halo and fades, three times.
+   Reduced motion never mounts it (focusSuggestion); app.css's reduced-motion rule would end it at once anyway. */
+.cv-count-locate { transform-box: fill-box; transform-origin: center; pointer-events: none;
+  animation: cvCountLocate .9s ease-out 3 forwards; }
+@keyframes cvCountLocate { from { transform: scale(1); opacity: 1; } to { transform: scale(3.2); opacity: 0; } }
+
+/* ── takeoff labels read on the light AND the inverted dark sheet (Michael 2026-12-04: pencil / proposed takeoff labels were
+   hard to read on the dark canvas). Every label on the drawing sits on a halo plate drawn under its glyphs (paint-order:
+   stroke). The width is in em, so it follows each label's own font size at every zoom (font sizes are 12/z in sheet
+   units); CSS outranks the SVG stroke attributes, so a label drawn with no halo, or a thin one, gets the same plate.
+   White text (a count number on its coloured disc) and the dark-look note text keep their own treatment. */
+.cv-root .cv-canvas-body svg text:not([fill="#fff"]):not([fill="#ffffff"]) {
+  paint-order: stroke; stroke: #fff; stroke-width: .3em; stroke-linejoin: round; stroke-opacity: .95;
+}
+:root[data-theme="dark"] .cv-root .cv-canvas-body svg text:not([fill="#fff"]):not([fill="#ffffff"]):not([fill="#172033"]) {
+  stroke: #f4f6f5; stroke-width: .36em; stroke-opacity: 1; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9));
+}

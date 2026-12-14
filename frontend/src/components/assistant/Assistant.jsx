@@ -17,6 +17,9 @@ import { useProduct } from "../../product.jsx";
 import { api } from "../../api.js";
 import AgentCorrectionPermission from "../AgentCorrectionPermission.jsx";
 import { AddFeatureAction } from "../PaidFeatureLocked.jsx";
+import AddCardCard from "../AddCardCard.jsx";
+import { needsCard, useBilling } from "../../lib/billing.js";
+import { useMarketplaceOpen } from "../../lib/marketplace.js";
 import { refreshKentuckyExtensions, usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
 import { hostedModelsReady } from "../../lib/kaAccess.js";
 import { clampWidth, DEFAULT_W } from "../../lib/assistantFrame.js";
@@ -48,6 +51,7 @@ import { DockGhost, FloatIcon, Grip, MoreIcon, ResizeEdges, useFloatPanel, useMe
 import { assistantRect, pageAssistantRect } from "../../lib/canvasPanels.js";
 import { openCompanySetup } from "../CompanySetup.jsx";
 import { tx, appLocale } from "../../i18n/index.js";
+import { track, isIndexed } from "../../lib/track.js";
 
 // The project sub-page as a word the assistant can use ("estimate", "bid", "review" …), not a raw route.
 function projectPage(pathname) {
@@ -105,6 +109,10 @@ export default function Assistant() {
   const [modelsRefused, setModelsRefused] = useState(false);
   useEffect(() => { setModelsRefused(false); }, [ka]);
   const keyState = !ka.loaded ? "unknown" : hostedModelsReady(ka) && !modelsRefused ? "ok" : "missing";   // unknown | ok | missing
+  // models added but no card on file (the platform says so): the "add a card" card instead of an input that would fail
+  const billing = useBilling();
+  const marketOpen = useMarketplaceOpen();
+  const cardMissing = keyState === "ok" && needsCard(billing);
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   const [notice, setNotice] = useState("");
   const [speaking, setSpeaking] = useState(false);
@@ -485,6 +493,7 @@ export default function Assistant() {
     const patch = (fn) => { if (scopeRef.current === scope && ownerRef.current === seat) setTurns((ts) => ts.map((t, i) => (i === ts.length - 1 ? fn(t) : t))); };
     // Streamed events fold into the turn at most once per frame (a long answer is hundreds of deltas).
     const batch = frameBatcher((events) => patch((t) => events.reduce(applyEvent, t)));
+    try { track("assistant_question_asked", { has_selection: !!selectionContextRef.current, project_has_index: !!pid && isIndexed(pid) }); } catch { /* analytics never breaks the Assistant */ }
     const ctx = getAssistantContext();
     const body = {
       project_id: pid, message: text, turn_id: id, conversation_id: convId, replace_last: replaceLast,
@@ -791,7 +800,9 @@ export default function Assistant() {
   };
   const runIntake = async (it) => {
     setIntake({ ...it, stage: "uploading", error: "", progress: null });
-    let pid = it.projectId || (it.mode === "add" ? projectId : null);
+    // the sample project keeps its own set: plans dropped while it is open start a project of their own (customer
+    // 2026-12-05: they were listed in the sample but never read, and the Assistant said they were not in the set)
+    let pid = it.projectId || (it.mode === "add" && projectId !== "demo-tour" ? projectId : null);
     try {
       if (!pid) {
         const rec = await api.createProject({ name: (it.name || "").trim() || "New project" });
@@ -871,7 +882,7 @@ export default function Assistant() {
   }
 
   return (
-    <aside ref={float.panelRef} className={`as-panel ot-panel-modern${narrow ? " as-panel-narrow" : (float.floating ? float.rect.w : width) < 400 ? " as-panel-slim" : ""}${float.floating ? " as-floating ot-floating" : ""}`}
+    <aside ref={float.panelRef} className={`as-panel ph-mask ot-panel-modern${narrow ? " as-panel-narrow" : (float.floating ? float.rect.w : width) < 400 ? " as-panel-slim" : ""}${float.floating ? " as-floating ot-floating" : ""}`}
       style={narrow ? undefined : float.floating ? float.style : { width }} aria-label={prod.assistant} {...float.windowProps}
       onDragOver={onPanelDragOver} onDragLeave={onPanelDragLeave} onDrop={onPanelDrop}>
       <DockGhost float={float} />
@@ -960,13 +971,27 @@ export default function Assistant() {
         </div>
       )}
 
+      {projectId === "demo-tour" && (
+        // the sample's answers are recorded (modules/demo_tour.py seed_sample_chat): say so, and offer the real thing on the
+        // person's own plans (onboarding 2026-12-02: estimators judge AI on their own drawings)
+        <div className="as-banner as-banner-sample" data-testid="assistant-sample-banner">
+          <span>{tx("Sample project: these answers were recorded from the sample's sheets.")}</span>
+          <button type="button" className="as-btn as-btn-quiet" onClick={() => nav("/projects/new")}>{tx("Try it on your own plans")}</button>
+        </div>
+      )}
       {!online && <div className="as-banner as-banner-warn">{Ico.offline(14)}{" "}{tx("You're offline. The assistant needs a connection; manual takeoff keeps working.")}</div>}
 
       <div className="ot-sr" role="status" aria-live="polite" aria-atomic="true">{announce}</div>
       <div className="as-scroll" ref={scrollRef} onScroll={onScroll} role="log" aria-live="off" aria-label={tx("Conversation")} aria-busy={busy || undefined}>
         {turns.length === 0 && (
           <div className="as-empty">
-            {noKey ? (
+            {cardMissing || (noKey && ka.signed_in && marketOpen) ? (
+              <div className="as-nokey as-nocard" data-testid="assistant-needs-card">
+                <AddCardCard kind={cardMissing ? "assistant" : "models"} />
+                <p className="as-muted">{tx("Have your own AI subscription? Connect your agent to OpenTakeoff's MCP server instead.")}</p>
+                {projectId && <button type="button" className="as-btn as-btn-quiet" onClick={() => launch({})}>{tx("Open AI takeoff")}</button>}
+              </div>
+            ) : noKey ? (
               <div className="as-nokey">
                 <ScanStar size={40} reach={2.4} rows={15} working className="as-hello-star" title={tx("OpenTakeoff assistant")} />
                 {ka.signed_in ? <>
@@ -1092,7 +1117,7 @@ export default function Assistant() {
         </div>
       )}
 
-      <Composer ref={composerRef} busy={busy && !restoring} disabled={!online} noKey={noKey ? { signedOut: !ka.signed_in } : null} speaking={speaking} holdVoice={!open} dropping={dropping}
+      <Composer ref={composerRef} busy={busy && !restoring} disabled={!online} noKey={noKey ? { signedOut: !ka.signed_in } : cardMissing ? { needsCard: true } : null} speaking={speaking} holdVoice={!open} dropping={dropping}
         placeholder={projectId ? tx("Ask about this project — / for requests, @ for a sheet") : tx("Ask about rates, imports or assemblies…")}
         onSend={({ text, attachments, mentions }) => send({ text, attachments, mentions })} onStop={stop} onNotice={setNotice}
         getMentionSources={projectId ? getMentionSources : null} onEditLast={editLast} editing={editingLast} onPlanFiles={onComposerPlans}

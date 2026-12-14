@@ -443,6 +443,24 @@ def _attic_for(matched: list[dict], names: set, attic: list[dict]) -> tuple[floa
     return qty, unit, (hits[0]["note"] if hits else "")
 
 
+def _split(it: VendorLineItem) -> None:
+    """The order quantity in its parts, on the line itself: net (measured), waste (net x the waste %), and rounding
+    (what whole cartons, rolls or sticks add on top). Waste and rounding stay None where they cannot be told apart
+    (no net in the order's unit; lines at different waste percents leave the rounding unknown)."""
+    it.waste_qty = it.rounding_qty = None
+    if it.qty is None or it.net_qty is None:
+        return
+    qty, net = float(it.qty), float(it.net_qty)
+    if it.waste_pct is None:
+        it.waste_qty = round(max(0.0, qty - net), 2)
+        return
+    w = float(it.waste_pct)
+    w = w / 100 if w > 1 else w        # estimate lines carry waste as a fraction (0.10 = 10%)
+    waste = min(max(0.0, net * w), max(0.0, qty - net))
+    it.waste_qty = round(waste, 2)
+    it.rounding_qty = round(max(0.0, qty - net - waste), 2)
+
+
 def _line(it: VendorLineItem, breakdown: bool = False) -> str:
     tag = f"{it.finish_tag}: " if it.finish_tag else ""
     spec = f" [{', '.join(it.spec_refs)}]" if it.spec_refs else ""
@@ -462,22 +480,32 @@ def _line(it: VendorLineItem, breakdown: bool = False) -> str:
     # follow" on its own reads as an unfinished email; a unit price is quotable today
     # and is what the estimator needs back anyway.
     amount = f" — {qty}" if qty else " — quantity to follow; please quote a unit price"
-    if breakdown and qty and it.net_qty is not None and it.qty is not None and float(it.qty) > float(it.net_qty) + 0.005:
-        # net, waste and attic stock each shown on their own (the company's RFQ quantity preference)
-        waste = float(it.qty) - float(it.net_qty)
-        w = float(it.waste_pct or 0)
-        w = w * 100 if 0 < w <= 1 else w   # estimate lines carry waste as a fraction (0.10 = 10%); "at 0.1%" was printed
-        pct = f" at {round(w, 2):g}%" if w else ""
-        amount += f"  (net {_fmt_qty(it.net_qty, it.unit)} + {_fmt_qty(waste, it.unit)} waste{pct})"
-    elif breakdown and qty and it.net_qty is not None:
-        amount += "  (net, no waste added)"
-    if qty and it.qty_note:
-        amount += f"  ({it.qty_note})"
+    _split(it)
     note = ""
     attic = _fmt_qty(it.attic_qty, it.unit)
-    if attic:
-        amount += f"  + {attic} attic stock"
-        note += f"\n    attic stock: {it.attic_note or 'furnished to the owner per the maintenance material submittal'}"
+    attic_why = it.attic_note or "furnished to the owner per the maintenance material submittal"
+    if breakdown and qty and it.net_qty is not None:
+        # net, waste, rounding and attic stock each on a line of its own (review 2026-12-03: "net, no waste added" and a
+        # closing "No attic stock" sentence were prose a rep had to untangle; the company's RFQ quantity preference)
+        if it.qty_note:
+            amount += f"  ({it.qty_note})"
+        w = float(it.waste_pct or 0)
+        w = w * 100 if 0 < w <= 1 else w   # "at 0.1%" was printed for a 10% fraction
+        waste = _fmt_qty(it.waste_qty, it.unit) if it.waste_qty is not None else ""
+        note += f"\n    net: {_fmt_qty(it.net_qty, it.unit)}"
+        note += (f"\n    waste: {waste}" + (f" ({round(w, 2):g}%)" if it.waste_pct is not None else " (mixed percents)")
+                 if waste else "")
+        if it.rounding_qty is not None:
+            note += (f"\n    rounding: +{_fmt_qty(it.rounding_qty, it.unit)} to whole purchase units" if it.rounding_qty
+                     else f"\n    rounding: 0 {it.unit}".rstrip())
+        note += (f"\n    attic stock: {attic} on top of the order quantity ({attic_why})" if attic
+                 else f"\n    attic stock: 0 {it.unit} (none called for in the documents reviewed)".replace("  ", " "))
+    else:
+        if qty and it.qty_note:
+            amount += f"  ({it.qty_note})"
+        if attic:
+            amount += f"  + {attic} attic stock"
+            note += f"\n    attic stock: {attic_why}"
     if it.specified:
         note += f"\n    specified: {'; '.join(it.specified)}"
     return f"- {body}{spec}{amount}{of}{note}".rstrip()
@@ -803,7 +831,9 @@ def build_rfq(model: WorksheetModel) -> WorksheetModel:
                 + " for these products — none assumed on our end — and note any substitutions requiring "
                 "architect approval."
                 # attic stock said out loud either way (retest 2026-11-21): silence read as forgotten
-                + ("" if any(getattr(it, "attic_qty", None) for it in items) else
+                # (each measured line says it on its own when quantities are broken down)
+                + ("" if any(getattr(it, "attic_qty", None) or (breakdown and it.qty is not None and it.net_qty is not None)
+                             for it in items) else
                    " No attic stock is called for in the documents we reviewed; tell us if the project needs it.")
                 + "\n\nThank you,\n" + _tt.COMPANY
             )

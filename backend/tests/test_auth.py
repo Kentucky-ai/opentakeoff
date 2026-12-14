@@ -11,6 +11,11 @@ Every client here starts signed out. Pinned:
   is held at 412 until it does;
 - a successful login sets the session cookie that identifies that seat.
 """
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -77,6 +82,68 @@ def test_seat_login_sets_a_session_for_that_seat(seats):
     assert r.json() == {"name": "Pat Manager", "role": "precon_manager"}
     assert seats.get("/api/me").json() == {"name": "Pat Manager", "role": "precon_manager"}
     assert seats.get("/api/projects").status_code == 200
+
+
+def test_cookie_uses_the_persisted_role_and_enabled_state(seats):
+    _login(seats, "pat@acme.test", PW).raise_for_status()
+    rows = otp_users.load()
+    rows[0]["role"] = "estimator"
+    otp_users.save(rows)
+    assert seats.get("/api/me").json()["role"] == "estimator"
+    assert seats.get("/api/admin/keys").status_code == 403
+    rows[0]["disabled"] = True
+    otp_users.save(rows)
+    assert seats.get("/api/me").status_code == 401
+
+
+@pytest.mark.parametrize("remove_file", [False, True])
+def test_cookie_loses_access_if_the_roster_disappears(seats, remove_file):
+    _login(seats, "pat@acme.test", PW).raise_for_status()
+    if remove_file:
+        otp_users.users_path().unlink()
+    else:
+        otp_users.save([])
+    assert seats.get("/api/me").status_code == 401
+
+
+def test_cookie_follows_the_seat_id_when_display_names_change(seats):
+    _login(seats, "sam@acme.test", PW).raise_for_status()
+    rows = otp_users.load()
+    rows[1]["name"] = "Renamed Estimator"
+    rows[0]["name"] = "Sam Estimator"
+    otp_users.save(rows)
+    assert seats.get("/api/me").json() == {"name": "Renamed Estimator", "role": "estimator"}
+    otp_users.save([rows[0]])
+    assert seats.get("/api/me").status_code == 401
+
+
+def test_password_change_replaces_the_current_cookie_and_ends_other_sessions(seats):
+    _login(seats, "pat@acme.test", PW).raise_for_status()
+    other_browser = TestClient(main.app)
+    _login(other_browser, "pat@acme.test", PW).raise_for_status()
+    old_cookie = seats.cookies.get("spline_session")
+    new_password = "replacement sample password"
+    seats.post("/api/account/password", json={"current": PW, "new": new_password}).raise_for_status()
+    assert seats.cookies.get("spline_session") != old_cookie
+    seats.get("/api/me").raise_for_status()
+    assert other_browser.get("/api/me").status_code == 401
+    other_browser.cookies.clear()
+    other_browser.cookies.set("spline_session", old_cookie)
+    assert other_browser.get("/api/me").status_code == 401
+    assert _login(other_browser, "pat@acme.test", PW).status_code == 401
+    _login(other_browser, "pat@acme.test", new_password).raise_for_status()
+
+
+def test_cli_reset_ends_existing_sessions_for_that_seat(seats):
+    _login(seats, "pat@acme.test", PW).raise_for_status()
+    sam = TestClient(main.app)
+    _login(sam, "sam@acme.test", PW).raise_for_status()
+    script = Path(__file__).resolve().parents[2] / "scripts" / "otp_user.py"
+    subprocess.run([sys.executable, str(script), "reset", "pat@acme.test"],
+                   env={**os.environ, "SPLINE_WORKSPACE": str(config.WORKSPACE_DIR)},
+                   check=True, stdout=subprocess.DEVNULL)
+    assert seats.get("/api/me").status_code == 401
+    sam.get("/api/me").raise_for_status()
 
 
 def test_wrong_password_and_unknown_email_are_the_same_refusal(seats):

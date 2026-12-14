@@ -60,6 +60,7 @@ try {
     page.on("pageerror", e => errors.push(e.message));
     await page.route("**/api/**", async route => {
       const path = new URL(route.request().url()).pathname;
+      if (path === "/api/app/activity" || path === "/api/app/modules/analytics") return route.fulfill({ status: 204, body: "" });   // usage analytics, not part of this test
       apiCalls.push(path);
       assert.ok(["/api/transcribe/status", "/api/transcribe", "/api/assistant/stop"].includes(path), `Unexpected request: ${path}`);
       if (path === "/api/transcribe") assert.match(route.request().postData(), /filename="clip\.m4a"/, "recorder MIME determines the upload extension");

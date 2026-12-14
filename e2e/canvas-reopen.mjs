@@ -67,9 +67,9 @@ try {
   const before = await watch();
   for (const attempt of [1, 2]) {
     const { page, writes } = await open();
-    // the capture/analytics event stream carries no project data; with awareness, the only automatic writes allowed
+    // the capture/analytics event stream (and the usage relay, /api/app/activity) carries no project data; with awareness, the only automatic writes allowed
     // "Since you left" awareness (/visit, /sheets-seen) records where the reader has been, never project data
-    const writesNow = writes.filter((w) => !/^POST \/api\/projects\/[^/]+\/(events|visit|sheets-seen)$/.test(w));
+    const writesNow = writes.filter((w) => !/^POST \/api\/projects\/[^/]+\/(events|visit|sheets-seen)$/.test(w) && w !== 'POST /api/app/activity');
     console.log(`reopen ${attempt}: writes ${JSON.stringify(writesNow)}`);
     assert.deepEqual(writesNow, [], `reopen ${attempt} wrote`);
     await page.close();

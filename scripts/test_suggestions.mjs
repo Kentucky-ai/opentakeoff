@@ -237,13 +237,16 @@ t("status: held outranks failed outranks saving", () => {
 t("status never says 'saved' over suggestions: they are counted as not included (audit #4)", () => {
   const s = sendStatus({ sentAt: "2026-09-27T16:04:00Z", pending: 76, kept: 12 });
   assert.equal(s.tone, "ok");
-  assert.equal(s.text, "Kept quantities in estimate ✓ 12:04 PM · 76 suggestions not included");
-  assert.equal(s.short, "In estimate ✓ · 76 not included");
+  assert.equal(s.text, "Kept quantities in estimate ✓ 12:04 PM · 76 AI suggestions to review");
+  assert.equal(s.short, "In estimate ✓ · 76 to review");
   assert.match(s.detail, /76 suggestions are left out until you keep them/);
   const none = sendStatus({ pending: 76, kept: 0 });
   assert.equal(none.tone, "busy");                                 // no green tick over an empty estimate
-  assert.equal(none.text, "Nothing kept yet · 76 suggestions not included");
+  assert.equal(none.text, "76 AI suggestions to review");
   assert.equal(sendStatus({ kept: 0 }).text, "Nothing kept yet");
+  assert.equal(sendStatus({ pending: 70, kept: 0, reviewedKept: 2, reviewedDismissed: 4 }).text, "6 of 76 reviewed · 2 kept");
+  assert.equal(sendStatus({ pending: 0, kept: 0, reviewedKept: 0, reviewedDismissed: 76 }).text, "All 76 reviewed · 0 kept");
+  assert.match(sendStatus({ sentAt: "2026-09-27T16:04:00Z", pending: 0, kept: 12, reviewedKept: 12, reviewedDismissed: 64 }).text, /· All 76 reviewed$/);
   assert.equal(sendStatus({ owed: 2, pending: 5, kept: 3 }).text, "Takeoff changed, not in the estimate yet");   // in-flight still wins
 });
 

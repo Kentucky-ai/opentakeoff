@@ -147,3 +147,14 @@ def test_the_plan_scale_answer_says_when_the_sheet_prints_several_scales_and_onl
     monkeypatch.setattr(plan_reading, "allowed", lambda: False)
     monkeypatch.setattr(served_reading, "line_texts", _lines(((10, 10, 90, 20), 'SCALE: 1/8" = 1\'-0"'), ((10, 30, 90, 40), 'SCALE: 1/4" = 1\'-0"')))
     assert "printed_scales" not in client.get(f"/api/projects/{pid}/canvas/plan-scale", params={"sheet_id": "plan.pdf"}).json()   # Plan Indexer off
+
+
+def test_a_set_not_indexed_yet_skips_the_check_and_never_fails_the_saved_proposal(sheet, monkeypatch):
+    """Live 2026-12-03: a hand proposal on a set the Plan Indexer had not read yet was saved, then the after-write scale
+    check raised NotIndexed and the MCP route answered 503; the agent retried and duplicated its shapes."""
+    monkeypatch.setattr(plan_reading, "allowed", lambda: True)
+    monkeypatch.setattr(served_reading, "line_texts",
+                        lambda p, n: (_ for _ in ()).throw(served_reading.NotIndexed("This plan set is not indexed yet.")))
+    pid, _ = sheet
+    assert scale_warn.served_notes(pid, "plan.pdf") is None
+    assert scale_warn.shapes_warnings(pid, [SHAPE], SHEETS) == []

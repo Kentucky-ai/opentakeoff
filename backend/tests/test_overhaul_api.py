@@ -93,6 +93,16 @@ def test_delete_rfi_removes_and_lifts_when_sole_holder(client):
     assert gap["status"] == "present" and _lines_for(body, "SI-gap")
 
 
+def test_resolve_stores_the_answer_as_the_rfis_answer(client):
+    # review 2026-12-03: resolve_rfi stored answer "" (the answer went to the note only)
+    r = client.patch("/api/projects/p1/rfi/rfi-1", json={"status": "resolved", "answer": "Fictional: VCT-1 is 12x12"})
+    assert r.status_code == 200, r.text
+    rfi = next(x for x in r.json()["rfis"] if x["id"] == "rfi-1")
+    assert rfi["answer"] == "Fictional: VCT-1 is 12x12"
+    import agent_tools
+    assert "answer" in agent_tools.BY_NAME["resolve_rfi"]["body"]
+
+
 def test_resolve_unknown_rfi_404(client):
     assert client.patch("/api/projects/p1/rfi/nope", json={"status": "resolved"}).status_code == 404
 

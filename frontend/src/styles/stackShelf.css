@@ -28,3 +28,6 @@
 .sshelf-error { margin: 8px 0 0; color: var(--c-danger, #a33a2b); }
 .sshelf-card-step { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--accent, #1e7882); border-radius: 12px; background: var(--accent-soft, rgba(30,120,130,.08)); }
 .sshelf-card-step > div { flex: 1; min-width: 220px; }
+/* added, but no card on file yet (lib/stacks.js addedState "needs_card"): no green tick, the unlocks listed plainly */
+.sshelf-using[data-state="needs_card"] .sshelf-tick { background: var(--ink-muted); }
+.sshelf-unlocks[data-waiting] { color: var(--ink-soft); }

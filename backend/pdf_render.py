@@ -201,11 +201,12 @@ def html_to_pdf(html_path: Path, pdf_path: Path) -> bool:
         sandbox.mkdir()
         safe_html = sandbox / "document.html"
         safe_html.write_text('<meta charset="utf-8">' + policy + neutralise_navigation(html_path.read_text()))
-        protocol = _protocol_pdf(chrome, safe_html.read_text(), output)
-        if protocol is not None:
-            if protocol:
-                output.replace(pdf_path)
-            return protocol
+        if _protocol_pdf(chrome, safe_html.read_text(), output):
+            output.replace(pdf_path)
+            return True
+        # Absent, or failed (a slow first browser start can outrun its deadline): the plain headless call below.
+        log.debug("Browser protocol PDF unavailable or failed; trying headless Chrome")
+        output.unlink(missing_ok=True)
         # --virtual-time-budget lets headless Chrome exit once the page settles (without it
         # macOS never exits: 90 s timeout). No --user-data-dir either: a custom profile dir
         # hangs headless Chrome on macOS the same way.

@@ -4,29 +4,34 @@
 // pane below it) and renders the panel (CvSuitePanel). The canvas hands in how to fly to a spot, the split view, and how
 // to add count / linear / area takeoff.
 //
-//   doors    free: the open-source Doors suite (GET canvas/door-suite/docs + /sheet, the open-source readers on this
-//            computer; lib/os/doorSuite.ts buildDoorSuite in the browser)
+//   doors    the Doors suite (GET canvas/door-suite/docs + /sheet, the open-source readers on this computer;
+//            lib/os/doorSuite.ts buildDoorSuite in the browser). The reading is open source, but the suite (boxes,
+//            review, schedule match) is a paid Kentucky AI feature like the others (Michael 2026-12-04); the free path
+//            is the Assistant's door finding and the drawn-door reader, not this screen.
 //   windows, walls, floors   the company's Kentucky AI plan models (GET plan-models/<kind>; POST …/run reads a sheet,
-//            billed per sheet by the platform). Linking needs the Plan Indexer; without Kentucky AI models the suite
-//            does not show (no upsell), as the Door Suite did.
+//            billed per sheet by the platform). Linking needs the Plan Indexer; without Kentucky AI models no suite
+//            shows here (Run models lists it locked with the add pointer).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { evidenceFocus } from "../lib/planEvidence.js";
-import { usePaidFeatures } from "../hooks/useKentuckyExtensions.js";
-import PaidFeatureLocked, { paidFeatureOf } from "./PaidFeatureLocked.jsx";
+import { useAddedModels, usePaidFeatures } from "../hooks/useKentuckyExtensions.js";
+import PaidFeatureLocked, { modelLockOf as paidFeatureOf } from "./PaidFeatureLocked.jsx";
 import CvSuitePanel from "./CvSuitePanel.jsx";
-import { doorsSuite, doorsView, modelView, MISSING, suiteTakeoff } from "../lib/cvSuite.js";
+import { doorMarkBox } from "../lib/doorMarker.js";
+import { doorsSuite, doorsView, doorReviewAnswers, modelReviewAnswers, modelView, MISSING, suiteTakeoff } from "../lib/cvSuite.js";
 export { suiteTakeoff };
 import { tx } from "../i18n/index.js";
 
-export const isDoorsTrade = (pkg) => !!pkg && /door/i.test(`${pkg.suite_id || ""} ${pkg.trade || ""} ${pkg.label || ""}`);
-export const isWallsTrade = (pkg) => !!pkg && /drywall|framing|partition|\bwalls?\b/i.test(`${pkg.suite_id || ""} ${pkg.trade || ""} ${pkg.label || ""}`);
+import { isDoorsTrade, isWindowsTrade, isWallsTrade } from "../lib/tradeSuites.js";
+import { track } from "../lib/track.js";
+import { modelRuns } from "../lib/modelRunEvents.js";
+export { isDoorsTrade, isWindowsTrade, isWallsTrade };
 const bare = (k) => String(k || "").replace(/#1$/, "");
 
-/** The suites a trade opens: Doors & Windows → doors and windows; drywall / framing → walls. (No floors model yet, owner
- *  2026-12-01: the floors adapter in lib/cvSuite.js is ready for one; flooring opens no suite.) */
+/** The suites a trade opens: Doors → doors, Windows → windows (the legacy Doors & windows → both); drywall / framing →
+ *  walls. (No floors model yet, owner 2026-12-01: the floors adapter in lib/cvSuite.js is ready for one.) */
 export function suitesFor(pkg) {
-  return [...(isDoorsTrade(pkg) ? ["doors", "windows"] : []), ...(isWallsTrade(pkg) ? ["walls"] : [])];
+  return [...(isDoorsTrade(pkg) ? ["doors"] : []), ...(isWindowsTrade(pkg) ? ["windows"] : []), ...(isWallsTrade(pkg) ? ["walls"] : [])];
 }
 
 function useAnswers(projectId, kind, on) {
@@ -48,8 +53,9 @@ function useAnswers(projectId, kind, on) {
 /** One suite on the canvas. `kind` doors | windows | walls | floors; `sheet` the sheet open on the canvas. */
 export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k }) {
   const features = usePaidFeatures();
-  const paid = kind !== "doors";
-  const on = !!active && !!projectId && (!paid || !!features.hosted_models);   // a free account sees no paid suite
+  const added = useAddedModels();
+  // every suite is paid, and only a model the company added in the Marketplace is offered (owner 2026-12-05)
+  const on = !!active && !!projectId && !!features.hosted_models && !!added[kind];
   const [answers, putAnswer] = useAnswers(projectId, kind, on);
   const [tab, setTab] = useState("review");
   const [sel, setSel] = useState(null);
@@ -78,12 +84,17 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   }, [projectId, kind, on]);
   useEffect(() => {
     const key = bare(sheet);
-    if (!on || kind !== "doors" || !key || docs?.status !== "done" || asked.current.has(key)) return;
+    // read in parallel with the set-wide read (owner 2026-12-04: a fresh project's Doors panel sat empty while the
+    // sheet waited for the schedule read to finish first); the server shares the one schedule read between them
+    if (!on || kind !== "doors" || !key || !docs || asked.current.has(key)) return;
     asked.current.add(key);
     setReads((m) => ({ ...m, [key]: { status: "reading" } }));
-    api.doorSuiteSheet(projectId, key).then((r) => setReads((m) => ({ ...m, [key]: { status: "done", ...r } })))
-      .catch((e) => setReads((m) => ({ ...m, [key]: { status: "failed", error: e?.message || "" } })));
-  }, [projectId, kind, on, sheet, docs?.status]);
+    // analytics (lib/modelRuns.js): a run only when Run models -> Doors asked for one; the read each sheet gets as the panel opens
+    // is otherwise passive. One started, one finished or failed.
+    modelRuns.startIfIntended("doors");
+    api.doorSuiteSheet(projectId, key).then((r) => { modelRuns.finish("doors", { items_found: Array.isArray(r?.doors) ? r.doors.length : 0 }); setReads((m) => ({ ...m, [key]: { status: "done", ...r } })); })
+      .catch((e) => { modelRuns.fail("doors", e); if (paidFeatureOf(e)) setLocked(paidFeatureOf(e)); setReads((m) => ({ ...m, [key]: { status: "failed", error: e?.message || "" } })); });
+  }, [projectId, kind, on, sheet, !!docs]); // eslint-disable-line react-hooks/exhaustive-deps
   // the suite works on the PLAN sheet: a sheet with no doors (the schedule, opened beside it) keeps the last plan
   const [planKey, setPlanKey] = useState(null);
   const here = bare(sheet);
@@ -103,11 +114,17 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   const run = useCallback(async (key) => {
     if (!key) return;
     setRunning((m) => ({ ...m, [key]: { status: "running" } }));
+    modelRuns.start(kind, {}, `${kind}:${key}`);   // analytics (lib/modelRuns.js): once per run, whatever started it
     try {
       const reply = await api.runPlanModel(projectId, kind, key);
+      // analytics: the run's outcome, counts and a code only (lib/track.js)
+      if (reply?.status === "ok") modelRuns.finish(kind, { items_found: Number(reply.found) || 0 }, `${kind}:${key}`);
+      else modelRuns.fail(kind, String(reply?.status || "no_result"), `${kind}:${key}`);
       setRunning((m) => ({ ...m, [key]: { status: "done", reply } }));
       await load();
     } catch (e) {
+      if (e?.detail?.code === "spend_limit" || e?.detail === "spend_limit") track("spend_limit_hit", { feature: "model" });
+      modelRuns.fail(kind, e, `${kind}:${key}`);
       if (paidFeatureOf(e)) setLocked(paidFeatureOf(e));
       setRunning((m) => ({ ...m, [key]: { status: "error", error: e?.message || tx("The model could not read this sheet.") } }));
     }
@@ -123,10 +140,10 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
       const docsBusy = !docs || docs.status === "reading";
       const status = docs?.status === "failed" ? { busy: true, text: tx("The door schedule could not be read: {{e}}", { e: docs.error }) }
         : rd?.status === "failed" ? { busy: true, text: tx("Couldn't read this sheet's doors: {{e}}", { e: rd.error }) }
-          : !rd || rd.status === "reading" ? { busy: true, text: tx("Reading the doors on this sheet…") }
+          : (!rd || rd.status === "reading") && docsBusy ? { busy: true, text: tx("Finding doors… step 1 of 2: the door schedule and hardware sets (once per plan set)") }
+          : !rd || rd.status === "reading" ? { busy: true, text: tx("Finding doors… step 2 of 2: the doors drawn on this sheet") }
             : docsBusy ? { docsBusy: true, note: tx("Reading the door schedule and the hardware spec in the loaded files…") }
-              : { note: !docs.schedule ? tx("No door schedule found in the loaded files: doors are counted from the plan alone.")
-                : !docs.sets?.length ? tx("No spec section 08 71 00 loaded: hardware sets come from the schedule. Add the project manual PDF to see their items.") : null };
+              : {};
       const v = doorsSuite({ docs, read: rd ? { ...rd, sheet: doorKey } : null, answers, sheetLabel: labelOf(doorKey) });
       return { ...doorsView({ view: v, docs, read: rd ? { ...rd, sheet: doorKey } : null, answers, sheetLabel: labelOf(doorKey || here), scheduleLabel: rowsSheetLabel(docs?.schedule?.key), status }), sheet: doorKey };
     }
@@ -145,7 +162,7 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   const note = (key, text) => putAnswer(`note:${key}`, (text || "").slice(0, 500));
   const selRow = sel && view ? view.items.find((x) => x.id === sel)?.mark || null : null;
   return { kind, projectId, wallMode, setWallMode, open: on, view, answers, answer, undo, check, note, tab, setTab, sel, setSel, hover, setHover, selRow,
-    panel, setPanel, error, locked, run, running, reads, docs, doorKey, suite, reload: load, models: !!features.hosted_models,
+    panel, setPanel, error, locked, run, running, reads, docs, doorKey, suite, reload: load, models: !!features.hosted_models && !!added[kind],
     indexer: !!features.plan_indexer };
 }
 
@@ -161,21 +178,41 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
       const p = it.plan;
       if (!p) continue;
       const sel = s.sel === it.id || (!!it.mark && it.mark === s.hover);
-      const dash = it.asked ? `${6 * k} ${4 * k}` : undefined;
+      // doors wear ONE marker (owner 2026-12-03: three looks for one counted door): the opening boxed in its colour with its
+      // swing traced, solid; a door that needs a check differs only by a small badge, never a dashed or different shape
+      const dash = it.asked && p.kind !== "door" ? `${6 * k} ${4 * k}` : undefined;
       const stroke = { fill: "none", stroke: it.color, strokeWidth: (sel ? 4 : 2.6) * k, strokeOpacity: 0.9, strokeDasharray: dash, strokeLinecap: "round" };
       const X = (q) => q[0] * w, Y = (q) => q[1] * h;
       let shape = null, at = null, r = 10 * k;
+      const wallHolePath = p.kind === "line" && p.outline && p.faces?.length > 1
+        ? p.faces.map((ring) => `M${ring.map((q) => `${X(q)},${Y(q)}`).join(" L")} Z`).join(" ")
+        : null;
       if (p.kind === "door") {
         const paths = p.leaves.map((l, j) => {
           const R = Math.hypot(X(l.tip) - X(l.hinge), Y(l.tip) - Y(l.hinge));
           const cross = (X(l.tip) - X(l.hinge)) * (Y(l.end) - Y(l.hinge)) - (Y(l.tip) - Y(l.hinge)) * (X(l.end) - X(l.hinge));
           return <path key={j} d={`M${X(l.hinge)},${Y(l.hinge)} L${X(l.tip)},${Y(l.tip)} A${R},${R} 0 0 ${cross > 0 ? 1 : 0} ${X(l.end)},${Y(l.end)}`} />;
         });
-        paths.push(<path key="jamb" d={`M${X(p.jamb[0])},${Y(p.jamb[0])} L${X(p.jamb[1])},${Y(p.jamb[1])}`} />);
-        if (p.box) paths.push(<path key="box" strokeDasharray={`${2 * k} ${4 * k}`} d={`M${p.box.map((v) => `${X(v)},${Y(v)}`).join(" L")} Z`} />);
-        shape = <g style={stroke}>{paths}</g>;
-        at = [X(p.at), Y(p.at)];
-        r = Math.max((Math.abs(X(p.reach) - X(p.at)) + Math.abs(Y(p.reach) - Y(p.at))) * 0.75, 10 * k);
+        if (p.jamb?.length >= 2) paths.push(<path key="jamb" d={`M${X(p.jamb[0])},${Y(p.jamb[0])} L${X(p.jamb[1])},${Y(p.jamb[1])}`} />);
+        const m = doorMarkBox(p.bbox, w, h, 14 * k);
+        const isEtr = it.review === "existing";
+        shape = <g>
+          <rect x={m[0]} y={m[1]} width={m[2] - m[0]} height={m[3] - m[1]} rx={2 * k}
+            style={{ fill: it.color, fillOpacity: sel ? 0.3 : isEtr ? 0.14 : 0.12, stroke: it.color, strokeWidth: (sel ? 3 : 1.8) * k, strokeOpacity: 0.95,
+              strokeDasharray: isEtr ? `${5 * k} ${3 * k}` : undefined }} />
+          <g style={{ ...stroke, strokeDasharray: isEtr ? `${4 * k} ${3 * k}` : stroke.strokeDasharray }}>{paths}</g>
+          {isEtr && <g style={{ pointerEvents: "none" }}>
+            <rect x={m[2] - 11 * k} y={m[1] - 6 * k} width={22 * k} height={11 * k} rx={3 * k} fill="#475569" stroke={darkMode ? "#0b0e14" : "#ffffff"} strokeWidth={1 * k} />
+            {/* i18n-ignore: "ETR" (existing to remain) is the abbreviation printed on drawings */}
+            <text x={m[2]} y={m[1] + 2.2 * k} textAnchor="middle" fontSize={7.2 * k} fontWeight={800} fontFamily="JetBrains Mono, monospace" fill="#ffffff">ETR</text>
+          </g>}
+          {it.status === "question" && <g style={{ pointerEvents: "none" }}>
+            <circle cx={m[2]} cy={m[1]} r={6 * k} fill="#fff" stroke="var(--c-warning, #d97706)" strokeWidth={1.4 * k} />
+            <text x={m[2]} y={m[1] + 3.2 * k} textAnchor="middle" fontSize={9 * k} fontWeight={800} style={{ fill: "var(--c-warning, #d97706)" }}>?</text>
+          </g>}
+        </g>;
+        at = [(m[0] + m[2]) / 2, (m[1] + m[3]) / 2];
+        r = Math.max(Math.hypot(m[2] - m[0], m[3] - m[1]) / 2, 10 * k);
       } else if (p.kind === "box") {
         const [x0, y0, x1, y1] = p.box;
         shape = <rect x={x0 * w} y={y0 * h} width={(x1 - x0) * w} height={(y1 - y0) * h} style={{ ...stroke, fill: it.color, fillOpacity: sel ? 0.3 : 0.1 }} />;
@@ -183,11 +220,14 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
         r = Math.max(Math.hypot((x1 - x0) * w, (y1 - y0) * h) / 2, 10 * k);
       } else if (p.kind === "line" || p.kind === "area") {
         const pts = p.points.map((q) => `${X(q)},${Y(q)}`).join(" ");
-        // a wall the model outlined is drawn as its outline (the model's own shape) with its whole centreline network on it
-        // (every branch), else as its centreline
+        // a wall the model outlined is drawn as its outline (with holes cut out via evenodd so room rings stay hollow)
+        // with its whole centreline network on it (every branch), else as its centreline
+        const fillStyle = { ...stroke, strokeWidth: (sel ? 3 : 1.4) * k, fill: it.color, fillOpacity: s.view.added ? 0.08 : sel ? 0.4 : 0.2, strokeOpacity: s.view.added ? 0.35 : 0.9 };
         shape = p.kind === "line" && p.outline ? <g>
-          <polygon points={p.outline.map((q) => `${X(q)},${Y(q)}`).join(" ")} style={{ ...stroke, strokeWidth: (sel ? 3 : 1.4) * k, fill: it.color, fillOpacity: s.view.added ? 0.08 : sel ? 0.4 : 0.2, strokeOpacity: s.view.added ? 0.35 : 0.9 }} />
-          {!s.view.added && (p.branches || [p.points]).map((b, j) => <polyline key={j} points={b.map((q) => `${X(q)},${Y(q)}`).join(" ")} style={{ ...stroke, strokeDasharray: undefined, strokeWidth: (sel ? 3 : 2) * k, strokeOpacity: 0.95 }} />)}
+          {wallHolePath
+            ? <path d={wallHolePath} fillRule="evenodd" style={fillStyle} />
+            : <polygon points={p.outline.map((q) => `${X(q)},${Y(q)}`).join(" ")} style={fillStyle} />}
+          {!s.view.added && (p.branches || [p.points]).map((b, j) => <polyline key={j} points={b.map((q) => `${X(q)},${Y(q)}`).join(" ")} style={{ ...stroke, strokeDasharray: undefined, strokeLinejoin: "round", strokeWidth: (sel ? 3 : 2) * k, strokeOpacity: 0.95 }} />)}
         </g>
           : p.kind === "line" ? <polyline points={pts} style={{ ...stroke, strokeWidth: (sel ? 6 : 4) * k, strokeOpacity: 0.75 }} />
           : <polygon points={pts} style={{ ...stroke, fill: it.color, fillOpacity: sel ? 0.3 : 0.14 }} />;
@@ -199,12 +239,14 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
       out.push(
         // once a sheet's walls are in the estimate their takeoff lines are under this layer: it lets the pointer through so
         // the lines' points can be grabbed and dragged (Michael 2026-12-01: "I can't move, extend or clean up wall points")
-        <g key={it.id} data-cv-item={it.id} opacity={it.out ? 0.3 : 1} style={{ pointerEvents: interactive && !(s.view.added && p.kind === "line") ? "auto" : "none" }}>
+        <g key={it.id} data-cv-item={it.id} opacity={it.review === "existing" ? 0.88 : it.out ? 0.3 : 1} style={{ pointerEvents: interactive && !(s.view.added && p.kind === "line") ? "auto" : "none" }}>
           {shape}
           {s.view.added && p.kind === "line" ? null : p.kind === "line" || p.kind === "area"
             ? <g style={{ cursor: "pointer" }} onPointerDown={(e) => e.stopPropagation()} onClick={pick}>{p.kind === "line" && !p.outline
               ? <polyline points={p.points.map((q) => `${X(q)},${Y(q)}`).join(" ")} fill="none" stroke="transparent" strokeWidth={14 * k} style={{ pointerEvents: "stroke" }} />
-              : <polygon points={(p.outline || p.points).map((q) => `${X(q)},${Y(q)}`).join(" ")} fill="transparent" style={{ pointerEvents: "all" }} />}<title>{it.label}</title></g>
+              : wallHolePath
+                ? <path d={wallHolePath} fillRule="evenodd" fill="transparent" style={{ pointerEvents: "all" }} />
+                : <polygon points={(p.outline || p.points).map((q) => `${X(q)},${Y(q)}`).join(" ")} fill="transparent" style={{ pointerEvents: "all" }} />}<title>{it.label}</title></g>
             : <circle cx={at[0]} cy={at[1]} r={r} fill="transparent" stroke="none" style={{ pointerEvents: "all", cursor: "pointer" }}
               onPointerDown={(e) => e.stopPropagation()} onClick={pick}><title>{it.label}</title></circle>}
           {it.mark && at && r * (scale || 1) > 16 && (
@@ -236,16 +278,16 @@ export function suiteRowBoxes(s, img, scale, onPickRow) {
 }
 
 // ── the panel ───────────────────────────────────────────────────────────────────────────────────────────────────────
-// i18n: translate values
-const COACH = { d1: "Every door is read from the drawing itself: its swing and leaf are traced on the plan, colored by hardware set.",
-  d2: "Each door is matched to the door schedule by its tag, and the hardware sets to spec section 08 71 00. Anything the documents leave open shows up under To review.",
-  d3: "Answer those in one click, then add the doors to your estimate: openings, frames and door leaves count separately." };
-
 /** The panel for one suite, wired to the canvas. `canvas`: {onFocus(focus), compare: {on, toggle, focusRow}, onAdd(view)}. */
 export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
-  const [coach, setCoach] = useState(() => { try { return localStorage.getItem(`ot-suite-coach-${s.kind}`) !== "seen"; } catch { return true; } });
-  if (!s.open || !s.view) return null;
-  if (!s.panel) return <button type="button" className="cv-chip" onClick={() => s.setPanel(true)}>{s.view.title}</button>;
+  // every hook runs before any early return: closing the panel returned before useRef/useEffect below, so React saw
+  // fewer hooks and blanked the page (React error #300, owner 2026-12-02 on closing the doors panel)
+  const flying = useRef(false);
+  // picking a find on the plan drops an earlier highlight (a decision's box stayed pinned while walls were clicked
+  // through, Michael 2026-12-01); "Show on plan" frames its own find instead
+  useEffect(() => { if (flying.current) { flying.current = false; return; } if (s.sel != null) canvas?.clearFocus?.(); }, [s.sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  // closed, the results are reopened from Schedules (owner 2026-12-02): no chip left floating over the plan
+  if (!s.open || !s.view || !s.panel) return null;
   const v = s.view;
   const flyTo = (box, title) => { const f = evidenceFocus([{ sheet_id: v.sheet, bbox_norm: box, text: title }], title, v.kind === "doors" ? "Door" : "Find"); if (f) canvas.onFocus(f); };
   const itemBox = (it) => {
@@ -259,11 +301,7 @@ export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
     const xs = all.map((q) => q[0]), ys = all.map((q) => q[1]);
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   };
-  const flying = useRef(false);
   const showItem = (id) => { const it = v.items.find((x) => x.id === id); const b = itemBox(it); if (b) { flying.current = true; flyTo(b.map((n, i) => Math.min(1, Math.max(0, n + (i < 2 ? -0.01 : 0.01)))), it.label); } s.setSel(id); };
-  // picking a find on the plan drops an earlier highlight (a decision's box stayed pinned while walls were clicked
-  // through, Michael 2026-12-01); "Show on plan" frames its own find instead
-  useEffect(() => { if (flying.current) { flying.current = false; return; } if (s.sel != null) canvas.clearFocus?.(); }, [s.sel]); // eslint-disable-line react-hooks/exhaustive-deps
   const showRow = (key) => {
     const r = v.rows?.list.find((x) => x.key === key);
     if (!r?.box || !v.rows.sheet) return;
@@ -300,8 +338,12 @@ export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
     locked={s.locked ? <PaidFeatureLocked feature={s.locked.feature || "hosted_models"} detail={s.locked} compact /> : null}
     switcher={switcher}
     onWallMode={v.kind === "walls" ? s.setWallMode : null}
-    coach={v.kind === "doors" && coach ? [tx(COACH.d1), tx(COACH.d2), tx(COACH.d3)] : null}
-    onDismissCoach={() => { setCoach(false); try { localStorage.setItem(`ot-suite-coach-${s.kind}`, "seen"); } catch { /* private mode */ } }} />;
+    onReview={(it, verdict) => {
+      const pairs = v.kind === "doors" ? doorReviewAnswers(v, it, verdict, s.answers) : modelReviewAnswers(v, it, verdict, s.answers);
+      for (const [id, val] of pairs) s.answer(id, val);
+      s.setSel(it.id);
+    }}
+    coach={null} />;
 }
 
 // i18n: translate values
@@ -313,4 +355,14 @@ export function SuiteSwitcher({ kinds, value, onChange }) {
   return <div className="ds-tabs cv-switch" role="group" aria-label={tx("Suite")} style={{ padding: 0 }}>
     {kinds.map((k) => <button key={k} type="button" aria-pressed={k === value} className={k === value ? "on" : ""} onClick={() => onChange(k)}>{tx(SUITE_NAMES[k])}</button>)}
   </div>;
+}
+
+/** What a suite's review still waits on (the Run models badge and "Review doors (N left)"): doors not yet kept or
+ *  dismissed, else the questions not yet answered. Answers are saved on the project, so reopening resumes here. */
+export function reviewLeft(view) {
+  if (!view) return 0;
+  if (view.kind === "doors" || (view.items || []).some((i) => i && i.review)) {
+    return (view.items || []).filter((i) => i && !i.hidden && !["kept", "dismissed", "out", "existing"].includes(i.review)).length;
+  }
+  return (view.open || []).length;
 }

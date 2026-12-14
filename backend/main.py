@@ -63,6 +63,7 @@ reading_memo.install()
 from project_lock import project_write_lock
 from modules.estimator_guide.engines.takeoff import WALL_LABOR_CLASSES
 import users
+import otp_users
 import config
 import security
 import login_guard
@@ -145,6 +146,17 @@ async def _request_reading_memo(request, call_next):
 log = logging.getLogger("spline")
 
 
+# The sample project's plan set comes with its Plan Indexer result (modules/demo_tour.py): a request about the sample reads
+# what is stored for it without the account's Plan Indexer. Nothing is sent or billed for it (plan_reading.sample_project).
+@app.middleware("http")
+async def _sample_project_reading(request: Request, call_next):
+    import plan_reading
+    if not plan_reading.is_sample_request(request.url.path, request.query_params.get("project_id") or ""):
+        return await call_next(request)
+    with plan_reading.sample_project():
+        return await call_next(request)
+
+
 # Vite output under /assets is content-hashed (index-<hash>.js) — safe to cache
 # forever, but ONLY a real 200 asset. index.html is the mutable pointer to those hashes and must always
 # revalidate, or long-lived tabs keep running bundles from before the last deploy. A failed or missing
@@ -152,6 +164,10 @@ log = logging.getLogger("spline")
 # caching one left new customers on a blank page until a hard reload (walkthrough #2, 2026-10-16).
 @app.middleware("http")
 async def _asset_cache_headers(request: Request, call_next):
+    # Old releases allowed a folder backup to be written among the public assets.
+    path = request.url.path
+    if not path.startswith("/api/") and Path(path).name.casefold().startswith("opentakeoff-backup-"):
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
     resp = await call_next(request)
     if request.url.path.startswith("/assets/"):
         ok = resp.status_code == 200 and not (resp.headers.get("content-type") or "").startswith("text/html")
@@ -558,6 +574,17 @@ async def _start_cloud_backup_scheduler() -> None:
 
 
 @app.on_event("startup")
+async def _start_build_addon() -> None:
+    """A build may add one optional addon module (copied in when that build is made; a source checkout has none). It is started
+    once the app is up and stops with it."""
+    try:
+        import addon
+    except ImportError:
+        return
+    addon.start()
+
+
+@app.on_event("startup")
 async def _start_folder_backup_scheduler() -> None:
     """Back up to my own folder (free, self-hosted; folder_backup.py): nightly once a folder is chosen. Off with
     OTP_FOLDER_BACKUP_SCHEDULER=0."""
@@ -569,8 +596,18 @@ async def _start_folder_backup_scheduler() -> None:
 @app.on_event("startup")
 async def _publish_mcp_discovery() -> None:
     """Local app: write where it answers to ~/.opentakeoff/mcp.json so the MCP server finds it (mcp_api.py)."""
-    import mcp_api
-    mcp_api.publish_on_startup()
+    import local_mode
+    if local_mode.enabled():
+        import mcp_api
+        import mcp_transport
+        await mcp_transport.start(app)
+        mcp_api.publish_on_startup()
+
+
+@app.on_event("shutdown")
+async def _stop_mcp_transport() -> None:
+    import mcp_transport
+    await mcp_transport.stop()
 
 
 @app.on_event("startup")
@@ -793,7 +830,7 @@ async def _unhandled_exception(request: Request, exc: Exception) -> JSONResponse
 # routes and existing callers keep their names.
 from deps import (AGENT_ACTOR, SESSION_COOKIE, ModelWriteBody, model_base_rev, actor_fields, acting_name,  # noqa: E402
                   can_administer, current_user, is_manager, is_read_only, is_real_manager, require_auth,
-                  sees_all_projects)
+                  sees_all_projects, _reload_roster)
 
 # Decisions (cited multiple-choice questions) — its own router, questions_api.py.
 # Included here, ahead of the SPA catch-all, so /api/projects/{id}/questions resolves.
@@ -855,12 +892,32 @@ app.include_router(_coverage_router)
 # Revision overlay and slip-sheet carry-forward (revision_api.py, docs/design/REVISION_OVERLAY.md).
 from revision_api import router as _revision_router  # noqa: E402
 app.include_router(_revision_router)
+# What an addendum says and changed: free suggestions and per-pair changes, paid items and trade brief, mail drafts
+# (addendum_ai.py, revisions plan 4.1-4.3)
+from addendum_ai import router as _addendum_ai_router  # noqa: E402
+app.include_router(_addendum_ai_router)
+# Addendum records that match real addenda (items, progress, no-file records) and revision-aware upload (free sheet
+# numbers, staged addendum files): addenda_records.py, revisions plan 0.9 / 1.1 / 1.2 / 1.6
+from addenda_records import router as _addenda_records_router  # noqa: E402
+app.include_router(_addenda_records_router)
+# A person's two-point alignment per sheet pair, reused by Compare, the ledger and the carry (pair_alignment.py, plan 1.4)
+from pair_alignment import router as _pair_alignment_router  # noqa: E402
+app.include_router(_pair_alignment_router)
+# Door and room-finish schedule changes an addendum makes, and the takeoff that follows (schedule_changes.py, plan 3.4)
+from schedule_changes import router as _schedule_changes_router  # noqa: E402
+app.include_router(_schedule_changes_router)
 from library_intake import router as _library_intake_router  # noqa: E402
 app.include_router(_library_intake_router)
 from estimating_workspace import router as _estimating_workspace_router
 app.include_router(_estimating_workspace_router)
 from ledger_api import router as _ledger_router  # noqa: E402
 app.include_router(_ledger_router)
+# Addenda money and acknowledgement (addenda_money_api.py): price impact per addendum, mark priced, acknowledge.
+from addenda_money_api import router as _addenda_money_router  # noqa: E402
+app.include_router(_addenda_money_router)
+# The whole-addendum compare report and saved compares (addenda_report.py, revisions plan 2.8; free).
+from addenda_report import router as _addenda_report_router  # noqa: E402
+app.include_router(_addenda_report_router)
 from estimating_exports_api import router as _estimating_exports_router
 app.include_router(_estimating_exports_router)
 # The bid to the GC by email, and purchase orders to vendors (outbound_docs.py, purchase_orders.py).
@@ -936,12 +993,27 @@ from specifications.api import router as _specifications_router  # noqa: E402
 app.include_router(_specifications_router)
 from floor_model_api import router as _floor_model_router
 app.include_router(_floor_model_router)
+from hvac_model_api import router as _hvac_model_router
+app.include_router(_hvac_model_router)
+try:  # the setup guide compiled in (a private build); otherwise its routes are relayed to the platform's module (app_modules_proxy.py)
+    from setup_guide import router as _setup_guide_router  # noqa: E402
+except ImportError:
+    _setup_guide_router = None
+if _setup_guide_router is not None:
+    app.include_router(_setup_guide_router)
+else:
+    from app_modules_proxy import router_for as _module_relay  # noqa: E402
+    app.include_router(_module_relay("guide"))
+from app_context import router as _app_context_router  # noqa: E402  (the workspace's setup facts, for the setup guide)
+app.include_router(_app_context_router)
 from agent_runtime.provider_api import router as _assistant_provider_router  # noqa: E402  (the Kentucky AI model choice)
 app.include_router(_assistant_provider_router)
 from ka_account_api import router as _ka_account_router  # noqa: E402  (Kentucky AI sign-in, Marketplace)
 app.include_router(_ka_account_router)
 from desktop_usage_api import router as _desktop_usage_router  # noqa: E402  ("Help improve OpenTakeoff": the shell's install-ID choice)
 app.include_router(_desktop_usage_router)
+from app_modules_api import router as _app_modules_router  # noqa: E402  (modules the Kentucky AI platform serves: analytics, guide)
+app.include_router(_app_modules_router)
 import suites  # noqa: E402  (route gate: Depends(suites.require_suite("flooring")))
 
 
@@ -1054,7 +1126,8 @@ def reading_health(_: None = Depends(require_auth)) -> dict:
     if hit and hit[0] == key and time.monotonic() - hit[1] < _READING_HEALTH_TTL_S:
         return copy.deepcopy(hit[2])
     # the rooms engine the chat uses: the hosted floor model (through the gateway or a direct key), else tracing from the walls
-    report = {**health.reading_health(), "floor_model": floor_model.health()}
+    import hvac_model
+    report = {**health.reading_health(), "floor_model": floor_model.health(), "hvac_model": hvac_model.health()}
     _READING_HEALTH["report"] = (key, time.monotonic(), copy.deepcopy(report))
     return report
 
@@ -1078,9 +1151,12 @@ def product_info() -> dict:
 @app.get("/api/auth/config")
 def auth_config() -> dict:
     """Public: how this app signs in (email seats, or none in local mode)."""
+    import hosted_workspace
     import kentucky_ai
     # marketplace_open: the app hides the Marketplace, the Indexer and every upsell until it opens (lib/marketplace.js)
-    return {"provider": "local" if local_mode.enabled() else "email", "marketplace_open": kentucky_ai.marketplace_open()}
+    # hosted_workspace: Teams (seats, roles, invites, Share with team) is offered only there (hosted_workspace.py)
+    return {"provider": "local" if local_mode.enabled() else "email", "marketplace_open": kentucky_ai.marketplace_open(),
+            "hosted_workspace": hosted_workspace.enabled()}
 
 
 @app.get("/api/roster")
@@ -1102,9 +1178,9 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
-def _set_session_cookie(request: Request, response: Response, name: str, user_id: str = "") -> None:
+def _set_session_cookie(request: Request, response: Response, seat: dict) -> None:
     response.set_cookie(
-        SESSION_COOKIE, users.make_token(name, user_id=user_id),
+        SESSION_COOKIE, users.make_token(seat["name"], seat=seat),
         httponly=True, samesite="lax", max_age=users.TOKEN_TTL, path="/",
         # Secure whenever the request arrived over TLS (proxy-aware) or the tenant is
         # configured for it; a Secure cookie over plain HTTP would be silently dropped.
@@ -1114,7 +1190,6 @@ def _set_session_cookie(request: Request, response: Response, name: str, user_id
 
 @app.post("/api/login")
 def login(body: Login, request: Request, response: Response) -> dict:
-    import otp_users
     import product
     # `name` carries the seat's email; one generic refusal for an unknown email or a
     # wrong password, so the form can't enumerate seats.
@@ -1132,10 +1207,9 @@ def login(body: Login, request: Request, response: Response) -> dict:
         if not body.accept_terms:
             raise HTTPException(status_code=412, detail="Please read and accept the Terms of Service to continue")
         otp_users.record_terms(seat["email"], product.TERMS_VERSION)
-    ROSTER.clear()
-    ROSTER.update(otp_users.roster())
+    _reload_roster()
     name = seat["name"]
-    _set_session_cookie(request, response, name, seat["email"].strip().lower())
+    _set_session_cookie(request, response, seat)
     return {"name": name, "role": ROSTER.get(name, "estimator")}
 
 
@@ -1149,19 +1223,18 @@ def logout(request: Request, response: Response) -> dict:
 
 
 @app.get("/api/local/session")
-def local_session(token: str = "", next: str = "/") -> Response:
-    """OTP_LOCAL=1 with OTP_LOCAL_TOKEN: the shell opens this once with its token; the browser keeps it as an
-    HttpOnly cookie and the local seat is signed in from then on. 404 outside local mode."""
-    import secrets as _secrets
+def local_session(code: str = "", next: str = "/") -> Response:
+    """Redeem a one-use code and redirect into the local app with an HttpOnly seat cookie."""
     if not local_mode.enabled():
         raise HTTPException(status_code=404, detail="not found")
     expected = local_mode.token()
-    if expected and not (token and _secrets.compare_digest(token.encode(), expected.encode())):
-        raise HTTPException(status_code=403, detail="wrong local token")
+    if expected and not local_mode.consume_handoff(code):
+        raise HTTPException(status_code=403, detail="invalid or expired local handoff")
     target = next if next.startswith("/") and not next.startswith(("//", "/\\")) else "/"   # same-origin paths only
-    response = RedirectResponse(target, status_code=303)
+    response = RedirectResponse(target, status_code=303,
+                                headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
     if expected:
-        response.set_cookie(local_mode.LOCAL_TOKEN_COOKIE, expected, httponly=True, samesite="strict", path="/")
+        response.set_cookie(local_mode.LOCAL_TOKEN_COOKIE, local_mode.browser_token(), httponly=True, samesite="strict", path="/")
     return response
 
 
@@ -1267,6 +1340,12 @@ def get_projects(request: Request, archived: bool = False) -> list[dict]:
         # trades) is not listed: nothing of a trade the company did not pick appears (e2e round 2, P0-1)
         from modules import demo_tour
         projects = [p for p in projects if not p.get("is_demo") or demo_tour.sample_matches_company(p)]
+    if any(p.get("is_demo") for p in projects):
+        # "Hide the tour and sample project", kept on disk per person (ui_prefs.py): it holds even when the desktop
+        # app's address changes and the browser's own storage starts empty
+        import ui_prefs
+        if ui_prefs.sample_hidden(u.get("name", "") or ""):
+            projects = [p for p in projects if not p.get("is_demo")]
     if not sees_all_projects(u):
         projects = [p for p in projects if can_access(p["id"], u, "read")]
     # the bid total and estimate state as last priced (audit #44): read beside the record, never priced here
@@ -1438,13 +1517,19 @@ def ai_spend(request: Request, days: int = 7) -> dict:
         "by_turn":ai_log.rollup([record for record in recs if record.get('turn_id')], 'turn_id'),
         "max_prompt_tokens":max((ai_log.prompt_tokens(record.get('usage') or {}) for record in recs),default=0),
         "floor_model": _floor_model_spend(recs),
+        "hvac_model": _model_sheet_spend(recs, "hvac_model"),
     })
 
 
 def _floor_model_spend(recs: list[dict]) -> dict:
     """Floor-model sheets run on Kentucky AI's hosted models, and what they cost."""
+    return _model_sheet_spend(recs, "floor_model")
+
+
+def _model_sheet_spend(recs: list[dict], kind: str) -> dict:
+    """Sheets a hosted drawing model (floor_model, hvac_model) ran, and what they cost."""
     import ai_log
-    floor = [r for r in recs if r.get("kind") == "floor_model"]
+    floor = [r for r in recs if r.get("kind") == kind]
     usd = round(sum(ai_log.record_cost(r) for r in floor), 4)
     return {"sheets_started": len(floor), "sheets_charged": sum(1 for r in floor if ai_log.record_cost(r) > 0),
             "cost_usd": usd}
@@ -2541,10 +2626,36 @@ def _save_upload_sources(project_id: str, saved: list, classifications=None) -> 
     """Keep human source classifications made while upload bytes were awaited."""
     from specifications.roles import preserve_upload_classifications
     def merge(record):
-        saved[:] = preserve_upload_classifications(record.get('source_files', []), saved,
-                                                   classifications=classifications)
+        before = record.get('source_files', []) or []
+        saved[:] = preserve_upload_classifications(before, saved, classifications=classifications)
+        _stamp_base_set(before, saved)
         record['source_files'] = saved
     store.mutate_project(project_id, merge)
+    _read_sheet_numbers_soon(project_id, saved)
+
+
+def _stamp_base_set(before: list, saved: list) -> None:
+    """The plan files uploaded into a project with no plan yet are its base set (``set: "base"``): an addendum can never
+    name them as the files it delivered (addenda.base_files, B25)."""
+    def plan(e):
+        return isinstance(e, dict) and e.get("kind") != "attachment" and str(e.get("name", "")).lower().endswith(".pdf")
+    if any(plan(e) for e in before):
+        return
+    known = {e.get("name") for e in before if isinstance(e, dict)}
+    for e in saved:
+        if plan(e) and e.get("name") not in known and e.get("kind") != "spec":
+            e.setdefault("set", "base")
+
+
+def _read_sheet_numbers_soon(project_id: str, saved: list) -> None:
+    """Without the Plan Indexer the free reader reads the new files' sheet numbers now, in the background, so the
+    addenda rows and money rows name A2.1, not "file p.2" (B02). Never the Plan Indexer."""
+    try:
+        import sheet_identity
+        if sheet_identity.free_path():
+            sheet_identity.read_soon(project_id, [e.get("name") for e in saved if isinstance(e, dict) and not e.get("set")])
+    except Exception:   # noqa: BLE001 - labels only
+        log.debug("sheet numbers not queued for %s", project_id, exc_info=True)
 
 
 def _upload_type(saved, base_len, document_type, touched):
@@ -2601,6 +2712,20 @@ def _validate_spec_upload(name,document_type):
         raise HTTPException(422,'Upload specifications as PDFs, scanned images, or a ZIP containing them.')
 
 
+# The sample project's plan set is the one it ships with, read from its stored index (plan_indexer_client._sample_job):
+# a file uploaded into it was listed but never read, so its sheets never reached the set and the Assistant said it was not
+# in it (customer 2026-12-05). The app starts a new project for uploaded plans instead (api.uploadDocuments); a direct
+# call is refused in words.
+SAMPLE_UPLOAD_REFUSED = ("The sample project keeps its own plan set. Start a project for your plans (the app does this "
+                         "for you when you upload here) and upload them there.")
+
+
+def _refuse_sample_upload(project_id: str) -> None:
+    import plan_reading
+    if project_id == plan_reading.SAMPLE_PROJECT_ID:
+        raise HTTPException(status_code=409, detail=SAMPLE_UPLOAD_REFUSED)
+
+
 @app.post("/api/projects/{project_id}/upload")
 async def upload_documents(
     project_id: str,
@@ -2612,6 +2737,7 @@ async def upload_documents(
     raster plan images (PNG/JPG — wrapped into single-page PDFs), or a .zip
     planset (PDFs and images are extracted from it). Dedup by content hash; each
     file is hashed for the audit provenance chain."""
+    _refuse_sample_upload(project_id)
     record = await run_in_threadpool(store.get_project, project_id)
     if record is None:
         raise HTTPException(status_code=404, detail="project not found")
@@ -3072,6 +3198,7 @@ async def upload_chunk(
     sub-cap chunks so they slip under the Cloudflare proxy body limit; the server
     reassembles on the final chunk and processes it like a normal upload. Chunks
     are streamed to disk (low memory). Returns the same shape as /upload when done."""
+    _refuse_sample_upload(project_id)
     data = await upload_limits.read(chunk)
     return await run_in_threadpool(_receive_upload_chunk, project_id, upload_id, name, index, total, data, document_type)
 
@@ -3079,6 +3206,63 @@ async def upload_chunk(
 # A chunk upload may not claim more parts than this (the browser sends 4 MB parts, so a
 # 2 GB planset is ~500): an unbounded `total` let one upload ID keep landing parts forever.
 _MAX_CHUNKS = 10_000
+
+
+UPLOAD_PAGE_COUNT_WAIT_S = 2.0   # how long the upload's answer waits for page counts; the rest finish in the background
+
+
+def _count_new_pages(project_id: str, entries: list, wait_s: float | None = None) -> int:
+    """The pages of the PDFs one upload just added (out of process, sha-cached; a PDF that will not count is 0), stamped onto
+    the manifest so the canvas need not count them again. Counts already known (the manifest's, or the sha cache's) answer at
+    once; the others are counted in the background and the answer waits at most `wait_s` for them (a count runs out of
+    process with a timeout of up to a minute per file: never the upload's response time). Never raises: a count is a
+    nicety, never the upload's outcome."""
+    try:
+        from modules.estimator_guide import pipeline
+        src = store.PROJECTS_DIR / project_id / "source"
+        total = 0
+        todo: list[tuple[str, str]] = []
+        for e in entries[:50]:
+            if not isinstance(e, dict) or e.get("kind") == "attachment" or not str(e.get("name", "")).lower().endswith(".pdf"):
+                continue
+            sha = str(e.get("sha256", "") or "")
+            known = int(e.get("pages") or 0) or (pipeline._PAGE_CACHE.get(sha, 0) if sha else 0)
+            if known > 0:
+                total += known
+                if not e.get("pages"):
+                    store.patch_source_pages(project_id, {(e["name"], sha): known})
+            elif not (sha and sha in pipeline._PAGE_CACHE):     # a cached 0 is a PDF that will not count: not again
+                todo.append((str(e["name"]), sha))
+        if not todo:
+            return total
+        counted: dict[tuple[str, str], int] = {}
+        lock = threading.Lock()
+
+        def count():
+            try:
+                for name, sha in todo:
+                    try:
+                        n = pipeline._pdf_page_count(src / Path(name).name, sha)
+                    except Exception:  # noqa: BLE001 - one PDF that will not count is 0
+                        n = 0
+                    if n > 0:
+                        with lock:
+                            counted[(name, sha)] = n
+                with lock:
+                    got = dict(counted)
+                if got:
+                    store.patch_source_pages(project_id, got)
+            except Exception:  # noqa: BLE001
+                log.debug("page count after upload failed for %s", project_id, exc_info=True)
+
+        worker = threading.Thread(target=count, name="upload-page-count", daemon=True)
+        worker.start()
+        worker.join(UPLOAD_PAGE_COUNT_WAIT_S if wait_s is None else wait_s)
+        with lock:
+            return total + sum(counted.values())
+    except Exception:  # noqa: BLE001
+        log.debug("page count after upload failed for %s", project_id, exc_info=True)
+        return 0
 
 
 def _receive_upload_chunk(project_id: str, upload_id: str, name: str, index: int, total: int, data: bytes, document_type=None) -> dict:
@@ -3183,6 +3367,18 @@ def _finish_chunk_upload(project_id: str, name: str, total: int, document_type, 
                                                           "hashes": hashes, "result": result})
                 if shared_workspace.enabled(): shared_workspace.delete_tree(cdir)
             shutil.rmtree(cdir, ignore_errors=True)
+            pages = _count_new_pages(project_id, saved[base_len:])
+            if pages:
+                # analytics: plans_uploaded {page_count} per batch (the page sums it); the receipt keeps it, so a retried last
+                # part answers exactly as the first did
+                result = {**result, "pages_added": pages}
+                try:
+                    with project_write_lock(project_id):
+                        kept = shared_workspace.read_json(receipt_path)
+                        if kept and kept.get("result", {}).get("done"):
+                            shared_workspace.write_json(receipt_path, {**kept, "result": result})
+                except Exception:  # noqa: BLE001 - the count is a nicety; the upload stands
+                    log.debug("upload receipt not updated with its page count", exc_info=True)
             return result
     finally:
         assembled.unlink(missing_ok=True)
@@ -3873,6 +4069,20 @@ def get_my_prefs(request: Request) -> dict:
     """My waste default (null = none of my own), the company's, and which one my new
     conditions take."""
     return _waste_prefs_payload(current_user(request).get("name", "") or "")
+
+
+@app.get("/api/me/ui-prefs")
+def get_my_ui_prefs(request: Request) -> dict:
+    """My interface choices kept on disk (ui_prefs.py): the page copies them into its browser storage on start."""
+    import ui_prefs
+    return {"prefs": ui_prefs.get(current_user(request).get("name", "") or "")}
+
+
+@app.post("/api/me/ui-prefs")
+def set_my_ui_prefs(body: dict, request: Request) -> dict:
+    """Set (a string) or clear (null) my interface choices; keys outside ui_prefs.ALLOWED are ignored."""
+    import ui_prefs
+    return {"prefs": ui_prefs.set_many(current_user(request).get("name", "") or "", (body or {}).get("prefs") or {})}
 
 
 @app.get("/api/me/mention-email")
@@ -4572,6 +4782,8 @@ def canvas_sheets(project_id: str, _: None = Depends(require_auth)) -> dict:
             continue  # supporting docs aren't takeoff sheets
         if not name or not str(name).lower().endswith(".pdf"):
             continue
+        if isinstance(entry, dict) and entry.get("staged"):
+            continue  # an addendum waiting to be recorded joins the sheets when it is recorded (sheet_identity.stage)
         if (src / Path(str(name)).name).exists():
             sha = entry.get("sha256", "") if isinstance(entry, dict) else ""
             sheet = {"name": Path(str(name)).name, "kind": kind, "sha256": sha}
@@ -4581,10 +4793,12 @@ def canvas_sheets(project_id: str, _: None = Depends(require_auth)) -> dict:
                 for k in ("rev", "revises", "superseded_by", "superseded_reason", "merged_from"):
                     if entry.get(k):
                         sheet[k] = entry[k]
-                # page count when the manifest knows it — the gallery lays out
-                # its grid from this instead of opening every PDF client-side
+                # page count & page_sizes when the manifest knows them — the gallery lays out
+                # its grid and the canvas checks same-size sheets without opening every PDF client-side
                 if entry.get("pages"):
                     sheet["pages"] = entry["pages"]
+                if entry.get("page_sizes"):
+                    sheet["page_sizes"] = entry["page_sizes"]
             sheets.append(sheet)
     # Backfill missing counts in the BACKGROUND (out-of-process pypdf via the
     # sha cache, persisted onto the manifest) — this response never waits on a
@@ -5063,6 +5277,13 @@ async def put_annotations(project_id: str, request: Request,
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="annotations must be an object")
     base_rev = body.pop("base_rev", None)
+    # every sheets[] entry names its sheet: one without a sheet_id answered 500 (KeyError) and reset the connection (B64)
+    sheets_in = body.get("sheets")
+    if sheets_in is not None and not isinstance(sheets_in, list):
+        raise HTTPException(status_code=422, detail="sheets must be a list of {sheet_id, ...}")
+    for i, sh in enumerate(sheets_in or []):
+        if not isinstance(sh, dict) or not isinstance(sh.get("sheet_id"), str) or not sh["sheet_id"].strip():
+            raise HTTPException(status_code=422, detail=f"sheets[{i}]: every sheet needs its sheet_id (\"file.pdf\" or \"file.pdf#2\")")
     # a role the canvas has never drawn (an API client's "area") counted as nothing and read as a silent zero: refuse it
     for i, sh in enumerate(body.get("shapes") or []):
         role = sh.get("measure_role") if isinstance(sh, dict) else None
@@ -5076,6 +5297,7 @@ async def put_annotations(project_id: str, request: Request,
     if any(isinstance(sh, dict) and sh.get("measure_role") for sh in body.get("shapes") or []):
         import app_events
         app_events.track("first_takeoff")     # once per install (app_events.ONCE)
+        app_events.track("measured")          # at most once a day: a measurement was saved that day
     return {"ok": True, "shapes": len(body.get("shapes", []) or []),
             "rev": rev, "captured": captured,
             **({"dropped_withdrawn": dropped_withdrawn} if dropped_withdrawn else {}),
@@ -5191,6 +5413,16 @@ def _save_annotations(project_id: str, body: dict, base_rev, user: dict, prior_d
                     c["buildup"] = kept_rows
         else:
             body.pop("removed_buildup", None)
+        # 2c. A condition the server removed stays removed: remove-condition / a takeoff's empty-condition cleanup
+        #    leaves its id in `removed_conditions`, and a stale tab's copy of it (no shapes under it) is dropped here
+        #    (UI review 2026-12-04: 46 removed conditions came back a minute later from an open canvas).
+        dead_conds = {i for i in (cur_doc.get("removed_conditions") or []) if isinstance(i, str)}
+        dead_conds |= {i for i in (body.get("removed_conditions") or []) if isinstance(i, str)}
+        if dead_conds:
+            body["removed_conditions"] = sorted(dead_conds)[-2000:]
+            held = {sh.get("condition_id") for sh in body.get("shapes") or [] if isinstance(sh, dict)}
+            body["conditions"] = [c for c in body.get("conditions") or []
+                                  if not (isinstance(c, dict) and c.get("id") in dead_conds and c.get("id") not in held)]
         # 3. roll_setup is written by its own endpoint; the panel always sends a
         #    COMPLETE object and nothing client-side sends a clear. A condition
         #    arriving WITHOUT the key is a session that never saw the spec — not
@@ -5239,7 +5471,7 @@ def _save_annotations(project_id: str, body: dict, base_rev, user: dict, prior_d
             if gone and isinstance(body.get("shapes"), list):
                 body["shapes"] = [s for s in body["shapes"] if not (isinstance(s, dict) and s.get("id") in gone)]
         # Delegations/history are exclusively owned by their dedicated routes.
-        for key in _CORRECTION_SERVER_FIELDS:
+        for key in _CORRECTION_SERVER_FIELDS + _CARRY_SERVER_FIELDS:
             body.pop(key, None)
             if key in cur_doc:
                 body[key] = cur_doc[key]
@@ -5520,7 +5752,7 @@ def canvas_sheet_words(project_id: str, sheet: str, _: None = Depends(require_au
     if not path.is_file():
         raise HTTPException(status_code=404, detail="source sheet not found")
     import os_reading
-    if os_reading.use():
+    if os_reading.use(project_id):
         # no Plan Indexer: the page's own text runs as the open-source readers read them (os_reading: pdf.js text, image
         # px in the visual frame), free like the rest of the page text — the canvas's room labels, snapping to text and
         # Import from schedule's box read them; a read the browser's on-device OCR kept joins them
@@ -5552,7 +5784,7 @@ def canvas_sheet_text(project_id: str, sheet: str, q: str, limit: int = 200,
         raise HTTPException(status_code=404, detail="not found")
     if store.get_project(project_id) is None:
         raise HTTPException(status_code=404, detail="project not found")
-    if os_reading.use():
+    if os_reading.use(project_id):
         # no Plan Indexer: the open-source MCP's find_text over the page's own text layer, free (os_reading.py)
         try:
             return os_reading.find_text(project_id, sheet, q, limit)
@@ -5590,7 +5822,7 @@ def canvas_plan_search(project_id: str, q: str, limit: int = 300, drawings_only:
     record = store.get_project(project_id)
     if record is None:
         raise HTTPException(status_code=404, detail="project not found")
-    if os_reading.use():
+    if os_reading.use(project_id):
         # no Plan Indexer: the open-source app's own set search (planIndex.ts), free (os_reading.py)
         try:
             return {**os_reading.search(project_id, q, limit),
@@ -5663,6 +5895,11 @@ def _reading_context(project_id: str, max_sheets: int = 2000, sheet_id: str = ""
     if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
         raise HTTPException(status_code=404, detail="project not found")
     from reading.tools import project_context
+    import served_reading
+    if served_reading.free_for(project_id=project_id):
+        # no Plan Indexer read for this project: the sheets' own text layer, on this computer (owner 2026-12-03)
+        import free_reading
+        project_context = free_reading.project_context
     if prefer:
         # preferred sheets are always read; max_sheets caps the others (reading/tools stays untouched: its source is
         # part of the index key, and a change there re-indexes every project)
@@ -5762,6 +5999,10 @@ def _reading_operation(mode: str, context: dict, options: dict) -> dict:
                                               tables=payload["graph"])
         else:
             result = run_node(mode, payload)
+        if mode == "find-schedule" and context["graph"].get("source") == "text_layer":
+            for row in result.get("schedules") or []:   # read off the sheet's own words, not an indexed read
+                if isinstance(row, dict) and row.get("source") == "indexed_text":
+                    row["source"] = "text_layer"
         if mode in {"name-sheets", "sheet-references", "query-table"}:
             if "coverage" not in result:
                 result["coverage"] = payload["coverage"]
@@ -5870,8 +6111,10 @@ def schedule_reconciliation(project_id: str, _: None = Depends(require_auth)) ->
     """Per schedule row, the drawn tags the plan index observed on the drawings (reading/schedule_reconcile.py):
     observations for the Schedules workspace to reconcile against the takeoff, never counted quantities."""
     from reading.schedule_reconcile import summarize
+    import doors_windows_takeoff as dwt
     context = _reading_context(project_id)
-    return summarize(context['graph'].get('source_links'))
+    # a bare-number door or window tag the index links to no row: the doors & windows takeoff's located count stands in
+    return dwt.fill_reconciliation(store.PROJECTS_DIR / project_id, summarize(context['graph'].get('source_links')))
 
 
 class ScheduleReviewItem(BaseModel):
@@ -5930,11 +6173,33 @@ def get_door_suite(project_id: str, _: None = Depends(require_auth)) -> dict:
     import project_record
     from project_record import door_suite
     _record_project(project_id)
+    _warm_door_reads(project_id)
     pdir = store.PROJECTS_DIR / project_id
     record = project_record.load(pdir)
     if not record:
         return {"enabled": False, "openings": [], "doors": [], "questions": [], "sets": {}}
     return door_suite.build(record, pdir, (store.get_project(project_id) or {}).get("source_files") or [])
+
+
+_DOOR_WARMED: set = set()
+
+
+def _warm_door_reads(project_id: str) -> None:
+    """The canvas asks /door-suite as a doors project opens: start the free door reader's set-wide read (the door
+    schedule and hardware sets, os_reading.door_docs, kept on disk) in the background then, so the Doors panel's first
+    open finds it ready instead of waiting on it (owner 2026-12-04: a fresh project's panel sat empty). Once per
+    project per process; a failure is left for the panel's own read to report."""
+    if project_id in _DOOR_WARMED:
+        return
+    _DOOR_WARMED.add(project_id)
+
+    def warm():
+        try:
+            import os_reading
+            os_reading.door_docs(project_id)
+        except Exception:   # noqa: BLE001 - the panel reads it again and says what failed
+            log.info("door reads warm-up failed for %s", project_id, exc_info=True)
+    threading.Thread(target=warm, name=f"door-warm-{project_id[:24]}", daemon=True).start()
 
 
 class DoorAnswerBody(BaseModel):
@@ -5953,7 +6218,8 @@ def post_door_suite_answer(project_id: str, body: DoorAnswerBody, _: None = Depe
 
 
 # ── Windows and Walls (the Door Suite's other halves): the company's Kentucky AI plan models, counted and linked ──
-PLAN_MODEL_KINDS = ("windows", "walls")      # no floors model yet (owner 2026-12-01): plan_models.NOT_OFFERED
+import plan_models as _plan_model_registry  # noqa: E402
+PLAN_MODEL_KINDS = tuple(_plan_model_registry.MODELS)   # every offered model (plan_models.MODELS); floors not yet offered
 SUITE_ANSWER_KINDS = PLAN_MODEL_KINDS + ("doors",)
 
 
@@ -5973,7 +6239,10 @@ def get_plan_model_suite(project_id: str, kind: str,
     from project_record import model_suites
     _plan_model_project(project_id, kind)
     suite = model_suites.build(store.PROJECTS_DIR / project_id, kind)
-    return {**suite, "model": plan_models.status(kind)}
+    st = plan_models.status(kind)
+    if st.get("available"):   # the panel is open: a run may follow, so its service starts booting now (a cold start is 2-4 min)
+        plan_models.warm(st.get("model") or plan_models.slug(kind))
+    return {**suite, "model": st}
 
 
 @app.post("/api/projects/{project_id}/plan-models/{kind}/run")
@@ -6091,6 +6360,17 @@ def get_record_answer(project_id: str, op: str = Query(..., max_length=40), q: s
     if op in ("lookup_mark", "room_facts", "door_facts", "get_record", "search_record", "schedule_facts", "count_facts",
               "sheet_facts", "spec_facts", "project_facts") and not q.strip():
         raise HTTPException(status_code=422, detail=f"{op} needs q")
+    import free_reading
+    import served_reading
+    if op in free_reading.FREE_RECORD_OPS and served_reading.free_for(project_id=project_id):
+        # no Plan Indexer read, so no project record: answered from the sheets' own text layer (owner 2026-12-03)
+        from project_record import storage as record_storage
+        try:
+            built = record_storage.load(store.PROJECTS_DIR / project_id)
+        except Exception:   # noqa: BLE001 - an unreadable record: none
+            built = None
+        if not built:
+            return free_reading.record_answer(project_id, op, q, want=want)
     if op == "room_facts":
         return answers.room_facts(project_id, q, topic=topic)
     if op == "schedule_facts":
@@ -6179,7 +6459,7 @@ def reading_find_schedule(project_id: str, title: str = Query("", max_length=200
                           _: None = Depends(require_auth)) -> dict:
     import os_reading
     out = _reading_operation("find-schedule",_reading_context(project_id,sheet_id=sheet_id),{"title":title,"kind":kind,"limit":limit})
-    if os_reading.use():
+    if os_reading.use(project_id):
         # no Plan Indexer: the tables the open-source sheet graph reads (room-finish, finish, equipment; os_reading.py)
         # join what the sheet's own text layer answered, never replacing it
         try:
@@ -6211,7 +6491,7 @@ def reading_name_sheets(project_id: str, max_sheets: int = Query(2000, ge=1, le=
     import os_reading
     # every match is read in page order, then ordered (sheet_order.py) and paged here: a sort after paging would order
     # each page alone
-    if os_reading.use():
+    if os_reading.use(project_id):
         # no Plan Indexer: nothing is indexed to name from, and building the index context alone (it reads the schedule
         # tables off every page's text) cost over a second per call. The open-source title-block reader names the sheets
         # (a light read: size, number, printed scale); the indexed path below answers only where it cannot run.
@@ -6220,7 +6500,7 @@ def reading_name_sheets(project_id: str, max_sheets: int = Query(2000, ge=1, le=
         except os_reading.Unavailable:
             pass
     out = _reading_operation("name-sheets",_reading_context(project_id,max_sheets),{"q":q,"offset":0,"limit":2000})
-    if os_reading.use() and not any(x.get("number") for x in out.get("sheets") or []):
+    if os_reading.use(project_id) and not any(x.get("number") for x in out.get("sheets") or []):
         # no Plan Indexer and nothing named: the open-source title-block number reader (os_reading.py)
         try:
             out = os_reading.name_sheets(project_id, q=q, offset=0, limit=2000)
@@ -6255,10 +6535,31 @@ def reading_sheet_references(project_id: str, max_sheets: int = Query(2000, ge=1
     return _reading_operation("sheet-references",_reading_context(project_id,max_sheets),{})
 
 
+def _reader_fields(reader: str, note: str = "") -> dict:
+    """{"reader": ..., "reader_note": ...} on a tool reply: which reader answered ("plan_indexer", or a free one:
+    "free_text_layer", "free_linework", "free_door_swings"), and when free, what the Plan Indexer would add."""
+    if reader == "plan_indexer":
+        return {"reader": reader}
+    from free_reading import INDEXER_ADDS
+    return {"reader": reader, "reader_note": (note.strip() + " " if note.strip() else "") + INDEXER_ADDS}
+
+
+def _project_reader(project_id: str, free: str = "free_text_layer") -> str:
+    import served_reading
+    return served_reading.reader_for(project_id, free)
+
+
+def _plan_graph(project_dir) -> dict:
+    """The sheet graph a takeoff reads schedules from: the Plan Indexer's when it reads this project, else the schedules
+    read from the sheets' own text layer (free_reading.graph_or_free; owner 2026-12-03, the free reader)."""
+    from free_reading import graph_or_free
+    return graph_or_free(project_dir)[0] or {}
+
+
 def _schedule_plan_sheets(project_id: str, table: str) -> set[str]:
     """Sheets where the index saw the named schedule's row marks tagged outside any table (an ordering hint only)."""
     try:
-        graph = plan_index.graph(store.PROJECTS_DIR / project_id) or {}
+        graph = _plan_graph(store.PROJECTS_DIR / project_id)
     except Exception:   # noqa: BLE001 - no hint: file order, as before
         return set()
     want = (table or "").strip().upper()
@@ -6387,7 +6688,7 @@ def get_resolve_tag(project_id: str, tag: str = Query(..., min_length=1, max_len
     import os_reading
     if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
         raise HTTPException(status_code=404, detail="project not found")
-    if not os_reading.use():
+    if not os_reading.use(project_id):
         from project_record import answers
         _record_project(project_id)
         return {**answers.lookup_mark(project_id, tag), "answered_by": "lookup_mark"}
@@ -6457,11 +6758,50 @@ def get_door_suite_sheet(project_id: str, sheet: str = Query(..., min_length=1, 
     except (TypeError, ValueError):
         upp = 0.0
     try:
-        return os_reading.door_sheet(project_id, sheet, upp * 2.0 if upp > 0 else None)
+        got = os_reading.door_sheet(project_id, sheet, upp * 2.0 if upp > 0 else None)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="source sheet not found")
     except os_reading.Unavailable as e:
         raise HTTPException(status_code=503, detail=str(e))
+    return {**got, "takeoff": _door_takeoff_for_panel(project_id, _parse_key(sheet))}
+
+
+def _door_takeoff_for_panel(project_id: str, sheet_key) -> dict | None:
+    """With the Plan Indexer on, the Doors panel shows the SAME doors as the Assistant's door takeoff (owner 2026-12-03:
+    "one view when using the paid indexer"): its schedule rows by mark, where each mark's tag sits on this sheet, the
+    existing-to-remain marks and the walk-in box doors it leaves out. None without the indexer (the free panel then
+    lists the drawn doors with no schedule matching)."""
+    import plan_index
+    from canvas_export import _parse_key
+    try:
+        if not (plan_index.graph(store.PROJECTS_DIR / project_id) or {}).get("tables"):
+            return None
+        res = doors_windows_analysis(project_id)
+    except Exception:   # noqa: BLE001 - PaidFeatureLocked or a failed read: the free panel stands
+        return None
+    doors = res.get("doors") or {}
+    on = lambda k: _parse_key(k or "") == sheet_key   # noqa: E731
+    rows = {}
+    for g in doors.get("groups") or []:
+        for m in g.get("marks") or []:
+            rows[m] = {"mark": m, "type": g.get("type") or "", "size": g.get("size") or "", "frame": next(iter(g.get("frames") or {}), ""),
+                       "material": next(iter(g.get("materials") or {}), ""), "hand": ((doors.get("hands") or {}).get("of") or {}).get(m)}
+    located = {m: ats for m, (k, ats) in ((res.get("_located") or {}).get("doors") or {}).items() if on(k)}
+    walkin = [at for n in res.get("needs_you") or [] if n.get("kind") == "walkin_box_door" and on(n.get("sheet_id")) for at in n.get("at") or []]
+    hands_of = (doors.get("hands") or {}).get("of") or {}
+    existing_rows = {m: {**er, "hand": hands_of.get(m)} for m, er in (res.get("_existing_rows") or {}).items()}
+    pair_marks = {
+        m for m, r in {**rows, **existing_rows}.items()
+        if re.search(r"(?:^[5-9]'|\bPR\b|\bPAIR\b)", str(r.get("size") or ""), re.I)
+    }
+    import doors_windows_takeoff as _dwt
+    sheet_name = sheet_key[0] if isinstance(sheet_key, tuple) else str(sheet_key or "")
+    if isinstance(sheet_key, tuple) and len(sheet_key) > 1 and sheet_key[1]:
+        sheet_name = f"{sheet_key[0]}#{int(sheet_key[1]) + 1}"
+    located_boxes = _dwt.located_swing_boxes(store.PROJECTS_DIR / project_id, sheet_name, located, pair_marks=pair_marks)
+    return {"rows": rows, "located": located, "located_boxes": located_boxes,
+            "existing": list(doors.get("existing") or []),
+            "existing_rows": existing_rows, "walkin": walkin}
 
 
 @app.get("/api/projects/{project_id}/canvas/drawn-doors")
@@ -6486,12 +6826,31 @@ def get_drawn_doors(project_id: str, sheet: str = Query(..., min_length=1, max_l
         upp = 0.0
     if upp > 0:
         fpp = upp * 2.0          # canvas px are 2 per PDF point
+    refused = _ceiling_plan_refusal(project_id, sheet, "doors")
+    if refused:
+        raise HTTPException(status_code=422, detail=refused)
     try:
-        return os_reading.doors(project_id, sheet, fpp)
+        got = os_reading.doors(project_id, sheet, fpp)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="source sheet not found")
     except os_reading.Unavailable as e:
         raise HTTPException(status_code=503, detail=str(e))
+    # Rotate unrotated reader boxes into visual (canvas) page fractions so /Rotate 90/180/270 sheets (e.g. AC100)
+    # align with the rendered canvas, doorTagBox, and DoorsPanel overlays instead of floating off-plan.
+    import door_detect
+    rot = door_detect.sheet_rotation(project_id, sheet)
+    if rot and isinstance(got, dict) and isinstance(got.get("doors"), list):
+        turned = []
+        for d in got["doors"]:
+            nd = dict(d)
+            if isinstance(d.get("bbox_norm"), list) and len(d["bbox_norm"]) == 4:
+                nd["bbox_norm"] = door_detect.turn_box_norm(d["bbox_norm"], rot)
+            jl = d.get("jamb_line_norm")
+            if isinstance(jl, list) and len(jl) == 2 and all(isinstance(p, list) and len(p) == 2 for p in jl):
+                nd["jamb_line_norm"] = [door_detect.turn_point_norm(jl[0], rot), door_detect.turn_point_norm(jl[1], rot)]
+            turned.append(nd)
+        got = {**got, "doors": turned, "frame": "visual page fractions", "rotation": rot}
+    return got
 
 
 class OcrTextBody(BaseModel):
@@ -6606,7 +6965,7 @@ def get_sheet_graph(project_id: str, part: str = "summary", sheet: str = "", q: 
     if part != "summary" and part not in _GRAPH_PARTS:
         raise HTTPException(status_code=400, detail=f"part is summary or one of {', '.join(_GRAPH_PARTS)}")
     import os_reading
-    if os_reading.use():
+    if os_reading.use(project_id):
         return _free_sheet_graph(project_id, part, sheet, q, limit, offset)
     g = plan_index.graph(store.PROJECTS_DIR / project_id)
     if g is None:
@@ -6709,6 +7068,7 @@ _AGENT_SHAPE_ROLES = {"floor_area", "deduct", "linear", "surface_area", "count"}
 # in the field still send them.
 _AGENT_SHAPE_KEYS = {"sheet_id", "condition_id", "measure_role", "verts_norm",
                      "curved", "label", "height_ft", "raster_traced", "sweep", "trace", "existing_check",
+                     "wall_band",   # a wall run's drawn body (both faces + fill); measured on the centreline
                      # bid-alternate membership (BidAlternate), ids or the GC's labels
                      "alternate", "deduct_alternates",
                      "id", "gid", "origin",
@@ -6724,7 +7084,10 @@ _AGENT_SHAPE_KEYS = {"sheet_id", "condition_id", "measure_role", "verts_norm",
 # canvas reads as provenance.
 _AGENT_SWEEP_KEYS = {"score": (int, float), "rotation": (int, float), "mirrored": bool,
                      "seed": bool, "accepted_from_withheld": bool,
-                     "seed_sheet": str, "method": str}
+                     "seed_sheet": str, "method": str,
+                     # the region a model matched (door model: the door's box, [x0, y0, x1, y1] on the sheet, 0-1), drawn
+                     # as an outline around the count so the person sees what it found, not only a dot
+                     "box_norm": list}
 # `trace`: how a linear run was FOUND (mcp trace_line propose) — the seed, how
 # far the walk went, why each end stopped, its confidence. Lands in
 # origin.trace; same allow-listed-scalars discipline as `sweep`, linear only.
@@ -7006,6 +7369,9 @@ def _validated_agent_shape(i: int, s, sheet_ids: set, cond_ids: set) -> dict:
                 raise bad(f"sweep.{k} has the wrong type")
             if isinstance(v, str) and len(v) > 300:
                 raise bad(f"sweep.{k} is too long")
+            if k == "box_norm" and (len(v) != 4 or not all(isinstance(c, (int, float)) and not isinstance(c, bool) and 0.0 <= c <= 1.0 for c in v)
+                                    or v[0] >= v[2] or v[1] >= v[3]):
+                raise bad("sweep.box_norm is [x0, y0, x1, y1] on the sheet, each 0-1, x0 < x1 and y0 < y1")
     trace = s.get("trace")
     if trace is not None:
         if role != "linear" or not isinstance(trace, dict):
@@ -7068,6 +7434,21 @@ def _room_check(source_dir: Path, sheet_id: str, verts: list, upp: float) -> dic
         return {}
 
 
+def _clip_to_walls(source_dir: Path, sheet_id: str, verts: list, upp: float) -> dict:
+    """open_area.clip_to_walls for one hand-written ring, or {} when it cannot be read."""
+    import open_area
+    import sheet_image
+    try:
+        fname, _ = sheet_image._parse_key(sheet_id)
+        path = Path(source_dir) / Path(fname).name
+        if not path.exists() or not upp:
+            return {}
+        return open_area.clip_to_walls(path, sheet_id, 2.0 * float(upp), verts)
+    except Exception:                          # the clip never blocks a proposal: the ring stays as drawn
+        log.warning("wall clip failed on %s", sheet_id, exc_info=True)
+        return {}
+
+
 def _wall_anchor_split(project_id: str, shapes: list, tol_in: float) -> tuple[list, list, list]:
     """Check every corner of every floor/deduct ring against the sheet's own strokes
     (wall_anchor.check_ring). Returns (anchored shapes, refused, per-shape anchor reports)."""
@@ -7099,7 +7480,27 @@ def _wall_anchor_split(project_id: str, shapes: list, tol_in: float) -> tuple[li
             raise HTTPException(status_code=404, detail=f"source sheet {sid!r} not found")
         rep = {"index": i, "label": s.get("label", ""), "max_off_in": r["max_off_in"],
                **({"raster": True} if r["raster"] else {}), **({"hairline_sheet": True} if r["hairline_sheet"] else {})}
-        if r["ok"]:
+        dim_sides = []
+        if r["ok"] and role == "floor_area" and not r["raster"]:
+            # a floor side never follows a dimension or extension line (Michael 2026-12-04, Pizza Hut A1.0 lobby): refused
+            try:
+                dim_sides = wall_anchor.dimension_sides(source_dir, sid, verts, upp[sid])
+            except (FileNotFoundError, ValueError, IndexError, OSError):
+                dim_sides = []
+        if r["ok"] and dim_sides:
+            refused.append({**rep, "off_corners": [], "sides_on_dimension_lines": dim_sides[:8],
+                            "fix": ("a side runs along a dimension / extension line, not a wall face: put every side on "
+                                    "the innermost wall face (get_sheet_vectors), cross doors on the wall centreline, and "
+                                    "split rooms only at a drawn finish / transition line or a door")})
+        elif r["ok"]:
+            if role == "floor_area" and not r["raster"]:
+                # floor never runs over a wall band: the drawn walls (and hatched stud walls) are taken out of the ring,
+                # and a tab cut off past a wall is dropped (Michael 2026-12-04, Pizza Hut A1.0 kitchen)
+                cl = _clip_to_walls(source_dir, sid, verts, upp[sid])
+                if cl:
+                    s = {**s, "verts_norm": cl["verts_norm"]}
+                    verts = cl["verts_norm"]
+                    rep["clipped_to_walls"] = {"over_walls_sf": cl["over_walls_sf"], "dropped_sf": cl["dropped_sf"]}
             keep.append({**s, "measure_role": role})
             # the sides too (advisory, never refused): a ring whose corners touch lines can still cut across a room
             try:
@@ -7209,7 +7610,18 @@ async def agent_append_wall_shapes(project_id: str, request: Request) -> dict:
     straight, report = await run_in_threadpool(_straighten_agent_floors, project_id, keep) if keep else (keep, [])
     out = (await _append_agent_shapes(project_id, straight, request, u, operation_payload={"shapes": keep}) if keep
            else {"ok": True, "proposed": 0, "shape_ids": [], "pending_review": False})
-    return _shapes_receipt({**out, "refused": refused, "anchor": reports, "tol_in": tol,
+    placed = []
+    if out.get("shape_ids"):
+        want_ids = set(out["shape_ids"])
+        with project_write_lock(project_id), _ANN_LOCK:
+            ann_saved = _read_annotations(project_id)
+        for sh in ann_saved.get("shapes") or []:
+            if sh.get("id") in want_ids:
+                c = sh.get("computed") or {}
+                placed.append({"id": sh.get("id"), "label": sh.get("label") or "",
+                               **({"area_sf": round(float(c["area_sf"]), 2)} if isinstance(c.get("area_sf"), (int, float)) else {}),
+                               **({"length_ft": round(float(c["length_ft"]), 2)} if isinstance(c.get("length_ft"), (int, float)) else {})})
+    return _shapes_receipt({**({"placed": placed} if placed else {}), **out, "refused": refused, "anchor": reports, "tol_in": tol,
                             **({"straightened": report} if report else {})})
 
 
@@ -7253,6 +7665,7 @@ def _open_area_job(project_id: str, body: dict) -> dict:
     if not path.exists():
         raise HTTPException(status_code=404, detail=f"source sheet {sheet!r} not found")
     fpp = 2.0 * upp
+    rooms: list = []
     if body.get("outline_shape_id"):
         shp = next((x for x in ann.get("shapes") or [] if x.get("id") == body["outline_shape_id"]
                     and x.get("sheet_id") == sheet and x.get("measure_role") == "floor_area"), None)
@@ -7266,10 +7679,18 @@ def _open_area_job(project_id: str, body: dict) -> dict:
             # around it, so an alcove open to the hallway comes back as the alcove, not alcove + hallway again (Set E
             # A101 2026-11-08: 74 SF with these lines, 183 SF with Hallway 101 inside without them)
             boundaries += _room_rings_near(ann, sheet, body["seed_norm"], 40 - len(boundaries))
-        t = open_area.trace(path, sheet, fpp, seed_norm=body.get("seed_norm"), label=body.get("label"),
-                            boundaries_norm=boundaries, exclude_labels=body.get("exclude_labels") or [],
-                            exclude_seeds_norm=body.get("exclude_seeds_norm") or [],
-                            open_max_ft=float(body.get("open_max_ft") or open_area.OPEN_MAX_FT))
+        if body.get("rooms_behind_doors") and not boundaries and not body.get("exclude_labels") \
+                and not body.get("exclude_seeds_norm"):
+            # the room at the seed and each room behind its closed doors, each its own outline (Wellington A100,
+            # 2026-12-04: one call per unit, each room handed back alone)
+            rooms = open_area.trace_rooms(path, sheet, fpp, seed_norm=body.get("seed_norm"), label=body.get("label"),
+                                          open_max_ft=float(body.get("open_max_ft") or open_area.OPEN_MAX_FT))
+            t = rooms[0]
+        else:
+            t = open_area.trace(path, sheet, fpp, seed_norm=body.get("seed_norm"), label=body.get("label"),
+                                boundaries_norm=boundaries, exclude_labels=body.get("exclude_labels") or [],
+                                exclude_seeds_norm=body.get("exclude_seeds_norm") or [],
+                                open_max_ft=float(body.get("open_max_ft") or open_area.OPEN_MAX_FT))
     poly = t.pop("_poly", None)
     out = {"status": t["status"], "sheet_id": sheet}
     if poly is None:
@@ -7298,7 +7719,15 @@ def _open_area_job(project_id: str, body: dict) -> dict:
     out.update(area=area, seed_norm=t["seed_norm"])
     regions = [{"index": 0, "verts_norm": t["verts_norm"], "holes_norm": t["holes_norm"], "sf": t["sf"], "_poly": poly}]
     split_lines = body.get("split_lines_norm") or []
-    if body.get("split_by_hatch") or split_lines:
+    if len(rooms) > 1:
+        for i, r in enumerate(rooms[1:], start=1):
+            regions.append({"index": i, "verts_norm": r["verts_norm"], "holes_norm": r["holes_norm"], "sf": r["sf"],
+                            "_poly": r.pop("_poly", None), "labels_inside": r.get("labels_inside") or []})
+        regions[0]["labels_inside"] = t.get("labels_inside") or []
+        out["rooms"] = [{"index": r["index"], "sf": r["sf"], "labels_inside": r["labels_inside"],
+                         "verts_norm": r["verts_norm"], "anchor": anchor(r["verts_norm"])} for r in regions]
+        out["rooms_sf"] = round(sum(r["sf"] for r in regions), 2)
+    elif body.get("split_by_hatch") or split_lines:
         hsheet = body.get("split_hatch_sheet_id") or None
         hpath = (source_dir / Path(sheet_image._parse_key(hsheet)[0]).name) if hsheet else None
         if hpath is not None and not hpath.exists():
@@ -7345,6 +7774,10 @@ def _open_area_job(project_id: str, body: dict) -> dict:
                 skipped.append({"index": r["index"], "sf": r["sf"], "reason": "no condition_id for it"})
                 continue
             lab = str((hit or {}).get("label") or base_label or "open area").strip()
+            if len(regions) > 1 and "labels_inside" in r and not (hit or {}).get("label"):
+                name = next((w for w in r["labels_inside"] if w.isalpha() and len(w) > 1
+                             and w.upper() not in ("UNIT", "TYPE", "ADA", "TYP")), None) or f"room {r['index'] + 1}"
+                lab = f"{base_label} - {name}" if base_label else name
             shapes.append({"sheet_id": sheet, "condition_id": cond, "measure_role": "floor_area", "verts_norm": r["verts_norm"],
                            "label": lab})
             for k, h in enumerate(r.get("holes_norm") or []):
@@ -7982,6 +8415,30 @@ WALL_SURFACE_LINEAR = ("{tag} measures wall surface area (SF at a height), so li
                        "schedule does not list it (enlarged plans, elevations, a finish note).")
 
 
+def _wall_band(raw) -> dict | None:
+    """A wall run's drawn body: {kind, thickness_in, width_norm} (width as a fraction of the page width). Display only:
+    the run's LF stays its centreline's."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        w = float(raw.get("width_norm") or 0)
+        t = float(raw.get("thickness_in") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not (0 < w < 0.05):
+        return None
+    kind = str(raw.get("kind") or "")
+    return {"kind": kind if kind in ("exterior", "interior", "existing_poche") else "interior", "width_norm": round(w, 6),
+            **({"thickness_in": round(t, 1)} if 0 < t <= 48 else {})}
+
+
+def _input_ids(n: int, added: list, already: list) -> list:
+    """Per input shape: its new id, or the id of the shape it repeats (in input order)."""
+    dup = {d["index"]: d["same_as"] for d in already}
+    new = iter(s["id"] for s in added)
+    return [dup[i] if i in dup else next(new, None) for i in range(n)]
+
+
 async def _append_agent_shapes(project_id: str, shapes: list, request: Request, u: dict,
                                cap: int = _MAX_AGENT_SHAPES, *, operation_payload: dict | None = None,
                                prepare=None, operation_id_override: str | None = None,
@@ -8015,7 +8472,7 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
         sheet_ids = {sh.get("sheet_id") for sh in ann.get("sheets") or []}
         cond_ids = {c.get("id") for c in ann.get("conditions") or []}
         cond_by_id = {c.get("id"): c for c in ann.get("conditions") or [] if isinstance(c, dict)}
-        added = []
+        added, already_here, kept_items, partial = [], [], [], []
         for i, raw in enumerate(shapes):
             # Only immutable server candidates may supply cutouts. The public
             # coordinate proposal vocabulary continues to refuse this field.
@@ -8091,9 +8548,36 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
                 shape["label"] = str(s["label"])
             if isinstance(s.get("height_ft"), (int, float)):
                 shape["height_ft"] = float(s["height_ft"])
+            band = _wall_band(s.get("wall_band")) if v["role"] == "linear" else None
+            if band:
+                shape["wall_band"] = band     # drawn as both faces + filled body; still measured on the centreline
             from assisted_walls import edit as validate_wall_edit
             validate_wall_edit(project_id, None, shape, "shape", u,
                                {condition["id"]: condition for condition in ann.get("conditions", [])})
+            # the same repeat check for candidate selections (propose_candidates / propose-analysis): two sweeps of
+            # E2.0 booked every device twice (live 2026-12-04, 28 -> 56). A repeat is skipped and reported as
+            # already_on_canvas; its candidate points at the shape already there so it is not offered again.
+            import canvas_dupes
+            same = canvas_dupes.duplicate_of(shape, list(ann.get("shapes") or []) + added)
+            if same:
+                already_here.append({"index": i, "label": shape.get("label") or "", "same_as": same})
+                if prepared is not None:
+                    from agent_runtime.candidates import KEY as CANDIDATES
+                    ann[CANDIDATES][prepared[i]["candidate_id"]].update(submitted=True, shape_id=same,
+                                                                        condition_id=s["condition_id"])
+                continue
+            if v["role"] == "linear" and shape.get("wall_band") and len(shape.get("verts_norm") or []) > 2:
+                # one leg of a long run lying on a wall already drawn (any condition): that leg is trimmed off when it
+                # is at an end, else the run is kept and flagged (A1.0 lobby south wall, 2026-12-04)
+                walls = canvas_dupes.wall_lines(list(ann.get("shapes") or []) + added, shape.get("sheet_id"))
+                legs = canvas_dupes.covered_legs(shape["verts_norm"], walls)
+                if legs:
+                    cut = canvas_dupes.trim_legs(shape["verts_norm"], walls)
+                    if cut:
+                        shape["verts_norm"] = cut
+                    partial.append({"index": i, "label": shape.get("label") or "", "legs": legs, "trimmed": bool(cut)})
+            if prepared is not None:
+                kept_items.append(prepared[i])
             alt, ded = shape_alts.get(i, ("", []))
             if alt:
                 shape["alternate"] = alt
@@ -8104,6 +8588,11 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
         # estimate has them without a browser canvas ever opening the shapes: send_takeoff_to_estimate sums
         # shape.computed, and an agent-only workflow (propose, the person approves on the review page, send) carried
         # null quantities into the estimate (MCP sweep-15). A sheet without a confirmed scale is marked unavailable.
+        if not added and already_here:
+            return {"ok": True, "proposed": 0, "shape_ids": [], "already_on_canvas": len(already_here),
+                    "input_shape_ids": [d["same_as"] for d in already_here],
+                    "duplicates": already_here[:20], "pending_review": True,
+                    "next": "Nothing proposed: every run / count is already on the canvas under its condition."}
         needy = [shape for shape in added if "computed" not in shape]
         if needy:
             from canvas_metrics import recompute
@@ -8114,13 +8603,16 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
         ann["shapes"] = list(ann.get("shapes") or []) + added
         result = {"ok": True, "proposed": len(added), "shape_ids": [s["id"] for s in added],
                   "pending_review": True, "shapes_total": len(ann["shapes"]),
-                  "rev": int(ann.get("rev") or 0) + 1, "actor": u["name"], **_canvas_live_warning(ann)}
+                  "rev": int(ann.get("rev") or 0) + 1, "actor": u["name"], **_canvas_live_warning(ann),
+                  **({"already_on_canvas": len(already_here), "duplicates": already_here[:20],
+                      "input_shape_ids": _input_ids(len(shapes), added, already_here)} if already_here else {}),
+                  **({"partial_overlaps": partial[:20]} if partial else {})}
         if op_id:
             result.update(operation_id=op_id, replayed=False)
         if prepared is not None:
-            result.update(candidate_ids=[item["candidate_id"] for item in prepared],
-                          candidate_shape_map={item["candidate_id"]: shape["id"] for item, shape in zip(prepared, added)},
-                          quantities=[item["computed"] for item in prepared], labels=[s.get("label", "") for s in added],
+            result.update(candidate_ids=[item["candidate_id"] for item in kept_items],
+                          candidate_shape_map={item["candidate_id"]: shape["id"] for item, shape in zip(kept_items, added)},
+                          quantities=[item["computed"] for item in kept_items], labels=[s.get("label", "") for s in added],
                           sheet_ids=list(dict.fromkeys(s["sheet_id"] for s in added)), verification="geometry_checked")
         receipts.stamp(ann, op_id, scope, payload, result, ts)
         _write_annotations(project_id, ann, server_state=True)
@@ -8234,7 +8726,7 @@ def _schedule_by_others(project_id: str, ann: dict, wanted: set) -> dict:
     starts with, or the row's room name."""
     import wall_openings
     try:
-        tables = (plan_index.graph(store.PROJECTS_DIR / project_id) or {}).get("tables") or []
+        tables = (_plan_graph(store.PROJECTS_DIR / project_id)).get("tables") or []
     except Exception:   # noqa: BLE001 - no index: nothing confirmed
         return {}
     rows = []
@@ -8399,6 +8891,9 @@ async def agent_withdraw_shapes(project_id: str, request: Request) -> dict:
 # change the setting itself, including through whole-document autosave, and every fix is in the correction history.
 WITHDRAW_REASON_MIN = 8   # characters: a floor-model room is withdrawn with a reason, never silently
 _CORRECTION_SERVER_FIELDS = ("agent_correction_permission", "agent_correction_history")
+# the slip-sheet's run log and re-based suggestions (revision_api): the ledger's "before" and Undo carry read them, and a
+# canvas save never sends them
+_CARRY_SERVER_FIELDS = ("slip_sheets", "carry_rebased")
 CORRECTIONS_DEFAULT_BY = "project default (off until a manager turns it on)"
 
 
@@ -8803,7 +9298,7 @@ def _opening_schedule(project_id: str) -> dict:
     """{MARK: schedule row} of the project's door and window schedules (wall_openings.schedule_rows); {} unreadable."""
     import wall_openings
     try:
-        graph = plan_index.graph(store.PROJECTS_DIR / project_id) or {}
+        graph = _plan_graph(store.PROJECTS_DIR / project_id)
         out = {}
         for kind in ("door", "window"):
             rows, _ = wall_openings.schedule_rows(graph, kind)
@@ -9248,6 +9743,12 @@ def _fills_wall_runs(project_id: str, shape: dict, upp: float):
         fs = _fill_sheet(source_dir, shape.get("sheet_id") or "", 2.0 * float(upp), None, None)
     except (HTTPException, ValueError):
         return None
+    except Exception as error:   # noqa: BLE001
+        # the fills read the sheet's words through the Plan Indexer; without it the free stroke hug answers instead of a
+        # 402 (review 2026-12-03: derive_base refused unless called with openings and fills:false)
+        if type(error).__name__ != "PaidFeatureLocked":
+            raise
+        return None
     if fs.meta.get("wall_fills", 0) < 4:
         return None
     try:
@@ -9476,7 +9977,34 @@ def _sheet_doorways(project_id: str, sheet_id: str, upp: float, cache: dict) -> 
     except Exception:   # noqa: BLE001 - no doorways read: the runs stay as they are
         log.warning("door swings unreadable on %s", sheet_id, exc_info=True)
         out = []
+    if not out:
+        # no Plan Indexer swings: the free door reader's jamb-to-jamb lines are the doorways (review 2026-12-03: bath
+        # door 4A stayed in the base, openings 0, on a set read without the Plan Indexer)
+        out = _free_doorways(project_id, sheet_id, upp)
     cache[sheet_id] = out
+    return out
+
+
+def _free_doorways(project_id: str, sheet_id: str, upp: float) -> list:
+    """[(a, b)] doorway spans in feet from the open-source door reader (os_reading.doors): each drawn door's jamb line,
+    dashed (existing / to be removed) doors left out. Unrotated pages only, the reader's frame; [] when unreadable."""
+    import os_reading
+    import sheet_image
+    try:
+        w, h, rot = sheet_image.sheet_page_pt(store.PROJECTS_DIR / project_id / "source", sheet_id)
+        if rot % 360:
+            return []
+        fpp = 2.0 * float(upp)
+        got = os_reading.doors(project_id, sheet_id, fpp)
+    except Exception:   # noqa: BLE001 - the free reader missing or the sheet unreadable: no doorways
+        log.warning("free door reader unavailable on %s", sheet_id, exc_info=True)
+        return []
+    out = []
+    for d in got.get("doors") or []:
+        jl = d.get("jamb_line_norm") or []
+        if d.get("dashed") or len(jl) != 2 or jl[0] == jl[1]:
+            continue
+        out.append(((jl[0][0] * w * fpp, jl[0][1] * h * fpp), (jl[1][0] * w * fpp, jl[1][1] * h * fpp)))
     return out
 
 
@@ -9593,7 +10121,8 @@ HUG_STATED_SLACK_LF = 1.5   # how much more than the stated openings the wall hu
 
 
 def _base_room_cuts(project_id: str, s: dict, room: dict, upp: float, gross: float, open_lf: float, *, fills: bool,
-                    glazing_cut: bool, boundary_only: bool, sheet_shapes: list, door_cache: dict) -> None:
+                    glazing_cut: bool, boundary_only: bool, sheet_shapes: list, door_cache: dict,
+                    cut_doors: bool = False) -> None:
     """The base cuts for one room ring, in place on ``room`` (derive_base's per-room figure): the walls behind the ring
     (fills, then the stroke wall-hug), glazing, and doorways. ``room['wall_hug']`` + ``room['hug_runs']`` are the
     wall-backed runs with real gaps; without them the ring is the run. ``fills`` is False where the caller stated the
@@ -9650,7 +10179,9 @@ def _base_room_cuts(project_id: str, s: dict, room: dict, upp: float, gross: flo
                   and x.get("id") != s.get("id") and (x.get("measure_role") or "") == "floor_area"
                   and len(x.get("verts_norm") or []) >= 3]
         _cut_glazing(project_id, s, room, upp, open_lf, others)
-    if fills and not boundary_only:
+    # the drawn doors come out with fills, and wherever the caller stated no openings for the room (review 2026-12-03:
+    # derive_base without fills left bath door 4A in the base, openings 0)
+    if (fills or cut_doors) and not boundary_only:
         floors = [x.get("verts_norm") for x in sheet_shapes if x.get("sheet_id") == s.get("sheet_id")
                   and (x.get("measure_role") or "") == "floor_area" and len(x.get("verts_norm") or []) >= 3]
         _cut_doors(project_id, s, room, upp, open_lf, door_cache, floors)
@@ -9842,9 +10373,13 @@ async def _agent_derive_base(project_id: str, request: Request, made: list | Non
             nk = norm_tag(key)
             return any(c.get("id") == key or (nk and norm_tag(c.get("finish_tag") or "") == nk) for c in known)
 
-        if not _known(wanted) and _known(source_key) and norm_tag(wanted) != norm_tag(source_key):
+        # only when the runs will land: propose:false measures and writes nothing, the new condition included (review
+        # 2026-12-03: "Measured only — nothing was written" had created WB-1)
+        if propose and not _known(wanted) and _known(source_key) and norm_tag(wanted) != norm_tag(source_key):
+            # base by what this tool makes, whatever its tag reads as (review 2026-12-03: WB-1 booked General)
             added = await run_in_threadpool(_add_condition_for, project_id,
-                                            AddConditionBody(tag=wanted[:120], measure_kind="linear"), agent_user)
+                                            AddConditionBody(tag=wanted[:120], measure_kind="linear", flooring_type="base"),
+                                            agent_user)
             created_target = added.get("condition_id")
             if made is not None and not added.get("already"):
                 made.append(created_target)
@@ -9867,7 +10402,13 @@ async def _agent_derive_base(project_id: str, request: Request, made: list | Non
             return hit
 
         src = _pick("source_condition", body["source_condition"])
-        target = _pick("condition", body["condition"])
+        try:
+            target = _pick("condition", body["condition"])
+        except HTTPException:
+            if propose or not wanted or norm_tag(wanted) == norm_tag(source_key):
+                raise
+            # measure only: the base tag the job has not met yet is made when the runs are proposed
+            target = {"id": None, "finish_tag": wanted, "measure_kind": "linear", "not_created": True}
         if _wall_surface_condition(target, ann):
             raise HTTPException(status_code=422, detail=WALL_SURFACE_LINEAR.format(
                 tag=target.get("finish_tag") or target.get("tag") or body["condition"]))
@@ -9937,7 +10478,8 @@ async def _agent_derive_base(project_id: str, request: Request, made: list | Non
                     "net_lf": round(float(gross) - open_lf, 2)}
             _base_room_cuts(project_id, s, room, upp_by_sheet.get(s.get("sheet_id"), 0.0), float(gross), open_lf,
                             fills=fills and s.get("id") not in by_shape, glazing_cut=glazing_cut,
-                            boundary_only=boundary_only, sheet_shapes=ann.get("shapes") or [], door_cache=door_cache)
+                            boundary_only=boundary_only, sheet_shapes=ann.get("shapes") or [], door_cache=door_cache,
+                            cut_doors=s.get("id") not in by_shape)
             if s.get("label"):
                 room["label"] = str(s["label"])
             if (s.get("origin") or {}).get("reviewed") is False:
@@ -9968,6 +10510,9 @@ async def _agent_derive_base(project_id: str, request: Request, made: list | Non
                         f"totalling {total} LF net are ready to propose:true.")}
         if created_target:
             out["condition_created"] = {"condition_id": created_target, "tag": out["condition"], "measure_kind": "linear"}
+        elif fig["target"].get("not_created"):
+            out["condition_to_create"] = {"tag": out["condition"], "measure_kind": "linear",
+                                          "when": "propose:true makes it with the runs"}
         if rev is not None:
             out["rev"] = rev
         if captured is not None:
@@ -10064,7 +10609,9 @@ async def _agent_derive_base(project_id: str, request: Request, made: list | Non
                                            if room.get("openings_from") == "fills" else {})},
                         },
                     }
-                    if room.get("label"):
+                    # the source room's name follows its base; a bare condition tag ("LVT-1") is no room name
+                    if room.get("label") and norm_tag(room["label"]) not in {
+                            norm_tag(c.get("finish_tag")) for c in ann.get("conditions") or [] if c.get("finish_tag")}:
                         shape["label"] = room["label"]
                     room["base_shape_ids"].append(shape["id"])
                     added.append(shape)
@@ -10196,6 +10743,12 @@ async def agent_add_markup(project_id: str, request: Request) -> dict:
         ann = _read_annotations(project_id)
         sheet_ids = {sh.get("sheet_id") for sh in ann.get("sheets") or []}
         sheet_id = body.get("sheet_id") or ""
+        if not sheet_id and body.get("shape_id"):
+            # a shape names its own sheet: the schema asks sheet_id only with a bare point (review 2026-12-03)
+            sheet_id = next((s.get("sheet_id") for s in ann.get("shapes") or [] if s.get("id") == body["shape_id"]), "") or ""
+        if not sheet_id and not body.get("shape_id"):
+            raise HTTPException(status_code=422, detail="give either shape_id (anchor on a committed shape) or sheet_id "
+                                                        "with at ([x,y] sheet point)")
         if sheet_ids and sheet_id not in sheet_ids:
             sheet_id = _canon_among(sheet_ids, sheet_id) or sheet_id
         if sheet_ids and sheet_id not in sheet_ids:
@@ -10376,6 +10929,12 @@ async def agent_add_verdict(project_id: str, request: Request) -> dict:
         ann = _read_annotations(project_id)
         sheet_ids = {sh.get("sheet_id") for sh in ann.get("sheets") or []}
         sheet_id = body.get("sheet_id") or ""
+        if not sheet_id and body.get("shape_id"):
+            # a shape names its own sheet: the schema asks sheet_id only with a bare point (review 2026-12-03)
+            sheet_id = next((s.get("sheet_id") for s in ann.get("shapes") or [] if s.get("id") == body["shape_id"]), "") or ""
+        if not sheet_id and not body.get("shape_id"):
+            raise HTTPException(status_code=422, detail="give either shape_id (anchor on a committed shape) or sheet_id "
+                                                        "with at ([x,y] sheet point)")
         if sheet_ids and sheet_id not in sheet_ids:
             sheet_id = _canon_among(sheet_ids, sheet_id) or sheet_id
         if sheet_ids and sheet_id not in sheet_ids:
@@ -10550,7 +11109,8 @@ async def plan_finishes_route(project_id: str, body: PlanFinishesBody, request: 
         raise HTTPException(status_code=404, detail="project not found")
     if body.apply and u.get("role") != "agent" and not can_access(project_id, u, "edit"):
         raise HTTPException(status_code=403, detail="This project is read-only")
-    graph = await run_in_threadpool(plan_index.graph, store.PROJECTS_DIR / project_id)
+    from free_reading import graph_or_free
+    graph, reader = await run_in_threadpool(graph_or_free, store.PROJECTS_DIR / project_id)
     if not graph:
         raise HTTPException(status_code=409, detail="the plans are not indexed yet: nothing to read the finishes from")
     legend = floor_auto.finish_legend(graph)
@@ -10581,7 +11141,9 @@ async def plan_finishes_route(project_id: str, body: PlanFinishesBody, request: 
     for r in rows:
         r["moved"] = r["shape_id"] in moved
     count = lambda a: sum(1 for r in rows if r["action"] == a)   # noqa: E731
-    return {"ok": True, "rows": rows, "moved": len(moved),
+    return {"ok": True, "rows": rows, "moved": len(moved), **_reader_fields(reader, (
+                "Codes read from the sheets' own text layer (code-shaped words inside each shape), typed by the finish "
+                "legend found on the text layer; no rooms are read.") if reader != "plan_indexer" else ""),
             "summary": {a: count(a) for a in ("ok", "assign", "check", "mixed", "none", "not_in_scope")},
             "next": " ".join(x for x in (
                 ("not_in_scope rooms carry the hatch the sheet keys as outside the job: withdraw_proposal them with that "
@@ -10641,16 +11203,23 @@ async def agent_derive_transitions(project_id: str, body: DeriveTransitionsBody,
         return hit
 
     a, b = _pick("condition_a", body.condition_a), _pick("condition_b", body.condition_b)
-    target = next((c for c in conds if c.get("id") == body.condition_id), None)
-    if target is None:
+    # condition_id is an id or a finish tag, as condition_a/condition_b are (review 2026-12-03: "no condition 'AUDIT-T1'"
+    # while add_condition and takeoff_summary listed it by that tag)
+    key = (body.condition_id or "").strip()
+    target = (next((c for c in conds if c.get("id") == key), None)
+              or next((c for c in conds if key and str(c.get("finish_tag") or "").strip().lower() == key.lower()), None))
+    if target is None and body.propose:
+        tags = ", ".join(filter(None, (c.get("finish_tag") for c in conds))) or "(none)"
         raise HTTPException(status_code=422,
                             detail=f"condition_id: no condition {body.condition_id!r} — add_condition first "
-                                   "(the transition needs its own tag)")
+                                   f"(the transition needs its own tag) — tags: {tags}")
+    if target is None:      # measure only: nothing lands, so the transition's condition need not exist yet
+        target = {"id": None, "finish_tag": key or None}
     if a.get("id") == b.get("id"):
         raise HTTPException(status_code=422,
                             detail="condition_a and condition_b must be different finishes — a tag does not "
                                    "transition to itself")
-    if target.get("id") in (a.get("id"), b.get("id")):
+    if target.get("id") and target.get("id") in (a.get("id"), b.get("id")):
         raise HTTPException(status_code=422,
                             detail=f"the transition must land on its OWN condition — proposing onto "
                                    f"{target.get('finish_tag')} would add its LF to one of the finishes it separates")
@@ -10799,7 +11368,7 @@ async def agent_derive_transitions(project_id: str, body: DeriveTransitionsBody,
         answered = {frozenset(r["between_shape_ids"]) for r in door_runs}
         withheld = [w for w in withheld if frozenset(w["between_shape_ids"]) not in answered]
         runs_out += door_runs
-    if body.skip_existing:
+    if body.skip_existing and target.get("id"):
         have = {frozenset(((s.get("origin") or {}).get("derived") or {}).get("between_shape_ids") or [])
                 for s in shapes if s.get("condition_id") == target.get("id") and s.get("measure_role") == "linear"}
         already = [r for r in runs_out if frozenset(r["between_shape_ids"]) in have]
@@ -10847,7 +11416,9 @@ async def agent_derive_transitions(project_id: str, body: DeriveTransitionsBody,
     withheld_lf = round(sum(r["length_lf"] for r in withheld), 1)
     if not body.propose:
         note = (f"Measured only — nothing was written. {len(runs_out)} butt joint(s) totalling "
-                f"{total_lf} LF are ready to propose:true.")
+                f"{total_lf} LF are ready to propose:true."
+                + ("" if target.get("id") else f" Condition {body.condition_id!r} does not exist yet: add_condition it "
+                                               "before propose:true."))
     elif withheld:
         note = (f"{len(withheld)} run(s) are adjacency ACROSS A WALL, not butt joints — the transition "
                 "there is a threshold in a doorway the trace record cannot locate. Look at each `at` "
@@ -11386,9 +11957,9 @@ def _room_finish_schedule_read(project_id: str, body: RoomFinishScheduleBody) ->
             raise HTTPException(409, detail="Source changed or unavailable; restart the schedule read against the current drawing")
         doc = None if graph is not None else sheet_image.extract_sheet_text(source_dir, body.sheet_id, crop=crop, split_columns=True)
     except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="source sheet not found")
+        raise HTTPException(status_code=404, detail=f"no sheet {body.sheet_id!r}{_sheet_ids_hint(project_id)}")
     except IndexError:
-        raise HTTPException(status_code=404, detail="page out of range")
+        raise HTTPException(status_code=404, detail=f"page out of range for {body.sheet_id!r}{_sheet_ids_hint(project_id)}")
     except (OSError, ValueError):
         raise HTTPException(409, detail="Source changed during the schedule read; retry against the current drawing")
     model = None
@@ -11501,6 +12072,12 @@ async def agent_symbol_count(project_id: str, body: SymbolCountBody, request: Re
     note = _sweep_note(out)
     base = {**out, **({"note": note} if note else {}), "proposed": 0, "shape_ids": [], "pending_review": False,
             "status": "none_proposed", "proposed_count": 0}
+    if out.get("partial") and out["seed"].get("measurement_available") is False:
+        # the sweep stopped before it measured the seed (memory or time budget): its placeholder seed is not a thin seed
+        # (MCP audit 2026-12-02: a toilet seed hit memory_limit and was answered "thin seed")
+        return {**base, "status": "stopped", "refused": (
+            f"the sweep stopped at its {out.get('reason') or 'budget'} before measuring the seed: nothing was counted. "
+            "Sweep one sheet at a time (sheet_id only) or a smaller region, or place the counts by hand")}
     if out["seed"].get("thin"):
         return {**base, "refused": "thin seed — a tick or text stroke counts thousands of times; marquee the "
                                    "whole symbol and re-call"}
@@ -11666,7 +12243,7 @@ def _schedule_rows_by_mark(project_id: str, marks: list[str], prefer: list[int] 
     came from, read first. Symbol legends and header/total rows never answer (live 2026-10-18, Restaurant Multi-Trade: the
     troffer "A" was described as "LIGHT FIXTURE & FIXTURE LETTER" from E1.0's symbol legend, the first table with an A)."""
     import trade_count
-    graph = plan_index.graph(store.PROJECTS_DIR / project_id) or {}
+    graph = _plan_graph(store.PROJECTS_DIR / project_id)
     want = {m.strip().upper(): m for m in marks}
     out: dict = {}
     tables = list(enumerate(graph.get("tables") or []))
@@ -11733,7 +12310,8 @@ async def _count_takeoff_sheet(project_id: str, body: CountTakeoffBody, request:
         # open it here instead of refusing (each refusal cost the chat a round, live 2026-10-18)
         await agent_open_sheet(project_id, OpenSheetBody(sheet_id=sheet), request)
     try:
-        index = await run_in_threadpool(floor_model_check.sheet_index, store.PROJECTS_DIR / project_id, sheet)
+        pdir = store.PROJECTS_DIR / project_id      # the indexed schedules, else those on the sheets' own text layer
+        index = await run_in_threadpool(lambda: floor_model_check.sheet_index(pdir, sheet, graph=_plan_graph(pdir)))
     except kentucky_ai.PaidFeatureLocked:
         index = None      # no Plan Indexer: count from the sheet's own text; the unindexed-schedule rule below still applies
     tables = (index or ([], [], {}))[1]
@@ -11898,6 +12476,18 @@ def _sheet_numbers_by_key(project_id: str) -> dict:
                 out[f["name"] if page == 1 else f"{f['name']}#{page}"] = str(number)
     except Exception:   # noqa: BLE001 - without numbers every page is a candidate, as before
         log.warning("sheet numbers unavailable for %s", project_id, exc_info=True)
+    if not out:
+        # no Plan Indexer read: the free reader's sheet numbers (os_reading, the same ones name_sheets lists). Without
+        # them "take off A101" on a free account answered "no sheet numbered A101" (customer walk 2026-12-05).
+        try:
+            import os_reading
+            if os_reading.use(project_id):
+                for p in os_reading.pages(project_id):
+                    number = p.get("sheet_number") or p.get("sheet_no")
+                    if number and p.get("key"):
+                        out.setdefault(os_reading.norm_key(p["key"]), str(number))
+        except Exception:   # noqa: BLE001
+            log.warning("free sheet numbers unavailable for %s", project_id, exc_info=True)
     return out
 TRADE_TAKEOFF_SHEETS = 4           # plan sheets one trade_takeoff call counts on
 
@@ -11912,7 +12502,7 @@ def _trade_marks(project_id: str, trade: str) -> tuple[list[dict], list[dict]]:
     Restaurant Multi-Trade: the load-calculation table's "TOTALS" row was counted as a plumbing fixture)."""
     import trade_count
     pattern = _TRADE_SCHEDULES.get(trade.strip().lower())
-    graph = (plan_index.graph(store.PROJECTS_DIR / project_id) or {}) if pattern else {}
+    graph = (_plan_graph(store.PROJECTS_DIR / project_id)) if pattern else {}
     marks, schedules = {}, []
     columns_cue = _TRADE_COLUMNS.get(trade.strip().lower())
     for i, t in enumerate(graph.get("tables") or []):
@@ -11933,6 +12523,42 @@ def _trade_marks(project_id: str, trade: str) -> tuple[list[dict], list[dict]]:
                 if _SCHEDULE_MARK.match(mark) and mark not in marks and not trade_count.row_reason(mark, cells):
                     marks[mark] = {"mark": mark, "description": next(
                         (cells[h] for h in trade_count.DESCRIPTION_HEADS if cells.get(h)), "")[:160]}
+    if not marks and pattern:
+        text_marks, text_schedules = _trade_marks_from_text(project_id, pattern)
+        if text_marks:
+            return text_marks, schedules + text_schedules
+    return list(marks.values()), schedules
+
+
+_ROW_MARK = re.compile(r"^[A-Z]{1,4}-\d{1,2}[A-Z]?$")
+
+
+def _trade_marks_from_text(project_id: str, pattern: str) -> tuple[list[dict], list[dict]]:
+    """The schedule's marks read off the sheet's own text when no read table carries them: the page whose text names the
+    schedule ('PLUMBING FIXTURE SCHEDULE'), each row's mark the first word of its line ('WC-1 WATER CLOSET, FLOOR
+    MOUNTED'). Field test 2026-12-04: with no Plan Indexer read the free reader titled a fixture schedule 'SCHEDULE'
+    and read no rows, so the plumbing takeoff answered no_schedule and counted no fixtures at all."""
+    import free_reading
+    title_re = re.compile(pattern + r"\s+SCHEDULE", re.I)
+    marks: dict = {}
+    schedules = []
+    for sheet, _name, page in free_reading._source_pages(project_id, 10 ** 6):
+        text = page.get_text("text")
+        if not title_re.search(text) or _CODE_TABLE.search(title_re.search(text).group(0)):
+            continue
+        lines: dict = {}
+        for w in page.get_text("words"):
+            lines.setdefault((w[5], w[6]), []).append(w)
+        found = 0
+        for ws in lines.values():
+            ws.sort(key=lambda w: w[0])
+            first = str(ws[0][4]).strip().upper()
+            if _ROW_MARK.match(first) and first not in marks:
+                marks[first] = {"mark": first, "description": " ".join(str(w[4]) for w in ws[1:])[:160]}
+                found += 1
+        if found:
+            schedules.append({"sheet": sheet, "title": title_re.search(text).group(0).upper() + " (read from the sheet's text)",
+                              "table": None})
     return list(marks.values()), schedules
 
 
@@ -11945,7 +12571,7 @@ def _tagged_sheets(project_id: str, marks: list[str], trade: str = "") -> list[d
     import trade_count
     from shapely.geometry import Point
     source = store.PROJECTS_DIR / project_id / "source"
-    graph = plan_index.graph(store.PROJECTS_DIR / project_id) or {}    # once, not once per page (a gzip JSON read each)
+    graph = _plan_graph(store.PROJECTS_DIR / project_id)    # once, not once per page (a gzip JSON read each)
     letter = _TRADE_DISCIPLINE.get(trade.strip().lower())
     numbers = _sheet_numbers_by_key(project_id) if letter else {}
     plans = plan_index.plan_pdf_names(store.PROJECTS_DIR / project_id)
@@ -12066,7 +12692,7 @@ def _other_sheet_extras(project_id: str, sheets: list[dict], home: dict) -> dict
     (held-out set 27: HB-1 is counted on P1.01, which tags three; the fourth, on the RR 1 wall, is tagged only on the
     enlarged plan P4.01). Each other sheet is mapped onto the counted one by their shared room tags; a tag landing more
     than EXTRA_TAG_GAP from every same-mark tag there adds one. Sheets that cannot be mapped add nothing."""
-    graph = plan_index.graph(store.PROJECTS_DIR / project_id) or {}
+    graph = _plan_graph(store.PROJECTS_DIR / project_id)
     at = {s["sheet_id"]: s.get("at") or {} for s in sheets}
     maps: dict = {}
     out: dict = {}
@@ -12175,6 +12801,9 @@ async def agent_trade_takeoff(project_id: str, body: TradeTakeoffBody, request: 
                 "next": (f"No indexed {trade} fixture schedule with marks. Find the schedule (find_schedule / query_table), "
                          "then call count_takeoff on each plan sheet with its marks.")}
     sheets = await run_in_threadpool(_tagged_sheets, project_id, [m["mark"] for m in marks], trade)
+    # a schedule read off the sheet's text is not a table the tag scan knows to skip: its own rows are not fixtures
+    text_schedule_sheets = {s_["sheet"] for s_ in schedules if s_.get("table") is None}
+    sheets = [s_ for s_ in sheets if s_["sheet_id"] not in text_schedule_sheets]
     # demolition plans tag the fixtures that come out; with a new-work plan tagging marks, they are not counted
     demolition = [s["sheet_id"] for s in sheets if s.get("demolition")] if any(not s.get("demolition") for s in sheets) else []
     sheets = [s for s in sheets if s["sheet_id"] not in demolition]
@@ -12250,7 +12879,7 @@ def _framing_doors(project_id: str, sheet_id: str) -> list[dict]:
     import wall_openings
     pdir = store.PROJECTS_DIR / project_id
     try:
-        graph = plan_index.graph(pdir) or {}
+        graph = _plan_graph(pdir)
         rows, _ = wall_openings.schedule_rows(graph, "door")
         if not rows:
             return []
@@ -12433,7 +13062,12 @@ async def _framing_from_linework(project_id: str, body, request: Request, u, doo
     if shapes:
         op = receipts.operation_id(request) or "framing-" + uuid.uuid4().hex
         n = len(await _propose_or_refuse(project_id, shapes, request, u, refused, cap=3000, operation_id_override=op))
-    raised = await _raise_framing_decisions(project_id, request, body.sheet_id, res.get("decisions") or [])
+    # propose:false writes nothing: the Decisions it would raise are only listed (review 2026-12-03: a propose:false run
+    # on the RCP left 2 open Decisions)
+    raised = (await _raise_framing_decisions(project_id, request, body.sheet_id, res.get("decisions") or [])
+              if body.propose else [])
+    if not body.propose and res.get("decisions"):
+        res["decisions_not_raised"] = [d.get("title") for d in res["decisions"]]
     res.pop("runs", None)
     why_not_hatch = hatch.get("why") or ("its hatch read as low confidence" if hatch.get("confidence") == "low" else
                                          "no new wall of ours drawn in a legend hatch")
@@ -12462,6 +13096,29 @@ class FramingTakeoffBody(BaseModel):
     propose: bool = True
 
 
+
+def _ceiling_plan_refusal(project_id: str, sheet_id: str, what: str) -> str:
+    """Why walls or doors are not read on this sheet: every plan on it is a reflected ceiling plan (review 2026-12-03: 43
+    of 65 wall runs, and drawn doors, came off the RCPs). "" when the sheet has a floor plan, or nothing could be read."""
+    import plan_views
+    import sheet_image
+    try:
+        fname, page_no = sheet_image._parse_key(sheet_id)
+        pdf = store.PROJECTS_DIR / project_id / "source" / Path(fname).name
+        views = plan_views.local_views(pdf, page_no)
+        # the sheet's own name too (title block, a one-page file's name): Taunton A104C's view titles alone did not say
+        # RCP and its 2,264 LF of "walls" were framed (review 2026-12-03)
+        names = plan_views.sheet_names(pdf, page_no, sheet_id)
+    except Exception:   # noqa: BLE001 - an unreadable page is read as before
+        return ""
+    if not plan_views.ceiling_plans_only(views, tuple(names)):
+        return ""
+    from project_record.sheets import is_ceiling_plan
+    said = [v["title"] for v in views if v.get("kind") == "plan" and is_ceiling_plan(v["title"])] or \
+        [t for t in names if is_ceiling_plan(t)]
+    return (f"{sheet_id} is a reflected ceiling plan ({', '.join(dict.fromkeys(said))[:160]}): "
+            f"{what} are read off the floor plan; open that sheet and run it there. Nothing was measured or written")
+
 @app.post("/api/projects/{project_id}/canvas/framing-takeoff")
 @_outlives_turn
 async def agent_framing_takeoff(project_id: str, body: FramingTakeoffBody, request: Request) -> dict:
@@ -12478,9 +13135,20 @@ async def agent_framing_takeoff(project_id: str, body: FramingTakeoffBody, reque
     with project_write_lock(project_id), _ANN_LOCK:
         ann = _read_annotations(project_id)
     sheet = next((s for s in ann.get("sheets") or [] if _same_sheet(s.get("sheet_id") or "", body.sheet_id)), None)
+    # a reflected ceiling plan has no walls to frame: refused before anything is read or written (scale included)
+    refused = await run_in_threadpool(_ceiling_plan_refusal, project_id, (sheet or {}).get("sheet_id") or body.sheet_id, "walls")
+    if refused:
+        raise HTTPException(422, refused)
     upp = float((sheet or {}).get("units_per_px") or 0)
+    if not upp and sheet is not None and await run_in_threadpool(ensure_verified_scale, project_id, sheet.get("sheet_id") or body.sheet_id):
+        with project_write_lock(project_id), _ANN_LOCK:      # the drawing's own dimensions confirmed its printed scale
+            ann = _read_annotations(project_id)
+        sheet = next((s for s in ann.get("sheets") or [] if _same_sheet(s.get("sheet_id") or "", body.sheet_id)), None)
+        upp = float((sheet or {}).get("units_per_px") or 0)
     if not upp:
-        raise HTTPException(422, "set and confirm this sheet's scale on the canvas first; wall lengths are measured in feet")
+        note_scale_needed(project_id, (sheet or {}).get("sheet_id") or body.sheet_id)
+        raise HTTPException(422, "set and confirm this sheet's scale on the canvas first; wall lengths are measured in feet "
+                                 "(the printed scale is offered to the person as one click below this answer)")
     doors = await run_in_threadpool(_framing_doors, project_id, body.sheet_id)
     import viewports
     vp = viewports.boxes(sheet)          # a detail at its own scale is measured separately, never at this sheet's
@@ -12507,8 +13175,10 @@ async def agent_framing_takeoff(project_id: str, body: FramingTakeoffBody, reque
         result = await run_in_threadpool(wall_types.takeoff_sheet, store.PROJECTS_DIR / project_id / "source",
                                          body.sheet_id, 2.0 * upp, h, doors, vp or None)
         result["height_source"] = h_src
-        if h_dec:
+        if h_dec and body.propose:
             raised = await _raise_framing_decisions(project_id, request, body.sheet_id, [h_dec])
+        elif h_dec:
+            result["decisions_not_raised"] = [h_dec.get("title")]
         ours = [t for t in result["types"] if t["ours"] and t["lf"]]
     if result.get("viewport_runs_skipped"):
         result["viewports_measured_separately"] = viewports.note(len(vp))
@@ -12582,7 +13252,7 @@ def _room_wall_rows(project_id: str) -> dict:
     """room number -> {name, walls: [codes], walls_text, height_ft} from the indexed room finish schedules."""
     out = {}
     import wall_openings
-    for t in (plan_index.graph(store.PROJECTS_DIR / project_id) or {}).get("tables") or []:
+    for t in (_plan_graph(store.PROJECTS_DIR / project_id)).get("tables") or []:
         # a door schedule indexed as room-finish is not one (live 2026-10-18, Set R: its hardware "WALL"
         # stop column read as door 2's wall finish)
         if t.get("kind") != "room-finish" or wall_openings._is_door_table(t):
@@ -12617,7 +13287,6 @@ def base_door_openings(project_id: str, body: BaseDoorsBody, _: None = Depends(r
     each with its width and source, or why nothing came off. Reads the project record and the door schedule: the Plan
     Indexer's (402 without it). Writes nothing: the canvas puts the answer on its runs (origin.derived.openings_lf)."""
     import base_doors
-    import plan_reading
     import sheet_image
     import wall_openings
     from project_record import storage as record_storage
@@ -12626,7 +13295,8 @@ def base_door_openings(project_id: str, body: BaseDoorsBody, _: None = Depends(r
     project_dir = store.PROJECTS_DIR / project_id
     with project_write_lock(project_id), _ANN_LOCK:
         ann = _read_annotations(project_id)
-    if not plan_reading.allowed():
+    import os_reading
+    if os_reading.use(project_id):     # no Plan Indexer, or none read for this set (refused, failed): the drawn swings
         return _base_door_openings_from_swings(project_id, ann, body.condition_id)
     record = record_storage.ensure_or_empty(project_dir)
     rows, _ = wall_openings.schedule_rows(plan_index.graph(project_dir) or {}, "door")
@@ -13159,10 +13829,11 @@ async def agent_wall_finish_takeoff(project_id: str, body: WallFinishTakeoffBody
     import floor_auto
     import plan_finishes
     import plan_index as _plan_index
-    graph = await run_in_threadpool(_plan_index.graph, store.PROJECTS_DIR / project_id) or {}
+    graph = await run_in_threadpool(_plan_graph, store.PROJECTS_DIR / project_id)
     legend = floor_auto.finish_legend(graph)
     plan_tags = (plan_finishes.plan_codes(graph, legend, sheet), plan_finishes.rooms_on(graph, sheet)) if graph else None
-    index = await run_in_threadpool(floor_model_check.sheet_index, store.PROJECTS_DIR / project_id, sheet)
+    index = await run_in_threadpool(lambda: floor_model_check.sheet_index(store.PROJECTS_DIR / project_id, sheet,
+                                                                          graph=_plan_graph(store.PROJECTS_DIR / project_id)))
     tags = (index or ([], [], {}))[0]
     heights = [r["height_ft"] for r in rooms.values() if r.get("height_ft")]
     typical = max(set(heights), key=heights.count) if heights else None
@@ -13557,7 +14228,7 @@ def _room_ceiling_rows(project_id: str) -> dict:
     """room number -> {code, height_ft} from the indexed room finish schedules' ceiling columns."""
     out = {}
     import wall_openings
-    for t in (plan_index.graph(store.PROJECTS_DIR / project_id) or {}).get("tables") or []:
+    for t in (_plan_graph(store.PROJECTS_DIR / project_id)).get("tables") or []:
         if t.get("kind") != "room-finish" or wall_openings._is_door_table(t):
             continue
         for r in t.get("rows") or []:
@@ -13613,7 +14284,8 @@ async def agent_ceiling_takeoff(project_id: str, body: CeilingTakeoffBody, reque
                 "next": ("No room shapes on the floor plan yet: run floor_takeoff on the floor plan, then ceiling_takeoff "
                          "again in this same turn.")}
     schedule = await run_in_threadpool(_room_ceiling_rows, project_id)
-    index = await run_in_threadpool(floor_model_check.sheet_index, store.PROJECTS_DIR / project_id, sheet)
+    index = await run_in_threadpool(lambda: floor_model_check.sheet_index(store.PROJECTS_DIR / project_id, sheet,
+                                                                          graph=_plan_graph(store.PROJECTS_DIR / project_id)))
     tags = (index or ([], [], {}))[0]
     # the RCP: a sheet titled as one, the same drawing as the plan
     numbers = await run_in_threadpool(_sheet_numbers_by_key, project_id)
@@ -13939,9 +14611,12 @@ def _glass_openings(project_id: str, sheets: list[str]) -> dict:
 
 class DoorsWindowsTakeoffBody(BaseModel):
     sheet_id: str = ""      # optional: a plan sheet to read first
+    # "doors" / "windows": the takeoff tool's one object (owner 2026-12-03): only its conditions and markers, only on
+    # sheet_id, and the door model only for doors; "" keeps the combined doors-and-windows answer
+    only: Literal["", "doors", "windows"] = ""
 
 
-def doors_windows_analysis(project_id: str, sheet_id: str = "") -> dict:
+def doors_windows_analysis(project_id: str, sheet_id: str = "", one_sheet: bool = False) -> dict:
     """doors_windows_takeoff's analysis of the project's plans, read from the kept result when the sources, sheet numbers
     and scales are unchanged (doors_windows_takeoff.stored_result), else run and kept. Zero model calls."""
     import doors_windows_takeoff as dwt
@@ -13956,18 +14631,23 @@ def doors_windows_analysis(project_id: str, sheet_id: str = "") -> dict:
         except Exception:   # noqa: BLE001 - the text layer still answers
             return []
     pdir = store.PROJECTS_DIR / project_id
-    key = dwt.result_key(pdir, numbers, sheet_id, upps)
+    kept_as = sheet_id + ("|one" if one_sheet and sheet_id else "")     # a one-page read is kept apart from the set's
+    key = dwt.result_key(pdir, numbers, kept_as, upps)
     res = dwt.stored_result(pdir, key)
     if res is not None:
-        dwt.note_scales(pdir, numbers, sheet_id, key, res, upps)   # a result kept before the note existed (demo template)
+        dwt.note_scales(pdir, numbers, kept_as, key, res, upps)   # a result kept before the note existed (demo template)
     else:
-        res = dwt.stored_for_scales(pdir, numbers, sheet_id, upps)
+        res = dwt.stored_for_scales(pdir, numbers, kept_as, upps)
     if res is None:
-        res = dwt.analyze(pdir, numbers, sheet_id, lines_for=lines_for, scale_for=lambda k: upps.get(k),
-                          glass_for=lambda keys: _glass_openings(project_id, keys))
+        token = dwt.ONE_SHEET.set(sheet_id if one_sheet else "")
+        try:
+            res = dwt.analyze(pdir, numbers, sheet_id, lines_for=lines_for, scale_for=lambda k: upps.get(k),
+                              glass_for=lambda keys: _glass_openings(project_id, keys))
+        finally:
+            dwt.ONE_SHEET.reset(token)
         if res.get("status") != "nothing_found":
             dwt.store_result(pdir, key, res)
-            dwt.note_scales(pdir, numbers, sheet_id, key, res, upps)
+            dwt.note_scales(pdir, numbers, kept_as, key, res, upps)
     return res
 
 
@@ -13993,8 +14673,26 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
     # a first read of a large set is minutes of vector reading (Office Building, 2026-10-27: 16 min with an electrical read
     # alongside): it runs as a job (takeoff_jobs) and the call answers "running" after WAIT_S, never holding
     # the chat for the whole read; a kept result answers at once
-    job_key = ("doors_windows", project_id, sheet)
-    run = takeoff_jobs.job(job_key, lambda: doors_windows_analysis(project_id, sheet))
+    # takeoff(doors | windows) on a page: that page only, and the door model started on it at once (owner 2026-12-03:
+    # "If you run a door takeoff why would it not just RUN A DOOR TAKEOFF ON THE PAGE YOU ARE ON")
+    # every doors-and-windows takeoff on a sheet reads that sheet only, never a search of the set (owner 2026-12-03: "we
+    # don't need to be doing multi sheet takeoff right now. If people ask to do a Doors takeoff you should do it on the
+    # sheet they are on"); with no sheet at all (no sheet open, none named) the whole set is read as before
+    one = bool(sheet)
+    if one and body.only != "windows":
+        # the door model reads doors at a known size: an unscaled floor plan gets its printed scale first (a printed read
+        # its dimensions confirm; never a guess), else the model answers "no_scale" and never runs (MF5 A-101, 2026-12-03:
+        # the doors takeoff placed two markers on grid bubbles and the door model was never run)
+        await run_in_threadpool(ensure_verified_scale, project_id, sheet)
+    if one and body.only == "doors":
+        import door_detect
+        try:
+            if door_detect.status().get("available") and door_detect.run_allowed(request.headers, 1):
+                door_detect.start_model_doors(project_id, sheet)
+        except Exception:  # noqa: BLE001 - _door_model_finds below says what is wrong
+            pass
+    job_key = ("doors_windows", project_id, sheet, one)
+    run = takeoff_jobs.job(job_key, lambda: doors_windows_analysis(project_id, sheet, one_sheet=one))
     res = await run_in_threadpool(run.wait, takeoff_jobs.WAIT_S)
     if res is None:
         return {"status": "running", "proposed_count": 0,
@@ -14003,13 +14701,20 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
                          "doors_windows_takeoff again with the same arguments in about 20 s to collect it; do not "
                          "count the doors another way meanwhile.")}
     takeoff_jobs.forget(job_key, run)     # the next call reads the kept result (its key follows the scales)
-    if res["status"] == "nothing_found":
+    import door_detect as _dd_check
+    _allow_door_model_alone = (
+        body.only != "windows"
+        and bool(sheet)
+        and _dd_check.status().get("available")
+        and _dd_check.run_allowed(request.headers, 1)
+    )
+    if res["status"] == "nothing_found" and not _allow_door_model_alone:
         return {**dwt.compact(res), "proposed_count": 0,
                 "next": ("No door schedule rows and no door swing on the plan sheets read (skipped_sheets says why: a sheet "
                          "with no scale is not read). Set the floor plan's scale, then call doors_windows_takeoff again in "
                          "this turn; nothing placed.")}
     op = receipts.operation_id(request) or "doors-windows-" + uuid.uuid4().hex
-    located = res["_located"]
+    located = res.get("_located") or {"doors": {}, "windows": {}}
     shapes, created, conds, opened = [], [], {}, set()
     refused, errors = [], []        # writes the server refused / its own failures (_receipt)
     plan: list = []        # (condition tag, product, remarks, [(mark, sheet, at)])
@@ -14027,17 +14732,48 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
                   "drawn on the plan" if g.get("from_plan") else "from the door schedule")
         count = f"{g['count'] * leaves} EA ({g['count']} pair{'s' if g['count'] != 1 else ''})" if leaves == 2 else f"{g['count']} EA"
         plan.append((dwt.condition_tag("DR", (g["type"], g["size"])), product,
-                     f"{count} {source}: doors {', '.join(g['marks'])}"[:200], [(*sp, leaves) for sp in spots]))
+                     f"{count} {source}: doors {', '.join(g['marks'])}"[:200], [(*sp, leaves, bool(g.get("from_plan"))) for sp in spots]))
+    # Existing-to-remain doors located on the plan: mark under DR-ETR so estimators can see and verify them on the plan
+    # apart from new door counts (never mixed into new DR-* groups).
+    etr_marks = list(dict.fromkeys(res["doors"].get("existing") or []))
+    etr_spots = [(f"{m} (ETR)", located["doors"][m][0], at, 1, False) for m in etr_marks if m in located["doors"]
+                 for at in located["doors"][m][1]]
+    if etr_spots:
+        plan.append(("DR-ETR", "Existing door to remain (excluded from new door count — verify hardware/paint scope)",
+                     f"{len(etr_marks)} EA existing to remain: {', '.join(etr_marks)}"[:200], etr_spots))
     for t in res["windows"]["types"]:
         sheet_id, ats = located["windows"].get(t["mark"], (None, []))
         product = f"Window {t['mark']}, {t['size']}" + (f", {t['description']}" if t["description"] else "")
         plan.append((f"WN-{t['mark']}", product, f"{t['count']} EA from the window schedule ({t['counted_from']})"[:200],
-                     [(t["mark"], sheet_id, at, 1) for at in ats]))
+                     [(t["mark"], sheet_id, at, 1, False) for at in ats]))
+    if body.only or sheet:
+        # "DR-B 3-0x7-0" from a schedule, "DR 3-0" for a door read off its swing (dwt.condition_tag): both are doors
+        keep = {"doors": ("DR-", "DR "), "windows": ("WN-", "WN ")}.get(body.only, ("DR-", "DR ", "WN-", "WN "))
+        what = {"doors": "door", "windows": "window"}.get(body.only, "door and window")
+        elsewhere = sum(1 for t, _p, _r, sps in plan if t.startswith(keep) for sp in sps if sheet and sp[1] != sheet)
+        plan = [(t, p_, r, [sp for sp in sps if not sheet or sp[1] == sheet]) for t, p_, r, sps in plan if t.startswith(keep)]
+        if elsewhere:
+            res = {**res, "needs_you": [*(res.get("needs_you") or []), {"kind": "tagged_on_other_sheets", "count": elsewhere,
+                "why": f"{elsewhere} {what} tag(s) of the schedule are on other sheets: not placed here; run the "
+                       "takeoff on those sheets for them"}]}
+    # a door read from its swing on the plan is shaded over that swing (the box its arc covers), not marked on its hinge
+    swing_box: dict = {}
+    # a drawn door whose reader gave its opening line is shaded over the opening, jamb to jamb, half a foot either side
+    # (live 2026-12-03: the free drawn-door reader's doors were a tiny box at the hinge, from the nearest small arc)
+    for m_, boxes_ in (located.get("openings") or {}).items():
+        where = located["doors"].get(m_)
+        if where:
+            swing_box.update({(where[0], tuple(at)): b for at, b in zip(where[1], boxes_) if b})
+    for sheet_id in {sp[1] for _t, _p, _r, sps in plan for sp in sps if sp[4]}:
+        ats = [sp[2] for _t, _p, _r, sps in plan for sp in sps if sp[4] and sp[1] == sheet_id]
+        boxes = await run_in_threadpool(dwt.swing_boxes, store.PROJECTS_DIR / project_id, sheet_id, ats)
+        swing_box.update({(sheet_id, tuple(at)): b for at, b in zip(ats, boxes) if b and (sheet_id, tuple(at)) not in swing_box})
     for tag, product, remarks, spots in plan:
         if not spots:
             continue
         added = await run_in_threadpool(_trade_condition, project_id, AddConditionBody(
-            tag=tag, trade="doors_windows", measure_kind="count", product=product[:160], remarks=remarks), u, errors)
+            tag=tag, trade="windows" if tag.startswith(("WN-", "WN ")) else "doors", measure_kind="count",
+            product=product[:160], remarks=remarks), u, errors)
         if added is None:
             refused.append({"tag": tag, "count": len(spots), "why": f"condition {tag} could not be created "
                                                                      f"({errors[-1]['why']}); no marker placed"})
@@ -14045,7 +14781,7 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
         conds[tag] = added["condition_id"]
         if not added.get("already"):
             created.append(tag)
-        for mark, sheet_id, at, leaves in spots:
+        for mark, sheet_id, at, leaves, _from_plan in spots:
             if sheet_id not in opened:
                 try:
                     await agent_open_sheet(project_id, OpenSheetBody(sheet_id=sheet_id), request)
@@ -14063,23 +14799,33 @@ async def agent_doors_windows_takeoff(project_id: str, body: DoorsWindowsTakeoff
                     for sh in shapes):
                 continue
             shapes.append({"sheet_id": sheet_id, "condition_id": conds[tag], "measure_role": "count", "verts_norm": [at],
-                           "label": mark, "sweep": {"method": "schedule_tag"}, **({"leaves": 2} if leaves == 2 else {})})
-    door_model = await _door_model_finds(project_id, sheet, res, shapes, conds, created, request, u, refused, errors)
+                           "label": mark, "sweep": {"method": "schedule_tag", **({"box_norm": b} if (b := swing_box.get((sheet_id, tuple(at)))) else {})},
+                           **({"leaves": 2} if leaves == 2 else {})})
+    door_model = ({"ran": False, "note": ""} if body.only == "windows" else
+                  await _door_model_finds(project_id, sheet, res, shapes, conds, created, request, u, refused, errors))
+    # Any scheduled door still without a box_norm (door model off or missed one): snap onto its rotated drawn-door box
+    # so the count highlights and hit-tests the actual door opening instead of falling back to the text tag.
+    if body.only != "windows" and shapes:
+        await run_in_threadpool(_attach_drawn_door_boxes, project_id, shapes, conds)
     shape_ids = []
     if shapes and TOOL_COUNT_MARKERS:
         shape_ids = await _propose_or_refuse(project_id, shapes, request, u, refused, cap=1000, operation_id_override=op)
     doors, windows = res["doors"], res["windows"]
+    model_status = dwt.door_model_line(door_model)
+    sources = dwt.door_sources([sh for sh in shapes if str(next((t for t, c in conds.items() if c == sh.get("condition_id")), "")).startswith("DR")])
     model_line = (" " + door_model["note"]) if door_model.get("note") else ""
+    model_line += (" " + model_status + " Doors by source: "
+                   + ", ".join(f"{n} from the {k}" for k, n in sources.items()) + ".")
     if res["status"] == "from_plans":
         return _receipt({**dwt.compact(res), "proposed_count": len(shape_ids), "shape_ids": shape_ids, "conditions_created": created,
-                "conditions": conds, "door_model": door_model,
+                "conditions": conds, "door_model": door_model, "door_sources": sources, "door_model_line": model_status,
                 "next": (f"No door schedule rows: {doors['from_plans']} door(s) counted from the swings on "
                          f"{', '.join(doors['sheets'])}, grouped by leaf width; {windows['total']} window(s) / glazed opening(s). "
                          "Report EA per door size (pairs apart) and the windows with how each was read, and carry the "
                          "door_types_not_scheduled Decision (option A) — never report zero doors or stop at the missing "
                          "schedule. Report every needs_you row." + model_line)}, refused, errors, "marker")
     return _receipt({**dwt.compact(res), "proposed_count": len(shape_ids), "shape_ids": shape_ids, "conditions_created": created,
-            "conditions": conds, "door_model": door_model,
+            "conditions": conds, "door_model": door_model, "door_sources": sources, "door_model_line": model_status,
             "next": ((f"doors_windows_takeoff placed {len(shape_ids)} count marker(s) as pencil awaiting Accept: "
                       if TOOL_COUNT_MARKERS else "doors_windows_takeoff placed no markers (" + _SWEEP_NEXT.strip() + "): ")
                      + f"{doors['scheduled']} scheduled door(s) in {len(doors['groups'])} type/size group(s), {doors['located']} tagged on "
@@ -14094,6 +14840,74 @@ DOOR_TRADE = re.compile(r"\bdoors?\b", re.I)    # a count trade that is doors ru
 MODEL_DOOR_SHEETS = 8          # sheets the door model reads in one doors takeoff (each one billed by the platform)
 DOOR_MODEL_TAG = "DR-CHECK"
 DOOR_MODEL_TIP = "The door model is turned off on this install (OTP_DOOR_DETECT=off)."
+
+
+def _box_norm(b):
+    """A model's box as sweep.box_norm ([x0, y0, x1, y1], 0-1, clamped), or None when it is not a usable box."""
+    try:
+        x0, y0, x1, y1 = (min(1.0, max(0.0, round(float(c), 5))) for c in b)
+    except (TypeError, ValueError):
+        return None
+    return [x0, y0, x1, y1] if x0 < x1 and y0 < y1 else None
+
+
+def _attach_door_boxes(shapes: list[dict], sheet_id: str, boxes: list[list[float]], *, reach: float = 0.06,
+                       cond_ids: set | None = None) -> int:
+    """Pair door count shapes on ``sheet_id`` that carry no sweep.box_norm with door opening boxes (visual page
+    fractions), one-to-one nearest edge first. Moves each matched shape's verts_norm onto the box centre and stores
+    sweep.box_norm so both rendering and hit-testing live on the door opening instead of the text tag."""
+    cands = [(i, sh) for i, sh in enumerate(shapes)
+             if sh.get("sheet_id") == sheet_id and sh.get("measure_role") == "count"
+             and (cond_ids is None or sh.get("condition_id") in cond_ids)
+             and sh.get("verts_norm") and not (sh.get("sweep") or {}).get("box_norm")]
+    clean = [b for raw in boxes or [] if (b := _box_norm(raw)) is not None]
+    if not cands or not clean:
+        return 0
+    pairs = []
+    for ci, (_, sh) in enumerate(cands):
+        px, py = sh["verts_norm"][0]
+        for bi, b in enumerate(clean):
+            dx = max(b[0] - px, 0.0, px - b[2])
+            dy = max(b[1] - py, 0.0, py - b[3])
+            d = math.hypot(dx, dy)
+            if d <= reach:
+                pairs.append((d, ci, bi))
+    pairs.sort(key=lambda x: x[0])
+    used_c, used_b, attached = set(), set(), 0
+    for _, ci, bi in pairs:
+        if ci in used_c or bi in used_b:
+            continue
+        used_c.add(ci)
+        used_b.add(bi)
+        sh = cands[ci][1]
+        b = clean[bi]
+        sh.setdefault("sweep", {})["box_norm"] = b
+        sh["verts_norm"] = [[round((b[0] + b[2]) / 2, 6), round((b[1] + b[3]) / 2, 6)]]
+        attached += 1
+    return attached
+
+
+def _attach_drawn_door_boxes(project_id: str, shapes: list[dict], conds: dict) -> int:
+    """Fallback door boxes from the rotated open-source drawn-door reader for any door shape still missing box_norm."""
+    import door_detect
+    door_cids = {cid for tag, cid in (conds or {}).items() if str(tag).startswith("DR")}
+    if not door_cids:
+        return 0
+    sheets = list(dict.fromkeys(sh["sheet_id"] for sh in shapes
+                                if sh.get("condition_id") in door_cids and not (sh.get("sweep") or {}).get("box_norm")))
+    if not sheets:
+        return 0
+    with project_write_lock(project_id), _ANN_LOCK:
+        ann = _read_annotations(project_id)
+    total = 0
+    for s_id in sheets:
+        try:
+            upp = door_detect._sheet_upp(ann, s_id)
+            boxes = door_detect.visual_drawn_door_boxes(project_id, s_id, 2.0 * upp if upp else None)
+            total += _attach_door_boxes(shapes, s_id, boxes, cond_ids=door_cids)
+        except Exception:  # noqa: BLE001 - best-effort box attachment
+            continue
+    return total
 
 
 async def _door_model_finds(project_id, sheet, res, shapes, conds, created, request, u, refused, errors) -> dict:
@@ -14112,24 +14926,58 @@ async def _door_model_finds(project_id, sheet, res, shapes, conds, created, requ
     # doors.sheets is names on one path and {sheet_id, ...} rows on another
     sheets = [s.get("sheet_id") if isinstance(s, dict) else s for s in sheets]
     sheets = list(dict.fromkeys(s for s in sheets if isinstance(s, str) and s))
+    # the model runs on the sheet the takeoff was called on, and only that sheet (owner 2026-12-03: "The model should only
+    # go to the sheet its called on"; A201, A301 and A401 were sent because they print a door number). With no sheet
+    # named, the floor plans the doors were located on, never an elevation, detail or schedule sheet.
+    if sheet:
+        sheets = [sheet]
+    else:
+        try:
+            import plan_index
+            roles = {x.get("key"): x.get("role") for x in (plan_index.graph(store.PROJECTS_DIR / project_id) or {}).get("sheets") or []
+                     if isinstance(x, dict)}
+        except Exception:  # noqa: BLE001 - no index read: the located sheets as they are
+            roles = {}
+        sheets = [s_id for s_id in sheets if roles.get(s_id) in (None, "plan", "demolition")][:1]
     if sheets and not door_detect.run_allowed(request.headers, min(len(sheets), MODEL_DOOR_SHEETS)):
         p = door_detect.priced()
+        door_detect.warm(p.get("model"))   # its service boots while the person reads the quote (a cold start is 2-4 min)
         each = f"${p['price_usd']:.2f} a sheet" if p.get("price_usd") is not None else "billed per sheet"
         return {"ran": False, "needs_ok": True, "model": p.get("model"),
                 "note": f"Your company's {p['title']} ({each}) can also read these sheets for doors with no tag; "
                         "it runs only when the person approves its cost."}
-    per, finds = [], []
+    per, finds, all_by_sheet = [], [], {}
     for s_id in sheets[:MODEL_DOOR_SHEETS]:
         try:
             r = await run_in_threadpool(door_detect.model_doors, project_id, s_id)
         except door_detect.DoorDetectError as e:
             per.append({"sheet_id": s_id, "status": "error", "why": str(e)})
             continue
+        if r.get("status") == "no_scale":
+            note_scale_needed(project_id, s_id)      # the turn offers the printed scale as one click
+        # "found" is the doors NEW to the sheet's door read; "seen" is every door the model saw there (triage 2026-12-02:
+        # "the detector finds 1 door on A100" was 48 seen, 47 already in the read, 1 new)
         per.append({"sheet_id": s_id, "status": r["status"], "found": len(r.get("doors") or []),
-                    **({"why": r["message"]} if r.get("message") else {})})
+                    **({"seen": r["detector_boxes"], "already_found": r.get("already_found", 0)} if "detector_boxes" in r else {}),
+                    **({"why": r["message"]} if r.get("message") else {}),
+                    **({"walkin_box_doors": r["left_out_walkin"], "walkin_note": r.get("walkin_note")}
+                       if r.get("left_out_walkin") else {})})
         finds += [(s_id, d) for d in r.get("doors") or []]
+        all_by_sheet[s_id] = [d["box_norm"] for d in (r.get("all_doors") or r.get("doors") or []) if d.get("box_norm")]
+    # Attach the door model's real opening boxes onto scheduled doors on each sheet BEFORE deduping unmatched finds,
+    # so scheduled doors carry sweep.box_norm and verts_norm on the door opening instead of circling text tags.
+    door_cids_now = {cid for tag, cid in (conds or {}).items() if str(tag).startswith("DR")}
+    boxed_by_model = sum(_attach_door_boxes(shapes, s_id, boxes, cond_ids=door_cids_now or None)
+                         for s_id, boxes in all_by_sheet.items() if boxes)
     out = {"ran": True, "model": door_detect.slug(), "sheets": per, "found": len(finds),
+           **({"boxed_scheduled": boxed_by_model} if boxed_by_model else {}),
            **({"not_read": [s for s in sheets[MODEL_DOOR_SHEETS:]]} if len(sheets) > MODEL_DOOR_SHEETS else {})}
+    unscaled = [x["sheet_id"] for x in per if x.get("status") == "no_scale"]
+    if unscaled:
+        # said, never silent: the model did not read these sheets (no scale set, none printed that the dimensions confirm)
+        out["note"] = (f"The door model did not run on {', '.join(unscaled)}: the sheet has no scale set and none printed "
+                       "that its dimensions confirm. Set the scale and run the doors takeoff again for the doors the tags "
+                       "do not show.")
     with project_write_lock(project_id), _ANN_LOCK:
         ann_now = _read_annotations(project_id)
     door_conds = set(conds.values()) | {c.get("id") for c in ann_now.get("conditions") or []
@@ -14158,7 +15006,7 @@ async def _door_model_finds(project_id, sheet, res, shapes, conds, created, requ
     if not keep:
         return out
     added = await run_in_threadpool(_trade_condition, project_id, AddConditionBody(
-        tag=DOOR_MODEL_TAG, trade="doors_windows", measure_kind="count",
+        tag=DOOR_MODEL_TAG, trade="doors", measure_kind="count",
         product="Door found by the door model only (no schedule tag, not in the plan's door read): check it",
         remarks=f"{len(keep)} EA from the door model; each is a suggestion to check"[:200]), u, errors)
     if added is None:
@@ -14172,10 +15020,13 @@ async def _door_model_finds(project_id, sheet, res, shapes, conds, created, requ
         shapes.append({"sheet_id": s_id, "condition_id": conds[DOOR_MODEL_TAG], "measure_role": "count", "verts_norm": [d["at_norm"]],
                        "label": "check",
                        # the agent-shapes sweep allow-list (_AGENT_SWEEP_KEYS): method and score only; the kind rides in method
-                       "sweep": {"method": f"door_model:{d['kind']}", "score": float(d["score"])}})
+                       "sweep": {"method": f"door_model:{d['kind']}", "score": float(d["score"]),
+                                 **({"box_norm": b} if (b := _box_norm(d.get("box_norm"))) else {})}})
     out["placed"] = len(keep)
-    out["note"] = (f"The door model found {len(keep)} more door(s) that the plan's door read does not have; they are pencil "
-                   f"suggestions under {DOOR_MODEL_TAG} labelled 'check' — ask the person to check each one.")
+    seen = sum(int(x.get("seen") or 0) for x in per)
+    out["note"] = ((f"The door model saw {seen} door(s); " if seen else "The door model ")
+                   + f"{'it ' if seen else ''}found {len(keep)} more door(s) that the plan's door read does not have (the rest were already "
+                   f"read); they are pencil suggestions under {DOOR_MODEL_TAG} labelled 'check' — ask the person to check each one.")
     return out
 
 
@@ -15151,6 +16002,9 @@ async def agent_floor_model_start(project_id: str, body: FloorModelStartBody, re
         if getattr(error, "status", 0) in (502, 503, 504):
             floor_model.mark_down()
         return await _floor_model_fallback(project_id, dep["sheet_id"], str(error), request, u)
+    except kentucky_ai.PaidFeatureLocked as error:
+        # a paid refusal (no card, credits used up, signed out): the assistant says why and traces from the walls instead
+        return await _floor_model_fallback(project_id, dep["sheet_id"], error.message or str(error), request, u)
     except httpx.HTTPError:
         floor_model.mark_down()
         return await _floor_model_fallback(project_id, dep["sheet_id"], "the floor model did not answer", request, u)
@@ -15525,9 +16379,18 @@ async def _floor_model_finish(project_id: str, job_id: str, rec: dict, st: dict,
         floor_preview.put(project_id, rec["sheet_id"], _preview_rings(rows, project_id, rec["sheet_id"]))   # shown now
     import time as _step_clock
     t_clean = _step_clock.monotonic()
-    notches, straightened, outside, openings, transitions, outside_building = await _floor_rows_cleanup(project_id, rec, rows)
-    log.warning("floor model rows on %s %s: outlines cleaned up in %.1f s", project_id, rec["sheet_id"],
-                _step_clock.monotonic() - t_clean)
+    model_id = str((fc.get("properties") or {}).get("model") or st.get("model") or "")
+    if model_id.startswith("vf"):
+        # Vector-First CAD Room Engine (vf10) already snaps every room polygon to exact CAD inner wall faces
+        # and door-centerline seals on the GPU service; skip the legacy raster-blob floor_edges/floor_notches
+        # pass (~25-40 s of local CPU) so publish finishes in <1 s and exact CAD faces stay intact.
+        notches = straightened = outside = openings = transitions = outside_building = []
+        log.warning("floor model rows on %s %s: vf10 CAD-snapped (%d rooms), skipped legacy raster cleanup (%.2f s)",
+                    project_id, rec["sheet_id"], len(rows), _step_clock.monotonic() - t_clean)
+    else:
+        notches, straightened, outside, openings, transitions, outside_building = await _floor_rows_cleanup(project_id, rec, rows)
+        log.warning("floor model rows on %s %s: outlines cleaned up in %.1f s", project_id, rec["sheet_id"],
+                    _step_clock.monotonic() - t_clean)
     boxes = {r.get("index"): floor_model.box(r.get("verts_norm")) for r in rows}
     # Room check: each room against the sheet's own room tags and schedule tables (deterministic, no model call), so the
     # chat acts on facts (one tag = a room; several = merged; on a table = not floor) instead of guessing from boxes.
@@ -15712,6 +16575,8 @@ class FloorTakeoffBody(BaseModel):
     # seconds for the route's own work after the floor model answers; set by the chat's stream route, which waits that
     # long (agent_tools.FLOOR_STREAM_AFTER_S). Unset = FLOOR_ROUTE_AFTER_S, the blocking route's proxy-safe allowance.
     work_s: float | None = Field(default=None, ge=0, le=300)
+    # CV-only mode (Run models -> Floors without Assistant): skip LLM vision-finish read so propose is <1s & $0.00 LLM.
+    skip_vision: bool = False
 
 
 FLOOR_TAKEOFF_WAIT_S = 55.0        # how long one floor_takeoff call waits for the model before answering "running"
@@ -17114,10 +17979,18 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     if name_conflicts:
         schedule = {k: v for k, v in schedule.items() if k not in name_conflicts}
     if not schedule and not name_conflicts:
-        # Never take off blind while the set is still being read (live 2026-10-19, finaltrial: floor_takeoff ran at 6 of
-        # 36 pages, the room finish schedule was not indexed yet, rooms came back with no finishes and nothing said why).
-        reading = await run_in_threadpool(plan_index.summary, project_id, sheets=False)
-        if reading.get("state") in ("indexing", "stale"):
+        # Never take off blind while the set is still mid-read (live 2026-10-19, finaltrial: floor_takeoff ran at 6 of
+        # 36 pages, the room finish schedule was not indexed yet). If the set is only 'stale' (all pages already read
+        # on disk, e.g. a set with no finish schedule sheet), kick off a background refresh WITHOUT aborting and
+        # wiping the Modal rooms off the canvas — propose them under UNASSIGNED FLOOR so the estimator sees them now.
+        try:
+            reading = await run_in_threadpool(plan_index.summary, project_id, sheets=False)
+        except kentucky_ai.PaidFeatureLocked:
+            reading = {"state": "disabled"}
+        st_idx = reading.get("state")
+        p_read = int(reading.get("pages_read") or 0)
+        p_tot = int(reading.get("pages_total") or 0)
+        if st_idx == "indexing" or (st_idx == "stale" and p_tot > 0 and p_read < p_tot):
             import jobs
             await run_in_threadpool(lambda: jobs.hurry_index(project_id, stale=True))   # read this project next
             return {"status": "index_reading", "sheet_id": sheet, "job_id": job_id, "proposed_count": 0,
@@ -17127,6 +18000,9 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
                              "rooms would come back without their finishes. Nothing was proposed. Tell the person, and call "
                              "floor_takeoff again with the same sheet_id when get_plan_index says ready (the floor model "
                              "job is kept, so it answers at once).")}
+        if st_idx == "stale":
+            import jobs
+            await run_in_threadpool(lambda: jobs.hurry_index(project_id, stale=True))
     # One building, one floor takeoff (live 2026-10-17, Office: A100 floor plan and A801 finish plan both got the same
     # rooms, so every room counted twice). If another sheet already carries floor shapes over most of this sheet's room
     # numbers, propose nothing here and say where they are.
@@ -17321,6 +18197,9 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
             else:
                 needs.append({"candidate_id": r["candidate_id"], "room": "", "sf": r.get("area_sf"),
                               "why": "small untagged model piece: propose it only if it is real floor (closet, alcove)"})
+        elif not verdict and r.get("candidate_id"):
+            # CV-only / unindexed sheet (no Plan Indexer): propose every CAD-snapped Modal room directly under UNASSIGNED FLOOR!
+            no_finish.append((r["candidate_id"], r.get("room") or "Room", r.get("area_sf"), None))
         elif verdict == "merged" and len({condition_for(t)[0] for t in rtags}) == 1 and None not in {condition_for(t)[0] for t in rtags} \
                 and len(_finish_codes(condition_for(rtags[0])[0])) == 1 and condition_for(rtags[0])[1]:
             # Every room tag inside maps to the SAME schedule floor code (live 2026-10-18, Office AE-102: Open Office A merged
@@ -17434,7 +18313,10 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     # closet) carry it below as neighbours, and base follows the plan's floor / base stack.
     unit_booked: dict = {}       # candidate_id -> origin note, stamped on the shape once proposed
     if no_finish:
-        units = await run_in_threadpool(_unit_finish_rooms, project_id, sheet, [x[0] for x in no_finish])
+        try:
+            units = await run_in_threadpool(_unit_finish_rooms, project_id, sheet, [x[0] for x in no_finish])
+        except kentucky_ai.PaidFeatureLocked:
+            units = {}
         if units:
             _floor_step(project_id, sheet, t0, f"unit finish plans read ({len(units)} rooms)")
         still = []
@@ -17483,7 +18365,10 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
         # upload: no room numbers, only "T-M1 / B-M1" callout stacks, so all 5 model rooms, 1,408 SF, landed as UNASSIGNED
         # FLOOR and the schedule check, base and transitions found nothing to work on).
         import floor_auto
-        callouts = await run_in_threadpool(floor_auto.floor_callouts, store.PROJECTS_DIR / project_id, sheet)
+        try:
+            callouts = await run_in_threadpool(floor_auto.floor_callouts, store.PROJECTS_DIR / project_id, sheet)
+        except kentucky_ai.PaidFeatureLocked:
+            callouts = []
         _floor_step(project_id, sheet, t0, "callouts read")
         callout_sheet = bool(callouts) and not schedule      # finishes given ONLY by callout: no room-finish schedule
         if callouts:
@@ -17527,7 +18412,10 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     # A plan keyed by numbered finish groups (a FINISH GROUPS legend, bubbles with leaders into the areas): each room a
     # bubble points into takes its group's floor (finish_groups; live 2026-10-20, Georgetown A-1, 33 untagged model rooms).
     if no_finish:
-        groups_sheet, grouped = await run_in_threadpool(_finish_group_rooms, project_id, sheet, [x[0] for x in no_finish])
+        try:
+            groups_sheet, grouped = await run_in_threadpool(_finish_group_rooms, project_id, sheet, [x[0] for x in no_finish])
+        except kentucky_ai.PaidFeatureLocked:
+            groups_sheet, grouped = False, {}
         _floor_step(project_id, sheet, t0, "finish groups read")
         # the plan names each area's finish by bubble: a room no bubble points into is not carried a neighbour's floor
         # (Georgetown A-1: the unshaded offices around the LVT corridor are outside the work area)
@@ -17593,9 +18481,11 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     # The sheet read by eye (_vision_finishes): the rooms still without a finish, when the call's deadline has room for it.
     vision_read: list = []
     vision_skipped = ""
-    if no_finish and _clock.monotonic() + VISION_FINISH_S > finish_by:
+    if body.skip_vision:
+        vision_skipped = "cv-only mode (no LLM vision call)"
+    elif no_finish and _clock.monotonic() + VISION_FINISH_S > finish_by:
         vision_skipped = f"no time left in this call ({max(0.0, finish_by - _clock.monotonic()):.0f} s)"
-    if no_finish and _clock.monotonic() + VISION_FINISH_S <= finish_by:
+    if not body.skip_vision and no_finish and _clock.monotonic() + VISION_FINISH_S <= finish_by:
         seen = await run_in_threadpool(_vision_finishes, project_id, sheet, [(cid, label, tag) for cid, label, _sf, tag in no_finish
                                                                             ])
         _floor_step(project_id, sheet, t0, "vision finishes read")
@@ -17857,10 +18747,28 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     coverage_points = [{"n": i, **x} for i, x in enumerate(spots[:COVERAGE_POINTS_MAX], 1)]
     coverage = await run_in_threadpool(_coverage_view, project_id, sheet, coverage_points)
     refused += failed
+    # Surgical QA triage for the Assistant: instead of paging through every room, surface ONLY the few spots that
+    # genuinely merit an eye (open-boundary env-closed rooms, withheld rooms, unsettled tags / enclosed gaps).
+    env_closed = [
+        {"kind": "open_boundary", "room": r.get("room") or "untagged", "sf": r.get("area_sf") or r.get("area_sf_model"),
+         "box": r.get("box"), "why": "closed by outer floor envelope (no drawn closing wall on at least one side): verify edge"}
+        for r in rooms if r.get("closed_by") == "env" and r.get("box")
+    ]
+    qa_spots = (env_closed[:4] + [{"kind": "missing_or_gap", **x} for x in spots[:4]])[:6]
+    is_vf10_model = str(st.get("model") or "").startswith("vf")
+    vf10_qa_note = (
+        "FAST QA (vf10 CAD-snapped): All wall-bounded rooms are already snapped to exact CAD wall faces on GPU — "
+        "do NOT call list_candidates in a loop or re-trace wall-bounded rooms. Inspect ONLY qa_spots and actionable "
+        "review.flags (1-2 tight get_sheet_image crops max), apply any needed surgical fix with revise_proposal / "
+        "withdraw_proposal, and report totals right away. "
+        if is_vf10_model else ""
+    )
     # "done" only when something was proposed (live 2026-10-27, Office Building A161A: 31 rooms found, every write refused, and
     # status "done" with 0 proposed read as a finished takeoff)
     return {"status": "done" if n else "none_proposed", "sheet_id": sheet, "job_id": job_id,
             "seconds": round(_clock.monotonic() - t0, 1),
+            **({"model": st["model"]} if st.get("model") else {}),
+            **({"qa_spots": qa_spots} if qa_spots else {}),
             **({"review": review} if review.get("flags") else {}),
             **({"coverage_image": coverage, "coverage": {
                 "points": coverage_points, "more": max(0, len(spots) - COVERAGE_POINTS_MAX),
@@ -17884,7 +18792,7 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
                                                    "finish: each was read off the sheet itself (where: seen); list them in "
                                                    "one line so the person can check them")} if vision_read else {}),
             **({"finish_read_skipped": vision_skipped} if vision_skipped else {}),
-            "next": _floor_refused_next(n, refused, errors) + (REVIEW_NEXT if review.get("actionable") else "")
+            "next": _floor_refused_next(n, refused, errors) + vf10_qa_note + (REVIEW_NEXT if review.get("actionable") else "")
                     + (f"floor_takeoff proposed {n} shape(s) as pencil awaiting Accept. Finish choices the documents leave "
                      "open are already raised as Decisions with option A carried (decisions_raised): mention them, never ask "
                      "them as a question. Report rooms and SF per finish; dropped rows were schedule/legend areas, not "
@@ -18077,6 +18985,8 @@ async def agent_floor_model_events(project_id: str, job_id: str, request: Reques
                 else:
                     event.update(kind="failed", error=st.get("error"),
                                  next="call floor_model_status: it reports the failure; trace the rooms from the wall lines")
+            except kentucky_ai.PaidFeatureLocked as error:   # refused mid-watch (card, credits): say so and stop watching
+                event = {"kind": "failed", "job_id": job_id, "error": str(error), "paid_feature_locked": error.detail()}
             except floor_model.FloorModelError as error:
                 event = {"kind": "progress", "job_id": job_id, "status": "unknown", "error": str(error)}
             yield "data: " + json.dumps(event) + "\n\n"
@@ -18111,9 +19021,9 @@ async def agent_floor_model_click(project_id: str, job_id: str, body: FloorModel
         return {"job_id": job_id, "found": False, "candidate_count": 0,
                 "message": "What closes at that point is the sheet frame or a whole floor plate, not a room. Trace the room "
                            "with trace_room or draw it."}
-    if any(len(r.get("holes_norm") or []) > CLICK_MAX_HOLES for r in rows):
-        # a click that leaked into a whole wing comes back with hundreds of holes and is withheld at publish anyway;
-        # the cleanup first cost 111 s on Delta #5 (2026-10-21, floor_outside on a 200+ hole region) for nothing
+    job_model_id = str(((rec.get("published") or {}).get("model")) or "")
+    if job_model_id.startswith("vf") or any(len(r.get("holes_norm") or []) > CLICK_MAX_HOLES for r in rows):
+        # vf10 rooms are already CAD-snapped on the GPU service; and a leaked click with hundreds of holes is withheld anyway
         notches = straightened = outside = openings = transitions = []
     else:
         notches, straightened, outside, openings, transitions, _gone = await _floor_rows_cleanup(project_id, rec, rows)
@@ -18438,6 +19348,8 @@ class ProposeConditionEditBody(BaseModel):
     add: list[_CondEditAdd] = Field(default_factory=list)
     remove: list[str] = Field(default_factory=list)
     patch: list[_CondEditPatch] = Field(default_factory=list)
+    # why the agent proposes it, shown with each pending row (review 2026-12-03: the tool dropped it)
+    rationale: str = Field(default="", max_length=1000)
 
 
 @app.post("/api/projects/{project_id}/canvas/propose-condition-edit")
@@ -18520,7 +19432,7 @@ async def propose_condition_edit(project_id: str, body: ProposeConditionEditBody
                 "key": f"bld-{ts36}-{_b36(i)}", "item": a.item.strip(), "role": a.role, "unit": a.unit,
                 "basis": a.basis, "waste_pct": a.waste_pct, "spec": a.spec, "src": "agent",
                 "origin": {"method": "mcp_agent_v1", "actor": AGENT_ACTOR, "reviewed": False,
-                           "proposed_ts": ts, "op": "add"},
+                           "proposed_ts": ts, "op": "add", **({"rationale": body.rationale.strip()} if body.rationale.strip() else {})},
             }
             if a.coverage is not None:
                 row["coverage"] = a.coverage
@@ -18541,16 +19453,17 @@ async def propose_condition_edit(project_id: str, body: ProposeConditionEditBody
             added.append(row["key"])
         for key in body.remove:
             by_key[key]["origin"] = {"method": "mcp_agent_v1", "actor": AGENT_ACTOR, "reviewed": False,
-                                      "proposed_ts": ts, "op": "remove"}
+                                      "proposed_ts": ts, "op": "remove", **({"rationale": body.rationale.strip()} if body.rationale.strip() else {})}
             marked_remove.append(key)
         for p in body.patch:
             by_key[p.key]["origin"] = {"method": "mcp_agent_v1", "actor": AGENT_ACTOR, "reviewed": False,
-                                        "proposed_ts": ts, "op": "patch", "patch": dict(p.fields)}
+                                        "proposed_ts": ts, "op": "patch", "patch": dict(p.fields), **({"rationale": body.rationale.strip()} if body.rationale.strip() else {})}
             marked_patch.append(p.key)
         rev = _write_annotations(project_id, ann)
     captured = await _bank_capture(project_id, ann, request)
     return {"ok": True, "condition_id": cond["id"],
             "proposed": {"added": added, "marked_remove": marked_remove, "marked_patch": marked_patch},
+            **({"rationale": body.rationale.strip()} if body.rationale.strip() else {}),
             "buildup": cond["buildup"], "rev": rev, "captured": captured, "actor": u["name"]}
 
 
@@ -18848,7 +19761,7 @@ def canvas_sheet_lines(project_id: str, sheet: str,
     if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
         raise HTTPException(status_code=422, detail="crop must be an ordered page-fraction box")
     import os_reading
-    if os_reading.use():
+    if os_reading.use(project_id):
         # no Plan Indexer: the open-source MCP's read_sheet_text (the page's own text layer), free (os_reading.py)
         try:
             return os_reading.sheet_lines(project_id, sheet, (x0, y0, x1, y1), q=q, max_lines=max_lines)
@@ -19385,13 +20298,14 @@ def delete_canvas_revision(project_id: str, rev_id: str,
 # Design: docs/design/REVISIONS_P0_ADDENDA.md.
 
 class AddendumBody(BaseModel):
-    files: list[str]
+    files: list[str] = []   # none: a record with no drawings (a bid date move, Q&A, a spec section; plan 1.6)
     kind: str = "addendum"
     number: str = ""
     label: str = ""
     date: str = ""          # issue date on the document (ISO)
     received: str = ""      # when we received it (ISO)
     description: str = ""
+    items: list[dict] = []  # what it says, item by item (addendum_items.py; plan 1.6)
 
 
 class SheetLinkBody(BaseModel):
@@ -19414,9 +20328,12 @@ def _addenda_payload(project_id: str, record: dict) -> dict:
     delivered each), and — per record — the live prior pages a manual link may
     target (from the sha-keyed title-block cache; cold files are read once)."""
     import addenda
+    import addenda_ack
     pdir = store.PROJECTS_DIR / project_id
     owners = addenda.owner_of(record)
     recs = []
+    import addenda_records
+    free_nos = addenda_records.free_numbers(project_id, record)
     for a in addenda.records(record):
         pool = addenda.prior_pool(record, pdir, a["id"], a.get("files") or [])
         pages = [dict(p) for p in a.get("pages") or []]
@@ -19424,14 +20341,21 @@ def _addenda_payload(project_id: str, record: dict) -> dict:
         for p in pages:
             p["candidates"] = [dict(c) for c in p.get("candidates") or [] if isinstance(c, dict)]
         # titles shown as the Documents list shows them (the record's resolved title; the reader's rows stay as stored)
-        plan_index.name_rows(project_id, [p for p in pages if p.get("sheet_id")] + targets
-                             + [c for p in pages for c in p["candidates"] if c.get("sheet_id")], keep_numbers=True)
-        recs.append({**a, "pages": pages, "summary": addenda.summarize(a.get("pages") or []), "link_targets": targets})
+        rows = [p for p in pages if p.get("sheet_id")] + targets + [c for p in pages for c in p["candidates"] if c.get("sheet_id")]
+        plan_index.name_rows(project_id, rows, keep_numbers=True)
+        addenda_records.fill_numbers(rows, free_nos)    # the free reader's number where nothing else named the page (B02)
+        recs.append({**a, "pages": pages, "summary": addenda.summarize(a.get("pages") or []), "link_targets": targets,
+                     **addenda_ack.annotate(record, a), **addenda_records.annotate(record, a)})
+    base = addenda.base_files(record)
     files = [{"name": e["name"], "kind": e.get("kind", ""), "pages": e.get("pages"),
-              "addendum_id": owners.get(e["name"])}
+              "addendum_id": owners.get(e["name"]), "base": e["name"] in base, "staged": bool(e.get("staged")),
+              **({"revision_choice": e["revision_choice"].get("choice")} if isinstance(e.get("revision_choice"), dict) else {})}
              for e in (record.get("source_files") or []) if isinstance(e, dict) and addenda.is_sheet_file(e)]
     return {"project_id": project_id, "addenda": recs, "lineage": addenda.lineage(record),
-            "files": files, "acknowledged": list(record.get("addenda") or [])}
+            "files": files, "acknowledged": list(record.get("addenda") or []),
+            "numbering": addenda_ack.numbering_gaps(record),
+            # the Inbox's PCO / CCD requests as post-award change documents beside the records (plan 3.5)
+            "change_requests": __import__("change_documents").change_requests(project_id)}
 
 
 def _addendum_error(e) -> HTTPException:
@@ -19448,8 +20372,9 @@ def list_addenda(project_id: str, _: None = Depends(require_auth)) -> dict:
 @app.post("/api/projects/{project_id}/addenda")
 def record_addendum(project_id: str, body: AddendumBody, request: Request) -> dict:
     """Record an uploaded addendum: validate its files, bank a "Before <label>"
-    takeoff snapshot, match every page to the live prior set by sheet number,
-    and acknowledge it on the proposal. Moves no quantity."""
+    takeoff snapshot, match every page to the live prior set by sheet number.
+    Recording never acknowledges it on the proposal: that is the estimator's own
+    act (addenda_ack.py; POST .../addenda/{id}/acknowledge). Moves no quantity."""
     import addenda
     u = current_user(request)
     _require_canvas_project(project_id)
@@ -19457,8 +20382,10 @@ def record_addendum(project_id: str, body: AddendumBody, request: Request) -> di
     if kind not in addenda.KINDS:
         raise HTTPException(status_code=400, detail=f"kind must be one of {', '.join(addenda.KINDS)}")
     record = store.get_project(project_id)
+    import addenda_records
     try:
-        files = addenda.validate_files(record, body.files)
+        files = addenda.validate_files(record, body.files, allow_none=True)
+        items = addenda_records.clean_items(body.items)
     except addenda.AddendumError as e:
         raise _addendum_error(e)
     number = (body.number or "").strip()[:20] or addenda.next_number(record, kind)
@@ -19466,16 +20393,22 @@ def record_addendum(project_id: str, body: AddendumBody, request: Request) -> di
     aid = addenda.new_id(record, kind, number)
     pdir = store.PROJECTS_DIR / project_id
     # the slow half (PDF reads) runs OUTSIDE the store lock, against the record
-    # as read above; the write below re-checks what could have raced
-    rows = addenda.match_addendum(record, pdir, None, files, _inked_sheets(project_id))
+    # as read above; the write below re-checks what could have raced. The record
+    # sits where its issue date puts it (an Addendum 1 recorded again after Addendum 2, B09).
+    probe = {"date": (body.date or "").strip()[:10], "received": (body.received or "").strip()[:10], "number": number}
+    rows = addenda.match_addendum(record, pdir, None, files, _inked_sheets(project_id), probe=probe)
+    rows = addenda_records.sketch_rows(kind, rows)      # a sketch attaches to a sheet, it supersedes nothing (plan 1.6)
     actor = u.get("name") or u.get("role") or ""
     with project_write_lock(project_id):
         baseline = _snapshot_takeoff(project_id, f"Before {label} (auto)", auto="before_addendum",
                                      addendum_id=aid, saved_by=actor or "server")
         from modules.estimator_guide import pipeline
         import bid_freeze
-        estimate_bytes = pipeline.model_bytes(project_id)
+        import addenda_money
+        estimate_bytes = addenda_money.seed_estimate_bytes(project_id)
         estimate_baseline = None
+        if estimate_bytes is None:
+            estimate_baseline = dict(addenda_money.EMPTY_BASELINE)   # nothing priced or drawn yet: no "change since"
         if estimate_bytes is not None:
             estimate_baseline = _snapshot_before_estimate_save(
                 project_id, f"Estimate before {label}", auto="before_addendum_estimate", model_bytes=estimate_bytes,
@@ -19484,16 +20417,18 @@ def record_addendum(project_id: str, body: AddendumBody, request: Request) -> di
         rec = {"id": aid, "number": number, "label": label, "kind": kind,
                "date": (body.date or "").strip()[:10], "received": (body.received or "").strip()[:10],
                "description": (body.description or "").strip()[:2000], "files": files, "pages": rows,
+               "items": items, "marks": {"received": {"at": addenda.now(), "by": actor}},
                "baseline": baseline, "estimate_baseline": estimate_baseline, "created_at": addenda.now(), "created_by": actor,
                "created_by_role": u.get("role") or ""}
 
         def write(cur: dict) -> None:
-            addenda.validate_files(cur, files)                 # a racing record may have claimed a file
+            addenda.validate_files(cur, files, allow_none=True)   # a racing record may have claimed a file
             cur.setdefault("addendum_records", [])
             if any(a.get("id") == aid for a in addenda.records(cur)):
                 rec["id"] = addenda.new_id(cur, kind, number)
             cur["addendum_records"].append(rec)
-            addenda.acknowledge(cur, label)
+            import sheet_identity
+            sheet_identity.unstage(cur, files, actor=actor)    # recorded: its sheets join the set now (B25)
 
         try:
             cur = store.mutate_project(project_id, write)
@@ -19509,9 +20444,12 @@ def rematch_addendum(project_id: str, addendum_id: str, _: None = Depends(requir
     """Re-run the sheet-number match for one record (after more files landed or
     the reader improved). Decided rows — manual, agent, confirmed — survive."""
     import addenda
-    import plan_reading
+    import sheet_identity
     _require_canvas_project(project_id)
-    plan_reading.require()   # Auto-match sheets is the Plan Indexer's read of the sheet numbers; linking by hand is free
+    if not sheet_identity.free_path():
+        import plan_reading
+        plan_reading.require()   # with the Plan Indexer, Auto-match reads its sheet numbers (titles, revision tables)
+    # without it the free open-source reader's numbers SUGGEST the pairs (never linked, a person confirms; plan 1.1)
     record = store.get_project(project_id)
     a = next((x for x in addenda.records(record) if x.get("id") == addendum_id), None)
     if a is None:
@@ -19536,9 +20474,11 @@ def rematch_addendum(project_id: str, addendum_id: str, _: None = Depends(requir
 @app.delete("/api/projects/{project_id}/addenda/{addendum_id}")
 def delete_addendum(project_id: str, addendum_id: str, _: None = Depends(require_auth)) -> dict:
     """Remove a mis-recorded addendum record (its files stay uploaded, its
-    baseline snapshot stays in Revisions, the acknowledged line stays for the
-    estimator to edit). Refused while a LATER record links over its pages."""
+    baseline snapshot stays in Revisions). Its acknowledgement goes with it: a
+    deleted record is never printed as acknowledged (B07). Refused while a LATER
+    record links over its pages."""
     import addenda
+    import addenda_ack
 
     def write(cur: dict) -> None:
         recs = addenda.records(cur)
@@ -19546,13 +20486,12 @@ def delete_addendum(project_id: str, addendum_id: str, _: None = Depends(require
         if idx is None:
             raise addenda.AddendumError("addendum not found", 404)
         mine = {r["sheet_id"] for r in recs[idx].get("pages") or []}
-        for later in recs[idx + 1:]:
-            for r in later.get("pages") or []:
-                if r.get("status") == addenda.LINKED and r.get("revises") in mine:
-                    raise addenda.AddendumError(
-                        f"{later.get('label')} links {r['sheet_id']} over {r['revises']} — delete or unlink that first", 409)
+        for later, r in addenda.dependents(cur, mine):      # any record that pairs over its pages (B09: not list order)
+            if later.get("id") != addendum_id:
+                raise addenda.AddendumError(addenda.dependent_message(cur, r["revises"], later, r), 409)
         gone["pages"] = [r["sheet_id"] for r in recs[idx].get("pages") or []]
         cur["addendum_records"] = [x for x in recs if x.get("id") != addendum_id]
+        addenda_ack.on_delete(cur, recs[idx])
 
     _require_canvas_project(project_id)
     gone: dict = {}
@@ -19636,6 +20575,11 @@ def link_sheet_revision(project_id: str, body: SheetLinkBody, request: Request) 
     result: dict = {}
 
     def write(cur: dict) -> None:
+        try:
+            _, before = addenda.find_row(cur, body.sheet_id)
+            result["was"] = before.get("revises") if before.get("status") == addenda.LINKED else None
+        except addenda.AddendumError:
+            result["was"] = None
         result["row"] = addenda.apply_link(cur, pdir, body.sheet_id, revises=body.revises, unlink=body.unlink,
                                            confirm=body.confirm, actor=actor, is_agent=is_agent,
                                            mark_new=body.mark_new, void=body.void)
@@ -19644,8 +20588,16 @@ def link_sheet_revision(project_id: str, body: SheetLinkBody, request: Request) 
         cur = store.mutate_project(project_id, write)
     except addenda.AddendumError as e:
         raise _addendum_error(e)
+    row = result.get("row") or {}
+    undone = None
+    if result.get("was") and row.get("revises") != result["was"]:
+        # the pairing this page had is gone (Undo / New sheet / another target): the takeoff it carried goes back (B10)
+        import revision_api
+        undone = revision_api.undo_carries(project_id, {body.sheet_id})
     out = _addenda_payload(project_id, cur)
     out["page"] = result.get("row")
+    if undone:
+        out["undone"] = undone
     return out
 
 
@@ -19675,7 +20627,8 @@ async def read_scale(project_id: str, request: Request,
                      _: None = Depends(require_auth)) -> dict:
     """Read the stated drawing scale off a title-block snapshot. Gated per
     project (ai_settings["scale_read"]); one small Claude vision call, cost-
-    tracked via ai_log. Returns {"label": <verbatim reply>} only."""
+    tracked via ai_log. Returns {"label": <verbatim reply>} only; "UNKNOWN" when nothing could be read, the read
+    itself failing included (the UI then asks for a calibration)."""
     if not store.is_safe_id(project_id):
         raise HTTPException(status_code=404, detail="not found")
     rec = store.get_project(project_id)
@@ -19720,21 +20673,37 @@ async def read_scale(project_id: str, request: Request,
         raise HTTPException(status_code=400, detail="labels required")
 
     import ai_log
-    client = claude.get_client()
-    scale_model = claude.extract_model()
-    with ai_log.timed_call(model=scale_model, kind="scale_read", project_id=project_id) as _b:
-        _b["resp"] = client.messages.create(
-            model=scale_model, max_tokens=100,
-            # a 100-token label read on a 5.x model: thinking would spend the whole budget.
-            # Older self-host models keep their request exactly as before.
-            **({"extra_body": claude.thinking_off(scale_model)} if claude.hosted_enabled() or scale_model in claude.NO_FORCED_TOOL_MODELS else {}),
-            messages=[{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}},
-                {"type": "text", "text": _scale_read_prompt(labels)},
-            ]}],
-        )
-    label = "".join(b.text for b in _b["resp"].content if getattr(b, "type", None) == "text").strip()
-    return {"label": label[:80]}
+    # Any failure of the read itself (the model service down or slow, a refused or empty reply, the call log) is "no
+    # scale read": the UI then asks the person to calibrate, the same as a title block with no scale on it. Field data
+    # 2026-12: these came back as 500s during the first takeoff's scale step. A locked paid feature still answers 402
+    # (never a quietly smaller answer), and the gates above keep their own answers.
+    try:
+        client = claude.get_client()
+        scale_model = claude.extract_model()
+        with ai_log.timed_call(model=scale_model, kind="scale_read", project_id=project_id) as _b:
+            _b["resp"] = client.messages.create(
+                model=scale_model, max_tokens=100,
+                # a 100-token label read on a 5.x model: thinking would spend the whole budget.
+                # Older self-host models keep their request exactly as before.
+                **({"extra_body": claude.thinking_off(scale_model)} if claude.hosted_enabled() or scale_model in claude.NO_FORCED_TOOL_MODELS else {}),
+                messages=[{"role": "user", "content": [
+                    {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}},
+                    {"type": "text", "text": _scale_read_prompt(labels)},
+                ]}],
+            )
+        label = "".join(str(getattr(b, "text", "") or "") for b in (getattr(_b["resp"], "content", None) or [])
+                        if getattr(b, "type", None) == "text").strip()
+    except (HTTPException, kentucky_ai.PaidFeatureLocked):
+        raise
+    except Exception as exc:  # noqa: BLE001 - any failed read is "set the scale yourself", never a 500
+        # the platform refusing this workspace's model use (signed out, no allowance, refused) arrives as the model
+        # service's 401/402/403: that is a locked feature, said as such, never a quiet UNKNOWN
+        status = _model_failure_status(exc)
+        if status in (401, 402, 403):
+            raise kentucky_ai.PaidFeatureLocked("hosted_models", **({"signed_in": False} if status == 401 else {})) from exc
+        log.warning("scale read failed for project %s: %s", project_id, type(exc).__name__)
+        return {"label": "UNKNOWN"}
+    return {"label": label[:80] or "UNKNOWN"}
 
 
 # ── the plan's printed scale, confirmed with one click ───────────────────────
@@ -19932,7 +20901,7 @@ def plan_scale_suggestion(project_id: str, sheet_id: str, _: None = Depends(requ
     several = scale_warn.printed_scales(project_id, sheet_id)      # "this sheet prints N scales": only with the Plan Indexer
     extra = {**({"not_to_scale": True} if nts else {}), **({"printed_scales": several} if several else {})}
     import os_reading
-    if not got and os_reading.use():
+    if not got and os_reading.use(project_id):
         # no Plan Indexer and no scale read kept: the scale note printed on the sheet, read by the open-source app's
         # detectScale (free, os_reading.py)
         try:
@@ -19953,6 +20922,24 @@ class ConfirmScaleBody(BaseModel):
     same_scale: bool = True     # also confirm the other sheets that print this same scale (none confirmed yet)
 
 
+def _sheet_ids_hint(project_id: str) -> str:
+    """The project's sheet ids, as each document's page range ("plan.pdf#1 to plan.pdf#54"), for a 404 to name (MCP
+    audit 2026-12-02: a bad sheet id answered 404 without the ids that would work)."""
+    import sheet_image
+    src = store.PROJECTS_DIR / project_id / "source"
+    out = []
+    try:
+        for path in sorted(src.glob("*.pdf"))[:12]:
+            try:
+                n = sheet_image.sheet_page_count(path)
+            except Exception:  # noqa: BLE001 - an unreadable file names no pages
+                continue
+            out.append(path.name if n == 1 else f"{path.name}#1 to {path.name}#{n}")
+    except OSError:
+        return ""
+    return ("; sheet ids: " + ", ".join(out)) if out else ""
+
+
 def _require_source_sheet(project_id: str, sheet_id: str) -> None:
     """404 unless ``sheet_id`` is a page of one of the project's documents (QA: set_scale answered ok for "nope.pdf#1"
     and for page 99 of a one-page file, writing a scale onto a sheet that does not exist)."""
@@ -19963,7 +20950,7 @@ def _require_source_sheet(project_id: str, sheet_id: str) -> None:
         sheet_image.sheet_page_pt(store.PROJECTS_DIR / project_id / "source", sheet_id)
     except Exception as error:  # noqa: BLE001 - no file, a page outside it, or not a PDF page key at all
         raise HTTPException(status_code=404, detail=f"no sheet {sheet_id!r} in this project's documents: use a sheet id "
-                                                    "list_sheets names (file.pdf#page)") from error
+                                                    "list_sheets names (file.pdf#page)" + _sheet_ids_hint(project_id)) from error
 
 
 def _printed_scale_labels(project_id: str, sheet_id: str) -> list[str]:
@@ -19980,10 +20967,13 @@ def _printed_scale_labels(project_id: str, sheet_id: str) -> list[str]:
         labels += [x for x in scale_warn.printed_scales(project_id, sheet_id) or [] if x not in labels]
         if not labels:
             import os_reading
-            if os_reading.use():
+            if os_reading.use(project_id):
                 free = os_reading.scale_suggestion(project_id, sheet_id)
                 if free and free.get("label"):
                     labels.append(str(free["label"]))
+                # every scale the sheet prints (main views first): a sheet of elevations at 1/8" with a detail at 1/2"
+                # prints both, so neither contradicts it (Michael 2026-12-03: 1/8" was refused 409 on A200C)
+                labels += [str(r["label"]) for r in (free or {}).get("found_scales") or [] if r.get("label") not in labels]
     except Exception:  # noqa: BLE001 - no printed scale read: nothing to compare against
         log.debug("printed scale not read for %s %s", project_id, sheet_id, exc_info=True)
     return labels
@@ -20018,7 +21008,39 @@ def _person_confirmed(origin: dict | None) -> bool:
     return o.get("confirmed", True) is not False and not _agent_confirmed(o)
 
 
-def _agent_confirm_scale(project_id: str, sheet_id: str, label: str, upp: float, u: dict) -> dict:
+def _sheet_said_label(project_id: str, sheet_id: str) -> str:
+    """The sheet as the reply names it: its printed number (A-101), else its key."""
+    sid = sheet_id.removesuffix("#1")
+    try:
+        nums = _sheet_numbers_by_key(project_id)
+    except Exception:  # noqa: BLE001
+        nums = {}
+    return str(nums.get(sid) or nums.get(sid + "#1") or sid)
+
+
+def _agent_scale_source(project_id: str, sheet_id: str, label: str, upp: float, seen_printed: bool,
+                        override: bool) -> tuple[str, str]:
+    """Whether an agent may confirm ``label`` on this sheet, and on what: ("printed", "") when the sheet's printed scale
+    read says it; ("seen_printed", "") when no printed scale is read here but the agent says it read that note on the
+    sheet image itself (a scan); ("measured", "") with override (a printed dimension showed the print is reduced);
+    ("", why) otherwise. Owner rule 2026-12-03: an agent's confirm:true counts as confirmation (founder 2026-11-28), but
+    only of a scale read printed on the sheet: a guess is set unconfirmed for the person's one click."""
+    import scale_labels
+    printed = _printed_scale_labels(project_id, sheet_id)
+    for p in printed:
+        pu = scale_labels.label_upp(p)
+        if p == label or (pu and abs(pu - upp) <= 1e-9 * max(pu, upp)):
+            return "printed", ""
+    if printed and override:
+        return "measured", ""
+    if not printed and seen_printed:
+        return "seen_printed", ""
+    return "", ("no printed scale is read on this sheet, so the Assistant's scale is set but not confirmed (a scale is "
+                "confirmed by the agent only when it is printed on the sheet: pass seen_printed:true only when you read "
+                "this exact scale note on the sheet image); the person confirms it with one click")
+
+
+def _agent_confirm_scale(project_id: str, sheet_id: str, label: str, upp: float, u: dict, source: str = "printed") -> dict:
     """An agent (the person's own, over MCP, or the in-app Assistant) confirms a standard scale for one sheet. The scale lands
     confirmed — the canvas measures at it and send_takeoff_to_estimate accepts it — and the record says WHO: origin
     actor "agent", via "mcp/agent", on behalf of the person, with the time. A scale a person confirmed is never replaced
@@ -20032,11 +21054,16 @@ def _agent_confirm_scale(project_id: str, sheet_id: str, label: str, upp: float,
         return {"sheet_id": sid, "kept": True, "units_per_px": cur["units_per_px"], "confirmed": True, "confirmed_by": "person",
                 "detail": "This sheet's scale was confirmed by a person; it is kept. An agent never replaces it."}
     origin = {"selected_label": label, "units_per_px": upp, "actor": "agent", "via": AGENT_CONFIRM_VIA, "confirmed": True,
-              "confirmed_by": "agent", **({"on_behalf_of": u["on_behalf_of"]} if u.get("on_behalf_of") else {})}
+              "confirmed_by": "agent", "source": source, "printed": source in ("printed", "seen_printed"),
+              **({"on_behalf_of": u["on_behalf_of"]} if u.get("on_behalf_of") else {})}
     entry, rev = _set_sheet_scale(project_id, sid, upp, origin)
+    where = _sheet_said_label(project_id, sid)
+    said = (scale_said(label, where, printed=True, confirmed=True, by="agent") if source in ("printed", "seen_printed") else
+            f"{label} on {where}, confirmed by the Assistant from a measured dimension (the printed scale is reduced)")
     return {"sheet_id": entry["sheet_id"], "units_per_px": upp, "label": label, "confirmed": True, "confirmed_by": "agent", "rev": rev,
+            "source": source, "said": said,
             "detail": "Scale set and confirmed by the agent (recorded as the agent's, on the canvas and in the audit trail); "
-                      "the person can change it any time."}
+                      "the person can change it any time. Say where it came from in the reply, as `said` puts it."}
 
 
 @app.post("/api/projects/{project_id}/canvas/confirm-scale")
@@ -20054,7 +21081,11 @@ def confirm_scale(project_id: str, body: ConfirmScaleBody, request: Request) -> 
     _require_source_sheet(project_id, body.sheet_id)
     if u.get("role") == "agent":
         _refuse_contradicting_scale(project_id, body.sheet_id, body.label, upp, False)
-        return _agent_confirm_scale(project_id, body.sheet_id, body.label, upp, u)
+        source, why = _agent_scale_source(project_id, body.sheet_id, body.label, upp, False, False)
+        if not source:
+            raise HTTPException(status_code=409, detail={"code": "scale_not_printed", "requested": body.label,
+                                                         "message": why})
+        return _agent_confirm_scale(project_id, body.sheet_id, body.label, upp, u, source)
     origin = {"selected_label": body.label, "units_per_px": upp, "actor": u.get("name") or "human", "via": "chat",
               "confirmed": True}
     entry, rev = _set_sheet_scale(project_id, body.sheet_id, upp, origin)
@@ -20079,6 +21110,7 @@ class AgentScaleBody(BaseModel):
     label: str
     confirm: bool = False       # true: the agent confirms it too (recorded as the agent's); false: the person confirms
     override: bool = False      # confirm a scale the sheet's printed scale contradicts (a reduced print, measured)
+    seen_printed: bool = False  # with confirm: the agent read this scale note on the sheet image (no printed read here)
 
 
 def _refuse_contradicting_scale(project_id: str, sheet_id: str, label: str, upp: float, override: bool) -> None:
@@ -20114,12 +21146,16 @@ def set_scale(project_id: str, body: AgentScaleBody, request: Request) -> dict:
     if not upp:
         raise HTTPException(status_code=422, detail=f"{body.label!r} is not a standard scale")
     _require_source_sheet(project_id, body.sheet_id)
+    not_confirmed = ""
     if body.confirm:
         _refuse_contradicting_scale(project_id, body.sheet_id, body.label, upp, body.override)
-        out = _agent_confirm_scale(project_id, body.sheet_id, body.label, upp, u)
-        if body.override and _printed_scale_conflict(project_id, body.sheet_id, body.label, upp):
-            out["overrode_printed_scale"] = _printed_scale_labels(project_id, body.sheet_id)
-        return out
+        source, not_confirmed = _agent_scale_source(project_id, body.sheet_id, body.label, upp, body.seen_printed,
+                                                    body.override)
+        if source:
+            out = _agent_confirm_scale(project_id, body.sheet_id, body.label, upp, u, source)
+            if body.override and _printed_scale_conflict(project_id, body.sheet_id, body.label, upp):
+                out["overrode_printed_scale"] = _printed_scale_labels(project_id, body.sheet_id)
+            return out
     sid = body.sheet_id.removesuffix("#1")
     with project_write_lock(project_id), _ANN_LOCK:
         cur = next((x for x in _read_annotations(project_id).get("sheets") or []
@@ -20130,8 +21166,12 @@ def set_scale(project_id: str, body: AgentScaleBody, request: Request) -> dict:
     origin = {"selected_label": body.label, "units_per_px": upp, "actor": u.get("name") or "agent", "via": "agent_mcp",
               "confirmed": False}
     entry, rev = _set_sheet_scale(project_id, sid, upp, origin)
+    printed_here = bool(_agent_scale_source(project_id, sid, body.label, upp, False, False)[0])
     out = {"sheet_id": entry["sheet_id"], "units_per_px": upp, "label": body.label, "confirmed": False, "rev": rev,
+           "said": scale_said(body.label, _sheet_said_label(project_id, sid), printed=printed_here, confirmed=False),
            "detail": "Scale set, waiting for the person's one-click confirmation on the canvas or the chat's scale chip."}
+    if not_confirmed:
+        out["not_confirmed"] = not_confirmed
     printed = _printed_scale_conflict(project_id, sid, body.label, upp)
     if printed:
         out["warning"] = (f"This sheet prints {' and '.join(printed)}, not {body.label}: check one printed dimension before "
@@ -20165,10 +21205,10 @@ def _same_scale_sheets(project_id: str, sheet_id: str, label: str) -> list[str]:
     same size, with no confirmed scale yet. [] on any failure."""
     import scale_reads
     import sheet_image
-    import plan_reading
-    if not plan_reading.allowed():
-        # printed scales are read by the Plan Indexer: signed out there is nothing to offer, and no traceback to log on
-        # every scale a person sets (concrete trade check 2026-11-21)
+    import os_reading
+    if os_reading.use(project_id):
+        # printed scales are read by the Plan Indexer: signed out (or a set it has not read) there is nothing to offer, and
+        # no traceback to log on every scale a person sets (concrete trade check 2026-11-21)
         return []
     try:
         summary = plan_index.summary(project_id, sheets=True)
@@ -20214,6 +21254,40 @@ def _set_sheet_scale(project_id: str, sheet_id: str, upp: float, origin: dict) -
     return entry, rev
 
 
+_SCALE_NEEDED: dict[str, dict[str, float]] = {}
+
+
+def note_scale_needed(project_id: str, sheet_id: str) -> None:
+    """A takeoff or a drawing model refused this sheet for want of a scale: the chat turn that ran it offers the printed
+    scale as one click (E2E 2026-12-03: walls and doors turns ended "set the scale" with no card, so the person had to
+    find the canvas's scale button and ask again)."""
+    if project_id and sheet_id:
+        _SCALE_NEEDED.setdefault(project_id, {})[sheet_id] = time.time()
+
+
+def scale_needed_since(project_id: str, since: float) -> list[str]:
+    return [k for k, t in (_SCALE_NEEDED.get(project_id) or {}).items() if t >= since]
+
+
+def turn_scale_offers(project_id: str, since: float) -> list[dict]:
+    """The one-click printed scales for the sheets this turn's tools refused unscaled (scale_offers.scale_offer, the
+    Plan Indexer's read; never a vision call), for sheets that still have no scale."""
+    import floor_auto
+    import scale_offers
+    out = []
+    for sheet in scale_needed_since(project_id, since)[:4]:
+        try:
+            if not floor_auto.scale_missing(project_id, sheet):
+                continue
+            offer = scale_offers.scale_offer(project_id, sheet, cached_only=True)
+        except Exception:  # noqa: BLE001 - no card: the answer still says to set the scale
+            log.warning("scale offer failed for %s %s", project_id, sheet, exc_info=True)
+            offer = None
+        if offer:
+            out.append(offer)
+    return out
+
+
 def ensure_verified_scale(project_id: str, sheet_id: str) -> dict | None:
     """A sheet with no scale gets its printed scale (set_verified_scale), whoever started the takeoff (live 2026-10-20,
     Retail Store A3.1: the chat picked the sheet itself, so the turn's own check never saw it, and the reply sent a new user to
@@ -20237,18 +21311,37 @@ def set_verified_scale(project_id: str, sheet_id: str, offer: dict) -> dict | No
     train / 5 of 79 val sheets, a verified scale on 6 of 354 / 0 of 199 (eval/indexers/scale). Before (2026-10-20) a printed
     note was set unverified. Lands confirmed, recorded as the assistant's with how it was read (verified_read)."""
     import scale_labels
-    if not offer or not offer.get("verified"):
+    if not offer:
         return None
+    verified = bool(offer.get("verified"))
     upp = scale_labels.label_upp(offer.get("label") or "")
-    if not upp and offer.get("measured_scale") and offer.get("verified"):
+    # the assistant confirms only a scale it READ PRINTED on the sheet (owner rule 2026-12-03: an agent's confirmation
+    # counts, but never of a guess): a vision read of the image, or a scale measured off the dimensions with no
+    # standard label printed, is set unconfirmed for the person's one click
+    printed = bool(upp) and offer.get("printed", True) is not False and not offer.get("ai")
+    if not upp and offer.get("measured_scale") and verified:
         upp = offer.get("upp")           # a measured scale off the standard list (a reduced print: 1/4" at 94 %)
     if not upp:
         return None
-    origin = {"selected_label": offer["label"], "units_per_px": upp, "actor": "assistant", "via": "verified_read",
-              "confirmed": True, "verified": {"source": offer.get("source"), "why": offer.get("why"),
-                                              "dims": offer.get("dims")}}
+    verified = verified and printed
+    # owner 2026-12-03: "set the printed scale but mark it unconfirmed, like Spline. The agent keeps working,
+    # and a person confirms it later. Don't stop the run for it." A printed scale the dimensions do not confirm is set
+    # unconfirmed: the sheet list shows "Scale · confirm" and Keep asks for it to be confirmed before numbers go out.
+    origin = {"selected_label": offer["label"], "units_per_px": upp, "actor": "assistant",
+              "via": "verified_read" if verified else "printed_unconfirmed", "confirmed": verified,
+              "verified" if verified else "read": {"source": offer.get("source"), "why": offer.get("why"),
+                                                   "dims": offer.get("dims")}}
+    origin["printed"] = printed
     entry, _rev = _set_sheet_scale(project_id, sheet_id, upp, origin)
-    return {"sheet_id": entry["sheet_id"], "label": offer["label"], "units_per_px": upp}
+    return {"sheet_id": entry["sheet_id"], "label": offer["label"], "units_per_px": upp, "confirmed": verified,
+            "printed": printed, "confirmed_by": "assistant" if verified else None, "why": offer.get("why") or "",
+            "source": offer.get("source") or ""}
+
+
+def scale_said(label: str, sheet: str, *, printed: bool, confirmed: bool, by: str | None = None, why: str = "") -> str:
+    """scale_labels.provenance: where a sheet's scale came from and who confirmed it, in one clause."""
+    import scale_labels
+    return scale_labels.provenance(label, sheet, printed=printed, confirmed=confirmed, by=by, why=why)
 
 
 # ── one scope item, one build-up, several conditions ─────────────────────────
@@ -21134,7 +22227,7 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     # ── save safety (2026-09-27) ──────────────────────────────────────────────
     # A SUBMITTED / WON / LOST bid's estimate never moves on its own. Opening its canvas (or its
     # Estimate tab) used to auto-send every never-committed condition and reprice the bid that
-    # went out: Urology Bloomington $46.5k → $13.0k on a local copy. Every caller that has not
+    # went out: a submitted bid's total dropped by about 70% on a local copy. Every caller that has not
     # said so on purpose is refused here — the canvas auto-send, the Estimate tab's send on the
     # way in, and a stale browser bundle that predates this rule alike. `dry_run` answers "what
     # would change" without writing; `locked_ok` is the estimator's confirmed Save to estimate,
@@ -21179,7 +22272,17 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     condition_by_id = {row.get("id"): row for row in ann.get("conditions", [])}
     scope_by_id = {row.id: row for row in model.scope_items}
     explicit_packages = "work_packages" in (store.get_project(project_id) or {})
+    # The calibration gate asks only of the shapes this send carries: accepted ones on sheets still counted. A pencil
+    # proposal, or a shape on a voided sheet, is not sent, so its sheet's scale does not hold the send (Michael 2026-12-03:
+    # the send needed EVERY sheet confirmed). A dry run never refuses on it: it reports what a real send would refuse.
+    import voided as _voided
+    _voided_map = _voided.voided_map(store.get_project(project_id))
+    sent_shape_ids = {id(shape) for shape in _voided.counting(
+        [shape for shape in ann.get("shapes", []) if (shape.get("origin") or {}).get("reviewed") is not False], _voided_map)}
+    calibration_blocked: list[dict] = []
     for shape in ann.get("shapes", []):
+        if id(shape) not in sent_shape_ids:
+            continue
         sheet_record = sheet_by_id.get(shape.get("sheet_id"), {})
         condition = condition_by_id.get(shape.get("condition_id"), {})
         linked_scope = scope_by_id.get(condition.get("scope_item_id"))
@@ -21189,11 +22292,43 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
                    for row in (condition.get("buildup") or []))
             or linked_scope and (linked_scope.work_package_id or linked_scope.trade or linked_scope.method or linked_scope.measure.parameter_metadata
                                  or linked_scope.measure.quantity_metadata))
-        require_supported({"calibration": calibration_context(sheet_record)}, shape.get("measure_role") or "floor_area",
-                          allow_legacy_unconfirmed=not typed_method, shape=shape)
-        if shape.get("measure_role") == "surface_area":
-            from measurement_metadata import require_surface_parameter
-            require_surface_parameter(shape, condition)
+        try:
+            require_supported({"calibration": calibration_context(sheet_record)}, shape.get("measure_role") or "floor_area",
+                              allow_legacy_unconfirmed=not typed_method, shape=shape)
+            if shape.get("measure_role") == "surface_area":
+                from measurement_metadata import require_surface_parameter
+                require_surface_parameter(shape, condition)
+        except HTTPException as exc:
+            calibration_blocked.append({"sheet_id": shape.get("sheet_id"), "shape_id": shape.get("id"),
+                                        "status": exc.status_code, "detail": exc.detail})
+    if calibration_blocked:
+        blocked_sheets = sorted({str(row["sheet_id"] or "") for row in calibration_blocked})
+        if not dry_run:
+            first = calibration_blocked[0]
+            if len(calibration_blocked) == 1 or all(row["detail"] == first["detail"] for row in calibration_blocked):
+                detail = first["detail"]
+                if isinstance(detail, str):
+                    detail = (f"{detail} (sheet{'s' if len(blocked_sheets) != 1 else ''} "
+                              f"{', '.join(blocked_sheets[:8])}{'…' if len(blocked_sheets) > 8 else ''})")
+            else:
+                detail = {"code": "calibration_blocked", "sheets": blocked_sheets[:50],
+                          "shapes": calibration_blocked[:50],
+                          "message": "Some sheets carrying the shapes being sent cannot be measured at a confirmed scale; nothing was sent."}
+            raise HTTPException(first["status"], detail)
+        # A dry run measures the rest and reports these instead of refusing.
+        blocked_ids = {id(shape) for shape in ann.get("shapes", []) for row in calibration_blocked
+                       if shape.get("id") == row["shape_id"] and shape.get("sheet_id") == row["sheet_id"]}
+        sent_shape_ids -= blocked_ids
+        ann = {**ann, "shapes": [shape for shape in ann.get("shapes", []) if id(shape) not in blocked_ids]}
+    # Who confirmed the scale of each sheet this send carries: "person", "agent" (set_scale confirm:true, recorded as the
+    # agent's), "unconfirmed" (an agent set it, nobody confirmed) or "unrecorded" (a scale saved before origins were kept).
+    scale_confirmed_by = {}
+    for shape in ann.get("shapes", []):
+        if id(shape) in sent_shape_ids and (shape.get("measure_role") or "floor_area") != "count":
+            origin = (sheet_by_id.get(shape.get("sheet_id")) or {}).get("scale_origin")
+            scale_confirmed_by[str(shape.get("sheet_id") or "")] = (
+                "unrecorded" if not isinstance(origin, dict) else "unconfirmed" if origin.get("confirmed") is False
+                else "agent" if _agent_confirmed(origin) else "person")
     from linked_transitions import prepare as prepare_linked_transitions
     linked_transitions = prepare_linked_transitions(project_id, ann)
     from regional_quantities import prepare as prepare_regional_quantities
@@ -21204,8 +22339,6 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     # first; pending typed/assisted geometry must still refuse atomically.
     # Only accepted or human-authored shapes contribute estimate quantities.
     publishable_shapes = ann.get("shapes", [])
-    import voided as _voided
-    _voided_map = _voided.voided_map(store.get_project(project_id))
     ann = {**ann, "shapes": _voided.counting([shape for shape in ann.get("shapes", [])
                                               if (shape.get("origin") or {}).get("reviewed") is not False], _voided_map)}
     # A kept shape with no measured quantity (kept with no canvas open, on a sheet the ruler could not measure) would go
@@ -21280,11 +22413,17 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
         if isinstance(s, dict) and isinstance(s.get("scale_origin"), dict)
         and not s["scale_origin"].get("confirmed", True)}
 
+    condition_tags = {norm_tag(c.get("finish_tag")) for c in cond_by_id.values() if norm_tag(c.get("finish_tag"))}
+
     def _bucket_of(cond: dict, shape: dict) -> tuple[str, str]:
         level = str(sheet_levels.get(shape.get("sheet_id")) or "").strip()
         floor = str(cond.get("variant_label") or "").strip() or level or "Unassigned"
-        room = str(shape.get("label") or "").strip() or "Unassigned"
-        return floor, room
+        room = str(shape.get("label") or "").strip()
+        # a label that is only a condition's tag ("LVT-1", the default an agent's shape takes, copied onto the wall base
+        # derived from it) names no room: the proposal read "WB-1 ...: LVT-1" (Michael 2026-12-03)
+        if room and norm_tag(room) in condition_tags:
+            room = ""
+        return floor, room or "Unassigned"
 
     # A renamed condition keeps its estimate line. A canvas condition reaches its scope item by tag, so a rename (the
     # panel records it on the condition's `edits`) would leave the old tag's scope item behind with no quantity (a
@@ -21388,10 +22527,12 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
                                     "scope_item": target, "measure_only": True,
                                     "finish_tag": target.finish_tag if target is not None else cond["finish_tag"]})
         # a roof edge measured only to feed the Roofing card (an edge role and no build-up) is not a bid line
-        from suites import siding as _siding
+        from suites import siding as _siding, sitework as _sitework
+        # the Sitework card's EW-EG / EW-FG section lines feed its cross sections the same way
         t["measure_only"] = t["measure_only"] and (
             (bool(cond.get("edge_role")) and (bool(cond.get("measure_only")) or not (cond.get("buildup") or [])))
-            or (_siding.is_feeder(cond) and not any(_siding.priced_row(r) for r in cond.get("buildup") or [] if isinstance(r, dict))))
+            or ((_siding.is_feeder(cond) or _sitework.is_feeder(cond))
+                and not any(_siding.priced_row(r) for r in cond.get("buildup") or [] if isinstance(r, dict))))
         if cond.get("id") and cond["id"] not in t["cond_ids"]:
             t["cond_ids"].append(cond["id"])
         if wall_record := authored_walls.get(s.get("id")):
@@ -21538,6 +22679,9 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
             if t["trade"]:
                 for destination in (t, b, cm):
                     destination["perimeter_lf"] += float(comp.get("perimeter_lf") or 0.0) * mult
+                # that LF is only the area's outline: the area is still the one thing measured (review 2026-12-03: LVT-1's
+                # 8,077.7 SF, booked to General, read "needs quantity" as area + outline LF)
+                t["outline_lf"] = t.get("outline_lf", 0.0) + float(comp.get("perimeter_lf") or 0.0) * mult
             # the rooms a roll plan covers (floor regions only — no deducts, no walls):
             # what `_roll_plan_measure` checks a plan's own net against
             cm["floor_sf"] = cm.get("floor_sf", 0.0) + float(comp.get("area_sf") or 0.0) * mult
@@ -21576,6 +22720,8 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
         cond = cond_by_id.get(s.get("condition_id"))
         if not cond or not cond.get("finish_tag"):
             continue
+        if cond.get("not_priced"):
+            continue    # shown on the plan only (the walls takeoff's "Existing to remain"): never a scope item or a price
         s_alt, s_ded = _alt.shape_membership(s, cond)
         shape_members.append((s, cond, s_alt, s_ded))
         any_alternate = any_alternate or bool(s_alt or s_ded)
@@ -21638,6 +22784,7 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
             si.excluded, si.exclude_reason = False, ""
         si.measure.area_sf = round(vals["area_sf"], 6) if vals["area_sf"] > 0 else None
         si.measure.perimeter_lf = round(vals["perimeter_lf"], 6) or None
+        si.measure.outline_lf = round(vals.get("outline_lf", 0), 6) or None
         si.measure.count = round(vals["count"], 6) or None
         si.measure.wall_sf = round(vals.get("wall_sf", 0), 6) or None
         si.trade = vals.get("trade", "")
@@ -21900,7 +23047,12 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
         change = _estimate_change(model_before, model, pipeline.container_rounding_mode(project_id))
     if dry_run:
         return {"ok": True, "dry_run": True, "locked": locked, "committed": committed,
-                "change": change, "snapshot": None}
+                "change": change, "snapshot": None, "scale_confirmed_by": scale_confirmed_by,
+                **({"would_refuse": {"sheets": sorted({str(r["sheet_id"] or "") for r in calibration_blocked}),
+                                     "shapes": calibration_blocked[:50],
+                                     "message": "A real send would be refused until these sheets' scales are confirmed "
+                                                "(or their method is supported); the totals above leave these shapes out."}}
+                   if calibration_blocked else {})}
     snapshot = None
     u = who
     if locked:
@@ -22023,7 +23175,8 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
             **({"bucket_notes": bucket_notes} if bucket_notes else {}),
             **({"alternates": alt_summary} if alt_summary else {}),
             **({"pattern_decisions": [r["id"] for r in pattern_raised]} if pattern_raised else {}),
-            **({"scale_unconfirmed": flagged_scale} if flagged_scale else {})}
+            **({"scale_unconfirmed": flagged_scale} if flagged_scale else {}),
+            "scale_confirmed_by": scale_confirmed_by}
 
 
 @app.get("/api/projects/{project_id}/canvas/reconcile")
@@ -22292,6 +23445,21 @@ async def reset_demo(request: Request, _: None = Depends(require_auth)) -> dict:
         await run_in_threadpool(commit_and_stamp)
     except Exception:
         log.warning("demo reset: commit failed for %s", pid, exc_info=True)
+
+    def seed_chat():
+        # the Assistant panel opens on a recorded, cited conversation about the sample (modules/demo_tour.py), with the
+        # first plan set's offer when the platform makes one
+        try:
+            import ka_account
+            got = (ka_account.billing_known() or {}).get("first_set_free") or {}   # what is known: never asks, never caches
+            free = f"{int(got.get('pages') or 50)} pages" if got else ""   # the first 50 pages, whatever else an older platform sent
+        except Exception:  # noqa: BLE001 - signed out or offline: no offer named
+            free = ""
+        demo_tour.seed_sample_chat(_assistant_user_key(current_user(request)), _read_annotations(pid), free)
+    try:
+        await run_in_threadpool(seed_chat)
+    except Exception:
+        log.warning("demo reset: sample conversation not written for %s", pid, exc_info=True)
     return {"ok": True, "project_id": pid, **out}
 
 
@@ -22307,7 +23475,7 @@ def sample_project_plan(_: None = Depends(require_auth)) -> dict:
 
 @app.get("/api/projects/{project_id}/canvas/export")
 def export_marked_set(project_id: str, request: Request, dark: bool = False,
-                      sheet: str | None = None) -> Response:
+                      sheet: str | None = None, include_pencil: bool = False) -> Response:
     """Download the marked takeoff set: every sheet carrying canvas shapes or
     markups, drawn in condition colors with quantity labels, plus a legend page
     of per-condition totals and per-sheet quantities. A distribution artifact
@@ -22331,9 +23499,36 @@ def export_marked_set(project_id: str, request: Request, dark: bool = False,
         ann = dict(ann)
         ann["shapes"] = [s for s in (ann.get("shapes") or []) if s.get("sheet_id") == sheet]
         ann["markups"] = [m for m in (ann.get("markups") or []) if m.get("sheet_id") == sheet]
+    if include_pencil:
+        # a pencil shape carries no stored quantity, and the canvas ruler refuses an unconfirmed scale: figure the ones
+        # drawn here from their vertices and the sheet's scale, as the open-source measure tools answered (E2E 2026-12-03:
+        # 26 unreviewed shapes, every total "-"). On a copy, never saved; the legend says the scale is unconfirmed.
+        import copy
+        ann = copy.deepcopy(ann)
+        confirmed = {x.get("sheet_id"): bool((x.get("scale_origin") or {}).get("confirmed", True)) for x in ann.get("sheets") or []}
+        for shp in ann.get("shapes") or []:
+            if (shp.get("origin") or {}).get("reviewed") is not False or shp.get("computed"):
+                continue
+            role = shp.get("measure_role") or "floor_area"
+            if role == "count":
+                shp["computed"] = {"count": 1}
+                continue
+            pts = shp.get("verts_norm") or []
+            if role in ("linear", "wall", "surface_area"):
+                # an open run: each segment measured as a closed two-point ring is twice its length
+                lf = round(sum(_shape_perimeter_lf(project_id, ann, {**shp, "verts_norm": [a, b, a]}) / 2
+                               for a, b in zip(pts, pts[1:])), 2)
+                if lf:
+                    shp["computed"] = {"length_lf": lf, "perimeter_lf": lf}
+            else:
+                sf = _shape_area_sf(project_id, ann, shp)
+                if sf:
+                    shp["computed"] = {"area_sf": sf, "perimeter_lf": _shape_perimeter_lf(project_id, ann, shp)}
+            if shp.get("computed") and not confirmed.get(shp.get("sheet_id"), True):
+                shp["computed"]["scale_unconfirmed"] = True
     pdf, skipped = canvas_export.build_marked_set(
         record, store.PROJECTS_DIR / project_id / "source", ann,
-        prepared_by=(user.get("name") or "").strip() or None, dark=dark)
+        prepared_by=(user.get("name") or "").strip() or None, dark=dark, include_pencil=include_pencil)
     if pdf is None:
         detail = ("source sheets missing: " + ", ".join(skipped)) if skipped \
             else _nothing_kept_detail(ann, "that sheet" if sheet else "the canvas")
@@ -22348,6 +23543,16 @@ def export_marked_set(project_id: str, request: Request, dark: bool = False,
     headers = {"Content-Disposition": _content_disposition(f"{stem} - {middle}{variant}.pdf", plain_ok=True)}
     if skipped:
         headers["X-Spline-Skipped-Sheets"] = ", ".join(skipped)
+    # the DXF export's pair of headers: how many unreviewed shapes this file draws (include_pencil) or leaves out (the
+    # canvas Export menu's default), so the assistant hands over a draft with pencil in it as one, never as kept work
+    waiting = sum(1 for s in ann.get("shapes") or []
+                  if s.get("verts_norm") and (s.get("origin") or {}).get("reviewed") is False)
+    if include_pencil:
+        if waiting:
+            headers["X-Spline-Unreviewed-Shapes"] = str(waiting)
+        headers["X-Spline-Excluded-Pending-Shapes"] = "0"
+    else:
+        headers["X-Spline-Excluded-Pending-Shapes"] = str(waiting)
     import watermark
     pdf = watermark.stamp_pdf(pdf)                   # the OpenTakeoff mark on what leaves the app (owner 2026-11-21)
     return Response(content=pdf, media_type="application/pdf", headers=headers)
@@ -22369,7 +23574,7 @@ def _dxf_sheet_part(sheet_key: str) -> str:
 
 @app.get("/api/projects/{project_id}/canvas/dxf")
 def export_dxf(project_id: str, request: Request, sheet: str | None = None,
-               units: str = "ft") -> Response:
+               units: str = "ft", include_pencil: bool = False) -> Response:
     """Download the takeoff as DXF (R2000): every committed shape on a sheet as
     an LWPOLYLINE on a layer named for its condition tag (OT-<TAG>, with
     -DEDUCT/-HOLE/-WALL/-LINEAR/-COUNT suffix layers), in sheet feet with the
@@ -22398,6 +23603,11 @@ def export_dxf(project_id: str, request: Request, sheet: str | None = None,
         ann = _read_annotations(project_id)
     pending = [s for s in ann.get("shapes", []) if (s.get("origin") or {}).get("reviewed") is False]
     shapes = [s for s in ann.get("shapes", []) if (s.get("origin") or {}).get("reviewed") is not False]
+    if include_pencil:
+        # the open-source MCP's DXF: every shape, unreviewed ones included and counted in a header (ask 4, 2026-12-02)
+        shapes, unreviewed, pending = shapes + pending, pending, []
+    else:
+        unreviewed = []
     conditions = ann.get("conditions") or []
     from agent_runtime.calibration import context as calibration_context
     # A DXF sheet uses one physical coordinate frame. Contained-region scales
@@ -22463,6 +23673,7 @@ def export_dxf(project_id: str, request: Request, sheet: str | None = None,
     stem = re.sub(r"[^\w \-.]+", "", record.get("name") or project_id).strip() or project_id
     headers = {
         "X-Spline-Excluded-Pending-Shapes": str(sum(not sheet or s.get("sheet_id") == sheet for s in pending)),
+        **({"X-Spline-Unreviewed-Shapes": str(sum(not sheet or s.get("sheet_id") == sheet for s in unreviewed))} if unreviewed else {}),
         "X-Spline-Dxf-Sheets": str(len(results)),
         "X-Spline-Dxf-Entities": str(sum(int(r.get("entities") or 0) for r in results)),
         "X-Spline-Dxf-Layers": str(len({ly for r in results for ly in (r.get("layers") or [])})),
@@ -22847,6 +24058,14 @@ class AddConditionBody(BaseModel):
     unit_type: str = ""        # rail label for a ×N condition ("ONE BED UNIT") — display only
     substrate: str = ""        # what it goes down on, when known at birth (gypcrete / concrete / …):
                                 # the documents' build-up reads it (a gypcrete floor needs a primer)
+    not_priced: bool = False   # shown on the plan, never in the estimate (the walls takeoff's "Existing to remain")
+
+    @model_validator(mode="after")
+    def _real_tag(self):
+        # a client that stringified a missing value made a condition named "undefined" (MCP audit 2026-12-02)
+        if self.tag.strip().lower() in ("", "undefined", "null", "none"):
+            raise ValueError(f"tag {self.tag!r} is not a condition tag: give the tag the takeoff is booked under")
+        return self
 
     @model_validator(mode="before")
     @classmethod
@@ -22902,7 +24121,12 @@ def add_condition_from_schedule(project_id: str, body: AddConditionBody, request
     IDEMPOTENT: if a condition already carries this finish tag (identity-normalized),
     it's returned as-is rather than duplicated — so a page reload / double-click / re-add
     can never mint a second condition for the same finish."""
-    return _add_condition_for(project_id, body, current_user(request))   # the auth gate — and whose waste default
+    user = current_user(request)    # the auth gate — and whose waste default
+    if actor_fields(user).get("actor_kind") == "agent":
+        # an agent names a condition by its tag alone; the canvas types tags itself, and the takeoffs' own conditions
+        # (_add_condition_for) are typed from the documents
+        _condition_kind_from_type(body, flooring_open=suites.is_available("flooring", project_id))
+    return _add_condition_for(project_id, body, user)
 
 
 def _add_condition_for(project_id: str, body: AddConditionBody, user: dict) -> dict:
@@ -22923,7 +24147,10 @@ def _add_condition_for(project_id: str, body: AddConditionBody, user: dict) -> d
     # it (or orphan the shapes traced against it) on the next whole-doc PUT.
     # #368 cites the Decisions it raises to the caller; #365 stamps the caller's waste default
     estimator = (user or {}).get("name", "")
-    _condition_kind_from_type(body)
+    # an agent's takeoff names its conditions by tag alone (derive_base's WB-1, a trace's LVT-1): typed from the tag as the
+    # add_condition route types them, or they booked General (review 2026-12-03: the route was fixed, this path was not)
+    _condition_kind_from_type(body, flooring_open=(user or {}).get("role") == "agent"
+                              and suites.is_available("flooring", project_id))
     with project_write_lock(project_id), _ANN_LOCK:
         added = _add_condition_locked(project_id, body, tag, estimator, waste_default, actor=actor_fields(user))
     takeoff_booking.record(project_id, [added.get("condition_id")])     # the reply names its trade (_receipt)
@@ -22933,6 +24160,30 @@ def _add_condition_for(project_id: str, body: AddConditionBody, user: dict) -> d
 class ConditionTradeBody(BaseModel):
     condition_id: str = Field(..., min_length=1, max_length=80)
     trade: str = Field(..., min_length=2, max_length=60)
+
+
+from condition_height import ConditionHeightBody, condition_height_entry  # noqa: E402
+
+
+@app.post("/api/projects/{project_id}/canvas/condition-height")
+async def agent_condition_height(project_id: str, body: ConditionHeightBody, request: Request,
+                                 _: None = Depends(require_auth)) -> dict:
+    """Set a condition's height from the documents (or a labelled assumption) for the Assistant's check step."""
+    u = _require_agent(request)
+    if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
+        raise HTTPException(404, "project not found")
+    with project_write_lock(project_id), _ANN_LOCK:
+        ann = _read_annotations(project_id)
+        cond = next((c for c in ann.get("conditions") or [] if c.get("id") == body.condition_id
+                     or c.get("finish_tag") == body.condition_id), None)
+        if cond is None:
+            raise HTTPException(404, f"no condition {body.condition_id!r}: get_annotations names them")
+        try:
+            out = condition_height_entry(cond, body, u.get("name", ""))
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        rev = _write_annotations(project_id, ann)
+    return {"ok": True, **out, "rev": rev}
 
 
 @app.post("/api/projects/{project_id}/canvas/agent-condition-trade")
@@ -22946,7 +24197,7 @@ async def agent_condition_trade(project_id: str, body: ConditionTradeBody, reque
     if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
         raise HTTPException(404, "project not found")
     trade = re.sub(r"[^a-z0-9_]+", "_", body.trade.strip().lower()).strip("_")
-    trade = {"doors": "doors_windows", "doors_and_windows": "doors_windows", "floors": "flooring", "floor": "flooring",
+    trade = {"door": "doors", "window": "windows", "doors_and_windows": "doors_windows", "floors": "flooring", "floor": "flooring",
              "paint": "painting", "drywall": "drywall"}.get(trade, trade)
     with project_write_lock(project_id), _ANN_LOCK:
         ann = _read_annotations(project_id)
@@ -22969,12 +24220,21 @@ LINEAR_FLOORING_TYPES = frozenset({"base", "rubber_base", "wall_base", "cove_bas
                                    "reducer", "threshold", "stair_nosing", "nosing", "trim", "edge_strip"})
 
 
-def _condition_kind_from_type(body: "AddConditionBody") -> None:
+def _condition_kind_from_type(body: "AddConditionBody", flooring_open: bool = False) -> None:
     """A condition named by its flooring type is born with that type's measure and trade (FLOOR demo 2026-11-21: WB-1
     base and TR-1 transition were created as AREA conditions in General with flooring_type "unknown"). Base, transitions
     and nosings are linear; a stated flooring type books the Flooring trade (its package is added when the project
     has none, like a count tool's trade)."""
     ft = (body.flooring_type or "").strip().lower().replace(" ", "_").replace("-", "_")
+    if ((not ft or ft == "unknown") and flooring_open and not body.trade and not body.schedule_type
+            and re.match(r"\s*[A-Za-z]{2,}", body.tag or "")):        # "T-1" / "B-1" alone are too short to type
+        # an agent names a flooring condition by its tag alone (review 2026-12-03: add_condition LVT-1 / WB-1 landed in
+        # General): typed from the tag and its words as the canvas types it (floor_auto.flooring_type; "" when the
+        # words say it is not a floor)
+        import floor_auto
+        ft = floor_auto.flooring_type(body.tag or "", " ".join(x for x in (body.product, getattr(body, "description", "")) if x))
+        if ft:
+            body.flooring_type = ft
     if not ft or ft == "unknown":
         return
     if ft in LINEAR_FLOORING_TYPES and (body.measure_kind or "area") == "area":
@@ -22994,8 +24254,9 @@ def _package_for_trade(project_id: str, context: dict, trade: str) -> dict:
     # A trade a suite serves (lighting -> Electrical) joins the project's package of that suite when it has one; with none,
     # today's behaviour (a plain package for the trade, no suite: the count tools stay available on every project).
     suite = next((d for d in DEFINITIONS.values() if trade in d.trades and d.id in TRADE_SUITE_IDS), None)
-    package = next((p for p in context["work_packages"] if p["trade"] == trade or (
-        suite is not None and p.get("suite_id") == suite.id)), None)
+    # the trade's own package first: Doors and Windows share a suite, so a Windows condition never lands in Doors
+    package = next((p for p in context["work_packages"] if p["trade"] == trade), None) or next(
+        (p for p in context["work_packages"] if suite is not None and p.get("suite_id") == suite.id), None)
     if package is not None:
         return package
     taken = {p["id"] for p in context["work_packages"]}
@@ -23111,6 +24372,8 @@ def _add_condition_locked(project_id: str, body: AddConditionBody, tag: str, est
             cond["buildup"] = [_lib_row(lib["item"], "material", lib["waste_frac"])] + ([_lib_row(lib["labor"], "labor", 0)] if lib.get("labor") else [])
         if body.unit_type.strip():
             cond["unit_type"] = body.unit_type.strip()
+        if body.not_priced:
+            cond["not_priced"] = True
         cond["work_package_id"] = body.work_package_id
         _mark_assistant_made(cond, actor)
         conds.append(cond)
@@ -23396,6 +24659,7 @@ def remove_condition_from_schedule(project_id: str, body: RemoveConditionBody,
         if not remove_ids:
             return {"ok": True, "removed": 0, "conditions": len(conds)}
         ann["conditions"] = [c for c in conds if c.get("id") not in remove_ids]
+        ann["removed_conditions"] = sorted(set(ann.get("removed_conditions") or []) | {i for i in remove_ids if i})[-2000:]
         shapes = ann.get("shapes") or []
         dropped_shapes = sum(1 for s in shapes if s.get("condition_id") in remove_ids)
         if dropped_shapes:
@@ -23990,6 +25254,21 @@ from estimating_edits import TARGETS as _V2_EDIT_TARGETS
 _EDIT_TARGETS |= _V2_EDIT_TARGETS
 
 
+def _bid_terms_problem(target: str, fields: dict) -> str:
+    """Why an inclusions/exclusions edit would change nothing ("" when it is well formed). Review 2026-12-03: set_bid_terms
+    sent without its list was saved and projected as a no-op (exclusions still []), with no error."""
+    f = fields if isinstance(fields, dict) else {}
+    if target in ("exclusions", "inclusions"):
+        if not isinstance(f.get(target), list):
+            return (f"fields.{target} must be the complete new {target} list (an array of lines); nothing was changed. "
+                    f"To add one line use add_bid_terms (target {target[:-1]}_add, fields.text)")
+        if any(not isinstance(x, str) or not x.strip() for x in f[target]):
+            return f"every {target} line must be non-blank text; nothing was changed"
+    if target in ("exclusion_add", "inclusion_add") and len(str(f.get("text") or "").strip()) < 3:
+        return "fields.text must be the line as the proposal prints it (3+ characters); nothing was changed"
+    return ""
+
+
 @app.post("/api/projects/{project_id}/edit")
 def edit_model(project_id: str, request: Request, body: EditBody, _: None = Depends(require_auth)) -> dict:
     if current_user(request).get('role')=='agent' and body.target in ('finish_price','labor_override','installed_price'):
@@ -24059,6 +25338,8 @@ def _edit_model(project_id: str, request: Request, body: EditBody) -> dict:
         f = body.fields or {}
         if body.target not in _EDIT_TARGETS:
             raise HTTPException(status_code=400, detail=f"unknown edit target: {body.target}")
+        if _bid_terms_problem(body.target, f):
+            raise HTTPException(status_code=422, detail=_bid_terms_problem(body.target, f))
         if body.target not in {"notes", "suggestions", "rfi", "walkthrough",
                                 "exclusions", "exclusion_add", "inclusions", "inclusion_add"}:
             _guard_locked(project_id, body.locked_ok)
@@ -24238,6 +25519,7 @@ def create_rfi(project_id: str, request: Request, body: NewRFI, _: None = Depend
 class RFIResolveBody(ModelWriteBody):
     status: str = "resolved"            # open | partial | resolved
     resolution_note: str = ""
+    answer: str = Field(default="", max_length=4000)   # the answer as received (the GC's words)
     locked_ok: bool = False
 
 
@@ -24264,6 +25546,7 @@ def update_rfi(project_id: str, rfi_id: str, body: RFIResolveBody, request: Requ
         model = pipeline.record_and_project(project_id, {
             "target": "rfi_resolve", "id": rfi_id,
             "fields": {"status": new_status.value, "resolution_note": body.resolution_note.strip(),
+                       **({"answer": body.answer.strip()} if body.answer.strip() else {}),
                        "by": current_user(request).get("name", ""),
                        "at": datetime.now(timezone.utc).isoformat()},
         }, actor=actor_fields(current_user(request)), base_rev=model_base_rev(request, body))
@@ -24404,11 +25687,42 @@ def _mail_send(message: dict, user: dict, mode: "str | None" = None) -> dict:
 
 @app.get("/api/inbox")
 def inbox_list(unread: bool = False, project_id: str = "", archived: bool = False, archived_only: bool = False,
-               limit: int = 100, _: None = Depends(require_auth)) -> dict:
-    """``archived`` also lists archived mail; ``archived_only`` lists only the archived (the Archived view)."""
+               limit: int = 100, q: str = Query("", max_length=200), _: None = Depends(require_auth)) -> dict:
+    """``archived`` also lists archived mail; ``archived_only`` lists only the archived (the Archived view); ``q``
+    searches sender, subject, text and file names (every word must match)."""
     import inbox
     return inbox.list_messages(limit=limit, unread_only=unread, project_id=project_id, include_archived=archived,
-                               archived_only=archived_only)
+                               archived_only=archived_only, query=q)
+
+
+@app.get("/api/inbox/{message_id}/quote")
+def inbox_quote_preview(message_id: str, project_id: str = Query("", max_length=200), request: Request = None) -> dict:
+    """Read-only: the priced lines a vendor quote in this message carries, matched to the project's estimate lines as
+    apply_quote would apply them. Nothing is written; the person applies it from the Inbox."""
+    import inbox
+    import inbox_actions
+    from project_access import can_access
+    user = current_user(request)
+    msg = inbox.get_message(message_id)
+    if msg is None:
+        raise HTTPException(status_code=404, detail="no such message")
+    offered = inbox_actions.propose(msg) or {}
+    if offered.get("kind") != "apply_quote":
+        return {"message_id": message_id, "subject": msg.get("subject", ""), "status": "not_a_quote",
+                "action": offered.get("kind") or None,
+                "message": "This message carries no vendor quote the app can apply (read_inbox_message for its text)."}
+    target = project_id or offered.get("project_id") or ""
+    out = {"message_id": message_id, "subject": msg.get("subject", ""), "from": msg.get("from", ""),
+           "project_id": target, "quote_lines": offered.get("quote_lines") or [], "status": "quote"}
+    if target and can_access(target, user or {}, "read"):
+        from modules.estimator_guide import pipeline
+        model = pipeline.load_model(target)
+        out["matched"] = inbox_actions.map_quote(model, out["quote_lines"]) if model is not None else []
+        if model is None:
+            out["note"] = "This project has no estimate yet: build it before the quote can be applied."
+    out["apply"] = ("Applying is the person's click: propose_inbox_action shows the card that opens this message in the "
+                    "Inbox, where they confirm it. Nothing has been applied or sent.")
+    return out
 
 
 @app.get("/api/inbox/ingest/questions")
@@ -25262,6 +26576,9 @@ def record_award(project_id: str, actor: str, *, total: float | None = None, awa
             bid = frozen["priced"]["totals"]["bid_total"]
         else:
             bid = None
+        if award["total"] is None and bid is not None:
+            # B60: an award with no amount stated is the frozen bid it was awarded on (editable on the change-order ledger)
+            award.update({"total": bid, "total_source": "bid"})
         award["vs_bid"] = round(award["total"] - bid, 2) if award["total"] is not None and bid is not None else None
         award.update({k: v for k, v in (extra or {}).items() if k not in award})
         store.update_project(project_id, status="won", award=award)
@@ -25399,6 +26716,10 @@ def _assistant_gate(body: ChatBody, request: Request) -> tuple[dict, list[dict]]
     import llm
     if not llm.assistant_configured():
         import product
+        # signed out, or a company without Kentucky AI models: the paid lock (402 paid_feature_locked, AGENTS.md), not
+        # "no key" (B62). A company that HAS the models but none answer here still gets the 503 the panel explains.
+        import kentucky_ai
+        kentucky_ai.require("hosted_models")
         raise HTTPException(status_code=503, detail={
             "code": "ai_unavailable" if product.ai_included() else "no_key",
             "message": _ai_unavailable_message(),
@@ -25432,16 +26753,16 @@ def _assistant_user_key(user: dict) -> str:
 
 
 def _assistant_history_access(project_id: str | None, user: dict) -> None:
-    from collab.config import enabled
     from project_access import project_record
 
-    if project_id is not None and not store.is_safe_id(project_id):
+    if project_id is None:
+        return
+    if not store.is_safe_id(project_id):
         raise HTTPException(status_code=400, detail="bad project id")
-    if project_id is not None and enabled():
-        if project_record(project_id) is None:
-            raise HTTPException(status_code=404, detail="project not found")
-        if not can_access(project_id, user, "read"):
-            raise HTTPException(status_code=403, detail="You don't have access to this project.")
+    if project_record(project_id) is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    if not can_access(project_id, user, "read"):
+        raise HTTPException(status_code=403, detail="You don't have access to this project.")
 
 
 def _assistant_find_history(project_id: str | None, user: dict, cid: str) -> dict | None:
@@ -25501,7 +26822,7 @@ def agent_settings_read(request: Request) -> dict:
 
 @app.put("/api/agent/settings")
 def agent_settings_write(body: AgentSettingsBody, request: Request) -> dict:
-    """Set how much one AI-model call may cost before the agent asks (default $0: always ask). Only a person who may
+    """Set how much one AI-model call may cost before the agent asks (default $5; 0 = always ask). Only a person who may
     add paid features on the Kentucky AI account (the owner) may change it."""
     current_user(request)
     import kentucky_ai
@@ -25690,6 +27011,10 @@ def _assistant_stream(body: ChatBody, request: Request):
                                      **({"sheets": list(body.sheets)} if body.sheets else {}),
                                      on_event=on_event, where=body.where, should_stop=stop.is_set,
                                      **({"user_id": u.get("user_id")} if u.get("user_id") else {}))
+            if not out.get("scale_offers") and not out.get("stopped"):
+                offers = turn_scale_offers(pid, turn["at"])
+                if offers:
+                    out = {**out, "scale_offers": offers}
             turn.update(reply=out["reply"], actions=out["actions"], stopped=out.get("stopped", False),
                         suggestions=out.get("suggestions") or [],
                         **({"scale_offers": out["scale_offers"]} if out.get("scale_offers") else {}),
@@ -25706,6 +27031,8 @@ def _assistant_stream(body: ChatBody, request: Request):
                 if ah.adopt(out["project_id"], history_user, conv["id"], from_project=pid):
                     nonlocal_pid[0] = out["project_id"]
             on_event("final", {**out, "conversation_id": conv["id"] if conv else None, "turn_id": turn_id, "run_id": record["run_id"]})
+            import app_events
+            app_events.first_paid_result("assistant")   # the first answer a company gets from the Assistant
         except Exception as e:  # noqa: BLE001 — surfaced to the viewer, not swallowed
             code, message = chat_runtime.classify_error(e)
             if code == "error":
@@ -25808,19 +27135,19 @@ class PasswordBody(BaseModel):
 
 
 @app.post("/api/account/password")
-@shared_workspace.synchronized("otp_users")
-def change_password(body: PasswordBody, request: Request) -> dict:
+@otp_users.locked()
+def change_password(body: PasswordBody, request: Request, response: Response) -> dict:
     """A seat replaces its one-time password with its own (min 10 characters)."""
-    import otp_users
     u = current_user(request)
     rows = otp_users.load()
-    row = next((r for r in rows if r["name"] == u.get("name")), None)
+    row = next((r for r in rows if r["email"].strip().lower() == u.get("user_id")), None)
     if not row or not otp_users.check_password(body.current or "", row["pw"]):
         raise HTTPException(status_code=403, detail="current password is wrong")
     if len(body.new or "") < 10:
         raise HTTPException(status_code=422, detail="use at least 10 characters")
     row["pw"] = otp_users.hash_password(body.new)
     otp_users.save(rows)
+    _set_session_cookie(request, response, row)
     return {"ok": True}
 
 
@@ -25845,6 +27172,47 @@ def kentucky_account(request: Request) -> dict:
     """Which paid features the company has (the locked states read it); the account itself is /api/account."""
     current_user(request)
     return kentucky_ai.view()
+
+
+@app.get("/api/ka/added-models")
+def kentucky_added_models(request: Request) -> dict:
+    """Which drawing models the company has ADDED in the Marketplace (its My models): {added: {doors, walls, windows}}.
+    Run models, the model suites and AI takeoff offer only these; a model not added is not offered at all (owner
+    2026-12-05). ``prices`` {kind: dollars per sheet} for the ones that list a price. Signed out or unreachable: nothing added. Never raises."""
+    current_user(request)
+    import door_detect
+    import floor_model
+    import hvac_model
+    import plan_models
+    added, prices = {}, {}
+    for kind, read in (("doors", door_detect.status), ("walls", lambda: plan_models.status("walls")),
+                       ("windows", lambda: plan_models.status("windows")),
+                       ("floors", lambda: {"available": floor_model.configured()}),
+                       ("hvac", lambda: {"available": hvac_model.configured()})):
+        try:
+            got = read() or {}
+            added[kind] = bool(got.get("available"))
+            if added[kind] and got.get("price_usd") not in (None, ""):
+                import ka_stacks
+                usd = ka_stacks._usd(got.get("price_usd"))   # the model's price per sheet, as the platform lists it
+                if usd:
+                    prices[kind] = usd
+        except Exception:  # noqa: BLE001 - unreadable reads as not added
+            added[kind] = False
+    return {"added": added, "prices": prices, "marketplace_url": "/marketplace"}
+
+
+class PaywallShownBody(BaseModel):
+    feature: str = Field(max_length=20)
+
+
+@app.post("/api/app-events/paywall-shown")
+def app_events_paywall_shown(body: PaywallShownBody, request: Request) -> dict:
+    """A paid-feature lock card was shown (the frontend reports it once per feature per session): the funnel event
+    ``paywall_shown`` {feature: indexer | model | assistant} (app_events.py: desktop only, sending allowed, no other data)."""
+    current_user(request)
+    import app_events
+    return {"queued": app_events.paywall_shown(body.feature)}
 
 
 @app.get("/api/kentucky/extensions")

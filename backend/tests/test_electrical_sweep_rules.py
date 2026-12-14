@@ -178,6 +178,29 @@ def test_a_leaders_arrowhead_is_no_device_sample():
     the <= 4 bare-outline rule, because a filled shape's edges are read twice."""
     assert es.unique_strokes(_ARROWHEAD) == 3
     assert es.bare_outline(np.array(_ARROWHEAD, dtype=np.float32), has_text=False)
+
+
+def test_inner_text_mismatch_excludes_other_numbered_bubbles():
+    """Keyed-note bubbles carrying '2'/'3'/'4'/'5' are excluded rather than dumped into withheld when seed reads '1'."""
+    W, H = 600.0, 400.0
+    px = es.PX
+    bubbles = [(100, 200, "1"), (200, 200, "1"), (300, 200, "2"), (400, 200, "3"), (500, 200, "4")]
+    segs = []
+    words = []
+    for cx, cy, lbl in bubbles:
+        segs += _circle(cx * px, cy * px, 10 * px) + [[(cx + 10) * px, cy * px, (cx + 22) * px, cy * px]]
+        words.append((lbl, cx * px, cy * px))
+    tpl_segs = np.array(_circle(100 * px, 200 * px, 10 * px) + [[110 * px, 200 * px, 122 * px, 200 * px]], dtype=np.float32)
+    tpl = {
+        "row": 0, "caption": "keynote 1", "segs": tpl_segs, "pen": None, "fills": [],
+        "inner_text": "1", "length_px": float(np.hypot(tpl_segs[:, 2] - tpl_segs[:, 0], tpl_segs[:, 3] - tpl_segs[:, 1]).sum()),
+        "segments": len(tpl_segs), "fill_paths_only": True,
+    }
+    ink = {"page_pt": (W, H), "segs": np.array(segs, dtype=np.float32), "lum": None, "fills": [], "text": words, "lines": []}
+    res = es.sweep_sheet(ink, [tpl], [])
+    assert len(res["matches"]) == 2
+    assert len(res["withheld"]) == 0
+    assert sum(1 for e in res["excluded"] if e.get("zone") == "lettering") == 3
     assert es.bare_outline(np.array(_ARROWHEAD, dtype=np.float32), has_text=True) is None   # a lettered sample is kept
     assert es.bare_outline(np.zeros((0, 4), np.float32), has_text=False) is None               # a text row is kept
     assert es.bare_outline(np.array(_circle(50, 50, 6), dtype=np.float32), has_text=False) is None

@@ -2,7 +2,7 @@
 //!
 //! Start-up (on a worker thread, the window shows the splash meanwhile):
 //! secrets from the OS keychain → workspace lock → start the server → wait for `/api/health` → navigate the window to
-//! `http://127.0.0.1:<port>/api/local/session?token=…`, which sets the session cookie and redirects into the app.
+//! a one-use `http://127.0.0.1:<port>/api/local/session?code=…`, which sets the session cookie and redirects into the app.
 //! The app UI is always served by the local server over http://127.0.0.1, never from the bundled tauri:// assets;
 //! those hold only the splash/error page, which has no IPC access (see capabilities/default.json).
 
@@ -45,6 +45,7 @@ const MENU_BETA_UPDATES: &str = "beta-updates";
 struct Inner {
     paths: Option<DesktopPaths>,
     secrets: Option<Secrets>,
+    handoff_key: Option<String>,
     runtime: Option<Runtime>,
     lock: Option<WorkspaceLock>,
     backend: Option<Backend>,
@@ -469,15 +470,22 @@ fn start(app: &AppHandle) {
     let result = prepare(app).and_then(|spec| {
         let mut backend = Backend::start(&spec)
             .map_err(|e| (e.to_string(), Some(e.log_path().to_path_buf()), e.tail().to_string()))?;
+        // The webview sees a one-use code signed locally with this server process's key.
+        let start = std::env::var("OTP_DESKTOP_START_PATH").ok().filter(|p| p.starts_with('/') && !p.starts_with("//")).unwrap_or_else(|| "/".into());
+        let url = match launcher::session_url(backend.port(), &spec.handoff_key, &start) {
+            Ok(url) => url,
+            Err(error) => {
+                backend.stop(STOP_GRACE);
+                return Err((error, None, String::new()));
+            }
+        };
         let mut inner = state.inner.lock().unwrap();
         if inner.shutting_down {
             backend.stop(STOP_GRACE); // Quit arrived while the server was booting
             return Err(("OpenTakeoff is quitting".to_string(), None, String::new()));
         }
-        // OTP_DESKTOP_START_PATH: open the window at this page instead of "/" (tests and screenshots; a path of the app only)
-        let start = std::env::var("OTP_DESKTOP_START_PATH").ok().filter(|p| p.starts_with('/') && !p.starts_with("//")).unwrap_or_else(|| "/".into());
-        let url = launcher::session_url(backend.port(), &spec.secrets.local_token, &start);
         state.port.store(backend.port(), Ordering::SeqCst);
+        inner.handoff_key = Some(spec.handoff_key.clone());
         inner.backend = Some(backend);
         Ok(url)
     });
@@ -803,6 +811,7 @@ fn stop(app: &AppHandle) {
         Err(poisoned) => poisoned.into_inner(),
     };
     state.port.store(0, Ordering::SeqCst);
+    inner.handoff_key = None;
     if let Some(mut backend) = inner.backend.take() {
         backend.stop(STOP_GRACE);
     }
@@ -811,22 +820,29 @@ fn stop(app: &AppHandle) {
     }
 }
 
-fn session_url(app: &AppHandle) -> Option<String> {
+fn session_url(app: &AppHandle) -> Result<Option<String>, String> {
     let state = app.state::<Desktop>();
-    let inner = state.inner.lock().ok()?;
-    let backend = inner.backend.as_ref()?;
-    Some(launcher::session_url(backend.port(), &inner.secrets.as_ref()?.local_token, "/"))
+    let (port, key) = {
+        let inner = state.inner.lock().map_err(|_| "The desktop state is unavailable".to_string())?;
+        let Some(backend) = inner.backend.as_ref() else { return Ok(None) };
+        let Some(key) = inner.handoff_key.as_ref() else { return Ok(None) };
+        (backend.port(), key.clone())
+    };
+    launcher::session_url(port, &key, "/").map(Some)
 }
 
 fn open_in_browser(app: &AppHandle) {
     match session_url(app) {
-        Some(url) => {
+        Ok(Some(url)) => {
             if let Err(e) = app.opener().open_url(url, None::<&str>) {
                 app.dialog().message(format!("Could not open the browser: {e}")).kind(MessageDialogKind::Error).show(|_| {});
             }
         }
-        None => {
+        Ok(None) => {
             app.dialog().message("The OpenTakeoff server is not running.").kind(MessageDialogKind::Warning).show(|_| {});
+        }
+        Err(error) => {
+            app.dialog().message(format!("Could not open the browser: {error}")).kind(MessageDialogKind::Error).show(|_| {});
         }
     }
 }

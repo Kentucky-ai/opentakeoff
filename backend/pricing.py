@@ -59,6 +59,12 @@ STUB = {
 }
 
 
+# the note when the sample list is the source but no line is priced from it (main.py's alternates and the agent's priced
+# summary say the same)
+UNUSED_SAMPLE_NOTE = ("No sample prices were used. Explicit project/company rates are applied where available; "
+                      "unresolved lines remain unpriced.")
+
+
 def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", (s or "").strip().lower())
 
@@ -858,17 +864,25 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
                   profit_pct=model.profit_pct, escalation_pct=model.escalation_pct,
                   equipment_margin_pct=model.equipment_margin_pct, subcontract_margin_pct=model.subcontract_margin_pct,
                   pricing_engine="stack" if advanced else "legacy")
+    stub_lines = sum(1 for line in lines if line["matched_by"] == "stub")
+    note = pricing.get("note", "")
+    if pricing.get("stub") and not stub_lines and lines:
+        # the sample list is the source but no line used its $1.00: every line is priced from the company library or the
+        # project's own rates, so the placeholder warning would be false — in the estimate and in every record sealed from
+        # it (an addendum's estimate baseline, a frozen bid; verify-b H06-15). The flags keep their contract:
+        # ``stub`` = the source is the sample list, ``stub_lines`` = how many lines used it.
+        note = UNUSED_SAMPLE_NOTE
     return {
         "pricing_method": method,
         "source": pricing.get("source"), "stub": bool(pricing.get("stub")),
-        "stub_lines": sum(1 for line in lines if line["matched_by"] == "stub"),
+        "stub_lines": stub_lines,
         # Every line still at the $1.00 placeholder, hidden supporting rows included, and whether it carries money into
         # the total (audit #30: the estimate names them instead of a bare count that outlived the visible rows).
         "placeholder_lines": [{"id": line["id"], "item": line["item"], "finish_tag": line.get("finish_tag") or "",
                                "in_total": line.get("extended") is not None}
                               for line in lines if line["matched_by"] == "stub"],
         "costbook_revision": costbook.revision(book),
-        "currency": model.currency or pricing.get("currency", "USD"), "note": pricing.get("note", ""),
+        "currency": model.currency or pricing.get("currency", "USD"), "note": note,
         "legacy_markup_stack": LEGACY_STACK(model),
         "default_markup_stack": default_stack(model, book),
         "lines": lines,

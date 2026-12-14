@@ -84,7 +84,7 @@ try {
   const pid = await newProject("Landscape sweep", pdf, conds, ["site-set.pdf", "site-set.pdf#2"]);
   const count = async (id) => (await ann(pid)).shapes.filter((s) => s.condition_id === id).length;
   const sweep = async (sheet, tag, [x, y], half, keepRe, id, want) => {
-    await open(pid, sheet); await activate(tag); await tray("Symbol sweep");
+    await open(pid, sheet); await activate(tag); await tray("Count all like this");
     await click(x - half, y - half); await page.waitForTimeout(200); await click(x + half, y + half);
     const p = page.getByText(/^\d+ found: /).first(); await p.waitFor({ timeout: 90000 });
     const t = (await p.innerText()).replace(/\n/g, " / ");

@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { INSULATION_KINDS } from "./insulationMath.js";
-import { CONCRETE_KINDS, insulationKind, conditionSuite, EDGE_ROLES, figureCondition, isMeasureOnly, LEAVE_OUT, pendingFor, planRowWrites, roofEdgeSources, rowPrice, savedTradeInputs, suiteById } from "./tradeSuites.js";
+import { CONCRETE_KINDS, SITEWORK_KINDS, siteworkKind, insulationKind, masonryOpeningsCondition, conditionSuite, EDGE_ROLES, figureCondition, isMeasureOnly, LEAVE_OUT, pendingFor, planRowWrites, roofEdgeSources, rowPrice, savedTradeInputs, suiteById } from "./tradeSuites.js";
 import { api } from "../../api.js";
 import { listChoices } from "../../lib/assemblies.js";
-import { setTradeInput, subscribeTradeInputs, tradeInputs } from "./tradeInputs.js";
+import { replaceTradeInputs, setTradeInput, subscribeTradeInputs, tradeInputs } from "./tradeInputs.js";
 import { tx } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
 
@@ -29,6 +29,8 @@ const FIELDS = {
 // the concrete card's inputs by pour kind: what the section, the footing schedule and the rebar callouts state
 const BAR = [["bar_size", "Bar size", "#4"], ["lap_pct", "Lap %", "spec"]];
 const MAT = [["spacing_x_in", "Bar spacing one way, in", "12"], ["spacing_y_in", "Bar spacing other way, in", "12"]];
+// a lap as a splice length on a bar length (OpenTakeoff #662), beside the lap %
+const SPLICE = () => [["lap_in", tx("Lap splice, in (instead of %)"), tx("structural notes")], ["stock_ft", tx("Bar length, ft"), "20"]];
 const CONCRETE_FIELDS = {
   slab: [["thickness_in", "Slab thickness, in", "condition depth"], ["waste_pct", "Pour waste %", "5"], ...MAT, ...BAR],
   placement: [["thickness_in", "Depth, in", "condition depth"], ["waste_pct", "Pour waste %", "5"], ...MAT, ...BAR],
@@ -37,6 +39,38 @@ const CONCRETE_FIELDS = {
   pad: [["length_ft", "Pad length, ft", "schedule"], ["width_ft", "Pad width, ft", "schedule"], ["depth_ft", "Pad depth, ft", "schedule"],
     ["waste_pct", "Pour waste %", "5"], ...MAT, ...BAR],
 };
+// what OpenTakeoff #662 adds to the card: a cast wall, and welded wire and a base course under a slab
+const concreteFields = (kind) => {
+  if (kind === "wall") return [["thickness_in", tx("Wall thickness, in"), tx("section / schedule")], ["height_ft", tx("Wall height, ft (runs only)"), tx("wall section")],
+    ["waste_pct", "Pour waste %", "5"], ["spacing_x_in", tx("Horizontal bars every, in"), "12"], ["spacing_y_in", tx("Vertical bars every, in"), "12"],
+    ["curtains", tx("Curtains (1 or 2)"), "1"], ...BAR, ...SPLICE()];
+  const base = CONCRETE_FIELDS[kind] || CONCRETE_FIELDS.slab;
+  if (kind !== "slab") return [...base, ...SPLICE()];
+  return [...base, ...SPLICE(), ["mesh_roll_width_ft", tx("Welded wire roll width, ft"), tx("product")], ["mesh_lap_in", tx("Welded wire side lap, in"), tx("spec")],
+    ["base_depth_in", tx("Base course depth, in"), tx("section")]];
+};
+// the masonry card's inputs (OpenTakeoff #663): what the wall type, the structural notes and the unit data state
+const masonryFields = () => [["unit", tx("Unit face"), "16x8"], ["joint", tx("Joint (actual size)"), "3/8"],
+  ["waste_pct", tx("Unit waste %"), tx("5 (allowance)")], ["mortar_cf_per_100", tx("Mortar, CF per 100 units"), tx("spec / product")],
+  ["joint_reinf_in", tx("Joint reinforcement every, in"), tx("structural notes")], ["bar_spacing_in", tx("Vertical bars every, in"), tx("structural notes")],
+  ["grout_spacing_in", tx("Grouted cells every, in"), tx("structural notes")], ["grout_cell_in2", tx("Grout per cell, in²"), tx("unit data")],
+  ["lintel_bearing_in", tx("Lintel bearing each side, in"), "8"], ["height_ft", tx("Wall height, ft (faces only)"), tx("wall section")]];
+
+// the sitework card's inputs by mode (open-source PR #671): what the trench detail, the paving section and the geotechnical
+// report state. The cross sections' stations are their own table below.
+const SITEWORK_FIELDS = {
+  sections: [["h_scale", tx("Section horizontal scale"), "1\"=10'"], ["v_scale", tx("Section vertical scale"), "1\"=5'"],
+    ["swell_pct", tx("Swell % (cut hauled loose)"), tx("geotech")], ["shrink_pct", tx("Shrink % (fill compacted)"), tx("geotech")],
+    ["max_gap_ft", tx("Longest gap between stations, ft"), "500"]],
+  trench: [["tr_width_ft", tx("Trench width, ft"), tx("trench detail")], ["tr_depth_ft", tx("Trench depth, ft"), tx("trench detail")],
+    ["bedding_in", tx("Bedding depth, in"), tx("detail")], ["pipe_od_in", tx("Pipe OD, in"), tx("pipe")], ["swell_pct", tx("Swell %"), tx("geotech")]],
+  slab_paving: [["thickness_in", tx("Paving thickness, in"), tx("paving section")], ["base_thickness_in", tx("Subbase thickness, in"), tx("paving section")],
+    ["tons_per_cy", tx("Subbase tons per CY"), tx("supplier / spec")]],
+  footing: [["ftg_width_ft", tx("Footing width, ft"), tx("schedule")], ["ftg_depth_ft", tx("Footing depth, ft"), tx("schedule")],
+    ["working_space_ft", tx("Working space each side, ft"), "0"], ["excavation_depth_ft", tx("Excavation depth, ft"), tx("footing depth")]],
+};
+const STATION_COLS = [["station", tx("Station"), "14+50"], ["cut_sf", tx("Cut SF"), "0"], ["fill_sf", tx("Fill SF"), "0"],
+  ["printed_cut_cy", tx("Printed cut CY"), "—"], ["printed_fill_cy", tx("Printed fill CY"), "—"]];
 
 const INSULATION_FIELDS = {
   wall_batt: [["height_ft", "Wall height, ft", "wall type / section"], ["r_value", "R-value", "wall type / spec"], ["thickness_in", "Thickness, in", "3.5"], ["waste_pct", "Waste %", "suite allowance"]],
@@ -44,14 +78,20 @@ const INSULATION_FIELDS = {
   spray_foam: [["thickness_in", "Thickness, in", "detail / spec"], ["r_value", "R-value", "spec"], ["waste_pct", "Waste %", "suite allowance"]],
 };
 
-export default function TradeQuantities({ cond, conditions, shapes, onAddSupportRow, onUpdateBuildupRow, onApplyRows, onSaveInputs, onSetEdgeRole, onSetMultiplier, ringFt, metric = false }) {
+export default function TradeQuantities({ cond, conditions, shapes, onAddSupportRow, onUpdateBuildupRow, onApplyRows, onSaveInputs, onSetEdgeRole, onSetMultiplier, ringFt, lineFt, metric = false }) {
   const suite = conditionSuite(cond);
   // shared by every card of this condition on the page (lib: tradeInputs.js)
   const live = useSyncExternalStore(subscribeTradeInputs, () => tradeInputs(cond?.id), () => tradeInputs(cond?.id));
   // the condition keeps what was typed (it rides autosave): the card reads it back after a reload (plumbing)
   const inputs = useMemo(() => savedTradeInputs(cond, live), [cond, live]);
+  // an undo / redo puts back the condition's earlier inputs: the card follows it (the typed set would otherwise win)
+  useEffect(() => {
+    if (!cond?.id || !onSaveInputs) return;
+    const saved = cond.trade_inputs || {}, cur = tradeInputs(cond.id);
+    if (Object.keys(cur).some((k) => JSON.stringify(cur[k]) !== JSON.stringify(saved[k]))) replaceTradeInputs(cond.id, saved);
+  }, [cond?.id, cond?.trade_inputs, onSaveInputs]);
   const [done, setDone] = useState("");
-  const fig = useMemo(() => (suite ? figureCondition(cond, conditions, shapes, inputs, { ringFt }) : null), [suite, cond, conditions, shapes, inputs, ringFt]);
+  const fig = useMemo(() => (suite ? figureCondition(cond, conditions, shapes, inputs, { ringFt, lineFt, metric }) : null), [suite, cond, conditions, shapes, inputs, ringFt, lineFt, metric]);
   // the cost list a row can be priced from: the same items the condition's "Price with" offers (material + its labor)
   const [items, setItems] = useState(null);
   useEffect(() => { let live = true; if (suite) api.costbook().then((b) => { if (live) setItems(b?.items || []); }).catch(() => { if (live) setItems([]); });
@@ -108,13 +148,96 @@ export default function TradeQuantities({ cond, conditions, shapes, onAddSupport
           </select>
         </label>
       )}
-      {(suite === "concrete" ? CONCRETE_FIELDS[fig.kind || "slab"] : suite === "insulation" ? INSULATION_FIELDS[insulationKind(cond, inputs)] : FIELDS[suite] || []).map(([k, label, hint]) => (
-        <label key={k} style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 2 }}>
+      {suite === "masonry" && (() => {
+        // the openings come off the wall: deducts on this condition, and an openings condition's areas (M-OPEN unless picked);
+        // a lintel count condition is checked against the openings that take a lintel
+        const areas = (conditions || []).filter((c) => c.id !== cond.id && ["", "area"].includes(String(c.measure_kind || "")));
+        const counts = (conditions || []).filter((c) => ["count", "each"].includes(String(c.measure_kind || "")));
+        const openC = masonryOpeningsCondition(cond, conditions, inputs);
+        return <>
+          <label style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 2 }}>
+            <span>{tx("Openings on")}</span>
+            <select name="trade-openings_condition" aria-label={tx("Openings measured on")} value={openC?.id || "none"}
+              onChange={(e) => set("openings_condition", e.target.value)} style={{ width: 120, maxWidth: "55%", fontSize: 12, flexShrink: 0 }}>
+              <option value="none">{tx("deducts on this wall only")}</option>
+              {areas.map((c) => <option key={c.id} value={c.id}>{c.finish_tag || c.id}</option>)}
+            </select>
+          </label>
+          <label style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 2 }}>
+            <span>{tx("Lintels on")}</span>
+            <select name="trade-lintel_condition" aria-label={tx("Lintels counted on")} value={inputs.lintel_condition || ""}
+              onChange={(e) => set("lintel_condition", e.target.value)} style={{ width: 120, maxWidth: "55%", fontSize: 12, flexShrink: 0 }}>
+              <option value="">{tx("not checked")}</option>
+              {counts.map((c) => <option key={c.id} value={c.id}>{c.finish_tag || c.id}</option>)}
+            </select>
+          </label>
+        </>;
+      })()}
+      {suite === "sitework" && (
+        <label style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 2 }}>
+          <span>{tx("Figure as")}</span>
+          <select name="trade-kind" value={siteworkKind(cond, inputs)} onChange={(e) => set("kind", e.target.value)} style={{ fontSize: 12, flex: "0 1 auto", minWidth: 0, maxWidth: "62%" }}>
+            {SITEWORK_KINDS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+        </label>
+      )}
+      {(suite === "sitework" ? SITEWORK_FIELDS[siteworkKind(cond, inputs)] : suite === "concrete" ? concreteFields(fig.kind || "slab") : suite === "masonry" ? masonryFields() : suite === "insulation" ? INSULATION_FIELDS[insulationKind(cond, inputs)] : FIELDS[suite] || []).map(([k, label, hint]) => (
+        <label key={k} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 2 }}>
           <span>{label}</span>
           <input name={`trade-${k}`} aria-label={label} value={inputs[k] ?? ""} placeholder={k === "pitch" && Number(cond?.pitch_rise) > 0 ? `${cond.pitch_rise}/12 (condition)` : hint} onChange={(e) => set(k, e.target.value)}
             style={{ width: 84, fontSize: 12, flexShrink: 0 }} />
         </label>
       ))}
+      {suite === "sitework" && siteworkKind(cond, inputs) === "sections" && (() => {
+        // the station table (PR #671 Section View): each station's end areas as the section sheet prints them, plus the
+        // stations traced on the sheet (an EW-EG and an EW-FG line labelled with the station), figured on the two scales
+        const rows = Array.isArray(inputs.stations) ? inputs.stations : [];
+        const edit = (i, k, v) => set("stations", rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+        const traced = fig.traced?.lines || [];
+        const aea = fig.quantities?.stations || [];
+        const byStation = new Map(aea.map((r) => [r.station, r]));
+        return <div data-sitework-stations style={{ margin: "4px 0" }}>
+          <div style={{ color: "var(--ink-muted)", marginBottom: 4 }}>{tx("Section scales blank: the sheet's own scale(s) are used.")}</div>
+          <div style={{ fontWeight: 600 }}>{tx("Stations (typed end areas)")}</div>
+          {/* one small block per station: the card is narrow, so the five fields wrap two to a line with their names */}
+          {rows.map((r, i) => {
+            const field = ([k, label, hint], span = 1) => (
+              <label key={k} style={{ display: "flex", flexDirection: "column", gridColumn: `span ${span}`, minWidth: 0, fontSize: 10.5, color: "var(--ink-muted)" }}>
+                {label}
+                <input name={`sitework-${k}-${i}`} aria-label={tx("{{v1}}, row {{v2}}", { v1: label, v2: i + 1 })} value={r?.[k] ?? ""} placeholder={hint}
+                  onChange={(e) => edit(i, k, e.target.value)} style={{ width: "100%", minWidth: 0, fontSize: 12, boxSizing: "border-box" }} />
+              </label>);
+            return (
+              <div key={i} data-sitework-station={i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "2px 6px", padding: "4px 0", borderTop: "1px solid var(--ink-faint)" }}>
+                <div style={{ gridColumn: "span 2", display: "flex", gap: 6, alignItems: "flex-end" }}>
+                  <div style={{ flex: 1, minWidth: 0, display: "grid" }}>{field(STATION_COLS[0])}</div>
+                  <button type="button" aria-label={tx("Remove station row {{v1}}", { v1: i + 1 })} title={tx("Remove this station")}
+                    onClick={() => set("stations", rows.filter((_, j) => j !== i))} style={{ fontSize: 11 }}>×</button>
+                </div>
+                {STATION_COLS.slice(1).map((c) => field(c))}
+              </div>);
+          })}
+          <button type="button" name="sitework-add-station" className="ot-btn ot-btn-sm" onClick={() => set("stations", [...rows, { station: "", cut_sf: "", fill_sf: "" }])}
+            style={{ margin: "3px 0" }}>{tx("+ Station")}</button>
+          <div data-sitework-traced style={{ marginTop: 4, color: "var(--ink-muted)" }}>
+            {traced.length
+              ? <><div style={{ fontWeight: 600, color: "var(--ink)" }}>{tx("Traced on the sheet")}</div>
+                {traced.map((t) => <div key={t.station}>{tx("{{v1}}: cut {{v2}} SF, fill {{v3}} SF across {{v4}} ft", { v1: t.station, v2: t.cut_sf, v3: t.fill_sf, v4: t.width_ft })}{t.unpaired_ft > 0 ? " " + tx("({{v1}} ft of line past the other not counted)", { v1: t.unpaired_ft }) : ""}</div>)}</>
+              : tx("To trace a station: draw its existing ground as a line on EW-EG and its proposed grade on EW-FG, each labelled with the station (Label, e.g. 14+50).")}
+          </div>
+          {aea.length > 0 && (
+            <table data-sitework-aea style={{ width: "100%", marginTop: 4, borderCollapse: "collapse" }}>
+              <thead><tr>{[tx("Station"), tx("Cut CY"), tx("Fill CY"), tx("Check")].map((h) => <th key={h} style={{ fontWeight: 400, color: "var(--ink-muted)", textAlign: "left", fontSize: 11 }}>{h}</th>)}</tr></thead>
+              <tbody>{[...byStation.values()].map((r) => (
+                <tr key={r.station} title={r.source === "traced" ? tx("traced") : tx("typed")}>
+                  <td>{r.station}</td><td>{r.cut_cy}</td><td>{r.fill_cy}</td>
+                  <td style={{ color: r.differs ? "var(--c-warning)" : "var(--ink-muted)" }}>{r.differs == null ? "" : r.differs ? tx("differs from printed") : tx("matches printed")}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>;
+      })()}
       {suite === "roofing" && (() => {
         // the edges come from linear conditions: the card shows which, and the estimator gives any one a role (saved on
         // that condition); a role with no build-up is "measure only" and stays out of the bid
@@ -125,7 +248,7 @@ export default function TradeQuantities({ cond, conditions, shapes, onAddSupport
         return <fieldset data-roof-edges style={{ margin: "4px 0", padding: 0, border: 0 }}>
           <legend style={{ fontWeight: 600 }}>{tx("Roof edges measured on")}</legend>
           {EDGE_ROLES.map((k) => (
-            <label key={k} style={{ display: "flex", justifyContent: "space-between", gap: 8, marginBottom: 2 }}>
+            <label key={k} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 2 }}>
               <span>{label[k]}{fig.sources?.[k]?.value ? " " + tx("· {{value}} LF plan", { value: fig.sources[k].value }) : ""}</span>
               <select name={`trade-${k}_condition`} aria-label={tx("{{v1}} measured on", { v1: label[k] })} value={inputs[`${k}_condition`] === "none" ? "none" : ""}
                 onChange={(e) => {

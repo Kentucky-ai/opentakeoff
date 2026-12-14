@@ -34,7 +34,19 @@ export default function WorkPackageSwitcher({ projectId, capabilities, refresh, 
     : suite?.can_execute ? tx("{{label}} suite · assisted workflow", { label: package_.label })
     : tx("General measurement · company assemblies");
   async function change(id) {
-    if (onPick) { onPick(id); return; }
+    if (onPick) {
+      onPick(id);
+      // Owner 2026-12-04 (1.0.23): the canvas said Electrical while the server's active package stayed Flooring, and the
+      // Assistant's takeoff was refused. Picking a trade on the canvas now also moves the project's active package (what
+      // the Assistant and server tools read); the canvas view changes first and a refused write only says so.
+      if (capabilities.core?.can_edit && id !== projectActivePackageId(capabilities)) {
+        api.setWorkPackages(projectId, { work_packages: capabilities.work_packages,
+          active_work_package_id: id, base_version: capabilities.version })
+          .then(() => refresh?.())
+          .catch(err => { setError(err.message); refresh?.()?.catch?.(() => {}); });
+      }
+      return;
+    }
     setBusy(true); setError('');
     try {
       await api.setWorkPackages(projectId, { work_packages: capabilities.work_packages,

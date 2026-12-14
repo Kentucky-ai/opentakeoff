@@ -34,7 +34,7 @@ export default function ImportSheet({ flow }) {
       <span className="setup-foot-hint" role="status">{hint}</span>
       <div className="setup-foot-go">
         {setup && onFirstStep && !imported && <button type="button" className="ot-btn ot-btn-ghost" onClick={() => flow.skip("import")}>{tx("Skip for now")}</button>}
-        <button type="button" className="ot-btn ot-btn-primary setup-next" onClick={primary.onClick} disabled={!!primary.disabled}>
+        <button type="button" className="ot-btn ot-btn-primary setup-next" data-guide="setup-next" onClick={primary.onClick} disabled={!!primary.disabled}>
           {primary.label}{imported && <Icon name="arrowRight" size={15} />}</button>
       </div>
     </>

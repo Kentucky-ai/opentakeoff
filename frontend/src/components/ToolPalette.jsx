@@ -3,14 +3,17 @@
 // the very item lists the menus render (same handlers, same disabled rules), so the two views can never disagree.
 import { Icon } from "../brand/icons.jsx";
 import { platformShortcut } from "../lib/canvasFeedback.js";
+import { tx } from "../i18n/index.js";
 
-// the tray's tile names: short enough to sit under an icon (the full name is the tile's tooltip)
-const SHORT = { oneclick: "One-click", trace: "Trace line", surface: "Wall area", deduct: "Polygon cutout", "deduct-rect": "Rectangle cutout",
-  check: "Check", zone: "Zone check", sweep: "Symbol sweep", runpick: "Pick run", runpoint: "Run ends", approve: "Approve",
-  "ai-takeoff": "AI takeoff", propose: "Rooms", transitions: "Transitions", schedule: "From schedule",
+// the tray's tile names: short enough to sit under an icon (the full name is the tile's tooltip), and each says what the
+// tool does in plain words — "Pick run" or "Zone check" left the estimator guessing
+// i18n: translate values
+const SHORT = { trace: "Follow a line", surface: "Wall area", deduct: "Polygon cutout", "deduct-rect": "Rectangle cutout",
+  check: "Check a dimension", zone: "Totals in an area", sweep: "Count all like this", runpick: "Take a drawn run", runpoint: "Run between 2 ends",
+  approve: "Approval stamp", "ai-takeoff": "AI takeoff", propose: "Rooms from schedule", transitions: "Make transitions", schedule: "Import a schedule",
   "m-arrow": "Arrow", "m-highlight": "Highlight", "m-callout": "Callout", "m-cloud": "Cloud", "m-text": "Text",
-  "m-dimension": "Dimension", "m-image": "Image", "m-sweep": "Mark all", "m-select": "Select notes", Stamps: "Stamp library", "m-favorites": "Styles",
-  calibrate: "Calibrate", snap: "Snap", angle: "45° / 90°" };
+  "m-dimension": "Dimension", "m-image": "Image", "m-sweep": "Mark all like this", "m-select": "Select markups", Stamps: "Stamp library", "m-favorites": "Saved styles",
+  calibrate: "Set scale by length", snap: "Snap to lines", angle: "45° / 90° guides" };
 
 export default function ToolPalette({ groups, short = false, onPicked = null }) {
   return groups.map(([heading, items]) => (
@@ -29,7 +32,7 @@ export default function ToolPalette({ groups, short = false, onPicked = null }) 
             onClick={() => { if (!it.disabled) { it.onSelect?.(); onPicked?.(it); } }}
             onMouseEnter={() => { if (!it.disabled) it.onHover?.(true); }} onMouseLeave={() => { if (!it.disabled) it.onHover?.(false); }}>
             <span className="cv-pal-ic" aria-hidden="true">{typeof it.icon === "string" ? <Icon name={it.icon} size={15} /> : it.icon}</span>
-            <span className="cv-pal-label">{short ? (SHORT[it.id] || (typeof it.label === "string" ? it.label.split(" — ")[0].replace(/…$/, "") : it.label)) : it.label}</span>
+            <span className="cv-pal-label">{short ? ((SHORT[it.id] && tx(SHORT[it.id])) || (typeof it.label === "string" ? it.label.split(" — ")[0].replace(/…$/, "") : it.label)) : it.label}</span>
             {it.locked && <span className="cv-pal-lock" title={it.locked.action}>{it.locked.note}</span>}
             {it.count > 0 && <span className="cv-pal-n">{it.count}</span>}
             {it.shortcut && <kbd className="cv-kbd" aria-hidden="true">{platformShortcut(it.shortcut)}</kbd>}

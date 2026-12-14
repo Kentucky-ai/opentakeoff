@@ -28,7 +28,8 @@ export function safeHref(href) {
   const h = String(href || "").trim();
   if (/^https?:\/\/[^\s]+$/i.test(h)) return h;
   if (/^mailto:[^\s]+$/i.test(h)) return h;
-  if (/^\/(?!\/)[^\s]*$/.test(h)) return h;   // in-app path, never //host
+  // Browsers treat backslashes as slashes in HTTP URLs, including on a modified click.
+  if (/^\/(?!\/)[^\s\\]*$/.test(h)) return h;
   return null;
 }
 

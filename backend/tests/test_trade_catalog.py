@@ -25,7 +25,7 @@ def test_the_catalog_lists_every_trade_a_sub_or_gc_bids():
     ids = [t.id for t in trade_catalog.TRADES]
     assert len(ids) == len(set(ids))
     labels = {t.label for t in trade_catalog.TRADES}
-    for label in ("Flooring", "Drywall & framing", "Paint", "Acoustical ceiling", "Wall covering", "Doors & windows",
+    for label in ("Flooring", "Drywall & framing", "Paint", "Acoustical ceiling", "Wall covering", "Doors", "Windows",
                   "Casework & millwork", "Finish carpentry", "Roofing", "Waterproofing & insulation", "Concrete",
                   "Masonry", "Structural steel", "Rough carpentry & framing", "Electrical", "Low voltage", "Fire alarm",
                   "Plumbing", "Mechanical / HVAC", "Fire sprinkler", "Site & civil", "Landscaping",
@@ -35,7 +35,7 @@ def test_the_catalog_lists_every_trade_a_sub_or_gc_bids():
         assert t.measure in ("area", "linear", "count", "volume"), t
         assert t.suite is None or t.suite in DEFINITIONS, t
         project_scope.WorkPackage.model_validate({"id": t.package, "label": t.label, "trade": t.trade, "suite_id": t.suite})
-    assert {t.id for t in trade_catalog.TRADES if t.suite} == {"flooring", "drywall", "doors and windows", "electrical",
+    assert {t.id for t in trade_catalog.TRADES if t.suite} == {"flooring", "drywall", "doors", "windows", "doors and windows", "electrical",
                                                               "plumbing", "roofing", "siding", "glazing",
                                                               "acoustical ceiling", "insulation"}
     assert trade_catalog.GENERAL.id not in ids                      # General is always there, never a pick
@@ -58,7 +58,8 @@ def test_a_company_that_never_picked_its_trades_gets_general_and_no_flooring(tmp
     assert settings_mod.get_settings()["trades_in_scope"] == []    # nothing preselected, flooring included
     body = client.get("/api/trades").json()
     assert body["company"] == {"trades": [], "set": False}
-    assert [t["id"] for t in body["trades"]] == [t.id for t in trade_catalog.TRADES]
+    # every trade but the legacy combined Doors & windows (understood, no longer offered)
+    assert [t["id"] for t in body["trades"]] == [t.id for t in trade_catalog.TRADES if not t.legacy]
     offered = client.get("/api/company/trade-packages").json()
     assert [p["id"] for p in offered["company_packages"]] == ["general"] and offered["company_trades_set"] is False
     pid = client.post("/api/projects", json={"name": "Fictional unset company"}).json()["id"]

@@ -39,10 +39,17 @@ class Unavailable(RuntimeError):
     """The open-source readers cannot run on this computer (no Node, or the frontend packages are missing)."""
 
 
-def use() -> bool:
-    """True when the free readers answer: the account has no Plan Indexer. With it, the Plan Indexer answers."""
+def use(project_id: str = "") -> bool:
+    """True when the free readers answer: the account has no Plan Indexer, or (for ``project_id``) the Plan Indexer has not
+    read that project's set and is not reading it: refused (no card), failed or stopped (plan_index.free_reading). A refused
+    paid job never takes the free reading away. Otherwise the Plan Indexer answers."""
     import plan_reading
-    return not plan_reading.allowed()
+    if not plan_reading.allowed():
+        return True
+    if not project_id:
+        return False
+    import plan_index
+    return plan_index.free_reading_for(project_id)
 
 
 def _lock(key: str) -> threading.Lock:
@@ -85,9 +92,10 @@ def _sha(path: Path) -> str:
     return h.hexdigest()
 
 
-def files(project_id: str) -> list[dict]:
+def files(project_id: str, include_staged: bool = False) -> list[dict]:
     """The plan PDFs the canvas lists as sheets (plan_search.plan_files: the record's PDF sources on disk, in upload
-    order), each with its path and content hash. Spec books are read by the paid spec reader, never here."""
+    order), each with its path and content hash. Spec books are read by the paid spec reader, never here.
+    ``include_staged``: also a re-issue waiting to be recorded, for a compare that names its page (H08 verify)."""
     import plan_search
     import store
     record = store.get_project(project_id) or {}
@@ -98,7 +106,7 @@ def files(project_id: str) -> list[dict]:
     except Exception:  # noqa: BLE001 - no classification: every PDF is a drawing
         roles = {}
     out = []
-    for f in plan_search.plan_files(record, source):
+    for f in plan_search.plan_files(record, source, include_staged=include_staged):
         if roles.get(f["name"]) == "specification":
             continue
         path = source / f["name"]
@@ -189,20 +197,32 @@ def overview(project_id: str) -> list[dict]:
     (pages) is for what searches the text."""
     out = []
     for f in files(project_id):
-        full = _read(_cache_dir(project_id) / f"file-{f['sha256']}.json")
-        if full is not None and full.get("name") == f["name"] and full.get("v") == _PAGES_V:
-            out += [{**{k: p.get(k) for k in ("key", "file", "page", "width_pt", "height_pt", "sheet_number", "detected_scale")},
-                     "has_text": bool(p.get("spans"))} for p in full["pages"]]
-            continue
-        path = _cache_dir(project_id) / f"quick-{f['sha256']}.json"
-        with _lock(str(path)):
-            doc = _read(path)
-            if doc is None or doc.get("name") != f["name"] or doc.get("v") != _PAGES_V:
-                got = _read_pages(f, quick=True)
-                doc = {"reader": READER, "v": _PAGES_V, "name": f["name"], "pages": got.get("pages") or [], "failed": got.get("failed") or []}
-                _write(path, doc)
-        out += doc["pages"]
+        out += file_overview(project_id, f)
     return out
+
+
+def file_overview(project_id: str, f: dict, read: bool = True) -> list[dict] | None:
+    """One file's pages as overview() lists them (size, title-block number, printed scale): from the full read when it
+    is cached, else the light read cached beside it, read now unless ``read`` is False (then None when neither is
+    cached). ``f`` is {name, path, sha256}: any PDF of the project, also one not in the sheet list yet (a file waiting
+    to be recorded as an addendum)."""
+    full = _read(_cache_dir(project_id) / f"file-{f['sha256']}.json")
+    if full is not None and full.get("name") == f["name"] and full.get("v") == _PAGES_V:
+        return [{**{k: p.get(k) for k in ("key", "file", "page", "width_pt", "height_pt", "sheet_number", "detected_scale")},
+                 "has_text": bool(p.get("spans"))} for p in full["pages"]]
+    path = _cache_dir(project_id) / f"quick-{f['sha256']}.json"
+    doc = _read(path)
+    if doc is not None and doc.get("name") == f["name"] and doc.get("v") == _PAGES_V:
+        return doc["pages"]
+    if not read:
+        return None
+    with _lock(str(path)):
+        doc = _read(path)
+        if doc is None or doc.get("name") != f["name"] or doc.get("v") != _PAGES_V:
+            got = _read_pages(f, quick=True)
+            doc = {"reader": READER, "v": _PAGES_V, "name": f["name"], "pages": got.get("pages") or [], "failed": got.get("failed") or []}
+            _write(path, doc)
+    return doc["pages"]
 
 
 def file_pages(project_id: str, f: dict) -> list[dict]:
@@ -349,6 +369,72 @@ def page(project_id: str, sheet: str) -> dict | None:
     return None
 
 
+_PAGE_MEMO: dict[tuple, dict | None] = {}
+
+
+def page_text_runs(project_id: str, sheet: str) -> dict | None:
+    """One page's text runs (spans, width_px, height_px) as the open-source reader reads them, for the revision
+    compare's text diff (revision_api). From the file's full read when it is cached; else that one page is read
+    (page_from = page_to), so comparing two sheets of a big addendum never waits on the whole set. Free: the same
+    open-source reader, nothing paid."""
+    key = norm_key(sheet)
+    name, _, num = key.partition("#")
+    page_no = int(num or 1)
+    for f in files(project_id, include_staged=True):     # the compare names the page, staged or not
+        if f["name"] != name:
+            continue
+        full = _read(_cache_dir(project_id) / f"file-{f['sha256']}.json")
+        if full is not None and full.get("name") == f["name"] and full.get("v") == _PAGES_V:
+            return next((p for p in full["pages"] if int(p.get("page") or 0) == page_no), None)
+        memo = (f["sha256"], page_no)
+        if memo not in _PAGE_MEMO:
+            got = run("read", {"files": [{"path": f["path"], "name": f["name"], "page_from": page_no, "page_to": page_no}],
+                               "graph": False})
+            if len(_PAGE_MEMO) > 64:
+                _PAGE_MEMO.clear()
+            _PAGE_MEMO[memo] = next((p for p in got.get("pages") or [] if int(p.get("page") or 0) == page_no), None)
+        return _PAGE_MEMO[memo]
+    return None
+
+
+def page_text_runs_many(project_id: str, sheets: list[str]) -> dict[str, dict | None]:
+    """page_text_runs for several pages at once: the cached reads where there are some, and ONE reader run for the rest
+    (the reader's start is most of a one-page read: two pages of a compare, or the 30 of a re-issued set's slip-sheet,
+    cost one start, not one each). Free: the same open-source reader."""
+    out: dict = {}
+    need = []
+    by_name = {f["name"]: f for f in files(project_id, include_staged=True)}
+    for sheet in sheets:
+        key = norm_key(sheet)
+        name, _, num = key.partition("#")
+        page_no = int(num or 1)
+        f = by_name.get(name)
+        if f is None:
+            out[sheet] = None
+            continue
+        full = _read(_cache_dir(project_id) / f"file-{f['sha256']}.json")
+        if full is not None and full.get("name") == f["name"] and full.get("v") == _PAGES_V:
+            out[sheet] = next((p for p in full["pages"] if int(p.get("page") or 0) == page_no), None)
+            continue
+        memo = (f["sha256"], page_no)
+        if memo in _PAGE_MEMO:
+            out[sheet] = _PAGE_MEMO[memo]
+            continue
+        need.append((sheet, f, page_no))
+    if need:
+        uniq = {(f["name"], p): (f, p) for _, f, p in need}
+        got = run("read", {"files": [{"path": f["path"], "name": f["name"], "page_from": p, "page_to": p} for f, p in uniq.values()],
+                           "graph": False})
+        found = {(p.get("file"), int(p.get("page") or 0)): p for p in got.get("pages") or []}
+        if len(_PAGE_MEMO) + len(uniq) > 256:
+            _PAGE_MEMO.clear()
+        for sheet, f, page_no in need:
+            p = found.get((f["name"], page_no))
+            _PAGE_MEMO[(f["sha256"], page_no)] = p
+            out[sheet] = p
+    return out
+
+
 def graph(project_id: str) -> dict:
     """The set's sheet graph (open-source sheetgraph.ts buildSheetGraph), boxes in image px (2 px per PDF point)."""
     fs = files(project_id)
@@ -401,12 +487,67 @@ def detected_scale(project_id: str, sheet: str) -> dict | None:
     return (p or {}).get("detected_scale")
 
 
-def scale_suggestion(project_id: str, sheet: str) -> dict | None:
-    got = detected_scale(project_id, sheet)
-    if not got:
+def printed_scale_notes(p: dict) -> list[dict]:
+    """Every standard scale the page's text prints, [{label, count, plan_views}], most printed first. ``plan_views``
+    counts the notes that sit under a PLAN view title (not a detail, section or elevation): the main views' scale."""
+    import scale_labels
+    lines = _page_lines(p) if p else []
+    titles = [l for l in lines if scale_labels.is_view_title(l["text"])]
+    rows: dict[str, dict] = {}
+    for line in lines:
+        for label in scale_labels.scales_in(line["text"]):
+            row = rows.setdefault(label, {"label": label, "count": 0, "plan_views": 0})
+            row["count"] += 1
+            # the view title this note belongs to: the nearest title line just above it (or on the same line)
+            bx = line["bbox"]
+            near = None
+            if scale_labels.is_view_title(line["text"]):
+                near = line
+            else:
+                best = None
+                for t in titles:
+                    tb = t["bbox"]
+                    dy = bx[1] - tb[3]
+                    overlap = min(bx[2], tb[2]) - max(bx[0], tb[0])
+                    if -0.005 <= dy <= 0.04 and overlap > -0.02 and (best is None or dy < best[0]):
+                        best = (dy, t)
+                near = best[1] if best else None
+            if near is not None and scale_labels.PLAN_TITLE.search(near["text"]) and not scale_labels.NOT_PLAN.search(near["text"]):
+                row["plan_views"] += 1
+    return sorted(rows.values(), key=lambda r: (-r["plan_views"], -r["count"]))
+
+
+def _main_scale(notes: list[dict], detected_label: str | None) -> dict | None:
+    """The main views' scale among the printed notes: one under a plan view title first, else the most printed; a tie goes
+    to the open-source reader's own pick, else the smaller drawing scale (the main views; details are drawn larger)."""
+    if not notes:
         return None
-    return {"label": got["label"], **({"multi": True} if got.get("multi") else {}), "source": SOURCE,
-            "why": "the scale note printed on the sheet (the open-source scale reader)"}
+    import scale_labels
+    top = max((r["plan_views"], r["count"]) for r in notes)
+    tied = [r for r in notes if (r["plan_views"], r["count"]) == top]
+    pick = next((r for r in tied if r["label"] == detected_label), None)
+    return pick or max(tied, key=lambda r: scale_labels.label_upp(r["label"]) or 0)
+
+
+def scale_suggestion(project_id: str, sheet: str) -> dict | None:
+    """The printed scale to suggest: on a sheet that prints several (plans and details, elevations and enlarged plans),
+    the main views' scale, not the first note found (Michael 2026-12-03: A200C prints 1/8" four times, 1/4" and 1/2" once
+    each, and the suggestion was 1/2"). Every scale found comes back with its count (found_scales)."""
+    p = page(project_id, sheet)
+    got = (p or {}).get("detected_scale")
+    notes = printed_scale_notes(p) if p and p.get("spans") else []
+    main_note = _main_scale(notes, (got or {}).get("label"))
+    if main_note is None and not got:
+        return None
+    label = main_note["label"] if main_note else got["label"]
+    multi = len(notes) > 1 or bool((got or {}).get("multi"))
+    why = "the scale note printed on the sheet (the open-source scale reader)"
+    if len(notes) > 1 and main_note:
+        why = (f"the main views' scale: printed {main_note['count']} of {sum(r['count'] for r in notes)} scale notes"
+               + (f", {main_note['plan_views']} under a plan title" if main_note["plan_views"] else "")
+               + " (the open-source scale reader)")
+    return {"label": label, **({"multi": True} if multi else {}), "source": SOURCE, "why": why,
+            **({"found_scales": notes} if notes else {})}
 
 
 def sheet_numbers(project_id: str) -> dict[str, str]:
@@ -441,10 +582,20 @@ def sheet_lines(project_id: str, sheet: str, crop=(0.0, 0.0, 1.0, 1.0), q: str =
     p = page(project_id, sheet)
     if p is None:
         raise FileNotFoundError(sheet)
-    w, h = float(p["width_px"]), float(p["height_px"])
     x0, y0, x1, y1 = (float(v) for v in crop)
+    out = _page_lines(p, (x0, y0, x1, y1), q)
+    cap = max(1, min(800, int(max_lines or 800)))
+    return {"sheet": norm_key(sheet), "page": p["page"], "crop": [x0, y0, x1, y1], "lines": out[:cap], "count": len(out),
+            "truncated": len(out) > cap, "text": " ".join(l["text"] for l in out[:cap]), "text_source": "ocr" if p.get("ocr") else "text",
+            "no_text_layer": not any(s.get("source", "text") == "text" for s in p["spans"]), "source": SOURCE}
+
+
+def _page_lines(p: dict, crop=(0.0, 0.0, 1.0, 1.0), q: str = "") -> list[dict]:
+    """One page's text runs grouped into printed lines [{text, bbox (page fractions), source}], uncapped."""
+    w, h = float(p["width_px"]), float(p["height_px"])
+    x0, y0, x1, y1 = crop
     runs = []
-    for s in p["spans"]:
+    for s in p.get("spans") or []:
         if not str(s.get("str") or "").strip():
             continue
         cx, cy = (s["x0"] + s["x1"]) / 2 / w, (s["y0"] + s["y1"]) / 2 / h
@@ -472,10 +623,7 @@ def sheet_lines(project_id: str, sheet: str, crop=(0.0, 0.0, 1.0, 1.0), q: str =
         bx = [min(s["x0"] for s in line), min(s["y0"] for s in line), max(s["x1"] for s in line), max(s["y1"] for s in line)]
         out.append({"text": text, "bbox": [round(bx[0] / w, 6), round(bx[1] / h, 6), round(bx[2] / w, 6), round(bx[3] / h, 6)],
                     "source": "ocr" if any(s.get("source") == "ocr" for s in line) else "text"})
-    cap = max(1, min(800, int(max_lines or 800)))
-    return {"sheet": norm_key(sheet), "page": p["page"], "crop": [x0, y0, x1, y1], "lines": out[:cap], "count": len(out),
-            "truncated": len(out) > cap, "text": " ".join(l["text"] for l in out[:cap]), "text_source": "ocr" if p.get("ocr") else "text",
-            "no_text_layer": not any(s.get("source", "text") == "text" for s in p["spans"]), "source": SOURCE}
+    return out
 
 
 def one_click(project_id: str, sheet: str, seeds_px: list, upp: float | None = None, sensitivity: float | None = None) -> dict:
@@ -683,9 +831,19 @@ def doors(project_id: str, sheet: str, fpp: float | None = None) -> dict:
                     "pair": d.get("pair"), "stall": d.get("stall"), "dashed": d.get("dashed"),
                     "leaves": len(d.get("leaves") or []), "width_ft": round(width_ft, 2) if width_ft else None,
                     "confidence": d.get("confidence"), "doubts": d.get("doubts") or []})
-    return {"sheet": key, "doors": out, "count": len(out), "committed": got.get("committed"), "withheld": got.get("withheld"),
-            "arcs": got.get("arcs"), "fpp": got.get("fpp"), "scale_source": got.get("scaleSource"),
-            "frame": "unrotated page fractions", "source": SOURCE}
+    # review 2026-12-03: the reply said "fpp" 0.0556 beside a sheet scale of 0.0278 and "committed": 26 on a read-only
+    # tool. Both numbers were right but named for the reader's internals: the reader works in feet per PDF POINT, the
+    # canvas stores feet per canvas px (2 px per point), and "committed" meant "at or above the reader's confidence
+    # cutoff" — nothing is saved. Named for what they are now, with the sheet's own scale beside the reader's.
+    fpp_read = got.get("fpp")
+    src = got.get("scaleSource")
+    scale = {"ft_per_pdf_point": round(fpp_read, 6) if fpp_read else None,
+             "units_per_px": round(fpp_read / 2.0, 6) if fpp_read else None,
+             "from": {"given": "the sheet's scale", "arcs": "guessed from the door swings (sheet scale not set)"}.get(src, "none"),
+             "note": "units_per_px is feet per canvas px, the sheet scale's own unit; ft_per_pdf_point = 2 x units_per_px"}
+    return {"sheet": key, "doors": out, "count": len(out), "below_cutoff": got.get("withheld") or 0,
+            "arcs": got.get("arcs"), "ft_per_pdf_point": scale["ft_per_pdf_point"], "scale": scale, "scale_source": src,
+            "saved": False, "frame": "unrotated page fractions", "source": SOURCE}
 
 
 # ── the Doors suite (the open-source canvas's doorDocs / doorReads, run here) ─────────────────────────────────────

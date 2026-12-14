@@ -120,7 +120,7 @@ def compute(run) -> dict:
         a = it.get("assignment") or {}
         if a.get("status") != "booked":
             continue
-        key = a.get("code_id") or a.get("condition_id") or it.get("condition_id")
+        key = a.get("code_id") or a.get("condition_id") or it.get("condition_id") or a.get("condition_label")
         unit, q = _unit(it["kind"], it.get("qty") or {})
         if it.get("deduct"):
             q = -q                      # a cutout / hole is taken off its area, never added to it (Pass 2 sitework, run card showed 3,628 SF for a 191 SF strip)

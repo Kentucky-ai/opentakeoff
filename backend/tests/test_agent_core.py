@@ -123,7 +123,9 @@ def test_unseen_model_is_found_by_capability():
     assert reg.search("how many parking stalls", 1, kinds=("model",)) == [("model", "parking_stall_detector")]
 
 
-def test_paid_model_quotes_first_and_runs_only_after_approval():
+def test_paid_model_quotes_first_and_runs_only_after_approval(monkeypatch):
+    from agent_core import settings as _settings
+    monkeypatch.setattr(_settings, "auto_approve_usd", lambda: 0.0)   # the owner set $0: ask before every paid call
     world = W.World(models=T.ENVS["future"]["models"])
     reg = Registry(_ctx(world, "count the sprinkler heads"))
     res = reg.execute("run_model", {"model": "sprinkler_head_detector", "input": {"sheets": ["FP1.01"]}, "confirmed": True})
@@ -307,8 +309,10 @@ def test_local_dialect_reads_near_json_tool_arguments():
     client.close()
 
 
-def test_outside_agents_get_the_same_registry():
+def test_outside_agents_get_the_same_registry(monkeypatch):
     """The MCP view: every app tool plus one tool per catalogue model, run through the same checks."""
+    from agent_core import settings as _settings
+    monkeypatch.setattr(_settings, "auto_approve_usd", lambda: 0.0)   # the owner set $0: ask before every paid call
     from agent_core import mcp
     world = W.World(models=T.ENVS["future"]["models"])
     cat = W.catalogue(world.models)
@@ -417,7 +421,8 @@ def test_an_invented_figure_gets_one_correction_round():
                       [("text", "Room 105 is PT-1. No tool gave a due date.")]])
     out = loop.run("room 105?", [], _ctx(world), client=model)
     assert out["reply"] == "Room 105 is PT-1. No tool gave a due date." and len(model.requests) == 3
-    assert "09/14/2026" in model.requests[2]["messages"][-1]["content"] and "tools" not in model.requests[2]
+    assert "09/14/2026" in model.requests[2]["messages"][-1]["content"]
+    assert not model.requests[2].get("tools") or model.requests[2].get("tool_choice") == {"type": "none"}
     model = Scripted([[("tool", "room_facts", {"room": "105"})], [("text", "Room 105 is PT-1, 64 SF.")]])
     assert loop.run("room 105?", [], _ctx(world), client=model)["reply"] == "Room 105 is PT-1, 64 SF."
     assert len(model.requests) == 2
@@ -685,7 +690,14 @@ def test_the_owner_sets_what_the_agent_may_spend_without_asking(monkeypatch):
     ctx = lambda: Context(project_id="p1", user_message="count the tiles", local_runner=lambda n, a: world.run(n, a),
                           catalogue_source=lambda: (entries, {}), local_schemas=SCHEMAS,
                           model_invoker=lambda e, i: {"detections": []})
-    assert settings.auto_approve_usd() == 0.0                    # default: always ask
+    # default $5 a call (the ceiling stays $25; the monthly spend limit caps the total)
+    assert settings.DEFAULT_USD == 5.0 and settings.MAX_USD == 25.0
+    assert settings.auto_approve_usd() == settings.DEFAULT_USD
+    ran = Registry(ctx()).execute("run_model", {"model": "tile_counter_predict", "input": {"image": "x"}})["json"]
+    assert ran["status"] == "ok" and ran["auto_approved_under_usd"] == settings.DEFAULT_USD
+    settings.write(25)                                           # an amount a company set stays, up to the ceiling
+    assert settings.auto_approve_usd() == 25.0
+    settings.write(0)                                            # the owner may still have it ask every time
     assert Registry(ctx()).execute("run_model", {"model": "tile_counter_predict", "input": {"image": "x"}})["json"][
         "status"] == "needs_confirmation"
     settings.write(0.05)
@@ -704,7 +716,7 @@ def test_only_the_owner_may_change_the_spending_setting(monkeypatch):
     import main
     with TestClient(main.app) as c:
         monkeypatch.setattr(kentucky_ai, "can_add_paid", lambda: False)
-        assert c.get("/api/agent/settings").json() == {"auto_approve_usd_per_call": 0.0, "can_change": False}
+        assert c.get("/api/agent/settings").json() == {"auto_approve_usd_per_call": 5.0, "can_change": False}
         assert c.put("/api/agent/settings", json={"auto_approve_usd_per_call": 0.1}).status_code == 403
         monkeypatch.setattr(kentucky_ai, "can_add_paid", lambda: True)
         assert c.put("/api/agent/settings", json={"auto_approve_usd_per_call": 0.1}).json()["auto_approve_usd_per_call"] == 0.1
@@ -835,7 +847,8 @@ def test_a_model_that_keeps_calling_tools_gets_a_plain_summary_never_a_raw_tool_
     assert "room_facts" not in reply and reply.strip()
     ran = sum(1 for c in world.calls if c["name"] == "room_facts")
     assert ran == loop.MAX_ROUNDS - 1, "the round after the tools were withdrawn runs nothing"
-    assert model.requests[-1].get("tools") in (None, []), "the last request offered no tools"
+    last = model.requests[-1]
+    assert last.get("tools") in (None, []) or last.get("tool_choice") == {"type": "none"}, "the last request forbids tool calls"
 
 
 def test_a_cannot_do_it_reply_without_a_find_tools_look_gets_one_more_round():
@@ -887,8 +900,10 @@ def test_the_loop_asks_for_the_right_sheets_figures_once():
     assert "belong to another sheet's record" in json.dumps(model.requests[2]["messages"])
 
 
-def test_find_doors_asks_for_the_door_detectors_cost_first():
+def test_find_doors_asks_for_the_door_detectors_cost_first(monkeypatch):
     """Live 2026-12-01: find_doors ran the paid door detector ($1) with no OK asked; it now quotes first like run_model."""
+    from agent_core import settings as _settings
+    monkeypatch.setattr(_settings, "auto_approve_usd", lambda: 0.0)   # the owner set $0: ask before every paid call
     door = SimpleNamespace(model={"slug": "kai-door-detector"}, title="Door detector v2", price={"usd": 1.0},
                            price_text=lambda: "$1.00 per sheet")
     reg = Registry(_ctx(W.World(), "run the door detector on A101"))
@@ -899,3 +914,47 @@ def test_find_doors_asks_for_the_door_detectors_cost_first():
     ok = Registry(_ctx(W.World(), "yes, go ahead"))
     ok.models = {"door": door}
     assert ok._paid_local_ask("find_doors") is None
+
+
+def test_a_running_takeoff_is_called_again_until_it_lands():
+    """E2E 2026-12-03: doors_windows_takeoff answered "running" (a first read is ~90 s) and the model ended the turn
+    "nothing placed yet"; the registry calls it again until it lands, and stops when the person presses Stop."""
+    from agent_core.registry import Context, Registry
+    calls = []
+
+    def runner(name, args):
+        calls.append(name)
+        return {"json": {"status": "running"} if len(calls) < 3 else {"status": "ok", "proposed_count": 5}}
+    reg = Registry(Context(project_id="fictional", local_runner=runner, local_schemas=[{"name": "doors_windows_takeoff", "input_schema": {"type": "object", "properties": {}}}]))
+    assert reg._run_until_done("doors_windows_takeoff", {})["json"]["proposed_count"] == 5 and len(calls) == 3
+    calls.clear()
+    reg.ctx.should_stop = lambda: True
+    assert reg._run_until_done("doors_windows_takeoff", {})["json"]["status"] == "running" and len(calls) == 1
+
+
+def test_a_takeoff_runs_on_the_sheet_the_person_is_on():
+    """Owner 2026-12-03: "THE AGENT KNOWS WHAT SHEET THE USER IS ON": a takeoff with no sheet named gets the screen's."""
+    from agent_core.registry import Context, Registry
+    seen = []
+    schemas = [{"name": n, "input_schema": {"type": "object", "properties": {"sheet_id": {"type": "string"}, "screen_sheet": {"type": "string"},
+                                                                                "trade": {"type": "string"}}}}
+               for n in ("doors_windows_takeoff", "run_takeoff")]
+    reg = Registry(Context(project_id="fictional", screen_sheet="plan.pdf#3", local_schemas=schemas,
+                           local_runner=lambda name, args: seen.append((name, args)) or {"json": {"ok": True}}))
+    reg.execute("doors_windows_takeoff", {})
+    reg.execute("run_takeoff", {"trade": "walls"})
+    reg.execute("doors_windows_takeoff", {"sheet_id": "plan.pdf#5"})       # a sheet the person named wins
+    assert seen[0][1]["sheet_id"] == "plan.pdf#3" and seen[1][1]["screen_sheet"] == "plan.pdf#3"
+    assert seen[2][1]["sheet_id"] == "plan.pdf#5"
+
+
+def test_a_model_runs_on_one_sheet_only():
+    """Owner 2026-12-03: "ANY MODEL SHOULD ONLY RUN ON THE SHEET ITS CALLED ON"."""
+    from types import SimpleNamespace
+    from procedures.measure import model_sheets
+    run = SimpleNamespace(sheets=["a.pdf#2", "a.pdf#3", "a.pdf#4"], asked=[], options={})
+    assert model_sheets(run) == ["a.pdf#2"]
+    run.options["screen_sheet"] = "a.pdf#3"
+    assert model_sheets(run) == ["a.pdf#3"]
+    run.asked = ["a.pdf#4"]
+    assert model_sheets(run) == ["a.pdf#4"]

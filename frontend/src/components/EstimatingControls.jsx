@@ -6,6 +6,7 @@ import { costResponsibility, estimateView } from "../lib/estimateView.js";
 import { tx } from "../i18n/index.js";
 import { toast } from "../lib/toast.js";
 import { Tx } from "../i18n/Tx.jsx";
+import { SubQuoteAddendaField } from "./AddendumMoney.jsx";
 
 const CATEGORIES = ["labor", "material", "equipment", "subcontract", "other", "travel"];
 const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -159,6 +160,7 @@ export default function EstimatingControls({ id, model, project = {}, priced, on
         <input aria-label={tx("Subcontract vendor")} className="ot-input" defaultValue={q.vendor} placeholder={tx("Vendor")} style={{ width: 180 }} onBlur={(e) => e.target.value !== q.vendor && commit("sub_quote_update", { vendor: e.target.value }, q.id)} />
         <input aria-label={tx("Subcontract amount")} className="ot-input" type="text" inputMode="decimal" defaultValue={q.amount ?? ""} placeholder={tx("Quote amount")} style={{ width: 130 }} onBlur={(e) => { const blank = e.target.value.trim() === ""; const value = blank ? null : blurNumber(e, q.amount ?? "", { min: 0 }); if (!blank && value == null) { toast.error(tx("Enter the quote amount as a number, like 1250.50 or 1250,50.")); return; } if (value !== q.amount) commit("sub_quote_update", { amount: value }, q.id); }} />
         {codeSelect(q.cost_code, (v) => commit("sub_quote_update", { cost_code: v }, q.id))}
+        <SubQuoteAddendaField projectId={id} quote={q} onSave={(v) => commit("sub_quote_update", { addenda: v }, q.id)} />
         <label><input type="radio" name={`package-${q.package}`} checked={!!q.selected} onChange={() => commit("sub_quote_select", {}, q.id)} />{tx("Selected")}</label><label><input type="checkbox" checked={q.taxable !== false} onChange={(e) => commit("sub_quote_update", { taxable: e.target.checked }, q.id)} />{tx("Taxable")}</label>
         <button className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => commit("sub_quote_delete", {}, q.id)}>{tx("Remove")}</button>
       </div>)}

@@ -44,6 +44,14 @@ def test_unlocks_follow_the_items():
     assert ka_stacks.normalize({"stacks": [team]}, NO_PAGE)["stacks"][0]["unlocks"] == ["shared_projects"]
 
 
+def test_a_stack_with_teams_is_offered_only_in_a_hosted_workspace():
+    # owner 2026-12-04: Teams is kept for hosted workspaces; a stack carrying it is left out whole elsewhere
+    team = stack("t", items=[{"kind": "extension", "key": "teams", "name": "Teams"}])
+    stacks = ka_stacks.normalize({"stacks": [stack("a"), team]}, NO_PAGE)["stacks"]
+    assert [s["key"] for s in ka_stacks.offered(stacks, hosted=False)] == ["a"]
+    assert [s["key"] for s in ka_stacks.offered(stacks, hosted=True)] == ["a", "t"]
+
+
 def test_the_indexer_prices_default_when_the_platform_omits_them():
     s = stack("a", items=[{"kind": "extension", "key": "plan-indexer", "name": "Plan Indexer", "drawing_page_usd": "nope"}])
     item = ka_stacks.normalize({"stacks": [s]}, NO_PAGE)["stacks"][0]["items"][0]
@@ -176,3 +184,43 @@ def test_the_pane_is_opened_without_the_platforms_own_shelf(platform, client):  
     plain = client.post("/api/portal/open", json={"next": "/ka/", "app": "opentakeoff"}).json()
     assert "shelf" not in plain["url"]                                    # only when asked
     assert client.post("/api/portal/open", json={"next": "/ka/", "shelf": "on"}).json()["url"].count("shelf") == 0
+
+
+def test_billing_passes_on_the_first_set_offer_and_who_adds_the_card():
+    b = ka_stacks.billing_of({"billing": {"card_on_file": False, "problem": None, "first_set_free": {"usd": "10.00", "drawing_pages": 200},
+                                          "can_add": False, "owner_name": "<b>Olive</b> Owner"}})
+    assert b["first_set_free"] == {"usd": "10.00", "drawing_pages": 200} and b["can_add"] is False and b["owner_name"] == "Olive Owner"
+    used = ka_stacks.billing_of({"billing": {"card_on_file": True, "first_set_free": None, "can_add": True}})
+    assert "first_set_free" not in used and used["can_add"] is True
+    pages = ka_stacks.billing_of({"billing": {"card_on_file": False, "first_set_free": {"usd": "2.50", "drawing_pages": 50, "pages": 50}}})
+    assert pages["first_set_free"] == {"usd": "2.50", "drawing_pages": 50, "pages": 50}   # the first 50 pages free (2026-12-03)
+    odd = ka_stacks.billing_of({"billing": {"card_on_file": True, "first_set_free": {"usd": "free", "drawing_pages": True}}})
+    assert "first_set_free" not in odd and "can_add" not in odd                 # an older platform or junk: not said
+
+
+def test_a_member_asks_the_owner_once_and_is_told_it_was_sent(platform, client):  # noqa: F811
+    platform.stacks_on = True
+    sign_in(client, platform)                                            # pat: a member
+    body = {"kind": "indexer", "what": "Riverside bid set", "pages": 84, "cost": "$4.20"}
+    r = client.post("/api/marketplace/ask-owner", json=body)
+    assert r.status_code == 200 and r.json() == {"sent": True, "owner_name": "Olive Owner"}
+    assert platform.owner_asks == [{"user": "pat", **body}]
+    again = client.post("/api/marketplace/ask-owner", json={"kind": "nonsense", "pages": "lots"})
+    assert again.status_code == 429 and again.json()["detail"]["code"] == "already_asked"
+    platform.users["pat"]["can_add_paid"] = True
+    platform.owner_asks.clear()
+    assert client.post("/api/marketplace/ask-owner", json=body).status_code == 400
+
+
+def test_billing_passes_on_the_free_model_sheets_only_when_sent():
+    b = ka_stacks.billing_of({"billing": {"card_on_file": False, "first_set_free": {"pages": 50},
+                                          "first_model_sheets": {"granted": 10, "used": 3, "left": 7}}})
+    assert b["first_set_free"]["pages"] == 50 and b["first_model_sheets"] == {"granted": 10, "used": 3, "left": 7}
+    assert "first_model_sheets" not in ka_stacks.billing_of({"billing": {"card_on_file": True}})
+    assert "first_model_sheets" not in ka_stacks.billing_of({"billing": {"card_on_file": True, "first_model_sheets": {"granted": "10"}}})
+
+def test_first_model_sheets_are_kept_only_as_whole_counts():
+    ok = ka_stacks.billing_of({"billing": {"card_on_file": True, "first_model_sheets": {"granted": 10, "used": 3, "left": 7}}})
+    assert ok["first_model_sheets"] == {"granted": 10, "used": 3, "left": 7}
+    assert "first_model_sheets" not in ka_stacks.billing_of({"billing": {"card_on_file": True}})
+    assert "first_model_sheets" not in ka_stacks.billing_of({"billing": {"card_on_file": True, "first_model_sheets": {"granted": "x", "used": 0, "left": -1}}})

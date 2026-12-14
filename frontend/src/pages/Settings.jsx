@@ -13,6 +13,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import Contacts from "./Contacts.jsx";
+import { tabViews } from "../lib/tabViewEvents.js";
 import { setTourHidden, tourHidden } from "../lib/tourPref.js";
 import { api } from "../api.js";
 import AccountAiTab from "../components/AccountAiTab.jsx";
@@ -33,7 +34,8 @@ import PaidFeatureLocked from "../components/PaidFeatureLocked.jsx";
 import { COMPANY_SECTIONS } from "./Setup/CompanyArea.jsx";
 import { scrollBehavior } from "../lib/motion.js";
 import { storageText } from "../lib/teamStatus.js";
-import { tx, appLocale } from "../i18n/index.js";
+import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
+import { tx, appLocale, isEnglish } from "../i18n/index.js";
 import LanguagePicker from "../components/LanguagePicker.jsx";
 import { Tx } from "../i18n/Tx.jsx";
 
@@ -98,7 +100,7 @@ function TeamsSection() {
   const needsEmail = /email/i.test(t.error || "");
   return (
     <div className="ot-teams" style={{ marginTop: 14 }}>
-      <h3 style={{ margin: "0 0 6px", font: "600 14px/1.4 var(--f-body)" }}><Tx k={"Teams · <0/> seat"} c={[t.seats]} />{t.seats === 1 ? "" : "s"}</h3>
+      <h3 style={{ margin: "0 0 6px", font: "600 14px/1.4 var(--f-body)" }}><Tx k={"Teams · <0/> seat"} c={[t.seats]} />{t.seats === 1 || !isEnglish() ? "" : "s"}</h3>
       {t.storage?.text && <p className="ot-help" style={{ margin: "0 0 8px", color: t.storage.over_bytes ? "var(--c-warning)" : undefined }} data-testid="team-storage">
         {tx("Cloud storage:")}{" "}{storageText(t.storage)}
       </p>}
@@ -304,6 +306,7 @@ function CloudBackupCard() {
 // A "Download everything" zip put back from here (backend workspace_restore.py): read and checked first, then restored
 // without overwriting anything. A project this workspace already has can be skipped or restored as a copy.
 function RestoreBackupCard() {
+  const hosted = useHostedWorkspace();   // "add your team in Team": only where there is a Team sheet
   const [stage, setStage] = useState("pick");      // pick | reading | review | writing | done
   const [preview, setPreview] = useState(null);
   const [mode, setMode] = useState({});           // project id -> "restore" | "copy" | "skip"
@@ -407,7 +410,7 @@ function RestoreBackupCard() {
               {c.name}{c.kind === "folder" ? "/" : ""} {c.exists_here ? <span className="ot-help">{tx("— you have your own; kept as it is")}</span> : null}
             </label>
           ))}
-          <p className="ot-help">{tx("People and passwords are not restored: add your team in Team.")}</p>
+          {hosted && <p className="ot-help">{tx("People and passwords are not restored: add your team in Team.")}</p>}
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" className="ot-btn ot-btn-primary" disabled={!chosen} onClick={write} data-restore-commit="">{tx("Restore")}{" "}{chosen ? `(${chosen})` : ""}</button>
             <button type="button" className="ot-btn ot-btn-ghost" onClick={cancel}>{tx("Cancel")}</button>
@@ -469,14 +472,14 @@ const LOOKS = [
 ];
 const lookName = (v) => (LOOKS.find(([k]) => k === v) || [])[1] || "Light";
 
-// "Hide the tour and sample project": the Take-the-tour menu item, the first-visit tour and the sample project in the
-// project list (lib/tourPref.js).
+// "Hide the sample project": the sample project in the project list (lib/tourPref.js). The card tour it also hid was
+// replaced by the setup guide, which hides with its own ×.
 function HideTour() {
   const [hidden, setHidden] = useState(tourHidden);
   return (
     <label style={{ display: "flex", alignItems: "center", gap: 8, font: "13.5px var(--f-body)" }}>
       <input type="checkbox" checked={hidden} onChange={(e) => { setTourHidden(e.target.checked); setHidden(e.target.checked); }} />
-      {tx("Hide the tour and sample project")}
+      {tx("Hide the sample project")}
     </label>
   );
 }
@@ -604,6 +607,8 @@ export default function Settings() {
   const loc = useLocation();
   const nav = useNavigate();
   const isAdmin = isManager;
+  // Teams (the Teams section, the Team sheet) is a hosted workspace's only (lib/hostedWorkspace.js); off in the desktop app
+  const hosted = useHostedWorkspace();
   const tabs = [
     ["account-ai", "Account & AI", "sparkle"],
     ["account", "My account", "user"],
@@ -618,13 +623,15 @@ export default function Settings() {
   const want0 = aaSection ? "account-ai" : raw.startsWith("/") || raw === "team" ? "members" : raw;
   // one "Team" (e2e: Settings listed both Team and Members): on this server's own seats an old #members link opens the
   // company's Team sheet, which says how seats are added
-  const localTeam = want0 === "members" && isAdmin;
+  const localTeam = want0 === "members" && isAdmin && hosted;
   const want = localTeam ? "company" : want0;
   // the company area reads its sheet from ?section=: send #team / #members there, so the Team sheet itself opens
   useEffect(() => {
     if (localTeam) nav({ search: "?section=team", hash: "company" }, { replace: true, state: loc.state });
   }, [localTeam]); // eslint-disable-line react-hooks/exhaustive-deps
   const tab = tabs.some(([k]) => k === want) ? want : (!want ? "account-ai" : "account");
+  useEffect(() => { tabViews.shown("settings", tab); }, [tab]);   // analytics: the hash tab on screen (page views drop the #hash)
+  useEffect(() => () => tabViews.left("settings"), []);
   useEffect(() => {
     if (!aaSection || tab !== "account-ai") return undefined;
     // the section renders once the account state has loaded: look for it for a moment

@@ -1,7 +1,9 @@
 // Company overview — the owner's read-only picture of the estimating work: what's active,
 // what's due next, where projects sit by stage and by estimator, and what the AI cost the
 // company this month (its own key, billed to its own account). Built from the project list
-// every seat can read; the AI figure comes from /api/owner/summary when the seat may see it.
+// every seat can read; the AI figure comes from /api/owner/summary when the seat may see it. Below the projects, the
+// company's AI use (7 / 30 days, by model and by project) and the product feedback people sent, both manager-only on the
+// server (components/CompanyAiFeedback.jsx; also on the hosted Team rollup, /dashboard).
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api.js";
@@ -10,6 +12,7 @@ import { isSample } from "../lib/projectNext.js";
 import { PageFrame, StatusMark, countdownWords } from "../components/set/index.js";
 import { EmptyState, ErrorState, LoadingTable, loadingCells } from "../components/set-states/index.jsx";
 import { useCompanyName } from "../lib/companyName.js";
+import { AiUseSection, FeedbackSection, useAiSpend } from "../components/CompanyAiFeedback.jsx";
 import { tx, appLocale } from "../i18n/index.js";
 
 const STAGES = [["intake", "New"], ["generating", "Reading plans"], ["parsed", "Ready"], ["in_review", "In review"], ["exported", "Exported"], ["submitted", "Submitted"], ["won", "Won"], ["lost", "Lost"], ["error", "Needs attention"]];
@@ -39,6 +42,7 @@ export default function OwnerDashboard() {
   const [ai, setAi] = useState(null);
   const [err, setErr] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const { spend, spendDays, setSpendDays } = useAiSpend();
   useEffect(() => {
     api.listProjects().then((ps) => { setProjects((ps || []).filter((p) => !isSample(p))); setErr(""); }).catch((e) => { setErr(e.message); setProjects([]); });
     api.ownerSummary().then((d) => setAi(d?.ai || null)).catch(() => setAi(null));
@@ -54,6 +58,7 @@ export default function OwnerDashboard() {
   const est = Object.entries(byEstimator).sort((a, b) => b[1] - a[1]);
   const maxEst = Math.max(1, ...est.map(([, n]) => n));
   const who = (n) => n;
+  const projectNames = Object.fromEntries(list.map((p) => [p.id, p.name]));
 
   const cells = projects === null ? loadingCells(["Company overview", "Due this week", "Sent", "AI"]) : [
     { label: tx("Company overview"), value: `${list.length} active`, lead: true, note: tx("{{v1}} · {{in_review}} in review", { v1: companyName || tx("Your company"), in_review: byStage.in_review }) },
@@ -107,6 +112,8 @@ export default function OwnerDashboard() {
                 )}
             </section>
           </>)}
+        <AiUseSection spend={spend} spendDays={spendDays} setSpendDays={setSpendDays} projectNames={projectNames} headingId="ow-ai" />
+        <FeedbackSection projectNames={projectNames} headingId="ow-fb" />
       </div>
     </PageFrame>
   );

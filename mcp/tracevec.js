@@ -121,7 +121,7 @@ export function traceOnVectors(vec, crop, seedNorm, pagePt, unitsPerPx = 0, sens
   // which is why one helper can serve both.
   const doors = doorChordOpts(unitsPerPx);
   const maskObj = buildMask(segsPx, imgW, imgH, MASK_MAX_DIM, meta,
-    { ...(doors ? { doorChords: doors } : {}), ...(roles ? { roles } : {}) });
+    { ...(doors ? { doorChords: doors } : {}), ...(roles ? { roles } : {}), ...(unitsPerPx > 0 ? { ftPerPx: unitsPerPx } : {}) });
   const seed = toPx(seedNorm[0], seedNorm[1]);
   if (seed[0] < 0 || seed[1] < 0 || seed[0] >= imgW || seed[1] >= imgH) return { status: "seed_outside", source: "vector" };
   // Calibrated sub-room tier: a strict fill smaller than any real finished

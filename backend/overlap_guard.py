@@ -431,6 +431,16 @@ def _is_tag(label: str) -> bool:
     return bool(label) and bool(_TAG.match(label))
 
 
+def _is_type_mark(label: str, cond: dict) -> bool:
+    """The label names the condition's own TYPE, which every mark of it repeats: window type W1 on each of the three W1
+    windows under WN-W1, a fixture type on each fixture. Only a mark that names one opening (door 102) is unique, so only
+    that one is a double count at any distance (triage 2026-12-02, an EOC plan A101: the three W1 windows the doors &
+    windows takeoff placed 12 ft apart came back as two possible double counts)."""
+    tag = str((cond or {}).get("finish_tag") or (cond or {}).get("name") or "").upper()
+    tokens = set(re.findall(r"[A-Z0-9][A-Z0-9.\-]*", tag)) | set(re.findall(r"[A-Z0-9][A-Z0-9.]*", tag.replace("-", " ")))
+    return bool(label) and label in tokens
+
+
 def _compare(a: _Item, b: _Item, same_tag: bool = False) -> dict | None:
     """The overlap of two same-family items, measured in each one's own calibration; None below the noise floor."""
     if a.kind == "area":
@@ -517,11 +527,41 @@ def _ref(item: _Item, sheets: dict, authors: dict) -> dict:
             "condition_id": c.get("id"), "tag": c.get("finish_tag") or c.get("name") or "", "trade": trade_label(c),
             "color": c.get("color") or c.get("fill") or "", "measure": round(item.measure, 2),
             "author_id": who.get("user_id") or "", "author_name": who.get("name") or "",
-            "ai": origin.get("reviewed") is False or str(origin.get("actor") or "").startswith("agent:")}
+            # "AI" is who drew it, never its review state: a carried suggestion is the estimator's own takeoff (B20)
+            "ai": str(origin.get("actor") or "").startswith("agent:"),
+            **({"pending": True} if origin.get("reviewed") is False else {}),
+            **({"carried_from": _carried_from(origin, sheets), "revision_check": True}
+               if origin.get("proposal_id") == "revision-check" else {})}
+
+
+def _carried_from(origin: dict, sheets: dict) -> str | None:
+    """The sheet a carried takeoff came from, by its number when the sheet info has one ("A2.1"), else its page key."""
+    c = origin.get("carried") if isinstance(origin.get("carried"), dict) else {}
+    key = c.get("from_sheet")
+    return ((sheets.get(key) or {}).get("label") or key) if key else None
+
+
+def _carry_related(a: dict, b: dict) -> bool:
+    """One is the other carried across a revision (a slip-sheet suggestion and the original it would replace, or two
+    pieces of one carried room): the same takeoff, never a double count (B20)."""
+    def src(s):
+        o = s.get("origin") if isinstance(s.get("origin"), dict) else {}
+        c = o.get("carried") if isinstance(o.get("carried"), dict) else {}
+        return {x for x in (o.get("replaces_shape_id"), c.get("from_shape"), (o.get("refit") or {}).get("split_from")
+                            if isinstance(o.get("refit"), dict) else None) if x}
+    sa, sb = src(a), src(b)
+    return a.get("id") in sb or b.get("id") in sa or bool(sa & sb)
+
+
+def _pending(s: dict) -> bool:
+    o = s.get("origin") if isinstance(s.get("origin"), dict) else {}
+    return o.get("reviewed") is False
 
 
 def _pair(a: _Item, b: _Item, reason: str, sheets: dict, authors: dict, same_tag: bool = False) -> dict | None:
     """``b`` is the newer (or the one just drawn)."""
+    if _carry_related(a.shape, b.shape):
+        return None
     if a.sheet != b.sheet and abs(a.aspect - b.aspect) > ASPECT_MATCH * max(a.aspect, b.aspect):
         return None
     hit = _compare(a, b, same_tag)
@@ -635,7 +675,7 @@ def find_overlaps(shapes: list[dict], conditions: list[dict], sheets: dict | Non
                 # a schedule tag (101, 106A, D-3), not a word every mark of a model carries: the door detector labels
                 # each of its marks "check", and every pair of them came back a possible double count (Michael
                 # 2026-12-01: "1,033 possible double counts" after accepting 46 doors)
-                if _is_tag(_label(it)) and it.cond.get("id") is not None:
+                if _is_tag(_label(it)) and not _is_type_mark(_label(it), it.cond) and it.cond.get("id") is not None:
                     by_tag.setdefault((it.cond.get("id"), _label(it)), []).append(i)
             for idx in by_tag.values():
                 for x in range(len(idx)):
@@ -663,6 +703,10 @@ def apply_reviews(pairs: list[dict], reviews: dict) -> list[dict]:
     for p in pairs:
         r = (reviews or {}).get(p["key"]) or ((reviews or {}).get(p["carried_key"]) if p.get("carried_key") else None) or {}
         status, reopened = "open", False
+        if (p.get("older") or {}).get("pending") or (p.get("newer") or {}).get("pending"):
+            # a suggestion waiting for review counts nothing yet: not a double count until it is kept (B20)
+            out.append({**p, "status": "pending"})
+            continue
         if r.get("status") == "intentional":
             covered = _f(r.get("quantity")) * (1 + REOPEN_GROWTH) + 0.5
             if p["quantity"] <= covered:
@@ -749,4 +793,5 @@ def summarize(pairs: list[dict], rates: dict | None = None) -> dict:
     # `sure`: the open pairs that are not merely possible (TAG_RADIUS_PAGE / a shared schedule tag): only these hold the bid
     return {"open": len(open_pairs), "sure": sum(1 for p in open_pairs if not p.get("possible")),
             "intentional": sum(1 for p in pairs if p.get("status") == "intentional"),
+            "pending": sum(1 for p in pairs if p.get("status") == "pending"),
             "by_unit": by_unit, "usd_at_risk": round(usd, 2), "priced": priced}

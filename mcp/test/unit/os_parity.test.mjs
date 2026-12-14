@@ -252,6 +252,25 @@ test("set_scale is advertised with what it really needs: the sheet required, con
   }
 });
 
+test("set_scale confirms only a printed scale: seen_printed rides along, and where the scale came from comes back (UI run 2026-12-03)", async () => {
+  const { app, m, sent } = await setup();
+  const def = (await m.client.listTools()).tools.find((t) => t.name === "set_scale");
+  assert.ok("seen_printed" in def.inputSchema.properties);
+  assert.match(def.description, /only for a scale printed on the sheet/);
+  await m.call("set_scale", { project_id: "p1", sheet: "plan.pdf", label: "1/4\" = 1'-0\"", confirm: true, seen_printed: true });
+  assert.deepEqual(sent("set_scale").at(-1).args, { sheet_id: "plan.pdf", label: "1/4\" = 1'-0\"", confirm: true, seen_printed: true });
+  answers.set_scale = { is_error: false, json: { units_per_px: 1 / 36, label: "1/4\" = 1'-0\"", confirmed: false,
+    said: "1/4\" = 1'-0\" on A-101, set by the Assistant without a printed scale to check it against, not confirmed",
+    not_confirmed: "no printed scale is read on this sheet" } };
+  try {
+    const r = await m.call("set_scale", { project_id: "p1", sheet: "plan.pdf", label: "1/4\" = 1'-0\"", confirm: true });
+    assert.equal(r.data.confirmed, false);
+    assert.match(r.data.said, /not confirmed/);
+    assert.match(r.data.not_confirmed, /no printed scale/);
+  } finally { delete answers.set_scale; }
+  void app;
+});
+
 test("propose_takeoff opens a batch; withdraw_proposal takes back its pencil shapes; undo_last puts them back", async () => {
   const { m, sent } = await setup();
   const p = await m.call("propose_takeoff", { project_id: "p1", label: "Level 1", rationale: "per plan" });
@@ -300,4 +319,90 @@ test("takeoff://project/{id}/sheets lists pages not opened on the canvas yet", a
   const data = JSON.parse(r.contents[0].text);
   assert.deepEqual(data.sheets.map((s) => s.sheet_id), ["set.pdf#13", "set.pdf#26"]);
   assert.equal(data.sheets[1].on_canvas, false);
+});
+
+test("list_shapes says where each shape is (review 2026-12-03: no positions came back)", async () => {
+  const { m } = await setup();
+  const r = await m.call("list_shapes", { project_id: "p1" });
+  assert.equal(r.isError, undefined, r.text);
+  assert.deepEqual(r.data.shapes[0].at_norm, [0.1, 0.1]);
+  assert.deepEqual(r.data.shapes[0].bbox_norm, [0.1, 0.1, 0.5, 0.5]);
+});
+
+test("get_sheet_vectors: limit pages the points, min_width_pt and max_runs reach the app, points: false leaves them out", async () => {
+  // review 2026-12-03: limit capped the runs, min_width_pt was dropped, and the whole points array always came back
+  const { m, sent } = await setup();
+  const r = await m.call("get_sheet_vectors", { project_id: "p1", sheet: "plan.pdf", limit: 5, min_width_pt: 0.7 });
+  assert.equal(r.isError, undefined, r.text);
+  const args = sent("get_sheet_vectors").find((c) => c.args.crop?.x1 === 1).args;     // not the scale probe after it
+  assert.equal(args.min_width_pt, 0.7);
+  assert.equal(args.max_runs, 600);
+  assert.ok(r.data.points.length <= 5 * 4);
+  const lean = await m.call("get_sheet_vectors", { project_id: "p1", sheet: "plan.pdf", points: false });
+  assert.equal(lean.data.points, undefined);
+  assert.ok(lean.data.runs);
+});
+
+test("derive_transitions mints no condition up front: a failed or measure-only call leaves none (review 2026-12-03)", async () => {
+  const { app, m, sent } = await setup();
+  answers.derive_transitions = { is_error: true, error: "derive_transitions: 502 POST — shared-run engine failed" };
+  try {
+    const r = await m.call("derive_transitions", { project_id: "p1", condition_a: "LVT-1", condition_b: "LVT-2", condition: "T-NEW" });
+    assert.equal(r.isError, true);
+    assert.equal(sent("add_condition").length, 0, "no condition made for a call that failed");
+    assert.equal(sent("derive_transitions")[0].args.condition_id, "T-NEW", "the tag goes to the app, which resolves it");
+    answers.derive_transitions = { is_error: false, json: { proposed: 0, shape_ids: [], runs: [] } };
+    await m.call("derive_transitions", { project_id: "p1", condition_a: "T-NEW", condition_b: "LVT-2", condition: "LVT-1" });
+    assert.equal(sent("derive_transitions").at(-1).args.condition_id, "c1", "an existing tag goes as its id");
+    assert.equal(sent("add_condition").length, 0);
+  } finally { delete answers.derive_transitions; void app; }
+});
+
+test("edit_shape revises a pencil shape in place and keeps its id; a refused revision's new id is said and the old one resolves (review 2026-12-03)", async () => {
+  const { m, sent } = await setup();
+  answers.revise_proposal = { is_error: false, json: { ok: true, revised: "s-pend" } };
+  try {
+    const r = await m.call("edit_shape", { project_id: "p1", shape_id: "s-pend", label: "C1-1 BEDROOM" });
+    assert.equal(r.isError, undefined, r.text);
+    assert.equal(r.data.shape_id, "s-pend");
+    assert.deepEqual(sent("revise_proposal").at(-1).args, { shape_id: "s-pend", label: "C1-1 BEDROOM" });
+    assert.equal(sent("withdraw_proposal").length, 0, "nothing withdrawn: the id is kept");
+    answers.revise_proposal = { is_error: true, error: "revise_proposal: 422 POST — a new corner is off the drawing" };
+    const moved = await m.call("edit_shape", { project_id: "p1", shape_id: "s-pend", label: "C1-1 BED" });
+    assert.equal(moved.data.id_changed, true);
+    assert.match(moved.data.note, /NEW ID/);
+    const fresh = moved.data.new_shape_id;
+    // the old id still names the shape: cut_out reaches the new one
+    await m.call("cut_out", { project_id: "p1", parent_shape_id: "s-pend", verts: [[10, 10], [20, 10], [20, 20]] }).catch(() => {});
+    assert.ok(sent("get_annotations").some((c) => (c.args.shape_ids || []).includes(fresh)), "the alias was looked up");
+  } finally { delete answers.revise_proposal; }
+});
+
+test("ceiling_takeoff with a module answers as ceiling_takeoff (the grid figures it) and passes a stated area (review 2026-12-03)", async () => {
+  const { m, sent } = await setup();
+  answers.ceiling_grid = { is_error: false, json: { tool: "ceiling_grid", condition: "ACT-1", quantities: {}, needs_you: [] } };
+  try {
+    const r = await m.call("ceiling_takeoff", { project_id: "p1", condition: "ACT-1", module: "2x2", area_sf: 500, perimeter_lf: 90 });
+    assert.equal(r.isError, undefined, r.text);
+    assert.equal(r.data.tool, "ceiling_takeoff");
+    assert.match(r.data.figured_by, /ceiling_grid/);
+    assert.equal(sent("ceiling_grid")[0].args.area_sf, 500);
+  } finally { delete answers.ceiling_grid; }
+});
+
+test("propose_takeoff keeps label and rationale with the app's shapes; resolve_rfi stores the answer; count_marks lists sheet (review 2026-12-03)", async () => {
+  const { m, sent } = await setup();
+  const shapesArg = [{ sheet_id: "plan.pdf", condition_id: "c1", verts_norm: [[0.1, 0.1], [0.2, 0.1], [0.2, 0.2]], label: "BATH" }];
+  const r = await m.call("propose_takeoff", { project_id: "p1", shapes: shapesArg, label: "C1-1 rooms", rationale: "finish plan A400C" });
+  assert.equal(r.isError, undefined, r.text);
+  assert.equal(r.data.label, "C1-1 rooms");
+  assert.equal(r.data.rationale, "finish plan A400C");
+  assert.match(r.data.proposal_id, /^prop-/);
+  assert.deepEqual(sent("propose_takeoff").at(-1).args, { shapes: shapesArg }, "only the app's own argument reaches it");
+  const listed = await m.call("takeoff_summary", { project_id: "p1" });
+  assert.ok(listed.data.proposals.some((p) => p.label === "C1-1 rooms" && p.shapes === 1));
+  await m.call("resolve_rfi", { project_id: "p1", rfi_id: "RFI-1", answer: "Use 1/8 in scale" });
+  assert.equal(sent("resolve_rfi").at(-1).args.answer, "Use 1/8 in scale");
+  const tools = (await m.client.listTools()).tools;
+  assert.ok("sheet" in tools.find((t) => t.name === "count_marks").inputSchema.properties);
 });

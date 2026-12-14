@@ -66,7 +66,7 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.dismiss().catch(() => {}));
-  await page.goto(`${app.url}/api/local/session?token=${app.localToken}`);
+  await page.goto(app.browserUrl());
   const h = makeHelpers(page, app, pid);
   const rows = F.filter((f) => !ONLY.length || ONLY.includes(f.id));
   for (const f of rows) {

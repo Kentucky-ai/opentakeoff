@@ -83,7 +83,9 @@ t("outside a project: pages, library and projects only; an empty query returns n
   assert.equal(paletteResults("   ", src).length, 0);
   // admin-only pages stay hidden from other seats
   assert.ok(!paletteResults("team", { admin: false }).some((x) => x.id === "pg:team"));
-  assert.ok(paletteResults("team", { admin: true }).some((x) => x.id === "pg:team"));
+  // Team is a hosted workspace's only (lib/hostedWorkspace.js): the desktop app's palette offers no Team, even to an admin
+  assert.ok(!paletteResults("team", { admin: true }).some((x) => x.id === "pg:team"));
+  assert.ok(paletteResults("team", { admin: true, hosted: true }).some((x) => x.id === "pg:team"));
 });
 
 t("a code is printed once: never 'R-100 · R-100' (G3)", () => {

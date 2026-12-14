@@ -207,3 +207,27 @@ textarea.ot-input { resize: vertical; line-height: 1.5; }
 .ot-trade-error { margin: 0; font-size: 13px; color: var(--c-danger); }
 .ot-scope-group { margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--ink); }
 .ot-scope-group.is-out { color: var(--ink-muted); }
+/* whole-addendum compare report tiles (AddendumCompareReport.jsx, revisions plan 2.8) */
+.adr-report { margin: 10px 14px 14px; padding: 10px 12px; border: 1px solid var(--ink-faint); background: var(--paper); }
+.adr-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.adr-muted { color: var(--ink-soft); font-size: 12px; }
+.adr-tiles { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.adr-tile { border: 1px solid var(--ink-faint); padding: 8px; background: var(--paper-bright); min-width: 0; }
+.adr-tile-top { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.adr-tile-head { font-size: 12px; margin: 4px 0; }
+.adr-words { margin: 0; padding-left: 16px; font-size: 12px; overflow-wrap: anywhere; }
+
+/* Addendum record: progress steps and items (components/AddendumItems.jsx, revisions plan 1.6) */
+.adi-steps { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--ink-muted); }
+.adi-steps li[data-done="1"] { color: var(--ink); }
+.adi-steps label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.adi { border-top: 1px solid var(--ink-faint); }
+.adi > summary { padding: 8px 14px; cursor: pointer; font-size: 13px; color: var(--ink-muted); }
+.adi .adi-count { margin-left: 6px; color: var(--ink); }
+.adi-body { padding: 4px 14px 12px; display: grid; gap: 6px; }
+.adi-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.adi-row .adi-text { flex: 1 1 260px; min-width: 180px; }
+.adi-row .adi-list { width: 150px; }
+.adi-flag { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; color: var(--ink-soft); }
+.adi-src { font-size: 12px; color: var(--c-warning); }
+.adi-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }

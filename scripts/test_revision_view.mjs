@@ -103,7 +103,12 @@ t("a carried suggestion says why it waits and is banded for review", () => {
   const ev = suggestionEvidence(s, [{ id: "c1", finish_tag: "CPT-1" }]);
   assert.equal(ev.band, "review");
   assert.ok(ev.flags.includes("Crosses linework the revision changed"));
-  assert.match(ev.reason, /^Check after revision: carried from Bid Set#4 \(room 105\)/);
+  // the earlier sheet reads as a file and page, with its number when the carry knew it (rule changed on purpose:
+  // "Bid Set#4" was a raw key; verify-a H02 / verify-b H05 replays); a carried takeoff cites no schedule row, so the card
+  // does not say "(no schedule row cited)" (verify-b H05)
+  assert.equal(ev.reason, "Check after revision: carried from Bid Set p.4 (room 105) → CPT-1");
+  const numbered = suggestionEvidence({ ...s, origin: { ...s.origin, carried: { from_sheet: "Bid Set.pdf#4", from_sheet_no: "A2.1" } } }, [{ id: "c1", finish_tag: "CPT-1" }]);
+  assert.match(numbered.reason, /^Check after revision: carried from A2\.1 Bid Set p\.4 \(room 105\)/);
 });
 
 t("flagged markups wait until checked; checking stamps who and when and never touches an unflagged markup", () => {
@@ -133,7 +138,7 @@ t("a same-name re-upload offers Compare with the previous version, page for page
 t("a superseded sheet says by what, and that its takeoff still counts", () => {
   const lin = { "b.pdf": { superseded_by: "add.pdf", superseded_in: "addendum-1" }, "add.pdf": { revises: "b.pdf", addendum_label: "Addendum 1" } };
   const shapes = [{ sheet_id: "b.pdf" }, { sheet_id: "b.pdf", origin: { reviewed: false } }, { sheet_id: "other.pdf" }];
-  assert.deepEqual(supersededNotice(lin, "b.pdf", shapes), { by: "add.pdf", count: 1, fileLevel: false, label: "Addendum 1" });
+  assert.deepEqual(supersededNotice(lin, "b.pdf", shapes), { by: "add.pdf", current: "add.pdf", count: 1, fileLevel: false, label: "Addendum 1" });
   assert.equal(supersededNotice(lin, "add.pdf", shapes), null);
   assert.equal(supersededNotice({}, "b.pdf", shapes), null);
   const fl = supersededNotice(withFileRevisions({}, [{ name: "b.pdf", pages: 1 }, { name: "b-2.pdf", pages: 1, revises: "b.pdf" }]), "b.pdf", shapes);

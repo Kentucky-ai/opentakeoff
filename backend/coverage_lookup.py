@@ -23,6 +23,7 @@ not used for web search, so no unmetered or unaudited search runs.
 """
 from __future__ import annotations
 
+import durable
 import hashlib
 import json
 import math
@@ -322,7 +323,7 @@ def save(project_id, record: dict) -> None:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(data))
-        tmp.replace(p)
+        durable.os_replace(tmp, p)
 
 
 def saved_candidate(project_id, lookup_id: str, candidate_id: str) -> "tuple[dict, dict] | None":

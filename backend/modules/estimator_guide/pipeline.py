@@ -1302,6 +1302,9 @@ def _dispatch_decision(model: WorksheetModel, d: dict) -> bool:
             rfi.status = RFIStatus.resolved
         if f.get("resolution_note"):
             rfi.resolution_note = str(f["resolution_note"])
+        if f.get("answer"):
+            # the answer as received (review 2026-12-03: resolve_rfi stored answer "")
+            rfi.answer = str(f["answer"])
         if rfi.status == RFIStatus.resolved:
             rfi.resolved_by = f.get("by", rfi.resolved_by)
             rfi.resolved_at = f.get("at", rfi.resolved_at)

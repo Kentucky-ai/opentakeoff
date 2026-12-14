@@ -1,7 +1,9 @@
 """Bounded lexical evidence retrieval. No model call, no trade exclusion."""
 from __future__ import annotations
 
+import durable
 from collections import Counter,defaultdict
+from contextlib import closing
 import json
 import re
 import sqlite3
@@ -108,7 +110,8 @@ def build_index(generation:Generation,path:Path):
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as file:temporary=Path(file.name)
     try:
-        with sqlite3.connect(temporary) as db:
+        # closed before the rename: Windows will not replace a file this process still has open
+        with closing(sqlite3.connect(temporary)) as db, db:
             db.execute('CREATE TABLE metadata(generation TEXT NOT NULL)')
             db.execute('INSERT INTO metadata VALUES(?)',(generation.id,))
             db.execute("CREATE VIRTUAL TABLE clauses USING fts5(clause_id UNINDEXED,section,path,text, tokenize='unicode61')")
@@ -118,7 +121,7 @@ def build_index(generation:Generation,path:Path):
                 db.execute('INSERT INTO clauses VALUES(?,?,?,?)',(clause.id,
                     ' '.join(filter(None,[section.number,section.title])) if section else '',
                     ' '.join(clause.path),clause.text_raw))
-        temporary.chmod(0o600);temporary.replace(path)
+        temporary.chmod(0o600);durable.os_replace(temporary,path)
     finally:temporary.unlink(missing_ok=True)
 
 

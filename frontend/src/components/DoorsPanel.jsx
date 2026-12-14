@@ -1,6 +1,7 @@
 // Door selection and hardware groups shared by the plan overlay and schedule workspace.
 // Metadata comes from the cached project record; source elevations use the existing drawing crop viewer.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isDoorsTrade } from "../lib/tradeSuites.js";
 import { api } from "../api.js";
 import { evidenceFocus } from "../lib/planEvidence.js";
 import "./doorsPanel.css";
@@ -14,7 +15,8 @@ import { Tx } from "../i18n/Tx.jsx";
 
 export const setColor = set => hardwareColor(set);
 
-export const isDoorsPackage = pkg => !!pkg && /door/i.test(`${pkg.suite_id || ""} ${pkg.trade || ""} ${pkg.label || ""}`);
+// the Doors trade or the legacy combined Doors & windows (never the Windows trade, which shares the suite id)
+export const isDoorsPackage = isDoorsTrade;
 
 export function useDoorSuite(projectId, active) {
   const [result, setResult] = useState(null);
@@ -30,9 +32,13 @@ export function useDoorSuite(projectId, active) {
   const [selectionTick, setSelectionTick] = useState(0);
   const selectDoor = useCallback(mark => { setPicked(mark); setHardware(null); setPanel(true); setSelectionTick(n => n + 1); }, []);
   const selectHardware = useCallback(set => { setHardware(hardwareKey(set)); setPicked(null); setPanel(true); setSelectionTick(n => n + 1); }, []);
-  // Without the Plan Indexer the door suite (schedule, hardware sets, placed doors) is paid; the doors DRAWN on each sheet
-  // are read free by the open-source door reader (GET canvas/drawn-doors), as the open-source app's Doors suite does.
-  const indexer = !!usePaidFeatures().plan_indexer;
+  // The open-source door reader (GET canvas/drawn-doors) still reads the doors DRAWN on each sheet for free (the
+  // Assistant's door count, snapping). The door suite on the canvas (boxes on each door, the review list, and with the
+  // Plan Indexer the schedule / hardware-set match) is a paid Kentucky AI feature (Michael 2026-12-04): it needs the
+  // company's hosted models, as walls and windows do.
+  const ka = usePaidFeatures();
+  const indexer = !!ka.plan_indexer;
+  const models = !!ka.features?.hosted_models;
   const free = active && (!indexer || !!locked);
   const [drawn, setDrawn] = useState({});         // sheet key -> {status:"loading"|"done"|"error", reply?, error?}
   const asked = useRef(new Set());
@@ -96,7 +102,7 @@ export function useDoorSuite(projectId, active) {
     try { await api.doorAnswer(projectId, question, text); if (context.current.projectId === projectId) await load(); }
     catch { if (context.current.projectId === projectId) setError(tx("Your answer was not saved. Try again.")); }
   }, [projectId, load]);
-  return { projectId, suite, error, locked: active ? locked : null, free, drawn, readDrawn, more, findMore, freeSheet, setFreeSheet, reload: load, hardware, selectHardware, selectDoor, selectionTick, open: !!active, panel, setPanel, hot, setHot, picked, setPicked, order, byMark, openQuestions, answer };
+  return { projectId, suite, error, locked: active ? locked : null, free, models, drawn, readDrawn, more, findMore, freeSheet, setFreeSheet, reload: load, hardware, selectHardware, selectDoor, selectionTick, open: !!active, panel, setPanel, hot, setHot, picked, setPicked, order, byMark, openQuestions, answer };
 }
 
 function arcPath(leaf, w, h) {
@@ -109,6 +115,7 @@ function arcPath(leaf, w, h) {
 
 // The doors of one sheet, each its own swing and leaf in its hardware set's colour, and the schedule rows boxed in the same colours.
 export function DoorOverlay(props) {
+  if (props.doors?.free && !props.doors.models) return null;   // boxes on the doors are the paid door suite
   return props.doors?.free ? <DrawnDoorOverlay {...props} /> : <SuiteDoorOverlay {...props} />;
 }
 
@@ -150,10 +157,17 @@ function DrawnDoorOverlay({ doors, panelKey, w, h, scale, interactive = true }) 
   );
 }
 
-// The Doors suite without the Plan Indexer: the doors drawn on the sheet, read free by the open-source door reader.
+// The Doors suite without the Plan Indexer: the doors drawn on the sheet (read by the open-source door reader), boxed
+// and reviewed here. The suite is paid: without the company's hosted models it says so and where to add them.
 export function DrawnDoorsPanel({ doors, labelOf = k => k, onFocus, onClose }) {
   const { freeSheet, drawn, picked, selectDoor, readDrawn } = doors;
   if (!doors.open || !doors.free) return null;
+  if (!doors.models) return <aside className="dw-review dw-free" aria-label={tx("Doors")} data-door-workspace="locked" data-testid="door-suite-locked">
+    <header><strong>{tx("Doors")}</strong>
+      {onClose && <button type="button" className="dw-free-x" aria-label={tx("Close the doors list")} onClick={onClose}>×</button>}</header>
+    <p>{tx("The door suite (a box on each door, the review list and the door schedule match) is a Kentucky AI feature, billed to your company's account per use. The Assistant can still find and count drawn doors.")}</p>
+    <AddFeatureAction feature="hosted_models" className="ot-btn ot-btn-sm ot-btn-primary" />
+  </aside>;
   const read = freeSheet ? drawn[freeSheet] : null;
   const list = read?.reply?.doors || [];
   const c = drawnDoorCounts(list);
@@ -168,7 +182,7 @@ export function DrawnDoorsPanel({ doors, labelOf = k => k, onFocus, onClose }) {
       <p className="ds-summary" data-testid="drawn-door-count"><strong>{drawnDoorCountLine(c)}</strong>{" "}{tx("drawn on this sheet")}
         {c.pairs ? ` · ${plural(c.pairs, "pair")}` : ""}{c.dashed ? " " + tx("· {{dashed}} dashed (existing or to be removed)", { dashed: c.dashed }) : ""}</p>
       {(c.stalls > 0 || c.unsure > 0) && <p className="ps-muted"><Tx k={"Held out of the count: <0/>. They are dashed on the plan."} c={[[c.stalls && plural(c.stalls, "toilet-stall door"), c.unsure && plural(c.unsure, "unsure swing")].filter(Boolean).join(", ")]} /></p>}
-      {!read.reply?.fpp && list.length > 0 && <p className="ps-muted">{tx("Set this sheet's scale to see each door's width as drawn.")}</p>}
+      {!read.reply?.ft_per_pdf_point && list.length > 0 && <p className="ps-muted">{tx("Set this sheet's scale to see each door's width as drawn.")}</p>}
       <ol className="dw-free-list">{list.map((d, i) => {
         const id = `${freeSheet}:${i}`;
         return <li key={id} aria-current={picked === id ? "true" : undefined}>
@@ -195,16 +209,26 @@ function MoreDoors({ doors, sheet, onFocus }) {
     {(!run || run.status === "error" || run.status === "done") && <button type="button" className="ot-btn ot-btn-sm" onClick={() => findMore(sheet)}
       title={tx("Runs Kentucky AI's door model on this sheet for doors the reader missed (scanned, untagged or unusual swings). It is billed per sheet.")}>
       {run?.status === "done" ? "Find more doors again" : "Find more doors"}</button>}
-    {run?.status === "running" && <p role="status">{tx("Finding more doors with the door model…")}</p>}
+    {run?.status === "running" && <><p role="status">{tx("Finding more doors with the door model…")}</p><ModelStartingNote /></>}
     {run?.status === "error" && <p role="alert">{run.error}</p>}
     {run?.status === "done" && run.reply?.status !== "ok" && <p role="status">{run.reply?.message || "The door model did not run on this sheet."}</p>}
     {run?.status === "done" && run.reply?.status === "ok" && <>
       <p className="ds-summary" data-testid="more-doors-count"><strong>{list.length ? plural(list.length, "more door") : "No more doors"}</strong> {tx("found by the door model")}</p>
+      {/* what it saw, not only what it adds (triage 2026-12-02: "1 door on A100" was 48 seen, 47 already found) */}
+      {run.reply.detector_boxes > 0 && <p className="ps-muted" data-testid="more-doors-seen">{tx("The door model saw {{n}} doors on this sheet; {{m}} of them were already found, so only the new ones are listed.", { n: run.reply.detector_boxes, m: run.reply.already_found ?? (run.reply.detector_boxes - list.length) })}</p>}
       {run.reply.note && list.length > 0 && <p className="ps-muted">{run.reply.note}</p>}
       {list.length > 0 && <ol className="dw-free-list">{list.map((d, i) => <li key={i} aria-current={picked === `${sheet}:m${i}` ? "true" : undefined}>
         <button type="button" onClick={() => show(d, i)} title={tx("Show on plan")}>{`Found door ${i + 1} · ${d.kind} · ${Math.round(d.score * 100)}%`}</button></li>)}</ol>}
     </>}
   </div>;
+}
+
+// The door model's service sleeps when unused; the first run after a quiet spell waits minutes for it to start.
+// After 20 s of running, say so rather than leave a spinner that reads as a hang.
+function ModelStartingNote() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 20000); return () => clearTimeout(t); }, []);
+  return slow ? <p className="ps-muted" role="status" data-testid="model-starting">{tx("The model is starting up. The first run after a quiet spell can take 2 to 4 minutes; runs after that take seconds.")}</p> : null;
 }
 
 function SuiteDoorOverlay({ doors, panelKey, w, h, scale, interactive = true }) {

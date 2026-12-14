@@ -167,6 +167,8 @@ def test_a_new_base_tag_is_made_on_first_use_as_open_source_does(ws):
     made = _conditions(tmp)["RB-2"]
     assert out["proposed"] == 2 and out["condition"] == "RB-2"      # the two accepted rooms; the pencil one is withheld
     assert out["condition_created"] == {"condition_id": made["id"], "tag": "RB-2", "measure_kind": "linear"}
+    # a base condition by what derive_base makes: Flooring, never General (review 2026-12-03: WB-1 booked General)
+    assert made.get("flooring_type") == "base" and made.get("trade", "") in ("", "flooring")
     # the same condition add_condition makes for a linear tag: the run lands under it, and it is measured in LF
     runs = [s for s in _read_doc(tmp)["shapes"] if s.get("measure_role") == "linear"]
     assert len(runs) == 2 and {s["condition_id"] for s in runs} == {made["id"]}
@@ -177,11 +179,14 @@ def test_a_new_base_tag_is_made_on_first_use_as_open_source_does(ws):
     assert len([c for c in _read_doc(tmp)["conditions"] if c["finish_tag"].upper() == "RB-2"]) == 1
 
 
-def test_the_measure_only_look_makes_the_condition_too_and_a_refusal_takes_it_back(ws):
+def test_the_measure_only_look_makes_no_condition_and_a_refusal_takes_it_back(ws):
+    # review 2026-12-03: propose:false said "nothing was written" but had created WB-1
     client, tmp = ws
     ok = client.post("/api/projects/p1/canvas/derive-base", headers=HDR,
                      json={"source_condition": "CPT-01", "condition": "RB-3", "boundary_only": True})
-    assert ok.status_code == 200 and ok.json()["proposed"] == 0 and "RB-3" in _conditions(tmp)
+    assert ok.status_code == 200 and ok.json()["proposed"] == 0 and "RB-3" not in _conditions(tmp)
+    assert ok.json()["condition"] == "RB-3" and ok.json()["total_lf"] > 0 and "nothing was written" in ok.json()["note"]
+    assert ok.json()["condition_to_create"]["tag"] == "RB-3" and "condition_created" not in ok.json()
     # a call that is then refused leaves no stray empty condition behind
     bad = client.post("/api/projects/p1/canvas/derive-base", headers=HDR,
                       json={"source_condition": "CPT-01", "condition": "RB-4", "propose": True,
@@ -485,3 +490,52 @@ def test_derive_base_answers_with_the_plan_indexer_locked(ws, monkeypatch):
     monkeypatch.delenv(plan_reading.GRANT_ENV, raising=False)
     out = _derive(client, fills=True)
     assert out.status_code == 200, out.text
+
+
+def test_drawn_doors_come_out_without_fills_unless_openings_are_stated(ws, monkeypatch):
+    """Review 2026-12-03: derive_base (no fills) left bath door 4A in the base, openings 0. A room the caller states no
+    openings for has its drawn doorways cut; a room with stated openings keeps the stated claim only."""
+    import sheet_image
+    client, _ = ws
+    monkeypatch.setattr(main, "_fills_wall_runs", lambda *a, **k: None)
+    monkeypatch.setattr(main, "_wall_hug_runs", lambda *a, **k: None)
+    monkeypatch.setattr(sheet_image, "sheet_page_pt", lambda src, sid: (100.0, 100.0, 0))
+    monkeypatch.setattr(main, "_sheet_doorways", lambda pid, sid, u, cache: [((2.0, 1.0), (3.0, 1.0))])
+    room = {r["source_shape_id"]: r for r in _derive(client).json()["rooms"]}["shp-room-1"]
+    assert 0.9 <= room["door_lf"] <= 1.3 and room["net_lf"] < 26
+    stated = _derive(client, openings=[{"shape_id": "shp-room-1", "lf": 3}])
+    room = {r["source_shape_id"]: r for r in stated.json()["rooms"]}["shp-room-1"]
+    assert "door_lf" not in room and room["net_lf"] == 23
+
+
+def test_doorways_fall_back_to_the_free_door_reader(monkeypatch):
+    """Without the Plan Indexer's swings the free door reader's jamb lines are the doorways; dashed doors stay out."""
+    import os_reading
+    import served_reading
+    import sheet_image
+    monkeypatch.setattr(sheet_image, "sheet_page_pt", lambda src, sid: (100.0, 200.0, 0))
+
+    def no_indexer(*a, **k):
+        raise RuntimeError("plan indexer unavailable")
+    monkeypatch.setattr(served_reading, "door_swings_swings", no_indexer)
+    monkeypatch.setattr(os_reading, "doors", lambda pid, sheet, fpp: {"doors": [
+        {"jamb_line_norm": [[0.1, 0.1], [0.2, 0.1]], "dashed": False},
+        {"jamb_line_norm": [[0.5, 0.5], [0.6, 0.5]], "dashed": True}]})
+    got = main._sheet_doorways("p1", "plan.pdf#1", 0.05, {})
+    assert len(got) == 1
+    (ax, ay), (bx, by) = got[0]
+    assert (round(ax, 6), round(ay, 6), round(bx, 6), round(by, 6)) == (1.0, 2.0, 2.0, 2.0)   # 0.1 ft per pt
+
+
+def test_a_room_labelled_only_with_its_tag_gives_the_base_no_room_name(ws):
+    """Review 2026-12-03: the proposal listed WB-1's scope as "- LVT-1": the floor shape's label was its own tag."""
+    client, tmp = ws
+    doc = _read_doc(tmp)
+    for s in doc["shapes"]:
+        if s["id"] == "shp-room-2":
+            s["label"] = "cpt-01"
+    (tmp / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    r = _derive(client, propose=True)
+    assert r.status_code == 200, r.text
+    runs = {s["origin"]["derived"]["from_shape_id"]: s for s in _read_doc(tmp)["shapes"] if s["id"] in r.json()["shape_ids"]}
+    assert runs["shp-room-1"]["label"] == "CORRIDOR 101" and "label" not in runs["shp-room-2"]

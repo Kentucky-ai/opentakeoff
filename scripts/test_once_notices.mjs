@@ -24,6 +24,9 @@ assert.equal(showNextStepCard({ ...base, dismissed: true }), false);
 assert.equal(showNextStepCard({ ...base, reviewOpen: true }), false);
 // the canvas closes a shown card for the next visit, and keeps it on this one
 const canvas = readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "utf8");
-assert.match(canvas, /lockedShownRef\.current = indexSourceKey; closeLockedCard\(id, indexSourceKey\)/);
-assert.match(canvas, /lockedShownRef\.current !== indexSourceKey && lockedCardClosed\(id, indexSourceKey\)/);
+// revisions plan 0.12 (B27): the locked Plan Indexer card no longer floats over the drawing at all (this asserted the
+// "shown once" bookkeeping of the floating card); the status bar's "Add Plan Indexer" chip stays
+assert.doesNotMatch(canvas, /<PaidFeatureLocked feature="plan_indexer" detail=\{indexStatus\.locked\}/);
+assert.match(canvas, /indexStatus\.locked\s*\n(?:\s*\/\/[^\n]*\n)*\s*\? null/);
+assert.match(canvas, /!!indexStatus\?\.locked && lockedCardClosed\(id, indexSourceKey\)/);
 console.log("once notices ok");

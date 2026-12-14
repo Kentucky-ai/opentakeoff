@@ -35,10 +35,15 @@ class Trade:
     package: str = ""
     aliases: tuple[str, ...] = ()
     measures: tuple[str, ...] = ()
+    legacy: bool = False      # still understood (saved companies and projects), no longer offered as a pick
+    draw: str = ""            # how it is drawn on a plan when that differs from how it is priced: drywall is priced in
+                              # SF of board but drawn as wall runs (linear, times a height). Defaults to `measure`.
 
     def __post_init__(self):
         if not self.measures:
             object.__setattr__(self, "measures", (self.measure,))
+        if not self.draw:
+            object.__setattr__(self, "draw", self.measure)
         if not self.trade:
             object.__setattr__(self, "trade", self.id)
         if not self.package:
@@ -57,14 +62,25 @@ TRADES: tuple[Trade, ...] = (
           aliases=("floor", "floors", "floor covering", "floor coverings", "carpet", "resilient", "resilient flooring",
                    "tile", "ceramic tile", "lvt", "vct", "terrazzo", "epoxy flooring", "division 9 flooring"), measures=("area", "linear")),
     Trade("drywall", "Drywall & framing", "area", "drywall",
-          aliases=("gypsum board", "gwb", "metal framing", "metal studs", "partitions", "interior framing", "drywall and framing"), measures=("area", "linear")),
-    Trade("paint", "Paint", "area", aliases=("painting", "painter", "coatings", "wall finishes"), measures=("area", "linear", "count")),
+          aliases=("gypsum board", "gwb", "metal framing", "metal studs", "partitions", "interior framing", "drywall and framing"), measures=("area", "linear"),
+          draw="linear"),
+    Trade("paint", "Paint", "area", aliases=("painting", "painter", "coatings", "wall finishes"), measures=("area", "linear", "count"),
+          draw="linear"),
     Trade("acoustical ceiling", "Acoustical ceiling", "area", "acoustical_ceilings",
           aliases=("acoustical ceilings", "ceiling", "ceilings", "act", "acoustical"), measures=("area", "linear", "count")),
-    Trade("wall covering", "Wall covering", "area", aliases=("wallcovering", "wallpaper", "vinyl wall covering"), measures=("area", "linear")),
+    Trade("wall covering", "Wall covering", "area", aliases=("wallcovering", "wallpaper", "vinyl wall covering"), measures=("area", "linear"),
+          draw="linear"),
+    # Doors and Windows are two trades (owner 2026-12-03: "they should be different in app, especially if they have a
+    # model dedicated to each"): doors, frames and hardware and windows are usually bid by different subs, and a doors
+    # takeoff never counts windows. Both use the Doors & Windows suite, each for its own object. The combined trade stays
+    # for companies and projects that saved it (legacy: understood, not offered).
+    Trade("doors", "Doors", "count", "doors_windows", trade="doors", package="doors",
+          aliases=("door", "doors frames hardware", "doors frames and hardware", "door hardware", "frames", "hardware",
+                   "hollow metal", "wood doors"), measures=("count",)),
+    Trade("windows", "Windows", "count", "doors_windows", trade="windows", package="windows",
+          aliases=("window",), measures=("count", "area")),
     Trade("doors and windows", "Doors & windows", "count", "doors_windows", trade="doors_windows", package="doors_windows",
-          aliases=("doors_windows", "doors & windows", "doors", "door", "windows", "openings", "hollow metal",
-                   "doors frames hardware", "door hardware", "frames", "hardware"), measures=("count", "area")),
+          aliases=("doors_windows", "doors & windows", "openings"), measures=("count", "area"), legacy=True),
     Trade("casework", "Casework & millwork", "linear", aliases=("millwork", "cabinets", "countertops", "architectural woodwork"), measures=("linear", "count")),
     Trade("wood base", "Finish carpentry", "linear", aliases=("finish carpentry", "trim", "wood trim"), measures=("linear", "count")),
     Trade("roofing", "Roofing", "area", "roofing", aliases=("roof", "roofer", "roofs", "sheet metal roofing"), measures=("area", "linear", "count")),
@@ -97,6 +113,10 @@ TRADES: tuple[Trade, ...] = (
     Trade("specialties", "Specialties", "count",
           aliases=("division 10", "toilet partitions", "toilet accessories", "signage", "lockers", "visual display boards",
                    "wall protection", "fire extinguishers", "window treatments"), measures=("count", "linear")),
+    # 2026-12-08: selective demolition is bid as its own trade (D-sheets: remove doors, partitions, flooring); it was
+    # typed by hand and fell to General's area measure. Doors and fixtures removed are counted, partitions run linear.
+    Trade("demolition", "Demolition", "area",
+          aliases=("demo", "selective demolition", "demolition and removal", "interior demolition"), measures=("area", "linear", "count")),
 )
 
 _KEY = lambda text: " ".join(str(text or "").lower().replace("&", " and ").replace("_", " ").replace("/", " ").replace("-", " ").split())  # noqa: E731
@@ -121,7 +141,7 @@ def suites_for(names) -> set[str]:
 # they shouldn't get other trades' condition suggestions"). Generic counts and runs belong to every trade.
 PROCEDURE_TRADES: dict[str, tuple[str, ...]] = {
     "floors": ("flooring",), "walls": ("paint", "wall covering"), "framing": ("drywall", "carpentry"),
-    "ceilings": ("acoustical ceiling",), "paint": ("paint",), "doors_windows": ("doors and windows",),
+    "ceilings": ("acoustical ceiling",), "paint": ("paint",), "doors_windows": ("doors and windows", "doors", "windows"),
     "glazing": ("glazing",), "siding": ("siding",), "electrical": ("electrical",), "low_voltage": ("low voltage",),
     "plumbing_fixtures": ("plumbing",), "plumbing_piping": ("plumbing",), "mechanical": ("mechanical",),
     "hvac_ductwork": ("mechanical",), "fire_alarm": ("fire alarm",), "fire_sprinkler": ("fire sprinkler",),
@@ -148,7 +168,7 @@ def project_trades(record) -> set[str]:
 
 def procedure_selected(name: str, record) -> bool:
     """Is this takeoff procedure one of the project's own trades? Generic ones (counts, runs, generic:<code>) always are;
-    a procedure no catalog trade covers (cladding, demolition) only when the project typed that trade."""
+    a procedure no catalog trade covers (cladding) only when the project typed that trade."""
     name = str(name or "").strip().lower()
     if not name or name in GENERIC_PROCEDURES or name.startswith("generic:"):
         return True
@@ -162,7 +182,7 @@ def procedure_selected(name: str, record) -> bool:
 
 def as_dicts() -> list[dict]:
     """Every trade a person can pick, in catalog order, General excluded (it is always there, never a pick)."""
-    return [{**asdict(t), "aliases": list(t.aliases), "measures": list(t.measures)} for t in TRADES]
+    return [{**asdict(t), "aliases": list(t.aliases), "measures": list(t.measures)} for t in TRADES if not t.legacy]
 
 
 # The standard cost codes of each trade (CSI MasterFormat numbers with plain titles), the first the division heading.
@@ -185,6 +205,9 @@ COST_CODES: dict[str, tuple[tuple[str, str], ...]] = {
                       ("07 27 00", "Air barriers"), ("07 92 00", "Joint sealants")),
     "insulation": (("07 21 00", "Thermal insulation"), ("07 22 00", "Roof and deck insulation"),
                    ("07 21 19", "Foamed-in-place insulation")),
+    "doors": (("08 00 00", "Openings"), ("08 11 13", "Hollow metal doors and frames"), ("08 14 00", "Wood doors"),
+              ("08 71 00", "Door hardware")),
+    "windows": (("08 00 00", "Openings"), ("08 50 00", "Windows"), ("08 53 00", "Plastic windows"), ("08 54 00", "Composite windows")),
     "doors and windows": (("08 00 00", "Openings"), ("08 11 13", "Hollow metal doors and frames"), ("08 14 00", "Wood doors"),
                           ("08 50 00", "Windows"), ("08 71 00", "Door hardware")),
     "siding": (("07 46 00", "Siding"), ("07 62 00", "Sheet metal flashing and trim")),
@@ -208,6 +231,7 @@ COST_CODES: dict[str, tuple[tuple[str, str], ...]] = {
     "fire alarm": (("28 46 00", "Fire detection and alarm"),),
     "sitework": (("31 00 00", "Earthwork"), ("32 12 00", "Flexible paving"), ("32 16 00", "Curbs and gutters"), ("33 00 00", "Utilities")),
     "landscaping": (("32 84 00", "Planting irrigation"), ("32 90 00", "Planting")),
+    "demolition": (("02 41 00", "Demolition"), ("02 41 19", "Selective demolition")),
 }
 
 

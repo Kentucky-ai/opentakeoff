@@ -27,6 +27,8 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import threading
+import time
 from typing import Any
 from urllib.parse import urlencode
 
@@ -41,9 +43,13 @@ DEFAULT_URL = "https://app.kentucky-ai.com"
 FEATURES: dict[str, dict] = {
     "plan_indexer": {
         "id": "plan-indexer", "title": "Add Plan Indexer",
-        "message": "Reading your plans is the Plan Indexer on your Kentucky AI account: sheet numbers and titles, "
-                   "search, scale reads, legends, schedules, rooms, tags, the project record and spec books. "
-                   "Measuring, counting and markups work without it.",
+        # Founder 2026-12-07: the free read does far less than the old copy claimed, and not well. Say plainly what is
+        # missing without it and why the Plan Indexer is the answer; never sell the free read as a substitute.
+        "message": "This needs the Plan Indexer. Without it the app has only the text printed into each PDF, which is "
+                   "often missing, scrambled or out of order, so search, schedules and AI answers on these sheets will be "
+                   "thin or wrong. The Plan Indexer reads every sheet, scanned ones too: sheet titles, every schedule, "
+                   "legends, rooms and the spec book, tied to the tags on the plans, so search works and the Assistant "
+                   "answers from your set. 5¢ a drawing page, 3¢ a spec page. Measuring and counting by hand stay free.",
     },
     "hosted_models": {
         "id": "models", "title": "Sign in to Kentucky AI",
@@ -128,20 +134,33 @@ def can_add_paid() -> bool:
 class PaidFeatureLocked(Exception):
     """A paid feature is not available: signed out, or the company does not have it."""
 
-    def __init__(self, feature: str, message: str = "", *, signed_in: bool | None = None, code: str = ""):
+    def __init__(self, feature: str, message: str = "", *, signed_in: bool | None = None, code: str = "",
+                 title: str = "", action: str = "", action_url: str = "", owner_name: str = ""):
         meta = FEATURES.get(feature, {"title": "Add this Kentucky AI feature", "message": ""})
         self.feature = feature
         self.code = code     # the platform's own error code when it refused (spend_limit, payment_required, ...)
         self.signed_in = signed_in_now() if signed_in is None else signed_in
-        self.title = meta["title"] if self.signed_in else "Sign in to Kentucky AI"
+        self.title = (title or meta["title"]) if self.signed_in else "Sign in to Kentucky AI"
         self.message = message or meta["message"]
+        self.action = action
+        self.action_url = action_url
+        self.owner_name = owner_name
         super().__init__(self.message)
 
     def detail(self, return_to: str = "") -> dict:
         sign_in = SIGN_IN_URL + (f"?{urlencode({'return_to': return_to})}" if return_to else "")
-        return {"code": "paid_feature_locked", "feature": self.feature, "title": self.title, "message": self.message,
-                "signed_in": self.signed_in, "add_url": add_url(self.feature), "sign_in_url": sign_in,
-                "can_add_paid": can_add_paid()}
+        out = {"code": "paid_feature_locked", "feature": self.feature, "title": self.title, "message": self.message,
+               "signed_in": self.signed_in, "add_url": add_url(self.feature), "sign_in_url": sign_in,
+               "can_add_paid": can_add_paid()}
+        if self.code:
+            out["reason"] = self.code   # the platform's own refusal code (payment_required, spend_limit, ...): the app offers "Add a card" for a card
+        if self.action:
+            out["action"] = self.action
+        if self.action_url:
+            out["action_url"] = self.action_url
+        if self.owner_name:
+            out["owner_name"] = self.owner_name
+        return out
 
 
 # Refusals for money, not for a missing feature: the company HAS the feature, but its monthly spending limit (or its
@@ -151,6 +170,65 @@ MONEY_REFUSALS = ("spend_limit", "payment_required")
 
 def money_refusal(e: BaseException) -> bool:
     return isinstance(e, PaidFeatureLocked) and getattr(e, "code", "") in MONEY_REFUSALS
+
+
+# A money refusal is held for a short while: a takeoff asks about every page, and asking again at once only meets the
+# same refusal (2026-12: page after page answered 402 in rapid succession). Within the hold the call is refused here,
+# with the platform's own words, without a request; after it (or once the person signs in again) the next call asks.
+REFUSAL_HOLD_S = 60.0
+_REFUSED: dict[str, tuple[float, str, str, dict]] = {}   # feature -> (monotonic time, message, code, extra)
+
+
+def _held_refusal(feature: str) -> PaidFeatureLocked | None:
+    import time
+    hit = _REFUSED.get(feature)
+    if hit is None:
+        return None
+    if time.monotonic() - hit[0] >= REFUSAL_HOLD_S:
+        _REFUSED.pop(feature, None)
+        return None
+    extra = hit[3] if len(hit) > 3 and isinstance(hit[3], dict) else {}
+    return PaidFeatureLocked(feature, hit[1], signed_in=True, code=hit[2], **extra)
+
+
+def _hold_refusal(feature: str, message: str, code: str, extra: dict | None = None) -> None:
+    import time
+    if code in MONEY_REFUSALS:
+        _REFUSED[feature] = (time.monotonic(), message, code, dict(extra or {}))
+
+
+def clear_refusals() -> None:
+    """Forget held money refusals (a sign-in, or the person says they added funds): the next call asks the platform."""
+    _REFUSED.clear()
+
+
+def refusal_from(feature: str, r) -> PaidFeatureLocked:
+    """The PaidFeatureLocked a 402/403 answer stands for, in the platform's words and code (held when it is for money)."""
+    msg, code, extra = "", "", {}
+    try:
+        body = r.json() or {}
+        if isinstance(body, dict):
+            detail, err = body.get("detail"), body.get("error")
+            src = detail if isinstance(detail, dict) else {}
+            err_d = err if isinstance(err, dict) else {}
+            # Platform PR #81 top-level structured 402/403 fields, falling back to detail dict / error dict / string detail
+            raw_msg = (body.get("message") or src.get("message")
+                       or (detail if isinstance(detail, str) else "")
+                       or err_d.get("message") or "")
+            msg = str(raw_msg)[:500]
+            raw_code = (body.get("reason") or src.get("reason")
+                        or (body.get("code") if body.get("code") != "paid_feature_locked" else "")
+                        or (src.get("code") if src.get("code") != "paid_feature_locked" else "")
+                        or err_d.get("code") or "")
+            code = str(raw_code)
+            for k, cap in (("title", 200), ("action", 64), ("action_url", 300), ("owner_name", 120)):
+                v = body.get(k) or src.get(k) or err_d.get(k) or ""
+                if isinstance(v, str) and v.strip():
+                    extra[k] = v.strip()[:cap]
+    except (ValueError, AttributeError):
+        pass
+    _hold_refusal(feature, msg, code, extra)
+    return PaidFeatureLocked(feature, msg, signed_in=True, code=code, **extra)
 
 
 class PaidServiceError(Exception):
@@ -214,6 +292,11 @@ def forget() -> None:
         kentucky_link.forget()
     except Exception:  # noqa: BLE001
         pass
+    try:
+        import ka_account
+        ka_account.forget_billing()     # a refusal (402/403) may mean the card changed: ask again next time
+    except Exception:  # noqa: BLE001
+        pass
     import plan_reading
     plan_reading.forget()
 
@@ -221,18 +304,19 @@ def forget() -> None:
 # The platform's routes under {platform}/api/ka (contract): nothing else is called. Job-mail ingestion runs in the app,
 # behind its extension entitlement (``mail-ingestion``).
 PLATFORM_ROUTES = ("/v1/indexer/jobs", "/v1/models", "/v1/tools", "/v1/chat/completions", "/v1/mail-ingestion/messages",
-                   "/v1/backups", "/extensions/cloud-backup", "/v1/documents/price-list")
+                   "/v1/backups", "/extensions/cloud-backup", "/v1/documents/price-list",
+                   "/app/guide")   # a platform module's own API (app_modules_proxy.py)
 NOT_ON_PLATFORM: set[str] = set()
 # Free services on the platform for every signed-in account, open whether or not the Marketplace is: the price-list reader
 # (price_list_reader.py; importing a price list in any format is free, owner)
-FREE_SERVICES = {"price_list_reader"}
+FREE_SERVICES = {"price_list_reader", "app_modules"}   # app_modules: the API of the modules the platform serves (app_modules_proxy.py)
 
 
 def marketplace_open() -> bool:
-    """The Marketplace is closed until it opens (Dec 1; owner 2026-11-21): no paid feature, free or paid, until then.
-    OTP_MARKETPLACE_OPEN=1 opens it."""
+    """The Marketplace opened Dec 1 (owner 2026-11-21): open unless OTP_MARKETPLACE_OPEN is set to 0/false/no/off.
+    Closed by default, it showed a signed-in company's Plan Indexer and AI models as switched off (2026-12-03)."""
     import os
-    return os.getenv("OTP_MARKETPLACE_OPEN", "").strip().lower() in ("1", "true", "yes", "on")
+    return os.getenv("OTP_MARKETPLACE_OPEN", "").strip().lower() not in ("0", "false", "no", "off")
 
 
 def _off(feature: str) -> bool:
@@ -264,6 +348,9 @@ def call(feature: str, method: str, path: str, *, json_body: Any = None, content
         raise PaidServiceError(f"{path.split('?', 1)[0]} is not a Kentucky AI platform route")
     if gate:
         require(feature)
+    held = _held_refusal(feature)
+    if held is not None:
+        raise held
     token = access_token()
     if not token:
         raise PaidFeatureLocked(feature, signed_in=False)
@@ -288,14 +375,7 @@ def call(feature: str, method: str, path: str, *, json_body: Any = None, content
         return r          # the caller reads the platform's own error code (a Cloud Backup 403 can mean not_admin, not "locked")
     if r.status_code in (402, 403):
         forget()
-        msg, code = "", ""
-        try:
-            body = r.json() or {}
-            msg = str(body.get("detail") or (body.get("error") or {}).get("message") or "")[:500]
-            code = str((body.get("error") or {}).get("code") or "") if isinstance(body.get("error"), dict) else ""
-        except (ValueError, AttributeError):
-            pass
-        raise PaidFeatureLocked(feature, msg, signed_in=True, code=code)
+        raise refusal_from(feature, r)
     if r.status_code >= 500 or r.status_code == 429:
         error = PaidServiceError(f"Kentucky AI answered {r.status_code}")
         # a rate limit says when to come back: the caller waits that long rather than asking again at once
@@ -362,6 +442,9 @@ def stream(feature: str, path: str, *, timeout: float = 600.0, gate: bool = True
         raise PaidServiceError(f"{path.split('?', 1)[0]} is not a Kentucky AI platform route")
     if gate:
         require(feature)
+    held = _held_refusal(feature)
+    if held is not None:
+        raise held
     token = access_token()
     if not token:
         raise PaidFeatureLocked(feature, signed_in=False)
@@ -556,3 +639,32 @@ def flush_usage() -> dict:
         return {"pending": pending, "sent": sent, "refused": refused, **({"error": error} if error else {})}
     finally:
         _FLUSHING.release()
+
+
+_warm_sent: dict[str, float] = {}
+_warm_lock = threading.Lock()
+WARM_EVERY_S = 60.0
+
+
+def warm_model(slug: str) -> bool:
+    """Ask the platform to start waking a hosted model's service (POST /v1/models/<slug>/warm): sent when the app quotes a
+    run of it, so a cold GPU boots while the person reads the quote rather than after they say yes (live 2026-12-02: a
+    first door run waited 214 s on a cold service, the next 6.5 s). Runs and bills nothing; in the background, at most once
+    a minute per model; never raises. Returns whether a request was started."""
+    slug = str(slug or "").strip()
+    if not slug or "/" in slug:
+        return False
+    now = time.monotonic()
+    with _warm_lock:
+        if now - _warm_sent.get(slug, -WARM_EVERY_S) < WARM_EVERY_S:
+            return False
+        _warm_sent[slug] = now
+
+    def send():
+        try:
+            call("hosted_models", "POST", f"/v1/models/{slug}/warm", json_body={}, timeout=15.0)
+        except Exception:  # noqa: BLE001 - an older platform (404) or signed out: the run is only as slow as before
+            log.debug("warm-up of %s not sent", slug, exc_info=True)
+
+    threading.Thread(target=send, name=f"otp-warm-{slug}", daemon=True).start()
+    return True

@@ -1,5 +1,6 @@
 // Settings (redesign v2 §4): the project's own record — bid due, the working status (lifecycle states Sent / Won /
-// Lost are recorded on the Proposal, after the readiness check), trades in this bid and where new takeoff goes, the team,
+// Lost are recorded on the Proposal, after the readiness check), trades in this bid and where new takeoff goes, the team (a hosted
+// workspace's only, lib/hostedWorkspace.js: the desktop app has no Team),
 // this project's markups against the company defaults, how the documents are read, and archive / download / delete.
 // One level (2026-10-31): compact titled blocks in two columns, no explanatory paragraphs — what a control does is
 // said by its label, or its title on hover.
@@ -13,6 +14,7 @@ import { READING_OPTIONS } from "./DocsTab.jsx";
 import { pctDiffers, pctLabel } from "../../lib/setupModel.js";
 import { tx } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
+import { useHostedWorkspace } from "../../lib/hostedWorkspace.js";
 
 // the working states a person sets by hand; Submitted / Won / Lost follow the bid going out (Proposal › Send, Track)
 const WORKING = ["intake", "parsed", "in_review", "exported"];
@@ -30,6 +32,7 @@ function Block({ id, title, aside, children }) {
 
 export default function SettingsStage({ project, model, priced, onStatus, tradeChips, aiSettings, setAiToggle, changeBidDate, toggleArchive, onDelete, onDownload, onGo, settings, canEdit }) {
   const sent = ["submitted", "won", "lost"].includes(project.status);
+  const hosted = useHostedWorkspace();   // the Team block: a hosted workspace's only (the desktop app has no Team)
   const [editDue, setEditDue] = useState(false);
   const t = priced?.totals || {};
   const company = settings || {};
@@ -68,9 +71,9 @@ export default function SettingsStage({ project, model, priced, onStatus, tradeC
           {tradeChips || <p className="pw-note">{tx("Loading the trades…")}</p>}
         </Block>
 
-        <Block id="team" title={tx("Team")}>
+        {hosted && <Block id="team" title={tx("Team")}>
           <p className="ps-line">{project.collaboration ? <><Tx k={"Shared · add people or change roles from <0>People</0> in the head above"} c={[<b />]} /></> : tx("Yours alone")}{project.owner ? " " + tx("· started by {{owner}}", { owner: project.owner }) : ""}</p>
-        </Block>
+        </Block>}
 
         <Block id="file" title={tx("Project file")}>
           <div className="pp-dl">

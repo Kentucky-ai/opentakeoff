@@ -61,6 +61,16 @@ def test_a_room_measured_two_ways_with_no_build_up_still_waits_for_its_takeoff()
     assert m.estimate_lines[0].recipe == "_needs_takeoff" and m.estimate_lines[0].qty is None
 
 
+def test_a_trade_area_with_only_its_outline_lf_keeps_its_area():
+    # review 2026-12-03: LVT-1, 8,077.7 SF booked to General, read "needs quantity": the commit adds a trade area's outline
+    # LF (for wall angle), which made it two measures
+    m = bare(scope_items=[ScopeItem(id="l", trade="general", finish_tag="LVT-1",
+                                    measure=Measure(area_sf=8077.7, perimeter_lf=612.4, outline_lf=612.4, source="canvas"))])
+    takeoff.run_takeoff(m)
+    [line] = m.estimate_lines
+    assert (line.qty, line.unit, line.basis, line.recipe) == (8077.7, "sf", "area_sf", "_measured")
+
+
 @pytest.mark.parametrize("measure, want", [(dict(area_sf=403.84), (403.84, "sf", "area_sf")),
                                             (dict(perimeter_lf=86.5), (86.5, "lf", "perimeter_lf"))])
 def test_a_traced_custom_area_or_run_carries_its_measured_quantity(measure, want):

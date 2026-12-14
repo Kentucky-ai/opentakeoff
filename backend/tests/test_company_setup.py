@@ -166,3 +166,34 @@ def test_a_brand_new_company_first_estimate_prices_with_no_sales_tax(tmp_path, m
     settings_mod.update_settings(default_tax_rate_pct=8.0)
     m, t = first_estimate()
     assert m.tax_rate_pct == 8.0 and t["tax"] == 80.0 and t["bid_total"] == 1080.0
+
+
+def test_ai_steps_follow_the_account_card_indexed_sets_and_model_runs(monkeypatch, tmp_path):
+    import company_setup
+    import ka_account
+    import kentucky_ai
+    import config
+    import json
+    monkeypatch.setattr(config, "PROJECTS_DIR", tmp_path)
+    monkeypatch.setattr(store, "list_projects", lambda: [{"id": p.name} for p in tmp_path.iterdir()])   # only this test's projects
+    monkeypatch.setattr(kentucky_ai, "marketplace_open", lambda: False)
+    assert not any(i["id"].startswith("ai_") for i in company_setup.checklist(company_setup.facts()))   # closed: not shown
+    monkeypatch.setattr(kentucky_ai, "marketplace_open", lambda: True)
+    monkeypatch.setattr(ka_account, "available", lambda: True)
+    monkeypatch.setattr(ka_account, "signed_in", lambda: False)
+    got = {i["id"]: i for i in company_setup.checklist(company_setup.facts())}
+    assert [k for k in got if k.startswith("ai_")] == ["ai_signin", "ai_card", "ai_index", "ai_models"]
+    assert not any(got[k]["done"] for k in got if k.startswith("ai_")) and got["ai_card"]["action"] == "add_card"
+    assert "First 50 Plan Indexer pages free" in got["ai_card"]["detail"]
+    monkeypatch.setattr(ka_account, "signed_in", lambda: True)
+    monkeypatch.setattr(ka_account, "billing", lambda force=False: {"card_on_file": True})
+    got = {i["id"]: i for i in company_setup.checklist(company_setup.facts())}
+    assert got["ai_signin"]["done"] and got["ai_card"]["done"] and not got["ai_index"]["done"] and not got["ai_models"]["done"]
+    # a ready set and a model read, kept in a project's index folder, tick the last two
+    pdir = tmp_path / "ai-one"
+    (pdir / "index" / "plan_models").mkdir(parents=True, exist_ok=True)
+    (pdir / "project.json").write_text(json.dumps({"id": "ai-one", "name": "AI one"}))
+    (pdir / "index" / "plan_indexer.json").write_text(json.dumps({"sets": {"k": {"state": "ready"}}}))
+    (pdir / "index" / "plan_models" / "windows.json").write_text("{}")
+    got = {i["id"]: i for i in company_setup.checklist(company_setup.facts())}
+    assert got["ai_index"]["done"] and got["ai_models"]["done"]

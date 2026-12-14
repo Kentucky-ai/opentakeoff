@@ -73,9 +73,9 @@ def served_notes(project_id: str, sheet_id: str) -> tuple[list[dict], float, flo
     """The sheet's scale notes ({label, box}, boxes in page points as shown) from the Plan Indexer's served text lines, and
     the shown page's (W, H); None when the Plan Indexer is not on for this account (nothing is read, nothing is said).
     A sheet that cannot be opened has no notes ([], 0, 0): no warning, not an error."""
-    import plan_reading
-    if not plan_reading.allowed():
-        return None
+    import os_reading
+    if os_reading.use(project_id):
+        return None      # no Plan Indexer, or one that has not read this set (refused, failed): nothing served to read
     from pathlib import Path
 
     import pdfdoc
@@ -91,6 +91,11 @@ def served_notes(project_id: str, sheet_id: str) -> tuple[list[dict], float, flo
             m = page.rotation_matrix
             W, H = float(page.rect.width), float(page.rect.height)
         lines = served_reading.line_texts(path, page_no)
+    except served_reading.NotIndexed:
+        # a set the Plan Indexer has not read yet (or whose copy expired): nothing served to read, so no check. This runs
+        # AFTER a proposal is written; raising here answered a saved proposal as a 503, and agents retried it into
+        # duplicates (hand takeoff on an unindexed set, live 2026-12-03, main the same)
+        return None
     except (FileNotFoundError, IndexError, ValueError, OSError):
         return [], 0.0, 0.0
     out = []
@@ -110,8 +115,8 @@ def not_to_scale(project_id: str, sheet_id: str) -> bool:
     the sheet prints no scale of its own; setting a scale on it is then the person's guess, and the canvas says so. False
     with the Plan Indexer off, with a printed scale (a detail marked NTS is not the plan), or on a sheet that cannot be
     opened. The same served lines the mixed-scale warning reads: no new read."""
-    import plan_reading
-    if not plan_reading.allowed():
+    import os_reading
+    if os_reading.use(project_id):
         return False
     from pathlib import Path
 

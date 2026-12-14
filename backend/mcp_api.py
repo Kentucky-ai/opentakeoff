@@ -24,10 +24,12 @@ never takes their AI key, and we charge nothing for that LLM. The MCP server (``
 from __future__ import annotations
 import durable
 
+import hashlib
 import json
 import os
 import re
 import secrets
+import stat
 import threading
 import time
 from pathlib import Path
@@ -71,8 +73,13 @@ def discovery_path() -> Path:
 
 def _read_discovery() -> dict:
     try:
-        data = json.loads(discovery_path().read_text())
-        return data if isinstance(data, dict) else {}
+        fd = os.open(discovery_path(), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(fd, "r") as stream:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or (os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077)):
+                return {}
+            data = json.load(stream)
+            return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -92,82 +99,90 @@ def _write_discovery(data: dict) -> None:
 
 
 def app_url(request: Request | None = None) -> str:
-    port = os.getenv("OTP_LOCAL_PORT", "").strip()
-    if request is not None and request.url.port:
-        port = str(request.url.port)
-    return f"http://127.0.0.1:{port or 8765}"
-
-
-def publish_discovery(url: str, token: str | None = None, *, keep_token: bool = True) -> dict:
-    """Write where this app answers (and, when given, the agent token). A restart on a new port keeps the token.
-
-    Two apps on one computer (a demo on 8773, a test server on 8772) share the file: each one's token is kept under
-    ``apps[<its url>]``, so one app starting never hands another app's agent the wrong token (2026-11-21: a restart on
-    8772 replaced the token an agent on 8773 was using). The top-level url/agent_token stay the last app that
-    published, for older MCP servers."""
+    # The ASGI server address comes from the bound socket. A Host header can name another port.
     import local_mode
-    old = _read_discovery()
-    apps = {k: v for k, v in (old.get("apps") or {}).items() if isinstance(k, str) and isinstance(v, dict)}
-    mine = dict(apps.get(url) or {})
-    if token:
-        mine["agent_token"] = token
-    elif not keep_token:
-        mine.pop("agent_token", None)                     # disconnected: this app's token is gone
-    elif not mine.get("agent_token"):
-        # this app restarted on a new port: take the token of an entry whose app is no longer running (its own earlier
-        # run), newest first; a file written before apps{} carries its token over the same way. A RUNNING app's token
-        # is never taken.
-        gone = [(v.get("updated") or 0, k, v) for k, v in apps.items() if k != url and v.get("agent_token")
-                and not _alive(v.get("pid"))]
-        if gone:
-            _, k, v = max(gone, key=lambda g: g[0])
-            mine["agent_token"] = v["agent_token"]
-            apps.pop(k, None)
-        elif not apps and old.get("agent_token") and (old.get("url") == url or not _alive(old.get("pid"))):
-            mine["agent_token"] = old["agent_token"]
-    mine.update(pid=os.getpid(), updated=int(time.time()))
-    apps[url] = mine
-    data = {"app": "opentakeoff", "mcp_api": MCP_API_VERSION, "url": url, "pid": os.getpid(),
-            "local_token_required": bool(local_mode.token()), "updated": int(time.time()), "apps": apps}
-    if mine.get("agent_token"):
-        data["agent_token"] = mine["agent_token"]
-    _write_discovery(data)
-    return data
+    if not local_mode.enabled():
+        import config
+        from urllib.parse import urlsplit
+        public = (os.getenv("OTP_PUBLIC_URL", "").strip() or config.PUBLIC_URL).rstrip("/")
+        try:
+            origin = urlsplit(public)
+            if (origin.scheme == "https" and origin.hostname and not origin.username and not origin.password
+                    and not origin.path and not origin.query and not origin.fragment and "\\" not in public):
+                return public
+        except ValueError:
+            pass
+        return ""
+    import mcp_transport
+    if mcp_transport.browser_port is None and request is not None:
+        server = request.scope.get("server") or ()
+        if len(server) == 2 and server[0] in ("127.0.0.1", "::1") and server[1]:
+            mcp_transport.browser_port = int(server[1])
+    port = mcp_transport.browser_port or os.getenv("OTP_LOCAL_PORT", "").strip() or 8765
+    return f"http://127.0.0.1:{port}"
 
 
-def _alive(pid) -> bool:
-    if not isinstance(pid, int) or pid <= 0:
-        return False
-    if pid == os.getpid():
-        return False          # this process is (re)publishing: an entry it wrote under another url is its own
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True           # exists, owned by someone else
+def _workspace_id() -> str:
+    import config
+    return hashlib.sha256(os.fsencode(os.path.normcase(str(Path(config.WORKSPACE_DIR).resolve())))).hexdigest()
+
+
+def _registered(token) -> bool:
+    import agent_tokens
+    return isinstance(token, str) and token.startswith(agent_tokens.TOKEN_PREFIX) and agent_tokens.lookup(token) is not None
+
+
+def publish_discovery(url: str, token: str | None = None) -> dict:
+    """Bind Connect to this workspace's active token. Keep grants across port changes and port reuse."""
+    import mcp_transport
+    from platform_compat import fcntl
+    folder = home_dir()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    workspace = _workspace_id()
+    lock_fd = os.open(folder / ".mcp-discovery.lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(lock_fd, "r+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        old = _read_discovery()
+        existing = old.get("apps")
+        apps = dict(existing) if isinstance(existing, dict) else {}
+        grants = old.get("grants")
+        grants = dict(grants) if isinstance(grants, dict) else {}
+        # Pre-upgrade records had no workspace identity. Connect once to bind the workspace explicitly.
+        # The registry remains authoritative if a revoke or replacement races a publication.
+        active = token if _registered(token) else grants.get(workspace)
+        if _registered(active):
+            grants[workspace] = active
+        else:
+            grants.pop(workspace, None)
+        apps = {k: v for k, v in apps.items() if isinstance(v, dict) and v.get("workspace")
+                and v["workspace"] != workspace}
+        apps[url] = {"workspace": workspace, "tls": mcp_transport.endpoint}
+        # Older clients understand agent_token and send it over HTTP. Keep the upgraded grant out of those fields.
+        data = {"app": "opentakeoff", "mcp_api": MCP_API_VERSION, "url": url, "apps": apps, "grants": grants}
+        _write_discovery(data)
+        return data
 
 
 def _discovered_token(url: str) -> str:
-    """This app's agent token in the discovery file (apps[url]), never another app's."""
-    d = _read_discovery()
-    apps = d.get("apps") or {}
-    if isinstance(apps, dict) and apps:
-        return str((apps.get(url) or {}).get("agent_token") or "")
-    return str(d.get("agent_token") or "") if d.get("url") == url else ""
+    data = _read_discovery()
+    workspace = _workspace_id()
+    apps = data.get("apps")
+    grants = data.get("grants")
+    if not isinstance(apps, dict) or not isinstance(grants, dict):
+        return ""
+    entry = apps.get(url)
+    token = grants.get(workspace)
+    return token if isinstance(entry, dict) and entry.get("workspace") == workspace and _registered(token) else ""
 
 
 def publish_on_startup() -> None:
-    """Local app start: say where the app now answers, keeping a token minted earlier. Never fails the start."""
     import local_mode
-    if not local_mode.enabled():
-        return
-    try:
-        if _read_discovery() or os.getenv("OTP_MCP_DISCOVERY", "1") == "1":
+    if local_mode.enabled() and (_read_discovery() or os.getenv("OTP_MCP_DISCOVERY", "1") == "1"):
+        try:
             publish_discovery(app_url())
-    except OSError:
-        pass
+        except OSError:
+            import logging
+            logging.getLogger(__name__).warning("Unable to publish local MCP discovery")
 
 
 # ── install instructions ─────────────────────────────────────────────────────────────────────────────────────────
@@ -182,7 +197,7 @@ def install_info(url: str, *, local: bool) -> dict:
     carries all three formats on the bundled Node + index.js, and the page shows the npm ones only as a secondary,
     open-source option. Claude Code commands add `--scope user` so the server is there in every folder, not only the
     one `claude mcp add` ran in."""
-    env = {} if local else {"OPENTAKEOFF_URL": url, "OPENTAKEOFF_AGENT_TOKEN": "<the token shown once>"}
+    env = {} if local else {"OPENTAKEOFF_URL": url or "https://your-workspace.example.invalid", "OPENTAKEOFF_AGENT_TOKEN": "<the token shown once>"}
     npm = _formats("npx", ["-y", PACKAGE], env)
     bundled = bundle_entry()
     extra = {}
@@ -210,7 +225,7 @@ def install_info(url: str, *, local: bool) -> dict:
 
 def _formats(command: str, args: list[str], env: dict) -> dict:
     """The same server (command + args + env) as a Claude Code command line, a Codex TOML table and a JSON config."""
-    flags = "".join(f" -e {k}={v}" for k, v in env.items())
+    flags = "".join(f" -e {k}={_quoted(v)}" for k, v in env.items())
     cmd = " ".join(_quoted(a) for a in [command, *args])
     toml = (f"[mcp_servers.{SERVER_NAME}]\ncommand = {_toml_str(command)}\n"
             f"args = [{', '.join(_toml_str(a) for a in args)}]\n")
@@ -287,8 +302,10 @@ def _agent(request: Request) -> dict:
 
 
 @router.get("/api/mcp/hello")
-def hello() -> dict:
+def hello(request: Request) -> dict:
     import local_mode
+    if local_mode.enabled():
+        app_url(request)
     return {"app": "opentakeoff", "mcp_api": MCP_API_VERSION, "local": local_mode.enabled()}
 
 
@@ -298,11 +315,12 @@ def connect_status(request: Request) -> dict:
     import local_mode
     u = _person(request)
     held = next((h for h in agent_tokens.holders() if h["name"] == u["name"]), None)
-    disc = _read_discovery() if local_mode.enabled() else {}
-    return {"connected": bool(held), "created": (held or {}).get("created", ""), "local": local_mode.enabled(),
-            "discovery_file": str(discovery_path()) if local_mode.enabled() else None,
-            "discovery_has_token": bool(_discovered_token(app_url(request))),
-            "install": install_info(app_url(request), local=local_mode.enabled())}
+    url = app_url(request)
+    local = local_mode.enabled()
+    found = bool(_discovered_token(url)) if local else False
+    return {"connected": bool(held) and (found or not local), "created": (held or {}).get("created", ""), "local": local,
+            "discovery_file": str(discovery_path()) if local else None,
+            "discovery_has_token": found, "install": install_info(url, local=local)}
 
 
 @router.post("/api/mcp/connect")
@@ -330,8 +348,8 @@ def disconnect(request: Request) -> dict:
     import local_mode
     u = _person(request)
     revoked = agent_tokens.revoke(u["name"])
-    if local_mode.enabled() and _discovered_token(app_url(request)):
-        publish_discovery(app_url(request), keep_token=False)
+    if local_mode.enabled():
+        publish_discovery(app_url(request))
     return {"connected": False, "revoked": revoked}
 
 
@@ -659,7 +677,7 @@ def ka_call(body: KaCall, request: Request) -> dict:
     """Run one catalogue tool with the app's sign-in. Billed per use to the company, as in the app.
 
     The owner's spend control applies however a model is called: a call priced above the company's
-    ``auto_approve_usd_per_call`` (agent_core.settings, default $0) answers ``needs_confirmation`` with the quote and
+    ``auto_approve_usd_per_call`` per unit (agent_core.settings, default $5; the monthly spend limit caps the total) answers ``needs_confirmation`` with the quote and
     runs only when called again with ``confirmed: true`` — after the agent asked the person, exactly as the in-app agent
     does. A call at or below the setting runs straight away."""
     from agent_core import catalogue
@@ -668,7 +686,7 @@ def ka_call(body: KaCall, request: Request) -> dict:
     confirmed = args.pop("confirmed", False) is True
     try:
         quote = _ka_quote(body.name, args)
-        if quote and not confirmed and quote["estimate_usd"] > quote["auto_approve_usd_per_call"]:
+        if quote and not confirmed and quote["unit_usd"] > quote["auto_approve_usd_per_call"]:
             return {"tool": body.name, "status": "needs_confirmation", "quote": quote}
         out = catalogue.call(body.name, args)
     except catalogue.ToolCallError as e:
@@ -690,7 +708,7 @@ def _ka_quote(name: str, args: dict) -> dict | None:
     units = _units(entry, args)
     auto = settings.auto_approve_usd()
     estimate = round(usd * units, 4)
-    return {"model": entry.title, "price": entry.price_text(), "units": units, "estimate_usd": estimate,
+    return {"model": entry.title, "price": entry.price_text(), "units": units, "unit_usd": usd, "estimate_usd": estimate,
             "auto_approve_usd_per_call": auto,
             "message": (f"Running {entry.title} costs {entry.price_text()} (about ${estimate:.2f} for this request), "
                         f"billed to your company. That is over the ${auto:.2f} your company's owner lets an agent spend "

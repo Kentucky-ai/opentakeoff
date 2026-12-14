@@ -105,8 +105,8 @@ export default function RoomFinishPanel({ result, existing, onShowCell, onCreate
           <div style={{ padding: "8px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
             <div style={lbl}>
               <Tx k={"The schedule against the rooms the document read produced: <0/> surface<1/> agree, <2/> differ."} c={[<b style={{ color: "var(--ink)" }}>{compare.agrees}</b>, compare.agrees === 1 ? "" : "s", <b style={{ color: compare.differs.length ? "var(--c-warning)" : "var(--ink)" }}>{compare.differs.length}</b>]} />
-              {compare.schedule_only.length > 0 && <> {compare.schedule_only.length} {" "}<Tx k={"scheduled room<0/> in the parse."} c={[compare.schedule_only.length === 1 ? " " + tx("isn't") : "s aren't"]} /></>}
-              {compare.parse_only.length > 0 && <> {compare.parse_only.length} {" "}<Tx k={"parsed room<0/> on this schedule."} c={[compare.parse_only.length === 1 ? " " + tx("isn't") : "s aren't"]} /></>}
+              {compare.schedule_only.length > 0 && <> {compare.schedule_only.length} {" "}<Tx k={"scheduled room<0/> in the parse."} c={[compare.schedule_only.length === 1 ? " isn't" : "s aren't"]} /></>}
+              {compare.parse_only.length > 0 && <> {compare.parse_only.length} {" "}<Tx k={"parsed room<0/> on this schedule."} c={[compare.parse_only.length === 1 ? " isn't" : "s aren't"]} /></>}
             </div>
             {compare.differs.map((d, i) => (
               <button key={i} type="button" data-rf-diff={`${d.room}:${d.surface}`} onClick={() => d.cell && onShowCell(d.cell)}

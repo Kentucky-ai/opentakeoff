@@ -144,11 +144,68 @@ def normalize(payload, page_path: Callable[[dict], str | None]) -> dict:
     return {"stacks": out, "billing": billing_of(payload), "job": job_of(payload), "can_add": can_add}
 
 
+# Marketplace items offered only in a hosted workspace (hosted_workspace.py): Teams is kept for hosted workspaces, not
+# sold to the app on someone's own computer (owner 2026-12-04).
+HOSTED_ONLY = frozenset({"teams"})
+
+
+def offered(stacks: list[dict], hosted: bool) -> list[dict]:
+    """The stacks this app may offer: outside a hosted workspace a stack that carries a hosted-only item (Teams) is left
+    out whole, so one Add never buys something the app does not show."""
+    if hosted:
+        return stacks
+    return [s for s in stacks if not any(i.get("id") in HOSTED_ONLY for i in s.get("items") or [])]
+
+
 def billing_of(payload) -> dict | None:
     b = payload.get("billing") if isinstance(payload, dict) else None
     if not isinstance(b, dict) or not isinstance(b.get("card_on_file"), bool):
         return None                                  # unknown: the add is tried and the platform answers
-    return {"card_on_file": b["card_on_file"], "problem": _text(b.get("problem"), 200)}
+    out = {"card_on_file": b["card_on_file"], "problem": _text(b.get("problem"), 200)}
+    # the company's free pages (None once used; owner 2026-12-03: "first 50 pages should be free"), and whether this person adds
+    # the card or asks the owner. ``pages`` is the count a newer platform sends; an older one sends only usd / drawing_pages.
+    free = b.get("first_set_free")
+    count = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None  # noqa: E731
+    if isinstance(free, dict) and (_usd(free.get("usd")) or count(free.get("pages"))):
+        out["first_set_free"] = {"usd": _usd(free.get("usd")), "drawing_pages": count(free.get("drawing_pages"))}
+        if count(free.get("pages")):
+            out["first_set_free"]["pages"] = count(free.get("pages"))
+    # the company's free drawing-model sheets ({granted, used, left}, one time per company; absent on an older platform)
+    models = b.get("first_model_sheets")
+    if isinstance(models, dict):
+        nonneg = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None  # noqa: E731
+        granted, used, left = nonneg(models.get("granted")), nonneg(models.get("used")), nonneg(models.get("left"))
+        if granted is not None and left is not None:
+            out["first_model_sheets"] = {"granted": granted, "used": used if used is not None else max(0, granted - left), "left": left}
+    if isinstance(b.get("can_add"), bool):
+        out["can_add"] = b["can_add"]
+        out["owner_name"] = _text(b.get("owner_name"), 80)
+    return out
+
+
+def indexer_prices(payload) -> dict:
+    """The Plan Indexer's prices out of the platform's catalogue (its item, in any stack), else its built-in prices
+    (INDEXER_DEFAULT): ``{drawing_page_usd, spec_page_usd, min_job_usd}`` as plain dollar strings."""
+    for raw in (payload.get("stacks") if isinstance(payload, dict) and isinstance(payload.get("stacks"), list) else [])[:MAX_STACKS]:
+        for item in (raw.get("items") if isinstance(raw, dict) and isinstance(raw.get("items"), list) else [])[:MAX_ITEMS]:
+            if isinstance(item, dict) and item.get("kind") not in ("llm", "chat", "model") and item.get("key") == "plan-indexer":
+                return {k: _usd(item.get(k), v) for k, v in INDEXER_DEFAULT.items()}
+    return dict(INDEXER_DEFAULT)
+
+
+def indexer_quote(pages: int, prices: dict | None = None) -> dict:
+    """What indexing ``pages`` drawing pages costs: pages x the drawing-page price, never under the minimum per upload.
+    ``{pages, usd, drawing_page_usd, min_job_usd, minimum}`` (``minimum``: the minimum is what is charged)."""
+    p = {**INDEXER_DEFAULT, **(prices or {})}
+    pages = max(0, int(pages or 0))
+    try:
+        per, low = Decimal(p["drawing_page_usd"]), Decimal(p["min_job_usd"])
+    except (InvalidOperation, ValueError):
+        per, low = Decimal(INDEXER_DEFAULT["drawing_page_usd"]), Decimal(INDEXER_DEFAULT["min_job_usd"])
+    raw = per * pages
+    usd = max(raw, low)
+    return {"pages": pages, "usd": f"{usd.quantize(Decimal('0.01')):f}", "drawing_page_usd": p["drawing_page_usd"],
+            "spec_page_usd": p["spec_page_usd"], "min_job_usd": p["min_job_usd"], "minimum": raw < low}
 
 
 def job_of(payload) -> dict | None:

@@ -41,11 +41,14 @@ tauri-build = { version = "2", optional = true, features = [] }
 [dependencies]
 dirs = "6"
 getrandom = "0.2"
+hex = "0.4"
+hmac = "0.12"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 serde = { version = "1", features = ["derive"] }
 notify-rust = "4"
 semver = "1"
 serde_json = "1"
+sha2 = "0.10"
 # "unstable": child webviews (the Kentucky AI portal is shown inside the window, see src/portal.rs)
 tauri = { version = "2", optional = true, features = ["unstable"] }
 tauri-plugin-dialog = { version = "2", optional = true }

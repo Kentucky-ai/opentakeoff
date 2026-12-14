@@ -30,7 +30,7 @@ function Thumb({ projectId, sheetId, width = 220 }) {
   return <span className="slp-thumb">{src ? <img src={src} alt="" /> : <svg viewBox="0 0 48 36" aria-hidden="true" focusable="false"><rect x="3" y="3" width="42" height="30" /><rect x="31" y="25" width="14" height="8" /></svg>}</span>;
 }
 
-export default function SheetLinkPicker({ projectId, rec, labelOf, busy, onLink, onOpenSheets, readOnly = false }) {
+export default function SheetLinkPicker({ projectId, rec, labelOf, busy, onLink, onOpenSheets, onCompare, readOnly = false }) {
   const rows = useMemo(() => (rec.pages || []).filter((p) => p.status !== "document"), [rec.pages]);
   const [selected, setSelected] = useState(() => (rows.find(needsDecision) || rows[0] || {}).sheet_id || "");
   const [query, setQuery] = useState("");
@@ -69,13 +69,18 @@ export default function SheetLinkPicker({ projectId, rec, labelOf, busy, onLink,
                 <span className="slp-meta">
                   <span className="slp-name">{p.sheet_no ? `${p.sheet_no} · ` : ""}{labelOf(p.sheet_id)}</span>
                   {p.title && <span className="slp-sub">{p.title}</span>}
-                  <span className="slp-state">{p.status === "linked" && p.revises ? <>{tx("Replaces")}{" "}<b>{name(p.revises)}</b>{p.match?.confirmed ? " ✓" : " " + tx("· check it")}{p.voided ? " " + tx("· voids it: its takeoff stops counting") : ""}</> : pageHint(p)}</span>
+                  <span className="slp-state">{p.status === "linked" && p.revises ? <>{tx("Replaces")}{" "}<b>{name(p.revises)}</b>{p.match?.confirmed ? " ✓" : " " + tx("· check it")}{p.voided ? " " + tx("· voids it: its takeoff stops counting") : ""}</>
+                    : p.status === "suggested" && p.candidates?.[0] ? <>{pageHint(p)}:{" "}<b>{name(p.candidates[0].sheet_id)}</b></> : pageHint(p)}</span>
                 </span>
               </button>
               <span className="slp-acts">
                 <button type="button" className="ot-btn ot-btn-sm" onClick={() => onOpenSheets?.([p.sheet_id], false)} title={tx("Open this addendum page")}>{tx("View")}</button>
+                {!readOnly && p.status === "suggested" && p.candidates?.[0] && <button type="button" className="ot-btn ot-btn-sm" disabled={!!busy} data-confirm-suggested
+                  onClick={() => decide(p, { confirm: true })} title={tx("Both pages print the same sheet number: pair them")}>{tx("Confirm")}</button>}
                 {!readOnly && p.status === "linked" && !p.match?.confirmed && <button type="button" className="ot-btn ot-btn-sm" disabled={!!busy}
                   onClick={() => decide(p, { confirm: true })} title={tx("This pairing was matched for you: confirm it once you have checked it")}>{tx("Confirm")}</button>}
+                {p.status === "linked" && p.revises && onCompare && <button type="button" className="ot-btn ot-btn-sm" data-compare-pair onClick={() => onCompare(p.sheet_id)}
+                  title={tx("Compare this page with the sheet it replaces: what changed, and the takeoffs it touches")}>{tx("Compare")}</button>}
                 {p.status === "linked" && p.revises && <button type="button" className="ot-btn ot-btn-sm" onClick={() => onOpenSheets?.([p.revises, p.sheet_id], true)}
                   title={tx("Open the earlier sheet and this page side by side")}>{tx("Side by side")}</button>}
                 {!readOnly && p.status === "linked" && p.revises && <button type="button" className="ot-btn ot-btn-sm" disabled={!!busy} data-void-toggle
@@ -90,7 +95,7 @@ export default function SheetLinkPicker({ projectId, rec, labelOf, busy, onLink,
           ))}
         </div>
         <div className="slp-col" role="list" aria-label={tx("Earlier sheets")}>
-          <h4>{page ? <>{tx("Replaced by")}{" "}<em>{labelOf(page.sheet_id)}</em>?</> : tx("Earlier sheets")}</h4>
+          <h4>{page ? <>{tx("Replaced by")}{" "}<em>{page.sheet_no ? `${page.sheet_no} · ` : ""}{labelOf(page.sheet_id)}</em>?</> : tx("Earlier sheets")}</h4>
           <input className="ot-input slp-find" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tx("Find an earlier sheet (number, title, file)")} name="slp-find" aria-label={tx("Find an earlier sheet")} />
           {shown.map((t) => (
             <div key={t.sheet_id} role="listitem" className={`slp-card${t.current ? " is-current" : ""}${t.takenBy ? " is-taken" : ""}`} data-target={t.sheet_id}>

@@ -1,0 +1,43 @@
+name: ✨ Feature request
+description: A tool or workflow the app or the MCP server should support. For a whole trade, use the Trade suite form.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: job
+    attributes:
+      label: The job you're trying to do
+      description: What you're estimating and where the current tools fall short. A real workflow beats an abstract feature.
+      placeholder: On hospital finish plans I take off corridor base by finish tag, and today I have to ...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would help
+      description: What you'd like the app to do. Screens, steps or a sketch are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How you do it today
+      description: The workaround, the other software, or the spreadsheet.
+  - type: dropdown
+    id: who
+    attributes:
+      label: Who is this for?
+      options:
+        - Estimators using the app
+        - People connecting their own AI agent (MCP)
+        - Teams sharing projects
+        - Developers and contributors
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched existing issues and Discussions.
+          required: true
+        - label: I'd like to build this myself (a maintainer will help agree the shape first).

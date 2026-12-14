@@ -13,7 +13,7 @@
 //   2. Send to Scope — already automatic since 2026-09-16 (lib/autosend.js). The
 //      button with its unsent count was the last thing asking the estimator to
 //      think about it. It becomes a quiet, honest status: "Kept quantities in
-//      estimate ✓ 12:04 · 76 suggestions not included", "Saving…", or — the one case
+//      estimate ✓ 12:04 · 76 AI suggestions to review", "Saving…", or — the one case
 //      a person has to act — the held reconcile question, one click away.
 //
 // UI rewrite 2026-10-30 (audit #2, #4, #23, #24, #25): bulk Keep is per sheet and
@@ -27,6 +27,7 @@ import { lockedSaveStatus } from "./bidLock.js";
 import { proposalFlags, proposalMeasure } from "./proposalReview.js";
 import { REVIEW } from "./vocabulary.js";
 import { tx, appLocale } from "../i18n/index.js";
+import { fitLabel, fitQuantity } from "./carryFit.js";
 
 /** An agent's unreviewed proposal — a shape or a build-up row. Same test the
  *  server, the renderer and annReconcile use: origin.reviewed === false exactly. */
@@ -268,8 +269,13 @@ function foundBy(s) {
   if (o.trace) return tx("Run traced along the drawn line");
   if (o.carried && o.flagged_for_revision) {
     // a takeoff carried onto a re-issued sheet that crosses changed linework (slip-sheet, revisions P1)
-    const from = String(o.carried.from_sheet || "").replace(/\.pdf(#\d+)?$/i, (m, p) => p || "");
-    return tx("{{v1}}: carried from {{v2}}{{v3}}", { v1: o.review_reason || tx("Check after revision"), v2: from || tx("the earlier sheet"), v3: room ? " " + tx("(room {{room}})", { room }) : "" });
+    // "A2.1 clinic_bid_set p.3", never "clinic_bid_set#3" (verify-a H02 replay)
+    const fm = String(o.carried.from_sheet || "").match(/^(.*?)(?:\.pdf)?(?:#(\d+))?$/i);
+    const from = fm?.[1] ? [o.carried.from_sheet_no, `${fm[1]} p.${fm[2] || 1}`].filter(Boolean).join(" ") : "";
+    const head = tx("{{v1}}: carried from {{v2}}{{v3}}", { v1: o.review_reason || tx("Check after revision"), v2: from || tx("the earlier sheet"), v3: room ? " " + tx("(room {{room}})", { room }) : "" });
+    // the re-fit's state and quantity (plan 2.6): "re-fitted to the new walls · 416 SF (was 320)"
+    if (o.refit?.state) return [head, fitLabel(o.refit.state), fitQuantity(s)].filter(Boolean).join(" · ");
+    return head;
   }
   if (o.replaces_shape_id) {
     // an agent fix to a kept shape (audit #27): the quantity before and after, and why
@@ -288,7 +294,7 @@ function foundBy(s) {
  * Band, reason and source for one suggestion (audit #24, #64):
  *   band      "review" when its own record raises a flag, "supported" only when
  *             its condition cites a source region, otherwise "unchecked"
- *             ("Saved, not source-checked") — never a percentage;
+ *             ("Saved — not checked against the drawing") — never a percentage;
  *   reason    "Room 105 → A631 legend · CPTT-1";
  *   citation  the source region for SourcePeek (null when none is cited).
  */
@@ -299,7 +305,9 @@ export function suggestionEvidence(shape, conditions) {
   const citation = conditionCitation(cond);
   const tag = tagOf(cond);
   const why = foundBy(shape);
-  const reason = citation ? `${why} → ${citation.ref || `${citation.sheet_label} · ${tag}`}` : tx("{{why}} → {{tag}} (no schedule row cited)", { why, tag });
+  // a takeoff carried across a revision comes from the person's own earlier takeoff, not a schedule: no citation to miss
+  const carried = !!(shape.origin?.carried && shape.origin?.flagged_for_revision);
+  const reason = citation ? `${why} → ${citation.ref || `${citation.sheet_label} · ${tag}`}` : carried ? `${why} → ${tag}` : tx("{{why}} → {{tag}} (no schedule row cited)", { why, tag });
   const band = flags.length ? "review" : citation ? "supported" : "unchecked";
   return { band, flags, reason, citation, tag };
 }
@@ -461,7 +469,7 @@ export function lastSentAt(conditions) {
 // editor's header read "Saving…" forever over a teammate's unsent work); a calm note with a Send instead.
 // `saveFailed`: the canvas's own save of the drawing (shapes, scales) is failing and retrying. That is the truth the person
 // needs first: the footer already says "Not saved", so this line must not say "Saving…" over it.
-export function sendStatus({ committing = false, reconcileOpen = false, owed = 0, held = null, failed = "", sentAt = "", locked = false, pending = 0, kept = null, others = 0, saveFailed = "", saveFailedDetail = "" } = {}) {
+export function sendStatus({ committing = false, reconcileOpen = false, owed = 0, held = null, failed = "", sentAt = "", locked = false, pending = 0, kept = null, others = 0, saveFailed = "", saveFailedDetail = "", reviewedKept = 0, reviewedDismissed = 0 } = {}) {
   if (saveFailed) return { tone: "error", text: saveFailed, action: null, ...(saveFailedDetail ? { detail: saveFailedDetail } : {}) };
   if (reconcileOpen) return { tone: "ask", text: tx("Answer the question to finish saving"), action: null };
   if (committing) return { tone: "busy", text: tx("Saving…"), action: null };
@@ -481,11 +489,22 @@ export function sendStatus({ committing = false, reconcileOpen = false, owed = 0
       action: "send", actionLabel: tx("Send"),
       detail: tx("A teammate's canvas sends their own work a few seconds after they stop editing. Send puts {{v1}} in the estimate now, credited to whoever measured {{v2}}.", { v1: others === 1 ? "it" : "them", v2: others === 1 ? "it" : "them" }) };
   }
-  const out = pending ? ` · ${plural(pending, "suggestion")} not included` : "";
-  // `short` is the narrow top bar's form of the same fact; the full text rides the tooltip
-  const shortOut = pending ? ` · ${pending.toLocaleString(appLocale())} not included` : "";
+  // Review progress, said as progress (a "not included" count read like lost work). N = every AI suggestion on the job:
+  // still waiting + kept + dismissed. `reviewedKept`/`reviewedDismissed` come from the canvas (accepted AI shapes, rejection tombstones).
+  const reviewed = Math.max(0, reviewedKept) + Math.max(0, reviewedDismissed);
+  const total = pending + reviewed;
+  const nf = (n) => n.toLocaleString(appLocale());
+  const toReview = pending ? tx("{{count}} AI suggestion{{s}} to review", { count: nf(pending), s: pending === 1 ? "" : "s" }) : "";
+  const partial = pending && reviewed ? tx("{{done}} of {{total}} reviewed", { done: nf(reviewed), total: nf(total) }) : "";
+  const allDone = !pending && reviewed ? tx("All {{total}} reviewed", { total: nf(total) }) : "";
+  const progress = partial || toReview || allDone;
+  const out = progress ? ` · ${progress}` : "";
+  const shortOut = progress ? ` · ${partial || allDone || tx("{{count}} to review", { count: nf(pending) })}` : "";
   if (kept === 0) {
-    return { tone: "busy", text: pending ? tx("Nothing kept yet{{out}}", { out }) : tx("Nothing kept yet"), short: tx("Nothing kept yet{{shortOut}}", { shortOut }), action: null,
+    const keptN = Math.max(0, reviewedKept);
+    const line = pending ? (partial ? tx("{{partial}} · {{kept}} kept", { partial, kept: nf(keptN) }) : toReview)
+      : reviewed ? tx("All {{total}} reviewed · {{kept}} kept", { total: nf(total), kept: nf(keptN) }) : "";
+    return { tone: "busy", text: line || tx("Nothing kept yet"), short: line ? (pending ? progress : line) : tx("Nothing kept yet"), action: null,
       detail: pending ? tx("Suggestions reach the estimate only once you keep them.") : tx("Kept takeoff reaches the estimate a few seconds after you stop editing.") };
   }
   const t = clockLabel(sentAt);

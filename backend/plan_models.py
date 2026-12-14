@@ -34,6 +34,7 @@ import json
 import logging
 import math
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -45,24 +46,227 @@ MAX_PIXELS = 60_000_000
 STATUS_TTL_S = 60.0
 
 MODELS: dict[str, dict] = {
-    "windows": {"env": "OTP_WINDOW_DETECT_MODEL", "slug": "window-detector", "px_per_ft": 20.0, "shape": "boxes",
-                "classes": ["window", "storefront"], "noun": "window detector"},
+    "windows": {"env": "OTP_WINDOW_DETECT_MODEL", "slug": "window-detector",
+                "aliases": ("window-detector", "kai-window-detector", "kentucky-ai-window-detector"),
+                "px_per_ft": 20.0, "shape": "boxes",
+                "classes": ["window", "storefront"], "noun": "window detector",
+                "trade": "doors_windows", "words": ("window", "windows", "storefront", "storefronts", "glazing")},
     # the wall model reads the vector page (its service: "pdf_b64 (recommended)"; 5 channels drawn from the linework, its walls
     # snapped to it): the sheet goes as a one-page PDF beside the picture and the platform sends the model the PDF (owner
     # 2026-12-01: "we are not doing something the right way for the wall model to work")
-    "walls": {"env": "OTP_WALL_DETECT_MODEL", "slug": "wall-detector", "px_per_ft": 24.0, "shape": "lines",
-              "classes": ["interior", "exterior", "existing_poche"], "noun": "wall detector", "pdf": True},
+    "walls": {"env": "OTP_WALL_DETECT_MODEL", "slug": "wall-detector",
+              "aliases": ("wall-detector", "kai-wall-detector", "kentucky-ai-wall-detector"),
+              "px_per_ft": 24.0, "shape": "lines",
+              "classes": ["interior", "exterior", "existing_poche"], "noun": "wall detector", "pdf": True,
+              "trade": "framing", "words": ("wall", "walls", "partition", "partitions", "framing", "drywall", "studs")},
 }
-# Ready for a floors model, not offered (owner 2026-12-01: there is no floors model yet; nothing calls one and no
-# Floors suite shows). Adding one is this entry back in MODELS, "floors" in main.PLAN_MODEL_KINDS and the trade in
-# components/CvSuite.jsx suitesFor; the area reader (read_areas), the run's "areas" branch, model_suites.floors and the
-# floors adapter (lib/cvSuite.js modelView) are already in place.
+# Ready for a floors model, not offered (owner 2026-12-01: there is no floors model yet). Adding one is moving this entry
+# into MODELS: the takeoff tool, the plan-model routes (main.PLAN_MODEL_KINDS) and the procedures take it from there.
 NOT_OFFERED = {
     # the floors model reads the vector page itself (its /v1/health: "input: vector PDF page only"): the sheet goes as a
     # one-page PDF beside the picture. Its areas' labels are the model's own (no fixed class list).
-    "floors": {"env": "OTP_FLOOR_DETECT_MODEL", "slug": "floor-detector", "px_per_ft": 24.0, "shape": "areas",
-               "classes": [], "noun": "floor detector", "pdf": True}
+    "floors": {"env": "OTP_FLOOR_DETECT_MODEL", "slug": "floor-detector",
+               "aliases": ("floor-detector", "kai-floor-detector", "kentucky-ai-floor-detector", "floor-rooms"),
+               "px_per_ft": 24.0, "shape": "areas",
+               "classes": [], "noun": "floor detector", "pdf": True,
+               "trade": "floors", "words": ("floor", "floors", "flooring", "floor area", "floor areas")}
 }
+# The door detector is its own service (door_detect: its reads tie to the door schedule and swing); listed here so the
+# takeoff tool and the procedures find it the same way as the plan models.
+DOOR_MODEL = {"slug": "kai-door-detector",
+              "aliases": ("kai-door-detector", "door-detector", "kentucky-ai-door-detector"),
+              "noun": "door detector", "trade": "doors_windows",
+              "words": ("door", "doors", "door frames", "openings")}
+
+
+# ── one registry for every takeoff model (owner 2026-12-03: "this should work whenever a new model is added") ──────────
+# A model is one MODELS entry: its shape (boxes / lines / areas) decides how its finds are read, stored, shown and
+# quantified (EA / LF / SF); its "trade" is the procedure its finds feed (conditions, schedule ties); its "words" are what
+# a person calls the object. The takeoff tool, the plan-model routes and the procedures all read it from here.
+def takeoff_objects(catalogue: bool = True) -> dict[str, dict]:
+    """{object: {"kind", "slug", "trade", "words", "shape"}}: doors, every offered plan model and, with ``catalogue``,
+    every other drawing model in the company's My models (catalogue_models: no code per model)."""
+    out = {"doors": {"kind": "doors", "slug": DOOR_MODEL["slug"], "trade": DOOR_MODEL["trade"],
+                     "words": DOOR_MODEL["words"], "shape": "boxes", "noun": DOOR_MODEL["noun"]}}
+    for kind, m in MODELS.items():
+        out[kind] = {"kind": kind, "slug": slug(kind), "trade": m.get("trade") or kind,
+                     "words": tuple(m.get("words") or (kind,)), "shape": m["shape"], "noun": m["noun"]}
+    if catalogue:
+        for s_, m in catalogue_models().items():
+            out[s_] = {"kind": s_, "slug": s_, "trade": "model:" + s_, "words": m["words"], "shape": "generic",
+                       "noun": m["noun"], "generic": True}
+    return out
+
+
+def _norm_words(text: str) -> str:
+    return " " + re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip() + " "
+
+
+# a model's word that names something else here: "wall finishes" are painted / tiled faces, "curtain wall" is glazing,
+# "door hardware" is a schedule of sets, "demo walls" come out (architecture review 2026-12-03)
+_NOT_THE_OBJECT_AFTER = r"(finish|finishes|base|covering|coverings|tile|paint|painting|hardware|schedule|schedules|" \
+                        r"treatment|treatments|protection|signage|blinds|film|frames? only)"
+_NOT_THE_OBJECT_BEFORE = r"(curtain|demo|demolition|demolish|existing|remove|removed|removal|retaining|shear|party)"
+# a finish trade's verb before the object ("paint the walls", "tile the walls"): the finish, not the object itself
+_NOT_THE_OBJECT_VERB = r"\b(paint|painting|repaint|patch|skim|wallpaper|finish|finishing|tile|tiling|cover|covering)" \
+                       r"(\s+(the|all|every|all the|of the|those|these))?\s*$"
+
+
+def object_for(what: str, catalogue: bool = True) -> str | None:
+    """The one takeoff object a person's words name ("doors", "a walls takeoff", "storefront", "HVAC equipment" when the
+    company has such a model), or None. Whole words only; a word that names something else here ("wall finishes",
+    "curtain wall", "door hardware") is not the object; two objects ("doors and windows") are a trade's takeoff, not one
+    model's. The longest match wins; on a tie the company's own catalogue model does, and its slug said outright always
+    does."""
+    said = _norm_words(what)
+    hits: dict[str, tuple] = {}
+    for obj, o in takeoff_objects(catalogue).items():
+        for w in (obj, o["slug"], *o["words"]):
+            n = _norm_words(w)
+            if not n.strip():
+                continue
+            for m in re.finditer(re.escape(n.strip()), said):
+                if said[m.start() - 1:m.start()] != " " or said[m.end():m.end() + 1] != " ":
+                    continue
+                if re.match(r"\s*" + _NOT_THE_OBJECT_AFTER + r"\b", said[m.end():]) or \
+                        re.search(r"\b" + _NOT_THE_OBJECT_BEFORE + r"\s*$", said[:m.start()]) or \
+                        re.search(_NOT_THE_OBJECT_VERB, said[:m.start()]):
+                    continue
+                score = (len(n) + (1000 if w in (obj, o["slug"]) and "-" in w else 0), 1 if o.get("generic") else 0)
+                if obj not in hits or score > hits[obj]:
+                    hits[obj] = score
+    if not hits:
+        return None
+    best = max(hits, key=hits.get)
+    # a second object named on its own ("doors and windows"): not one model's takeoff. One object's words inside the
+    # other's ("window" inside "window detector") is the same ask, so only objects whose words do not overlap count.
+    others = [k for k in hits if k != best and not _overlap(best, k, said, catalogue)]
+    return None if others else best
+
+
+def _overlap(a: str, b: str, said: str, catalogue: bool) -> bool:
+    """Whether every place b's words match in what was said lies inside a match of a's (the same words, not a second
+    object)."""
+    objs = takeoff_objects(catalogue)
+    spans = lambda k: [(m.start(), m.end()) for w in (k, objs[k]["slug"], *objs[k]["words"])   # noqa: E731
+                       if _norm_words(w).strip()
+                       for m in re.finditer(r"(?<= )" + re.escape(_norm_words(w).strip()) + r"(?= )", said)]
+    sa, sb = spans(a), spans(b)
+    return bool(sb) and all(any(x0 <= y0 and y1 <= x1 for x0, x1 in sa) for y0, y1 in sb)
+
+
+def kind_for_trade(trade: str) -> str | None:
+    """The plan model whose finds a trade's procedure reads (framing -> walls, doors_windows -> windows, model:<slug> ->
+    that catalogue model)."""
+    t = str(trade or "").strip().lower()
+    if t.startswith("model:"):
+        return t[6:] or None
+    return next((k for k, m in MODELS.items() if t in (k, m.get("trade"))), None)
+
+
+# ── any drawing model in the company's My models (owner 2026-12-03: "if i add an HVAC equipment and duct model tomorrow
+# that should just work on an m101 page that i call it on") ──────────────────────────────────────────────────────────
+# The platform describes every model in /v1/tools: its name, what it finds (output.classes), whether an item is a box or
+# an outline (output.shape) and whether it needs the image's scale (input_schema px_per_ft). Its answer is always the same
+# shape (predictions: label, confidence, bbox, polygon in the image's pixels). So a model nobody wrote code for runs a
+# takeoff: a box is 1 EA, a long thin outline its LF along its centreline, a large outline its SF, any other outline 1 EA.
+CATALOGUE_TTL_S = 120.0
+GENERIC_PX_PER_FT = 24.0          # the scale a model with no stated one is shown the sheet at
+_STOP = set("""a an and the of for with on in to by from model models detector detectors detection finder segmenter
+segmentation counter count kai kentucky ai plan plans drawing drawings sheet sheets takeoff v1 v2 v3 v4 beta pro lite
+yolo detr rf onnx ready made""".split())
+_cat = {"at": 0.0, "rows": {}}
+_cat_lock = threading.Lock()
+
+
+def _plural(w: str) -> str:
+    return w[:-1] + "ies" if w.endswith("y") and w[-2:-1] not in "aeiou" else w + ("es" if w.endswith(("s", "x", "ch", "sh")) else "s")
+
+
+def model_words(name: str, slug_: str, classes) -> tuple[str, ...]:
+    """What a person calls a model's object: its name ("HVAC Equipment & Duct Detector" -> "hvac equipment duct", "hvac",
+    "equipment", "duct", "ducts"), its slug, and each class it finds ("supply_diffuser" -> "supply diffuser")."""
+    words = []
+    toks = [t for t in re.findall(r"[a-z0-9]+", f"{name}".lower()) if t not in _STOP and not t.isdigit()]
+    if toks:
+        words.append(" ".join(toks))
+    for t in toks + [c for c in (str(c).lower().replace("_", " ").strip() for c in classes or []) if c]:
+        if len(t) >= 3:
+            words += [t, _plural(t)]
+    words.append(slug_.lower())
+    return tuple(dict.fromkeys(w for w in words if w))
+
+
+def _slug_aliases(kind: str) -> tuple[str, ...]:
+    """Every Marketplace slug this built-in kind may appear under (env override first, then primary + aliases)."""
+    m = MODELS.get(kind) or NOT_OFFERED.get(kind) or (DOOR_MODEL if kind == "doors" else None)
+    if not m:
+        return (slug(kind),)
+    env = (os.getenv(m["env"], "") if m.get("env") else "").strip()
+    out = [x for x in (env, m["slug"], *(m.get("aliases") or ())) if x]
+    return tuple(dict.fromkeys(out))
+
+
+def _known_slugs() -> set[str]:
+    out = set(_slug_aliases("doors"))
+    for k in MODELS:
+        out.update(_slug_aliases(k))
+    for k in NOT_OFFERED:
+        out.update(_slug_aliases(k))
+    return out
+
+
+def catalogue_models(fresh: bool = False) -> dict[str, dict]:
+    """{slug: {slug, noun, title, classes, out_shape: box|outline, px_per_ft, price_usd, words, description}}: every
+    drawing model in the company's My models that has no code of its own here. {} signed out, unreachable or on a
+    build without the platform client. Never raises."""
+    now = time.monotonic()
+    with _cat_lock:
+        if not fresh and now - _cat["at"] < CATALOGUE_TTL_S:
+            return dict(_cat["rows"])
+    ka = _ka()
+    rows: dict[str, dict] = {}
+    try:
+        if ka is None or not ka.signed_in_now():
+            return {}                     # nothing kept: the catalogue is read again once signed in
+        r = ka.call("hosted_models", "GET", "/v1/tools", timeout=30.0)
+        if r.status_code >= 400:
+            return dict(_cat["rows"])     # a refused read keeps the last good one, and is tried again next time
+        js = r.json()
+        known = _known_slugs()
+        for row in (js.get("tools") if isinstance(js, dict) else js) or []:
+            if not isinstance(row, dict) or not isinstance(row.get("model"), dict):
+                continue
+            m, out = row["model"], row.get("output") if isinstance(row.get("output"), dict) else {}
+            s_ = str(m.get("slug") or row.get("slug") or "").strip()
+            props = (row.get("input_schema") or {}).get("properties") or {}
+            # Built-in models (including floor models under any slug alias, or PDF-only floor detectors that reject
+            # raster PNG {"image": ...} payloads) stay on their dedicated client (floor_model.py / floor_takeoff),
+            # never hijacked here as generic image models (live 2026-12-07: kentucky-ai-floor-detector -> HTTP 400).
+            if (not s_ or s_ in known or "floor" in s_.lower()
+                    or ("pdf_b64" in props and "image" not in props and "image_png_b64" not in props)
+                    or not str(row.get("name") or "").endswith("_predict")
+                    or out.get("shape") not in ("box", "outline")
+                    or not row.get("in_my_models", row.get("added", row.get("enabled", True)))):
+                continue
+            classes = [str(c) for c in out.get("classes") or [] if str(c).strip()]
+            noun = str(m.get("name") or row.get("title") or s_).strip()
+            rows[s_] = {"slug": s_, "noun": noun, "title": noun, "classes": classes, "out_shape": out["shape"],
+                        "px_per_ft": GENERIC_PX_PER_FT, "needs_px_per_ft": "px_per_ft" in props,
+                        "price_usd": m.get("price_per_call_usd"), "description": str(row.get("description") or ""),
+                        "words": model_words(noun, s_, classes)}
+    except Exception:  # noqa: BLE001 - a catalogue that cannot be read offers no extra models; the built-in ones stand
+        log.warning("catalogue models not read", exc_info=True)
+        with _cat_lock:
+            return dict(_cat["rows"])
+    with _cat_lock:
+        _cat.update(at=now, rows=rows)
+    return dict(rows)
+
+
+def forget_catalogue() -> None:
+    with _cat_lock:
+        _cat.update(at=0.0)
 CACHE_VERSION = 1
 # a kind's saved reads move on only when that kind's read changes: walls 2 carry their whole network (branches_norm) and
 # faces (faces_norm, faces_ft); a windows read stays good (bumping one shared number made every saved window read stale,
@@ -82,14 +286,26 @@ class ModelError(Exception):
 
 
 def spec(kind: str) -> dict:
-    if kind not in MODELS:
+    if kind in MODELS:
+        return MODELS[kind]
+    c = catalogue_models().get(kind) or _generic_seen.get(kind)
+    if c is None:
         raise ModelError(404, f"no plan model for {kind!r}")
-    return MODELS[kind]
+    _generic_seen[kind] = c
+    return {"slug": c["slug"], "px_per_ft": c["px_per_ft"], "shape": "generic", "out_shape": c["out_shape"],
+            "classes": c["classes"], "noun": c["noun"], "generic": True, "trade": "model:" + c["slug"], "words": c["words"]}
+
+
+_generic_seen: dict[str, dict] = {}     # a catalogue model once seen keeps its spec (its saved reads stay readable)
+_resolved_slugs: dict[str, str] = {}    # platform slug matched from /v1/tools (e.g. kentucky-ai-window-detector)
 
 
 def slug(kind: str) -> str:
     m = spec(kind)
-    return (os.getenv(m["env"], "") or m["slug"]).strip()
+    env = (os.getenv(m["env"], "") if m.get("env") else "").strip()
+    if env:
+        return env
+    return (_resolved_slugs.get(kind) or m["slug"]).strip()
 
 
 def tool_name(kind: str) -> str:
@@ -118,9 +334,21 @@ def _catalogue_row(ka, kind: str) -> dict | None:
     except ValueError as e:
         raise ModelError(502, "Kentucky AI returned an unreadable tool catalogue") from e
     rows = js.get("tools") if isinstance(js, dict) else js
+    aliases = _slug_aliases(kind)
+    wanted = set(aliases) | {a.replace("-", "_") + "_predict" for a in aliases}
     for row in rows or []:
-        if isinstance(row, dict) and {slug(kind), tool_name(kind)} & {row.get("slug"), row.get("id"), row.get("name")}:
-            return row if row.get("in_my_models", row.get("added", row.get("enabled", True))) else None
+        if not isinstance(row, dict):
+            continue
+        m = row.get("model") if isinstance(row.get("model"), dict) else {}
+        ids = {row.get("slug"), row.get("id"), row.get("name"), m.get("slug")}
+        if wanted & ids:
+            added = row.get("in_my_models", row.get("added", row.get("enabled", True)))
+            if not added:
+                return None
+            matched_slug = str(m.get("slug") or row.get("slug") or "").strip()
+            if matched_slug and matched_slug in aliases:
+                _resolved_slugs[kind] = matched_slug
+            return row
     return None
 
 
@@ -172,9 +400,20 @@ def status(kind: str, fresh: bool = False) -> dict:
     return out
 
 
+def warm(slug_: str) -> None:
+    """Start waking a plan model's service before a run (kentucky_ai.warm_model). Never raises, never waits."""
+    try:
+        fn = getattr(_ka(), "warm_model", None)
+        if fn is not None:
+            fn(slug_)
+    except Exception:  # noqa: BLE001 - a warm-up that cannot be sent leaves the run only as slow as a cold start
+        log.debug("plan model warm-up not sent", exc_info=True)
+
+
 def forget_status() -> None:
     with _status_lock:
         _status_cache.clear()
+        _resolved_slugs.clear()
 
 
 # ── the model's answer, read into one shape ─────────────────────────────────────────────────────────────────────────
@@ -306,7 +545,9 @@ def read_walls(js, classes: list[str]) -> list[dict]:
 
 # ── a wall's centreline from its outline ────────────────────────────────────────────────────────────────────────────
 MATCH_TOL = 0.02          # a drawn line within 2 % of the model's length_ft is that length
-MAX_SKELETON_CELLS = 600_000
+MAX_SKELETON_CELLS = 1_800_000
+CENTRELINE_VERSION = 2    # architectural T-square rectification + non-room pinhole filtering (2026-12-03)
+_ORTHO_SNAP_TAN = math.tan(math.radians(7.0))   # <= 7 deg from H/V snaps to exact 0/90 deg; true angled walls stay angled
 
 
 def _thin(mask):
@@ -442,68 +683,290 @@ def _trace_all(skel) -> list[list[tuple[int, int]]]:
     return paths
 
 
+def _dist_transform(mask):
+    """Octagonal distance transform in cell units (pure NumPy, ~4% of Euclidean, O(wall half-thickness) steps)."""
+    import numpy as np
+    cur = mask.copy()
+    dist = np.zeros(mask.shape, dtype=np.float32)
+    step = 0
+    while cur.any():
+        dist[cur] += 1.0
+        p = np.pad(cur, 1, constant_values=False)
+        if step % 2 == 0:
+            cur = p[1:-1, 1:-1] & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+        else:
+            cur = (p[1:-1, 1:-1] & p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:]
+                   & p[:-2, :-2] & p[:-2, 2:] & p[2:, :-2] & p[2:, 2:])
+        step += 1
+    return dist
+
+
+def _seg_orient(p0, p1) -> str:
+    dx, dy = abs(p1[0] - p0[0]), abs(p1[1] - p0[1])
+    if dx == 0 and dy == 0:
+        return "H"
+    if dy <= dx * _ORTHO_SNAP_TAN:
+        return "H"
+    if dx <= dy * _ORTHO_SNAP_TAN:
+        return "V"
+    return "D"
+
+
+def _is_real_room_hole(hole, thick: float) -> bool:
+    """True only for genuine architectural voids (rooms, closets, shafts), not pinholes or skinny hollow-wall slots."""
+    if not hole or len(hole) < 3:
+        return False
+    ha = polygon_area(hole)
+    hp = polyline_length(list(hole) + [hole[0]])
+    if ha <= 0 or hp <= 0:
+        return False
+    xs = [p[0] for p in hole]
+    ys = [p[1] for p in hole]
+    min_dim = min(max(xs) - min(xs), max(ys) - min(ys))
+    equiv_half_w = 2.0 * ha / hp
+    return (
+        min_dim >= max(2.2 * thick, 10.0)
+        and equiv_half_w >= max(0.85 * thick, 4.0)
+        and ha >= max(6.0 * thick * thick, 150.0)
+    )
+
+
+def _max_chord_dev(pts) -> float:
+    if len(pts) < 3:
+        return 0.0
+    (x0, y0), (x1, y1) = pts[0], pts[-1]
+    dx, dy = x1 - x0, y1 - y0
+    L = math.hypot(dx, dy)
+    if L < 1e-6:
+        return max(math.hypot(x - x0, y - y0) for x, y in pts[1:-1])
+    return max(abs(dy * (x - x0) - dx * (y - y0)) / L for x, y in pts[1:-1])
+
+
+def _clean_branch_polyline(pts, thick: float, r_u: float, r_v: float, deg_u: int, deg_v: int, is_loop: bool):
+    """Remove zigzags, beveled 90 deg corner chamfers, thickness-step jogs, and crooked Y-fork / free-end hooks."""
+    if len(pts) < 2:
+        return pts
+    pts = list(pts)
+    if is_loop and len(pts) >= 2:
+        pts[-1] = pts[0]
+    if not is_loop and len(pts) >= 3:
+        if _max_chord_dev(pts) <= max(0.65 * thick, 0.9 * max(r_u, r_v)):
+            return [pts[0], pts[-1]]
+
+    chamfer_max = max(3.6 * thick, 3.2 * max(r_u, r_v))
+    jog_max = max(0.95 * thick, 1.0 * max(r_u, r_v))
+    for _ in range(8):
+        changed = False
+        clean = [pts[0]]
+        for p in pts[1:]:
+            if math.dist(clean[-1], p) > 1e-6:
+                clean.append(p)
+        if is_loop and len(clean) >= 3:
+            if math.dist(clean[0], clean[-1]) > 1e-6:
+                clean.append(clean[0])
+            else:
+                clean[-1] = clean[0]
+        pts = clean
+        if len(pts) < 3:
+            break
+
+        # Short crooked diagonal hook right at a junction (Y-fork) or free end
+        if not is_loop and len(pts) >= 3:
+            o0, o1 = _seg_orient(pts[0], pts[1]), _seg_orient(pts[1], pts[2])
+            hook_u = max(2.8 * thick, 2.8 * r_u) if deg_u >= 3 else max(2.0 * thick, 2.0 * r_u)
+            if o0 == "D" and o1 in ("H", "V") and math.dist(pts[0], pts[1]) <= hook_u:
+                pts[0] = (pts[0][0], pts[1][1]) if o1 == "H" else (pts[1][0], pts[0][1])
+                pts.pop(1)
+                changed = True
+                if len(pts) < 3:
+                    break
+            o_last, o_prev = _seg_orient(pts[-2], pts[-1]), _seg_orient(pts[-3], pts[-2])
+            hook_v = max(2.8 * thick, 2.8 * r_v) if deg_v >= 3 else max(2.0 * thick, 2.0 * r_v)
+            if o_last == "D" and o_prev in ("H", "V") and math.dist(pts[-2], pts[-1]) <= hook_v:
+                pts[-1] = (pts[-1][0], pts[-2][1]) if o_prev == "H" else (pts[-2][0], pts[-1][1])
+                pts.pop(-2)
+                changed = True
+                if len(pts) < 3:
+                    break
+
+        # Internal triplets: H-D-V beveled corner chamfer or H-short-H / V-short-V thickness jog
+        if len(pts) >= 4:
+            i = 0
+            while i <= len(pts) - 4:
+                a, b, c, d = pts[i], pts[i + 1], pts[i + 2], pts[i + 3]
+                o1, o2, o3 = _seg_orient(a, b), _seg_orient(b, c), _seg_orient(c, d)
+                l1, l2, l3 = math.dist(a, b), math.dist(b, c), math.dist(c, d)
+                if o2 == "D" and l2 <= chamfer_max and ((o1 == "H" and o3 == "V") or (o1 == "V" and o3 == "H")):
+                    corner = (0.5 * (c[0] + d[0]), 0.5 * (a[1] + b[1])) if o1 == "H" else (0.5 * (a[0] + b[0]), 0.5 * (c[1] + d[1]))
+                    pts[i + 1:i + 3] = [corner]
+                    changed = True
+                    break
+                if o1 == "H" and o3 == "H" and l2 <= chamfer_max:
+                    y1, y3 = 0.5 * (a[1] + b[1]), 0.5 * (c[1] + d[1])
+                    if abs(y1 - y3) <= jog_max:
+                        ym = (y1 * l1 + y3 * l3) / max(l1 + l3, 1e-6)
+                        pts[i], pts[i + 3] = (a[0], ym), (d[0], ym)
+                        del pts[i + 1:i + 3]
+                        changed = True
+                        break
+                if o1 == "V" and o3 == "V" and l2 <= chamfer_max:
+                    x1, x3 = 0.5 * (a[0] + b[0]), 0.5 * (c[0] + d[0])
+                    if abs(x1 - x3) <= jog_max:
+                        xm = (x1 * l1 + x3 * l3) / max(l1 + l3, 1e-6)
+                        pts[i], pts[i + 3] = (xm, a[1]), (xm, d[1])
+                        del pts[i + 1:i + 3]
+                        changed = True
+                        break
+                i += 1
+
+        # Two-segment beveled corner chain (H - D1 - D2 - V)
+        if not changed and len(pts) >= 5:
+            i = 0
+            while i <= len(pts) - 5:
+                a, b, c, d, e = pts[i], pts[i + 1], pts[i + 2], pts[i + 3], pts[i + 4]
+                o1, o2, o3, o4 = _seg_orient(a, b), _seg_orient(b, c), _seg_orient(c, d), _seg_orient(d, e)
+                if o2 == "D" and o3 == "D" and math.dist(b, d) <= chamfer_max and ((o1 == "H" and o4 == "V") or (o1 == "V" and o4 == "H")):
+                    corner = (0.5 * (d[0] + e[0]), 0.5 * (a[1] + b[1])) if o1 == "H" else (0.5 * (a[0] + b[0]), 0.5 * (d[1] + e[1]))
+                    pts[i + 1:i + 4] = [corner]
+                    changed = True
+                    break
+                i += 1
+
+        # Closed-loop wrap-around corner chamfer
+        if is_loop and not changed and len(pts) >= 5:
+            o_last, o_first = _seg_orient(pts[-2], pts[-1]), _seg_orient(pts[0], pts[1])
+            if o_last == "D" and math.dist(pts[-2], pts[-1]) <= chamfer_max and o_first in ("H", "V"):
+                o_prev = _seg_orient(pts[-3], pts[-2])
+                if (o_prev == "H" and o_first == "V") or (o_prev == "V" and o_first == "H"):
+                    corner = ((0.5 * (pts[0][0] + pts[1][0]), 0.5 * (pts[-3][1] + pts[-2][1])) if o_prev == "H"
+                              else (0.5 * (pts[-3][0] + pts[-2][0]), 0.5 * (pts[0][1] + pts[1][1])))
+                    pts = [corner] + pts[1:-2] + [corner]
+                    changed = True
+
+        # Merge consecutive collinear H-H or V-V segments
+        if not changed and len(pts) >= 3:
+            merged_pts = [pts[0]]
+            for k in range(1, len(pts) - 1):
+                o_a, o_b = _seg_orient(merged_pts[-1], pts[k]), _seg_orient(pts[k], pts[k + 1])
+                if o_a == o_b and o_a in ("H", "V"):
+                    d1 = (pts[k][0] - merged_pts[-1][0]) if o_a == "H" else (pts[k][1] - merged_pts[-1][1])
+                    d2 = (pts[k + 1][0] - pts[k][0]) if o_a == "H" else (pts[k + 1][1] - pts[k][1])
+                    if d1 * d2 > 0:
+                        changed = True
+                        continue
+                merged_pts.append(pts[k])
+            merged_pts.append(pts[-1])
+            pts = merged_pts
+        if not changed:
+            break
+    return pts
+
+
 def wall_network(outline, holes=None) -> tuple[list[list[list[float]]], float]:
     """Every centreline branch of a wall outline (image px) and the network's length in px (owner 2026-12-01, Michael on
-    LifeStance A1.0: a connected run of walls, a T or a row of offices, kept ONE skeleton path and dropped every other
-    branch: ~280 ft of wall drawn as a 119 ft line, the sheet 706 LF against ~1,190 real). The outline minus its holes
-    (a wall ring around a room) is rasterised and thinned; every branch is traced; spurs shorter than about a wall's
-    thickness at a free end (thinning's artefacts at corners and jambs) are pruned; each free end is carried on half a
-    thickness (a skeleton stops short of a wall's end). -> ([branch polylines], network length px)."""
+    a clinic plan (A1.0); rectified 2026-12-03 after Michael's centreline review). Non-room pinholes and skinny hollow-wall
+    slots are ignored before thinning; local wall thickness guides spur/loop pruning and X-crossing contraction; orthogonal
+    runs are snapped and coordinate-locked across junctions for crisp 90 deg corners and T-junctions while angled walls stay
+    angled; free ends extend flush along their rectified axis to the wall end-cap. -> ([branch polylines], network length px)."""
     import numpy as np
     from PIL import Image, ImageDraw
     if not outline or len(outline) < 3:
         return [], 0.0
     xs, ys = [p[0] for p in outline], [p[1] for p in outline]
-    area = polygon_area(outline) - sum(polygon_area(h) for h in (holes or []) if len(h) >= 3)
-    perim = polyline_length(list(outline) + [outline[0]]) + sum(polyline_length(list(h) + [h[0]]) for h in (holes or []) if len(h) >= 3)
-    thick = 2 * area / perim if perim and area > 0 else 0
-    if thick <= 0:
+    min_x, min_y = min(xs), min(ys)
+    outer_area = polygon_area(outline)
+    outer_perim = polyline_length(list(outline) + [outline[0]])
+    raw_holes = [h for h in (holes or []) if len(h) >= 3]
+    big_holes = [h for h in raw_holes if polygon_area(h) >= 150.0]
+    area0 = outer_area - sum(polygon_area(h) for h in big_holes)
+    perim0 = outer_perim + sum(polyline_length(list(h) + [h[0]]) for h in big_holes)
+    thick0 = 2.0 * area0 / perim0 if perim0 and area0 > 0 else (2.0 * outer_area / outer_perim if outer_perim else 0.0)
+    if thick0 <= 0:
         line = _centreline(outline)[0]
         return [line], polyline_length(line)
-    w, h = max(xs) - min(xs), max(ys) - min(ys)
-    cell = max(thick / 6.0, 0.5, math.sqrt(max(w * h, 1) / MAX_SKELETON_CELLS))
+
+    real_holes = [h for h in raw_holes if _is_real_room_hole(h, thick0)]
+    area = outer_area - sum(polygon_area(h) for h in real_holes)
+    perim = outer_perim + sum(polyline_length(list(h) + [h[0]]) for h in real_holes)
+    thick = 2.0 * area / perim if perim and area > 0 else thick0
+
+    w, h = max(xs) - min_x, max(ys) - min_y
+    cell = max(thick / 6.0, 0.5, math.sqrt(max(w * h, 1.0) / MAX_SKELETON_CELLS))
     W, H = int(w / cell) + 3, int(h / cell) + 3
-    to = lambda ring: [((x - min(xs)) / cell + 1, (y - min(ys)) / cell + 1) for x, y in ring]  # noqa: E731
+    to = lambda ring: [((x - min_x) / cell + 1.0, (y - min_y) / cell + 1.0) for x, y in ring]  # noqa: E731
     img = Image.new("1", (W, H), 0)
     d = ImageDraw.Draw(img)
     d.polygon(to(outline), fill=1)
-    for hole in holes or []:
-        if len(hole) >= 3:
-            d.polygon(to(hole), fill=0)
-    paths = _trace_all(_thin(np.array(img, dtype=bool)))
+    for hole in real_holes:
+        d.polygon(to(hole), fill=0)
 
-    def junctions(paths_):
-        """Each path end -> its junction: ends on touching cells (a junction thinning leaves a few cells wide) are one."""
+    mask = np.array(img, dtype=bool)
+    dist_px = _dist_transform(mask) * cell
+    paths = _trace_all(_thin(mask))
+    if not paths:
+        line = _centreline(outline)[0]
+        return [line], polyline_length(line)
+
+    def to_xy(rc):
+        return ((rc[1] + 0.5 - 1.0) * cell + min_x, (rc[0] + 0.5 - 1.0) * cell + min_y)
+
+    def local_r_cell(rc) -> float:
+        r, c = rc
+        return max(float(dist_px[r, c]), thick * 0.35) if (0 <= r < H and 0 <= c < W) else thick * 0.5
+
+    def path_len_px(pth) -> float:
+        return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pth, pth[1:])) * cell
+
+    def junctions(paths_, rad: int = 1):
+        """Each path end -> its junction: ends within Chebyshev radius `rad` cells are one junction."""
         cells = {q for pth in paths_ for q in (pth[0], pth[-1])}
         root = {}
+        offs = _N8 if rad == 1 else [(dr, dc) for dr in range(-rad, rad + 1) for dc in range(-rad, rad + 1) if dr or dc]
         for q in cells:
             if q in root:
                 continue
             stack, root[q] = [q], q
             while stack:
                 c = stack.pop()
-                for a, b in _N8:
+                for a, b in offs:
                     n = (c[0] + a, c[1] + b)
                     if n in cells and n not in root:
                         root[n] = q
                         stack.append(n)
         return root
-    spur = max(2.0, 1.25 * thick / cell)      # a free branch shorter than ~a wall's thickness: a thinning artefact
-    for _ in range(3):
+
+    # Stage 1: prune micro-loops and local-thickness corner/pilaster whiskers
+    for _ in range(8):
+        changed = False
         J = junctions(paths)
-        # a tiny loop at a junction (both ends on it, a few cells long): thinning's knot at a corner, not a wall
-        paths = [pth for pth in paths if not (J[pth[0]] == J[pth[-1]] and len(pth) < spur)]
+        new_paths = []
+        for pth in paths:
+            if J[pth[0]] == J[pth[-1]] and path_len_px(pth) < max(2.5 * thick, 3.2 * local_r_cell(pth[0])):
+                changed = True
+                continue
+            new_paths.append(pth)
+        paths = new_paths
         J = junctions(paths)
-        ends = {}
+        deg = {}
         for pth in paths:
             for q in (pth[0], pth[-1]):
-                ends[J[q]] = ends.get(J[q], 0) + 1
-        keep = [pth for pth in paths
-                if not ((ends[J[pth[0]]] == 1) != (ends[J[pth[-1]]] == 1) and len(pth) < spur)]
-        if len(keep) == len(paths):
-            break
+                deg[J[q]] = deg.get(J[q], 0) + 1
+        keep = []
+        for pth in paths:
+            d0, d1 = deg[J[pth[0]]], deg[J[pth[-1]]]
+            if (d0 == 1) != (d1 == 1):
+                j_cell, t_cell = (pth[0], pth[-1]) if d0 > 1 else (pth[-1], pth[0])
+                rj = local_r_cell(j_cell)
+                elen = math.hypot(t_cell[0] - j_cell[0], t_cell[1] - j_cell[1]) * cell
+                if path_len_px(pth) < max(1.45 * thick, 2.1 * rj) or elen < max(1.25 * thick, 1.8 * rj):
+                    changed = True
+                    continue
+            keep.append(pth)
         paths = keep
-    # a junction left with exactly two branches once its spurs are gone (an L's corner) is no junction: the two are one run
+        if not changed:
+            break
+
+    # Merge degree-2 junctions (an L's corner is one continuous run)
     merged = True
     while merged:
         merged = False
@@ -520,28 +983,286 @@ def wall_network(outline, holes=None) -> tuple[list[list[list[float]]], float]:
                 paths = [p_ for k_, p_ in enumerate(paths) if k_ not in idx] + [a + b]
                 merged = True
                 break
-    J = junctions(paths)
-    ends = {}
+
+    # Stage 2: canonical node graph + short junction-bridge contraction (fixes staggered + crossings)
+    J = junctions(paths, rad=2)
+    cluster_cells: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for q, root in J.items():
+        cluster_cells.setdefault(root, []).append(q)
+    root_to_nid, node_xy, node_r = {}, {}, {}
+    for idx_n, (root, qlist) in enumerate(cluster_cells.items()):
+        root_to_nid[root] = idx_n
+        xys = [to_xy(q) for q in qlist]
+        node_xy[idx_n] = (sum(p[0] for p in xys) / len(xys), sum(p[1] for p in xys) / len(xys))
+        node_r[idx_n] = max(local_r_cell(q) for q in qlist)
+
+    edges = []
     for pth in paths:
-        for q in (pth[0], pth[-1]):
-            ends[J[q]] = ends.get(J[q], 0) + 1
-    ends = {q: ends[J[q]] for q in J}
-    out, total = [], 0.0
-    for pth in paths:
-        pts = [((c + 0.5 - 1) * cell + min(xs), (r + 0.5 - 1) * cell + min(ys)) for r, c in pth]
-        line = [[float(x), float(y)] for x, y in _simplify(pts, max(cell * 1.5, thick * 0.25))]
-        if len(line) < 2:
+        u, v = root_to_nid[J[pth[0]]], root_to_nid[J[pth[-1]]]
+        pts = [to_xy(rc) for rc in pth]
+        is_loop = (u == v and len(pth) > 2)
+        if not is_loop:
+            pts[0], pts[-1] = node_xy[u], node_xy[v]
+        edges.append([u, v, pts, is_loop])
+
+    for _ in range(8):
+        deg = {}
+        for u, v, _, _ in edges:
+            deg[u] = deg.get(u, 0) + 1
+            deg[v] = deg.get(v, 0) + 1
+        contracted = False
+        for ei, (u, v, _, is_loop) in enumerate(edges):
+            if is_loop or u == v:
+                continue
+            if deg.get(u, 0) >= 3 and deg.get(v, 0) >= 3:
+                rmax = max(node_r[u], node_r[v])
+                if math.dist(node_xy[u], node_xy[v]) <= max(1.8 * thick, 2.5 * rmax):
+                    mid = (0.5 * (node_xy[u][0] + node_xy[v][0]), 0.5 * (node_xy[u][1] + node_xy[v][1]))
+                    node_xy[u], node_r[u] = mid, rmax
+                    new_edges = []
+                    for ej, (eu, ev, epts, eloop) in enumerate(edges):
+                        if ej == ei:
+                            continue
+                        if eu == v:
+                            eu = u
+                        if ev == v:
+                            ev = u
+                        if eu == u:
+                            epts[0] = mid
+                        if ev == u:
+                            epts[-1] = mid
+                        if eu == ev and not eloop and polyline_length(epts) < max(2.5 * thick, 3.2 * rmax):
+                            continue
+                        new_edges.append([eu, ev, epts, eloop])
+                    edges = new_edges
+                    contracted = True
+                    break
+        if not contracted:
+            break
+
+    deg = {}
+    for u, v, _, _ in edges:
+        deg[u] = deg.get(u, 0) + 1
+        deg[v] = deg.get(v, 0) + 1
+
+    # Stage 3: simplify & rectify each branch (chamfers, thickness jogs, Y-hooks)
+    simp_tol = max(cell * 1.6, thick * 0.35)
+    cleaned_edges = []
+    for u, v, pts, is_loop in edges:
+        if is_loop and len(pts) >= 4:
+            far_i = max(range(1, len(pts) - 1), key=lambda k: math.dist(pts[0], pts[k]))
+            s_pts = _simplify(pts[:far_i + 1], simp_tol)[:-1] + _simplify(pts[far_i:], simp_tol)
+            if math.dist(s_pts[0], s_pts[-1]) > 1e-6:
+                s_pts.append(s_pts[0])
+        else:
+            s_pts = _simplify(pts, simp_tol)
+        c_pts = _clean_branch_polyline(s_pts, thick, node_r[u], node_r[v], deg.get(u, 1), deg.get(v, 1), is_loop)
+        if len(c_pts) >= 2:
+            cleaned_edges.append([u, v, c_pts, is_loop])
+
+    # Stage 4: global atomic segment graph + collinear coordinate locking across shared junctions
+    next_nid = (max(node_xy) + 1) if node_xy else 0
+    atom_xy, atom_orig, atom_r = dict(node_xy), dict(node_xy), dict(node_r)
+    segs = []
+
+    def sample_r(pt) -> float:
+        cc = int(round((pt[0] - min_x) / cell + 1.0 - 0.5))
+        rr = int(round((pt[1] - min_y) / cell + 1.0 - 0.5))
+        return max(float(dist_px[rr, cc]), thick * 0.35) if (0 <= rr < H and 0 <= cc < W) else thick * 0.5
+
+    for u, v, c_pts, is_loop in cleaned_edges:
+        if is_loop and len(c_pts) >= 3:
+            ring = c_pts[:-1] if len(c_pts) >= 4 and math.dist(c_pts[0], c_pts[-1]) <= max(2.5 * thick, 3.0 * cell) else c_pts
+            if len(ring) < 3:
+                continue
+            nids = []
+            for p in ring:
+                nid = next_nid
+                next_nid += 1
+                atom_xy[nid] = atom_orig[nid] = p
+                atom_r[nid] = sample_r(p)
+                nids.append(nid)
+            pairs = [(nids[k], nids[(k + 1) % len(nids)]) for k in range(len(nids))]
+        else:
+            nids = [u]
+            for p in c_pts[1:-1]:
+                nid = next_nid
+                next_nid += 1
+                atom_xy[nid] = atom_orig[nid] = p
+                atom_r[nid] = sample_r(p)
+                nids.append(nid)
+            nids.append(v)
+            pairs = list(zip(nids, nids[1:]))
+        for a, b in pairs:
+            pa, pb = atom_xy[a], atom_xy[b]
+            L = math.dist(pa, pb)
+            if L < 1e-6:
+                continue
+            ori = _seg_orient(pa, pb)
+            val = 0.5 * (pa[1] + pb[1]) if ori == "H" else (0.5 * (pa[0] + pb[0]) if ori == "V" else 0.0)
+            segs.append([a, b, ori, L, val])
+
+    if not segs:
+        line = _centreline(outline)[0]
+        return [line], polyline_length(line)
+
+    parent = list(range(len(segs)))
+
+    def uf_find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def uf_union(a, b):
+        ra, rb = uf_find(a), uf_find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    inc: dict[int, list[int]] = {}
+    for si, (a, b, _, _, _) in enumerate(segs):
+        inc.setdefault(a, []).append(si)
+        inc.setdefault(b, []).append(si)
+
+    for nid, sids in inc.items():
+        tol_lock = max(0.95 * thick, 1.6 * atom_r.get(nid, thick * 0.5))
+        hs = [si for si in sids if segs[si][2] == "H"]
+        vs = [si for si in sids if segs[si][2] == "V"]
+        for i in range(len(hs)):
+            for j in range(i + 1, len(hs)):
+                if abs(segs[hs[i]][4] - segs[hs[j]][4]) <= tol_lock:
+                    uf_union(hs[i], hs[j])
+        for i in range(len(vs)):
+            for j in range(i + 1, len(vs)):
+                if abs(segs[vs[i]][4] - segs[vs[j]][4]) <= tol_lock:
+                    uf_union(vs[i], vs[j])
+
+    grp_num: dict[int, float] = {}
+    grp_den: dict[int, float] = {}
+    for si, (_, _, ori, L, val) in enumerate(segs):
+        if ori in ("H", "V"):
+            r = uf_find(si)
+            grp_num[r] = grp_num.get(r, 0.0) + val * L
+            grp_den[r] = grp_den.get(r, 0.0) + L
+    seg_locked = {si: grp_num[uf_find(si)] / max(grp_den[uf_find(si)], 1e-6)
+                  for si, (_, _, ori, _, _) in enumerate(segs) if ori in ("H", "V")}
+
+    for nid, sids in inc.items():
+        ox, oy = atom_orig[nid]
+        nx, ny = ox, oy
+        hs = [si for si in sids if segs[si][2] == "H"]
+        vs = [si for si in sids if segs[si][2] == "V"]
+        ds = [si for si in sids if segs[si][2] == "D"]
+        if hs:
+            ny = sum(seg_locked[si] * segs[si][3] for si in hs) / sum(segs[si][3] for si in hs)
+        if vs:
+            nx = sum(seg_locked[si] * segs[si][3] for si in vs) / sum(segs[si][3] for si in vs)
+        if hs and not vs and ds:
+            best_d = max(ds, key=lambda si: segs[si][3])
+            pa, pb = atom_orig[segs[best_d][0]], atom_orig[segs[best_d][1]]
+            ddx, ddy = pb[0] - pa[0], pb[1] - pa[1]
+            if abs(ddy) > 1e-3:
+                ix = pa[0] + (ny - pa[1]) * (ddx / ddy)
+                if abs(ix - ox) <= max(1.5 * thick, 2.0 * atom_r.get(nid, thick * 0.5)):
+                    nx = ix
+        elif vs and not hs and ds:
+            best_d = max(ds, key=lambda si: segs[si][3])
+            pa, pb = atom_orig[segs[best_d][0]], atom_orig[segs[best_d][1]]
+            ddx, ddy = pb[0] - pa[0], pb[1] - pa[1]
+            if abs(ddx) > 1e-3:
+                iy = pa[1] + (nx - pa[0]) * (ddy / ddx)
+                if abs(iy - oy) <= max(1.5 * thick, 2.0 * atom_r.get(nid, thick * 0.5)):
+                    ny = iy
+        if math.hypot(nx - ox, ny - oy) <= max(2.2 * thick, 2.8 * atom_r.get(nid, thick * 0.5)):
+            atom_xy[nid] = (nx, ny)
+
+    # Stage 5: flush free-end extension along rectified axis to wall end-cap (clamped inside outline)
+    for nid, sids in inc.items():
+        if len(sids) != 1:
             continue
-        for end, nxt in ((0, 1), (len(line) - 1, len(line) - 2)):   # a free end: on half a thickness, to the wall's end
-            q = pth[0] if end == 0 else pth[-1]
-            if ends.get(q) == 1 and len(paths) >= 1:
-                ex, ey = line[end][0] - line[nxt][0], line[end][1] - line[nxt][1]
-                seg = math.hypot(ex, ey)
-                if seg > 0:
-                    k = (thick / 2) / seg
-                    line[end] = [line[end][0] + ex * k, line[end][1] + ey * k]
+        si = sids[0]
+        a, b = segs[si][0], segs[si][1]
+        other = b if a == nid else a
+        px, py = atom_xy[nid]
+        qx, qy = atom_xy[other]
+        dx, dy = px - qx, py - qy
+        L = math.hypot(dx, dy)
+        if L < 1e-6:
+            continue
+        ux, uy = dx / L, dy / L
+        max_ext = min(max(0.75 * thick, 1.15 * atom_r.get(nid, thick * 0.5)), 1.35 * thick)
+        step_px = max(0.5 * cell, 0.5)
+        dist_hit, cur_d, saw_inside = 0.0, step_px, False
+        while cur_d <= max_ext:
+            cc = int(round((px + ux * cur_d - min_x) / cell + 1.0 - 0.5))
+            rr = int(round((py + uy * cur_d - min_y) / cell + 1.0 - 0.5))
+            if 0 <= rr < H and 0 <= cc < W and mask[rr, cc]:
+                saw_inside, dist_hit = True, cur_d
+            elif saw_inside or cur_d > cell:
+                break
+            cur_d += step_px
+        ext = max(0.0, dist_hit - 0.5 * cell) if saw_inside else (thick * 0.5)
+        atom_xy[nid] = (px + ux * ext, py + uy * ext)
+
+    # Stage 6: re-assemble clean branch polylines and collapse collinear interior vertices
+    live_segs = [(a, b) for a, b, _, _, _ in segs if a != b and math.dist(atom_xy[a], atom_xy[b]) >= max(0.25 * cell, 0.25)]
+    adj: dict[int, list[int]] = {}
+    for ei, (a, b) in enumerate(live_segs):
+        adj.setdefault(a, []).append(ei)
+        adj.setdefault(b, []).append(ei)
+    used = [False] * len(live_segs)
+    raw_branches = []
+
+    def walk_from(start_node, start_ei):
+        chain, cur_n, cur_ei = [start_node], start_node, start_ei
+        while True:
+            used[cur_ei] = True
+            a, b = live_segs[cur_ei]
+            nxt_n = b if a == cur_n else a
+            chain.append(nxt_n)
+            if len(adj.get(nxt_n, [])) != 2 or nxt_n == start_node:
+                break
+            nxt_eis = [e for e in adj[nxt_n] if not used[e]]
+            if not nxt_eis:
+                break
+            cur_n, cur_ei = nxt_n, nxt_eis[0]
+        return chain
+
+    for nid, eis in adj.items():
+        if len(eis) != 2:
+            for ei in eis:
+                if not used[ei]:
+                    raw_branches.append((walk_from(nid, ei), False))
+    for ei in range(len(live_segs)):
+        if not used[ei]:
+            raw_branches.append((walk_from(live_segs[ei][0], ei), True))
+
+    out, total = [], 0.0
+    min_branch_len = max(thick * 0.5, 2.0 * cell)
+    for chain, is_loop in raw_branches:
+        pts = [atom_xy[n] for n in chain]
+        if len(pts) < 2:
+            continue
+        simp = [pts[0]]
+        for k in range(1, len(pts) - 1):
+            a, b, c = simp[-1], pts[k], pts[k + 1]
+            abx, aby, bcx, bcy = b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]
+            lab, lbc = math.hypot(abx, aby), math.hypot(bcx, bcy)
+            if lab < 1e-6 or lbc < 1e-6:
+                continue
+            if abs(abx * bcy - aby * bcx) / (lab * lbc) < 0.005 and (abx * bcx + aby * bcy) / (lab * lbc) > 0.99:
+                continue
+            simp.append(b)
+        simp.append(pts[-1])
+        if is_loop and len(simp) >= 4 and math.dist(simp[0], simp[-1]) < 1e-3:
+            a, b, c = simp[-2], simp[0], simp[1]
+            abx, aby, bcx, bcy = b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]
+            lab, lbc = math.hypot(abx, aby), math.hypot(bcx, bcy)
+            if lab > 1e-6 and lbc > 1e-6 and abs(abx * bcy - aby * bcx) / (lab * lbc) < 0.005 and (abx * bcx + aby * bcy) / (lab * lbc) > 0.99:
+                simp = simp[1:-1] + [simp[1]]
+        line = [[float(x), float(y)] for x, y in simp]
         L = polyline_length(line)
-        if L >= max(thick * 0.5, 2 * cell):
+        if L >= min_branch_len:
             out.append(line)
             total += L
     if not out:
@@ -602,6 +1323,57 @@ def read_areas(js) -> list[dict]:
     return areas
 
 
+LINEAR_RATIO = 4.0      # an outline at least this many times longer than it is wide is measured along its length
+AREA_MIN_SF = 80.0      # a compact outline this large is an area (a room, a zone); smaller, one thing (a unit, a fixture)
+
+
+def read_predictions(js, classes: list[str]) -> list[dict]:
+    """[{points, label, score}] in image px from the platform's standard answer ({"predictions": [{label, confidence,
+    bbox [l, t, w, h], polygon}]}); a box detector's own {"boxes": [...]} is read too. Raises ModelError."""
+    out = (js.get("outputs") or js) if isinstance(js, dict) else {}
+    rows = out.get("predictions") if isinstance(out, dict) else None
+    if rows is None and isinstance(out, dict) and ("boxes" in out or "windows" in out):
+        names = classes or []
+        return [{"points": [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]], "score": b[4],
+                 "label": names[b[5]] if b[5] < len(names) else str(b[5])} for b in read_boxes(js, names or [str(i) for i in range(99)])]
+    if not isinstance(rows, list):
+        raise ModelError(502, "the model returned an answer with no predictions")
+    items = []
+    for p in rows:
+        if not isinstance(p, dict):
+            raise ModelError(502, "the model returned an invalid prediction")
+        raw = p.get("polygon") or []
+        if raw and not isinstance(raw[0], (list, tuple)):          # a flat [x, y, x, y, ...] ring
+            raw = [raw[i:i + 2] for i in range(0, len(raw) - 1, 2)]
+        pts = [[_num(q[0]), _num(q[1])] for q in raw if isinstance(q, (list, tuple)) and len(q) >= 2]
+        if len(pts) < 3 or any(None in q for q in pts):
+            b = [_num(v) for v in (p.get("bbox") or [])[:4]]
+            if len(b) < 4 or None in b:
+                raise ModelError(502, "the model returned a prediction with no outline or box")
+            pts = [[b[0], b[1]], [b[0] + b[2], b[1]], [b[0] + b[2], b[1] + b[3]], [b[0], b[1] + b[3]]]
+        score = _num(p.get("confidence", p.get("score")))
+        label = p.get("label", p.get("class"))
+        items.append({"points": pts, "score": max(0.0, min(1.0, score if score is not None else 1.0)),
+                      "label": str(label) if label not in (None, "") else None})
+    return items
+
+
+def measure_outline(points, out_shape: str, pxf: float) -> dict:
+    """How one find is quantified: a box is 1 EA; an outline long and thin is LF along its centreline (a duct, a pipe, a
+    run of wall), a large compact one SF (a room, a zone), any other 1 EA (a unit, a fixture). Lengths in ft, areas SF."""
+    area = polygon_area(points) / (pxf * pxf)
+    if out_shape == "box":
+        return {"measure": "ea", "area_sf": round(area, 2)}
+    perim = polyline_length(list(points) + [points[0]]) / pxf
+    q = (perim / 4.0) ** 2 - area                     # the rectangle of this perimeter and area: L, t roots of x^2 - P/2 x + A
+    length = perim / 4.0 + math.sqrt(q) if q > 0 else perim / 4.0
+    width = area / length if length > 0 else 0.0
+    dims = {"length_ft": round(length, 2), "width_in": round(width * 12, 1), "area_sf": round(area, 2)}
+    if width > 0 and length / width >= LINEAR_RATIO:
+        return {"measure": "lf", **dims}
+    return {"measure": "sf" if area >= AREA_MIN_SF else "ea", **dims}
+
+
 def polygon_area(points) -> float:
     return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))) / 2.0
 
@@ -612,12 +1384,21 @@ def polyline_length(points) -> float:
 
 # ── the call ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def page_pdf(source, page: int) -> bytes:
-    """One page of a PDF as a PDF of its own (the floors model reads the vector page)."""
+    """One page of a PDF as a PDF of its own (the wall and floors models read the vector page), stored the way it looks:
+    a page kept sideways with a /Rotate flag (common in architects' sets) has the rotation baked into its drawing and the
+    flag cleared, so a model that ignores the flag reads it in the same frame as the picture sent beside it and as the
+    canvas (the 12-01 wall hookup read rotated sheets sideways). The project's own file is never changed."""
     import io
     import pypdf
     reader = pypdf.PdfReader(str(source))
     w = pypdf.PdfWriter()
-    w.add_page(reader.pages[page - 1])
+    pg = w.add_page(reader.pages[page - 1])
+    if (pg.rotation or 0) % 360:
+        try:
+            pg.transfer_rotation_to_content()
+        except Exception:  # noqa: BLE001 - a heavy page (pypdf token limit): send it as stored, the way 1.0.15 did
+            w = pypdf.PdfWriter()
+            w.add_page(pypdf.PdfReader(str(source)).pages[page - 1])
     buf = io.BytesIO()
     w.write(buf)
     return buf.getvalue()
@@ -628,8 +1409,12 @@ def predict(kind: str, png: bytes, px_per_ft: float, pdf: bytes | None = None) -
     ka = _ka()
     if ka is None:
         raise ModelError(503, "this build has no Kentucky AI platform client")
-    body = {"inputs": {"image_png_b64": base64.b64encode(png).decode(), "px_per_ft": px_per_ft,
-                       **({"pdf_page_b64": base64.b64encode(pdf).decode()} if pdf else {})}}
+    if spec(kind).get("generic"):
+        # any catalogue model: the platform's own predict body (an image, and the image's scale for a model that reads it)
+        body = {"image": base64.b64encode(png).decode(), "px_per_ft": px_per_ft}
+    else:
+        body = {"inputs": {"image_png_b64": base64.b64encode(png).decode(), "px_per_ft": px_per_ft,
+                           **({"pdf_page_b64": base64.b64encode(pdf).decode()} if pdf else {})}}
     try:
         r = ka.call("hosted_models", "POST", f"/v1/models/{slug(kind)}/predict", json_body=body, timeout=TIMEOUT_S)
     except Exception as e:  # noqa: BLE001
@@ -649,6 +1434,8 @@ def predict(kind: str, png: bytes, px_per_ft: float, pdf: bytes | None = None) -
         raise ModelError(502, f"the {spec(kind)['noun']} returned an unreadable answer") from e
     if not isinstance(js, dict):
         raise ModelError(502, f"the {spec(kind)['noun']} returned an invalid answer")
+    import app_events
+    app_events.first_paid_result("model")   # the first answer a company gets from a paid model (the feature name only)
     return js
 
 
@@ -658,6 +1445,101 @@ _cache_lock = threading.Lock()
 
 def cache_path(project_dir, kind: str) -> Path:
     return Path(project_dir) / "index" / "plan_models" / f"{kind}.json"
+
+
+# ── existing walls only where the sheet says so ──────────────────────────────────────────────────────────────────────
+# Review 2026-12-03 (Taunton A101C): the wall model calls a grey-filled (poched) wall "existing_poche", and a new
+# building's interior partitions are often drawn grey-filled: 352 LF came back "existing" on a new building and fell out
+# of the takeoff. A poched wall is existing only on a sheet whose text says the plan shows existing or demolished work
+# (a legend or keynote: EXISTING WALL, EXISTING TO REMAIN, TO BE REMOVED, DEMO/DEMOLITION, (E) WALL); everywhere else it
+# is an interior wall. A general note such as "verify existing conditions" is not such a legend.
+_EXISTING_LEGEND = re.compile(
+    r"\bEXISTING\s+(?:[A-Z0-9-]+\s+){0,3}?(?:WALLS?|PARTITIONS?|CONSTRUCTION|TO\s+REMAIN)\b"
+    r"|\b(?:TO\s+BE|BE)\s+(?:REMOVED|DEMOLISHED)\b"
+    r"|\bDEMO(?:LITION|LISH|LISHED)?\b"
+    r"|\(E\)\s*(?:WALLS?|PARTITIONS?)\b", re.I)
+
+
+def has_existing_legend(text: str) -> bool:
+    """True when a sheet's text marks existing or demolished work (see _EXISTING_LEGEND)."""
+    return bool(_EXISTING_LEGEND.search(" ".join(str(text or "").split())))
+
+
+def _sheet_text(source: Path, page: int) -> str:
+    import pdfdoc
+    with pdfdoc.open_pdf(source) as doc:
+        return doc[page - 1].get_text("text") if 1 <= page <= doc.page_count else ""
+
+
+def existing_walls_by_legend(walls: list[dict], legend: bool) -> int:
+    """Without an existing/demo legend on the sheet, every "existing_poche" wall is an interior wall (model_kind keeps
+    what the model said). Changes ``walls`` in place; -> how many were moved."""
+    if legend:
+        return 0
+    n = 0
+    for w in walls:
+        if w.get("kind") == "existing_poche":
+            w["kind"], w["model_kind"] = "interior", "existing_poche"
+            n += 1
+    return n
+
+
+def refresh_wall_centrelines(project_dir, sheet_key: str, read: dict) -> dict:
+    """Recompute clean rectified centrelines from already-cached wall outlines (zero model call / zero credits) when a
+    saved read predates ``CENTRELINE_VERSION``. Persists the refreshed read in place when a cache file exists."""
+    if not isinstance(read, dict) or read.get("centreline_v") == CENTRELINE_VERSION:
+        return read
+    page_pt = read.get("page_pt")
+    fpp = read.get("fpp")
+    walls_in = read.get("walls") or []
+    if not page_pt or len(page_pt) < 2 or not fpp or not any(w.get("outline_norm") for w in walls_in):
+        return read
+    W, H = float(page_pt[0]), float(page_pt[1])
+    pxf = float((read.get("downscaled") or {}).get("px_per_ft") or MODELS["walls"]["px_per_ft"])
+    z = pxf * float(fpp)
+    Ww, Hh = W * z, H * z
+    if Ww <= 0 or Hh <= 0 or pxf <= 0:
+        return read
+    frac = lambda pts_: [[round(q[0] / Ww, 6), round(q[1] / Hh, 6)] for q in pts_]  # noqa: E731
+    walls_out = []
+    for w in walls_in:
+        on = w.get("outline_norm")
+        if not on or len(on) < 3:
+            walls_out.append(dict(w))
+            continue
+        outline = [[float(p[0]) * Ww, float(p[1]) * Hh] for p in on]
+        fn = w.get("faces_norm") or []
+        holes = [[[float(p[0]) * Ww, float(p[1]) * Hh] for p in ring[:-1]] for ring in fn[1:] if len(ring) >= 4]
+        branches, net_px = wall_network(outline, holes)
+        main_pts = max(branches, key=polyline_length)
+        nw = dict(w)
+        nw["points_norm"] = frac(main_pts)
+        nw["branches_norm"] = [frac(b) for b in branches]
+        nw["length_ft"] = round(net_px / pxf, 2)
+        nw["length_from"] = "network"
+        walls_out.append(nw)
+    out = {**read, "walls": [w for w in walls_out if (w.get("length_ft") or 0) > 0], "centreline_v": CENTRELINE_VERSION}
+    if project_dir is not None and cache_path(project_dir, "walls").exists():
+        try:
+            _store(project_dir, "walls", sheet_key, out)
+        except OSError:
+            pass
+    return out
+
+
+def apply_existing_rule(project_dir, sheet_key: str, read: dict) -> dict:
+    """A wall read stored before the rule (no ``existing_legend``): the rule applied to a copy, from the sheet's text."""
+    if "existing_legend" in read or not any(w.get("kind") == "existing_poche" for w in read.get("walls") or []):
+        return read
+    import page_tools
+    try:
+        file, page = page_tools.parse_key(sheet_key)
+        legend = has_existing_legend(_sheet_text(Path(project_dir) / "source" / Path(file).name, page))
+    except Exception:  # noqa: BLE001 - a sheet whose text cannot be read keeps what the model said
+        return read
+    out = {**read, "walls": [dict(w) for w in read["walls"]], "existing_legend": legend}
+    existing_walls_by_legend(out["walls"], legend)
+    return out
 
 
 def cached(project_dir, kind: str) -> dict:
@@ -682,8 +1564,45 @@ def _store(project_dir, kind: str, sheet_key: str, read: dict | None) -> None:
         doors_placed._atomic_json(cache_path(project_dir, kind), {"version": cache_version(kind), "sheets": sheets})
 
 
-def run(project_id: str, sheet_key: str, kind: str) -> dict:
-    """Run the model on one sheet, keep its read, and answer it. -> {"status": "ok" | "not_added" | "off" | "no_scale", ...}"""
+def source_sig(source) -> list:
+    """The sheet's PDF as it is on disk (size, modified time): a read is reused only while this is unchanged."""
+    st = Path(source).stat()
+    return [int(st.st_size), int(st.st_mtime_ns)]
+
+
+def reusable_read(project_id: str, sheet_key: str, kind: str, fpp: float | None = None) -> dict | None:
+    """The stored read of this sheet when running the model again would read the same thing: the same PDF (its size and
+    modified time, or for a read stored before that was kept, a file not modified since the read), the same read format
+    and, when given, the same scale. A re-run then costs nothing (punch list 2026-12-04: re-running walls on A1.0
+    charged the $1 wall model again for the same drawing)."""
+    import page_tools
+    import store
+    try:
+        file, page = page_tools.parse_key(sheet_key)
+        canon = page_tools.sheet_key(file, page)
+        project_dir = store.PROJECTS_DIR / project_id
+        source = project_dir / "source" / Path(file).name
+        read = cached(project_dir, kind).get(canon)
+        if not isinstance(read, dict) or not source.exists():
+            return None
+        if MODELS.get(kind, {}).get("shape") == "lines" and read.get("centreline_v") != CENTRELINE_VERSION:
+            return None
+        sig = read.get("source_sig")
+        if sig is not None:
+            if list(sig) != source_sig(source):
+                return None
+        elif source.stat().st_mtime > float(read.get("at") or 0):
+            return None
+        if fpp is not None and read.get("fpp") and abs(float(read["fpp"]) - float(fpp)) > 1e-9 * max(1.0, float(fpp)):
+            return None
+        return read
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def run(project_id: str, sheet_key: str, kind: str, again: bool = False) -> dict:
+    """Run the model on one sheet, keep its read, and answer it (again=True: the person asked for a fresh read, the stored
+    one is not reused). -> {"status": "ok" | "not_added" | "off" | "no_scale", ...}"""
     import door_detect
     import main
     import page_tools
@@ -703,37 +1622,71 @@ def run(project_id: str, sheet_key: str, kind: str) -> dict:
     if not source.exists():
         raise ModelError(404, f"{sheet_key}: no such sheet")
     upp = door_detect._sheet_upp(main._read_annotations(project_id), sheet_key)
+    if not upp and main.ensure_verified_scale(project_id, sheet_key):    # the drawing's dimensions confirm its printed scale
+        upp = door_detect._sheet_upp(main._read_annotations(project_id), sheet_key)
     if not upp:
+        main.note_scale_needed(project_id, sheet_key)     # the chat turn offers the printed scale as one click
         return {"status": "no_scale", "message": f"Set this sheet's scale first: the {m['noun']} reads the plan at a known size."}
     fpp = 2.0 * upp                       # feet per PDF point (canvas px = 2 pt)
+    prior = None if again else reusable_read(project_id, canon, kind, fpp)
+    if prior is not None:
+        # the same PDF at the same scale was read before: its read answers, the model is not called (nothing charged)
+        return {"status": "ok", "sheet_id": canon, "found": len(prior.get(kind) or []), "model": slug(kind), "reused": True,
+                "charged_credits": 0}
     pxf = float(m["px_per_ft"])
     z = pxf * fpp                         # render px per point
     with pdfdoc.open_pdf(source) as doc:
         if not 1 <= page <= doc.page_count:
             raise ModelError(404, f"{sheet_key}: the file has {doc.page_count} page(s)")
         W, H = doc[page - 1].rect.width, doc[page - 1].rect.height
+    downscaled = None
     if W * z * H * z > MAX_PIXELS:
-        raise ModelError(422, f"This sheet is too large at its scale for the {m['noun']}; check the scale.")
+        # a small-scale sheet (1/16", 1/32": warehouses, plants, site plans) is read at the largest render the cap allows, not
+        # refused (Michael 2026-12-03: 2 of 22 graded sheets were 422'd). The same pxf goes to the model and to every length,
+        # area and thickness below, so feet stay right
+        z = (MAX_PIXELS / max(W * H, 1.0)) ** 0.5
+        downscaled = {"px_per_ft": round(z / fpp, 2), "model_px_per_ft": pxf}
+        pxf = z / fpp
     png = pdfdoc.render_png(source, page, scale=z)
     t0 = time.monotonic()
     js = predict(kind, png, pxf, page_pdf(source, page) if m.get("pdf") else None)
     out = (js.get("outputs") or js) if isinstance(js.get("outputs"), dict) else js
     model = out.get("model") if isinstance(out.get("model"), dict) else {}
     read = {"sheet": canon, "at": time.time(), "model": slug(kind), "model_version": str(model.get("version") or ""),
-            "page_pt": [round(W, 3), round(H, 3)], "fpp": fpp,
+            "source_sig": source_sig(source),
+            "page_pt": [round(W, 3), round(H, 3)], "fpp": fpp, **({"downscaled": downscaled} if downscaled else {}),
             **({"charged_credits": js["charged_credits"]} if "charged_credits" in js else {})}
-    if m["shape"] == "boxes":
-        read["windows"] = [{"box_norm": [round(b[0] / z / W, 6), round(b[1] / z / H, 6), round(b[2] / z / W, 6), round(b[3] / z / H, 6)],
+    if m["shape"] == "generic":
+        norm = lambda pts_: [[round(q[0] / z / W, 6), round(q[1] / z / H, 6)] for q in pts_]  # noqa: E731
+        finds = []
+        for it in read_predictions(js, m["classes"]):
+            pts = it["points"]
+            q = measure_outline(pts, m["out_shape"], pxf)
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            f = {"box_norm": [round(min(xs) / z / W, 6), round(min(ys) / z / H, 6), round(max(xs) / z / W, 6), round(max(ys) / z / H, 6)],
+                 "kind": it["label"] or m["noun"], "score": round(it["score"], 3), **q}
+            if m["out_shape"] != "box":
+                f["points_norm"] = norm(pts)
+            if q["measure"] == "lf":
+                try:
+                    f["line_norm"] = norm(centreline(pts))
+                except Exception:  # noqa: BLE001 - a centreline that cannot be traced: the outline's long axis
+                    f["line_norm"] = norm(_centreline(pts)[0])
+            finds.append(f)
+        read[kind] = finds
+        n = len(finds)
+    elif m["shape"] == "boxes":
+        read[kind] = [{"box_norm": [round(b[0] / z / W, 6), round(b[1] / z / H, 6), round(b[2] / z / W, 6), round(b[3] / z / H, 6)],
                             "kind": m["classes"][b[5]], "score": round(b[4], 3),
                             "width_ft": round(max(b[2] - b[0], b[3] - b[1]) / pxf, 2)}
                            for b in read_boxes(js, m["classes"])]
-        n = len(read["windows"])
+        n = len(read[kind])
     elif m["shape"] == "areas":
-        read["floors"] = [{"points_norm": [[round(p[0] / z / W, 6), round(p[1] / z / H, 6)] for p in a["points"]],
+        read[kind] = [{"points_norm": [[round(p[0] / z / W, 6), round(p[1] / z / H, 6)] for p in a["points"]],
                            "kind": a["label"] or "floor", "label": a["label"], "score": round(a["score"], 3),
                            "area_sf": round(polygon_area(a["points"]) / (pxf * pxf), 1)} for a in read_areas(js)]
-        read["floors"] = [a for a in read["floors"] if a["area_sf"] > 0]
-        n = len(read["floors"])
+        read[kind] = [a for a in read[kind] if a["area_sf"] > 0]
+        n = len(read[kind])
     else:
         frac = lambda pts_: [[round(q[0] / z / W, 6), round(q[1] / z / H, 6)] for q in pts_]  # noqa: E731
         walls = []
@@ -744,7 +1697,7 @@ def run(project_id: str, sheet_key: str, kind: str) -> dict:
             branches, faces = [w["points"]], []
             if w.get("outline"):
                 # every branch of the wall's centreline network (a T, a row of offices), measured whole: the model's own
-                # length_ft counts one run and undercounts a connected network (Michael 2026-12-01, LifeStance A1.0)
+                # length_ft counts one run and undercounts a connected network (Michael 2026-12-01, a clinic plan (A1.0))
                 branches, net_px = wall_network(w["outline"], w.get("holes"))
                 faces = wall_faces(w["outline"], w.get("holes"))
                 length = net_px / pxf
@@ -760,13 +1713,76 @@ def run(project_id: str, sheet_key: str, kind: str) -> dict:
                           **({"faces_norm": [frac(f) for f in faces], "faces_ft": round(faces_ft, 2)} if faces else {}),
                           **({"outline_norm": frac(w["outline"])} if w.get("outline") else {}),
                           **({"thickness_in": round(thick, 1)} if thick and 0 < thick <= 48 else {})})
-        read["walls"] = walls
-        read["walls"] = [w for w in read["walls"] if w["length_ft"] > 0]
-        n = len(read["walls"])
+        read[kind] = [w for w in walls if w["length_ft"] > 0]
+        read["centreline_v"] = CENTRELINE_VERSION
+        if any(w["kind"] == "existing_poche" for w in read[kind]):
+            try:
+                read["existing_legend"] = has_existing_legend(_sheet_text(source, page))
+            except Exception:  # noqa: BLE001 - the sheet's text could not be read: the model's own labels stand
+                read["existing_legend"] = None
+            if read["existing_legend"] is False:
+                read["existing_as_interior"] = existing_walls_by_legend(read[kind], False)
+        else:
+            read["existing_legend"] = None
+        n = len(read[kind])
+    left = _keep_main_plan(project_dir, canon, kind, m, read)
+    n = len(read[kind])
     _store(project_dir, kind, canon, read)
     log.info("%s %s/%s: %d finds in %.1fs", kind, project_id, canon, n, time.monotonic() - t0)
-    return {"status": "ok", "sheet_id": canon, "found": n, "model": slug(kind),
+    return {"status": "ok", "sheet_id": canon, "found": n, "model": slug(kind), **left,
+            **({"existing_as_interior": read["existing_as_interior"],
+                "existing_note": "The model's grey-filled (existing) walls are counted as interior: the sheet has no "
+                                 "existing/demolition legend."} if read.get("existing_as_interior") else {}),
             **({"charged_credits": read["charged_credits"]} if "charged_credits" in read else {})}
+
+
+# models whose own drawing is the sheet's other plan: a ceiling model reads the reflected ceiling plan, a roof model the roof
+NOT_FLOOR_PLAN_MODELS = re.compile(r"ceiling|rcp|roof|site|landscap|paving", re.I)
+
+
+def _find_point(f: dict):
+    if f.get("box_norm"):
+        b = f["box_norm"]
+        return ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+    pts = f.get("line_norm") or f.get("points_norm") or []
+    if not pts:
+        return None
+    if f.get("line_norm") and len(pts) >= 2:
+        return ((pts[0][0] + pts[-1][0]) / 2, (pts[0][1] + pts[-1][1]) / 2)
+    return (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
+
+
+def _keep_main_plan(project_dir, sheet_key: str, kind: str, m: dict, read: dict) -> dict:
+    """Keep only the finds on the sheet's main floor plan when the sheet also draws a finish plan, a ceiling plan or
+    details of the same floor (Porterville ADU A1-101, 2026-12-03: one floor taken off three times, 298 LF). The sheet's
+    drawings come from their title strips (plan_views); a sheet with no titled main plan, or a read the box would empty,
+    keeps every find. -> {"plan_drawing", "left_out_of_plan", "other_drawings"} for the receipt, or {}."""
+    import plan_views
+    finds = read.get(kind) or []
+    if not finds or NOT_FLOOR_PLAN_MODELS.search(f"{kind} {m.get('noun', '')} {slug(kind)}"):
+        return {}
+    views = plan_views.sheet_views(Path(project_dir) / "source", sheet_key)
+    boxes = plan_views.main_plan_boxes(views)
+    if not boxes:
+        return {}
+    keep, drop = [], []
+    for f in finds:
+        pt = _find_point(f)
+        (keep if pt is None or plan_views.in_boxes(pt, boxes) else drop).append(f)
+    if not drop or not keep:
+        return {}
+    others = []
+    for f in drop:
+        i = plan_views.view_of(_find_point(f), views)
+        t = views[i]["title"] if i is not None else None
+        if t and t not in others:
+            others.append(t)
+    read[kind] = keep
+    read["left_out_of_plan"] = {"plan": [b["title"] for b in boxes], "count": len(drop), "drawings": others}
+    return {"plan_drawing": " / ".join(b["title"] for b in boxes), "left_out_of_plan": len(drop),
+            "other_drawings": others,
+            "note": (f"Kept the {len(keep)} find(s) on {' / '.join(b['title'] for b in boxes)}; left out {len(drop)} on the "
+                     f"sheet's other drawings ({', '.join(others) or 'details and schedules'}), which draw the same floor again.")}
 
 
 def clear(project_id: str, sheet_key: str, kind: str) -> None:

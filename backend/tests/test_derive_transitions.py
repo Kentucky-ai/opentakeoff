@@ -155,6 +155,23 @@ def test_gates_and_skips(ws):
     assert out["runs"] == [] and out["skipped"][0]["reason"] == "no_scale"
 
 
+def test_the_transition_condition_is_named_by_tag_and_a_missing_one_is_never_needed_to_measure(ws):
+    # review 2026-12-03: derive_transitions said "no condition 'AUDIT-T1'" while add_condition / takeoff_summary listed it
+    client, tmp = ws
+    r = _derive(client, {"condition_a": "CPT-1", "condition_b": "PT-1", "condition_id": "t-1", "propose": True})
+    assert r.status_code == 200, r.text
+    doc = json.loads((tmp / "p1" / "takeoff_canvas" / "annotations.json").read_text())
+    assert [s["condition_id"] for s in doc["shapes"] if s["id"] in r.json()["shape_ids"]] == ["ct"]
+    _seed(tmp)
+    # measuring needs no condition yet; nothing is created and the note says to add it before proposing
+    r = _derive(client, {"condition_a": "CPT-1", "condition_b": "PT-1", "condition_id": "TR-NEW"})
+    assert r.status_code == 200 and "TR-NEW" in r.json()["note"] and r.json()["proposed"] == 0
+    doc = json.loads((tmp / "p1" / "takeoff_canvas" / "annotations.json").read_text())
+    assert [c["finish_tag"] for c in doc["conditions"]] == ["CPT-1", "PT-1", "T-1"] and len(doc["shapes"]) == 2
+    r = _derive(client, {"condition_a": "CPT-1", "condition_b": "PT-1", "condition_id": "TR-NEW", "propose": True})
+    assert r.status_code == 422 and "tags: CPT-1, PT-1, T-1" in r.json()["detail"]
+
+
 @pytest.mark.parametrize("packages,company,status", [
     (["general", "flooring", "drywall"], None, 200),          # live 2026-10-18 Multi-Trade: General active, Flooring enabled
     (["general", "drywall"], ["flooring", "drywall"], 200),   # owner 2026-10-21: General reaches the company's suites

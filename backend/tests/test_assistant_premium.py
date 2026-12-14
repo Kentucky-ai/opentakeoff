@@ -101,8 +101,22 @@ def fake_chat(monkeypatch):
     return calls
 
 
-def test_no_key_is_a_503_the_panel_can_explain(ws, monkeypatch):
+def test_signed_out_is_the_paid_lock_not_no_key(ws, monkeypatch):
+    # revisions audit B62 (AGENTS.md: a paid feature without access answers 402 paid_feature_locked). This used to assert
+    # 503 no_key for a signed-out turn; signed out is the paid lock now, and the 503 is kept for a company whose models
+    # are on its account but do not answer here (below).
+    import kentucky_ai
     monkeypatch.setattr(claude, "is_configured", lambda: False)
+    monkeypatch.setattr(kentucky_ai, "me", lambda: {"signed_in": False, "account": None, "features": {}, "error": None})
+    r = client_as("Pat Manager").post("/api/assistant/stream", json={"message": "hi"})
+    assert r.status_code == 402
+    assert r.json()["detail"]["code"] == "paid_feature_locked" and r.json()["detail"]["feature"] == "hosted_models"
+
+
+def test_no_key_is_a_503_the_panel_can_explain(ws, monkeypatch):
+    import kentucky_ai
+    monkeypatch.setattr(claude, "is_configured", lambda: False)
+    monkeypatch.setattr(kentucky_ai, "require", lambda feature: None)     # the company has the models, none answer here
     r = client_as("Pat Manager").post("/api/assistant/stream", json={"message": "hi"})
     assert r.status_code == 503
     assert r.json()["detail"]["code"] == "no_key"
@@ -200,6 +214,26 @@ def test_conversations_are_private_and_per_project(ws, fake_chat):
     # the owner deletes it
     assert pat.delete(f"/api/assistant/conversations/{cid}", params={"project_id": "p-pat"}).status_code == 200
     assert pat.get(f"/api/assistant/conversations/{cid}", params={"project_id": "p-pat"}).status_code == 404
+
+
+def test_history_follows_current_project_access_in_files_mode(ws):
+    sam = client_as("Sam Estimator")
+    saved = ah.create("p-sam", "Sam Estimator")
+    collection = "/api/assistant/conversations"
+    detail = f"{collection}/{saved['id']}"
+    project = {"project_id": "p-sam"}
+    sam.get(detail, params=project).raise_for_status()
+
+    store.update_project("p-sam", owner="Pat Manager")
+    assert sam.get(collection, params=project).status_code == 403
+    assert sam.get(detail, params=project).status_code == 403
+    assert sam.delete(detail, params=project).status_code == 403
+    assert sam.get(collection, params={"project_id": "missing"}).status_code == 404
+    sam.get(collection).raise_for_status()
+
+    store.update_project("p-sam", assigned_to="Sam Estimator")
+    assert sam.get(detail, params=project).json()["id"] == saved["id"]
+    sam.delete(detail, params=project).raise_for_status()
 
 
 def test_failed_and_stopped_turns_are_not_replayed():

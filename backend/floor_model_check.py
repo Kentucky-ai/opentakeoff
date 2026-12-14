@@ -90,10 +90,15 @@ def text_room_tags(source_dir: Path, sheet_id: str, tables) -> list:
 def sheet_index(project_dir: Path, sheet_id: str, graph: dict | None = None) -> tuple[list, list, dict] | None:
     """(room tags drawn on the plan, table regions on the sheet, room -> {floor, base} codes) from the plan index;
     None when the sheet has no index yet."""
+    import kentucky_ai
     import plan_index
     from shapely.geometry import Point, box
 
-    graph = graph if graph is not None else plan_index.graph(project_dir)   # a caller scanning many sheets loads it once
+    if graph is None:
+        try:
+            graph = plan_index.graph(project_dir)   # a caller scanning many sheets loads it once
+        except kentucky_ai.PaidFeatureLocked:
+            return None
     if not graph or not sheet_id:
         return None
     tables = []

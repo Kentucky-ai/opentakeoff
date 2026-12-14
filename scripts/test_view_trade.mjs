@@ -56,6 +56,11 @@ assert.ok(!/active_work_package_id: capabilities\.active_work_package_id/.test(c
 assert.match(canvas, /toast\.error\(tx\("\{\{trade\}\} has no work package in this project yet/);
 
 const switcher = readFileSync(new URL("../frontend/src/components/WorkPackageSwitcher.jsx", import.meta.url), "utf8");
-assert.match(switcher, /if \(onPick\) \{ onPick\(id\); return; \}/, "the canvas picker changes the view, not the project");
+// owner 2026-12-04 (1.0.23): an explicit pick on the canvas picker changes the view AND the project's active package
+// (the Assistant read Flooring while the canvas showed Electrical); opening a sheet still never writes (above)
+const pick = switcher.slice(switcher.indexOf("if (onPick) {"), switcher.indexOf("setBusy(true); setError('');"));
+assert.match(pick, /onPick\(id\);/, "the canvas picker changes the view first");
+assert.match(pick, /api\.setWorkPackages\(projectId, \{ work_packages: capabilities\.work_packages,\s+active_work_package_id: id/, "and moves the project's active package");
+assert.match(pick, /can_edit && id !== projectActivePackageId\(capabilities\)/, "only for an editor, only when it changes");
 
-console.log("view trade: per-person canvas trade, no project write on open");
+console.log("view trade: per-person canvas trade, no project write on open; an explicit pick sets the active package");

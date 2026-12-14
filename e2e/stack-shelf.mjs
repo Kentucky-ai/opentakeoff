@@ -11,7 +11,7 @@ import { mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -34,13 +34,22 @@ function start(args, env, marker) {
 
 const noProxy = { NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" };
 const TOKEN = randomBytes(24).toString("hex");
+const HANDOFF_KEY = randomBytes(32).toString("hex");
 const fake = await start(["backend/tests/fake_ka_platform.py", "--port", "0", "--portal-session"], noProxy, /FAKE_KA=(\S+)/);
 const KA = fake.value;
 const app = await start(["backend/local_server.py", "--port", "0", "--log-level", "warning"], {
-  ...noProxy, OTP_LOCAL: "1", OTP_REQUIRE_SIGN_IN: "0", OTP_MARKETPLACE_OPEN: "1", OTP_LOCAL_TOKEN: TOKEN, SPLINE_WORKSPACE: mkdtempSync(join(tmpdir(), "otp-shelf-")),
+  ...noProxy, OTP_LOCAL: "1", OTP_DESKTOP: "0", OTP_REQUIRE_SIGN_IN: "0", OTP_MARKETPLACE_OPEN: "1", OTP_LOCAL_TOKEN: TOKEN,
+  OTP_LOCAL_HANDOFF_KEY: HANDOFF_KEY, SPLINE_WORKSPACE: mkdtempSync(join(tmpdir(), "otp-shelf-")),
   KENTUCKY_AI_URL: KA, SPLINE_SESSION_SECRET: randomBytes(24).toString("hex"), OTP_SECRET_KEY: randomBytes(16).toString("hex"),
 }, /OTP_LOCAL_PORT=(\d+)/);
 const APP = `http://127.0.0.1:${app.value}`;
+function browserUrl() {
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const nonce = randomBytes(16).toString("hex");
+  const signature = createHmac("sha256", Buffer.from(HANDOFF_KEY, "hex"))
+    .update(`otp-local-handoff-v1|${app.value}|${issuedAt}|${nonce}`).digest("hex");
+  return `${APP}/api/local/session?code=1.${issuedAt}.${nonce}.${signature}&next=%2F`;
+}
 for (let i = 0; i < 60; i++) { try { if ((await fetch(`${APP}/api/account`, { headers: { "X-OTP-Local-Token": TOKEN } })).status < 500) break; } catch { /* booting */ } await new Promise((r) => setTimeout(r, 500)); }
 const ka = (q) => fetch(`${KA}/__test/${q}`).then((r) => r.json());
 
@@ -51,7 +60,7 @@ try {
     await ka(`user?name=${user}&allow=1`);
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...opts });
     const page = await ctx.newPage();
-    await page.goto(`${APP}/api/local/session?token=${TOKEN}&next=%2F`);
+    await page.goto(browserUrl());
     await page.request.post(`${APP}/api/account/signout`).catch(() => {});
     await page.goto(`${APP}/`);
     const trigger = (await page.getByTestId("first-run").count()) ? page.getByTestId("first-run").getByRole("button").first() : page.getByTestId("account-chip");

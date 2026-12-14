@@ -14,6 +14,7 @@ Nothing here is the Plan Indexer's reading code: no ``reading/sidecar`` module, 
 """
 from __future__ import annotations
 
+import durable
 import hashlib
 import json
 import os
@@ -88,7 +89,7 @@ def _fetch(name: str) -> Path:
     if tmp.stat().st_size != m["bytes"] or _sha256(tmp) != m["sha256"]:
         tmp.unlink(missing_ok=True)
         raise Unavailable("the downloaded text-recognition model is not the pinned file (sha256 mismatch)")
-    tmp.replace(dest)
+    durable.os_replace(tmp, dest)
     return dest
 
 

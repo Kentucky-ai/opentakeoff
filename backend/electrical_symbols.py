@@ -906,6 +906,10 @@ def sweep_sheet(ink: dict, templates: list[dict], zones: list, *, scale: float |
         w = _letters(want)
         return any(_letters(t) == w and math.hypot(x - at[0], y - at[1]) <= max(6.0, foot / 2) for t, x, y in words)
 
+    def other_text_near(want, at, foot):
+        w = _letters(want)
+        return any(_letters(t) and _letters(t) != w and math.hypot(x - at[0], y - at[1]) <= max(6.0, foot / 2) for t, x, y in words)
+
     def tpl_at(t, k):
         return _template_cached(t, k)
 
@@ -938,11 +942,14 @@ def sweep_sheet(ink: dict, templates: list[dict], zones: list, *, scale: float |
                 n = _norm(m["at"], page_pt)
                 z = zone_of(n)
                 if not z and t.get("inner_text") and not text_near(t["inner_text"], m["at"], tp["footprint"]):
-                    withheld.append({**m, "row": t["row"], "at_norm": n, "foot": tp["footprint"], "no_lettering": True,
-                                     "scale": k,
-                                     "reason": f"the outline matches but the legend symbol's own lettering "
-                                               f"\"{t['inner_text']}\" is not drawn in it — a different device in the "
-                                               "same outline; look before counting it"})
+                    if other_text_near(t["inner_text"], m["at"], tp["footprint"]):
+                        excluded.append({"row": t["row"], "at_norm": n, "zone": "lettering"})
+                    else:
+                        withheld.append({**m, "row": t["row"], "at_norm": n, "foot": tp["footprint"], "no_lettering": True,
+                                         "scale": k,
+                                         "reason": f"the outline matches but the legend symbol's own lettering "
+                                                   f"\"{t['inner_text']}\" is not drawn in it — a different device in the "
+                                                   "same outline; look before counting it"})
                     continue
                 if not z and in_text(n, t.get("inner_text"), tp["footprint"]):
                     excluded.append({"row": t["row"], "at_norm": n, "zone": "text"})
@@ -959,6 +966,9 @@ def sweep_sheet(ink: dict, templates: list[dict], zones: list, *, scale: float |
             for w in res["withheld"]:
                 n = _norm(w["at"], page_pt)
                 if not zone_of(n) and not in_text(n, t.get("inner_text"), tp["footprint"]):
+                    if t.get("inner_text") and not text_near(t["inner_text"], w["at"], tp["footprint"]) and other_text_near(t["inner_text"], w["at"], tp["footprint"]):
+                        excluded.append({"row": t["row"], "at_norm": n, "zone": "lettering"})
+                        continue
                     withheld.append({**w, "row": t["row"], "at_norm": n, "foot": tp["footprint"], "scale": k})
         # arbitration: the row that EXPLAINS the most ink at a spot (matched template ink minus the sheet ink it
         # leaves unexplained) keeps it. PF E201: a plain-circle J-box glyph (its J is text) covered every data

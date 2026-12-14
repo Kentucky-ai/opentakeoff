@@ -36,6 +36,8 @@ ALIASES = {
     "EDL-1.0": "BSD-3-Clause", "0BSD": "BSD-2-Clause",
     "MIT-0": "MIT", "MIT-CMU": "HPND",
     "Mozilla Public License 2.0 (MPL 2.0)": "MPL-2.0",
+    "Apache2.0": "Apache-2.0",  # rank-bm25 0.2.2 metadata; its LICENSE is the full Apache 2.0 text
+    "Apache 2.0": "Apache-2.0",  # flatbuffers 26.12.11 metadata; uses space instead of hyphen
 }
 # "MPL-2.0 AND MIT" is tqdm's dual-file notice; like plain MPL-2.0 it is accepted only for an exact-version,
 # unmodified, dynamically imported library.

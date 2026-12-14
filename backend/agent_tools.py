@@ -61,6 +61,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import os
 import re
 import time
@@ -392,7 +393,7 @@ RECORD_TOOLS: list[dict[str, Any]] = [
         "description": ("What is already counted for a count ask (\"count the plumbing fixtures on the second floor\", "
                         "\"how many C3 in the classrooms\"): canvas conditions and quantities on the sheets the ask points "
                         "at, the printed tags the record holds by sheet and room, scheduled counts. Writes nothing: when "
-                        "nothing is taken off it says so, and the takeoff (run_takeoff) runs only if the person asks for "
+                        "nothing is taken off it says so, and the takeoff (takeoff) runs only if the person asks for "
                         "it." + _RECORD_NOTE),
         "input_schema": _obj({"query": {"type": "string", "minLength": 1, "maxLength": 200}}, ["query"]),
         "method": "GET", "path": _RECORD_PATH, "query_fixed": {"op": "count_facts"}, "query": {"query": "q"},
@@ -706,7 +707,8 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "read_printed_scale",
         "description": ("The scale note printed on one sheet (e.g. 1/4\" = 1'-0\") as a SUGGESTION: {suggestion: {label, "
-                        "why, multi?} | null}. Nothing is set: apply it with set_scale {sheet_id, label} after checking "
+                        "why, multi?, found_scales?} | null}. Where the sheet prints several, it suggests the main views' one "
+                        "(under a plan title, else the most printed); found_scales counts each. Nothing is set: apply it with set_scale {sheet_id, label} after checking "
                         "a dimension. Free: without the Plan Indexer the open-source scale reader reads the note."),
         "input_schema": _obj({
             "sheet_id": {"type": "string", "description": "sheet key \"file.pdf#page\""},
@@ -720,7 +722,7 @@ TOOLS: list[dict[str, Any]] = [
                         "(no model, no schedule): each door's normalized bbox, jamb-to-jamb line, single or pair, stall "
                         "doors apart, dashed (existing or to be removed), its drawn width in feet once the sheet's scale "
                         "is set, and a confidence with the doubts that lowered it. Free. Matching doors to the door "
-                        "schedule, hardware and placing them is doors_windows_takeoff. Frame: page fractions of the "
+                        "schedule, hardware and placing them is takeoff(doors). Frame: page fractions of the "
                         "UNROTATED page. Read-only."),
         "input_schema": _obj({
             "sheet_id": {"type": "string", "description": "sheet key \"file.pdf#page\""},
@@ -926,6 +928,8 @@ TOOLS: list[dict[str, Any]] = [
                     "curved": {"type": "boolean", "description": "linear only: verts are spline control points"},
                     "label": {"type": "string", "description": "optional phase/area/room label"},
                     "height_ft": {"type": "number", "exclusiveMinimum": 0, "description": "surface_area only: wall height in feet"},
+                    "wall_band": {"type": "object", "description": "linear walls only (set by the walls takeoff): the wall's kind and thickness, drawn as both faces + filled body; still measured on the centreline",
+                                  "properties": {"kind": {"type": "string"}, "thickness_in": {"type": "number", "description": "omit when unknown"}, "width_norm": {"type": "number"}}},
                     "alternate": {"type": "string", "description": "bid alternate id or GC label — this shape is ONLY in that alternate (out of the base bid); create it first with set_alternate"},
                     "deduct_alternates": {"type": "array", "items": {"type": "string"}, "description": "bid alternate ids/labels that DEDUCT this base shape (it stays in the base bid)"},
                 }, ["sheet_id", "condition_id", "verts_norm"]) | {
@@ -942,6 +946,27 @@ TOOLS: list[dict[str, Any]] = [
         }, ["shapes"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/agent-shapes",
         "body": ("shapes",), "kind": "pencil",
+    },
+    {
+        "name": "propose_missed_items",
+        "description": ("The check step's fix for a LINE or COUNT a takeoff missed (a wall, pipe, conduit or footing run; a "
+                        "door, device, fixture or tag no marker covers) when trace_line / symbol_sweep candidates do not "
+                        "cover it: linear = the run's path with every vertex copied verbatim from get_sheet_vectors "
+                        "endpoints (a wall on its centreline between the two faces); count = one point on the symbol or "
+                        "tag. Areas go through propose_floor_from_walls. PENCIL for the person to Accept; check it on a "
+                        "get_sheet_image overlay and withdraw_proposal what landed wrong. Never a guessed coordinate: "
+                        "only points read from the sheet's vectors or text positions."),
+        "input_schema": _obj({
+            "shapes": {"type": "array", "minItems": 1, "maxItems": 60, "items": _obj({
+                "sheet_id": {"type": "string", "description": "an existing sheet key"},
+                "condition_id": {"type": "string", "description": "an existing condition id (add_condition first)"},
+                "measure_role": {"type": "string", "enum": ["linear", "count"]},
+                "verts_norm": {**_VERTS, "minItems": 1, "maxItems": 40},
+                "label": {"type": "string", "description": "what it is, e.g. 'missed: restroom N wall'"},
+            }, ["sheet_id", "condition_id", "measure_role", "verts_norm"])},
+        }, ["shapes"]),
+        "method": "POST", "path": "/api/projects/{project_id}/canvas/agent-shapes",
+        "body": ("shapes",), "kind": "pencil", "handler": "missed_items",
     },
     {
         "name": "preview_takeoff_sheets",
@@ -996,7 +1021,11 @@ TOOLS: list[dict[str, Any]] = [
                         "and fixtures; split only where the finish changes (a door, a border, a pattern or transition line). "
                         "The server checks every corner against the sheet's strokes and REFUSES a ring with a corner farther "
                         "than tol_in (default 8 in) from any drawn line, naming that corner and the nearest stroke so you can "
-                        "fix it. Each accepted floor ring is also read against the WALLS: anchor[].sides_not_on_walls (a side "
+                        "fix it. A dimension, extension or leader line is never a wall face: a corner on one alone does not anchor, and a "
+                        "floor ring with a side running along a dimension line is REFUSED (refused[].sides_on_dimension_lines); "
+                        "split rooms only at a drawn finish / transition line or a door. Floor never runs over a wall: the "
+                        "drawn wall bands (hatched stud walls too) are taken out of each ring and a tab cut off past a wall "
+                        "is dropped (anchor[].clipped_to_walls says how much). Each accepted floor ring is also read against the WALLS: anchor[].sides_not_on_walls (a side "
                         "on a toilet partition, fixture or dimension line) and anchor[].short_of_walls (the walls enclose more "
                         "floor than the ring: a stall row or an entry alcove left out, with walls_verts_norm to revise to). A "
                         "flagged ring is not on the walls: revise it or name it in the reply, never call it on the walls. "
@@ -1046,6 +1075,10 @@ TOOLS: list[dict[str, Any]] = [
             "exclude_labels": {"type": "array", "items": {"type": "string"},
                                "description": "rooms cut out of the area (e.g. 'WALK-IN' for a cooler by others)"},
             "exclude_seeds_norm": {"type": "array", "items": _PT},
+            "rooms_behind_doors": {"type": "boolean", "description": "also hand back each room behind a closed door of the "
+                                   "seed's room (and behind theirs), each its own outline in rooms[] / its own shape on "
+                                   "propose: a dwelling unit in one call (bedrooms, bath, closets, MECH), never the corridor "
+                                   "past its entry door or a patio. Not with boundaries_norm / exclude_*"},
             "stop_at_rooms": {"type": "boolean", "description": "stop at the floor shapes already drawn around the seed: an "
                               "untagged alcove or closet between rooms (floor review enclosed_gap) comes back alone"},
             "open_max_ft": {"type": "number", "minimum": 2, "maximum": 16,
@@ -1064,7 +1097,7 @@ TOOLS: list[dict[str, Any]] = [
             "area_label": {"type": "string", "description": "label for the proposed shape, e.g. '100 DINING - FT-1'"},
         }, ["sheet_id"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/trace-open-area",
-        "body": ("sheet_id", "seed_norm", "label", "outline_shape_id", "boundaries_norm", "exclude_labels", "exclude_seeds_norm", "stop_at_rooms", "open_max_ft",
+        "body": ("sheet_id", "seed_norm", "label", "outline_shape_id", "boundaries_norm", "exclude_labels", "exclude_seeds_norm", "stop_at_rooms", "rooms_behind_doors", "open_max_ft",
                  "split_by_hatch", "split_hatch_sheet_id", "split_lines_norm", "propose", "condition_id", "assign", "area_label"),
         "kind": "pencil", "timeout": 90.0, "result_limit": 16000,
     },
@@ -1261,14 +1294,13 @@ TOOLS: list[dict[str, Any]] = [
     # model cannot run (credits, no answer, failed job) it says so at once and the rooms are traced ──
     {
         "name": "floor_model_start",
-        "description": ("Run the floor model on ONE floor or finish plan sheet: it finds every floor room and outlines it on the "
-                        "wall faces, with door openings sealed (Kentucky AI's own model, not a tracer). A page already run returns "
-                        "at once; a new dense sheet can take several minutes, so it returns a job_id at once; check it with "
-                        "floor_model_status. The sheet must be open on the canvas with its scale set AND confirmed (an unconfirmed "
-                        "scale is refused before any credits are used). Use on plan sheets only: an RCP, elevation, enlarged plan or detail sheet "
-                        "gets no floor. Nothing is proposed by this call. If the floor model cannot run (not set up, out of "
-                        "credits, busy, failed) it answers at once with fallback_reason and no rooms: tell the person "
-                        "in one line and trace the rooms from the wall lines (takeoff_method floor)."),
+        "description": ("LOW-LEVEL raw room detector on ONE floor/finish plan sheet. For any normal floor takeoff request, "
+                        "ALWAYS call `floor_takeoff` instead — `floor_takeoff` runs this same GPU model AND proposes all "
+                        "rooms straight onto the canvas in one call (saving 10+ list_candidates rounds). Use "
+                        "floor_model_start ONLY when you specifically need a raw job_id for floor_model_click or raw "
+                        "candidate inspection. The sheet must be open on the canvas with its scale confirmed. Use on plan "
+                        "sheets only (never RCPs, elevations, or details). If the floor model cannot run, it answers at "
+                        "once with fallback_reason: tell the person in one line and trace from wall lines (takeoff_method floor)."),
         "input_schema": _obj({
             "sheet_id": {"type": "string", "description": "sheet key \"file.pdf#page\""},
         }, ["sheet_id"]),
@@ -1527,17 +1559,69 @@ TOOLS: list[dict[str, Any]] = [
                         "empty to let the server find the plans. Then follow takeoff_method(doors_windows): look at every "
                         "plan's markers on an overlay, place or delete what it got wrong, resolve each needs_you row. "
                         "(Painted leaves/frames are painter_trim_takeoff.)"),
-        "input_schema": _obj({"sheet_id": {"type": "string", "description": "optional: a plan sheet to read first"}}, []),
+        "input_schema": _obj({"sheet_id": {"type": "string", "description": "optional: a plan sheet to read first"},
+                              "only": {"type": "string", "enum": ["", "doors", "windows"],
+                                       "description": "the takeoff tool's one object: only its markers, on sheet_id"}}, []),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/doors-windows-takeoff",
-        "body": ("sheet_id",), "kind": "pencil", "timeout": 120.0, "result_limit": 16000,
+        "body": ("sheet_id", "only"), "kind": "pencil", "timeout": 120.0, "result_limit": 16000,
+    },
+    {
+        "name": "takeoff",
+        "description": ("THE takeoff tool, for any trade or object, in one call: \"run a doors takeoff\" -> what: "
+                        "\"doors\"; \"run a HVAC takeoff\" -> what: \"HVAC\"; floor finishes, walls, windows, "
+                        "electrical, sprinkler heads, casework, anything. Say what the person asked for in their words; "
+                        "the app finds the trade, the schedules and legends the Plan Indexer read for it, and the company's "
+                        "model for the object when it has one (a model runs only on the one sheet: the sheet named, or the "
+                        "sheet on screen). Conditions are created and every find placed as pencil for the person to keep "
+                        "or dismiss. Its numbers are the model's: then do the check-and-fix pass the turn asks for (add what it missed, withdraw what is wrong) and report both; never call it again for the same "
+                        "ask in this turn. It WRITES pencil: only for an ask to take off / count / measure / run a "
+                        "takeoff, never for a question about a schedule or what is already taken off."),
+        "input_schema": _obj({
+            "what": {"type": "string", "maxLength": 200,
+                     "description": "what to take off, in the person's words: doors, walls, HVAC, floor finishes, ..."},
+            "sheets": {"type": "array", "items": {"type": "string", "maxLength": 300}, "maxItems": 12,
+                       "description": "sheets the person named (key \"file.pdf#page\" or number, e.g. A101); empty: the "
+                                      "sheet on screen for a model, the trade's own sheets otherwise"},
+            "levels": {"type": "array", "items": {"type": "string", "maxLength": 60}, "maxItems": 6,
+                       "description": "optional: the levels the person named (Level 2, Roof), for a trade's takeoff"},
+            "measure_kind": {"type": "string", "enum": ["count", "linear", "area", "volume"],
+                             "description": "optional: how to measure an ask no trade claims (a generic takeoff)"},
+            "model": {"type": "string", "maxLength": 120,
+                      "description": "optional: the slug of one of the company's models in My models to run (find_tools "
+                                     "lists them; an unknown slug answers with the list); leave out to let the app pick "
+                                     "the model from the words"},
+            "screen_sheet": {"type": "string", "maxLength": 300, "description": "filled in by the app"},
+        }, ["what"]),
+        "method": "POST", "path": "/api/projects/{project_id}/canvas/run-takeoff",
+        "handler": "object_takeoff", "kind": "pencil", "timeout": 300.0, "result_limit": 16000,
+    },
+    {
+        "name": "set_condition_height",
+        "description": ("Set a condition's height from the DOCUMENTS with its source: param height_ft for walls / wall "
+                        "tile / wainscot / backsplash / casework (wall-type legend, sections, RCP ceiling heights, 'to deck', "
+                        "interior elevations, finish schedule 'to 48 AFF'), mount_height_ft for devices and fixtures "
+                        "(E-sheet legend / general notes, ADA mounting notes, specs). Find it first with sheet_facts / "
+                        "search_record / spec_facts / schedule_facts / room_facts / find_text. When no document gives it, "
+                        "pass assumed: true with the typical figure and say so as a question (e.g. receptacles 18\" AFF): "
+                        "never leave a height blank."),
+        "input_schema": _obj({
+            "condition_id": {"type": "string", "description": "condition id or finish tag"},
+            "height_ft": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "feet (4'-0\" = 4)"},
+            "source": {"type": "string", "maxLength": 200, "description": "sheet and note, e.g. 'A1.0 wall types: to deck, 14\'-0\"'"},
+            "assumed": {"type": "boolean", "description": "true: no document gives it; a labelled typical figure"},
+            "param": {"type": "string", "enum": ["height_ft", "mount_height_ft", "bottom_ft"],
+                      "description": "bottom_ft: a fur-down / soffit's underside elevation ('FINISHES AT 6\'-8\" A.F.F.')"},
+        }, ["condition_id", "height_ft"]),
+        "method": "POST", "path": "/api/projects/{project_id}/canvas/condition-height",
+        "body": ("condition_id", "height_ft", "source", "assumed", "param"), "kind": "pencil", "timeout": 30.0,
     },
     {
         "name": "move_condition_trade",
-        "description": ("Move a condition to another trade (e.g. from General to flooring, doors_windows, electrical). Its "
+        "description": ("Move a condition to another trade (e.g. from General to flooring, doors, windows, electrical). Its "
                         "shapes, build-up and review state stay; it joins the project's package for that trade, which is "
                         "added when the project has none. Use it when a condition landed under the wrong trade."),
         "input_schema": _obj({"condition_id": {"type": "string", "description": "condition id or finish tag"},
-                              "trade": {"type": "string", "description": "flooring, doors_windows, electrical, plumbing, painting, …"}},
+                              "trade": {"type": "string", "description": "flooring, doors, windows, electrical, plumbing, painting, …"}},
                              ["condition_id", "trade"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/agent-condition-trade",
         "body": ("condition_id", "trade"), "kind": "pencil", "timeout": 30.0,
@@ -1547,7 +1631,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": ("Kentucky AI's door detector on ONE plan sheet (the company's Kentucky AI models, billed per sheet; "
                         "no Plan Indexer needed). Finds swing doors, cased openings and some sliding/bifold/overhead doors from the page "
                         "image, including scanned sheets, and places each as a pencil count suggestion under DR-CHECK "
-                        "labelled 'check'. Needs the sheet's scale. Use it to count doors when doors_windows_takeoff is "
+                        "labelled 'check'. Needs the sheet's scale. Use it to count doors when takeoff(doors) is "
                         "unavailable or to catch doors with no tag; then look at an overlay and have the person accept or "
                         "delete each."),
         "input_schema": _obj({"sheet_id": {"type": "string", "description": "the plan sheet, \"file.pdf#page\""}}, ["sheet_id"]),
@@ -1584,8 +1668,8 @@ TOOLS: list[dict[str, Any]] = [
         "description": ("THE room/floor takeoff of ONE floor or finish plan sheet in one call: runs the floor model (or reuses its "
                         "finished job), checks every room against the plan's room tags, splits rooms the model merged at open "
                         "doorways, proposes every room whose schedule floor code matches one condition as pencil, then the open "
-                        "area (lobby, corridor) left in merged rooms. Usually 40-60 s. Returns proposed rooms per finish, what "
-                        "was dropped (schedule/legend areas) and needs_you: candidate IDs it could not place, each with what to "
+                        "area (lobby, corridor) left in merged rooms. Usually 15-30 s (fast CAD-snapped Beta model). Returns proposed rooms per finish, what "
+                        "was dropped (schedule/legend areas), qa_spots, and needs_you: candidate IDs it could not place, each with what to "
                         "do. Make it your FIRST call on a floor, flooring or room takeoff of a plan sheet (add_condition for "
                         "missing floor codes first only if TAKEOFF STATE shows none). It leaves the floors pencil; base and "
                         "transitions are NOT held for Accept: derive them from these pencil rooms in the same turn "
@@ -1594,9 +1678,10 @@ TOOLS: list[dict[str, Any]] = [
                         "refused (not drawing gaps): say so. The sheet must be open on the canvas with its scale confirmed; never on an RCP, "
                         "elevation, enlarged plan or detail. The result's read block names the room finish schedule it used and each "
                         "room's matched row: do not re-search, re-read or re-view the sheet to confirm it unless read.unresolved "
-                        "or needs_you lists something. Its rooms are drafts: each must sit on the drawn wall faces (the "
-                        "result's review lists off_wall_faces shapes with suggested_verts; revise_proposal them) and a "
-                        "room it missed is traced from get_sheet_vectors (takeoff_method floor)."),
+                        "or needs_you lists something. When the result is from a vf* model (vf10/vf11/vf12 CAD-snapped Beta), "
+                        "rooms are ALREADY snapped to drawn wall faces and door centerlines: DO NOT hand-trace rooms from "
+                        "get_sheet_vectors, DO NOT page list_candidates, and DO NOT visually inspect clean rooms. Only inspect "
+                        "the top 1-2 flagged qa_spots (closed_by: env or merged) with tight crops, fix clear errors, and finish fast."),
         "input_schema": _obj({
             "sheet_id": {"type": "string", "description": "sheet key \"file.pdf#page\""},
         }, ["sheet_id"]),
@@ -1610,7 +1695,7 @@ TOOLS: list[dict[str, Any]] = [
                         "measure tool, each item assigned through record links (room tag, hatch, callout, symbol, mark, "
                         "linetype), quantities with waste in code, reconcile, pencil proposals and decisions. Returns the "
                         "receipt and its `text`: recite the text; do not recount, re-measure or re-derive its numbers. "
-                        "trade: floors, walls, framing, ceilings, paint, doors_windows, glazing, electrical, low_voltage, "
+                        "trade: floors, walls, framing, ceilings, paint, doors, windows (doors_windows: both), glazing, electrical, low_voltage, "
                         "plumbing_fixtures, plumbing_piping, mechanical, hvac_ductwork, fire_alarm, fire_sprinkler, "
                         "roofing, linear_runs, counts, concrete, masonry, steel, insulation, cladding, waterproofing, "
                         "casework, specialties, signage, site, landscaping, demolition, or generic:<code family or "
@@ -1628,6 +1713,11 @@ TOOLS: list[dict[str, Any]] = [
             "screen_sheet": {"type": "string", "maxLength": 300,
                              "description": "the sheet open on screen: used when no sheet is named and it is a sheet "
                                             "for the trade"},
+            "only_these": {"type": "boolean",
+                           "description": "true when the person limited the takeoff to sheets (\"on this sheet\", \"just "
+                                          "A2.1\"): put those sheets (this sheet = the one on screen) in `sheets`; the run "
+                                          "never moves to other sheets, and a sheet that is not one for the trade is "
+                                          "answered as such (say why, and which sheets are) instead of taken off elsewhere"},
             "levels": {"type": "array", "items": {"type": "string", "maxLength": 8}, "maxItems": 6,
                        "description": "record level ids the ask names (L1, L2, B1): that level's sheets for the trade"},
             "measure_kind": {"type": "string", "enum": ["area", "linear", "count", "volume"],
@@ -1777,7 +1867,7 @@ TOOLS: list[dict[str, Any]] = [
             "mode": {"type": "string", "enum": ["per_doorway", "pooled", "decision", "off"]},
         }, ["rule", "mode"]),
         "method": "POST", "path": "/api/projects/{project_id}/estimating-rules",
-        "body": ("rule", "mode"), "kind": "write",
+        "body": ("rule", "mode"), "kind": "write", "view": "estimate_write",
     },
 
     # ── conditions ───────────────────────────────────────────────────────────
@@ -1815,7 +1905,10 @@ TOOLS: list[dict[str, Any]] = [
         "description": ("Set a sheet's scale from the printed scale note you can SEE on the sheet image (get_sheet_image), "
                         "as a standard label, e.g. '1/8\" = 1\\'-0\"'. Quantities measure at it at once, marked as yours "
                         "until the person confirms it with one click; a scale the person confirmed is kept. confirm:true "
-                        "confirms it yourself (after you checked it against a dimension on the sheet): the scale then counts "
+                        "confirms it yourself — ONLY a scale printed on the sheet (its printed scale / read_printed_scale), "
+                        "never a guess: a scale the sheet does not print lands unconfirmed (not_confirmed says why). The "
+                        "reply says where the scale came from, as the result's `said` puts it (e.g. 1/4\" = 1'-0\", "
+                        "printed on A101, confirmed by the Assistant). Once confirmed, the scale counts "
                         "as confirmed — send_takeoff_to_estimate and the exports accept it — and the canvas and the audit trail "
                         "record it as the AGENT's confirmation (actor agent, via mcp/agent), never a person's; the person can "
                         "change it any time. A sheet that is not a page of the project's documents is refused (404); a "
@@ -1827,9 +1920,10 @@ TOOLS: list[dict[str, Any]] = [
             "label": {"type": "string", "description": "a standard scale label exactly as printed, e.g. 1/8\" = 1'-0\", 1/4\" = 1'-0\", 1\" = 20'"},
             "confirm": {"type": "boolean", "description": "true: you confirm the scale too, recorded as the agent's confirmation (a scale a person confirmed is never replaced); default false leaves it for the person's one click"},
             "override": {"type": "boolean", "description": "with confirm:true only: confirm a scale that contradicts the scale printed on the sheet (refused otherwise, naming it), after a printed dimension showed the print is reduced"},
+            "seen_printed": {"type": "boolean", "description": "with confirm:true only, on a sheet whose printed scale is not read (a scan): true when you read this exact scale note printed on the sheet image yourself; never for a scale you guessed or measured"},
         }, ["sheet_id", "label"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/agent-scale",
-        "body": ("sheet_id", "label", "confirm", "override"), "kind": "write",
+        "body": ("sheet_id", "label", "confirm", "override", "seen_printed"), "kind": "write",
     },
     {
         "name": "duplicate_condition",
@@ -2033,7 +2127,7 @@ TOOLS: list[dict[str, Any]] = [
             "fields": _obj({"text": {"type": "string", "minLength": 3, "maxLength": 300}}, ["text"])},
             ["target", "fields"]),
         "method": "POST", "path": "/api/projects/{project_id}/edit",
-        "body": ("target", "fields"), "kind": "write",
+        "body": ("target", "fields"), "kind": "write", "view": "estimate_write",
     },
     {
         "name": "set_bid_terms",
@@ -2052,7 +2146,7 @@ TOOLS: list[dict[str, Any]] = [
                                "description": "the complete new exclusions list (target exclusions)"}})},
             ["target", "fields"]),
         "method": "POST", "path": "/api/projects/{project_id}/edit",
-        "body": ("target", "fields"), "kind": "write",
+        "body": ("target", "fields"), "kind": "write", "view": "estimate_write",
     },
     {
         "name": "set_proposal_warranty",
@@ -2102,9 +2196,11 @@ TOOLS: list[dict[str, Any]] = [
                 "key": {"type": "string", "description": "existing row key"},
                 "fields": {"type": "object", "description": "field:value pairs — item/role/unit/basis/coverage/waste_pct/spec/seam_factor/sundry/manual_qty/alternate/deduct_alternates only"},
             }, ["key", "fields"])},
+            "rationale": {"type": "string", "maxLength": 1000,
+                          "description": "why: the schedule row, spec section or the person's words; shown with each pending row"},
         }, ["condition_id"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/propose-condition-edit",
-        "body": ("condition_id", "add", "remove", "patch"), "kind": "pencil",
+        "body": ("condition_id", "add", "remove", "patch", "rationale"), "kind": "pencil",
     },
     {
         "name": "draft_rfqs",
@@ -2171,7 +2267,7 @@ TOOLS: list[dict[str, Any]] = [
             "kind": {"type": "string", "enum": ["add", "deduct"]},
         }),
         "method": "POST", "path": "/api/projects/{project_id}/alternates",
-        "body": ("id", "label", "description", "kind"), "kind": "write",
+        "body": ("id", "label", "description", "kind"), "kind": "write", "view": "estimate_write",
     },
     {
         "name": "withdraw_condition_edit",
@@ -2310,26 +2406,36 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "list_sheet_revisions",
         "description": ("Addenda / ASIs / bulletins recorded on the project and, per addendum PAGE, what it "
-                        "supersedes: the sheet number read off its title block, status (linked — matched by sheet "
-                        "number and corroborated, starts unconfirmed; suggested; ambiguous — the number is on "
-                        "several pages; new; unread — no number readable; unlinked; document — narrative/spec), "
-                        "confidence, candidates and each record's live link_targets. `lineage` is the per-page "
-                        "view: rev, revises, superseded_by, logical (the chain root). Read-only; ink on a "
-                        "superseded page still counts — nothing moves in this phase."),
+                        "supersedes: the title-block sheet number (read by the Plan Indexer, or without it by the free "
+                        "open-source reader on this computer; null only when neither found one), status "
+                        "(linked — paired by hand, or matched by sheet number and corroborated, starting unconfirmed; "
+                        "suggested — the same printed number, waiting for a person to confirm; ambiguous — the number is "
+                        "on several pages; new; unread; unlinked; attached — a sketch; document — "
+                        "narrative/spec), confidence, candidates and each record's live link_targets. `lineage` is the "
+                        "per-page view: rev, revises, superseded_by, logical (the chain root): pass a page and the page "
+                        "it revises to compare_sheets. `acknowledged` is what the proposal lists as acknowledged. "
+                        "Read-only; ink on a superseded page still counts until the estimator carries it."),
         "input_schema": _obj({}),
         "method": "GET", "path": "/api/projects/{project_id}/addenda", "kind": "read",
     },
     {
         "name": "compare_sheets",
         "description": ("Visual revision compare of two sheets — an earlier issue (sheet_a) and the page that re-issues "
-                        "it (sheet_b, from list_sheet_revisions' revises/superseded_by): aligns them by drawing frame, "
-                        "diffs the PDF linework (raster pixels for scans, said in notes), and returns the changed "
-                        "regions (removed / added / modified, bounds_norm in sheet_a's 0..1 frame) and `hits`: every "
-                        "takeoff shape on sheet_a a region crosses, with its condition and quantity. That is the list "
-                        "of takeoffs the addendum may have invalidated — report it with the sheet numbers; a shape "
-                        "not hit sits on unchanged linework. Read-only: carrying takeoffs onto the new sheet is the "
-                        "estimator's slip-sheet in the canvas, never this tool. Misaligned sets (most linework "
-                        "differs) say so in notes; pass alignment then."),
+                        "it (sheet_b: a lineage pair from list_sheet_revisions, revises → page): aligns them by drawing "
+                        "frame, diffs the PDF linework (raster pixels for scans, said in notes) and the page text, and "
+                        "returns the changed regions (removed / added / modified, bounds_norm in sheet_a's 0..1 frame), "
+                        "each with its text_changes (retyped, added or removed text, before → after: a dimension "
+                        "20'-0\" → 26'-0\", a revision row, a footing tag), and `hits`: every takeoff shape on sheet_a a "
+                        "region crosses, with its condition and quantity, and before any carry `proposed` (what it would measure "
+                        "re-fitted to the new sheet, with proposed_delta and proposed_state). `sheets` names both sides' sheet numbers; "
+                        "`warnings` says when the pair is reversed (sheet_b is the earlier issue) or is not one sheet's "
+                        "lineage (two different drawings) — say so before reporting any change. Report changes by sheet "
+                        "number and region id, quoting text_changes; a takeoff not hit sits on unchanged linework. "
+                        "Read-only: carrying takeoffs onto the new sheet is the estimator's slip-sheet in the canvas, "
+                        "never this tool. Misaligned sets (most linework differs) say so in notes; pass alignment then. "
+                        "`ledger` ties each change to the takeoff quantity it moves: per entry the takeoffs touched with "
+                        "before / after / delta (exposure while nothing is carried onto the new sheet yet), retyped text "
+                        "before → after, and per unit delta = attributed + unattributed."),
         "input_schema": _obj({
             "sheet_a": {"type": "string", "description": "the EARLIER sheet key \"file.pdf#page\" (the base)"},
             "sheet_b": {"type": "string", "description": "the revised sheet key that re-issues it"},
@@ -2347,10 +2453,13 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "record_addendum",
         "description": ("Record an addendum (or ASI / bulletin / sketch / revision) whose files are already "
-                        "uploaded: banks a 'Before <label>' takeoff snapshot, reads every page's title-block sheet "
-                        "number, matches each page to the live prior page with the same number, and acknowledges "
-                        "the label on the proposal. Auto-links need corroboration and arrive unconfirmed; "
-                        "ambiguous / unread pages are listed, never guessed. Moves no quantity."),
+                        "uploaded: banks a 'Before <label>' takeoff snapshot and lists every page of its files. With the "
+                        "Plan Indexer each page's title-block sheet number is read and matched to the live prior page "
+                        "with the same number (auto-links need corroboration and arrive unconfirmed; ambiguous pages are "
+                        "listed, never guessed); without it the free open-source reader's numbers only SUGGEST the pair "
+                        "(status suggested: a person confirms it), and a page with no number is 'unread' for a person, or "
+                        "link_sheet_revision, to pair by hand. Moves no quantity. Whether the proposal lists it as "
+                        "acknowledged is the estimator's call: read `acknowledged` in the answer, never claim it."),
         "input_schema": _obj({
             "files": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1},
                       "description": "uploaded plan file names this addendum delivered"},
@@ -2378,6 +2487,32 @@ TOOLS: list[dict[str, Any]] = [
         }, ["sheet_id"]),
         "method": "POST", "path": "/api/projects/{project_id}/sheet-revisions/link",
         "body": ("sheet_id", "revises", "unlink"), "kind": "pencil",
+    },
+    {
+        "name": "addendum_changes",
+        "description": ("What one recorded addendum changed on the drawings, page by page: for every page it pairs with "
+                        "an earlier sheet (list_sheet_revisions), the changed regions with their text changes (before → "
+                        "after), the takeoffs each region crosses, and the lineage warnings — the same compare as "
+                        "compare_sheets, for the whole record at once. Write 'what changed for my trade' from this: one "
+                        "bullet per change, citing the sheet number and region id and whether it is linework or text; when "
+                        "regions_total is 0 say 'no changes found'. Pages still to pair are listed in `unpaired`. "
+                        "Read-only and free: nothing is acknowledged, priced or carried."),
+        "input_schema": _obj({"addendum_id": {"type": "string", "minLength": 1, "description": "a record id from list_sheet_revisions"}},
+                             ["addendum_id"]),
+        "method": "GET", "path": "/api/projects/{project_id}/addenda/{addendum_id}/changes", "path_args": ("addendum_id",),
+        "kind": "read", "result_limit": 16000, "timeout": 300.0,
+    },
+    {
+        "name": "addendum_item_suggestions",
+        "description": ("The sheet numbers and six-digit MasterFormat spec sections one recorded addendum's own page text "
+                        "names (its narrative pages when it has them), and that text cut into suggested items (kind "
+                        "drawing / spec_section / bid_form / qa / date_change / general). A regex over the PDF's text "
+                        "layer: suggestions, never facts — read the text (read_sheet_text) before you rely on one; `known` "
+                        "says whether the project has that sheet number. Free; read-only."),
+        "input_schema": _obj({"addendum_id": {"type": "string", "minLength": 1, "description": "a record id from list_sheet_revisions"}},
+                             ["addendum_id"]),
+        "method": "GET", "path": "/api/projects/{project_id}/addenda/{addendum_id}/item-suggestions", "path_args": ("addendum_id",),
+        "kind": "read", "result_limit": 12000,
     },
     # ── RFI lifecycle ────────────────────────────────────────────────────────
     {
@@ -2418,9 +2553,10 @@ TOOLS: list[dict[str, Any]] = [
             "rfi_id": {"type": "string", "description": "from list_rfis"},
             "status": {"type": "string", "enum": ["open", "partial", "resolved"], "description": "default resolved"},
             "resolution_note": {"type": "string", "description": "how it was answered — carried into the audit trail"},
+            "answer": {"type": "string", "maxLength": 4000, "description": "the answer as received (the GC's or architect's words); stored as the RFI's answer"},
         }, ["rfi_id"]),
         "method": "PATCH", "path": "/api/projects/{project_id}/rfi/{rfi_id}",
-        "path_args": ("rfi_id",), "body": ("status", "resolution_note", "locked_ok"), "pick": "rfis", "kind": "write",
+        "path_args": ("rfi_id",), "body": ("status", "resolution_note", "answer", "locked_ok"), "pick": "rfis", "kind": "write",
     },
     {
         "name": "delete_rfi",
@@ -2461,7 +2597,9 @@ TOOLS: list[dict[str, Any]] = [
                         "condition's accepted shapes are summed into its scope item's quantity (deducts subtract). "
                         "Proposals still awaiting Accept are not sent. Run it after the person Accepts and before "
                         "build_estimate; then estimate_summary for the priced totals. dry_run:true reports what would "
-                        "change without writing. A submitted/won/lost bid answers 423 bid_locked: say so; pass "
+                        "change without writing, and never refuses on a scale: would_refuse names the sheets a real send "
+                        "would refuse. Only sheets carrying the accepted shapes being sent need a confirmed scale; "
+                        "scale_confirmed_by says per sheet whether a person or the agent confirmed it. A submitted/won/lost bid answers 423 bid_locked: say so; pass "
                         "locked_ok:true only after the estimator confirms changing a submitted bid."),
         "input_schema": _obj({"dry_run": {"type": "boolean", "description": "report the per-condition totals that would be sent; write nothing"},
                               "locked_ok": {"type": "boolean", "description": "true only after the estimator confirms a working-estimate change to a submitted bid"}}),
@@ -2571,13 +2709,14 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "export_takeoff",
-        "description": "Download committed takeoff quantities as CSV, XLSX or JSON. Submitted bids use saved quantities and prices. prices:none (default) omits financial values; cost uses direct costs; bid uses proposal component prices with shared charges in totals.",
+        "description": "Download committed takeoff quantities as CSV, XLSX or JSON. Submitted bids use saved quantities and prices. prices:none (default) omits financial values; cost uses direct costs; bid uses proposal component prices with shared charges in totals. view:estimate (csv/xlsx) is the Estimate workbook a person reads: Estimate, Materials and, while any line has no price, Unpriced tabs.",
         "input_schema": _obj({
             "format": {"type": "string", "enum": ["csv", "xlsx", "json"]},
             "prices": {"type": "string", "enum": ["none", "cost", "bid"]},
+            "view": {"type": "string", "enum": ["data", "estimate"], "description": "data (default): every field; estimate: the Estimate workbook"},
         }, ["format"]),
         "method": "GET", "path": "/api/projects/{project_id}/exports/takeoff.{format}",
-        "path_args": ("format",), "query": {"prices": "prices"}, "kind": "binary",
+        "path_args": ("format",), "query": {"prices": "prices", "view": "view"}, "kind": "binary",
     },
     {
         "name": "export_dxf",
@@ -2596,9 +2735,11 @@ TOOLS: list[dict[str, Any]] = [
                                      "omit for every sheet carrying shapes"},
             "units": {"type": "string", "enum": ["ft", "m"],
                       "description": "output units — ft (default) or m"},
+            "include_pencil": {"type": "boolean", "description": ("also draw the pending (pencil) shapes, labelled not yet "
+                                                                   "reviewed; default false: kept work only")},
         }),
         "method": "GET", "path": "/api/projects/{project_id}/canvas/dxf",
-        "query": {"sheet": "sheet", "units": "units"}, "kind": "binary",
+        "query": {"sheet": "sheet", "units": "units", "include_pencil": "include_pencil"}, "kind": "binary",
     },
     {
         # owner 2026-10-18, Multi-Trade timed test: "export the marked set" had no tool, so the model loaded the whole
@@ -2608,14 +2749,19 @@ TOOLS: list[dict[str, Any]] = [
                         "shapes or markups, drawn in condition colors with quantity labels, plus a legend page of "
                         "per-condition totals and per-sheet quantities. Geometry and quantities only, never dollars. "
                         "The deliverable a takeoff ends with. Pass sheet for one sheet (legend + that sheet); omit "
-                        "for the whole set. Pending (pencil) proposals are not ink: tell the person to Keep them first "
-                        "when the set should include them."),
+                        "for the whole set. Like the Export menu, it prints kept work only: pending (pencil) "
+                        "proposals are left out (the result counts them) and a set with nothing kept is refused. When "
+                        "the set should include them, tell the person to Keep them first."),
         "input_schema": _obj({
             "sheet": {"type": "string", "description": "sheet key (\"plan.pdf#2\"); omit for every sheet with takeoff"},
             "dark": {"type": "boolean", "description": "negative print (inverted sheets); default false"},
+            "include_pencil": {"type": "boolean", "description": ("headless use only, where nobody can Keep: also draw the "
+                                                                   "pending (pencil) shapes; the legend and the result say "
+                                                                   "they are not reviewed. Default false: kept work only, as "
+                                                                   "the Export menu prints")},
         }),
         "method": "GET", "path": "/api/projects/{project_id}/canvas/export",
-        "query": {"sheet": "sheet", "dark": "dark"}, "kind": "binary",
+        "query": {"sheet": "sheet", "dark": "dark", "include_pencil": "include_pencil"}, "kind": "binary",
     },
 
     # ── annotations + the approval family (agent half) ───────────────────────
@@ -2694,11 +2840,12 @@ TOOLS: list[dict[str, Any]] = [
                         "centroid, a run's on-path midpoint, or a count marker's point) or drop at a sheet "
                         "point (at). One mark per shape — re-marking is refused; delete_verdict first."),
         "input_schema": _obj({
-            "sheet_id": {"type": "string", "description": "an existing sheet key from get_annotations"},
-            "shape_id": {"type": "string", "description": "a committed shape's id — the mark anchors to its geometry and records what you checked"},
-            "at": _PT,
+            "sheet_id": {"type": "string", "description": "an existing sheet key from get_annotations; needed with at, "
+                                                          "taken from the shape when shape_id is given"},
+            "shape_id": {"type": "string", "description": "a committed shape's id — the mark anchors to its geometry and records what you checked. Give this OR sheet_id + at"},
+            "at": {**_PT, "description": "a sheet point [x, y] (page fractions) with sheet_id, when no shape_id"},
             "note": {"type": "string", "description": "optional short reason (140 chars), e.g. 'matches finish schedule row CPT-2'"},
-        }, ["sheet_id"]),
+        }, []),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/agent-verdicts",
         "body": ("sheet_id", "shape_id", "at", "note"), "kind": "write",
     },
@@ -2968,10 +3115,14 @@ TOOLS: list[dict[str, Any]] = [
             "bridge_gaps": {"type": "boolean", "description": (
                 "default true: gaps between separate picks of one run (a box, a manhole drawn in another pen) are "
                 "measured across. false when a gap is no run (a curb stopped for a crosswalk or a flush ramp)")},
+            "include_enlarged_areas": {"type": "boolean", "description": (
+                "default false: pipe inside an enlarged-plan boundary on this sheet (a broken-line box with a callout "
+                "to the enlarged plan) is left out and listed under left_to_enlarged_plans, so it is taken off once, "
+                "on the enlarged plan. true only when the enlarged plan is not being taken off")},
         }, ["sheet_id", "picks"]),
         "method": "POST", "path": "/api/projects/{project_id}/canvas/systems-measure",
         "body": ("sheet_id", "picks", "label", "vertical_heights", "fixture_drop_heights", "ceiling_ft",
-                 "to_structure_centres", "bridge_gaps"), "kind": "read", "timeout": 60.0, "result_limit": 20000,
+                 "to_structure_centres", "bridge_gaps", "include_enlarged_areas"), "kind": "read", "timeout": 60.0, "result_limit": 20000,
     },
     {
         "name": "get_wall_model",
@@ -3668,11 +3819,21 @@ _SHEET_KEYS = ("sheet_id", "label", "page_label", "units_per_px")
 MAX_COMPACT_VERTICES = 64
 
 
+INVALID_TAGS = ("", "undefined", "null", "none")
+INVALID_TAG_FIX = ("made by an earlier client bug (a missing tag saved as text): nothing is deleted for you. Move its "
+                   "shapes to the right condition (edit_shape condition), then the person deletes it in the Conditions "
+                   "panel")
+
+
 def _compact_condition(c: dict) -> dict:
     out = {k: c[k] for k in _CONDITION_KEYS if k in c and c[k] not in (None, "", [], {})}
     rows = c.get("buildup")
     if isinstance(rows, list):
         out["buildup_rows"] = len(rows)
+    if str(c.get("finish_tag") or c.get("tag") or "").strip().lower() in INVALID_TAGS:
+        # blank / "undefined" tags are refused at creation now; one made before stays the person's data, flagged
+        # (review 2026-12-03: cnd-8b6bbc25 "undefined" listed among the real tags)
+        out["invalid_tag"] = INVALID_TAG_FIX
     return out
 
 
@@ -4050,6 +4211,42 @@ def _view_price_edit(data: Any, args: dict) -> Any:
             'note':'Project override saved. Quantities are unchanged. Use estimate_summary to check whether scope responsibility or other holds prevent pricing.'}
 
 
+def _view_estimate_write(data: Any, args: dict) -> Any:
+    """set_bid_terms / add_bid_terms / set_estimating_rule / set_alternate: what changed, never the whole project document
+    (review 2026-12-03: each replied with the ~80 KB model and set_bid_terms' exclusions still read [], with no word that
+    the write was held for a person's review)."""
+    if not isinstance(data, dict):
+        return data
+    target = str(args.get("target") or "")
+    fields = args.get("fields") if isinstance(args.get("fields"), dict) else {}
+    lst = "exclusions" if target.startswith("exclusion") else "inclusions" if target.startswith("inclusion") else ""
+    if lst:
+        asked = {"target": target, **({"text": fields.get("text")} if target.endswith("_add") else {lst: fields.get(lst)})}
+        current = {lst: list(data.get(lst) or [])} if isinstance(data.get(lst), list) else {}
+    elif "rule" in args:
+        asked = {"rule": args.get("rule"), "mode": args.get("mode")}
+        rules = data.get("rules") if isinstance(data.get("rules"), dict) else {}
+        current = {"modes": rules.get("modes")} if rules else {}
+    else:
+        asked = {k: args[k] for k in ("id", "label", "description", "kind") if args.get(k) is not None}
+        alts = data.get("alternates") if isinstance(data.get("alternates"), list) else []
+        aid = data.get("id")
+        current = {"alternate": next((a for a in alts if isinstance(a, dict) and a.get("id") == aid), None),
+                   "alternates": len(alts)} if alts else {}
+    if data.get("proposal_saved"):
+        return {"state": "awaiting_review", "applied": False, "requested": asked,
+                "proposal_ids": list(data.get("pending_proposals") or []), "pending_count": data.get("pending_count"),
+                **({"current_" + k: v for k, v in current.items()}),
+                "note": ("Saved as a suggestion for a person's Keep or Dismiss in the app (the project's estimate changes "
+                         "waiting for review); nothing is applied until they keep it. Tell the person it is waiting for "
+                         "their review; never say it was changed.")}
+    out = {"state": "applied", "applied": True, "requested": asked, **current}
+    for k in ("rev", "pattern_decisions", "id"):
+        if k in data:
+            out[k] = data[k]
+    return out
+
+
 def _view_priced_summary(data: Any, args: dict) -> Any:
     """estimate_summary's reply without the per-line table: totals, per-finish and
     per-role subtotals, alternates, and the lines that need a person's attention."""
@@ -4102,6 +4299,10 @@ def _view_priced_summary(data: Any, args: dict) -> Any:
                 'totals':{k:totals[k] for k in _TOTAL_KEYS if k in totals},
                 'totals_precision':'Display-rounded monetary totals; use bid_total directly rather than summing rounded components.',
                 **{k:data[k] for k in ('source','currency','rev','freeze','stub','stub_lines') if k in data},
+                # stub says whether any line carries a sample rate, as the summary says it (Michael 2026-12-03: stub:true
+                # beside stub_lines 0); the price source being the sample book is said apart
+                **({'stub':bool(data.get('stub_lines', data.get('stub')))} if 'stub' in data or 'stub_lines' in data else {}),
+                **({'price_source_is_sample':True} if data.get('stub') and not data.get('stub_lines', True) else {}),
                 'note':'Exact priced line evidence; continue with expected_pricing_revision. Sample rates and missing quantities are not quotations or complete scope. No estimate was changed.'}
         if args.get('record_text_offset') is not None:
             if not selected:
@@ -4126,6 +4327,7 @@ def _view_priced_summary(data: Any, args: dict) -> Any:
                  if ln.get("price_tbd") or ln.get("needs_qty") or (ln.get("extended") is None and not ln.get("by_owner"))]
     result = {
         "stub": bool(data.get("stub_lines", data.get("stub"))),
+        **({"stub_lines": data["stub_lines"]} if isinstance(data.get("stub_lines"), int) else {}),
         "currency": data.get("currency", "USD"),
         **({"source": data.get("source")} if data.get("stub_lines", data.get("stub")) else {
         "pricing_feed_source": data.get("source")}),
@@ -4287,8 +4489,12 @@ def _view_project_model(data: Any, args: dict) -> Any:
     out = dict(data)
     tags = data.get("tags")
     if isinstance(tags, list):
-        out["tags"] = [{k: (len(v) if isinstance(v, list) else _short(v, 160)) for k, v in t.items()
-                        if not isinstance(v, dict)} if isinstance(t, dict) else t for t in tags]
+        out["tags"] = [{**{k: (len(v) if isinstance(v, list) else _short(v, 160)) for k, v in t.items()
+                           if not isinstance(v, dict)},
+                        # the canvas join's counts survive: reviewed and pencil shapes apart (review 2026-12-03)
+                        **({"canvas": {k: t["canvas"].get(k) for k in ("shape_count", "pencil_shape_count", "room_count")}}
+                           if isinstance(t.get("canvas"), dict) else {})}
+                       if isinstance(t, dict) else t for t in tags]
     reading = data.get("document_reading")
     if isinstance(reading, dict) and isinstance(reading.get("pages"), list):
         by: dict = {}
@@ -4444,20 +4650,118 @@ def _view_plan_search(data: Any, args: dict) -> Any:
     return out
 
 
+# what compare_sheets leaves out of each region: the hull polygon and the canvas-px box (bounds_norm says the same box),
+# and the ink the carry reads (never sent anyway). Every other key passes through, so a field the compare adds later
+# (hints, words, …) reaches the agent without a change here.
+_COMPARE_REGION_DROP = ("hull", "bounds", "segments", "cells")
+_COMPARE_TOP_DROP = ("segments", "_regions", "_refit", "regions", "ledger", "hits")
+_COMPARE_LEDGER_SHARE = 0.35     # of _COMPARE_BUDGET: the ledger entries that touch a takeoff
+_COMPARE_WORDS_SHARE = 0.1      # of _COMPARE_BUDGET: changes_in_words
+_COMPARE_TEXT_CAP = 8           # text changes per region (the rest counted)
+_COMPARE_LIST_CAP = 20          # any other list a region carries
+_COMPARE_BUDGET = 15000         # the tool's result_limit is 16000: room for the summary
+
+
+def _compare_value(v: Any, depth: int = 0) -> Any:
+    """A passed-through value, bounded: long lists cut (with a count), nested canvas-px boxes and hulls dropped."""
+    if isinstance(v, dict):
+        return {k: _compare_value(x, depth + 1) for k, x in v.items() if k not in _COMPARE_REGION_DROP}
+    if isinstance(v, list):
+        return [_compare_value(x, depth + 1) for x in v[:_COMPARE_LIST_CAP]]
+    if isinstance(v, str) and len(v) > 400:
+        return v[:400] + "…"
+    return v
+
+
+def _compare_region(r: dict, text_cap: int = _COMPARE_TEXT_CAP) -> dict:
+    out = {}
+    for k, v in r.items():
+        if k in _COMPARE_REGION_DROP:
+            continue
+        if k == "text_changes" and isinstance(v, list):
+            out[k] = [{kk: vv for kk, vv in t.items() if kk != "bounds"} if isinstance(t, dict) else t for t in v[:text_cap]]
+            if len(v) > text_cap:
+                out["text_changes_omitted"] = len(v) - text_cap
+        else:
+            out[k] = _compare_value(v)
+    return out
+
+
 def _view_sheet_compare(data: Any, args: dict) -> Any:
-    """compare_sheets: the regions without their hull polygons (bounds carry the same box), the biggest first and at
-    most 60, and every hit — the model reports which takeoffs an addendum touched, not the linework."""
+    """compare_sheets: every region (biggest first, at most 60) with what it says changed — its text changes (capped) and
+    any other field the compare gives it, without hull polygons or canvas-px boxes; both sides' sheet numbers and the
+    lineage warnings; every hit; the ledger entries that touch a takeoff. An agent reports what changed on a sheet with
+    no takeoff from the text changes (audit B16: a dimension 20'-0" → 26'-0" was dropped before)."""
     if not isinstance(data, dict):
         return data
-    regions = sorted(data.get("regions") or [], key=lambda r: -int(r.get("segment_count") or 0))
-    keep = [{k: r.get(k) for k in ("id", "type", "bounds_norm", "segment_count", "shape_ids")} for r in regions[:60]]
-    out = {k: data.get(k) for k in ("base", "incoming", "method", "alignment", "stats", "shapes_on_base", "hits", "notes", "dpi")
-           if data.get(k) is not None}
-    out["regions"] = keep
-    if len(regions) > len(keep):
-        out["regions_omitted"] = len(regions) - len(keep)
-    out["summary"] = (f"{len(regions)} changed region(s); {len(data.get('hits') or [])} of "
-                      f"{data.get('shapes_on_base', 0)} takeoff shape(s) on {data.get('base')} cross changed linework")
+    # the compare's own order (worded, uncovered changes first); a region it could not word keeps its line count as rank
+    raw = list(data.get("regions") or [])
+    pos = {id(r): i for i, r in enumerate(raw)}
+    regions = sorted(raw, key=lambda r: (0 if (r.get("summary") or r.get("words") or r.get("text_changes") or r.get("schedule")) else 1,
+                                         -int(bool(r.get("outside_cloud"))), pos[id(r)] if r.get("summary") or r.get("words")
+                                         else -int(r.get("segment_count") or 0)))
+    out = {k: _compare_value(v) for k, v in data.items() if k not in _COMPARE_TOP_DROP and v is not None}
+    if "hits" in data:
+        out["hits"] = data.get("hits")
+    size = lambda v: len(json.dumps(v, default=str))   # noqa: E731
+    # the ledger and the changes in words have fixed shares of the budget, so the regions shrink to what is left and
+    # the answer never outgrows the budget because of them
+    led = data.get("ledger")
+    if isinstance(led, dict):   # which change moved which quantity (OpenTakeoff #677): the entries that touch a takeoff
+        entries = [e for e in led.get("entries") or [] if e.get("lines")]
+        def rows(n, lcap):
+            return [{"id": e.get("id"), "kind": e.get("kind"), "status": e.get("status"),
+                     "reasons": e.get("reasons"), "text_changes": e.get("text_changes"),
+                     "summary": e.get("summary"),
+                     "quantities": e.get("quantities"),
+                     "lines": [{k: l.get(k) for k in ("shape_id", "condition", "unit", "before", "after", "delta", "state", "proposed", "fit")}
+                               for l in (e.get("lines") or [])[:lcap]],
+                     **({"lines_omitted": len(e.get("lines") or []) - lcap} if len(e.get("lines") or []) > lcap else {})}
+                    for e in entries[:n]]
+        n, lcap = min(30, len(entries)), 20
+        ledger = {"measured": led.get("measured"), "pending": led.get("pending"),
+                  "reconciliation": led.get("reconciliation"), "entries": rows(n, lcap)}
+        while size(ledger) > _COMPARE_BUDGET * _COMPARE_LEDGER_SHARE:
+            if n > 3:
+                n = max(3, n * 2 // 3)
+            elif lcap > 2:
+                lcap = max(2, lcap // 3)
+            elif n > 1:
+                n = 1
+            else:
+                break
+            ledger["entries"] = rows(n, lcap)
+        if len(entries) > len(ledger["entries"]):
+            ledger["entries_omitted"] = len(entries) - len(ledger["entries"])
+        out["ledger"] = ledger
+    worded = [r.get("summary") for r in regions if r.get("summary")][:30]
+    while len(worded) > 5 and size(worded) > _COMPARE_BUDGET * _COMPARE_WORDS_SHARE:
+        worded = worded[:max(5, len(worded) * 2 // 3)]
+    keep_n, text_cap = 60, _COMPARE_TEXT_CAP
+    while True:
+        out["regions"] = [_compare_region(r, text_cap) for r in regions[:keep_n]]
+        kept_words = [w for w in worded if w in {r.get("summary") for r in regions[:keep_n]}]
+        if kept_words:
+            out["changes_in_words"] = kept_words
+        else:
+            out.pop("changes_in_words", None)
+        if size(out) <= _COMPARE_BUDGET or keep_n <= 10:
+            break
+        keep_n, text_cap = max(10, keep_n * 2 // 3), max(3, text_cap - 2)
+    if len(regions) > keep_n:
+        out["regions_omitted"] = len(regions) - keep_n
+    texts = sum(len(r.get("text_changes") or []) for r in regions)
+    names = data.get("sheets") or {}
+    a = (names.get("base") or {}).get("sheet_no") or data.get("base")
+    b = (names.get("incoming") or {}).get("sheet_no") or data.get("incoming")
+    sched = int((data.get("stats") or {}).get("schedule_changes") or 0)
+    out["summary"] = (f"{a} → {b}: {len(regions)} changed region(s), {texts} text change(s)"
+                      + (f", {sched} schedule row change(s)" if sched else "")
+                      + f"; {len(data.get('hits') or [])} of "
+                      f"{data.get('shapes_on_base', 0)} takeoff shape(s) on {data.get('base')} cross changed linework"
+                      + (f". WARNING: {'; '.join(w.get('message', '') for w in data.get('warnings') or [] if isinstance(w, dict))}"
+                         if data.get("warnings") else "")
+                      + (f". ALIGNMENT: {(data.get('alignment') or {}).get('warning')}" if (data.get("alignment") or {}).get("warning") else ""))
     return out
 
 
@@ -4467,7 +4771,7 @@ _VIEWS = {"room_finish_schedule": _view_room_finish_schedule, "project_model": _
           "price_edit": _view_price_edit, "rfq_drafts": _view_rfq_drafts, "projects": _view_projects, "library": _view_library, "template_applied": _view_template_applied,
           "annotations": _view_annotations, "sheet_vectors": _view_sheet_vectors, "sheet_compare": _view_sheet_compare, "floor_model_status": _view_floor_model_status,
           "annotations_list": _view_annotations_list, "estimate_lines": _view_estimate_lines,
-          "priced_summary": _view_priced_summary}
+          "priced_summary": _view_priced_summary, "estimate_write": _view_estimate_write}
 
 
 # ── the executor ─────────────────────────────────────────────────────────────
@@ -4770,6 +5074,54 @@ def run_tool(project_id: str, name: str, args: dict | None, base_url: str, token
     return run_tool_v1(project_id, name, args, base_url, token, attachments=attachments, revisions=revisions)
 
 
+# The one-call trade tools and the schedule readers run without the Plan Indexer on the free readers (owner 2026-12-03:
+# "the Plan Indexer is the upgrade, not the gate"). Each reply names the reader that produced it; a free one comes with
+# a line on what the Plan Indexer would add. tool -> (free reader, what it read)
+FREE_READER_TOOLS = {
+    "doors_windows_takeoff": ("free_text_layer", "Door and window schedules and their tags read from the sheets' own "
+                                                 "text layer."),
+    "count_takeoff": ("free_text_layer", "Tags read as whole words on the sheet's own text layer; marks drawn as "
+                                         "linework (SHX) or on a scan are not read."),
+    "trade_takeoff": ("free_text_layer", "The trade's schedules and tags read from the sheets' own text layer."),
+    "painter_trim_takeoff": ("free_text_layer", "Door and window schedules and door tags read from the sheets' own "
+                                                "text layer."),
+    "plan_finishes": ("free_text_layer", "Finish codes read from the sheets' own text layer."),
+    "wall_finish_takeoff": ("free_text_layer", "Room finish schedule rows read from the sheets' own text layer; the "
+                                               "rooms are the shapes on the canvas."),
+    "ceiling_takeoff": ("free_text_layer", "Ceiling types and heights read from the sheets' own text layer; the rooms "
+                                           "are the shapes on the canvas."),
+    "query_table": ("free_text_layer", "Schedules read from the sheets' own text layer."),
+    "find_schedule": ("free_text_layer", "Schedules read from the sheets' own text layer."),
+    "read_room_finish_schedule": ("free_text_layer", "Read from the sheet's own text layer."),
+    "schedule_plan_match": ("free_text_layer", "Schedules and tags read from the sheets' own text layer."),
+    "lookup_mark": ("free_text_layer", ""), "schedule_facts": ("free_text_layer", ""),
+    "sheet_facts": ("free_text_layer", ""), "room_facts": ("free_text_layer", ""),
+    "roof_takeoff": ("free_linework", "Roof outlines and slopes read from the sheet's linework and printed notes."),
+    "list_systems": ("free_linework", "Networks read from the sheet's linework; system hints from its text layer."),
+}
+_RECORD_TOOLS = frozenset({"lookup_mark", "schedule_facts", "sheet_facts", "room_facts"})
+
+
+def _with_reader(project_id: str, name: str, body: dict) -> dict:
+    """The reply with "reader" (and, when free, "reader_note") first. A reply that already names its reader keeps it."""
+    free, what = FREE_READER_TOOLS[name]
+    if body.get("reader"):
+        reader = body["reader"]
+    elif name in _RECORD_TOOLS:
+        reader = "plan_indexer"        # a record answer: the free path names itself (free_reading.record_answer)
+    else:
+        try:
+            import served_reading
+            reader = served_reading.reader_for(project_id, free)
+        except Exception:  # noqa: BLE001 - unknown: say nothing rather than guess
+            return body
+    head = {"reader": reader}
+    if reader != "plan_indexer" and not body.get("reader_note"):
+        from free_reading import INDEXER_ADDS
+        head["reader_note"] = (what + " " if what else "") + INDEXER_ADDS
+    return {**head, **{k: v for k, v in body.items() if k not in head}}
+
+
 def confirm_first_refusal(name: str, args) -> str | None:
     """Why a confirm-first tool (``require``) must not run yet, or None. Checked before anything else, also before
     schema validation (agent_core.registry): a missing flag must read "ask the person first", never as a schema error an
@@ -4841,6 +5193,8 @@ def run_tool_v1(project_id: str, name: str, args: dict | None, base_url: str, to
             result["json"] = {"read": read, **takeoff_read.soften(name, result["json"])}
     if name == "query_table" and not result.get("is_error") and isinstance(result.get("json"), dict):
         _two_sided_rows(result["json"])
+    if name in FREE_READER_TOOLS and project_id and not result.get("is_error") and isinstance(result.get("json"), dict):
+        result["json"] = _with_reader(project_id, name, result["json"])
     if project_id and not result.get("is_error") and isinstance(result.get("json"), (dict, list)):
         try:
             # every sheet the result names, by the record's resolved identity (a page whose number the reader missed
@@ -4913,14 +5267,21 @@ def _sheet_refs(project_id: str, args: dict) -> None:
     as it is."""
     try:
         from project_record import api as record_api
-        if not record_api.sheet_identities(project_id):
-            return
+        if record_api.sheet_identities(project_id):
+            lookup = lambda v: record_api.sheet_ref(project_id, v)  # noqa: E731
+        else:
+            # no project record (no Plan Indexer): the sheet numbers the open-source reader reads off each title block
+            # (os_reading.sheet_numbers, free) — an agent that says "A-101" reaches the same page either way (audit
+            # 2026-12-02: read_sheet_text, roof_takeoff and reconcile_rooms answered "source sheet not found")
+            lookup = _os_sheet_number_lookup(project_id)
+            if lookup is None:
+                return
         def ref(v):
             # a canvas page id ("file.pdf#1") stays as it is: the record keys a one-page file without "#1", and that
             # key is not one the canvas routes know (export_dxf answered "unknown sheet 'file.pdf'")
             if _PAGE_ID.search(v):
                 return v
-            return record_api.sheet_ref(project_id, v) or v
+            return lookup(v) or v
         for k in _SHEET_ARGS:
             v = args.get(k)
             if isinstance(v, str) and v.strip():
@@ -4931,6 +5292,35 @@ def _sheet_refs(project_id: str, args: dict) -> None:
                 args[k] = [ref(x) if isinstance(x, str) and x.strip() else x for x in v]
     except Exception:   # noqa: BLE001 - the arguments go as given
         pass
+
+
+def _os_sheet_number_lookup(project_id: str):
+    """number -> page key from the open-source title-block reads, or None when there is nothing to read. A number
+    matches exactly (case-insensitive), else with spaces, dashes and dots ignored ("A101" for "A-101"); a number two
+    pages share resolves to neither."""
+    try:
+        import os_reading
+        if not os_reading.use(project_id):      # the Plan Indexer reads this project: its record answers, not this
+            return None
+        nums = os_reading.sheet_numbers(project_id)
+    except Exception:  # noqa: BLE001 - no reads: the arguments go as given
+        return None
+    if not nums:
+        return None
+    squash = lambda t: re.sub(r"[\s.\-_]", "", str(t)).upper()  # noqa: E731
+    exact: dict[str, set] = {}
+    loose: dict[str, set] = {}
+    for key, num in nums.items():
+        exact.setdefault(str(num).strip().upper(), set()).add(key)
+        loose.setdefault(squash(num), set()).add(key)
+
+    def lookup(v: str):
+        for table, k in ((exact, v.strip().upper()), (loose, squash(v))):
+            hit = table.get(k)
+            if hit:
+                return next(iter(hit)) if len(hit) == 1 else None
+        return None
+    return lookup
 
 
 def _source_spacing(project_id: str, args: dict) -> None:
@@ -5036,7 +5426,12 @@ def _run_tool(project_id: str, name: str, args: dict | None, base_url: str, toke
         raise ToolError(f"{name} is not available: the {suite_names(spec)} suite is off or not selected for this project")
     if not _service_ready(spec):
         # get_estimate_proposals and process_floor_sheet are gated by name, not by a "service" key
-        raise ToolError(f"{name} is not available: the {spec.get('service') or _SERVICE_GATES.get(name, 'required')} service is not set up on this workspace")
+        service = spec.get('service') or _SERVICE_GATES.get(name, 'required')
+        if service in ("floor_model", "floor model"):
+            # MCP audit 2026-12-02: "floor_model service not set up" named no way forward
+            raise ToolError(f"{name} needs the floor model, a Kentucky AI drawing model this app is not connected to. Without "
+                            "it, take off floors by hand: measure_polygon around each room (the wall faces get_sheet_vectors reads)")
+        raise ToolError(f"{name} is not available: the {service} service is not set up on this workspace")
     if spec.get("scoped", True) and not project_id:
         raise ToolError(f"{name} needs an open project — none is open in this conversation")
     args = dict(args or {})
@@ -5143,13 +5538,29 @@ def _run_tool(project_id: str, name: str, args: dict | None, base_url: str, toke
             from urllib.parse import urlencode
             path = f"{path}?{urlencode(params)}"
         empty = resp.headers.get("x-otp-empty", "")
+        # quantities with no price yet are still a takeoff (triage 2026-12-02: "the estimate export says nothing to export
+        # until there are prices"): said as unpriced, with the quantities-only file named, never as "nothing"
+        unpriced = empty.startswith("no estimate line has a price yet")
         return {"json": {
             "ok": not empty, "filename": filename or "download", "bytes": len(resp.content),
             "download_path": path,
-            **({"excluded_pending_shapes": int(resp.headers["x-spline-excluded-pending-shapes"])}
+            **({"excluded_pending_shapes": int(resp.headers["x-spline-excluded-pending-shapes"]),
+                **({"excluded_pending_note": ("Suggestions still waiting for review are left out of this file, as the "
+                                              "Export menu leaves them out: say how many, and that keeping them (Keep "
+                                              "on the canvas) puts them in the next export.")}
+                   if resp.headers["x-spline-excluded-pending-shapes"] != "0" else {})}
                if resp.headers.get("x-spline-excluded-pending-shapes", "").isdigit() else {}),
+            **({"unreviewed_shapes": int(resp.headers["x-spline-unreviewed-shapes"]),
+                "unreviewed_note": ("Unreviewed agent shapes are drawn in this file: say so when you hand it over, and that "
+                                    "the Export menu leaves them out until they are kept (Keep on the canvas).")}
+               if resp.headers.get("x-spline-unreviewed-shapes", "").isdigit() else {}),
             # an empty file is not a deliverable (QA: an empty estimate and a $0 bid sheet were announced "ready")
-            **({"nothing_to_export": True, "reason": empty,
+            **({"unpriced": True, "reason": empty,
+                "note": ("The file holds every quantity but no line has a price yet, so its totals are $0: do not call it "
+                         "a priced estimate. For the quantities alone, export_takeoff with prices \"none\" (Takeoff data, "
+                         "quantities only) is ready to give the estimator; to price it, apply assemblies or a price list "
+                         "in the Library.")} if unpriced else
+               {"nothing_to_export": True, "reason": empty,
                 "note": (f"Nothing to export yet: {empty}. Do not tell the estimator a file is ready; say what is "
                          "missing and what to do next.")} if empty else
                {"note": ("The file rendered. Tell the estimator it is ready and give them this path to "
@@ -5535,6 +5946,8 @@ def _h_run_takeoff(project_id, args, base_url, token, attachments):
     if refused:
         return {"json": refused}
     sheets = [s for s in args.get("sheets") or [] if isinstance(s, str) and s][:12] or None
+    if args.get("only_these") and not sheets and args.get("screen_sheet"):
+        sheets = [str(args["screen_sheet"])]   # "on this sheet": the sheet on screen
     options = {"caller": floor_auto.TurnCaller(project_id, base_url, token)}
     # the company's own plan models read the plans when it has them (procedures.measure.company_model); a paid read runs
     # only when the person approved its cost this turn (the registry passes it) or the owner's auto-approve covers it
@@ -5542,7 +5955,7 @@ def _h_run_takeoff(project_id, args, base_url, token, attachments):
     options["models_ok"] = bool(approval.get("approved"))
     options["auto_usd"] = float(approval.get("auto_usd") or 0)
     trade = str(args.get("trade") or "")
-    if trade.strip().lower() in ("walls", "wall", "partitions") and not args.get("measure_kind"):
+    if trade.strip().lower() in ("walls", "wall", "partitions") and not args.get("measure_kind") and not args.get("as_named"):
         try:   # "run a walls takeoff" with the company's wall model: the walls by wall type (framing / drywall LF)
             import plan_models
             if plan_models.status("walls").get("available"):
@@ -5553,6 +5966,12 @@ def _h_run_takeoff(project_id, args, base_url, token, attachments):
         options["measure_kind"] = str(args["measure_kind"])
     if args.get("screen_sheet"):
         options["screen_sheet"] = str(args["screen_sheet"])
+    if args.get("object"):
+        options["object"] = str(args["object"])      # takeoff(object): that object only (procedures.measure)
+    # "run a doors takeoff on this sheet" (owner 2026-12-02, on a demolition plan): the run stays on the sheets asked for,
+    # never the record's own pick elsewhere in the set
+    if args.get("only_these") and sheets:
+        options["strict_sheets"] = True
     if args.get("levels"):
         options["levels"] = [str(x) for x in args["levels"] if x][:6]
     budget = current_budget()
@@ -5562,7 +5981,7 @@ def _h_run_takeoff(project_id, args, base_url, token, attachments):
     receipt = engine.run(project_id, str(args.get("trade") or ""), sheets, None, options)
     if isinstance(receipt, dict) and receipt.get("status") == "needs_model_ok":
         receipt["next"] = ("Ask the person to approve the model's cost (the receipt's text says it); when they say go ahead, "
-                           "call run_takeoff again with the same trade and sheets.")
+                           "call takeoff again with the same what and sheets.")
     # the trades its writes went to, named like every takeoff reply (takeoff_booking: the run's writes are loopback
     # requests, each recorded on its own; the caller collected what they booked)
     if isinstance(receipt, dict):
@@ -5573,6 +5992,197 @@ def _h_run_takeoff(project_id, args, base_url, token, attachments):
             if isinstance(receipt.get("text"), str):
                 receipt["text"] += takeoff_booking.line(names)
     return {"json": receipt}
+
+
+def _h_object_takeoff(project_id, args, base_url, token, attachments):
+    """takeoff(what, sheets): any trade or object in the person's words (owner 2026-12-03: "it should be able to handle
+    'Run a doors takeoff' and 'Run a HVAC takeoff'"; "this should work whenever a new model is added"). An object one of
+    the company's models reads (plan_models.object_for: every model in the registry) runs that model's trade held to one
+    sheet, the sheet named or the one on screen; any other ask runs its trade(s) (procedures.trades.for_words) on the
+    sheets named, else the sheet on screen, never the trade's own search of the set. Nothing is refused for its words: an unknown one is a generic count."""
+    import plan_models
+    from procedures import trades as trade_specs
+    what = str(args.get("what") or args.get("object") or args.get("trade") or "").strip()
+    if not what:
+        raise ToolError("takeoff: say what to take off (doors, walls, HVAC, floor finishes, ...)")
+    named = [str(x).strip() for x in (args.get("sheets") or []) if isinstance(x, str) and str(x).strip()]
+    if args.get("sheet"):
+        named.insert(0, str(args["sheet"]).strip())
+    keys = []
+    for ref in named[:12]:
+        if "#" in ref or ref.lower().endswith(".pdf"):
+            keys.append(ref)
+            continue
+        found = _sheet_by_number(project_id, ref)
+        if not found:
+            raise ToolError(f"takeoff: no sheet numbered {ref} in this set")
+        keys.append(found)
+    screen = str(args.get("screen_sheet") or "").strip()
+    asked_model = str(args.get("model") or "").strip()
+    objs = plan_models.takeoff_objects()
+    obj = next((k for k, o in objs.items() if asked_model and asked_model in (k, o["slug"])), None) or plan_models.object_for(what)
+    logging.getLogger("otp.takeoff").info("takeoff %r: object %s (models: %s)", what, obj, ", ".join(objs))
+    if asked_model and obj is None:
+        raise ToolError(f"takeoff: {asked_model} is not a model in the company's My models; its models: "
+                        + ", ".join(f"{o['noun']} ({o['slug']})" for o in objs.values()))
+    if obj:
+        o = objs[obj]
+        sheets = list(dict.fromkeys(keys)) or ([screen] if screen else [])
+        if not sheets:
+            raise ToolError(f"takeoff: the {o['noun']} reads one sheet at a time and none is open; ask the person "
+                            "which sheet (its number, e.g. A101)")
+        # the model on each sheet named, one call each (a model runs on the sheet it is called on, never the whole set);
+        # "A101 and A102" runs both (architecture review 2026-12-03: only the first named sheet ran)
+        per = []
+        for sheet in sheets:
+            got = _h_run_takeoff(project_id, {"trade": o["trade"], "sheets": [sheet], "only_these": True,
+                                              "screen_sheet": sheet, "object": obj}, base_url, token, attachments)
+            js = got.get("json") if isinstance(got.get("json"), dict) else {"text": str(got.get("json"))}
+            if js.get("status") == "needs_model_ok":       # one approval covers every sheet named: ask once
+                return {"json": {"what": what, "object": obj, "sheet_id": sheet, "sheets": sheets, **js}}
+            per.append({"sheet_id": sheet, **js})
+        doubles = _double_counts(project_id, sheets, base_url, token)
+        if doubles:
+            for r in per:
+                r["double_counts"] = doubles
+        if len(per) == 1:
+            return {"json": {"what": what, "object": obj, **per[0]}}
+        statuses = {r.get("status") for r in per}
+        return {"json": {"what": what, "object": obj, "sheets": sheets, "receipts": per,
+                         "status": statuses.pop() if len(statuses) == 1 else "partial",
+                         "proposed_count": sum(int(r.get("proposed_count") or 0) for r in per),
+                         "text": "\n\n".join(str(r.get("text") or "") for r in per if r.get("text"))}}
+    names = trade_specs.for_words(what)
+    if not names:
+        raise ToolError(f"takeoff: say what to take off; {what!r} names no work")
+    # one sheet per takeoff, the one named or the one on screen, never a search of the set (owner 2026-12-03: "we don't
+    # need to be doing multi sheet takeoff right now ... do it on the sheet they are on")
+    if not keys and screen:
+        keys = [screen]
+    if not keys:
+        raise ToolError("takeoff: a takeoff reads one sheet and none is open; ask the person which sheet (its number, "
+                        "e.g. A101)")
+    receipts = []
+    extra = {k: args[k] for k in ("levels", "measure_kind") if args.get(k)}
+    for trade in names:
+        # Fast direct floor-model path: when the floor model is turned on and a single sheet is targeted, try the
+        # procedure first (uses Plan Indexer schedule if ready), and if Plan Indexer isn't on/ready or placed 0 rooms,
+        # call our fast CAD-snapped Modal floor_takeoff endpoint directly so the Assistant NEVER falls back to slow
+        # hand-tracing from scratch!
+        if trade == "floors" and len(keys) == 1:
+            import floor_model as _fm
+            if _fm.configured():
+                js = None
+                try:
+                    got = _h_run_takeoff(project_id, {"trade": trade, "as_named": True, **extra,
+                                                      "sheets": keys, "only_these": True,
+                                                      **({"screen_sheet": screen} if screen else {})},
+                                         base_url, token, attachments)
+                    js = got.get("json") if isinstance(got.get("json"), dict) else None
+                except Exception:  # noqa: BLE001 - fall through to direct floor_takeoff
+                    js = None
+                if not js or (js.get("status") not in ("done", "needs_model_ok") and int(js.get("proposed_count") or 0) == 0):
+                    got_ft = run_tool(project_id, "floor_takeoff", {"sheet_id": keys[0]}, base_url, token)
+                    js = got_ft.get("json") if isinstance(got_ft.get("json"), dict) else {"text": str(got_ft.get("json"))}
+                    if isinstance(js, dict) and not js.get("text"):
+                        pc = int(js.get("proposed_count") or 0)
+                        mod = js.get("model") or "floor-model"
+                        js["text"] = f"Floor model ({mod}) proposed {pc} CAD-snapped room(s) on {keys[0]}."
+                if isinstance(js, dict):
+                    if js.get("status") == "needs_model_ok":
+                        return {"json": {"what": what, "trades": names, **js}}
+                    receipts.append({"trade": trade, **js})
+                    continue
+        # the trade the words named, kept: "wall finishes" names the walls trade (wall finish area), never the wall
+        # model's framing run, which only a bare walls ask reaches (the object route above)
+        got = _h_run_takeoff(project_id, {"trade": trade, "as_named": True, **extra,
+                                          **({"sheets": keys, "only_these": True} if keys else {}),
+                                          **({"screen_sheet": screen} if screen else {})}, base_url, token, attachments)
+        js = got.get("json") if isinstance(got.get("json"), dict) else {"text": str(got.get("json"))}
+        if js.get("status") == "needs_model_ok":
+            return {"json": {"what": what, "trades": names, **js}}
+        receipts.append({"trade": trade, **js})
+    doubles = _double_counts(project_id, keys, base_url, token)
+    if doubles:
+        receipts[0]["double_counts"] = doubles
+    if len(receipts) == 1:
+        return {"json": {"what": what, **receipts[0]}}
+    statuses = {r.get("status") for r in receipts}
+    return {"json": {"what": what, "trades": names, "receipts": receipts,
+                     "status": statuses.pop() if len(statuses) == 1 else "partial",
+                     "proposed_count": sum(int(r.get("proposed_count") or 0) for r in receipts),
+                     "text": "\n\n".join(str(r.get("text") or "") for r in receipts if r.get("text"))}}
+
+
+def _h_missed_items(project_id, args, base_url, token, attachments):
+    """propose_missed_items: lines (2+ points) and counts (1 point) only, then the ordinary agent-shapes save."""
+    shapes = []
+    for sh in args.get("shapes") or []:
+        role, verts = sh.get("measure_role"), sh.get("verts_norm") or []
+        if role == "count" and len(verts) != 1:
+            raise ToolError("propose_missed_items: a count is ONE point")
+        if role == "linear" and len(verts) < 2:
+            raise ToolError("propose_missed_items: a line needs 2+ points")
+        if role not in ("count", "linear"):
+            raise ToolError("propose_missed_items: lines and counts only; areas go through propose_floor_from_walls")
+        shapes.append({k: sh[k] for k in ("sheet_id", "condition_id", "measure_role", "verts_norm", "label") if k in sh})
+    out = _json_of(_loopback("propose_missed_items", "POST", f"/api/projects/{project_id}/canvas/agent-shapes",
+                             base_url, token, body={"shapes": shapes}))
+    # each added line's length, so the answer can state it (live 2026-12-04: "the tools didn't report the lengths of
+    # the 2 runs I added" and the interior total had to be estimated)
+    try:
+        import main
+        import math
+        import sheet_image
+        ann = main._read_annotations(project_id)
+        runs = []
+        for sh in shapes:
+            if sh.get("measure_role") != "linear":
+                continue
+            pts = sh.get("verts_norm") or []
+            upp = main.shape_upp(next((x for x in ann.get("sheets") or [] if x.get("sheet_id") == sh.get("sheet_id")), None), sh)
+            if not upp:
+                runs.append({"label": sh.get("label") or "", "lf": None, "why": "sheet has no scale"})
+                continue
+            w, h, _r = sheet_image.sheet_page_pt(main.store.PROJECTS_DIR / project_id / "source", sh.get("sheet_id"))
+            fx, fy = w * 2.0 * upp, h * 2.0 * upp
+            runs.append({"label": sh.get("label") or "", "condition_id": sh.get("condition_id"),
+                         "lf": round(sum(math.hypot((x1 - x0) * fx, (y1 - y0) * fy) for (x0, y0), (x1, y1) in zip(pts, pts[1:])), 2)})
+        if runs and isinstance(out, dict):
+            out["added_lines_lf"] = runs
+            out["added_lf_total"] = round(sum(r["lf"] or 0 for r in runs), 2)
+    except Exception:   # noqa: BLE001 - the save stands; only the reported length is missing
+        logging.getLogger(__name__).warning("propose_missed_items: length report failed", exc_info=True)
+    return {"json": out}
+
+
+def _double_counts(project_id, sheets, base_url, token) -> list:
+    """Coinciding runs / counts (same sheet, same condition) on the takeoff's sheets: [{keep, withdraw, condition_id}],
+    the newer PENCIL one to withdraw (owner UI test 2026-12-04: '17 possible double counts' after a second wall run)."""
+    import canvas_dupes
+    try:
+        ann = _json_of(_loopback("takeoff", "GET", f"/api/projects/{project_id}/canvas/annotations", base_url, token)) or {}
+    except Exception:   # noqa: BLE001 - the check reads the overlay instead
+        return []
+    shapes = [x for x in ann.get("shapes") or [] if isinstance(x, dict) and (not sheets or x.get("sheet_id") in sheets)]
+    by_id = {x.get("id"): x for x in shapes}
+    out = []
+    for older, newer in canvas_dupes.double_counts(shapes):
+        n = by_id.get(newer) or {}
+        if (n.get("origin") or {}).get("reviewed") is False:
+            out.append({"keep": older, "withdraw": newer, "condition_id": n.get("condition_id")})
+    return out[:60]
+
+
+def _sheet_by_number(project_id: str, number: str) -> str | None:
+    """The sheet key of a printed sheet number ("A101"), from the sheet numbers the app keeps."""
+    try:
+        import main
+        numbers = main._sheet_numbers_by_key(project_id)
+    except Exception:   # noqa: BLE001
+        return None
+    want = re.sub(r"[\s.\-]", "", number).upper()
+    return next((k for k, n in numbers.items() if re.sub(r"[\s.\-]", "", str(n or "")).upper() == want), None)
 
 
 def _h_company_setup_draft(project_id, args, base_url, token, attachments):
@@ -5613,7 +6223,8 @@ def _h_library_attachments(project_id, args, base_url, token, attachments):
 _HANDLERS = {"library_attachments": _h_library_attachments, "tool_catalog": _h_tool_catalog, "create_project": _h_create_project, "open_project": _h_open_project,
              "attachments": _h_attachments, "start_parse": _h_start_parse, "parse_status": _h_parse_status,
              "quantity_check": _h_quantity_check, "company_setup_draft": _h_company_setup_draft,
-             "run_takeoff": _h_run_takeoff, "takeoff_method": _h_takeoff_method}
+             "run_takeoff": _h_run_takeoff, "takeoff_method": _h_takeoff_method, "object_takeoff": _h_object_takeoff,
+             "missed_items": _h_missed_items}
 
 
 # ── action summaries (what the widget shows above the reply) ─────────────────
@@ -6075,6 +6686,12 @@ def result_text(payload: Any, limit: int) -> str:
             return compact_text
     except (TypeError, ValueError):
         pass
+    if isinstance(payload, dict) and isinstance(payload.get("steps"), list) and "procedure" in payload:
+        # a takeoff receipt keeps its reply text, every quantity row and the scale's provenance (procedures/receipt.py)
+        from procedures import receipt as receipt_mod
+        view = receipt_mod.model_view(payload, limit)
+        if view is not None:
+            return view
     if isinstance(payload, dict) and isinstance(payload.get("doors"), dict) and "install_items" in payload:
         import doors_windows_takeoff
         view = doors_windows_takeoff.model_view(payload, limit)

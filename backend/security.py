@@ -17,16 +17,36 @@ import os
 #  media-src  blob:               recorded voice clips played back
 #  worker-src blob:               pdf.js / onnxruntime spin workers from blob URLs
 #  connect-src blob: data:        pdf.js and exports fetch() their own blob:/data: URLs
+#  product analytics (the Kentucky AI build only): the hosts its module names (analytics_config.STATIC_CSP_SOURCES, and
+#    csp_sources() for a configured region or self-hosted host); the open-source app has no such module and adds nothing
+#  modules the Kentucky AI platform serves at runtime (app_modules_api.py, the local app only): script-src gets the platform's own
+#    origin (ka_account.platform_url()) and connect-src the https hosts the module's manifest lists, once a manifest is kept
 # frame-ancestors none + object-src none: the app is never embedded and never needs plugins.
+
+
+def _analytics():
+    """The product-analytics settings module (premium only), or None in the open-source app."""
+    try:
+        import analytics_config  # public-build: optional (the Kentucky AI build only)
+        return analytics_config
+    except ImportError:
+        return None
+
+
+def _extra(kind: str) -> str:
+    hosts = (getattr(_analytics(), "STATIC_CSP_SOURCES", None) or {}).get(kind) or []
+    return "".join(f" {h}" for h in hosts)
+
+
 CSP = "; ".join([
     "default-src 'self'",
-    "script-src 'self' 'wasm-unsafe-eval'",
+    f"script-src 'self' 'wasm-unsafe-eval'{_extra('script')}",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
     "img-src 'self' data: blob:",
     "media-src 'self' blob:",
     "worker-src 'self' blob:",
-    "connect-src 'self' blob: data:",
+    f"connect-src 'self' blob: data:{_extra('connect')}",
     "frame-src 'self' blob:",   # the marked-set PDF preview renders from a blob: URL
     "object-src 'none'",
     "base-uri 'self'",
@@ -56,6 +76,13 @@ def csp(path: str = "") -> str:
     (the Marketplace pane is an iframe in a browser) and the OAuth callback frameable by the app itself."""
     portal = portal_origin()
     cloud = _cloud_sources()
+    for kind, hosts in analytics_sources().items():
+        cloud[kind] = [*cloud.get(kind, []), *hosts]
+    modules = module_sources() if portal else {}
+    for kind, hosts in modules.items():
+        cloud[kind] = [*cloud.get(kind, []), *(h for h in hosts if h not in cloud.get(kind, []))]
+    if _is_document(path):
+        _note_document(modules)
     out = []
     for directive in CSP.split("; "):
         kind = directive.split(" ", 1)[0][:-4]   # "script-src" → "script"
@@ -67,6 +94,41 @@ def csp(path: str = "") -> str:
             directive = "frame-ancestors 'self'"
         out.append(directive)
     return "; ".join(out)
+
+
+def analytics_sources() -> dict:
+    """A configured product-analytics host the static policy does not name (analytics_config.csp_sources()), {} without one."""
+    mod = _analytics()
+    if mod is None:
+        return {}
+    try:
+        return mod.csp_sources() or {}
+    except Exception:  # noqa: BLE001 — headers must never fail a request
+        return {}
+
+
+def module_sources() -> dict:
+    """The hosts a module the Kentucky AI platform serves to this app needs (app_modules_api.py: the platform's own origin for the
+    script, and the https hosts its manifest lists), from the kept manifest; {} without one. Only in the local app (csp())."""
+    try:
+        import app_modules_api
+        return app_modules_api.csp_sources() or {}
+    except Exception:  # noqa: BLE001 — headers must never fail a request
+        return {}
+
+
+def _is_document(path: str) -> bool:
+    """A page (the SPA's index.html for "/" and its routes), not an API call or a static file: its policy is the one scripts run under."""
+    last = path.rsplit("/", 1)[-1]
+    return not path.startswith(("/api/", "/assets/", "/auth/")) and "." not in last
+
+
+def _note_document(sources: dict) -> None:
+    try:
+        import app_modules_api
+        app_modules_api.note_document_policy(sources)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _cloud_sources() -> dict:

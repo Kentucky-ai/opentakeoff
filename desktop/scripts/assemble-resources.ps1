@@ -133,7 +133,7 @@ Invoke-Tar -xf $appTar -C (Join-Path $Out "app")
 Copy-Item -Recurse (Join-Path $Root "backend\static") (Join-Path $Out "app\backend\static")
 New-Item -ItemType Directory -Force -Path (Join-Path $Out "app\desktop") | Out-Null
 Copy-Item (Join-Path $Desktop "python\otp_desktop_entry.py") (Join-Path $Out "app\desktop")
-Copy-Item (Join-Path $Root "LICENSE"), (Join-Path $Root "THIRD-PARTY-NOTICES.md") (Join-Path $Out "app")
+Copy-Item (Join-Path $Root "LICENSE"), (Join-Path $Root "NOTICE"), (Join-Path $Root "THIRD-PARTY-NOTICES.md") (Join-Path $Out "app")
 
 Write-Host "== production node_modules for mcp\ and frontend\"
 $env:PATH = "$NodeDir;$env:PATH"
@@ -166,7 +166,7 @@ if (Test-Path $McpBuild) {
 
 Write-Host "== precompiling bytecode"
 # Best effort, as in assemble-resources.sh (`|| true`): a file that does not compile is compiled at first import.
-& { $PSNativeCommandUseErrorActionPreference = $false; & $Py -m compileall -q -j 0 (Join-Path $Out "app\backend") $Site | Out-Null }
+& { $PSNativeCommandUseErrorActionPreference = $false; & $Py -m compileall -q -j 0 --invalidation-mode unchecked-hash (Join-Path $Out "app\backend") $Site | Out-Null }
 
 $commit = (git -C $Root rev-parse HEAD).Trim()
 Assert-Exit "git rev-parse HEAD"

@@ -105,6 +105,17 @@ def _floor_model_answers(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_held_refusals(monkeypatch):
+    # A money refusal is held for a minute and a page the job did not index is remembered for the app's run
+    # (kentucky_ai._REFUSED, served_reading._NOT_INDEXED): per test, as they are per process in the app
+    import sys
+    for name, attr in (("kentucky_ai", "_REFUSED"), ("served_reading", "_NOT_INDEXED")):
+        mod = sys.modules.get(name)          # never imported here: a test checks the free path loads no Plan Indexer code
+        if mod is not None:
+            monkeypatch.setattr(mod, attr, {})
+
+
+@pytest.fixture(autouse=True)
 def _no_capture_mirror(monkeypatch):
     # config loads .env into os.environ at import — without this, a test run on
     # a host whose .env points SPLINE_CAPTURE_MIRROR_DIR at the real OneDrive
@@ -127,6 +138,13 @@ TEST_ROSTER = {
     "Olive Owner": "owner",
 }
 TEST_MANAGER = "Pat Manager"
+
+
+@pytest.fixture
+def persisted_test_seats():
+    import otp_users
+    otp_users.save([{"name": name, "role": role, "email": f"{name.split()[0].lower()}@example.invalid", "pw": ""}
+                    for name, role in TEST_ROSTER.items()])
 
 
 def pytest_configure(config):
@@ -179,6 +197,19 @@ def _signed_in_client(request, monkeypatch):
     request.addfinalizer(lambda: (_config.ROSTER.clear(), _config.ROSTER.update(saved)))
     if request.node.get_closest_marker("anonymous"):
         return
+    # Most API fixtures have only an in-memory roster. Give those cookies the
+    # same seat lookup as a tenant, while fixtures with real seats exercise disk.
+    import otp_users
+    from collab.config import enabled
+    session_seat = otp_users.session_seat
+
+    def fixture_seat(name, user_id=""):
+        if enabled() or otp_users.users_path().exists():
+            return session_seat(name, user_id)
+        if name in _config.ROSTER:
+            return {"name": name, "role": _config.ROSTER[name], "email": user_id, "pw": ""}
+
+    monkeypatch.setattr(otp_users, "session_seat", fixture_seat)
     orig = TestClient.__init__
 
     def _init(self, *a, **kw):

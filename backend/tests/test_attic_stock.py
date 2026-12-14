@@ -116,7 +116,7 @@ def test_rfq_shows_attic_stock_beside_the_install_quantity():
     takeoff_engine.run_takeoff(m)
     rfq_engine.build_rfq(m)
     body = next(d for d in m.vendor_rfq.drafts if d["vendor_key"].startswith(("rep:", "mfr:")))["body"]
-    assert "110 sf" in body and "+ 3 sf attic stock" in body
+    assert "— 110 sf\n    net: 100 sf\n    waste: 10 sf (10%)\n    rounding: 0 sf\n    attic stock: 3 sf on top" in body
     assert "maintenance material submittal" in body
 
 

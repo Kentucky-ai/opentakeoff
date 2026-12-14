@@ -16,7 +16,9 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture
 def local(monkeypatch):
     monkeypatch.setenv("OTP_LOCAL", "1")
+    monkeypatch.setenv("OTP_LOCAL_PORT", "8765")
     monkeypatch.delenv("OTP_LOCAL_TOKEN", raising=False)
+    monkeypatch.delenv("OTP_LOCAL_HANDOFF_KEY", raising=False)
     monkeypatch.delenv("OTP_LOCAL_USER_NAME", raising=False)
 
 
@@ -61,7 +63,17 @@ def test_local_token_gates_the_implicit_seat(local, monkeypatch):
     assert client.get("/who", headers={"X-OTP-Local-Token": "wrong"}).json() == {}
     assert client.get("/who", headers={"X-OTP-Local-Token": "fictional-token-123"}).json()["name"]
     client.cookies.set(local_mode.LOCAL_TOKEN_COOKIE, "fictional-token-123")
+    assert client.get("/who").json() == {}  # the persisted seat token is not a browser cookie
+    client.cookies.set(local_mode.LOCAL_TOKEN_COOKIE, local_mode.browser_token())
     assert client.get("/who").json()["name"] == local_mode.DEFAULT_USER_NAME
+    monkeypatch.setenv("OTP_LOCAL_HANDOFF_KEY", "22" * 32)
+    assert client.get("/who").json() == {}  # a restarted server's fresh key rejects the old browser cookie
+    from starlette.requests import Request as StarletteRequest
+    malformed = StarletteRequest({"type": "http", "method": "GET", "path": "/who", "client": ("127.0.0.1", 1),
+                                  "headers": [(b"host", b"127.0.0.1:8765"), (b"cookie", b"otp_local=\xe9")]})
+    assert not local_mode.token_ok(malformed)  # malformed cookies must not raise during comparison
+    from types import SimpleNamespace
+    assert not local_mode.token_ok(SimpleNamespace(headers={}, cookies={local_mode.LOCAL_TOKEN_COOKIE: "\ud800"}))
 
 
 def test_check_environment(local, monkeypatch):
@@ -72,9 +84,32 @@ def test_check_environment(local, monkeypatch):
     monkeypatch.setenv("SPLINE_SESSION_SECRET", "s" * 32)
     monkeypatch.setenv("OTP_SECRET_KEY", "k" * 16)
     local_mode.check_environment()
+    monkeypatch.setenv("OTP_DESKTOP", "1")
+    with pytest.raises(RuntimeError, match="OTP_LOCAL_HANDOFF_KEY"):
+        local_mode.check_environment()
+    monkeypatch.setenv("OTP_LOCAL_HANDOFF_KEY", "11" * 32)
+    local_mode.check_environment()
     monkeypatch.setenv("OTP_COLLAB_STORE", "postgres")
     with pytest.raises(RuntimeError, match="OTP_COLLAB_STORE"):
         local_mode.check_environment()
+
+
+def test_handoff_code_is_canonical_port_bound_short_lived_and_one_use(local, monkeypatch):
+    monkeypatch.setenv("OTP_LOCAL_TOKEN", "fictional-seat")
+    monkeypatch.setenv("OTP_LOCAL_HANDOFF_KEY", "11" * 32)
+    assert local_mode._handoff_mac(4321, 1700000000, "22" * 16) == (
+        "6991e3ba8e23619f2b8c93d7a596941656ab15bcb3099e402442e319cbcd6970")
+    monkeypatch.setattr(local_mode.time, "time", lambda: 1700000000)
+    code = f"1.1700000000.{'22' * 16}.{local_mode._handoff_mac(8765, 1700000000, '22' * 16)}"
+    assert not local_mode.consume_handoff("1.01700000000" + code[len("1.1700000000"):])
+    monkeypatch.setenv("OTP_LOCAL_PORT", "8766")
+    assert not local_mode.consume_handoff(code)
+    monkeypatch.setenv("OTP_LOCAL_PORT", "8765")
+    assert local_mode.consume_handoff(code)
+    assert not local_mode.consume_handoff(code)
+    later = f"1.1700000001.{'33' * 16}.{local_mode._handoff_mac(8765, 1700000001, '33' * 16)}"
+    monkeypatch.setattr(local_mode.time, "time", lambda: 1700000301)
+    assert not local_mode.consume_handoff(later)
 
 
 def test_the_local_seat(local, monkeypatch):
@@ -119,11 +154,21 @@ def test_main_app_local_seat_and_session_bootstrap(local, monkeypatch):
     fresh = TestClient(main.app)
     assert fresh.get("/api/me").status_code == 401                     # the token is required first
     assert fresh.get("/api/local/session?token=nope", follow_redirects=False).status_code == 403
+    assert fresh.get("/api/local/session?token=fictional-token-456", follow_redirects=False).status_code == 403
     for target, expected in (("/projects", "/projects"), ("//evil.example", "/"), ("/\\evil.example", "/"),
                              ("https://evil.example", "/")):
-        response = fresh.get("/api/local/session", params={"token": "fictional-token-456", "next": target},
+        code = local_mode.issue_handoff(8765)
+        response = fresh.get("/api/local/session", params={"code": code, "next": target},
                              follow_redirects=False)
         assert response.status_code == 303 and response.headers["location"] == expected
+        assert "HttpOnly" in response.headers["set-cookie"] and "SameSite=strict" in response.headers["set-cookie"]
+        assert "fictional-token-456" not in response.headers["set-cookie"]
+        assert fresh.get("/api/local/session", params={"code": code}, follow_redirects=False).status_code == 403
+    code = local_mode.issue_handoff(8765)
+    monkeypatch.setenv("OTP_LOCAL_PORT", "8766")
+    assert fresh.get("/api/local/session", params={"code": code}, follow_redirects=False).status_code == 403
+    monkeypatch.setenv("OTP_LOCAL_PORT", "8765")
+    assert fresh.get("/api/local/session", params={"code": code}, follow_redirects=False).status_code == 303
     assert fresh.get("/api/me").json()["name"] == local_mode.DEFAULT_USER_NAME
 
 

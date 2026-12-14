@@ -294,7 +294,7 @@
   },
   {
    "available": true,
-   "description": "What is already counted for a count ask (\"count the plumbing fixtures on the second floor\", \"how many C3 in the classrooms\"): canvas conditions and quantities on the sheets the ask points at, the printed tags the record holds by sheet and room, scheduled counts. Writes nothing: when nothing is taken off it says so, and the takeoff (run_takeoff) runs only if the person asks for it. Answers from the project record (every indexed schedule, legend, tag, room, sheet, spec section and condition, linked once with sources); status ok | partial | not_in_record. Recite it with its sources; on not_in_record say so, and use next_read only if the person wants the drawings checked.",
+   "description": "What is already counted for a count ask (\"count the plumbing fixtures on the second floor\", \"how many C3 in the classrooms\"): canvas conditions and quantities on the sheets the ask points at, the printed tags the record holds by sheet and room, scheduled counts. Writes nothing: when nothing is taken off it says so, and the takeoff (takeoff) runs only if the person asks for it. Answers from the project record (every indexed schedule, legend, tag, room, sheet, spec section and condition, linked once with sources); status ok | partial | not_in_record. Recite it with its sources; on not_in_record say so, and use next_read only if the person wants the drawings checked.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -1191,7 +1191,7 @@
   },
   {
    "available": true,
-   "description": "The scale note printed on one sheet (e.g. 1/4\" = 1'-0\") as a SUGGESTION: {suggestion: {label, why, multi?} | null}. Nothing is set: apply it with set_scale {sheet_id, label} after checking a dimension. Free: without the Plan Indexer the open-source scale reader reads the note.",
+   "description": "The scale note printed on one sheet (e.g. 1/4\" = 1'-0\") as a SUGGESTION: {suggestion: {label, why, multi?, found_scales?} | null}. Where the sheet prints several, it suggests the main views' one (under a plan title, else the most printed); found_scales counts each. Nothing is set: apply it with set_scale {sheet_id, label} after checking a dimension. Free: without the Plan Indexer the open-source scale reader reads the note.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -1216,7 +1216,7 @@
   },
   {
    "available": true,
-   "description": "Every door swing DRAWN on one sheet, read from the page's vectors by the open-source door reader (no model, no schedule): each door's normalized bbox, jamb-to-jamb line, single or pair, stall doors apart, dashed (existing or to be removed), its drawn width in feet once the sheet's scale is set, and a confidence with the doubts that lowered it. Free. Matching doors to the door schedule, hardware and placing them is doors_windows_takeoff. Frame: page fractions of the UNROTATED page. Read-only.",
+   "description": "Every door swing DRAWN on one sheet, read from the page's vectors by the open-source door reader (no model, no schedule): each door's normalized bbox, jamb-to-jamb line, single or pair, stall doors apart, dashed (existing or to be removed), its drawn width in feet once the sheet's scale is set, and a confidence with the doubts that lowered it. Free. Matching doors to the door schedule, hardware and placing them is takeoff(doors). Frame: page fractions of the UNROTATED page. Read-only.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -1634,6 +1634,23 @@
          },
          "minItems": 1,
          "type": "array"
+        },
+        "wall_band": {
+         "additionalProperties": false,
+         "description": "linear walls only (set by the walls takeoff): the wall's kind and thickness, drawn as both faces + filled body; still measured on the centreline",
+         "properties": {
+          "kind": {
+           "type": "string"
+          },
+          "thickness_in": {
+           "description": "omit when unknown",
+           "type": "number"
+          },
+          "width_norm": {
+           "type": "number"
+          }
+         },
+         "type": "object"
         }
        },
        "required": [
@@ -1660,6 +1677,79 @@
    "service": null,
    "source": "app",
    "stage": "measure",
+   "suite": null
+  },
+  {
+   "available": true,
+   "description": "The check step's fix for a LINE or COUNT a takeoff missed (a wall, pipe, conduit or footing run; a door, device, fixture or tag no marker covers) when trace_line / symbol_sweep candidates do not cover it: linear = the run's path with every vertex copied verbatim from get_sheet_vectors endpoints (a wall on its centreline between the two faces); count = one point on the symbol or tag. Areas go through propose_floor_from_walls. PENCIL for the person to Accept; check it on a get_sheet_image overlay and withdraw_proposal what landed wrong. Never a guessed coordinate: only points read from the sheet's vectors or text positions.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "shapes": {
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "condition_id": {
+         "description": "an existing condition id (add_condition first)",
+         "type": "string"
+        },
+        "label": {
+         "description": "what it is, e.g. 'missed: restroom N wall'",
+         "type": "string"
+        },
+        "measure_role": {
+         "enum": [
+          "linear",
+          "count"
+         ],
+         "type": "string"
+        },
+        "sheet_id": {
+         "description": "an existing sheet key",
+         "type": "string"
+        },
+        "verts_norm": {
+         "description": "sheet-normalized [x,y] pairs, each 0..1 (fraction of the sheet image's width/height), origin top-left, y down \u2014 off-sheet vertices are rejected, never clamped",
+         "items": {
+          "items": {
+           "maximum": 1,
+           "minimum": 0,
+           "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+         },
+         "maxItems": 40,
+         "minItems": 1,
+         "type": "array"
+        }
+       },
+       "required": [
+        "sheet_id",
+        "condition_id",
+        "measure_role",
+        "verts_norm"
+       ],
+       "type": "object"
+      },
+      "maxItems": 60,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "shapes"
+    ],
+    "type": "object"
+   },
+   "kind": "pencil",
+   "name": "propose_missed_items",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
    "suite": null
   },
   {
@@ -1799,7 +1889,7 @@
   },
   {
    "available": true,
-   "description": "Propose traced floor OR roof plan areas from the drawing's own lines. For ROOFS: use get_sheet_vectors to copy boundary/facet corners; walls and room enclosure are NOT required. Use a roofing area condition and label each facet. The legacy floor_area role stores PLAN SF, not sloped surface SF. Do not use flood fill or a room detector for roofs. This checks corner anchors, not complete edge alignment, roof scope or pitch. For FLOORS, read the walls with get_sheet_vectors over a tight crop, then write each area's corners from those numbers: every corner is where two inner wall FACES meet (the room side of each wall pair), copied verbatim; a door or cased opening is crossed on the wall line so both rooms share it; the floor runs under casework and fixtures; split only where the finish changes (a door, a border, a pattern or transition line). The server checks every corner against the sheet's strokes and REFUSES a ring with a corner farther than tol_in (default 8 in) from any drawn line, naming that corner and the nearest stroke so you can fix it. Each accepted floor ring is also read against the WALLS: anchor[].sides_not_on_walls (a side on a toilet partition, fixture or dimension line) and anchor[].short_of_walls (the walls enclose more floor than the ring: a stall row or an entry alcove left out, with walls_verts_norm to revise to). A flagged ring is not on the walls: revise it or name it in the reply, never call it on the walls. Accepted rings land as pencil for a human Accept, like every proposal; check them with a get_sheet_image overlay. A plan placed as a picture has no lines: the reply marks those rings raster and they still need the estimator's look.",
+   "description": "Propose traced floor OR roof plan areas from the drawing's own lines. For ROOFS: use get_sheet_vectors to copy boundary/facet corners; walls and room enclosure are NOT required. Use a roofing area condition and label each facet. The legacy floor_area role stores PLAN SF, not sloped surface SF. Do not use flood fill or a room detector for roofs. This checks corner anchors, not complete edge alignment, roof scope or pitch. For FLOORS, read the walls with get_sheet_vectors over a tight crop, then write each area's corners from those numbers: every corner is where two inner wall FACES meet (the room side of each wall pair), copied verbatim; a door or cased opening is crossed on the wall line so both rooms share it; the floor runs under casework and fixtures; split only where the finish changes (a door, a border, a pattern or transition line). The server checks every corner against the sheet's strokes and REFUSES a ring with a corner farther than tol_in (default 8 in) from any drawn line, naming that corner and the nearest stroke so you can fix it. A dimension, extension or leader line is never a wall face: a corner on one alone does not anchor, and a floor ring with a side running along a dimension line is REFUSED (refused[].sides_on_dimension_lines); split rooms only at a drawn finish / transition line or a door. Floor never runs over a wall: the drawn wall bands (hatched stud walls too) are taken out of each ring and a tab cut off past a wall is dropped (anchor[].clipped_to_walls says how much). Each accepted floor ring is also read against the WALLS: anchor[].sides_not_on_walls (a side on a toilet partition, fixture or dimension line) and anchor[].short_of_walls (the walls enclose more floor than the ring: a stall row or an entry alcove left out, with walls_verts_norm to revise to). A flagged ring is not on the walls: revise it or name it in the reply, never call it on the walls. Accepted rings land as pencil for a human Accept, like every proposal; check them with a get_sheet_image overlay. A plan placed as a picture has no lines: the reply marks those rings raster and they still need the estimator's look.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -1970,6 +2060,10 @@
       "type": "string"
      },
      "propose": {
+      "type": "boolean"
+     },
+     "rooms_behind_doors": {
+      "description": "also hand back each room behind a closed door of the seed's room (and behind theirs), each its own outline in rooms[] / its own shape on propose: a dwelling unit in one call (bedrooms, bath, closets, MECH), never the corridor past its entry door or a patio. Not with boundaries_norm / exclude_*",
       "type": "boolean"
      },
      "seed_norm": {
@@ -2739,7 +2833,7 @@
   },
   {
    "available": true,
-   "description": "Run the floor model on ONE floor or finish plan sheet: it finds every floor room and outlines it on the wall faces, with door openings sealed (Kentucky AI's own model, not a tracer). A page already run returns at once; a new dense sheet can take several minutes, so it returns a job_id at once; check it with floor_model_status. The sheet must be open on the canvas with its scale set AND confirmed (an unconfirmed scale is refused before any credits are used). Use on plan sheets only: an RCP, elevation, enlarged plan or detail sheet gets no floor. Nothing is proposed by this call. If the floor model cannot run (not set up, out of credits, busy, failed) it answers at once with fallback_reason and no rooms: tell the person in one line and trace the rooms from the wall lines (takeoff_method floor).",
+   "description": "LOW-LEVEL raw room detector on ONE floor/finish plan sheet. For any normal floor takeoff request, ALWAYS call `floor_takeoff` instead \u2014 `floor_takeoff` runs this same GPU model AND proposes all rooms straight onto the canvas in one call (saving 10+ list_candidates rounds). Use floor_model_start ONLY when you specifically need a raw job_id for floor_model_click or raw candidate inspection. The sheet must be open on the canvas with its scale confirmed. Use on plan sheets only (never RCPs, elevations, or details). If the floor model cannot run, it answers at once with fallback_reason: tell the person in one line and trace from wall lines (takeoff_method floor).",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -3304,6 +3398,15 @@
    "input_schema": {
     "additionalProperties": false,
     "properties": {
+     "only": {
+      "description": "the takeoff tool's one object: only its markers, on sheet_id",
+      "enum": [
+       "",
+       "doors",
+       "windows"
+      ],
+      "type": "string"
+     },
      "sheet_id": {
       "description": "optional: a plan sheet to read first",
       "type": "string"
@@ -3323,7 +3426,121 @@
   },
   {
    "available": true,
-   "description": "Move a condition to another trade (e.g. from General to flooring, doors_windows, electrical). Its shapes, build-up and review state stay; it joins the project's package for that trade, which is added when the project has none. Use it when a condition landed under the wrong trade.",
+   "description": "THE takeoff tool, for any trade or object, in one call: \"run a doors takeoff\" -> what: \"doors\"; \"run a HVAC takeoff\" -> what: \"HVAC\"; floor finishes, walls, windows, electrical, sprinkler heads, casework, anything. Say what the person asked for in their words; the app finds the trade, the schedules and legends the Plan Indexer read for it, and the company's model for the object when it has one (a model runs only on the one sheet: the sheet named, or the sheet on screen). Conditions are created and every find placed as pencil for the person to keep or dismiss. Its numbers are the model's: then do the check-and-fix pass the turn asks for (add what it missed, withdraw what is wrong) and report both; never call it again for the same ask in this turn. It WRITES pencil: only for an ask to take off / count / measure / run a takeoff, never for a question about a schedule or what is already taken off.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "levels": {
+      "description": "optional: the levels the person named (Level 2, Roof), for a trade's takeoff",
+      "items": {
+       "maxLength": 60,
+       "type": "string"
+      },
+      "maxItems": 6,
+      "type": "array"
+     },
+     "measure_kind": {
+      "description": "optional: how to measure an ask no trade claims (a generic takeoff)",
+      "enum": [
+       "count",
+       "linear",
+       "area",
+       "volume"
+      ],
+      "type": "string"
+     },
+     "model": {
+      "description": "optional: the slug of one of the company's models in My models to run (find_tools lists them; an unknown slug answers with the list); leave out to let the app pick the model from the words",
+      "maxLength": 120,
+      "type": "string"
+     },
+     "screen_sheet": {
+      "description": "filled in by the app",
+      "maxLength": 300,
+      "type": "string"
+     },
+     "sheets": {
+      "description": "sheets the person named (key \"file.pdf#page\" or number, e.g. A101); empty: the sheet on screen for a model, the trade's own sheets otherwise",
+      "items": {
+       "maxLength": 300,
+       "type": "string"
+      },
+      "maxItems": 12,
+      "type": "array"
+     },
+     "what": {
+      "description": "what to take off, in the person's words: doors, walls, HVAC, floor finishes, ...",
+      "maxLength": 200,
+      "type": "string"
+     }
+    },
+    "required": [
+     "what"
+    ],
+    "type": "object"
+   },
+   "kind": "pencil",
+   "name": "takeoff",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
+   "suite": null
+  },
+  {
+   "available": true,
+   "description": "Set a condition's height from the DOCUMENTS with its source: param height_ft for walls / wall tile / wainscot / backsplash / casework (wall-type legend, sections, RCP ceiling heights, 'to deck', interior elevations, finish schedule 'to 48 AFF'), mount_height_ft for devices and fixtures (E-sheet legend / general notes, ADA mounting notes, specs). Find it first with sheet_facts / search_record / spec_facts / schedule_facts / room_facts / find_text. When no document gives it, pass assumed: true with the typical figure and say so as a question (e.g. receptacles 18\" AFF): never leave a height blank.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "assumed": {
+      "description": "true: no document gives it; a labelled typical figure",
+      "type": "boolean"
+     },
+     "condition_id": {
+      "description": "condition id or finish tag",
+      "type": "string"
+     },
+     "height_ft": {
+      "description": "feet (4'-0\" = 4)",
+      "exclusiveMinimum": 0,
+      "maximum": 60,
+      "type": "number"
+     },
+     "param": {
+      "description": "bottom_ft: a fur-down / soffit's underside elevation ('FINISHES AT 6'-8\" A.F.F.')",
+      "enum": [
+       "height_ft",
+       "mount_height_ft",
+       "bottom_ft"
+      ],
+      "type": "string"
+     },
+     "source": {
+      "description": "sheet and note, e.g. 'A1.0 wall types: to deck, 14'-0\"'",
+      "maxLength": 200,
+      "type": "string"
+     }
+    },
+    "required": [
+     "condition_id",
+     "height_ft"
+    ],
+    "type": "object"
+   },
+   "kind": "pencil",
+   "name": "set_condition_height",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "revise",
+   "suite": null
+  },
+  {
+   "available": true,
+   "description": "Move a condition to another trade (e.g. from General to flooring, doors, windows, electrical). Its shapes, build-up and review state stay; it joins the project's package for that trade, which is added when the project has none. Use it when a condition landed under the wrong trade.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -3332,7 +3549,7 @@
       "type": "string"
      },
      "trade": {
-      "description": "flooring, doors_windows, electrical, plumbing, painting, \u2026",
+      "description": "flooring, doors, windows, electrical, plumbing, painting, \u2026",
       "type": "string"
      }
     },
@@ -3353,7 +3570,7 @@
   },
   {
    "available": true,
-   "description": "Kentucky AI's door detector on ONE plan sheet (the company's Kentucky AI models, billed per sheet; no Plan Indexer needed). Finds swing doors, cased openings and some sliding/bifold/overhead doors from the page image, including scanned sheets, and places each as a pencil count suggestion under DR-CHECK labelled 'check'. Needs the sheet's scale. Use it to count doors when doors_windows_takeoff is unavailable or to catch doors with no tag; then look at an overlay and have the person accept or delete each.",
+   "description": "Kentucky AI's door detector on ONE plan sheet (the company's Kentucky AI models, billed per sheet; no Plan Indexer needed). Finds swing doors, cased openings and some sliding/bifold/overhead doors from the page image, including scanned sheets, and places each as a pencil count suggestion under DR-CHECK labelled 'check'. Needs the sheet's scale. Use it to count doors when takeoff(doors) is unavailable or to catch doors with no tag; then look at an overlay and have the person accept or delete each.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -3411,7 +3628,7 @@
   },
   {
    "available": true,
-   "description": "THE room/floor takeoff of ONE floor or finish plan sheet in one call: runs the floor model (or reuses its finished job), checks every room against the plan's room tags, splits rooms the model merged at open doorways, proposes every room whose schedule floor code matches one condition as pencil, then the open area (lobby, corridor) left in merged rooms. Usually 40-60 s. Returns proposed rooms per finish, what was dropped (schedule/legend areas) and needs_you: candidate IDs it could not place, each with what to do. Make it your FIRST call on a floor, flooring or room takeoff of a plan sheet (add_condition for missing floor codes first only if TAKEOFF STATE shows none). It leaves the floors pencil; base and transitions are NOT held for Accept: derive them from these pencil rooms in the same turn (derive_base include_pencil:true, then derive_transitions). status running: call it again with the same sheet_id. status none_proposed: nothing was proposed; refused / errors: writes the server refused (not drawing gaps): say so. The sheet must be open on the canvas with its scale confirmed; never on an RCP, elevation, enlarged plan or detail. The result's read block names the room finish schedule it used and each room's matched row: do not re-search, re-read or re-view the sheet to confirm it unless read.unresolved or needs_you lists something. Its rooms are drafts: each must sit on the drawn wall faces (the result's review lists off_wall_faces shapes with suggested_verts; revise_proposal them) and a room it missed is traced from get_sheet_vectors (takeoff_method floor).",
+   "description": "THE room/floor takeoff of ONE floor or finish plan sheet in one call: runs the floor model (or reuses its finished job), checks every room against the plan's room tags, splits rooms the model merged at open doorways, proposes every room whose schedule floor code matches one condition as pencil, then the open area (lobby, corridor) left in merged rooms. Usually 15-30 s (fast CAD-snapped Beta model). Returns proposed rooms per finish, what was dropped (schedule/legend areas), qa_spots, and needs_you: candidate IDs it could not place, each with what to do. Make it your FIRST call on a floor, flooring or room takeoff of a plan sheet (add_condition for missing floor codes first only if TAKEOFF STATE shows none). It leaves the floors pencil; base and transitions are NOT held for Accept: derive them from these pencil rooms in the same turn (derive_base include_pencil:true, then derive_transitions). status running: call it again with the same sheet_id. status none_proposed: nothing was proposed; refused / errors: writes the server refused (not drawing gaps): say so. The sheet must be open on the canvas with its scale confirmed; never on an RCP, elevation, enlarged plan or detail. The result's read block names the room finish schedule it used and each room's matched row: do not re-search, re-read or re-view the sheet to confirm it unless read.unresolved or needs_you lists something. When the result is from a vf* model (vf10/vf11/vf12 CAD-snapped Beta), rooms are ALREADY snapped to drawn wall faces and door centerlines: DO NOT hand-trace rooms from get_sheet_vectors, DO NOT page list_candidates, and DO NOT visually inspect clean rooms. Only inspect the top 1-2 flagged qa_spots (closed_by: env or merged) with tight crops, fix clear errors, and finish fast.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -3436,7 +3653,7 @@
   },
   {
    "available": true,
-   "description": "Run a trade's whole takeoff as the server's fixed procedure (procedures.engine): sheets from the project record, scale, scope and conditions from the schedules / legends / specs, the trade's measure tool, each item assigned through record links (room tag, hatch, callout, symbol, mark, linetype), quantities with waste in code, reconcile, pencil proposals and decisions. Returns the receipt and its `text`: recite the text; do not recount, re-measure or re-derive its numbers. trade: floors, walls, framing, ceilings, paint, doors_windows, glazing, electrical, low_voltage, plumbing_fixtures, plumbing_piping, mechanical, hvac_ductwork, fire_alarm, fire_sprinkler, roofing, linear_runs, counts, concrete, masonry, steel, insulation, cladding, waterproofing, casework, specialties, signage, site, landscaping, demolition, or generic:<code family or schedule kind> for any other trade. status needs_scale / still_running / none_proposed are answers: say them as the text does. It WRITES pencil proposals: call it only when the person asked for a takeoff in words (take off, measure, place, draw, run the takeoff). A question (\"how many doors are on the schedule\", \"what fixtures are in the restrooms\") or a count of what is already taken off is answered from schedule_facts / count_facts / the record, never by running this. The receipt names the sheet it ran on: say it.",
+   "description": "Run a trade's whole takeoff as the server's fixed procedure (procedures.engine): sheets from the project record, scale, scope and conditions from the schedules / legends / specs, the trade's measure tool, each item assigned through record links (room tag, hatch, callout, symbol, mark, linetype), quantities with waste in code, reconcile, pencil proposals and decisions. Returns the receipt and its `text`: recite the text; do not recount, re-measure or re-derive its numbers. trade: floors, walls, framing, ceilings, paint, doors, windows (doors_windows: both), glazing, electrical, low_voltage, plumbing_fixtures, plumbing_piping, mechanical, hvac_ductwork, fire_alarm, fire_sprinkler, roofing, linear_runs, counts, concrete, masonry, steel, insulation, cladding, waterproofing, casework, specialties, signage, site, landscaping, demolition, or generic:<code family or schedule kind> for any other trade. status needs_scale / still_running / none_proposed are answers: say them as the text does. It WRITES pencil proposals: call it only when the person asked for a takeoff in words (take off, measure, place, draw, run the takeoff). A question (\"how many doors are on the schedule\", \"what fixtures are in the restrooms\") or a count of what is already taken off is answered from schedule_facts / count_facts / the record, never by running this. The receipt names the sheet it ran on: say it.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -3458,6 +3675,10 @@
        "volume"
       ],
       "type": "string"
+     },
+     "only_these": {
+      "description": "true when the person limited the takeoff to sheets (\"on this sheet\", \"just A2.1\"): put those sheets (this sheet = the one on screen) in `sheets`; the run never moves to other sheets, and a sheet that is not one for the trade is answered as such (say why, and which sheets are) instead of taken off elsewhere",
+      "type": "boolean"
      },
      "screen_sheet": {
       "description": "the sheet open on screen: used when no sheet is named and it is a sheet for the trade",
@@ -3858,7 +4079,7 @@
   },
   {
    "available": true,
-   "description": "Set a sheet's scale from the printed scale note you can SEE on the sheet image (get_sheet_image), as a standard label, e.g. '1/8\" = 1\\'-0\"'. Quantities measure at it at once, marked as yours until the person confirms it with one click; a scale the person confirmed is kept. confirm:true confirms it yourself (after you checked it against a dimension on the sheet): the scale then counts as confirmed \u2014 send_takeoff_to_estimate and the exports accept it \u2014 and the canvas and the audit trail record it as the AGENT's confirmation (actor agent, via mcp/agent), never a person's; the person can change it any time. A sheet that is not a page of the project's documents is refused (404); a confirmation that contradicts the scale printed on the sheet is refused naming it, unless override:true. Free on your own subscription; an automatic read of the printed scale is the Plan Indexer, this is not.",
+   "description": "Set a sheet's scale from the printed scale note you can SEE on the sheet image (get_sheet_image), as a standard label, e.g. '1/8\" = 1\\'-0\"'. Quantities measure at it at once, marked as yours until the person confirms it with one click; a scale the person confirmed is kept. confirm:true confirms it yourself \u2014 ONLY a scale printed on the sheet (its printed scale / read_printed_scale), never a guess: a scale the sheet does not print lands unconfirmed (not_confirmed says why). The reply says where the scale came from, as the result's `said` puts it (e.g. 1/4\" = 1'-0\", printed on A101, confirmed by the Assistant). Once confirmed, the scale counts as confirmed \u2014 send_takeoff_to_estimate and the exports accept it \u2014 and the canvas and the audit trail record it as the AGENT's confirmation (actor agent, via mcp/agent), never a person's; the person can change it any time. A sheet that is not a page of the project's documents is refused (404); a confirmation that contradicts the scale printed on the sheet is refused naming it, unless override:true. Free on your own subscription; an automatic read of the printed scale is the Plan Indexer, this is not.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -3872,6 +4093,10 @@
      },
      "override": {
       "description": "with confirm:true only: confirm a scale that contradicts the scale printed on the sheet (refused otherwise, naming it), after a printed dimension showed the print is reduced",
+      "type": "boolean"
+     },
+     "seen_printed": {
+      "description": "with confirm:true only, on a sheet whose printed scale is not read (a scan): true when you read this exact scale note printed on the sheet image yourself; never for a scale you guessed or measured",
       "type": "boolean"
      },
      "sheet_id": {
@@ -4642,6 +4867,11 @@
       },
       "type": "array"
      },
+     "rationale": {
+      "description": "why: the schedule row, spec section or the person's words; shown with each pending row",
+      "maxLength": 1000,
+      "type": "string"
+     },
      "remove": {
       "description": "existing row keys (from get_annotations) to propose removing",
       "items": {
@@ -5085,7 +5315,7 @@
    "scoped": true,
    "service": null,
    "source": "app",
-   "stage": "revise",
+   "stage": "setup",
    "suite": null
   },
   {
@@ -5133,7 +5363,7 @@
   },
   {
    "available": true,
-   "description": "Addenda / ASIs / bulletins recorded on the project and, per addendum PAGE, what it supersedes: the sheet number read off its title block, status (linked \u2014 matched by sheet number and corroborated, starts unconfirmed; suggested; ambiguous \u2014 the number is on several pages; new; unread \u2014 no number readable; unlinked; document \u2014 narrative/spec), confidence, candidates and each record's live link_targets. `lineage` is the per-page view: rev, revises, superseded_by, logical (the chain root). Read-only; ink on a superseded page still counts \u2014 nothing moves in this phase.",
+   "description": "Addenda / ASIs / bulletins recorded on the project and, per addendum PAGE, what it supersedes: the title-block sheet number (read by the Plan Indexer, or without it by the free open-source reader on this computer; null only when neither found one), status (linked \u2014 paired by hand, or matched by sheet number and corroborated, starting unconfirmed; suggested \u2014 the same printed number, waiting for a person to confirm; ambiguous \u2014 the number is on several pages; new; unread; unlinked; attached \u2014 a sketch; document \u2014 narrative/spec), confidence, candidates and each record's live link_targets. `lineage` is the per-page view: rev, revises, superseded_by, logical (the chain root): pass a page and the page it revises to compare_sheets. `acknowledged` is what the proposal lists as acknowledged. Read-only; ink on a superseded page still counts until the estimator carries it.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {},
@@ -5151,7 +5381,7 @@
   },
   {
    "available": true,
-   "description": "Visual revision compare of two sheets \u2014 an earlier issue (sheet_a) and the page that re-issues it (sheet_b, from list_sheet_revisions' revises/superseded_by): aligns them by drawing frame, diffs the PDF linework (raster pixels for scans, said in notes), and returns the changed regions (removed / added / modified, bounds_norm in sheet_a's 0..1 frame) and `hits`: every takeoff shape on sheet_a a region crosses, with its condition and quantity. That is the list of takeoffs the addendum may have invalidated \u2014 report it with the sheet numbers; a shape not hit sits on unchanged linework. Read-only: carrying takeoffs onto the new sheet is the estimator's slip-sheet in the canvas, never this tool. Misaligned sets (most linework differs) say so in notes; pass alignment then.",
+   "description": "Visual revision compare of two sheets \u2014 an earlier issue (sheet_a) and the page that re-issues it (sheet_b: a lineage pair from list_sheet_revisions, revises \u2192 page): aligns them by drawing frame, diffs the PDF linework (raster pixels for scans, said in notes) and the page text, and returns the changed regions (removed / added / modified, bounds_norm in sheet_a's 0..1 frame), each with its text_changes (retyped, added or removed text, before \u2192 after: a dimension 20'-0\" \u2192 26'-0\", a revision row, a footing tag), and `hits`: every takeoff shape on sheet_a a region crosses, with its condition and quantity, and before any carry `proposed` (what it would measure re-fitted to the new sheet, with proposed_delta and proposed_state). `sheets` names both sides' sheet numbers; `warnings` says when the pair is reversed (sheet_b is the earlier issue) or is not one sheet's lineage (two different drawings) \u2014 say so before reporting any change. Report changes by sheet number and region id, quoting text_changes; a takeoff not hit sits on unchanged linework. Read-only: carrying takeoffs onto the new sheet is the estimator's slip-sheet in the canvas, never this tool. Misaligned sets (most linework differs) say so in notes; pass alignment then. `ledger` ties each change to the takeoff quantity it moves: per entry the takeoffs touched with before / after / delta (exposure while nothing is carried onto the new sheet yet), retyped text before \u2192 after, and per unit delta = attributed + unattributed.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -5205,7 +5435,7 @@
   },
   {
    "available": true,
-   "description": "Record an addendum (or ASI / bulletin / sketch / revision) whose files are already uploaded: banks a 'Before <label>' takeoff snapshot, reads every page's title-block sheet number, matches each page to the live prior page with the same number, and acknowledges the label on the proposal. Auto-links need corroboration and arrive unconfirmed; ambiguous / unread pages are listed, never guessed. Moves no quantity.",
+   "description": "Record an addendum (or ASI / bulletin / sketch / revision) whose files are already uploaded: banks a 'Before <label>' takeoff snapshot and lists every page of its files. With the Plan Indexer each page's title-block sheet number is read and matched to the live prior page with the same number (auto-links need corroboration and arrive unconfirmed; ambiguous pages are listed, never guessed); without it the free open-source reader's numbers only SUGGEST the pair (status suggested: a person confirms it), and a page with no number is 'unread' for a person, or link_sheet_revision, to pair by hand. Moves no quantity. Whether the proposal lists it as acknowledged is the estimator's call: read `acknowledged` in the answer, never claim it.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -5300,6 +5530,58 @@
   },
   {
    "available": true,
+   "description": "What one recorded addendum changed on the drawings, page by page: for every page it pairs with an earlier sheet (list_sheet_revisions), the changed regions with their text changes (before \u2192 after), the takeoffs each region crosses, and the lineage warnings \u2014 the same compare as compare_sheets, for the whole record at once. Write 'what changed for my trade' from this: one bullet per change, citing the sheet number and region id and whether it is linework or text; when regions_total is 0 say 'no changes found'. Pages still to pair are listed in `unpaired`. Read-only and free: nothing is acknowledged, priced or carried.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "addendum_id": {
+      "description": "a record id from list_sheet_revisions",
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "addendum_id"
+    ],
+    "type": "object"
+   },
+   "kind": "read",
+   "name": "addendum_changes",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
+   "suite": null
+  },
+  {
+   "available": true,
+   "description": "The sheet numbers and six-digit MasterFormat spec sections one recorded addendum's own page text names (its narrative pages when it has them), and that text cut into suggested items (kind drawing / spec_section / bid_form / qa / date_change / general). A regex over the PDF's text layer: suggestions, never facts \u2014 read the text (read_sheet_text) before you rely on one; `known` says whether the project has that sheet number. Free; read-only.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "addendum_id": {
+      "description": "a record id from list_sheet_revisions",
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "addendum_id"
+    ],
+    "type": "object"
+   },
+   "kind": "read",
+   "name": "addendum_item_suggestions",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
+   "suite": null
+  },
+  {
+   "available": true,
    "description": "Every RFI on the project \u2014 status, priority, rationale, who it's addressed to, and (once resolved) the answer. An RFI never holds work: its scope items keep their quantities, labor and sundries pricing; only the unspecified FINISH line waits (price-TBD) until the answer, a rep quote, or a selection. Check here before create_rfi so a near-duplicate isn't already open.",
    "input_schema": {
     "additionalProperties": false,
@@ -5376,6 +5658,11 @@
    "input_schema": {
     "additionalProperties": false,
     "properties": {
+     "answer": {
+      "description": "the answer as received (the GC's or architect's words); stored as the RFI's answer",
+      "maxLength": 4000,
+      "type": "string"
+     },
      "locked_ok": {
       "description": "true only after the estimator confirms a working-estimate change to a submitted bid",
       "type": "boolean"
@@ -5491,7 +5778,7 @@
   },
   {
    "available": true,
-   "description": "Send the ACCEPTED canvas takeoff to the estimate, as the canvas's Send to estimate does: each condition's accepted shapes are summed into its scope item's quantity (deducts subtract). Proposals still awaiting Accept are not sent. Run it after the person Accepts and before build_estimate; then estimate_summary for the priced totals. dry_run:true reports what would change without writing. A submitted/won/lost bid answers 423 bid_locked: say so; pass locked_ok:true only after the estimator confirms changing a submitted bid.",
+   "description": "Send the ACCEPTED canvas takeoff to the estimate, as the canvas's Send to estimate does: each condition's accepted shapes are summed into its scope item's quantity (deducts subtract). Proposals still awaiting Accept are not sent. Run it after the person Accepts and before build_estimate; then estimate_summary for the priced totals. dry_run:true reports what would change without writing, and never refuses on a scale: would_refuse names the sheets a real send would refuse. Only sheets carrying the accepted shapes being sent need a confirmed scale; scale_confirmed_by says per sheet whether a person or the agent confirmed it. A submitted/won/lost bid answers 423 bid_locked: say so; pass locked_ok:true only after the estimator confirms changing a submitted bid.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -5850,7 +6137,7 @@
   },
   {
    "available": true,
-   "description": "Download committed takeoff quantities as CSV, XLSX or JSON. Submitted bids use saved quantities and prices. prices:none (default) omits financial values; cost uses direct costs; bid uses proposal component prices with shared charges in totals.",
+   "description": "Download committed takeoff quantities as CSV, XLSX or JSON. Submitted bids use saved quantities and prices. prices:none (default) omits financial values; cost uses direct costs; bid uses proposal component prices with shared charges in totals. view:estimate (csv/xlsx) is the Estimate workbook a person reads: Estimate, Materials and, while any line has no price, Unpriced tabs.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -5867,6 +6154,14 @@
        "none",
        "cost",
        "bid"
+      ],
+      "type": "string"
+     },
+     "view": {
+      "description": "data (default): every field; estimate: the Estimate workbook",
+      "enum": [
+       "data",
+       "estimate"
       ],
       "type": "string"
      }
@@ -5891,6 +6186,10 @@
    "input_schema": {
     "additionalProperties": false,
     "properties": {
+     "include_pencil": {
+      "description": "also draw the pending (pencil) shapes, labelled not yet reviewed; default false: kept work only",
+      "type": "boolean"
+     },
      "sheet": {
       "description": "sheet key (\"plan.pdf\", \"plan.pdf#2\") \u2014 get_annotations lists them; omit for every sheet carrying shapes",
       "type": "string"
@@ -5918,12 +6217,16 @@
   },
   {
    "available": true,
-   "description": "The marked-up plan set as a PDF, returned as a download link: every sheet carrying takeoff shapes or markups, drawn in condition colors with quantity labels, plus a legend page of per-condition totals and per-sheet quantities. Geometry and quantities only, never dollars. The deliverable a takeoff ends with. Pass sheet for one sheet (legend + that sheet); omit for the whole set. Pending (pencil) proposals are not ink: tell the person to Keep them first when the set should include them.",
+   "description": "The marked-up plan set as a PDF, returned as a download link: every sheet carrying takeoff shapes or markups, drawn in condition colors with quantity labels, plus a legend page of per-condition totals and per-sheet quantities. Geometry and quantities only, never dollars. The deliverable a takeoff ends with. Pass sheet for one sheet (legend + that sheet); omit for the whole set. Like the Export menu, it prints kept work only: pending (pencil) proposals are left out (the result counts them) and a set with nothing kept is refused. When the set should include them, tell the person to Keep them first.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
      "dark": {
       "description": "negative print (inverted sheets); default false",
+      "type": "boolean"
+     },
+     "include_pencil": {
+      "description": "headless use only, where nobody can Keep: also draw the pending (pencil) shapes; the legend and the result say they are not reviewed. Default false: kept work only, as the Export menu prints",
       "type": "boolean"
      },
      "sheet": {
@@ -6143,7 +6446,7 @@
     "additionalProperties": false,
     "properties": {
      "at": {
-      "description": "[x,y] sheet-normalized 0..1 point, origin top-left, y down",
+      "description": "a sheet point [x, y] (page fractions) with sheet_id, when no shape_id",
       "items": {
        "maximum": 1,
        "minimum": 0,
@@ -6158,17 +6461,15 @@
       "type": "string"
      },
      "shape_id": {
-      "description": "a committed shape's id \u2014 the mark anchors to its geometry and records what you checked",
+      "description": "a committed shape's id \u2014 the mark anchors to its geometry and records what you checked. Give this OR sheet_id + at",
       "type": "string"
      },
      "sheet_id": {
-      "description": "an existing sheet key from get_annotations",
+      "description": "an existing sheet key from get_annotations; needed with at, taken from the shape when shape_id is given",
       "type": "string"
      }
     },
-    "required": [
-     "sheet_id"
-    ],
+    "required": [],
     "type": "object"
    },
    "kind": "write",
@@ -6913,6 +7214,10 @@
       },
       "maxItems": 20,
       "type": "array"
+     },
+     "include_enlarged_areas": {
+      "description": "default false: pipe inside an enlarged-plan boundary on this sheet (a broken-line box with a callout to the enlarged plan) is left out and listed under left_to_enlarged_plans, so it is taken off once, on the enlarged plan. true only when the enlarged plan is not being taken off",
+      "type": "boolean"
      },
      "label": {
       "description": "phase/area label on every run",
@@ -9295,6 +9600,79 @@
   },
   {
    "available": true,
+   "description": "Search the job mail the connected mailboxes collected (and RFI replies) for this request, e.g. 'tile quote Daltile' or 'addendum 2': every word must appear in the sender, subject, text or an attachment name. Read-only: it never connects or changes a mailbox and never sends. Pass job (the project id) to keep to mail filed to this job. Then read_inbox_message for the text, read_mail_quote for a vendor quote's priced lines.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "archived": {
+      "description": "also search archived mail (default false)",
+      "type": "boolean"
+     },
+     "job": {
+      "description": "a project id: only mail filed to that job (optional)",
+      "maxLength": 200,
+      "type": "string"
+     },
+     "limit": {
+      "description": "how many (default 20)",
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "description": "words to find (vendor, product, subject)",
+      "maxLength": 200,
+      "minLength": 2,
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "kind": "read",
+   "name": "search_job_mail",
+   "require": null,
+   "scoped": false,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
+   "suite": null
+  },
+  {
+   "available": true,
+   "description": "A vendor quote in one mail message: its priced lines, matched to this project's estimate lines as the Inbox's apply_quote would apply them (which lines would change, which would not and why). Read-only: nothing is applied. To apply, call propose_inbox_action: the person confirms the card in the Inbox. Never say the prices were applied.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "job": {
+      "description": "a project id whose estimate to match (default: the job the mail is filed to)",
+      "maxLength": 200,
+      "type": "string"
+     },
+     "message_id": {
+      "description": "the id search_job_mail returned",
+      "pattern": "^msg_[0-9a-f]{16}$",
+      "type": "string"
+     }
+    },
+    "required": [
+     "message_id"
+    ],
+    "type": "object"
+   },
+   "kind": "read",
+   "name": "read_mail_quote",
+   "require": null,
+   "scoped": false,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
+   "suite": null
+  },
+  {
+   "available": true,
    "description": "The one action an Inbox message offers, ready for the person's click: start_project (bid invite), add_addendum, apply_quote (vendor prices onto estimate lines), apply_sub_quote (a sub's bid as a subcontract line), mark_awarded, record_customer_po (PO/subcontract to us), log_change_order (a draft change order with the GC's number), record_bid_result (lost/cancelled/postponed) or add_schedule_note (dates on the timeline). Nothing runs here: the reply shows a card that opens the message in the Inbox, where the person confirms it. Say what the card will do.",
    "input_schema": {
     "additionalProperties": false,
@@ -9321,7 +9699,7 @@
   },
   {
    "available": true,
-   "description": "Concrete order quantities in ONE call from a pour condition already drawn (the canvas concrete card): kind slab (area x thickness: CY with waste, slab edge forms LF, vapor retarder and finish SF), placement (a footing / pad drawn as an area: CY, forms SFCA), footing (a run: width_in x depth_in, forms both sides, bars continuous) or pad (counted: length_ft x width_ft x depth_ft). Rebar LF from bar spacing both ways (area / spacing each way + an edge bar per side) plus lap_pct, weight from the bar size (ASTM A615). Thickness / depth from the section or schedule (else the condition's depth), never guessed: a missing one is needs_you. propose:true writes pending rows; a row the condition already carries is held.",
+   "description": "Concrete order quantities in ONE call from a pour condition already drawn (the canvas concrete card): kind slab (area x thickness: CY with waste, slab edge forms LF, vapor retarder and finish SF), placement (a footing / pad drawn as an area: CY, forms SFCA), footing (a run: width_in x depth_in, forms both sides, bars continuous), pad (counted: length_ft x width_ft x depth_ft) or wall (cast in place: face area or run x height_ft, x thickness_in; forms both faces SFCA; bars each way on 1-2 curtains). A slab also takes welded wire (mesh_roll_width_ft + mesh_lap_in) and a base course (base_depth_in). Rebar LF from bar spacing both ways (area / spacing each way + an edge bar per side) plus lap_pct, weight from the bar size (ASTM A615). Thickness / depth from the section or schedule (else the condition's depth), never guessed: a missing one is needs_you. propose:true writes pending rows; a row the condition already carries is held.",
    "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -9336,9 +9714,21 @@
       "minimum": 1,
       "type": "integer"
      },
+     "base_depth_in": {
+      "description": "slab base course depth: base CY",
+      "exclusiveMinimum": 0,
+      "maximum": 48,
+      "type": "number"
+     },
      "condition": {
       "description": "the concrete pour condition (volume, or counted pads)",
       "type": "string"
+     },
+     "curtains": {
+      "description": "kind wall: bar curtains (faces), default 1",
+      "maximum": 2,
+      "minimum": 1,
+      "type": "integer"
      },
      "depth_ft": {
       "exclusiveMinimum": 0,
@@ -9350,19 +9740,32 @@
       "maximum": 240,
       "type": "number"
      },
+     "height_ft": {
+      "description": "kind wall drawn as plain runs: the wall height from the section",
+      "exclusiveMinimum": 0,
+      "maximum": 60,
+      "type": "number"
+     },
      "include_pencil": {
       "description": "default true: pending (pencil) shapes count too; their number is reported per source",
       "type": "boolean"
      },
      "kind": {
-      "description": "default from the condition: counted = pad, a run = footing, deeper than 1 ft = placement, else slab",
+      "description": "default from the condition: counted = pad, surface runs (or runs under a C-WALL tag) = wall, a run = footing, deeper than 1 ft = placement, else slab",
       "enum": [
        "slab",
        "placement",
        "footing",
-       "pad"
+       "pad",
+       "wall"
       ],
       "type": "string"
+     },
+     "lap_in": {
+      "description": "the lap as a splice length (structural notes) instead of lap_pct: LF x stock / (stock - lap)",
+      "maximum": 240,
+      "minimum": 0,
+      "type": "number"
      },
      "lap_pct": {
       "maximum": 100,
@@ -9373,6 +9776,22 @@
       "exclusiveMinimum": 0,
       "maximum": 100,
       "type": "number"
+     },
+     "mesh_lap_in": {
+      "description": "slab welded wire: side lap",
+      "maximum": 60,
+      "minimum": 0,
+      "type": "number"
+     },
+     "mesh_roll_width_ft": {
+      "description": "slab welded wire: roll width (with mesh_lap_in)",
+      "exclusiveMinimum": 0,
+      "maximum": 20,
+      "type": "number"
+     },
+     "metric": {
+      "description": "a metric project: the reply adds m3, kg and m2 (rows stay in the estimate's units)",
+      "type": "boolean"
      },
      "propose": {
       "description": "false (default) figures and reports only; true writes the quantities as pending build-up rows on the condition (Accept lands them in the estimate; a re-run updates its own rows)",
@@ -9386,6 +9805,12 @@
      "spacing_y_in": {
       "exclusiveMinimum": 0,
       "maximum": 48,
+      "type": "number"
+     },
+     "stock_ft": {
+      "description": "bar length for lap_in; absent = 20 ft, reported as an allowance",
+      "exclusiveMinimum": 0,
+      "maximum": 60,
       "type": "number"
      },
      "thickness_in": {
@@ -9422,6 +9847,328 @@
    "service": null,
    "source": "app",
    "stage": "setup",
+   "suite": null
+  },
+  {
+   "available": true,
+   "description": "Unit masonry in ONE call from a masonry wall condition already drawn (the canvas masonry card): surface runs at the wall height or faces traced on an elevation, less the openings (deducts on the wall, an M-OPEN condition's areas, openings a run already carries). unit is the face as the plans print it (\"16x8\" nominal, joint included; or the actual size with joint_in; \"400x200\" mm with metric). Returns net SF, units per SF, the unit count before and with waste (5% suite allowance unless waste_pct), mortar from mortar_cf_per_100_units, joint reinforcement LF (bed joints below the top at joint_reinf_spacing_in), vertical bar LF, grout CF (cell spacing and cell area), lintel lengths (opening width + lintel_bearing_in each side; an opening to the wall top takes none), M-BB / M-CJ LF as traced, and a lintel count check (lintels). A missing unit or rate is needs_you, never guessed. propose:true writes pending rows.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "bond_beams": {
+      "description": "default M-BB",
+      "maxLength": 200,
+      "type": "string"
+     },
+     "condition": {
+      "description": "the masonry wall condition (one wall type: veneer and structural walls are separate)",
+      "type": "string"
+     },
+     "control_joints": {
+      "description": "default M-CJ",
+      "maxLength": 200,
+      "type": "string"
+     },
+     "grout_cell_area_in2": {
+      "exclusiveMinimum": 0,
+      "maximum": 200,
+      "type": "number"
+     },
+     "grout_cell_area_mm2": {
+      "exclusiveMinimum": 0,
+      "maximum": 130000,
+      "type": "number"
+     },
+     "grout_spacing_in": {
+      "exclusiveMinimum": 0,
+      "maximum": 240,
+      "type": "number"
+     },
+     "grout_spacing_mm": {
+      "exclusiveMinimum": 0,
+      "maximum": 6000,
+      "type": "number"
+     },
+     "height_ft": {
+      "description": "wall height for faces traced as areas",
+      "exclusiveMinimum": 0,
+      "maximum": 100,
+      "type": "number"
+     },
+     "height_m": {
+      "exclusiveMinimum": 0,
+      "maximum": 30,
+      "type": "number"
+     },
+     "include_pencil": {
+      "description": "default true: pending (pencil) shapes count too; their number is reported per source",
+      "type": "boolean"
+     },
+     "joint_in": {
+      "description": "mortar joint when unit is the ACTUAL size",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+     },
+     "joint_mm": {
+      "maximum": 25,
+      "minimum": 0,
+      "type": "number"
+     },
+     "joint_reinf_spacing_in": {
+      "exclusiveMinimum": 0,
+      "maximum": 96,
+      "type": "number"
+     },
+     "joint_reinf_spacing_mm": {
+      "exclusiveMinimum": 0,
+      "maximum": 2400,
+      "type": "number"
+     },
+     "lintel_bearing_in": {
+      "maximum": 48,
+      "minimum": 0,
+      "type": "number"
+     },
+     "lintel_bearing_mm": {
+      "maximum": 1200,
+      "minimum": 0,
+      "type": "number"
+     },
+     "lintels": {
+      "description": "M-LINTEL-<type> count conditions to check against the openings",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 20,
+      "type": "array"
+     },
+     "metric": {
+      "description": "a bare unit reads in mm, *_mm inputs are accepted and the reply adds m2 / m3 / m",
+      "type": "boolean"
+     },
+     "mortar_cf_per_100_units": {
+      "exclusiveMinimum": 0,
+      "maximum": 100,
+      "type": "number"
+     },
+     "openings_condition": {
+      "description": "default M-OPEN; \"none\" for the wall's own deducts only",
+      "maxLength": 200,
+      "type": "string"
+     },
+     "propose": {
+      "description": "false (default) figures and reports only; true writes the quantities as pending build-up rows on the condition (Accept lands them in the estimate; a re-run updates its own rows)",
+      "type": "boolean"
+     },
+     "unit": {
+      "description": "unit face: \"16x8\", \"8x2-2/3\", \"400x200mm\"",
+      "maxLength": 40,
+      "type": "string"
+     },
+     "vertical_bar_spacing_in": {
+      "exclusiveMinimum": 0,
+      "maximum": 240,
+      "type": "number"
+     },
+     "vertical_bar_spacing_mm": {
+      "exclusiveMinimum": 0,
+      "maximum": 6000,
+      "type": "number"
+     },
+     "view_rotation_deg": {
+      "description": "the elevation's ground line from the sheet's horizontal (90 = drawn on its side)",
+      "maximum": 180,
+      "minimum": -180,
+      "type": "number"
+     },
+     "waste_pct": {
+      "description": "the company's waste %; absent = the suite allowance, reported as an allowance",
+      "maximum": 50,
+      "minimum": 0,
+      "type": "number"
+     }
+    },
+    "required": [
+     "condition"
+    ],
+    "type": "object"
+   },
+   "kind": "pencil",
+   "name": "masonry_card",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "setup",
+   "suite": null
+  },
+  {
+   "available": true,
+   "description": "Sitework / earthwork quantities in ONE call from a sitework condition (the canvas Sitework card). mode sections: average end area over cross-section stations, (A1 + A2) / 2 x L / 27 per pair, cut and fill kept SEPARATE (never netted), each station's end areas typed (stations, as the section sheet prints them, with printed_cut_cy / printed_fill_cy checked within 1 CY) or traced (an EW-EG existing-ground line and an EW-FG proposed-grade line labelled with the station, measured on h_scale / v_scale as printed, e.g. 1\"=10' and 1\"=5', else the sheet's own scales); swell_pct makes the export loose CY, shrink_pct makes compacted fill bank CY; a gap longer than max_gap_ft (default 500) is reported, not figured. mode trench (a run: width_ft, depth_ft, bedding_in, pipe_od_in: excavation, bedding, backfill, spoil), slab_paving (an area: thickness_in, base_thickness_in, tons_per_cy: SY, CY, subbase CY / tons, edge forms SFCA) or footing (a run: width_ft, depth_ft, working_space_ft, excavation_depth_ft: excavation, concrete, forms, backfill). An input left out is the one the card keeps on the condition; nothing is guessed (needs_you). propose:true writes pending rows.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "base_thickness_in": {
+      "maximum": 60,
+      "minimum": 0,
+      "type": "number"
+     },
+     "bedding_in": {
+      "maximum": 60,
+      "minimum": 0,
+      "type": "number"
+     },
+     "condition": {
+      "description": "the sitework condition (EW-CUT, TR-SEWER, PV-ASPHALT ...)",
+      "type": "string"
+     },
+     "depth_ft": {
+      "exclusiveMinimum": 0,
+      "maximum": 50,
+      "type": "number"
+     },
+     "eg_condition": {
+      "description": "existing-ground line condition, default EW-EG",
+      "maxLength": 80,
+      "type": "string"
+     },
+     "excavation_depth_ft": {
+      "exclusiveMinimum": 0,
+      "maximum": 50,
+      "type": "number"
+     },
+     "fg_condition": {
+      "description": "proposed-grade line condition, default EW-FG",
+      "maxLength": 80,
+      "type": "string"
+     },
+     "h_scale": {
+      "description": "the section's horizontal scale as printed (1\"=10', 1:120)",
+      "maxLength": 40,
+      "type": "string"
+     },
+     "include_pencil": {
+      "description": "default true: pending (pencil) shapes count too; their number is reported per source",
+      "type": "boolean"
+     },
+     "max_gap_ft": {
+      "exclusiveMinimum": 0,
+      "maximum": 10000,
+      "type": "number"
+     },
+     "mode": {
+      "description": "default: the card's, else a run = trench (footing when the tag says FTG), PV- area = slab_paving, else sections",
+      "enum": [
+       "sections",
+       "trench",
+       "slab_paving",
+       "footing"
+      ],
+      "type": "string"
+     },
+     "pipe_od_in": {
+      "maximum": 240,
+      "minimum": 0,
+      "type": "number"
+     },
+     "propose": {
+      "description": "false (default) figures and reports only; true writes the quantities as pending build-up rows on the condition (Accept lands them in the estimate; a re-run updates its own rows)",
+      "type": "boolean"
+     },
+     "shrink_pct": {
+      "maximum": 100,
+      "minimum": 0,
+      "type": "number"
+     },
+     "stations": {
+      "description": "typed stations; absent = the card's station table",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "cut_sf": {
+         "minimum": 0,
+         "type": "number"
+        },
+        "fill_sf": {
+         "minimum": 0,
+         "type": "number"
+        },
+        "printed_cut_cy": {
+         "minimum": 0,
+         "type": "number"
+        },
+        "printed_fill_cy": {
+         "minimum": 0,
+         "type": "number"
+        },
+        "station": {
+         "anyOf": [
+          {
+           "maxLength": 40,
+           "type": "string"
+          },
+          {
+           "minimum": 0,
+           "type": "number"
+          }
+         ],
+         "description": "14+50, 14+50.00 or 1450"
+        }
+       },
+       "required": [
+        "station",
+        "cut_sf",
+        "fill_sf"
+       ],
+       "type": "object"
+      },
+      "maxItems": 2000,
+      "type": "array"
+     },
+     "swell_pct": {
+      "maximum": 100,
+      "minimum": 0,
+      "type": "number"
+     },
+     "thickness_in": {
+      "exclusiveMinimum": 0,
+      "maximum": 120,
+      "type": "number"
+     },
+     "tons_per_cy": {
+      "exclusiveMinimum": 0,
+      "maximum": 5,
+      "type": "number"
+     },
+     "v_scale": {
+      "description": "the section's vertical scale as printed (1\"=5')",
+      "maxLength": 40,
+      "type": "string"
+     },
+     "width_ft": {
+      "exclusiveMinimum": 0,
+      "maximum": 50,
+      "type": "number"
+     },
+     "working_space_ft": {
+      "maximum": 20,
+      "minimum": 0,
+      "type": "number"
+     }
+    },
+    "required": [
+     "condition"
+    ],
+    "type": "object"
+   },
+   "kind": "pencil",
+   "name": "earthwork_takeoff",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "measure",
    "suite": null
   },
   {
@@ -10053,5 +10800,5 @@
    "suite": null
   }
  ],
- "total": 197
+ "total": 206
 }

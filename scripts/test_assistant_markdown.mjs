@@ -83,6 +83,11 @@ console.log("safety");
   ok(J(links.map((l) => l.href)) === J(["/projects/p1/canvas", "https://example.com/a"]), "only http(s) / in-app links survive", J(links));
   ok(text(n).includes("click"), "a refused link keeps its words as text");
   ok(safeHref("JAVASCRIPT:alert(1)") === null && safeHref(" javascript:x") === null, "scheme check is case/space proof");
+  const ambiguous = String.raw`/\example.invalid/report`;
+  ok(safeHref(ambiguous) === null, "a backslash cannot turn an internal path into an external link");
+  const refused = parseInline(`[Open report](${ambiguous})`);
+  ok(refused.length === 1 && refused[0].type === "text" && refused[0].text === "Open report",
+    "an ambiguous destination has no anchor for browser shortcuts");
   const html = parseMarkdown("<img src=x onerror=alert(1)> <script>alert(1)</script>");
   ok(html[0].type === "p" && html[0].children.every((x) => x.type === "text"), "raw HTML is plain text, never markup");
   const bare = parseInline("see https://example.com/x, then");

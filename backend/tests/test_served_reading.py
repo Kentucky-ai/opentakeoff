@@ -21,6 +21,7 @@ SHA = hashlib.sha256(PDF).hexdigest()
 def project(tmp_path, monkeypatch):
     monkeypatch.setattr(sr, "STANDIN", None)            # the real client, not the test stand-in
     sr._MEM.clear()
+    sr._NOT_INDEXED.clear()
     d = tmp_path / "p1"
     (d / "source").mkdir(parents=True)
     (d / "source" / "set.pdf").write_bytes(PDF)
@@ -53,12 +54,12 @@ def test_a_page_query_goes_to_the_indexing_job_once(project, monkeypatch):
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("status, says", [(402, "has not indexed"), (410, "expired"), (500, "answered 500")])
+@pytest.mark.parametrize("status, says", [(402, "has not indexed"), (404, "expired"), (410, "expired"), (500, "answered 500")])
 def test_a_failed_query_is_said(project, monkeypatch, status, says):
     monkeypatch.setattr(kentucky_ai, "call", _service([], status, {"detail": "x"}))
     with pytest.raises(kentucky_ai.PaidServiceError, match=says):
         sr.native_words(project / "source" / "set.pdf", 0)
-    if status == 410:
+    if status in (404, 410):     # a job the platform does not know (404) is as gone as an expired one: never asked again
         assert [v["state"] for v in pic.ledger(project)["sets"].values()] == ["expired"]
 
 
@@ -139,3 +140,30 @@ def test_placed_walls_come_from_the_stored_result_by_1_based_page(project, monke
     monkeypatch.setattr(kentucky_ai, "call", result)
     assert sr.placed(path, 0, "doors") is None                    # no floor-plan sheet: the service read no doors
     assert calls == ["/v1/indexer/jobs/job_7/result"]
+
+
+def test_a_page_the_job_did_not_index_is_asked_once(project, monkeypatch):
+    """402 page_not_indexed is said as NotIndexed (never "locked"), remembered per (job, file, page): every other reader
+    of that page is answered here, without a request (2026-12: a 402 storm, page after page)."""
+    sr._NOT_INDEXED.clear()
+    calls = []
+    monkeypatch.setattr(kentucky_ai, "call", _service(calls, 402, {"error": {"code": "page_not_indexed", "message": "x"}}))
+    path = project / "source" / "set.pdf"
+    for read in (lambda: sr.native_words(path, 3), lambda: sr.sheet_words(path, 3), lambda: sr.extract_sheet_text(path, 3)):
+        with pytest.raises(sr.NotIndexed, match="has not indexed set.pdf#4"):
+            read()
+    assert len(calls) == 1
+    monkeypatch.setattr(kentucky_ai, "call", _service(calls))
+    assert sr.native_words(path, 0)[0]["text"] == "OFFICE"          # another page still asks
+    assert len(calls) == 2
+
+
+def test_a_money_refusal_on_a_query_is_said_as_locked_with_its_code(project, monkeypatch):
+    """A spending-limit or card refusal is the platform's (PaidFeatureLocked with its code), not "not indexed"."""
+    kentucky_ai.clear_refusals()
+    monkeypatch.setattr(kentucky_ai, "call", _service([], 402, {"error": {"code": "payment_required", "message": "Your card was declined."}}))
+    with pytest.raises(kentucky_ai.PaidFeatureLocked) as e:
+        sr.native_words(project / "source" / "set.pdf", 0)
+    assert e.value.code == "payment_required" and "declined" in e.value.message
+    assert kentucky_ai._REFUSED.get("plan_indexer")
+    kentucky_ai.clear_refusals()

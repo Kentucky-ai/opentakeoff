@@ -89,6 +89,8 @@ export const STEP = {
   one_click: "Tracing a room",
   detect_rooms: "Finding rooms",
   propose_takeoff: "Adding suggestions to the sheet",
+  propose_missed_items: "Adding what the check found missing",
+  set_condition_height: "Setting a height from the drawings",
   preview_takeoff_sheets: "Checking your takeoff sheets",
   get_agent_operation: "Checking that your work was saved",
   propose_price_edit: "Suggesting a project price for your approval",
@@ -113,6 +115,7 @@ export const STEP = {
   derive_base: "Working out the base",
   combine_candidates: "Fixing room outlines",
   run_takeoff: "Running the AI takeoff",
+  takeoff: "Running the takeoff: schedule, model, conditions",
   floor_takeoff: "Taking off the floor areas",
   count_takeoff: "Counting the tagged fixtures on the sheet",
   trade_takeoff: "Counting the trade's fixtures on every plan sheet",
@@ -129,6 +132,8 @@ export const STEP = {
   roof_takeoff: "Reading the roof plan: roof areas, edges and drains",
   roof_accessories: "Figuring squares, drip edge, starter and ridge cap",
   concrete_card: "Figuring the pour CY, rebar, forms, vapor retarder and finish",
+  masonry_card: "Figuring the masonry units, mortar, reinforcing, grout and lintels",
+  earthwork_takeoff: "Figuring cut and fill by average end area, trenches, paving and footings",
   siding_takeoff: "Figuring siding area, trim and starter from the elevations",
   soffit_fascia_takeoff: "Figuring soffit and fascia",
   glazing_takeoff: "Figuring glass, lites and mullions",
@@ -162,6 +167,8 @@ export const STEP = {
   scope_merge: "Merging scope",
   list_sheet_revisions: "Checking sheet revisions",
   compare_sheets: "Comparing the revised sheet",
+  addendum_changes: "Reading what the addendum changed",
+  addendum_item_suggestions: "Reading the addendum's items",
   record_addendum: "Recording an addendum",
   link_sheet_revision: "Linking a revised sheet",
   list_rfis: "Checking the RFIs",
@@ -192,6 +199,10 @@ export const STEP = {
   draft_company_setup: "Filling in your company setup",
   list_library: "Checking your bid sheets and templates",
   list_inbox: "Checking the inbox",
+  search_job_mail: "Searching job mail",
+  read_mail_quote: "Reading the vendor quote",
+  propose_missed_items: "Adding the missed items",
+  set_condition_height: "Setting the condition height",
   read_inbox_message: "Reading the email",
   propose_inbox_action: "Lining up what the email asks for",
   draft_rfqs: "Drafting the vendor RFQs",
@@ -509,6 +520,8 @@ export const ERROR_TEXT = {
   unsupported_capability: { title: tx("This model can't read that"), body: tx("The model can't read this kind of content (an attachment, or a drawing image a step returned). Nothing was dropped silently and no request was sent."), retry: true },
   incomplete_model_response: { title: tx("The answer was cut off"), body: tx("Nothing from the unfinished part was saved. Anything done before it is on the canvas."), retry: true, review: true },
   // no_key is the backend's code for "this workspace has no Kentucky AI models"; there is no key of your own to add.
+  // Kentucky AI refused for want of a card (backend chat_runtime): Turn shows the "add a card" card, not a failure
+  card_required: { title: tx("The Assistant runs once a card is on file"), body: tx("Nothing was charged; everything you made is saved.") },
   no_key: { title: tx("Add Kentucky AI models"), body: tx("The assistant runs on Kentucky AI models, and this account doesn't have them yet."), addModels: true },
   key_rejected: { title: tx("Kentucky AI refused this account"), body: tx("Kentucky AI refused the sign-in. Sign in again in Settings › Account & AI."), settings: true },
   // the Kentucky AI sign-in ended (a 401) and the platform failing (a 5xx), in words a person acts on (QA 2026-11-30:
@@ -592,9 +605,16 @@ export function groupSteps(steps) {
 // Before any step, the server's turn setup (a "setup" event) is the activity, with its elapsed time.
 export function currentActivity(steps, setup = null) {
   const live = [...(steps || [])].reverse().find((s) => s.tool && s.state === "run");
-  if (live) return { label: live.label, elapsed_s: live.elapsed_s };
+  if (live) return { tool: live.tool, label: live.label, elapsed_s: live.elapsed_s };
   return setup ? { label: setup.label, elapsed_s: setup.elapsed_s } : null;
 }
+
+// Tools that run a Kentucky AI drawing model. Its service sleeps when nobody uses it, so the first run after a quiet
+// spell waits for it to start (measured 2026-12-02: about 3.5 min cold, about 6 s warm). Past MODEL_SLOW_S the work card
+// says so, instead of a bare timer that reads as a hang.
+export const MODEL_TOOLS = new Set(["find_doors", "floor_model_start", "floor_model_click"]);
+export const MODEL_SLOW_S = 20;
+export const modelStarting = (activity) => !!activity && MODEL_TOOLS.has(activity.tool) && (activity.elapsed_s || 0) >= MODEL_SLOW_S;
 
 // How many display rows a trace shows: one per group, one per lone step.
 export const traceLineCount = (steps) => groupSteps(steps).length;

@@ -12,7 +12,8 @@ import { useLocation, useNavigate } from "react-router";
 import { api } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import Notice from "./Notice.jsx";
-import { CHECKLIST_LABELS, CHECKLIST_SHEET, isSheet, marginToMarkup as m2k, markupToMargin as k2m } from "../lib/setupModel.js";
+import { openAddCard } from "../lib/billing.js";
+import { AI_STEPS, CHECKLIST_LABELS, CHECKLIST_SHEET, isSheet, marginToMarkup as m2k, markupToMargin as k2m } from "../lib/setupModel.js";
 import { stashAssistantDraft } from "../pages/Setup/setupStore.js";
 import { tx } from "../i18n/index.js";
 
@@ -44,8 +45,18 @@ export const markupToMargin = k2m;
 
 /** The checklist items still open, from the one setup model ([] once dismissed, or for a non-admin). */
 export function loadSetupRemaining() {
-  return api.companySetup().then((v) => (v.dismissed ? [] : v.open || [])).catch(() => []);
+  return api.companySetup().then((v) => {
+    for (const it of v.checklist || []) if (AI_STEPS.includes(it.id)) AI_LINKS[it.id] = it.link || "/marketplace";
+    return v.dismissed ? [] : v.open || [];
+  }).catch(() => []);
 }
+/** Where an AI step of the checklist (sign in, card, index, run models) is done; null for a setup sheet's step. */
+const AI_LINKS = {};
+export const aiStepGo = (id, navigate) => {
+  if (!AI_STEPS.includes(id)) return false;
+  if (id === "ai_card") openAddCard("setup"); else navigate(AI_LINKS[id] || "/marketplace");
+  return true;
+};
 /** Synchronous form kept for older callers: only what settings alone can tell (the trades), else nothing. */
 export function setupRemaining(st) {
   return st && !tradesPicked(st) ? ["trades"] : [];

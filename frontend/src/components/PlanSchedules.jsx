@@ -353,7 +353,7 @@ const TRADE_KEY = (projectId) => `otp.schedules.trades.v2.${projectId}`;
 // With no trade of theirs among these schedules, "mine" shows every trade (tradeNote says so).
 const readTradePick = (projectId) => { try { const v = JSON.parse(localStorage.getItem(TRADE_KEY(projectId)) || 'null'); return v && ['mine', 'all', 'custom'].includes(v.mode) ? v : { mode: 'mine' }; } catch { return { mode: 'mine' }; } };
 
-export default function PlanSchedules({ projectId, index, open, onClose, onFocus, labelOf, takeoff = null, onImportRows = null, onFloatingChange = null, trades = [], sheetTitleOf = null, doorSuite = null }) {
+export default function PlanSchedules({ projectId, index, open, onClose, onFocus, labelOf, takeoff = null, onImportRows = null, onFloatingChange = null, trades = [], sheetTitleOf = null, doorSuite = null, modelResults = null }) {
   const [tables, setTables] = useState([]), [error, setError] = useState(''), [loading, setLoading] = useState(false);
   // Schedules are read by the Plan Indexer (a Kentucky AI paid feature): without it the panel says so instead of
   // showing an empty list — the index summary says "locked", the account says it is off, or a read answered 402.
@@ -517,6 +517,8 @@ export default function PlanSchedules({ projectId, index, open, onClose, onFocus
     <header className="ps-heading" onPointerDown={float.onHeaderPointerDown} onDoubleClick={float.onHeaderDoubleClick} data-float-handle
       title={float.floating ? tx("Drag to move · double-click to minimize · drop on the right edge to dock") : tx("Drag off the side to float")}>
       {viewport >= 760 && <Grip />}<Icon name="takeoff" size={17} /><h2>{doorSuite?.open ? tx("Door schedules") : tx("Schedules")}</h2><span className="ps-count">{doorSuite?.open ? inTrades.length : tables.length}</span>
+      {/* a model takeoff's results live in Schedules too (owner 2026-12-02): back to them from the schedule tables */}
+      {modelResults && <button type="button" className="cv-chip" data-testid="schedules-model-results" onClick={modelResults.open}>{modelResults.label}</button>}
       <span className="ot-menu-wrap" ref={menu.ref}>
         <button type="button" className="ot-icon-btn ps-head-btn" aria-label={tx("More schedule options")} aria-haspopup="menu" aria-expanded={menu.open} title={tx("More")}
           onClick={() => menu.setOpen(v => !v)}><MoreIcon /></button>

@@ -13,6 +13,7 @@ import { useActionLocks } from "../hooks/useActionLocks.js";
 import usePlanIndex from "../hooks/usePlanIndex.js";
 import PlanIndexProgress from "../components/PlanIndexProgress.jsx";
 import { splitSummary } from "../components/SplitNotices.jsx";
+import { tabViews } from "../lib/tabViewEvents.js";
 import { acquireProjectSync } from "../lib/liveSync.js";
 import { applyModelOps, applyProjectOps, changeActors, modelLists, modelMaps } from "../lib/modelOps.js";
 import { queuedEstimateApi, requestDraftResets } from "../lib/estimateQueue.js";
@@ -270,6 +271,9 @@ export default function ProjectDetail() {
   const [active, setActive] = useState(() => (initialHash && initialHash.stage !== CANVAS_TAB ? initialHash.stage : null));
   const [section, setSection] = useState(() => initialHash?.section || "");
   const [navTick, setNavTick] = useState(0);
+  // analytics: the stage on screen (the #hash is cleaned out of page views): tab_viewed, and estimate_viewed for the Estimate
+  useEffect(() => { if (active) tabViews.shown("project", active, id); }, [active, id]);
+  useEffect(() => () => tabViews.left("project", id), [id]);
   const [modelKnown, setModelKnown] = useState(false);
   useEffect(() => {
     publishAssistantContext({ projectId: id, page: active || undefined, modelRevision: model?.rev, workPackageId: project?.active_work_package_id });
@@ -1257,6 +1261,13 @@ export default function ProjectDetail() {
         // "Uploading…" gives the estimator no way to tell moving from hung.
         tx("Uploading {{file}}{{v1}}{{v2}}{{v3}}", { file: p.file, v1: p.fileCount > 1 ? ` (${p.fileIndex + 1}/${p.fileCount})` : "", v2: p.chunks > 1 ? " " + tx("— part {{chunk}}/{{chunks}}", { chunk: p.chunk, chunks: p.chunks }) : "", v3: p.pct >= 100 ? " " + tx("— sent, storing the sheets…") : ` — ${p.pct}% of ${(p.total / 1048576).toFixed(1)}MB…` })
       ), documentType);
+      if (r?.from_sample && r.project_id) {
+        // plans dropped on the sample project start a project of their own (api.uploadDocuments): open it
+        setUploading(false);
+        setUploadMsg(tx("Your plans are in a new project of their own; the sample keeps its set."));
+        nav(`/projects/${encodeURIComponent(r.project_id)}`);
+        return;
+      }
       setProject(await api.getProject(id));
       const revised = r?.revised || [];
       const marked = revised.filter((v) => v.marked);
@@ -1528,7 +1539,7 @@ export default function ProjectDetail() {
         setContainerRounding={setContainerRounding} setEstimatingRule={setEstimatingRule} setEstView={setEstView} setModel={setModel} setPriced={setPriced} setScopeMeasure={setScopeMeasure}
         settings={settings} showPricing={showPricing} flooringOn={flooringOn} isManager={isManager} setErr={setErr}
         flags={flags} questions={questions} canvasState={canvasState} onSendUnsent={sendUnsent} sending={sending} running={running} docs={docs.length}
-        checks={checks} onOpenReadiness={() => setDrawer(true)} />;
+        checks={checks} onOpenReadiness={() => setDrawer(true)} exportWithReadiness={exportWithReadiness} />;
       case "proposal": return <ProposalStage {...stageProps} exportWithReadiness={exportWithReadiness} isManager={isManager} libState={libState} onStatus={setBidStatus}
         roster={roster} saveList={saveList} saveProjectInfo={saveProjectInfo} fillProjectInfo={fillProjectInfo} settings={settings}
         gate={gate} gateLoading={gateLoading} gateError={gateError} refreshGate={refreshGate} checks={checks} rsum={rsum} onCheck={goToCheck} onOpenReadiness={() => setDrawer(true)}
@@ -1573,7 +1584,10 @@ export default function ProjectDetail() {
           ui-project-navigation, ui-project-stability; docs/PROJECT_UI_STABILITY.md). A notice wins the line while one
           is open; the progress stays mounted (hidden) throughout so its end is still announced. On Documents the
           stage's own reading card is the progress (no "36 of 65" twice), and the end is not toasted over the sheet grid. */}
-      <div className="pw-notices" data-status-band data-empty={notices.length ? undefined : ""} style={{ height: 49, boxSizing: "border-box", flexShrink: 0 }}>
+      {/* On Documents the line can only ever hold a notice (the stage shows its own reading card): with none it folds
+          away instead of leaving an empty band under the tabs (launch review 2026-12-02). */}
+      <div className={`pw-notices${active === "documents" && !notices.length ? " is-folded" : ""}`} data-status-band data-empty={notices.length ? undefined : ""}
+        style={{ height: active === "documents" && !notices.length ? 0 : 49, boxSizing: "border-box", flexShrink: 0 }}>
         {notices.length > 0 && <StatusSlot notices={notices} />}
         {docs.length > 0 && <div className="pw-progress" hidden={active === "documents" || notices.length > 0} style={{ padding: 0, border: 0, flex: 1, minWidth: 0 }}>
           <PlanIndexProgress index={planIndex} projectId={id} projectName={project.name} quietWhenReady compact

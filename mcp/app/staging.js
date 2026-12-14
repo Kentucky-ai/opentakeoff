@@ -1,6 +1,7 @@
 // Staged tool exposure (ported from the open-source server's src/staging.ts). 188 tool schemas is real token
 // weight for a session that may never touch half of them, so the surface grows along the workflow the
-// instructions teach: setup (orient: projects, sheets, text, images, schedules) is enabled at start; "measure"
+// instructions teach: setup (orient: projects, sheets, text, images, schedules, the read-only lists; and the project's
+// own setup writes that come before measuring: scale, name and info, pages, documents, bid terms, library) is enabled at start; "measure"
 // (takeoffs, traces, sweeps, proposals), "revise" (edit, annotate, approve-gated estimate changes) and "handoff"
 // (summaries, estimates, exports) open with open_tool_stage. Opening is instant, idempotent, never closes anything.
 // Each tool's stage comes from the app (mcp_api.stage_of), so the table can never drift from the registry.
@@ -10,7 +11,9 @@ export const STAGES = ["setup", "measure", "revise", "handoff"];
 export const OPENABLE = ["measure", "revise", "handoff"];
 
 export const STAGED_INSTRUCTIONS =
-  "TOOL EXPOSURE IS STAGED: only the setup tools are enabled at start. Before measuring, call open_tool_stage " +
+  "TOOL EXPOSURE IS STAGED: only the setup tools are enabled at start: reading the set (projects, sheets, text, images, " +
+  "schedules, the read-only lists) and the project's own setup, which does write (a sheet's scale, the project's name and " +
+  "info, page rotation and order, documents, bid terms, the company library). Before measuring, call open_tool_stage " +
   "{stage:\"measure\"}; likewise \"revise\" for edits, conditions, RFIs and estimate changes, and \"handoff\" for " +
   "summaries, estimates and exports. Opening a stage is instant, idempotent, and never closes anything. A tool you " +
   "don't see may be in a stage that isn't open: never tell the person a tool doesn't exist, or that they must do " +

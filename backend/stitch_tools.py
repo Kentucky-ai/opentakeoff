@@ -18,6 +18,7 @@ same code. A check that cannot be graded (no scale, no linework across the seam)
 from __future__ import annotations
 
 import logging
+import math
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -163,12 +164,27 @@ def create(project_id: str, sheet_ids: list[str], name: str | None = None) -> di
                                            "align_stitch with the same feature's point on two members.")}
 
 
+def _verified_seams(check: dict, members: list) -> list[float] | None:
+    """Where the seam check found the linework meeting (#642), one per joint — only from a passed check, so a
+    withheld grade never moves the seam off the page-overlap midline."""
+    coords = check.get("seam_coords") if isinstance(check, dict) and check.get("passed") else None
+    if not (isinstance(coords, list) and 0 < len(coords) < len(members)
+            and all(isinstance(v, (int, float)) and math.isfinite(v) for v in coords)):
+        return None
+    return [float(v) for v in coords]
+
+
 def _store_check(project_id: str, sid: str, check: dict, *, aligned: bool) -> None:
     def put(ann):
         for st in ann.get("stitches") or []:
             if isinstance(st, dict) and st.get("id") == sid:
                 st["seam_check"] = check
                 st["aligned"] = bool(aligned)
+                seams = _verified_seams(check, st.get("members") or [])
+                if seams:
+                    st["seams"] = seams
+                else:
+                    st.pop("seams", None)
     _write(project_id, put)
 
 
@@ -218,6 +234,7 @@ def align(project_id: str, stitch_id: str, *, anchor: dict | None = None, moving
             if isinstance(s, dict) and s.get("id") == stitch_id:
                 s["members"] = members
                 s.pop("seam_check", None)
+                s.pop("seams", None)   # the old placement's seam; the check re-derives it
                 s["aligned"] = True
     _write(project_id, put)
     check = seam_check(project_id, {**st, "members": members}, _upp(ann, stitch_id))

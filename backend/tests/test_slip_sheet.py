@@ -279,6 +279,11 @@ def test_a_stale_base_rev_is_refused(ws):
     r = c.post("/api/projects/p1/canvas/slip-sheet/apply",
                json={"pairs": [{"base": "Bid Set.pdf", "incoming": "ADD1.pdf"}], "base_rev": 1})
     assert r.status_code == 409
+    # the rev the plan named is the one the dialog sends: that carry goes through
+    rev = c.get("/api/projects/p1/canvas/slip-sheet/plan", params={"files": ["ADD1.pdf"]}).json()["rev"]
+    r = c.post("/api/projects/p1/canvas/slip-sheet/apply",
+               json={"pairs": [{"base": "Bid Set.pdf", "incoming": "ADD1.pdf"}], "base_rev": rev})
+    assert r.status_code == 200, r.text
 
 
 def test_an_agent_cannot_apply(ws):
@@ -394,12 +399,14 @@ def test_an_extended_wall_does_not_flag_the_unchanged_room_beside_it(ws):
     assert res["moved"] == 2 and res["flagged"] == 2
 
 
-def test_a_half_size_replot_is_called_misaligned_not_changed(ws):
+def test_a_half_size_replot_aligns_itself_not_changed(ws):
     c, tmp = ws
     _upload(c, "Bid Set.pdf", _long_run_plan(1800.0))
     _upload(c, "REPLOT.pdf", _long_run_plan(1800.0, k=0.5))                  # the same drawing plotted at half size
     out = c.get("/api/projects/p1/canvas/sheet-compare", params={"base": "Bid Set.pdf", "incoming": "REPLOT.pdf"}).json()
-    assert any("misaligned" in n and "two points" in n for n in out["notes"]), out["notes"]
+    # the frame at another plot size is found by itself (OpenTakeoff #677): scale 2, nothing changed, no misalignment
+    assert abs(out["alignment"]["scale"] - 2.0) < 0.002, out["alignment"]
+    assert out["regions"] == [] and not any("misaligned" in n for n in out["notes"]), out
     # aligned by two points (the incoming is half size: scale 2) it is clean, with no note
     q = {"base": "Bid Set.pdf", "incoming": "REPLOT.pdf", "dx": 0, "dy": 0, "scale": 2.0, "rotation": 0,
          "align_method": "manual_two_point"}
@@ -570,14 +577,17 @@ def test_plan_pairs_a_same_name_reupload_with_the_file_it_revises(ws, monkeypatc
 
 
 def test_the_slip_sheet_dialog_words_every_pairing_source():
-    # the dialog prints SOURCE[r.source]; a source the plan route returns without a word showed as "file_revision"
+    # the dialog says each pair's source through lib/slipSheetText.js sourceText (translated; it was an English SOURCE
+    # map in the dialog until verify-b): a source the plan route returns without a word showed as "file_revision"
     import re
     from pathlib import Path
-    src = (Path(__file__).resolve().parents[2] / "frontend/src/components/SlipSheetDialog.jsx").read_text()
-    words = re.search(r"const SOURCE = \{([^}]*)\}", src).group(1)
+    root = Path(__file__).resolve().parents[2] / "frontend/src"
+    dialog = (root / "components/SlipSheetDialog.jsx").read_text()
+    assert "sourceText(r.source" in dialog
+    words = re.search(r"export function sourceText\([^)]*\) \{(.*?)\n\}", (root / "lib/slipSheetText.js").read_text(), re.S).group(1)
     api_src = (Path(__file__).resolve().parents[1] / "revision_api.py").read_text()
     for code in ("addendum", "plan_index", "file_revision"):
-        assert f'"{code}"' in api_src and re.search(rf"\b{code}:", words), code
+        assert f'"{code}"' in api_src and re.search(rf'source === "{code}" \? tx\(', words), code
 
 
 def test_the_sheet_list_carries_each_sheets_hand_set_scale(ws):
@@ -615,3 +625,103 @@ def test_a_retyped_finish_tag_is_a_change_and_flags_the_takeoff_over_it(ws):
     # an explicit vector compare stays linework only
     v = c.get("/api/projects/p1/canvas/sheet-compare", params={"base": "Bid Set.pdf", "incoming": "ADD1.pdf", "mode": "vector"}).json()
     assert v["regions"] == []
+
+
+# ── revision delta ledger and the text layer (OpenTakeoff #677) ──────────────
+
+def test_ledger_ties_the_moved_wall_to_the_takeoffs_before_and_after_the_carry(ws):
+    """Before the carry the revised sheet is not measured: room 2 and its base run are exposure. The carry moves the
+    1-vertex outlet and room 1 (same ids, the before quantity on their trail), and the 2-point base run and room 2
+    wait as suggestions: the originals keep counting (delta 0, status review). Keeping room 2's suggestion at a new
+    area makes the wall's entry a +50 SF delta, attributed, and the sheet reconciles."""
+    c, tmp = ws
+    _set(c, tmp)
+    _seed(tmp)
+    q = {"base": "Bid Set.pdf", "incoming": "ADD1.pdf"}
+    led = c.get("/api/projects/p1/canvas/sheet-compare", params=q).json()["ledger"]
+    assert led["measured"] is False
+    wall = next(e for e in led["entries"] if e["kind"] == "linework")
+    assert wall["status"] == "exposure" and {l["key"] for l in wall["lines"]} == {"room2", "base2"}
+    assert {(x["unit"], x["exposure"]) for x in wall["quantities"]} == {("SF", 400.0), ("LF", 20.0)}
+    assert "linear" in wall["reasons"] and "area" in wall["reasons"]
+    assert _apply(c).status_code == 200
+    ann = _ann(tmp)
+    by = {s["id"]: s for s in ann["shapes"]}
+    assert by["outlet"]["origin"]["carried"]["before"] == {"qty": 1.0, "unit": "EA"}
+    led = c.get("/api/projects/p1/canvas/sheet-compare", params=q).json()["ledger"]
+    assert led["measured"] is True and led["pending"] == 2
+    wall = next(e for e in led["entries"] if e["kind"] == "linework")
+    assert wall["status"] == "review" and all(l["delta"] == 0 and l.get("pending_id") for l in wall["lines"])
+    assert all(r["reconciles"] and r["delta"] == 0 for r in led["reconciliation"])
+    # the estimator keeps room 2's suggestion (the original retires) and it measures 450 SF on the new sheet
+    sug = next(s for s in ann["shapes"] if (s.get("origin") or {}).get("replaces_shape_id") == "room2")
+    sug["origin"]["reviewed"] = True
+    sug["computed"] = {"area_sf": 450.0}
+    ann["shapes"] = [s for s in ann["shapes"] if s["id"] != "room2"]
+    (tmp / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(ann))
+    led = c.get("/api/projects/p1/canvas/sheet-compare", params=q).json()["ledger"]
+    wall = next(e for e in led["entries"] if e["kind"] == "linework")
+    room = next(l for l in wall["lines"] if l["key"] == "room2")
+    assert (room["before"], room["after"], room["delta"], room["state"]) == (400.0, 450.0, 50.0, "replaced")
+    sf = next(r for r in led["reconciliation"] if r["unit"] == "SF")
+    assert (sf["before"], sf["after"], sf["delta"], sf["attributed"], sf["unattributed"], sf["reconciles"]) == \
+        (800.0, 850.0, 50.0, 50.0, 0.0, True)
+    assert not any(e["kind"] == "unattributed" for e in led["entries"])
+
+
+def test_free_text_diff_names_the_retyped_title_without_the_indexer(ws, monkeypatch):
+    """No Plan Indexer: the sheets' text comes from the open-source reader on this computer (os_reading), one page at
+    a time; the retyped title is listed before → after on the region the pixels found, and nothing paid is read."""
+    import os_reading
+    import served_reading
+    c, tmp = ws
+    _set(c, tmp)
+    _seed(tmp)
+    monkeypatch.setattr(os_reading, "use", lambda *a: True)
+    monkeypatch.setattr(served_reading, "query", lambda *a, **k: pytest.fail("the free compare must not read the Plan Indexer"))
+    out = c.get("/api/projects/p1/canvas/sheet-compare", params={"base": "Bid Set.pdf", "incoming": "ADD1.pdf"}).json()
+    texts = [t for r in out["regions"] for t in r.get("text_changes") or []]
+    assert texts == [{"type": "modified", "before": "LEVEL 1 FLOOR PLAN", "after": "LEVEL 1 FLOOR PLAN - ADD 1",
+                      "bounds": texts[0]["bounds"], "id": "txt-1"}], texts
+    assert out["stats"]["text_changes"] == 1
+    e = next(e for e in out["ledger"]["entries"] if e["text_changes"])
+    assert e["status"] == "no_takeoff" and "text" in e["reasons"]
+    assert all("segments" not in r and "cells" not in r for r in out["regions"])     # the ink stays server-side
+
+
+def test_a_text_reader_that_fails_leaves_the_linework_answer(ws, monkeypatch):
+    import revision_api
+    c, tmp = ws
+    _set(c, tmp)
+    monkeypatch.setattr(revision_api, "_text_runs", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no node")))
+    out = c.get("/api/projects/p1/canvas/sheet-compare", params={"base": "Bid Set.pdf", "incoming": "ADD1.pdf"}).json()
+    assert any(not r.get("ink") for r in out["regions"])
+    assert any("text could not be compared" in n for n in out["notes"])
+
+
+def test_staging_never_hides_the_bid_set_or_a_file_holding_takeoffs(ws):
+    c, tmp = ws
+    _set(c, tmp)
+    _seed(tmp)
+    r = c.post("/api/projects/p1/documents/staging", json={"files": ["Bid Set.pdf", "ADD1.pdf"], "staged": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["changed"] == ["ADD1.pdf"] and r.json()["refused"] == ["Bid Set.pdf"]
+
+
+def test_a_stored_alignment_must_be_finite_and_name_the_projects_pages(ws):
+    c, tmp = ws
+    _set(c, tmp)
+    url = "/api/projects/p1/sheet-pairs/alignment"
+    ok = {"base": "Bid Set.pdf", "incoming": "ADD1.pdf", "dx": 3.0, "dy": -2.0}
+    assert c.put(url, json=ok).status_code == 200
+    assert c.put(url, content=json.dumps({**ok, "dx": float("inf")}), headers={"content-type": "application/json"}).status_code in (400, 422)
+    assert c.put(url, json={**ok, "base": "Nope.pdf"}).status_code == 400
+    assert c.put(url, json={**ok, "points": {"base": [["a", 1]]}}).status_code == 400
+
+
+def test_the_slip_sheet_plan_names_the_rev_the_carry_checks(ws):
+    c, tmp = ws
+    _set(c, tmp)
+    _seed(tmp)
+    plan = c.get("/api/projects/p1/canvas/slip-sheet/plan", params={"files": ["ADD1.pdf"]}).json()
+    assert plan["rev"] == 3

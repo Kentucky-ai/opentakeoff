@@ -19,6 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 CLIENT_ID = "opentakeoff"
 
 
+NO_CARD = "Add a card first. Usage is pay as you go: the card is charged as your usage adds up, $25 at a time."
+
 class Platform:
     def __init__(self):
         self.lock = threading.Lock()
@@ -69,7 +71,11 @@ class Platform:
         self.base = ""
         # featured stacks (the platform's GET /api/ka/app/stacks/ and POST .../<key>/add/): off = 404, as before it exists
         self.stacks_on = False
+        self.owner_asks = []
+        self.first_set_free = None   # e.g. {"usd": "10.00", "drawing_pages": 200}: /__test/stacks?free=1   # POST /api/ka/app/stacks/ask-owner/ bodies, with who asked
         self.card_on_file = True
+        # e2e: with this on, paid calls (an Indexer job, a chat) answer 402 while no card is on file, as the platform does
+        self.card_enforced = False
         self.stack_adds: list[str] = []
         # the portal pages (/ka/...): signed-in cookies, single-use portal login links, and how the pages may be framed
         self.portal_sessions: set[str] = set()
@@ -195,8 +201,11 @@ class Platform:
                 "href": "/ka/billing/"}
 
     def stacks_view(self, can_add: bool = True) -> dict:
+        billing = self.billing_obj()
+        if self.first_set_free:   # the platform's newer billing: the first plan set on us, who adds the card
+            billing.update(first_set_free=self.first_set_free, can_add=can_add, owner_name="" if can_add else "Olive Owner")
         return {"can_add": can_add, "job": {"label": "a typical bid package", "drawing_pages": 60, "spec_pages": 40}, "stacks": [self.stack_obj(x) for x in self.STACKS],
-                "billing": self.billing_obj(), "nothing_added": not self.extensions}
+                "billing": billing, "nothing_added": not self.extensions}
 
     def add_stack(self, key: str):
         st = next((x for x in self.STACKS if x["key"] == key), None)
@@ -569,6 +578,10 @@ def make_handler(p: Platform):
                     p.stacks_on = q["on"] == "1"
                 if "card" in q:
                     p.card_on_file = q["card"] == "1"
+                if "free" in q:
+                    p.first_set_free = {"usd": "10.00", "drawing_pages": 200} if q["free"] == "1" else None
+                if "enforce" in q:
+                    p.card_enforced = q["enforce"] == "1"
                 if q.get("reset") == "1":
                     p.extensions.pop("plan-indexer", None)
                     p.models[:] = [m for m in p.models if m["kind"] != "llm" or m["id"] == "claude-sonnet-5-5"]
@@ -620,8 +633,23 @@ def make_handler(p: Platform):
                     p._kill(entry["family"])
                 p.revoked.append(form.get("token", "")[:6])
                 return self._send(200, {})
+            if p.card_enforced and not p.card_on_file and (path.startswith("/api/ka/v1/indexer/jobs") or path == "/api/ka/v1/chat/completions"):
+                if p.bearer_user(self.headers.get("Authorization", ""))[0] == 200:
+                    self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                    return self._send(402, {"error": {"code": "payment_required", "message": NO_CARD}})
             if path.startswith("/api/ka/v1/indexer/jobs"):
                 return self._index_job("POST", path)
+            if path == "/api/ka/app/stacks/ask-owner/" and p.stacks_on:   # a teammate asks the owner to add a card (once an hour)
+                status, user = p.bearer_user(self.headers.get("Authorization", ""))
+                if status == 401:
+                    return self._send(*p.unauthorized())
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                if p.users[user]["can_add_paid"]:
+                    return self._send(400, {"detail": "You can add the card yourself on the Billing page."})
+                if any(a["user"] == user for a in p.owner_asks):
+                    return self._send(429, {"detail": f"You already asked {p.users[user]['owner_name']} within the last hour."})
+                p.owner_asks.append({"user": user, **body})
+                return self._send(200, {"sent": True, "owner_name": p.users[user]["owner_name"]})
             m = re.fullmatch(r"/api/ka/app/stacks/([A-Za-z0-9._-]+)/add/", path)
             if m and p.stacks_on:
                 status, user = p.bearer_user(self.headers.get("Authorization", ""))
@@ -638,8 +666,8 @@ def make_handler(p: Platform):
                     return self._send(*p.unauthorized())
                 if status != 200:
                     return self._send(status, {"detail": "refused"})
-                code = str(self._form().get("language", ""))
-                if code not in ("", "en", "es", "fr"):
+                code = str(self._form().get("language", "")).lower()   # the platform answers in Django's lower case ("pt-br")
+                if code not in ("", "en", "es", "fr", "pt-br", "hi", "ru", "de", "pl", "vi", "zh-hans", "ja", "ko", "it"):
                     return self._send(400, {"detail": "That language is not offered."})
                 p.users[user]["language"] = code
                 p.language_calls.append({"user": user, "language": code})

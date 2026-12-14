@@ -18,7 +18,7 @@ export default function TradePicker({ trades, picked, onPicked, other, onOther, 
         <span className="setup-label" id={labelId}>{label}</span>
         <span className="trade-picker-count" aria-live="polite">{n ? `${n} picked` : tx("None picked yet")}</span>
       </div>
-      <div role="group" aria-labelledby={labelId} aria-describedby={error ? `${idPrefix}-trades-err` : undefined} data-trade-picker className="trade-chips">
+      <div role="group" aria-labelledby={labelId} aria-describedby={error ? `${idPrefix}-trades-err` : undefined} data-trade-picker data-guide="trade-picker" className="trade-chips">
         {!loaded && Array.from({ length: 12 }, (_, i) => <span key={i} className="trade-chip skeleton" aria-hidden="true" style={{ width: 96 + (i % 3) * 22 }} />)}
         {/* General is on every project already (project_scope.packages_for_company_trades): shown, always on, so nobody
             goes looking for it (owner 2026-10-31: "I didn't even see general in the trade picker") */}

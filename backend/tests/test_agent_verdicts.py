@@ -156,3 +156,16 @@ def test_withdraw_lifts_own_mark_and_refuses_the_estimators_seal(ws):
     left = _read_doc(tmp)["approvals"]
     assert [a["id"] for a in left] == ["apr-human"]     # the seal survives, untouched
     assert _withdraw(client, {"approval_id": "apr-gone"}).status_code == 404
+
+
+def test_a_shape_names_its_own_sheet_and_the_schema_says_so(ws):
+    # review 2026-12-03: mark_verdict required sheet_id though a shape_id names its sheet, and the schema did not say
+    # that a bare point needs one
+    import agent_tools
+    client, _ = ws
+    r = _mark(client, {"shape_id": "s-room"})
+    assert r.status_code == 200, r.text
+    assert r.json()["verdict"]["sheet_id"] == "plan.pdf#16"
+    assert _mark(client, {"at": [0.5, 0.5]}).status_code == 422
+    schema = agent_tools.BY_NAME["mark_verdict"]["input_schema"]
+    assert not schema.get("required") and "sheet_id" in schema["properties"]["at"]["description"]

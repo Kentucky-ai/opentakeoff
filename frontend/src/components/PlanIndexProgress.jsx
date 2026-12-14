@@ -5,11 +5,12 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "react-router";
 import { api } from "../api.js";
-import { etaText, progressWords, quietInBar } from "../lib/planIndexStatus.js";
+import { elapsedText, etaText, progressWords, quietInBar } from "../lib/planIndexStatus.js";
 import { usePlanIndexProgress } from "../lib/planIndexNotify.js";
 import { useMarketplaceOpen } from "../lib/marketplace.js";
 import { SAMPLE_PROJECT_ID } from "../lib/tourPref.js";
 import PaidFeatureLocked, { AddFeatureAction } from "./PaidFeatureLocked.jsx";
+import { AddCardButton } from "./AddCardCard.jsx";
 import "../styles/intake.css";
 import { tx } from "../i18n/index.js";
 
@@ -66,21 +67,24 @@ export default function PlanIndexProgress({ index: given, compact = false, onOpe
   const [answered, setAnswered] = useState(null);
   useEffect(() => { setAnswered(null); }, [given]);
   const index = answered || given;
-  const { status, eta } = usePlanIndexProgress(pid, index, { projectName, onOpen, announce: pid !== SAMPLE_PROJECT_ID, quietToast });
+  const { status, eta, elapsed } = usePlanIndexProgress(pid, index, { projectName, onOpen, announce: pid !== SAMPLE_PROJECT_ID, quietToast });
   const market = useMarketplaceOpen();
   if (!status || hidden) return null;
   if (status.locked && !market) return null;   // the Indexer is hidden until the Marketplace opens
   // No Plan Indexer: nothing is being read, so no bar — the locked card (compact: one "Add Plan Indexer" action)
   if (status.locked) return compact
     ? <div data-index-progress data-phase="locked" className="ot-readprog is-compact" style={{ marginLeft: 12 }} title={status.message}>
-        <AddFeatureAction feature="plan_indexer" className="ot-btn ot-btn-sm" label={tx("Add Plan Indexer")} />
+        {status.locked?.code === "card_required"
+          ? <AddCardButton className="ot-btn ot-btn-sm" label={tx("Plan Indexer: add a card")} />
+          : <AddFeatureAction feature="plan_indexer" className="ot-btn ot-btn-sm" label={tx("Add Plan Indexer")} />}
       </div>
     : <PaidFeatureLocked feature="plan_indexer" detail={status.locked} compact />;
   if (quietWhenReady && quietInBar(status, index)) return null;
   const tone = status.warning ? "danger" : status.noSchedules || index.state === "unavailable" ? "warn" : status.ready ? "positive" : "info";
   // one honest line: the stage, what its count counts ("45 of 65 pages read"), and a time left only while one is known
   const words = progressWords(status);
-  const left = status.busy && !status.finishing ? etaText(eta) : "";
+  // the Plan Indexer's time left is not known: how long it has been reading instead ("Reading scales · 1:05")
+  const left = !status.busy ? "" : status.indexer ? elapsedText(elapsed) : status.finishing ? "" : etaText(eta);
   const live = status.busy ? `${words}${left ? `, ${left}` : ""}` : status.title;
 
   if (compact) {
@@ -91,7 +95,7 @@ export default function PlanIndexProgress({ index: given, compact = false, onOpe
       <div data-index-progress data-phase={index.progress?.stage || index.state} className="ot-readprog is-compact" style={{ marginLeft: 12 }}>
         <button type="button" onClick={onOpen} disabled={!onOpen} title={`${status.title}. ${status.message}`}
           style={{ border: 0, padding: 0, background: "transparent", color, font: "inherit", cursor: onOpen ? "pointer" : "default", textAlign: "left", minWidth: 0 }}>
-          <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 320 }}>
+          <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 420 }}>
             {status.busy ? `${words}${left ? ` · ${left}` : ""}` : status.title}
           </span>
         </button>

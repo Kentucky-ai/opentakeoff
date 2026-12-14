@@ -272,7 +272,13 @@ def project_sheets(project_dir: Path) -> list[str]:
     not_drawing = {str(r.get("name")) for r in rows if isinstance(r, dict) and (
         r.get("document_role") in ("specification", "reference") or r.get("role") in ("specification", "reference")
         or r.get("document_type") in ("specification", "reference") or r.get("kind") == "attachment")}
-    pdfs = sorted((project_dir / "source").glob("*.pdf"), key=lambda p: (p.name in not_drawing, p.name))
+    # the bid set, not its addenda: files an addendum record delivered go last, and the rest in upload order (the set
+    # first came in first), so "Date of Plans", the architect and the owner are the bid set's (audit B35: sorted by
+    # name, addendum_01.pdf was read before clinic_bid_set.pdf and the proposal printed the addendum's date)
+    addenda_files = _addendum_files(project_dir)
+    order = {str(r.get("name")): i for i, r in enumerate(rows) if isinstance(r, dict)}
+    pdfs = sorted((project_dir / "source").glob("*.pdf"),
+                  key=lambda p: (p.name in not_drawing, p.name in addenda_files, order.get(p.name, len(order)), p.name))
     out = []
     for pdf in pdfs[:MAX_FILES]:
         try:
@@ -282,6 +288,16 @@ def project_sheets(project_dir: Path) -> list[str]:
             continue
         out += [f"{pdf.name}#{i}" for i in range(1, min(n, PAGES_PER_FILE) + 1)]
     return out
+
+
+def _addendum_files(project_dir: Path) -> set[str]:
+    """The file names an addendum / ASI / revision record delivered (project.json addendum_records)."""
+    import json
+    try:
+        rec = json.loads((Path(project_dir) / "project.json").read_text())
+    except (OSError, ValueError):
+        return set()
+    return {str(f) for a in rec.get("addendum_records") or [] if isinstance(a, dict) for f in a.get("files") or []}
 
 
 def for_project(project_dir: Path) -> dict:
@@ -296,7 +312,8 @@ def plans_key(project_dir: Path) -> str:
     import hashlib
     import json
     stamp = sorted((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in (Path(project_dir) / "source").glob("*.pdf"))
-    return hashlib.sha256(json.dumps(stamp).encode()).hexdigest()[:24]
+    # recording an addendum changes which files are the set's (project_sheets): the read is kept per that too
+    return hashlib.sha256(json.dumps([stamp, sorted(_addendum_files(project_dir))]).encode()).hexdigest()[:24]
 
 
 def from_plans(project_dir: Path) -> dict:

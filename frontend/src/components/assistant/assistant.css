@@ -180,6 +180,9 @@ body:has([data-view3d]) .as-launcher { display: none; }
 .as-starter:disabled { opacity: 0.5; cursor: default; }
 
 .as-nokey { border: 1px solid var(--ink-faint); background: var(--paper-cream); padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; }
+/* the add-card card is its own box: no box around it */
+.as-nokey.as-nocard, .as-panel.as-floating .as-nokey.as-nocard { border: 0; background: transparent; padding: 0; }
+.as-nokey.as-nocard > .pf-card { align-self: stretch; }
 .as-nokey-ico { width: 40px; height: 40px; display: grid; place-items: center; background: var(--tint-08); color: var(--cobalt); }
 .as-muted { color: var(--ink-muted); font-size: var(--fs-s); }
 
@@ -238,6 +241,8 @@ body:has([data-view3d]) .as-launcher { display: none; }
 .as-error-ico { color: var(--c-danger); padding-top: 1px; }
 .as-error-rate_limited .as-error-ico, .as-error-overloaded .as-error-ico, .as-error-offline .as-error-ico,
 .as-error-network .as-error-ico, .as-error-provider_unreachable .as-error-ico { color: var(--c-warning); }
+.as-error-resolved { border-color: color-mix(in srgb, var(--c-positive) 55%, transparent); background: color-mix(in srgb, var(--c-positive) 8%, var(--paper-cream)); }
+.as-error-resolved .as-error-ico { color: var(--c-positive); }
 .as-error strong { font-size: var(--fs-m); }
 .as-error p { margin: 3px 0 8px; font-size: var(--fs-s); color: var(--ink-soft); line-height: 1.45; }
 .as-error-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -466,6 +471,7 @@ body:has([data-view3d]) .as-launcher { display: none; }
 .as-work-mark { width: 14px; flex: none; display: grid; place-items: center; font: 11px var(--f-mono); }
 .as-work-list li[data-state="done"] .as-work-mark { color: var(--c-positive); }
 .as-work-more { color: var(--ink-muted); font: 10.5px var(--f-mono); padding-left: 22px; }
+.as-work-note { flex-basis: 100%; color: var(--ink-muted); }
 .as-work-foot { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: var(--ink-muted); font: 10.5px var(--f-mono); }
 
 /* ── jump to the newest message when scrolled up during an answer ───────── */
@@ -741,3 +747,4 @@ button.as-send-key { cursor: pointer; }
 .as-lib-rows { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: var(--fs-s); }
 .as-lib-rows td { padding: 2px 6px 2px 0; border-top: 1px solid var(--line, rgba(0,0,0,.08)); vertical-align: top; }
 .as-lib-rows td[data-num] { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.as-banner-sample { justify-content: space-between; flex-wrap: wrap; background: color-mix(in srgb, var(--accent) 8%, var(--paper-cream)); }

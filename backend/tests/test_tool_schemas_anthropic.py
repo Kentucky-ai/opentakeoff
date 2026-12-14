@@ -35,3 +35,29 @@ def test_floor_model_status_still_requires_job_or_sheet():
     with pytest.raises(agent_tools.ToolError, match="not both"):
         agent_tools._build(spec, "p", {"job_id": "j", "sheet_id": "a.pdf#1"})
     assert agent_tools._build(spec, "p", {"sheet_id": "a.pdf#1"})[1] == {"sheet_id": "a.pdf#1"}
+
+
+def _untyped_arrays(node, path="", out=None):
+    """Arrays the Anthropic API refuses (a tuple ``items`` list, ``additionalItems``, or items naming no type): one such
+    tool is dropped by the client, as set_scale and measure_* were (review 2026-12-03)."""
+    out = [] if out is None else out
+    if isinstance(node, list):
+        for i, v in enumerate(node):
+            _untyped_arrays(v, f"{path}[{i}]", out)
+    elif isinstance(node, dict):
+        if node.get("type") == "array" or "items" in node:
+            it = node.get("items")
+            if not isinstance(it, dict) or not any(k in it for k in ("type", "anyOf", "oneOf", "$ref", "enum")):
+                out.append(f"{path or '(root)'}.items")
+        if "additionalItems" in node:
+            out.append(f"{path}.additionalItems")
+        for k, v in node.items():
+            _untyped_arrays(v, f"{path}.{k}", out)
+    return out
+
+
+def test_every_array_in_every_tool_schema_names_its_item_type():
+    for project_id in (None, "p"):
+        bad = [f"{t['name']}{p}" for t in agent_tools.schemas(project_open=True, project_id=project_id)
+               for p in _untyped_arrays(t.get("input_schema") or {})]
+        assert not bad, f"arrays the Anthropic API refuses: {bad}"

@@ -9,13 +9,15 @@ import { api } from "../api.js";
 import { Icon } from "../brand/icons.jsx";
 import { createProjectUpload, isCancelled, refusedWords, uploadLabel, uploadOutcome } from "../lib/projectUpload.mjs";
 import Notice from "../components/Notice.jsx";
-import { takePlanFiles, PLAN_FILE } from "../lib/pendingFiles.js";
+import { takePlanFiles, takeSpecFiles, takeProjectName, takeProjectSource, PLAN_FILE } from "../lib/pendingFiles.js";
+import { track, trackOnce } from "../lib/track.js";
+import { batchProps } from "../lib/uploadEvents.js";
 // a spec book (project manual) is a PDF, or a .zip of them; the server's spec reader takes nothing else
 const SPEC_FILE = /\.(pdf|zip)$/i;
 import { defaultActivePackageId } from '../lib/projectPackages.js';
 import TradeChips from '../components/TradeChips.jsx';
 import "./Setup/setup.css";
-import { tx } from "../i18n/index.js";
+import { tx, isEnglish } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
 const fmtSize = fileSizeLabel;   // an empty file says "0 KB", not "1 KB"
@@ -45,6 +47,7 @@ export default function NewProject() {
   if (!uploadSession.current) uploadSession.current = createProjectUpload(api);
   const [created, setCreated] = useState(null);
   const submitting = useRef(false);
+  const sourceRef = useRef("");   // analytics: "practice_set" when the setup guide handed over its practice set
   const lastPct = useRef(null);   // how far the plans got when an upload stopped
   const [name, setName] = useState("");
   const [gc, setGc] = useState("");
@@ -95,7 +98,7 @@ export default function NewProject() {
     if (kind === "plan") setName((n) => n || (ok.length === 1 ? nameFromFile(ok[0]) : ""));
   }
   const addFiles = (list) => addTo("plan", list);
-  useEffect(() => { const pending = takePlanFiles(); if (pending.length) addFiles(pending); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const pending = takePlanFiles(), specBook = takeSpecFiles(), named = takeProjectName(); sourceRef.current = takeProjectSource() || sourceRef.current; if (pending.length) addFiles(pending); if (named) setName(named); if (specBook.length) addTo("spec", specBook); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   async function submit(e) {
     e.preventDefault();
@@ -108,7 +111,9 @@ export default function NewProject() {
       const work_packages = packages.map(({ id, label, trade, suite_id }) => ({ id, label, trade, suite_id: suite_id || null }));
       if (!work_packages.length) throw new Error(tx("Add at least one trade."));
       const proj = await uploadSession.current.run({ name, gc, market, bid_due_date: bidDate,
-        work_packages, active_work_package_id: defaultActivePackageId(work_packages) }, files, (p) => { lastPct.current = p?.pct ?? lastPct.current; setProg(p); }, setCreated, { roleOf });
+        work_packages, active_work_package_id: defaultActivePackageId(work_packages) }, files, (p) => { lastPct.current = p?.pct ?? lastPct.current; setProg(p); },
+        (p) => { setCreated(p); trackOnce(`np:${p?.id}`, "project_source_chosen", { source: sourceRef.current === "practice_set" ? "practice_set" : "blank", has_files: files.length > 0 }); },
+        { roleOf, onBatch: (sums) => { if (sums.added) track("plans_uploaded", batchProps({ files: sums.added, pages: sums.pages_added })); } });
       const refused = uploadSession.current.refusedFiles();
       if (refused.length) { setBusy(false); setProg(null); setOutcome({ kind: "refused", words: refusedWords(refused) }); }   // read it before the project opens
       else nav(`/projects/${proj.id}`);
@@ -127,7 +132,11 @@ export default function NewProject() {
     : created ? (outcome?.kind === "refused" ? "Open the project" : outcome?.kind === "failed" ? "Retry upload" : "Continue upload") : files.length ? "Create project and upload" : "Create project";
 
   return (
-    <div className="np-page set-grid">
+    // A file dropped anywhere on the page (not only on a box) is a plan file: the drafting grid around the form is not a dead
+    // area that drops (or, in a webview, opens) the file elsewhere. A drop on the spec box stays a spec book (it stops here).
+    <div className="np-page set-grid"
+      onDragOver={(e) => { if (!locked && Array.from(e.dataTransfer?.types || []).includes("Files")) e.preventDefault(); }}
+      onDrop={(e) => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); if (!locked) addTo("plan", e.dataTransfer.files); }}>
       <header className="np-head">
         <p className="np-crumb"><Link to={fromSetup ? "/setup/first_bid" : "/"} className="ot-link">{fromSetup ? tx("Company setup") : tx("Projects")}</Link><span aria-hidden="true">/</span>{rebid ? tx("Re-bid") : tx("New")}</p>
         <h1 className="set-sheet-title">{rebid ? tx("Re-bid a past job") : tx("New project")}</h1>
@@ -167,7 +176,7 @@ export default function NewProject() {
           <section aria-labelledby="np-trades" className="np-section">
             <h2 className="set-h" id="np-trades"><span className="set-h-n">02</span>{tx("Trades in this bid")}</h2>
             <p className="setup-help np-section-lead">{companyTradesSet ? tx("Your company's trades, plus General for anything else. Add or remove any for this job; the project's Scope changes them later.")
-              : suggested ? <>{tradeWords(suggested.trades, tradeChoices)} {suggested.trades.length === 1 ? "is" : "are"} {" "}<Tx k={"checked because your recent jobs bid <0/>. Add or remove any for this job, or <1>pick your company's trades</1> to make this the default."} c={[suggested.trades.length === 1 ? "it" : "them", <Link to="/setup/trades" className="ot-link" />]} /></>
+              : suggested ? <>{tradeWords(suggested.trades, tradeChoices)} {isEnglish() ? (suggested.trades.length === 1 ? "is" : "are") : ""} {" "}<Tx k={"checked because your recent jobs bid <0/>. Add or remove any for this job, or <1>pick your company's trades</1> to make this the default."} c={[suggested.trades.length === 1 ? "it" : "them", <Link to="/setup/trades" className="ot-link" />]} /></>
               : <><Tx k={"Your company has not picked its trades, so this job starts with General only. Add its trades here, or <0>pick your company's trades</0>"} c={[<Link to="/setup/trades" className="ot-link" />]} />.</>}
               {" "}{tx("Tile, carpet, resilient (LVT, VCT) and base are all under Flooring.")}</p>
             {!tradesLoaded ? <div className="np-chips-skeleton" aria-hidden="true">{[96, 120, 84].map((w) => <span key={w} className="skeleton" style={{ width: w }} />)}</div>
@@ -179,7 +188,7 @@ export default function NewProject() {
 
           <section aria-labelledby="np-docs" className="np-section">
             <h2 className="set-h" id="np-docs"><span className="set-h-n">03</span>{tx("Plans and specifications")}</h2>
-            <p className="setup-help np-section-lead">{tx("Uploading, opening and measuring on plans is free and needs no account. Reading them (sheet numbers, titles, schedules, and the spec book's sections) is the optional Plan Indexer, added from the Marketplace; without it, sheets are named by file and page and you name them by hand.")}</p>
+            <p className="setup-help np-section-lead">{tx("Uploading, opening and measuring on plans is free.")}{" "}{tx("Add the Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) and it reads every sheet, scanned ones too: sheet titles, every schedule, legends and the spec book, so the set is searchable and the Assistant can answer from it. Without it the app has only the text printed into each PDF, which is often missing or scrambled. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.")}</p>
             <div className="np-drops">
               <DropBox kind="plan" title={tx("Plans")} empty={tx("Drop the plan set here")} sub={tx("PDF, DXF, PNG, JPG or a .zip")} accept="application/pdf,application/zip,image/png,image/jpeg,.zip,.pdf,.dxf,.png,.jpg,.jpeg"
                 list={plans} busy={busy} inputRef={fileRef} onAdd={(l) => addTo("plan", l)} />
@@ -239,13 +248,17 @@ export default function NewProject() {
           })()}
           <Notice tone="danger" onClose={() => setErr("")}>{err}</Notice>
 
-          <footer className="set-sheet-foot np-foot">
+          {/* the one next step stays in view while the form scrolls (people hunted for it below a long form) */}
+          <footer className="set-sheet-foot np-foot" data-sticky="">
+            {!busy && !created && <span className="np-foot-hint" aria-live="polite">{!name.trim() ? tx("Name the project to create it. Plans can follow any time.")
+              : files.length ? tx("{{n}} file{{v1}} ready to upload.", { n: files.length, v1: files.length === 1 ? "" : "s" }) : tx("No plans yet: you can add them on the project.")}</span>}
             <button type="button" className="ot-btn ot-btn-ghost" onClick={() => nav(fromSetup ? "/setup/first_bid" : "/")} disabled={busy}>{tx("Cancel")}</button>
-            <button type="submit" className="ot-btn ot-btn-primary setup-next" disabled={busy}>{primary}{!busy && <Icon name="arrowRight" size={15} />}</button>
+            <button type="submit" className="ot-btn ot-btn-primary setup-next" data-guide="np-create" disabled={busy}>{primary}{!busy && <Icon name="arrowRight" size={15} />}</button>
           </footer>
         </div>
 
-        <aside className="set-sheet-preview np-aside" aria-label={tx("What happens next")}>
+        {/* read-only notes: never looks like a stepper to click (dead clicks 2026-12) */}
+        <aside className="set-sheet-preview np-aside" aria-label={tx("What happens next")} data-static="">
           <div className="set-sheet-preview-cap">{tx("What happens next")}</div>
           <div className="set-sheet-preview-body"><ol className="setup-steps-mini">
             <li data-on={!files.length ? "" : undefined}><Tx k={"<0>Upload.</0> The plans and specs land on the project; you can leave this page once it is created."} c={[<b />]} /></li>
@@ -263,16 +276,18 @@ export default function NewProject() {
 function DropBox({ kind, title, empty, sub, accept, list, busy, inputRef, onAdd }) {
   const [over, setOver] = useState(false);
   return (
-    <div className={`np-drop ${over ? "is-over" : ""}`} data-kind={kind} data-has-files={list.length ? "" : undefined} role="button" tabIndex={0}
+    <div className={`np-drop ${over ? "is-over" : ""}`} data-kind={kind} data-guide={`np-${kind}s`} data-has-files={list.length ? "" : undefined} role="button" tabIndex={0}
       aria-label={`${kind === "spec" ? tx("Add the spec book") : tx("Add plan files")}${list.length ? tx(", {{length}} added", { length: list.length }) : ""}`} aria-disabled={busy || undefined}
       onClick={() => !busy && inputRef.current?.click()}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); inputRef.current?.click(); } }}
-      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); onAdd(e.dataTransfer.files); }}>
+      onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); if (!busy) setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); e.stopPropagation(); setOver(false); if (!busy) onAdd(e.dataTransfer.files); }}>
       <span className="np-drop-kind">{title}</span>
       <Icon name={kind === "spec" ? "spec" : "upload"} size={list.length ? 18 : 24} />
       <span className="np-drop-title">{list.length ? tx("{{length}} file{{v1}} · add more", { length: list.length, v1: list.length === 1 ? "" : "s" }) : empty}</span>
-      <span className="np-drop-sub">{tx("or choose files ·")}{" "}{sub}</span>
+      {/* the whole box is the button; this is its visible face (a span: no button inside a button) */}
+      <span className="ot-btn ot-btn-sm np-drop-pick" aria-hidden="true">{list.length ? tx("Add files") : tx("Choose files")}</span>
+      <span className="np-drop-sub">{sub}</span>
       <input ref={inputRef} type="file" accept={accept} multiple hidden disabled={busy} onChange={(e) => { onAdd(e.target.files); e.target.value = ""; }} />
     </div>
   );

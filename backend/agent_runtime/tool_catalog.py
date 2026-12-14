@@ -25,21 +25,24 @@ GROUPS["measurement"].update(("list_systems", "get_systems_image", "list_system_
 GROUPS["measurement"].update(("count_takeoff", "propose_symbol_count", "trade_takeoff", "wall_finish_takeoff",
                               "painter_trim_takeoff", "doors_windows_takeoff", "framing_takeoff", "ceiling_takeoff"))
 GROUPS["measurement"].add("find_doors")       # the door detector on one sheet, free, on this computer (2026-11-21)
-GROUPS["measurement"].add("move_condition_trade")   # a condition to its trade, shapes kept (2026-11-21)
+GROUPS["measurement"].add("move_condition_trade")
+GROUPS["measurement"].update(("set_condition_height", "propose_missed_items"))   # the takeoff check step (2026-12-03)   # a condition to its trade, shapes kept (2026-11-21)
 GROUPS["measurement"].add("roof_takeoff")     # roof plans: one deterministic call (2026-10-27)
+GROUPS["measurement"].add("takeoff")       # the one takeoff entry point: names an object or trade, runs the right model or procedure
 GROUPS["measurement"].add("elevation_wall_area")   # wall finish faces drawn on interior elevations (2026-11-05)
 GROUPS["measurement"].add("trace_open_area")   # big open areas traced from the wall linework (2026-11-06)
 GROUPS["measurement"].add("detect_pours")      # slab / footing / pad outlines from the vectors, for Keep / Dismiss (Pass 2 sitework)
 GROUPS["measurement"].add("takeoff_method")
 # the trade suites' quantity tools over shapes already taken off (trade_suites_api.py, 2026-11-20)
 GROUPS["measurement"].update(("roof_accessories", "siding_takeoff", "soffit_fascia_takeoff", "glazing_takeoff", "ceiling_grid",
-                              "electrical_rollup", "plumbing_rollup", "concrete_card"))
+                              "electrical_rollup", "plumbing_rollup", "concrete_card", "masonry_card", "earthwork_takeoff"))
 # phase 5 canvas tools: stitched sheets for a floor split at a match line
 GROUPS["measurement"].update(("stitch_sheets", "align_stitch"))
 # the person's own keep / delete / send-back of named shapes, as one approval card (2026-11-06)
 GROUPS["measurement"].add("propose_shape_review")
 GROUPS["review"].add("propose_shape_review")   # the floor / wall tile / base method, loaded on demand (2026-11-06)
 GROUPS["review"].add("compare_sheets")   # which takeoffs an addendum's changed linework crosses (revision_api.py)
+GROUPS["review"].update(("addendum_changes", "addendum_item_suggestions"))   # what one addendum changed / names (addendum_ai.py)
 GROUPS["documents"].update(("reconcile_rooms", "add_attachments_to_project"))
 GROUPS["estimating"].add("list_alternates")
 # Project information the proposal prints (address, architect, owner, plan date, who it goes to), read off the plans or
@@ -336,3 +339,5 @@ def fixed_project_list():
     keeps the per-prompt bundles: it sends no cache marks, so a longer fixed list would only cost tokens there."""
     import claude
     return stable_enabled() and claude.hosted_enabled()
+# the takeoff check's own fixes (propose_missed_items) and a condition's printed mounting height (2026-12-04)
+GROUPS["measurement"].update(("propose_missed_items", "set_condition_height"))

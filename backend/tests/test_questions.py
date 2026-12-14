@@ -269,3 +269,21 @@ def test_floor_choice_without_location_does_not_cite_sheet_center(monkeypatch):
     monkeypatch.setattr(questions_api, 'raise_questions', lambda *args: pytest.fail('invented source location'))
     decisions = [{'kind': 'missing', 'room': 'unlocated room', 'sf': 20}]
     assert asyncio.run(main._raise_floor_decisions('p1', None, SHEET, decisions, {}, [], {})) == []
+
+
+def test_a_walls_rerun_whose_lf_moved_asks_the_same_question_not_a_copy(client):
+    """Walls re-run 2026-12-04: the same sheet / procedure / condition is one question even when its title re-words."""
+    pid = _project(client)
+    rel = {"sheets": ["set.pdf#7"], "procedures": ["framing"], "option_conditions": ["cnd-int", "cnd-ext", "-"]}
+    a = client.post(f"/api/projects/{pid}/questions",
+                    json=_raise_body("Which type are the 8 runs drawn under INTERIOR WALL - NO TYPE (90 LF)?", relates_to=rel))
+    b = client.post(f"/api/projects/{pid}/questions",
+                    json=_raise_body("Which type are the 9 runs drawn under INTERIOR WALL - NO TYPE (97 LF)?", relates_to=rel))
+    assert a.status_code == 200 and b.status_code == 200, b.text
+    assert a.json()["question"]["id"] == b.json()["question"]["id"]
+    qs = [q for q in client.get(f"/api/projects/{pid}/questions").json()["questions"] if "INTERIOR WALL" in q["title"]]
+    assert len(qs) == 1 and "97 LF" in qs[0]["title"]
+    # another condition on the same sheet stays its own question
+    c = client.post(f"/api/projects/{pid}/questions", json=_raise_body(
+        "Which type are the 7 runs drawn under EXTERIOR WALL - NO TYPE (149 LF)?", relates_to={**rel, "option_conditions": ["cnd-ext", "-"]}))
+    assert c.json()["question"]["id"] != a.json()["question"]["id"]

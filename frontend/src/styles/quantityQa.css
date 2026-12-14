@@ -51,7 +51,7 @@ textarea.qq-input { min-height: 54px; resize: vertical; }
 .qq-chip[data-tone="qa"] svg { color: var(--cobalt); }
 
 /* review mode: a bounded panel over the drawing's lower left */
-.qq-panel { position: absolute; left: 66px; bottom: 82px; width: min(400px, calc(100% - 78px)); max-height: min(58vh, 520px); display: flex; flex-direction: column;
+.qq-panel { position: absolute; left: 66px; bottom: 82px; width: min(400px, calc(100% - 78px)); max-height: min(58vh, 520px, calc(100% - 94px)); display: flex; flex-direction: column;
   pointer-events: auto; background: var(--paper-cream); color: var(--ink); border: 1px solid var(--ink-faint); border-radius: var(--cv-r-lg, 0);
   box-shadow: var(--shadow-pop); font: 400 13px/1.45 var(--f-body); }
 .qq-panel-head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 0 10px; border-bottom: 1px solid var(--ink-faint); }
@@ -61,6 +61,7 @@ textarea.qq-input { min-height: 54px; resize: vertical; }
 .qq-tab-n { margin-left: 6px; font-variant-numeric: tabular-nums; color: var(--ink-secondary); font-weight: 500; }
 .qq-panel-head .qq-x { margin-left: auto; margin-top: -6px; }
 .qq-panel-sum { padding: 8px 12px; color: var(--ink-secondary); font-size: 13px; border-bottom: 1px solid var(--ink-faint); }
+.qq-panel-why { margin: 0; padding: 6px 12px 8px; color: var(--ink-muted); font-size: 12px; line-height: 1.4; border-bottom: 1px solid var(--ink-faint); }
 .qq-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; }
 .qq-row { padding: 10px 12px; border-bottom: 1px solid var(--ink-faint); }
 .qq-row:last-child { border-bottom: none; }

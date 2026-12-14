@@ -14,7 +14,8 @@ import SheetPreview from "./SheetPreview.jsx";
 import PlanIndexChip from "./PlanIndexChip.jsx";
 import { AvatarStack } from "./presence/Avatar.jsx";
 import { Icon } from "../brand/icons.jsx";
-import { parseSheetKey, MAX_GROUP } from "../lib/sheets.js";
+import { parseSheetKey, MAX_GROUP, MAX_OPEN_AT_ONCE } from "../lib/sheets.js";
+import { toast } from "../lib/toast.js";
 import { scaleFromSuggestion, scaleFromIndexRow } from "../lib/servedPlanText.js";
 import { api } from "../api.js";
 import { freePlanReading } from "../lib/planContentGate.js";
@@ -22,6 +23,7 @@ import { thumbKey, getThumb, putThumb } from "../lib/thumbstore.js";
 import { authedFetch } from "../authToken.js";
 import { detectedScalePlan } from "../lib/scaleCheck.js";
 import { tx } from "../i18n/index.js";
+import { issueChip, matchByText } from "../lib/revisionText.js";
 import { Tx } from "../i18n/Tx.jsx";
 
 const SIZE_KEY = "otp.gallery.size";
@@ -70,6 +72,17 @@ export default function SheetGallery({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planIndex]);
   const [previewSheet, setPreviewSheet] = useState(null);
+  // a project with no plans: its plan set can be picked right here, on the empty canvas (then the canvas reloads with it)
+  const [planUpload, setPlanUpload] = useState("");
+  const planPick = useRef(null);
+  const uploadPlansHere = async (files) => {
+    if (!files.length || !projectId) return;
+    setPlanUpload(tx("Uploading…"));
+    try {
+      const r = await api.uploadDocuments(projectId, files, null, "unknown");
+      window.location.assign(`/projects/${encodeURIComponent(r?.project_id || projectId)}/canvas`);
+    } catch (e) { setPlanUpload(""); toast(e.message || tx("The upload didn't finish. Try again."), { tone: "danger", key: "canvas-plan-upload" }); }
+  };
   const previewOpenRef = useRef(false);
   previewOpenRef.current = !!previewSheet;
   const closePreview = useCallback(() => setPreviewSheet(null), []);
@@ -138,10 +151,11 @@ export default function SheetGallery({
   const specSheets = sheets.filter(isSpec);
   const shownSheets = showSpecs ? sheets : sheets.filter((sh) => !isSpec(sh));
   const specPageCount = specSheets.reduce((n, sh) => n + (pages[sh.name] || 0), 0);
+  // an addendum's narrative or form page is not a sheet of the set (B47): it stays in Documents › Addenda / All files
   const allKeys = shownSheets.flatMap((s) => {
     const n = pages[s.name];
     if (!n) return [];
-    return Array.from({ length: n }, (_, i) => (i ? `${s.name}#${i + 1}` : s.name));
+    return Array.from({ length: n }, (_, i) => (i ? `${s.name}#${i + 1}` : s.name)).filter((k) => pageRevs[k]?.status !== "document");
   });
   keysRef.current = allKeys;
 
@@ -390,6 +404,20 @@ export default function SheetGallery({
   const matchesQuery = (key) => `${labelOf(key)} ${titleOf(key)} ${key}`.toLowerCase().includes(query.trim().toLowerCase());
   const visibleKeys = groups.flatMap((grp) => grp.keys).filter(matchesQuery);
   const allSelected = visibleKeys.length > 0 && visibleKeys.every((k) => sel.includes(k));
+  // Open all selected: at most MAX_OPEN_AT_ONCE new tabs per click (Select all on a 112-sheet set opened 112 tabs, and
+  // that list came back on every open); the rest stay in the gallery, and the person is told so
+  const openSelected = () => {
+    const take = [], rest = [];
+    let fresh = 0;
+    for (const k of sel) {
+      if (openTabs.includes(k)) take.push(k);
+      else if (fresh < MAX_OPEN_AT_ONCE) { take.push(k); fresh += 1; }
+      else rest.push(k);
+    }
+    if (rest.length) toast.info(tx("Opened {{opened}} of {{total}} selected sheets as tabs. The other {{rest}} stay in the sheet gallery (G).",
+      { opened: take.length, total: sel.length, rest: rest.length }), { key: "open-selected-cap", ms: 8000 });
+    onOpen(take, false);
+  };
   const levelNames0 = [...new Set(Object.values(levels).filter(Boolean))].sort(cmp);
   const saveLevel = () => { if (levelDraft === null) return; onAssignLevel?.(sel, levelDraft.trim()); setLevelDraft(null); setSel([]); };
   // the Tree view: the sheet number alone (never the file-name fallback), a plain file · page label, and page tools
@@ -466,7 +494,7 @@ export default function SheetGallery({
             : sel.length > MAX_GROUP ? tx("Group takes up to {{MAX_GROUP}} sheets — open these as tabs", { MAX_GROUP })
             : sel.length === 1 ? tx("Pick one more to group side by side") : tx("The order you picked is the left-to-right order")}
         </span>
-        <button type="button" className="ssb-primary" disabled={!sel.length} onClick={() => onOpen(sel, false)}
+        <button type="button" className="ssb-primary" disabled={!sel.length} onClick={openSelected}
           aria-label={sel.length ? tx("Open all selected ({{length}})", { length: sel.length }) : tx("Open all selected")} title={tx("Open every selected sheet as its own tab")}>
           <Icon name="sheets" size={14} />{tx("Open all selected")}{sel.length ? <span className="ssb-badge">{sel.length}</span> : null}
         </button>
@@ -573,13 +601,15 @@ export default function SheetGallery({
                       ? <span data-thumb-failed style={{ color: "var(--ink-muted)", fontFamily: "var(--f-body)", fontSize: "var(--fs-s)" }}>{tx("No preview ·")}{" "}<button type="button" data-thumb-retry onClick={(e) => { e.stopPropagation(); retryThumb(key); }} style={{ background: "none", border: "none", padding: 0, color: "var(--cobalt)", textDecoration: "underline", cursor: "pointer", font: "inherit" }}>{tx("Try again")}</button>{" "}{tx("· click opens the sheet")}</span>
                       : <div className="skeleton" data-thumb-pending style={{ width: "86%", height: "78%", background: "var(--paper-shadow)" }} />}
                 </div>
-                <div data-preview-caption style={{ padding: "8px 10px", display: "flex", alignItems: "baseline", gap: 8 }}>
-                  <span style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "baseline", gap: 8, overflow: "hidden" }} title={(titleOf(key) ? `${labelOf(key)} · ${titleOf(key)}` : key) + (indexed[key]?.identity?.note ? ` (${indexed[key].identity.note})` : "")}>
+                {/* the number and title keep at least ~12 characters; the chips (scale, open, suggestions) wrap below them
+                    instead of squeezing the title to one letter (triage 2026-12-02: "G001 PR…", "A100 O…") */}
+                <div data-preview-caption style={{ padding: "8px 10px", display: "flex", alignItems: "baseline", flexWrap: "wrap", columnGap: 8, rowGap: 4 }}>
+                  <span data-caption-title style={{ flex: "1 1 auto", minWidth: "min(100%, 14em)", display: "flex", alignItems: "baseline", gap: 8, overflow: "hidden" }} title={(titleOf(key) ? `${labelOf(key)} · ${titleOf(key)}` : key) + (indexed[key]?.identity?.note ? ` (${indexed[key].identity.note})` : "")}>
                     <strong style={{ fontFamily: "var(--f-mono)", fontSize: 12.5, color: "var(--ink)", whiteSpace: "nowrap", flexShrink: 0 }}>{labelOf(key)}</strong>
                     {titleOf(key) && <span data-sheet-title style={{ fontFamily: "var(--f-body)", fontSize: 11.5, color: "var(--ink-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titleOf(key)}</span>}
                   </span>
                   {levels[key] && <span title={tx("Level")} style={{ fontSize: 9.5, fontFamily: "var(--f-mono)", color: "var(--ink-muted)", border: "1px solid var(--ink-faint)", padding: "1px 5px" }}>{levels[key]}</span>}
-                  {pageRev(key)?.revises && <span data-chip="page-rev" title={tx("{{v1}}: re-issue of {{v2}} ({{revises}}) — matched by sheet number{{v3}}", { v1: pageRev(key).addendum_label || "Addendum", v2: pageRevs[pageRev(key).revises]?.sheet_no || "", revises: pageRev(key).revises, v3: pageRev(key).confirmed ? tx(", confirmed") : tx(", not yet confirmed (Addenda)") })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--cobalt)", border: `1px ${pageRev(key).confirmed ? "solid" : "dashed"} var(--cobalt)`, padding: "1px 5px" }}>{tx("rev")}{" "}{pageRev(key).rev}</span>}
+                  {pageRev(key)?.revises && <span data-chip="page-rev" title={tx("{{v1}}: re-issue of {{v2}} ({{revises}}) — {{how}}{{v3}}", { v1: pageRev(key).addendum_label || tx("Addendum"), v2: pageRevs[pageRev(key).revises]?.sheet_no || "", revises: pageRev(key).revises, how: matchByText(pageRev(key).match_by), v3: pageRev(key).confirmed ? tx(", confirmed") : tx(", not yet confirmed (Addenda)") })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--cobalt)", border: `1px ${pageRev(key).confirmed ? "solid" : "dashed"} var(--cobalt)`, padding: "1px 5px" }}>{issueChip(pageRev(key))}</span>}
                   {pageRev(key)?.superseded_by && <span data-chip="page-superseded" title={tx("Superseded by {{v1}} page {{superseded_by}} — markups here still count; nothing moved", { v1: pageRevs[pageRev(key).superseded_by]?.addendum_label || tx("an addendum"), superseded_by: pageRev(key).superseded_by })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--c-danger)", border: "1px solid var(--c-danger)", padding: "1px 5px" }}>{tx("superseded")}</span>}
                   {pageRev(key)?.status === "new" && <span data-chip="page-new" title={tx("New sheet in {{v1}} — no prior page carries this number", { v1: pageRev(key).addendum_label || tx("an addendum") })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--c-positive)", border: "1px solid var(--c-positive)", padding: "1px 5px" }}>{tx("new")}</span>}
                   {!pageRev(key) && revOf(key).rev && <span title={tx("Revision of {{revises}}", { revises: revOf(key).revises })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--cobalt)", border: "1px solid var(--cobalt)", padding: "1px 5px" }}>{tx("rev")}{" "}{revOf(key).rev}</span>}
@@ -593,7 +623,7 @@ export default function SheetGallery({
                   {scales[key] && scaleOrigins[key]?.confirmed === false
                     ? <span className="sg-scale" data-state="unconfirmed" title={tx("An agent set this scale; check a dimension and confirm it on the sheet before the numbers go out")}>{tx("Scale · confirm")}</span>
                     : scales[key] ? <span className="sg-scale" data-state="set" title={tx("Scale set")}>{tx("Scale ✓")}</span>
-                    : <span className="sg-scale" data-state="unset" title={detectedScales[key] ? tx("Not scaled yet — the plan notes {{label}}", { label: detectedScales[key].label }) : tx("Not scaled yet — no printed scale found")}>
+                    : <span className="sg-scale" data-state="unset" title={detectedScales[key] ? tx("Not scaled yet — the plan notes {{label}}. To set many at once, tick the sheets (or Select all) and use Use detected scales…", { label: detectedScales[key].label }) : tx("Not scaled yet — no printed scale found")}>
                         {tx("Unscaled")}{detectedScales[key] ? " " + tx("· plan {{label}}", { label: detectedScales[key].label }) : ""}</span>}
                 </div>
               </div>
@@ -613,8 +643,14 @@ export default function SheetGallery({
             {!sheets.length ? (
               <>
                 <div style={{ fontFamily: "var(--f-display)", fontSize: 16, color: "var(--ink)", marginBottom: 6 }}>{tx("No plan PDFs on this project")}</div>
-                {tx("The Takeoff Canvas works from the plan set — upload plan PDFs on the project page (Documents), then come back here.")}
-                {projectId && <div style={{ marginTop: 14 }}><Link className="ot-btn ot-btn-primary" to={`/projects/${projectId}#docs`}>{tx("Upload plan files")}</Link></div>}
+                {tx("The Takeoff Canvas works from the plan set. Upload the plan PDFs here and they open on this canvas.")}
+                {projectId && <div style={{ marginTop: 14, display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+                  <button type="button" className="ot-btn ot-btn-primary" data-guide="canvas-upload-plans" disabled={!!planUpload} onClick={() => planPick.current?.click()}>
+                    {planUpload || tx("Upload plan files")}</button>
+                  <input ref={planPick} type="file" multiple hidden accept=".pdf,.zip,.dxf,.png,.jpg,.jpeg,application/pdf"
+                    onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ""; uploadPlansHere(f); }} />
+                  <Link className="ot-btn" to={`/projects/${projectId}#docs`}>{tx("Open Documents")}</Link>
+                </div>}
               </>
             ) : enumerated ? (
               <>

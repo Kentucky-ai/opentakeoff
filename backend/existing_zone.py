@@ -1,4 +1,4 @@
-"""Which model finds sit in a plan's existing / no-work area (live 2026-12-01, Baker County EOC A101).
+"""Which model finds sit in a plan's existing / no-work area (live 2026-12-01, an EOC plan A101).
 
 A renovation plan draws the existing building beside the new work and names its spaces "(E) DISPATCH", "(E) OFFICE",
 "EXISTING TRAINING". The plan models see walls, doors and windows there too, and booked them into the new work. A find
@@ -28,8 +28,11 @@ def _labels(source: Path, page: int) -> tuple[list[tuple[float, float]], tuple[f
             for line in b.get("lines", []):
                 text = "".join(s.get("text", "") for s in line.get("spans", []))
                 if _EXISTING.match(text):
+                    # the text's place is in the page's unrotated frame; the finds are on the page as drawn (/Rotate
+                    # applied: an EOC plan A100 is turned 90 degrees)
                     x0, y0, x1, y1 = line["bbox"]
-                    out.append(((x0 + x1) / 2, (y0 + y1) / 2))
+                    q = pdfdoc.Point((x0 + x1) / 2, (y0 + y1) / 2) * p.rotation_matrix
+                    out.append((q.x, q.y))
     return out, size
 
 

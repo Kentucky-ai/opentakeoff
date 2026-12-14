@@ -1,58 +1,40 @@
 # OpenTakeoff Contributor License Agreement
 
-Version 1.0 (DRAFT, pending legal review; do not rely on this text until this line is removed)
+This agreement covers any code, documentation or other material you submit to
+the OpenTakeoff repository ("your Contribution"). Kentucky AI ("we") maintains
+OpenTakeoff.
 
-Thank you for contributing to OpenTakeoff. This agreement is between you and Quis Ut Deus LLC d/b/a Kentucky AI
-("Kentucky AI"), the maintainer of OpenTakeoff. It makes clear the rights you give in your contributions, so the
-project can keep its options open (for example to offer the software under other licences as well as AGPL-3.0),
-while you keep the copyright in what you wrote.
+1. **You keep your copyright.** Nothing here transfers ownership of your
+   Contribution.
+2. **Copyright license.** You grant Kentucky AI and recipients of software we
+   distribute a perpetual, worldwide, non-exclusive, royalty-free, irrevocable
+   license to reproduce, prepare derivative works of, publicly display, publicly
+   perform, sublicense and distribute your Contribution and derivative works of
+   it. That includes the right to license them under terms other than
+   AGPL-3.0, including commercial terms.
+3. **Patent license.** You grant the same parties a perpetual, worldwide,
+   non-exclusive, royalty-free, irrevocable license under any patent claims you
+   can license that your Contribution infringes, alone or combined with
+   OpenTakeoff, to make, use, sell, offer to sell, import and otherwise transfer
+   it.
+4. **You have the right to grant this.** Your Contribution is your original work,
+   or you have the right to submit it under these terms. If your employer has
+   rights in your work, you have their permission or a waiver. You will identify
+   any third-party material in your Contribution and its license.
+5. **No obligation.** We are not required to use your Contribution. It is
+   provided "as is", without warranties of any kind.
+6. **Open release stays open.** Everything we merge is also released publicly
+   under AGPL-3.0-only for as long as we publish the repository.
 
-You agree to it once, by commenting on your first pull request as the CLA bot asks. It then covers all your
-contributions to OpenTakeoff repositories maintained by Kentucky AI.
+## How to sign
 
-## 1. Definitions
+The first time you open a pull request, the CLA bot asks you to agree. Post this
+comment yourself on the pull request, exactly as written:
 
-"You" means the person, or the legal entity on whose behalf the person signs, submitting a Contribution.
+> I have read CLA.md and agree to it for this and my future contributions to OpenTakeoff.
 
-"Contribution" means any original work of authorship, including changes or additions to existing work, that You
-submit to Kentucky AI for inclusion in OpenTakeoff, for example by pull request, patch, issue or comment containing
-code, documentation, data or other material.
+You sign once; it covers all your later contributions. If you already posted this
+comment on an earlier issue or pull request, you are already signed.
 
-## 2. Copyright licence
-
-You grant Kentucky AI, and recipients of software distributed by Kentucky AI, a perpetual, worldwide,
-non-exclusive, no-charge, royalty-free, irrevocable licence to reproduce, prepare derivative works of, publicly
-display, publicly perform, sublicense and distribute Your Contributions and such derivative works, under any
-licence terms, including proprietary terms, in addition to the project's open-source licence.
-
-## 3. Patent licence
-
-You grant Kentucky AI, and recipients of software distributed by Kentucky AI, a perpetual, worldwide,
-non-exclusive, no-charge, royalty-free, irrevocable patent licence to make, have made, use, offer to sell, sell,
-import and otherwise transfer Your Contributions, where such licence applies only to patent claims licensable by
-You that are necessarily infringed by Your Contribution alone or by its combination with the work to which it was
-submitted.
-
-## 4. You keep your rights
-
-You keep all right, title and interest in Your Contributions. Nothing here stops You from using Your Contributions
-in any other way.
-
-## 5. Your representations
-
-- Each Contribution is Your original work, or You have the right to submit it under this agreement, and You have
-  identified any third-party material and its licence in the submission.
-- If Your employer has rights in what You create, You have permission to make the Contribution on its behalf, or
-  Your employer has waived those rights for it.
-- You are legally entitled to grant the licences above.
-
-## 6. No warranty
-
-Your Contributions are provided "as is", without warranties or conditions of any kind, unless You state otherwise
-in writing.
-
-## 7. Notice
-
-You will tell Kentucky AI if any statement in section 5 stops being true.
-
-Contact: the maintainers through the repository's issue tracker.
+Contributions made before the relicensing (the tag `apache-2.0-final`) stay under
+Apache-2.0 and need no signature.

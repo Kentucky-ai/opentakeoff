@@ -164,15 +164,35 @@ def _mark(row, cells) -> str:
     return key if re.fullmatch(r"[A-Z0-9][A-Z0-9.\-/]{0,7}", key) else ""
 
 
+# a two-row header the index joined into "<group> <letter>": "DOOR DIMENSIONS W" / "DOOR DIMENSIONS HT", "OPENING SIZE WD"
+# (an EOC plan A611, triage 2026-12-02: every door read "size not stated", so DR-F 3'-0" and the 6'-0" pairs shared one
+# condition). The door's own size, never the frame's or the rough opening's.
+_DIM_GROUP = ("SIZE", "DIM", "DOOR", "OPENING", "WINDOW", "UNIT", "NOMINAL")
+_DIM_NOT = ("FRAME", "ROUGH", "R.O", "MASONRY", "GLASS", "LITE", "LIGHT", "PANEL")
+_DIM_W, _DIM_H = ("W", "WD", "WDTH", "WIDTH"), ("H", "HT", "HGT", "HEIGHT")
+
+
+def _dim(cells, which: tuple) -> str:
+    """The cell under a joined dimension header ending in one of ``which`` (the column's last word), else ''."""
+    for head, text in cells.items():
+        words = re.findall(r"[A-Z.]+", str(head).upper())
+        if (len(words) >= 2 and words[-1].rstrip(".") in which and text and text not in ("-", "--")
+                and any(w.startswith(_DIM_GROUP) for w in words[:-1])
+                and not any(x in str(head).upper() for x in _DIM_NOT)):
+            return text
+    return ""
+
+
 def _size(cells) -> tuple[float | None, float | None, str]:
-    w = feet(_pick(cells, "WIDTH")) or feet(_pick(cells, "SIZE", " W", exclude=("H", "T"))) or feet(cells.get("DOOR SIZE W", ""))
-    h = feet(_pick(cells, "HEIGHT")) or feet(cells.get("DOOR SIZE H", ""))
+    w = feet(_pick(cells, "WIDTH")) or feet(_pick(cells, "SIZE", " W", exclude=("H", "T"))) or feet(cells.get("DOOR SIZE W", "")) \
+        or feet(_dim(cells, _DIM_W))
+    h = feet(_pick(cells, "HEIGHT")) or feet(cells.get("DOOR SIZE H", "")) or feet(_dim(cells, _DIM_H))
     if not (w and h):
         pair = next((size_pair(v) for k, v in cells.items() if "SIZE" in k and size_pair(v)), None)
         if pair:
             w, h = pair
-    text = " x ".join(x for x in (_pick(cells, "WIDTH") or cells.get("DOOR SIZE W", ""),
-                                  _pick(cells, "HEIGHT") or cells.get("DOOR SIZE H", "")) if x) or _pick(cells, "SIZE")
+    text = " x ".join(x for x in (_pick(cells, "WIDTH") or cells.get("DOOR SIZE W", "") or _dim(cells, _DIM_W),
+                                  _pick(cells, "HEIGHT") or cells.get("DOOR SIZE H", "") or _dim(cells, _DIM_H)) if x) or _pick(cells, "SIZE")
     return w, h, text
 
 
@@ -207,10 +227,51 @@ def schedule_rows(graph: dict, kind: str = "door") -> tuple[list[dict], list[dic
                          **({"existing_parts": parts} if parts else {}),
                          "ref": f"{kind} schedule row {mark}" + (f" ({loc})" if loc else "")})
     _unbleed(rows)
+    if kind == "door":
+        _mark_prefix_existing(rows)
     for r in rows:
         if seen[r["mark"]] > 1:     # Set G lists mark 117 twice (FUNCTIONAL TRAINING and UTILITY)
             r["duplicate_mark"] = True
     return rows, schedules
+
+
+_EX_PREFIX = re.compile(r"^EX\d", re.I)
+_E_PREFIX = re.compile(r"^E\d", re.I)
+_D_PREFIX = re.compile(r"^D\d", re.I)
+
+
+def _has_frame_detail(cells: dict) -> bool:
+    for h, v in (cells or {}).items():
+        hu = h.upper()
+        if any(k in hu for k in ("HEAD", "JAMB", "SILL")) and v and not _BLANK.match(str(v)):
+            return True
+    return False
+
+
+def _mark_prefix_existing(rows: list[dict]) -> None:
+    """Renovation door schedules often number new doors D100/D200 (with new frame Head/Jamb details) and existing doors
+    to remain E100/EX112 (with blank Head/Jamb details, e.g. Elmwood A-652). Mark EX<digits> unconditionally, and mark
+    E<digits> with blank frame details when the same schedule contrasts them against D<digits> rows that carry details."""
+    by_table: dict[tuple, list[dict]] = {}
+    for r in rows:
+        by_table.setdefault((r.get("sheet"), r.get("title")), []).append(r)
+    for tbl in by_table.values():
+        d_rows = [r for r in tbl if _D_PREFIX.match(str(r.get("mark") or "").strip())]
+        e_rows = [r for r in tbl if _E_PREFIX.match(str(r.get("mark") or "").strip()) or _EX_PREFIX.match(str(r.get("mark") or "").strip())]
+        d_detailed = sum(1 for r in d_rows if _has_frame_detail(r.get("cells")))
+        e_blank = sum(1 for r in e_rows if not _has_frame_detail(r.get("cells")))
+        prefix_split = (len(d_rows) >= 2 and len(e_rows) >= 2
+                        and d_detailed >= 0.7 * len(d_rows) and e_blank >= 0.7 * len(e_rows))
+        for r in tbl:
+            m = str(r.get("mark") or "").strip()
+            if r.get("existing"):
+                continue
+            if _EX_PREFIX.match(m):
+                r["existing"] = True
+                r["existing_reason"] = "existing mark prefix (EX)"
+            elif prefix_split and _E_PREFIX.match(m) and not _has_frame_detail(r.get("cells")):
+                r["existing"] = True
+                r["existing_reason"] = "existing mark prefix (E), frame to remain"
 
 
 def _unbleed(rows: list[dict]) -> None:
@@ -667,7 +728,8 @@ def openings_for_sheet(project_dir, sheet: str, floors: list[dict], graph: dict 
     from pathlib import Path
     project_dir = Path(project_dir)
     source = project_dir / "source"
-    graph = graph if graph is not None else (plan_index.graph(project_dir) or {})
+    from free_reading import graph_or_free
+    graph = graph if graph is not None else graph_or_free(project_dir)[0]
     out = {"by_shape": {}, "schedules": [], "tag_sheet": None, "registration": None, "unplaced": [], "needs": [],
            "stats": {}}
     W, H, _rot = sheet_image.sheet_page_pt(source, sheet)
@@ -841,7 +903,8 @@ def painter_takeoff(project_dir, sheet: str = "", floor_sheets: tuple = ()) -> d
     {trim, schedules, sheet, located: {mark: [[x, y], ...]}, stats}."""
     import plan_index
     from pathlib import Path
-    graph = plan_index.graph(Path(project_dir)) or {}
+    from free_reading import graph_or_free
+    graph = graph_or_free(Path(project_dir))[0]
     rows, schedules = schedule_rows(graph, "door")
     wrows, wsched = schedule_rows(graph, "window")
     out = {"trim": painter_trim(rows, wrows), "schedules": schedules + wsched, "rows": len(rows), "sheet": None,

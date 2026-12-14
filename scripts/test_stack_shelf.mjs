@@ -1,6 +1,6 @@
 // The Stack Shelf's pure decisions (frontend/src/lib/stacks.js): prices as words, which mode the shelf is in, what Add does.
 import assert from "node:assert/strict";
-import { activeStack, addStep, indexerPrices, money, shelfMode, unlocksOf, usdToCents } from "../frontend/src/lib/stacks.js";
+import { activeStack, addStep, addedState, indexerPrices, money, quoteWords, shelfMode, unlocksOf, usdToCents } from "../frontend/src/lib/stacks.js";
 
 assert.equal(usdToCents("0.05"), 5);
 assert.equal(usdToCents("2.00"), 200);
@@ -40,5 +40,17 @@ assert.equal(addStep({ stack: bal, billing: { card_on_file: false }, canAdd: tru
 assert.equal(addStep({ stack: bal, billing: { card_on_file: true }, canAdd: true }), "add");
 assert.equal(addStep({ stack: bal, billing: null, canAdd: true }), "add");   // unknown: try it; a 402 sends the person to the card step
 assert.equal(addStep({ stack: null }), "none");
+
+// "Added — needs a card" (launch fixes 2026-12-02): never "on" while the platform says no card is on file; unknown reads as on
+assert.equal(addedState(true, { card_on_file: false }), "needs_card");
+assert.equal(addedState(true, { card_on_file: true }), "on");
+assert.equal(addedState(true, null), "on");
+assert.equal(addedState(false, { card_on_file: false }), "off");
+// the Plan Indexer's quote for a set (backend ka_stacks.indexer_quote)
+assert.deepEqual(quoteWords({ pages: 17, usd: "2.00", drawing_page_usd: "0.05", min_job_usd: "2.00", minimum: true }),
+  { pages: 17, price: "$2", drawing: "5¢", min: "$2", minimum: true });
+assert.equal(quoteWords({ pages: 60, usd: "3.00", drawing_page_usd: "0.05", min_job_usd: "2.00", minimum: false }).price, "$3");
+assert.equal(quoteWords(null), null);
+assert.equal(quoteWords({ usd: "2.00" }), null);
 
 console.log("stack shelf: all passed");

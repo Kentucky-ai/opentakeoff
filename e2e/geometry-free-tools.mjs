@@ -82,7 +82,7 @@ try {
   // ── Symbol sweep: a hand count of 72 / 28 / (scan) ──
   const pid = await newProject("Geometry sweep", set3, conds, ["set3.pdf", "set3.pdf#2", "set3.pdf#3"]);
   const sweepFrom = async (sheet, [x, y]) => {
-    await open(pid, sheet); await activate("FX-1"); await tray("Symbol sweep");
+    await open(pid, sheet); await activate("FX-1"); await tray("Count all like this");
     await click(x - 6, y - 6); await page.waitForTimeout(200); await click(x + 22, y + 29);
     const p = page.getByText(/^\d+ found: /).first(); await p.waitFor({ timeout: 90000 });
     return (await p.innerText()).replace(/\n/g, " / ");
@@ -114,13 +114,13 @@ try {
     assert.equal(await fxCount(), 72, "one undo takes the re-count back");
   });
   await step("sweep-on-every-sheet-and-the-scan-says-why", async () => {
-    await open(pid, "set3.pdf#2"); await activate("FX-1"); await tray("Symbol sweep");
+    await open(pid, "set3.pdf#2"); await activate("FX-1"); await tray("Count all like this");
     await click(334, 434); await page.waitForTimeout(200); await click(362, 469);
     // sheet 2: 28 symbols
     await page.getByText(/^28 found: /).first().waitFor({ timeout: 60000 });
     await page.getByRole("button", { name: /^Dismiss/ }).click().catch(() => {});
     await page.keyboard.press("Escape");
-    await open(pid, "set3.pdf"); await activate("FX-1"); await tray("Symbol sweep");
+    await open(pid, "set3.pdf"); await activate("FX-1"); await tray("Count all like this");
     await click(254, 354); await page.waitForTimeout(200); await click(282, 389);
     await page.getByText(/^\d+ found: /).first().waitFor({ timeout: 60000 });
     await page.getByRole("button", { name: /^All sheets/ }).click();
@@ -179,7 +179,7 @@ try {
   });
   await step("zone-check-reads-back-the-numbers-and-saves-nothing", async () => {
     const n0 = (await ann(pid2)).shapes.length;
-    await tray("Zone check");
+    await tray("Totals in an area");
     for (const [x, y] of [[150, 1400], [1200, 1400], [1200, 1800], [150, 1800]]) { await click(x, y); await page.waitForTimeout(120); }
     await page.keyboard.press("Enter");
     const panel = page.locator("text=Zone check").first(); await panel.waitFor();
@@ -189,7 +189,7 @@ try {
   });
   await step("qty-in-a-note-follows-the-count", async () => {
     const pid3 = await newProject("Geometry qty", set3, conds, ["set3.pdf"]);
-    await open(pid3, "set3.pdf"); await activate("FX-1"); await tray("Symbol sweep");
+    await open(pid3, "set3.pdf"); await activate("FX-1"); await tray("Count all like this");
     await click(254, 354); await page.waitForTimeout(200); await click(282, 389);
     await page.getByText(/^\d+ found: /).first().waitFor({ timeout: 90000 });
     await page.getByRole("button", { name: /^Keep 72 as FX-1/ }).click(); await page.waitForTimeout(2500);
@@ -246,12 +246,12 @@ try {
     const pid7 = await newProject("Geometry snap", set3, conds, ["set3.pdf", "set3.pdf#3"]);
     await open(pid7, "set3.pdf#3");
     await page.keyboard.press("Escape"); await page.getByRole("button", { name: "More tools" }).first().click();
-    await page.locator("#cv-tool-tray").getByRole("button", { name: "Snap", exact: true }).first().click();
+    await page.locator("#cv-tool-tray").getByRole("button", { name: "Snap to lines", exact: true }).first().click();
     await page.getByText(/this sheet is a scan: there are no plan lines to snap to/).first().waitFor({ timeout: 10000 });
     // and on the vector sheet a click 3 pt (0.67') off a wall corner lands on the true crossing of the two wall lines, not on a line end
     await open(pid7, "set3.pdf");
     await page.keyboard.press("Escape"); await page.getByRole("button", { name: "More tools" }).first().click();
-    await page.locator("#cv-tool-tray").getByRole("button", { name: "Snap", exact: true }).first().click(); await page.keyboard.press("Escape");
+    await page.locator("#cv-tool-tray").getByRole("button", { name: "Snap to lines", exact: true }).first().click(); await page.keyboard.press("Escape");
     await page.waitForTimeout(2500);   // the sheet's line index is built after it is drawn
     await activate("BASE"); await rail("Linear").click();
     await click(203, 303); await page.waitForTimeout(150); await click(1197, 303); await page.keyboard.press("Enter");
@@ -268,7 +268,7 @@ try {
     await page.getByRole("button", { name: /^Conditions/ }).first().click(); await page.waitForTimeout(500);
     await page.locator('[title^="FX-1 — press"]').first().click();
     await page.getByRole("button", { name: /^Conditions/ }).first().click().catch(() => {});
-    await tray("Symbol sweep");
+    await tray("Count all like this");
     await click(254, 354); await page.waitForTimeout(200); await click(282, 389);
     await page.getByText(/^72 found: /).first().waitFor({ timeout: 60000 });
     const r = await page.evaluate(() => [...document.querySelectorAll("button")].filter((b) => /^(Keep|Dismiss|All sheets)/.test(b.innerText)).map((b) => { const q = b.getBoundingClientRect(); const e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); return [b.innerText.trim().slice(0, 12), q.x >= 0 && q.right <= innerWidth, e === b || b.contains(e)]; }));
@@ -284,7 +284,7 @@ try {
     await open(pid6, "rooms.pdf");
     const got = {};
     for (const [name, [x, y, want]] of Object.entries({ R1: [190, 160, 300], R2: [440, 180, 240], R3: [115, 415, 100], R4: [540, 440, 100] })) {
-      await activate("FLOOR"); await tray("One-click");
+      await activate("FLOOR"); await tray("Fill a room");
       const before = (await ann(pid6)).shapes.length;
       await move(x, y);
       await page.locator("[data-manual-assistance]").getByText(/SF/).first().waitFor({ timeout: 30000 });

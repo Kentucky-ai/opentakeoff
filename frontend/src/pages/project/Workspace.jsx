@@ -92,7 +92,7 @@ export function useSectionReveal(rootRef, active, section, tick) {
 }
 
 /** The project's secondary actions behind one ⋯ button: keyboard operable (focus moves in, arrows, Esc returns). */
-export function ProjectMenu({ items }) {
+export function ProjectMenu({ items, trigger = null }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null), btn = useRef(null);
   useEffect(() => {
@@ -113,12 +113,14 @@ export function ProjectMenu({ items }) {
   }, [open]);
   return (
     <div ref={ref} className="ot-more">
-      <button ref={btn} type="button" className="ot-btn ot-btn-square" aria-haspopup="menu" aria-expanded={open} aria-label={tx("More project actions")} title={tx("More")}
-        onClick={() => setOpen((o) => !o)}>
-        <Icon name="more" size={18} />
+      {/* trigger ({ label, icon }): a labelled button (Export) instead of the ⋯ */}
+      <button ref={btn} type="button" className={trigger ? "ot-btn ot-btn-sm" : "ot-btn ot-btn-square"} aria-haspopup="menu" aria-expanded={open}
+        aria-label={trigger ? trigger.label : tx("More project actions")} title={trigger ? trigger.title || trigger.label : tx("More")}
+        data-testid={trigger?.testid} onClick={() => setOpen((o) => !o)}>
+        {trigger ? <><Icon name={trigger.icon || "download"} size={14} />{trigger.label}<Icon name="chevronDown" size={12} /></> : <Icon name="more" size={18} />}
       </button>
       {open && (
-        <div className="ot-menu ot-more-menu" role="menu" aria-label={tx("Project actions")}>
+        <div className="ot-menu ot-more-menu" role="menu" aria-label={trigger ? trigger.label : tx("Project actions")}>
           {items.filter(Boolean).map((it, i) => it === "sep"
             ? <div key={i} className="ot-menu-sep" role="separator" />
             : (

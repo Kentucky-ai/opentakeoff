@@ -55,7 +55,7 @@ const startWith = dash.slice(dash.indexOf("async function startWith("), dash.ind
 assert.match(startWith, /stashPlanFiles\(files\)[^]*nav\("\/projects\/new"\)/, "files go to the New project form");
 assert.doesNotMatch(startWith, /createProject|uploadSource|createProjectUpload/, "no project is made from the files alone");
 const np = src("pages/NewProject.jsx");
-assert.match(np, /useEffect\(\(\) => \{ const pending = takePlanFiles\(\); if \(pending\.length\) addFiles\(pending\); \}/, "New project puts them in its Plans box");
+assert.match(np, /const pending = takePlanFiles\(\)[^;]*;[\s\S]{0,200}?if \(pending\.length\) addFiles\(pending\);/, "New project puts them in its Plans box");
 assert.match(np, /files\.length \? "Create project and upload" : "Create project"/, "New project makes a project with no plans");
 
 // ── the sidebar

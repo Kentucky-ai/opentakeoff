@@ -2,18 +2,16 @@
 // due date and scope / RFI / risk counts, the company's AI use and the product feedback the team sent. A title block
 // sums it; one ruled table holds the projects (a group row per estimator); the estimator filter lives in the URL so
 // Back from a project returns to the same view. Manager-only (see the route guard).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api } from "../api.js";
-import ListMore from "../components/ListMore.jsx";
-import { Icon } from "../brand/icons.jsx";
+import { AiUseSection, FeedbackSection, personName, useAiSpend } from "../components/CompanyAiFeedback.jsx";
 import { isSample, stageWord } from "../lib/projectNext.js";
 import { formatMoney } from "../lib/displayFormat.js";
 import { plural } from "../lib/vocabulary.js";
-import { toast } from "../lib/toast.js";
 import { lastTabHash } from "../lib/projectNav.js";
 import { PageFrame, StatusMark, countdownWords } from "../components/set/index.js";
-import { EmptyState, ErrorState, LoadingTable, ViewTabs, loadingCells } from "../components/set-states/index.jsx";
+import { EmptyState, ErrorState, LoadingTable, loadingCells } from "../components/set-states/index.jsx";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
@@ -29,13 +27,7 @@ function daysTo(iso) {
   const n = new Date();
   return Math.round((d - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 86400000);
 }
-// A demo visitor's seat id is internal; people see who it is, not the id.
-const personName = (n) => (/^visitor-/.test(n || "") ? tx("Demo visitor {{slice}}", { slice: String(n).slice(8, 12) }) : n);
-const FEEDBACK_KIND = { bug: "Bug", recommend: "Idea", question: tx("Question") };
-const FEEDBACK_ORDER = ["open", "triaged", "planned", "done"];
-const FEEDBACK_STATUS = { open: "Open", triaged: "Triaged", planned: "Planned", done: "Done", wontfix: "Won't fix" };
 const GROUP_ROWS = 8;     // each estimator's first projects; the rest open on request (bounded page)
-const FEEDBACK_ROWS = 10;
 
 export default function ManagerDashboard() {
   const [params, setParams] = useSearchParams();
@@ -45,14 +37,8 @@ export default function ManagerDashboard() {
   const [full, setFull] = useState({});   // each project as the lists read it, for the one shared stage word
   const [err, setErr] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [spend, setSpend] = useState(null);
-  const [spendDays, setSpendDays] = useState(7);
-  const [feedback, setFeedback] = useState(null);
+  const { spend, spendDays, setSpendDays } = useAiSpend();
   const [openGroups, setOpenGroups] = useState(() => new Set());
-  const [fbLimit, setFbLimit] = useState(FEEDBACK_ROWS);
-  const [fbShowDone, setFbShowDone] = useState(false);
-  const [feedbackBusy, setFeedbackBusy] = useState(new Set());
-  const feedbackPending = useRef(new Set());
 
   useEffect(() => {
     let t, live = true;
@@ -66,25 +52,6 @@ export default function ManagerDashboard() {
     api.listProjects(false).then((ps) => { if (live) setDues(Object.fromEntries((ps || []).map((p) => [p.id, p.bid_due_date || p.bid?.bid_due_date || ""]))); setFull(Object.fromEntries((ps || []).map((p) => [p.id, p]))); }).catch(() => {});
     return () => { live = false; clearTimeout(t); };
   }, [attempt]);
-
-  useEffect(() => {
-    let active = true;
-    api.aiSpend(spendDays).then((value) => { if (active) setSpend(value); }).catch(() => { if (active) setSpend(null); });
-    return () => { active = false; };
-  }, [spendDays]);
-
-  useEffect(() => { api.listFeedback().then((d) => setFeedback(d.items || [])).catch(() => setFeedback([])); }, []);
-
-  async function cycleFeedback(item) {
-    if (feedbackPending.current.has(item.id)) return;
-    feedbackPending.current.add(item.id); setFeedbackBusy(new Set(feedbackPending.current));
-    const next = FEEDBACK_ORDER[(FEEDBACK_ORDER.indexOf(item.status) + 1) % FEEDBACK_ORDER.length];
-    try {
-      await api.setFeedbackStatus(item.id, next);
-      setFeedback((fs) => fs.map((f) => (f.id === item.id ? { ...f, status: next } : f)));
-    } catch (e) { toast.error(e.message, { key: "feedback" }); }
-    finally { feedbackPending.current.delete(item.id); setFeedbackBusy(new Set(feedbackPending.current)); }
-  }
 
   const list = useMemo(() => (rows || []).map((p) => ({ ...p, due: dues[p.id] || p.bid_due_date || "" })), [rows, dues]);
   const groups = useMemo(() => {
@@ -104,7 +71,6 @@ export default function ManagerDashboard() {
   const setWho = (n) => setParams((p) => { const q = new URLSearchParams(p); if (n === "all") q.delete("who"); else q.set("who", n); return q; }, { replace: true });
 
   const spendValue = !spend ? "—" : Number.isFinite(spend.total_cost_usd) ? formatMoney(spend.total_cost_usd) : `${spend.calls ?? 0} calls`;
-  const amount = (v) => Number.isFinite(v?.cost_usd) ? formatMoney(v.cost_usd) : `${v?.calls ?? 0} calls`;
 
   const loading = rows === null;
   const cells = loading ? loadingCells(["Team", "Due this week", "RFIs out", "High risk", "AI use"]) : [
@@ -116,9 +82,6 @@ export default function ManagerDashboard() {
   ];
 
   const projectNames = Object.fromEntries(list.map((p) => [p.id, p.name]));
-  const feedbackDay = (ts) => { const d = ts ? new Date(ts) : null; return d && !Number.isNaN(+d) ? d.toLocaleDateString(appLocale(), { month: "short", day: "numeric" }) : ""; };
-  const fbShown = (feedback || []).filter((f) => fbShowDone || (f.status !== "done" && f.status !== "wontfix"));
-  const fbOpen = (feedback || []).filter((f) => f.status === "open").length;
 
   return (
     <PageFrame className="pf" mainLabel={tx("Team")} titleBlock={{ cells, label: tx("Team summary") }}>
@@ -176,87 +139,9 @@ export default function ManagerDashboard() {
             )}
         </>)}
 
-        {/* AI use (/api/ai-spend): by model and by project. */}
-        {spend && (
-          <section className="pf-section" aria-labelledby="team-ai">
-            <div className="pf-bar">
-              <h2 className="set-h" id="team-ai" style={{ flex: 1 }}>{tx("AI use")}</h2>
-              <ViewTabs label={tx("Usage window")} value={spendDays} onChange={setSpendDays} views={[{ id: 7, label: "7 days" }, { id: 30, label: "30 days" }]} />
-            </div>
-            <div className="pf-cols">
-              {Object.keys(spend.by_model || {}).length > 0 && (
-                <div className="set-table-wrap">
-                  <table className="set-table" data-density="compact" aria-label={tx("AI use by model")}>
-                    <thead><tr><th>{tx("Model")}</th><th data-num="">{tx("Tokens in · out")}</th><th data-num="">{tx("Calls")}</th><th data-num="">{tx("Cost")}</th></tr></thead>
-                    <tbody>
-                      {Object.entries(spend.by_model || {}).sort((a, b) => (b[1].cost_usd ?? b[1].calls ?? 0) - (a[1].cost_usd ?? a[1].calls ?? 0)).map(([m, s]) => (
-                        <tr key={m}><td data-code="">{m.replace("claude-", "").replace("-20251001", "")}</td>
-                          <td data-num="">{((s.input_tokens || 0) / 1000).toFixed(1)}<Tx k={"k · <0/>k"} c={[((s.output_tokens || 0) / 1000).toFixed(1)]} /></td>
-                          <td data-num="">{s.calls}</td><td data-num="">{Number.isFinite(s.cost_usd) ? formatMoney(s.cost_usd) : "—"}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {(() => {
-                const pnames = Object.fromEntries(list.map((p) => [p.id, p.name]));
-                const top = Object.entries(spend.by_project || {}).filter(([k]) => k && k !== "—")
-                  .sort((a, b) => (b[1].cost_usd ?? b[1].calls ?? 0) - (a[1].cost_usd ?? a[1].calls ?? 0)).slice(0, 5);
-                return top.length ? (
-                  <div className="set-table-wrap">
-                    <table className="set-table" data-density="compact" aria-label={tx("AI use by project")}>
-                      <thead><tr><th>{tx("Top projects")}</th><th data-num="">{tx("Used")}</th></tr></thead>
-                      <tbody>{top.map(([pid, s]) => <tr key={pid}><td>{pnames[pid] || pid}</td><td data-num="">{amount(s)}</td></tr>)}</tbody>
-                    </table>
-                  </div>
-                ) : <p className="pf-note"><Tx k={"No AI use in the last <0/> days."} c={[spendDays]} /></p>;
-              })()}
-            </div>
-          </section>
-        )}
-
-        {/* Product feedback — submissions from the per-page widget, team-wide */}
-        {feedback && feedback.length > 0 && (
-          <section className="pf-section" aria-labelledby="team-fb">
-            <div className="pf-bar">
-              <h2 className="set-h" id="team-fb" style={{ flex: 1 }}><Tx k={"Product feedback<0><1/> open · <2/> total</0>"} c={[<span className="set-h-n" />, fbOpen, feedback.length]} /></h2>
-              <button type="button" className="ot-btn ot-btn-ghost ot-btn-sm" aria-pressed={fbShowDone} onClick={() => setFbShowDone((v) => !v)}>{fbShowDone ? tx("Hide done") : tx("Show done")}</button>
-            </div>
-            <div className="set-table-wrap">
-              <table className="set-table" data-fixed="" aria-label={tx("Product feedback")}>
-                <colgroup><col style={{ width: 90 }} /><col /><col style={{ width: 120 }} /></colgroup>
-                <thead><tr><th>{tx("Kind")}</th><th>{tx("Message")}</th><th>{tx("Status")}</th></tr></thead>
-                <tbody>
-                  {fbShown.slice(0, fbLimit).map((f) => (
-                    <tr key={f.id} className="pf-feedback-row">
-                      <td data-muted="">{FEEDBACK_KIND[f.kind] || tx("Question")}</td>
-                      <td data-wrap="">
-                        <div>{f.message}</div>
-                        {f.attachments?.length > 0 && (
-                          <div className="pf-thumbs">
-                            {f.attachments.map((a, i) => {
-                              const href = `/api/feedback/${f.id}/attachments/${a.file}`;
-                              return a.kind === "pdf"
-                                ? <a key={i} className="pf-chip" href={href} target="_blank" rel="noreferrer"><Icon name="document" size={12} />{a.name?.slice(0, 24)}</a>
-                                : <a key={i} href={href} target="_blank" rel="noreferrer" title={a.name}><img src={href} alt={a.name} /></a>;
-                            })}
-                          </div>
-                        )}
-                        <div className="pf-muted" style={{ font: "400 13px/1.4 var(--f-body)", marginTop: 4 }}>{[personName(f.by || "anon"), f.page, f.project_id && (projectNames[f.project_id] || "a project"), feedbackDay(f.ts)].filter(Boolean).join(" · ")}</div>
-                      </td>
-                      <td>
-                        <button type="button" className="ot-btn ot-btn-sm" onClick={() => cycleFeedback(f)} disabled={feedbackBusy.has(f.id)} title={tx("Move it to the next status")}>
-                          <StatusMark status={f.status === "done" ? "done" : f.status === "open" ? "none" : "progress"} decorative size="sm" />{FEEDBACK_STATUS[f.status] || tx("Open")}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <ListMore shown={Math.min(fbLimit, fbShown.length)} total={fbShown.length} page={FEEDBACK_ROWS} onLimit={setFbLimit} noun="messages" />
-          </section>
-        )}
+        {/* AI use (/api/ai-spend) and product feedback: components/CompanyAiFeedback.jsx (also on Company overview) */}
+        <AiUseSection spend={spend} spendDays={spendDays} setSpendDays={setSpendDays} projectNames={projectNames} />
+        <FeedbackSection projectNames={projectNames} />
       </div>
     </PageFrame>
   );
