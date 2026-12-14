@@ -678,3 +678,21 @@ def test_the_bucketed_line_queries_find_every_line_the_all_pairs_scan_found():
     faces = [rr.Line(0.0, 100.0 + 9 * (i % 2), 0, 400) for i in range(2)] + lines[:200]
     got = sorted((round(x.c, 3), round(x.t0, 3), round(x.t1, 3)) for x in rr.centre_lines(faces, 18.0))
     assert (round(104.5, 3), 0.0, 400.0) in got
+
+
+def test_scale_confirmer_and_revision_carrier_are_distinct_people(ws):
+    c, tmp, fx = ws
+    upload(c, fx, BID, ADD1)
+    seed(tmp, [shape("r104", key(BID, 3), rect(a2, 60, 0, 80, 16))], [key(BID, 3)])
+    path = tmp / "p1" / "takeoff_canvas" / "annotations.json"
+    doc = json.loads(path.read_text())
+    base = next(s for s in doc["sheets"] if s["sheet_id"] == key(BID, 3))
+    base["scale_origin"] = {"confirmed": True, "actor": "Reviewer", "confirmed_by": "Reviewer"}
+    path.write_text(json.dumps(doc))
+    record(c, ADD1, "1", {key(ADD1, 2): key(BID, 3)})
+    out = carry(c, [(key(BID, 3), key(ADD1, 2))])
+    origin = next(s for s in ann(tmp)["sheets"] if s["sheet_id"] == key(ADD1, 2))["scale_origin"]
+    assert origin["confirmed_by"] == "Reviewer" and origin["carried_by"] != "Reviewer"
+    assert "confirmed by Reviewer" in out["runs"][0]["scale_note"]
+    import main
+    assert main._person_confirmed(origin) and not main._agent_confirmed(origin)
