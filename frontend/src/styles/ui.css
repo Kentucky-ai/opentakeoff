@@ -285,7 +285,7 @@ select.ot-input { appearance: none; padding-right: 32px; cursor: pointer;
 .ot-sidebar.is-rail { width: var(--ot-rail-w); }
 .ot-sidebar.is-hidden { width: 0; border-right: 0; overflow: hidden; }
 .ot-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--ot-topbar-h); padding: 0 12px 0 18px; flex-shrink: 0; }
-.ot-sidebar.is-rail .ot-side-head { padding: 0; justify-content: center; }
+.ot-sidebar.is-rail .ot-side-head { flex-direction: column; height: auto; padding: 11px 0 6px; justify-content: center; gap: 6px; }
 .ot-brand-link { display: flex; align-items: center; gap: 10px; border-radius: 8px; min-width: 0; }
 .ot-side-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 4px;
   /* the nav scrolls under a pinned person row (founder test 2026-11-25: Help's items sat hidden below the account cards
