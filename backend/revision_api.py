@@ -1644,8 +1644,21 @@ def apply(project_id: str, body: ApplyBody, user: dict) -> dict:
                 if same and isinstance(base_origin, dict) and base_origin.get("confirmed") is True:
                     # a person's carry, onto a drawing at the earlier sheet's size (its linework, or their own two-point
                     # alignment, says so), of a scale they had confirmed: the same scale holds, and it is theirs (B03)
-                    origin.update(confirmed=True, evidence=same, confirmed_by=actor)
-                    scale_note = f"scale carried from {src_l} by {actor}: {same}, so the same scale holds"
+                    # who CONFIRMED the scale is kept through the carry, and who carried it is said beside it (#758,
+                    # owner 2026-12-11: "we should always know who confirmed a scale"): an agent's confirmation stays
+                    # the agent's (via mcp/agent, so Keep and send still name it), a person's stays that person's
+                    by_agent = base_origin.get("via") == "mcp/agent" or base_origin.get("actor") == "agent"
+                    confirmer = ("agent" if by_agent else
+                                 base_origin.get("confirmed_by") if base_origin.get("confirmed_by") not in (None, "", "person")
+                                 else base_origin.get("actor") or actor)
+                    origin.update(confirmed=True, evidence=same, confirmed_by=confirmer, carried_by=actor)
+                    if by_agent:
+                        origin["via"] = "mcp/agent"
+                        if base_origin.get("on_behalf_of"):
+                            origin["on_behalf_of"] = base_origin["on_behalf_of"]
+                    who = "an agent" if by_agent else confirmer
+                    scale_note = (f"scale carried from {src_l} by {actor} (confirmed by {who}): {same}, "
+                                  "so the same scale holds")
                 elif same and base_origin is None:
                     origin["evidence"] = same           # an unrecorded scale stays unrecorded: quantities still compute
                     scale_note = f"scale carried from {src_l}: {same}"

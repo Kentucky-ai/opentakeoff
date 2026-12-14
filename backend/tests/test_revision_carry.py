@@ -383,6 +383,29 @@ def test_a_persons_carry_confirms_the_scale_and_the_message_names_who_set_one(ws
     assert "drawn at 0.986× the earlier one" in e.value.detail
 
 
+def test_758_a_carry_keeps_who_confirmed_the_scale(ws):
+    """An agent-confirmed scale stays the agent's on the revised sheet; a person's stays that person's; the carrier is
+    recorded beside it (owner 2026-12-11: always know who confirmed a scale)."""
+    import json
+    c, tmp, fx = ws
+    upload(c, fx, BID, ADD1)
+    seed(tmp, [shape("r104", key(BID, 3), rect(a2, 60, 0, 80, 16))], [key(BID, 3)])
+    path = tmp / "p1" / "takeoff_canvas" / "annotations.json"
+    doc = json.loads(path.read_text())
+    base = next(s for s in doc["sheets"] if s["sheet_id"] == key(BID, 3))
+    base["scale_origin"] = {**(base.get("scale_origin") or {}), "confirmed": True, "actor": "agent", "via": "mcp/agent",
+                            "confirmed_by": "agent", "on_behalf_of": "Pat"}
+    path.write_text(json.dumps(doc))
+    record(c, ADD1, "1", {key(ADD1, 2): key(BID, 3)})
+    out = carry(c, [(key(BID, 3), key(ADD1, 2))])
+    o = next(s for s in ann(tmp)["sheets"] if s["sheet_id"] == key(ADD1, 2))["scale_origin"]
+    assert o["confirmed"] is True and o["confirmed_by"] == "agent" and o["via"] == "mcp/agent", o
+    assert o["on_behalf_of"] == "Pat" and o["carried_by"] and o["carried_by"] != "agent", o
+    assert "confirmed by an agent" in out["runs"][0]["scale_note"]
+    import main
+    assert main._agent_confirmed(o) and not main._person_confirmed(o)
+
+
 def test_a_second_carry_reaches_takeoff_two_issues_back_and_rebases_waiting_suggestions(ws):
     c, tmp, fx = ws
     upload(c, fx, BID, ADD1, ADD2)
