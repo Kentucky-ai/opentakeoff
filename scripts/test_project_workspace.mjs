@@ -174,6 +174,31 @@ t("the plan set by discipline, in drawing-set order", () => {
   assert.deepEqual(g[1].sheets.map((s) => s.sheet_no), ["A101", "A102"]);
 });
 
+t("a sheet a person renamed keeps the discipline of the number it showed before", () => {
+  // backend/sheet_names.py apply_to_rows: a rename blanks sheet_no and keeps the number shown before as sheet_no_before_name
+  const renamed = { sheet_no: "", sheet_no_before_name: "M-102", sheet_no_read: "M-102", title: "Boiler room", named_by_estimator: true };
+  const g = sheetsByDiscipline([{ sheet_no: "M-103" }, renamed, { sheet_no: "M-101" }, { sheet_no: "" }]);
+  assert.deepEqual(g.map((x) => [x.name, x.sheets.length]), [["Mechanical", 3], ["Unnumbered", 1]], "not filed under Unnumbered");
+  assert.deepEqual(g[0].sheets.map((s) => s.sheet_no_before_name || s.sheet_no), ["M-101", "M-102", "M-103"], "in number order");
+  // the number came from the drawing index (the reader missed it, sheet_no_read ""): still filed by the number shown
+  assert.equal(sheetsByDiscipline([{ sheet_no: "", sheet_no_before_name: "A101", sheet_no_read: "", title: "Level 1" }])[0].name, "Architectural");
+  // a title the project record corrected is the one the title rules read, not the raw title_read
+  assert.equal(sheetsByDiscipline([{ sheet_no: "R1.01", title: "ROOF PLAN", title_read: "FICTIONAL ARCHITECTS" }])[0].name, "Architectural");
+});
+
+t("a sheet a person renamed keeps the discipline its title gave it before", () => {
+  // backend/sheet_names.py apply_to_rows keeps the title shown before the name as title_before_name: the title rules read it
+  const name = (row) => sheetsByDiscipline([row])[0].name;
+  assert.equal(name({ sheet_no: "", sheet_no_before_name: "R1.01", title: "Penthouse", title_before_name: "ROOF PLAN" }), "Architectural");
+  assert.equal(name({ sheet_no: "", sheet_no_before_name: "E1.0", title: "Site", title_before_name: "EROSION CONTROL PLAN" }), "Civil");
+  // a blank title before: the rules do not fire, and the person's name never decides
+  assert.equal(name({ sheet_no: "", sheet_no_before_name: "R1.01", title: "Roof deck", title_before_name: "" }), "Resource");
+  // a sheet with its number shown is filed by the title it shows, never a stale title_before_name
+  assert.equal(name({ sheet_no: "R1.01", title: "Penthouse", title_before_name: "ROOF PLAN" }), "Resource");
+  // "Add a title" keeps the number: the title the person gave is the sheet's title
+  assert.equal(name({ sheet_no: "R1.01", title: "Roof plan", title_added: true }), "Architectural");
+});
+
 t("lifecycle: the project list's own status word until it goes out, then Submitted / Won / Lost", () => {
   assert.equal(lifecycle({ status: "intake" }).word, "New", "the same word the project lists show (e2e: \"Bidding\" here, \"New\" there)");
   assert.equal(lifecycle({ status: "in_review" }).word, "In review");

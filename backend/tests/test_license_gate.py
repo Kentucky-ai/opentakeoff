@@ -17,6 +17,7 @@ spec.loader.exec_module(gate)
     "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0", "Apache Software License; MIT License",
     "EDL-1.0 OR EPL-1.0", "MIT-CMU", "BlueOak-1.0.0", "BlueOak-1.0.0 OR MIT", "GPL-2.0-or-later",
     "GPL-3.0-only OR Commercial", "GPL-3.0-or-later WITH GCC-exception-3.1",
+    "Apache 2.0", "Apache2.0",
 ])
 def test_permissive_spdx_and_reviewed_equivalents(licence):
     assert gate.permitted(licence)
