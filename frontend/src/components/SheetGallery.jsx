@@ -22,6 +22,7 @@ import { freePlanReading } from "../lib/planContentGate.js";
 import { thumbKey, getThumb, putThumb } from "../lib/thumbstore.js";
 import { authedFetch } from "../authToken.js";
 import { detectedScalePlan } from "../lib/scaleCheck.js";
+import { classifySheet, formatDisciplineLabel, formatSheetTypeLabel } from "../lib/sheetClassifier.js";
 import { tx } from "../i18n/index.js";
 import { issueChip, matchByText } from "../lib/revisionText.js";
 import { Tx } from "../i18n/Tx.jsx";
@@ -401,7 +402,35 @@ export default function SheetGallery({
   const ord = (k) => { const t = parseSheetKey(k); return [fileIdx.get(t.file) ?? 1e6, t.page || 1]; };
   for (const g of groups) g.keys = [...g.keys].sort((a, b) => { const A = ord(a), B = ord(b); return A[0] - B[0] || A[1] - B[1]; });
   // the selection bar's Select all takes every card the search shows, in gallery order
-  const matchesQuery = (key) => `${labelOf(key)} ${titleOf(key)} ${key}`.toLowerCase().includes(query.trim().toLowerCase());
+  const classifications = React.useMemo(() => {
+    const map = new Map();
+    for (const k of allKeys) {
+      const idxRow = indexed[k];
+      const no = labelOf(k);
+      const title = titleOf(k);
+      map.set(k, classifySheet({
+        sheetNo: no && no !== k ? no : (idxRow?.sheet_no || ""),
+        title: title || idxRow?.title || "",
+        text: idxRow?.text || "",
+      }));
+    }
+    return map;
+  }, [allKeys, indexed, labelOf, titleOf]);
+  const matchesQuery = (key) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    const cls = classifications.get(key);
+    const clsText = cls
+      ? [
+          cls.sheet_type,
+          ...(cls.sheet_types || []).map((t) => `${t.type} ${formatSheetTypeLabel(t.type)}`),
+          cls.discipline,
+          formatDisciplineLabel(cls.discipline),
+          ...(cls.trades || []),
+        ].join(" ")
+      : "";
+    return `${labelOf(key)} ${titleOf(key)} ${key} ${clsText}`.toLowerCase().includes(q);
+  };
   const visibleKeys = groups.flatMap((grp) => grp.keys).filter(matchesQuery);
   const allSelected = visibleKeys.length > 0 && visibleKeys.every((k) => sel.includes(k));
   // Open all selected: at most MAX_OPEN_AT_ONCE new tabs per click (Select all on a 112-sheet set opened 112 tabs, and
@@ -609,6 +638,22 @@ export default function SheetGallery({
                     {titleOf(key) && <span data-sheet-title style={{ fontFamily: "var(--f-body)", fontSize: 11.5, color: "var(--ink-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titleOf(key)}</span>}
                   </span>
                   {levels[key] && <span title={tx("Level")} style={{ fontSize: 9.5, fontFamily: "var(--f-mono)", color: "var(--ink-muted)", border: "1px solid var(--ink-faint)", padding: "1px 5px" }}>{levels[key]}</span>}
+                  {(() => {
+                    const cls = classifications.get(key);
+                    if (!cls) return null;
+                    const typeLabels = (cls.sheet_types || []).map((t) => formatSheetTypeLabel(t.type));
+                    const discLabel = cls.discipline && cls.discipline !== "unknown" ? formatDisciplineLabel(cls.discipline) : "";
+                    const summary = typeLabels.join(" + ") + (discLabel ? ` · ${discLabel}` : "");
+                    const tip = [
+                      ...(cls.sheet_types || []).map((t) => `${formatSheetTypeLabel(t.type)} (${Math.round(t.confidence * 100)}%)`),
+                      `${tx("Discipline")}: ${formatDisciplineLabel(cls.discipline)} (${Math.round((cls.discipline_confidence || 0) * 100)}%)`,
+                    ].join(" | ");
+                    return (
+                      <span data-chip="sheet-class" title={tip} style={{ fontSize: 10.5, fontFamily: "var(--f-body)", color: "var(--ink-muted)", border: "1px solid var(--ink-faint)", padding: "1px 5px" }}>
+                        {summary}
+                      </span>
+                    );
+                  })()}
                   {pageRev(key)?.revises && <span data-chip="page-rev" title={tx("{{v1}}: re-issue of {{v2}} ({{revises}}) — {{how}}{{v3}}", { v1: pageRev(key).addendum_label || tx("Addendum"), v2: pageRevs[pageRev(key).revises]?.sheet_no || "", revises: pageRev(key).revises, how: matchByText(pageRev(key).match_by), v3: pageRev(key).confirmed ? tx(", confirmed") : tx(", not yet confirmed (Addenda)") })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--cobalt)", border: `1px ${pageRev(key).confirmed ? "solid" : "dashed"} var(--cobalt)`, padding: "1px 5px" }}>{issueChip(pageRev(key))}</span>}
                   {pageRev(key)?.superseded_by && <span data-chip="page-superseded" title={tx("Superseded by {{v1}} page {{superseded_by}} — markups here still count; nothing moved", { v1: pageRevs[pageRev(key).superseded_by]?.addendum_label || tx("an addendum"), superseded_by: pageRev(key).superseded_by })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--c-danger)", border: "1px solid var(--c-danger)", padding: "1px 5px" }}>{tx("superseded")}</span>}
                   {pageRev(key)?.status === "new" && <span data-chip="page-new" title={tx("New sheet in {{v1}} — no prior page carries this number", { v1: pageRev(key).addendum_label || tx("an addendum") })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--c-positive)", border: "1px solid var(--c-positive)", padding: "1px 5px" }}>{tx("new")}</span>}

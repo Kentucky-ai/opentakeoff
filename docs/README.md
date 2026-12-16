@@ -8,6 +8,7 @@
 | Know what an agent reads before it measures | [`AGENT_WIKI.md`](AGENT_WIKI.md) (the `takeoff://wiki` pages) |
 | Understand the agent runtime | [`AGENT_ARCHITECTURE.md`](AGENT_ARCHITECTURE.md) |
 | Know what's free and what runs on Kentucky AI | [`KENTUCKY_AI_ACCOUNT.md`](KENTUCKY_AI_ACCOUNT.md), [`PLAN_MODELS.md`](PLAN_MODELS.md) |
+| Inspect the open sheet type & discipline classifier | [`MODEL_CARD_SHEET_CLASSIFIER.md`](MODEL_CARD_SHEET_CLASSIFIER.md) |
 | Check the 1.0 app against the 0.9 open-source app | [`MCP_PARITY.md`](MCP_PARITY.md), [`UI_PARITY.md`](UI_PARITY.md) |
 | Move projects in or out | [`WORKSPACE_EXPORT.md`](WORKSPACE_EXPORT.md) |
 | Get help | [`../SUPPORT.md`](../SUPPORT.md) |

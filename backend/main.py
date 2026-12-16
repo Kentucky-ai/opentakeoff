@@ -5870,12 +5870,25 @@ def get_plan_index(project_id: str, sheets: bool = True, _: None = Depends(requi
         raise HTTPException(status_code=404, detail="project not found")
     out = plan_index.summary(project_id, sheets=sheets)
     if out.get("sheets"):
+        import sheet_classifier
         # decision i (flooring trade check 2026-11-21): a sheet whose scale a person set on the canvas says so — the
         # Documents card read "No scale printed" on a calibrated sheet
         by_hand = _hand_scales(project_id)
         for row in out["sheets"]:
             if row.get("sheet_id") in by_hand:
                 row["scale_by_hand"] = by_hand[row["sheet_id"]]
+            if "sheet_types" not in row:
+                cls = sheet_classifier.classify_sheet(
+                    sheet_no=row.get("sheet_no") or "",
+                    title=row.get("title") or "",
+                )
+                row["sheet_type"] = cls["sheet_type"]
+                row["sheet_type_confidence"] = cls["sheet_type_confidence"]
+                row["sheet_types"] = cls["sheet_types"]
+                row["discipline_confidence"] = cls["discipline_confidence"]
+                row["trades"] = cls["trades"]
+                if not row.get("discipline"):
+                    row["discipline"] = cls["discipline"]
     # An archived project is not read (jobs._run_index): it reports stale rather than an "indexing" that never moves.
     # a set the Plan Indexer refused a moment ago waits out its retry_in: every poll of this route re-sent it (doors trade
     # check 2026-11-21: ~60 passes a minute, then 429s, then the container ran out of memory)
@@ -6515,10 +6528,21 @@ def reading_name_sheets(project_id: str, max_sheets: int = Query(2000, ge=1, le=
 
 def _page_named_sheets(out: dict, offset: int, limit: int, order: str) -> dict:
     """name_sheets' reply in ``order`` (sheet_order.py), one page of it, with page_index on every row."""
+    import sheet_classifier
     import sheet_order
     if not isinstance(out.get("sheets"), list):
         return out
-    rows = sheet_order.order_rows(out["sheets"], lambda r: r.get("number"), order)
+    enriched = []
+    for row in out["sheets"]:
+        if isinstance(row, dict) and "sheet_types" not in row:
+            cls = sheet_classifier.classify_sheet(
+                sheet_no=row.get("number") or row.get("sheet_no") or "",
+                title=row.get("title") or "",
+            )
+            enriched.append({**row, **cls})
+        else:
+            enriched.append(row)
+    rows = sheet_order.order_rows(enriched, lambda r: r.get("number"), order)
     part = rows[offset:offset + limit]
     more = offset + len(part) < len(rows)
     coverage = out.get("coverage")
