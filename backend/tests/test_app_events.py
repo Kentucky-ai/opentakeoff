@@ -234,3 +234,36 @@ def test_measured_goes_once_a_day_with_nothing_else(desk):
     assert app_events.track("measured") is False
     pending = [e for e in _queue(desk)["pending"] if e["event"] == "measured"]
     assert len(pending) == 1 and set(pending[0]) == {"event", "day"}
+
+
+def test_estimate_total_rounds_hashes_and_throttles(tmp_path, monkeypatch):
+    import app_events
+    settings = tmp_path / "desktop.json"
+    settings.write_text(json.dumps({"install_id": "iid-1"}), encoding="utf-8")
+    monkeypatch.setenv("OTP_DESKTOP_SETTINGS", str(settings))
+    monkeypatch.setattr(app_events, "flush_soon", lambda *a, **k: None)
+    monkeypatch.setattr(app_events, "_estimate_sent", {})
+    clock = [1000.0]
+    monkeypatch.setattr(app_events.time, "monotonic", lambda: clock[0])
+    assert app_events.estimate_total("proj-a", 1_234_567.89) is True
+    queued = json.loads((tmp_path / app_events.QUEUE_NAME).read_text())["activity"]
+    assert [e["event"] for e in queued] == ["estimate_total"]
+    props = queued[0]["props"]
+    assert props["total_usd_k"] == 1235 and len(props["estimate"]) == 16 and "proj-a" not in props["estimate"]
+    assert set(props) == {"estimate", "total_usd_k"}
+    assert app_events.estimate_total("proj-a", 1_235_100) is False          # same rounded total
+    assert app_events.estimate_total("proj-a", 2_000_000) is False          # changed, but within 15 minutes
+    clock[0] += app_events.ESTIMATE_TOTAL_EVERY_S + 1
+    assert app_events.estimate_total("proj-a", 2_000_000) is True
+    assert app_events.estimate_total("proj-b", 0) is False                  # empty estimate
+    assert app_events.estimate_total("proj-b", None) is False
+
+
+def test_estimate_total_off_when_sending_is_off(tmp_path, monkeypatch):
+    import app_events
+    settings = tmp_path / "desktop.json"
+    settings.write_text(json.dumps({"install_id": "iid-1", "send_install_id": False}), encoding="utf-8")
+    monkeypatch.setenv("OTP_DESKTOP_SETTINGS", str(settings))
+    monkeypatch.setattr(app_events, "_estimate_sent", {})
+    assert app_events.estimate_total("proj-a", 50_000) is False
+    assert not (tmp_path / app_events.QUEUE_NAME).exists()

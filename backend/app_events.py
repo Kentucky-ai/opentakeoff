@@ -22,6 +22,7 @@ import os
 import re
 import uuid
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -39,7 +40,9 @@ QUEUE_NAME = "app-events.json"
 # same Kentucky AI account the token names; sent to the platform (POST /v1/app/activity), which alone holds the analytics key and
 # forwards them. The open-source app holds no analytics SDK and no key. Only these names, only these properties, and every value is
 # a number, a yes/no, one of a fixed set or a short lower-case code (a tool, a format, a reason): never names, file names, plan
-# content, prices typed by the person or any text. The platform checks the same list again. Events the platform records itself
+# content, prices typed by the person or any text. The one money figure is ``estimate_total``: an estimate's grand total rounded to
+# the nearest $1,000, with a random-looking key (a hash of this install and the project, not reversible to either) so a total that
+# changes is counted once; never its lines, unit prices, trades or anything else from it. The platform checks the same list again. Events the platform records itself
 # (plan_index_started / _finished, card_form_*, card_added, model_run) are not sent from here, so nothing is counted twice.
 INT, NUM, BOOL = "int", "num", "bool"
 _CODE = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,39}$")
@@ -67,6 +70,7 @@ ACTIVITY = {
     "takeoff_tool_thrash": {"tool": _CODE, "switches": INT},
     "quantities_exported": {"format": _CODE},
     "estimate_created": {},
+    "estimate_total": {"estimate": _CODE, "total_usd_k": INT},
     "estimate_export_format": {"format": _CODE},
     "setup_step_completed": {"step_id": _CODE},
     "model_run_started": {"model": _MODEL, "sheets": INT, "price_usd": NUM, "free_sheet": BOOL},
@@ -269,6 +273,36 @@ def activity(event: str, props: dict | None = None) -> bool:
         return False
     flush_soon()
     return True
+
+
+ESTIMATE_TOTAL_EVERY_S = 15 * 60
+_estimate_sent: dict[str, tuple[int, float]] = {}   # estimate key -> (total in $1k, when sent), for this run of the app
+
+
+def estimate_total(project_id, bid_total) -> bool:
+    """An estimate's grand total, rounded to the nearest $1,000, for counting how much is estimated in the app (anonymously).
+
+    Called whenever the live estimate is priced (the canvas polls it while measuring), so it is sent only when the rounded total
+    changed and at most once every 15 minutes per estimate. Nothing for an empty estimate or while sending is off."""
+    try:
+        total = float(bid_total or 0)
+    except (TypeError, ValueError):
+        return False
+    if not project_id or not total > 0 or total != total:
+        return False
+    iid = install_id()
+    if iid is None:
+        return False
+    import hashlib
+    key = hashlib.sha256(f"{iid}:{project_id}".encode()).hexdigest()[:16]
+    k = int(round(total / 1000.0))
+    now = time.monotonic()
+    with _lock:
+        last = _estimate_sent.get(key)
+        if last is not None and (last[0] == k or now - last[1] < ESTIMATE_TOTAL_EVERY_S):
+            return False
+        _estimate_sent[key] = (k, now)
+    return activity("estimate_total", {"estimate": key, "total_usd_k": k})
 
 
 def _fresh_activity(items: list[dict]) -> list[dict]:

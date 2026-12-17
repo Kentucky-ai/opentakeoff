@@ -3890,6 +3890,12 @@ def priced_estimate(project_id: str, live: bool = False, optional: bool = False,
         import proposal_export
         out = {**out, "display_total_reconciliation": reconcile_displayed_totals(out.get("totals")),
                "printed_breakdown": proposal_export.printed_breakdown(out.get("totals"), out.get("currency") or "USD")}
+        if not out.get("stub"):
+            try:   # anonymous estimate volume: the grand total only, rounded to $1k, throttled per estimate (app_events)
+                import app_events
+                app_events.estimate_total(project_id, (out.get("totals") or {}).get("bid_total"))
+            except Exception:  # noqa: BLE001 - counting never gets in the way of pricing
+                pass
     # rev: the working-estimate revision a LIVE price reflects (an agent's later write is checked
     # against it). The saved submitted bid is not the working estimate, so it carries none.
     frozen = isinstance(out.get("freeze"), dict) and not out["freeze"].get("live")
