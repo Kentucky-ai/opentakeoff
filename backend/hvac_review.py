@@ -264,16 +264,20 @@ def _legend_evidence(record, built):
 
 
 def check_result(built, project_dir, rec):
+    return index_review(built, project_dir, rec)[0]
+
+
+def index_review(built, project_dir, rec):
     """Use only the paid, current record. Ordinary HVAC runs work without this separate extension."""
     import plan_reading
     from project_record import storage
     if not plan_reading.allowed():
-        return {"state": "indexer_required", "issues": []}
+        return {"state": "indexer_required", "issues": []}, {}
     record = storage.load(project_dir)
     if not record or record.get("state") != "ready":
-        return {"state": "no_index", "issues": []}
+        return {"state": "no_index", "issues": []}, {}
     if "derive" in storage.stale_parts(record, storage.current_key(project_dir)):
-        return {"state": "stale", "issues": []}
+        return {"state": "stale", "issues": []}, {}
     sheet = rec["sheet_id"]
     before = rec["before"].get(sheet) or {}
     dims = before.get("dims") or {}
@@ -281,10 +285,10 @@ def check_result(built, project_dir, rec):
     upp = before.get("upp") or 0
     feet = tuple(float(dims.get(k) or 0) * upp for k in ("w", "h"))
     if not all(isfinite(v) and v > 0 for v in feet):
-        return {"state": "no_scale", "issues": []}
+        return {"state": "no_scale", "issues": []}, {}
     review = reconcile(record, sheet, built["markers"], feet, _saved_notes(project_dir, sheet, before))
     review["legend_hints"] = _legend_evidence(record, built)
-    return review
+    return review, record
 
 
 def estimate_review(shapes, conditions):

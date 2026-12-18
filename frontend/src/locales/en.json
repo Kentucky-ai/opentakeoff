@@ -11283,5 +11283,18 @@
  "Δ Floor": "Δ Floor",
  "Δ qty": "Δ qty",
  "Δ Wall": "Δ Wall",
- "Σ = whole project, every sheet. The leading numbers count this group only.": "Σ = whole project, every sheet. The leading numbers count this group only."
+ "Σ = whole project, every sheet. The leading numbers count this group only.": "Σ = whole project, every sheet. The leading numbers count this group only.",
+ "Check span · {{n}} ft / Line spacing · {{m}} in": "Check span · {{n}} ft / Line spacing · {{m}} in",
+ "CAD blocks · {{n}} / Paired devices · {{m}}": "CAD blocks · {{n}} / Paired devices · {{m}}",
+ "{{n}} CAD runs replace {{m}} model fragments. Check both ends before estimating.": "{{n}} CAD runs replace {{m}} model fragments. Check both ends before estimating.",
+ "Select a location to inspect it on the drawing.": "Select a location to inspect it on the drawing.",
+ "Runs with paired duct lines · {{n}}": "Runs with paired duct lines · {{n}}",
+ "Check for a missing duct run": "Check for a missing duct run",
+ "Drawing checks · {{n}} open": "Drawing checks · {{n}} open",
+ "Check CAD against the model and schedule": "Check CAD against the model and schedule",
+ "Repeated PDF symbols · {{n}}": "Repeated PDF symbols · {{n}}",
+ "Check the system and width": "Check the system and width",
+ "Some drawing checks were unavailable. Verify coverage on the sheet.": "Some drawing checks were unavailable. Verify coverage on the sheet.",
+ "Drawing clues are for review only. No quantities were added.": "Drawing clues are for review only. No quantities were added.",
+ "Schedule links · {{n}} / Legend links · {{m}}": "Schedule links · {{n}} / Legend links · {{m}}"
 }

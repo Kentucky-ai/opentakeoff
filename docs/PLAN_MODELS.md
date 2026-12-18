@@ -98,9 +98,19 @@ is a segmentation model, so its raw answer is most likely a mask or polygons, no
 
 1. In the canvas, open **Run models** and choose **HVAC**. Check the printed scale. If the scale is unconfirmed, you can add available counts first and return for the runs after you confirm the scale.
 2. Open **Inspect plan areas** on the result card. Choose an area to zoom to it. The list sorts areas by flagged length and assigns each run to one area by its center. Check the rest of the drawing for omissions.
-3. With an up-to-date Plan Indexer record, expand **Schedule checks** and select a mark. Follow its leader to the device. A text match or a repeated group note can overlap equipment already counted. Check the quantity before adding anything.
+3. With an up-to-date Plan Indexer record, expand **Schedule checks** or **Drawing checks** and select a mark. Follow its leader to the device. A text match or a repeated group note can overlap equipment already counted. Check the quantity before adding anything.
 4. Choose **Add to sheet**. Inspect the suggestions before you keep them. Hover over a shape to see available legend or schedule information.
 5. If an unresolved run holds the estimate save, check the sizes, lengths and flex quantities. Choose **Retry** to see the affected conditions. Choose **Cancel** to keep the takeoff separate from the estimate or **Include and send** to accept the listed quantities. A change to a flagged quantity requires confirmation again.
+
+### Check the original drawing
+
+With Plan Indexer access, open **Drawing checks** when available and select a location. New DWG and DXF imports keep block metadata in the project, separate from the plotted PDF. Existing PDF conversions have no block metadata. The app can still compare repeated vector figures and recognizable mechanical layers on those sheets. A current index is needed for schedule and legend links.
+
+Check overlapping device markers, missing devices and conflicting airflow before keeping suggestions. On a new native import with confirmed uniform scale, a straight duct, including a diagonal, can be proposed from two parallel edges with matching endpoints on a recognized mechanical layer. The run also needs a matching nearby printed size and service. The spacing corroborates width and the callout supplies the size. The app replaces qualifying detector fragments with one centerline along the full span. A labeled pair can also supply a run when the detector missed it entirely.
+
+Measurements stop at the ends of each edge pair. Check elbows, transitions and any unpaired gaps separately. The card reports the proposed length. If it differs materially from the model total, the card shows both. Verify both ends, size and system before estimating. Recovered runs require confirmation. Original model files and any hosted material totals remain unchanged. PDF-only sheets and unconfirmed scales retain the review-only checks. Inspect gaps and fittings on the actual drawing.
+
+[See the synthetic DWG test and its limitations](demo/hvac-review/README.md#dwg-and-pdf-drawing-checks).
 
 The assistant can call `review_hvac_schedule` with a sheet ID to inspect the saved job's review areas and mark discrepancies. This read requires Plan Indexer access. It cannot start a job, edit the sheet or approve quantities.
 

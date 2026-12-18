@@ -29,7 +29,7 @@ vectors the MCP reads) reads vector PDF. A CAD drawing enters as one more such P
   VIEWPORTS. A layout's own paper viewport is found before drawing (mark_paper_viewport): DWG readers often mark
   every viewport active, and the frontend would otherwise leave out the drawing's real view.
 
-Usage: cad_to_pdf.py IN.dxf OUT.pdf [--texts OUT.json] [--max-paths N]
+Usage: cad_to_pdf.py IN.dxf OUT.pdf [--texts OUT.json] [--evidence PRIVATE.json] [--max-paths N]
 Prints one JSON object: dxf version, entities recovered by ezdxf's auditor, and per sheet its layout, text lines,
 line paths, fills, pictures and size. With --texts, every sheet's text lines are written to OUT.json.
 """
@@ -38,6 +38,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import sys
 import zlib
 
@@ -148,6 +149,81 @@ class TextPipeline(RenderPipeline2d):
     def __init__(self, backend: Recorder) -> None:
         super().__init__(backend)
         self.texts: list[dict] = []
+        self.blocks = []
+        self._inserts = []
+        self.truncated = False
+
+    def enter_entity(self, entity, properties):
+        super().enter_entity(entity, properties)
+        if entity.dxftype() != "INSERT":
+            return
+        # At this point ezdxf has resolved nested INSERT transforms, but has
+        # not exploded the block into unrelated strokes. Keep viewport clipping.
+        self._inserts.append(None)
+        if len(self.blocks) >= 5000 or len(self._inserts) > 16:
+            self.truncated = True
+            return
+        if entity.mcount != 1:
+            self.truncated = True  # no one-to-one attribution for array copies
+            return
+        insert = entity.ocs().to_wcs(entity.dxf.insert)
+        paper = self.clipping_portal.clip_point(Vec2(insert))
+        if paper is None:
+            return
+        source = entity.origin_of_copy or entity
+        attrs = [{"key": str(a.dxf.tag or "")[:100], "value": str(a.dxf.text or "")[:256], "hidden": a.is_invisible}
+                 for a in entity.attribs[:32]]
+        if len(entity.attribs) > len(attrs) or any(len(a.dxf.text or "") > 256 for a in entity.attribs):
+            self.truncated = True
+        self._inserts[-1] = (len(self.backend.lines), len(self.backend.fills), len(self.texts), {
+            "name": entity.dxf.name[:256], "handle": source.dxf.handle,
+            "rotation": entity.dxf.rotation, "insert": list(insert), "paper": list(paper),
+            "layer": properties.layer[:256], "attributes": attrs,
+        })
+
+    def exit_entity(self, entity):
+        super().exit_entity(entity)
+        if entity.dxftype() != "INSERT":
+            return
+        context = self._inserts.pop()
+        if context is None:
+            return
+        start, fill, text, block = context
+        rec = self.backend
+        if len(rec.lines) == start and len(rec.fills) == fill and len(self.texts) == text:
+            return
+        if len(self.blocks) >= 5000:
+            self.truncated = True
+            return
+        # Geometry only. A remote tag must not stretch a device's footprint.
+        pts = [p for _, line, _ in rec.lines[start:] for p in line]
+        pts.extend(p for rings, _ in rec.fills[fill:] for ring in rings for p in ring)
+        if pts:
+            block["bounds"] = [min(p[0] for p in pts), min(p[1] for p in pts),
+                               max(p[0] for p in pts), max(p[1] for p in pts)]
+        self.blocks.append(block)
+
+    def evidence(self, k, ox, oy, w, h, texts):
+        def norm(x, y):
+            return [((x - ox) * k + MARGIN_PT) / w, 1 - ((y - oy) * k + MARGIN_PT) / h]
+
+        for i, block in enumerate(self.blocks):
+            block["instance"] = i  # unique per plotted page, including viewport repeats
+            block["point"] = norm(*block.pop("paper"))
+            if "bounds" in block:
+                x, y, r, b = block.pop("bounds")
+                block["box"] = norm(x, b) + norm(r, y)
+        labels = []
+        for item in texts:
+            value = item["text"].strip()
+            if not re.fullmatch(r'\d{1,3}(?:\s*[x×]\s*\d{1,3}|"?[Øø])\s+(?:SA|RA|EA|OA)', value, re.I):
+                continue
+            if len(labels) >= 5000:
+                self.truncated = True
+                break
+            # Use the printed text's anchor. A long label can extend well beyond the duct edge.
+            labels.append({"text": value, "point": norm(*item["m"][-2:])})
+        return {"blocks": self.blocks, "truncated": self.truncated, "duct_labels": labels}
 
     def draw_text(self, text, transform, properties, cap_height, dxftype="TEXT") -> None:
         if not text.strip():
@@ -371,7 +447,7 @@ def sheets_of(doc) -> list:
     return layouts or [doc.modelspace()]
 
 
-def convert(src: str, dst: str, texts_out: str | None = None) -> dict:
+def convert(src: str, dst: str, texts_out: str | None = None, evidence_out: str | None = None) -> dict:
     recovered = 0
     try:
         doc = ezdxf.readfile(src)
@@ -380,7 +456,7 @@ def convert(src: str, dst: str, texts_out: str | None = None) -> dict:
         recovered = len(auditor.errors)
     unwrap_degenerate_mtext(doc)
     plain_of = plain_lookup(doc)
-    pages, report, dumped = [], [], []
+    pages, report, dumped, evidence = [], [], [], []
     layers: list[str] = []   # every layer drawn on any sheet, in the order the drawing first draws them
 
     def layer_tag(name: str) -> bytes:
@@ -408,6 +484,8 @@ def convert(src: str, dst: str, texts_out: str | None = None) -> dict:
         stream = page_stream(rec, texts, k, ox, oy, layer_tag)
         used = list(dict.fromkeys([layer for _r, layer in rec.fills] + [layer for _w, _p, layer in rec.lines] + [t["layer"] for t in texts]))
         pages.append((w, h, stream, lay.name, used))
+        if evidence_out:
+            evidence.append({"layout": lay.name, **pipe.evidence(k, ox, oy, w, h, texts)})
         dumped.append({"layout": lay.name, "texts": [t["text"] for t in texts]})
         report.append({"layout": lay.name, "text_lines": len(texts), "line_paths": len(rec.lines), "fills": len(rec.fills), "layers": len(used),
                        "pictures": rec.pictures, "width_in": round(w / 72, 2), "height_in": round(h / 72, 2),
@@ -415,6 +493,9 @@ def convert(src: str, dst: str, texts_out: str | None = None) -> dict:
     if not pages:
         raise ValueError("the drawing has nothing to draw on any layout or in model space")
     write_pdf(dst, pages, src.replace("\\", "/").rsplit("/", 1)[-1], layers)
+    if evidence_out:
+        with open(evidence_out, "w") as fh:
+            json.dump({"version": 1, "pages": evidence}, fh)
     if texts_out:
         with open(texts_out, "w") as fh:
             json.dump(dumped, fh)
@@ -423,6 +504,11 @@ def convert(src: str, dst: str, texts_out: str | None = None) -> dict:
 
 def main() -> None:
     args = sys.argv[1:]
+    evidence_out = None
+    if "--evidence" in args:
+        i = args.index("--evidence")
+        evidence_out = args[i + 1]
+        del args[i:i + 2]
     texts_out = None
     if "--texts" in args:
         i = args.index("--texts")
@@ -434,7 +520,7 @@ def main() -> None:
         MAX_PATHS = int(args[i + 1])
         del args[i:i + 2]
     try:
-        print(json.dumps({"ok": True, **convert(args[0], args[1], texts_out)}))
+        print(json.dumps({"ok": True, **convert(args[0], args[1], texts_out, evidence_out)}))
     except TooComplex as e:
         print(json.dumps({"ok": False, "error": str(e)}))
         sys.exit(1)
