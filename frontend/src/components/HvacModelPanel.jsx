@@ -210,7 +210,8 @@ function ScheduleReview({ projectId, sheet, status }) {
       {cad.repeated_figures > 0 && <div>{tx("Repeated PDF symbols · {{n}}", { n: cad.repeated_figures })}</div>}
       {(cad.schedules > 0 || cad.legends > 0) && <div>{tx("Schedule links · {{n}} / Legend links · {{m}}", { n: cad.schedules || 0, m: cad.legends || 0 })}</div>}
       {cad.ducts > 0 && <div>{tx("Runs with paired duct lines · {{n}}", { n: cad.ducts })}</div>}
-      {showCad && <div>{tx("Drawing clues are for review only. No quantities were added.")}</div>}
+      {cad.traced > 0 ? <div>{tx("{{n}} CAD runs replace {{m}} model fragments. Check both ends before estimating.", { n: cad.traced, m: cad.replaced })}</div>
+        : showCad && <div>{tx("Drawing clues are for review only. No quantities were added.")}</div>}
       {(cad.native_unavailable || cad.vectors_unavailable || cad.truncated || cad.vector_limit) &&
         <div>{tx("Some drawing checks were unavailable. Verify coverage on the sheet.")}</div>}
       {review.legend_hints > 0 && <div>{tx("Legend references · {{n}}", { n: review.legend_hints })}</div>}

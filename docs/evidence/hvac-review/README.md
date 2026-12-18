@@ -28,34 +28,39 @@ Hover over the dashed test duct. The fixture supplies conflicting 10x6 and 14x14
 
 ![Drawing checks in the HVAC results panel](cad-panel.png)
 
-This Chromium capture mounts the app's HVAC result body on its own with the saved response from a disposable local project. Each of the nine buttons sent a canvas frame containing the target location. This test checks the event and its coordinates. It does not test the final canvas animation.
+This Chromium capture mounts the app's HVAC result body with the saved response from a disposable local project. All three drawing-check buttons sent a canvas frame containing the target location. The test checks those coordinates. The full canvas animation is unverified.
 
-![Fictional plotted duct lines and the model's detections](cad-comparison.png)
+![Original detector lines and saved duct measurements](cad-comparison.png)
 
-The comparison is a separate diagnostic view reconstructed from plotted vectors and detector coordinates. Blue shows predictions. Orange shows spans without a qualifying model line. A partial or off-center prediction can overlap an orange span. Never add the highlighted lengths to a takeoff.
+![SD-7 with three original fragments and one saved run](cad-sd7.png)
+
+The side-by-side diagnostic uses plotted CAD edges, raw v8.5 coordinates on the left and the reopened estimate's shape vertices on the right. The orange selection highlights SD-7. The SD numbers on both sides come from the CAD block attributes. Device detection still has a miss and a duplicate.
 
 ### How the test works
 
-The fictional AC1027 DWG was generated with ezdxf and ACadSharp 3.8.0. The two 76 ft trunks and eight 13 ft branches give 256 ft of straight centerlines at 2.5 ft per plotted inch. There are eight square supply devices, including two rotated 90 degrees. Each has one visible tag and three invisible attributes. The app converted the DWG with the repository's ACadSharp reader built for this test. A live v8.5 run on the exported single-page PDF reported 76 ft, nine rigid detections and eight grille markers. This is a failure case for unattended takeoff.
+The fictional AC1027 DWG was generated with ezdxf and ACadSharp 3.8.0. Two 76 ft trunks and eight 13 ft branches give 256 ft of straight centerlines at 2.5 ft per plotted inch. There are eight square supply devices, including two rotated 90 degrees. Each has one visible tag and three invisible attributes. The app converted the DWG with the repository's ACadSharp reader built for this test.
 
-We replayed that output through the existing sizing and quantity checks using an isolated transport fixture for the hosted job. The test index supplied eight schedule rows and a legend. SD-4 deliberately reads 999 CFM in that schedule and 175 CFM in the block. No real schedule extraction was tested here.
+We ran v8.5 on the app's exported single-page PDF and replayed the result through the sizing and quantity checks using an isolated transport fixture. The simulated index supplied eight schedule rows and a legend. SD-4 deliberately reads 999 CFM in that schedule and 175 CFM in the block. These checks do not measure real schedule extraction.
 
 | Check | Expected | Observed |
 | --- | --- | --- |
-| DWG block identities and attached attributes | 8 and 32 | 8 and 32, including 24 hidden |
+| DWG identities and attached attributes | 8 and 32 | 8 and 32, including 24 hidden |
 | One marker per CAD device | 8 | 6 uniquely paired, SD-2 missed and SD-6 doubled |
-| Reconciliation with test schedule and legend | 6 links each | 6 each, SD-4 disagreement flagged |
-| CAD review without changing model counts | 8 markers and 9 runs | 8 markers and 9 runs, 6 possible duct gaps |
-| Save with unresolved placed conflicts | Confirmation required | HTTP 422 for three devices |
-| Disposable estimate after simulated confirmation and restart | Same 17 shapes and 3 lines | Identical, unpriced |
+| Test schedule and legend | 6 links each | 6 each, SD-4 discrepancy flagged |
+| Raw detector length | 256 ft | 76 ft, 9 fragments |
+| SD-7 supply branch | One 13 ft run | 3 fragments replaced by one 13 ft run |
+| Calibrated CAD-assisted lengths | 180 ft supply and 76 ft return | 180 ft and 76 ft rounded to 0.01 ft |
+| Reopened endpoints | 10 unique pairs from the drawn geometry | All 20 endpoints within 0.001 ft on this fixture |
+| Save without confirmation | Block unresolved quantities | HTTP 422 for 10 traced runs and 3 devices |
+| Disposable estimate after simulated confirmation and restart | 18 shapes and 4 unpriced lines | Identical before and after restart |
 
 ### Reproduction
 
-From the backend directory with the normal test dependencies installed, run the following. The first command uses the included minimal v8.5 rows and a DXF with the same geometric layout. It needs no hosted service. The second command needs the compiled DWG converter. Check the test output for a skip if the executable is missing.
+From the backend directory with the normal test dependencies installed, run the following. The first command uses minimal saved v8.5 rows with a DXF containing the same geometric layout and callouts. It tests confirmed-scale reconstruction and the review-only fallback. The second needs the compiled DWG converter. Check the test output for a skip if the executable is missing.
 
 ```sh
-python -m pytest -q tests/test_hvac_cad.py
+python -m pytest -q tests/test_hvac_cad.py tests/test_hvac_trace.py
 OTP_DWG2DXF=/absolute/path/to/Dwg2Dxf python -m pytest -q -rs tests/test_reading_dwg.py
 ```
 
-The fixture includes plotted geometry and fictional identifiers only. The live detector run and UI capture are observations from development. The deterministic tests cover import, viewport projection, integrity checks, repetition, correspondence, ambiguity, dimensions, conflicting systems and possible gaps. They do not certify accuracy on unseen CAD files.
+The test fixtures use fictional data. The live detector run, integration replay and screenshots are development observations. The tests cover import, viewport projection, integrity, ambiguity, endpoints, fragment replacement, system and size conflicts. Unseen DWGs, diagonal runs, broken edges and curved ducts remain unverified for this recovery method.

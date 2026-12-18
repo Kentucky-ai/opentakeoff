@@ -106,7 +106,9 @@ is a segmentation model, so its raw answer is most likely a mask or polygons, no
 
 With Plan Indexer access, open **Drawing checks** when available and select a location. New DWG and DXF imports keep block metadata in the project, separate from the plotted PDF. Existing PDF conversions have no block metadata. The app can still compare repeated vector figures and recognizable mechanical layers on those sheets. A current index is needed for schedule and legend links.
 
-A device needs one matching block footprint. Check overlapping markers, missing devices and conflicting airflow before keeping suggestions. A separate check compares straight horizontal and vertical duct runs against pairs of lines on the same mechanical layer. Line spacing can corroborate width. It cannot establish depth. A gap may contain a fitting or a partial prediction. Review the actual drawing before adding any length. The checks never insert extra quantities, remove a duplicate or approve a size automatically.
+Check overlapping device markers, missing devices and conflicting airflow before keeping suggestions. On a new native import with confirmed uniform scale, a straight duct can be proposed from two parallel edges with matching endpoints on a recognized mechanical layer. The run also needs a matching nearby printed size and service. The spacing corroborates width and the callout supplies the size. The app replaces qualifying detector fragments with one centerline along the full span. A labeled pair can also supply a run when the detector missed it entirely.
+
+The card reports the proposed length. If it differs materially from the model total, the card shows both. Verify both ends, size and system before estimating. Recovered runs require confirmation. Original model files and any hosted material totals remain unchanged. PDF-only sheets and unconfirmed scales retain the review-only checks. Inspect gaps and fittings on the actual drawing.
 
 [See the synthetic DWG test and its limitations](evidence/hvac-review/README.md#dwg-and-pdf-drawing-checks).
 

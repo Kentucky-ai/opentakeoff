@@ -41,6 +41,7 @@ def drawing(path):
                     "OTHER": "NOT_FOR_MODEL",
                 }
             )
+            m.add_text('10"Ø SA', height=.6).set_placement((x+.8, 23 if j == 0 else 38))
             for q in (-0.4, 0.4):
                 m.add_line(
                     (x + q, 29 if j == 0 else 31),
@@ -49,6 +50,8 @@ def drawing(path):
                 )
     for y in (29, 31, 6, 7.5):
         m.add_line((6, y), (82, y), dxfattribs={"layer": "M-HVAC-SUPPLY" if y > 20 else "M-HVAC-RETURN"})
+    m.add_text("24x16 SA", height=.7).set_placement((42,29.6))
+    m.add_text("18x12 RA", height=.7).set_placement((42,6.4))
     doc.saveas(path)
 
 

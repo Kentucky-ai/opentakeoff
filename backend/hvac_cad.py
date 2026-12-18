@@ -1,4 +1,4 @@
-"""Local evidence for HVAC review. Never create quantities or promote a guessed size."""
+"""Local evidence for HVAC review. Only calibrated labeled edge pairs can replace rigid runs."""
 
 import itertools
 import json
@@ -224,7 +224,9 @@ def _vectors(vectors, feet, stats):
         if lid >= 0 and systems[lid] and feet:
             for axis, start, end, a, z in ((0, x, r, y, b), (1, y, b, x, r)):
                 if abs(a - z) < 0.00001 and abs(end - start) * feet[axis] >= 2:
-                    walls[lid, axis, round(min(start, end), 5), round(max(start, end), 5)].append(a)
+                    walls[lid, axis, round(min(start, end), 5), round(max(start, end), 5)].append(
+                        (a, min(start, end), max(start, end))
+                    )
         if max(abs(x - r), abs(y - b)) <= 0.08 and len(graph) < 100000:
             a = (lid, round(x * 100000), round(y * 100000))
             z = (lid, round(r * 100000), round(b * 100000))
@@ -260,7 +262,8 @@ def _vectors(vectors, feet, stats):
     for (lid, axis, start, end), offsets in walls.items():
         # Several parallel branches may have identical extents. Accept only
         # isolated pairs, never choose between competing lines on this layer.
-        positions = sorted(offsets)
+        edges = sorted(offsets)
+        positions = [edge[0] for edge in edges]
         scale = feet[1 - axis] * 12
         for i, (a, z) in enumerate(itertools.pairwise(positions)):
             width = (z - a) * scale
@@ -270,7 +273,9 @@ def _vectors(vectors, feet, stats):
                 i + 2 < len(positions) and (positions[i + 2] - z) * scale <= 96
             ):
                 continue
-            pairs.append((layers[lid], systems[lid], axis, start, end, a, z, width))
+            lo = (edges[i][1] + edges[i + 1][1]) / 2
+            hi = (edges[i][2] + edges[i + 1][2]) / 2
+            pairs.append((layers[lid], systems[lid], axis, lo, hi, a, z, width))
     return figures, pairs
 
 
@@ -347,6 +352,9 @@ def _ducts(pairs, built, feet, review, stats):
             continue
         row = built["runs"][i]
         layer, system, width = matches[0]
+        if (row.get("cad") or {}).get("basis") == "paired_edges_and_label":
+            stats["ducts"] += 1
+            continue
         row["cad"] = {"layer": layer, "system": system, "spacing_in": round(width, 2)}
         stats["ducts"] += 1
         size = re.match(r'^(\d+(?:\.\d+)?)(?:\s*["ØøxX×]|$)', row.get("size") or "")
@@ -386,6 +394,11 @@ def enrich(project, sheet, before, built, review, record):
         if not (stats["paired"] or stats["unmatched"] or stats["ambiguous"]):
             _symbols(figures, vectors["layer_names"], built, review, stats)
         if feet:
+            scale = before.get("calibration") or {}
+            if scale.get("support") == "uniform_sheet" and scale.get("confirmation") == "confirmed":
+                import hvac_trace
+
+                hvac_trace.recover(pairs, page, feet, built, stats)
             _ducts(pairs, built, feet, review, stats)
     except Exception:
         logging.getLogger(__name__).warning("HVAC vector evidence unavailable", exc_info=True)

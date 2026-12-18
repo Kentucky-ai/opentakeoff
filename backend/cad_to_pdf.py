@@ -38,6 +38,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import sys
 import zlib
 
@@ -202,7 +203,7 @@ class TextPipeline(RenderPipeline2d):
                                max(p[0] for p in pts), max(p[1] for p in pts)]
         self.blocks.append(block)
 
-    def evidence(self, k, ox, oy, w, h):
+    def evidence(self, k, ox, oy, w, h, texts):
         def norm(x, y):
             return [((x - ox) * k + MARGIN_PT) / w, 1 - ((y - oy) * k + MARGIN_PT) / h]
 
@@ -212,7 +213,17 @@ class TextPipeline(RenderPipeline2d):
             if "bounds" in block:
                 x, y, r, b = block.pop("bounds")
                 block["box"] = norm(x, b) + norm(r, y)
-        return {"blocks": self.blocks, "truncated": self.truncated}
+        labels = []
+        for item in texts:
+            value = item["text"].strip()
+            if not re.fullmatch(r'\d{1,3}(?:\s*[x×]\s*\d{1,3}|"?[Øø])\s+(?:SA|RA|EA|OA)', value, re.I):
+                continue
+            if len(labels) >= 5000:
+                self.truncated = True
+                break
+            # Use the printed text's anchor. A long label can extend well beyond the duct edge.
+            labels.append({"text": value, "point": norm(*item["m"][-2:])})
+        return {"blocks": self.blocks, "truncated": self.truncated, "duct_labels": labels}
 
     def draw_text(self, text, transform, properties, cap_height, dxftype="TEXT") -> None:
         if not text.strip():
@@ -474,7 +485,7 @@ def convert(src: str, dst: str, texts_out: str | None = None, evidence_out: str 
         used = list(dict.fromkeys([layer for _r, layer in rec.fills] + [layer for _w, _p, layer in rec.lines] + [t["layer"] for t in texts]))
         pages.append((w, h, stream, lay.name, used))
         if evidence_out:
-            evidence.append({"layout": lay.name, **pipe.evidence(k, ox, oy, w, h)})
+            evidence.append({"layout": lay.name, **pipe.evidence(k, ox, oy, w, h, texts)})
         dumped.append({"layout": lay.name, "texts": [t["text"] for t in texts]})
         report.append({"layout": lay.name, "text_lines": len(texts), "line_paths": len(rec.lines), "fills": len(rec.fills), "layers": len(used),
                        "pictures": rec.pictures, "width_in": round(w / 72, 2), "height_in": round(h / 72, 2),

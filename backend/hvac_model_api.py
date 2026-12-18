@@ -228,7 +228,6 @@ def _summary(result: dict, project_dir=None, rec=None) -> dict:
     flex = audit.get('total_flex_lf')
     try:
         built = hosted.rows(result)
-        to_add = kind_counts(built['runs'] + built['markers'])     # what Add to sheet places, in the card's words
     except hosted.HvacModelError:
         built, to_add = None, None
     flex_rows = [r for r in built['runs'] if r['condition'] == 'flex_duct'] if built else []
@@ -243,13 +242,26 @@ def _summary(result: dict, project_dir=None, rec=None) -> dict:
         runs = [float(it['length_ft']) for it in items if it.get('label') == 'flex_duct' and isinstance(it.get('length_ft'), (int, float))]
         flex = round(sum(runs), 1) if runs else None
     checks = _review(project_dir, rec, result, built)
+    to_add = kind_counts(built['runs'] + built['markers']) if built else None
+    duct_lf = audit.get('total_duct_lf')
+    by_system = audit.get('duct_lf_by_sys') or {}
+    if built and checks.get('schedule_review', {}).get('cad', {}).get('traced'):
+        rigid = [r for r in built['runs'] if r['condition'] in hosted.SIZED_KINDS - {'pipe'}]
+        if all(hosted.sheet_lf(r) is not None for r in rigid):
+            checks['raw_duct_lf'] = duct_lf
+            duct_lf = round(sum(hosted.sheet_lf(r) for r in rigid), 2)
+            by_system = {}
+            for row in rigid:
+                name = {'supply_duct': 'SA', 'return_duct': 'RA', 'outside_air_duct': 'OA', 'exhaust_duct': 'EA_KEX'}.get(row['condition'], 'OTHER')
+                by_system[name] = by_system.get(name, 0) + hosted.sheet_lf(row)
+            by_system = {k: round(v, 2) for k, v in by_system.items()}
     # the items to check, counted on the rows Add to sheet places, as its toast counts them (retest 2026-12-16: the card
     # said "15 to check", the toast "18": the model's own n_review leaves out the low-confidence and unsized ones)
     review = sum(1 for r in built['runs'] + built['markers'] if r.get('review')) if built else int(result.get('n_review') or sum(
         1 for it in items if (it.get('attrs') or {}).get('review')))
     return {**checks, **({'items_by_kind': to_add} if to_add else {}),'object_count': len(items), 'counts': counts, 'review_count': review,
             **({'model_version': result['model_version']} if result.get('model_version') else {}),
-            'duct_lf': audit.get('total_duct_lf'), 'duct_lf_by_system': audit.get('duct_lf_by_sys') or {},
+            'duct_lf': duct_lf, 'duct_lf_by_system': by_system,
             'flex_lf': flex, 'pipe_lf': audit.get('total_pipe_lf'),
             'grille_count': audit.get('n_grd'), 'equipment_count': audit.get('n_equip'),
             'fitting_count': audit.get('n_fit') if audit.get('n_fit') is not None else counts.get('fitting', 0),
