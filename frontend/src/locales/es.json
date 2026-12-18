@@ -11283,5 +11283,18 @@
  "Under 1 condition ({{new}} new).": "En 1 condición ({{new}} nuevas).",
  "Until then, only counts can be added.": "Hasta entonces solo se pueden agregar recuentos.",
  "Unverified flex paths · {{n}}": "Trazados flexibles sin verificar · {{n}}",
- "You can still run it on this sheet.": "Aún puedes ejecutarlo en esta hoja."
+ "You can still run it on this sheet.": "Aún puedes ejecutarlo en esta hoja.",
+ "Check span · {{n}} ft / Line spacing · {{m}} in": "Tramo por revisar · {{n}} pies / Separación entre líneas · {{m}} pulg",
+ "CAD blocks · {{n}} / Paired devices · {{m}}": "Bloques CAD · {{n}} / Dispositivos vinculados · {{m}}",
+ "{{n}} CAD runs replace {{m}} model fragments. Check both ends before estimating.": "{{n}} tramos CAD sustituyen {{m}} fragmentos del modelo. Verifica ambos extremos antes de presupuestar.",
+ "Select a location to inspect it on the drawing.": "Selecciona una ubicación para revisarla en el plano.",
+ "Runs with paired duct lines · {{n}}": "Tramos con dos bordes de conducto asociados · {{n}}",
+ "Check for a missing duct run": "Comprueba si falta un tramo de conducto",
+ "Drawing checks · {{n}} open": "Comprobaciones del plano · {{n}} pendientes",
+ "Check CAD against the model and schedule": "Compara el CAD con el modelo y el cuadro de equipos",
+ "Repeated PDF symbols · {{n}}": "Símbolos repetidos en el PDF · {{n}}",
+ "Check the system and width": "Verifica el sistema y el ancho",
+ "Some drawing checks were unavailable. Verify coverage on the sheet.": "Algunas comprobaciones del plano no estaban disponibles. Comprueba la cobertura en la hoja.",
+ "Drawing clues are for review only. No quantities were added.": "Los indicios del plano solo sirven para la revisión. No se añadieron cantidades.",
+ "Schedule links · {{n}} / Legend links · {{m}}": "Vínculos al cuadro de equipos · {{n}} / Vínculos a la leyenda · {{m}}"
 }

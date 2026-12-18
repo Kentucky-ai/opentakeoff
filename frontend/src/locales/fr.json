@@ -11283,5 +11283,18 @@
  "Under 1 condition ({{new}} new).": "Sous 1 condition ({{new}} nouvelles).",
  "Until then, only counts can be added.": "En attendant, seuls les décomptes peuvent être ajoutés.",
  "Unverified flex paths · {{n}}": "Tracés de gaines souples non vérifiés · {{n}}",
- "You can still run it on this sheet.": "Vous pouvez quand même l'exécuter sur cette feuille."
+ "You can still run it on this sheet.": "Vous pouvez quand même l'exécuter sur cette feuille.",
+ "Check span · {{n}} ft / Line spacing · {{m}} in": "Tronçon à vérifier · {{n}} pi / Écartement des lignes · {{m}} po",
+ "CAD blocks · {{n}} / Paired devices · {{m}}": "Blocs CAO · {{n}} / Appareils associés · {{m}}",
+ "{{n}} CAD runs replace {{m}} model fragments. Check both ends before estimating.": "{{n}} tronçons CAO remplacent {{m}} fragments du modèle. Vérifiez les deux extrémités avant le chiffrage.",
+ "Select a location to inspect it on the drawing.": "Sélectionnez un emplacement pour l’examiner sur le plan.",
+ "Runs with paired duct lines · {{n}}": "Tronçons avec deux bords de gaine associés · {{n}}",
+ "Check for a missing duct run": "Vérifiez s’il manque un tronçon de gaine",
+ "Drawing checks · {{n}} open": "Vérifications du plan · {{n}} en attente",
+ "Check CAD against the model and schedule": "Comparez la CAO au modèle et au tableau des équipements",
+ "Repeated PDF symbols · {{n}}": "Symboles répétés dans le PDF · {{n}}",
+ "Check the system and width": "Vérifiez le système et la largeur",
+ "Some drawing checks were unavailable. Verify coverage on the sheet.": "Certaines vérifications du plan étaient indisponibles. Vérifiez la couverture sur la feuille.",
+ "Drawing clues are for review only. No quantities were added.": "Les indices du plan servent uniquement à la vérification. Aucune quantité ajoutée.",
+ "Schedule links · {{n}} / Legend links · {{m}}": "Liens vers le tableau des équipements · {{n}} / Liens vers la légende · {{m}}"
 }
