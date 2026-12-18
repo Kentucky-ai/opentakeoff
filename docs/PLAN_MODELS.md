@@ -104,4 +104,4 @@ is a segmentation model, so its raw answer is most likely a mask or polygons, no
 
 The assistant can call `review_hvac_schedule` with a sheet ID to inspect the saved job's review areas and mark discrepancies. This read requires Plan Indexer access. It cannot start a job, edit the sheet or approve quantities.
 
-[See the recorded review and screenshots](evidence/hvac-review/README.md).
+[See the recorded review and screenshots](demo/hvac-review/README.md).
