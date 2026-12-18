@@ -26,13 +26,17 @@ from pathlib import Path
 import httpx
 
 import floor_model
+from kentucky_ai import MONEY_REFUSALS
 
 JOBS_KEY = "_hvac_model_jobs"
 JOB_TTL_S = 7 * 24 * 3600
 TIMEOUT_S = 30.0
+# Starting a job uploads the sheet and waits while the platform hands it to the model, which can cold-start for about 30 s or more;
+# the platform itself waits up to 240 s for that, so the start request gets the same budget.
+START_TIMEOUT_S = 250.0
 MAX_JOBS = 200
 # Bump when the way a finished job becomes candidates changes: a result kept by older code is read again from the service.
-PUBLISH_VERSION = 2
+PUBLISH_VERSION = 3
 LOW_CONFIDENCE = 0.8     # below this an item is shown as "check" (the model's own review flag counts too)
 
 NOT_ON_ACCOUNT = ("the HVAC model is not on this company's Kentucky AI account (add it from the Marketplace)")
@@ -149,10 +153,19 @@ def _raise(r: httpx.Response) -> None:
         err = r.json().get("error") or {}
     except ValueError:
         err = {}
+    if not isinstance(err, dict):
+        err = {}
+    if str(err.get("code") or "") in PAID_CODES:
+        # the same refusal for money in another status (a 409 / 429 card or limit refusal): still the lock, never an error
+        # whose words the card showed under "Ready to find ductwork on this sheet" (bug 2026-12-15)
+        raise _locked(r)
     msg = err.get("message") or f"the HVAC model service returned {r.status_code}"
     if r.status_code == 429:
         msg = f"{msg}; try again in {err.get('retry_after_s') or r.headers.get('Retry-After') or 'a while'} s"
     raise HvacModelError(502 if r.status_code >= 500 else r.status_code, msg)
+
+PAID_CODES = frozenset((*MONEY_REFUSALS, "card_required", "no_card", "payment_method_required"))
+
 
 def _locked(r: httpx.Response):
     """The kentucky_ai.PaidFeatureLocked a 401/402/403 from the model's route stands for (hosted_models)."""
@@ -175,7 +188,8 @@ def start(source_pdf: Path, page: int, ft_per_in: float | None = None, transport
     params = {"page": "0", "use_tta": "true" if use_tta else "false"}
     if ft_per_in is not None and float(ft_per_in) > 0:
         params["ft_per_in"] = f"{float(ft_per_in):.6f}"
-    r = _send(transport, "POST", "/jobs", content=data, params=params, headers={"Content-Type": "application/pdf"})
+    r = _send(transport, "POST", "/jobs", content=data, params=params, headers={"Content-Type": "application/pdf"},
+              timeout=START_TIMEOUT_S)
     if r.status_code == 404:
         note_absent(404)
         raise HvacModelError(404, NOT_ON_ACCOUNT)
@@ -267,7 +281,14 @@ def remember(ann: dict, job_id: str, sheet_id: str, owner: str, before: dict) ->
         del jobs[k]
     while len(jobs) >= MAX_JOBS:
         del jobs[min(jobs, key=lambda k: jobs[k].get("created", 0))]
+    prior = jobs.get(job_id) or {}
     jobs[job_id] = {"sheet_id": sheet_id, "owner": owner, "created": now, "before": before}
+    if prior.get("added") and prior.get("sheet_id") == sheet_id and prior.get("before") == before:
+        jobs[job_id]["added"] = prior["added"]          # the same sheet run again (deduplicated to this job): still on the sheet
+        if prior.get("held"):
+            jobs[job_id]["held"] = prior["held"]        # and the runs it held for the scale's confirmation are still held
+    if prior.get("charged_usd") is not None:
+        jobs[job_id]["charged_usd"] = prior["charged_usd"]   # its charge was logged once already
 
 
 def latest(ann: dict, sheet_id: str, owner=None) -> tuple[str | None, dict | None]:
@@ -292,6 +313,37 @@ def cached(project_dir: Path, job_id: str) -> dict | None:
     return got if isinstance(got, dict) and got.get("publish_version") == PUBLISH_VERSION else None
 
 
+def _resolved_flex(result: dict) -> list | None:
+    """Use the resolved paths as a complete set, or leave the original components intact."""
+    from math import dist, isfinite
+    paths = result.get("flex_polylines_v8")
+    if not isinstance(paths, list) or not paths:
+        return None
+    audit = result.get("audit") or {}
+    try:
+        w, h = _frame(result)
+        ppf = _px_per_ft(result)
+        if not all(isfinite(v) and v > 0 for v in (w, h, ppf)) or len(paths) != audit["flex_polylines_count"]:
+            return None
+        converted = []
+        for path in paths:
+            pts = [[float(x) * ppf, float(y) * ppf] for x, y in path["points_ft"]]
+            if len(pts) < 2 or any(not (0 <= x <= w and 0 <= y <= h) for x, y in pts):
+                return None
+            length = sum(dist(a, b) for a, b in zip(pts, pts[1:])) / ppf
+            if length <= 0 or not abs(length - float(path["lf"])) <= 0.02:
+                return None
+            converted.append({"label": "flex_duct", "line": pts, "length_ft": length,
+                              "attrs": {"attached_size": path.get("size"), "sys_name": path.get("system"),
+                                        "review": True, "review_reason": "verify_flex_path"}})
+        total = sum(r["length_ft"] for r in converted)
+        if not abs(total - float(audit["total_flex_lf"])) <= 0.06 + 0.005 * len(paths):
+            return None
+        return converted
+    except (TypeError, ValueError, KeyError, OverflowError, IndexError):
+        return None
+
+
 def keep(project_dir: Path, job_id: str, st: dict) -> dict:
     """The finished job's answer (items, audit, frame, model_version) as kept: nothing the platform did not send, plus the version."""
     keys = ("schema", "model_version", "scale_ft_per_in", "is_vector_pdf", "audit", "items", "frame",
@@ -299,6 +351,13 @@ def keep(project_dir: Path, job_id: str, st: dict) -> dict:
     got = {k: st[k] for k in keys if k in st}
     if "model_version" not in got and st.get("model"):
         got["model_version"] = str(st["model"])
+    if st.get("flex_polylines_v8"):
+        curves = _resolved_flex(st)
+        if curves:
+            got["items"] = [it for it in got.get("items") or [] if it.get("label") != "flex_duct"] + curves
+            got["flex_paths"] = len(curves)
+        else:
+            got["flex_paths_invalid"] = True
     got["publish_version"] = PUBLISH_VERSION
     path = cache_path(project_dir, job_id)
     try:
@@ -329,7 +388,8 @@ CONDITIONS = {
 # Rigid duct & piping runs carry one condition per System x Size (e.g. "Supply duct 12x10"); unlabeled runs land under
 # "<System> — Needs size" and are explicitly flagged for verification (never hidden, never guessed).
 SIZED_KINDS = frozenset({"supply_duct", "return_duct", "exhaust_duct", "outside_air_duct", "duct", "pipe"})
-NOT_PLACED: dict[str, str] = {}
+NOT_PLACED: dict[str, str] = {}      # label -> why that kind is not booked, for a kind the model finds and the takeoff leaves out
+NO_LINE = "the model sent no line to draw it"
 _UNLABELED = re.compile(r"^\s*(?:unlabeled(?:\s*\(verify\))?|unknown|none|n/?a|-+|—)\s*$", re.I)
 
 
@@ -345,12 +405,31 @@ def clean_size(raw) -> str | None:
     return s
 
 
-def condition_name(kind: str, size: str | None) -> str:
-    """Condition name for one HVAC item: System x Size for sized duct/pipe/flex, '<System> — Needs size' when unlabeled."""
+# A grille, register or diffuser by the system the model put it on (its own sys_name): a supply outlet is a diffuser or
+# register, the others are grilles. One condition each, so the Library can price each by what it is (retest 2026-12-16:
+# every grille, register and diffuser came in as one condition with no size, and the Library offered none of them).
+GRILLE_BY_SYSTEM = {"supply": "Supply diffusers & registers", "return": "Return grilles", "exhaust": "Exhaust grilles",
+                    "outside_air": "Outside air grilles", "transfer": "Transfer grilles"}
+_SYS_PREFIX = (("SA", "supply"), ("SUP", "supply"), ("RA", "return"), ("RET", "return"), ("EA", "exhaust"), ("EX", "exhaust"),
+               ("OA", "outside_air"), ("TA", "transfer"), ("TR", "transfer"))
+
+
+def system_of(attrs: dict | None) -> str:
+    """The air system the model put an item on, from its own ``sys_name`` (SA, RA, EA_KEX, OA_MA …); "" when not said."""
+    name = str((attrs or {}).get("sys_name") or "").strip().upper()
+    return next((sys for prefix, sys in _SYS_PREFIX if name.startswith(prefix)), "")
+
+
+def condition_name(kind: str, size: str | None, system: str = "") -> str:
+    """Condition name for one HVAC item: System x Size for sized duct/pipe/flex, '<System> — Needs size' when unlabeled; a
+    grille by its system (GRILLE_BY_SYSTEM); a grille, fitting or damper with its size when the model printed one."""
     base, _measure = CONDITIONS[kind]
     if kind in SIZED_KINDS:
         return f"{base} {size}" if size else f"{base} — Needs size"
-    if kind == "flex_duct" and size:
+    if kind == "grille":
+        base = GRILLE_BY_SYSTEM.get(system, base)
+        return f"{base} {size}" if size else base
+    if kind in ("flex_duct", "fitting", "accessory") and size:
         return f"{base} {size}"
     return base
 
@@ -370,6 +449,8 @@ def review_text(reason: str, confidence: float) -> str:
         return "No size printed on the drawing: check it"
     if r.startswith("ambiguous_sys"):
         return "Not sure which system this belongs to: check it"
+    if r == "verify_flex_path":
+        return "Verify the curved flex path"
     if r.startswith("low_fg_conf"):
         return "Not sure this is really here: check it"
     return "Low confidence: check it" if confidence < LOW_CONFIDENCE else "Check it"
@@ -381,6 +462,65 @@ def _clamp(v: float) -> float:
 
 def _norm(pt, w: float, h: float) -> list:
     return [round(_clamp(float(pt[0]) / w), 6), round(_clamp(float(pt[1]) / h), 6)]
+
+
+def _clamp_pt(pt) -> list:
+    return [round(_clamp(float(pt[0])), 6), round(_clamp(float(pt[1])), 6)]
+
+
+def _outline(item: dict, w: float, h: float) -> list | None:
+    """The object's drawn outline in page fractions: the model's own ``polygon_norm``, else its pixel ``polygon`` over the frame."""
+    poly = item.get("polygon_norm")
+    if isinstance(poly, list) and len(poly) >= 3:
+        return [_clamp_pt(p) for p in poly[:64]]
+    poly = item.get("polygon")
+    if isinstance(poly, list) and len(poly) >= 3 and w > 0 and h > 0:
+        return [_norm(p, w, h) for p in poly[:64]]
+    return None
+
+
+def _px_per_ft(result: dict) -> float:
+    """The model's own pixels per foot of the drawing (its ``px_per_ft``, else its frame's px_per_pt at its scale), 0 when unknown."""
+    try:
+        v = float(result.get("px_per_ft") or 0)
+        if v > 0:
+            return v
+        ppt, scale = float((result.get("frame") or {}).get("px_per_pt") or 0), float(result.get("scale_ft_per_in") or 0)
+        return ppt * 72.0 / scale if ppt > 0 and scale > 0 else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+# The model's length of a run over the length of the line it drew for it, both in the model's own frame and scale. Rigid
+# duct and pipe measure along their line (1.0). A flex run is measured along the curve drawn on the sheet while its line is
+# the straight chord between its ends, about half as long (live 2026-12-14: Flex 18.45 LF on the sheet, 39.1 LF from the
+# model). Above LENGTH_FACTOR_MIN the factor rides the shape (origin.hvac.length_factor) and the quantity computer
+# (lib/shapeMetrics.js) applies it on every recompute, so the condition carries the model's length.
+LENGTH_FACTOR_MIN, LENGTH_FACTOR_MAX = 1.02, 5.0
+
+
+def line_ft(line_px: list, px_per_ft: float) -> float | None:
+    """The length of the line drawn for a run, in feet at the model's scale (what the sheet measures it as before any factor)."""
+    try:
+        return sum(((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 for a, b in zip(line_px, line_px[1:])) / px_per_ft
+    except (TypeError, ValueError, ZeroDivisionError, IndexError):
+        return None
+
+
+def length_factor(length_ft, line_px: list, px_per_ft: float) -> float | None:
+    try:
+        f = float(length_ft) / line_ft(line_px, px_per_ft)
+    except (TypeError, ValueError, ZeroDivisionError, IndexError):
+        return None
+    return round(f, 4) if LENGTH_FACTOR_MIN < f <= LENGTH_FACTOR_MAX else None
+
+
+def sheet_lf(row: dict) -> float | None:
+    """What one run's shape carries on the sheet, in LF: its traced line times its length factor (the model's length) when
+    the run has one, else the traced line alone (lib/shapeMetrics.js computes the same from the shape). None when unknown."""
+    if row.get("length_factor") and isinstance(row.get("length_model_ft"), (int, float)):
+        return float(row["length_model_ft"])
+    return row.get("line_ft") if isinstance(row.get("line_ft"), (int, float)) else None
 
 
 def _label(item: dict, size: str | None = None) -> str:
@@ -403,55 +543,86 @@ def _label(item: dict, size: str | None = None) -> str:
 
 
 def rows(result: dict) -> dict:
-    """A kept answer -> {'runs': [...], 'markers': [...], 'skipped': {...}}: rows for candidates.register. Every row carries ``condition``
+    """A kept answer -> {'runs': [...], 'markers': [...], 'skipped': {why: n}}: rows for candidates.register, and how many
+    items could not become a row, by reason (said to the person, never dropped silently). Every row carries ``condition``
     (CONDITIONS key), ``condition_name`` (System x Size for duct/pipe, '<System> — Needs size' when unlabeled), ``measure_kind``,
     ``label``, ``confidence``, ``review`` / ``review_note`` and, for a run, ``length_model_ft`` (+ ``sheet_metal_sf`` when present)."""
     w, h = _frame(result)
     if w <= 0 or h <= 0:
         raise HvacModelError(422, "the HVAC model did not say how big the page is; run it again")
     runs, markers, skipped = [], [], {}
+
+    def skip(why: str) -> None:
+        # never silent (live 2026-12-14: 2 of the model's objects were not added and nothing said so)
+        skipped[why] = skipped.get(why, 0) + 1
+
     for it in result.get("items") or []:
         kind = it.get("label")
         if kind not in CONDITIONS:
-            if kind in NOT_PLACED:
-                skipped[kind] = skipped.get(kind, 0) + 1
+            skip(NOT_PLACED.get(kind) or "a kind of item the takeoff does not book")
             continue
         a = it.get("attrs") or {}
         conf = float(it.get("confidence") if it.get("confidence") is not None else 1.0)
         size = clean_size(a.get("attached_size"))
+        # CD by itself names condensate drain service, not a pipe diameter.
+        service = "CD" if kind == "pipe" and size and size.upper() == "CD" else None
+        if service:
+            size = None
         missing_size = kind in SIZED_KINDS and size is None
         reason = a.get("review_reason") or ("unlabeled_size_verify" if missing_size else "")
         review = bool(a.get("review")) or conf < LOW_CONFIDENCE or missing_size
         label = _label(it, size) + (" (check)" if review else "")
-        cond_name = condition_name(kind, size)
+        cond_name = condition_name(kind, size, system_of(a))
         measure_kind = CONDITIONS[kind][1]
         sm_sf = it.get("sheet_metal_sf") if it.get("sheet_metal_sf") is not None else a.get("sheet_metal_sf")
         row = {"condition": kind, "condition_name": cond_name, "measure_kind": measure_kind,
                "label": label, "confidence": conf, "review": review,
                **({"review_note": review_text(reason, conf)} if review else {}),
                **({"size": size} if size else {}),
+               **({"service": service} if service else {}),
                **({"sheet_metal_sf": float(sm_sf)} if isinstance(sm_sf, (int, float)) else {}),
                **({"tag": a["attached_tag"]} if a.get("attached_tag") else {}),
                **({"cfm": a["attached_cfm"]} if isinstance(a.get("attached_cfm"), (int, float)) else {})}
+        outline = _outline(it, w, h)
+        if outline:
+            row["outline_norm"] = outline   # the object as drawn (the model's own overlay fills this); display only
         if measure_kind == "linear":
-            line = it.get("line")
+            line = it.get("line_norm") or it.get("line")
             if not (isinstance(line, list) and len(line) >= 2):
+                skip(NO_LINE)
                 continue
-            pts = [_norm(p, w, h) for p in line]
+            pts = [_clamp_pt(p) for p in line] if it.get("line_norm") else [_norm(p, w, h) for p in line]
             if all(p == pts[0] for p in pts):
+                skip("its line has no length")
                 continue
             row["points_norm"] = pts
+            ppf = _px_per_ft(result)
+            line_px = [[float(p[0]) * w, float(p[1]) * h] for p in line] if it.get("line_norm") else line
             if it.get("length_ft") is not None:
                 row["length_model_ft"] = it["length_ft"]
+                f = length_factor(it["length_ft"], line_px, ppf) if ppf > 0 else None
+                if f:
+                    row["length_factor"] = f
+            lf = line_ft(line_px, ppf) if ppf > 0 else None
+            if lf:
+                row["line_ft"] = round(lf, 4)   # the traced line at the model's scale (sheet_lf: what the shape carries)
+            if missing_size:
+                row["estimate_checks"] = ["missing_size"]
             runs.append(row)
         else:
             b = it.get("box")
-            if isinstance(b, list) and len(b) >= 4:
-                row["center_norm"] = _norm([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], w, h)
+            bn = it.get("box_norm") if isinstance(it.get("box_norm"), list) and len(it["box_norm"]) == 4 else None
+            if bn is None and isinstance(b, list) and len(b) >= 4:
+                bn = _norm([b[0], b[1]], w, h) + _norm([b[2], b[3]], w, h)
+            if bn is not None and bn[0] < bn[2] and bn[1] < bn[3]:
+                row["box_norm"] = [round(_clamp(float(v)), 6) for v in bn]   # drawn as the object's box, not a pin
+            if bn is not None:
+                row["center_norm"] = [round(_clamp((float(bn[0]) + float(bn[2])) / 2), 6), round(_clamp((float(bn[1]) + float(bn[3])) / 2), 6)]
             elif isinstance(it.get("line"), list) and it["line"]:
                 mid = it["line"][len(it["line"]) // 2]
                 row["center_norm"] = _norm(mid, w, h)
             else:
+                skip("the model sent no position for it")
                 continue
             markers.append(row)
     return {"runs": runs, "markers": markers, "skipped": skipped}

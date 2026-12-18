@@ -93,3 +93,15 @@ Any other shape is refused with a 502. The app never guesses an empty read. Wind
 The OpenAPI documents of these servers declare no request or response schema. Until a predict call can be made with
 the owner's key, the platform's adapter is the place that turns their answer into the contract above. The walls model
 is a segmentation model, so its raw answer is most likely a mask or polygons, not boxes.
+
+## Review an HVAC run
+
+1. In the canvas, open **Run models** and choose **HVAC**. Check the printed scale. If the scale is unconfirmed, you can add available counts first and return for the runs after you confirm the scale.
+2. Open **Inspect plan areas** on the result card. Choose an area to zoom to it. The list sorts areas by flagged length and assigns each run to one area by its center. Check the rest of the drawing for omissions.
+3. With an up-to-date Plan Indexer record, expand **Schedule checks** and select a mark. Follow its leader to the device. A text match or a repeated group note can overlap equipment already counted. Check the quantity before adding anything.
+4. Choose **Add to sheet**. Inspect the suggestions before you keep them. Hover over a shape to see available legend or schedule information.
+5. If an unresolved run holds the estimate save, check the sizes, lengths and flex quantities. Choose **Retry** to see the affected conditions. Choose **Cancel** to keep the takeoff separate from the estimate or **Include and send** to accept the listed quantities. A change to a flagged quantity requires confirmation again.
+
+The assistant can call `review_hvac_schedule` with a sheet ID to inspect the saved job's review areas and mark discrepancies. This read requires Plan Indexer access. It cannot start a job, edit the sheet or approve quantities.
+
+[See the recorded review and screenshots](evidence/hvac-review/README.md).
