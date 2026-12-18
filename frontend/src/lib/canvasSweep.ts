@@ -914,13 +914,19 @@ function repeatedBlocks(seed: any, target: any, rect: [Pt, Pt], source: boolean,
       held.push({ ...row, hold: "interior", reason: "the internal strokes differ from the selected symbol" });
     } else matches.push(row);
   }
-  if (!only && !seed.outlet && matches.length < (source ? 3 : 2)) return null;
+  // A legend search may have just one instance on the target sheet.
+  // Prefer a verified fit after removing a crossing over retrying the
+  // unfiltered box, including when the only copy needs a pen review.
+  const overlap = (matches.length > 0 || held.some((h) => h.hold === "pen" && h.score >= 0.98)) &&
+    result.hits.some((h) => (seed.cropped || h.cropped) && h.score >= 0.98);
+  if (!only && !seed.outlet && !overlap &&
+      (target.segs.length < 20000 || matches.length < (source ? 3 : 2))) return null;
   matches.sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]);
   const { questions, suppressed } = finalizeQuestions(held, rect);
   return {
     ok: true as const,
     seed: { center: seed.center as Pt, segments: seed.lines.length, length_px: seed.length, label: null,
-      ...(seed.word ? { word: seed.word } : {}) },
+      ...(seed.word ? { word: seed.word } : {}), ...(seed.cropped ? { cropped: seed.cropped } : {}) },
     matches, questions, considered: result.considered, dropped: 0, complete: true,
     ...(filtered ? { filtered_lettering: { count: filtered, seed: seed.word, labels } } : {}),
     ...(suppressed ? { suppressed_low_confidence: suppressed } : {}),
@@ -928,7 +934,7 @@ function repeatedBlocks(seed: any, target: any, rect: [Pt, Pt], source: boolean,
 }
 
 function repeatedSearch(block: any, compact: any, target: any, rect: [Pt, Pt], source: boolean, only = false) {
-  if (block?.paired || block?.triangle || only) return repeatedBlocks(block, target, rect, source, only);
+  if (block?.paired || block?.triangle || block?.cropped || only || target.segs.length < 20000) return repeatedBlocks(block, target, rect, source, only);
   // A tiny mark made of hundreds of chords needs the compact profile
   // or the full affine fallback. A partial block fit can miss its rim.
   if (compact?.size < 20 && compact.segments >= 100) return repeatedDevices(compact, target, rect, source);
@@ -948,8 +954,7 @@ export function computeCanvasSweep({ segs: segsIn, meta, rect, lum, spans, varia
     const raw={segs:segsIn,meta,lum,rect,spans};
     const word = seedWord(spans, rect);
     const block = deviceSeed(raw, word);
-    const fast = (segsIn.length >= 20000 || block?.outlet) &&
-      repeatedSearch(block, word ? null : compactSeed(raw), raw, rect, true);
+    const fast = repeatedSearch(block, word || segsIn.length < 20000 ? null : compactSeed(raw), raw, rect, true);
     if(fast)return fast;
   }
   const ink=symbolLinework(segsIn,meta,lum as ArrayLike<number> | undefined);
@@ -1113,7 +1118,7 @@ export function canvasSeed({ segs: segsIn, meta, rect, lum, spans }: CanvasSweep
   } catch (e) {
     // A complete framed device or screened fixture may survive even when
     // the general fingerprint retained only a couple of overlay strokes.
-    if (block && (block.outlet || (segsIn.length >= 20000 && (block.frame || block.triangle || (block.lines.length >= 12 && block.pen > PEN_GATE_TOL))))) {
+    if (block && (block.outlet || (block.cropped && block.lines.length >= 5) || (segsIn.length >= 20000 && (block.frame || block.triangle || (block.lines.length >= 12 && block.pen > PEN_GATE_TOL))))) {
       return { ok: true, fp: { block, blockOnly: true }, seedFill: null, seedWord: block.word,
         seed: { center: block.center as Pt, segments: block.lines.length, length_px: block.length } };
     }
@@ -1124,7 +1129,7 @@ export function canvasSeed({ segs: segsIn, meta, rect, lum, spans }: CanvasSweep
 export function computeCanvasSweepAcross({ fp, rect, target, source = false, variantGuard = true, penGate = true, seedFill, seedWord: word = null, sizes = "auto" }:
   { fp: any; rect: [Pt, Pt]; target: { segs: ArrayLike<number>; meta?: ArrayLike<number>; lum?: unknown; spans?: Span[] };
     source?: boolean; variantGuard?: boolean; penGate?: boolean; sizes?: SweepSizes; seedFill?: number | null; seedWord?: string | null }): CanvasSweepOutput | { ok: true; matches: any[]; questions: any[]; complete: boolean; considered: number; dropped: number } {
-  if ((target.segs.length >= 20000 || fp?.blockOnly || fp?.block?.outlet) && variantGuard && penGate && sizes === "auto") {
+  if ((target.segs.length >= 20000 || fp?.block) && variantGuard && penGate && sizes === "auto") {
     const block = word && word !== fp?.block?.word ? null : fp?.block;
     const fast = repeatedSearch(block, word ? null : fp?.compact, target, rect, source, fp?.blockOnly);
     if (fast) return fast;

@@ -1,3 +1,5 @@
+import { crossingInk, addNearbyStroke } from "./sweepCrossings.js";
+
 // Repeated plan blocks (light fittings, outlets, air devices, plumbing
 // fixtures, etc.). Register on strokes within a device rather than growing
 // connected components into the wires, walls or ductwork touching it.
@@ -120,6 +122,47 @@ function letterFrame(input, word, cx, cy, rx, ry) {
   return best;
 }
 
+// Use a whole straight edge to locate the symbol even when the PDF
+// plotter inserted vertices at intersections. Only join adjacent, touching
+// strokes of the same pen. Verification still uses the original geometry.
+function edgeEnd({ segs: s, meta, lum }, i, allowed) {
+  if (meta[i / 4] & 5) return i;
+  let j = i;
+  const dx = s[i + 2] - s[i],
+    dy = s[i + 3] - s[i + 1],
+    len = Math.hypot(dx, dy);
+  if (len < 0.35) return i;
+  while (j + 4 < s.length && j - i < 44) {
+    const k = j + 4;
+    if (
+      Math.abs(s[k] - s[j + 2]) > 0.12 ||
+      Math.abs(s[k + 1] - s[j + 3]) > 0.12 ||
+      meta[k / 4] !== meta[i / 4] ||
+      lum[k / 4] !== lum[i / 4] ||
+      (allowed && !allowed.has(k))
+    )
+      break;
+    const x = s[k + 2] - s[k],
+      y = s[k + 3] - s[k + 1];
+    if (x * dx + y * dy <= 0 || Math.abs(x * dy - y * dx) > len * Math.min(0.12, Math.hypot(x, y) * 0.012)) break;
+    j = k;
+  }
+  return j;
+}
+
+function landmarks(input, body, cx, cy) {
+  const { segs: s } = input;
+  const allowed = new Set(body.map((l) => l.id)),
+    result = [];
+  let last = -1;
+  for (const l of body) {
+    if (l.id <= last) continue;
+    last = edgeEnd(input, l.id, allowed);
+    result.push(last === l.id ? l : line(l.x, l.y, s[last + 2] - cx, s[last + 3] - cy, l.flag, l.pen));
+  }
+  return result;
+}
+
 export function deviceSeed(input, word) {
   if (!valid(input)) return null;
   const {
@@ -137,7 +180,8 @@ export function deviceSeed(input, word) {
   const size = 2 * Math.max(rx, ry);
   if (!(size >= 12 && size <= 210 && Math.min(rx, ry) >= 4)) return null;
 
-  const lines = [];
+  let lines = [];
+  const near = [];
   for (let i = 0; i < s.length; i += 4) {
     if (Math.abs(s[i] - cx) > rx * 2.7 || Math.abs(s[i + 1] - cy) > ry * 2.7 || !visible(meta, lum, i / 4))
       continue;
@@ -151,8 +195,22 @@ export function deviceSeed(input, word) {
       rx,
       ry,
     );
-    if (l) lines.push(l);
+    if (!(meta[i / 4] & 4))
+      addNearbyStroke(near, rx, ry, s[i] - cx, s[i + 1] - cy, s[i + 2] - cx, s[i + 3] - cy, i);
+    if (l) lines.push({ ...l, id: i });
     if (lines.length > 2000) return null;
+  }
+  const crossing = crossingInk(near, rx, ry);
+  let cropped;
+  if (crossing) {
+    const kept = lines.filter((l) => !crossing.has(l.id));
+    if (kept.length < lines.length) {
+      cropped = {
+        segments: lines.length - kept.length,
+        share: Math.round(100 * (1 - sum(kept) / sum(lines))) / 100,
+      };
+      lines = kept;
+    }
   }
   // An isolated piece of black pipe may be drawn over a grey plumbing block.
   // Use the darkest substantial group, without absorbing the screened plan.
@@ -205,7 +263,13 @@ export function deviceSeed(input, word) {
   const kept = paired ? main : body;
   // Use the full bar to register the symbol, but compare just the part
   // through the body. Wall connections change the ends of the bars.
-  const anchors = body.filter((l) => l.len >= 1.5).sort((a, b) => b.len - a.len);
+  const joined = landmarks(input, body, cx, cy);
+  // A tiny extension at a fixture corner varies from copy to copy.
+  // Prefer original edges unless joining substantially improves the
+  // registration baseline.
+  const longest = (ls) => ls.reduce((best, l) => Math.max(best, l.len), 0);
+  const stable = longest(body) >= 0.9 * longest(joined) ? body : joined;
+  const anchors = stable.filter((l) => l.len >= 1.5).sort((a, b) => b.len - a.len);
   if (anchors.length < 3) return null;
   let anchor = anchors[0];
   if (paired && anchor.len < size * 0.15) anchor = cross[0].full;
@@ -230,6 +294,7 @@ export function deviceSeed(input, word) {
   const shaded = lines.some((l) => l.flag & 4 && l.pen > pen + 48 && l.pen < 200 && l.len > size * 0.25);
   const dominant = kept.every((l) => l.flag === anchor.flag) ? anchor.flag : null;
   return {
+    cropped,
     diffuser: diffuser(kept, rx, ry),
     frame,
     outlet,
@@ -352,10 +417,22 @@ export function findDevices(seed, input, source) {
   const { anchor: a, far, rx, ry, size, pen } = seed;
   const cell = size * 0.55,
     grid = new Map(),
+    probes = new Map(),
     anchors = [];
   const key = (x, y) => x * 1048576 + y;
   const thin = Math.max(rx, ry) > Math.min(rx, ry) * 2.1;
   const tol = thin ? a.len * 0.055 : Math.max(0.28, Math.min(1.3, a.len * 0.035));
+  const eps = thin ? size * 0.105 : Math.min(2, Math.max(0.65, size * 0.034));
+  const probeTol = thin ? 2 * eps : tol;
+  function register(i, j, len) {
+    if (Math.abs(len - a.len) <= tol && (meta[i / 4] & 4) === (a.flag & 4)) anchors.push(i, j);
+    if (Math.abs(len - far.len) > probeTol) return;
+    const x = (s[i] + s[j + 2]) / 2,
+      y = (s[i + 1] + s[j + 3]) / 2;
+    const k = key(Math.floor(x / cell), Math.floor(y / cell));
+    if (!probes.has(k)) probes.set(k, []);
+    probes.get(k).push(x, y);
+  }
   for (let i = 0; i < s.length; i += 4) {
     if (!visible(meta, lum, i / 4)) continue;
     const len = length(s, i);
@@ -366,18 +443,26 @@ export function findDevices(seed, input, source) {
     const k = key(x, y);
     if (!grid.has(k)) grid.set(k, []);
     grid.get(k).push(i);
-    if (Math.abs(len - a.len) <= tol && (meta[i / 4] & 4) === (a.flag & 4)) anchors.push(i);
+    if (seed.outlet) continue;
+    register(i, i, len);
+    if (len < Math.max(a.len + tol, far.len + probeTol)) {
+      const j = edgeEnd(input, i);
+      if (j !== i) register(i, j, Math.hypot(s[j + 2] - s[i], s[j + 3] - s[i + 1]));
+    }
+    if (anchors.length > 80000) return null;
   }
   if (seed.outlet) return matchOutlets(seed, input, grid, key, cell, source);
-  if (anchors.length > 40000) return null;
+
   const hits = [],
     checked = new Map();
   let considered = 0,
     work = 0;
-  for (const i of anchors) {
-    const dx = s[i + 2] - s[i],
-      dy = s[i + 3] - s[i + 1],
-      len = length(s, i);
+  for (let index = 0; index < anchors.length; index += 2) {
+    const i = anchors[index],
+      end = anchors[index + 1];
+    const dx = s[end + 2] - s[i],
+      dy = s[end + 3] - s[i + 1],
+      len = Math.hypot(dx, dy);
     for (const mirror of [1, -1])
       for (const sign of [1, -1]) {
         const k = sign / (a.len * len);
@@ -394,22 +479,19 @@ export function findDevices(seed, input, source) {
         }
         const xx = mirror * cos,
           yx = mirror * sin;
-        const x = (s[i] + s[i + 2]) / 2 - xx * (a.x + a.dx / 2) + sin * (a.y + a.dy / 2);
-        const y = (s[i + 1] + s[i + 3]) / 2 - yx * (a.x + a.dx / 2) - cos * (a.y + a.dy / 2);
+        const x = (s[i] + s[end + 2]) / 2 - xx * (a.x + a.dx / 2) + sin * (a.y + a.dy / 2);
+        const y = (s[i + 1] + s[end + 3]) / 2 - yx * (a.x + a.dx / 2) - cos * (a.y + a.dy / 2);
         if (source && Math.hypot(x - seed.center[0], y - seed.center[1]) < Math.min(rx, ry)) continue;
         const px = x + xx * (far.x + far.dx / 2) - sin * (far.y + far.dy / 2);
         const py = y + yx * (far.x + far.dx / 2) + cos * (far.y + far.dy / 2);
-        const eps = thin ? size * 0.105 : Math.min(2, Math.max(0.65, size * 0.034));
         let found = false;
         search: for (let col = Math.floor((px - eps) / cell); col <= Math.floor((px + eps) / cell); col++)
           for (let row = Math.floor((py - eps) / cell); row <= Math.floor((py + eps) / cell); row++) {
-            const bucket = grid.get(key(col, row));
+            const bucket = probes.get(key(col, row));
             if (!bucket) continue;
-            if (bucket.length > 6000) return null;
-            for (const j of bucket) {
-              if (Math.abs((s[j] + s[j + 2]) / 2 - px) > eps || Math.abs((s[j + 1] + s[j + 3]) / 2 - py) > eps)
-                continue;
-              if (Math.abs(length(s, j) - far.len) > (thin ? 2 * eps : tol)) continue;
+            if (bucket.length > 12000) return null;
+            for (let j = 0; j < bucket.length; j += 2) {
+              if (Math.abs(bucket[j] - px) > eps || Math.abs(bucket[j + 1] - py) > eps) continue;
               found = true;
               break search;
             }
@@ -418,7 +500,8 @@ export function findDevices(seed, input, source) {
         const id = key(Math.round(x * 2), Math.round(y * 2));
         if ((checked.get(id)?.score || 0) >= 0.999) continue;
         if (++considered > 32000) return null;
-        const local = [];
+        let local = [];
+        const near = [];
         let shaded = false,
           fill = 0;
         const offPen = Math.abs(lum[i / 4] - pen) > 48;
@@ -431,21 +514,17 @@ export function findDevices(seed, input, source) {
             if (!bucket) continue;
             for (const j of bucket) {
               const shade = meta[j / 4] & 4 && lum[j / 4] > targetPen + 48 && lum[j / 4] < 200;
-              if (!shade && Math.abs(lum[j / 4] - targetPen) > 48) continue;
               const ax = s[j] - x,
                 ay = s[j + 1] - y,
                 bx = s[j + 2] - x,
                 by = s[j + 3] - y;
-              const l = bodyLine(
-                ax * xx + ay * yx,
-                ay * cos - ax * sin,
-                bx * xx + by * yx,
-                by * cos - bx * sin,
-                weight(meta[j / 4]),
-                lum[j / 4],
-                rx,
-                ry,
-              );
+              const x0 = ax * xx + ay * yx,
+                y0 = ay * cos - ax * sin,
+                x1 = bx * xx + by * yx,
+                y1 = by * cos - bx * sin;
+              if (!(meta[j / 4] & 4)) addNearbyStroke(near, rx, ry, x0, y0, x1, y1, j);
+              if (!shade && Math.abs(lum[j / 4] - targetPen) > 48) continue;
+              const l = bodyLine(x0, y0, x1, y1, weight(meta[j / 4]), lum[j / 4], rx, ry);
               if (!l) continue;
               if (shade) {
                 if (l.len > size * 0.25) shaded = true;
@@ -457,16 +536,23 @@ export function findDevices(seed, input, source) {
               }
               if (seed.heavyOnly && (l.flag & 240) < seed.heavy && !(l.flag & 4)) continue;
               if (l.crossing && !seed.paired) continue;
+              l.id = j;
               local.push(l);
             }
           }
         if (local.length > 2000 || (seed.triangle && fill < size)) continue;
         work += local.length * seed.lines.length;
         if (work > 250000000) return null;
+        // Strip proven crossings before scoring either direction. A
+        // background wire must not supply a missing bar on a look-alike.
+        const crossing = local.length >= 3 && crossingInk(near, rx, ry);
+        const cropped = crossing && local.some((l) => crossing.has(l.id));
+        if (cropped) local = local.filter((l) => !crossing.has(l.id));
         const score = compare(seed, local);
         if (score < 0.78 || score <= (checked.get(id)?.score || 0)) continue;
         const differentWeight = seed.dominant !== null && local.every((l) => l.flag !== seed.dominant);
         const hit = {
+          cropped,
           differentWeight,
           shaded,
           at: [x, y],
@@ -482,7 +568,14 @@ export function findDevices(seed, input, source) {
         checked.set(id, hit);
       }
   }
-  for (const h of [...checked.values()].sort((a, b) => b.score - a.score)) {
+  // Nearly symmetric symbols can have two perfect fits a few pixels
+  // apart. Favor the orientation of the example over the first edge
+  // encountered in PDF order.
+  const turn = (h) => Math.min(h.rotation, 360 - h.rotation);
+  const ranked = [...checked.values()].sort(
+    (a, b) => b.score - a.score || Number(a.mirrored) - Number(b.mirrored) || turn(a) - turn(b),
+  );
+  for (const h of ranked) {
     if (!hits.some((q) => Math.hypot(h.at[0] - q.at[0], h.at[1] - q.at[1]) < Math.min(rx, ry) * 0.8)) hits.push(h);
   }
   return { hits, considered };
