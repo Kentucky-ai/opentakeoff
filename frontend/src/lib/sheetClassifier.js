@@ -98,12 +98,15 @@ export function crc32(str) {
 
 const WORD_RE = /[a-z0-9]{2,24}/g;
 const NO_RE = /^\s*(?:\d{1,4}[-. ])?([A-Z]{1,3})[-. ]?(\d)?/;
+const VIEW_TITLE_RE = /\b(?:FLOOR\s+PLANS?|FINISH\s+PLANS?|REFLECTED\s+CEILING\s+PLANS?|RCP|ROOF\s+PLANS?|(?:EXTERIOR|INTERIOR|BUILDING)?\s*ELEVATIONS?|(?:BUILDING|WALL)?\s*SECTIONS?|(?:TYPICAL|ROOF|WALL)?\s*DETAILS?|(?:DOOR|WINDOW|FINISH|EQUIPMENT|PANEL|FIXTURE)?\s*SCHEDULES?|(?:ARCHITECTURAL\s+)?SITE\s+PLANS?|GRADING\s+PLANS?|UTILITY\s+PLANS?)\b/gi;
 
 export function featurizeSheet({ sheetNo = "", title = "", text = "", thumbnail = null } = {}, dim = weights.meta.dim) {
-  const x = new Float32Array(dim);
+  const xNo = new Float32Array(dim);
+  const xTitle = new Float32Array(dim);
+  const xBody = new Float32Array(dim);
   const mask = dim - 1;
-  const add = (tok, w = 1.0) => {
-    x[crc32(tok) & mask] += w;
+  const add = (buf, tok, w = 1.0) => {
+    buf[crc32(tok) & mask] += w;
   };
 
   const no = String(sheetNo || "").slice(0, 128).toUpperCase().replace(/\s+/g, "");
@@ -111,61 +114,85 @@ export function featurizeSheet({ sheetNo = "", title = "", text = "", thumbnail 
     const m = no.match(NO_RE);
     if (m) {
       const letters = m[1], digit = m[2];
-      add(`no_p:${letters}`, 1.8);
-      add(`no_1:${letters[0]}`, 1.4);
+      add(xNo, `no_p:${letters}`, 1.8);
+      add(xNo, `no_1:${letters[0]}`, 1.4);
       if (digit !== undefined) {
-        add(`no_d:${digit}`, 1.1);
-        add(`no_pd:${letters[0]}${digit}`, 1.2);
+        add(xNo, `no_d:${digit}`, 1.1);
+        add(xNo, `no_pd:${letters[0]}${digit}`, 1.2);
       }
-      add("no:has_prefix", 0.5);
+      add(xNo, "no:has_prefix", 0.5);
     } else {
-      add("no:bare", 0.8);
+      add(xNo, "no:bare", 0.8);
     }
     for (let i = 0; i < no.length - 1; i++) {
-      add(`no_bg:${no.slice(i, i + 2)}`, 0.6);
+      add(xNo, `no_bg:${no.slice(i, i + 2)}`, 0.6);
     }
   }
 
-  const tWords = String(title || "").slice(0, 512).toLowerCase().match(WORD_RE) || [];
+  let rawTitle = String(title || "").slice(0, 512);
+  if (!rawTitle.trim() && text) {
+    const hits = String(text).slice(0, 12000).match(VIEW_TITLE_RE);
+    if (hits && hits.length) {
+      rawTitle = [...new Set(hits.slice(0, 6).map((h) => h.trim()))].join(" ");
+    }
+  }
+  const tWords = rawTitle.toLowerCase().match(WORD_RE) || [];
   for (let i = 0; i < tWords.length; i++) {
-    add(`t:${tWords[i]}`, 2.5);
-    if (i + 1 < tWords.length) add(`t2:${tWords[i]}_${tWords[i + 1]}`, 3.0);
-    if (i + 2 < tWords.length) add(`t3:${tWords[i]}_${tWords[i + 1]}_${tWords[i + 2]}`, 3.2);
+    add(xTitle, `t:${tWords[i]}`, 1.0);
+    if (i + 1 < tWords.length) add(xTitle, `t2:${tWords[i]}_${tWords[i + 1]}`, 1.3);
+    if (i + 2 < tWords.length) add(xTitle, `t3:${tWords[i]}_${tWords[i + 1]}_${tWords[i + 2]}`, 1.4);
   }
 
-  const bodyWords = String(text || "").slice(0, 4000).toLowerCase().match(WORD_RE) || [];
+  let rawText = String(text || "");
+  if (rawText.length > 6000) rawText = rawText.slice(0, 3000) + " " + rawText.slice(-3000);
+  const bodyWords = (rawText.toLowerCase().match(WORD_RE) || []).filter((w) => !/^\d+$/.test(w));
   const tf = new Map();
   for (let i = 0; i < bodyWords.length; i++) {
     const w = bodyWords[i];
     tf.set(w, (tf.get(w) || 0) + 1);
   }
   for (const [w, cnt] of tf) {
-    add(`b:${w}`, 1.0 + Math.log(Math.min(cnt, 8)));
+    add(xBody, `b:${w}`, 1.0 + Math.log(Math.min(cnt, 8)));
   }
   const seenBg = new Set();
   for (let i = 0; i + 1 < bodyWords.length; i++) {
     const bg = `${bodyWords[i]}_${bodyWords[i + 1]}`;
     if (!seenBg.has(bg)) {
       seenBg.add(bg);
-      add(`b2:${bg}`, 1.4);
+      add(xBody, `b2:${bg}`, 1.4);
     }
   }
 
   if (thumbnail && typeof thumbnail === "object") {
     const w = Number(thumbnail.width || 0);
     const h = Number(thumbnail.height || 0);
-    if (w > 0 && h > 0) add(w >= h ? "th:landscape" : "th:portrait", 0.4);
-    if (thumbnail.ink_ratio != null) add(Number(thumbnail.ink_ratio) > 0.18 ? "th:dense" : "th:sparse", 0.5);
+    if (w > 0 && h > 0) add(xBody, w >= h ? "th:landscape" : "th:portrait", 0.4);
+    if (thumbnail.ink_ratio != null) add(xBody, Number(thumbnail.ink_ratio) > 0.18 ? "th:dense" : "th:sparse", 0.5);
     if (thumbnail.horiz_edge_ratio != null && thumbnail.vert_edge_ratio != null) {
       const hb = Number(thumbnail.horiz_edge_ratio);
       const vb = Number(thumbnail.vert_edge_ratio);
-      if (hb > vb * 1.25) add("th:horiz_heavy", 0.5);
-      else if (vb > hb * 1.25) add("th:vert_heavy", 0.5);
+      if (hb > vb * 1.25) add(xBody, "th:horiz_heavy", 0.5);
+      else if (vb > hb * 1.25) add(xBody, "th:vert_heavy", 0.5);
     }
   }
 
+  const l2norm = (buf) => {
+    let s = 0;
+    for (let i = 0; i < dim; i++) s += buf[i] * buf[i];
+    const n = Math.sqrt(s);
+    if (n > 0) for (let i = 0; i < dim; i++) buf[i] /= n;
+  };
+  l2norm(xNo);
+  l2norm(xTitle);
+  l2norm(xBody);
+
+  const x = new Float32Array(dim);
   let sq = 0;
-  for (let i = 0; i < dim; i++) sq += x[i] * x[i];
+  for (let i = 0; i < dim; i++) {
+    const v = 0.25 * xNo[i] + 0.60 * xTitle[i] + 0.45 * xBody[i];
+    x[i] = v;
+    sq += v * v;
+  }
   const norm = Math.sqrt(sq);
   if (norm > 0) {
     for (let i = 0; i < dim; i++) x[i] /= norm;

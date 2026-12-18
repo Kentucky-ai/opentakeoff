@@ -82,6 +82,13 @@ DISCIPLINE_TRADES: dict[str, tuple[str, ...]] = {
 
 _WORD_RE = re.compile(r"[a-z0-9]{2,24}")
 _NO_RE = re.compile(r"^\s*(?:\d{1,4}[-. ])?([A-Z]{1,3})[-. ]?(\d)?")
+_VIEW_TITLE_RE = re.compile(
+    r"\b(?:FLOOR\s+PLANS?|FINISH\s+PLANS?|REFLECTED\s+CEILING\s+PLANS?|RCP|ROOF\s+PLANS?|"
+    r"(?:EXTERIOR|INTERIOR|BUILDING)?\s*ELEVATIONS?|(?:BUILDING|WALL)?\s*SECTIONS?|"
+    r"(?:TYPICAL|ROOF|WALL)?\s*DETAILS?|(?:DOOR|WINDOW|FINISH|EQUIPMENT|PANEL|FIXTURE)?\s*SCHEDULES?|"
+    r"(?:ARCHITECTURAL\s+)?SITE\s+PLANS?|GRADING\s+PLANS?|UTILITY\s+PLANS?)\b",
+    re.I,
+)
 
 
 @lru_cache(maxsize=1)
@@ -118,64 +125,80 @@ def featurize(
     thumbnail: dict | None = None,
     dim: int = 2048,
 ) -> np.ndarray:
-    x = np.zeros(dim, dtype=np.float32)
+    x_no = np.zeros(dim, dtype=np.float32)
+    x_title = np.zeros(dim, dtype=np.float32)
+    x_body = np.zeros(dim, dtype=np.float32)
 
-    def add(tok: str, weight: float = 1.0) -> None:
-        x[_hash(tok, dim)] += weight
+    def add(buf: np.ndarray, tok: str, weight: float = 1.0) -> None:
+        buf[_hash(tok, dim)] += weight
 
     no = re.sub(r"\s+", "", str(sheet_no or "")[:128].upper())
     if no:
         m = _NO_RE.match(no)
         if m:
             letters, digit = m.group(1), m.group(2)
-            add(f"no_p:{letters}", 1.8)
-            add(f"no_1:{letters[0]}", 1.4)
+            add(x_no, f"no_p:{letters}", 1.8)
+            add(x_no, f"no_1:{letters[0]}", 1.4)
             if digit is not None:
-                add(f"no_d:{digit}", 1.1)
-                add(f"no_pd:{letters[0]}{digit}", 1.2)
-            add("no:has_prefix", 0.5)
+                add(x_no, f"no_d:{digit}", 1.1)
+                add(x_no, f"no_pd:{letters[0]}{digit}", 1.2)
+            add(x_no, "no:has_prefix", 0.5)
         else:
-            add("no:bare", 0.8)
+            add(x_no, "no:bare", 0.8)
         for i in range(max(0, len(no) - 1)):
-            add(f"no_bg:{no[i:i+2]}", 0.6)
+            add(x_no, f"no_bg:{no[i:i+2]}", 0.6)
 
-    t_words = _WORD_RE.findall(str(title or "")[:512].lower())
+    raw_title = str(title or "")[:512]
+    if not raw_title.strip() and text:
+        # When no title block title was read (e.g. free mode), promote view-title phrases from the text layer.
+        hits = _VIEW_TITLE_RE.findall(str(text)[:12000])
+        if hits:
+            raw_title = " ".join(dict.fromkeys(h.strip() for h in hits[:6]))
+    t_words = _WORD_RE.findall(raw_title.lower())
     for w in t_words:
-        add(f"t:{w}", 2.5)
+        add(x_title, f"t:{w}", 1.0)
     for a, b in zip(t_words, t_words[1:]):
-        add(f"t2:{a}_{b}", 3.0)
+        add(x_title, f"t2:{a}_{b}", 1.3)
     for a, b, c in zip(t_words, t_words[1:], t_words[2:]):
-        add(f"t3:{a}_{b}_{c}", 3.2)
+        add(x_title, f"t3:{a}_{b}_{c}", 1.4)
 
-    body_words = _WORD_RE.findall(str(text or "")[:4000].lower())
+    raw_text = str(text or "")
+    if len(raw_text) > 6000:
+        raw_text = raw_text[:3000] + " " + raw_text[-3000:]
+    body_words = [w for w in _WORD_RE.findall(raw_text.lower()) if not w.isdigit()]
     tf: dict[str, int] = {}
     for w in body_words:
         tf[w] = tf.get(w, 0) + 1
     for w, cnt in tf.items():
-        add(f"b:{w}", 1.0 + math.log(min(cnt, 8)))
+        add(x_body, f"b:{w}", 1.0 + math.log(min(cnt, 8)))
     seen_bg: set[str] = set()
     for a, b in zip(body_words, body_words[1:]):
         bg = f"{a}_{b}"
         if bg not in seen_bg:
             seen_bg.add(bg)
-            add(f"b2:{bg}", 1.4)
+            add(x_body, f"b2:{bg}", 1.4)
 
     if isinstance(thumbnail, dict):
         w = float(thumbnail.get("width") or 0)
         h = float(thumbnail.get("height") or 0)
         if w > 0 and h > 0:
-            add("th:landscape" if w >= h else "th:portrait", 0.4)
+            add(x_body, "th:landscape" if w >= h else "th:portrait", 0.4)
         ink = thumbnail.get("ink_ratio")
         if ink is not None:
-            add("th:dense" if float(ink) > 0.18 else "th:sparse", 0.5)
+            add(x_body, "th:dense" if float(ink) > 0.18 else "th:sparse", 0.5)
         hb = thumbnail.get("horiz_edge_ratio")
         vb = thumbnail.get("vert_edge_ratio")
         if hb is not None and vb is not None:
             if float(hb) > float(vb) * 1.25:
-                add("th:horiz_heavy", 0.5)
+                add(x_body, "th:horiz_heavy", 0.5)
             elif float(vb) > float(hb) * 1.25:
-                add("th:vert_heavy", 0.5)
+                add(x_body, "th:vert_heavy", 0.5)
 
+    for buf in (x_no, x_title, x_body):
+        n = float(np.linalg.norm(buf))
+        if n > 0:
+            buf /= n
+    x = 0.25 * x_no + 0.60 * x_title + 0.45 * x_body
     norm = float(np.linalg.norm(x))
     if norm > 0:
         x /= norm

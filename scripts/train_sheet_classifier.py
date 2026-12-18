@@ -72,64 +72,74 @@ def extract_features(
     thumbnail: dict | None = None,
 ) -> np.ndarray:
     """Shared feature extractor (must match frontend/src/lib/sheetClassifier.js)."""
-    x = np.zeros(DIM, dtype=np.float32)
+    x_no = np.zeros(DIM, dtype=np.float32)
+    x_title = np.zeros(DIM, dtype=np.float32)
+    x_body = np.zeros(DIM, dtype=np.float32)
 
-    def add(tok: str, weight: float = 1.0) -> None:
-        x[hash_token(tok)] += weight
+    def add(buf: np.ndarray, tok: str, weight: float = 1.0) -> None:
+        buf[hash_token(tok)] += weight
 
-    no = re.sub(r"\s+", "", str(sheet_no or "").upper())
+    no = re.sub(r"\s+", "", str(sheet_no or "")[:128].upper())
     if no:
         m = NO_RE.match(no)
         if m:
             letters, digit = m.group(1), m.group(2)
-            add(f"no_p:{letters}", 1.8)
-            add(f"no_1:{letters[0]}", 1.4)
+            add(x_no, f"no_p:{letters}", 1.8)
+            add(x_no, f"no_1:{letters[0]}", 1.4)
             if digit is not None:
-                add(f"no_d:{digit}", 1.1)
-                add(f"no_pd:{letters[0]}{digit}", 1.2)
-            add("no:has_prefix", 0.5)
+                add(x_no, f"no_d:{digit}", 1.1)
+                add(x_no, f"no_pd:{letters[0]}{digit}", 1.2)
+            add(x_no, "no:has_prefix", 0.5)
         else:
-            add("no:bare", 0.8)
+            add(x_no, "no:bare", 0.8)
         for i in range(max(0, len(no) - 1)):
-            add(f"no_bg:{no[i:i+2]}", 0.6)
+            add(x_no, f"no_bg:{no[i:i+2]}", 0.6)
 
-    t_words = WORD_RE.findall(str(title or "").lower())
+    t_words = WORD_RE.findall(str(title or "")[:512].lower())
     for w in t_words:
-        add(f"t:{w}", 2.5)
+        add(x_title, f"t:{w}", 1.0)
     for a, b in zip(t_words, t_words[1:]):
-        add(f"t2:{a}_{b}", 3.0)
+        add(x_title, f"t2:{a}_{b}", 1.3)
     for a, b, c in zip(t_words, t_words[1:], t_words[2:]):
-        add(f"t3:{a}_{b}_{c}", 3.2)
+        add(x_title, f"t3:{a}_{b}_{c}", 1.4)
 
-    body_words = WORD_RE.findall(str(text or "")[:4000].lower())
+    raw_text = str(text or "")
+    if len(raw_text) > 6000:
+        raw_text = raw_text[:3000] + " " + raw_text[-3000:]
+    body_words = [w for w in WORD_RE.findall(raw_text.lower()) if not w.isdigit()]
     tf: dict[str, int] = {}
     for w in body_words:
         tf[w] = tf.get(w, 0) + 1
     for w, cnt in tf.items():
-        add(f"b:{w}", 1.0 + math.log(min(cnt, 8)))
+        add(x_body, f"b:{w}", 1.0 + math.log(min(cnt, 8)))
     seen_bg: set[str] = set()
     for a, b in zip(body_words, body_words[1:]):
         bg = f"{a}_{b}"
         if bg not in seen_bg:
             seen_bg.add(bg)
-            add(f"b2:{bg}", 1.4)
+            add(x_body, f"b2:{bg}", 1.4)
 
     if isinstance(thumbnail, dict):
         w = float(thumbnail.get("width") or 0)
         h = float(thumbnail.get("height") or 0)
         if w > 0 and h > 0:
-            add("th:landscape" if w >= h else "th:portrait", 0.4)
+            add(x_body, "th:landscape" if w >= h else "th:portrait", 0.4)
         ink = thumbnail.get("ink_ratio")
         if ink is not None:
-            add("th:dense" if float(ink) > 0.18 else "th:sparse", 0.5)
+            add(x_body, "th:dense" if float(ink) > 0.18 else "th:sparse", 0.5)
         hb = thumbnail.get("horiz_edge_ratio")
         vb = thumbnail.get("vert_edge_ratio")
         if hb is not None and vb is not None:
             if float(hb) > float(vb) * 1.25:
-                add("th:horiz_heavy", 0.5)
+                add(x_body, "th:horiz_heavy", 0.5)
             elif float(vb) > float(hb) * 1.25:
-                add("th:vert_heavy", 0.5)
+                add(x_body, "th:vert_heavy", 0.5)
 
+    for buf in (x_no, x_title, x_body):
+        n = float(np.linalg.norm(buf))
+        if n > 0:
+            buf /= n
+    x = 0.25 * x_no + 0.60 * x_title + 0.45 * x_body
     norm = float(np.linalg.norm(x))
     if norm > 0:
         x /= norm
@@ -377,6 +387,17 @@ _DISC_TEMPLATES: dict[str, dict] = {
 }
 
 
+_BOILERPLATE_FILLER = [
+    "scale", "1/4", "1'-0\"", "1/8", "typical", "typ", "verify", "in", "field",
+    "contractor", "shall", "provide", "all", "new", "existing", "notes", "general",
+    "see", "refer", "to", "sheet", "drawing", "project", "public", "set", "date",
+    "revision", "checked", "drawn", "approved", "copyright", "reserved", "for",
+    "use", "only", "city", "county", "state", "code", "compliance", "model", "by",
+    "builder", "max", "min", "eq", "sim", "opp", "vif", "uno", "aff", "clr",
+    "12'-0\"", "10'-6\"", "8'-0\"", "6'-0\"", "3'-0\"", "2'-8\"", "24", "36",
+]
+
+
 def _ocr_noise(rng: random.Random, text: str) -> str:
     if rng.random() > 0.35:
         return text
@@ -441,6 +462,8 @@ def generate_dataset(seed: int = 42, n_projects: int = 120) -> tuple[list[dict],
                 n_type_words = rng.randint(8, 16)
                 n_disc_words = rng.randint(6, 12)
                 words = rng.sample(cfg["body"], min(n_type_words, len(cfg["body"]))) + rng.sample(dcfg["body"], min(n_disc_words, len(dcfg["body"])))
+                if rng.random() < 0.6:
+                    words += rng.choices(_BOILERPLATE_FILLER, k=rng.randint(30, 120))
                 rng.shuffle(words)
                 body = _ocr_noise(rng, " | ".join(words))
 
@@ -567,8 +590,8 @@ def train_model(train_rows: list[dict], epochs: int = 160, lr: float = 1.8, l2: 
         # Sheet type head (positive upweighting for sparse multi-label targets)
         pt = _sigmoid(X @ W_type + b_type)
         err_t = (pt - Y_type) / n
-        # Slightly penalize false negatives more on positive labels
-        pos_w = np.where(Y_type > 0.5, 2.5, 1.0)
+        # Balance positive vs negative classes (~10% positive rate) so bias stays calibrated on long PDFs
+        pos_w = np.where(Y_type > 0.5, 4.5, 1.0)
         err_t = err_t * pos_w
         gWt = X.T @ err_t + l2 * W_type
         gbt = err_t.sum(axis=0)

@@ -1356,6 +1356,7 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
                 # number and printed scale note, as the open-source app does; the summary only shows what they have
                 # read already and starts them in the background otherwise. Titles stay the Plan Indexer's.
                 import os_reading
+                import sheet_classifier
                 # the full read, else the light read the addenda flow / upload made (sheet_identity): never read here
                 got_pages = os_reading.peek_file_pages(project_id, f["name"], f["sha256"]) or os_reading.file_overview(
                     project_id, {"name": f["name"], "path": str(project_dir / "source" / f["name"]), "sha256": f["sha256"]}, read=False) or []
@@ -1366,13 +1367,19 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
                     key = sheet_key(f["name"], page)
                     got = free.get(page) or {}
                     printed = got.get("detected_scale")
+                    spans = got.get("spans") or []
+                    cls = {}
+                    if got:
+                        raw_txt = " ".join(str(s.get("text") or "") for s in spans)
+                        cls = sheet_classifier.classify_sheet(sheet_no=got.get("sheet_number") or "", title="", text=raw_txt)
                     out_sheets.append({"sheet_id": key, "file": f["name"], "page": page,
                                        "sheet_no": got.get("sheet_number") or "", "title": f"{stem} p.{page}",
                                        "named_from_file": True,
                                        "scale": hand_scales.get(sheet_key(f["name"], page)) or (
                                            {"label": printed["label"], "upp": printed["upp"], "multi": bool(printed.get("multi")),
                                             "set_by": "printed", "source": os_reading.SOURCE} if printed else None),
-                                       "has_text": bool(got.get("spans") or got.get("has_text")), "shx_labels": 0,
+                                       "has_text": bool(spans or got.get("has_text")), "shx_labels": 0,
+                                       **cls,
                                        **({"read_by": os_reading.SOURCE} if got else {}),
                                        **({"superseded_by": f["superseded_by"]} if f.get("superseded_by") else {})})
             continue
