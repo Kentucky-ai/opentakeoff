@@ -5880,7 +5880,7 @@ def get_plan_index(project_id: str, sheets: bool = True, _: None = Depends(requi
             if "sheet_types" not in row:
                 cls = sheet_classifier.classify_sheet(
                     sheet_no=row.get("sheet_no") or "",
-                    title=row.get("title") or "",
+                    title="" if row.get("named_from_file") else (row.get("title") or ""),
                 )
                 row["sheet_type"] = cls["sheet_type"]
                 row["sheet_type_confidence"] = cls["sheet_type_confidence"]

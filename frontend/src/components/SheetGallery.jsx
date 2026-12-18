@@ -96,6 +96,7 @@ export default function SheetGallery({
   const [query, setQuery] = useState("");
   const [stitchError, setStitchError] = useState("");
   const [pages, setPages] = useState({});   // file -> numPages (as discovered)
+  const [pageTexts, setPageTexts] = useState({});  // sheet_key -> extracted text snippet for local classification
   const [sel, setSel] = useState([]);
   // A specs BOOK is not takeoff paper. A typical set carries 19 plan sheets and a 77-page
   // specification book, and the gallery rasterized all 96 — ~80% of the wait was thumbnails of
@@ -240,6 +241,14 @@ export default function SheetGallery({
         if (blob) thumbCacheRef.current.set(key, URL.createObjectURL(blob));
         else failedRef.current.add(key);
         bump((n) => n + 1);
+        try {
+          const tc = await pg.getTextContent();
+          const rawTxt = (tc.items || []).map((it) => it.str || "").join(" ");
+          if (rawTxt.trim()) {
+            const snippet = rawTxt.length > 6000 ? rawTxt.slice(0, 3000) + " " + rawTxt.slice(-3000) : rawTxt;
+            setPageTexts((prev) => (prev[key] === snippet ? prev : { ...prev, [key]: snippet }));
+          }
+        } catch { /* text layer optional */ }
         const { lbl, det } = await servedRead(key);
         if (blob) putThumb(tk, { blob, w, label: lbl, det });
       } catch (err) {
@@ -407,15 +416,21 @@ export default function SheetGallery({
     for (const k of allKeys) {
       const idxRow = indexed[k];
       const no = labelOf(k);
-      const title = titleOf(k);
-      map.set(k, classifySheet({
-        sheetNo: no && no !== k ? no : (idxRow?.sheet_no || ""),
-        title: title || idxRow?.title || "",
-        text: idxRow?.text || "",
-      }));
+      const rawTitle = titleOf(k);
+      const title = idxRow?.named_from_file ? "" : rawTitle;
+      const text = pageTexts[k] || idxRow?.text || "";
+      if (!text && idxRow?.sheet_types && idxRow.sheet_type !== "unknown") {
+        map.set(k, idxRow);
+      } else {
+        map.set(k, classifySheet({
+          sheetNo: no && no !== k ? no : (idxRow?.sheet_no || ""),
+          title: title || (idxRow?.named_from_file ? "" : idxRow?.title || ""),
+          text,
+        }));
+      }
     }
     return map;
-  }, [allKeys, indexed, labelOf, titleOf]);
+  }, [allKeys, indexed, labelOf, titleOf, pageTexts]);
   const matchesQuery = (key) => {
     const q = query.trim().toLowerCase();
     if (!q) return true;
