@@ -995,6 +995,10 @@ function makeApi(sendRequest = req) {
   hvacStart: (id, sheet) => sendRequest(`/projects/${id}/hvac-model/start`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
   hvacPropose: (id, sheet) => sendRequest(`/projects/${id}/hvac-model/propose`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
   hvacArtifactUrl: (id, sheet, kind) => `/api/projects/${encodeURIComponent(id)}/hvac-model/artifact?sheet_id=${encodeURIComponent(sheet)}&kind=${encodeURIComponent(kind)}`,
+  sprinklerStatus: (id, sheet) => sendRequest(`/projects/${id}/sprinkler-model?sheet_id=${encodeURIComponent(sheet)}`),
+  sprinklerStart: (id, sheet, opts = {}) => sendRequest(`/projects/${id}/sprinkler-model/start`, { method: "POST", body: JSON.stringify({ sheet_id: sheet, ...opts }) }),
+  sprinklerPropose: (id, sheet) => sendRequest(`/projects/${id}/sprinkler-model/propose`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
+  sprinklerCoverage: (id, body) => sendRequest(`/projects/${id}/sprinkler-model/coverage`, { method: "POST", body: JSON.stringify(body) }),
   canvasSheets: (id) => sendRequest(`/projects/${id}/canvas/sheets`),
   // Google Drive / Microsoft 365 sync (backend cloud_sync.py): the providers this computer configured, public ids only
   cloudSyncConfig: () => sendRequest(`/cloud-sync/config`),

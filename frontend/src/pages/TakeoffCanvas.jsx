@@ -226,6 +226,9 @@ import AiTakeoffLauncher from "../components/AiTakeoffLauncher.jsx";
 import RunModelsButton from "../components/RunModelsButton.jsx";
 import FloorModelPanel from "../components/FloorModelPanel.jsx";
 import HvacModelPanel from "../components/HvacModelPanel.jsx";
+import SprinklerModelPanel from "../components/SprinklerModelPanel.jsx";
+import SprinklerCoverageLayer from "../components/SprinklerCoverageLayer.jsx";
+import { DEFAULT_COVERAGE_STATE, resolveCoverageData } from "../lib/sprinklerCoverage.js";
 import ToolPalette from "../components/ToolPalette.jsx";
 import { trayGroups } from "../lib/toolTray.js";
 import { safeFilename } from "../lib/downloadFilename.js";
@@ -721,6 +724,8 @@ export default function TakeoffCanvas() {
   const indexStatus = planIndexStatus(planIndex);
   const [hiddenIndexCard, setHiddenIndexCard] = useState(null);
   const [qaReviewOpen, setQaReviewOpen] = useState(false);   // the double-count / QA panel is open: no next-step card over it
+  const [sprinklerCov, setSprinklerCov] = useState(DEFAULT_COVERAGE_STATE);
+  const [sprinklerServerCov, setSprinklerServerCov] = useState({});
   // "Your drawings are ready" is news once per reading of a set, not on every open (e2e3 #33): the first time it
   // shows (or is hidden) for this set it is remembered in this browser
   const readyCardSeen = (key) => { try { return localStorage.getItem(`otp.readyCard.${id}`) === key; } catch { return false; } };
@@ -2358,6 +2363,21 @@ export default function TakeoffCanvas() {
     const result = resolveCalibration(calibrationFor(key), shape?.measure_role || "floor_area", shape);
     return result.status === "resolved" ? result.upp / factorFor(key) : null;
   };
+  const activeSprinklerCov = useMemo(() => {
+    if (!sprinklerCov.enabled || !sheetKey) return null;
+    const ap = panelByKey(sheetKey);
+    if (!ap?.img?.w || !ap?.img?.h) return null;
+    return resolveCoverageData({
+      serverCoverage: sprinklerServerCov[sheetKey],
+      shapes,
+      conditions,
+      sheetId: sheetKey,
+      imgW: ap.img.w,
+      imgH: ap.img.h,
+      upp: uppFor(sheetKey),
+      hazardClass: sprinklerCov.hazardClass,
+    });
+  }, [sprinklerCov.enabled, sprinklerCov.hazardClass, sprinklerServerCov, sheetKey, shapes, conditions, panels, scales, renderScales, sheetCalibrations]);
 
   const spanAt = (points) => {
     if (points.some(p => panelAt(p[0]).key !== panelAt(points[0][0]).key)) return { status: "unsupported", reason: tx("Measure on one sheet — the gap between sheets is not physical distance.") };
@@ -14695,6 +14715,11 @@ export default function TakeoffCanvas() {
         {!quick && !readOnly && sheetKey && <FloorModelPanel projectId={id} sheet={sheetKey} />}
         {!quick && !readOnly && sheetKey && <HvacModelPanel projectId={id} sheet={sheetKey} hasScale={!needsScale(sheetKey)}
           onSetScale={() => setScaleCard({ key: sheetKey, kept: 0 })} />}
+        {!quick && !readOnly && sheetKey && <SprinklerModelPanel projectId={id} sheet={sheetKey} hasScale={!needsScale(sheetKey)}
+          onSetScale={() => setScaleCard({ key: sheetKey, kept: 0 })}
+          coverageState={sprinklerCov} onCoverageChange={setSprinklerCov}
+          liveCoverage={activeSprinklerCov}
+          onServerCoverage={(k, cov) => setSprinklerServerCov((prev) => ({ ...prev, [k]: cov }))} />}
         {!quick && !readOnly && sheetKey && <AiTakeoffLauncher projectId={id} sheetId={sheetKey} readOnly={readOnly} />}
         {!quick && !readOnly && <SuggestionsBar summary={suggestSum} jobSummary={jobSuggestSum} herePlan={herePlan} currentKeys={groupKeys} sheetLabel={sheetLabel} condRows={suggestCondRows}
           compact={compact} onKeepAll={keepAllSuggestions} onKeepHere={keepHere} onReview={() => openReview()} onDismissHere={dismissHere} existingCount={existingIds.length} onDismissExisting={dismissExisting}
@@ -15693,6 +15718,25 @@ export default function TakeoffCanvas() {
                 return (
                   <g key={p.key} transform={`translate(${p.xOffset},0)`}>
                     {panels.length > 1 && <text x={0} y={-26} fontSize={64} fontWeight={700} fill={darkMode ? "#9a917f" : "#6b6256"}>{label}</text>}
+                    {sprinklerCov.enabled && (
+                      <SprinklerCoverageLayer
+                        coverage={resolveCoverageData({
+                          serverCoverage: sprinklerServerCov[p.key],
+                          shapes,
+                          conditions,
+                          sheetId: p.key,
+                          imgW: p.img.w,
+                          imgH: p.img.h,
+                          upp: uppFor(p.key),
+                          hazardClass: sprinklerCov.hazardClass,
+                        })}
+                        imgW={p.img.w}
+                        imgH={p.img.h}
+                        scale={tf.scale}
+                        mode={sprinklerCov.mode}
+                        showLabels={sprinklerCov.showLabels}
+                      />
+                    )}
                     {pShapes.map((s) => {
                       const cond = condById[s.condition_id];
                       const col = cond?.color || "#888";

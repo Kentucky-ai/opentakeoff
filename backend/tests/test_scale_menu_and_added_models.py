@@ -31,17 +31,20 @@ def client(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("have, want", [
-    (set(), {"doors": False, "walls": False, "windows": False, "floors": False, "hvac": False}),
-    ({"doors"}, {"doors": True, "walls": False, "windows": False, "floors": False, "hvac": False}),
-    ({"hvac"}, {"doors": False, "walls": False, "windows": False, "floors": False, "hvac": True}),
-    ({"doors", "walls", "windows", "floors", "hvac"}, {"doors": True, "walls": True, "windows": True, "floors": True, "hvac": True}),
+    (set(), {"doors": False, "walls": False, "windows": False, "floors": False, "hvac": False, "sprinklers": False}),
+    ({"doors"}, {"doors": True, "walls": False, "windows": False, "floors": False, "hvac": False, "sprinklers": False}),
+    ({"hvac"}, {"doors": False, "walls": False, "windows": False, "floors": False, "hvac": True, "sprinklers": False}),
+    ({"sprinklers"}, {"doors": False, "walls": False, "windows": False, "floors": False, "hvac": False, "sprinklers": True}),
+    ({"doors", "walls", "windows", "floors", "hvac", "sprinklers"}, {"doors": True, "walls": True, "windows": True, "floors": True, "hvac": True, "sprinklers": True}),
 ])
 def test_added_models_follow_the_companys_my_models(client, monkeypatch, have, want):
     import door_detect
     import floor_model
     import hvac_model
     import plan_models
+    import sprinkler_model
     monkeypatch.setattr(hvac_model, "configured", lambda: "hvac" in have)
+    monkeypatch.setattr(sprinkler_model, "configured", lambda: "sprinklers" in have)
     monkeypatch.setattr(door_detect, "status", lambda: {"available": "doors" in have})
     monkeypatch.setattr(plan_models, "status", lambda kind, fresh=False: {"available": kind in have})
     monkeypatch.setattr(floor_model, "configured", lambda: "floors" in have)
@@ -54,8 +57,10 @@ def test_an_unreadable_model_reads_as_not_added(client, monkeypatch):
     import floor_model
     import hvac_model
     import plan_models
+    import sprinkler_model
     monkeypatch.setattr(hvac_model, "configured", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
+    monkeypatch.setattr(sprinkler_model, "configured", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
     monkeypatch.setattr(door_detect, "status", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
     monkeypatch.setattr(plan_models, "status", lambda kind, fresh=False: {"available": False, "reason": "not_added"})
     monkeypatch.setattr(floor_model, "configured", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
-    assert client.get("/api/ka/added-models").json()["added"] == {"doors": False, "walls": False, "windows": False, "floors": False, "hvac": False}
+    assert client.get("/api/ka/added-models").json()["added"] == {"doors": False, "walls": False, "windows": False, "floors": False, "hvac": False, "sprinklers": False}
