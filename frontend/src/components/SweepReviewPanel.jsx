@@ -3,12 +3,9 @@
 // The review bar says how many; this panel shows WHAT. "Is that the same
 // device?" is a question about shape, not about a percentage, so each match
 // and each held question is drawn as a tile of the sheet's OWN linework under
-// that placement — straight from the segments the sweep matched on, in the
-// same frame (lib/sweepThumb.js). Not a raster crop (pdf.js replays the whole
-// page per render, so one crop per match is one full page render per match),
-// and not the seed's fingerprint rotated into place (an identical idealised
-// glyph for every row would defeat the review): the point is seeing what is
-// ACTUALLY drawn there, including the extra ink that made the engine hesitate.
+// that placement. The overview tiles use cached segments (lib/sweepThumb.js).
+// Only the selected example and placement replay the PDF, so the estimator
+// can check actual shading and text without a full page render per tile.
 //
 // Ported from OpenTakeoff's SweepReviewPanel, wired to this app's review
 // state (lib/sweepReview.js): label groups you untick to leave out, questions
@@ -17,9 +14,10 @@
 // (UI rewrite 2026-10-30, audit #61): "7 found: 5 sure, 2 to check". A match
 // tile is a button — a click shows that placement on the plan and offers to
 // leave just that one out, so one false positive never costs a whole group.
-import React, { useMemo, useState } from "react";
+import { SweepCompare } from "./SweepSetReview.jsx";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import { buildSegIndex, segmentsInBox, matchBox, tileLines, normRect } from "../lib/sweepThumb.js";
-import { NO_LABEL, tagGroups, questionState, questionTag, commitCount, toggleTag, toggleMatch, answerQuestion, plainSweepReason, matchWord, sweepTally, isLowConfidenceQuestion, dismissAllOpen, dismissLowConfidenceOpen, onlyTag, sweepFilterSummary } from "../lib/sweepReview.js";
+import { NO_LABEL, tagGroups, questionState, questionTag, commitCount, toggleTag, toggleMatch, answerQuestion, plainSweepReason, matchWord, sweepTally, isLowConfidenceQuestion, dismissAllOpen, dismissLowConfidenceOpen, onlyTag, reopenQuestion, sweepFilterSummary } from "../lib/sweepReview.js";
 import { REVIEW } from "../lib/vocabulary.js";
 import { splitByTagNote } from "../lib/sweepTagHint.js";
 import "../styles/review.css";
@@ -27,7 +25,7 @@ import { tx } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
 const QUESTION = "var(--c-warning)";
-/** Enough of a group to judge it; a count says how many more there are. */
+// Only render one page per group, even for thousands of devices.
 const MATCH_THUMBS = 12;
 // the engine's "Discard 6 matches" in the product's verb pair
 const asDismiss = (t) => String(t || "").replace(/^Discard/, REVIEW.dismiss);
@@ -121,7 +119,7 @@ export function SweepCountTarget({ options, target, onTarget, resolved, error, o
 const STATE_WORDS = { accepted: "added", dismissed: "dismissed", open: "to check" };
 
 export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDiscard, targetTag, canCommit = true, countTarget, discardText = "Discard", discardArmed = false,
-  tagGroupRows = null, groupOptions = [], onGroup, commitHint = "", onLocate, tagsLocked = false }) {
+  tagGroupRows = null, groupOptions = [], onGroup, commitHint = "", onLocate, loadPage, onAllSheets, tagsLocked = false }) {
   const seedRect = useMemo(() => normRect(sweep?.seedRect), [sweep?.seedRect]);
   // Built once per sweep, not per tile: a sheet runs to 100k+ segments. Cell
   // size follows the seed footprint, so one tile query touches a few cells.
@@ -131,9 +129,17 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
     return buildSegIndex(segs, cell);
   }, [segs, seedRect]);
   // a sheet whose linework was evicted reviews as text, never a broken tile
-  const canThumb = !!(segIndex && seedRect);
+  const canThumb = !!(segIndex && seedRect && sweep.seed?.segments !== 0);
   const [picked, setPicked] = useState(null);   // the match tile last clicked: located on the plan, can be left out
 
+  const [pages, setPages] = useState({});
+  const questions = useRef(null);
+  useEffect(() => {
+    setPicked(null);
+    const list = questions.current;
+    const item = list?.children[sweep.qIndex];
+    if (item) list.scrollTop += item.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  }, [sweep.qIndex]);
   const seedTag = sweep.labels?.[0]?.label || null;
   const groups = tagGroups(sweep);
   const off = new Set(sweep.excludedTags || []);
@@ -183,6 +189,12 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
             {tx("The one you boxed:")}{" "}{sweep.seedCounted ? tx("counted ✓") : "left out"}
           </button>
         </div>
+        {sweep.seed?.segments === 0 && <small>{tx("Text symbol · check the letters and their surroundings before keeping.")}</small>}
+        {onAllSheets && <div className="sw-line">
+          <button data-sweep-all type="button" className="ot-btn ot-btn-sm" onClick={()=>onAllSheets(false)} disabled={!!sweep.splitByTag}>{tx("All sheets…")}</button>
+          <button data-sweep-legend type="button" className="ot-btn ot-btn-sm" onClick={()=>onAllSheets(true)} disabled={!!sweep.splitByTag}>{tx("Use as legend…")}</button>
+          <small>{sweep.splitByTag ? tx("Turn off tag splitting to search other sheets.") : tx("Legend mode skips this entire sheet.")}</small>
+        </div>}
         {filterNotes.length > 0 && (
           <div data-sweep-filter-summary style={{ display: "flex", flexDirection: "column", gap: 2, padding: "5px 8px", background: "var(--tint-08)", border: "1px solid var(--ink-faint)", fontSize: "var(--fs-xs)", lineHeight: 1.4, color: "var(--ink-soft)" }}>
             {filterNotes.map((line, i) => <span key={i}>{line}</span>)}
@@ -208,6 +220,9 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
               </div>
             )}
             {groups.map((g) => {
+              const start = Object.hasOwn(pages,g.tag) ? pages[g.tag] : 0;
+              const end = Math.min(g.n, start + MATCH_THUMBS);
+              const jump = (offset) => { setPicked(null); setPages(prev=>({...prev,[g.tag]:offset})); };
               const isSeedTag = seedTag && g.tag === seedTag;
               const isOff = off.has(g.tag);
               return (
@@ -221,25 +236,30 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
                       {!isSeedTag && g.tag !== NO_LABEL && !isOff && <span style={{ fontSize: "var(--fs-xs)" }}>{tx("different device?")}</span>}
                     </label>
                   )}
-                  {canThumb && (
+                  {(canThumb || loadPage) && (
                     <div role="group" aria-label={tx("{{v1}} matches — click one to see it on the plan", { v1: g.tag === NO_LABEL ? "Untagged" : g.tag })}
                       style={{ display: "flex", flexWrap: "wrap", gap: 4, paddingLeft: groups.length > 1 ? 22 : 0 }}>
-                      {matchIdx(g.tag).slice(0, MATCH_THUMBS).map(([m, i]) => (
+                      {matchIdx(g.tag).slice(start, end).map(([m, i]) => (
                         <button key={i} type="button" className="rv-tile" data-sweep-match={i} aria-pressed={picked === i} data-out={gone.has(i) || undefined}
                           aria-label={tx("Match {{v1}}{{v2}} — show it on the plan", { v1: i + 1, v2: gone.has(i) ? " " + tx("(left out)") : "" })} onClick={() => pick(i)}>
-                          <Thumb segs={segs} index={segIndex} seedRect={seedRect} at={m.at}
+                          {canThumb ? <Thumb segs={segs} index={segIndex} seedRect={seedRect} at={m.at}
                             rotation={m.transform?.rotation_deg ?? m.rotation} transform={m.transform}
-                            color={isOff ? "var(--ink-faint)" : "var(--cobalt)"} dim={isOff} />
+                            color={isOff ? "var(--ink-faint)" : "var(--cobalt)"} dim={isOff} /> : <span style={{padding:6}}>{i+1}</span>}
                         </button>
                       ))}
                       {g.n > MATCH_THUMBS && (
-                        <span style={{ alignSelf: "center", fontSize: "var(--fs-2xs)", color: "var(--ink-muted)", fontFamily: "var(--f-mono)" }}>+{g.n - MATCH_THUMBS}</span>
+                        <div className="sw-line" style={{ width:"100%", justifyContent:"space-between" }}>
+                          <button className="ot-btn ot-btn-sm" type="button" data-sweep-prev disabled={!start} onClick={()=>jump(start-MATCH_THUMBS)}>{tx("Previous")}</button>
+                          <span>{start+1}–{end} / {g.n}</span>
+                          <button className="ot-btn ot-btn-sm" type="button" data-sweep-next disabled={end===g.n} onClick={()=>jump(end)}>{tx("Next")}</button>
+                        </div>
                       )}
                     </div>
                   )}
                 </div>
               );
             })}
+            {picked != null && <SweepCompare seed={sweep} sheet={sweep.key} item={sweep.matches[picked]} caption={tx("Match {{n}}", { n:picked+1 })} loadPage={loadPage} />}
             {picked != null && sweep.matches[picked] && (
               <div data-sweep-picked style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-xs)", padding: "4px 0" }}>
                 <span style={{ flex: 1 }}><Tx k={"Match <0/> is outlined on the plan."} c={[picked + 1]} /></span>
@@ -273,7 +293,8 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
                 </div>
               )}
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 230, overflowY: "auto" }}>
+            {picked == null && <SweepCompare seed={sweep} sheet={sweep.key} item={sweep.withheld[sweep.qIndex]} caption={tx("To review")} loadPage={loadPage} />}
+            <div ref={questions} style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 230, minHeight: 155, overflowY: "auto" }}>
               {/* the SELECTED question shows why it was held (all of them at once is a wall of text) */}
               {sweep.withheld.map((q, i) => {
                 const st = states[i];
@@ -281,7 +302,7 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
                 const tag = questionTag(sweep, i);
                 return (
                   <div key={i} role="button" tabIndex={0} data-sweep-question={i} aria-current={i === sweep.qIndex ? "true" : undefined}
-                    onClick={() => { setSweep((s) => (s ? { ...s, qIndex: i } : s)); onLocate?.(q.at, { rotation: q.transform?.rotation_deg ?? q.rotation ?? 0 }); }}
+                    onClick={() => { setPicked(null); setSweep((s) => (s ? { ...s, qIndex: i } : s)); onLocate?.(q.at, { rotation: q.transform?.rotation_deg ?? q.rotation ?? 0 }); }}
                     style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 4, padding: "5px 8px", fontFamily: "var(--f-body)", fontSize: "var(--fs-s)", textAlign: "left", background: i === sweep.qIndex ? "var(--tint-08)" : "transparent", border: `1px solid ${i === sweep.qIndex ? QUESTION : "var(--ink-faint)"}`, color: st === "dismissed" ? "var(--text-faint)" : "var(--ink)", cursor: "pointer" }}>
                     <span style={{ display: "flex", alignItems: "center", gap: 8, textDecoration: st === "dismissed" ? "line-through" : "none" }}>
                       {canThumb && (
@@ -295,6 +316,9 @@ export default function SweepReviewPanel({ sweep, setSweep, segs, onCommit, onDi
                     {i === sweep.qIndex && (
                       <span style={{ fontSize: "var(--fs-xs)", lineHeight: 1.45, color: "var(--ink-soft)", whiteSpace: "normal" }}>{plainSweepReason(q.reason)}</span>
                     )}
+                    {st !== "open" && <button type="button" className="ot-btn ot-btn-sm" onClick={e=>{
+                      e.stopPropagation(); setPicked(null); setSweep(s=>s && reopenQuestion(s,i));
+                    }}>{tx("Reopen")}</button>}
                     {st === "open" && (
                       <span data-sweep-question-actions style={{ display: "flex", gap: 6 }}>
                         <button type="button" className="ot-btn ot-btn-sm" data-sweep-keep={i} aria-label={tx("Keep match {{n}}", { n: i + 1 })}

@@ -91,7 +91,8 @@ export function reviewedWork(sweep, sweepAll = null) {
   const t = sweepTally({ ...sweep, matches: sweep.matches || [], withheld: sweep.withheld || [] });
   const seed = commitRows({ ...sweep, matches: sweep.matches || [], withheld: sweep.withheld || [] }).seed ? 1 : 0;
   const across = sweepAll?.rows ? sweepAll.rows.reduce((n, r) => n + (r.matches?.length || 0), 0) : 0;
-  const answers = (sweep.withheld?.length || 0) - t.open;
+  const otherAnswers = sweepAll?.rows?.reduce((n,r) => r.source ? n : n + (r.accepted?.length || 0) + (r.dismissed?.length || 0), 0) || 0;
+  const answers = (sweep.withheld?.length || 0) - t.open + otherAnswers;
   return { matches: Math.max(t.sure, across), answers, seed: across > t.sure ? 0 : seed };
 }
 
