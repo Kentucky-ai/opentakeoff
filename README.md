@@ -6,7 +6,7 @@
 <h3>Measure plans, build estimates, send bids.<br>Let AI from the marketplace read the drawings when you want it.</h3>
 
 <p>
-<a href="https://kentucky-ai.com/download/"><img src="https://img.shields.io/badge/Download-Windows_·_macOS_·_Linux-0078D4?style=for-the-badge" alt="Download for Windows, macOS or Linux"></a>
+<a href="https://opentakeoff.io/download/"><img src="https://img.shields.io/badge/Download-Windows_·_macOS_·_Linux-0078D4?style=for-the-badge" alt="Download for Windows, macOS or Linux"></a>
 &nbsp;
 <a href="https://app.kentucky-ai.com"><img src="https://img.shields.io/badge/Free_Kentucky_AI_account-1f7f86?style=for-the-badge" alt="Create a free Kentucky AI account"></a>
 &nbsp;
@@ -142,7 +142,7 @@ The takeoff flows straight into the estimate, and the estimate into the bid, in 
 
 ## The marketplace
 
-OpenTakeoff plugs into the **[Kentucky AI marketplace](https://kentucky-ai.com)**: models, LLMs and extensions for
+OpenTakeoff plugs into the **[OpenTakeoff marketplace](https://opentakeoff.io)** (run by Kentucky AI): models, LLMs and extensions for
 construction, from Kentucky AI and from partners.
 
 - **Add what you need.** Drawing models, the Plan Indexer, language models for the Assistant, mail and team
@@ -151,7 +151,7 @@ construction, from Kentucky AI and from partners.
   monthly limit.
 - **New models all the time.** We and our partners ship new ones constantly. Each one has a page with pictures of
   exactly what it gives you.
-- **Sell your own.** Built a model or an extension? [List it](https://kentucky-ai.com/#contact) and get paid each time
+- **Sell your own.** Built a model or an extension? [List it](https://opentakeoff.io/#contact) and get paid each time
   it runs.
 
 ## Your AI agent
@@ -255,7 +255,7 @@ an "Add" card in its place; it never quietly gives you a smaller answer.
 
 ## Install
 
-**Windows, macOS (Apple silicon and Intel) and Linux:** [download it from kentucky-ai.com](https://kentucky-ai.com/download/)
+**Windows, macOS (Apple silicon and Intel) and Linux:** [download it from opentakeoff.io](https://opentakeoff.io/download/)
 or take the installer for your system from the [latest release](https://github.com/Kentucky-ai/opentakeoff/releases/latest)
 (`-setup.exe` / `.msi`, `.dmg`, `.AppImage` / `.deb`). It updates itself. The Windows build is signed by Kentucky AI;
 the macOS build is waiting on Apple notarization, so macOS may warn the first time you open it.
@@ -360,5 +360,5 @@ Third-party components keep their own licenses: see [THIRD-PARTY-NOTICES.md](THI
 <div align="center">
 <br>
 <img src="docs/img/brand/scan-star.svg" alt="" width="48"><br>
-<sub>Made by <a href="https://kentucky-ai.com">Kentucky AI</a>. If OpenTakeoff saves you a takeoff, a ⭐ helps others find it.</sub>
+<sub>Made by <a href="https://opentakeoff.io">Kentucky AI</a>. If OpenTakeoff saves you a takeoff, a ⭐ helps others find it.</sub>
 </div>

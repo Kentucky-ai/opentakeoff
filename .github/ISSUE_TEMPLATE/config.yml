@@ -7,7 +7,7 @@ contact_links:
     url: https://github.com/Kentucky-ai/opentakeoff/blob/main/mcp/README.md
     about: Setup for Claude Code, Codex, Cursor, Claude Desktop and other MCP clients.
   - name: 💳 Kentucky AI account, billing or marketplace models
-    url: https://kentucky-ai.com/#contact
+    url: https://opentakeoff.io/#contact
     about: Questions about your account, charges or a hosted model go to Kentucky AI, not this tracker.
   - name: 🔒 Report a security issue privately
     url: https://github.com/Kentucky-ai/opentakeoff/security/advisories/new
