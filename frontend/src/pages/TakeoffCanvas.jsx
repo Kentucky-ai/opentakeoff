@@ -329,7 +329,7 @@ import { serializeSplitView, normalizeSplitView, clampRatio } from "../lib/split
 import { buildSegIndex, nearestCrossing } from "../lib/snapCrossing.js";
 import { sweepSymbols, sweepStamped, clusterFromPoint, formAt, fingerprintSymbol, sweepAcrossSheets } from "../lib/symbolsweep.js";
 import { retainRecent, pruneMap } from "../lib/sheetcache.js";
-import { computeSweep, canvasSeed } from "../lib/canvasSweep.ts";
+import { computeSweep, canvasSeed, sweepSpan } from "../lib/canvasSweep.ts";
 import { fromWorker, markCounted, countedPoints, symbolRadius, alreadyCounted, answerQuestion, nextOpen, toggleQuestion, questionState, sweepTally, plainSweepRefusal } from "../lib/sweepReview.js";
 import SweepSetReview from "../components/SweepSetReview.jsx";
 import { planSweepSet } from "../lib/sweepSet.js";
@@ -6691,7 +6691,7 @@ export default function TakeoffCanvas() {
           // font size — an 8 pt label read as a 128 px box at 2×)
           const w = (it.width || 0) * vp.scale;
           const h = (it.height || 0) * vp.scale || Math.hypot(t[2], t[3]);
-          spans.push({ str, x0: t[4], y0: t[5] - h, x1: t[4] + w, y1: t[5] });
+          spans.push(sweepSpan(str, t, w, h));
         }
       }
     } catch { /* no text layer — labels simply stay absent */ }

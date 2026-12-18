@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { dirname, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { extractVectorGeometry } from "../frontend/src/lib/oneclick.js";
-import { computeSweep } from "../frontend/src/lib/canvasSweep.ts";
+import { computeSweep, sweepSpan } from "../frontend/src/lib/canvasSweep.ts";
 
 async function load(row, root) {
   const pdf = await import("../frontend/node_modules/pdfjs-dist/legacy/build/pdf.mjs");
@@ -27,7 +27,7 @@ async function load(row, root) {
       const t = pdf.Util.transform(vp.transform, item.transform);
       const w = (item.width || 0) * vp.scale,
         h = (item.height || 0) * vp.scale || Math.hypot(t[2], t[3]);
-      spans.push({ str: item.str, x0: t[4], y0: t[5] - h, x1: t[4] + w, y1: t[5] });
+      spans.push(sweepSpan(item.str, t, w, h));
     }
     const [x, y, X, Y] = row.seed;
     assert(x >= 0 && x < X && X <= 1 && y >= 0 && y < Y && Y <= 1);
