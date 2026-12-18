@@ -191,4 +191,54 @@ const rect = [
     1,
   );
 }
+// Outer rings occupy nearly the entire signature. A missing center
+// cross and a heavy pen over the same two strokes must go to review,
+// even when only three of the eleven placements are exact copies.
+{
+  const p = plan();
+  for (let j = 0; j < 12; j++) {
+    const x = 50 + j * 42;
+    for (const scale of [1, 0.98, 0.51, 0.49])
+      p.draw(x, 50, ring.map(([u, v]) => [u * scale, v * scale]), 16);
+    if (j >= 8) continue;
+    const pen = j < 4 ? 16 : 48;
+    p.draw(x, 50, [[-1.3, 0], [1.3, 0]], pen);
+    p.draw(x, 50, [[0, -1.3], [0, 1.3]], pen);
+  }
+  for (let j = 0; j < 4000; j++) p.draw(50, 180 + j, [[0, 0], [100, 0]], 16);
+  const input = { segs: p.segs, meta: p.meta, lum: p.lum, spans: [], rect };
+  const result = computeSweep({ ...input, engine: "v2" });
+  assert(result.ok);
+  assert.deepEqual(result.matches.map((m) => m.at[0]), [92, 134, 176]);
+  assert.equal(result.questions.length, 8);
+  assert(result.questions.every((q) => q.hold === "interior"));
+  const seed = canvasSeed(input);
+  assert(seed.ok);
+  const other = computeCanvasSweepAcross({ fp: structuredClone(seed.fp), rect, target: input });
+  assert(other.ok);
+  assert.equal(other.matches.length, 4);
+  assert.equal(other.questions.length, 8);
+}
+// Saturated hatch signatures can conceal an additional layer in a
+// different pen. One light through-line alone should not change a count.
+{
+  const p = plan();
+  for (let j = 0; j < 12; j++) {
+    const x = 50 + j * 42;
+    for (let k = -20; k <= 20; k++) {
+      const path = [[-9, k / 2], [9, k / 2]];
+      p.draw(x, 50, path, 16);
+      if (j > 8) p.draw(x, 50, path, 48);
+    }
+    if (j === 1) p.draw(x, 50, [[-50, -5], [50, 4]], 32);
+  }
+  for (let j = 0; j < 4600; j++) p.draw(50, 180 + j, [[0, 0], [100, 0]], 16);
+  const result = computeSweep({
+    segs: p.segs, meta: p.meta, lum: p.lum, spans: [], rect: [[39, 39], [61, 61]], engine: "v2",
+  });
+  assert(result.ok);
+  assert.equal(result.matches.length, 8);
+  assert.equal(result.questions.length, 3);
+  assert(result.questions.every((q) => q.hold === "interior"));
+}
 console.log("Sweep accuracy checks passed");

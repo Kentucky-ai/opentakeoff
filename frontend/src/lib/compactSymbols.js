@@ -22,6 +22,34 @@ function bounds(s, ids) {
   return { x0, x1, y0, y1 };
 }
 
+// A fine cross and a heavy dot can occupy exactly the same signature
+// cells inside a large outline. Measure a detached mark in the original
+// pen before normalizing. Leave a wire running through the center alone.
+function centerMark(s, meta, ids, cx, cy, size) {
+  const widths = new Float64Array(16);
+  let ink = 0;
+  for (const i of ids) {
+    const x = s[i] - cx,
+      y = s[i + 1] - cy,
+      u = s[i + 2] - cx,
+      v = s[i + 3] - cy;
+    const dx = u - x,
+      dy = v - y,
+      d2 = dx * dx + dy * dy;
+    if (d2 < 0.0001) continue;
+    const t = Math.max(0, Math.min(1, -(x * dx + y * dy) / d2));
+    if (Math.hypot(x + t * dx, y + t * dy) > size * 0.16) continue;
+    if (meta[i / 4] & 4 || Math.max(Math.hypot(x, y), Math.hypot(u, v)) > size * 0.16) return null;
+    const len = Math.sqrt(d2);
+    widths[meta[i / 4] >> 4] += len;
+    ink += len;
+  }
+  if (!ink) return -1;
+  if (ink < size * 0.12 || ink > size * 0.8) return null;
+  const pen = widths.findIndex((w) => w > ink * 0.8);
+  return pen >= 0 ? pen : null;
+}
+
 // Splat samples at equal arc length. Saturation keeps overprinted outlines
 // from outweighing interior strokes. A second plane preserves actual fills.
 function signature(s, meta, ids, box) {
@@ -101,7 +129,9 @@ function signature(s, meta, ids, box) {
   // Compare weights only on single-pen outlines. Filled regions and
   // mixed-weight hatching frequently change pens inside one symbol.
   const weight = widths.findIndex((n) => n > length * 0.85);
-  return { v, length, fill, weight, disc: rim === 255 };
+  const mark =
+    ids.length >= 20 && !fill && length >= side(box) * 6 ? centerMark(s, meta, ids, cx, cy, side(box)) : null;
+  return { v, length, fill, weight, disc: rim === 255, mark };
 }
 
 function variants(v) {
@@ -409,7 +439,19 @@ export function compactSearch(seed, { segs: s, meta, lum }, source) {
     const ringMatch =
       !!rings && rings.length === seed.rings.length && rings.every((r, i) => Math.abs(seed.rings[i] - r) < 0.018);
     const differentWeight = seed.weight >= 0 && sig.weight >= 0 && seed.weight !== sig.weight;
+    // Check fine details only for high-similarity candidates. A heavily
+    // overprinted hatch can saturate the grid in every occupied cell.
+    const differentCenter = seed.mark != null && sig.mark != null && seed.mark !== sig.mark;
+    const mixedHatch =
+      seed.length > size * 12 &&
+      seed.weight >= 0 &&
+      sig.weight < 0 &&
+      !seed.fill &&
+      !sig.fill &&
+      sig.length > seed.length * 1.35;
     hits.push({
+      differentCenter,
+      mixedHatch,
       discMatch,
       ringMatch,
       shaded,

@@ -809,6 +809,7 @@ function repeatedDevices(seed: any, target: any, rect: [Pt, Pt], source: boolean
   if (!result) return null;
   const matches: any[] = [],
     held: any[] = [];
+  let detailQuestions = 0;
   const r = seed.size * 0.42;
   const fillThreshold = FILL_SHARE * seed.length;
   const seedFilled = seed.fill >= fillThreshold;
@@ -851,6 +852,13 @@ function repeatedDevices(seed: any, target: any, rect: [Pt, Pt], source: boolean
       reason = "the same outer outline with slightly different interior detail — text inside";
       hold = "lettering";
     }
+    if (!reason && (hit.differentCenter || hit.mixedHatch)) {
+      reason = hit.differentCenter
+        ? "the small mark in the center differs from the selected symbol"
+        : "the interior has additional heavy linework";
+      hold = "interior";
+      detailQuestions++;
+    }
     if (!reason) matches.push(row);
     else held.push({ ...row, hold, reason });
     const key = [col, line].join();
@@ -858,7 +866,9 @@ function repeatedDevices(seed: any, target: any, rect: [Pt, Pt], source: boolean
     seen.get(key)!.push(at as Pt);
   }
   // A sparse collection is still cheap enough for the full affine matcher.
-  if (matches.length < 8) return null;
+  // A verified look-alike still establishes repetition. Retrying the
+  // unfiltered matcher would silently count the variants we just held.
+  if (matches.length + detailQuestions < 8) return null;
   matches.sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]);
   const otherPens = held.filter((q) => q.hold === "pen");
   const hidden = offPenQuestions(
