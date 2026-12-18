@@ -243,9 +243,16 @@ def _summary(result: dict, project_dir=None, rec=None) -> dict:
         flex = round(sum(runs), 1) if runs else None
     checks = _review(project_dir, rec, result, built)
     to_add = kind_counts(built['runs'] + built['markers']) if built else None
+    object_count = len(items)
     duct_lf = audit.get('total_duct_lf')
     by_system = audit.get('duct_lf_by_sys') or {}
     if built and checks.get('schedule_review', {}).get('cad', {}).get('traced'):
+        checks['raw_object_count'] = object_count
+        object_count = to_add['total']
+        counts = {}
+        for row in built['runs'] + built['markers']:
+            kind = row['condition']
+            counts[kind] = counts.get(kind, 0) + 1
         rigid = [r for r in built['runs'] if r['condition'] in hosted.SIZED_KINDS - {'pipe'}]
         if all(hosted.sheet_lf(r) is not None for r in rigid):
             checks['raw_duct_lf'] = duct_lf
@@ -259,7 +266,7 @@ def _summary(result: dict, project_dir=None, rec=None) -> dict:
     # said "15 to check", the toast "18": the model's own n_review leaves out the low-confidence and unsized ones)
     review = sum(1 for r in built['runs'] + built['markers'] if r.get('review')) if built else int(result.get('n_review') or sum(
         1 for it in items if (it.get('attrs') or {}).get('review')))
-    return {**checks, **({'items_by_kind': to_add} if to_add else {}),'object_count': len(items), 'counts': counts, 'review_count': review,
+    return {**checks, **({'items_by_kind': to_add} if to_add else {}),'object_count': object_count, 'counts': counts, 'review_count': review,
             **({'model_version': result['model_version']} if result.get('model_version') else {}),
             'duct_lf': duct_lf, 'duct_lf_by_system': by_system,
             'flex_lf': flex, 'pipe_lf': audit.get('total_pipe_lf'),

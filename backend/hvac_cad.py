@@ -210,7 +210,7 @@ def _system(layer):
         return names.pop()
 
 
-def _vectors(vectors, feet, stats):
+def _vectors(vectors, feet, stats, *, angled=None):
     """Index small connected figures by translation and parallel edges by layer."""
     layers = vectors["layer_names"]
     stats["layers"] = len(layers)
@@ -222,6 +222,10 @@ def _vectors(vectors, feet, stats):
         if not (0 <= min(x, y, r, b) and max(x, y, r, b) <= 1):
             continue
         if lid >= 0 and systems[lid] and feet:
+            if angled is not None and min(abs(x - r), abs(y - b)) >= 0.00001:
+                p, q = complex(x * feet[0], y * feet[1]), complex(r * feet[0], b * feet[1])
+                if abs(p - q) >= 2:
+                    angled[layers[lid], systems[lid]].append((p, q))
             for axis, start, end, a, z in ((0, x, r, y, b), (1, y, b, x, r)):
                 if abs(a - z) < 0.00001 and abs(end - start) * feet[axis] >= 2:
                     walls[lid, axis, round(min(start, end), 5), round(max(start, end), 5)].append(
@@ -307,6 +311,10 @@ def _ducts(pairs, built, feet, review, stats):
     for i, row in enumerate(built["runs"]):
         if row["condition"] not in {*SYSTEMS.values(), "duct"}:
             continue
+        if (row.get("cad") or {}).get("basis") == "paired_edges_and_label":
+            p, q = row["points_norm"]
+            if p[0] != q[0] and p[1] != q[1]:
+                continue
         pts = row["points_norm"]
         if len(pts) != 2:
             continue
@@ -390,7 +398,8 @@ def enrich(project, sheet, before, built, review, record):
         feet = None
     try:
         vectors = sheet_image._page_vectors(project / "source", sheet, image_frac=False)
-        figures, pairs = _vectors(vectors, feet, stats)
+        angled = defaultdict(list) if page.get("duct_labels") else None
+        figures, pairs = _vectors(vectors, feet, stats, angled=angled)
         if not (stats["paired"] or stats["unmatched"] or stats["ambiguous"]):
             _symbols(figures, vectors["layer_names"], built, review, stats)
         if feet:
@@ -398,7 +407,9 @@ def enrich(project, sheet, before, built, review, record):
             if scale.get("support") == "uniform_sheet" and scale.get("confirmation") == "confirmed":
                 import hvac_trace
 
-                hvac_trace.recover(pairs, page, feet, built, stats)
+                oblique = hvac_trace.oblique(angled, stats) if angled else []
+                hvac_trace.recover(pairs, page, feet, built, stats, angled=oblique)
+                stats["ducts"] += stats["diagonal"]
             _ducts(pairs, built, feet, review, stats)
     except Exception:
         logging.getLogger(__name__).warning("HVAC vector evidence unavailable", exc_info=True)

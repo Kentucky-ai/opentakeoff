@@ -54,6 +54,21 @@ We ran v8.5 on the app's exported single-page PDF and replayed the result throug
 | Save without confirmation | Block unresolved quantities | HTTP 422 for 10 traced runs and 3 devices |
 | Disposable estimate after simulated confirmation and restart | 18 shapes and 4 unpriced lines | Identical before and after restart |
 
+### Diagonal ducts and a separate elbow
+
+![Saved suggestions and original linework on the second synthetic sheet](cad-diagonals.png)
+
+The diagnostic combines plotted DXF edges with the seven reopened centerlines. The test deliberately reverses some edge directions and uses a non-square sheet. Two diagonals meet at a size change. Two straight sections stop at a 90-degree elbow. Straight length excludes the fitting.
+
+| Check | Expected | Observed |
+| --- | --- | --- |
+| Straight sections | 7 runs totaling 240 ft | Live v8.5 returned 0 runs. CAD-assisted replay restored 7, including 4 diagonals |
+| Length by service | 150 ft supply, 50 ft return, 40 ft exhaust | All three matched within 0.001 ft |
+| Endpoints and sizes | 14 endpoints, 7 size labels | All matched within 0.001 ft and all 7 sizes matched |
+| Save and restart | Hold until confirmation, then 7 shapes and 5 unpriced lines | HTTP 422, simulated confirmation, identical reopened estimate |
+
+The screenshot shows a local diagnostic made from saved shape vertices. The second test is also a fictional case used for development. These results cover straight sections with isolated paired edges, explicit native size and service labels and a confirmed uniform scale.
+
 ### Reproduction
 
 From the backend directory with the normal test dependencies installed, run the following. The first command uses minimal saved v8.5 rows with a DXF containing the same geometric layout and callouts. It tests confirmed-scale reconstruction and the review-only fallback. The second needs the compiled DWG converter. Check the test output for a skip if the executable is missing.
@@ -63,4 +78,4 @@ python -m pytest -q tests/test_hvac_cad.py tests/test_hvac_trace.py
 OTP_DWG2DXF=/absolute/path/to/Dwg2Dxf python -m pytest -q -rs tests/test_reading_dwg.py
 ```
 
-The test fixtures use fictional data. The live detector run, integration replay and screenshots are development observations. The tests cover import, viewport projection, integrity, ambiguity, endpoints, fragment replacement, system and size conflicts. Unseen DWGs, diagonal runs, broken edges and curved ducts remain unverified for this recovery method.
+The test fixtures use fictional data. The live detector run, integration replay and screenshots are development observations. The tests cover import, viewport projection, integrity, ambiguity, endpoints, fragment replacement, system and size conflicts. Unseen DWGs, broken edges and curved ducts remain unverified for this recovery method.
