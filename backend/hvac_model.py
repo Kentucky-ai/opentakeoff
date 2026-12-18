@@ -390,7 +390,27 @@ CONDITIONS = {
 SIZED_KINDS = frozenset({"supply_duct", "return_duct", "exhaust_duct", "outside_air_duct", "duct", "pipe"})
 NOT_PLACED: dict[str, str] = {}      # label -> why that kind is not booked, for a kind the model finds and the takeoff leaves out
 NO_LINE = "the model sent no line to draw it"
-_UNLABELED = re.compile(r"^\s*(?:unlabeled(?:\s*\(verify\))?|unknown|none|n/?a|-+|—)\s*$", re.I)
+_UNLABELED = re.compile(r"^\s*(?:unlabeled(?:\s*\(verify\))?|unsized|unknown|none|n/?a|-+|—)\s*$", re.I)
+
+
+def pipe_dimension(value):
+    """Read a positive nominal diameter. A service mark alone is legend evidence."""
+    if not value:
+        return None, None
+    text = str(value).strip().upper().replace("”", '"').replace("″", '"')
+    if re.fullmatch(r"[A-Z][A-Z/]{0,11}", text):
+        return None, text
+    # Fractional, mixed and decimal inches. Keep an optional service suffix.
+    match = re.fullmatch(
+        r'(?:(\d{1,3}(?:\.\d+)?|\.\d+)|(?:(\d{1,3})[ -])?(\d{1,3})/(\d{1,3}))'
+        r'\s*(?:"|IN\b|MM\b)?\s*([A-Z][A-Z/]*)?', text)
+    if match:
+        positive = float(match[1]) > 0 if match[1] else 0 < int(match[3]) < int(match[4])
+        return (value if positive else None), match[5] if positive else None
+    metric = re.fullmatch(r"DN\s*([1-9]\d{0,3})(?:\s+([A-Z][A-Z0-9/]*))?", text)
+    if metric:
+        return value, metric[2]
+    return None, None
 
 
 def clean_size(raw) -> str | None:
@@ -445,8 +465,17 @@ def _frame(result: dict) -> tuple[float, float]:
 def review_text(reason: str, confidence: float) -> str:
     """The model's review reason in plain words (it sends codes like ``unlabeled_size_verify``, ``ambiguous_sys=RA(0.51)``)."""
     r = str(reason or "")
+    if r.startswith("size_conflict="):
+        values = r.split(";", 1)[0].split("=", 1)[1].split("|")
+        if len(values) == 2:
+            return f"Check conflicting duct sizes {values[0][:32]} and {values[1][:32]}"
+        return "Check the conflicting duct sizes"
+    if r.startswith("invalid_pipe_size"):
+        return "Check the pipe diameter. The detected size is invalid"
+    if r.startswith("pipe_service_only="):
+        return "Check the pipe diameter. Only the service was identified"
     if r.startswith("unlabeled_size"):
-        return "No size printed on the drawing: check it"
+        return "No size verified for this run"
     if r.startswith("ambiguous_sys"):
         return "Not sure which system this belongs to: check it"
     if r == "verify_flex_path":
@@ -564,12 +593,19 @@ def rows(result: dict) -> dict:
         a = it.get("attrs") or {}
         conf = float(it.get("confidence") if it.get("confidence") is not None else 1.0)
         size = clean_size(a.get("attached_size"))
-        # CD by itself names condensate drain service, not a pipe diameter.
-        service = "CD" if kind == "pipe" and size and size.upper() == "CD" else None
-        if service:
+        reason = str(a.get("review_reason") or "")
+        service = None
+        if kind == "pipe":
+            original = size
+            size, service = pipe_dimension(original)
+            if not service and reason.startswith("pipe_service_only="):
+                _, service = pipe_dimension(reason.split(";", 1)[0].split("=", 1)[1])
+            if original and size is None:
+                reason = ("pipe_service_only=" + service) if service else "invalid_pipe_size"
+        if kind in SIZED_KINDS and reason.startswith("size_conflict="):
             size = None
         missing_size = kind in SIZED_KINDS and size is None
-        reason = a.get("review_reason") or ("unlabeled_size_verify" if missing_size else "")
+        reason = reason or ("unlabeled_size_verify" if missing_size else "")
         review = bool(a.get("review")) or conf < LOW_CONFIDENCE or missing_size
         label = _label(it, size) + (" (check)" if review else "")
         cond_name = condition_name(kind, size, system_of(a))
@@ -580,7 +616,7 @@ def rows(result: dict) -> dict:
                **({"review_note": review_text(reason, conf)} if review else {}),
                **({"size": size} if size else {}),
                **({"service": service} if service else {}),
-               **({"sheet_metal_sf": float(sm_sf)} if isinstance(sm_sf, (int, float)) else {}),
+               **({"sheet_metal_sf": float(sm_sf)} if not missing_size and isinstance(sm_sf, (int, float)) else {}),
                **({"tag": a["attached_tag"]} if a.get("attached_tag") else {}),
                **({"cfm": a["attached_cfm"]} if isinstance(a.get("attached_cfm"), (int, float)) else {})}
         outline = _outline(it, w, h)

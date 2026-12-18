@@ -178,3 +178,40 @@ def test_repeated_group_is_a_single_question_never_an_automatic_quantity():
     assert result["issues"][0]["reason"] == "repeat_note" and result["issues"][0]["typ"] == 8
     assert result["issues"][1]["reason"] == "no_device"
     assert reconcile(_record(), "a.pdf", markers, (100, 100), [("TYP (8)", [.3, .1, .4, .12])])["paired"] == 1
+
+
+def test_cached_pipe_sizes_separate_services_and_keep_positive_fractions():
+    from hvac_outputs import bid_csv
+
+    def job(size):
+        return dict(frame=dict(width_px=80, height_px=40), px_per_ft=10,
+                    items=[dict(label="pipe", line=[[0, 10], [60, 10]], length_ft=6,
+                                confidence=.99, attrs={"attached_size": size})])
+
+    for raw in ['0"', '0.00" HWR', '0″', '-1"', '0/2"', '1/0"', '0', 'DN 0', 'UNSIZED', '0x12']:
+        result = job(raw)
+        row, = rows(result)["runs"]
+        assert "size" not in row and row["estimate_checks"] == ["missing_size"]
+        assert row["condition_name"] == "Piping — Needs size"
+        assert row["line_ft"] == 6 and row["review"]
+        assert "Piping — Needs size" in bid_csv(result).decode("utf-8-sig")
+    for raw in ["HWR", "NG", "HWS", "CD"]:
+        row, = rows(job(raw))["runs"]
+        assert row["service"] == raw and "size" not in row
+        assert _summary(job(raw))["unsized_runs"] == 1
+    for raw in ['1-1/4" HWS', '1 1/2" HWR', '1/2" HWR', '0.5"', '6″', '3/4"', 'DN 25', '20 mm']:
+        row, = rows(job(raw))["runs"]
+        assert row["size"] == raw and not row.get("estimate_checks")
+
+
+def test_size_conflict_and_service_survive_the_transport():
+    result = dict(frame=dict(width_px=80, height_px=40), px_per_ft=10, items=[
+        dict(label="supply_duct", confidence=.99, line=[[0, 0], [60, 0]], sheet_metal_sf=12,
+             attrs=dict(attached_size="10x8", review_reason='size_conflict=10x8|12"x8";old')),
+        dict(label="pipe", confidence=.99, line=[[0, 20], [60, 20]],
+             attrs=dict(review_reason="pipe_service_only=HWR;old"))])
+    duct, pipe = rows(result)["runs"]
+    assert duct["estimate_checks"] == ["missing_size"] and "sheet_metal_sf" not in duct
+    assert "10x8" in duct["review_note"] and '12"x8"' in duct["review_note"]
+    assert pipe["service"] == "HWR" and "size" not in pipe
+    assert _summary(result)["unsized_runs"] == 2
