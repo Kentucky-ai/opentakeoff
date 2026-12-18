@@ -2231,6 +2231,11 @@ def _commit_upload(project_id: str, staged: list[dict], document_type, touched: 
             entry["name"] = name
             staged_path = Path(row["_staged"])
             upload_limits.write_file(source_dir / name, staged_path)
+            if digest := (entry.get("cad") or {}).get("blocks_sha256"):
+                private = source_dir.parent / ".cad"
+                private.mkdir(exist_ok=True)
+                filename = f"{entry['orig_sha256']}-{digest}.json"
+                upload_limits.write_file(private / filename, staged_path.parent / ".cad" / filename)
             if row.get("_original"):   # a split file: the file it came from, kept to undo the split (never read)
                 kept = source_dir / SPLIT_ORIGINALS / f"{entry['split_from']['sha256']}.pdf"
                 if not kept.exists():
@@ -2431,7 +2436,7 @@ def _cad_to_pdf(data: bytes) -> tuple[bytes, dict]:
         src.write_bytes(data)
         try:
             r = subprocess.run([sys.executable, str(Path(__file__).with_name("cad_to_pdf.py")), str(src), str(dst),
-                                "--max-paths", str(_CAD_MAX_PATHS)],
+                                "--evidence", str(dst.with_suffix(".json")), "--max-paths", str(_CAD_MAX_PATHS)],
                                capture_output=True, timeout=_CAD_TIMEOUT_S, text=True,
                                preexec_fn=_cad_child_limits if os.name == "posix" else None)
         except subprocess.TimeoutExpired:
@@ -2449,6 +2454,11 @@ def _cad_to_pdf(data: bytes) -> tuple[bytes, dict]:
             raise ValueError(report.get("error") or "the drawing could not be read")
         if not report.get("sheets"):
             raise ValueError("the drawing has no sheet with anything drawn on it")
+        evidence = dst.with_suffix(".json")
+        if evidence.exists() and evidence.stat().st_size <= 16 * 1024 * 1024:
+            report["_blocks"] = evidence.read_bytes()
+        else:
+            report["_blocks_omitted"] = True
         return dst.read_bytes(), report
 
 
@@ -2523,6 +2533,16 @@ def _store_cad(source_dir: Path, saved: list, names: set, filename: str, data: b
                 "text_lines": sum(int(sh.get("text_lines") or 0) for sh in sheets),
                 "pictures_not_drawn": sum(int(sh.get("pictures") or 0) for sh in sheets)},
     }
+    # Private per-project evidence. Bind to the original too, as different
+    # hidden attributes can plot to the same PDF. Never expose the raw JSON.
+    if report.get("_blocks_omitted"):
+        entry["cad"]["blocks_omitted"] = True
+    if payload := report.pop("_blocks", None):
+        directory = (source_dir if _STAGING.get() else source_dir.parent) / ".cad"
+        directory.mkdir(exist_ok=True)
+        digest = hashlib.sha256(payload).hexdigest()
+        _write_source(directory / f"{orig_sha}-{digest}.json", payload)
+        entry["cad"]["blocks_sha256"] = digest
     if ext == ".dwg":
         originals = source_dir / ".originals"
         originals.mkdir(exist_ok=True)

@@ -173,8 +173,13 @@ function ScheduleReview({ projectId, sheet, status }) {
     no_scale: tx("Set scale to compare marks."),
     unavailable: tx("Schedule checks are unavailable. Refresh to retry."),
   };
-  if (review.state !== 'ready') return <p className="fm-note">{message[review.state]}</p>;
+  const cad = review.cad || {};
+  const showCad = !!(cad.blocks || cad.repeated_figures || cad.ducts || cad.duct_gaps || cad.native_unavailable || cad.vectors_unavailable);
+  if (!showCad && review.state !== 'ready') return <p className="fm-note">{message[review.state]}</p>;
   const reason = {
+    cad_duct: tx("Check the system and width"),
+    cad_gap: tx("Check for a missing duct run"),
+    cad_conflict: tx("Check CAD against the model and schedule"),
     text_only: tx("Schedule mark found in page text. Verify the symbol."),
     no_device: tx("No nearby device"),
     ambiguous_location: tx("Several possible matches"),
@@ -199,16 +204,25 @@ function ScheduleReview({ projectId, sheet, status }) {
   const offset = review.offset || 0;
   return (
     <details className="hvac-schedules" data-testid="hvac-schedules">
-      <summary>{review.tags ? tx("Schedule checks · {{n}} open", { n: review.total }) : tx("No schedule marks located on this plan")}</summary>
+      <summary>{showCad ? tx("Drawing checks · {{n}} open", { n: review.total }) : review.tags ? tx("Schedule checks · {{n}} open", { n: review.total }) : tx("No schedule marks located on this plan")}</summary>
+      {review.state !== 'ready' && <div>{message[review.state]}</div>}
+      {cad.blocks > 0 && <div>{tx("CAD blocks · {{n}} / Paired devices · {{m}}", { n: cad.blocks, m: cad.paired || 0 })}</div>}
+      {cad.repeated_figures > 0 && <div>{tx("Repeated PDF symbols · {{n}}", { n: cad.repeated_figures })}</div>}
+      {(cad.schedules > 0 || cad.legends > 0) && <div>{tx("Schedule links · {{n}} / Legend links · {{m}}", { n: cad.schedules || 0, m: cad.legends || 0 })}</div>}
+      {cad.ducts > 0 && <div>{tx("Runs with paired duct lines · {{n}}", { n: cad.ducts })}</div>}
+      {showCad && <div>{tx("Drawing clues are for review only. No quantities were added.")}</div>}
+      {(cad.native_unavailable || cad.vectors_unavailable || cad.truncated || cad.vector_limit) &&
+        <div>{tx("Some drawing checks were unavailable. Verify coverage on the sheet.")}</div>}
       {review.legend_hints > 0 && <div>{tx("Legend references · {{n}}", { n: review.legend_hints })}</div>}
-      <div>{tx("Plan marks · {{n}} / Nearby devices · {{m}} / Matching labels · {{a}}",
-        { n: review.tags, m: review.paired, a: review.agreed })}</div>
-      {review.devices_without_anchor > 0 && <div>{tx("Devices without a paired mark · {{n}}", { n: review.devices_without_anchor })}</div>}
-      {review.total > 0 && <p>{tx("Select a mark to inspect its location. Check the leader before changing a device.")}</p>}
+      {review.state === 'ready' && (!showCad || review.tags > 0) && <div>{tx("Plan marks · {{n}} / Nearby devices · {{m}} / Matching labels · {{a}}",
+        { n: review.tags, m: review.paired, a: review.agreed })}</div>}
+      {(!showCad || review.tags > 0) && review.devices_without_anchor > 0 && <div>{tx("Devices without a paired mark · {{n}}", { n: review.devices_without_anchor })}</div>}
+      {review.total > 0 && <p>{showCad ? tx("Select a location to inspect it on the drawing.") : tx("Select a mark to inspect its location. Check the leader before changing a device.")}</p>}
       <div className="hvac-issues">
         {review.issues.map((item, i) => (
           <button type="button" key={offset + i} onClick={() => jump(item.box)}>
             <strong>{item.mark}</strong> · {item.reason === "repeat_note" ? tx("TYP ({{n}}) · check the group before counting", { n: item.typ }) : reason[item.reason]} {item.model_tag && ('(' + item.model_tag + ')')}
+            {item.span_ft > 0 && <small>{tx("Check span · {{n}} ft / Line spacing · {{m}} in", { n: item.span_ft, m: item.spacing_in })}</small>}
             {item.sheet && <small>{item.sheet}</small>}
           </button>
         ))}

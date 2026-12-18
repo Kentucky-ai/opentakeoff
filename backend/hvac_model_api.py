@@ -198,16 +198,20 @@ def _schedule_review(project_dir, rec, built):
         now = candidates.snapshot(project_dir.name, sheet, annotations(project_dir.name))
         if any(now.get(k) != then.get(k) for k in ('source_hash', 'page', 'rotation', 'upp', 'manifest_hash')):
             return {'state': 'stale', 'issues': []}
-        return hvac_review.check_result(built, project_dir, rec)
+        import hvac_cad
+        review, record = hvac_review.index_review(built, project_dir, rec)
+        if review["state"] != "indexer_required":
+            hvac_cad.enrich(project_dir, sheet, then, built, review, record)
+        return review
     except (HTTPException, KeyError, OSError, ValueError, TypeError, AttributeError):
         # An unavailable index must not prevent the independent model job from opening.
         return {'state': 'unavailable', 'issues': []}
 
 
 def _review(project_dir, rec, result, built):
+    review = _schedule_review(project_dir, rec, built) if rec and built is not None else None
     checks = _quantity_checks(result, built)
-    if rec and built is not None:
-        review = _schedule_review(project_dir, rec, built)
+    if review is not None:
         checks['review_plan'] = hvac_review.review_areas(built, result.get('audit') or {}, checks, review)
         issues = review.pop('issues')
         checks['schedule_review'] = {**review, 'total': len(issues), 'issues': issues[:10]}
@@ -413,7 +417,7 @@ async def start(project_id: str, body: SheetRequest, request: Request, user=Depe
 
 def _origin_extra(row: dict) -> dict:
     keep = {k: row[k] for k in ('size', 'tag', 'cfm', 'length_model_ft', 'length_factor', 'sheet_metal_sf', 'outline_norm',
-                                'schedule', 'legend', 'service', 'estimate_checks') if k in row}
+                                'schedule', 'legend', 'service', 'estimate_checks', 'cad') if k in row}
     return {'hvac': {'confidence': round(float(row.get('confidence') or 0), 3), 'review': bool(row.get('review')),
                      **({'review_note': row['review_note']} if row.get('review_note') else {}), **keep},
             # a fitting, grille, damper or unit is drawn as its box (the canvas's model-box count), not a pin on its centre
