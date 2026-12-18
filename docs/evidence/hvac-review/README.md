@@ -17,3 +17,9 @@ The recording starts after the canvas opens and plays at 1.5× speed. The tester
 ## Check the estimate before sending
 
 ![One kept run requires confirmation because its size is missing](review-estimate.png)
+
+## Inspect the reason for a possible size
+
+Hover over the dashed test duct. The fixture supplies conflicting 10x6 and 14x14 sizes and a proposed 14x14 from the in-line label and measured walls. The run still shows Needs size and keeps its four feet. The sample floor plan and simulated response demonstrate the review control only.
+
+![Review note showing the two readings and the proposed size on the canvas](review-size.png)

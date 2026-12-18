@@ -215,3 +215,26 @@ def test_size_conflict_and_service_survive_the_transport():
     assert "10x8" in duct["review_note"] and '12"x8"' in duct["review_note"]
     assert pipe["service"] == "HWR" and "size" not in pipe
     assert _summary(result)["unsized_runs"] == 2
+
+
+def test_duct_size_suggestions_are_review_notes_only():
+    from hvac_outputs import bid_csv
+
+    def job(reason, label="supply_duct", size=None):
+        return dict(frame=dict(width_px=80, height_px=40), px_per_ft=10, items=[
+            dict(label=label, line=[[0, 10], [60, 10]], length_ft=6, confidence=.99,
+                 attrs=dict(review_reason=reason, attached_size=size))])
+
+    for source in ("ocr", "leader", "branch", "repeat", "inline"):
+        data = job(f"size_conflict=10x6|14x14;suggest_size=14x14|{source}")
+        row, = rows(data)["runs"]
+        assert "10x6" in row["review_note"] and "Possible 14x14" in row["review_note"]
+        assert row["estimate_checks"] == ["missing_size"] and "size" not in row
+        assert row["condition_name"].endswith("Needs size")
+        assert "Possible" not in bid_csv(data).decode("utf-8-sig")
+    good = 'unlabeled_size_verify;suggest_size=8"Ø|leader'
+    assert "traced leader" in rows(job(good))["runs"][0]["review_note"]
+    for text in (good + ";" + good, "suggest_size=0x0|inline", "suggest_size=12x8|unknown"):
+        assert "Possible" not in rows(job(text))["runs"][0]["review_note"]
+    assert "Possible" not in rows(job(good, label="pipe"))["runs"][0]["review_note"]
+    assert rows(job(good, size="10x8"))["runs"][0]["size"] == "10x8"

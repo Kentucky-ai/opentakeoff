@@ -462,6 +462,26 @@ def _frame(result: dict) -> tuple[float, float]:
     return w, h
 
 
+_SUGGESTION_SOURCES = {
+    "inline": "an in-line label and measured duct walls",
+    "ocr": "nearby drawing text",
+    "leader": "a traced leader",
+    "branch": "a connected run",
+    "repeat": "matching labels elsewhere on this sheet",
+}
+
+
+def duct_suggestion(reason: str) -> str | None:
+    """Use only a single, validated review hint. It never becomes a condition size."""
+    tokens = [part for part in reason.split(";") if part.startswith("suggest_size=")]
+    if len(tokens) != 1:
+        return None
+    match = re.fullmatch(r'suggest_size=([1-9]\d{0,2}x[1-9]\d{0,2}|[1-9]\d?"Ø)\|([a-z]+)', tokens[0])
+    if match and (source := _SUGGESTION_SOURCES.get(match[2])):
+        return f"Possible {match[1]} from {source}. Verify before estimating."
+    return None
+
+
 def review_text(reason: str, confidence: float) -> str:
     """The model's review reason in plain words (it sends codes like ``unlabeled_size_verify``, ``ambiguous_sys=RA(0.51)``)."""
     r = str(reason or "")
@@ -619,6 +639,8 @@ def rows(result: dict) -> dict:
                **({"sheet_metal_sf": float(sm_sf)} if not missing_size and isinstance(sm_sf, (int, float)) else {}),
                **({"tag": a["attached_tag"]} if a.get("attached_tag") else {}),
                **({"cfm": a["attached_cfm"]} if isinstance(a.get("attached_cfm"), (int, float)) else {})}
+        if missing_size and kind != "pipe" and (hint := duct_suggestion(reason)):
+            row["review_note"] += " · " + hint
         outline = _outline(it, w, h)
         if outline:
             row["outline_norm"] = outline   # the object as drawn (the model's own overlay fills this); display only
