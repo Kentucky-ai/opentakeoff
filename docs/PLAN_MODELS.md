@@ -110,8 +110,8 @@ Check overlapping device markers, missing devices and conflicting airflow before
 
 Measurements stop at the ends of each edge pair. Check elbows, transitions and any unpaired gaps separately. The card reports the proposed length. If it differs materially from the model total, the card shows both. Verify both ends, size and system before estimating. Recovered runs require confirmation. Original model files and any hosted material totals remain unchanged. PDF-only sheets and unconfirmed scales retain the review-only checks. Inspect gaps and fittings on the actual drawing.
 
-[See the synthetic DWG test and its limitations](evidence/hvac-review/README.md#dwg-and-pdf-drawing-checks).
+[See the synthetic DWG test and its limitations](demo/hvac-review/README.md#dwg-and-pdf-drawing-checks).
 
 The assistant can call `review_hvac_schedule` with a sheet ID to inspect the saved job's review areas and mark discrepancies. This read requires Plan Indexer access. It cannot start a job, edit the sheet or approve quantities.
 
-[See the recorded review and screenshots](evidence/hvac-review/README.md).
+[See the recorded review and screenshots](demo/hvac-review/README.md).
