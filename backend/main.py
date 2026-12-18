@@ -999,6 +999,8 @@ from floor_model_api import router as _floor_model_router
 app.include_router(_floor_model_router)
 from hvac_model_api import router as _hvac_model_router
 app.include_router(_hvac_model_router)
+from sprinkler_model_api import router as _sprinkler_model_router
+app.include_router(_sprinkler_model_router)
 try:  # the setup guide compiled in (a private build); otherwise its routes are relayed to the platform's module (app_modules_proxy.py)
     from setup_guide import router as _setup_guide_router  # noqa: E402
 except ImportError:
@@ -27232,11 +27234,13 @@ def kentucky_added_models(request: Request) -> dict:
     import floor_model
     import hvac_model
     import plan_models
+    import sprinkler_model
     added, prices = {}, {}
     for kind, read in (("doors", door_detect.status), ("walls", lambda: plan_models.status("walls")),
                        ("windows", lambda: plan_models.status("windows")),
                        ("floors", lambda: {"available": floor_model.configured()}),
-                       ("hvac", lambda: {"available": hvac_model.configured()})):
+                       ("hvac", lambda: {"available": hvac_model.configured()}),
+                       ("sprinklers", lambda: {"available": sprinkler_model.configured()})):
         try:
             got = read() or {}
             added[kind] = bool(got.get("available"))

@@ -19,13 +19,14 @@ import "./aiTakeoffLauncher.css";
 const MODELS = [
   { id: "floors", beta: true },
   { id: "hvac", beta: true },
+  { id: "sprinklers", beta: true },
   { id: "walls" },
   { id: "doors" },
   { id: "windows" },
 ];
 
 function label(id) {
-  return { floors: tx("Floors & Rooms"), hvac: tx("HVAC"), walls: tx("Walls"), doors: tx("Doors"), windows: tx("Windows") }[id];
+  return { floors: tx("Floors & Rooms"), hvac: tx("HVAC"), sprinklers: tx("Fire Suppression"), walls: tx("Walls"), doors: tx("Doors"), windows: tx("Windows") }[id];
 }
 
 function reviewLabel(id, n) {
@@ -79,6 +80,10 @@ export default function RunModelsButton({ projectId, sheetId, reviews = {}, onRe
     }
     if (id === "hvac") {
       window.dispatchEvent(new CustomEvent("otp:open-hvac-model", { detail: { projectId, sheetId }, cancelable: true }));
+      return;
+    }
+    if (id === "sprinklers") {
+      window.dispatchEvent(new CustomEvent("otp:open-sprinkler-model", { detail: { projectId, sheetId }, cancelable: true }));
       return;
     }
     window.dispatchEvent(new CustomEvent("otp:open-suite", { detail: { projectId, kind: id, sheetId, autoRun: true }, cancelable: true }));
