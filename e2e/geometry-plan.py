@@ -34,6 +34,22 @@ def walls(page, x0, y0, w, h):
         page.draw_line((x0 + w + d, y0), (x0 + w + d, y0 + h + 3), width=0.8)
 
 
+def make_legend(out: Path) -> None:
+    """One example, four copies plus a broken copy, then three copies."""
+    doc = fx.open()
+    for n, count in enumerate((1, 4, 3)):
+        page = doc.new_page(width=1728, height=2592)
+        walls(page, 200, 300, 1000, 600)
+        for j in range(count):
+            symbol(page, 260 + j * 70, 360)
+        if n == 1:
+            # One of the two diagonals is missing.
+            page.draw_rect(fx.Rect(540, 360, 554, 374), width=0.8)
+            page.draw_line((540, 360), (554, 374), width=0.8)
+            page.draw_line((547, 374), (547, 381), width=0.8)
+    doc.save(out)
+
+
 def make_set3(out: Path) -> None:
     doc = fx.open()
     p1 = doc.new_page(width=1728, height=2592)
@@ -110,4 +126,5 @@ if __name__ == "__main__":
     d.mkdir(parents=True, exist_ok=True)
     make_set3(d / "set3.pdf")
     make_rooms(d / "rooms.pdf")
+    make_legend(d / "legend.pdf")
     print(d / "set3.pdf", d / "rooms.pdf")

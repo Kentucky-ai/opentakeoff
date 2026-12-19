@@ -1,3 +1,5 @@
+import { deviceSeed, findDevices } from "./deviceSweep.js";
+import { compactSeed, compactSearch } from "./compactSymbols.js";
 import {inlineQuestions,learnLegend} from "./reading/symbolExtras.mjs";
 import {clusterSweepQuestions} from "./sweepQuestions.mjs";
 // The canvas Symbol tool's sweep. computeSweep is the entry the worker and the in-thread fallback share: it runs
@@ -18,6 +20,17 @@ import { labelPlacements, reconcileSweepLabels, positionMatchesToClosestReading,
 
 type Pt = [number, number];
 type Span = { x0: number; y0: number; x1: number; y1: number; [k: string]: unknown };
+
+// PDF.js already applies the font size to item width and height. Follow
+// the baseline and the up vector so rotated letters stay in their device.
+export function sweepSpan(str: string, t: ArrayLike<number>, w: number, h: number): Span {
+  const advance = Math.hypot(t[0], t[1]), up = Math.hypot(t[2], t[3]);
+  const dx = advance ? w * t[0] / advance : w, dy = advance ? w * t[1] / advance : 0;
+  const ux = up ? h * t[2] / up : 0, uy = up ? h * t[3] / up : -h;
+  return { str,
+    x0: t[4] + Math.min(0, dx) + Math.min(0, ux), x1: t[4] + Math.max(0, dx) + Math.max(0, ux),
+    y0: t[5] + Math.min(0, dy) + Math.min(0, uy), y1: t[5] + Math.max(0, dy) + Math.max(0, uy) };
+}
 
 export interface CanvasSweepInput { segs: ArrayLike<number>; meta?: ArrayLike<number>; rect: [Pt, Pt]; lum?: unknown; spans: Span[]; variantGuard?: boolean; labels?: boolean; penGate?: boolean; sizes?: SweepSizes }
 
@@ -590,7 +603,7 @@ function reviewPlacements(
   const rectRx = Math.abs(rect[1][0] - rect[0][0]) / 2;
   const rectRy = Math.abs(rect[1][1] - rect[0][1]) / 2;
   const rIn = Math.min(rectRx, rectRy);
-  const word = letters?.word && letters.spans?.length ? letters.word : null;
+  const word = letters?.word || null;
   const keep: any[] = [], held: any[] = [];
   const fillHeld: any[] = [], blankHeld: any[] = [];
   const seedFilled = fill ? fill.seedFill >= FILL_SHARE * fill.seedLen : false;
@@ -736,7 +749,7 @@ function seedLetterContext(spans: Span[] | undefined, rect: [Pt, Pt], fp: any, w
         ry = Math.min(rectRy, Math.max((y1 - y0) / 2, 6));
       }
     }
-    const items = spansInBox(spans, rc, rectRx, rectRy);
+    const items = wordOverride === undefined ? spansInBox(spans, rc, rectRx, rectRy) : [];
     if (items.length) {
       const tcx = items.reduce((s, r) => s + r.cx, 0) / items.length;
       const tcy = items.reduce((s, r) => s + r.cy, 0) / items.length;
@@ -773,7 +786,7 @@ export function textSymbolSweep(spans: Span[], rect: [Pt, Pt], targetSpans: Span
   const t = (x: Span): string => String((x as any).str ?? (x as any).text ?? "").trim();
   const inRect = (x: Span): boolean => {
     const cx = (x.x0 + x.x1) / 2, cy = (x.y0 + x.y1) / 2;
-    return cx >= rect[0][0] && cx <= rect[1][0] && cy >= rect[0][1] && cy <= rect[1][1];
+    return cx >= Math.min(rect[0][0],rect[1][0]) && cx <= Math.max(rect[0][0],rect[1][0]) && cy >= Math.min(rect[0][1],rect[1][1]) && cy <= Math.max(rect[0][1],rect[1][1]);
   };
   const own = spans.filter((x) => inRect(x) && t(x));
   // the seed's main run: the tallest in the marquee, 1-3 characters
@@ -788,7 +801,172 @@ export function textSymbolSweep(spans: Span[], rect: [Pt, Pt], targetSpans: Span
     complete: true, considered: matches.length, dropped: 0, text_symbol: key } as any;
 }
 
+// Dense CAD sheets with repeated small devices can exhaust the worker's time
+// budget just generating endpoint proposals. Compare complete stroke groups
+// first. Never replace the general matcher for a label-led or custom search.
+function repeatedDevices(seed: any, target: any, rect: [Pt, Pt], source: boolean) {
+  const result = compactSearch(seed, target, source);
+  if (!result) return null;
+  const matches: any[] = [],
+    held: any[] = [];
+  let detailQuestions = 0;
+  const r = seed.size * 0.42;
+  const fillThreshold = FILL_SHARE * seed.length;
+  const seedFilled = seed.fill >= fillThreshold;
+  const spans = target.spans || [];
+  const cell = Math.max(2, seed.size / 3);
+  const seen = new Map<string, Pt[]>();
+  for (const hit of result.hits.sort((a, b) => Number(a.offPen) - Number(b.offPen) || b.score - a.score)) {
+    const { at, rotation, mirrored, score, scale, offPen, fill } = hit;
+    const col = Math.floor(at[0] / cell),
+      line = Math.floor(at[1] / cell);
+    let duplicate = false;
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++) {
+        if (seen.get([col + i, line + j].join())?.some(([x, y]) => Math.hypot(at[0] - x, at[1] - y) < cell))
+          duplicate = true;
+      }
+    if (duplicate) continue;
+    const row = { at, rotation, mirrored, score, scale, method: "compact" };
+    let reason = "",
+      hold = "";
+    if (offPen) {
+      reason = OFFPEN_REASON;
+      hold = "pen";
+    } else if (hit.differentWeight) {
+      reason = "the same outline drawn with a different line weight";
+      hold = "pen";
+    } else if (Math.abs(scale - 1) > SIZE_TOL) {
+      reason = `the same shape drawn at ${scale.toFixed(2)}x the seed's size`;
+      hold = "size";
+    } else if (
+      hit.shaded !== seed.shaded ||
+      (fill >= fillThreshold) !== seedFilled
+    ) {
+      reason = "different fill or shading the seed does not share";
+      hold = "fill";
+    } else if (score < 0.92 && !hit.discMatch && !hit.ringMatch) {
+      reason = "the same outer outline with slightly different interior detail";
+      hold = "interior";
+    } else if (interiorTextAt(spans, at, r, r)) {
+      reason = "the same outer outline with slightly different interior detail — text inside";
+      hold = "lettering";
+    }
+    if (!reason && (hit.differentCenter || hit.mixedHatch)) {
+      reason = hit.differentCenter
+        ? "the small mark in the center differs from the selected symbol"
+        : "the interior has additional heavy linework";
+      hold = "interior";
+      detailQuestions++;
+    }
+    if (!reason) matches.push(row);
+    else held.push({ ...row, hold, reason });
+    const key = [col, line].join();
+    if (!seen.has(key)) seen.set(key, []);
+    seen.get(key)!.push(at as Pt);
+  }
+  // A sparse collection is still cheap enough for the full affine matcher.
+  // A verified look-alike still establishes repetition. Retrying the
+  // unfiltered matcher would silently count the variants we just held.
+  if (matches.length + detailQuestions < 8) return null;
+  matches.sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]);
+  const otherPens = held.filter((q) => q.hold === "pen");
+  const hidden = offPenQuestions(
+    otherPens.map((q) => q.at),
+    matches.length,
+  ).suppressed;
+  const { questions, suppressed } = finalizeQuestions(hidden ? held.filter((q) => q.hold !== "pen") : held, rect);
+  return {
+    ok: true as const,
+    seed: { center: seed.center as Pt, segments: seed.segments, length_px: seed.length, label: null },
+    ...(hidden ? { off_pen_pattern: hidden } : {}),
+    matches,
+    questions,
+    considered: result.considered,
+    dropped: result.dropped,
+    complete: !result.dropped,
+    ...(suppressed ? { suppressed_low_confidence: suppressed } : {}),
+  };
+}
+
+// Dense plans often use the same block at different angles, with different
+// wires and leaders attached. Verify the whole block in its own orientation.
+// Keep the general affine matcher for sparse or ambiguous proposals.
+function repeatedBlocks(seed: any, target: any, rect: [Pt, Pt], source: boolean, only = false) {
+  const result = findDevices(seed, target, source);
+  if (!result) return null;
+  const matches: any[] = [], held: any[] = [];
+  const labels: Record<string, number> = {};
+  let filtered = 0;
+  for (const hit of result.hits) {
+    const { at, rotation, mirrored, score, scale, method } = hit;
+    const row = { at, rotation, mirrored, score, scale, method };
+    // Check lettering inside the rotated selection. Its bounding rectangle
+    // otherwise picks up external fixture codes at the corners.
+    const angle = rotation * Math.PI / 180;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const letters = spansInBox(target.spans, at, hit.rx, hit.ry).filter(({ cx, cy }) => {
+      const x = cx - at[0], y = cy - at[1];
+      const inset = seed.word ? 1 : 0.82;
+      return Math.abs(x*c + y*s) <= seed.rx*inset && Math.abs(y*c - x*s) <= seed.ry*inset;
+    });
+    const text = formatInteriorLines(letters).join("/");
+    if (seed.word && text && text !== seed.word) {
+      labels[text] = (labels[text] || 0) + 1;
+      filtered++;
+    } else if (text !== (seed.word || "")) {
+      held.push({ ...row, hold: "lettering", reason: "the lettering inside the symbol differs or is missing" });
+    } else if (hit.offPen || hit.differentWeight) {
+      held.push({ ...row, hold: "pen", reason: OFFPEN_REASON });
+    } else if (hit.shaded !== seed.shaded) {
+      held.push({ ...row, hold: "fill", reason: "different shading inside the symbol" });
+    } else if (score < 0.92) {
+      held.push({ ...row, hold: "interior", reason: "the internal strokes differ from the selected symbol" });
+    } else matches.push(row);
+  }
+  // A legend search may have just one instance on the target sheet.
+  // Prefer a verified fit after removing a crossing over retrying the
+  // unfiltered box, including when the only copy needs a pen review.
+  const overlap = (matches.length > 0 || held.some((h) => h.hold === "pen" && h.score >= 0.98)) &&
+    result.hits.some((h) => (seed.cropped || h.cropped) && h.score >= 0.98);
+  if (!only && !seed.outlet && !overlap &&
+      (target.segs.length < 20000 || matches.length < (source ? 3 : 2))) return null;
+  matches.sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]);
+  const { questions, suppressed } = finalizeQuestions(held, rect);
+  return {
+    ok: true as const,
+    seed: { center: seed.center as Pt, segments: seed.lines.length, length_px: seed.length, label: null,
+      ...(seed.word ? { word: seed.word } : {}), ...(seed.cropped ? { cropped: seed.cropped } : {}) },
+    matches, questions, considered: result.considered, dropped: 0, complete: true,
+    ...(filtered ? { filtered_lettering: { count: filtered, seed: seed.word, labels } } : {}),
+    ...(suppressed ? { suppressed_low_confidence: suppressed } : {}),
+  };
+}
+
+function repeatedSearch(block: any, compact: any, target: any, rect: [Pt, Pt], source: boolean, only = false) {
+  if (block?.paired || block?.triangle || block?.cropped || only || target.segs.length < 20000) return repeatedBlocks(block, target, rect, source, only);
+  // A tiny mark made of hundreds of chords needs the compact profile
+  // or the full affine fallback. A partial block fit can miss its rim.
+  if (compact?.size < 20 && compact.segments >= 100) return repeatedDevices(compact, target, rect, source);
+  // A small outline with significant internal bars needs the same
+  // orientation and variant checks as its larger plotted equivalent.
+  if (compact && !compact.disc && !compact.rings && block && block.size >= 24 &&
+      block.lines.length >= 4 && block.lines.length < 100 && block.anchor.len >= block.size * 0.32) {
+    const exact = repeatedBlocks(block, target, rect, source);
+    if (exact) return exact;
+    return repeatedDevices(compact, target, rect, source);
+  }
+  return repeatedDevices(compact, target, rect, source) || repeatedBlocks(block, target, rect, source);
+}
+
 export function computeCanvasSweep({ segs: segsIn, meta, rect, lum, spans, variantGuard = true, labels: readLabels = false, penGate = true, sizes = "auto" }: CanvasSweepInput): CanvasSweepOutput {
+  if (variantGuard && !readLabels && penGate && sizes === "auto" && segsIn?.length) {
+    const raw={segs:segsIn,meta,lum,rect,spans};
+    const word = seedWord(spans, rect);
+    const block = deviceSeed(raw, word);
+    const fast = repeatedSearch(block, word || segsIn.length < 20000 ? null : compactSeed(raw), raw, rect, true);
+    if(fast)return fast;
+  }
   const ink=symbolLinework(segsIn,meta,lum as ArrayLike<number> | undefined);
   segsIn=ink.segs;lum=ink.lum;
   const segs = segsIn as number[];
@@ -933,6 +1111,7 @@ export function computeCanvasSweep({ segs: segsIn, meta, rect, lum, spans, varia
 export function canvasSeed({ segs: segsIn, meta, rect, lum, spans }: CanvasSweepInput):
   { ok: true; fp: any; seedFill: number | null; seedWord: string | null; seed: { center: Pt; segments: number; length_px: number } } | { ok: false; refusal: string } {
   const ink = symbolLinework(segsIn, meta, lum as ArrayLike<number> | undefined);
+  const block = deviceSeed({ segs: segsIn, meta, rect, lum, spans }, seedWord(spans, rect));
   try {
     const textBoxes = spans.map((sp) => [sp.x0, sp.y0, sp.x1, sp.y1]);
     const fp: any = fingerprintSymbol(ink.segs, rect, ink.lum as never, { textBoxes, meta: ink.meta } as never);
@@ -940,9 +1119,19 @@ export function canvasSeed({ segs: segsIn, meta, rect, lum, spans }: CanvasSweep
     const fills = fillIndex(ink.segs, ink.meta, ink.lum);
     const seedFill = fills ? fillNear(fills, [(rect[0][0] + rect[1][0]) / 2, (rect[0][1] + rect[1][1]) / 2],
       Math.min(Math.abs(rect[1][0] - rect[0][0]), Math.abs(rect[1][1] - rect[0][1])) / 2) : null;
-    return { ok: true, fp, seedFill, seedWord: seedWord(spans, rect), seed: { center: [Math.round(fp.rawCenter[0] * 10) / 10, Math.round(fp.rawCenter[1] * 10) / 10],
+    const ctx=seedLetterContext(spans,rect,fp);
+    fp.block = block;
+    fp.seedLetterOffset=ctx.textOffset;
+    if(!ctx.word) fp.compact=compactSeed({segs:segsIn,meta,lum,rect});
+    return { ok: true, fp, seedFill, seedWord: ctx.word, seed: { center: [Math.round(fp.rawCenter[0] * 10) / 10, Math.round(fp.rawCenter[1] * 10) / 10],
       segments: fp.segments, length_px: Math.round(fp.totalLen * 10) / 10 } };
   } catch (e) {
+    // A complete framed device or screened fixture may survive even when
+    // the general fingerprint retained only a couple of overlay strokes.
+    if (block && (block.outlet || (block.cropped && block.lines.length >= 5) || (segsIn.length >= 20000 && (block.frame || block.triangle || (block.lines.length >= 12 && block.pen > PEN_GATE_TOL))))) {
+      return { ok: true, fp: { block, blockOnly: true }, seedFill: null, seedWord: block.word,
+        seed: { center: block.center as Pt, segments: block.lines.length, length_px: block.length } };
+    }
     return { ok: false, refusal: String((e as Error)?.message || e) };
   }
 }
@@ -950,6 +1139,12 @@ export function canvasSeed({ segs: segsIn, meta, rect, lum, spans }: CanvasSweep
 export function computeCanvasSweepAcross({ fp, rect, target, source = false, variantGuard = true, penGate = true, seedFill, seedWord: word = null, sizes = "auto" }:
   { fp: any; rect: [Pt, Pt]; target: { segs: ArrayLike<number>; meta?: ArrayLike<number>; lum?: unknown; spans?: Span[] };
     source?: boolean; variantGuard?: boolean; penGate?: boolean; sizes?: SweepSizes; seedFill?: number | null; seedWord?: string | null }): CanvasSweepOutput | { ok: true; matches: any[]; questions: any[]; complete: boolean; considered: number; dropped: number } {
+  if ((target.segs.length >= 20000 || fp?.block) && variantGuard && penGate && sizes === "auto") {
+    const block = word && word !== fp?.block?.word ? null : fp?.block;
+    const fast = repeatedSearch(block, word ? null : fp?.compact, target, rect, source, fp?.blockOnly);
+    if (fast) return fast;
+  }
+  if (fp?.blockOnly) return { ok: false, refusal: "Could not verify this symbol on the sheet." };
   const ink = symbolLinework(target.segs, target.meta, target.lum as ArrayLike<number> | undefined);
   try {
     const textBoxes = (target.spans || []).map((sp) => [sp.x0, sp.y0, sp.x1, sp.y1]);
@@ -962,6 +1157,7 @@ export function computeCanvasSweepAcross({ fp, rect, target, source = false, var
     if (sized.length) m.matches = [...m.matches, ...sized];
     const fills = seedFill != null ? fillIndex(ink.segs, ink.meta, lum) : null;
     const letterCtx = seedLetterContext(target.spans, rect, fp, word);
+    if (fp.seedLetterOffset) letterCtx.textOffset = fp.seedLetterOffset;
     const core = !letterCtx.word ? extractInteriorCore(fp) : null;
     const reviewed = reviewPlacements(
       m.matches,
@@ -1013,10 +1209,13 @@ export function computeSweepBase(msg: any): any {
   if (msg.kind === "across" && msg.canvas) {
     // the Symbol tool's count on all sheets, with the same rules as the single sweep and the agent's sweep
     const source = msg.key === msg.sourceKey;
-    const out: any = computeCanvasSweepAcross({ fp: msg.fp, rect: msg.rect, source, seedFill: msg.seedFill, seedWord: msg.seedWord,
+    if (msg.textSource && !msg.spans?.length) return {ok:false,refusal:"No text layer to check this text symbol"};
+    const out: any = msg.textSource ? textSymbolSweep(msg.textSource,msg.rect,msg.spans) : computeCanvasSweepAcross({ fp: msg.fp, rect: msg.rect, source, seedFill: msg.seedFill, seedWord: msg.seedWord,
       target: { segs: msg.segs, meta: msg.meta, lum: msg.lum, spans: msg.spans || [] } });
+    if (!out) return {ok:false,refusal:"Could not read the text symbol"};
     if (!out.ok) return out;
     return { ok: true, r: { sheets: [{ key: msg.key, matches: out.matches, withheld: out.questions, source,
+      suppressed: (out.off_pen_pattern || 0) + (out.fill_pattern || 0) + (out.suppressed_low_confidence || 0),
       candidates: { considered: out.considered, dropped: out.dropped }, complete: out.complete }] } };
   }
   if (msg.kind === "across") {

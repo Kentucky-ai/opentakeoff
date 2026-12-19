@@ -91,12 +91,25 @@ try {
   await step("sweep-one-sheet-matches-the-hand-count", async () => {
     const t = await sweepFrom("set3.pdf", [260, 360]);
     assert.match(t, /^72 found: 72 sure, 0 to check/, "72 symbols, the 3 look-alike circles left out");
-    // the bar with "All sheets…" must be clickable (it was drawn under the bottom tool bar)
+    // The sheet search must be reachable even while the toast is visible.
     const hit = await page.evaluate(() => { const b = [...document.querySelectorAll("button")].find((x) => /^All sheets/.test(x.innerText)); if (!b) return "missing"; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e === b || b.contains(e) ? "ok" : "covered by " + (e?.closest("[data-tool-rail]") ? "the tool bar" : e?.className); });
     assert.equal(hit, "ok", "the All sheets… button is reachable");
     const keep = await page.evaluate(() => { const b = [...document.querySelectorAll("button")].find((x) => /^Dismiss \d+ matches/.test(x.innerText)); const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.right - 4, r.y + r.height / 2); return b.contains(e); });
     assert(keep, "the review panel's buttons are not under the panel tabs");
     await shot("sweep-72");
+    await page.locator("[data-sweep-next]").click();
+    await page.locator('[data-sweep-match="12"]').click();
+    const compare = page.locator("[data-sweep-compare] canvas");
+    await compare.last().waitFor();
+    assert.equal(await compare.count(), 2);
+    for (const canvas of await compare.all()) {
+      assert(await canvas.evaluate(c => c.getContext("2d").getImageData(0,0,c.width,c.height).data.some(v=>v<128)), "each crop contains ink");
+    }
+    await page.locator("[data-sweep-picked] button").click();
+    assert.match(await page.locator("[data-sweep-commit]").innerText(), /Keep 71/);
+    await shot("sweep-compare");
+    await page.locator("[data-sweep-picked] button").click();
+    await page.locator("[data-sweep-prev]").click();
     await page.getByRole("button", { name: /^Keep 72 as FX-1/ }).click();
     for (let i = 0; i < 50 && (await fxCount()) < 72; i++) await page.waitForTimeout(200);
     assert.equal(await fxCount(), 72, "the seed is one of the 72, not a 73rd");
@@ -130,12 +143,71 @@ try {
     const t = (await rev.innerText()).replace(/\n+/g, " | ");
     assert.match(t, /set3 \(seed\) — 71 matches/, "sheet 1: 72 less the seed");
     assert.match(t, /set3 · 2 — 28 matches/, "sheet 2: 28");
-    assert.match(t, /Keep 100 as FX-1/, "72 + 28 = 100 (the seed's sheet is already counted, so the review is 71 + 28 + the seed)");
-    assert.match(t, /set3 · 3 — 0 matches.*no vector linework/, "a scanned sheet says it was not searched, not just 0");
+    assert.match(t, /72 already counted/);
+    assert.match(t, /Keep 28 as FX-1/, "only new markers are in the preview");
+    assert.match(t, /set3 · 3 — not searched.*no vector linework/);
     await shot("sweep-all-sheets");
+    await rev.locator("[data-set-keep]").click();
+    await waitAnn(pid, a=>a.shapes.length===100, "72 + 28");
+    await page.keyboard.press("Control+z");
+    await waitAnn(pid, a=>a.shapes.length===72, "undo every new marker at once");
     return { review: t.slice(0, 200) };
   });
 
+  await step("sweep-from-a-legend-review-and-correct", async () => {
+    await sweepFrom("set3.pdf", [260,360]);
+    await page.locator("[data-sweep-legend]").click();
+    const rev = page.locator("[data-sweep-all-review]");
+    const rows = rev.locator("[data-sweep-sheet]");
+    await rows.last().waitFor();
+    assert(await rows.first().getByRole("checkbox").isDisabled());
+    assert.match(await rows.first().innerText(), /legend/);
+    await rows.nth(1).getByRole("button", {name:"Review"}).click();
+    await rev.getByLabel("Next placement").click();
+    await rev.locator("[data-sweep-compare] canvas").last().waitFor();
+    await rev.locator("[data-set-toggle]").click();
+    assert.match(await rev.locator("[data-set-keep]").innerText(), /Keep 27 as FX-1/);
+    await shot("sweep-legend");
+    await rev.locator("[data-set-keep]").click();
+    const a = await waitAnn(pid, x=>x.shapes.length===99, "27 new markers");
+    assert.equal(a.shapes.filter(s=>s.sheet_id==="set3.pdf#2").length,27);
+  });
+
+  await step("sweep-legend-exceptions-and-multi-sheet-undo", async () => {
+    const legend = await newProject("Legend checks", path.join(dir,"legend.pdf"), conds,
+      ["legend.pdf","legend.pdf#2","legend.pdf#3"]);
+    await open(legend,"legend.pdf");
+    await activate("FX-1");
+    await tray("Count all like this");
+    await click(254,354); await page.waitForTimeout(200); await click(282,389);
+    await page.locator("[data-sweep-legend]").click();
+    const rev = page.locator("[data-sweep-all-review]");
+    const keep = rev.locator("[data-set-keep]");
+    await keep.waitFor();
+    assert.match(await keep.innerText(), /Keep 7 as FX-1/);
+    await rev.getByRole("button",{name:"To check",exact:true}).click();
+    assert.equal(await rev.locator("[data-sweep-sheet]").count(),1);
+    await rev.getByRole("button",{name:"Clear visible"}).click();
+    assert.match(await keep.innerText(), /Keep 3 as FX-1/);
+    await rev.getByRole("button",{name:"Select visible"}).click();
+    await rev.getByRole("button",{name:"To check",exact:true}).click();
+    await rev.getByRole("button",{name:"Review"}).first().click();
+    await rev.locator("[data-sweep-compare] canvas").last().waitFor();
+    await shot("sweep-exception");
+    await rev.locator("[data-set-accept]").click();
+    assert.match(await keep.innerText(), /Keep 8 as FX-1/);
+    await rev.getByRole("button",{name:/Included · reopen/}).click();
+    assert.match(await keep.innerText(), /Keep 7 as FX-1/);
+    await rev.locator("[data-set-accept]").click();
+    await keep.click();
+    const a = await waitAnn(legend,x=>x.shapes.length===8,"accepted exception with seven matches");
+    assert.equal(a.shapes.filter(s=>s.sheet_id==="legend.pdf#2").length,5);
+    assert.equal(a.shapes.filter(s=>s.sheet_id==="legend.pdf#3").length,3);
+    await page.keyboard.press("Control+z");
+    await waitAnn(legend,x=>!x.shapes.length,"one undo for both sheets");
+  });
+
+  if (!process.env.OTP_E2E_SWEEP_ONLY) {
   // ── area, cut, linear with legs, wall area, trace, zone check, qty note, markups, copy text ──
   const pid2 = await newProject("Geometry numbers", set3, conds, ["set3.pdf", "set3.pdf#2", "set3.pdf#3"]);
   await step("linear-legs-area-cut-wall-by-hand", async () => {
@@ -295,6 +367,7 @@ try {
     }
     return got;
   });
+  }
 } finally {
   fs.writeFileSync(path.join(evidence, "geometry-free-tools.json"), JSON.stringify({ log, errors, refused, failed, routes: [...routes].sort() }, null, 2));
   await browser.close();

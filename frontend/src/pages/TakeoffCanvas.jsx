@@ -329,8 +329,10 @@ import { serializeSplitView, normalizeSplitView, clampRatio } from "../lib/split
 import { buildSegIndex, nearestCrossing } from "../lib/snapCrossing.js";
 import { sweepSymbols, sweepStamped, clusterFromPoint, formAt, fingerprintSymbol, sweepAcrossSheets } from "../lib/symbolsweep.js";
 import { retainRecent, pruneMap } from "../lib/sheetcache.js";
-import { computeSweep, canvasSeed } from "../lib/canvasSweep.ts";
-import { fromWorker, markCounted, countedPoints, symbolRadius, notYetCounted, alreadyCounted, commitRows as sweepCommitRows, answerQuestion, nextOpen, toggleQuestion, questionState, sweepTally, plainSweepRefusal } from "../lib/sweepReview.js";
+import { computeSweep, canvasSeed, sweepSpan } from "../lib/canvasSweep.ts";
+import { fromWorker, markCounted, countedPoints, symbolRadius, alreadyCounted, answerQuestion, nextOpen, toggleQuestion, questionState, sweepTally, plainSweepRefusal } from "../lib/sweepReview.js";
+import SweepSetReview from "../components/SweepSetReview.jsx";
+import { planSweepSet } from "../lib/sweepSet.js";
 import SweepReviewPanel, { SweepCountTarget } from "../components/SweepReviewPanel.jsx";
 import { matchBox, normRect } from "../lib/sweepThumb.js";
 // the box drawn around the selected sweep match: the seed's footprint at that placement, else a fixed 48 px square
@@ -5060,6 +5062,7 @@ export default function TakeoffCanvas() {
   // click threw away a review's answers, and the new sweep then wrote over its saved draft): the review on screen, or a
   // kept draft with answers on this sheet, is asked about first in the app's own dialog (lib/dialogs.js).
   async function startSweepBox(p) {
+    if (sweepAll) return;
     if (sweepResult && worthConfirmingDiscard(sweepResult)) {
       const ok = await confirmDialog({ title: tx("Start a new box and drop this review?"),
         body: tx("{{discard}} — nothing is counted until you Keep it.", { discard: discardLabel(sweepResult) }),
@@ -6688,7 +6691,7 @@ export default function TakeoffCanvas() {
           // font size — an 8 pt label read as a 128 px box at 2×)
           const w = (it.width || 0) * vp.scale;
           const h = (it.height || 0) * vp.scale || Math.hypot(t[2], t[3]);
-          spans.push({ str, x0: t[4], y0: t[5] - h, x1: t[4] + w, y1: t[5] });
+          spans.push(sweepSpan(str, t, w, h));
         }
       }
     } catch { /* no text layer — labels simply stay absent */ }
@@ -6727,7 +6730,7 @@ export default function TakeoffCanvas() {
     // every one of those matches is correct and useless. Found while driving
     // this against a real finish plan — a 6px seed returned 462 matches. Say
     // so rather than let the number read as a discovery.
-    const thin = r.seed.length_px < 60 || r.seed.segments < 5;
+    const thin = r.seed.segments > 0 && (r.seed.length_px < 60 || r.seed.segments < 5) && r.matches[0]?.method !== "compact";
     const cropNote = r.seed.cropped
       ? " " + tx("· the box caught other linework; the symbol was cropped (a line, a wall or a label passing through it was left out)")
       : "";
@@ -6737,8 +6740,7 @@ export default function TakeoffCanvas() {
     const thinNote = thin
       ? " " + tx("· what you boxed is very small (a tick or a letter, not a symbol) — box the whole symbol before you trust the count")
       : "";
-    // the found / sure / to-check line is the review's one tally (sweepTally) — the panel and the bar read the same
-    // one, and the toast follows each answer (the effect on sweepResult below), so the three never disagree
+    // The panel and the toast share the same tally as answers change.
     if (r.matches.length || r.withheld.length) {
       const notes = `${capNote}${thinNote}${cropNote}`;
       const text = sweepTally(staged).text + notes;
@@ -7272,29 +7274,57 @@ export default function TakeoffCanvas() {
   // SAME RENDER_SCALE the panel would use, matched, and dropped (a planset's
   // worth of segment arrays is not kept in memory). Sequential, yielding
   // between sheets, cancellable (Discard / a new sweep bumps the token).
-  async function runSweepAll() {
+  const loadSweepPage = useCallback(async key => {
+    const {file,page} = parseSheetKey(key);
+    const pdf = await docFor(file);
+    return { page: await pdf.getPage(page || 1), scale: RENDER_SCALE };
+  }, [docFor]);
+  function backToSweep() {
+    sweepAllTokRef.current++;
+    setSweepAll(null);
+    setSweepCommitErr("");
+  }
+  async function leaveSweepSet() {
+    if (sweepAll?.rows?.some(r=>!r.source && (r.removedMatches?.length || r.accepted?.length || r.dismissed?.length))) {
+      const ok = await confirmDialog({ title:tx("Leave the sheet review?"),
+        body:tx("Edits on the original sheet stay. Going back clears your choices on the other sheets."),
+        confirmLabel:tx("Go back"), cancelLabel:tx("Keep reviewing"), tone:"danger" });
+      if (!ok) return;
+    }
+    backToSweep();
+  }
+  async function runSweepAll(legend = false) {
     const s = sweepResult;
     if (!s?.seedRect) { setCommitMsg(tx("Sweep one symbol first (marquee or click), then count it on all sheets.")); return; }
     if (isStitchKey(s.key)) { setCommitMsg(tx("Seed on a single sheet, not a stitched view, to count across sheets.")); return; }
     const src = vectorSegsRef.current.get(s.key);
     if (!src) { setCommitMsg(tx("The seed's sheet isn't loaded any more — sweep it again.")); return; }
+    if (s.splitByTag) { refuseSweep(tx("Turn off Split by nearby tag to count across sheets under one condition.")); return; }
+    const tok = ++sweepAllTokRef.current;
+    setSweepAll({ running:true, done:0, total:0, label:tx("Preparing sheets…") });
     // the engine that found the seed counts it on the other sheets too
-    const v2 = s.engine === "v2";
+    let v2 = s.engine === "v2" || s.exact;
     // the precise engine seeds exactly as the single sweep and the agent do (canvasSweep.ts): visible ink only,
     // sub-pixel curves joined, the seed's fill and lettering kept for the review of every other sheet
-    let fp, seeded = null;
+    let fp, seeded = null, textSource;
     try {
-      if (v2) {
+      if (v2 && !s.exact && s.seed.segments === 0) {
+        textSource = await ensureTextSpans(s.key);
+      } else if (v2) {
         seeded = canvasSeed({ segs: src, meta: segMetaRef.current.get(s.key), lum: segLumRef.current.get(s.key),
           rect: s.seedRect, spans: await ensureTextSpans(s.key) });
-        if (!seeded.ok) { setCommitMsg(seeded.refusal); return; }
+        if (tok !== sweepAllTokRef.current) return;
+        if (!seeded.ok && s.exact) v2 = false;
+        else if (!seeded.ok) { backToSweep(); refuseSweep(plainSweepRefusal(seeded.refusal)); return; }
         fp = seeded.fp;
-      } else fp = fingerprintSymbol(src, s.seedRect);
-    } catch (e) { setCommitMsg(e.message); return; }
-    const tok = ++sweepAllTokRef.current;
+      }
+      if (!v2) fp = fingerprintSymbol(src, s.seedRect);
+      if (tok !== sweepAllTokRef.current) return;
+    } catch (e) { if (tok === sweepAllTokRef.current) { backToSweep(); refuseSweep(e.message); } return; }
     const t0 = performance.now();
     const keys = [];
     for (const sh of sheets) {
+      if (tok !== sweepAllTokRef.current) return;
       if (sh.superseded_by) continue;
       let n = sh.pages || 0;
       if (!n) { try { n = (await docFor(sh.name)).numPages || 1; } catch { n = 1; } }
@@ -7307,6 +7337,15 @@ export default function TakeoffCanvas() {
       const key = keys[i];
       setSweepAll({ running: true, done: i, total: keys.length, label: tabLabel(key) });
       await new Promise((r) => setTimeout(r, 0));
+      if (tok !== sweepAllTokRef.current) return;
+      if (key === s.key) {
+        // Never re-run a reviewed source, especially an exact stamped block.
+        rows.push({key, source:true, label:tabLabel(key), dims:panelImgs[key] || panels.find(p=>p.key===key)?.img, matches:s.matches,
+          withheld:s.withheld, candidates:s.candidates, complete:s.complete, checked:!legend && !!(s.seedCounted || s.matches.length || s.withheld.length),
+          suppressed:(s.suppressedLowConfidence||0)+(s.offPenPattern||0)+(s.fillPattern||0),
+          note:legend ? tx("Reference only · entire sheet excluded") : ""});
+        continue;
+      }
       let segs = vectorSegsRef.current.get(key), dims = panelImgs[key] || null, err = "";
       let meta = segMetaRef.current.get(key), lum = segLumRef.current.get(key), pageObj = null;
       if (!segs || !dims) {
@@ -7325,34 +7364,32 @@ export default function TakeoffCanvas() {
       }
       if (tok !== sweepAllTokRef.current) return;
       let r;
+      if (!err && !segs?.length) err = tx("no vector linework — this sheet was skipped");
       if (err) r = { sheets: [{ key, matches: [], withheld: [], candidates: { considered: 0, dropped: 0 }, source: key === s.key, error: err }] };
-      else if (!v2) r = sweepAcrossSheets(fp, [{ key, segs }], { sourceKey: s.key });
+      else if (!v2) {
+        try { r = sweepAcrossSheets(fp, [{ key, segs }], { sourceKey: s.key }); }
+        catch (e) { r = { sheets: [{ key, matches: [], withheld: [], error: String(e.message || e) }] }; }
+      }
       else {
         // the precise engine can take seconds a sheet: off the main thread, like the single sweep
         const spans = await ensureTextSpans(key, pageObj);
         if (tok !== sweepAllTokRef.current) return;
-        const out = await sweepCall({ kind: "across", canvas: true, fp, rect: s.seedRect, seedFill: seeded.seedFill, seedWord: seeded.seedWord,
-          key, segs, meta, lum, spans, sourceKey: s.key });
-        if (tok !== sweepAllTokRef.current || out.superseded) return;
+        const out = await sweepCall({ kind: "across", canvas: true, fp, textSource, rect: s.seedRect, seedFill: seeded?.seedFill, seedWord: seeded?.seedWord,
+          key, segs, meta, lum, spans, sourceKey: s.key }).catch(e=>({ok:false,refusal:String(e.message||e)}));
+        if (tok !== sweepAllTokRef.current) return;
+        if (out.superseded) { backToSweep(); return; }
         r = out.ok ? out.r : { sheets: [{ key, matches: [], withheld: [], candidates: { considered: 0, dropped: 0 }, source: key === s.key, error: out.refusal }] };
       }
       const row = r.sheets[0];
       const su = scales[s.key], u = scales[key];
-      const note = row.error || (!segs?.length
-        ? tx("no vector linework — a scanned sheet can't be matched, so this isn't a zero; box the symbol on that sheet and count it there")
-        : su && u && Math.abs(u - su) / su > 0.01
-        ? tx("drawn at a different scale than the seed's sheet — size-true matching can't find instances here; seed on this sheet instead") : "");
-      rows.push({ ...row, label: tabLabel(key), dims, note, checked: row.matches.length > 0 || (row.source && s.seedCounted) });
+      const differentScale = su && u && Math.abs(u-su)/su > .01;
+      const note = row.error || (differentScale ? tx("Different scale · check size before including") : "");
+      rows.push({ ...row, label:tabLabel(key), dims, note, checked:!differentScale && !!(row.matches.length || row.withheld.length) });
     }
-    const totals = rows.reduce((t, r) => ({
-      matches: t.matches + r.matches.length, withheld: t.withheld + r.withheld.length,
-      searched: t.searched + (r.error ? 0 : 1), withMatches: t.withMatches + (r.matches.length ? 1 : 0),
-      dropped: t.dropped + (r.candidates?.dropped || 0),
-    }), { matches: 0, withheld: 0, searched: 0, withMatches: 0, dropped: 0 });
-    setSweepAll({ source: s.key, rows, totals, ms: Math.round(performance.now() - t0) });
-    setCommitMsg(tx("{{matches}} found on {{withMatches}} of {{searched}} sheet(s) searched{{v1}} — review the list, then {{keep}}.", { matches: totals.matches, withMatches: totals.withMatches, searched: totals.searched, v1: totals.withheld ? " " + tx("· {{withheld}} to check", { withheld: totals.withheld }) : "", keep: REVIEW.keep }));
+    if (tok !== sweepAllTokRef.current) return;
+    setSweepAll({ source:s.key, rows, legend, ms:Math.round(performance.now()-t0) });
+    setCommitMsg(tx("Review the selected sheets before keeping the count."));
   }
-  const toggleSweepAllRow = (i) => setSweepAll((a) => (!a?.rows ? a : { ...a, rows: a.rows.map((r, j) => (j === i ? { ...r, checked: !r.checked } : r)) }));
   // ── sweep commit target (lib/sweepCommitTarget.js) ─────────────────────────
   // The panel / bar / cross-sheet list all commit to THIS target, so a commit
   // can never fail silently for want of an active condition.
@@ -7463,10 +7500,12 @@ export default function TakeoffCanvas() {
   };
   // The global Escape's sweep step: nothing reviewed → today's one-press
   // clear; reviewed matches/answers → the first press arms, the second clears.
-  const escapeSweep = useEffectEvent(() => {
+  function dismissSweepReview() {
+    if (sweepAll?.running) { backToSweep(); return; }
     if ((sweepResult || sweepAll) && !sweepDiscardArmed && worthConfirmingDiscard(sweepResult, sweepAll)) { setSweepDiscardArmed(true); return; }
     clearSweep();
-  });
+  }
+  const escapeSweep = useEffectEvent(dismissSweepReview);
   // Resolve the target to a condition — validation first, minting LAST, so a
   // refused commit never leaves an orphan condition behind. A new name mints
   // through mintCondition (the field shape can't drift) with the "any trade"
@@ -7495,12 +7534,18 @@ export default function TakeoffCanvas() {
     const mintFor = sweepMinter();
     return mintFor ? { mint: () => mintFor(r), tag: r.name } : null;
   }
+  const setPlan = useMemo(() => sweepAll?.rows && sweepResult
+    ? planSweepSet(sweepAll, sweepResult, shapes, sweepCountedFor) : null,
+    [sweepAll, sweepResult, shapes, sweepCountedFor]);
   function commitSweepAll() {
     const a = sweepAll, s = sweepResult;
     if (!a?.rows || !s) return;
     const target = sweepCommitCondition();
     if (!target) return;
-    if (!a.rows.some((r) => r.checked && r.dims && ((r.source && s.seedCounted) || r.matches.length))) { setSweepCommitErr(tx("Nothing selected to commit.")); setCommitMsg(tx("Nothing selected to commit.")); return; }
+    if (!setPlan?.count) { refuseSweep(tx("Nothing new selected to keep.")); return; }
+    if ((target.mint ? "" : target.id) !== sweepCountedFor) {
+      refuseSweep(tx("The destination changed. Check Count as and try again.")); return;
+    }
     const cond = target.mint ? target.mint() : target;
     if (!roleAllowed(cond, "count")) { setSweepCommitErr(policyMessage(cond)); setCommitMsg(policyMessage(cond)); return; }
     const made = [];
@@ -7510,25 +7555,22 @@ export default function TakeoffCanvas() {
       origin: { method: "symbol_sweep", cross_sheet: true, seed_sheet: a.source, ...origin },
       ...(activeLabel ? { label: activeLabel } : {}),
     });
-    // an instance this condition already counted on its sheet is left out unless the estimator chose to count again
-    const radius = symbolRadius(s.seedRect);
-    let twice = 0;
-    for (const r of a.rows) {
-      if (!r.checked || !r.dims) continue;
-      const pts = s.recount ? [] : countedPoints(shapes, r.key, r.dims, cond.id);
-      const seedNew = r.source && s.seedCounted && notYetCounted([{ at: s.seed.center }], pts, radius).length > 0;
-      if (r.source && s.seedCounted && !seedNew) twice += 1;
-      if (seedNew) made.push(marker(r.key, r.dims, s.seed.center, { score: 1, rotation: 0, mirrored: false, seed: true }));
-      const fresh = notYetCounted(r.matches, pts, radius);
-      twice += r.matches.length - fresh.length;
-      for (const m of fresh) made.push(marker(r.key, r.dims, m.at, { score: m.score, rotation: m.rotation, mirrored: m.mirrored }));
+    for (const r of setPlan.rows) {
+      if (!r.checked) continue;
+      if (r.keep.seed) made.push(marker(r.key, r.dims, s.seed.center, { score:1, rotation:0, mirrored:false, seed:true }));
+      const accepted = new Set(r.keep.accepted);
+      for (const m of [...r.keep.matches, ...r.keep.accepted]) {
+        made.push(marker(r.key,r.dims,m.at,{ score:m.score, rotation:m.rotation, mirrored:m.mirrored,
+          ...(accepted.has(m) ? { accepted:true } : {}) }));
+      }
     }
-    if (!made.length) { const t = `All ${twice} are already counted; nothing new to keep.`; setSweepCommitErr(t); setCommitMsg(t); return; }
     dispatchShape({ type: "add", shapes: made });   // ONE command across every sheet = one ⌘Z
     if (cond.id !== activeCond) setActiveCond(cond.id);
     const nSheets = new Set(made.map((m) => m.sheet_id)).size;
-    const held = a.rows.filter((r) => r.checked).reduce((n, r) => n + r.withheld.length, 0);
-    setCommitMsg(countedMessage(made.length, cond.finish_tag, " " + tx("on {{nSheets}} sheet(s){{v1}}{{v2}}", { nSheets, v1: twice ? " " + tx("· {{twice}} already counted left out", { twice }) : "", v2: held ? " " + tx("· {{held}} held near-match(es) not counted — sweep on those sheets to answer them", { held }) : "" })));
+    const notes = [tx("on {{nSheets}} sheet(s)", { nSheets })];
+    if (setPlan.skipped) notes.push(tx("{{n}} already counted", { n:setPlan.skipped }));
+    if (setPlan.open) notes.push(tx("{{n}} unanswered left out", { n:setPlan.open }));
+    setCommitMsg(countedMessage(made.length, cond.finish_tag, " " + notes.join(" · ")));
     clearSweep();
   }
   // A withheld near-match is a question; clicking it answers yes (again:
@@ -7547,7 +7589,7 @@ export default function TakeoffCanvas() {
       if (e.__sweepKey) return; e.__sweepKey = true;
       const t = e.target;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || (t?.closest?.("button") && e.key==="Enter")) return;
       const s = sweepKeysRef.current;
       if (!s) return;
       if (!s.withheld.some((_, i) => questionState(s, i) === "open")) return;
@@ -7573,7 +7615,7 @@ export default function TakeoffCanvas() {
     const id = `${sweepResult.key}#${sweepResult.qIndex}`;
     const prev = sweepFocusRef.current;
     sweepFocusRef.current = id;
-    if (prev && prev !== id && prev.startsWith(`${sweepResult.key}#`)) { const q = sweepResult.withheld?.[sweepResult.qIndex]; centerOnSweepAt(sweepResult.key, q?.at, { rotation: q?.transform?.rotation_deg ?? q?.rotation ?? 0 }); }
+    if (!sweepAll && prev && prev !== id && prev.startsWith(`${sweepResult.key}#`)) { const q = sweepResult.withheld?.[sweepResult.qIndex]; centerOnSweepAt(sweepResult.key, q?.at, { rotation: q?.transform?.rotation_deg ?? q?.rotation ?? 0 }); }
   }, [sweepResult?.key, sweepResult?.qIndex]); // eslint-disable-line react-hooks/exhaustive-deps
   function commitSweep() {
     const s = sweepResult;
@@ -17213,7 +17255,8 @@ export default function TakeoffCanvas() {
           </div>
         )}
         {sweepResult && !sweepAll && (
-          <SweepReviewPanel sweep={sweepResult} setSweep={setSweepResult} segs={vectorSegsRef.current.get(sweepResult.key)}
+          <SweepReviewPanel key={sweepResult.reviewId} loadPage={isStitchKey(sweepResult.key) ? null : loadSweepPage} sweep={sweepResult} setSweep={setSweepResult} segs={vectorSegsRef.current.get(sweepResult.key)}
+            onAllSheets={sweepResult.seedRect && !isStitchKey(sweepResult.key) ? runSweepAll : null}
             onLocate={(at, o) => centerOnSweepAt(sweepResult.key, at, o)}
             onCommit={commitSweep} onDiscard={clearSweep} targetTag={sweepTargetTag} canCommit={sweepCanCommit} commitHint={sweepCommitHint}
             discardText={discardLabel(sweepResult)} discardArmed={sweepDiscardArmed}
@@ -17239,77 +17282,19 @@ export default function TakeoffCanvas() {
             onClose={() => { rfRunRef.current++; setRoomFinish(null); setRfCell(null); }} />
           </React.Suspense>
         )}
-        {sweepResult && !sweepAll && (() => {
-          return (
-          <div data-bottom-bar style={{ position: "absolute", left: "50%", bottom: "var(--cv-bar-bottom, 80px)", transform: "translateX(-50%)", zIndex: 9, display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", background: "var(--paper-bright)", border: "1.5px dashed var(--cobalt)", boxShadow: "var(--shadow-pop)", fontSize: 12.5, color: "var(--ink)", maxWidth: "82%" }}>
-            {/* the one count, in the panel's words (audit #61); Keep lives in the panel — one button, not two */}
-            <span>
-              <b>{sweepTally(sweepResult).text}</b>
-              {sweepResult.withheld.length > 0 && <span style={{ color: "var(--ink-soft)" }}>{" "}{tx("— click one to check it, or ↵ / X")}</span>}
-              {sweepResult.candidates.dropped > 0 && <> · <Tx k={"<0>the search stopped early</0> — there may be more"} c={[<b style={{ color: "var(--c-danger)" }} />]} /></>}
-            </span>
-            {sweepResult.seedRect && (
-              <button onClick={runSweepAll} data-sweep-all
-                title={tx("Count this same symbol on every sheet of the project (size-true: sheets drawn at another scale won't match). You review the per-sheet list before anything is committed.")}
-                style={{ padding: "4px 12px", background: "var(--paper-bright)", border: "1px solid var(--cobalt)", color: "var(--cobalt)", fontSize: 12, cursor: "pointer", whiteSpace: "nowrap", borderRadius: "var(--cv-r, 0)" }}>
-                {tx("All sheets…")}</button>
-            )}
-          </div>
-          );
-        })()}
-        {/* Count on all sheets — per-sheet review, the #336 Sweep-batch
-            checklist (numbered rows, check to include, one Commit = one ⌘Z).
-            Held near-matches are listed, never counted from here: answering
-            them is a look at that sheet (sweep there and click them). */}
-        {sweepAll && (
-          <div className="annotation-workbench annotation-review" role="region" aria-label={tx("Count on all sheets")} data-sweep-all-review
-            data-bottom-bar style={{ position: "absolute", left: "50%", bottom: "var(--cv-bar-bottom, 80px)", transform: "translateX(-50%)", zIndex: 9, width: "min(880px, 86%)", boxShadow: "var(--shadow-pop)", border: "1.5px dashed var(--cobalt)" }}>
-            {sweepAll.running ? (
-              <div className="annotation-review-heading" style={{ paddingBottom: 10 }}>
-                <strong>{tx("Counting on all sheets…")}{" "}{sweepAll.done + 1} / {sweepAll.total}</strong>
-                <span>{sweepAll.label}</span>
-                <button onClick={clearSweep}>{tx("Cancel")}</button>
-              </div>
-            ) : (() => {
-              const sel = sweepAll.rows.filter((r) => r.checked);
-              const nSel = sel.reduce((n, r) => n + r.matches.length + (r.source && sweepResult?.seedCounted ? 1 : 0), 0);
-              return (<>
-                <div className="annotation-review-heading">
-                  <strong>{sel.length} {" "}<Tx k={"of <0/> sheets selected · <1/> marker"} c={[sweepAll.rows.length, nSel]} />{nSel === 1 ? "" : "s"}</strong>
-                  <span>{sweepAll.totals.matches} {" "}<Tx k={"match<0/> on <1/> of <2/> sheets searched<3/><4/> · the one you boxed:"} c={[sweepAll.totals.matches === 1 ? "" : "es", sweepAll.totals.withMatches, sweepAll.totals.searched, sweepAll.totals.withheld ? " " + tx("· {{withheld}} to check (not counted)", { withheld: sweepAll.totals.withheld }) : "", sweepAll.totals.dropped ? " " + tx("· the search stopped early on some sheets — there may be more") : ""]} />{" "} {sweepResult?.seedCounted ? "counted" : "left out"}</span>
-                  <button onClick={() => setSweepAll((a) => ({ ...a, rows: a.rows.map((r) => ({ ...r, checked: r.matches.length > 0 || (r.source && !!sweepResult?.seedCounted) })) }))}>{tx("Select sheets with matches")}</button>
-                  <button onClick={() => setSweepAll((a) => ({ ...a, rows: a.rows.map((r) => ({ ...r, checked: false })) }))}>{tx("Clear selection")}</button>
-                </div>
-                <div className="annotation-match-list" role="group" aria-label={tx("Sheets")} style={{ maxHeight: 220 }}>
-                  {sweepAll.rows.map((r, i) => (
-                    <label key={r.key} className={r.checked ? "is-selected" : ""} data-sweep-sheet={r.key} title={r.note || r.key}>
-                      <input type="checkbox" checked={r.checked} disabled={!r.dims || (!r.matches.length && !r.source)} aria-label={tx("Sheet {{v1}}: {{label}}", { v1: i + 1, label: r.label })} onChange={() => toggleSweepAllRow(i)} />
-                      <span className="annotation-match-number">{i + 1}</span>
-                      <span><b>{r.label}</b>{r.source ? " " + tx("(seed)") : ""} — {r.error ? tx("not searched") : `${r.matches.length} match${r.matches.length === 1 ? "" : "es"}`}{r.withheld.length ? tx(", {{length}} held", { length: r.withheld.length }) : ""}</span>
-                      {r.note && <small style={{ color: "#c47a10" }}>{r.note}</small>}
-                      {!r.error && r.key !== sweepAll.source && (r.matches.length > 0 || r.withheld.length > 0) && (
-                        <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); openSheets([r.key]); }} style={{ minHeight: 22, padding: "1px 6px", fontSize: 11 }}>{tx("open")}</button>
-                      )}
-                    </label>
-                  ))}
-                </div>
-                <div className="annotation-review-actions" style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
-                  <SweepCountTarget options={sweepCountOptions} target={sweepTarget} onTarget={pickSweepTarget}
-                    resolved={sweepResolved} error={sweepCommitErr} onSubmit={commitSweepAll} />
-                  <button className="annotation-primary" disabled={!nSel || !sweepResolved.ok} onClick={commitSweepAll}
-                    title={sweepResolved.ok ? tx("Count into {{sweepTargetTag}}", { sweepTargetTag }) : sweepResolved.hint}>{REVIEW.keep} {nSel}{sweepTargetTag ? ` as ${sweepTargetTag}` : ""}</button>
-                  <button onClick={() => setSweepAll(null)}>{tx("Back")}</button>
-                  <button onClick={clearSweep} style={sweepDiscardArmed ? { background: "var(--c-danger)", borderColor: "var(--c-danger)", color: "var(--paper-bright)" } : undefined}>{discardLabel(sweepResult, sweepAll)}</button>
-                  {sweepDiscardArmed && (
-                    <span data-sweep-discard-armed role="alert" style={{ flexBasis: "100%", fontSize: 11, color: "var(--c-danger)", fontWeight: 600 }}>
-                      {discardLabel(sweepResult, sweepAll)}<Tx k={"? Esc again or click <0/> — <1/> saves them."} c={[REVIEW.dismiss, REVIEW.keep]} />
-                    </span>
-                  )}
-                </div>
-              </>);
-            })()}
+        {sweepAll?.running && (
+          <div data-sweep-all-review className="sw-set sw-progress" role="status">
+            <strong>{tx("Searching sheets")} {sweepAll.total ? (sweepAll.done+1)+" / "+sweepAll.total : ""}</strong>
+            <progress max={sweepAll.total || 1} value={sweepAll.done} />
+            <span>{sweepAll.label}</span><button onClick={backToSweep}>{tx("Cancel")}</button>
           </div>
         )}
+        {setPlan && <SweepSetReview batch={sweepAll} plan={setPlan} seed={sweepResult} setSeed={setSweepResult}
+          setBatch={setSweepAll} loadPage={loadSweepPage} onKeep={commitSweepAll} onBack={leaveSweepSet}
+          onDiscard={dismissSweepReview} discard={sweepDiscardArmed ? tx("Confirm dismissal") : tx("Dismiss review")} armed={sweepDiscardArmed}
+          canKeep={sweepResolved.ok} tag={sweepTargetTag}
+          target={<SweepCountTarget options={sweepCountOptions} target={sweepTarget} onTarget={pickSweepTarget}
+            resolved={sweepResolved} error={sweepCommitErr} onSubmit={commitSweepAll} />} />}
         {(ruleOffer || ruleStage) && (
           <div data-bottom-bar style={{ position: "absolute", left: "50%", bottom: "var(--cv-bar-bottom, 80px)", transform: "translateX(-50%)", zIndex: 9, display: "flex", alignItems: "center", gap: 10, padding: "9px 14px", background: "var(--paper-bright)", border: "1.5px dashed var(--c-danger)", boxShadow: "var(--shadow-pop)", fontSize: 12.5, color: "var(--ink)", maxWidth: "82%" }}>
             {ruleOffer ? (<>
