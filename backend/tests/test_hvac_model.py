@@ -6,17 +6,19 @@ from pathlib import Path
 import httpx
 import pdf_fixtures as fitz
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import hvac_model
 import main
 import otp_users
-from conftest import TEST_ROSTER
+from conftest import TEST_MANAGER, TEST_ROSTER
 from test_agent_shapes import _read_doc, ws  # noqa: F401 — ws is a fixture
 
 SHEET = "plan.pdf#16"
 BASE = "/api/projects/p1/hvac-model"
 RESULT = json.loads((Path(__file__).parent / "fixtures" / "hvac_job_result.json").read_text())
+_real_start, _real_status = hvac_model.start, hvac_model.status     # the client itself (the env fixture stands in for both)
 
 
 def _hosted(monkeypatch, token="fictional-account-token"):
@@ -206,6 +208,32 @@ def test_a_paid_or_permission_refusal_is_the_paid_feature_lock(tmp_path, monkeyp
     kentucky_ai.clear_refusals()
 
 
+@pytest.mark.parametrize("status, code", [(409, "payment_required"), (429, "spend_limit"), (400, "card_required")])
+def test_a_refusal_for_money_in_another_status_is_the_lock_too(env, monkeypatch, status, code):
+    """Bug 2026-12-15: a refusal for the card or the spending limit that came as a 409 / 429 / 400 passed through as a
+    plain error, and the card's look at the sheet showed "Ready to find ductwork on this sheet" with the refusal's words
+    under it. Its code says money: it is the paid-feature lock (402), on the status check and on the run."""
+    import kentucky_ai
+    client, root, calls = env
+    kentucky_ai.clear_refusals()
+    body = {"error": {"code": code, "message": "Add a card first to run this model."}}
+    assert client.post(BASE + "/start", json={"sheet_id": SHEET}).status_code == 200     # the env's start: a job to look at
+    monkeypatch.setattr(hvac_model, "_send", lambda transport, method, path, **kw: httpx.Response(status, json=body))
+    monkeypatch.setattr(hvac_model, "status", _real_status)
+    r = client.get(BASE, params={"sheet_id": SHEET})
+    assert r.status_code == 402, r.text
+    d = r.json()["detail"]
+    assert d["code"] == "paid_feature_locked" and d["feature"] == "hosted_models" and d["reason"] == code
+    assert d["message"] == "Add a card first to run this model."
+    kentucky_ai.clear_refusals()
+    with pytest.raises(kentucky_ai.PaidFeatureLocked):
+        _real_start(root / "p1" / "source" / "plan.pdf", 1, 8.0)
+    kentucky_ai.clear_refusals()
+    # a busy model with no such code stays an error to retry (never the lock)
+    monkeypatch.setattr(hvac_model, "_send", lambda transport, method, path, **kw: httpx.Response(429, json={"error": {"message": "busy"}}))
+    with pytest.raises(hvac_model.HvacModelError):
+        _real_status("hv_1")
+
 def test_hvac_status_404_not_started_fallback_includes_scale_set(env):
     client, root, calls = env
     client.post(BASE + "/start", json={"sheet_id": SHEET})
@@ -310,7 +338,8 @@ def test_status_follows_the_job_and_keeps_the_finished_answer(env, monkeypatch):
     assert got["state"] == "running" and got["progress_pct"] == 40 and got["stage_label"] == "Reading the drawing"
     calls["status"]["hv_1"] = {**RESULT}
     got = client.get(BASE, params={"sheet_id": SHEET}).json()
-    assert got["state"] == "done" and got["object_count"] == 12 and got["review_count"] == 2 and got["duct_lf"] == 468.1
+    # the rows Add to sheet places that are marked to check (3: the propose below says the same), not the model's n_review
+    assert got["state"] == "done" and got["object_count"] == 12 and got["review_count"] == 3 and got["duct_lf"] == 468.1
     assert got["counts"]["supply_duct"] == 2 and got["grille_count"] == 34
     assert (root / "p1" / "index" / "hvac_model" / "hv_1.json").exists()
     calls["status"].clear()                                # kept: no second call to the service
@@ -351,7 +380,8 @@ def test_propose_puts_runs_and_counts_on_the_sheet_as_suggestions_under_mechanic
         "Exhaust duct — Needs size": 1,
         "Outside air duct 30x10": 1,
         "Flex duct": 1,
-        "Grilles, registers & diffusers": 3,
+        "Supply diffusers & registers": 2,        # the grilles by the system the model put them on
+        "Return grilles": 1,
         "Equipment (air handlers, fans, units)": 1,
         "Duct fittings": 1,
         "Dampers, valves & risers": 1,
@@ -362,7 +392,8 @@ def test_propose_puts_runs_and_counts_on_the_sheet_as_suggestions_under_mechanic
     assert conds['Supply duct 8"Ø']["trade"] == "mechanical" and conds['Supply duct 8"Ø']["measure_kind"] == "linear"
     assert conds["Exhaust duct — Needs size"]["measure_kind"] == "linear"
     assert conds["Duct fittings"]["measure_kind"] == "count" and conds["Dampers, valves & risers"]["measure_kind"] == "count"
-    assert conds["Grilles, registers & diffusers"]["measure_kind"] == "count" and conds["Equipment (air handlers, fans, units)"]["measure_kind"] == "count"
+    assert conds["Supply diffusers & registers"]["measure_kind"] == "count" and conds["Return grilles"]["measure_kind"] == "count"
+    assert conds["Supply diffusers & registers"]["measure_kind"] == "count" and conds["Equipment (air handlers, fans, units)"]["measure_kind"] == "count"
     shapes = [s for s in doc["shapes"] if s["sheet_id"] == SHEET]
     assert len(shapes) == 12 and all(s["origin"]["reviewed"] is False for s in shapes)     # Suggested until the estimator keeps them
     by_cond = {}
@@ -370,12 +401,12 @@ def test_propose_puts_runs_and_counts_on_the_sheet_as_suggestions_under_mechanic
         by_cond.setdefault(next(c["finish_tag"] for c in doc["conditions"] if c["id"] == s["condition_id"]), []).append(s)
     sup = by_cond['Supply duct 8"Ø']
     assert all(s["measure_role"] == "linear" and len(s["verts_norm"]) == 2 and s["computed"]["perimeter_lf"] > 0 for s in sup)
-    assert all(s["measure_role"] == "count" and s["computed"]["count"] == 1 for s in by_cond["Grilles, registers & diffusers"])
+    assert all(s["measure_role"] == "count" and s["computed"]["count"] == 1 for s in by_cond["Supply diffusers & registers"] + by_cond["Return grilles"])
     assert all(s["measure_role"] == "count" and s["computed"]["count"] == 1 for s in by_cond["Duct fittings"])
     assert all(s["measure_role"] == "count" and s["computed"]["count"] == 1 for s in by_cond["Dampers, valves & risers"])
     checked = [s for s in shapes if s["origin"]["hvac"]["review"]]
     assert len(checked) == 3 and all(s["label"].endswith("(check)") and s["origin"]["hvac"]["review_note"] for s in checked)
-    assert any("CFM" in s["label"] for s in by_cond["Grilles, registers & diffusers"])
+    assert any("CFM" in s["label"] for s in by_cond["Supply diffusers & registers"] + by_cond["Return grilles"])
     assert next(s for s in by_cond['Return duct 6"Ø'])["origin"]["hvac"]["length_model_ft"] > 0
     again = client.post(BASE + "/propose", json={"sheet_id": SHEET}).json()        # pressed twice: nothing doubles
     assert again["proposed_count"] == 0
@@ -434,3 +465,340 @@ def test_the_floor_model_direct_mode_keeps_refusals_as_floor_model_errors(monkey
     with pytest.raises(floor_model.FloorModelError) as e:
         floor_model._raise(r)
     assert e.value.status == status and "bad direct key" in str(e.value)
+
+
+def test_without_the_models_own_outputs_both_downloads_are_made_from_the_kept_answer(env, monkeypatch):
+    """Live 2026-12-14: Overlay PDF and Bid sheet CSV answered 404 "the PDF output is not available for this HVAC job"
+    (the platform keeps no artifact for the job). Both are made here from the job's kept answer instead."""
+    import csv
+    import io
+    from pypdf import PdfReader
+    client, root, calls = env
+    client.post(BASE + "/start", json={"sheet_id": SHEET})
+    calls["status"]["hv_1"] = {**RESULT}
+    st = client.get(BASE, params={"sheet_id": SHEET}).json()
+    assert st["state"] == "done" and st["outputs"] == {"csv": True, "pdf": True}
+
+    def gone(jid, kind, transport=None):
+        raise hvac_model.HvacModelError(404, f"the {kind.upper()} output is not available for this HVAC job")
+    monkeypatch.setattr(hvac_model, "artifact", gone)
+    r = client.get(BASE + "/artifact", params={"sheet_id": SHEET, "kind": "csv"})
+    assert r.status_code == 200, r.text
+    assert "bidsheet.csv" in r.headers["content-disposition"] and r.headers["content-type"].startswith("text/csv")
+    rows = list(csv.DictReader(io.StringIO(r.content.decode("utf-8-sig"))))
+    by = {row["Condition"]: row for row in rows}
+    assert by['Supply duct 8"Ø']["Quantity"] == f"{11.88 + 12.34:.2f}" and by['Supply duct 8"Ø']["Unit"] == "LF"
+    assert by["Supply diffusers & registers"]["Quantity"] == "2" and by["Supply diffusers & registers"]["Unit"] == "EA"
+    assert by["Return grilles"]["Quantity"] == "1"
+    assert sum(int(row["Items"]) for row in rows) == 12
+    r = client.get(BASE + "/artifact", params={"sheet_id": SHEET, "kind": "pdf"})
+    assert r.status_code == 200, r.text
+    assert r.content.startswith(b"%PDF") and "overlay_by_size.pdf" in r.headers["content-disposition"]
+    pdf = PdfReader(io.BytesIO(r.content))
+    assert len(pdf.pages) == 1 and float(pdf.pages[0].mediabox.width) == 200      # the run's one sheet, overlaid
+    # the source gone: the overlay is not offered (the card hides it) and asking for it says why in words
+    (root / "p1" / "source" / "plan.pdf").unlink()
+    assert client.get(BASE, params={"sheet_id": SHEET}).json()["outputs"] == {"csv": True, "pdf": False}
+    r = client.get(BASE + "/artifact", params={"sheet_id": SHEET, "kind": "pdf"})
+    assert r.status_code == 404 and "source sheet" in r.json()["detail"]
+
+
+def test_a_start_the_model_finishes_at_once_answers_the_real_totals(env, monkeypatch):
+    """Live 2026-12-14: right after a run the card said "Ductwork ready · 0 ft of duct, 0 grilles, 0 equipment"; the start
+    route answered done (the platform waited the model out) with no totals, and a done card never polls again."""
+    import ai_log
+    client, root, calls = env
+    monkeypatch.setattr(ai_log, "LOG_PATH", root / "ai_calls.jsonl")
+    real_log = hvac_model._log
+
+    def start(path, page, ft_per_in, transport=None, project_id=None):
+        real_log(1.0, 10, project_id)                  # what hvac_model.start logs for a new, charged run
+        return {**RESULT, "id": "hv_1"}               # the platform's answer carries the finished job
+    monkeypatch.setattr(hvac_model, "start", start)
+    got = client.post(BASE + "/start", json={"sheet_id": SHEET}).json()
+    assert got["state"] == "done" and got["duct_lf"] == 468.1 and got["grille_count"] == 34 and got["equipment_count"] == 13
+    assert got["object_count"] == 12 and got["outputs"]["csv"] is True
+    assert client.get(BASE, params={"sheet_id": SHEET}).json()["duct_lf"] == 468.1
+    assert [r["kind"] for r in ai_log.read_recent(days=1)] == ["hvac_model"]          # the charge, logged once
+
+    # a done answer without the job's items: the totals are read from the job's status before answering
+    (root / "p1" / "index" / "hvac_model" / "hv_1.json").unlink()
+    monkeypatch.setattr(hvac_model, "start", lambda *a, **k: {"id": "hv_1", "status": "done", "deduplicated": True})
+    calls["status"]["hv_1"] = {**RESULT}
+    got = client.post(BASE + "/start", json={"sheet_id": SHEET}).json()
+    assert got["state"] == "done" and got["duct_lf"] == 468.1 and got["fitting_count"] == 72
+
+
+def test_add_to_sheet_is_idempotent_and_the_status_says_the_job_is_added(env, monkeypatch):
+    """Live 2026-12-14: Add to sheet stayed clickable after adding. The job is marked added (the card reads "Added to
+    sheet", also after reopening or running the same sheet again), and a second add puts nothing new on the sheet."""
+    client, root, calls = env
+    client.post(BASE + "/start", json={"sheet_id": SHEET})
+    calls["status"]["hv_1"] = {**RESULT}
+    assert client.get(BASE, params={"sheet_id": SHEET}).json()["added"] is False
+    first = client.post(BASE + "/propose", json={"sheet_id": SHEET}).json()
+    assert first["added"] is True and first["proposed_count"] == 12
+    assert client.get(BASE, params={"sheet_id": SHEET}).json()["added"] is True
+    again = client.post(BASE + "/propose", json={"sheet_id": SHEET}).json()
+    assert again["proposed_count"] == 0 and again["added"] is True
+    assert len([s for s in _read_doc(root)["shapes"] if s["sheet_id"] == SHEET]) == 12
+    # Run again on the same sheet and scale: the platform answers the same job, still added
+    monkeypatch.setattr(hvac_model, "start", lambda *a, **k: {**RESULT, "id": "hv_1", "deduplicated": True})
+    got = client.post(BASE + "/start", json={"sheet_id": SHEET}).json()
+    assert got["state"] == "done" and got["added"] is True
+    assert client.get(BASE, params={"sheet_id": SHEET}).json()["added"] is True
+
+
+def _close_neighbours():
+    """The fixture plus what a dense mechanical sheet has: a second fitting a few inches from the first (an elbow beside a
+    tee), a second short supply run of the same size right beside the first, and one run the model sent without a line."""
+    items = [dict(i) for i in RESULT["items"]]
+    fit = next(i for i in items if i["label"] == "fitting")
+    b = fit["box"]
+    items.append({**fit, "box": [b[0] + 12, b[1] + 6, b[2] + 12, b[3] + 6]})
+    sup = next(i for i in items if i["label"] == "supply_duct")
+    (x0, y0), (x1, y1) = sup["line"]
+    items.append({**sup, "line": [[x0 + 14, y0], [x1 + 14, y1]], "box": [sup["box"][0] + 14, sup["box"][1], sup["box"][2] + 14, sup["box"][3]]})
+    items.append({"label": "return_duct", "confidence": 0.95, "length_ft": 4.0, "attrs": {"attached_size": "10x8"}})
+    return {**RESULT, "items": items}
+
+
+def test_every_item_the_model_found_lands_or_is_counted_with_why(env):
+    """Live 2026-12-14: 2 of the model's objects were silently not added, and the duct total came up short. The repeat check
+    meant for a second pass dropped a fitting beside another and a run beside its twin; a run without a line vanished."""
+    client, root, calls = env
+    client.post(BASE + "/start", json={"sheet_id": SHEET})
+    calls["status"]["hv_1"] = _close_neighbours()
+    out = client.post(BASE + "/propose", json={"sheet_id": SHEET}).json()
+    assert out["proposed_count"] == 14, out                    # 12 + the second fitting + the twin run
+    assert out["by_condition"]["Duct fittings"] == 2 and out["by_condition"]['Supply duct 8"Ø'] == 3
+    assert out["not_added_count"] == 1 and out["not_added"] == {"the model sent no line to draw it": 1}
+    assert "Not added: 1" in out["message"] and "no line" in out["message"]
+    again = client.post(BASE + "/propose", json={"sheet_id": SHEET}).json()   # a second pass still doubles nothing
+    assert again["proposed_count"] == 0 and again["not_added"].get("already on the sheet") == 14
+    assert len([s for s in _read_doc(root)["shapes"] if s["sheet_id"] == SHEET]) == 14
+
+
+def test_a_flex_run_carries_the_models_length_not_its_chord(env):
+    """Live 2026-12-14: Flex duct 18.45 LF in its condition, 39.1 LF from the model. The model measures a flex run along the
+    curve drawn on the sheet and sends the straight line between its ends (fixture: 1.35 ft over a 0.64 ft line); the shape
+    keeps the model's ratio and its quantity is the line x that ratio. Rigid runs measure along their line (no ratio)."""
+    rows = {r["condition"]: r for r in hvac_model.rows(RESULT)["runs"]}
+    assert rows["flex_duct"]["length_factor"] == pytest.approx(1.35 / 0.6418, abs=0.01)
+    assert all("length_factor" not in r for k, r in rows.items() if k != "flex_duct")
+    client, root, calls = env
+    client.post(BASE + "/start", json={"sheet_id": SHEET})
+    calls["status"]["hv_1"] = {**RESULT}
+    assert client.post(BASE + "/propose", json={"sheet_id": SHEET}).json()["proposed_count"] == 12
+    doc = _read_doc(root)
+    cond = {c["id"]: c["finish_tag"] for c in doc["conditions"]}
+    flex = next(s for s in doc["shapes"] if cond[s["condition_id"]] == "Flex duct")
+    f = flex["origin"]["hvac"]["length_factor"]
+    assert flex["computed"]["perimeter_lf"] == pytest.approx(flex["computed"]["plan_lf"] * f, abs=1e-6)
+    sup = next(s for s in doc["shapes"] if cond[s["condition_id"]] == 'Supply duct 8"Ø')
+    assert "length_factor" not in sup["origin"]["hvac"] and "plan_lf" not in sup["computed"]
+    # the shared quantity computer gives the same figure on a recompute (canvas load, drag, rescale)
+    import subprocess
+    out = subprocess.run(["node", "--input-type=module", "-e", (
+        "import { computeShapeMetrics } from './frontend/src/lib/shapeMetrics.js';"
+        f"const s = {json.dumps({k: flex[k] for k in ('measure_role', 'verts_norm', 'origin')})};"
+        "const q = computeShapeMetrics(s, { w: 1000, h: 1000 }, 0.05, {});"
+        "const p = computeShapeMetrics({ ...s, origin: {} }, { w: 1000, h: 1000 }, 0.05, {});"
+        "console.log(JSON.stringify([q.perimeter_lf, p.perimeter_lf]));")],
+        capture_output=True, text=True, cwd=Path(__file__).resolve().parents[2])
+    q, p = json.loads(out.stdout)
+    assert q == pytest.approx(p * f, rel=1e-5)
+
+
+def test_the_conditions_total_the_models_lengths_on_the_sheet_it_read(env):
+    """B20b end to end: on the sheet the model read (2592 x 1728 pt at 1" = 8 ft, the fixture's own frame), every duct and
+    flex condition's quantity is the model's length for its runs, close neighbours included."""
+    client, root, calls = env
+    doc = fitz.open()
+    for _ in range(16):
+        doc.new_page(width=2592, height=1728).draw_rect(fitz.Rect(20, 30, 80, 90))
+    doc.save(root / "p1" / "source" / "plan.pdf")
+    doc.close()
+    ann = _read_doc(root)
+    ann["sheets"][0]["units_per_px"] = 8.0 / 144.0          # 1" = 8 ft on the 2x canvas: what the model was sent
+    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(ann))
+    assert client.post(BASE + "/start", json={"sheet_id": SHEET}).status_code == 200
+    answer = _close_neighbours()
+    calls["status"]["hv_1"] = answer
+    out = client.post(BASE + "/propose", json={"sheet_id": SHEET}).json()
+    assert out["proposed_count"] == 14, out
+    doc = _read_doc(root)
+    tag = {c["id"]: c["finish_tag"] for c in doc["conditions"]}
+    got: dict = {}
+    for s in doc["shapes"]:
+        if s["measure_role"] == "linear":
+            got[tag[s["condition_id"]]] = got.get(tag[s["condition_id"]], 0) + s["computed"]["perimeter_lf"]
+    want: dict = {}
+    for r in hvac_model.rows(answer)["runs"]:
+        want[r["condition_name"]] = want.get(r["condition_name"], 0) + r["length_model_ft"]
+    assert got.keys() == want.keys()
+    for name in want:
+        assert got[name] == pytest.approx(want[name], rel=0.01), name
+
+
+def _set_origin(root, origin):
+    doc = _read_doc(root)
+    doc["sheets"][0]["scale_origin"] = origin
+    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+
+
+UNCONFIRMED = {"actor": "agent", "via": "mcp/agent", "confirmed": False, "selected_label": '1/4" = 1\'-0"'}
+CONFIRMED = {"actor": "Test Reviewer", "via": "canvas", "confirmed": True, "selected_label": '1/4" = 1\'-0"'}
+
+
+def test_runs_held_for_an_unconfirmed_scale_are_added_once_it_is_confirmed(env):
+    """Final-walk QA (M-106): on a sheet whose scale nobody had confirmed, Add to sheet placed the counts and held back
+    every duct run ("Physical calibration needs confirmation"); after the scale was confirmed the button stayed "Added to
+    sheet" and Refresh did nothing, so no duct condition or line ever landed. The held runs are said in the status, become
+    addable once the scale is confirmed (same scale: no new paid run), and adding them makes the duct conditions."""
+    client, root, calls = env
+    _set_origin(root, UNCONFIRMED)
+    client.post(BASE + "/start", json={"sheet_id": SHEET})
+    calls["status"]["hv_1"] = {**RESULT}
+    first = client.post(BASE + "/propose", json={"sheet_id": SHEET}).json()
+    assert first["proposed_count"] == 6, first                 # 3 grilles + equipment + fitting + accessory
+    assert first["held_count"] == 6 and first["not_added_count"] == 6
+    assert list(first["not_added"]) == ["held until this sheet's scale is confirmed"]
+    st = client.get(BASE, params={"sheet_id": SHEET}).json()
+    assert st["added"] is True and st["held_count"] == 6 and st["held_ready"] is False
+    assert not [c for c in _read_doc(root)["conditions"] if c.get("measure_kind") == "linear"]
+
+    _set_origin(root, CONFIRMED)                                 # the person confirms the same scale on the canvas
+    st = client.get(BASE, params={"sheet_id": SHEET}).json()
+    assert st["held_count"] == 6 and st["held_ready"] is True and st.get("held_rerun") is not True
+    n_starts = len(calls["start"])
+    again = client.post(BASE + "/propose", json={"sheet_id": SHEET})
+    assert again.status_code == 200, again.text
+    out = again.json()
+    assert out["proposed_count"] == 6 and out["held_count"] == 0, out
+    assert set(out["by_condition"]) == {'Supply duct 8"Ø', 'Return duct 6"Ø', "Exhaust duct — Needs size",
+                                        "Outside air duct 30x10", "Flex duct"}
+    assert len(calls["start"]) == n_starts                         # no second paid run
+    doc = _read_doc(root)
+    runs = [s for s in doc["shapes"] if s["sheet_id"] == SHEET and s["measure_role"] == "linear"]
+    assert len(runs) == 6 and all(s["computed"]["perimeter_lf"] > 0 for s in runs)
+    assert len([s for s in doc["shapes"] if s["sheet_id"] == SHEET]) == 12      # the counts did not double
+    st = client.get(BASE, params={"sheet_id": SHEET}).json()
+    assert st["added"] is True and st["held_count"] == 0
+
+
+def test_held_runs_after_the_scale_changed_need_a_new_run(env):
+    """Confirmed at a different scale than the run measured at: the held runs are not added at the old scale; the card is
+    told to run the sheet again (the propose route refuses as before)."""
+    client, root, calls = env
+    _set_origin(root, UNCONFIRMED)
+    client.post(BASE + "/start", json={"sheet_id": SHEET})
+    calls["status"]["hv_1"] = {**RESULT}
+    client.post(BASE + "/propose", json={"sheet_id": SHEET})
+    doc = _read_doc(root)
+    doc["sheets"][0]["units_per_px"] = 0.1
+    doc["sheets"][0]["scale_origin"] = CONFIRMED
+    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    st = client.get(BASE, params={"sheet_id": SHEET}).json()
+    assert st["held_count"] == 6 and st["held_ready"] is False and st["held_rerun"] is True
+    r = client.post(BASE + "/propose", json={"sheet_id": SHEET})
+    assert r.status_code == 409 and "run it again" in r.text
+
+
+def test_downloads_at_an_unconfirmed_scale_hold_the_lengths_and_say_why(env, monkeypatch):
+    """Final-walk QA (M-106): the Bid sheet CSV and Overlay PDF printed the model's duct lengths at a scale nobody had
+    confirmed, with no word of it. Until the scale is confirmed both are made here: the CSV leaves the lengths blank and
+    says why on every row (counts stay), the overlay is stamped. Confirmed, the model's own outputs come back."""
+    import csv
+    import io
+    from pypdf import PdfReader
+    client, root, calls = env
+    _set_origin(root, UNCONFIRMED)
+    client.post(BASE + "/start", json={"sheet_id": SHEET})
+    calls["status"]["hv_1"] = {**RESULT}
+    client.get(BASE, params={"sheet_id": SHEET})
+    own = []
+    monkeypatch.setattr(hvac_model, "artifact", lambda jid, kind: own.append(kind) or (
+        b"Condition,Quantity\nSupply duct,24.22\n", "text/csv", "bidsheet.csv"))
+    r = client.get(BASE + "/artifact", params={"sheet_id": SHEET, "kind": "csv"})
+    assert r.status_code == 200 and own == []                      # not the model's own lengths
+    rows = list(csv.DictReader(io.StringIO(r.content.decode("utf-8-sig"))))
+    by = {row["Condition"]: row for row in rows}
+    sup = by['Supply duct 8"Ø']
+    assert sup["Unit"] == "LF" and sup["Quantity"] == "" and sup["Sheet metal SF"] == ""
+    assert "unconfirmed" in sup["Scale"].lower()
+    assert by["Supply diffusers & registers"]["Quantity"] == "2"          # counts do not depend on the scale
+    r = client.get(BASE + "/artifact", params={"sheet_id": SHEET, "kind": "pdf"})
+    assert r.status_code == 200 and own == []
+    assert "SCALE UNCONFIRMED" in " ".join(PdfReader(io.BytesIO(r.content)).pages[0].extract_text().split())
+
+    _set_origin(root, CONFIRMED)
+    r = client.get(BASE + "/artifact", params={"sheet_id": SHEET, "kind": "csv"})
+    assert r.status_code == 200 and own == ["csv"] and b"24.22" in r.content
+
+    doc = _read_doc(root)                                               # the scale changed after the run
+    doc["sheets"][0]["units_per_px"] = 0.1
+    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    r = client.get(BASE + "/artifact", params={"sheet_id": SHEET, "kind": "csv"})
+    rows = list(csv.DictReader(io.StringIO(r.content.decode("utf-8-sig"))))
+    assert own == ["csv"] and all(row["Quantity"] == "" for row in rows if row["Unit"] == "LF")
+    assert "changed" in rows[0]["Scale"].lower()
+
+
+def test_hvac_placement_cannot_report_missing_batches_as_added(env):
+    import hvac_model_api
+    client, root, calls = env
+    assert client.post(BASE + "/start", json={"sheet_id": SHEET}).status_code == 200
+    with pytest.raises(HTTPException) as error:
+        hvac_model_api._mark_added("p1", "hv_1", expected={"missing"})
+    assert error.value.status_code == 409
+    assert not _read_doc(root)[hvac_model.JOBS_KEY]["hv_1"].get("added")
+    assert hvac_model.JOBS_KEY not in client.get("/api/projects/p1/canvas/annotations").json()
+
+
+def test_schedule_review_is_gated_and_uses_only_this_sheets_cached_anchors(env, monkeypatch):
+    from project_record import storage
+    from test_hvac_sheet_review import _record
+    import plan_reading
+    client, root, calls = env
+    assert client.post(BASE + "/start", json={"sheet_id": SHEET}).status_code == 200
+    monkeypatch.setattr(plan_reading, "allowed", lambda: False)
+    calls["status"]["hv_1"] = {**RESULT, "items": [{"label": "grille", "box_norm": [.10, .10, .12, .12]}]}
+    status = client.get(BASE, params={"sheet_id": SHEET}).json()
+    assert status["schedule_review"]["state"] == "indexer_required"
+    path = BASE + "/review"
+    assert client.get(path, params={"sheet_id": SHEET}).status_code == 402
+    monkeypatch.setattr(plan_reading, "allowed", lambda: True)
+    monkeypatch.setattr(storage, "load", lambda directory: _record(SHEET))
+    before = _read_doc(root)["rev"]
+    first = client.get(path, params={"sheet_id": SHEET, "limit": 1}).json()
+    assert first["state"] == "ready" and first["total"] == 2 and first["next_offset"] == 1
+    assert first["issues"][0]["reason"] == "missing_tag"
+    assert client.get(path, params={"sheet_id": SHEET, "offset": 1}).json()["issues"][0]["reason"] == "no_device"
+    assert client.get(path, params={"sheet_id": "plan.pdf#15"}).status_code == 404
+    assert before == _read_doc(root)["rev"]
+    assert client.post(BASE + "/propose", json={"sheet_id": SHEET}).json()["proposed_count"] == 1
+    kept = next(x for x in _read_doc(root)["shapes"] if x.get("origin", {}).get("hvac"))
+    assert kept["origin"]["hvac"]["schedule"]["row_id"] == "row:1"
+    assert kept["origin"]["reviewed"] is False
+
+
+def test_review_agent_seat_is_scoped_to_own_result(env, monkeypatch):
+    import plan_reading
+    import hvac_model_api
+    from types import SimpleNamespace
+    client, root, calls = env
+    assert client.post(BASE + "/start", json={"sheet_id": SHEET}).status_code == 200
+    calls["status"]["hv_1"] = RESULT
+    assert client.get(BASE, params={"sheet_id": SHEET}).status_code == 200
+    monkeypatch.setattr(plan_reading, "allowed", lambda: True)
+    req = SimpleNamespace(headers={})
+    job = _read_doc(root)[hvac_model.JOBS_KEY]["hv_1"]
+    assert job.get("review_owner")
+    args = ("p1", req, SHEET, 0, 10)
+    got = hvac_model_api.review_issues(*args, {"role": "agent", "on_behalf_of": TEST_MANAGER})
+    assert got["job_id"] == "hv_1"
+    for other in ({"role": "agent", "on_behalf_of": "Other Reviewer"}, {"role": "agent"}):
+        with pytest.raises(HTTPException) as refused:
+            hvac_model_api.review_issues(*args, other)
+        assert refused.value.status_code == 404

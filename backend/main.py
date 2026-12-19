@@ -289,6 +289,17 @@ if config.server_ai_keys_present():   # names only, never values
 
 
 @app.middleware("http")
+async def _writer_session(request: Request, call_next):
+    """The tab a request came from (X-OTP-Session-Id), stamped on the annotations writes it makes (writer_sessions.py)."""
+    import writer_sessions
+    token = writer_sessions.SESSION.set(writer_sessions.session_of(request.headers.get("X-OTP-Session-Id")))
+    try:
+        return await call_next(request)
+    finally:
+        writer_sessions.SESSION.reset(token)
+
+
+@app.middleware("http")
 async def _collaboration_actor(request: Request, call_next):
     from collab import config as collab_config, context
 
@@ -5083,6 +5094,8 @@ def _write_annotations(project_id: str, body: dict, *, server_state: bool = Fals
         body[_ANN_REV_KEY] = int(plan["original"].get(_ANN_REV_KEY) or 0) + 1
         plan["pending"] = body
         plan["server_state"] = server_state
+        import writer_sessions
+        writer_sessions.note(project_id, body[_ANN_REV_KEY])
         return body[_ANN_REV_KEY]
     with project_write_lock(project_id), _ANN_LOCK:
         previous = _read_annotations(project_id)
@@ -5092,8 +5105,9 @@ def _write_annotations(project_id: str, body: dict, *, server_state: bool = Fals
             from agent_runtime.candidates import KEY as CANDIDATES
             from agent_runtime.approvals import KEY as APPROVALS
             from floor_model import JOBS_KEY as FLOOR_JOBS     # the hosted floor-model jobs the chat started
+            from hvac_model import JOBS_KEY as HVAC_JOBS       # the HVAC model jobs: a canvas save dropped them, so Add to sheet found none
             from shape_review import JOURNAL as SHAPE_REVIEWS  # the person's keep / delete runs, for Undo
-            for private in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, SHAPE_REVIEWS):
+            for private in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, HVAC_JOBS, "_hvac_confirmation", SHAPE_REVIEWS):
                 body.pop(private, None)
                 if private in previous:
                     body[private] = previous[private]
@@ -5114,6 +5128,8 @@ def _write_annotations(project_id: str, body: dict, *, server_state: bool = Fals
         metering.check_write(project_id, previous, body, allow_remote=False)
         rev = int(previous.get(_ANN_REV_KEY) or 0) + 1
         body[_ANN_REV_KEY] = rev
+        import writer_sessions
+        writer_sessions.note(project_id, rev)   # which tab made this rev: its canvas does not call it another session's
         from collab.config import enabled
 
         if enabled():
@@ -5145,7 +5161,7 @@ def _record_refresh(project_id: str, part: str) -> None:
 
 
 @app.get("/api/projects/{project_id}/canvas/annotations")
-def get_annotations(project_id: str, _: None = Depends(require_auth)) -> dict:
+def get_annotations(project_id: str, response: Response, _: None = Depends(require_auth)) -> dict:
     """Load the canvas annotation set (scales/conditions/shapes) for a project."""
     if not store.is_safe_id(project_id):
         raise HTTPException(status_code=404, detail="not found")
@@ -5155,13 +5171,16 @@ def get_annotations(project_id: str, _: None = Depends(require_auth)) -> dict:
     from agent_runtime.candidates import KEY as CANDIDATES
     from agent_runtime.approvals import KEY as APPROVALS
     from floor_model import JOBS_KEY as FLOOR_JOBS
+    from hvac_model import JOBS_KEY as HVAC_JOBS
     doc = _read_annotations(project_id)
     # Every condition belongs to one suite (project_scope.assign_condition_packages). A READ never writes: the booking
     # is shown here on the copy being returned and is stored by the next write (_write_annotations), so reading the
     # document (a second tab, an agent, the MCP server) never moves the rev or draws the next save a 409.
     import project_scope
     project_scope.assign_condition_packages(store.get_project(project_id) or {}, doc.get("conditions") or [])
-    return {k: v for k, v in doc.items() if k not in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS)}
+    import writer_sessions
+    response.headers["X-OTP-Writers"] = writer_sessions.header(project_id)   # whose tab made each recent rev
+    return {k: v for k, v in doc.items() if k not in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, HVAC_JOBS, "_hvac_confirmation")}
 
 
 # The live canvas's poll target. A canvas open on the sheet an agent is working
@@ -8452,11 +8471,14 @@ def _input_ids(n: int, added: list, already: list) -> list:
 async def _append_agent_shapes(project_id: str, shapes: list, request: Request, u: dict,
                                cap: int = _MAX_AGENT_SHAPES, *, operation_payload: dict | None = None,
                                prepare=None, operation_id_override: str | None = None,
-                               origin_extra: list | None = None) -> dict:
+                               origin_extra: list | None = None, distinct_analysis: bool = False) -> dict:
     """The body of agent-shapes, shared with the symbol-count proposal route so a
     swept count lands through the SAME validation, provenance stamp and lock.
     origin_extra: per shape, server-made provenance merged into its origin (elevation-wall-area's region and citation);
-    never from the request body."""
+    never from the request body.
+    distinct_analysis: the candidates' own analysis lists every item once (the HVAC model's objects are each a separate
+    thing found on the sheet), so the repeat check skips only what an EARLIER analysis already put there: a fitting beside
+    another or a duct beside its twin within the check's tolerance is not a second pass (live 2026-12-14, 2 objects)."""
     if len(shapes) > cap:
         raise HTTPException(status_code=422, detail=f"max {cap} shapes per request")
     from agent_runtime import receipts
@@ -8568,7 +8590,14 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
             # E2.0 booked every device twice (live 2026-12-04, 28 -> 56). A repeat is skipped and reported as
             # already_on_canvas; its candidate points at the shape already there so it is not offered again.
             import canvas_dupes
-            same = canvas_dupes.duplicate_of(shape, list(ann.get("shapes") or []) + added)
+            against = list(ann.get("shapes") or []) + added
+            if distinct_analysis and prepared is not None:
+                from agent_runtime.candidates import KEY as CANDIDATES
+                records = ann.get(CANDIDATES) or {}
+                mine = (records.get(prepared[i]["candidate_id"]) or {}).get("analysis_id")
+                against = [x for x in ann.get("shapes") or []
+                           if not mine or (records.get((x.get("origin") or {}).get("candidate_id")) or {}).get("analysis_id") != mine]
+            same = canvas_dupes.duplicate_of(shape, against)
             if same:
                 already_here.append({"index": i, "label": shape.get("label") or "", "same_as": same})
                 if prepared is not None:
@@ -22305,6 +22334,17 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     _voided_map = _voided.voided_map(store.get_project(project_id))
     sent_shape_ids = {id(shape) for shape in _voided.counting(
         [shape for shape in ann.get("shapes", []) if (shape.get("origin") or {}).get("reviewed") is not False], _voided_map)}
+    # A broad Keep action must not silently send unsized runs or conflicting model quantities.
+    # Only a person can opt in, and only for the exact quantities they just saw.
+    hvac_confirmation = None
+    if not dry_run:
+        from hvac_review import estimate_review
+        hvac_check = estimate_review((s for s in ann.get("shapes", []) if id(s) in sent_shape_ids), condition_by_id)
+        if hvac_check and ann.get("_hvac_confirmation") != hvac_check["fingerprint"]:
+            if (request is None or (who or {}).get("role") in ("agent", "service", "system")
+                    or opts.get("hvac_confirmation") != hvac_check["fingerprint"]):
+                raise HTTPException(422, hvac_check)
+            hvac_confirmation = hvac_check["fingerprint"]
     calibration_blocked: list[dict] = []
     for shape in ann.get("shapes", []):
         if id(shape) not in sent_shape_ids:
@@ -22445,6 +22485,10 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
         level = str(sheet_levels.get(shape.get("sheet_id")) or "").strip()
         floor = str(cond.get("variant_label") or "").strip() or level or "Unassigned"
         room = str(shape.get("label") or "").strip()
+        # an HVAC model object's label is what the model read on it (its size "8\"Ø", its tag "R1", "Flex (check)"),
+        # never a room: the proposal's scope read "Flex duct: Flex (check), R1 (check), 8\"Ø" (tester 2026-12-15)
+        if isinstance(shape.get("origin"), dict) and shape["origin"].get("hvac") is not None:
+            room = ""
         # a label that is only a condition's tag ("LVT-1", the default an agent's shape takes, copied onto the wall base
         # derived from it) names no room: the proposal read "WB-1 ...: LVT-1" (Michael 2026-12-03)
         if room and norm_tag(room) in condition_tags:
@@ -23174,7 +23218,7 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     # could lose the tail of a session). `ann_rev_from` lets the canvas adopt the new rev only
     # when nobody else wrote in between.
     ann_rev: dict = {}
-    if fingerprints:
+    if fingerprints or hvac_confirmation:
         stamped = {cid for row in committed for cid in (row.get("cond_ids") or [])}
         with project_write_lock(project_id), _ANN_LOCK:
             doc = _read_annotations(project_id)
@@ -23193,8 +23237,12 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
                     if (rs is not None or "committed_roll_setup" in c) and c.get("committed_roll_setup", ...) != rs:
                         c["committed_roll_setup"] = rs
                         touched = True
+            if hvac_confirmation:
+                doc["_hvac_confirmation"] = hvac_confirmation
+                touched = True
             if touched:
-                ann_rev = {"ann_rev_from": rev_from, "ann_rev": _write_annotations(project_id, doc)}
+                ann_rev = {"ann_rev_from": rev_from, "ann_rev": _write_annotations(
+                    project_id, doc, server_state=bool(hvac_confirmation))}
     return {"ok": True, "committed": committed, "labels_captured": labels_captured, **ann_rev,
             **({"estimate_change": change} if change else {}),
             **({"snapshot": snapshot} if snapshot else {}),

@@ -226,6 +226,7 @@ import AiTakeoffLauncher from "../components/AiTakeoffLauncher.jsx";
 import RunModelsButton from "../components/RunModelsButton.jsx";
 import FloorModelPanel from "../components/FloorModelPanel.jsx";
 import HvacModelPanel from "../components/HvacModelPanel.jsx";
+import { hvacEvidence } from "../lib/hvacResult.js";
 import ToolPalette from "../components/ToolPalette.jsx";
 import { trayGroups } from "../lib/toolTray.js";
 import { safeFilename } from "../lib/downloadFilename.js";
@@ -409,7 +410,8 @@ import { capture } from "../lib/capture.js";
 import { track, bucket } from "../lib/track.js";
 import { appAction } from "../lib/appActivity.js";
 import { groupByTrade, loadHiddenTrades, saveHiddenTrades, tradeConditionIds, tradeCount, withHiddenTrades } from "../lib/conditionTrades.js";
-import { authedFetch, authHeaders } from "../authToken.js";
+import { authedFetch, authHeaders, tabSession } from "../authToken.js";
+import { ownWritesOnly } from "../lib/ownWrites.js";
 import { publishAssistantContext, canvasAssistantContext, viewportNorm, calibrationState } from "../lib/assistantContext.js";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
@@ -3731,6 +3733,11 @@ export default function TakeoffCanvas() {
   const applyServerDoc = (server, own = null, hints = null) => {
     const live = liveRef.current;
     if (!live || !server) return null;
+    // A slower poll must not roll back a newer 409 recovery or a completed multi-batch add.
+    if (!collabModeRef.current && Number.isInteger(server.rev) && server.rev < serverRevRef.current) return null;
+    // every write since the rev this canvas last had was this tab's own (a card's Add to sheet written on the server for
+    // this person, lib/ownWrites.js): what it brings is not work that arrived from elsewhere (live test 2026-12-15)
+    const ownWrites = ownWritesOnly(server._writers, serverRevRef.current, server.rev, tabSession());
     // the ruler for a shape whose outline and another quantity input (condition, height …) arrive from two people:
     // its numbers are figured again from the merged record (annReconcile.mergeShape) and that re-figure is saved
     const condsNow = new Map([...(live.conditions || []), ...(server.conditions || [])].map((c) => [c?.id, c]));
@@ -3754,6 +3761,10 @@ export default function TakeoffCanvas() {
       if (Object.keys(carried.origins).length) setScaleOrigins((cur) => ({ ...carried.origins, ...cur }));
     }
     if (!merged.changed) return merged;
+    // A poll and a 409 recovery can resolve in the same render. Publish the merged arrays together
+    // with the IDs we just learned, otherwise the next merge reads new objects as local deletions.
+    liveRef.current = { ...live, shapes: merged.shapes, conditions: merged.conditions,
+      markups: merged.markups, approvals: merged.approvals };
     if (merged.shapes !== live.shapes) {
       // `sync`, not `replace`: the reconciled array lands whole and the undo
       // timeline is left alone — an agent proposal arriving in the background
@@ -3782,7 +3793,7 @@ export default function TakeoffCanvas() {
       });
     }
     const total = Object.values(merged.arrived).reduce((a, b) => a + b, 0);
-    if (total) setArrived({ ...merged.arrived, total });
+    if (total && !ownWrites) setArrived({ ...merged.arrived, total });
     // what arrived stays in view whatever trade the panel shows, and the Assistant's newest suggestion's condition is
     // selected (a bare new condition only when none is selected: a teammate's condition never takes the pen)
     if (merged.conditions !== live.conditions || merged.shapes !== live.shapes) {
@@ -4135,6 +4146,9 @@ export default function TakeoffCanvas() {
     // A payload built while this session's previous save was still in the air carries the rev
     // from before it; when nothing but that save moved the rev since, build on the rev it left
     // (it is our own write, and this payload already holds it) instead of drawing our own 409.
+    // Queued saves can outlive a poll that merged a partly placed HVAC job.
+    const sentEpoch = saveGateRef.current.epoch();
+    if (payloadIsStale(payload, sentEpoch)) { setSaveTick((n) => n + 1); return "saving"; }
     const own = ownAdvanceRef.current;
     if (own && payload.base_rev === own.from && serverRevRef.current === own.to) payload = { ...payload, base_rev: own.to };
     try {
@@ -4153,13 +4167,20 @@ export default function TakeoffCanvas() {
       const server = await api.getAnnotations(id).catch(() => null);
       if (!server) return "error";
       const before = liveRef.current;
+      const advanced = saveGateRef.current.epoch() !== sentEpoch;
       const merged = applyServerDoc(server);
+      // The poll may already have adopted this response, so merged.changed alone is insufficient.
+      // Never promote the old payload to a newer base revision in that case.
+      if (!merged || advanced) { setSaveTick((n) => n + 1); return "saving"; }
       // a calm word instead of a silent 409 (fix round F3): another session's edits are in, and this one is saving.
       // The server also moves the rev by itself (it books a suite on conditions that have none when the document is
       // read): that lands conditions only, and nobody else's work arrived, so there is nothing to announce.
       if (merged?.changed) {
-        const theirWork = !before || merged.shapes !== before.shapes || merged.markups !== before.markups || merged.approvals !== before.approvals
-          || (merged.conditions || []).length !== (before.conditions || []).length;
+        // the writes since this save's base were this tab's own (the HVAC card's Add to sheet, written on the server for
+        // this person: lib/ownWrites.js): nobody else's work arrived, so no "another session" (live test 2026-12-15)
+        const own = ownWritesOnly(server._writers, payload.base_rev, server.rev, tabSession());
+        const theirWork = !own && (!before || merged.shapes !== before.shapes || merged.markups !== before.markups || merged.approvals !== before.approvals
+          || (merged.conditions || []).length !== (before.conditions || []).length);
         if (theirWork) setCommitMsg(tx("Synced the latest changes from another session; yours are saving on top."), { tone: "info" });
         return "saving";
       }   // the state change re-runs the save effect at the fresh rev
@@ -5781,11 +5802,12 @@ export default function TakeoffCanvas() {
       return hitShapeC(s, pt[0] - sp.xOffset, pt[1], sp.img.w, sp.img.h, thr, doorTagBoxRef.current.get(s.id));
     });
     if (!hit) { el.style.display = "none"; hoverIdRef.current = ""; return; }
-    if (hoverIdRef.current !== hit.id) { el.textContent = (isSuggestion(hit) ? tx("Suggested by OpenTakeoff ·") + " " : "") + describeShape(hit); hoverIdRef.current = hit.id; }
+    if (hoverIdRef.current !== hit.id) { el.textContent = (isSuggestion(hit) ? tx("Suggested by OpenTakeoff ·") + " " : "") + describeShape(hit) + hvacEvidence(hit.origin?.hvac); hoverIdRef.current = hit.id; }
     const r = containerRef.current.getBoundingClientRect();
-    el.style.left = `${e.clientX - r.left + 14}px`;
-    el.style.top = `${e.clientY - r.top + 16}px`;
     el.style.display = "block";
+    const left = e.clientX - r.left + 14, top = e.clientY - r.top + 16;
+    el.style.left = String(hit.origin?.hvac ? Math.max(0, Math.min(left, r.width - el.offsetWidth)) : left) + "px";
+    el.style.top = String(hit.origin?.hvac ? Math.max(0, Math.min(top, r.height - el.offsetHeight)) : top) + "px";
   }
   function onPointerMove(e) {
     if(canvasSyncRef.current){
@@ -10818,9 +10840,27 @@ export default function TakeoffCanvas() {
         const dry = await api.commitCanvas(id, null, { dry_run: true });
         const ok = await confirmDialog({ title: tx("Save to a submitted bid's estimate?"), body: <div style={{ whiteSpace: "pre-line" }}>{lockedSaveConfirm(dry?.change, owedTags, new Date().toISOString().slice(0, 10))}</div>, confirmLabel: tx("Save to estimate") });
         if (!ok) { setCommitMsg(tx("Not saved — the submitted estimate is unchanged. Your canvas edits are saved to the takeoff.")); return; }
-        r = await api.commitCanvas(id, fingerprints, { locked_ok: true, ...captureOpts });
-      } else {
-        r = await api.commitCanvas(id, fingerprints, captureOpts);
+      }
+      const saveOpts = lockedOk ? { locked_ok: true, ...captureOpts } : captureOpts;
+      try {
+        r = await api.commitCanvas(id, fingerprints, saveOpts);
+      } catch (err) {
+        const check = err?.detail;
+        if (auto || check?.code !== "hvac_review_required" || !check.fingerprint) throw err;
+        const ok = await confirmDialog({
+          title: tx("Send HVAC quantities with unresolved checks?"),
+          body: <div>
+            <p>{check.count === 1 ? tx("One kept HVAC run needs review. Sending includes this quantity in the estimate.") : tx("{{n}} kept HVAC runs need review. Sending includes these quantities in the estimate.", { n: check.count })}</p>
+            {check.reasons.missing_size > 0 && <p>{tx("Missing sizes · {{n}}", { n: check.reasons.missing_size })}</p>}
+            {check.reasons.length_mismatch > 0 && <p>{tx("Length conflicts · {{n}}", { n: check.reasons.length_mismatch })}</p>}
+            {check.reasons.flex_material > 0 && <p>{tx("Flex material conflicts · {{n}}", { n: check.reasons.flex_material })}</p>}
+            {check.reasons.invalid_curve > 0 && <p>{tx("Unverified flex paths · {{n}}", { n: check.reasons.invalid_curve })}</p>}
+            <p>{check.conditions.join(", ")}</p>
+          </div>,
+          confirmLabel: tx("Include and send"),
+        });
+        if (!ok) { setSendFailed(check.message); return; }
+        r = await api.commitCanvas(id, fingerprints, { ...saveOpts, hvac_confirmation: check.fingerprint });
       }
       // the server stamped committed_fp and bumped the rev: build the next save on it, unless
       // another writer got in between (then the 409 merge is the right answer)
@@ -14694,6 +14734,7 @@ export default function TakeoffCanvas() {
         {!quick && !readOnly && sheetKey && <RunModelsButton projectId={id} sheetId={sheetKey} reviews={cvReviews} onReview={reopenReview} />}
         {!quick && !readOnly && sheetKey && <FloorModelPanel projectId={id} sheet={sheetKey} />}
         {!quick && !readOnly && sheetKey && <HvacModelPanel projectId={id} sheet={sheetKey} hasScale={!needsScale(sheetKey)}
+          scaleConfirmed={scaleOrigins[sheetKey]?.confirmed === true}
           onSetScale={() => setScaleCard({ key: sheetKey, kept: 0 })} />}
         {!quick && !readOnly && sheetKey && <AiTakeoffLauncher projectId={id} sheetId={sheetKey} readOnly={readOnly} />}
         {!quick && !readOnly && <SuggestionsBar summary={suggestSum} jobSummary={jobSuggestSum} herePlan={herePlan} currentKeys={groupKeys} sheetLabel={sheetLabel} condRows={suggestCondRows}
@@ -15611,7 +15652,7 @@ export default function TakeoffCanvas() {
           </div>
           <div ref={aimChipRef} data-aim-readout style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", display: "none", zIndex: 6, padding: "2px 8px", background: DS.chip.bg, border: `1px solid ${DS.chip.border}`, boxShadow: "var(--shadow-1)", fontFamily: DS.chip.font === "mono" ? "var(--f-mono)" : "var(--f-body)", fontSize: 10.5, fontWeight: 600, color: DS.chip.fg, whiteSpace: "nowrap", willChange: "transform" }} />
           {/* hover readout — what takeoff is under the cursor (DOM-direct) */}
-          <div ref={hoverRef} data-shape-hover style={{ position: "absolute", display: "none", pointerEvents: "none", zIndex: 8, background: "var(--paper-bright)", border: "1px solid var(--ink)", boxShadow: "var(--shadow-1)", padding: "4px 8px", fontFamily: "var(--f-mono)", fontSize: 11, color: "var(--ink)", whiteSpace: "nowrap" }} />
+          <div ref={hoverRef} data-shape-hover style={{ position: "absolute", display: "none", pointerEvents: "none", zIndex: 8, background: "var(--paper-bright)", border: "1px solid var(--ink)", boxShadow: "var(--shadow-1)", padding: "4px 8px", fontFamily: "var(--f-mono)", fontSize: 11, color: "var(--ink)", whiteSpace: "pre-line", maxWidth: "min(380px, 90%)", overflowWrap: "anywhere" }} />
           {(["oneclick","sweep","count"].includes(tool) && !fillAid) && (()=>{
             const staged=tool==="oneclick"&&proposal?.regions?.length;
             const preview=staged?{key:proposal.key,region:proposal.regions.find(r=>r.kind==="pos"),holes:proposal.regions.filter(r=>r.kind==="neg")}:manualPreview;
@@ -15823,6 +15864,33 @@ export default function TakeoffCanvas() {
                         // down the middle (owner 2026-12-03)
                         const band = !surf && s.wall_band?.width_norm > 0 ? wallBand(lpts, s.wall_band.width_norm * p.img.w) : null;
                         const bandCol = band ? (WALL_BAND_COLOR[s.wall_band.kind] || col) : null;
+                        // an HVAC model run: the duct as the model drew it (its outline, filled in the condition's colour) with its
+                        // printed size along it, the way the model's own overlay shows it; still measured on the centreline
+                        const hv = !surf && !band ? s.origin?.hvac : null;
+                        const duct = hv && Array.isArray(hv.outline_norm) && hv.outline_norm.length >= 3 ? dn(hv.outline_norm) : null;
+                        if (duct) {
+                          const a = lpts[0], b = lpts[lpts.length - 1];
+                          const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+                          let ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+                          if (ang > 90) ang -= 180; else if (ang < -90) ang += 180;   // never upside down
+                          const tag = hv.size || "";
+                          const fs = 11 / z;
+                          const showTag = tag && len * z > tag.length * 7 + 16;
+                          return (
+                            <g key={s.id} opacity={lens} data-suggested={prov || undefined} data-review-ticked={tickedIds.has(s.id) || undefined} data-hvac-duct>
+                              {halo(<polygon points={duct.map((q) => q.join(",")).join(" ")} fill="none" stroke={DS.selection.color} strokeWidth={6 / z} strokeLinejoin="round" />)}
+                              <polygon points={duct.map((q) => q.join(",")).join(" ")} fill={col} fillOpacity={sel ? 0.5 : prov ? 0.28 : 0.4}
+                                stroke={sel ? DS.selection.color : col} strokeWidth={(sel ? 2.4 : 1.2) / z} strokeDasharray={prov && !sel ? `${5 / z} ${3 / z}` : undefined} strokeLinejoin="round" style={warn} />
+                              <polyline points={line} fill="none" stroke={sel ? DS.selection.color : col} strokeWidth={(sel ? 2 : 1) / z} strokeLinecap="round" opacity={0.9} />
+                              {showTag && (
+                                <text x={(a[0] + b[0]) / 2} y={(a[1] + b[1]) / 2} transform={`rotate(${ang} ${(a[0] + b[0]) / 2} ${(a[1] + b[1]) / 2})`}
+                                  textAnchor="middle" dominantBaseline="central" fontSize={fs} fontWeight={700} fill={col} stroke="#fff" strokeWidth={3 / z} paintOrder="stroke"
+                                  style={{ pointerEvents: "none" }}>{tag}</text>
+                              )}
+                              {mid && qBadge(mid[0], mid[1])}
+                            </g>
+                          );
+                        }
                         return (
                           <g key={s.id} opacity={lens} data-suggested={prov || undefined} data-review-ticked={tickedIds.has(s.id) || undefined} data-wall-band={band ? s.wall_band.kind : undefined}>
                             {halo(<polyline points={line} fill="none" stroke={DS.selection.color} strokeWidth={9 / z} strokeLinecap="round" strokeLinejoin="round" />)}

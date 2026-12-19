@@ -77,6 +77,7 @@ export const STEP = {
   sheet_references: "Checking drawing references",
   compare_takeoffs: "Comparing saved takeoffs",
   schedule_plan_match: "Matching schedules to the plans",
+  review_hvac_schedule: "Matching schedules to the plans",
   find_text: "Searching the drawings",
   resolve_tag: "Looking up a room in the finish schedule",
   read_drawn_doors: "Reading the doors drawn on the sheet",

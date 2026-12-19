@@ -1113,6 +1113,40 @@
   },
   {
    "available": true,
+   "description": "Compare the current sheet's finished HVAC job with Plan Indexer schedule marks. Read-only. Returns missing devices, ambiguous matches and tag differences with normalized text boxes. Use review_plan.areas to inspect flagged runs, unpaired devices and open marks. Coverage is unverified even when the model totals agree. Issue boxes locate text. Area boxes locate regions to inspect. Verify the symbol and leader with get_sheet_image and the row with get_record before using propose_missed_items or revise_proposal. Never expand TYP blindly.",
+   "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+     "limit": {
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "offset": {
+      "minimum": 0,
+      "type": "integer"
+     },
+     "sheet_id": {
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "sheet_id"
+    ],
+    "type": "object"
+   },
+   "kind": "read",
+   "name": "review_hvac_schedule",
+   "require": null,
+   "scoped": true,
+   "service": null,
+   "source": "app",
+   "stage": "revise",
+   "suite": null
+  },
+  {
+   "available": true,
    "description": "THE SET-WIDE SHEET GRAPH \u2014 built from every sheet's text when the plans arrived, deterministically: every SCHEDULE as a logical table (kind, title, headers, rows, each cell cited to its box), rooms with their names, drawn tags, detail callouts and revision markers, across every discipline. part 'summary' (default) = counts + the schedule list without rows; then 'tables' (filter with sheet or q), 'rooms', 'unmatched_tags', 'tags', 'callouts', 'revisions', 'sheets'. Boxes are page fractions of the sheet each entry cites. Follow next_offset. For the rows of one large schedule use query_table (sheet_id, include_cells:true, one read): a whole table here is sampled. Read-only.",
    "input_schema": {
     "additionalProperties": false,
@@ -10806,5 +10840,5 @@
    "suite": null
   }
  ],
- "total": 206
+ "total": 207
 }

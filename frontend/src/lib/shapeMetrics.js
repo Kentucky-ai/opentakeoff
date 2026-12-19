@@ -51,6 +51,14 @@ export function runLegsText(s, cond, fmt = (ft) => `${Math.round(ft * 100) / 100
   return [rise > 0 && `rise ${fmt(rise)}`, drop > 0 && `drop ${fmt(drop)}`].filter(Boolean).join(" · ");
 }
 
+/** A run the HVAC model measured along a drawn curve: the model's length over its straight line (a flex run, about 2), set
+ *  by the server on origin.hvac.length_factor (hvac_model.length_factor) and applied on every recompute, so the condition
+ *  carries the model's length (live 2026-12-14: Flex 18.45 LF on the sheet, 39.1 LF from the model). 1 for any other run. */
+export function runLengthFactor(s) {
+  const f = Number(s?.origin?.hvac?.length_factor);
+  return Number.isFinite(f) && f > 1 && f <= 5 ? f : 1;
+}
+
 export function computeShapeMetrics(s, dims, upp, cond, calibration = null) {
   if (calibration) {
     const resolved = requireCalibration({ ...calibration, upp }, s.measure_role || "floor_area", s);
@@ -102,7 +110,9 @@ export function computeShapeMetrics(s, dims, upp, cond, calibration = null) {
     // on EVERY recompute (load heal, drag, rescale), so the net can never
     // silently revert to the gross boundary the ring itself measures.
     const open = Number(s.origin?.derived?.openings_lf) || 0;
-    const LF = Math.max(0, openLen(s.curved ? flattenCurve(pts) : pts) * u - open);
+    const along = runLengthFactor(s);
+    const LF = Math.max(0, openLen(s.curved ? flattenCurve(pts) : pts) * u * along - open);
+    const traced = along !== 1 ? { plan_lf: +(LF / along).toFixed(6), length_factor: along } : {};
     const tIn = Number(cond?.thickness_in) || 0;
     const pf = conditionPitch(cond);
     // a run's length is what the material travels: the plan trace (sloped on a pitched condition) PLUS its vertical
@@ -116,7 +126,7 @@ export function computeShapeMetrics(s, dims, upp, cond, calibration = null) {
       return { perimeter_lf: +total.toFixed(6), area_sf: tIn > 0 ? +((total * tIn) / 12).toFixed(6) : 0, plan_lf: +LF.toFixed(6), pitch_factor: +pf.toFixed(4), ...legs };
     }
     const total = LF + vert;
-    return { perimeter_lf: +total.toFixed(6), area_sf: tIn > 0 ? +((total * tIn) / 12).toFixed(6) : 0, ...(vert > 0 ? { plan_lf: +LF.toFixed(6) } : {}), ...legs };
+    return { perimeter_lf: +total.toFixed(6), area_sf: tIn > 0 ? +((total * tIn) / 12).toFixed(6) : 0, ...(vert > 0 ? { plan_lf: +LF.toFixed(6) } : {}), ...legs, ...traced };
   }
   // #140 — a shape carrying verts_norm_holes (a reconciled cutout) nets its
   // hole(s) out of area and adds their boundary into perimeter, so a later

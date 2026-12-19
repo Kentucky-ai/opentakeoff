@@ -1,6 +1,7 @@
 // Thin API client. Credentials come from authToken.js (the session cookie).
 import { downloadFilename, safeFilename } from "./lib/downloadFilename.js";
 import { authHeaders, authedFetch } from "./authToken.js";
+import { parseWriters } from "./lib/ownWrites.js";
 import { withLockedConfirm } from "./lib/lockedRetry.js";
 import { tx } from "./i18n/index.js";
 import { apiDone, apiStart, appAction } from "./lib/appActivity.js";
@@ -114,6 +115,9 @@ async function req(path, opts = {}) {
     const receipt = res.headers?.get("x-otp-sequence");
     const sequence = Number(receipt);
     if (receipt != null && Number.isSafeInteger(sequence) && body && typeof body === "object") Object.defineProperty(body, "_syncReceipt", { value: { seq: sequence } });
+    // GET annotations: which tab made each recent rev (backend writer_sessions.py), off the document's own keys
+    const writers = res.headers?.get("x-otp-writers");
+    if (writers != null && body && typeof body === "object") Object.defineProperty(body, "_writers", { value: parseWriters(writers) });
     return body;
   } catch (error) {
     if (!error?.status && !init.signal?.aborted && !error?.cancelled && !error?.paidFeature && (error instanceof TypeError || deadline?.signal.aborted)) {
@@ -991,6 +995,7 @@ function makeApi(sendRequest = req) {
   floorCvStatus: (id, sheet) => sendRequest(`/projects/${id}/floor-model/cv?sheet_id=${encodeURIComponent(sheet)}`),
   floorCvStart: (id, sheet) => sendRequest(`/projects/${id}/floor-model/cv/start`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
   floorCvPropose: (id, sheet) => sendRequest(`/projects/${id}/floor-model/cv/propose`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
+  hvacReview: (id, sheet, offset) => sendRequest(`/projects/${id}/hvac-model/review?${new URLSearchParams({ sheet_id: sheet, offset })}`),
   hvacStatus: (id, sheet) => sendRequest(`/projects/${id}/hvac-model?sheet_id=${encodeURIComponent(sheet)}`),
   hvacStart: (id, sheet) => sendRequest(`/projects/${id}/hvac-model/start`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),
   hvacPropose: (id, sheet) => sendRequest(`/projects/${id}/hvac-model/propose`, { method: "POST", body: JSON.stringify({ sheet_id: sheet }) }),

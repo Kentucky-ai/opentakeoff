@@ -249,6 +249,7 @@ ALLOWED: tuple[str, ...] = (
     "/api/projects/{x}/estimating-rules",
     "/api/projects/{x}/exports/takeoff.{x}",
     "/api/projects/{x}/floor-model",
+    "/api/projects/{x}/hvac-model/review",
     "/api/projects/{x}/learning-agent/memory",
     "/api/projects/{x}/learning-agent/review",
     "/api/projects/{x}/learning-agent/workflows",
