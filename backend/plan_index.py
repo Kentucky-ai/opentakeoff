@@ -1358,10 +1358,11 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
                 import os_reading
                 import sheet_classifier
                 # the full read, else the light read the addenda flow / upload made (sheet_identity): never read here
-                got_pages = os_reading.peek_file_pages(project_id, f["name"], f["sha256"]) or os_reading.file_overview(
+                full_pages = os_reading.peek_file_pages(project_id, f["name"], f["sha256"])
+                got_pages = full_pages or os_reading.file_overview(
                     project_id, {"name": f["name"], "path": str(project_dir / "source" / f["name"]), "sha256": f["sha256"]}, read=False) or []
                 free = {p["page"]: p for p in got_pages}
-                if not free:
+                if not full_pages:
                     free_pending = os_reading.warm(project_id) or free_pending
                 for page in range(1, n + 1):
                     key = sheet_key(f["name"], page)

@@ -212,6 +212,8 @@ export default function SheetGallery({
           bump((n) => n + 1);
           if (rec.label && !labels[key]) onLabel(key, rec.label);
           if (rec.det && !detectedScales[key]) onDetect(key, rec.det);
+          if (rec.text) setPageTexts((prev) => (prev[key] === rec.text ? prev : { ...prev, [key]: rec.text }));
+          else textQueueRef.current.push({ key, file, page, tk, w, blob: rec.blob });
           continue;
         }
         // The server's rendering of the page (cached by content hash): no wait for the whole PDF to download and
@@ -277,11 +279,26 @@ export default function SheetGallery({
     // raster — once every shown page has its picture. A card that comes into view first still jumps ahead of it.
     const pictureless = () => keysRef.current.some((k) => !thumbCacheRef.current.has(k) && !failedRef.current.has(k));
     while (!queueRef.current.length && !pictureless() && textQueueRef.current.length && seq === seqRef.current && aliveRef.current) {
-      const { key, tk, w, blob } = textQueueRef.current.shift();
+      const { key, file, page, tk, w, blob } = textQueueRef.current.shift();
       try {
         if (seq !== seqRef.current) break;
         const { lbl, det } = await servedRead(key);
-        putThumb(tk, { blob, w, label: lbl, det });
+        let snippet = "";
+        const idxRow = indexed[key];
+        if (!idxRow?.sheet_types || idxRow.sheet_type === "unknown") {
+          try {
+            const pdf = await getDoc(file);
+            const pg = await pdf.getPage(page);
+            if (seq !== seqRef.current) break;
+            const tc = await pg.getTextContent();
+            const rawTxt = (tc.items || []).map((it) => it.str || "").join(" ");
+            if (rawTxt.trim()) {
+              snippet = rawTxt.length > 6000 ? rawTxt.slice(0, 3000) + " " + rawTxt.slice(-3000) : rawTxt;
+              setPageTexts((prev) => (prev[key] === snippet ? prev : { ...prev, [key]: snippet }));
+            }
+          } catch { /* text layer optional */ }
+        }
+        putThumb(tk, { blob, w, label: lbl, det, ...(snippet ? { text: snippet } : {}) });
       } catch (err) {
         if (seq === seqRef.current && aliveRef.current) console.warn("[gallery] sheet text failed", key, err);
       }
