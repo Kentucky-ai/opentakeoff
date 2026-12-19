@@ -241,7 +241,16 @@ export function extractVectorGeometry(opList, transform, OPS) {
   const fns = opList.fnArray, A = opList.argsArray;
   // the paint op FOLLOWS its path in the op stream (clip ops may sit between):
   // endPath = clip-only (invisible), fill/eoFill = filled-not-stroked
+  // PDF.js can flush a path between moveTo and lineTo (or mid-curve)
+  // at an operator-list chunk boundary. Adjacent chunks share one pen,
+  // current point and paint operation. A paint ends the continuation.
+  let lastChunk = -1, cur = null, start = null;
   const paintFlags = (i) => {
+    if (i > lastChunk) {
+      lastChunk = i;
+      while (lastChunk + 1 < fns.length && fns[lastChunk + 1] === OPS.constructPath) lastChunk++;
+    }
+    i = lastChunk;
     for (let j = i + 1; j < fns.length && j <= i + 3; j++) {
       const f = fns[j];
       if (f === OPS.clip || f === OPS.eoClip) continue;
@@ -321,7 +330,8 @@ export function extractVectorGeometry(opList, transform, OPS) {
       const devW = Math.min(15, Math.max(0, Math.ceil((lw || 0) * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])))));
       const flags = paintFlags(i) | (devW << 4);
       const ops = args[0], co = args[1];
-      let c = 0, cur = null, start = null;
+      let c = 0;
+      if (fns[i - 1] !== OPS.constructPath) { cur = null; start = null; }
       const pathLayer = curLayer;   // one path = one marked-content scope (#85 port)
       const pathLum = (flags & SEG_FILLONLY) ? fillLum : lum;   // a filled-not-stroked path is its fill; the colour cannot change mid-path
       const visit = (p) => { points.push(p); };
