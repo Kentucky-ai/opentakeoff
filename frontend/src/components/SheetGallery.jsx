@@ -29,6 +29,8 @@ import { Tx } from "../i18n/Tx.jsx";
 
 const SIZE_KEY = "otp.gallery.size";
 const readSize = () => { try { const v = localStorage.getItem(SIZE_KEY); return ["small", "medium", "large", "tree"].includes(v) ? v : "small"; } catch { return "small"; } };
+// Persist extracted page text snippets across SheetGallery unmount/remount so reopening via "Sheets" or "Browse as pictures" keeps classifications instant.
+const pageTextMemoryCache = new Map();
 
 const THUMB_W = 640;
 const SERVER_THUMB_TIMEOUT_MS = 100000;
@@ -96,7 +98,19 @@ export default function SheetGallery({
   const [query, setQuery] = useState("");
   const [stitchError, setStitchError] = useState("");
   const [pages, setPages] = useState({});   // file -> numPages (as discovered)
-  const [pageTexts, setPageTexts] = useState({});  // sheet_key -> extracted text snippet for local classification
+  const [pageTexts, setPageTexts] = useState(() => {
+    const init = {};
+    const prefix = `${projectId || ""}:`;
+    for (const [ck, val] of pageTextMemoryCache) {
+      if (ck.startsWith(prefix)) init[ck.slice(prefix.length)] = val;
+    }
+    return init;
+  });  // sheet_key -> extracted text snippet for local classification
+  const setPageText = useCallback((key, snippet) => {
+    if (!snippet) return;
+    pageTextMemoryCache.set(`${projectId || ""}:${key}`, snippet);
+    setPageTexts((prev) => (prev[key] === snippet ? prev : { ...prev, [key]: snippet }));
+  }, [projectId]);
   const [sel, setSel] = useState([]);
   // A specs BOOK is not takeoff paper. A typical set carries 19 plan sheets and a 77-page
   // specification book, and the gallery rasterized all 96 — ~80% of the wait was thumbnails of
@@ -204,7 +218,7 @@ export default function SheetGallery({
           bump((n) => n + 1);
           if (rec.label && !labels[key]) onLabel(key, rec.label);
           if (rec.det && !detectedScales[key]) onDetect(key, rec.det);
-          if (rec.text) setPageTexts((prev) => (prev[key] === rec.text ? prev : { ...prev, [key]: rec.text }));
+          if (rec.text) setPageText(key, rec.text);
           else textQueueRef.current.push({ key, file, page, tk, w, blob: rec.blob });
           continue;
         }
@@ -248,7 +262,7 @@ export default function SheetGallery({
           const rawTxt = (tc.items || []).map((it) => it.str || "").join(" ");
           if (rawTxt.trim()) {
             const snippet = rawTxt.length > 6000 ? rawTxt.slice(0, 3000) + " " + rawTxt.slice(-3000) : rawTxt;
-            setPageTexts((prev) => (prev[key] === snippet ? prev : { ...prev, [key]: snippet }));
+            setPageText(key, snippet);
           }
         } catch { /* text layer optional */ }
         const { lbl, det } = await servedRead(key);
@@ -286,7 +300,7 @@ export default function SheetGallery({
             const rawTxt = (tc.items || []).map((it) => it.str || "").join(" ");
             if (rawTxt.trim()) {
               snippet = rawTxt.length > 6000 ? rawTxt.slice(0, 3000) + " " + rawTxt.slice(-3000) : rawTxt;
-              setPageTexts((prev) => (prev[key] === snippet ? prev : { ...prev, [key]: snippet }));
+              setPageText(key, snippet);
             }
           } catch { /* text layer optional */ }
         }
