@@ -22,12 +22,15 @@ import { freePlanReading } from "../lib/planContentGate.js";
 import { thumbKey, getThumb, putThumb } from "../lib/thumbstore.js";
 import { authedFetch } from "../authToken.js";
 import { detectedScalePlan } from "../lib/scaleCheck.js";
+import { classifySheet, formatDisciplineLabel, formatSheetTypeLabel } from "../lib/sheetClassifier.js";
 import { tx } from "../i18n/index.js";
 import { issueChip, matchByText } from "../lib/revisionText.js";
 import { Tx } from "../i18n/Tx.jsx";
 
 const SIZE_KEY = "otp.gallery.size";
 const readSize = () => { try { const v = localStorage.getItem(SIZE_KEY); return ["small", "medium", "large", "tree"].includes(v) ? v : "small"; } catch { return "small"; } };
+// Persist extracted page text snippets across SheetGallery unmount/remount so reopening via "Sheets" or "Browse as pictures" keeps classifications instant.
+const pageTextMemoryCache = new Map();
 
 const THUMB_W = 640;
 const SERVER_THUMB_TIMEOUT_MS = 100000;
@@ -95,6 +98,19 @@ export default function SheetGallery({
   const [query, setQuery] = useState("");
   const [stitchError, setStitchError] = useState("");
   const [pages, setPages] = useState({});   // file -> numPages (as discovered)
+  const [pageTexts, setPageTexts] = useState(() => {
+    const init = {};
+    const prefix = `${projectId || ""}:`;
+    for (const [ck, val] of pageTextMemoryCache) {
+      if (ck.startsWith(prefix)) init[ck.slice(prefix.length)] = val;
+    }
+    return init;
+  });  // sheet_key -> extracted text snippet for local classification
+  const setPageText = useCallback((key, snippet) => {
+    if (!snippet) return;
+    pageTextMemoryCache.set(`${projectId || ""}:${key}`, snippet);
+    setPageTexts((prev) => (prev[key] === snippet ? prev : { ...prev, [key]: snippet }));
+  }, [projectId]);
   const [sel, setSel] = useState([]);
   // A specs BOOK is not takeoff paper. A typical set carries 19 plan sheets and a 77-page
   // specification book, and the gallery rasterized all 96 — ~80% of the wait was thumbnails of
@@ -202,6 +218,8 @@ export default function SheetGallery({
           bump((n) => n + 1);
           if (rec.label && !labels[key]) onLabel(key, rec.label);
           if (rec.det && !detectedScales[key]) onDetect(key, rec.det);
+          if (rec.text) setPageText(key, rec.text);
+          else textQueueRef.current.push({ key, file, page, tk, w, blob: rec.blob });
           continue;
         }
         // The server's rendering of the page (cached by content hash): no wait for the whole PDF to download and
@@ -239,6 +257,14 @@ export default function SheetGallery({
         if (blob) thumbCacheRef.current.set(key, URL.createObjectURL(blob));
         else failedRef.current.add(key);
         bump((n) => n + 1);
+        try {
+          const tc = await pg.getTextContent();
+          const rawTxt = (tc.items || []).map((it) => it.str || "").join(" ");
+          if (rawTxt.trim()) {
+            const snippet = rawTxt.length > 6000 ? rawTxt.slice(0, 3000) + " " + rawTxt.slice(-3000) : rawTxt;
+            setPageText(key, snippet);
+          }
+        } catch { /* text layer optional */ }
         const { lbl, det } = await servedRead(key);
         if (blob) putThumb(tk, { blob, w, label: lbl, det });
       } catch (err) {
@@ -259,11 +285,26 @@ export default function SheetGallery({
     // raster — once every shown page has its picture. A card that comes into view first still jumps ahead of it.
     const pictureless = () => keysRef.current.some((k) => !thumbCacheRef.current.has(k) && !failedRef.current.has(k));
     while (!queueRef.current.length && !pictureless() && textQueueRef.current.length && seq === seqRef.current && aliveRef.current) {
-      const { key, tk, w, blob } = textQueueRef.current.shift();
+      const { key, file, page, tk, w, blob } = textQueueRef.current.shift();
       try {
         if (seq !== seqRef.current) break;
         const { lbl, det } = await servedRead(key);
-        putThumb(tk, { blob, w, label: lbl, det });
+        let snippet = "";
+        const idxRow = indexed[key];
+        if (!idxRow?.sheet_types || idxRow.sheet_type === "unknown") {
+          try {
+            const pdf = await getDoc(file);
+            const pg = await pdf.getPage(page);
+            if (seq !== seqRef.current) break;
+            const tc = await pg.getTextContent();
+            const rawTxt = (tc.items || []).map((it) => it.str || "").join(" ");
+            if (rawTxt.trim()) {
+              snippet = rawTxt.length > 6000 ? rawTxt.slice(0, 3000) + " " + rawTxt.slice(-3000) : rawTxt;
+              setPageText(key, snippet);
+            }
+          } catch { /* text layer optional */ }
+        }
+        putThumb(tk, { blob, w, label: lbl, det, ...(snippet ? { text: snippet } : {}) });
       } catch (err) {
         if (seq === seqRef.current && aliveRef.current) console.warn("[gallery] sheet text failed", key, err);
       }
@@ -401,7 +442,41 @@ export default function SheetGallery({
   const ord = (k) => { const t = parseSheetKey(k); return [fileIdx.get(t.file) ?? 1e6, t.page || 1]; };
   for (const g of groups) g.keys = [...g.keys].sort((a, b) => { const A = ord(a), B = ord(b); return A[0] - B[0] || A[1] - B[1]; });
   // the selection bar's Select all takes every card the search shows, in gallery order
-  const matchesQuery = (key) => `${labelOf(key)} ${titleOf(key)} ${key}`.toLowerCase().includes(query.trim().toLowerCase());
+  const classifications = React.useMemo(() => {
+    const map = new Map();
+    for (const k of allKeys) {
+      const idxRow = indexed[k];
+      const no = labelOf(k);
+      const rawTitle = titleOf(k);
+      const title = idxRow?.named_from_file ? "" : rawTitle;
+      const text = pageTexts[k] || idxRow?.text || "";
+      if (!text && idxRow?.sheet_types && idxRow.sheet_type !== "unknown") {
+        map.set(k, idxRow);
+      } else {
+        map.set(k, classifySheet({
+          sheetNo: no && no !== k ? no : (idxRow?.sheet_no || ""),
+          title: title || (idxRow?.named_from_file ? "" : idxRow?.title || ""),
+          text,
+        }));
+      }
+    }
+    return map;
+  }, [allKeys, indexed, labelOf, titleOf, pageTexts]);
+  const matchesQuery = (key) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    const cls = classifications.get(key);
+    const clsText = cls
+      ? [
+          cls.sheet_type,
+          ...(cls.sheet_types || []).map((t) => `${t.type} ${formatSheetTypeLabel(t.type)}`),
+          cls.discipline,
+          formatDisciplineLabel(cls.discipline),
+          ...(cls.trades || []),
+        ].join(" ")
+      : "";
+    return `${labelOf(key)} ${titleOf(key)} ${key} ${clsText}`.toLowerCase().includes(q);
+  };
   const visibleKeys = groups.flatMap((grp) => grp.keys).filter(matchesQuery);
   const allSelected = visibleKeys.length > 0 && visibleKeys.every((k) => sel.includes(k));
   // Open all selected: at most MAX_OPEN_AT_ONCE new tabs per click (Select all on a 112-sheet set opened 112 tabs, and
@@ -609,6 +684,22 @@ export default function SheetGallery({
                     {titleOf(key) && <span data-sheet-title style={{ fontFamily: "var(--f-body)", fontSize: 11.5, color: "var(--ink-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{titleOf(key)}</span>}
                   </span>
                   {levels[key] && <span title={tx("Level")} style={{ fontSize: 9.5, fontFamily: "var(--f-mono)", color: "var(--ink-muted)", border: "1px solid var(--ink-faint)", padding: "1px 5px" }}>{levels[key]}</span>}
+                  {(() => {
+                    const cls = classifications.get(key);
+                    if (!cls) return null;
+                    const typeLabels = (cls.sheet_types || []).map((t) => formatSheetTypeLabel(t.type));
+                    const discLabel = cls.discipline && cls.discipline !== "unknown" ? formatDisciplineLabel(cls.discipline) : "";
+                    const summary = typeLabels.join(" + ") + (discLabel ? ` · ${discLabel}` : "");
+                    const tip = [
+                      ...(cls.sheet_types || []).map((t) => `${formatSheetTypeLabel(t.type)} (${Math.round(t.confidence * 100)}%)`),
+                      `${tx("Discipline")}: ${formatDisciplineLabel(cls.discipline)} (${Math.round((cls.discipline_confidence || 0) * 100)}%)`,
+                    ].join(" | ");
+                    return (
+                      <span data-chip="sheet-class" title={tip} style={{ fontSize: 10.5, fontFamily: "var(--f-body)", color: "var(--ink-muted)", border: "1px solid var(--ink-faint)", padding: "1px 5px" }}>
+                        {summary}
+                      </span>
+                    );
+                  })()}
                   {pageRev(key)?.revises && <span data-chip="page-rev" title={tx("{{v1}}: re-issue of {{v2}} ({{revises}}) — {{how}}{{v3}}", { v1: pageRev(key).addendum_label || tx("Addendum"), v2: pageRevs[pageRev(key).revises]?.sheet_no || "", revises: pageRev(key).revises, how: matchByText(pageRev(key).match_by), v3: pageRev(key).confirmed ? tx(", confirmed") : tx(", not yet confirmed (Addenda)") })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--cobalt)", border: `1px ${pageRev(key).confirmed ? "solid" : "dashed"} var(--cobalt)`, padding: "1px 5px" }}>{issueChip(pageRev(key))}</span>}
                   {pageRev(key)?.superseded_by && <span data-chip="page-superseded" title={tx("Superseded by {{v1}} page {{superseded_by}} — markups here still count; nothing moved", { v1: pageRevs[pageRev(key).superseded_by]?.addendum_label || tx("an addendum"), superseded_by: pageRev(key).superseded_by })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--c-danger)", border: "1px solid var(--c-danger)", padding: "1px 5px" }}>{tx("superseded")}</span>}
                   {pageRev(key)?.status === "new" && <span data-chip="page-new" title={tx("New sheet in {{v1}} — no prior page carries this number", { v1: pageRev(key).addendum_label || tx("an addendum") })} style={{ fontSize: 11.5, fontFamily: "var(--f-body)", color: "var(--c-positive)", border: "1px solid var(--c-positive)", padding: "1px 5px" }}>{tx("new")}</span>}

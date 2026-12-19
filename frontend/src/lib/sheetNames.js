@@ -132,11 +132,16 @@ export function firstPlanSheet(order = [], indexed = {}) {
     || order[0] || "";
 }
 
-// The searchable switcher: every word must appear in the number, title, level or key.
+// The searchable switcher: every word must appear in the number, title, level, key, or classified type/discipline/trades.
 export function filterSheets(entries = [], query = "") {
   const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return entries;
-  return entries.filter((e) => { const hay = `${e.number} ${e.title} ${e.level || ""} ${e.key}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+  return entries.filter((e) => {
+    const typesText = Array.isArray(e.sheet_types) ? e.sheet_types.map((t) => String(t.type || "").replace(/_/g, " ")).join(" ") : "";
+    const tradesText = Array.isArray(e.trades) ? e.trades.join(" ") : "";
+    const hay = `${e.number} ${e.title} ${e.level || ""} ${e.key} ${e.sheet_type || ""} ${e.discipline || ""} ${typesText} ${tradesText}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
 }
 
 // PageUp / PageDown: the neighbour in set order, or "" at either end.
