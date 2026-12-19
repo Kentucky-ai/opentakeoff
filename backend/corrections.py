@@ -167,3 +167,57 @@ def correction_guidance(limit: int = 25) -> str:
         "corrected value onto a row where the sheet clearly states something else, and never "
         "invent a row to use one.\n" + "\n".join(lines)
     )
+
+
+def _geom_path(project_id: str):
+    return store.PROJECTS_DIR / project_id / "scan_seg_corrections.jsonl"
+
+
+def log_geometry_correction(project_id: str, record: dict, *, actor: str = "") -> bool:
+    """Append a human correction on a model-proposed scan segmentation polygon.
+
+    Records proposed_verts_norm, corrected_verts_norm, vertices_moved, action
+    (accepted | corrected | rejected), sheet_id, and model id into
+    workspace/projects/{id}/scan_seg_corrections.jsonl. Never raises.
+    """
+    action = str(record.get("action") or "corrected").strip()
+    if action not in ("accepted", "corrected", "rejected"):
+        return False
+    p = _geom_path(project_id)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    rec = {
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "action": action,
+        "actor": str(record.get("actor") or actor or ""),
+        "sheet_id": str(record.get("sheet_id") or ""),
+        "shape_id": str(record.get("shape_id") or ""),
+        "source": str(record.get("source") or "model-proposed"),
+        "model": str(record.get("model") or "scan_seg_unet_v1"),
+        "vertices_moved": int(record.get("vertices_moved") or 0),
+        "proposed_verts_norm": record.get("proposed_verts_norm") or [],
+        "corrected_verts_norm": record.get("corrected_verts_norm") or [],
+    }
+    try:
+        with shared_workspace.event_writer(p) as f:
+            f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def read_geometry_corrections(project_id: str) -> list[dict]:
+    p = _geom_path(project_id)
+    if shared_workspace.enabled():
+        return shared_workspace.events(p)
+    if not p.exists():
+        return []
+    out: list[dict] = []
+    for line in p.read_text().splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            out.append(json.loads(line))
+        except Exception:  # noqa: BLE001
+            pass
+    return out

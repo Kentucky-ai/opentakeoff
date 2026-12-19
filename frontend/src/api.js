@@ -1087,6 +1087,8 @@ function makeApi(sendRequest = req) {
   // on-device OCR (the open-source reader, free): what a read of a sheet covers, and a finished read kept for the free plan search
   ocrText: (projectId, sheet) => sendRequest(`/projects/${projectId}/canvas/ocr-text?sheet=${encodeURIComponent(sheet)}`),
   putOcrText: (projectId, sheet, body) => sendRequest(`/projects/${projectId}/canvas/ocr-text?sheet=${encodeURIComponent(sheet)}`, { method: "PUT", body: JSON.stringify(body) }),
+  // on-device scanned sheet segmentation correction capture (#629)
+  postScanSegCorrection: (projectId, body) => sendRequest(`/projects/${projectId}/scan-seg/corrections`, { method: "POST", body: JSON.stringify(body) }),
   // Find more doors: Kentucky AI's door model through the platform (billed per sheet), fused with the door read; nothing written
   moreDoors: (projectId, sheet) => sendRequest(`/projects/${projectId}/canvas/more-doors?sheet=${encodeURIComponent(sheet)}`, { method: "POST" }),
   // Windows / Walls: the company's Kentucky AI window and wall models, counted and linked (backend plan_models.py, model_suites.py)
