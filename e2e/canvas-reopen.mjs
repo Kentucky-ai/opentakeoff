@@ -55,7 +55,13 @@ try {
     const end = Date.now() + 90000;
     for (;;) {
       const a = await call('get', `/api/projects/${pid}/canvas/annotations`);
-      if (a.shapes?.[0]?.gid && a.conditions?.[0]?.committed_fp) break;
+      if (a.shapes?.[0]?.gid && a.conditions?.[0]?.committed_fp) {
+        // Wait for the client's post-commit stamp autosave (700ms debounce) to finish before closing,
+        // so unloadFlush (keepalive PUT on pagehide) cannot land after `before = await watch()`.
+        await first.page.waitForFunction(() => new Promise((resolve) => { const t0 = performance.now(); const tick = () => performance.now() - t0 > 1200 ? resolve(true) : requestAnimationFrame(tick); tick(); }));
+        await first.page.locator('.cv-status[data-save-state=saved], .cv-status[data-save-state=idle]').first().waitFor({ timeout: 20000 });
+        break;
+      }
       // collaboration mode: a hand-seeded condition is a teammate's, never auto-sent by this canvas (FINAL2), so the
       // first open rests on the "teammate edit unsent" note instead of committing
       if (await first.page.getByText(/teammate edits? unsent/).count() && await first.page.locator('.cv-status[data-save-state=saved], .cv-status[data-save-state=idle]').count()) break;
