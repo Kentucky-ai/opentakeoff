@@ -9693,8 +9693,6 @@
   "All walls ({{n}})": "Tutte le pareti ({{n}})",
   "All windows ({{n}})": "Tutte le finestre ({{n}})",
   "Already set up. If you don't see OpenTakeoff in Claude Desktop, quit it and open it again.": "Già configurato. Se non vedi OpenTakeoff in Claude Desktop, chiudilo e riaprilo.",
-  "answer {{n}} more to finish": "rispondi ad altre {{n}} per finire",
-  "answer 1 more to finish": "rispondi ad 1 altra per finire",
   "Approved — click to take the approval back (⌘Z also undoes it)": "Approvato — fai clic per revocare l'approvazione (⌘Z annulla)",
   "Approved at": "Approvato il",
   "Approved by": "Approvato da",
@@ -10000,7 +9998,6 @@
   "Nothing is carried onto the new sheet yet: the quantities below are at risk, not changes. Carry the takeoffs forward (Changes → Slip-sheet…) to measure the difference.": "Non è ancora stato riportato nulla sulla nuova tavola: le quantità qui sotto sono a rischio, non modifiche. Riporta i computi (Modifiche → Sostituzione tavola…) per misurare la differenza.",
   "nothing left to answer": "non resta nulla a cui rispondere",
   "Nothing left to review on this sheet. Add it to your estimate above.": "Non resta nulla da rivedere su questa tavola. Aggiungila al preventivo qui sopra.",
-  "Nothing to add yet: answer the open questions first.": "Non c'è ancora nulla da aggiungere: rispondi prima alle domande aperte.",
   "Nothing was charged; everything you made is saved.": "Non è stato addebitato nulla; tutto ciò che hai creato è stato salvato.",
   "o.c.": "i.a.",
   "On the plan": "Sul piano",
@@ -12401,5 +12398,7 @@
   "Project trades only": "Solo lavorazioni del progetto",
   "Turn off {{label}} suite": "Disattiva suite {{label}}",
   "Turn on {{label}} suite": "Attiva suite {{label}}",
-  "Work packages": "Pacchetti di lavoro"
+  "Work packages": "Pacchetti di lavoro",
+  "1 to check": "1 da verificare",
+  "Nothing to add yet on this sheet.": "Ancora nulla da aggiungere su questa tavola."
 }

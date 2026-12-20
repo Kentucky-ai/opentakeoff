@@ -2588,9 +2588,7 @@
   "Another trade…": "其他工种…",
   "Another writer changed this takeoff — merged their work in. Send again to commit.": "另一位编写者更改了此工程量计算——已合并其工作。请再次发送以提交。",
   "Answer": "回复",
-  "answer {{n}} more to finish": "再回复 {{n}} 项即可完成",
   "Answer {{pl}}": "回复 {{pl}}",
-  "answer 1 more to finish": "再回复 1 项即可完成",
   "Answer changed": "回复已更改",
   "Answer or resolution…": "回复或解决方案…",
   "Answer saved on the RFI and marked partly answered. Review it there, then resolve it.": "回复已保存到 RFI 并标记为部分回复。请在那里审阅，然后将其解决。",
@@ -6640,7 +6638,6 @@
   "nothing sent and waiting": "没有已发送且等待中的内容",
   "Nothing sent and waiting": "没有已发送且等待中的内容",
   "Nothing suggested on {{tag}} is left to keep.": "{{tag}} 上没有剩余可保留的建议。",
-  "Nothing to add yet: answer the open questions first.": "暂无可添加的内容：请先回答未决问题。",
   "Nothing to commit — no matches, no held near-matches accepted, and the seed is toggled out.": "没有可提交的内容 — 没有匹配项，没有接受的暂存近似匹配项，且种子已被关闭。",
   "Nothing to commit: every row already matches your library": "没有可提交的内容：每一行都已与您的库匹配",
   "Nothing to fill: every field the plans state is already here.": "没有可填充的内容：图纸注明的所有字段已在此处。",
@@ -12400,5 +12397,7 @@
   "Project trades only": "仅项目专业",
   "Turn off {{label}} suite": "关闭{{label}}套件",
   "Turn on {{label}} suite": "开启{{label}}套件",
-  "Work packages": "工作包"
+  "Work packages": "工作包",
+  "1 to check": "1 项待核对",
+  "Nothing to add yet on this sheet.": "当前图纸暂无可添加项。"
 }

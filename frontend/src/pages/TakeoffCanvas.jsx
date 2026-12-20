@@ -11115,12 +11115,18 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
   function addSuiteToEstimate(s) {
     const marks = suiteTakeoff(s);
     const key = s?.view?.sheet;
-    if (!key || !marks.length) { setCommitMsg(tx("Nothing to add yet: answer the open questions first.")); return; }
+    if (!key || !marks.length) { setCommitMsg(tx("Nothing to add yet on this sheet.")); return; }
     const method = `cv_suite:${s.kind}`;
+    const suiteTrade = s.kind === "walls" ? "framing" : s.kind === "doors" ? "doors" : s.kind === "windows" ? "windows" : s.kind === "floors" ? "flooring" : null;
     const made = new Map();
     const condFor = (tag, measure, heightFt = null) => {
-      // a wall condition carries the wall height the Walls panel shows (wall area for pricing): framing, linear
-      const generic = heightFt ? { trade: "framing", measure_kind: "linear", params: { height_ft: heightFt } } : null;
+      // Every suite condition carries its own trade & measure kind (walls -> framing/linear even when no height is printed,
+      // doors/windows -> count, floors -> flooring/area) so quantities always file under the right package and publish cleanly.
+      const generic = suiteTrade ? {
+        trade: suiteTrade,
+        measure_kind: measure || (s.kind === "walls" ? "linear" : s.kind === "floors" ? "area" : "count"),
+        ...(heightFt ? { params: { height_ft: heightFt } } : {}),
+      } : null;
       if (!made.has(tag)) {
         let c = condsLiveRef.current.find((x) => x.finish_tag === tag);
         if (c && heightFt && conditionHeightFt(c) !== Number(heightFt)) {
@@ -11135,26 +11141,33 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
       return made.get(tag);
     };
     const add = [];
+    let skipped = 0;
     for (const m of marks) {
-      const c = condFor(m.tag, m.measure, m.height_ft);
       const role = m.measure === "count" ? "count" : m.measure === "linear" ? "linear" : "floor_area";
+      const minVerts = role === "count" ? 1 : role === "linear" ? 2 : 3;
+      if (!Array.isArray(m.verts_norm) || m.verts_norm.length < minVerts) { skipped += 1; continue; }
+      const c = condFor(m.tag, m.measure, m.height_ft);
       const shape = { id: uid("shp"), gid: newGid(), sheet_id: key, condition_id: c.id, measure_role: role, verts_norm: m.verts_norm, origin: { method, item: m.origin } };
       if (role === "count") { add.push({ ...shape, computed: { count: 1 } }); continue; }
       const resolved = resolveCalibration(calibrationFor(key), role, shape);
       if (resolved.status !== "resolved") { setCommitMsg(resolved.reason || tx("Set the scale for {{labelFor}} first.", { labelFor: sheetBaseLabel(key) })); return; }
       try { add.push({ ...shape, computed: manualMetrics(shape, measurementDims(key), resolved.upp, c, calibrationFor(key)) }); }
-      catch (error) { setCommitMsg(error.message); return; }
+      catch { skipped += 1; }
     }
+    if (!add.length) { setCommitMsg(tx("Nothing to add yet on this sheet.")); return; }
     const prior = shapes.filter((x) => x.sheet_id === key && x.origin?.method === method).map((x) => x.id);
     let base = shapes;
     if (prior.length) base = dispatchShape({ type: "delete", ids: prior, noCount: true }, { base }).shapes;
     dispatchShape({ type: "add", shapes: add }, { base });
     s.answer(`added:${key}`, new Date().toISOString());
+    // Publish added suite quantities right away instead of waiting for auto-send or getting held on reconcile
+    if (bidLocked === false) setTimeout(() => { commit({ skipReconcile: true, auto: true }).catch(() => {}); }, 80);
     // a wall whose drawn line could not be made the model's length (lib/cvSuite.js lengthOff): said, never hidden
     const off = marks.filter((m) => m.lengthOff);
     const offNote = off.length ? " " + tx("{{n}} wall run(s) are drawn at a length that differs from the model's by more than 2%: check them (the wall's card shows both).", { n: off.length }) : "";
+    const skipNote = skipped ? ` (${skipped} skipped)` : "";
     setCommitMsg((prior.length ? tx("Updated the estimate: {{n}} takeoff marks from the suite on {{sheet}}.", { n: add.length, sheet: sheetBaseLabel(key) })
-      : tx("Added {{n}} takeoff marks from the suite on {{sheet}} to the estimate.", { n: add.length, sheet: sheetBaseLabel(key) })) + offNote, off.length ? { tone: "warn" } : undefined);
+      : tx("Added {{n}} takeoff marks from the suite on {{sheet}} to the estimate.", { n: add.length, sheet: sheetBaseLabel(key) })) + skipNote + offNote, off.length ? { tone: "warn" } : undefined);
   }
   function mintCondition(tag, scopeItem = null, generic = null, { via = "", measure = "", color = "", kindLike = null } = {}) {
     generic = conditionInput(capabilities, generic);

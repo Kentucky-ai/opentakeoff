@@ -2588,9 +2588,7 @@
   "Another trade…": "Outra especialidade…",
   "Another writer changed this takeoff — merged their work in. Send again to commit.": "Outro editor alterou este levantamento — o trabalho dele foi mesclado. Envie novamente para confirmar.",
   "Answer": "Responder",
-  "answer {{n}} more to finish": "responda mais {{n}} para concluir",
   "Answer {{pl}}": "Responder {{pl}}",
-  "answer 1 more to finish": "responda mais 1 para concluir",
   "Answer changed": "Resposta alterada",
   "Answer or resolution…": "Resposta ou resolução…",
   "Answer saved on the RFI and marked partly answered. Review it there, then resolve it.": "Resposta salva no RFI e marcada como parcialmente respondida. Revise-a lá e depois resolva.",
@@ -6640,7 +6638,6 @@
   "nothing sent and waiting": "nada enviado e aguardando",
   "Nothing sent and waiting": "Nada enviado e aguardando",
   "Nothing suggested on {{tag}} is left to keep.": "Nada sugerido em {{tag}} resta para manter.",
-  "Nothing to add yet: answer the open questions first.": "Nada a adicionar ainda: responda primeiro às perguntas em aberto.",
   "Nothing to commit — no matches, no held near-matches accepted, and the seed is toggled out.": "Nada a confirmar — sem correspondências, sem quase-correspondências retidas aceitas, e a semente está desativada.",
   "Nothing to commit: every row already matches your library": "Nada a confirmar: todas as linhas já correspondem à sua biblioteca",
   "Nothing to fill: every field the plans state is already here.": "Nada a preencher: todo campo informado pelas plantas já está aqui.",
@@ -12401,5 +12398,7 @@
   "Project trades only": "Apenas especialidades do projeto",
   "Turn off {{label}} suite": "Desativar suíte {{label}}",
   "Turn on {{label}} suite": "Ativar suíte {{label}}",
-  "Work packages": "Pacotes de trabalho"
+  "Work packages": "Pacotes de trabalho",
+  "1 to check": "1 para revisar",
+  "Nothing to add yet on this sheet.": "Ainda não há nada para adicionar nesta prancha."
 }

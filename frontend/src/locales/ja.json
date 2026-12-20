@@ -9682,8 +9682,6 @@
   "All walls ({{n}})": "すべての壁 ({{n}})",
   "All windows ({{n}})": "すべての窓 ({{n}})",
   "Already set up. If you don't see OpenTakeoff in Claude Desktop, quit it and open it again.": "設定済みです。Claude Desktop に OpenTakeoff が表示されない場合は、終了して再度開いてください。",
-  "answer {{n}} more to finish": "完了まであと{{n}}件回答してください",
-  "answer 1 more to finish": "完了まであと1件回答してください",
   "Approved — click to take the approval back (⌘Z also undoes it)": "承認済み — クリックで承認を取り消し（⌘Zでも取り消せます）",
   "Approved at": "承認日時",
   "Approved by": "承認者",
@@ -9993,7 +9991,6 @@
   "Nothing is carried onto the new sheet yet: the quantities below are at risk, not changes. Carry the takeoffs forward (Changes → Slip-sheet…) to measure the difference.": "新しい図面にはまだ何も引き継がれていません。以下の数量はリスクであり、変更ではありません。数量拾いを引き継いで（変更 → 差し替え図面…）差異を測定してください。",
   "nothing left to answer": "回答すべきものは残っていません",
   "Nothing left to review on this sheet. Add it to your estimate above.": "この図面でレビューするものは残っていません。上の見積に追加してください。",
-  "Nothing to add yet: answer the open questions first.": "追加するものはまだありません：まず未回答の質問に答えてください。",
   "Nothing was charged; everything you made is saved.": "請求は発生しませんでした。作成したものはすべて保存されています。",
   "o.c.": "芯々",
   "On the plan": "図面上",
@@ -12400,5 +12397,7 @@
   "Project trades only": "プロジェクトの職種のみ",
   "Turn off {{label}} suite": "{{label}} スイートをオフにする",
   "Turn on {{label}} suite": "{{label}} スイートをオンにする",
-  "Work packages": "ワークパッケージ"
+  "Work packages": "ワークパッケージ",
+  "1 to check": "1件を確認",
+  "Nothing to add yet on this sheet.": "このシートにはまだ追加する項目がありません。"
 }

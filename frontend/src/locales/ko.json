@@ -1499,9 +1499,7 @@
   "Another trade…": "다른 공종…",
   "Another writer changed this takeoff — merged their work in. Send again to commit.": "다른 작성자가 이 물량 산출을 변경했습니다. 작업 내용을 병합했습니다. 다시 보내 확정하세요.",
   "Answer": "답변",
-  "answer {{n}} more to finish": "완료하려면 {{n}}개 더 답변",
   "Answer {{pl}}": "{{pl}} 답변",
-  "answer 1 more to finish": "완료하려면 1개 더 답변",
   "Answer changed": "답변 변경됨",
   "Answer or resolution…": "답변 또는 해결…",
   "Answer saved on the RFI and marked partly answered. Review it there, then resolve it.": "RFI에 답변이 저장되고 부분 답변으로 표시됩니다. 거기서 검토한 후 해결하세요.",
@@ -5852,7 +5850,6 @@
   "nothing sent and waiting": "보내고 대기 중인 항목 없음",
   "Nothing sent and waiting": "보내고 대기 중인 항목 없음",
   "Nothing suggested on {{tag}} is left to keep.": "{{tag}}에 제안된 항목 중 보관할 항목이 없습니다.",
-  "Nothing to add yet: answer the open questions first.": "아직 추가할 항목 없음: 먼저 열린 질문에 답하십시오.",
   "Nothing to commit — no matches, no held near-matches accepted, and the seed is toggled out.": "확정할 항목 없음 — 일치 항목 없음, 보류된 유사 일치 항목 수락 없음, 시드가 제외됨.",
   "Nothing to commit: every row already matches your library": "확정할 항목 없음: 모든 행이 이미 라이브러리와 일치합니다",
   "Nothing to fill: every field the plans state is already here.": "채울 항목 없음: 도면에 명시된 모든 필드가 이미 여기에 있습니다.",
@@ -12400,5 +12397,7 @@
   "Project trades only": "프로젝트 공종만 보기",
   "Turn off {{label}} suite": "{{label}} 스위트 끄기",
   "Turn on {{label}} suite": "{{label}} 스위트 켜기",
-  "Work packages": "작업 패키지"
+  "Work packages": "작업 패키지",
+  "1 to check": "1개 확인 필요",
+  "Nothing to add yet on this sheet.": "이 시트에 아직 추가할 항목이 없습니다."
 }

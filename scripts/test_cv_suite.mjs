@@ -142,7 +142,7 @@ console.log("windows (the Kentucky AI window model)");
   ok(w.items[0].cells[2] === "93%" && w.items[2].dim && w.items[2].status === "question", "every window shows the model's confidence; a low one is asked about");
   ok(w.card("window:a.pdf:1").details.some(([k, val]) => k === "Confidence" && val === "81% · high"), "the card names the confidence and its band");
   const marks = suiteTakeoff({ kind: "windows", view: { ...w, sheet: "a.pdf" } });
-  ok(marks.length === 2 && marks.every((m) => m.measure === "count") && marks[0].tag === "WIN A", "one count mark per counted window, on its mark's condition (the one waiting on an answer is not added)", JSON.stringify(marks.map((m) => m.tag)));
+  ok(marks.length === 3 && marks.every((m) => m.measure === "count") && marks[0].tag === "WIN A", "one count mark per non-dismissed window, even when a review question stays open", JSON.stringify(marks.map((m) => m.tag)));
 }
 
 console.log("walls and floors (LF, SF)");

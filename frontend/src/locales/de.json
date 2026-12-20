@@ -9693,8 +9693,6 @@
   "All walls ({{n}})": "Alle Wände ({{n}})",
   "All windows ({{n}})": "Alle Fenster ({{n}})",
   "Already set up. If you don't see OpenTakeoff in Claude Desktop, quit it and open it again.": "Bereits eingerichtet. Wenn Sie OpenTakeoff nicht in Claude Desktop sehen, beenden Sie es und öffnen Sie es erneut.",
-  "answer {{n}} more to finish": "Beantworten Sie {{n}} weitere, um abzuschließen",
-  "answer 1 more to finish": "Beantworten Sie 1 weitere, um abzuschließen",
   "Approved — click to take the approval back (⌘Z also undoes it)": "Genehmigt – klicken Sie, um die Genehmigung zurückzunehmen (⌘Z macht sie ebenfalls rückgängig)",
   "Approved at": "Genehmigt am",
   "Approved by": "Genehmigt von",
@@ -9998,7 +9996,6 @@
   "Nothing is carried onto the new sheet yet: the quantities below are at risk, not changes. Carry the takeoffs forward (Changes → Slip-sheet…) to measure the difference.": "Noch wird nichts auf das neue Blatt übernommen: Die Mengen unten sind gefährdet, keine Änderungen. Übernehmen Sie die Mengenermittlungen (Änderungen → Blatt austauschen…), um die Differenz zu messen.",
   "nothing left to answer": "nichts mehr zu beantworten",
   "Nothing left to review on this sheet. Add it to your estimate above.": "Auf diesem Blatt gibt es nichts mehr zu überprüfen. Fügen Sie es oben Ihrer Kalkulation hinzu.",
-  "Nothing to add yet: answer the open questions first.": "Noch nichts hinzuzufügen: Beantworten Sie zuerst die offenen Fragen.",
   "Nothing was charged; everything you made is saved.": "Es wurde nichts berechnet; alles, was Sie erstellt haben, ist gespeichert.",
   "o.c.": "a. A.",
   "On the plan": "Auf dem Plan",
@@ -12400,5 +12397,7 @@
   "Project trades only": "Nur Projektgewerke",
   "Turn off {{label}} suite": "Suite {{label}} ausschalten",
   "Turn on {{label}} suite": "Suite {{label}} einschalten",
-  "Work packages": "Arbeitspakete"
+  "Work packages": "Arbeitspakete",
+  "1 to check": "1 zu prüfen",
+  "Nothing to add yet on this sheet.": "Auf diesem Plan gibt es noch nichts hinzuzufügen."
 }

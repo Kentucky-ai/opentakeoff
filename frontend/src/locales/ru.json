@@ -2588,9 +2588,7 @@
   "Another trade…": "Другой вид работ…",
   "Another writer changed this takeoff — merged their work in. Send again to commit.": "Другой автор изменил этот подсчёт объёмов — его работа объединена с вашей. Отправьте снова, чтобы зафиксировать.",
   "Answer": "Ответ",
-  "answer {{n}} more to finish": "ответьте ещё на {{n}}, чтобы закончить",
   "Answer {{pl}}": "Ответить: {{pl}}",
-  "answer 1 more to finish": "ответьте ещё на 1, чтобы закончить",
   "Answer changed": "Ответ изменён",
   "Answer or resolution…": "Ответ или решение…",
   "Answer saved on the RFI and marked partly answered. Review it there, then resolve it.": "Ответ сохранён в RFI и помечен как частично отвеченный. Проверьте его там, затем закройте вопрос.",
@@ -6640,7 +6638,6 @@
   "nothing sent and waiting": "нет отправленного и ожидающего",
   "Nothing sent and waiting": "Нет отправленного и ожидающего",
   "Nothing suggested on {{tag}} is left to keep.": "На {{tag}} принимать из предложенного больше нечего.",
-  "Nothing to add yet: answer the open questions first.": "Пока нечего добавлять: сначала ответьте на открытые вопросы.",
   "Nothing to commit — no matches, no held near-matches accepted, and the seed is toggled out.": "Нечего фиксировать — нет совпадений, не принято ни одного удержанного близкого совпадения, а исходные данные отключены.",
   "Nothing to commit: every row already matches your library": "Нечего фиксировать: каждая строка уже соответствует вашей библиотеке",
   "Nothing to fill: every field the plans state is already here.": "Нечего заполнять: каждое поле, указанное в планах, уже здесь.",
@@ -12523,5 +12520,7 @@
   "Project trades only": "Только виды работ проекта",
   "Turn off {{label}} suite": "Отключить набор «{{label}}»",
   "Turn on {{label}} suite": "Включить набор «{{label}}»",
-  "Work packages": "Пакеты работ"
+  "Work packages": "Пакеты работ",
+  "1 to check": "1 на проверке",
+  "Nothing to add yet on this sheet.": "На этом листе пока нечего добавлять."
 }

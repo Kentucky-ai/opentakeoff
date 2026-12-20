@@ -1087,6 +1087,46 @@ def test_a_fixture_marks_letters_are_not_a_piping_system_unless_the_legend_draws
     assert got["picks"] == [{"id": 2}], got
 
 
+def test_m_systems_measures_unassigned_networks_when_no_legend_matches():
+    """Never drop a sheet's pipe networks to 0 just because no legend entry matched their linetype."""
+    from procedures import measure as measure_mod
+
+    class R:
+        sheets = ["fp1"]
+        errors = []
+        unassigned_networks = []
+
+        class spec:
+            name = "fire_sprinkler"
+            label = "fire sprinkler heads and pipe"
+            params = {}
+
+        def stopped(self):
+            return False
+
+        def scope_codes(self):
+            return []
+
+    got = {}
+
+    def fake_call(run_, name, args):
+        if name == "list_systems":
+            return {"networks": [{"id": 3, "length_ft": 268.9}, {"id": 25, "length_ft": 304.6}]}
+        got["picks"] = args["picks"]
+        return {"runs": [{"network": 3, "length_ft": 268.9, "candidate_id": "c3"},
+                         {"network": 25, "length_ft": 304.6, "candidate_id": "c25"}]}
+
+    real, measure_mod._call = measure_mod._call, fake_call
+    try:
+        r = R()
+        items = measure_mod.m_systems(r, {})
+    finally:
+        measure_mod._call = real
+    assert len(items) == 2 and round(sum(it["qty"]["lf"] for it in items), 1) == 573.5, items
+    assert len(r.unassigned_networks) == 2, r.unassigned_networks
+    assert [p["id"] for p in got["picks"]] == [3, 25], got
+
+
 # ── existing-to-remain walls (owner option A 2026-12-04: the A1.0 restroom walls labelled existing got nothing) ─────────
 
 def _existing_read(monkeypatch, label):

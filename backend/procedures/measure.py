@@ -369,6 +369,14 @@ def m_systems(run, args):
         for net in unknown[:10]:
             run.unassigned_networks.append({"sheet_id": sheet, "network": net.get("id"), "length_ft": net.get("length_ft"),
                                             "hint": _network_system(net), "bbox": net.get("bbox_norm")})
+        # Never refuse to measure a trade's own plan sheet just because no legend entry matched its linetype:
+        # carry the discovered networks under an unspecified fallback condition while keeping the question open.
+        if not picks and unknown:
+            fallback_sys = f"{(getattr(run.spec, 'label', None) or getattr(run.spec, 'name', None) or 'SYSTEM').upper()} (UNSPECIFIED)"
+            for net in unknown[:10]:
+                nid = int(net["id"])
+                picks.append({"id": nid, "system": fallback_sys})
+                own_ids[nid] = fallback_sys
         if not picks:
             continue
         # measure_systems takes 60 picks a call: the rest in further calls, never dropped

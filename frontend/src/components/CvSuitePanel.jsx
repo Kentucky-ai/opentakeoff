@@ -320,7 +320,7 @@ export default function CvSuitePanel({
         {view.add && (
           <div className="cv-addrow">
             <Btn kind="primary" disabled={view.add.disabled || !onAdd} onClick={onAdd}>{view.add.label}</Btn>
-            <span className="ds-muted">{open.length ? (open.length === 1 ? tx("answer 1 more to finish") : tx("answer {{n}} more to finish", { n: open.length })) : view.add.ready}</span>
+            <span className="ds-muted">{view.add.ready}{open.length ? ` · ${open.length === 1 ? tx("1 to check") : tx("{{n}} to check", { n: open.length })}` : ""}</span>
           </div>
         )}
         <div className="cv-tools">

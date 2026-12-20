@@ -2588,9 +2588,7 @@
   "Another trade…": "மற்றொரு தொழில்…",
   "Another writer changed this takeoff — merged their work in. Send again to commit.": "மற்றொரு எழுத்தாளர் இந்த அளவெடுப்பை மாற்றினார் — அவர்களின் பணி இணைக்கப்பட்டது. உறுதிசெய்ய மீண்டும் அனுப்பவும்.",
   "Answer": "பதில்",
-  "answer {{n}} more to finish": "முடிக்க மேலும் {{n}} க்குப் பதிலளிக்கவும்",
   "Answer {{pl}}": "{{pl}} க்குப் பதிலளி",
-  "answer 1 more to finish": "முடிக்க மேலும் 1 க்குப் பதிலளிக்கவும்",
   "Answer changed": "பதில் மாற்றப்பட்டது",
   "Answer or resolution…": "பதில் அல்லது தீர்வு…",
   "Answer saved on the RFI and marked partly answered. Review it there, then resolve it.": "பதில் RFI இல் சேமிக்கப்பட்டு பகுதி பதிலளிக்கப்பட்டதாகக் குறிக்கப்பட்டது. அங்கே மதிப்பாய்வு செய்து, பின்னர் தீர்க்கவும்.",
@@ -6640,7 +6638,6 @@
   "nothing sent and waiting": "அனுப்பிக் காத்திருப்பது எதுவுமில்லை",
   "Nothing sent and waiting": "அனுப்பிக் காத்திருப்பது எதுவுமில்லை",
   "Nothing suggested on {{tag}} is left to keep.": "{{tag}} இல் பரிந்துரைக்கப்பட்ட எதுவும் வைக்க மீதமில்லை.",
-  "Nothing to add yet: answer the open questions first.": "இன்னும் சேர்க்க எதுவுமில்லை: முதலில் திறந்த கேள்விகளுக்குப் பதிலளிக்கவும்.",
   "Nothing to commit — no matches, no held near-matches accepted, and the seed is toggled out.": "உறுதிசெய்ய எதுவுமில்லை — பொருத்தங்கள் இல்லை, ஏற்கப்பட்ட நெருங்கிய பொருத்தங்கள் இல்லை, விதை நீக்கப்பட்டுள்ளது.",
   "Nothing to commit: every row already matches your library": "உறுதிசெய்ய எதுவுமில்லை: ஒவ்வொரு வரிசையும் ஏற்கெனவே உங்கள் நூலகத்துடன் பொருந்துகிறது",
   "Nothing to fill: every field the plans state is already here.": "நிரப்ப எதுவுமில்லை: திட்டங்கள் குறிப்பிடும் ஒவ்வொரு புலமும் ஏற்கெனவே இங்கே உள்ளது.",
@@ -12400,5 +12397,7 @@
   "Project trades only": "திட்டத் தொழில்கள் மட்டும்",
   "Turn off {{label}} suite": "{{label}} தொகுப்பை அணை",
   "Turn on {{label}} suite": "{{label}} தொகுப்பை இயக்கு",
-  "Work packages": "பணித் தொகுப்புகள்"
+  "Work packages": "பணித் தொகுப்புகள்",
+  "1 to check": "1 சரிபார்க்க வேண்டும்",
+  "Nothing to add yet on this sheet.": "இந்தத் தாளில் சேர்க்க இன்னும் எதுவும் இல்லை."
 }

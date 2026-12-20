@@ -643,9 +643,9 @@ export function suiteTakeoff(s) {
   // all into one WALL UNTYPED (live test 2026-12-15, item 14b); one WALL UNTYPED only when nothing tells them apart
   const untypedName = untypedWallNames(v.kind === "walls" ? v.items.filter((it) => !it.out && !it.mark) : []);
   for (const it of v.items) {
-    // a wall the documents do not type still goes in, under WALL UNTYPED (Michael 2026-12-01: with no wall-type legend
-    // linked every wall was a question and "Add to estimate" added nothing); its question stays open in the panel
-    if (it.out || (it.status === "question" && v.kind !== "walls")) continue;
+    // Open questions never block publishing model takeoff (walls, windows, floors): every non-dismissed find goes in
+    // under its type/untyped condition and its review question stays open alongside for the estimator.
+    if (it.out) continue;
     const p = it.plan;
     const type = it.mark || (v.kind === "windows" ? "UNMARKED" : untypedName(it));
     if (v.kind === "windows") out.push({ tag: `WIN ${type}`, measure: "count", verts_norm: [[(p.box[0] + p.box[2]) / 2, (p.box[1] + p.box[3]) / 2]], origin: it.id });

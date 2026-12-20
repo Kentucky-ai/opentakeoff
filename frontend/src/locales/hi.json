@@ -9686,8 +9686,6 @@
   "All walls ({{n}})": "सभी दीवारें ({{n}})",
   "All windows ({{n}})": "सभी खिड़कियाँ ({{n}})",
   "Already set up. If you don't see OpenTakeoff in Claude Desktop, quit it and open it again.": "पहले से सेट अप। यदि आपको Claude Desktop में OpenTakeoff नहीं दिखता है, तो इसे छोड़ें और फिर से खोलें।",
-  "answer {{n}} more to finish": "समाप्त करने के लिए {{n}} और उत्तर दें",
-  "answer 1 more to finish": "समाप्त करने के लिए 1 और उत्तर दें",
   "Approved — click to take the approval back (⌘Z also undoes it)": "स्वीकृत — स्वीकृति वापस लेने के लिए क्लिक करें (⌘Z भी इसे पूर्ववत करता है)",
   "Approved at": "स्वीकृत समय",
   "Approved by": "स्वीकृतकर्ता",
@@ -9996,7 +9994,6 @@
   "Nothing is carried onto the new sheet yet: the quantities below are at risk, not changes. Carry the takeoffs forward (Changes → Slip-sheet…) to measure the difference.": "अभी तक नई शीट पर कुछ भी आगे नहीं बढ़ाया गया है: नीचे दी गई मात्राएँ जोखिम में हैं, बदलाव नहीं। अंतर मापने के लिए मात्रा गणनाओं को आगे बढ़ाएँ (बदलाव → स्लिप-शीट…)।",
   "nothing left to answer": "उत्तर देने के लिए कुछ नहीं बचा",
   "Nothing left to review on this sheet. Add it to your estimate above.": "इस शीट पर समीक्षा के लिए कुछ नहीं बचा। इसे ऊपर अपने अनुमान में जोड़ें।",
-  "Nothing to add yet: answer the open questions first.": "अभी तक जोड़ने के लिए कुछ नहीं: पहले खुले प्रश्नों के उत्तर दें।",
   "Nothing was charged; everything you made is saved.": "कुछ शुल्क नहीं लिया गया; आपने जो कुछ बनाया वह सब सहेजा गया है।",
   "o.c.": "o.c.",
   "On the plan": "प्लान पर",
@@ -12400,5 +12397,7 @@
   "Project trades only": "केवल प्रोजेक्ट ट्रेड",
   "Turn off {{label}} suite": "{{label}} सुइट बंद करें",
   "Turn on {{label}} suite": "{{label}} सुइट चालू करें",
-  "Work packages": "वर्क पैकेज"
+  "Work packages": "वर्क पैकेज",
+  "1 to check": "1 जाँचने के लिए",
+  "Nothing to add yet on this sheet.": "इस शीट पर जोड़ने के लिए अभी कुछ नहीं है।"
 }

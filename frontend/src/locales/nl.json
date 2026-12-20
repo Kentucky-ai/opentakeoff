@@ -1500,9 +1500,7 @@
   "Another trade…": "Een ander vakgebied…",
   "Another writer changed this takeoff — merged their work in. Send again to commit.": "Een andere schrijver heeft deze meting gewijzigd — hun werk is samengevoegd. Verzend opnieuw om vast te leggen.",
   "Answer": "Beantwoorden",
-  "answer {{n}} more to finish": "beantwoord nog {{n}} om te voltooien",
   "Answer {{pl}}": "Beantwoord {{pl}}",
-  "answer 1 more to finish": "beantwoord nog 1 om te voltooien",
   "Answer changed": "Antwoord gewijzigd",
   "Answer or resolution…": "Antwoord of oplossing…",
   "Answer saved on the RFI and marked partly answered. Review it there, then resolve it.": "Antwoord opgeslagen op de RFI en gemarkeerd als gedeeltelijk beantwoord. Bekijk het daar en los het vervolgens op.",
@@ -5852,7 +5850,6 @@
   "nothing sent and waiting": "niets verzonden en in afwachting",
   "Nothing sent and waiting": "Niets verzonden en in afwachting",
   "Nothing suggested on {{tag}} is left to keep.": "Niets voorgesteld op {{tag}} om te bewaren.",
-  "Nothing to add yet: answer the open questions first.": "Nog niets toe te voegen: beantwoord eerst de open vragen.",
   "Nothing to commit — no matches, no held near-matches accepted, and the seed is toggled out.": "Niets vast te leggen — geen overeenkomsten, geen geaccepteerde bijna-overeenkomsten, en het voorbeeld is uitgeschakeld.",
   "Nothing to commit: every row already matches your library": "Niets vast te leggen: elke rij komt al overeen met je bibliotheek",
   "Nothing to fill: every field the plans state is already here.": "Niets in te vullen: elk veld dat de plannen aangeven is al aanwezig.",
@@ -12401,5 +12398,7 @@
   "Project trades only": "Alleen projectvakgebieden",
   "Turn off {{label}} suite": "Suite {{label}} uitschakelen",
   "Turn on {{label}} suite": "Suite {{label}} inschakelen",
-  "Work packages": "Werkpakketten"
+  "Work packages": "Werkpakketten",
+  "1 to check": "1 te controleren",
+  "Nothing to add yet on this sheet.": "Nog niets toe te voegen op dit blad."
 }
