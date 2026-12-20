@@ -9677,7 +9677,6 @@
   "suggestions": "sugestie",
   "Suggestions kept or dismissed": "Zachowane lub odrzucone sugestie",
   "Suggestions reach the estimate only once you keep them.": "Sugestie trafiają do kosztorysu dopiero po ich zachowaniu.",
-  "suite": "pakiet",
   "Suite": "Pakiet",
   "suite allowance": "limit pakietu",
   "Suite off · saved work remains available": "Pakiet wyłączony · zapisana praca pozostaje dostępna",
@@ -12437,5 +12436,14 @@
   "Leave out 1 line with no quantity from the client copy": "Pomiń 1 pozycję bez ilości w kopii dla klienta",
   "Leave out {{n}} lines with no quantity from the client copy": "Pomiń pozycje bez ilości w kopii dla klienta ({{n}})",
   "Parsing your drawings": "Analizowanie rysunków",
-  "Parsing sheets": "Analizowanie arkuszy"
+  "Parsing sheets": "Analizowanie arkuszy",
+  "Drawing models (this sheet)": "Modele rysunkowe (ten arkusz)",
+  "Enter a package name.": "Wprowadź nazwę pakietu.",
+  "Enter a trade.": "Wprowadź branżę.",
+  "Full trade takeoff": "Pełny przedmiar branżowy",
+  "Project trades": "Branże projektu",
+  "Project trades only": "Tylko branże projektu",
+  "Turn off {{label}} suite": "Wyłącz zestaw {{label}}",
+  "Turn on {{label}} suite": "Włącz zestaw {{label}}",
+  "Work packages": "Pakiety robót"
 }

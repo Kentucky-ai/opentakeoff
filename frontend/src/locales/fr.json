@@ -8447,7 +8447,6 @@
   "suggestions": "suggestions",
   "Suggestions kept or dismissed": "Suggestions conservées ou rejetées",
   "Suggestions reach the estimate only once you keep them.": "Les suggestions n’atteignent l’estimation qu’une fois conservées.",
-  "suite": "suite",
   "Suite off · saved work remains available": "Suite désactivée · le travail enregistré reste disponible",
   "Suites": "Suites",
   "Summary": "Résumé",
@@ -12606,5 +12605,14 @@
   "To review": "À revoir",
   "Turn off Split by nearby tag to count across sheets under one condition.": "Désactivez Diviser selon le repère proche pour compter sur plusieurs feuilles sous une seule condition.",
   "Turn off tag splitting to search other sheets.": "Désactivez la division par repère pour chercher dans d'autres feuilles.",
-  "Use as legend…": "Utiliser comme légende…"
+  "Use as legend…": "Utiliser comme légende…",
+  "Drawing models (this sheet)": "Modèles de plan (cette feuille)",
+  "Enter a package name.": "Saisissez un nom de lot.",
+  "Enter a trade.": "Saisissez un corps d'état.",
+  "Full trade takeoff": "Métré complet par corps d'état",
+  "Project trades": "Corps d'état du projet",
+  "Project trades only": "Corps d'état du projet uniquement",
+  "Turn off {{label}} suite": "Désactiver la suite {{label}}",
+  "Turn on {{label}} suite": "Activer la suite {{label}}",
+  "Work packages": "Lots de travaux"
 }

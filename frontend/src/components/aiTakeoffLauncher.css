@@ -21,8 +21,25 @@
 .ait-head strong { font-size: var(--fs-l); flex: 1; }
 .ait-body { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4) var(--sp-4); overflow-y: auto; }
 .ait-field { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; border: 0; min-width: 0; }
-.ait-field > span, .ait-field > legend { font: var(--fs-xs) var(--f-mono); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted); padding: 0; }
+.ait-field > span, .ait-field > legend, .ait-field-head label { font: var(--fs-xs) var(--f-mono); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted); padding: 0; }
+.ait-field-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.ait-all-trades { font-size: var(--fs-xs); padding: 0; }
 .ait-field select { width: 100%; }
+.ait-models { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ait-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+.ait-section-head h4 { margin: 0; font: 600 var(--fs-xs) var(--f-mono); text-transform: uppercase; letter-spacing: .04em; color: var(--ink-muted); }
+.ait-free-pill { font: var(--fs-xs) var(--f-body); color: var(--cobalt); }
+.ait-reviews { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ait-model-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.ait-model-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--ink-faint); border-radius: var(--r-1); background: var(--paper-cream); color: var(--ink);
+  cursor: pointer; text-align: left; font: var(--fs-m) var(--f-body); transition: border-color .12s, background .12s; }
+.ait-model-btn:hover:not(:disabled) { border-color: var(--cobalt); background: var(--tint-08); }
+.ait-model-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.ait-model-btn:disabled { opacity: .55; cursor: not-allowed; }
+.ait-model-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink); }
+.ait-model-meta { font: var(--fs-xs) var(--f-body); color: var(--ink-muted); }
+.ait-sep { border: 0; border-top: var(--rule-soft); margin: 0; }
 .ait-radio { display: flex; align-items: center; gap: var(--sp-2); min-height: 26px; cursor: pointer; }
 .ait-radio input:disabled + span { color: var(--text-faint); }
 .ait-pick { list-style: none; margin: var(--sp-1) 0 0; padding: var(--sp-1) var(--sp-2); max-height: 180px; overflow-y: auto;

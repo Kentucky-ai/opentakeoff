@@ -55,7 +55,7 @@ def slug(name: str) -> str:
     return "-".join("".join(c if c.isalnum() else " " for c in str(name).lower()).split())[:70] or "trade"
 
 
-GENERAL = Trade("general", "General", "area", aliases=("general takeoff", "gc", "general contractor", "general conditions"))
+GENERAL = Trade("general", "General", "area", aliases=("general takeoff", "gc", "general contractor"))
 
 TRADES: tuple[Trade, ...] = (
     Trade("flooring", "Flooring", "area", "flooring",

@@ -16209,7 +16209,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
           onSetScale={() => setScaleCard({ key: sheetKey, kept: 0 })} />}
         {!quick && sheetKey && <SprinklerCoverageControl headCount={sprinklerHeads[sheetKey]?.length || 0} hasScale={!needsScale(sheetKey)}
           state={sprinklerCov} onChange={setSprinklerCov} coverage={sprinklerCoverage[sheetKey] || null} />}
-        {!quick && !readOnly && sheetKey && <AiTakeoffLauncher projectId={id} sheetId={sheetKey} readOnly={readOnly} />}
+        {!quick && !readOnly && sheetKey && <AiTakeoffLauncher projectId={id} sheetId={sheetKey} readOnly={readOnly} reviews={cvReviews} onReview={reopenReview} />}
         {!quick && !readOnly && <SuggestionsBar summary={suggestSum} jobSummary={jobSuggestSum} herePlan={herePlan} currentKeys={groupKeys} sheetLabel={sheetLabel} condRows={suggestCondRows}
           compact={compact} onKeepAll={keepAllSuggestions} onKeepHere={keepHere} onReview={() => openReview()} onDismissHere={dismissHere} existingCount={existingIds.length} onDismissExisting={dismissExisting}
           onOpenSheet={openSuggestionSheet} onOpenCondition={openSuggestionCondition} onMenuOpenChange={menuOpenChange}

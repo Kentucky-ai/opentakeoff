@@ -9708,7 +9708,6 @@
   "suggestions": "sugestões",
   "Suggestions kept or dismissed": "Sugestões mantidas ou descartadas",
   "Suggestions reach the estimate only once you keep them.": "As sugestões só chegam ao orçamento quando você as mantém.",
-  "suite": "suíte",
   "Suite": "Suíte",
   "suite allowance": "verba da suíte",
   "Suite off · saved work remains available": "Suíte desativada · o trabalho salvo continua disponível",
@@ -12393,5 +12392,14 @@
   "Leave out {{n}} lines with no quantity from the client copy": "Deixar {{n}} linhas sem quantidade fora da cópia do cliente",
   "Parsing 1 sheet": "Analisando 1 prancha",
   "Parsing your drawings": "Analisando seus desenhos",
-  "Parsing sheets": "Analisando pranchas"
+  "Parsing sheets": "Analisando pranchas",
+  "Drawing models (this sheet)": "Modelos de desenho (esta prancha)",
+  "Enter a package name.": "Informe o nome do pacote.",
+  "Enter a trade.": "Informe a especialidade.",
+  "Full trade takeoff": "Levantamento completo por especialidade",
+  "Project trades": "Especialidades do projeto",
+  "Project trades only": "Apenas especialidades do projeto",
+  "Turn off {{label}} suite": "Desativar suíte {{label}}",
+  "Turn on {{label}} suite": "Ativar suíte {{label}}",
+  "Work packages": "Pacotes de trabalho"
 }

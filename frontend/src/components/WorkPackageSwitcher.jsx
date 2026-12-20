@@ -23,7 +23,8 @@ export default function WorkPackageSwitcher({ projectId, capabilities, refresh, 
   const [packageName, setPackageName] = useState('');
   const [packageTrade, setPackageTrade] = useState('');
   const [responsibility, setResponsibility] = useState('contractor');
-  useEffect(()=>{setAdding(false);setPackageName('');setPackageTrade('');setResponsibility('contractor');},[projectId]);
+  const [formError, setFormError] = useState('');
+  useEffect(()=>{setAdding(false);setPackageName('');setPackageTrade('');setResponsibility('contractor');setFormError('');},[projectId]);
   // Manage trades & suites opens as the app's dialog (styles/feedback.css .ot-dialog, as lib/dialogs.js and Purchase setup
   // do): centred over a scrim, focus moved in and kept there, Escape or a click outside closes it, focus goes back to the
   // trade picker (live test 2026-12-15: it was an unstyled wide panel at the bottom-left)
@@ -103,31 +104,74 @@ export default function WorkPackageSwitcher({ projectId, capabilities, refresh, 
     {error && <span role="alert">{error}</span>}
   </div>;
 
-  function suiteControls() { return <div style={{padding:8}}><div style={{display:'flex',flexWrap:'wrap',gap:8}}>
-      {/* only the suites of this project's own trades (owner 2026-10-31: nothing of a trade it did not pick shows);
-          another trade joins through the Scope tab's trade chips or Add work package below */}
-      {capabilities.suites.filter(s => s.opened || s.enabled || s.can_execute).map(s=><button type="button" className="ot-btn ot-btn-sm" key={s.id}
-        disabled={busy || !capabilities.core.can_edit} aria-pressed={s.opened || s.can_execute}
-        onClick={async()=>{setBusy(true);setError('');try {await api.openProjectSuite(projectId,s.id,!(s.opened || s.can_execute));await refresh();}catch(e){setError(e.message);}finally{setBusy(false);}}}>
-        {(s.opened || s.can_execute) ? tx("Close") : tx("Open")} {s.label || s.id}{" "}{tx("suite")}
-      </button>)}
-      <button type="button" className="ot-btn ot-btn-sm" disabled={busy || !capabilities.core.can_edit} onClick={()=>setAdding(true)}>{tx("Add work package")}</button>
-    </div>{adding && <form aria-label={tx("Add work package")} style={{display:'grid',gap:8,marginTop:12,minWidth:260}} onSubmit={async event=>{
-      event.preventDefault();setBusy(true);setError('');
-      try {
-        const id='pkg-'+crypto.randomUUID().replaceAll('-','').slice(0,12);
-        const work_packages=addedWorkPackage(capabilities.work_packages,{id,label:packageName,trade:packageTrade,scope_ownership:responsibility});
-        await api.setWorkPackages(projectId,{work_packages,active_work_package_id:onPick?projectActivePackageId(capabilities):id,base_version:capabilities.version});
-        await refresh();onPick?.(id);setAdding(false);setPackageName('');setPackageTrade('');setResponsibility('contractor');
-      } catch(err) {setError(err.message);await refresh().catch(()=>{});} finally {setBusy(false);}
-    }}>
-      <label className="ot-dialog-field">{tx("Package name")}<input className="ot-input" aria-label={tx("New work package name")} required maxLength={120} disabled={busy} value={packageName} onChange={e=>setPackageName(e.target.value)}/></label>
-      <label className="ot-dialog-field">{tx("Trade")}<input className="ot-input" aria-label={tx("New work package trade")} required maxLength={80} placeholder={tx("e.g. roofing")} list="wps-trades" disabled={busy} value={packageTrade} onChange={e=>setPackageTrade(e.target.value)}/>
-        <datalist id="wps-trades">{catalog.trades.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</datalist></label>
-      <label className="ot-dialog-field">{tx("Responsibility")}<select className="ot-input" aria-label={tx("New work package responsibility")} disabled={busy} value={responsibility} onChange={e=>setResponsibility(e.target.value)}>
-        <option value="contractor">{tx("Contractor furnished and installed")}</option><option value="owner_furnished">{tx("Owner furnished materials")}</option><option value="by_others">{tx("By others")}</option><option value="unresolved">{tx("Unresolved")}</option>
-      </select></label>
-      <p className="ot-help">{tx("Adds and selects this package. Existing conditions and responsibilities stay as saved. Measurements and company assemblies are available; specialist suites are opened separately.")}</p>
-      <div><button type="submit" className="ot-btn ot-btn-primary" disabled={busy}>{busy?tx("Saving…"):tx("Create work package")}</button> <button type="button" className="ot-btn" disabled={busy} onClick={()=>setAdding(false)}>{tx("Cancel")}</button></div>
-    </form>}</div>; }
+  function suiteControls() {
+    const visibleSuites = capabilities.suites.filter(s => s.opened || s.enabled || s.can_execute);
+    return <div style={{padding:8,display:'grid',gap:12}}>
+      {capabilities.work_packages?.length > 0 && (
+        <div style={{display:'grid',gap:6}}>
+          <div style={{font:'600 var(--fs-xs) var(--f-mono)',textTransform:'uppercase',letterSpacing:'.04em',color:'var(--ink-muted)'}}>{tx("Work packages")}</div>
+          <div style={{display:'flex',flexWrap:'wrap',gap:6}}>
+            {capabilities.work_packages.map(p => {
+              const isCurrent = p.id === package_.id;
+              return <button type="button" key={p.id} className={isCurrent ? "ot-btn ot-btn-sm ot-btn-primary" : "ot-btn ot-btn-sm"}
+                disabled={busy} aria-pressed={isCurrent} onClick={() => { if (!isCurrent) change(p.id); }}>
+                {isCurrent ? "✓ " : ""}{catalogWord(p.label)}
+              </button>;
+            })}
+            <button type="button" className="ot-btn ot-btn-sm" disabled={busy || !capabilities.core.can_edit} onClick={()=>{setFormError('');setAdding(true);}}>{tx("Add work package")}</button>
+          </div>
+        </div>
+      )}
+      {visibleSuites.length > 0 && (
+        <div style={{display:'grid',gap:6}}>
+          <div style={{font:'600 var(--fs-xs) var(--f-mono)',textTransform:'uppercase',letterSpacing:'.04em',color:'var(--ink-muted)'}}>{tx("Suites")}</div>
+          <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
+            {/* only the suites of this project's own trades (owner 2026-10-31: nothing of a trade it did not pick shows);
+                another trade joins through the Scope tab's trade chips or Add work package below */}
+            {visibleSuites.map(s => {
+              const isOn = !!(s.opened || s.can_execute);
+              const label = s.label || s.id;
+              return <button type="button" className="ot-btn ot-btn-sm" key={s.id}
+                disabled={busy || !capabilities.core.can_edit} aria-pressed={isOn}
+                title={isOn ? tx("Turn off {{label}} suite", { label }) : tx("Turn on {{label}} suite", { label })}
+                style={isOn ? { borderColor: 'var(--cobalt)', color: 'var(--cobalt)' } : { opacity: 0.72 }}
+                onClick={async()=>{setBusy(true);setError('');try {await api.openProjectSuite(projectId,s.id,!isOn);await refresh();}catch(e){setError(e.message);}finally{setBusy(false);}}}>
+                {isOn ? "✓ " : ""}{label} · {isOn ? tx("On") : tx("Off")}
+              </button>;
+            })}
+          </div>
+        </div>
+      )}
+      {!capabilities.work_packages?.length && (
+        <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
+          <button type="button" className="ot-btn ot-btn-sm" disabled={busy || !capabilities.core.can_edit} onClick={()=>{setFormError('');setAdding(true);}}>{tx("Add work package")}</button>
+        </div>
+      )}
+      {adding && <form aria-label={tx("Add work package")} style={{display:'grid',gap:8,marginTop:12,minWidth:260}} noValidate autoComplete="off" onSubmit={async event=>{
+        event.preventDefault();
+        const trimmedName = packageName.trim();
+        const trimmedTrade = packageTrade.trim();
+        if (!trimmedName) { setFormError(tx("Enter a package name.")); return; }
+        if (!trimmedTrade) { setFormError(tx("Enter a trade.")); return; }
+        setFormError('');
+        setBusy(true);setError('');
+        try {
+          const id='pkg-'+crypto.randomUUID().replaceAll('-','').slice(0,12);
+          const work_packages=addedWorkPackage(capabilities.work_packages,{id,label:trimmedName,trade:trimmedTrade,scope_ownership:responsibility});
+          await api.setWorkPackages(projectId,{work_packages,active_work_package_id:onPick?projectActivePackageId(capabilities):id,base_version:capabilities.version});
+          await refresh();onPick?.(id);setAdding(false);setPackageName('');setPackageTrade('');setResponsibility('contractor');setFormError('');
+        } catch(err) {setError(err.message);await refresh().catch(()=>{});} finally {setBusy(false);}
+      }}>
+        <label className="ot-dialog-field">{tx("Package name")}<input className="ot-input" name="wps-package-name" autoComplete="off" aria-label={tx("New work package name")} required maxLength={120} disabled={busy} value={packageName} onChange={e=>{setPackageName(e.target.value);if(formError)setFormError('');}}/></label>
+        <label className="ot-dialog-field">{tx("Trade")}<input className="ot-input" name="wps-trade-field" autoComplete="off" spellCheck={false} aria-label={tx("New work package trade")} required maxLength={80} placeholder={tx("e.g. roofing")} list="wps-trades" disabled={busy} value={packageTrade} onChange={e=>{setPackageTrade(e.target.value);if(formError)setFormError('');}}/>
+          <datalist id="wps-trades">{catalog.trades.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</datalist></label>
+        <label className="ot-dialog-field">{tx("Responsibility")}<select className="ot-input" aria-label={tx("New work package responsibility")} disabled={busy} value={responsibility} onChange={e=>setResponsibility(e.target.value)}>
+          <option value="contractor">{tx("Contractor furnished and installed")}</option><option value="owner_furnished">{tx("Owner furnished materials")}</option><option value="by_others">{tx("By others")}</option><option value="unresolved">{tx("Unresolved")}</option>
+        </select></label>
+        {formError && <p role="alert" style={{color:'var(--danger, #a33a2b)',margin:0,fontSize:'var(--fs-s)'}}>{formError}</p>}
+        <p className="ot-help">{tx("Adds and selects this package. Existing conditions and responsibilities stay as saved. Measurements and company assemblies are available; specialist suites are opened separately.")}</p>
+        <div><button type="submit" className="ot-btn ot-btn-primary" disabled={busy}>{busy?tx("Saving…"):tx("Create work package")}</button> <button type="button" className="ot-btn" disabled={busy} onClick={()=>{setAdding(false);setFormError('');}}>{tx("Cancel")}</button></div>
+      </form>}
+    </div>;
+  }
 }

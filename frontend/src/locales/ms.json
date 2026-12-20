@@ -9707,7 +9707,6 @@
   "suggestions": "cadangan",
   "Suggestions kept or dismissed": "Cadangan disimpan atau ditolak",
   "Suggestions reach the estimate only once you keep them.": "Cadangan sampai ke anggaran kos hanya selepas anda menyimpannya.",
-  "suite": "suite",
   "Suite": "Suite",
   "suite allowance": "elaun suite",
   "Suite off · saved work remains available": "Suite mati · kerja tersimpan kekal tersedia",
@@ -12392,5 +12391,14 @@
   "Leave out 1 line with no quantity from the client copy": "Kecualikan 1 baris tanpa kuantiti daripada salinan pelanggan",
   "Leave out {{n}} lines with no quantity from the client copy": "Kecualikan {{n}} baris tanpa kuantiti daripada salinan pelanggan",
   "Parsing your drawings": "Menghuraikan lukisan anda",
-  "Parsing sheets": "Menghuraikan helaian"
+  "Parsing sheets": "Menghuraikan helaian",
+  "Drawing models (this sheet)": "Model lukisan (helaian ini)",
+  "Enter a package name.": "Masukkan nama pakej.",
+  "Enter a trade.": "Masukkan bidang kerja.",
+  "Full trade takeoff": "Pengiraan penuh mengikut bidang kerja",
+  "Project trades": "Bidang kerja projek",
+  "Project trades only": "Bidang kerja projek sahaja",
+  "Turn off {{label}} suite": "Matikan suite {{label}}",
+  "Turn on {{label}} suite": "Hidupkan suite {{label}}",
+  "Work packages": "Pakej kerja"
 }

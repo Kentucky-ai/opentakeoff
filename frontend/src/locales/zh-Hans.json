@@ -9708,7 +9708,6 @@
   "suggestions": "建议",
   "Suggestions kept or dismissed": "已保留或忽略的建议",
   "Suggestions reach the estimate only once you keep them.": "建议只有在您保留后才会进入估算。",
-  "suite": "套房",
   "Suite": "套房",
   "suite allowance": "套房备用额",
   "Suite off · saved work remains available": "套房已关闭 · 已保存的工作仍可使用",
@@ -12392,5 +12391,14 @@
   "Leave out 1 line with no quantity from the client copy": "从客户版本中排除 1 行无数量项目",
   "Leave out {{n}} lines with no quantity from the client copy": "从客户版本中排除 {{n}} 行无数量项目",
   "Parsing your drawings": "正在解析您的图纸",
-  "Parsing sheets": "正在解析图纸页"
+  "Parsing sheets": "正在解析图纸页",
+  "Drawing models (this sheet)": "图纸模型（当前图纸）",
+  "Enter a package name.": "请输入工作包名称。",
+  "Enter a trade.": "请输入专业。",
+  "Full trade takeoff": "完整专业算量",
+  "Project trades": "项目专业",
+  "Project trades only": "仅项目专业",
+  "Turn off {{label}} suite": "关闭{{label}}套件",
+  "Turn on {{label}} suite": "开启{{label}}套件",
+  "Work packages": "工作包"
 }
