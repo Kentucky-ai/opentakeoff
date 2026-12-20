@@ -50,7 +50,7 @@ try {
   await page.goto(`${base}/projects/${pid}/canvas`);
   const bar=page.locator('.cv-status [data-index-progress]');
   // the compact status-bar line names the stage and its count while busy (lib/planIndexStatus progressWords)
-  await bar.getByText(/^Reading sheets · 0 of \d+ page/).waitFor();
+  await bar.getByText(/^Parsing sheets · 0 of \d+ page/).waitFor();
   assert.equal(await bar.getByRole('progressbar').getAttribute('aria-valuenow'),'0');
   await page.locator('[data-next-step=reading]').waitFor();
   await page.waitForFunction(() => !document.body.textContent.includes('Rendering sheet…'));
@@ -76,7 +76,7 @@ try {
   assert.equal(second.files.length,2);
   assert.equal(second.pages_total,2*first.pages_total);
   reply={...second,state:'indexing',pages_read:first.pages_total,progress:{stage:'pages',file:'second.pdf',done:0,total:first.pages_total}};
-  await bar.getByText(/^Reading sheets · \d+ of \d+ page/).waitFor({timeout:15000});
+  await bar.getByText(/^Parsing sheets · \d+ of \d+ page/).waitFor({timeout:15000});
   await bar.locator('button').hover();
   assert.match(await bar.locator('button').getAttribute('title'),/second.pdf/);
   reply={...second,files:second.files.map((f,i)=>i?{...f,error:'could not read'}:f)};

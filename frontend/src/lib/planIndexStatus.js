@@ -20,7 +20,7 @@ const HELPER = { vectorgrid: "tables", odl: "tables and layout", ink: "hand-draw
 
 // The stages a person sees, in order; the server's stage names map onto them.
 export const STAGES = [
-  { id: "pages", label: tx("Reading sheets") },
+  { id: "pages", label: tx("Parsing sheets") },
   { id: "schedules", label: tx("Finding schedules") },
   { id: "legends", label: tx("Reading legends") },
   { id: "record", label: tx("Cross-referencing sheets and schedules") },
@@ -35,7 +35,7 @@ const INDEXER_STEPS = {
   queued: { label: tx("Waiting for the Plan Indexer"), span: [0, 4] },
   starting: { label: tx("Sending the set"), span: [4, 8] },
   staging: { label: tx("Sending the set"), span: [4, 8] },
-  drawings: { label: tx("Reading sheets"), span: [8, 60] },
+  drawings: { label: tx("Parsing sheets"), span: [8, 60] },
   scale_reads: { label: tx("Reading scales"), span: [60, 72] },
   search_index: { label: tx("Making the text searchable"), span: [72, 82] },
   record: { label: tx("Cross-referencing sheets and schedules"), span: [82, 95] },
@@ -137,7 +137,7 @@ export function planIndexStatus(index, labelOf) {
     if (MONEY_REFUSALS.includes(index.indexer?.code)) message = tx("{{why}} You can still open and measure the plans.", { why: index.error || index.indexer.message });
   } else if (busy) {
     const tableProgress = rawStage === "tables" && index.progress?.total > 0;
-    title = tx("Reading your drawings");
+    title = tx("Parsing your drawings");
     const step = INDEXER_STEPS[index.progress?.step]?.label;
     message = rawStage === "indexer"
       ? (step ? tx("The Plan Indexer: {{step}}.", { step: isEnglish() ? step.toLowerCase() : step })

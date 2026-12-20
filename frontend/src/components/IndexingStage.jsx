@@ -55,19 +55,11 @@ export default function IndexingStage({ focus, rowOf, overall, onJump, onClose, 
   const totals = setTotals(focus.spots.filter((s) => seen.has(s.sheet_id) && !s.reading));
   return (
     <>
-      {/* The walk steps to the sheet the read has reached; that sheet takes a moment to draw, and its own scan
-          (DecisionFocus.jsx) only starts once it has. Meanwhile the scan keeps running here, so the reading screen never
-          blinks off mid-read (live 2026-12-11: gone for a second at "drawings 5/11", while the next sheet drew). */}
-      {!sheetShown && (
-        <div className="ix-wait" data-index-walk="reading" aria-hidden="true">
-          <div className="ix-scan ix-scan-loop" style={{ "--ix-h": "100vh", animationDuration: `${SCAN_MS}ms` }} />
-        </div>
-      )}
-      <aside className="ix-list" data-indexing-list data-guide-yield="" aria-label={tx("Sheets being read")}
+      <aside className="ix-list" data-indexing-list data-guide-yield="" aria-label={tx("Sheets being parsed")}
         onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
         <div className="ix-list-head">
-          <b>{focus.reading && !stepping && !readCount ? (n === 1 ? tx("Reading 1 sheet") : tx("Reading {{n}} sheets", { n }))
-            : n === 1 ? tx("{{r}} of 1 sheet read", { r: readCount }) : tx("{{r}} of {{n}} sheets read", { r: readCount, n })}</b>
+          <b>{focus.reading && !stepping && !readCount ? (n === 1 ? tx("Parsing 1 sheet") : tx("Parsing {{n}} sheets", { n }))
+            : n === 1 ? tx("{{r}} of 1 sheet parsed", { r: readCount }) : tx("{{r}} of {{n}} sheets parsed", { r: readCount, n })}</b>
           <span>{tx("titles · scales · schedules")}</span>
         </div>
         <ol className="ix-list-rows">
@@ -97,7 +89,7 @@ export default function IndexingStage({ focus, rowOf, overall, onJump, onClose, 
         <h3>
           {stepping
             ? <>{tx("Plan Indexer · sheet {{i}} of {{n}}", { i: focus.i + 1, n })} · <span className="ix-acc">{curName}</span></>
-            : <>{tx("Plan Indexer · reading {{n}} sheets", { n })} · <span className="ix-acc">{focus.step || tx("Reading sheets")}</span></>}
+            : <>{tx("Plan Indexer · parsing {{n}} sheets", { n })} · <span className="ix-acc">{focus.step || tx("Parsing sheets")}</span></>}
         </h3>
         <p>
           {stepping ? cur?.ref

@@ -341,6 +341,56 @@
    "path": "scripts/library_corpus_adversarial.py",
    "sha256": "62bf9d538700e3988c9043c3ea403a05a7fab930aef38a557bc95839e80c7399",
    "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "backend/tests/test_price_sanity.py",
+   "sha256": "41c7619ff87c71de4ca479fd0fb61c19c845ff04d80412fb1fb0b42f8a3d0d3e",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_typed_qty_exact.py",
+   "sha256": "37a7d9615e610b5ba1ec6d387a407608d83698c2aa53258395290d9e45e80e48",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "frontend/src/lib/estimateGrid.js",
+   "sha256": "2a6a9c047bd2246689591b47c21d7fede591383e9fa63602f5a4f54211b377d5",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "frontend/src/lib/libraryCodePrice.js",
+   "sha256": "fec9970082efbc92ab7929c71709166403dc20e9c1ecf95448c4a298b95a99c0",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "scripts/test_amount_gaps.mjs",
+   "sha256": "e5fd7072ff5f2fd19788a7f36cb2e64baeebaa1cd1d7419fe97f4087397f69b4",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "scripts/test_estimate_typed_qty_exact.mjs",
+   "sha256": "0eb4b52be846042fe6297c51d5bd5e7c90df914ee03764f2539589eb51dca846",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "scripts/test_library_code_price.mjs",
+   "sha256": "ae9372cb0666bf6d8d07c96d7857a14a68f2a9775e490ab7097213b50d556751",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "scripts/test_library_items.mjs",
+   "sha256": "4d0e7cd0028de1e45e5f621b1aba8f0a30209df14df8f8e17f36b022feeca275",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "scripts/test_library_items.mjs",
+   "sha256": "3c81ce7923abbeb0bebcfe48c63598b49115f18e71c9810b6c2f4491ca85270d",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "frontend/src/pages/TakeoffCanvas.jsx",
+   "sha256": "71ca1a5e88e02a266b9bff62a793338a8a8d7445287663bd1934b80945e576f8",
+   "reason": "fictional example price in a comment showing pickPriceText format"
   }
  ]
 }

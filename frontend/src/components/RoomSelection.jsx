@@ -10,7 +10,7 @@ import './RoomSelection.css';
 // The two layers have independent histories. Route each gesture through its
 // existing editor so an entire placement or deletion is one undo step.
 export default function RoomSelection({ tf, toImage, spaceRef, panels, shapes, hit, ids, select,
-  markups, commit, place, remove, close, locked, message }) {
+  markups, commit, place, onCopy, onCut, onPaste, canPaste = false, onFlip, onRotate, remove, close, locked, message }) {
   const [notes, setNotes] = useState(false);
   const [polygon, setPolygon] = useState(false);
   const [vertices, setVertices] = useState([]);
@@ -131,6 +131,12 @@ export default function RoomSelection({ tf, toImage, spaceRef, panels, shapes, h
       } else if (notes && (e.metaKey || e.ctrlKey) && e.key.toLowerCase()==='a') {
         if (!placing) setChosen(rows.map(m=>m.id));
       } else if (notes && (e.metaKey || e.ctrlKey) && e.key.toLowerCase()==='c') copy();
+      else if (!notes && (e.metaKey || e.ctrlKey) && e.key.toLowerCase()==='c') { if (canEdit) onCopy?.(); }
+      else if (!notes && (e.metaKey || e.ctrlKey) && e.key.toLowerCase()==='x') { if (canEdit) onCut?.(); }
+      else if (!notes && (e.metaKey || e.ctrlKey) && e.key.toLowerCase()==='v') { if (canPaste) onPaste?.(); }
+      else if (!notes && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase()==='r' && canEdit) { onRotate?.(1); }
+      else if (!notes && !e.metaKey && !e.ctrlKey && e.shiftKey && e.key.toLowerCase()==='h' && canEdit) { onFlip?.('h'); }
+      else if (!notes && !e.metaKey && !e.ctrlKey && e.shiftKey && e.key.toLowerCase()==='v' && canEdit) { onFlip?.('v'); }
       else return;
       e.preventDefault(); e.stopImmediatePropagation();
     };
@@ -174,6 +180,15 @@ export default function RoomSelection({ tf, toImage, spaceRef, panels, shapes, h
         <i/>
         <span role="status">{count} {tx('selected')}</span>
         <button disabled={!canEdit} onClick={copy}>{tx('Copy to room')}</button>
+        {!notes && <>
+          <button disabled={!canEdit} onClick={()=>onCopy?.()} title={tx('Copy selected takeoffs (⌘C)')}>{tx('Copy')}</button>
+          <button disabled={!canEdit} onClick={()=>onCut?.()} title={tx('Cut selected takeoffs (⌘X)')}>{tx('Cut')}</button>
+          <button disabled={!canPaste} onClick={()=>onPaste?.()} title={tx('Paste takeoffs (⌘V)')}>{tx('Paste')}</button>
+          <i/>
+          <button disabled={!canEdit} onClick={()=>onRotate?.(1)} title={tx('Rotate 90° clockwise (R)')}>{tx('Rotate 90°')}</button>
+          <button disabled={!canEdit} onClick={()=>onFlip?.('h')} title={tx('Flip horizontal (⇧H)')}>{tx('Flip H')}</button>
+          <button disabled={!canEdit} onClick={()=>onFlip?.('v')} title={tx('Flip vertical (⇧V)')}>{tx('Flip V')}</button>
+        </>}
         <button disabled={!canEdit} onClick={erase}>{tx('Delete')}</button>
         <button onClick={clear}>{tx('Clear')}</button>
       </>}

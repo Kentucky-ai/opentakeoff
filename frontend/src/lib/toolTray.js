@@ -44,8 +44,10 @@ const flat = (items) => (items || []).filter((it) => it && it !== "divider" && !
 export function trayGroups({ moreItems = [], markupItems = [], scaleItems = [], aidsItems = [], gate = {} } = {}) {
   const sec = Object.fromEntries(bySection(moreItems, "More tools"));
   const auto = (sec.Automate || []).filter((it) => HAND_AUTOMATE.includes(it.id)).map((it) => lockForPlanIndexer(it, gate));
-  return [["Measure", [...(sec.Measure || []).filter((it) => it.id !== "trace"), ...auto]],
-    ["Check & find", sec["Check & find"] || []],
+  const autoMeasure = auto.filter((it) => it.id !== "schedule");
+  const autoFind = auto.filter((it) => it.id === "schedule");
+  return [["Measure", [...(sec.Measure || []).filter((it) => it.id !== "trace"), ...autoMeasure]],
+    ["Check & find", [...(sec["Check & find"] || []).filter((it) => it.id !== "zone"), ...autoFind]],
     ["Mark up", [...flat(markupItems), ...(sec.Review || [])]],
     ["Scale", flat(scaleItems).filter((it) => it.id !== "check")], ["Aids", flat(aidsItems)]].filter((g) => g[1].length);
 }

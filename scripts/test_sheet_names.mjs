@@ -109,7 +109,7 @@ console.log("9. a plan read never moves the person's sheet (live e2e: followed t
   const cv = readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "utf8");
   ok(/view !== "canvas" \|\| decisionFocus\?\.kind === "Index"\) return;\s*saveLastSheet/.test(cv), "the reading screen's sheet is never remembered as theirs");
   ok(!/endIndexWalk\(setOrder\[0\]\)/.test(cv) && /endIndexWalk\(readLanding\(/.test(cv), "the read ends on their sheet or the first floor plan");
-  ok(/walkMayMove\(\{ lastViewed: lastSheetLive\(priorLastRef\.current\.key\), forced: walkDue \}\)/.test(cv), "the walk asks first");
+  ok(!/const waited = Date\.now\(\) - readingSinceRef\.current/.test(cv), "parsing never auto-walks away from the user's sheet");
 }
 
 // a renamed sheet keeps its number in the Documents card's number slot (live test r30, item 13b: it read "p.1")

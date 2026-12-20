@@ -2,7 +2,6 @@
 
 | You want to | Read |
 | --- | --- |
-| Check the December Major integration | [Changes, evidence and replay steps](evidence/major-integration/README.md) |
 | Install and use the app | The [README](../README.md); the app's own **Help → User guide** and **Take the tour** |
 | See a real session, with what was measured and how it was recorded | [`demo/mt-orab-1129.md`](demo/mt-orab-1129.md) |
 | Connect your own AI agent (Claude Code, Codex, Cursor, ...) | [`../mcp/README.md`](../mcp/README.md), then [`../mcp/MIGRATION.md`](../mcp/MIGRATION.md) if you used the 0.9 server |

@@ -795,7 +795,7 @@ TOOLS: list[dict[str, Any]] = [
                          "description": "cap on reported runs (default 240) — tighten the crop instead of raising this"},
         }, ["sheet_id", "crop"]),
         "method": "GET", "path": "/api/projects/{project_id}/canvas/sheet-vectors",
-        "query": {"sheet_id": "sheet"},
+        "query": {"sheet_id": "sheet", "min_width_pt": "min_width_pt"},
         "query_obj": {"crop": ("x0", "y0", "x1", "y1")},
         "view": "sheet_vectors", "kind": "read", "result_limit": 20000,
     },

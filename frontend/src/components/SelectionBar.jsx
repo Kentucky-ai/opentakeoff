@@ -6,7 +6,7 @@ import { Icon } from "../brand/icons.jsx";
 import { platformShortcut } from "../lib/canvasFeedback.js";
 import { tx } from "../i18n/index.js";
 
-export default function SelectionMenu({ at, count, what, readOnly = false, onClose, onPaste = null, onPlaceClip = null, onPlaceCopies, onRepeat, onFlip, onTidy, onDuplicate, onDelete, onFlag = null }) {
+export default function SelectionMenu({ at, count, what, readOnly = false, onClose, onCopy = null, onCut = null, onPaste = null, onPlaceClip = null, onPlaceCopies, onRepeat, onFlip, onRotate = null, onTidy, onDuplicate, onDelete, onFlag = null }) {
   const ref = useRef(null);
   useEffect(() => {
     const down = (e) => { if (!ref.current?.contains(e.target)) onClose(); };
@@ -38,10 +38,13 @@ export default function SelectionMenu({ at, count, what, readOnly = false, onClo
         {onPlaceClip && item("paste", tx("Place copies…"), "⇧⌘V", onPlaceClip)}
       </>}
       {!readOnly && count > 0 && <>
+        {onCopy && item("copy", tx("Copy"), "⌘C", onCopy)}
+        {onCut && item("scissors", tx("Cut"), "⌘X", onCut)}
         {item("duplicate", "Duplicate", "⌘D", onDuplicate)}
         {item("paste", tx("Place copies…"), "", onPlaceCopies)}
         {count === 1 && onRepeat && item("area", tx("Another like this"), "T", onRepeat)}
         <div className="cv-menu-divider" role="separator" />
+        {onRotate && item("redo", tx("Rotate 90°"), "", () => onRotate(1))}
         {item("flipH", tx("Flip horizontal"), "⇧H", () => onFlip("h"))}
         {item("flipV", tx("Flip vertical"), "⇧V", () => onFlip("v"))}
         {item("snap", tx("Tidy outline"), "", onTidy)}

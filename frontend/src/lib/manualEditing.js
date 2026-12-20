@@ -10,6 +10,18 @@ export function mirrorGeometry(shape,bounds,axis){
  const move=ring=>ring.map(([x,y])=>axis==='h'?[bounds[0]+bounds[2]-x,y]:[x,bounds[1]+bounds[3]-y]);
  return {verts_norm:move(shape.verts_norm),...(shape.verts_norm_holes?{verts_norm_holes:shape.verts_norm_holes.map(move)}:{})};
 }
+export function rotateGeometry(shape,bounds,dims,quarterTurns=1){
+ const turns=((quarterTurns%4)+4)%4;
+ if(!turns)return {verts_norm:shape.verts_norm,...(shape.verts_norm_holes?{verts_norm_holes:shape.verts_norm_holes}:{})};
+ const w=dims?.w||1,h=dims?.h||1;
+ const cx=((bounds[0]+bounds[2])/2)*w,cy=((bounds[1]+bounds[3])/2)*h;
+ const rot=([nx,ny])=>{
+  let dx=nx*w-cx,dy=ny*h-cy;
+  for(let t=0;t<turns;t++){const ox=dx;dx=-dy;dy=ox;}
+  return [(cx+dx)/w,(cy+dy)/h];
+ };
+ return {verts_norm:shape.verts_norm.map(rot),...(shape.verts_norm_holes?{verts_norm_holes:shape.verts_norm_holes.map(r=>r.map(rot))}:{})};
+}
 export function clampMove(rows,delta){
  const lo=[-Infinity,-Infinity],hi=[Infinity,Infinity];
  for(const {shape,dims}of rows)for(const p of [...shape.verts_norm,...(shape.verts_norm_holes||[]).flat()])for(let i=0;i<2;i++){

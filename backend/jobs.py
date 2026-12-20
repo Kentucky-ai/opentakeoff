@@ -539,10 +539,11 @@ def _run_index(project_id: str) -> None:
         served_state = plan_indexer_client.status(project_dir, files).get("state")
         if served_state in ("error", "locked"):
             return
-        # Hard loop guard: if a full build() pass made zero progress on the exact same files and state (e.g. a
-        # mismatched sample index), stop instead of spinning forever and starving every queued project behind it.
+        # Hard loop guard: if a full build() pass made zero progress on the exact same files and state while the
+        # indexer is not actively reading (e.g. a mismatched sample index stuck in "ready"), stop instead of spinning
+        # forever and starving every queued project behind it.
         sig = (tuple(sorted(f.get("sha256") or "" for f in files)), result.get("state"), result.get("graph_key"), served_state)
-        if sig == last_sig:
+        if served_state not in ("pending", "running", "indexing", "queued") and sig == last_sig:
             return
         last_sig = sig
 

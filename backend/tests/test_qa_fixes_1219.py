@@ -133,3 +133,46 @@ def test_write_annotations_preserves_hvac_jobs(tmp_path, monkeypatch):
 
     saved = main._read_annotations(pid)
     assert "job_123" in (saved.get(hvac_model.JOBS_KEY) or {})
+
+
+def test_openai_compatible_max_output_tokens_supports_reasoning():
+    from agent_runtime.openai_compatible_provider import OpenAICompatibleClient
+
+    assert OpenAICompatibleClient.max_output_tokens >= 16384
+
+
+def test_extract_sheet_vectors_filters_min_width_before_cap(tmp_path, monkeypatch):
+    import sheet_image
+
+    # 200 thin carpet-dot hatch segments (0.2pt) + 12 thick wall segments (0.8pt), with max_segs=50
+    segs, flags, widths, layers, drawings = [], [], [], [], []
+    for k in range(200):
+        x = 0.1 + (k % 20) * 0.01
+        y = 0.1 + (k // 20) * 0.01
+        segs.extend((x, y, x + 0.002, y))
+        flags.append(0)
+        widths.append(0.2)
+        layers.append(-1)
+        drawings.append(0)
+    for k in range(12):
+        y = 0.2 + k * 0.05
+        segs.extend((0.1, y, 0.9, y))
+        flags.append(0)
+        widths.append(0.8)
+        layers.append(-1)
+        drawings.append(1)
+
+    pv = {
+        "page": 1, "pages": 1, "W": 2592.0, "H": 1728.0, "rotation": 0,
+        "image_frac": 0.0, "walked": False, "layer_names": [], "drawing_layer": None,
+        "segs": segs, "flags": flags, "widths": widths, "seg_layers": layers, "seg_drawing": drawings,
+    }
+    monkeypatch.setattr(sheet_image, "_page_vectors", lambda *_a, **_k: pv)
+
+    out_unfiltered = sheet_image.extract_sheet_vectors(tmp_path, "A601.pdf", crop=(0, 0, 1, 1), max_segs=50)
+    assert out_unfiltered["truncated"] is True
+
+    out_filtered = sheet_image.extract_sheet_vectors(tmp_path, "A601.pdf", crop=(0, 0, 1, 1), max_segs=50, min_width_pt=0.5)
+    assert out_filtered["truncated"] is False
+    assert out_filtered["seg_count"] == 12
+    assert all(w >= 0.5 for w in out_filtered["widths"])

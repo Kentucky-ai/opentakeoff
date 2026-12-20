@@ -114,7 +114,7 @@ export default function PlanIndexProgress({ index: given, priceOffer = false, co
     return (
       <div data-index-progress data-strip="" data-phase={index.progress?.stage || index.state} className="cv-strip-card">
         <button type="button" onClick={onOpen} disabled={!onOpen} title={`${status.title}. ${status.message}`} className="cv-strip-text">
-          <b style={status.warning ? { color: "#F5C542" } : undefined}>{status.busy ? tx("Reading your plans") : status.title}</b>
+          <b style={status.warning ? { color: "#F5C542" } : undefined}>{status.busy ? tx("Parsing your plans") : status.title}</b>
           <span>{status.busy ? `${words}${left ? ` · ${left}` : ""}${status.price ? ` · ${status.price}` : ""}` : status.message}</span>
         </button>
         {status.busy && <>

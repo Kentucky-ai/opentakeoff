@@ -20747,6 +20747,7 @@ def verify_drawing_evidence(project_id: str, sheet: str, source_sha256: str,
 def canvas_sheet_vectors(project_id: str, sheet: str,
                          x0: float = 0.0, y0: float = 0.0, x1: float = 1.0, y1: float = 1.0,
                          max_segs: int = 0,
+                         min_width_pt: float = Query(0.0, ge=0.0),
                          include_luminance: bool = False,
                          drop_layer: list[str] | None = Query(default=None),
                          _: None = Depends(require_auth)) -> dict:
@@ -20769,7 +20770,8 @@ def canvas_sheet_vectors(project_id: str, sheet: str,
         out = sheet_image.extract_sheet_vectors(source_dir, sheet, crop=(x0, y0, x1, y1),
                                                 max_segs=max_segs or sheet_image.MAX_SEGS,
                                                 drop_layers=set(drop_layer or ()),
-                                                include_luminance=include_luminance)
+                                                include_luminance=include_luminance,
+                                                min_width_pt=min_width_pt)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="source sheet not found")
     except IndexError:

@@ -9,14 +9,14 @@ import { templateBlurb, templateName } from "../frontend/src/lib/builtinNames.js
 const src = (p) => readFileSync(new URL(`../frontend/src/${p}`, import.meta.url), "utf8");
 const loc = (code) => JSON.parse(src(`locales/${code}.json`));
 
-assert.match(src("components/IndexingStage.jsx"), /n === 1 \? tx\("Reading 1 sheet"\) : tx\("Reading \{\{n\}\} sheets", \{ n \}\)/);
-assert.match(src("components/IndexingStage.jsx"), /n === 1 \? tx\("\{\{r\}\} of 1 sheet read", \{ r: readCount \}\)/);
+assert.match(src("components/IndexingStage.jsx"), /n === 1 \? tx\("Parsing 1 sheet"\) : tx\("Parsing \{\{n\}\} sheets", \{ n \}\)/);
+assert.match(src("components/IndexingStage.jsx"), /n === 1 \? tx\("\{\{r\}\} of 1 sheet parsed", \{ r: readCount \}\)/);
 assert.match(src("components/CanvasScopePanel.jsx"), /tx\("\{\{tables\}\} from \{\{sheets\}\}", \{ tables: plural\(data\?\.tables_read \|\| 0, "table"\), sheets: plural\(data\?\.sheets_read \|\| 0, "sheet"\) \}\)/);
 assert.match(src("pages/Settings.jsx"), /\["account-ai", tx\("Account & AI"\), "sparkle"\]/);
 assert.match(src("pages/Setup/ProposalSheet.jsx"), /<b>\{templateName\(t\)\}<\/b>\{t\.builtin && templateBlurb\(t\)/);
 assert.match(src("styles/canvas.css"), /-webkit-line-clamp: 2;\n {2}max-width: 100%; padding: 0 1px;/, "the dock label keeps 62 px for one word");
 
-for (const code of ["pt-BR", "it", "nl"]) assert.doesNotMatch(loc(code)["Reading 1 sheet"], /\b1 (pranchas|tavole|bladen)\b/, code);
+for (const code of ["pt-BR", "it", "nl"]) assert.doesNotMatch(loc(code)["Parsing 1 sheet"], /\b1 (pranchas|tavole|bladen)\b/, code);
 i18n.addResourceBundle("pt-BR", "translation", loc("pt-BR"), true, true);
 await i18n.changeLanguage("pt-BR");
 const letterhead = { builtin: true, name: "Letterhead proposal", description: "Included with OpenTakeoff. Letterhead, Base Bid, Alternates, Scope by finish tag (product and rooms), Inclusions, Exclusions and Clarifications. Duplicate it to make your own." };

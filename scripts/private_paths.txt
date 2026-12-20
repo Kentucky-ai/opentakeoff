@@ -205,6 +205,7 @@ scripts/test_foreman_badge_avoid.mjs
 scripts/test_foreman_card_press.mjs
 scripts/test_foreman_setup_sheets.mjs
 scripts/test_foreman_start_canvas.mjs
+scripts/test_free_pages.mjs
 scripts/test_guide_chip_place.mjs
 scripts/test_guide_corner_spot.mjs
 scripts/test_guide_esc_fit.mjs
@@ -243,3 +244,8 @@ scripts/private_npm_packages.txt
 frontend/src/locales/.i18n-lock/
 # Translation sync writes the private machine-translation cache back to main: it runs from the private tree only
 .github/workflows/i18n-sync.yml
+scripts/test_canvas_first_measure.mjs
+scripts/test_i18n_qa_recheck_es_de.mjs
+scripts/test_practice_set_button.mjs
+scripts/test_price_drop_offer.mjs
+scripts/test_trade_labels_es_de.mjs

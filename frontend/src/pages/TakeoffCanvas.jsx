@@ -412,7 +412,7 @@ import { flipAboutBbox } from "../lib/flipGeometry.js";
 import { repeatPlan } from "../lib/repeatTool.js";
 import ExactDraftCard from "../components/ExactDraftCard.jsx";
 import {closeDraftTarget,copyAnchor,duplicatePlacementCount} from "../lib/manualFlow.js";
-import {translateGeometry,mirrorGeometry,clampMove,exactGeometry,planErase,cutConditionId,DEFAULT_CUT_TARGET} from "../lib/manualEditing.js";
+import {translateGeometry,mirrorGeometry,rotateGeometry,clampMove,exactGeometry,planErase,cutConditionId,DEFAULT_CUT_TARGET} from "../lib/manualEditing.js";
 import {volumeFromArea} from "../lib/genericConditions.js";
 import {volumeVal,volumeUnit} from "../lib/units.js";
 import { parseHeight, parseCalibrationLength } from "../lib/lengthInput.js";
@@ -1190,7 +1190,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
       app_build: import.meta.env?.MODE || "",
     });
   }, [sessionBoot, roleKnown, readOnly, id]);
-  const [roomToolsEnabled, setRoomToolsEnabled] = useState(false);
+  const [roomToolsEnabled, setRoomToolsEnabled] = useState(true);
   const [multiSelect, setMultiSelect] = useState(false);
   const [tool, setToolRaw] = useState("select");   // no pan tool — panning is always available (empty-drag with a measure tool, middle/right/Space-drag, wheel)
   // Every way of arming a tool (rail, menus, hotkeys, restored per-condition memory) comes through
@@ -3350,33 +3350,9 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
     else if (!readingSinceRef.current) readingSinceRef.current = Date.now();
     const onScreen = decisionFocus?.kind === "Index";
     if (!onScreen) {
-      let seen = true;
-      try { seen = !!localStorage.getItem(INDEX_WALK_SEEN); } catch { /* blocked storage: no play */ }
-      if (seen && !walkDue) { freshDropRef.current = false; return undefined; }
-      if (!reading) {
-        // nothing being read: the indexer is off for this company (ask), it stopped or failed (the status bar says which),
-        // or the set is already read — a cached read plays nothing, and the guide's request for the walk is let go
-        if (st === "locked" && freshDropRef.current) setIndexAsk(true);
-        if (readOver(planIndex)) { freshDropRef.current = false; endWalkForce(); }
-        return undefined;
-      }
-      // A slow read can start the tour AFTER a tool was picked. The tool-change
-      // effect only stops an already visible tour. Do not switch sheets under
-      // an active measurement, even on the first guided project.
-      if (tool !== "select" || poly.length || pendingClickRef.current || rectDragRef.current || dragRef.current || multiSelect) {
-        freshDropRef.current = false;
-        endWalkForce();
-        try { localStorage.setItem(INDEX_WALK_SEEN, "1"); } catch { /* storage blocked */ }
-        return undefined;
-      }
-      // someone already on a sheet of their own is not walked across the set: the read goes on in the status bar
-      if (!walkMayMove({ lastViewed: lastSheetLive(priorLastRef.current.key), forced: walkDue })) return undefined;
-      const waited = Date.now() - readingSinceRef.current;
-      if (waited < READ_SHOW_MS) {
-        const t = setTimeout(() => setReadTick((n) => n + 1), READ_SHOW_MS - waited + 50);
-        return () => clearTimeout(t);
-      }
-      freshDropRef.current = true;
+      if (!reading && st === "locked" && freshDropRef.current) setIndexAsk(true);
+      if (readOver(planIndex)) { freshDropRef.current = false; endWalkForce(); }
+      return undefined;
     }
     // the read just ended (done, failed or locked): the walk's own effect closes it at once, nothing is stepped through
     // after the read (owner 2026-12-16)
@@ -5498,6 +5474,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
         if (tool === "select" && !poly.length) { setSelectedMarkupId(null); setSelectedIds(visibleShapes.map((s) => s.id)); }
       }
       else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") { if (selectedIds.length) { e.preventDefault(); copySelected(); } }
+      else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "x") { if (selectedIds.length && !readOnly) { e.preventDefault(); cutSelected(); } }
       else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v") { if (clipRef.current.length) { e.preventDefault(); (e.shiftKey?armClipboardPlacement:pasteClipboard)(); } }
       else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") { if (selectedIds.length) { e.preventDefault(); duplicateSelected(); } }
     };
@@ -6221,7 +6198,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
         }
         const d=cursorDraft(cur),v=chip.__vals;stripQty(d.metrics,tool==="linear"?"linear":"floor_area");
         v.linLabel.textContent=["area","deduct"].includes(tool)?tx("Perimeter"):tx("Run");
-        v.areaLabel.textContent=tool==="surface"?tx("Wall area"):aCond?.measure_kind==="volume"?tx("Volume"):tool==="linear"?tx("Strip area"):tx("Area");
+        v.areaLabel.textContent=tool==="surface"?tx("Vertical surface"):aCond?.measure_kind==="volume"?tx("Volume"):tool==="linear"?tx("Strip area"):tx("Area");
         v.lin.textContent=d.metrics?fmtCheckLen(d.metrics.perimeter_lf,units):"—";
         v.area.textContent=d.quantity||"—";
         if(chipT.chrome==="panelDark")v.segLabel.textContent=closing?tx("Click to close"):tx("This segment");
@@ -9385,6 +9362,14 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
     catch(error){setCommitMsg(error.message);return;}
     setCommitMsg(tx("Copied{{v1}} — ⌘V pastes onto the sheet under your cursor.", { v1: sel.length > 1 ? ` ${sel.length} takeoffs` : "" }));
   }
+  function cutSelected() {
+    const sel = shapes.filter((s) => selSet.has(s.id));
+    if (!sel.length) { setCommitMsg(tx("Select a takeoff to cut.")); return; }
+    try { clipRef.current = sel.map(clipEntry); clipProjectRef.current = id; }
+    catch(error){setCommitMsg(error.message);return;}
+    deleteSelected();
+    setCommitMsg(tx("Cut {{length}} takeoff{{v1}} — ⌘V pastes onto the sheet under your cursor.", { length: sel.length, v1: sel.length === 1 ? "" : "s" }));
+  }
   function pasteClipboard(offset = 0.03) {
     if (!clipRef.current.length) return;
     if (clipProjectRef.current !== id) { setCommitMsg(tx("Copy takeoffs within the current project before pasting.")); return; }
@@ -10144,6 +10129,41 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
     }
     if (targets.length) dispatchShape({ type: "geom", editKind: "flip", targets });   // one command per flip = one ⌘Z
     setCommitMsg(tx("Flipped {{length}} takeoff{{v1}} {{v2}} — quantities unchanged; flip again to undo.", { length: selectedIds.length, v1: selectedIds.length === 1 ? "" : "s", v2: axis === "h" ? tx("horizontally") : tx("vertically") }));
+  }
+  function rotateSelected(quarterTurns = 1) {
+    if (!selectedIds.length) return;
+    const rot = new Set(selectedIds);
+    const bySheet = new Map();
+    for (const s of shapes) {
+      if (!rot.has(s.id)) continue;
+      const g = bySheet.get(s.sheet_id);
+      if (g) g.push(s); else bySheet.set(s.sheet_id, [s]);
+    }
+    const targets = [];
+    for (const [sheetId, group] of bySheet) {
+      const dims = measurementDims(sheetId);
+      const all = group.flatMap((s) => [...s.verts_norm, ...(s.verts_norm_holes || []).flat()]);
+      const bounds = [Math.min(...all.map((p) => p[0])), Math.min(...all.map((p) => p[1])), Math.max(...all.map((p) => p[0])), Math.max(...all.map((p) => p[1]))];
+      try {
+        const rotated = group.map((shape) => ({ shape, next: { ...shape, ...rotateGeometry(shape, bounds, dims, quarterTurns) } }));
+        const rPts = rotated.flatMap(({ next }) => [...next.verts_norm, ...(next.verts_norm_holes || []).flat()]);
+        const minX = Math.min(...rPts.map((p) => p[0])), maxX = Math.max(...rPts.map((p) => p[0]));
+        const minY = Math.min(...rPts.map((p) => p[1])), maxY = Math.max(...rPts.map((p) => p[1]));
+        const shiftX = minX < 0 ? -minX : maxX > 1 ? 1 - maxX : 0;
+        const shiftY = minY < 0 ? -minY : maxY > 1 ? 1 - maxY : 0;
+        for (const { shape, next: rawNext } of rotated) {
+          const next = (shiftX || shiftY) ? { ...rawNext, ...translateGeometry(rawNext, [shiftX, shiftY]) } : rawNext;
+          if (shape.measure_role !== "count") {
+            const frame = calibrationFor(shape.sheet_id), a = resolveCalibration(frame, shape.measure_role, shape), b = resolveCalibration(frame, next.measure_role, next);
+            if (a.status !== "resolved" || b.status !== "resolved" || a.upp !== b.upp) throw Error(tx("Keep rotated geometry within its original calibration region."));
+          }
+          const computed = manualMetrics(next, dims, scales[shape.sheet_id], condById[shape.condition_id], calibrationFor(shape.sheet_id));
+          targets.push({ id: shape.id, ...geomSnapshot({ ...next, computed }), prev: geomSnapshot(shape) });
+        }
+      } catch (error) { setCommitMsg(error.message); return; }
+    }
+    if (targets.length) dispatchShape({ type: "geom", editKind: "rotate", targets });
+    setCommitMsg(tx("Rotated {{length}} takeoff{{v1}} 90° — undo restores the original.", { length: selectedIds.length, v1: selectedIds.length === 1 ? "" : "s" }));
   }
   // ── Tidy — ringTidy as a user action (ungated: the user is the authority) ──
   // A mask-derived ring carries dozens–hundreds of staircase vertices no hand
@@ -15868,9 +15888,12 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
   const moreItems = [
     { section: "Measure" },
     moreTool("trace", "traceLine", tx("Trace a drawn line"), "⇧L", { title: tx("Click a drawn line to review the measured run. Alt-click reviews only the picked stroke.") }),
-    moreTool("surface", "surface", tx("Surface (wall) area"), "S"),
+    moreTool("surface", "surface", tx("Vertical surface area"), "S"),
     { section: "Check & find" },
     moreTool("check", "check", tx("Check a dimension"), "K"),
+    ...(!readOnly ? [{ id: "multiSelect", icon: "multiSelect", label: tx("Multi-select"), active: multiSelect, disabled: sheetLockedHere || status !== "ready",
+      title: tx("Select an entire room (walls, floors, ceilings, counts) to copy, cut, paste, flip, or rotate together"),
+      onSelect: () => { setTool("select"); setZonePaste(null); setSelectedMarkupId(null); setSelectedIds([]); setMultiSelect((v) => !v); } }] : []),
     moreTool("zone", "zone", tx("Zone check — quantities inside an area"), null, { title: tx("Trace a region to read every condition's quantities inside it. Nothing is saved.") }),
     moreTool("sweep", "symbolSweep", tx("Symbol sweep — count every match"), null, { title: tx("Box one example of a repeated symbol; every match is counted and doubtful ones are held for you. Vector sheets only.") }),
     moreTool("runpick", "runPick", tx("Pick a drawn run"), null, { onSelect: armRunPick, disabled: status !== "ready", onHover: (on) => { if (on) preWarmRuns(); }, title: tx("Hover a drawn line to see its whole run and LF; click to take it") }),
@@ -15911,12 +15934,13 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
       onSelect: () => annotations.arm("copytext") },
     "divider",
     { id: "m-favorites", icon: "stamp", label: tx("Favorite styles"), checked: !!annotations.presetOpen, onSelect: () => annotations.setPresetOpen((v) => !v) },
+    { id: "questions", icon: "flag", label: tx("Questions"), count: openQuestionCount, checked: sidePanel === "questions",
+      title: tx("Questions — what the plans, schedules and specs leave open, and the RFIs out"),
+      onSelect: () => { setQuestionFocusId(""); setSidePanel((p) => (p === "questions" ? "" : "questions")); } },
     ...panelTools.filter((p) => p.annotate).map((p) => ({ id: p.label, icon: p.icon, label: p.label, count: p.count, checked: !!p.on, onSelect: p.click })),
   ];
   const markupArmed = MARKUP_IDS.includes(tool) || tool === "annotation";
   const aidsItems = [
-    ...(!readOnly ? [{ id: "try-multi-select", icon: "multiSelect", label: tx("Try multi-select"), checked: roomToolsEnabled,
-      onSelect: () => { setMultiSelect(false); setRoomToolsEnabled((v) => !v); } }] : []),
     { id: "snap", icon: "snap", label: tx("Snap to plan lines and corners"), checked: snapOn, stayOpen: true, onSelect: toggleSnap },
     { id: "angle", icon: "angle", label: tx("45° / 90° guides (hold ⇧ to force)"), checked: angleOn, stayOpen: true, onSelect: toggleAngle },
     { id: "inspect-clicks", icon: "target", label: tx("Inspect clicks"), checked: clicks !== null,
@@ -16202,6 +16226,41 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
             <Icon name="check" size={12} />{arrivedText}
           </button>
         )}
+        {view === "canvas" && (
+          <span className="cv-topbar-tools" style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            {sheetGroup.length > 0 && (
+              <button type="button" onClick={ungroup} className="ot-btn ot-btn-sm"
+                title={sheetGroup.length === 1 && isStitchKey(sheetGroup[0])
+                  ? tx("Back to a single sheet (the stitch's first member) — the stitch keeps its takeoffs and reopens from its tab or the gallery")
+                  : tx("Back to one sheet — you land on the sheet you were last working; every sheet keeps its takeoffs and markups")}>
+                {sheetGroup.length === 1 && isStitchKey(sheetGroup[0]) ? tx("Leave stitch") : tx("Ungroup")}</button>
+            )}
+            {panels.length === 1 && isStitchKey(panels[0].key) && (
+              <button type="button" onClick={() => setTool((t) => (t === "stitch-align" ? "select" : "stitch-align"))} aria-pressed={tool === "stitch-align"}
+                title={tx("Align the match line — click a point near the joint, then the SAME point where the other sheet draws it; that sheet slides so the two coincide. Do this before tracing (a stitch with takeoffs on it won't re-align).")}
+                className="ot-btn ot-btn-sm" style={tool === "stitch-align" ? { background: "var(--cobalt)", color: "var(--accent-contrast)", borderColor: "var(--cobalt)" } : undefined}>
+                <Icon name="calibrate" size={14} />{tx("Align")}</button>
+            )}
+            {kaView.plan_indexer && (
+              <button type="button" className="ot-btn ot-btn-sm" data-scope-toggle aria-pressed={scopeOn}
+                onClick={() => setScopeOn((v) => !v)}
+                title={tx("Scope — every schedule in the set, filed by trade, with what is taken off")}>
+                <Icon name="list" size={14} />{tx("Scope")}</button>
+            )}
+            <button type="button" className="ot-btn ot-btn-sm" data-split-toggle aria-pressed={!!splitView}
+              onClick={() => setSplitView((sv) => sv ? null : { orientation: "v", ratio: 0.6, refKey: refDefault(), refSet: [refDefault()].filter(Boolean) })}
+              title={splitView ? tx("Close the reference pane") : tx("Split screen — keep another sheet (a schedule, an elevation) beside this one, at its own zoom; read-only")}>
+              <Icon name="sideBySide" size={14} />{splitView ? tx("Close reference") : tx("Reference")}</button>
+            {layerEntries.length > 0 && (
+              <button type="button" className="ot-btn ot-btn-sm" data-layers-toggle aria-pressed={layersOpen} onClick={() => setLayersOpen((v) => !v)}
+                title={tx("Layers — inspect this drawing's PDF layers and their stated roles")}>
+                <Icon name="layers" size={14} />{tx("Layers")}</button>
+            )}
+            {!sheetGroup.length && lastGroup.length >= 2 && (
+              <button type="button" onClick={regroup} className="ot-btn ot-btn-sm" title={tx("Side-by-side again with the same {{length}} sheets — each keeps its own scale, takeoffs and markups", { length: lastGroup.length })}>{tx("Regroup (")}{lastGroup.length})</button>
+            )}
+          </span>
+        )}
         <input name="takeoff-import" ref={importInputRef} type="file" accept=".json,application/json" style={{ display: "none" }}
           onChange={(e) => { importTakeoffFile(e.target.files?.[0]); e.target.value = ""; }} />
         </span>
@@ -16360,46 +16419,8 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
               <PlanIndexProgress index={planIndex} strip quietWhenReady onOpen={() => setView("gallery")} priceOffer={priceOffer} />
               {!readOnly && <FreebiesChip strip />}
             </div>)}
-          {/* side-by-side / stitch actions, only while they apply */}
-          <span data-sheet-stepper className="cv-sheet-row-end">
-            {sheetGroup.length > 0 && (
-              <button type="button" onClick={ungroup} className="ot-btn ot-btn-sm"
-                title={sheetGroup.length === 1 && isStitchKey(sheetGroup[0])
-                  ? tx("Back to a single sheet (the stitch's first member) — the stitch keeps its takeoffs and reopens from its tab or the gallery")
-                  : tx("Back to one sheet — you land on the sheet you were last working; every sheet keeps its takeoffs and markups")}>
-                {sheetGroup.length === 1 && isStitchKey(sheetGroup[0]) ? tx("Leave stitch") : tx("Ungroup")}</button>
-            )}
-            {/* Align — only while a stitch is the lone open panel; joins the match
-                line with two clicks (the Calibrate idiom). Do it BEFORE tracing. */}
-            {panels.length === 1 && isStitchKey(panels[0].key) && (
-              <button type="button" onClick={() => setTool((t) => (t === "stitch-align" ? "select" : "stitch-align"))} aria-pressed={tool === "stitch-align"}
-                title={tx("Align the match line — click a point near the joint, then the SAME point where the other sheet draws it; that sheet slides so the two coincide. Do this before tracing (a stitch with takeoffs on it won't re-align).")}
-                className="ot-btn ot-btn-sm" style={tool === "stitch-align" ? { background: "var(--cobalt)", color: "var(--accent-contrast)", borderColor: "var(--cobalt)" } : undefined}>
-                <Icon name="calibrate" size={14} />{tx("Align")}</button>
-            )}
-            <button type="button" className="ot-btn ot-btn-sm" data-questions-toggle aria-pressed={sidePanel === "questions"}
-              onClick={() => { setQuestionFocusId(""); setSidePanel((p) => (p === "questions" ? "" : "questions")); }}
-              title={tx("Questions — what the plans, schedules and specs leave open, and the RFIs out")}>
-              <Icon name="flag" size={14} />{tx("Questions")}{openQuestionCount > 0 && <span className="cv-panel-count">{openQuestionCount}</span>}</button>
-            {kaView.plan_indexer && (
-              <button type="button" className="ot-btn ot-btn-sm" data-scope-toggle aria-pressed={scopeOn}
-                onClick={() => setScopeOn((v) => !v)}
-                title={tx("Scope — every schedule in the set, filed by trade, with what is taken off")}>
-                <Icon name="list" size={14} />{tx("Scope")}</button>
-            )}
-            <button type="button" className="ot-btn ot-btn-sm" data-split-toggle aria-pressed={!!splitView}
-              onClick={() => setSplitView((sv) => sv ? null : { orientation: "v", ratio: 0.6, refKey: refDefault(), refSet: [refDefault()].filter(Boolean) })}
-              title={splitView ? tx("Close the reference pane") : tx("Split screen — keep another sheet (a schedule, an elevation) beside this one, at its own zoom; read-only")}>
-              <Icon name="sideBySide" size={14} />{splitView ? tx("Close reference") : tx("Reference")}</button>
-            {layerEntries.length > 0 && (
-              <button type="button" className="ot-btn ot-btn-sm" data-layers-toggle aria-pressed={layersOpen} onClick={() => setLayersOpen((v) => !v)}
-                title={tx("Layers — inspect this drawing's PDF layers and their stated roles")}>
-                <Icon name="layers" size={14} />{tx("Layers")}</button>
-            )}
-            {!sheetGroup.length && lastGroup.length >= 2 && (
-              <button type="button" onClick={regroup} className="ot-btn ot-btn-sm" title={tx("Side-by-side again with the same {{length}} sheets — each keeps its own scale, takeoffs and markups", { length: lastGroup.length })}>{tx("Regroup (")}{lastGroup.length})</button>
-            )}
-          </span>
+          {/* sheet row displays active sheets only (Reference / Scope / Layers moved up to the upper toolbar, Questions to Mark up) */}
+          <span data-sheet-stepper className="cv-sheet-row-end"></span>
         </div>
       )}
       {/* the notch hangs under the sheet row, so it never sits on the open tabs or on Questions / Scope / Reference */}
@@ -17178,7 +17199,9 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
           {multiSelect && !readOnly && !sheetLockedHere && status === "ready" && view === "canvas" &&
             <RoomSelection key={groupSig} tf={tf} toImage={toImage} spaceRef={spaceRef} panels={panels}
               shapes={visibleShapes} hit={p => topShapeAt(p)?.id} ids={selectedIds} select={setSelectedIds}
-              markups={markups} commit={commitAnnotationBatch} place={placeSelectedCopies} remove={deleteSelected}
+              markups={markups} commit={commitAnnotationBatch} place={placeSelectedCopies}
+              onCopy={copySelected} onCut={cutSelected} onPaste={() => pasteClipboard()} canPaste={clipRef.current.length > 0}
+              onFlip={flipSelected} onRotate={rotateSelected} remove={deleteSelected}
               close={() => setMultiSelect(false)} message={setCommitMsg}
               locked={key => {
                 const gate = sheetLockGateRef.current;
@@ -17211,7 +17234,10 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
                 and glows while the 45° lock holds (drafting: the house star) */}
             <svg width={22} height={22} viewBox="0 0 22 22" style={{ position: "absolute", left: -11, top: -11, transition: "transform 120ms ease, filter 120ms ease", filter: "drop-shadow(0 1px 2px rgba(14,26,46,.3))" }}>
               {DS.aimMark === "ring"
-                ? <circle cx={11} cy={11} r={6.5} fill="none" stroke={DS.aimMarkColor} strokeWidth={1.6} />
+                ? (<>
+                    {DS.casing && <circle cx={11} cy={11} r={6.5} fill="none" stroke={DS.casing.color} strokeOpacity={0.6} strokeWidth={3} />}
+                    <circle cx={11} cy={11} r={6.5} fill="none" stroke={DS.aimMarkColor} strokeWidth={1.6} />
+                  </>)
                 : <path d={markerPath(DS.aimMark, 11, 11, DS.aimMark === "star" ? 8.5 : 6)} fill={DS.aimMarkColor} stroke="#fff" strokeWidth={1.4} />}
             </svg>
           </div>
@@ -18421,7 +18447,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
             // clicking a shape only selects it; its actions come up on right-click, at the pointer (owner, 2026-10-30)
             if (!selCtx) return null;
             return <SelectionMenu at={selCtx} count={sel.length} what={describeShapes(sel, condById)} readOnly={readOnly} onClose={() => setSelCtx(null)}
-              onPlaceCopies={placeSelectedCopies} onRepeat={repeatSelected} onFlip={flipSelected} onTidy={tidySelected} onDuplicate={duplicateSelected} onDelete={deleteSelected}
+              onCopy={copySelected} onCut={cutSelected} onPlaceCopies={placeSelectedCopies} onRepeat={repeatSelected} onFlip={flipSelected} onRotate={rotateSelected} onTidy={tidySelected} onDuplicate={duplicateSelected} onDelete={deleteSelected}
               onFlag={sel.length === 1 && syncSeed?.collab ? () => qaLayerRef.current?.flag(sel[0]) : null} />;
           })()}
           {selCtx && !selectedIds.length && view === "canvas" && (

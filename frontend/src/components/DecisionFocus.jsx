@@ -60,27 +60,16 @@ export function DecisionFocusOverlay({ shapes = [], preview = false, focus, acti
     );
   }
   if (focus.kind === "Index") {
-    // The indexing screen (components/IndexingStage.jsx): a scan runs down the sheet; what the Plan Indexer read pops up
-    // in the schedule yellow as the scan passes it. While the indexer is still reading the set, the scan runs with
-    // nothing to box. Keyed by sheet and walk step so the scan starts over on every page. A sheet the walk steps through
-    // gets one pass inside its dwell (lib/indexWalk.js scanMs), so its boxes are all up before the next sheet.
-    const pass = scanMs(spot, SCAN_MS);
-    const scanH = Math.max(h * 0.012, 6 / (scale || 1));
+    // The parsing view (components/IndexingStage.jsx): static yellow highlights for parsed schedules/tables without
+    // any animated scan sweep bar.
     const run = `${panelKey}|${focus.i}|${spot.reading ? "r" : "x"}`;
     return (
       <g key={run} data-decision-focus="1" data-index-walk={spot.reading ? "reading" : "read"} data-evidence-sheet={panelKey} style={{ pointerEvents: "none" }}>
         {!spot.reading && spot.hl.map((b, j) => (
-          <rect key={`${run}-${j}`} data-kind={spot.kinds?.[j] || ""} {...px(b)} fill="rgba(255, 214, 10, .28)" stroke={EDGE} strokeWidth={sw}
-            style={{ animationDelay: `${Math.round(Math.min(1, Math.max(0, b[1])) * pass)}ms` }}>
+          <rect key={`${run}-${j}`} data-kind={spot.kinds?.[j] || ""} {...px(b)} fill="rgba(255, 214, 10, .24)" stroke={EDGE} strokeWidth={sw}>
             {spot.names?.[j] ? <title>{spot.names[j]}</title> : null}
           </rect>
         ))}
-        <g className={spot.reading ? "ix-scan ix-scan-loop" : "ix-scan"} style={{ "--ix-h": `${h}px`, animationDuration: `${spot.reading ? SCAN_MS : pass}ms` }}>
-          <rect x={0} y={-h * 0.08} width={w} height={h * 0.08} fill={`url(#ix-trail)`} />
-          <rect x={0} y={-scanH / 2} width={w} height={scanH} fill="var(--cv-accent, #62d4dc)" />
-        </g>
-        <defs><linearGradient id="ix-trail" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#62d4dc" stopOpacity="0" /><stop offset="1" stopColor="#62d4dc" stopOpacity=".28" /></linearGradient></defs>
       </g>
     );
   }

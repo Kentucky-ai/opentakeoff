@@ -1378,19 +1378,7 @@ body[data-project-covers] .cv-hang-anchor { display: none; }
 .ix-acts button { border: 1px solid var(--cv-hi-14); background: transparent; color: var(--cv-glass-ink); font: 11px/1 var(--f-mono);
   padding: 5px 9px; border-radius: 4px; cursor: pointer; }
 .ix-acts button:hover { background: var(--cv-hi-08); }
-[data-index-walk] rect[data-kind] { opacity: 0; transform-box: fill-box; transform-origin: center; animation: ix-pop .32s cubic-bezier(.2, .9, .3, 1.3) forwards; }
-@keyframes ix-pop { from { opacity: 0; transform: scale(1.25); } to { opacity: 1; transform: none; } }
-[data-index-walk] .ix-scan { animation-name: ix-scan; animation-timing-function: linear; animation-fill-mode: forwards; }
-[data-index-walk] .ix-scan-loop { animation-iteration-count: infinite; }
-@keyframes ix-scan { from { transform: translateY(0); opacity: 1; } 96% { opacity: 1; } to { transform: translateY(var(--ix-h)); opacity: 0; } }
-/* the scan while the next sheet draws (IndexingStage sheetShown=false): the same line, over the stage area */
-.ix-wait { position: absolute; left: 300px; top: 0; right: 0; bottom: 0; z-index: 34; pointer-events: none; overflow: hidden; }
-.ix-wait .ix-scan { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--cv-accent, #62d4dc);
-  box-shadow: 0 -24px 32px rgba(98, 212, 220, .18); }
-@media (prefers-reduced-motion: reduce) {
-  [data-index-walk] rect[data-kind] { animation: none; opacity: 1; }
-  [data-index-walk] .ix-scan { display: none; }
-}
+[data-index-walk] rect[data-kind] { opacity: 1; }
 
 /* the reading bar and the free allowance: one slim notch hanging from the top bar over the canvas, in the bar's own colour (2026-12-10) */
 .cv-hang-anchor { position: relative; height: 0; z-index: 45; flex: 0 0 0; }

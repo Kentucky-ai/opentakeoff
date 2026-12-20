@@ -128,7 +128,7 @@ export const DRAW_STYLES = {
       warnBg: "var(--c-warning)", warnFg: "#fff", warnBorder: "var(--c-warning)",
     },
     crosshair: "hairline",
-    aimMark: "dot",
+    aimMark: "ring",
     aimMarkColor: "#1f3fc7",
     // luminous violet and bright amber stay legible over the translucent
     // glass chip's photo-backed canvas
