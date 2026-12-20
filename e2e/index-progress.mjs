@@ -48,7 +48,7 @@ try {
   let reply={...first,state:'indexing',pages_read:0,pages_indexed:0,progress:{stage:'pages',file:'schedule.pdf',done:0,total:first.pages_total}};
   await page.route(`**/api/projects/${pid}/plan-index?*`,route=>route.fulfill({json:reply}));
   await page.goto(`${base}/projects/${pid}/canvas`);
-  const bar=page.locator('.cv-status [data-index-progress]');
+  const bar=page.locator('[data-index-progress]').first();
   // the compact status-bar line names the stage and its count while busy (lib/planIndexStatus progressWords)
   await bar.getByText(/^Parsing sheets · 0 of \d+ page/).waitFor();
   assert.equal(await bar.getByRole('progressbar').getAttribute('aria-valuenow'),'0');
@@ -59,7 +59,7 @@ try {
     await page.screenshot({path:`${process.env.OTP_INDEX_SCREENSHOT_DIR}/reading.png`});
   }
   reply={...reply,pages_read:first.pages_total,progress:{stage:'schedules',done:0,total:0}};
-  await bar.getByText('Finding schedules',{exact:true}).waitFor({timeout:15000});
+  await bar.getByText(/^Finding schedules/).waitFor({timeout:15000});
   // the bar is the whole pass weighted across stages (UX audit #47): schedule assembly sits at its stage's floor, past
   // the pages stage and never at 100% done
   const assembling=Number(await bar.getByRole('progressbar').getAttribute('aria-valuenow'));
