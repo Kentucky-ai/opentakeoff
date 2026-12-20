@@ -8,7 +8,7 @@ import './AnnotationWorkbench.css';
 import { tx } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
-const supported = m => !m.reference_only && ['arrow','highlight','callout','cloud','text'].includes(m.type);
+export const supportedMarkup = m => !m.reference_only && ['arrow','highlight','callout','cloud','text'].includes(m.type);
 const colors = ['#dc3d43','#2563eb','#249268','#8b5cf6','#172033','#ffd60a','#ff9f0a'];
 const tools = [['arrow','Arrow','arrow'],['highlighter','Highlighter','highlighter'],['callout','Callout','callout'],['cloud','Cloud + note','cloud'],['sweep','Sweep','symbol'],['selection','Select markups','select'],['copytext','Copy text','copy']];
 const ArrowIcon = () => <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M5 19 19 5M9 5h10v10"/></svg>;
@@ -107,7 +107,7 @@ export function useAnnotationWorkbench(options) {
   };
   const commitEdit=rows=>{const o=current.current;if(!o.ready||o.visible===false)return;const by=new Map(rows.map(m=>[m.id,{...m,updated_at:new Date().toISOString()}]));o.commit(o.markups.map(m=>by.get(m.id)||m));};
   useEffect(()=>{const next=options.legacyTools?.[options.tool];if(next)arm(next);},[options.tool]); // eslint-disable-line react-hooks/exhaustive-deps
-  const selectedRows=options.markups.filter(m=>selected.includes(m.id)&&supported(m));
+  const selectedRows=options.markups.filter(m=>selected.includes(m.id)&&supportedMarkup(m));
   const setStyle=patch=>{
     const next=annotationStyle({...style,...patch});setStyles(s=>({...s,[mode]:next}));
     if(selectedRows.length && !active)commitEdit(selectedRows.map(m=>({...m,...(patch.width_pt&&m.pts?{w:patch.width_pt*2/(options.panels.find(p=>p.key===m.sheet_id)?.img.w||2000)}:{}),color:patch.color||m.color,annotation_style:annotationStyle({...style,...m.annotation_style,...patch})})));
@@ -126,7 +126,7 @@ export function useAnnotationWorkbench(options) {
     const source=JSON.stringify([o.projectId,o.panels.map(p=>[p.key,p.img.w,p.img.h,p.xOffset]),st.mode,st.style.mode,st.sweepKind]);
     const valid=()=>{const now=current.current,s=state.current;return token===request.current&&now.ready&&now.visible!==false&&s.active&&source===JSON.stringify([now.projectId,now.panels.map(p=>[p.key,p.img.w,p.img.h,p.xOffset]),s.mode,s.style.mode,s.sweepKind]);};
     if(st.mode==='selection'){
-      const r=box(norm(a,p),norm(b,p)),found=o.markups.filter(m=>supported(m)&&m.sheet_id===p.key&&markupBounds(m)&&intersects(markupBounds(m),r));
+      const r=box(norm(a,p),norm(b,p)),found=o.markups.filter(m=>supportedMarkup(m)&&m.sheet_id===p.key&&markupBounds(m)&&intersects(markupBounds(m),r));
       setSelected(found.map(m=>m.id));o.setSelectedId(found[0]?.id||null);o.setTool('select');o.message(tx("{{length}} editable markup{{v1}} selected.", { length: found.length, v1: found.length===1?'':'s' }));return;
     }
     if(st.mode==='copytext'){void copyText(p.key,{x0:region[0][0],y0:region[0][1],x1:region[1][0],y1:region[1][1]},valid);return;}
@@ -196,11 +196,11 @@ export function useAnnotationWorkbench(options) {
     if(e.button!==0||o.spaceRef.current||!o.ready||o.visible===false||st.editor||st.review||busy)return;
     const q=o.toImage(e.clientX,e.clientY),p=panelFor(q);if(!p)return;
     if(o.tool==='select'){
-      for(const m of o.markups.filter(m=>st.selected.includes(m.id)&&supported(m)&&m.sheet_id===p.key)){
+      for(const m of o.markups.filter(m=>st.selected.includes(m.id)&&supportedMarkup(m)&&m.sheet_id===p.key)){
         const h=handles(m,p).find(h=>Math.hypot(h.point[0]-q[0],h.point[1]-q[1])<9/o.tf.current.scale);
         if(h){stop(e);gesture.current={kind:'handle',original:m,live:m,handle:h.key,p,start:q};e.currentTarget.setPointerCapture(e.pointerId);return;}
       }
-      const m=[...o.markups].reverse().find(m=>supported(m)&&m.sheet_id===p.key&&hit(q,m,p));
+      const m=[...o.markups].reverse().find(m=>supportedMarkup(m)&&m.sheet_id===p.key&&hit(q,m,p));
       if(!m){setSelected([]);return;}
       stop(e);const ids=e.shiftKey?(st.selected.includes(m.id)?st.selected.filter(x=>x!==m.id):[...st.selected,m.id]):(st.selected.includes(m.id)?st.selected:[m.id]);
       setSelected(ids);o.setSelectedId(ids[0]||null);
@@ -247,7 +247,7 @@ export function useAnnotationWorkbench(options) {
   };
   const onDouble=e=>{
     const o=current.current;if(o.tool!=='select')return;const q=o.toImage(e.clientX,e.clientY),p=panelFor(q);if(!p)return;
-    const m=[...o.markups].reverse().find(m=>supported(m)&&['callout','cloud','text'].includes(m.type)&&m.sheet_id===p.key&&hit(q,m,p));
+    const m=[...o.markups].reverse().find(m=>supportedMarkup(m)&&['callout','cloud','text'].includes(m.type)&&m.sheet_id===p.key&&hit(q,m,p));
     if(m){stop(e);clear();setEditor({markup:m,text:m.text||'',fresh:false});}
   };
   const applyNote=()=>{if(!editor)return;const m={...editor.markup,text:editor.text.trim(),annotation_style:editor.markup.annotation_style||style};if(m.type==='callout'&&!m.text)return;editor.fresh?commitNew([m]):commitEdit([m]);setEditor(null);paint(preview.current);};
@@ -321,5 +321,5 @@ export function useAnnotationWorkbench(options) {
     <g ref={preview} data-annotation-preview style={{pointerEvents:'none',opacity:.7}}/>
   </g>;
   // arm/mode/favorites are exposed so the canvas can list these tools in its one Mark up menu (UI rewrite 2026-10-30, audit #51)
-  return {toolbar,layer,selected,active,arm,mode,copyText,presetOpen,setPresetOpen,onPointerDownCapture:onDown,onPointerMoveCapture:onMove,onPointerUpCapture:onUp,onDoubleClickCapture:onDouble,onPointerCancelCapture:e=>{if(gesture.current){stop(e);clear();}},render:(m,p)=>m.annotation_style&&supported(m)?<AnnotationInk key={m.id} markup={m} panel={p} selected={options.tool==='select'&&selected.includes(m.id)} zoom={options.zoom}/>:null};
+  return {toolbar,layer,selected,active,arm,mode,copyText,presetOpen,setPresetOpen,onPointerDownCapture:onDown,onPointerMoveCapture:onMove,onPointerUpCapture:onUp,onDoubleClickCapture:onDouble,onPointerCancelCapture:e=>{if(gesture.current){stop(e);clear();}},render:(m,p)=>m.annotation_style&&supportedMarkup(m)?<AnnotationInk key={m.id} markup={m} panel={p} selected={options.tool==='select'&&selected.includes(m.id)} zoom={options.zoom}/>:null};
 }

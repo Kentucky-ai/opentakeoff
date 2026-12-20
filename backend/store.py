@@ -485,6 +485,20 @@ def find_by_bid(bid_id: Any) -> Optional[dict[str, Any]]:
     return None
 
 
+def untouched_blank_start(record: dict[str, Any] | None) -> bool:
+    """A project New project's blank canvas made (main.create_project, blank_start) that nothing has gone into since: no
+    plans or other files, no estimate, still under the placeholder name it was made with. Lists leave it out; opened by
+    its id it is an ordinary (empty) project, and its first plan set or a new name makes it a project like any other."""
+    if not isinstance(record, dict):
+        return False
+    start = record.get("blank_start")
+    if not isinstance(start, dict):
+        return False
+    if record.get("source_files") or record.get("takeoff_files") or record.get("latest_version"):
+        return False
+    return (record.get("name") or "").strip() == (start.get("name") or "").strip()
+
+
 def list_projects() -> list[dict[str, Any]]:
     from collab.config import mode
 

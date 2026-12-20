@@ -125,7 +125,7 @@ def test_versioned_starters_clone_without_rewriting_company_templates_or_inventi
     catalog = client.get("/api/library/assembly-starters")
     assert catalog.status_code == 200
     starters = catalog.json()["starters"]
-    assert {row["trade"] for row in starters} == {"paint", "drywall", "concrete", "electrical"}
+    assert {row["trade"] for row in starters} == {"paint", "drywall", "concrete", "electrical", "flooring"}
     assert all(row["version"] == "1" for row in starters)
     assert library.list_templates("assembly") == before
     created = client.post("/api/library/templates/assembly", json={"starter_id": "drywall_board_layers"})
@@ -230,3 +230,16 @@ def test_an_input_the_estimate_would_refuse_cannot_be_saved_and_the_spacing_form
     assert client.post("/api/projects/p1/canvas/commit").status_code == 200
     line = next(l for l in client.post("/api/projects/p1/priced-estimate").json()["lines"] if l["item"] == "Stud")
     assert (line["qty"], line["extended"]) == (31, 62), line      # 40.8 LF at 16 in o.c. = 30.6, bought as 31 studs at $2.00
+
+
+def test_a_flooring_company_has_recipes_of_its_trade(client):
+    """Retest 16: a Flooring company read "No recipes for your trades yet". Its recipes are quantity only (no price, no
+    productivity) and clone like the others."""
+    starters = client.get("/api/library/assembly-starters").json()["starters"]
+    floor = {row["id"]: row for row in starters if row["trade"] == "flooring"}
+    assert set(floor) == {"flooring_floor_area", "flooring_wall_base"}
+    for row in floor.values():
+        assert all(c.get("cost_item_ref") is None and c.get("unit_cost") is None and not c.get("productivity_ref") for c in row["components"])
+    made = client.post("/api/library/templates/assembly", json={"starter_id": "flooring_wall_base"})
+    assert made.status_code == 200, made.text
+    assert made.json()["measure_kind"] == "linear" and made.json()["components"][0]["basis"] == "perimeter_lf"

@@ -67,6 +67,30 @@ try {
     const c = createCapture({ sink: { track: () => { throw new Error("down"); } } });
     assert.doesNotThrow(() => { c.emit("undo", null); c.emit("shape_delete", { gids: null }); c.emit("tool_select", { tool: "area" }); c.endEpisode("draw", null); });
   }
+  {
+    const [c, w] = make();
+    const start = () => c.emit("draw_start", {tool: "area", sheet: "private"});
+    start();
+    c.noteVertex({angle_px: 20});
+    c.endEpisode("draw", {cancelled:true});
+    start();
+    c.noteVertex({angle_px: 18});
+    c.abortEpisode("draw");
+    assert.equal(w.names("canvas_draw_completed").length, 0);
+    start();
+    c.noteVertex({angle_px: 3, secret: "private"});
+    c.noteVertex({angle_px: 20, forced: true});
+    c.noteVertex({limited: true});
+    c.noteVertex({snap_dist_px: 0});
+    c.endEpisode("draw", {vertex_count: 4, gid: "private", area_sf: 8492, verts_norm: [[1,2]]});
+    assert.deepEqual(w.names("canvas_draw_completed"), [["canvas_draw_completed", {
+      tool:"area", corners:"2-5", guided:"1", forced:"1", limited:"1", vector_snaps:"1", max_auto_px:"1_to_4"
+    }]]);
+    assert.ok(!JSON.stringify(w.sent).includes("private"));
+    c.emit("draw_start", {tool: "rect"});
+    c.endEpisode("draw", {vertex_count:4});
+    assert.equal(w.names("canvas_draw_completed")[1][1].max_auto_px, "none");
+  }
 } finally {
   await vite.close();
 }

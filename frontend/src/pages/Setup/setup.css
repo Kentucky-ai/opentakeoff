@@ -550,9 +550,9 @@ span.trade-chip { cursor: default; }
 .setup-page .cond-table tbody tr[aria-selected="true"] > td:first-child { box-shadow: none; }
 .setup-page .cond-table tbody tr[aria-selected="false"] > td:not([data-check]) { color: var(--ink-muted); }
 .setup-page .cond-table tbody tr:hover > td { background: var(--set-hover); }
-/* General: on every project, shown checked and fixed */
-.trade-chip.trade-chip-fixed { border-color: color-mix(in srgb, var(--set-accent) 45%, var(--set-rule)); background: var(--set-select); color: var(--ink); }
-.trade-chip.trade-chip-fixed small { margin-left: 6px; font-size: 12px; color: var(--ink-muted); }
+/* General: on every project, said in a plain line above the chips (not a chip: it takes no click) */
+.trade-general-note { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font: 400 13px/1.4 var(--f-body); color: var(--ink-muted); cursor: default; }
+.trade-general-note svg { color: var(--set-accent); flex-shrink: 0; }
 /* two boxes side by side: plans (the sheet index) and the spec book (the spec index); stacked on a phone */
 .np-drops { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 720px) { .np-drops { grid-template-columns: 1fr; } }
@@ -564,3 +564,4 @@ span.trade-chip { cursor: default; }
 .setup-format-list { display: grid; gap: 6px; margin: 4px 0 6px; }
 .setup-format { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
 .setup-format input { margin-top: 3px; }
+.setup-have { margin-bottom: 16px; }

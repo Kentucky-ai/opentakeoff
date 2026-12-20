@@ -97,12 +97,19 @@ def require_generation(project_id,sha):
 
 
 
-def search(project_id,sha,query,*,budget=8000,offset=0,limit=10,section_id=None,model_order=True):
+def search(project_id,sha,query,*,budget=8000,offset=0,limit=10,section_id=None,model_order=True,trade=None):
     generation=require_generation(project_id,sha)
     try:
-        lexical=candidates(generation,storage.lexical_path(project_id,generation),query,section_id=section_id)
+        trade_scope=None
+        if trade:
+            from . import trades
+            trade=_trade_id(trade)
+            if section_id is not None:raise ValueError('Pass either section_id or trade, not both')
+            trade_scope=trades.scope_clause_ids(generation,trade)
+        lexical=candidates(generation,storage.lexical_path(project_id,generation),query,section_id=section_id,
+                           clause_ids=trade_scope)
         protected=exact_identifiers(generation,query)
-        scope_ids={c.id for c in generation.clauses if section_id is None or
+        scope_ids=trade_scope if trade_scope is not None else {c.id for c in generation.clauses if section_id is None or
                    c.section_id==(None if section_id=='unclassified' else section_id)}
         protected=[identifier for identifier in protected if identifier in scope_ids]
         ranked=lexical;mode='lexical';diagnostics={'semantic':'not_configured','reranker':'not_configured'}
@@ -110,8 +117,13 @@ def search(project_id,sha,query,*,budget=8000,offset=0,limit=10,section_id=None,
         # the specification reader, now the Plan Indexer.
         ranked=list(dict.fromkeys(protected+ranked))[:80]
         diagnostics['exact_protected_candidates']=len(protected)
-        return evidence(generation,storage.lexical_path(project_id,generation),query,budget=budget,offset=offset,limit=limit,
+        packet=evidence(generation,storage.lexical_path(project_id,generation),query,budget=budget,offset=offset,limit=limit,
             ranked_ids=ranked,retrieval_mode=mode,retrieval_diagnostics=diagnostics,section_id=section_id)
+        if trade_scope is not None:
+            packet['search_scope']={'trade':trade,'clauses_in_scope':len(trade_scope),
+                'notice':"Candidates restricted to this trade's sections and the sections they point to. Division 01 "
+                         'general requirements and other trades are outside this search.'}
+        return packet
     except ValueError as error:raise HTTPException(422,str(error)) from None
 
 
@@ -211,3 +223,109 @@ def status(project_id):
     for row in sources:reasons.update(row.get('fallback_reasons',{}))
     result['fallback_reasons']=dict(reasons)
     return result
+
+
+# --- Trade, article and topic views (specifications/trades.py) -------------------------------------------------------
+
+def _trade_id(trade):
+    import trade_catalog
+    known=trade_catalog.find(trade)
+    if known is None:raise HTTPException(422,f'Unknown trade "{trade}"; get_spec_trades lists the trades these books cover.')
+    return known.id
+
+
+def _current_generations(project_id):
+    out=[]
+    for row in storage.source_entries(project_id):
+        generation=storage.load(project_id,row['sha256'])
+        if generation is not None:out.append((row,generation))
+    return out
+
+
+def trade_overview(project_id):
+    """Which trades the indexed books have sections for, the company's own trades first."""
+    from . import trades
+    try:
+        import costbook
+        mine=costbook.company_trade_ids()
+    except Exception:mine=[]   # noqa: BLE001 - no company setup
+    import trade_catalog
+    found={};books=[];unmapped=[]
+    for row,generation in _current_generations(project_id):
+        cov=trades.coverage(generation)
+        books.append({'source_sha256':generation.source_sha256,'name':row.get('name'),'sections':len(generation.sections)})
+        for t,numbers in cov['trades'].items():
+            found.setdefault(t,[]).extend(numbers)
+        unmapped+= [{**u,'source_sha256':generation.source_sha256} for u in cov['unmapped_sections']]
+    rows=[{'trade':t,'label':trade_catalog.label_for(t),'company_trade':t in mine,'section_count':len(v),
+           'sections':v[:12],'sections_has_more':len(v)>12} for t,v in found.items()]
+    rows.sort(key=lambda r:(not r['company_trade'],-r['section_count']))
+    return {'schema':'opentakeoff.spec_trades.v1','books':books,'trades':rows,
+            'company_trades':mine,'company_trades_without_sections':[t for t in mine if t not in found],
+            'unmapped_sections':unmapped[:40],'unmapped_has_more':len(unmapped)>40,
+            'topics':sorted(trades.TOPICS),
+            'notice':'Sections are filed by MasterFormat number (or title words). Filing is a reading aid, not scope '
+                     'responsibility; read the clauses for who furnishes and installs.',
+            'interpretation_complete':False,'absence_claimed':False}
+
+
+def trade_packet(project_id,trade,*,topic=None,budget=8000,offset=0):
+    """One trade's sections across every indexed book, each with its articles (only the topic's when one is given),
+    the sections they point to and the Division 01 requirements that govern them; paged by section within budget."""
+    from . import trades
+    from .reads import serialized_size
+    trade=_trade_id(trade)
+    if topic is not None and topic not in trades.TOPICS:
+        raise HTTPException(422,f'topic must be one of: {", ".join(sorted(trades.TOPICS))}')
+    rows=[]
+    for _,generation in _current_generations(project_id):
+        p=trades.packet(generation,trade,topic)
+        for kind,key in (('trade_section','sections'),('referenced_section','referenced_sections'),
+                         ('general_requirement','general_requirements')):
+            rows+=[{'role':kind,'source_sha256':generation.source_sha256,**r} for r in p[key]]
+    reply={'schema':'opentakeoff.spec_trade_packet.v1','trade':trade,'topic':topic,'total':len(rows),
+           'offset':offset,'next_offset':None,'rows':[],'articles_omitted_due_to_budget':False,
+           'next':'read_spec_article(source_sha256, section_id, article) reads one article whole; '
+                  'search_specifications with trade= searches only these sections.',
+           'interpretation_complete':False,'absence_claimed':False}
+    for i,row in enumerate(rows[offset:],start=offset):
+        attempt={**reply,'rows':reply['rows']+[row],'next_offset':i+1 if i+1<len(rows) else None}
+        if serialized_size(attempt)>budget:
+            slim={**row,'articles':[{k:a[k] for k in ('article','title')} for a in row['articles']]}
+            attempt={**reply,'rows':reply['rows']+[slim],'next_offset':i+1 if i+1<len(rows) else None}
+            if serialized_size(attempt)>budget:
+                if not reply['rows']:raise HTTPException(422,'budget too small for one section of this trade')
+                reply['next_offset']=i;break
+            reply['articles_omitted_due_to_budget']=True
+        reply=attempt
+    return reply
+
+
+def read_article(project_id,sha,section_id,article,*,budget=8000,offset=0):
+    """Every clause of one article ("1.4", "2.2") of a section, in order, cited; continued with next_offset."""
+    from . import trades
+    from .reads import clause_item,serialized_size
+    generation=require_generation(project_id,sha)
+    if not any(s.id==section_id for s in generation.sections):raise HTTPException(404,'source section not found')
+    art=next((a for a in trades.section_articles(generation,section_id) if a['article']==article),None)
+    if art is None:
+        have=[a['article'] for a in trades.section_articles(generation,section_id)]
+        raise HTTPException(404,f'article {article} not found in this section; it has {", ".join(have) or "no numbered articles"}')
+    clauses={c.id:c for c in generation.clauses}
+    ids=art['clause_ids']
+    if offset>len(ids):raise HTTPException(422,'offset exceeds article clause count')
+    section=next(s for s in generation.sections if s.id==section_id)
+    reply={'schema':'opentakeoff.spec_article.v1','source_sha256':generation.source_sha256,'generation_id':generation.id,
+           'section_id':section_id,'section_number':section.number,'section_title':section.title,
+           'article':article,'title':art['title'],'topics':art['topics'],'pages':art['pages'],
+           'clauses':[],'total':len(ids),'offset':offset,'next_offset':None,'blocked_clause_id':None,
+           'interpretation_complete':False,'absence_claimed':False}
+    for i,cid in enumerate(ids[offset:],start=offset):
+        item=clause_item(generation,clauses[cid])
+        attempt={**reply,'clauses':reply['clauses']+[item],'next_offset':i+1 if i+1<len(ids) else None}
+        if serialized_size(attempt)>budget:
+            reply['next_offset']=i
+            if not reply['clauses']:reply['blocked_clause_id']=cid
+            break
+        reply=attempt
+    return reply

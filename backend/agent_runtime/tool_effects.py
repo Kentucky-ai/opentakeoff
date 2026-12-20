@@ -101,7 +101,7 @@ def _group(names: str, *effects: Effect, authority: Authority = Authority.PROJEC
 _group("get_project_model list_alternates list_rfis list_decisions get_project_library "
        "parse_status estimate_summary scope_duplicates preview_estimate_template get_estimate_proposals", R,
        coverage=Coverage.STATE)
-_group("get_annotations get_plan_index get_sheet_graph resolve_tag list_sheet_revisions compare_sheets addendum_changes addendum_item_suggestions list_annotations verify_takeoff", R,
+_group("get_annotations get_plan_index get_sheet_graph review_hvac_schedule resolve_tag list_sheet_revisions compare_sheets addendum_changes addendum_item_suggestions list_annotations verify_takeoff", R,
        coverage=Coverage.FILTERED)
 _group("get_agent_operation", R, coverage=Coverage.OPERATION)
 # the project record's answers (project_record/answers.py): reads of the linked record
@@ -126,8 +126,8 @@ _group("read_library_intake", R, authority=Authority.SEAT, prerequisites=("activ
 _group("add_attachments_to_library", R, P, authority=Authority.SEAT, prerequisites=("active_company_admin",))
 _group("preview_library_import draft_library_assemblies keep_library_file", R, P, authority=Authority.SEAT,
        prerequisites=("active_company_admin", "intake_owner", "validated_draft"))
-_group("get_spec_index get_spec_sections get_spec_coverage", R, coverage=Coverage.FILTERED)
-_group("read_spec_clause read_spec_section quote_spec_clause get_spec_instructions read_spec_instruction", R, prerequisites=("project_access","source_revision"),coverage=Coverage.FILTERED)
+_group("get_spec_index get_spec_sections get_spec_coverage get_spec_trades get_spec_trade_packet", R, coverage=Coverage.FILTERED)
+_group("read_spec_article read_spec_clause read_spec_section quote_spec_clause get_spec_instructions read_spec_instruction", R, prerequisites=("project_access","source_revision"),coverage=Coverage.FILTERED)
 _group("search_specifications", R, prerequisites=("project_access","source_revision"),coverage=Coverage.SEARCH)
 _group("get_spec_requirements read_spec_requirement", R, prerequisites=("project_access","source_revision"),coverage=Coverage.FILTERED)
 _group("propose_spec_requirement", R,P, prerequisites=("project_access","source_revision","work_package_context"),coverage=Coverage.OPERATION)

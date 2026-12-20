@@ -1,3 +1,4 @@
+import { conditionHeightFt } from './conditionHeight.js';
 // Typed condition parameters share the backend Measure namespace and internal feet.
 const RESERVED = new Set(['area_sf', 'area_sy', 'perimeter_lf', 'wall_sf', 'volume_cy', 'count', 'rooms', 'conditions', 'source', 'params', 'substrate', 'treads', 'stair_sf', 'landing_sf', 'riser_sf', 'joint_lf', 'seam_lf', 'band_lf', 'steps', 'risers', 'nosing_lf', 'stringer_lf', 'roll_order_lf', 'roll_order_sf', 'roll_net_sf', 'roll_plan', 'roll_plan_note', 'roll_pattern_tags', 'tile_order_sf', 'tile_order_pieces', 'tile_net_sf', 'tile_piece_sf', 'tile_pieces', 'tile_plan', 'tile_plan_note', 'membrane_plans']);
 export function resolvedFeetParameter(metadata) {
@@ -5,10 +6,8 @@ export function resolvedFeetParameter(metadata) {
 }
 export function conditionSurfaceHeight(condition) {
   if (!resolvedFeetParameter(condition?.parameter_metadata?.height_ft)) return null;
-  const raw = condition?.height_ft ?? condition?.params?.height_ft;
-  if (raw == null || raw === '' || typeof raw === 'boolean') return null;
-  const value = Number(raw);
-  return Number.isFinite(value) && value >= 0 ? value : null;
+  const value = conditionHeightFt(condition);
+  return value != null && value >= 0 ? value : null;
 }
 // An old citation supports its old value. A fresh human edit resolves the
 // parameter but must not carry that citation onto a different value.

@@ -41,7 +41,7 @@ export function Sheet({ title, eyebrow, onClose, footer, children, width = 760, 
 
 /** A facet as a button that opens a checkbox list. values: [[value, count]]; picked: Set. Keyboard: the button opens it,
  *  focus moves in, ↑/↓ move, Space toggles, Esc closes and returns focus. */
-export function FacetMenu({ label, values, picked, onChange, format = (v) => v || "None" }) {
+export function FacetMenu({ label, values, picked, onChange, format = (v) => v || tx("None") }) {
   const [open, setOpen] = useState(false);
   const btn = useRef(null), pop = useRef(null);
   const uid = useId();

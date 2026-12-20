@@ -4,6 +4,7 @@
 // chunked route the project page's Documents drop zone uses) and only afterwards tells the
 // assistant, in one short sentence, what was added.
 import { tx } from "../i18n/index.js";
+import { keepAcronyms } from "./projectName.js";
 
 const PLAN_EXT = /\.(pdf|zip)$/i;
 
@@ -33,7 +34,7 @@ export function splitDropped(files) {
 // "A-101_Floor-Plans (rev2).pdf" → "A 101 Floor Plans (rev2)": a starting name the person edits.
 export function nameFromFile(fileName) {
   const base = String(fileName || "").replace(/\.[^.]+$/, "").replace(/[_\-]+/g, " ").replace(/\s+/g, " ").trim();
-  return base || tx("New project");
+  return keepAcronyms(base) || tx("New project");
 }
 
 export const mb = (bytes) => Math.round(((Number(bytes) || 0) / 1048576) * 10) / 10;

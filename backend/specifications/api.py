@@ -88,8 +88,27 @@ def review_requirement(project_id:str,identifier:str,body:requirements.ReviewReq
 @router.get('/search')
 def search(project_id:str,source_sha256:str=Query(pattern=r'^[a-f0-9]{64}$'),q:str=Query(min_length=1,max_length=1000),
            budget:int=Query(8000,ge=1024,le=12000),offset:int=Query(0,ge=0,le=100),limit:int=Query(10,ge=1,le=20),
-           section_id:str|None=Query(None,pattern=r'^(section-[a-f0-9]{64}|unclassified)$'),user=Depends(authorized)):
-    return service.search(project_id,source_sha256,q,budget=budget,offset=offset,limit=limit,section_id=section_id)
+           section_id:str|None=Query(None,pattern=r'^(section-[a-f0-9]{64}|unclassified)$'),
+           trade:str|None=Query(None,min_length=1,max_length=60),user=Depends(authorized)):
+    return service.search(project_id,source_sha256,q,budget=budget,offset=offset,limit=limit,section_id=section_id,trade=trade)
+
+
+@router.get('/trades')
+def trades(project_id:str,user=Depends(authorized)):
+    return service.trade_overview(project_id)
+
+
+@router.get('/trade')
+def trade_packet(project_id:str,trade:str=Query(min_length=1,max_length=60),topic:str|None=Query(None,max_length=30),
+                 budget:int=Query(8000,ge=1024,le=12000),offset:int=Query(0,ge=0),user=Depends(authorized)):
+    return service.trade_packet(project_id,trade,topic=topic,budget=budget,offset=offset)
+
+
+@router.get('/article')
+def article(project_id:str,source_sha256:str=Query(pattern=r'^[a-f0-9]{64}$'),
+            section_id:str=Query(pattern=r'^section-[a-f0-9]{64}$'),article:str=Query(pattern=r'^\d{1,2}\.\d{1,2}$'),
+            budget:int=Query(8000,ge=1024,le=12000),offset:int=Query(0,ge=0),user=Depends(authorized)):
+    return service.read_article(project_id,source_sha256,section_id,article,budget=budget,offset=offset)
 
 
 @router.get('/sections')

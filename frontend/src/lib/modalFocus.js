@@ -13,6 +13,14 @@ export function nextFocus(items, activeIndex, shift) {
   return null;
 }
 
+// A modal that went away takes focus with it when focus was on the page's body or still on something inside it (a drawer
+// that is hidden rather than unmounted keeps document.activeElement on its button until the browser's focus fixup runs):
+// then focus goes back to what opened it (live test 2026-12-15: Esc on the Proposal drawer left focus on a background
+// money button).
+export function focusLeftWith(active, body, gone) {
+  return !active || active === body || !!(gone && gone.contains && gone.contains(active));
+}
+
 export function installModalFocus(doc = document) {
   const stack = [];   // open modals, oldest first: { el, opener }
   let lastOutside = null;   // the last element focused outside every modal: what opened the next one
@@ -33,7 +41,7 @@ export function installModalFocus(doc = document) {
       if (live.includes(stack[i].el)) continue;
       const [gone] = stack.splice(i, 1);
       const a = doc.activeElement;
-      if (!stack.length && (!a || a === doc.body) && gone.opener && gone.opener.isConnected) gone.opener.focus({ preventScroll: true });
+      if (!stack.length && focusLeftWith(a, doc.body, gone.el) && gone.opener && gone.opener.isConnected) gone.opener.focus({ preventScroll: true });
     }
     for (const el of live) {
       if (stack.some((s) => s.el === el)) continue;

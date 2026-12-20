@@ -237,7 +237,7 @@ try {
     const uploaded = await context.request.post(base + `/api/projects/${pid}/upload`, { multipart: { files: { name: "room-plan-set.pdf", mimeType: "application/pdf", buffer: fs.readFileSync(new URL("../scripts/fixtures/room-plan-set.pdf", import.meta.url)) } } }); assert(uploaded.ok());
     const seeded = await context.request.put(base + `/api/projects/${pid}/canvas/annotations`, { data: { base_rev: 0, units: "imperial", conditions: [{ id: "fixture-coating", finish_tag: "P-1", color: "#558866", fill: "#558866", hatch: "solid", multiplier: 1 }], shapes: [], sheets: [{ sheet_id: "room-plan-set.pdf", units_per_px: 1 / 18 }], sheet_tabs: ["room-plan-set.pdf"] } }); assert(seeded.ok(), await seeded.text());
     await page.goto(base + `/projects/${pid}/canvas`); await page.locator('[data-tool-rail]').waitFor();
-    await page.getByLabel("Company assembly", { exact: true }).selectOption(assemblyId);
+    await page.getByLabel("Company assembly", { exact: true }).click(); await page.locator(`[role="option"][data-value="${assemblyId}"]`).click();
     await hit(page.getByRole("button", { name: "Apply assembly", exact: true }));
     await wait(async () => (await get(`/projects/${pid}/canvas/annotations`)).conditions.some(c => c.assembly_id === assemblyId));
     const rail = page.locator('[data-tool-rail]'); await hit(rail.getByRole("button", { name: "Linear", exact: true }));

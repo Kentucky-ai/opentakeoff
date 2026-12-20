@@ -27,8 +27,8 @@ console.log("review wording and stop-indexing bar: ok");
 // ── coordinator decisions on the novice report (2026-11-21) ──
 const src = (p) => read(p);
 // 2. the same words on the overview, the header and the Send tab
-for (const f of ["pages/project/HomeTab.jsx", "components/ReadinessPanel.jsx"]) assert.match(src(f), /checksDoneText/, `${f} says the count with the shared words`);
-assert.match(src("pages/ProjectDetail.jsx"), /checks done ·/);
+// (the project page's header went, canvas first 2026-12-09: the project panel behind the project's name says the count)
+for (const f of ["pages/project/HomeTab.jsx", "components/ReadinessPanel.jsx", "pages/project/ProjectPanel.jsx"]) assert.match(src(f), /checksDoneText/, `${f} says the count with the shared words`);
 // 3. Send / Record with ticked-but-open problems asks in the page, and offers Review
 const panel = src("components/SendProposalPanel.jsx");
 assert.match(panel, /openProblems > 0 \? setAskAnyway\(true\) : send\(\)/);

@@ -12,4 +12,14 @@ assert(/availW/.test(fit) && !/\(r\.width - 40\) \/ w/.test(fit), "fit's width l
 const css = read("styles/canvas.css");
 assert(/\.cv-pal-items:has\(\[data-locked\]\)\s*\{[^}]*minmax\(48px, auto\)/.test(css), "a tray row holding a locked tile grows to fit its note");
 assert(/\[data-locked\]\s*\.cv-pal-lock\s*\{[^}]*white-space:\s*normal/.test(css), "the locked note wraps inside its tile");
+// Scope (live 2026-12-14): an empty band opened mid-panel (the grid's stretching row fell on "Other trades in the set"),
+// the trade tabs ran past the column's edge, and with the Assistant docked the drawing was left ~580 px wide
+const panels = read("styles/canvasPanels.css");
+assert(/\.qp\.sp\s*\{[^}]*flex-direction:\s*column/.test(panels) && /\.qp\.sp > \.qp-body\s*\{[^}]*flex:\s*1 1 auto[^}]*min-height:\s*0/.test(panels),
+  "only Scope's list stretches");
+assert(/\.qp\.sp \.sp-trades\s*\{[^}]*flex-wrap:\s*wrap/.test(panels), "every trade tab stays in view");
+assert(/SCOPE_COL_W = "clamp\(236px, calc\(100vw - var\(--assistant-w, 0px\)/.test(canvas) && /width: scopeSide \? SCOPE_COL_W : 236/.test(canvas),
+  "the Scope column narrows while the Assistant is docked");
+const placed = read("lib/canvasPanels.js");
+assert(/panelBarLeft\(a\)/.test(placed.slice(placed.indexOf("export function assistantRect"))), "the floating Assistant opens left of the panel bar");
 console.log("canvas layout guards: ok");

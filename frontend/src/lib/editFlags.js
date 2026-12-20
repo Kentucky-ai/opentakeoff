@@ -1,7 +1,8 @@
 // Concurrent-edit review flags (backend collab/edit_flags.py): a stale edit to a number saved, and the flag says
 // so with both values and both people — "Dana changed quantity 4,210 → 4,480 while you edited · yours, 4,500, was
 // saved". Pure wording and ordering (scripts/test_edit_flags.mjs).
-import { tx } from "../i18n/index.js";
+import { appLocale, tx } from "../i18n/index.js";
+import { formatMoney } from "./displayFormat.js";
 
 const FIELD_WORDS = { qty: "quantity", quantity: "quantity", unit_cost: "unit cost", labor_rate: "labor rate", waste_pct: "waste",
   area_sf: "area", perimeter_lf: "length", verts_norm: "outline", points: "outline", units_per_px: "scale", price: "price",
@@ -19,9 +20,9 @@ export function flagValue(value, field = "") {
   const n = Number(value);
   if (Number.isFinite(n) && String(value).trim() !== "") {
     const leaf = String(field).split(".").pop();
-    if (leaf === "waste_pct" && Math.abs(n) <= 1) return `${(n * 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}%`;
-    if (/(cost|price|rate)$/.test(leaf)) return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    return n.toLocaleString("en-US", { maximumFractionDigits: 3 });
+    if (leaf === "waste_pct" && Math.abs(n) <= 1) return `${(n * 100).toLocaleString(appLocale(), { maximumFractionDigits: 2 })}%`;
+    if (/(cost|price|rate)$/.test(leaf)) return formatMoney(n);
+    return n.toLocaleString(appLocale(), { maximumFractionDigits: 3 });
   }
   return String(value);
 }

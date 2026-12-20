@@ -4,6 +4,10 @@
 // company admin can change it. Built-in documents always exist, are read-only and are what exports use until the
 // company adds its own.
 //
+// The Library is also the one home for what the company and the person set up: the Settings page moved in. Its
+// sections (the company's sheets, Contacts, Account & AI, My account, AI & data) are groups in the same index, drawn by
+// pages/Settings.jsx SettingsPanel, and keep Settings' addresses (#company?section=…, #account, ?focus=…).
+//
 // The page loads the library, the costbook, the setup steps, the item usage and the import batches once and hands them
 // down, so switching sections never refetches what is on screen. Every older ?tab= key still opens its section;
 // switching sections pushes history (Back steps back through them), filters and the open item replace it.
@@ -17,9 +21,13 @@ import CostbookPanel from "../components/CostbookPanel.jsx";
 import AssemblyLibraryPanel from "../components/AssemblyLibraryPanel.jsx";
 import ConditionLibraryPanel from "../components/ConditionLibraryPanel.jsx";
 import CostImportWizard from "../components/CostImportWizard.jsx";
-import LibraryNav from "../components/LibraryNav.jsx";
+import LibraryNav, { LibraryGroups } from "../components/LibraryNav.jsx";
 import ItemsSection from "../components/library/ItemsSection.jsx";
 import ImportsSection from "../components/library/ImportsSection.jsx";
+import LibraryBuild from "../components/library/LibraryBuild.jsx";
+import AssemblySetup from "../components/library/AssemblySetup.jsx";
+import LibraryDrop, { dropCells, useDropFlow } from "../components/library/LibraryDrop.jsx";
+import LibrarySetup, { HandCard, HAND_STEPS } from "../components/library/LibrarySetup.jsx";
 import PricingRules from "../components/library/PricingRules.jsx";
 import { SectionHead } from "../components/library/parts.jsx";
 import TitleBlock from "../components/set/TitleBlock.jsx";
@@ -28,7 +36,13 @@ import StatusMark from "../components/set/StatusMark.jsx";
 import { publishAssistantContext } from "../lib/assistantContext.js";
 import { askEstimatingAssistant } from "../lib/estimatingWorkspace.js";
 import { productRows } from "../lib/libraryItems.js";
-import { SECTION_LABELS, TEMPLATE_TABS, indexEntry, letterheadNeed, librarySection, sectionSearch, stepSection, templateTab } from "../lib/libraryNav.js";
+import { ACCOUNT_ENTRIES, SECTION_LABELS, TEMPLATE_TABS, entryLocation, letterheadNeed, libraryRoute, sectionStatus, stepSection, templateTab } from "../lib/libraryNav.js";
+import { SettingsPanel } from "./Settings.jsx";
+import CompanyArea, { COMPANY_SECTIONS } from "./Setup/CompanyArea.jsx";
+import { useSetup } from "./Setup/setupStore.js";
+import { sheetIndexItems } from "../lib/setupModel.js";
+import { useAuth } from "../auth.jsx";
+import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
 import { useTradeCatalog } from "../lib/tradeCatalog.js";
 import { formatDay, fileSizeLabel } from "../lib/displayFormat.js";
 import { Icon } from "../brand/icons.jsx";
@@ -37,7 +51,9 @@ import { toast } from "../lib/toast.js";
 import { useSuite } from "../lib/suites.js";
 import { DETAIL_LEVELS, PROPOSAL_SECTIONS, asAdvanced, layoutOf, withDetail, withSection } from "../lib/proposalBuilder.js";
 import "./Library.css";
-import { tx, appLocale } from "../i18n/index.js";
+import { tx, appLocale, formatCurrency } from "../i18n/index.js";
+import { batchNameText } from "../lib/storedWords.js";
+import { templateName } from "../lib/builtinNames.js";
 import { Tx } from "../i18n/Tx.jsx";
 
 const HEADER_LABELS = {
@@ -57,9 +73,9 @@ const TOTAL_LABELS = {
   overhead: tx("Overhead"), contingency: tx("Contingency"), bond: tx("Bond"), bid_total: tx("Bid total"),
 };
 const MARKUP_LABELS = [
-  ["labor_margin_pct", "Labor margin %"], ["material_margin_pct", "Material margin %"],
-  ["overhead_pct", "Overhead %"], ["contingency_pct", "Contingency %"], ["bond_pct", "Bond %"],
-  ["profit_pct", "Profit %"], ["tax_rate_pct", "Sales tax %"], ["freight_rate_pct", "Materials handling %"],
+  ["labor_margin_pct", tx("Labor margin %")], ["material_margin_pct", tx("Material margin %")],
+  ["overhead_pct", tx("Overhead %")], ["contingency_pct", tx("Contingency %")], ["bond_pct", tx("Bond %")],
+  ["profit_pct", tx("Profit %")], ["tax_rate_pct", tx("Sales tax %")], ["freight_rate_pct", tx("Materials handling %")],
 ];
 const TEMPLATE_HINTS = {
   bidsheets: tx("The spreadsheet every bid export fills. The built-in sheet works until you upload your own."),
@@ -96,7 +112,7 @@ function useLibraryData() {
   }, [reloadSetup]);
   const updateBook = useCallback((next) => { setBook(next); reloadSetup(); reloadUsage(); reloadBatches(); }, [reloadSetup, reloadUsage, reloadBatches]);
   return { lib, book, setup, settings, usage, batches, conditions, setConditions, libError, bookError, batchError,
-    reload, reloadBook, retryBook, reloadSetup, reloadUsage, reloadBatches, updateBook };
+    reload, reloadBook, retryBook, reloadSetup, reloadUsage, reloadBatches, updateBook, setSettings };
 }
 
 const plural = (n, word) => `${n.toLocaleString(appLocale())} ${tx(n === 1 ? word : `${word}s`)}`;
@@ -105,8 +121,19 @@ export default function Library() {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const tab = librarySection(params.get("tab"));
-  const section = indexEntry(tab);
+  const { isManager: isAdmin } = useAuth();
+  const hosted = useHostedWorkspace();
+  // what the address shows: a price section (?tab=) or a settings section (#company, #account, …)
+  const route = useMemo(() => libraryRoute(location, { isAdmin, hosted }), [location.search, location.hash, isAdmin, hosted]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const inSettings = route.kind === "settings";
+  const tab = inSettings ? "" : route.tab;
+  const section = inSettings ? "" : route.entry;
+  // the company's sheets in the index, each with its ○ ◐ ● △ mark (admin seats only)
+  const companySetup = useSetup(isAdmin);
+  const companyItems = useMemo(() => (isAdmin ? [
+    ...sheetIndexItems(companySetup.view).filter((x) => COMPANY_SECTIONS.includes(x.id)).map((x) => (x.id === "labor" ? { ...x, label: tx("Labor rates") } : x)),
+    { id: "more", label: tx("More settings") },
+  ] : []), [isAdmin, companySetup.view]);
   const data = useLibraryData();
   const { lib, book, setup, settings } = data;
   const currency = settings?.currency || "USD";
@@ -117,8 +144,9 @@ export default function Library() {
     return labels.length ? labels : picked;
   }, [settings, catalog]);
   // a section switch pushes history; ?project and other params are kept (lib/libraryNav sectionSearch)
-  const setTab = useCallback((k) => navigate({ search: sectionSearch(location.search, k) }), [navigate, location.search]);
+  const setTab = useCallback((k) => navigate(entryLocation(location.search, k)), [navigate, location.search]);
   const [importing, setImporting] = useState(null);
+  const [building, setBuilding] = useState(null);   // { dropId } while the "Build from your prices" builder is open
   // ?import=items opens the import wizard (Settings › Company › Cost data links here: imports are library work)
   useEffect(() => {
     const kind = params.get("import");
@@ -131,19 +159,18 @@ export default function Library() {
   const pageRef = useRef(null), shown = useRef(null);
   const mapping = params.get("map");
   useLayoutEffect(() => {
-    const view = `${section}|${tab}|${mapping || ""}`;
+    const view = `${route.entry}|${tab}|${mapping || ""}`;
     if (shown.current === view) return;
     const first = shown.current === null;
     shown.current = view;
     if (!first) pageRef.current?.querySelector(".lib-main")?.scrollTo?.({ top: 0 });
-  }, [section, tab, mapping]);
+  }, [route.entry, tab, mapping]);
   useEffect(() => {
-    publishAssistantContext({ page: "company library", librarySection: tab });
+    publishAssistantContext({ page: "company library", librarySection: tab || route.entry });
     return () => publishAssistantContext(null);
-  }, [tab]);
+  }, [tab, route.entry]);
   const canEdit = !!lib?.can_edit;
   const shared = { lib, canEdit, reload: data.reload };
-  const ret = useMemo(() => ({ libraryReturn: `${location.pathname}${location.search}` }), [location.pathname, location.search]);
   const onStep = useCallback((step, event) => {
     const target = stepSection(step.href);
     if (!target || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -151,60 +178,123 @@ export default function Library() {
     setTab(target);
   }, [setTab]);
   const project = params.get("project");
+  const rateWords = (n) => (n === 1 ? tx("1 needs a labor rate") : tx("{{n}} need a labor rate", { n: n.toLocaleString(appLocale()) }));
   const products = useMemo(() => (book ? productRows(book.items, { tags: book.item_tags || {}, codes: book.cost_codes }) : null), [book]);
   const needs = products ? products.filter((r) => r.statuses.includes("needs") || r.statuses.includes("sample")).length : null;
+  // priced items whose labor waits for a rate: said as such, never counted "to price" (lib/libraryItems.js rowStatuses)
+  const rates = products ? products.filter((r) => r.statuses.includes("labor_rate") && !r.statuses.includes("sample")).length : null;
   const lastBatch = (data.batches?.batches || []).find((b) => !b.rolled_back_at);
   const items = products ? products.length : null;
   const nav = useMemo(() => ({ ...data, products: items, productNeeds: needs }), [data, items, needs]);
   const openImport = (kind = "items") => setImporting(kind);
+  const onBuild = canEdit ? (dropId = "") => setBuilding({ dropId }) : null;
+  useEffect(() => { setBuilding(null); }, [section]);
+  // one drop for the whole page: it keeps its place while the page goes full width for the sorting and the review
+  const drop = useDropFlow({ canEdit, reloadBook: data.reloadBook, reloadBatches: data.reloadBatches });
+  const dropSection = section === "cost_items" || section === "imports";
+  const handStep = params.get("setup") === "hand" ? (params.get("step") || "trades") : "";
+  const setHand = (step) => setParams((p) => { const n = new URLSearchParams(p); if (step) { n.set("setup", "hand"); n.set("step", step); } else { n.delete("setup"); n.delete("step"); } return n; });
+  // the first visit to an empty Library: drop everything in, or set it up by hand
+  const choice = canEdit && items === 0 && section === "cost_items" && drop.phase === "idle" && !handStep && !building;
+  const full = !inSettings && ((drop.active && (dropSection || handStep)) || choice || (!!handStep && canEdit && !building));
+  const dropNow = dropCells(drop);
+  const counts = {
+    items: items ?? undefined,
+    labor: book ? (book.labor_classes || []).length : undefined,
+    assemblies: sectionStatus("assembly", nav)?.count ?? undefined,
+    conditions: data.conditions ? (data.conditions.conditions || []).length : undefined,
+  };
+  const handDone = { trades: (settings?.trades_in_scope || []).length > 0, cost_items: !!items, labor_crews: !!counts.labor, assembly: !!counts.assemblies, conditions: !!counts.conditions };
 
   // the one next action, by what the library still lacks
   const nextAction = !canEdit ? null
     : items === 0 ? <button type="button" className="ot-btn ot-btn-primary" onClick={() => openImport()}>{tx("Import your price list")}</button>
-    : needs ? <button type="button" className="ot-btn ot-btn-primary" onClick={() => navigate({ search: `?tab=cost_items&view=needs&f=${encodeURIComponent("status:needs,sample")}${project ? `&project=${encodeURIComponent(project)}` : ""}` })}><Tx k={"Price <0/> item"} c={[needs]} />{needs === 1 ? "" : "s"}</button>
+    : needs ? <button type="button" className="ot-btn ot-btn-primary" onClick={() => navigate({ search: `?tab=cost_items&view=needs&f=${encodeURIComponent("status:needs,sample")}${project ? `&project=${encodeURIComponent(project)}` : ""}` })}>{needs === 1 ? tx("Price 1 item") : tx("Price {{n}} items", { n: needs.toLocaleString(appLocale()) })}</button>
     : (data.conditions?.conditions || []).length === 0 && items ? <button type="button" className="ot-btn ot-btn-primary" onClick={() => setTab("conditions")}>{tx("Make conditions")}</button>
     : null;
   // the title block's next action steps aside on the section whose own empty state already offers it
   const nextTarget = items === 0 ? "cost_items" : needs ? "cost_items" : "conditions";
   const showNext = nextAction && !(section === nextTarget && (items === 0 || nextTarget === "conditions")) && !(section === "imports" && items === 0);
-  const cells = [
-    { label: tx("Library"), value: "Cost library", lead: true, note: lib && !canEdit ? tx("View only") : tx("Prices, labor and build-ups") },
-    { label: tx("Price book"), value: items == null ? "Loading" : items ? `${items.toLocaleString(appLocale())} item${items === 1 ? "" : "s"}` : "Empty", note: data.conditions ? plural((data.conditions.conditions || []).length, "condition") : "" },
-    { label: tx("Needs you"), value: needs == null ? "Loading" : needs ? `${needs} to price` : items ? "All priced" : "Nothing yet", note: needs || items ? "" : tx("Import prices first"), tone: needs ? "needs" : "default", onClick: needs ? () => navigate({ search: `?tab=cost_items&view=needs&f=${encodeURIComponent("status:needs,sample")}` }) : undefined, title: needs ? tx("No price yet, or a sample price") : undefined },
-    { label: tx("Last import"), value: lastBatch ? fmtDate(lastBatch.committed_at) : "Never", note: lastBatch ? lastBatch.name : "" },
+  // a settings section's title block says where it is (its group, its name); the price book's cells belong to the prices
+  const settingsEntry = inSettings ? [...companyItems.map((x) => ({ ...x, id: `company:${x.id}` })), ...ACCOUNT_ENTRIES, { id: "contacts", label: tx("Contacts") }].find((x) => x.id === route.entry) : null;
+  const cells = inSettings ? [
+    { label: tx("Library"), value: route.tab === "company" || route.tab === "contacts" ? tx("Company") : tx("Account"), lead: true, note: settingsEntry?.label || "" },
+  ] : [
+    { label: tx("Library"), value: tx("Cost library"), lead: true, note: lib && !canEdit ? tx("View only") : tx("Prices, labor and build-ups") },
+    dropNow ? { label: tx("Price book"), value: dropNow.reading ? tx("Reading…") : tx("{{n}} found", { n: dropNow.items.toLocaleString(appLocale()) }), note: dropNow.reading ? plural(dropNow.files, "file") : `${plural(dropNow.trades, "trade")} · ${plural(dropNow.files, "file")}` }
+    : { label: tx("Price book"), value: items == null ? tx("Loading") : items ? (items === 1 ? tx("1 item") : tx("{{n}} items", { n: items.toLocaleString(appLocale()) })) : tx("Empty"), note: data.conditions ? plural((data.conditions.conditions || []).length, "condition") : "" },
+    dropNow && !dropNow.reading ? { label: tx("Needs you"), value: dropNow.held ? tx("{{n}} to check", { n: dropNow.held.toLocaleString(appLocale()) }) : tx("Nothing to check"), note: dropNow.held ? tx("before they go in") : tx("ready to add"), tone: dropNow.held ? "needs" : "default" }
+    : { label: tx("Needs you"), value: needs == null ? tx("Loading") : needs ? tx("{{n}} to price", { n: needs }) : rates ? rateWords(rates) : items ? tx("All priced") : tx("Nothing yet"),
+      note: needs && rates ? rateWords(rates) : needs || rates || items ? "" : tx("Import prices first"), tone: needs || rates ? "needs" : "default",
+      onClick: needs ? () => navigate({ search: `?tab=cost_items&view=needs&f=${encodeURIComponent("status:needs,sample")}` }) : rates ? () => navigate({ search: `?tab=cost_items&view=labor_rate&f=${encodeURIComponent("status:labor_rate")}` }) : undefined,
+      title: needs ? tx("No price yet, or a sample price") : rates ? tx("Priced, with install hours waiting for a labor rate") : undefined },
+    { label: tx("Last import"), value: lastBatch ? fmtDate(lastBatch.committed_at) : tx("Never"), note: lastBatch ? batchNameText(lastBatch.name) : "" },
   ];
   const actions = <>
     {project && <Link className="ot-btn" to={`/projects/${encodeURIComponent(project)}#estimate`}><Icon name="chevronLeft" size={14} />{tx("Back to the estimate")}</Link>}
-    <button type="button" className="ot-btn ot-btn-ghost lib-ask" aria-label={tx("Ask the assistant")} title={tx("Ask the assistant")} onClick={() => askEstimatingAssistant("Help me set up my estimating library. Read my company library and explain the next useful step. Do not invent prices or change company data.", { library_section: tab })}><Icon name="assistant" size={16} /><span className="lib-ask-label">{tx("Ask the assistant")}</span></button>
-    {showNext && nextAction}
+    <button type="button" className="ot-btn ot-btn-ghost lib-ask" aria-label={tx("Ask the assistant")} title={tx("Ask the assistant")} onClick={() => askEstimatingAssistant("Help me set up my estimating library. Read my company library and explain the next useful step. Do not invent prices or change company data.", { library_section: tab || route.entry })}><Icon name="assistant" size={16} /><span className="lib-ask-label">{tx("Ask the assistant")}</span></button>
+    {showNext && !inSettings && nextAction}
   </>;
 
+  // one section's own screen (the index opens it; a setup step shows the same one)
+  const sectionBody = (key) => <>
+    {key === "cost_items" && <ItemsSection book={book} setBook={data.updateBook} reloadBook={data.reloadBook} canEdit={canEdit} currency={currency}
+      usage={data.usage} reloadUsage={data.reloadUsage} reloadBatches={data.reloadBatches} onBuild={onBuild} params={params} setParams={setParams} onImport={() => openImport("items")}
+      loadError={data.bookError} onRetry={data.retryBook} drop={drop} />}
+    {key === "labor_crews" && <CostbookPanel kinds={["labor_classes", "crews", "productivity"]} number="02" title={tx("Labor")}
+      lead={tx("Wages become loaded rates, rates become crews, and crews install at a productivity — read both ways, so 40 SF an hour is never mistaken for 40 hours a foot.")}
+      canEdit={canEdit} book={book} setBook={data.updateBook} reload={data.reloadBook} loadError={data.bookError} onRetry={data.retryBook} currency={currency} />}
+    {key === "equipment" && <CostbookPanel kinds={["equipment"]} number="03" title={tx("Equipment")} lead={tx("Rentals and owned machines, priced by the hour, day, week or month.")}
+      canEdit={canEdit} book={book} setBook={data.updateBook} reload={data.reloadBook} loadError={data.bookError} onRetry={data.retryBook} currency={currency} />}
+    {key === "assembly" && <AssemblyLibraryPanel onBuild={onBuild} canEdit={canEdit} book={book} currency={currency} params={params} setParams={setParams} trades={companyTrades} tradeIds={settings?.trades_in_scope || []}
+      onChanged={data.reload} onConditionsMade={() => api.libraryConditions().then(data.setConditions).catch(() => {})} />}
+    {key === "conditions" && <ConditionLibraryPanel onBuild={onBuild} reloadBook={data.reloadBook} units={data.settings?.units_system === "metric" ? "metric" : "imperial"} book={book} params={params} setParams={setParams} onChanged={data.setConditions} onImport={canEdit ? () => openImport("items") : null} />}
+    {key === "cost_codes" && <CostbookPanel kinds={["cost_codes"]} number="06" title={tx("Cost codes")} lead={tx("Your cost-code tree. An item's trade is the trade of its cost code, so trades filter the price book.")}
+      canEdit={canEdit} book={book} setBook={data.updateBook} reload={data.reloadBook} loadError={data.bookError} onRetry={data.retryBook} currency={currency} />}
+    {key === "imports" && <ImportsSection canEdit={canEdit} batches={data.batches} reloadBatches={data.reloadBatches} onImport={openImport} reloadBook={data.reloadBook} error={data.batchError} currency={currency} onBuild={onBuild} onShowItems={() => setTab("cost_items")} drop={drop} />}
+    {key === "pricing" && <PricingRules canEdit={canEdit} book={book} setBook={data.updateBook} reloadBook={data.reloadBook} bookError={data.bookError} onRetryBook={data.retryBook} currency={currency} />}
+    {key === "templates" && <Templates tab={templateTab(tab)} setTab={setTab} shared={shared} libError={data.libError}
+      need={letterheadNeed({ lib, setup })} />}
+    {key === "setup" && <SetupSection setup={setup} onStep={onStep} />}
+  </>;
+  const afterBuild = () => Promise.all([api.libraryConditions().then(data.setConditions).catch(() => {}), data.reloadBook(), data.reload()]);
+  // "Build your assemblies": tick what the company prices, Kentucky AI builds each from its items; the rule builder
+  // (items whose names match a recipe) is one click away, and is what opens when asked for by name
+  const builder = !building || !canEdit ? null
+    : building.mode === "rules" ? <LibraryBuild dropId={building.dropId} currency={currency} onClose={() => setBuilding(null)}
+      onSaved={afterBuild} onGo={(to) => { setBuilding(null); setTab(to); }} />
+    : <AssemblySetup book={book} currency={currency} onClose={() => setBuilding(null)} onSaved={afterBuild}
+      onGo={(to) => { setBuilding(null); setTab(to); }} />;
+  // the drop's done banner sits above the section it was dropped on (and above a setup step)
+  const doneBanner = drop.phase === "done" && (dropSection || handStep) ? <LibraryDrop flow={drop} layout="flow" currency={currency}
+    onBuild={onBuild} onShowItems={() => { drop.reset(); setTab("cost_items"); }} /> : null;
+
   return (
-    <div className="lib2" ref={pageRef}>
+    <div className={inSettings ? "lib-frame" : "lib-frame lib2"} ref={pageRef} data-full={full ? "" : undefined}>
       <TitleBlock cells={cells} actions={actions} label={tx("Library summary")} className="lib-tb" />
-      <div className="lib-body">
-        <div className="lib-side"><LibraryNav tab={tab} data={nav} onSelect={setTab} /></div>
-        <div className="lib-main" role="region" aria-label={SECTION_LABELS[tab]}>
-          {section === "cost_items" && <ItemsSection book={book} setBook={data.updateBook} reloadBook={data.reloadBook} canEdit={canEdit} currency={currency}
-            usage={data.usage} reloadUsage={data.reloadUsage} params={params} setParams={setParams} onImport={() => openImport("items")}
-            loadError={data.bookError} onRetry={data.retryBook} />}
-          {section === "labor_crews" && <CostbookPanel kinds={["labor_classes", "crews", "productivity"]} number="02" title={tx("Labor")}
-            lead={tx("Wages become loaded rates, rates become crews, and crews install at a productivity — read both ways, so 40 SF an hour is never mistaken for 40 hours a foot.")}
-            canEdit={canEdit} book={book} setBook={data.updateBook} reload={data.reloadBook} loadError={data.bookError} onRetry={data.retryBook} currency={currency} />}
-          {section === "equipment" && <CostbookPanel kinds={["equipment"]} number="03" title={tx("Equipment")} lead={tx("Rentals and owned machines, priced by the hour, day, week or month.")}
-            canEdit={canEdit} book={book} setBook={data.updateBook} reload={data.reloadBook} loadError={data.bookError} onRetry={data.retryBook} currency={currency} />}
-          {section === "assembly" && <AssemblyLibraryPanel canEdit={canEdit} book={book} currency={currency} params={params} setParams={setParams} trades={companyTrades} tradeIds={settings?.trades_in_scope || []}
-            onConditionsMade={() => api.libraryConditions().then(data.setConditions).catch(() => {})} />}
-          {section === "conditions" && <ConditionLibraryPanel units={data.settings?.units_system === "metric" ? "metric" : "imperial"} book={book} params={params} setParams={setParams} onChanged={data.setConditions} onImport={canEdit ? () => openImport("items") : null} />}
-          {section === "cost_codes" && <CostbookPanel kinds={["cost_codes"]} number="06" title={tx("Cost codes")} lead={tx("Your cost-code tree. An item's trade is the trade of its cost code, so trades filter the price book.")}
-            canEdit={canEdit} book={book} setBook={data.updateBook} reload={data.reloadBook} loadError={data.bookError} onRetry={data.retryBook} currency={currency} />}
-          {section === "imports" && <ImportsSection canEdit={canEdit} batches={data.batches} reloadBatches={data.reloadBatches} onImport={openImport} reloadBook={data.reloadBook} error={data.batchError} />}
-          {section === "pricing" && <PricingRules canEdit={canEdit} book={book} setBook={data.updateBook} reloadBook={data.reloadBook} bookError={data.bookError} onRetryBook={data.retryBook} currency={currency} />}
-          {section === "templates" && <Templates tab={templateTab(tab)} setTab={setTab} shared={shared} libError={data.libError} linkState={ret}
-            need={letterheadNeed({ lib, setup })} />}
-          {section === "setup" && <SetupSection setup={setup} onStep={onStep} />}
+      <LibraryGroups current={route.entry} companyItems={companyItems} onSelect={setTab} />
+      {full ? (
+        /* full width: the first visit's two ways in, the drop's sorting and review, or the by-hand steps */
+        <div className="lib-body lm-full">
+          {(drop.active || choice) ? <div className="lib-main lm-pane" role="region" aria-label={tx("Set up your Library")}>
+            <LibraryDrop flow={drop} layout="flow" currency={currency} onWizard={openImport} onBuild={onBuild}
+              aside={choice ? <HandCard onStart={() => setHand("trades")} /> : null} /></div>
+          : <div className="lib-main lib-main-flush lm-hand-main" role="region" aria-label={tx("Set up your Library")}>
+            {doneBanner && <div className="lm-hand-banner">{doneBanner}</div>}
+            <LibrarySetup step={handStep} done={handDone} onStep={setHand} onClose={() => setHand("")} flow={drop} counts={counts}
+              settings={settings} onSettings={data.setSettings} render={(id) => sectionBody(id)} /></div>}
         </div>
-      </div>
+      ) : (
+      <div className="lib-body">
+        <div className="lib-side"><LibraryNav current={route.entry} data={nav} companyItems={companyItems} onSelect={setTab} onOpen={navigate} /></div>
+        {inSettings ? <div className="lib-main lib-main-flush"><SettingsPanel route={route} /></div>
+        /* one Setup checklist: an admin seat gets the company's (it was Settings › Company › Setup checklist: the same
+           steps, with Hide from the dashboard and Walk through setup), in the settings look it was drawn in */
+        : section === "setup" && isAdmin ? <div className="lib-main lib-main-flush"><div className="pf pf-settings st"><div className="pf-body"><div className="pf-company"><CompanyArea only="checklist" /></div></div></div></div>
+        : <div className="lib-main" role="region" aria-label={SECTION_LABELS[tab]}>
+          {builder || <>{doneBanner}{sectionBody(section)}</>}
+        </div>}
+      </div>)}
       {importing && <CostImportWizard kind={importing} book={book} currency={currency} projectId={project || ""}
         onBookChange={data.updateBook} onClose={() => setImporting(null)}
         onConditionsMade={() => api.libraryConditions().then(data.setConditions).catch(() => {})}
@@ -221,14 +311,14 @@ function SetupSection({ setup, onStep }) {
     <div className="lib-setup">
       <SectionHead title={tx("Setup checklist")} lead={tx("What every project prices from. An item ticks off only when the work is really done; each one opens where it is done.")} />
       <SetupChecklist items={items} title={tx("Your estimating library")} linkAs={LinkTo} />
-      <p className="ciw-muted lib-setup-fresh"><Tx k={"Starting fresh? <0>Start a project</0> — you can price with unit rates first and add crews and assemblies later."} c={[<Link className="lib-link" to="/projects/new" />]} /></p>
+      <p className="ciw-muted lib-setup-fresh"><Tx k={"Starting fresh? <0>Start a project</0> — you can price with unit rates first and add crews and assemblies later."} c={[<Link className="lib-link" to="/projects/start" />]} /></p>
     </div>
   );
 }
 function LinkTo({ to, href, ...rest }) { return <Link to={to || href} {...rest} />; }
 
 // ── 09 Templates: proposal, estimate, RFI, bid sheets, letterhead ────────────────────────────────────────────────────
-function Templates({ tab, setTab, shared, libError, linkState, need }) {
+function Templates({ tab, setTab, shared, libError, need }) {
   const { lib } = shared;
   return (
     <div className="lib-templates">
@@ -245,7 +335,7 @@ function Templates({ tab, setTab, shared, libError, linkState, need }) {
         {tab === "bidsheets" && <BidSheets {...shared} />}
         {tab === "estimate" && <EstimateTemplates {...shared} />}
         {(tab === "proposal" || tab === "rfi") && <DocTemplates key={tab} kind={tab} {...shared} />}
-        {tab === "letterhead" && <Letterhead canEdit={shared.canEdit} linkState={linkState} />}
+        {tab === "letterhead" && <Letterhead canEdit={shared.canEdit} />}
       </>}
     </div>
   );
@@ -580,7 +670,7 @@ function TemplateList({ rows, sel, setSel, canEdit, onNew }) {
     <div className="tpl-list">
       {rows.map((t) => (
         <button key={t.id} className="tpl-item" aria-current={sel === t.id} onClick={() => setSel(t.id)}>
-          <span className="t">{t.name}{t.default && <span className="ot-badge is-info">{tx("Default")}</span>}</span>
+          <span className="t">{templateName(t)}{t.default && <span className="ot-badge is-info">{tx("Default")}</span>}</span>
           <span className="d">{t.builtin ? tx("Built-in") : tx("Edited {{date}}{{v1}}", { date: fmtDate(t.updated_at), v1: t.updated_by ? ` · ${t.updated_by}` : "" })}</span>
         </button>
       ))}
@@ -685,7 +775,7 @@ function EstimateTemplates({ lib, canEdit, reload }) {
             <label className="lib-label">{tx("Round bid up to")}
               <select className="ot-input lib-select" disabled={ro} value={draft.rounding?.round_to ?? ""} onChange={(e) => set({ rounding: e.target.value === "" ? {} : { round_to: Number(e.target.value) } })}>
                 <option value="">{tx("The project's setting")}</option>
-                {meta.round_to.map((v) => <option key={v} value={v}>{v ? `$${v.toLocaleString(appLocale())}` : tx("No rounding")}</option>)}
+                {meta.round_to.map((v) => <option key={v} value={v}>{v ? formatCurrency(v, "USD", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) : tx("No rounding")}</option>)}
               </select>
             </label>
           </div>
@@ -828,7 +918,7 @@ function DocTemplates({ kind, lib, canEdit, reload }) {
               </select>
             </label>
             <div className="map-hint" style={{ lineHeight: 1.55 }}>
-              <Tx k={"Projects can switch sections on and off for one bid (Bid & proposal › Build). Logo, company details and terms come from the one company profile in <0>Settings › Company</0>"} c={[<Link className="ot-link" to="/settings#company" />]} />.
+              <Tx k={"Projects can switch sections on and off for one bid (Bid & proposal › Build). Logo, company details and terms come from the one company profile in <0>Settings › Company</0>"} c={[<Link className="ot-link" to="/library#company" />]} />.
             </div>
             <div className="map-hint">{tx("They print in the order listed. To reorder them or change the wording, edit the template as code.")}</div>
             {!ro && <div><button type="button" className="ot-btn ot-btn-sm" onClick={editAsCode} title={tx("Write the template's wording, order and merge fields yourself")}>{tx("Advanced: edit as code")}</button></div>}
@@ -868,7 +958,7 @@ function DocTemplates({ kind, lib, canEdit, reload }) {
 
 // ── letterhead ───────────────────────────────────────────────────────────────
 
-function Letterhead({ canEdit, linkState }) {
+function Letterhead({ canEdit }) {
   // The ONE company profile (audit #74): logo, company details, terms and warranty are all set in Settings → Company;
   // proposals and RFIs print them. This card shows what prints and links there — nothing here is a second copy.
   const [s, setS] = useState(null);
@@ -894,7 +984,7 @@ function Letterhead({ canEdit, linkState }) {
               <br /><Tx k={"Terms: <0/> · warranty: <1/> · license:"} c={[s.terms_text ? "set" : "none", s.warranty_text ? "set" : "none"]} />{" "} {s.company_license || "none"}
             </div>
           )}
-          {canEdit && <div><Link className="ot-btn ot-btn-sm" to="/settings#company" state={linkState}>{logo ? tx("Edit the company profile") : tx("Add a logo and company details")}</Link></div>}
+          {canEdit && <div><Link className="ot-btn ot-btn-sm" to="/library#company">{logo ? tx("Edit the company profile") : tx("Add a logo and company details")}</Link></div>}
         </div>
       </div>
     </div>

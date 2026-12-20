@@ -611,7 +611,7 @@ function SuiteReviewList({ view, projectId, sel, onShowItem, onShowRow, onReview
           const detailSub = [o.rowText || (isDoor && view.summary?.matchedText ? tx("No schedule row") : null), o.source].filter(Boolean).join(" · ");
           return (
             <li key={o.id} className={`cv-item cv-door${sel === o.id ? " sel" : ""}${o.review === "existing" ? " cv-item-etr" : o.review === "dismissed" || o.review === "out" ? " cv-item-out" : ""}`} data-door-row={o.id} data-review={o.review}>
-              <button type="button" className="cv-item-btn" onClick={() => onShowItem(o.id)} title={tx("Zoom to this find on the plan")}>
+              <button type="button" className="cv-item-btn" onClick={() => onShowItem(o.id)} aria-label={title}>
                 <PlanThumb projectId={projectId} sheet={view.sheet} bounds={itemBounds(o)} color={o.color} plan={o.plan} size={56} />
                 <span className="cv-item-text">
                   <span className="cv-item-title"><span className="ds-dot" style={{ background: o.color }} /><b>{title}</b>

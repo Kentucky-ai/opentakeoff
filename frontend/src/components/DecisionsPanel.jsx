@@ -340,12 +340,15 @@ function QuestionCard({ projectId, q, n, onAnswer, onDelete, onSendAsRfi, openRf
   );
 }
 
-export default function DecisionsPanel({ projectId, onCounts, client = api, modelRevision, onSendAsRfi, openRfis, lines = [], rfis = [], onGo, onChanged, stageFilter = "" }) {
+export default function DecisionsPanel({ projectId, onCounts, client = api, modelRevision, onSendAsRfi, openRfis, lines = [], rfis = [], onGo, onChanged, stageFilter = "", adding: addingProp, onAdding }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [adding, setAdding] = useState(false);
+  // whether the Add a question form is open: the Questions view's tools hold it when they offer the button (DecisionsTab)
+  const [addingOwn, setAddingOwn] = useState(false);
+  const adding = addingProp ?? addingOwn;
+  const setAdding = (v) => { setAddingOwn(v); onAdding?.(v); };
   const [limit, setLimit] = useListLimit(QUESTIONS_PAGE, stageFilter);
   const loadEpoch = useRef(0), queued = useRef(0), writes = useRef(Promise.resolve());
   // the sheet index, so a source reads "A631 · Finish schedule" and not only its number

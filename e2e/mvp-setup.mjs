@@ -39,7 +39,7 @@ try {
   await dialog.getByText('Saved to your library.', { exact: true }).waitFor();
   await dialog.locator('footer').getByRole('button', { name: 'Done', exact: true }).click(); await dialog.waitFor({ state: 'hidden' });
   assert((await get('/api/library/costbook')).items.some(row => row.name === `Fictional recovery tile ${runTag}` && row.unit_cost === 2));
-  await page.goto(base + '/projects/new'); await page.getByLabel('Project name', { exact: true }).fill('Fictional recovery project');
+  await page.goto(base + '/projects/new?form=full'); await page.getByLabel('Project name', { exact: true }).fill('Fictional recovery project');
   // Trades are chips: General takeoff is in the bid by default; another trade is added by name.
   const trades = page.getByRole('list', { name: 'Trades in this bid' });
   await trades.getByText('General takeoff', { exact: true }).waitFor();

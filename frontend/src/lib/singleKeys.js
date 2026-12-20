@@ -22,6 +22,8 @@ export function blocksKey(e, on) {
   if (on) return false;
   if (e.ctrlKey || e.metaKey || e.altKey) return false;
   if (typeof e.key !== "string" || e.key.length !== 1 || e.key === " ") return false;   // Enter, Esc, Tab, arrows, Page keys, Space (pan)
+  // "?" opens the shortcuts list, the only place the switch is turned back on (retest G15: with them off, ? was off too)
+  if (e.key === "?") return false;
   const t = e.target;
   const tag = t && t.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable)) return false;

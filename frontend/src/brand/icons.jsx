@@ -72,6 +72,7 @@ export const icons = {
 
   // ── takeoff canvas set — drafting monoline, vertex-dot motif on measure tools ──
   pan: (s) => <I size={s}><path d="M12 2 V 22 M2 12 H 22" /><path d="M12 2 L 9.6 4.4 M12 2 L 14.4 4.4 M12 22 L 9.6 19.6 M12 22 L 14.4 19.6 M2 12 L 4.4 9.6 M2 12 L 4.4 14.4 M22 12 L 19.6 9.6 M22 12 L 19.6 14.4" /></I>,
+  multiSelect: (s) => <I size={s}><rect x="3" y="3" width="18" height="18" rx="2" strokeDasharray="3 3"/><path d="M7 11l4 4 6-7"/></I>,
   select: (s) => <I size={s}><path d="M7 3 L 7 17 L 11 13.5 L 13.5 19.2 L 16 18 L 13.5 12.5 L 18.5 12 Z" /></I>,
   calibrate: (s) => <I size={s}><circle cx="12" cy="4.6" r="1.4" /><path d="M11.2 5.9 L 7 19 M12.8 5.9 L 17 19" /><path d="M5.8 17.4 L 8.2 18.4 M18.2 17.4 L 15.8 18.4" /></I>,
   // a sheet with an inset detail drawn at its own scale (regional scales)

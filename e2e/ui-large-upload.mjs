@@ -17,7 +17,7 @@ const coverage = [], calls = [], errors = []; let created = [], failing = true, 
 page.on('pageerror', e => errors.push(e.message));
 page.on('response', async r => { if (r.url() === base + '/api/projects' && r.request().method() === 'POST' && r.ok()) created.push((await r.json()).id); });
 try {
-  await page.goto(base + '/projects/new');
+  await page.goto(base + '/projects/new?form=full');
   await page.getByLabel('Project name', {exact:true}).fill('Fictional large interrupted upload');
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button',{name:'Add plan files',exact:true}).focus();

@@ -98,6 +98,26 @@ export function policyMessage(cond) {
   return tx("{{who}} is {{kind}} — measured in {{unit}} only. Use {{toolLabel}}.", { who, kind, unit: p.unit, toolLabel: p.toolLabel });
 }
 
+// The unit each measure role is booked in (the rail's SF / LF / EA).
+const ROLE_UNIT = { floor_area: "SF", deduct: "SF", surface_area: "SF", linear: "LF", count: "EA" };
+
+// Why the takeoffs in `moving` cannot move to `cond`, or "" when they can (W2: an area outline moved under a linear
+// condition summed on the rail as "768 SF · 175 LF"). The same rule drawing follows (roleAllowed): a condition takes only
+// the measures its policy names, and an unrestricted one takes any. Nothing is converted on a move; changing a
+// condition's own measure is lib/measureChange.js. A shape with no role is a floor outline. The canvas refuses every
+// reassign through this (dispatchShape); backend/shape_measure.py refuses the same move on save.
+export function reassignBlock(cond, moving = []) {
+  const p = cond ? policyFor(cond) : null;
+  if (!p) return "";
+  const off = (moving || []).filter((s) => s && !p.roles.includes(s.measure_role || "floor_area"));
+  if (!off.length) return "";
+  const who = cond.finish_tag || tx("This condition");
+  const have = [...new Set(off.map((s) => ROLE_UNIT[s.measure_role || "floor_area"] || s.measure_role))].join(" / ");
+  return off.length === 1 && (moving || []).length === 1
+    ? tx("Not moved: {{who}} is measured in {{unit}} only, and this takeoff is measured in {{have}}. Move it to a condition measured in {{have2}}.", { who, unit: p.unit, have, have2: have })
+    : tx("Not moved: {{who}} is measured in {{unit}} only, and {{n}} of these takeoffs are measured in {{have}}. Move them to a condition measured in {{have2}}.", { who, unit: p.unit, n: off.length, have, have2: have });
+}
+
 // Which tool to arm when the estimator ACTIVATES a condition.
 //
 // A condition already taken off as area should come up as area the next time it is clicked, and

@@ -894,3 +894,61 @@ def test_registry_writer_waits_for_publication_and_rollback(ws, action):
         assert agent_tokens.lookup(result) == name
     else:
         assert result and not agent_tokens.holders()
+
+
+def test_write_outcomes_never_include_tool_arguments(ws, monkeypatch):
+    import app_events
+    import mcp_api
+    seen = []
+    monkeypatch.setattr(app_events, "activity", lambda event, props: seen.append((event, props)))
+    headers = _agent(ws, agent_tokens.mint("Sam Estimator"))
+    args = {"project_id": "private-project", "arguments": {"sheet_id": "private.pdf", "shapes": [[1, 2]]}}
+    def invoke(name, response):
+        monkeypatch.setattr(mcp_api, "_run_registered", lambda *a: response)
+        r = ws.post("/api/mcp/tools/" + name, headers=headers, json=args)
+        assert r.json() == response
+    invoke("read_sheet_text", {"is_error": False})
+    assert not seen
+    for outcome, response in (("returned", {"is_error": False, "json": {"name": "hidden"}}),
+                              ("error", {"is_error": True, "error": "private"}),
+                              ("blocked", {"is_error": True, "guard": "wrong_sheet"}),
+                              ("no_new_shapes", {"is_error": False, "json": {"proposed": 0}}),
+                              ("conflict", {"is_error": True, "conflict": {}}),
+                              ("awaiting_approval", {"is_error": False, "state": "awaiting_approval"})):
+        invoke("propose_takeoff", response)
+        assert seen.pop() == ("mcp_write_result", {"action": "propose_takeoff", "kind": "pencil", "outcome": outcome})
+    for action in ("propose_candidates", "revise_proposal"):
+        invoke(action, {"is_error": False})
+        assert seen.pop() == ("mcp_write_result", {"action": action, "kind": "pencil", "outcome": "returned"})
+    monkeypatch.setattr(app_events, "activity", lambda *a: 1 / 0)
+    invoke("propose_takeoff", {"is_error": False})
+
+
+def test_mcp_slope_survives_real_write_and_replay(ws, monkeypatch):
+    """Exercise both HTTP routes in-process with a fresh roster and fictional sheet."""
+    from agent_runtime import transport
+    from test_agent_shapes import _seed_annotations, _read_doc
+    import app_events
+    seen = []
+    monkeypatch.setattr(app_events, "activity", lambda event, props: seen.append(app_events.clean_activity(event, props)))
+
+    def local_client(**kwargs):
+        client = TestClient(main.app)
+        client.cookies.clear()
+        return client
+    monkeypatch.setattr(transport, "client_factory", lambda: local_client)
+    _seed_annotations(store.PROJECTS_DIR)
+    headers = _agent(ws, agent_tokens.mint("Pat Manager"))
+    ring = [[.15, .25], [.55, .27], [.55, .65], [.15, .65]]
+    payload = {"project_id": "p1", "arguments": {"operation_id": "slope_regression", "shapes": [{
+        "sheet_id": "plan.pdf#16", "measure_role": "floor_area", "condition_id": "c1", "verts_norm": ring}]}}
+    for outcome in ("proposed", "replayed"):
+        reply = ws.post("/api/mcp/tools/propose_takeoff", headers=headers, json=payload)
+        assert reply.status_code == 200 and not reply.json()["is_error"], reply.text
+        doc = _read_doc(store.PROJECTS_DIR)
+        assert len(doc["shapes"]) == 1
+        shape = doc["shapes"][0]
+        assert shape["verts_norm"] == shape["origin"]["proposed_verts_norm"] == ring
+        assert shape["origin"]["reviewed"] is False
+        assert doc["_agent_receipts"]["slope_regression"]["result"]["shape_ids"] == [shape["id"]]
+        assert seen[-1] == {"action": "propose_takeoff", "kind": "pencil", "outcome": outcome}

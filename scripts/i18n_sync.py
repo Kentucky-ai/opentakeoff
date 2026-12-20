@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -31,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LOCALES = ROOT / "frontend" / "src" / "locales"
 GLOSSARY = ROOT / "docs" / "i18n-glossary.json"
 BATCH = 100
+PLURAL_FORM = re.compile(r"^(.+)_(zero|one|two|few|many|other)$", re.S)   # i18next's plural suffixes
 NAMES = {"es": "Spanish", "fr": "French", "pt-BR": "Brazilian Portuguese", "hi": "Hindi", "ru": "Russian", "de": "German",
          "pl": "Polish", "vi": "Vietnamese", "zh-Hans": "Simplified Chinese", "ja": "Japanese", "ko": "Korean", "it": "Italian",
          "nl": "Dutch", "ms": "Malay", "ta": "Tamil"}
@@ -45,8 +47,19 @@ class Catalogue:
         self.english = json.loads((locales / "en.json").read_text(encoding="utf-8"))
         self.sources = {k: k for k in self.english}                     # natural keys: the key is the English
         self.table = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
+        for k in self.table:                                            # a plural form ("sheets_many") beside its noun
+            self.add_plural_form(k)
         self.lock = mt.Lock(locales / ".i18n-lock" / f"{code}.json")
         self._dirty = False
+
+    def add_plural_form(self, key: str) -> bool:
+        """A language's own plural form of a noun the app counts ("<key>_few", "<key>_many": lib/vocabulary.js plural hands
+        i18next the count). It is a source of its own, its English the noun's (a changed noun makes it pending again)."""
+        m = PLURAL_FORM.match(key)
+        if not m or m.group(1) not in self.english:
+            return False
+        self.sources[key] = self.english[m.group(1)]
+        return True
 
     def tidy(self) -> tuple[int, int]:
         """Drop keys en.json no longer has; record translations made before the lock as reviewed."""
@@ -171,7 +184,10 @@ def import_batch(code: str, src: Path, *, mark=mt.REVIEWED, locales: Path = LOCA
     data = json.loads(Path(src).read_text(encoding="utf-8"))
     if data.get("_lang") and data["_lang"] != code:
         raise SystemExit(f"{src} is a batch for {data['_lang']}, not {code}")
-    res = mt.validate_batch(mt.read_batch(data), cat.sources)
+    items = mt.read_batch(data)
+    for k in items:
+        cat.add_plural_form(k)
+    res = mt.validate_batch(items, cat.sources)
     for k, v in res.accepted.items():
         cat.put(k, v, mark)
     cat.save()

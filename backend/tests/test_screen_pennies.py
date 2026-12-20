@@ -122,11 +122,20 @@ def test_the_bid_is_the_contractors_own_arithmetic_on_the_pdf_and_in_the_drawer(
         ctx = px.build_context(model, {"name": "Pennies (fictional)"}, {}, priced)
         assert [(r["label"], r["amount"]) for r in printed] == px._breakdown_rows(ctx["totals"])
         assert not any(r["delta"] for r in px.breakdown(ctx["totals"])), "no cent is moved onto a row"
-        for section in px.itemized_sections(ctx):
+        # the itemized copy (an Internal draft, or a company that itemizes its markups): each line at its own price
+        for section in px.itemized_sections(ctx, px.breakdown(ctx["totals"])):
             lines, rounding = px._section_lines(section["lines"], section["delta"])
             assert rounding == 0 and section["delta"] == 0
             assert [D(r["amount"]) for r in lines] == [sells[l["id"]] for l in section["lines"]]
             assert sum(D(r["amount"]) for r in lines) == dict(rows)[section["label"]]
+        # the client copy carries overhead and profit inside its rows and lines (live test #64): still the bid, to the cent
+        client = px.client_rows({**ctx, "mode": "client"})
+        assert sum(D(str(r["amount"])) for r in client) == D(priced["totals"]["bid_total"]), seed
+        assert not any(r["name"] in ("Overhead", "Profit") for r in client)
+        for section in px.itemized_sections({**ctx, "mode": "client"}):
+            lines, rounding = px._section_lines(section["lines"], section["delta"])
+            row = next(r for r in client if r["section"] == section["key"])
+            assert sum(D(str(r["amount"])) for r in lines) + D(str(rounding)) == D(str(row["amount"])), seed
         cases.append(priced)
         expected.append((rows, extra))
     assert engines == {"stack", "legacy"}, "both engines are worked by hand"

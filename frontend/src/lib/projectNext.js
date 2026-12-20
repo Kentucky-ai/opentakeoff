@@ -4,6 +4,7 @@
 // value in words ("No total yet") instead of a dash. Links target the project's stage hashes (lib/projectNav.js).
 import { formatMoney } from "./displayFormat.js";
 import { tx } from "../i18n/index.js";
+import { plural } from "./vocabulary.js";
 
 /** The fictional sample project (backend modules/demo_tour.py marks it `is_demo`; its id is "demo-tour"): listed last,
  *  quietly labelled "Sample", and never counted in a figure — pipeline, open bids, next due, active jobs, win rate. */
@@ -11,7 +12,8 @@ export const SAMPLE_ID = "demo-tour";
 export const isSample = (p) => !!(p && (p.is_demo || p.sample || (p.projectId ?? p.id) === SAMPLE_ID));
 
 const n = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.round(Number(v))) : 0);
-const lines = (k) => `${k} ${k === 1 ? "line" : "lines"}`;
+// "1 line" / "5 lines" in the app's language, with Polish and Russian forms (lib/vocabulary.js plural; it read "Wyceń 1 line")
+const lines = (k) => plural(k, "line");
 
 /**
  * @param {{id?:string, projectId?:string, status?:string, estimate_summary?:object, summary?:object}} p  a project or a bid card
@@ -74,7 +76,7 @@ export function tradeNames(p) {
 
 // The five stages of a bid, as the project's own sheet index numbers them (00 Overview … 04 Proposal).
 export const STAGE_STRIP = Object.freeze([
-  ["overview", "Overview"], ["docs", "Documents"], ["takeoff", "Takeoff"], ["estimate", "Estimate"], ["proposal", "Proposal"],
+  ["overview", tx("Overview")], ["docs", tx("Documents")], ["takeoff", tx("Takeoff")], ["estimate", tx("Estimate")], ["proposal", tx("Proposal")],
 ]);
 const SENT = ["submitted", "won", "lost"];
 
@@ -102,14 +104,18 @@ export function stageStrip(p) {
   return { marks, current: stageWordOf(status, open) };
 }
 
+// i18n: translate values
 const STAGE_WORD = { overview: "Setting up", docs: "Documents", takeoff: "Takeoff", estimate: "Estimate", proposal: "Proposal" };
 function stageWordOf(status, open) {
-  if (status === "submitted") return "Sent";
-  if (status === "won") return "Won";
-  if (status === "lost") return "Lost";
+  if (status === "submitted") return tx("Sent");
+  if (status === "won") return tx("Won");
+  if (status === "lost") return tx("Lost");
   if (status === "generating") return tx("Reading plans");
   if (status === "error") return tx("Needs attention");
-  return open ? STAGE_WORD[open.id] : tx("Ready to send");
+  // a project still in its first stage with its working status at New reads "New", the word its Settings and title block
+  // show (lib/projectStatus.js; retest G13: the list said "Setting up" while Settings said "New")
+  if (open?.id === "overview" && status === "intake") return tx("New");
+  return open ? tx(STAGE_WORD[open.id]) : tx("Ready to send");
 }
 
 /**

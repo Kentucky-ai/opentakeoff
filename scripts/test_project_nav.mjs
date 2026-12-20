@@ -1,11 +1,12 @@
 // Project page navigation decisions (frontend/src/lib/projectNav.js): the set index of stages (redesign v2 §4), every
 // old hash still landing where its content lives, the landing stage, the checklist, scope presentation, last stage.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
   HASH_TABS, PRIMARY_TABS, MORE_TABS, RENAMED_TABS, STAGES, UTILITIES, LEGACY_HASHES, CANVAS_TAB, tabFromHash, stageFromHash, stageHash,
   hasMeasuredWork, landingTab, homeChecklist, moreAlerts, personRfis, rfiStage,
   hrefTarget, schedulePresentation, rememberTab, lastTabHash, scopeBasisLine, scopeQuantity, scopeQuantityCell, scopeRooms, scopeStatusKey,
-  sheetsByKey, sheetKeyOf, sheetLabelForKey, sourceSheetLabel, sourceFileLine,
+  sheetsByKey, sheetKeyOf, sheetLabelForKey, sourceSheetLabel, sourceFileLine, sheetOrigin, sheetCloseStage, questionRfiLabel, questionPanelTab,
 } from "../frontend/src/lib/projectNav.js";
 
 let pass = 0;
@@ -117,6 +118,11 @@ t("RFI stage: answered, sent, a draft in the mailbox, or a draft here", () => {
   assert.equal(rfiStage({ status: "open", sent_at: "x" }), "sent");
   assert.equal(rfiStage({ status: "open", drafted_at: "x" }), "drafted");
   assert.equal(rfiStage({ status: "open" }), "draft");
+  // W12b: a draft resolved without being sent or answered is closed, never "answered"
+  assert.equal(rfiStage({ status: "resolved" }), "closed");
+  assert.equal(rfiStage({ status: "resolved", answer: "  " }), "closed");
+  assert.equal(rfiStage({ status: "resolved", answer: "Included per the GC" }), "answered");
+  assert.equal(rfiStage({ status: "resolved", drafted_at: "x" }), "answered");
   assert.equal(personRfis({ rfis: [{ source: "reconciliation", status: "open" }, { source: "decision", status: "open" }] }).length, 1);
 });
 
@@ -248,6 +254,48 @@ t("a drawn item not in the estimate says so and offers to bring it in (drywall t
   assert.equal(measuredCell.bringIn, false);
   assert.match(measuredCell.text, /^120 SF/);
   assert.deepEqual(scopeQuantityCell({ measure: {} }, null), { text: "—", bringIn: false, drawn: false });
+});
+
+t("a page asked for from the canvas closes back to the canvas (live test r30, item 12a)", () => {
+  // the canvas, then Questions from the project menu: it opens on the Estimate, and its close goes to the canvas
+  let origin = sheetOrigin("", { base: "canvas", sheet: "" }, { base: "estimate", sheet: "questions" });
+  assert.equal(origin, "canvas");
+  assert.equal(sheetCloseStage(origin), "");
+  // Settings from there keeps the way back to the canvas
+  origin = sheetOrigin(origin, { base: "estimate", sheet: "questions" }, { base: "estimate", sheet: "settings" });
+  assert.equal(sheetCloseStage(origin), "");
+  // opened from the Estimate, or by address, it closes to the Estimate as before
+  assert.equal(sheetCloseStage(sheetOrigin("", { base: "estimate", sheet: "" }, { base: "estimate", sheet: "proposal" })), "estimate");
+  assert.equal(sheetCloseStage(sheetOrigin("", null, { base: "estimate", sheet: "proposal" })), "estimate");
+  // nothing open: no origin
+  assert.equal(sheetOrigin("canvas", { base: "estimate", sheet: "proposal" }, { base: "canvas", sheet: "" }), "");
+});
+
+t("a question sent as an RFI reads out · waiting only once the RFI is sent (live test r30, item 13a)", () => {
+  assert.equal(questionRfiLabel("draft"), "RFI draft · not sent");
+  assert.equal(questionRfiLabel(""), "RFI draft · not sent");
+  assert.equal(questionRfiLabel("drafted"), "RFI drafted in your mail · not sent");
+  assert.equal(questionRfiLabel("sent"), "RFI out · waiting");
+  assert.equal(questionRfiLabel("answered"), "RFI answered");
+  assert.equal(questionRfiLabel("closed"), "RFI closed · never sent");
+  const rfis = fs.readFileSync(new URL("../frontend/src/pages/project/RfisTab.jsx", import.meta.url), "utf8");
+  assert.match(rfis, /closed: \{ label: tx\("Resolved · never sent"\)/, "the RFIs list says so too");
+  const panel = fs.readFileSync(new URL("../frontend/src/components/CanvasQuestionsPanel.jsx", import.meta.url), "utf8");
+  assert.doesNotMatch(panel, /tx\("RFI out · waiting"\)/, "the panel never says it on its own");
+  assert.equal((panel.match(/questionRfiLabel\(q\.rfi_stage\)/g) || []).length, 2);
+});
+
+t("the canvas's Sent as RFI tab counts only RFIs that went out, never drafts (retest W12d)", () => {
+  const q = (rfi_stage, extra = {}) => ({ id: rfi_stage || "none", status: "open", rfi_id: rfi_stage ? "R1" : "", rfi_stage, ...extra });
+  assert.equal(questionPanelTab(q("")), "open");
+  assert.equal(questionPanelTab(q("draft")), "open", "a draft here was not sent");
+  assert.equal(questionPanelTab(q("drafted")), "open", "a draft in the mailbox was not sent either");
+  assert.equal(questionPanelTab(q("closed")), "open", "closed without being sent: still open, on what it carries");
+  assert.equal(questionPanelTab(q("sent")), "rfi");
+  assert.equal(questionPanelTab(q("answered")), "rfi", "the GC answered: waiting on the option to pick");
+  assert.equal(questionPanelTab(q("sent", { status: "decided" })), "answered");
+  const panel = fs.readFileSync(new URL("../frontend/src/components/CanvasQuestionsPanel.jsx", import.meta.url), "utf8");
+  assert.match(panel, /const tabOf = questionPanelTab;/, "the panel's tabs and their counts use it");
 });
 
 console.log(`${pass} passed`);

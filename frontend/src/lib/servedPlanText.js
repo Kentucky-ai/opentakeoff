@@ -59,6 +59,20 @@ export function scaleFromIndexRow(row) {
   return { ...got, ...(Number.isFinite(+s.upp) && +s.upp > 0 ? { upp: +s.upp } : {}), multi: !!s.multi };
 }
 
+/** The printed scales the plan-index summary has for one file's pages, sheet by sheet as they are read, that the canvas
+ *  does not offer yet: {sheet_id: detectScale's shape}. A row with no scale yet (its page not read) is left out, so each
+ *  sheet's scale chip comes up the moment its own page is read, not when the whole set is (time-to-value 2026-12-15);
+ *  a sheet already offered (``have``: its own plan-scale answer, which says why) keeps that offer. */
+export function indexedScalesOf(index, file, have = {}) {
+  const out = {};
+  for (const row of index?.sheets || []) {
+    if (row?.file !== file || !row.sheet_id || have?.[row.sheet_id]) continue;
+    const det = scaleFromIndexRow(row);
+    if (det) out[row.sheet_id] = det;
+  }
+  return out;
+}
+
 /** The pages of one file the plan-index summary named: {page: sheet_no} (page numbers as numbers). */
 export function indexedLabelsOf(index, file) {
   const out = {};

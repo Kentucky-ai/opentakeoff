@@ -289,6 +289,17 @@ if config.server_ai_keys_present():   # names only, never values
 
 
 @app.middleware("http")
+async def _writer_session(request: Request, call_next):
+    """The tab a request came from (X-OTP-Session-Id), stamped on the annotations writes it makes (writer_sessions.py)."""
+    import writer_sessions
+    token = writer_sessions.SESSION.set(writer_sessions.session_of(request.headers.get("X-OTP-Session-Id")))
+    try:
+        return await call_next(request)
+    finally:
+        writer_sessions.SESSION.reset(token)
+
+
+@app.middleware("http")
 async def _collaboration_actor(request: Request, call_next):
     from collab import config as collab_config, context
 
@@ -721,6 +732,21 @@ async def _paid_service_error(request: Request, exc: kentucky_ai.PaidServiceErro
     return JSONResponse(status_code=503, content={"detail": {"code": "paid_service_unavailable", "message": str(exc)}})
 
 
+class UploadRefused(HTTPException):
+    """An upload none of whose files could be stored: a 422 whose ``detail`` names each file with its reason (the words the
+    upload screens show, "A101.pdf: …") and whose ``code`` says what kind of refusal it is (``unreadable_pdf``), so a screen
+    can say "This file isn't a readable PDF" without reading the words."""
+
+    def __init__(self, detail: str, code: str):
+        super().__init__(status_code=422, detail=detail)
+        self.code = code
+
+
+@app.exception_handler(UploadRefused)
+async def _upload_refused(request: Request, exc: UploadRefused) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"detail": exc.detail, "code": exc.code})
+
+
 @app.exception_handler(RequestValidationError)
 async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
     """FastAPI's own 422 echoes each bad value back (``input``). A body of ``1e999``/``NaN`` made that reply
@@ -820,6 +846,18 @@ async def _sqlite_error(request: Request, exc: sqlite3.OperationalError) -> JSON
     return await _os_error(request, OSError(code, os.strerror(code)))
 
 
+import httpx  # noqa: E402
+
+
+@app.exception_handler(httpx.TransportError)
+async def _upstream_unreachable(request: Request, exc: httpx.TransportError) -> JSONResponse:
+    """A service the app called dropped the connection or timed out (live e2e: a connection reset in the floor model
+    came back as "internal error"). Say so, and that trying again is the fix."""
+    log.warning("upstream unreachable on %s %s: %s", request.method, request.url.path, type(exc).__name__)
+    return JSONResponse(status_code=503, content={"detail": {"code": "service_unreachable", "message":
+                        "The service could not be reached just now. Try again in a moment."}})
+
+
 @app.exception_handler(Exception)
 async def _unhandled_exception(request: Request, exc: Exception) -> JSONResponse:
     """Last-resort handler: log the real error server-side, return a generic 500
@@ -912,6 +950,18 @@ from schedule_changes import router as _schedule_changes_router  # noqa: E402
 app.include_router(_schedule_changes_router)
 from library_intake import router as _library_intake_router  # noqa: E402
 app.include_router(_library_intake_router)
+# The Library's one drop box (library_drop.py): every price file sorted, read and accepted as one batch; and the
+# QuickBooks / Microsoft 365 connectors behind OTP_CONNECT_PIECES (accounting_connect.py)
+from library_drop import router as _library_drop_router  # noqa: E402
+app.include_router(_library_drop_router)
+from library_assemblies import router as _library_assemblies_router  # noqa: E402
+app.include_router(_library_assemblies_router)
+# Company setup for the Library (library_setup.py): trades, the assemblies it prices, how it estimates, and the company's
+# own item for each part, confirmed once and remembered; /build picks items with Kentucky AI (402 without access)
+from library_setup import router as _library_setup_router  # noqa: E402
+app.include_router(_library_setup_router)
+from accounting_connect import router as _accounting_connect_router  # noqa: E402
+app.include_router(_accounting_connect_router)
 from estimating_workspace import router as _estimating_workspace_router
 app.include_router(_estimating_workspace_router)
 from ledger_api import router as _ledger_router  # noqa: E402
@@ -1271,6 +1321,9 @@ class CreateProject(BaseModel):
     takeoff_mode: str = ""   # "quick" = quantities-only canvas (docs/design/QUICK_TAKEOFF_MODE.md); "" / "full" = the estimate
     work_packages: list[WorkPackage] | None = None
     active_work_package_id: str = ""
+    # made by New project's blank canvas (pages/ProjectStart.jsx) under its placeholder name: until plans go in, or it is
+    # renamed, it is a blank start, not a project, and lists leave it out (store.untouched_blank_start)
+    blank_start: bool = False
 
     @model_validator(mode="after")
     def package_defaults(self):
@@ -1339,6 +1392,9 @@ def get_projects(request: Request, archived: bool = False) -> list[dict]:
     u = current_user(request)
     import estimate_summary
     projects = [p for p in store.list_projects() if bool(p.get("archived", False)) == archived]
+    # a blank canvas opened by New project (or the first landing) and left without plans is not a project yet: listed, it
+    # was a phantom "New project · Setting up" on a fresh workspace (live test 2026-12-14)
+    projects = [p for p in projects if not store.untouched_blank_start(p)]
     if any(p.get("is_demo") for p in projects):
         # a sample built for other trades (the old flooring-only sample, or one from before the company changed its
         # trades) is not listed: nothing of a trade the company did not pick appears (e2e round 2, P0-1)
@@ -1544,7 +1600,7 @@ def _project_rollup() -> list[dict]:
     (read from each model.json). Backs /api/dashboard and /api/owner/summary."""
     rows = []
     for rec in store.list_projects():
-        if rec.get("archived"):
+        if rec.get("archived") or store.untouched_blank_start(rec):
             continue
         counts = {"scope": 0, "open_rfis": 0, "high_risks": 0, "flags": 0}
         from modules.estimator_guide import pipeline
@@ -1620,12 +1676,14 @@ def _company_packages() -> dict:
     got flooring). Nothing saved = General only, never Flooring (owner 2026-10-31); a Flooring-only company keeps the
     legacy Flooring default (no packages stored)."""
     import settings as settings_mod
-    from project_scope import packages_for_company_trades
+    from project_scope import company_active_package_id, packages_for_company_trades
     trades = settings_mod.saved_value("trades_in_scope")
     packages = packages_for_company_trades(trades if isinstance(trades, list) else [])
     if not packages:
         return {}
-    return {"work_packages": packages, "active_work_package_id": "general", "work_package_version": 1}
+    # it opens on the company's (primary) trade, General only when the company picked none (tester 2026-12-15: the blank
+    # canvas's new project was always on General)
+    return {"work_packages": packages, "active_work_package_id": company_active_package_id(packages), "work_package_version": 1}
 
 
 @app.post("/api/projects")
@@ -1649,12 +1707,16 @@ def create_project(body: CreateProject, request: Request) -> dict:
         extra["owner"] = acting_name(u)
     if _takeoff_mode(body.takeoff_mode) == "quick":
         extra["takeoff_mode"] = "quick"
+    if body.blank_start:
+        extra["blank_start"] = {"name": body.name.strip(), "by": (u or {}).get("name") or ""}
     if body.work_packages is not None:
         extra.update(work_packages=[package.model_dump(mode="json") for package in body.work_packages],
                      active_work_package_id=body.active_work_package_id, work_package_version=1)
     else:
         extra.update(_company_packages())
     def create() -> dict:
+        if body.blank_start:
+            _prune_blank_starts(extra["blank_start"]["by"])
         made = store.create_project(body.name.strip(), body.gc.strip(), body.market.strip(), _iso_bid_date(body.bid_due_date), **extra)
         import app_events
         app_events.track("project_created")   # the event name only (app_events.py), never the project
@@ -1667,6 +1729,31 @@ def create_project(body: CreateProject, request: Request) -> dict:
     with _CREATE_PROJECT_GUARD:
         made = next((r for r in store.list_projects() if r.get("creation_key") == extra["creation_key"]), None)
         return made if made is not None else create()
+
+
+# A blank start left as it was made (no plans, no estimate, the placeholder name) for this long is an abandoned visit to
+# New project: the person's next New project removes it, so clicking New project again and again leaves nothing behind
+# (live test 2026-12-14: one stray "New project" per click). A newer one may still be open in another tab, so it stays.
+BLANK_START_STALE_S = 15 * 60
+
+
+def _prune_blank_starts(by: str) -> None:
+    now = datetime.now(timezone.utc)
+    for rec in store.list_projects():
+        if not store.untouched_blank_start(rec) or (rec.get("blank_start") or {}).get("by", "") != (by or ""):
+            continue
+        try:
+            made = datetime.fromisoformat(str(rec.get("updated_at") or rec.get("created_at") or ""))
+            if made.tzinfo is None:
+                made = made.replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if (now - made).total_seconds() < BLANK_START_STALE_S:
+            continue
+        try:
+            store.delete_project(rec["id"])
+        except Exception:  # noqa: BLE001 - an empty draft that stays is listed nowhere; never fails the new project
+            log.info("blank start %s not removed", rec.get("id"), exc_info=True)
 
 
 _CREATE_PROJECT_GUARD = threading.Lock()
@@ -1799,13 +1886,31 @@ def project_readiness(project_id: str, _: None = Depends(require_auth)) -> dict:
     # parent's scope_item_id, so its own tag names no scope item and a tag-only check
     # calls it uncommitted — telling the estimator its 757 SF is "not in the bid" on the
     # readiness card the estimator reads right before sending, when the commit summed it into CT.
-    link_of = {(c.get("finish_tag") or ""): (c.get("scope_item_id") or "")
-               for c in (ann.get("conditions") or []) if c.get("scope_item_id")}
+    # The commit resolves a condition to its scope item by its scope_item_id, else its own tag, else — for a per-floor
+    # copy ("G-1 — 2nd Floor", Duplicate) whose own tag names no item — its level-split base tag (_backfill_pattern_tags
+    # reads it the same way): both floors of G-1 sum onto G-1. Linked that way only once the condition was sent
+    # (committed_fp); a copy drawn and never sent is not in that item's quantity (coordinator's check of 87dbe7050:
+    # "G-1 — 1st Floor, G-1 — 2nd Floor … not in the bid" while the proposal priced G-1 at their 1,075.39 SF).
+    from modules.estimator_guide.extract_merge import level_base_tag, norm_tag
+    by_key = {norm_tag(si.finish_tag): si.id for si in (getattr(model, "scope_items", None) or [])}
+    link_of = {}
+    for c in (ann.get("conditions") or []):
+        if not isinstance(c, dict) or not (tag := c.get("finish_tag") or ""):
+            continue
+        if c.get("scope_item_id"):
+            link_of[tag] = c["scope_item_id"]
+        elif (c.get("committed_fp") or c.get("committed_at")) and norm_tag(tag) not in by_key \
+                and (base := level_base_tag(tag)) and norm_tag(base) in by_key:
+            link_of[tag] = by_key[norm_tag(base)]
     traced: dict[str, int] = {}
+    # a suggestion nobody kept yet (the Plan Indexer's marks, an agent's shapes) is not takeoff that was "traced but not
+    # sent": it waits on review, and says so on its own line
+    suggested: dict[str, int] = {}
     for sh in (ann.get("shapes") or []):
         tag = tag_of.get(sh.get("condition_id"))
         if tag:
-            traced[tag] = traced.get(tag, 0) + 1
+            bucket = suggested if (sh.get("origin") or {}).get("reviewed") is False else traced
+            bucket[tag] = bucket.get(tag, 0) + 1
     import bid_freeze
     model, priced, _settings = bid_freeze.context_for(project_id, model=model, offline=True)
     # two measurements of the same work, and the quantity QA queue: both hold the bid until a person clears them
@@ -1818,8 +1923,20 @@ def project_readiness(project_id: str, _: None = Depends(require_auth)) -> dict:
     changed = sorted({c.get("finish_tag") or "" for c in (ann.get("conditions") or []) if isinstance(c, dict)
                       and c.get("committed_fp")
                       and condition_fingerprint(c, shapes_all) != c.get("committed_fp")} - {""})
+    # a schedule row added as a condition that nothing on the plans counted yet (the pill's "count by hand"): it is
+    # in no line of the bid until someone counts it, and nothing else would say so
+    # one that carries the schedule's own count (a door type, a window) is in the bid at that count, said so on its own
+    # line, until someone counts it on the plans (QA 2026-12-15: "15 schedule items with nothing taken off")
+    import schedule_counts
+    waiting = [c for c in (ann.get("conditions") or []) if isinstance(c, dict)
+               and c.get("schedule_row") and not traced.get(c.get("finish_tag") or "")
+               and not suggested.get(c.get("finish_tag") or "")]
+    from_schedule = sorted({c.get("finish_tag") or "" for c in waiting if schedule_counts.condition_schedule_count(c)} - {""})
+    uncounted = sorted({c.get("finish_tag") or "" for c in waiting} - set(from_schedule) - {""})
     return readiness.compute(model, rec, {"shape_count": sum(traced.values()), "traced_tags": traced,
-                                          "traced_links": link_of, "changed_tags": changed,
+                                          "traced_links": link_of, "changed_tags": changed, "schedule_uncounted": uncounted,
+                                          "schedule_counted": from_schedule,
+                                          "suggested_tags": suggested,
                                           "slope_twice": [c.get("finish_tag") or "" for c in (ann.get("conditions") or [])
                                                           if isinstance(c, dict) and readiness.slope_counts_twice(c)],
                                           "double_counts": overlap_api.readiness_input(project_id, ann, priced),
@@ -2124,14 +2241,15 @@ def _upload_members(filename: str, source, source_dir: Path, ignored: list | Non
         raise HTTPException(status_code=400, detail=f"{filename}: not a valid zip")
 
 
-def _stage_upload(stage_dir: Path, source_dir: Path, filename: str, source, known: set,
+def _stage_upload(stage_dir: Path, source_dir: Path, filename: str, source, known: "set | dict",
                   skipped: list, touched: set, staged: list) -> None:
     """Step 1 (no lock): convert and stage every file one upload carries, appending the
     staged entries (each with its staged path in `_staged`) to `staged` as they land, so a
     failure part-way keeps what was staged before it. Each file is stored alone (its own
     folder and name set), so its entry keeps the name it asked for. A file the project
-    already holds (`known`) or this request already staged (`touched`) is not converted
-    again; every file's hash still joins `touched` (an upload type can reclassify it)."""
+    already holds (`known`: its hashes, or {hash: file name} so the skipped row names the file it repeats) or this
+    request already staged (`touched`) is not converted again; every file's hash still joins `touched` (a type the
+    person picked can reclassify it; _upload_type)."""
     token = _STAGING.set(True)
     try:
         ignored: list[str] = []
@@ -2142,8 +2260,14 @@ def _stage_upload(stage_dir: Path, source_dir: Path, filename: str, source, know
             duplicate = sha in known or sha in touched
             touched.add(sha)
             if duplicate:
-                skipped.append({"name": Path(name).name, "reason": "it is already in this project, so nothing was added"})
+                # the file it repeats, by name (W12a: the same drawings under another name were left out without saying
+                # which document already holds them)
+                same_as = known.get(sha, "") if isinstance(known, dict) else ""
+                skipped.append({"name": Path(name).name, "reason": "it is already in this project, so nothing was added",
+                                "code": "duplicate", **({"same_as": same_as} if same_as else {})})
                 continue
+            if isinstance(known, dict):
+                known.setdefault(sha, Path(name).name)   # a second copy in this same upload names the first
             folder = stage_dir / uuid.uuid4().hex[:12]
             rows: list[dict] = []
             _store_plan_file(folder, rows, set(), name, data, frozenset(), skipped)
@@ -2169,6 +2293,17 @@ def _source_hashes(saved: list) -> set:
     that was split into two (so the same bid set dropped again is a duplicate, not a second split)."""
     return {h for s in saved if isinstance(s, dict)
             for h in (s.get("sha256"), s.get("orig_sha256"), (s.get("split_from") or {}).get("sha256")) if h}
+
+
+def _source_names_by_hash(saved: list) -> dict:
+    """_source_hashes as {hash: the stored file's name}, so a duplicate upload can say which document it repeats."""
+    out: dict = {}
+    for s in saved:
+        if isinstance(s, dict):
+            for h in (s.get("sha256"), s.get("orig_sha256"), (s.get("split_from") or {}).get("sha256")):
+                if h:
+                    out.setdefault(h, str(s.get("name") or ""))
+    return out
 
 
 def _uploader() -> dict | None:
@@ -2220,6 +2355,11 @@ def _commit_upload(project_id: str, staged: list[dict], document_type, touched: 
             entry["name"] = name
             staged_path = Path(row["_staged"])
             upload_limits.write_file(source_dir / name, staged_path)
+            if digest := (entry.get("cad") or {}).get("blocks_sha256"):
+                private = source_dir.parent / ".cad"
+                private.mkdir(exist_ok=True)
+                filename = f"{entry['orig_sha256']}-{digest}.json"
+                upload_limits.write_file(private / filename, staged_path.parent / ".cad" / filename)
             if row.get("_original"):   # a split file: the file it came from, kept to undo the split (never read)
                 kept = source_dir / SPLIT_ORIGINALS / f"{entry['split_from']['sha256']}.pdf"
                 if not kept.exists():
@@ -2420,7 +2560,7 @@ def _cad_to_pdf(data: bytes) -> tuple[bytes, dict]:
         src.write_bytes(data)
         try:
             r = subprocess.run([sys.executable, str(Path(__file__).with_name("cad_to_pdf.py")), str(src), str(dst),
-                                "--max-paths", str(_CAD_MAX_PATHS)],
+                                "--evidence", str(dst.with_suffix(".json")), "--max-paths", str(_CAD_MAX_PATHS)],
                                capture_output=True, timeout=_CAD_TIMEOUT_S, text=True,
                                preexec_fn=_cad_child_limits if os.name == "posix" else None)
         except subprocess.TimeoutExpired:
@@ -2438,6 +2578,11 @@ def _cad_to_pdf(data: bytes) -> tuple[bytes, dict]:
             raise ValueError(report.get("error") or "the drawing could not be read")
         if not report.get("sheets"):
             raise ValueError("the drawing has no sheet with anything drawn on it")
+        evidence = dst.with_suffix(".json")
+        if evidence.exists() and evidence.stat().st_size <= 16 * 1024 * 1024:
+            report["_blocks"] = evidence.read_bytes()
+        else:
+            report["_blocks_omitted"] = True
         return dst.read_bytes(), report
 
 
@@ -2512,6 +2657,16 @@ def _store_cad(source_dir: Path, saved: list, names: set, filename: str, data: b
                 "text_lines": sum(int(sh.get("text_lines") or 0) for sh in sheets),
                 "pictures_not_drawn": sum(int(sh.get("pictures") or 0) for sh in sheets)},
     }
+    # Private per-project evidence. Bind to the original too, as different
+    # hidden attributes can plot to the same PDF. Never expose the raw JSON.
+    if report.get("_blocks_omitted"):
+        entry["cad"]["blocks_omitted"] = True
+    if payload := report.pop("_blocks", None):
+        directory = (source_dir if _STAGING.get() else source_dir.parent) / ".cad"
+        directory.mkdir(exist_ok=True)
+        digest = hashlib.sha256(payload).hexdigest()
+        _write_source(directory / f"{orig_sha}-{digest}.json", payload)
+        entry["cad"]["blocks_sha256"] = digest
     if ext == ".dwg":
         originals = source_dir / ".originals"
         originals.mkdir(exist_ok=True)
@@ -2530,8 +2685,10 @@ def _store_cad(source_dir: Path, saved: list, names: set, filename: str, data: b
 def _refuse_if_only_unreadable(skipped: list, added: int) -> None:
     """An upload whose every file could not be opened says so (a 422 any screen shows), instead of answering 200 with nothing."""
     if skipped and not added and all(k.get("unreadable") for k in skipped):
-        raise HTTPException(status_code=422, detail="; ".join(f"{k['name']}: {k['reason']}" for k in skipped[:3])
-                            + (f" (and {len(skipped) - 3} more)" if len(skipped) > 3 else ""))
+        codes = {k.get("code") for k in skipped}
+        raise UploadRefused("; ".join(f"{k['name']}: {k['reason']}" for k in skipped[:3])
+                            + (f" (and {len(skipped) - 3} more)" if len(skipped) > 3 else ""),
+                            code=codes.pop() if len(codes) == 1 and None not in codes else "unreadable")
 
 
 def _pdf_problem(data) -> str | None:
@@ -2545,6 +2702,8 @@ def _pdf_problem(data) -> str | None:
             head = handle.read(1024)
     else:
         head = bytes(data[:1024])
+    if not head:
+        return "this file is empty (0 bytes), so it is not a readable PDF; it may be damaged — export it again and upload that"
     if b"%PDF-" not in head:
         return "this is not a PDF, or it is damaged (it does not start like one); re-export it as a PDF and upload that"
     try:
@@ -2582,7 +2741,7 @@ def _store_plan_file(source_dir: Path, saved: list, names: set, filename: str, d
         problem = _pdf_problem(data)
         if problem and skipped is not None:
             # a file that cannot be opened is not a plan: it would sit on the sheet list and fail every view of it
-            skipped.append({"name": Path(filename).name, "reason": problem, "unreadable": True})
+            skipped.append({"name": Path(filename).name, "reason": problem, "unreadable": True, "code": "unreadable_pdf"})
             return False
         return _store_pdf(source_dir, saved, names, filename, data, preexisting)
     safe = _plain_upload_name(filename) or Path(filename).name
@@ -2673,6 +2832,9 @@ def _upload_type(saved, base_len, document_type, touched):
         if i<base_len and not ({row.get('sha256'),row.get('orig_sha256')} & touched):continue
         # A duplicate upload cannot overwrite a later human classification.
         if i<base_len and row.get('document_role_origin')=='human':continue
+        # Nor can one that named no type (the Documents tab's "Let OpenTakeoff sort them"): the same drawings dropped
+        # again under another name turned the stored file Unclassified (W12a). Only a type the person picked retypes it.
+        if i<base_len and (by_content or document_type=='unknown'):continue
         role=(document_type.get(row.get('sha256')) or document_type.get('*')) if by_content else document_type
         if not role:continue
         origin='content' if by_content and document_type.get(row.get('sha256')) else 'upload'
@@ -2749,7 +2911,7 @@ async def upload_documents(
     source_dir.mkdir(parents=True, exist_ok=True)
     # Staged under .chunks: swept like an abandoned chunk upload if this process dies.
     stage_dir = source_dir / ".chunks" / f"stage-{uuid.uuid4().hex}"
-    known = _source_hashes(record.get("source_files", []))
+    known = _source_names_by_hash(record.get("source_files", []))
     staged: list[dict] = []
     skipped: list[dict] = []
     touched=set()
@@ -2791,7 +2953,7 @@ def ingest_source_bytes(project_id: str, files: list, document_type=None, *, cla
     source_dir = store.PROJECTS_DIR / project_id / "source"
     source_dir.mkdir(parents=True, exist_ok=True)
     stage_dir = source_dir / ".chunks" / f"stage-{uuid.uuid4().hex}"
-    known = _source_hashes(record.get("source_files", []))
+    known = _source_names_by_hash(record.get("source_files", []))
     staged: list[dict] = []
     skipped: list[dict] = []
     touched: set = set()
@@ -3326,11 +3488,11 @@ def _receive_upload_chunk_locked(project_id: str, upload_id: str, name: str, ind
     if index + 1 < total:
         return {"received": index + 1, "total": total}
     return {"_final": {"cdir": cdir, "receipt_path": receipt_path, "identity": identity,
-                       "hashes": metadata["hashes"], "known": _source_hashes(record.get("source_files", []))}}
+                       "hashes": metadata["hashes"], "known": _source_names_by_hash(record.get("source_files", []))}}
 
 
 def _finish_chunk_upload(project_id: str, name: str, total: int, document_type, *, cdir: Path,
-                         receipt_path: Path, identity: dict, hashes: dict, known: set) -> dict:
+                         receipt_path: Path, identity: dict, hashes: dict, known: dict) -> dict:
     """The final chunk → reassemble on disk, stage like /upload (no lock), commit under the
     lock. A retry of the same final chunk that finished first wins: its receipt is returned.
     Landed parts are kept on failure so the same final request can recover."""
@@ -3880,6 +4042,12 @@ def priced_estimate(project_id: str, live: bool = False, optional: bool = False,
             return {"no_estimate": True, "lines": [], "totals": None, "currency": "USD"}
     else:
         out = priced_for(project_id, live=live, model=model)
+    return _priced_view(project_id, out, model, live)
+
+
+def _priced_view(project_id: str, out: dict, model, live: bool) -> dict:
+    """A priced estimate as the priced-estimate route answers it; a working (not live) one is recorded as the project's
+    headline (estimate_summary)."""
     from display_format import reconcile_displayed_totals
     # Keep the historical all-placeholder response contract. Its quantities and
     # sample money remain unchanged; reconciliation belongs to actual pricing.
@@ -3902,7 +4070,32 @@ def priced_estimate(project_id: str, live: bool = False, optional: bool = False,
     if not live:   # the headline the project list and Bids board show (estimate_summary, audit #44)
         import estimate_summary
         estimate_summary.record(project_id, out)
-    return out if frozen or model is None else {**out, "rev": model.rev}
+    out = _with_schedule_text(project_id, out)
+    if frozen or model is None:
+        return out
+    # a deleted condition's leftover lines, which the next canvas send removes (the project page sends it)
+    orphans = _estimate_orphans(project_id, model)
+    return {**out, "rev": model.rev, **({"canvas_orphans": orphans} if orphans else {})}
+
+
+def _with_schedule_text(project_id: str, out: dict) -> dict:
+    """A line from a condition taken in from a schedule row carries that row's words (``schedule_text``): "E1" in the
+    estimate is "2x2 LED flat panel" on the drawings, and the estimator pricing it should not have to go and look.
+    Display only — never the line's own description (the estimator's override)."""
+    try:
+        conds = (_read_annotations(project_id) or {}).get("conditions") or []
+    except Exception:
+        return out
+    text = {str(c.get("finish_tag") or ""): str((c.get("schedule_row") or {}).get("text") or "").strip()
+            for c in conds if isinstance(c, dict) and c.get("schedule_row")}
+    # "E1 IP65 WALL PACK…" under E1 reads as the words alone; and the words are what is saved to the Library, where a
+    # tag would tie the price to this job's numbering (schedule_assemblies._fit refuses a name carrying another tag)
+    import re as _re
+    text = {k: _re.sub(r"^" + _re.escape(k) + r"\b[\s:·.\-]*", "", v, flags=_re.I).strip() or v for k, v in text.items() if k and v}
+    if not text or not out.get("lines"):
+        return out
+    return {**out, "lines": [{**ln, "schedule_text": text[ln.get("finish_tag")]} if ln.get("finish_tag") in text else ln
+                             for ln in out["lines"]]}
 
 
 @app.get("/api/projects/{project_id}/priced-estimate/sources")
@@ -5074,6 +5267,8 @@ def _write_annotations(project_id: str, body: dict, *, server_state: bool = Fals
     # edit, agent tools): idempotent, and never an extra write. A condition that already names a package is left alone
     # here (the canvas save below re-books a stale one).
     import project_scope
+    # a condition only the General package can own makes the project gain it first, whichever save arrives first
+    project_scope.gain_general_package(project_id, body.get("conditions") or [])
     project_scope.assign_condition_packages(store.get_project(project_id) or {},
                                             [c for c in body.get("conditions") or [] if isinstance(c, dict) and not c.get("work_package_id")])
     plan = _ANNOTATION_PLAN.get()
@@ -5083,6 +5278,8 @@ def _write_annotations(project_id: str, body: dict, *, server_state: bool = Fals
         body[_ANN_REV_KEY] = int(plan["original"].get(_ANN_REV_KEY) or 0) + 1
         plan["pending"] = body
         plan["server_state"] = server_state
+        import writer_sessions
+        writer_sessions.note(project_id, body[_ANN_REV_KEY])
         return body[_ANN_REV_KEY]
     with project_write_lock(project_id), _ANN_LOCK:
         previous = _read_annotations(project_id)
@@ -5092,8 +5289,9 @@ def _write_annotations(project_id: str, body: dict, *, server_state: bool = Fals
             from agent_runtime.candidates import KEY as CANDIDATES
             from agent_runtime.approvals import KEY as APPROVALS
             from floor_model import JOBS_KEY as FLOOR_JOBS     # the hosted floor-model jobs the chat started
+            from hvac_model import JOBS_KEY as HVAC_JOBS       # the HVAC model jobs: a canvas save dropped them, so Add to sheet found none
             from shape_review import JOURNAL as SHAPE_REVIEWS  # the person's keep / delete runs, for Undo
-            for private in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, SHAPE_REVIEWS):
+            for private in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, HVAC_JOBS, "_hvac_confirmation", SHAPE_REVIEWS):
                 body.pop(private, None)
                 if private in previous:
                     body[private] = previous[private]
@@ -5114,6 +5312,8 @@ def _write_annotations(project_id: str, body: dict, *, server_state: bool = Fals
         metering.check_write(project_id, previous, body, allow_remote=False)
         rev = int(previous.get(_ANN_REV_KEY) or 0) + 1
         body[_ANN_REV_KEY] = rev
+        import writer_sessions
+        writer_sessions.note(project_id, rev)   # which tab made this rev: its canvas does not call it another session's
         from collab.config import enabled
 
         if enabled():
@@ -5145,7 +5345,7 @@ def _record_refresh(project_id: str, part: str) -> None:
 
 
 @app.get("/api/projects/{project_id}/canvas/annotations")
-def get_annotations(project_id: str, _: None = Depends(require_auth)) -> dict:
+def get_annotations(project_id: str, response: Response, _: None = Depends(require_auth)) -> dict:
     """Load the canvas annotation set (scales/conditions/shapes) for a project."""
     if not store.is_safe_id(project_id):
         raise HTTPException(status_code=404, detail="not found")
@@ -5155,13 +5355,16 @@ def get_annotations(project_id: str, _: None = Depends(require_auth)) -> dict:
     from agent_runtime.candidates import KEY as CANDIDATES
     from agent_runtime.approvals import KEY as APPROVALS
     from floor_model import JOBS_KEY as FLOOR_JOBS
+    from hvac_model import JOBS_KEY as HVAC_JOBS
     doc = _read_annotations(project_id)
     # Every condition belongs to one suite (project_scope.assign_condition_packages). A READ never writes: the booking
     # is shown here on the copy being returned and is stored by the next write (_write_annotations), so reading the
     # document (a second tab, an agent, the MCP server) never moves the rev or draws the next save a 409.
     import project_scope
     project_scope.assign_condition_packages(store.get_project(project_id) or {}, doc.get("conditions") or [])
-    return {k: v for k, v in doc.items() if k not in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS)}
+    import writer_sessions
+    response.headers["X-OTP-Writers"] = writer_sessions.header(project_id)   # whose tab made each recent rev
+    return {k: v for k, v in doc.items() if k not in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, HVAC_JOBS, "_hvac_confirmation")}
 
 
 # The live canvas's poll target. A canvas open on the sheet an agent is working
@@ -5287,6 +5490,7 @@ async def put_annotations(project_id: str, request: Request,
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="annotations must be an object")
     base_rev = body.pop("base_rev", None)
+    save_id, after_save = _canvas_save_id(body.pop("client_save_id", None)), _canvas_save_id(body.pop("after_save", None))
     # every sheets[] entry names its sheet: one without a sheet_id answered 500 (KeyError) and reset the connection (B64)
     sheets_in = body.get("sheets")
     if sheets_in is not None and not isinstance(sheets_in, list):
@@ -5302,19 +5506,58 @@ async def put_annotations(project_id: str, request: Request,
                 f"shapes[{i}]: unknown measure_role {role!r}: use one of {sorted(_AGENT_SHAPE_ROLES)}"
                 + (" (an area is \"floor_area\")" if role in ("area", "areas", "floor") else "")))
     body, rev, dropped_withdrawn, dropped_removed_rows = await run_in_threadpool(
-        _save_annotations, project_id, body, base_rev, current_user(request))
+        _save_annotations, project_id, body, base_rev, current_user(request), None, save_id, after_save)
     captured = await _bank_capture(project_id, body, request)
     if any(isinstance(sh, dict) and sh.get("measure_role") for sh in body.get("shapes") or []):
         import app_events
         app_events.track("first_takeoff")     # once per install (app_events.ONCE)
-        app_events.track("measured")          # at most once a day: a measurement was saved that day
+        app_events.track("measured")          # at most once a day: a day someone measured (weekly retention)
     return {"ok": True, "shapes": len(body.get("shapes", []) or []),
             "rev": rev, "captured": captured,
             **({"dropped_withdrawn": dropped_withdrawn} if dropped_withdrawn else {}),
             **({"dropped_removed_rows": dropped_removed_rows} if dropped_removed_rows else {})}
 
 
-def _save_annotations(project_id: str, body: dict, base_rev, user: dict, prior_doc: dict | None = None):
+def _stamp_drawn_by(cur_doc: dict, body: dict, user: dict | None) -> None:
+    """Who saved each shape first: a shape the stored document does not hold yet is stamped ``drawn_by`` {name, user_id,
+    actor_kind, at} from the caller; a stamp the stored copy has rides along when a save leaves it off (an older tab). The
+    estimate's Source tab reads it where the team change log has nothing (estimate_record_api.provenance): retest
+    2026-12-16, a shape just drawn read "Measured by: unknown (before tracking)" on a computer without a team workspace."""
+    shapes = body.get("shapes")
+    if not isinstance(shapes, list):
+        return
+    have = {s.get("id"): s for s in cur_doc.get("shapes") or [] if isinstance(s, dict) and s.get("id")}
+    u = user or {}
+    name = str(u.get("on_behalf_of") or u.get("name") or "").strip()
+    role = u.get("role")
+    stamp = ({"name": name[:120], "user_id": str(u.get("on_behalf_of_id") or u.get("user_id") or name)[:120],
+              "actor_kind": "agent" if role == "agent" and not u.get("on_behalf_of") else ("user" if role not in ("service", "system") else role),
+              "at": datetime.now(timezone.utc).isoformat()} if name and role not in ("service", "system") else None)
+    for sh in shapes:
+        if not isinstance(sh, dict) or not sh.get("id") or isinstance(sh.get("drawn_by"), dict):
+            continue
+        old = have.get(sh["id"])
+        if old is not None:
+            if isinstance(old.get("drawn_by"), dict):
+                sh["drawn_by"] = old["drawn_by"]
+        elif stamp is not None:
+            sh["drawn_by"] = dict(stamp)
+
+
+# W1 — a canvas save sent while the page goes away. The canvas saves one whole document at a time, and leaving while one
+# is in the air used to drop the next (queued behind it, never sent). That save now goes at once and names the one in the
+# air (``after_save``): it is taken on the rev that save made, and only that rev — any other writer in between still 409s.
+# project id → (rev, client_save_id) of the last canvas PUT. In memory only: after a restart the flush 409s as before.
+_LAST_CANVAS_SAVE: dict[str, tuple[int, str]] = {}
+
+
+def _canvas_save_id(value) -> str:
+    """A canvas save id ("" for none or anything that is not a short plain token)."""
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{6,64}", value) else ""
+
+
+def _save_annotations(project_id: str, body: dict, base_rev, user: dict, prior_doc: dict | None = None,
+                      save_id: str = "", after_save: str = ""):
     """Shared annotations validation/backstops for document and operation saves."""
     dropped_withdrawn = 0
     dropped_removed_rows = 0
@@ -5332,7 +5575,7 @@ def _save_annotations(project_id: str, body: dict, base_rev, user: dict, prior_d
                     "without base_rev can silently drop concurrent writes (#93)."))
         elif not isinstance(base_rev, int):
             raise HTTPException(status_code=400, detail="base_rev must be an integer")
-        elif base_rev != current:
+        elif base_rev != current and not (after_save and _LAST_CANVAS_SAVE.get(project_id) == (current, after_save)):
             raise HTTPException(status_code=409, detail={
                 "error": "stale_base_rev", "base_rev": base_rev, "current_rev": current,
                 "hint": ("the document changed since you read it (another canvas session, "
@@ -5341,6 +5584,14 @@ def _save_annotations(project_id: str, body: dict, base_rev, user: dict, prior_d
             })
         if prior_doc is not None:
             cur_doc = prior_doc
+        # a takeoff moves only to a condition that measures it (W2; the canvas refuses it first, lib/measurePolicy.js)
+        from shape_measure import moved_off_measure
+        off = moved_off_measure(cur_doc.get("shapes"), body.get("shapes"), body.get("conditions"))
+        if off:
+            raise HTTPException(status_code=422, detail=(
+                "a takeoff moves only to a condition that measures it: " + "; ".join(off[:5])
+                + (f" (and {len(off) - 5} more)" if len(off) > 5 else "")))
+        _stamp_drawn_by(cur_doc, body, user)
         from assisted_walls import document_edit
         document_edit(project_id, cur_doc, body, user)
         # the canvas save also re-books a condition whose package is gone from the project (it used to happen when the
@@ -5520,6 +5771,10 @@ def _save_annotations(project_id: str, body: dict, base_rev, user: dict, prior_d
             elif isinstance(sess, dict):
                 sess["last_canvas_put_ts"] = datetime.now(timezone.utc).isoformat()
         rev = _write_annotations(project_id, body)
+        if save_id:
+            _LAST_CANVAS_SAVE[project_id] = (rev, save_id)
+        else:
+            _LAST_CANVAS_SAVE.pop(project_id, None)
         if user.get("role") != "agent":
             # A person confirmed a sheet's scale: a floor sheet the automatic takeoff could not run for want of one
             # runs now (floor_auto.py; it only queues, in the background).
@@ -5865,6 +6120,23 @@ def _hand_scales(project_id: str) -> dict:
     return out
 
 
+def _confirmed_scales(project_id: str) -> set:
+    """The canvas sheets whose scale a person stands behind: set, and not stamped confirmed:false (an agent's, a carried
+    or a same-size scale stays a suggestion until confirmed, as the canvas's scale chip says)."""
+    out = set()
+    for sh in _read_annotations(project_id).get("sheets") or []:
+        if not isinstance(sh, dict) or not sh.get("sheet_id"):
+            continue
+        origin = sh.get("scale_origin") if isinstance(sh.get("scale_origin"), dict) else {}
+        try:
+            upp = float(sh.get("units_per_px") or 0)
+        except (TypeError, ValueError):
+            upp = 0.0
+        if upp > 0 and origin.get("confirmed") is not False:
+            out.add(str(sh["sheet_id"]))
+    return out
+
+
 @app.get("/api/projects/{project_id}/plan-index")
 def get_plan_index(project_id: str, sheets: bool = True, _: None = Depends(require_auth)) -> dict:
     """Where the plan-set index stands and what it read (plan_index.py): every
@@ -5882,6 +6154,12 @@ def get_plan_index(project_id: str, sheets: bool = True, _: None = Depends(requi
         for row in out["sheets"]:
             if row.get("sheet_id") in by_hand:
                 row["scale_by_hand"] = by_hand[row["sheet_id"]]
+        # a scale read off the sheet (or set by an agent, carried, same-size) is a suggestion until a person confirms it
+        # on the canvas: Documents marks it "unconfirmed" as the canvas's scale chip does (live 2026-12-14)
+        confirmed = _confirmed_scales(project_id)
+        for row in out["sheets"]:
+            if isinstance(row.get("scale"), dict) and row["scale"].get("label"):
+                row["scale"] = {**row["scale"], "confirmed": row.get("sheet_id") in confirmed}
     # An archived project is not read (jobs._run_index): it reports stale rather than an "indexing" that never moves.
     # a set the Plan Indexer refused a moment ago waits out its retry_in: every poll of this route re-sent it (doors trade
     # check 2026-11-21: ~60 passes a minute, then 429s, then the container ran out of memory)
@@ -5892,6 +6170,16 @@ def get_plan_index(project_id: str, sheets: bool = True, _: None = Depends(requi
         import jobs
         jobs.hurry_index(project_id, stale=True)
     return out
+
+
+@app.get("/api/projects/{project_id}/plan-index/marks")
+def get_plan_index_marks(project_id: str, _: None = Depends(require_auth)) -> dict:
+    """What was read on each page, as boxes in page fractions (plan_marks.py): the sheet number, the drawing title,
+    scale notes, schedules, legends, rooms and callouts. Lists only what is on disk; polled while a set is read."""
+    if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    import plan_marks
+    return plan_marks.marks(project_id)
 
 
 # Typed read-only tools over the premium index. Project access is enforced by
@@ -6124,7 +6412,8 @@ def schedule_reconciliation(project_id: str, _: None = Depends(require_auth)) ->
     import doors_windows_takeoff as dwt
     context = _reading_context(project_id)
     # a bare-number door or window tag the index links to no row: the doors & windows takeoff's located count stands in
-    return dwt.fill_reconciliation(store.PROJECTS_DIR / project_id, summarize(context['graph'].get('source_links')))
+    return dwt.fill_reconciliation(store.PROJECTS_DIR / project_id, summarize(context["graph"].get("source_links")),
+                                   _sheet_numbers_by_key(project_id))
 
 
 class ScheduleReviewItem(BaseModel):
@@ -6191,6 +6480,97 @@ def get_door_suite(project_id: str, _: None = Depends(require_auth)) -> dict:
     return door_suite.build(record, pdir, (store.get_project(project_id) or {}).get("source_files") or [])
 
 
+@app.get("/api/projects/{project_id}/scope-tables")
+def get_scope_tables(project_id: str, _: None = Depends(require_auth)) -> dict:
+    """The canvas Scope panel: every schedule the Plan Indexer read, filed by trade (scope_tables.py), each row marked
+    with the canvas condition that carries its tag. Only with the Plan Indexer: without it, enabled is false."""
+    import project_record
+    import plan_reading
+    import scope_tables
+    _record_project(project_id)
+    if not plan_reading.allowed():
+        return {"enabled": False, "reason": "plan_indexer", "trades": []}
+    pdir = store.PROJECTS_DIR / project_id
+    record = project_record.load(pdir)
+    if not record:
+        return {"enabled": True, "ready": False, "trades": [], "tables_read": 0}
+    try:
+        import costbook
+        mine = costbook.company_trade_ids()
+    except Exception:   # noqa: BLE001 - no company setup
+        mine = []
+    questions = []
+    try:
+        from modules.estimator_guide import pipeline as _pl, questions as _Q
+        model = _pl.load_model(project_id)
+        if model is not None:
+            questions = [_Q.summarize(q) for q in _Q.ordered(model)]
+    except Exception:   # noqa: BLE001 - the tables stand without the questions
+        log.info("scope-tables: questions unavailable for %s", project_id, exc_info=True)
+    graph = None
+    if schedule_conditions_on() and schedule_plan_counts_on():
+        try:
+            import plan_index
+            graph = plan_index.graph(pdir)
+        except Exception:   # noqa: BLE001 - the tables stand without the plan counts
+            log.info("scope-tables: no sheet graph for %s", project_id, exc_info=True)
+    out = scope_tables.build(project_id, store.get_project(project_id) or {}, record, _read_annotations(project_id),
+                             company_trades=mine, questions=questions, graph=graph)
+    out["ready"] = True
+    out["add_to_conditions"] = schedule_conditions_on()
+    if out["add_to_conditions"]:
+        try:
+            import schedule_assemblies
+            schedule_assemblies.describe(out["trades"])
+            schedule_assemblies.opening_groups(out["trades"])
+        except Exception:   # noqa: BLE001 - rows stand without their words
+            log.info("scope-tables: row words unavailable for %s", project_id, exc_info=True)
+    if out["add_to_conditions"]:
+        try:
+            import company_library
+            import schedule_assemblies
+            try:
+                import costbook
+                items = costbook.load().get("items") or {}
+            except Exception:   # noqa: BLE001 - no price list yet
+                items = []
+            # a finish code is priced by the Library item of its code (or the one of its tag family) always; a row's words
+            # suggest an assembly only with OTP_SCHEDULE_PRICING (QA 2026-12-15: LVT and CPT came unpriced beside LVT-1
+            # and CPT-1 in the Library, because the switch for the words held the codes back too)
+            if schedule_pricing_on():
+                schedule_assemblies.annotate(out["trades"], company_library.list_templates("assembly"), items)
+            else:
+                schedule_assemblies.annotate_codes(out["trades"], company_library.list_templates("assembly"), items)
+        except Exception:   # noqa: BLE001 - rows stand without a suggested assembly
+            log.info("scope-tables: assembly suggestions unavailable for %s", project_id, exc_info=True)
+    return out
+
+
+def _env_on(name: str, default: str) -> bool:
+    return os.environ.get(name, default).strip().lower() not in ("0", "false", "off", "no")
+
+
+def schedule_plan_counts_on() -> bool:
+    """Each schedule row's count on the plans (schedule_counts.py) and the suggested count marks Yes places. Off unless
+    OTP_SCHEDULE_PLAN_COUNTS=1: on the Porterville ADU set it found none of the door and window tags the Plan Indexer
+    does not list, and counted one foundation drawn for four porch styles four times."""
+    return _env_on("OTP_SCHEDULE_PLAN_COUNTS", "0")
+
+
+def schedule_pricing_on() -> bool:
+    """A Library assembly or price-list item suggested for each schedule row (schedule_assemblies.py). Off unless
+    OTP_SCHEDULE_PRICING=1: it matches on the row's words alone, not its size, so an ordinary price list priced none
+    of a door schedule and a one-word "Door" item priced every size the same. Off, Yes makes those rows unpriced;
+    a room finish code is still priced by the Library item of its code (schedule_assemblies.annotate_codes)."""
+    return _env_on("OTP_SCHEDULE_PRICING", "0")
+
+
+def schedule_conditions_on() -> bool:
+    """Schedules to conditions (the Scope panel's plan counts, "Add to conditions?" and suggested marks). On unless
+    OTP_SCHEDULE_CONDITIONS=0: the switch that takes the feature back out without a code change."""
+    return os.environ.get("OTP_SCHEDULE_CONDITIONS", "1").strip().lower() not in ("0", "false", "off", "no")
+
+
 _DOOR_WARMED: set = set()
 
 
@@ -6240,17 +6620,18 @@ def _plan_model_project(project_id: str, kind: str) -> None:
 
 
 @app.get("/api/projects/{project_id}/plan-models/{kind}")
-def get_plan_model_suite(project_id: str, kind: str,
+def get_plan_model_suite(project_id: str, kind: str, warm: bool = Query(True),
                          _: None = Depends(require_auth)) -> dict:
     """The Windows / Walls panel: what the window or wall model found on the sheets it read (kept beside the project),
     counted, linked to the window schedule or the wall types where the Plan Indexer has the set, each with its score.
-    No model call, no PDF opened. ``model`` says whether the model can run (the company's Kentucky AI models)."""
+    No model call, no PDF opened. ``model`` says whether the model can run (the company's Kentucky AI models).
+    ``warm=0``: only the stored reads (Run models' review counts on a page load), the model's service is not woken."""
     import plan_models
     from project_record import model_suites
     _plan_model_project(project_id, kind)
     suite = model_suites.build(store.PROJECTS_DIR / project_id, kind)
     st = plan_models.status(kind)
-    if st.get("available"):   # the panel is open: a run may follow, so its service starts booting now (a cold start is 2-4 min)
+    if warm and st.get("available"):   # the panel is open: a run may follow, so its service starts booting now (a cold start is 2-4 min)
         plan_models.warm(st.get("model") or plan_models.slug(kind))
     return {**suite, "model": st}
 
@@ -6640,6 +7021,23 @@ def rebuild_plan_index(project_id: str, _: None = Depends(require_auth)) -> dict
     return {**plan_index.summary(project_id, sheets=False), "state": "indexing"}
 
 
+@app.post("/api/projects/{project_id}/plan-index/cost-ok")
+def plan_index_cost_ok(project_id: str, request: Request, _: None = Depends(require_auth)) -> dict:
+    """The person agreed to the Plan Indexer's per-page price (the locked card's "Read it", code cost_ok_required): saved
+    once for the company (settings plan_indexer_cost_ok), and the set that waited for it is read now."""
+    if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    if is_read_only(current_user(request)):
+        raise HTTPException(status_code=403, detail="a read-only seat cannot start a paid read")
+    import datetime as _dt
+    import plan_indexer_client
+    import settings as settings_mod
+    settings_mod.update_settings(plan_indexer_cost_ok=_dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"))
+    plan_indexer_client.cost_ok_given(store.PROJECTS_DIR / project_id)
+    plan_index.schedule(project_id)
+    return {**plan_index.summary(project_id, sheets=False), "state": "indexing"}
+
+
 @app.post("/api/projects/{project_id}/plan-index/stop")
 def stop_plan_index(project_id: str, _: None = Depends(require_auth)) -> dict:
     """Stop indexing: cancel the set's queued or running Plan Indexer job (billed per page, so a wrong upload can be
@@ -6683,6 +7081,19 @@ def reread_plan_index(project_id: str, body: PlanRereadBody | None = None, _: No
     queued = plan_index.reread(project_id, body.files if body else [])
     return {**plan_index.summary(project_id, sheets=False), "rereading": queued,
             **({"state": "indexing"} if queued else {})}
+
+
+def _named_table(t: dict) -> dict:
+    """A table whose title the Plan Indexer did not read is named from its columns (scope_tables.untitled_name)."""
+    title = t.get("title")
+    text = title.get("text") if isinstance(title, dict) else title
+    if str(text or "").strip():
+        return t
+    import scope_tables
+    name = scope_tables.untitled_name(t.get("headers") or [])
+    if not name:
+        return t
+    return {**t, "title": {**title, "text": name} if isinstance(title, dict) else name}
 
 
 _GRAPH_PARTS = ("tables", "rooms", "unmatched_tags", "tags", "callouts", "revisions", "sheets")
@@ -6997,7 +7408,7 @@ def get_sheet_graph(project_id: str, part: str = "summary", sheet: str = "", q: 
         return {"state": "ready", "summary": plan_index._graph_summary(g), "tables": tables}
     items = list(g.get(part) or [])
     if part == "tables":
-        items = [{"index": i, **t} for i, t in enumerate(items)]
+        items = [{"index": i, **_named_table(t)} for i, t in enumerate(items)]
     if sheet:
         items = [x for x in items if isinstance(x, dict) and (x.get("sheet") == sheet or x.get("key") == sheet)]
     if q:
@@ -8409,7 +8820,7 @@ def _wall_surface_condition(cond: dict | None, ann: dict | None = None) -> bool:
         return False
     params = cond.get("params") if isinstance(cond.get("params"), dict) else {}
     try:
-        height = float(params.get("height_ft") or cond.get("height_ft") or 0)
+        height = float(condition_height_ft(cond) or 0)
     except (TypeError, ValueError):
         height = 0.0
     code = str(cond.get("finish_tag") or cond.get("tag") or "").strip()
@@ -8452,11 +8863,14 @@ def _input_ids(n: int, added: list, already: list) -> list:
 async def _append_agent_shapes(project_id: str, shapes: list, request: Request, u: dict,
                                cap: int = _MAX_AGENT_SHAPES, *, operation_payload: dict | None = None,
                                prepare=None, operation_id_override: str | None = None,
-                               origin_extra: list | None = None) -> dict:
+                               origin_extra: list | None = None, distinct_analysis: bool = False) -> dict:
     """The body of agent-shapes, shared with the symbol-count proposal route so a
     swept count lands through the SAME validation, provenance stamp and lock.
     origin_extra: per shape, server-made provenance merged into its origin (elevation-wall-area's region and citation);
-    never from the request body."""
+    never from the request body.
+    distinct_analysis: the candidates' own analysis lists every item once (the HVAC model's objects are each a separate
+    thing found on the sheet), so the repeat check skips only what an EARLIER analysis already put there: a fitting beside
+    another or a duct beside its twin within the check's tolerance is not a second pass (live 2026-12-14, 2 objects)."""
     if len(shapes) > cap:
         raise HTTPException(status_code=422, detail=f"max {cap} shapes per request")
     from agent_runtime import receipts
@@ -8568,7 +8982,14 @@ async def _append_agent_shapes(project_id: str, shapes: list, request: Request, 
             # E2.0 booked every device twice (live 2026-12-04, 28 -> 56). A repeat is skipped and reported as
             # already_on_canvas; its candidate points at the shape already there so it is not offered again.
             import canvas_dupes
-            same = canvas_dupes.duplicate_of(shape, list(ann.get("shapes") or []) + added)
+            against = list(ann.get("shapes") or []) + added
+            if distinct_analysis and prepared is not None:
+                from agent_runtime.candidates import KEY as CANDIDATES
+                records = ann.get(CANDIDATES) or {}
+                mine = (records.get(prepared[i]["candidate_id"]) or {}).get("analysis_id")
+                against = [x for x in ann.get("shapes") or []
+                           if not mine or (records.get((x.get("origin") or {}).get("candidate_id")) or {}).get("analysis_id") != mine]
+            same = canvas_dupes.duplicate_of(shape, against)
             if same:
                 already_here.append({"index": i, "label": shape.get("label") or "", "same_as": same})
                 if prepared is not None:
@@ -9335,7 +9756,7 @@ def _deduct_openings(ann: dict, shape: dict, raw: list, schedule: dict, project_
     cond = next((c for c in ann.get("conditions") or [] if c.get("id") == shape.get("condition_id")), {}) or {}
     params = cond.get("params") if isinstance(cond.get("params"), dict) else {}
     try:
-        height = float(shape.get("height_ft") or params.get("height_ft") or cond.get("height_ft") or 0)
+        height = float(shape.get("height_ft") or condition_height_ft(cond) or 0)
     except (TypeError, ValueError):
         height = 0.0
     if height <= 0:
@@ -9516,6 +9937,11 @@ def _revise_one(ann: dict, body: dict, cond_ids: set, sheet_ids: set, ts: str, *
     if "curved" in body or shape.get("curved"):
         merged["curved"] = bool(body.get("curved", shape.get("curved")))
     v = _validated_agent_shape(0, merged, sheet_ids, cond_ids)
+    from shape_measure import moved_off_measure
+    off = moved_off_measure([shape], [{**shape, "condition_id": merged["condition_id"], "measure_role": v["role"]}],
+                            ann.get("conditions"))
+    if off:   # a takeoff moves only to a condition that measures it (W2)
+        raise HTTPException(status_code=422, detail=off[0])
     if v["role"] in ("floor_area", "deduct") and ("verts_norm" in body or record):
         from shapely.geometry import Polygon
         polygon = Polygon(v["verts"], v["holes"] or None)
@@ -16001,40 +16427,72 @@ async def agent_floor_model_start(project_id: str, body: FloorModelStartBody, re
     if not floor_model.configured():
         return await _floor_model_fallback(project_id, dep["sheet_id"], "the floor model is not set up on this workspace",
                                            request, u)
-    if not await run_in_threadpool(floor_model.available):
-        # taken out or down: answer at once instead of a 10 s 502 per sheet (sandbox 2026-11-08)
-        return await _floor_model_fallback(project_id, dep["sheet_id"], "the floor model is not running right now",
-                                           request, u)
-    try:
-        started = await run_in_threadpool(lambda: floor_model.start(source, page, 1.0 / (2.0 * float(dep["upp"])),
-                                                                    project_id=project_id))
-    except floor_model.FloorModelError as error:
-        if getattr(error, "status", 0) in (502, 503, 504):
+    owner = receipts.owner(request, u)
+    # The job already run (or running) on this sheet at this scale is used, never a second POST /jobs (bug 2026-12-15:
+    # the card's Add rooms press after its own finished run was refused for payment, 0 rooms placed)
+    started = await _floor_job_reused(project_id, before, owner)
+    if started is None:
+        if not await run_in_threadpool(floor_model.available):
+            # taken out or down: answer at once instead of a 10 s 502 per sheet (sandbox 2026-11-08)
+            return await _floor_model_fallback(project_id, dep["sheet_id"], "the floor model is not running right now",
+                                               request, u)
+        try:
+            started = await run_in_threadpool(lambda: floor_model.start(source, page, 1.0 / (2.0 * float(dep["upp"])),
+                                                                        project_id=project_id))
+        except floor_model.FloorModelError as error:
+            if getattr(error, "status", 0) in (502, 503, 504):
+                floor_model.mark_down()
+            return await _floor_model_fallback(project_id, dep["sheet_id"], str(error), request, u)
+        except kentucky_ai.PaidFeatureLocked as error:
+            # a paid refusal (no card, credits used up, signed out): the assistant says why and traces from the walls instead
+            return await _floor_model_fallback(project_id, dep["sheet_id"], error.message or str(error), request, u)
+        except httpx.HTTPError:
             floor_model.mark_down()
-        return await _floor_model_fallback(project_id, dep["sheet_id"], str(error), request, u)
-    except kentucky_ai.PaidFeatureLocked as error:
-        # a paid refusal (no card, credits used up, signed out): the assistant says why and traces from the walls instead
-        return await _floor_model_fallback(project_id, dep["sheet_id"], error.message or str(error), request, u)
-    except httpx.HTTPError:
-        floor_model.mark_down()
-        return await _floor_model_fallback(project_id, dep["sheet_id"], "the floor model did not answer", request, u)
-    except (FileNotFoundError, IndexError) as error:
-        raise HTTPException(404, "source sheet not found") from error
+            return await _floor_model_fallback(project_id, dep["sheet_id"], "the floor model did not answer", request, u)
+        except (FileNotFoundError, IndexError) as error:
+            raise HTTPException(404, "source sheet not found") from error
 
-    def remember():
-        with project_write_lock(project_id), _ANN_LOCK:
-            ann = _read_annotations(project_id)
-            floor_model.remember(ann, started["id"], dep["sheet_id"], receipts.owner(request, u), before)
-            _write_annotations(project_id, ann, server_state=True)
-    await run_in_threadpool(remember)
-    await run_in_threadpool(_floor_job_watch, project_id, started["id"], receipts.owner(request, u))   # stored when it finishes
+        def remember():
+            with project_write_lock(project_id), _ANN_LOCK:
+                ann = _read_annotations(project_id)
+                floor_model.remember(ann, started["id"], dep["sheet_id"], owner, before)
+                _write_annotations(project_id, ann, server_state=True)
+        await run_in_threadpool(remember)
+    await run_in_threadpool(_floor_job_watch, project_id, started["id"], owner)   # stored when it finishes
     return {"job_id": started["id"], "sheet_id": dep["sheet_id"], "status": started["status"], "engine": "it33b",
-            "queue_position": started.get("position", 0),
+            "queue_position": started.get("position", 0), **({"reused": True} if started.get("reused") else {}),
             **{k: started[k] for k in ("charged_credits", "reserved_credits") if k in started},
             "message": ("The floor model is running on this sheet (a page already run returns at once; a new dense sheet can "
                         "take several minutes). floor_model_status waits up to ~25 s for it on each call. " + _FLOOR_RUNNING_NEXT +
                         " reserved_credits is a hold at the per-sheet maximum, not the price: the measured charge "
                         "(charged_credits) comes back with the result; do not quote the hold as the cost.")}
+
+
+async def _floor_job_reused(project_id: str, before: dict, owner: str) -> dict | None:
+    """The job already started on this sheet with the same page and scale, taken up for this caller
+    (floor_model.reusable / adopt), as a start's answer ({id, status, position, reused}); None when there is none, the
+    scale, source or page changed, or the service no longer has it or it failed there (then a new job is started).
+    Only the job's status is read: no POST /jobs, so nothing is charged again and the platform's payment check (which
+    refuses a free account's repeat before the service can dedupe it) is never asked."""
+    import floor_model
+    with project_write_lock(project_id), _ANN_LOCK:
+        job_id = floor_model.reusable(_read_annotations(project_id), before, owner)
+    if not job_id:
+        return None
+    try:
+        st = await run_in_threadpool(floor_model.status, job_id)
+    except (floor_model.FloorModelError, kentucky_ai.PaidFeatureLocked, httpx.HTTPError):
+        return None        # gone on the service (expired, a restart) or not readable now: the start path says why
+    if st.get("status") not in ("queued", "running", "done"):
+        return None        # failed there: run it again
+
+    def adopt():
+        with project_write_lock(project_id), _ANN_LOCK:
+            ann = _read_annotations(project_id)
+            if floor_model.adopt(ann, job_id, owner, before):
+                _write_annotations(project_id, ann, server_state=True)
+    await run_in_threadpool(adopt)
+    return {"id": job_id, "status": st["status"], "position": st.get("position", 0), "reused": True}
 
 
 _FLOOR_RUNNING_NEXT = ("Keep the turn useful while it runs: read the finish schedule (reconcile_rooms / query_table) and "
@@ -16205,6 +16663,8 @@ async def agent_floor_model_status(project_id: str, job_id: str, request: Reques
 
 
 _FLOOR_WATCHERS: set = set()
+_FLOOR_THREADS: set = set()          # the watchers' threads, for stop_floor_background
+_FLOOR_STOP = __import__('threading').Event()
 _FLOOR_REG_LOCK = __import__('threading').Lock()
 _FLOOR_FINISH_LOCKS: dict = {}
 _FLOOR_WATCH_MAX_S = 3 * 3600.0
@@ -16222,12 +16682,14 @@ def _floor_job_watch(project_id: str, job_id: str, owner: str) -> None:
             return
         _FLOOR_WATCHERS.add(key)
 
+    home = str(store.PROJECTS_DIR)      # the workspace the job belongs to: the watcher never works in another one
+
     def run():
         import asyncio
         import time as _t
         end = _t.monotonic() + _FLOOR_WATCH_MAX_S
         try:
-            while _t.monotonic() < end:
+            while _t.monotonic() < end and not _FLOOR_STOP.is_set() and str(store.PROJECTS_DIR) == home:
                 try:
                     out = asyncio.run(_floor_model_status(project_id, job_id, owner, FLOOR_MODEL_STATUS_WAIT_S, finalize=True))
                 except HTTPException as error:
@@ -16239,11 +16701,38 @@ def _floor_job_watch(project_id: str, job_id: str, owner: str) -> None:
                     out = {"status": "running"}
                 if out.get("status") not in ("running", "queued"):
                     return
-                _t.sleep(FLOOR_MODEL_STATUS_POLL_S)
+                _FLOOR_STOP.wait(FLOOR_MODEL_STATUS_POLL_S)
         finally:
             with _FLOOR_REG_LOCK:
                 _FLOOR_WATCHERS.discard(key)
-    threading.Thread(target=run, name=f"floor-job-{job_id}", daemon=True).start()
+                _FLOOR_THREADS.discard(threading.current_thread())
+    t = threading.Thread(target=run, name=f"floor-job-{job_id}", daemon=True)
+    with _FLOOR_REG_LOCK:
+        _FLOOR_THREADS.add(t)
+    t.start()
+
+
+def stop_floor_background(timeout_s: float = 15.0) -> None:
+    """Stop this process's floor-model background work for a workspace going away: every job watcher stops at its next
+    poll and is waited for, and every card add under way is waited for. A watcher polls a job until it finishes (up to
+    three hours); one that outlived its workspace went on polling and storing its job in whichever workspace was current
+    (the tests' per-test project folders: a job's rooms, owner refusals and stale records written into the next test's
+    project, about one floor-suite run in three). Watchers also stop by themselves once the app's workspace is no longer
+    theirs."""
+    import floor_model_api
+    _FLOOR_STOP.set()
+    try:
+        with _FLOOR_REG_LOCK:
+            threads = list(_FLOOR_THREADS)
+        for t in threads:
+            t.join(timeout_s)
+        for fut in list(floor_model_api._ADDS.values()):
+            try:
+                fut.result(timeout_s)
+            except Exception:   # noqa: BLE001 - an add that failed has ended all the same
+                pass
+    finally:
+        _FLOOR_STOP.clear()
 
 
 def _floor_stored_answer(ann: dict, rec: dict, project_id: str, owner: str):
@@ -16401,18 +16890,26 @@ async def _floor_model_finish(project_id: str, job_id: str, rec: dict, st: dict,
         notches, straightened, outside, openings, transitions, outside_building = await _floor_rows_cleanup(project_id, rec, rows)
         log.warning("floor model rows on %s %s: outlines cleaned up in %.1f s", project_id, rec["sheet_id"],
                     _step_clock.monotonic() - t_clean)
-    boxes = {r.get("index"): floor_model.box(r.get("verts_norm")) for r in rows}
     # Room check: each room against the sheet's own room tags and schedule tables (deterministic, no model call), so the
     # chat acts on facts (one tag = a room; several = merged; on a table = not floor) instead of guessing from boxes.
     # It runs BEFORE publish so a room with exactly one tag carries that room number as its candidate label (and onto
     # the shape it becomes, so its proposal is named), and every room carries its verdict into the chat's compact view.
     try:
         import floor_model_check
-        summary = await run_in_threadpool(floor_model_check.check, store.PROJECTS_DIR / project_id, rec["sheet_id"], rows)
+        summary = await run_in_threadpool(floor_model_check.check, store.PROJECTS_DIR / project_id, rec["sheet_id"], rows,
+                                          repair_bridges=model_id.startswith("vf"))
     except Exception:   # noqa: BLE001 - the check is advisory; the rooms stay usable without it
         log.warning("floor model room check failed for %s", project_id, exc_info=True)
         summary = None
     if summary:
+        try:
+            names = await run_in_threadpool(floor_model_check.unscheduled_service_rooms,
+                                            store.PROJECTS_DIR / project_id / "source", rec["sheet_id"], rows, summary)
+            for row in rows:
+                if row["index"] in names:
+                    row["service_label"] = names[row["index"]]
+        except Exception:  # a missing text layer leaves the original proposals intact
+            log.warning("floor service room names unavailable for %s", project_id, exc_info=True)
         try:
             with project_write_lock(project_id), _ANN_LOCK:
                 conditions = _read_annotations(project_id).get("conditions") or []
@@ -16425,6 +16922,7 @@ async def _floor_model_finish(project_id: str, job_id: str, rec: dict, st: dict,
                 row["check"] = c
                 if c["verdict"] == "room" and c["tags"] and not row.get("room"):
                     row["room"] = c["tags"][0]["tag"]
+    boxes = {r.get("index"): floor_model.box(r.get("verts_norm")) for r in rows}
     out = await run_in_threadpool(_floor_model_publish_as, project_id, rec, rows, "floor_model", owner)
     checks = (summary or {}).get("checks") or {}
     for room in out.get("rooms", []):
@@ -16497,7 +16995,7 @@ def _floor_open_areas(project_id: str, owner: str, sheet_id: str | None = None, 
     latest: dict = {}
     for rec in jobs.values():
         rooms = (rec.get("published") or {}).get("rooms") or []
-        if rec.get("owner") != owner or not rooms or (sheet_id and rec.get("sheet_id") != sheet_id):
+        if not floor_model.owns(rec, owner) or not rooms or (sheet_id and rec.get("sheet_id") != sheet_id):
             continue
         if rec["sheet_id"] not in latest or rec.get("created", 0) > latest[rec["sheet_id"]].get("created", 0):
             latest[rec["sheet_id"]] = rec
@@ -16565,7 +17063,7 @@ async def agent_floor_open_areas(project_id: str, request: Request, sheet_id: st
         jobs = _read_annotations(project_id).get(floor_model.JOBS_KEY) or {}
     latest: dict = {}
     for jid, rec in jobs.items():
-        if rec.get("owner") == owner and rec.get("published") and (not sheet_id or rec.get("sheet_id") == sheet_id):
+        if floor_model.owns(rec, owner) and rec.get("published") and (not sheet_id or rec.get("sheet_id") == sheet_id):
             if rec["sheet_id"] not in latest or rec.get("created", 0) > jobs[latest[rec["sheet_id"]]].get("created", 0):
                 latest[rec["sheet_id"]] = jid
     for jid in latest.values():
@@ -16587,8 +17085,23 @@ class FloorTakeoffBody(BaseModel):
     work_s: float | None = Field(default=None, ge=0, le=300)
     # CV-only mode (Run models -> Floors without Assistant): skip LLM vision-finish read so propose is <1s & $0.00 LLM.
     skip_vision: bool = False
+    # the Floors card's choice on a sheet that shows the plan twice: only the rooms centred in this box ([x0, y0, x1, y1],
+    # visual_norm) are taken off; the other copy's rooms are reported, never proposed
+    keep_box: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    # the coverage image (the chat looks at it once); the Floors card shows none, so its add does not draw it
+    coverage_view: bool = True
+    # a sheet drawing its floor plan twice (floor_model_check.plan_copies, both copies traced): which to take off —
+    # "first" (top or left), "second" (bottom or right) or "both". Unset (and no keep_box): nothing is placed, the
+    # answer is status choose_copy with the copies, for the person to choose
+    copy: Literal["", "first", "second", "both"] = ""
+    # seconds, all told, for the page-reading aids that find a floor code where a room's tag and schedule give none
+    # (codes printed in the rooms, out-of-scope marks, finish zones, unit plans, callouts, finish groups, printed codes):
+    # each read that would run past it is gone on without. None: unbounded (the chat's own deadlines apply)
+    reads_budget_s: float | None = Field(default=None, ge=0, le=120)
 
 
+FLOOR_CALLOUTS_BUDGET_S = 5.0      # the floor takeoff's wait for the plan's floor finish callouts (rooms with no tag)
+FLOOR_CARD_READS_S = 6.0           # the Floors card's add: every page-reading aid together (FloorTakeoffBody.reads_budget_s)
 FLOOR_TAKEOFF_WAIT_S = 55.0        # how long one floor_takeoff call waits for the model before answering "running"
 SPLIT_MIN_SF = 15.0                # a split piece smaller than this is a door swing or a label box, not a room
 UNTAGGED_MIN_SF = 20.0             # an untagged model room this big is proposed (UNASSIGNED FLOOR) for the chat to finish
@@ -16638,7 +17151,7 @@ async def _unassigned_condition(project_id: str, u: dict, created: list, errors:
         return hit
     try:
         made = await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=UNASSIGNED_TAG,
-                                                                                       work_package_id=pkg), u)
+                                                                                       work_package_id=pkg, trade="flooring"), u)
         created.append(UNASSIGNED_TAG)
         return made.get("condition_id")
     except HTTPException as error:
@@ -17158,6 +17671,7 @@ def _unit_finish_plans(project_id: str) -> list:
     import floor_model_check
     import pdfdoc
     import unit_finishes
+    from modules.estimator_guide import doc_locate
     try:
         project_dir = store.PROJECTS_DIR / project_id
         files = plan_index.plan_files(project_dir, store.get_project(project_id) or {})
@@ -17166,14 +17680,29 @@ def _unit_finish_plans(project_id: str) -> list:
             return _UNIT_PLANS[key]
         pages: dict = {}
         for f in files:
-            doc = pdfdoc.open_pdf(project_dir / "source" / f["name"])
+            pdf_path = project_dir / "source" / f["name"]
+            doc = pdfdoc.open_pdf(pdf_path)
             try:
                 n = len(doc)
             finally:
                 doc.close()
+            # Pre-filter with the Plan Indexer's local page_texts cache when present so a 65-page set does not fire
+            # 65 sequential remote served_reading.native_words() HTTP calls (~80 s) on MEP / structural sheets that
+            # never even contain the word "FINISH". Falls back to native_words per page when no local cache exists.
+            cached_texts = None
+            try:
+                tpath = doc_locate._texts_cache(pdf_path)
+                if tpath.is_file():
+                    raw_texts = json.loads(tpath.read_text())
+                    if isinstance(raw_texts, list) and len(raw_texts) == n:
+                        cached_texts = raw_texts
+            except (OSError, ValueError):
+                cached_texts = None
             for p in range(1, n + 1):
                 if len(pages) >= UNIT_PLAN_PAGES_MAX:
                     break
+                if cached_texts is not None and "FINISH" not in str(cached_texts[p - 1] or "").upper():
+                    continue
                 sid = plan_index.sheet_key(f["name"], p)
                 words = floor_model_check.native_words(project_dir / "source", sid)
                 if any(str(w.get("text") or "").upper() == "FINISH" for w in words):
@@ -17207,9 +17736,40 @@ def _unit_finish_rooms(project_id: str, sheet: str, cids: list) -> dict:
 PRINTED_REACH_FT = 1.0     # a floor label this close to a room's edge is the room's (rotated lettering sits on the line)
 
 
+def _record_floor_codes(project_id: str, sheet: str) -> list[tuple[str, float, float]]:
+    """(printed code, x, y) for every floor-family code the project record locates on this sheet (page fractions), from
+    its located_in / shown_on links. The record read the plan once at index time; the takeoff reads the record, not the
+    page again. [] without a record."""
+    from project_record import storage
+    rec = storage.load(store.PROJECTS_DIR / project_id)
+    if not isinstance(rec, dict):
+        return []
+    ents = rec.get("entities") or {}
+    ents = list(ents.values()) if isinstance(ents, dict) else ents
+    links = rec.get("links") or {}
+    links = list(links.values()) if isinstance(links, dict) else links
+    label = {}
+    for e in ents:
+        f = e.get("facts") or {}
+        if e.get("kind") == "code" and f.get("family") == "floor":
+            label[e["id"]] = str((f.get("aliases") or [None])[0] or f.get("key") or e.get("key") or "").strip()
+    out = []
+    for ln in links:
+        src = ln.get("source") or {}
+        box = src.get("bbox_norm")
+        if ln.get("rel") not in ("located_in", "shown_on") or src.get("sheet_id") != sheet or not box or len(box) != 4:
+            continue
+        code = label.get(ln.get("from"))
+        if code:
+            out.append((code, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
+    return out
+
+
 def _printed_floor_codes(project_id: str, sheet: str, cids: list) -> dict:
-    """candidate_id -> the one floor code printed in that room with its material word (finish_zones.floor_labels), for
-    rooms that print exactly one. {} on any failure."""
+    """candidate_id -> the one floor code printed in that room, for rooms that print exactly one: a code the project
+    record already locates there as a floor code (its schedule row says floor; a coffee shop Goshen A2.0: FT-01 (W) over the
+    base line FTB-01(W) COVE, no material word), or a code with its material word beside it (finish_zones.floor_labels).
+    {} on any failure."""
     import finish_zones
     import floor_model_check
     import sheet_image
@@ -17227,6 +17787,8 @@ def _printed_floor_codes(project_id: str, sheet: str, cids: list) -> dict:
         floor_ids = [k for k, r in (ann.get(candidates.KEY) or {}).items() if r.get("sheet_id") == sheet
                      and r.get("measure_role") == "floor_area" and r.get("kind") in ("floor_model", "floor_model_click")]
         geo = _floor_takeoff_geometry(project_id, list(dict.fromkeys([*cids, *floor_ids])))
+        from shapely.geometry import Point
+        on_record = _record_floor_codes(project_id, sheet)
         out = {}
         for cid in cids:
             g = geo.get(cid)
@@ -17238,9 +17800,14 @@ def _printed_floor_codes(project_id: str, sheet: str, cids: list) -> dict:
             for k, o in geo.items():
                 if k != cid and region.intersects(o):
                     region = region.difference(o.difference(g))
-            codes = {lab["code"] for lab in finish_zones.floor_labels(region, words)}
+            codes = {}
+            for code, x, y in on_record:
+                if region.contains(Point(x, y)):
+                    codes.setdefault(floor_model_check._norm(code), code)
+            for lab in finish_zones.floor_labels(region, words):
+                codes.setdefault(floor_model_check._norm(lab["code"]), lab["code"])
             if len(codes) == 1:
-                out[cid] = codes.pop()
+                out[cid] = next(iter(codes.values()))
         return out
     except Exception:   # noqa: BLE001 - an extra read; the rooms keep the path they had without it
         log.warning("printed floor codes failed for %s %s", project_id, sheet, exc_info=True)
@@ -17261,7 +17828,7 @@ async def _propose_zone_pieces(project_id: str, sheet: str, rooms: list, zoned: 
     for code in sorted({p["code"] for pieces in zoned.values() for p in pieces}):
         if floor_model_check._norm(code) not in have:
             try:
-                made = await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=code), u)
+                made = await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=code, work_package_id=_floor_package_id(project_id), trade="flooring"), u)
                 if not made.get("already"):
                     created.append(code)
             except HTTPException as error:
@@ -17480,6 +18047,160 @@ def _supplemental_view_rooms(project_id: str, sheet: str, rooms: list) -> dict:
         return {}
 
 
+class _ReadTimedOut(Exception):
+    pass
+
+
+def _read_in_child(fn, args: tuple, seconds: float):
+    """``fn(*args)`` in a child process forked for it, killed after ``seconds`` (raises _ReadTimedOut). A read on a thread
+    that holds the interpreter lock (a long regular-expression match, a C call) stops every other thread of the app with
+    it, the wait that was to stop it included: only a process can be cut off on time. Linux only (fork); elsewhere the
+    caller reads on a thread."""
+    import multiprocessing as mp
+    import warnings
+    ctx = mp.get_context("fork")
+    got, put = ctx.Pipe(duplex=False)
+
+    def run():
+        try:
+            put.send(("ok", fn(*args)))
+        except BaseException as error:  # noqa: BLE001 - handed back to the parent
+            put.send(("error", repr(error)))
+        finally:
+            put.close()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)      # fork from a threaded app: the child only reads files
+        child = ctx.Process(target=run, daemon=True)
+        child.start()
+    put.close()
+    try:
+        if not got.poll(max(0.0, seconds)):
+            raise _ReadTimedOut()
+        kind, value = got.recv()
+    except EOFError as error:
+        raise RuntimeError("the read's process ended with no answer") from error
+    finally:
+        if child.is_alive():
+            child.kill()
+        child.join(1)
+        got.close()
+    if kind != "ok":
+        raise RuntimeError(value)
+    return value
+
+
+async def _read_by(deadline, what: str, project_id: str, sheet: str, default, fn, *args, isolated: bool = False):
+    """``fn(*args)`` on a worker thread, waited for until ``deadline`` (monotonic; None: no limit). A read still going
+    then is gone on without: ``default`` comes back and the read's own answer is dropped when it ends. Live run
+    2026-12-16 (A3-101): a cap on one read held nothing while the reads around it ran unbounded (12.4 s for a "5 s"
+    callouts read, 6.7 s for the codes printed in the rooms)."""
+    import asyncio
+    import time as _clock
+    if deadline is None:
+        return await run_in_threadpool(fn, *args)
+    left = deadline - _clock.monotonic()
+    if left <= 0:
+        log.warning("floor takeoff on %s %s: %s not read (the reading budget is spent)", project_id, sheet, what)
+        return default          # never started: no thread left reading the page while the add goes on
+    if isolated and sys.platform.startswith("linux"):
+        try:
+            return await run_in_threadpool(_read_in_child, fn, args, left)
+        except _ReadTimedOut:
+            log.warning("floor takeoff on %s %s: %s not read in the time left (%.1f s); its process was stopped", project_id,
+                        sheet, what, left)
+            return default
+        except RuntimeError:
+            log.warning("floor takeoff on %s %s: %s could not be read", project_id, sheet, what, exc_info=True)
+            return default
+    read = asyncio.ensure_future(run_in_threadpool(fn, *args))
+    try:
+        return await asyncio.wait_for(asyncio.shield(read), max(0.0, left))
+    except asyncio.TimeoutError:
+        log.warning("floor takeoff on %s %s: %s not read in the time left (%.1f s); going on without it", project_id,
+                    sheet, what, max(0.0, left))
+        read.add_done_callback(lambda f: f.cancelled() or f.exception())    # its answer is not needed
+        return default
+
+
+def _tag_from_other_copy(project_id: str, pdir, sheet: str, graph, rooms: list) -> None:
+    """On a sheet drawing its plan twice, each room its own copy leaves unlabelled takes the number of the room at the
+    same place in the other copy (floor_model_check.tags_from_other_copy), in place: so the floor codes file the same
+    whichever copy is kept (round 5, live A3-101: the floor plan's unlabelled bath lost its ceramic tile). Never raises."""
+    import floor_model_check
+    try:
+        bare = [r for r in rooms if r.get("candidate_id") and (r.get("check") or {}).get("verdict") == "untagged"]
+        if not bare:
+            return
+        copies = floor_model_check.plan_copies(pdir, sheet, graph)
+        offset = floor_model_check.copy_offset(pdir, sheet, graph, copies) if copies else None
+        if not offset:
+            return
+        tags = (floor_model_check.sheet_index(pdir, sheet, graph) or ([], [], {}))[0]
+        geo = _floor_takeoff_geometry(project_id, [r["candidate_id"] for r in bare])
+        hits = floor_model_check.tags_from_other_copy(geo, copies, offset, tags)
+    except Exception:   # noqa: BLE001 - the rooms keep their own check
+        log.warning("floor room numbers from the other copy failed for %s %s", project_id, sheet, exc_info=True)
+        return
+    by_tag = {str(t["tag"]): t for t in tags}
+    for r in bare:
+        tag = hits.get(r["candidate_id"])
+        if not tag:
+            continue
+        t = by_tag.get(tag) or {"tag": tag, "name": ""}
+        r["check"] = {"verdict": "room", "why": f"room {tag}: unlabelled in its copy, named in the other copy of the plan",
+                      "tags": [{"tag": tag, "name": str(t.get("name") or ""), "x": t.get("x"), "y": t.get("y")}]}
+        r["room"] = tag
+
+
+def _recheck_rooms(project_id: str, rooms: list, index: tuple) -> None:
+    """The room check again for these rooms against ``index`` (the tags of the copy kept, or a sheet graph the run's own
+    check did not have), in place: each room's check, and its number when it holds one tag. Never raises."""
+    import floor_model_check
+    try:
+        geo = _floor_takeoff_geometry(project_id, [r["candidate_id"] for r in rooms if r.get("candidate_id")])
+        rows = []
+        for cid, g in geo.items():
+            if g.geom_type == "MultiPolygon":
+                g = max(g.geoms, key=lambda p: p.area)
+            if g.is_empty or g.geom_type != "Polygon":
+                continue
+            rows.append({"index": cid, "verts_norm": [list(p) for p in g.exterior.coords],
+                         "holes_norm": [[list(p) for p in ring.coords] for ring in g.interiors] or None})
+        checks = floor_model_check.check_index(index, rows)["checks"]
+    except Exception:   # noqa: BLE001 - the run's own check stands
+        log.warning("floor room re-check failed for %s", project_id, exc_info=True)
+        return
+    for r in rooms:
+        c = checks.get(r.get("candidate_id"))
+        if c is None:
+            continue
+        r["check"] = c
+        if c["verdict"] == "room" and c["tags"]:
+            r["room"] = c["tags"][0]["tag"]
+
+
+def _name_candidates(project_id: str, labels: dict) -> None:
+    """Each candidate about to be proposed carries the room's name as the sheet gives it ({candidate_id: "103 BATH"}), so
+    its shape lands named: only where the stored label is empty or the bare room number the name begins with."""
+    from agent_runtime import candidates
+    with project_write_lock(project_id), _ANN_LOCK:
+        ann = _read_annotations(project_id)
+        recs = ann.get(candidates.KEY) or {}
+        changed = False
+        for cid, label in labels.items():
+            rec = recs.get(cid)
+            label = str(label or "").strip()
+            if not isinstance(rec, dict) or not label or rec.get("label") == label:
+                continue
+            old = str(rec.get("label") or "").strip()
+            if old and not label.startswith(old + " ") and re.sub(r"[^A-Z0-9]", "", old.upper()) != re.sub(r"[^A-Z0-9]", "", label.upper()):
+                continue
+            rec["label"] = label[:120]
+            changed = True
+        if changed:
+            _write_annotations(project_id, ann, server_state=True)
+
+
 def _floor_takeoff_geometry(project_id: str, ids: list[str]) -> dict:
     """candidate_id -> shapely polygon (page fractions) for this call's bookkeeping; geometry never leaves the server."""
     from shapely.geometry import Polygon
@@ -17495,6 +18216,22 @@ def _floor_takeoff_geometry(project_id: str, ids: list[str]) -> dict:
             except (TypeError, ValueError):
                 pass
     return out
+
+
+def floor_rooms_held_back(project_id: str, sheet: str, rooms: list) -> set:
+    """The candidate ids of a finished job's rooms ({candidate_id, check, area_sf}) that the floor takeoff holds back
+    rather than places: an untagged piece under UNTAGGED_MIN_SF that is not closet-sized (_closet_sized). The Floors card
+    counts the rest, so the rooms it promises are the rooms that land (round 5, live: "5 rooms · 524 SF" offered, 4
+    landed). set() when the scale is not known."""
+    small = [r["candidate_id"] for r in rooms if r.get("candidate_id") and (r.get("check") or {}).get("verdict") == "untagged"
+             and float(r.get("area_sf") or r.get("area_sf_model") or 0) < UNTAGGED_MIN_SF]
+    if not small:
+        return set()
+    with project_write_lock(project_id), _ANN_LOCK:
+        upp = uniform_upp_of(_read_annotations(project_id), sheet)
+    if not upp:
+        return set()
+    return set(small) - _closet_sized(project_id, sheet, small, upp)
 
 
 def _closet_sized(project_id: str, sheet: str, ids: list, upp: float) -> set:
@@ -17905,6 +18642,23 @@ def _floor_step(project_id: str, sheet: str, t0: float, step: str) -> None:
     log.warning("floor takeoff on %s %s: %s at %.1f s", project_id, sheet, step, _clock.monotonic() - t0)
 
 
+def _outside_keep_box(rooms: list, keep_box) -> dict:
+    """{candidate_id: room} of the rooms whose box centre lies outside ``keep_box`` (the copy of a plan drawn twice that the
+    person kept); {} without a box. A room with no box is kept."""
+    if not keep_box or len(keep_box) != 4:
+        return {}
+    x0, y0, x1, y1 = (float(v) for v in keep_box)
+    out = {}
+    for r in rooms:
+        b = r.get("box")
+        if not b or len(b) != 4:
+            continue
+        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        if not (x0 <= cx <= x1 and y0 <= cy <= y1):
+            out[r["candidate_id"]] = r
+    return out
+
+
 async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Request) -> dict:
     """The whole room takeoff of one floor/finish plan sheet in ONE call (live 2026-10-17: the chat needed 4 requests and
     ~60 tool calls to do this by hand on Office A801). The floor model runs (or its finished job is reused); the room
@@ -17932,9 +18686,10 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
                                   "message": metering.floor_lock_message(sheet, picked, "Not run: floor takeoff")})
     await agent_open_sheet(project_id, OpenSheetBody(sheet_id=sheet), request)
     _floor_step(project_id, sheet, t0, "sheet open; starting the floor model")
-    # Always start: the service answers a page it already ran with the current model at once (same job), and re-runs it
-    # after a model swap. Reusing the workspace's last job id broke when the service no longer had it (live 2026-10-17:
-    # "no such sheet job for this key (404)" after the it35b swap).
+    # The start reuses the job already run on this sheet at this scale (bug 2026-12-15: a second POST /jobs was refused
+    # for payment on a free account's last run, so the card's 32 rooms never landed); it starts a new job only when there
+    # is none, the scale, source or page changed, or the service no longer has the old one (live 2026-10-17: "no such
+    # sheet job for this key (404)" after the it35b swap).
     started = await agent_floor_model_start(project_id, FloorModelStartBody(sheet_id=sheet), request)
     if not started.get("job_id") or started.get("engine") != "it33b":
         return {**started, "status": "fallback", "next": "The floor model could not run, so nothing was proposed by "
@@ -17980,7 +18735,48 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
         "part of the main plan at a larger scale, so only the main plan is taken off")}
         for r in rooms if r.get("candidate_id") in supplemental}
     rooms = [r for r in rooms if r.get("candidate_id") not in supplemental]
-    index = await run_in_threadpool(floor_model_check.sheet_index, store.PROJECTS_DIR / project_id, sheet)
+    pdir = store.PROJECTS_DIR / project_id
+    graph = await run_in_threadpool(floor_model_check.floor_graph, pdir)
+    if not body.keep_box and body.copy != "both":
+        # One copy question for every add, on the rooms about to be placed (round 4, live A3-101 / A2-101: the card's add
+        # by itself on a sheet's first run came before the job was stored, its route's guard saw no rooms, and both
+        # copies landed, the floor counted twice). The menu's run, the card's Add, an add carried on and the chat's
+        # floor_takeoff all come through here.
+        boxes = await run_in_threadpool(floor_model_check.plan_copies, pdir, sheet, graph)
+        copies = floor_model_check.copies_worth_asking(boxes, [{"box": r.get("box"), "sf": r.get("area_sf") or r.get("area_sf_model")}
+                                                               for r in rooms])
+        if copies and body.copy in ("first", "second"):
+            body = body.model_copy(update={"keep_box": copies[0 if body.copy == "first" else 1]["box"]})
+        elif copies:
+            return {"status": "choose_copy", "sheet_id": sheet, "job_id": job_id, "proposed_count": 0, "copies": copies,
+                    "next": ("This sheet draws its floor plan twice (copies: the first is the top or left one). Nothing "
+                             "was proposed: taking both counts the floor twice. Ask the person which copy to take off "
+                             "(the finish plan's is usually right), then call floor_takeoff again with copy \"first\", "
+                             "\"second\" or, only if they say so, \"both\".")}
+    other_copy = _outside_keep_box(rooms, body.keep_box)
+    for cid, row in other_copy.items():
+        supplemental_dropped[cid] = {"room": row.get("room") or "", "sf": row.get("area_sf"), "why": (
+            "in the other copy of the plan drawn twice on this sheet: the person kept one copy so the floor is not counted twice")}
+    rooms = [r for r in rooms if r.get("candidate_id") not in other_copy]
+    # The sheet's room tags and schedule: the Plan Indexer's graph, else the sheet's own text (floor_model_check.floor_graph;
+    # live 2026-12-16, ADU3, no Plan Indexer: every room came back unnamed under UNASSIGNED FLOOR). With a kept copy only
+    # its tags count: both copies print the same numbers, and a number printed twice is read as no room number.
+    index = await run_in_threadpool(floor_model_check.sheet_index, pdir, sheet, graph, body.keep_box)
+    copies = [] if body.keep_box else await run_in_threadpool(floor_model_check.plan_copies, pdir, sheet, graph)
+    if index and copies:
+        # both copies taken off (the person chose both, or the chat's own run): each room is checked against the tags
+        # of ITS copy (live check 2026-12-16, A3-101: every number printed in both copies read as "printed twice", so no
+        # room had a number, no floor code was read, no condition was made, all of it UNASSIGNED FLOOR)
+        for cb in copies:
+            part = [r for r in rooms if isinstance(r.get("box"), list) and len(r["box"]) == 4
+                    and cb[0] <= (r["box"][0] + r["box"][2]) / 2 <= cb[2] and cb[1] <= (r["box"][1] + r["box"][3]) / 2 <= cb[3]]
+            idx = await run_in_threadpool(floor_model_check.sheet_index, pdir, sheet, graph, cb)
+            if part and idx:
+                await run_in_threadpool(_recheck_rooms, project_id, part, idx)
+    elif index and (body.keep_box or any(not r.get("check") for r in rooms)):
+        await run_in_threadpool(_recheck_rooms, project_id, rooms, index)
+    if index:
+        await run_in_threadpool(_tag_from_other_copy, project_id, pdir, sheet, graph, rooms)
     tags, _tables, schedule = index or ([], [], {})
     _floor_step(project_id, sheet, t0, f"{len(rooms)} rooms; sheet tags and schedule read")
     # The plan and the schedule numbering the rooms differently: those rows are not used (the codes printed in the rooms,
@@ -18026,12 +18822,15 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     # Rooms the room finish schedule has no row for take the floor code printed inside them, when the sheet's own legend
     # defines it (live 2026-10-19, Restaurant A120: no room schedule, "F-F1" / "F-F3" boxed in the rooms; every room came
     # back UNASSIGNED FLOOR).
-    inline = await run_in_threadpool(_inline_floor_codes, project_id, sheet, tags, rooms, schedule)
+    reads_by = None if body.reads_budget_s is None else _clock.monotonic() + body.reads_budget_s
+    inline = await _read_by(reads_by, "floor codes printed in the rooms", project_id, sheet, {},
+                            _inline_floor_codes, project_id, sheet, tags, rooms, schedule)
     if inline:
         schedule = {**inline, **schedule}
     _floor_step(project_id, sheet, t0, "floor codes printed in the rooms read")
     # A new job has no conditions yet: create one per schedule floor code the rooms on this sheet use, from the documents
     # (the same idempotent add-condition the chat uses). A code naming two finishes ("CPT-01/CPT-02") stays a decision.
+    t_conditions = _clock.monotonic()
     codes = set()
     for r in rooms:
         for t in (r.get("check") or {}).get("tags", []):
@@ -18048,7 +18847,7 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
         if floor_model_check._norm(code) in have:
             continue
         try:
-            await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=code, work_package_id=floor_pkg), u)
+            await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=code, work_package_id=floor_pkg, trade="flooring"), u)
             created.append(code)
         except HTTPException as error:
             log.warning("floor_takeoff could not add condition %s: %s", code, error.detail)
@@ -18057,6 +18856,10 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
         with project_write_lock(project_id), _ANN_LOCK:
             conditions = _read_annotations(project_id).get("conditions") or []
     _floor_step(project_id, sheet, t0, f"conditions ready ({len(created)} created)")
+    if reads_by is not None:
+        # the reading budget counts the page reads, not the conditions the add makes (round 4, live A3-101: 3 s of
+        # conditions, then every optional read skipped as over budget)
+        reads_by += _clock.monotonic() - t_conditions
 
     def cond_of(code: str) -> str | None:
         ids = [c["id"] for c in conditions if isinstance(c, dict) and c.get("id")
@@ -18100,7 +18903,11 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
                              "off with floor_model_click at one of its tags or trace it, and say so in the reply"})
 
     existing_tags: set = set()  # tags of rooms whose floor finish reads EXISTING: out of the work
+    shape_names: dict = {}     # candidate_id -> the room's name as the sheet gives it ("103 BATH"), for its shape
+
     def assign(cid, label, tag, sf, why_prefix=""):
+        if tag and str(label).strip().upper() == str(tag).strip().upper():
+            shape_names[cid] = floor_model_check.room_label(tag, tags, schedule)
         code, cond = condition_for(tag) if tag else (None, None)
         parts = _finish_codes(code)
         if code and EXISTING_FLOOR.match(code):
@@ -18126,12 +18933,13 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     tag_pts = {t["tag"]: Point(t["x"], t["y"]) for t in tags}
     # a space the plan marks as someone else's is not this job's floor (live 2026-10-19, Coffee Shop I104: the model
     # outlined the hatched "ADJACENT TENANT" band below the store, 287 SF, and it came back as UNASSIGNED FLOOR)
-    not_ours = await run_in_threadpool(_not_ours_rooms, project_id, sheet, rooms)
+    not_ours = await _read_by(reads_by, "out-of-scope marks", project_id, sheet, {}, _not_ours_rooms, project_id, sheet, rooms)
     no_floor_ids: list = []
-    stack_room = await run_in_threadpool(_stack_tag_rooms, project_id, rooms, inline)
+    stack_room = await run_in_threadpool(_stack_tag_rooms, project_id, rooms, inline)     # geometry only, no page read
     # the schedule's own floor codes let a bare callout stack ("PTL-1 / WD-1 / CPT-2", no material word) mark a zone
     sched_floor = {p.strip().upper() for code in codes for p in _finish_codes(code)} if codes else set()
-    zoned = await run_in_threadpool(_finish_zone_rooms, project_id, sheet, rooms, sched_floor)
+    zoned = await _read_by(reads_by, "finish zones", project_id, sheet, {}, _finish_zone_rooms, project_id, sheet, rooms, sched_floor)
+    _floor_step(project_id, sheet, t0, "out-of-scope marks, stacked tags and finish zones read")
     zone_ids = await _propose_zone_pieces(project_id, sheet, rooms, zoned, owner, u, split_info, created) if zoned else {}
     if zone_ids:
         with project_write_lock(project_id), _ANN_LOCK:
@@ -18157,7 +18965,8 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
                 run_in_threadpool(_agent_detect_rooms_work, project_id, b, request))
     small_ids = [r["candidate_id"] for r in rooms if (r.get("check") or {}).get("verdict") == "untagged" and r.get("candidate_id")
                  and CLOSET_MIN_SF <= (r.get("area_sf") or 0) < UNTAGGED_MIN_SF]
-    closet_sized = await run_in_threadpool(_closet_sized, project_id, sheet, small_ids, upp) if small_ids and upp else set()
+    closet_sized = await _read_by(reads_by, "closet sizes", project_id, sheet, set(), _closet_sized, project_id, sheet, small_ids,
+                                  upp) if small_ids and upp else set()
     for r in rooms:
         c = r.get("check") or {}
         verdict, rtags = c.get("verdict"), [t["tag"] for t in c.get("tags", [])]
@@ -18317,6 +19126,16 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
                         needs.append({"candidate_id": r["candidate_id"], "room": "/".join(rtags), "sf": r.get("area_sf"),
                                       "why": "merged rooms with different floor codes the detector could not split"})
 
+    # Read the current sheet before a scan of every unit plan can spend the lookup
+    # budget. Keep the existing precedence: only use the codes for still-unassigned rooms.
+    printed = {}
+    if no_finish:
+        observed = await _read_by(reads_by, "printed codes", project_id, sheet, None, _printed_floor_codes,
+                                  project_id, sheet, [x[0] for x in no_finish])
+        if observed is not None:
+            printed = observed
+            _floor_step(project_id, sheet, t0, "printed codes read")
+
     # Unit finish plans (unit_finishes; live 2026-11-05, hotel guest floors 2-3: 236 rooms traced, every unit labelled
     # only KSS / QQSS / H.C. QQSS, the floors given on each unit type's own finish plan, and all of it came back
     # UNASSIGNED FLOOR). A room holding one unit type's label takes that plan's floor; the rooms it opens into (bath,
@@ -18324,7 +19143,8 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     unit_booked: dict = {}       # candidate_id -> origin note, stamped on the shape once proposed
     if no_finish:
         try:
-            units = await run_in_threadpool(_unit_finish_rooms, project_id, sheet, [x[0] for x in no_finish])
+            units = await _read_by(reads_by, "unit finish plans", project_id, sheet, {}, _unit_finish_rooms, project_id, sheet,
+                                   [x[0] for x in no_finish])
         except kentucky_ai.PaidFeatureLocked:
             units = {}
         if units:
@@ -18347,7 +19167,7 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
             if cond is None:
                 try:
                     made = await run_in_threadpool(_add_condition_for, project_id,
-                                                   AddConditionBody(tag=code, work_package_id=floor_pkg), u)
+                                                   AddConditionBody(tag=code, work_package_id=floor_pkg, trade="flooring"), u)
                     cond = made.get("condition_id")
                     if not made.get("already"):
                         created.append(code)
@@ -18375,8 +19195,14 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
         # upload: no room numbers, only "T-M1 / B-M1" callout stacks, so all 5 model rooms, 1,408 SF, landed as UNASSIGNED
         # FLOOR and the schedule check, base and transitions found nothing to work on).
         import floor_auto
+        # bounded (live check 2026-12-16, A3-101: 48 of the add's ~60 s went to this read, the rooms waiting): at most
+        # FLOOR_CALLOUTS_BUDGET_S, and never past the card's reading budget
+        import time as _ctime
+        callouts_by = _ctime.monotonic() + FLOOR_CALLOUTS_BUDGET_S
         try:
-            callouts = await run_in_threadpool(floor_auto.floor_callouts, store.PROJECTS_DIR / project_id, sheet)
+            callouts = await _read_by(callouts_by if reads_by is None else min(callouts_by, reads_by), "callouts", project_id,
+                                      sheet, [], floor_auto.floor_callouts, store.PROJECTS_DIR / project_id, sheet, graph,
+                                      isolated=True)
         except kentucky_ai.PaidFeatureLocked:
             callouts = []
         _floor_step(project_id, sheet, t0, "callouts read")
@@ -18394,7 +19220,7 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
                 if cond_of(code) is None and not any(floor_model_check._norm(c.get("finish_tag") or c.get("tag"))
                                                      == floor_model_check._norm(code) for c in conditions if isinstance(c, dict)):
                     try:
-                        await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=code, work_package_id=floor_pkg), u)
+                        await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=code, work_package_id=floor_pkg, trade="flooring"), u)
                         created.append(code)
                         with project_write_lock(project_id), _ANN_LOCK:
                             conditions = _read_annotations(project_id).get("conditions") or []
@@ -18423,7 +19249,8 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     # bubble points into takes its group's floor (finish_groups; live 2026-10-20, Georgetown A-1, 33 untagged model rooms).
     if no_finish:
         try:
-            groups_sheet, grouped = await run_in_threadpool(_finish_group_rooms, project_id, sheet, [x[0] for x in no_finish])
+            groups_sheet, grouped = await _read_by(reads_by, "finish groups", project_id, sheet, (False, {}), _finish_group_rooms,
+                                                   project_id, sheet, [x[0] for x in no_finish])
         except kentucky_ai.PaidFeatureLocked:
             groups_sheet, grouped = False, {}
         _floor_step(project_id, sheet, t0, "finish groups read")
@@ -18452,7 +19279,7 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
             cond = cond_of(hit["floor"])
             if cond is None:
                 try:
-                    made = await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=hit["floor"]), u)
+                    made = await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=hit["floor"], work_package_id=floor_pkg, trade="flooring"), u)
                     cond = made.get("condition_id")
                     if not made.get("already"):
                         created.append(hit["floor"])
@@ -18464,8 +19291,6 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
             plan.setdefault(cond, []).append((cid, f"{name} ({hit['floor'].lower()})"))
         no_finish = still
     if no_finish:
-        printed = await run_in_threadpool(_printed_floor_codes, project_id, sheet, [x[0] for x in no_finish])
-        _floor_step(project_id, sheet, t0, "printed codes read")
         still = []
         for cid, label, sf, tag in no_finish:
             code = printed.get(cid)
@@ -18477,7 +19302,7 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
             cond = cond_of(code)
             if cond is None:
                 try:
-                    made = await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=code), u)
+                    made = await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=code, work_package_id=floor_pkg, trade="flooring"), u)
                     cond = made.get("condition_id")
                     if not made.get("already"):
                         created.append(code)
@@ -18516,7 +19341,7 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
             cond = cond_of(code) if _finish_codes(code) else None
             if cond is None:
                 try:
-                    made = await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=code), u)
+                    made = await run_in_threadpool(_add_condition_for, project_id, AddConditionBody(tag=code, work_package_id=floor_pkg, trade="flooring"), u)
                     cond = made.get("condition_id")
                     if not made.get("already"):
                         created.append(code)
@@ -18535,6 +19360,7 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
         planned = [] if callout_sheet else [(cid, cond) for cond, items in plan.items() for cid, _ in items]
         geo = await run_in_threadpool(_floor_takeoff_geometry, project_id, [cid for cid, _ in planned] + [x[0] for x in no_finish])
         hold = None
+        service_labels = {r["candidate_id"]: r["service_label"] for r in rooms if r.get("service_label")}
         for cid, label, sf, tag in no_finish:
             g = geo.get(cid)
             # a unit's floor (unit finish plan) carries into the unit's own bath and closet, never into a corridor or
@@ -18542,6 +19368,11 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
             near = sorted(((geo[p].area, cond) for p, cond in planned if p in geo and g is not None and geo[p].distance(g) <= NEIGHBOR_GAP
                            and (p not in unit_booked or g.area <= geo[p].area)),
                           reverse=True)
+            # An independently named utility space with no finish evidence is
+            # not an extension of the largest adjacent room. Keep the question.
+            if cid in service_labels and not tag:
+                label = shape_names[cid] = service_labels[cid]
+                near = []
             carry = near[0][1] if near else None
             if carry is None:
                 if hold is None:
@@ -18569,6 +19400,9 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
                     keep.append((cid, label))
             plan[cond] = keep
     _floor_step(project_id, sheet, t0, f"rooms assigned; proposing {sum(len(v) for v in plan.values())} to the canvas")
+    # each room lands under the name the sheet gives it (its candidate was stored with the bare number, or none)
+    await run_in_threadpool(_name_candidates, project_id, {cid: shape_names[cid] for items in plan.values() for cid, _ in items
+                                                            if cid in shape_names})
     proposed, failed = {}, []
     for cond, items in plan.items():
         if not items:
@@ -18588,6 +19422,11 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     no_floor_geo = list((await run_in_threadpool(_floor_takeoff_geometry, project_id, no_floor_ids)).values()) if no_floor_ids else []
     no_floor_pts = await run_in_threadpool(_no_floor_labels, project_id, sheet)
     open_rows = await run_in_threadpool(_floor_open_areas, project_id, owner, sheet, inline, no_floor_geo)
+    if body.keep_box:
+        # what is left in the merged rooms of the copy kept only: the other copy's merged rooms were never proposed, so
+        # all of them is "left", and proposing it would put that copy on the sheet after all
+        kx0, ky0, kx1, ky1 = body.keep_box
+        open_rows = [row for row in open_rows if not row.get("at") or (kx0 <= row["at"][0] <= kx1 and ky0 <= row["at"][1] <= ky1)]
     small_open = [row for row in open_rows if (row.get("area_sf") or 0) < OPEN_AREA_NUDGE_SF and row.get("candidate_id")]
     if small_open:
         # pieces left in the merged rooms too small to propose on their own are listed, never left unsaid
@@ -18645,6 +19484,7 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
                               "codes: proposed under the finish most of its rooms use, Decision raised; split it where the "
                               "finish changes"})
             failed += [{"candidate_id": c, "room": label, "why": why} for c, why in bad]
+    _floor_step(project_id, sheet, t0, f"open areas read ({len(open_rows)})")
     # Enclosed gaps: a closed space between proposed rooms with no floor shape (live 2026-10-17, Office A801: closet 118,
     # 28 SF, tagged OUTSIDE the closet with a leader line, so no tag fell inside and nothing flagged it). The floor model's
     # room under the gap is proposed under the finish of the room it opens into, raised as a Decision.
@@ -18684,12 +19524,13 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     # Room tags with no floor shape over them: each is clicked into the floor model here, as a gap is, and the room is
     # proposed under its tag's finish when it holds the tag and nothing else (_tag_room_problem). One that will not
     # settle is a numbered spot on the coverage view, for the chat to look at once and trace or rule out.
+    _floor_step(project_id, sheet, t0, "enclosed gaps checked")
     unsettled: list = []        # [{tag, name, at, why}]
     # Room NAMES too, not only numbered tags (live 2026-11-01, Kamai bench sheet_09: "Gallery", "Covered Patio" printed as
     # outlined lettering, no room tags in the index, so no click ever fired and whole rooms stayed off the canvas).
     # tags read off the page text (floor_model_check.text_room_tags: no indexed tags on the sheet) decide "merged" rooms
     # only; a stray number clicked as a room put 400 SF of false floor on Restaurant A11 (validation 2026-11-01)
-    click_tags = [x for x in tags if x.get("source") != "text"]
+    click_tags = [x for x in tags if x.get("source") not in ("text", "name")]   # names: the name clicks below
     name_pts = await run_in_threadpool(_room_name_points, project_id, sheet, click_tags) if ROOM_NAME_CLICKS else []
     missing_tags, footprint = await run_in_threadpool(_tags_without_floor, project_id, sheet, click_tags + name_pts)
     tags_by = max(finish_by, min(stream_by, _clock.monotonic() + TAG_CLICKS_S)) if stream_by else finish_by
@@ -18717,8 +19558,8 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
         if room and t.get("from_name") and (room.get("area_sf") or 0) > NAME_ROOM_MAX_X * largest_sf:
             continue        # a name's click that floods more than any room on the sheet is a leak, not a missed room
         geo = (await run_in_threadpool(_floor_takeoff_geometry, project_id, [room["candidate_id"]])).get(room["candidate_id"]) if room else None
-        floor_now = await run_in_threadpool(_floor_shapes_union, project_id, sheet)
-        _floor_step(project_id, sheet, t0, "canvas floor shapes read")
+        floor_now = await run_in_threadpool(_floor_shapes_union, project_id, sheet)   # per click, not logged: the step's
+        # own line ("room tags and names without floor clicked (n)") says it (round 4: this line came 12 times in a row)
         why, others = (_tag_room_problem(geo, t, tags, floor_now, footprint, missing_keys) if room
                        else ("the floor model found no closed room there", []))
         if why:
@@ -18738,6 +19579,7 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
             proposed.setdefault(cond, []).append(label)
             split_info.append({"room": label, "sf": room.get("area_sf"), "kept": True, "from": "tag click"})
         failed += [{"candidate_id": c, "room": label, "why": why} for c, why in bad]
+    _floor_step(project_id, sheet, t0, f"room tags and names without floor clicked ({min(len(missing_tags), TAG_CLICK_MAX)})")
     for k in [k for k in _FLOOR_CLICKS if k[0] == job_id]:
         _FLOOR_CLICKS.pop(k, None)          # answers a settled tag never used
     for k in [k for k in _DETECT_PREFETCH if k[0] == project_id]:
@@ -18755,7 +19597,8 @@ async def _floor_takeoff_on(project_id: str, body: FloorTakeoffBody, request: Re
     # the spots the server could not settle, numbered on one coverage view: room tags with no floor, enclosed gaps
     spots = unsettled + [{"room": x.get("room") or "", "at": x["at"], "why": x["why"]} for x in needs if x.get("at")]
     coverage_points = [{"n": i, **x} for i, x in enumerate(spots[:COVERAGE_POINTS_MAX], 1)]
-    coverage = await run_in_threadpool(_coverage_view, project_id, sheet, coverage_points)
+    coverage = await run_in_threadpool(_coverage_view, project_id, sheet, coverage_points) if body.coverage_view else None
+    _floor_step(project_id, sheet, t0, "decisions raised, review and coverage read")
     refused += failed
     # Surgical QA triage for the Assistant: instead of paging through every room, surface ONLY the few spots that
     # genuinely merit an eye (open-boundary env-closed rooms, withheld rooms, unsettled tags / enclosed gaps).
@@ -18897,7 +19740,7 @@ def _linear_totals(project_id: str, ann: dict, sheets: list) -> dict:
         fx, fy = frame[sid]
         pts = s.get("verts_norm") or []
         length = sum(math.hypot((pts[i][0] - pts[i - 1][0]) * fx, (pts[i][1] - pts[i - 1][1]) * fy) for i in range(1, len(pts)))
-        net = max(0.0, length - float(((s.get("origin") or {}).get("derived") or {}).get("openings_lf") or 0))
+        net = max(0.0, length - run_openings_lf(s))
         if net > 0:
             k = tags.get(s.get("condition_id")) or "?"
             out[k] = round(out.get(k, 0.0) + net, 1)
@@ -19904,6 +20747,7 @@ def verify_drawing_evidence(project_id: str, sheet: str, source_sha256: str,
 def canvas_sheet_vectors(project_id: str, sheet: str,
                          x0: float = 0.0, y0: float = 0.0, x1: float = 1.0, y1: float = 1.0,
                          max_segs: int = 0,
+                         min_width_pt: float = Query(0.0, ge=0.0),
                          include_luminance: bool = False,
                          drop_layer: list[str] | None = Query(default=None),
                          _: None = Depends(require_auth)) -> dict:
@@ -19926,7 +20770,8 @@ def canvas_sheet_vectors(project_id: str, sheet: str,
         out = sheet_image.extract_sheet_vectors(source_dir, sheet, crop=(x0, y0, x1, y1),
                                                 max_segs=max_segs or sheet_image.MAX_SEGS,
                                                 drop_layers=set(drop_layer or ()),
-                                                include_luminance=include_luminance)
+                                                include_luminance=include_luminance,
+                                                min_width_pt=min_width_pt)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="source sheet not found")
     except IndexError:
@@ -20176,28 +21021,37 @@ def _estimate_change(before_bytes: bytes | None, after_model, mode: str) -> dict
     no dollar figure lands on disk. A project with no estimate yet reads before = 0."""
     from modules.estimator_guide.model import WorksheetModel
 
-    def _priced(m) -> tuple[float, dict]:
+    def _priced(m) -> tuple[float, dict, dict]:
         import bid_freeze
         pr = bid_freeze.priced_for(m.project_id, model=m, live=True)
         by: dict = {}
+        qty: dict = {}
         for ln in pr.get("lines") or []:
             k = ln.get("finish_tag") or ln.get("item") or "(other)"
             by[k] = by.get(k, 0.0) + float(ln.get("extended") or 0.0)
-        return float(pr["totals"]["bid_total"]), by
+            qty[(k, ln.get("unit") or "")] = qty.get((k, ln.get("unit") or ""), 0.0) + float(ln.get("qty") or 0.0)
+        return float(pr["totals"]["bid_total"]), by, qty
 
-    before_total, before_by = 0.0, {}
+    before_total, before_by, before_qty = 0.0, {}, {}
     if before_bytes is not None:
         before = WorksheetModel.model_validate_json(before_bytes)
         before.container_rounding_mode = mode
-        before_total, before_by = _priced(before)
-    after_total, after_by = _priced(after_model)
+        before_total, before_by, before_qty = _priced(before)
+    after_total, after_by, after_qty = _priced(after_model)
     moved = [{"finish": k, "before": round(before_by.get(k, 0.0), 2), "after": round(after_by.get(k, 0.0), 2)}
              for k in set(before_by) | set(after_by)
              if abs(before_by.get(k, 0.0) - after_by.get(k, 0.0)) >= 0.005]
     moved.sort(key=lambda r: -abs(r["after"] - r["before"]))
+    # a quantity moves the estimate even when nothing on it is priced yet (an unpriced line adds $0 to the bid, so the
+    # dollars alone said "up to date" after a takeoff change: live test 2026-12-14)
+    quantities = [{"finish": k, "unit": u, "before": round(before_qty.get((k, u), 0.0), 2), "after": round(after_qty.get((k, u), 0.0), 2)}
+                  for (k, u) in set(before_qty) | set(after_qty)
+                  if abs(before_qty.get((k, u), 0.0) - after_qty.get((k, u), 0.0)) >= 0.005]
+    quantities.sort(key=lambda r: -abs(r["after"] - r["before"]))
     return {"bid_total_before": round(before_total, 2), "bid_total_after": round(after_total, 2),
-            "moved": round(after_total, 2) != round(before_total, 2) or bool(moved),
-            "finishes": moved[:12], "finishes_moved": len(moved)}
+            "moved": round(after_total, 2) != round(before_total, 2) or bool(moved) or bool(quantities),
+            "finishes": moved[:12], "finishes_moved": len(moved),
+            **({"quantities": quantities[:12], "quantities_moved": len(quantities)} if quantities else {})}
 
 
 def _has_auto_revision(project_id: str, auto: str) -> bool:
@@ -21466,7 +22320,7 @@ def _canvas_params(cond):
 def _linear_wall_height(cond):
     """The wall height in feet a trade condition's linear runs stand at (its height_ft, the canvas's
     conditionSurfaceHeight), or None when it has none or the height is not a resolved length in feet."""
-    raw = cond.get("height_ft", (cond.get("params") or {}).get("height_ft"))
+    raw = condition_height_ft(cond)
     metadata = (cond.get("parameter_metadata") or {}).get("height_ft")
     if metadata:
         from measurement_metadata import ParameterMetadata, usable_parameter
@@ -21486,6 +22340,121 @@ def _canvas_scope_id(trade, tag, work_package_id=""):
     if work_package_id:
         return pipeline._cid("SI", "package", work_package_id, trade, tag)
     return pipeline._cid("SI", "generic", trade, tag) if trade else pipeline._cid("SI", tag)
+
+
+_MEASURE_FIELDS = ('area_sf', 'perimeter_lf', 'wall_sf', 'count', 'volume_cy')
+
+
+def _canvas_measured_ids(project_id, extra=()) -> set:
+    """Scope items a canvas send has measured: those its decisions log records a canvas measure for, plus `extra`."""
+    from modules.estimator_guide import pipeline
+    try:
+        logged = {str(d.get("id") or "") for d in pipeline.load_decisions(project_id)
+                  if isinstance(d, dict) and d.get("target") == "canvas_measure"}
+    except Exception:   # noqa: BLE001 — an unreadable log only narrows what is recognised as the canvas's
+        log.warning("decisions log unreadable for %s", project_id, exc_info=True)
+        logged = set()
+    return (logged | set(extra)) - {""}
+
+
+def _canvas_orphan(si, claimed, canvas_measured) -> bool:
+    """A scope item the canvas made that no condition maps to any more and nothing measures: a deleted condition's
+    leftover, which leaves the model. The canvas made it when its id is the canvas's for its trade (a trade or package
+    id the document parse never gives) or, for an item with no trade (whose id the parse shares), when a canvas send
+    measured it. Scope read off the documents (a sheet, a spec line, a product, rooms) stays."""
+    m = si.measure
+    if si.id in claimed or si.id != _canvas_scope_id(si.trade, si.finish_tag, si.work_package_id):
+        return False
+    if not (si.trade or si.id in canvas_measured):
+        return False
+    return (not any(getattr(m, f, None) for f in _MEASURE_FIELDS)
+            and not (si.source_sheet or si.spec_line_refs or si.product_ref or si.room_ids or si.alternate_measures))
+
+
+def _buildup_renamed(cond: dict, rows):
+    """A renamed condition's build-up with the rows it was born naming by its old tag (doc_conditions: a finish no
+    schedule row or legend names is a row called by the tag, "UNASSIGNED FLOOR") called by its new one. Retest
+    2026-12-16: UNASSIGNED FLOOR renamed to LVT-LIVING kept "UNASSIGNED FLOOR" as its material line, its Materials row,
+    the Fill from the scope line and the proposal's scope bullet, which name the condition's main item. The canvas copy
+    is left as it is (a copy is returned); a row named otherwise is kept."""
+    if not isinstance(rows, list):
+        return rows
+    from modules.estimator_guide.extract_merge import norm_tag
+    new = str(cond.get("finish_tag") or "").strip()
+    former = {norm_tag(e.get("from")) for e in cond.get("edits") or []
+              if isinstance(e, dict) and e.get("field") == "finish_tag" and e.get("from")} - {norm_tag(new), ""}
+    if not new or not former:
+        return rows
+    return [{**r, "item": new} if isinstance(r, dict) and norm_tag(r.get("item")) in former else r for r in rows]
+
+
+def _renamed_question_records(model, renamed: dict, ts: str) -> list[dict]:
+    """The questions that name a renamed condition's old tag, reworded with its new one (question_raise keeps the id and
+    the answer; last writer wins on the words), applied to `model` in place. An open question still read "carried as
+    UNASSIGNED FLOOR" after the condition was renamed (tester 2026-12-15)."""
+    import re as _re
+    from modules.estimator_guide import questions as Q
+    if not renamed:
+        return []
+    pats = [(_re.compile(r"(?<![A-Za-z0-9])" + _re.escape(old) + r"(?![A-Za-z0-9])"), new) for old, new in renamed.items()]
+
+    def sub(text):
+        for pat, new in pats:
+            text = pat.sub(new, text)
+        return text
+    out = []
+    for q in list(model.questions):
+        words = {"title": q.title, "context": q.context, "options": [o.model_dump() for o in q.options]}
+        now = {"title": sub(q.title), "context": sub(q.context),
+               "options": [{**o, "label": sub(o.get("label") or ""), "detail": sub(o.get("detail") or "")} for o in words["options"]]}
+        if now == words:
+            continue
+        rec = {"ts": ts, "target": "question_raise", "id": q.id, "fields": now}
+        Q.apply(model, "question_raise", q.id, now)
+        out.append(rec)
+    return out
+
+
+def _removed_lines(model_before, model) -> list[dict]:
+    """[{scope_item_id, finish_tag, lines}]: the estimate lines a send took out, per scope item that has none left (it
+    left the model, or nothing measures it and its lines went): what the canvas's delete receipt counts ("Deleted CT.
+    Its 3 estimate lines were removed.", frontend lib/autosend.js deleteReceipt)."""
+    try:
+        before = json.loads(model_before or b"{}")
+    except (TypeError, ValueError):
+        return []
+    counts: dict[str, int] = {}
+    for ln in before.get("estimate_lines") or []:
+        ref = ln.get("scope_item_ref") if isinstance(ln, dict) else None
+        if ref:
+            counts[ref] = counts.get(ref, 0) + 1
+    tags = {si.get("id"): si.get("finish_tag") or "" for si in before.get("scope_items") or [] if isinstance(si, dict)}
+    left = {ln.scope_item_ref for ln in model.estimate_lines if ln.scope_item_ref}
+    return [{"scope_item_id": ref, "finish_tag": tags.get(ref, ""), "lines": n}
+            for ref, n in counts.items() if ref not in left]
+
+
+def _estimate_orphans(project_id, model) -> list[dict]:
+    """[{id, tag}]: scope items the next canvas send takes out of the estimate (_canvas_orphan) although no condition on
+    the canvas is owed: a deleted condition's leftover an earlier send kept (an item with no trade, before 2026-12-15).
+    Read on its own, so a condition naming the item's tag in any trade, or linked to it, counts as claiming it: never
+    more than the send removes. The project page sends that removal (frontend lib/dirty.js removedScopeItems)."""
+    from modules.estimator_guide.extract_merge import level_base_tag, norm_tag
+    if model is None or not getattr(model, "scope_items", None):
+        return []
+    try:
+        conds = [c for c in (_read_annotations(project_id) or {}).get("conditions") or [] if isinstance(c, dict)]
+    except Exception:   # noqa: BLE001 — nothing is offered when the canvas cannot be read
+        return []
+    tags, linked = set(), {str(c.get("scope_item_id") or "") for c in conds}
+    for c in conds:
+        tags.add(norm_tag(c.get("finish_tag")))
+        if base := level_base_tag(c.get("finish_tag")):
+            tags.add(norm_tag(base))
+    claimed = {si.id for si in model.scope_items if si.id in linked or norm_tag(si.finish_tag) in tags}
+    measured = _canvas_measured_ids(project_id)
+    return [{"id": si.id, "tag": si.finish_tag or "untitled"} for si in model.scope_items
+            if _canvas_orphan(si, claimed, measured)]
 
 
 def _common_canvas_params(measures):
@@ -22223,9 +23192,28 @@ async def commit_annotations(project_id: str, request: Request, _: None = Depend
 
     def commit():
         with project_write_lock(project_id):
-            return _commit_annotations(project_id, request, fingerprints, opts)
+            out = _commit_annotations(project_id, request, fingerprints, opts)
+        return out if out.get("dry_run") else {**out, **_priced_after_send(project_id)}
 
     return await run_in_threadpool(commit)
+
+
+def _priced_after_send(project_id: str) -> dict:
+    """The estimate as this send left it, priced the way GET priced-estimate prices it, for the send's own answer: the
+    canvas top bar takes it at once (frontend lib/pricedFeed.js), and the stored headline (estimate_summary, the project
+    list and Bids board) is recorded from it. Before, a send re-priced nothing: the summary kept the total of the last
+    priced read — after a condition delete and its undo were sent, the post-delete total — until someone opened the
+    Estimate (tester 2026-12-15). Best effort: a pricing failure never fails the send, which has landed."""
+    try:
+        from bid_freeze import priced_for
+        from modules.estimator_guide import pipeline
+        model = pipeline.load_model(project_id)
+        if model is None:
+            return {}
+        return {"model_rev": model.rev, "priced": _priced_view(project_id, priced_for(project_id, live=False, model=model), model, False)}
+    except Exception:   # noqa: BLE001 — the send landed; its answer just carries no priced estimate
+        log.warning("pricing after a canvas send failed for %s", project_id, exc_info=True)
+        return {}
 
 
 MEASURE_ONLY_REASON = "measure only: feeds a trade quantities card (a roof edge, or siding openings and corners)"
@@ -22305,6 +23293,17 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     _voided_map = _voided.voided_map(store.get_project(project_id))
     sent_shape_ids = {id(shape) for shape in _voided.counting(
         [shape for shape in ann.get("shapes", []) if (shape.get("origin") or {}).get("reviewed") is not False], _voided_map)}
+    # A broad Keep action must not silently send unsized runs or conflicting model quantities.
+    # Only a person can opt in, and only for the exact quantities they just saw.
+    hvac_confirmation = None
+    if not dry_run:
+        from hvac_review import estimate_review
+        hvac_check = estimate_review((s for s in ann.get("shapes", []) if id(s) in sent_shape_ids), condition_by_id)
+        if hvac_check and ann.get("_hvac_confirmation") != hvac_check["fingerprint"]:
+            if (request is None or (who or {}).get("role") in ("agent", "service", "system")
+                    or opts.get("hvac_confirmation") != hvac_check["fingerprint"]):
+                raise HTTPException(422, hvac_check)
+            hvac_confirmation = hvac_check["fingerprint"]
     calibration_blocked: list[dict] = []
     for shape in ann.get("shapes", []):
         if id(shape) not in sent_shape_ids:
@@ -22445,6 +23444,10 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
         level = str(sheet_levels.get(shape.get("sheet_id")) or "").strip()
         floor = str(cond.get("variant_label") or "").strip() or level or "Unassigned"
         room = str(shape.get("label") or "").strip()
+        # an HVAC model object's label is what the model read on it (its size "8\"Ø", its tag "R1", "Flex (check)"),
+        # never a room: the proposal's scope read "Flex duct: Flex (check), R1 (check), 8\"Ø" (tester 2026-12-15)
+        if isinstance(shape.get("origin"), dict) and shape["origin"].get("hvac") is not None:
+            room = ""
         # a label that is only a condition's tag ("LVT-1", the default an agent's shape takes, copied onto the wall base
         # derived from it) names no room: the proposal read "WB-1 ...: LVT-1" (Michael 2026-12-03)
         if room and norm_tag(room) in condition_tags:
@@ -22455,6 +23458,7 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     # panel records it on the condition's `edits`) would leave the old tag's scope item behind with no quantity (a
     # blocking "needs quantity" line) beside a new one with none of the old one's reviews or overrides. Carry the scope
     # item to the new tag first, unless another condition still uses the old tag or the new tag already has its own.
+    renamed_tags: dict[str, str] = {}         # old tag → new tag, for the questions that name it
     def _carry_renames() -> None:
         def where(c: dict) -> tuple[str, str]:
             return _canvas_trade(c), str(c.get("work_package_id") or "")
@@ -22462,7 +23466,24 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
         for cond in cond_by_id.values():
             new = norm_tag(cond.get("finish_tag"))
             trade, package = where(cond)
-            if cond.get("scope_item_id") or not new:
+            if not new:
+                continue
+            if cond.get("scope_item_id"):
+                # A condition linked to its item (scope_item_id) reaches it by id, so its rename never reached the item:
+                # UNASSIGNED FLOOR renamed to CPT-2 stayed UNASSIGNED FLOOR in the scope list, Fill from the scope, the
+                # estimate lines, the questions and the proposal (tester 2026-12-15). The item follows a rename the
+                # panel recorded from the item's own tag; a link to an item named otherwise ("lvt" picked onto LVT-1,
+                # no such edit) leaves the item its name.
+                hit = next((i for i in model.scope_items if i.id == cond["scope_item_id"]), None)
+                old = norm_tag(hit.finish_tag) if hit is not None else ""
+                if (hit is None or not old or old == new or hit.trade != trade or (trade, package, old) in used
+                        or any(i.trade == trade and i.work_package_id == package and norm_tag(i.finish_tag) == new
+                               for i in model.scope_items)
+                        or not any(isinstance(e, dict) and e.get("field") == "finish_tag" and norm_tag(e.get("from")) == old
+                                   for e in cond.get("edits") or [])):
+                    continue
+                renamed_tags[hit.finish_tag] = str(cond["finish_tag"]).strip()
+                hit.finish_tag = str(cond["finish_tag"]).strip()
                 continue
             if any(i.trade == trade and i.work_package_id == package and norm_tag(i.finish_tag) == new for i in model.scope_items):
                 continue
@@ -22481,6 +23502,7 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
                 hit = next((i for i in model.scope_items if i.trade == trade and i.work_package_id == package
                             and norm_tag(i.finish_tag) == old), None)
                 if hit is not None:
+                    renamed_tags[hit.finish_tag] = str(cond["finish_tag"]).strip()
                     hit.finish_tag = str(cond["finish_tag"]).strip()
                     break
 
@@ -22584,7 +23606,7 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
         # order the conditions are met (the first non-empty one is still the keeper) and
         # kept per condition, because a row only some of them carry has to be quantified
         # off its own carriers.
-        bu = cond.get("buildup")
+        bu = _buildup_renamed(cond, cond.get("buildup"))
         if bu is not None and not any(cid == cond.get("id") for cid, _ in t["cond_buildups"]):
             t["cond_buildups"].append((cond.get("id"), bu))
         comp = s.get("computed", {}) or {}
@@ -22753,6 +23775,35 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
         any_alternate = any_alternate or bool(s_alt or s_ded)
         if not s_alt:
             _accumulate(totals, s, cond)
+    # A condition made from a drawing schedule's row (the Schedules tab's Yes) with nothing measured yet is a line of the
+    # estimate waiting for its quantity, not missing from it (live 2026-12-14: 20 schedule conditions and an empty estimate
+    # until something was measured). It goes in with no measure, so its lines read "needs quantity" (None, never 0).
+    # A counted one (a door type, a window, a fixture) carries the schedule's own count until something is counted on the
+    # plans (QA 2026-12-15: DR-A, three doors on the schedule, and every window read "needs a quantity"): its line says
+    # so ("from the schedule"), and a drawn or counted takeoff replaces it, since the condition is then measured.
+    # "Measured" is every condition with a shape, the base's AND an alternate's: two DR-A doors counted only in ALT 1 are
+    # DR-A's count, so the schedule's three must not come back into the base beside them (tester 2026-12-18: a $1,535.00
+    # base and a $145.71 deduct where the bid is a $1,097.86 base and a $291.43 add; an LVT drawn only in ALT 1 left an
+    # empty base line). A schedule condition with nothing measured follows its own membership like a shape: an
+    # alternate-only one waits in its alternate, never in the base; a deducted one is deducted from its schedule count.
+    import schedule_counts as _sched_counts
+    measured = {c.get("id") for (_s, c, _a, _d) in shape_members}
+    schedule_counted: dict[str, str] = {}      # condition id → where its count came from ("schedule" | "plans")
+    for cond in cond_by_id.values():
+        if (cond.get("id") and cond["id"] not in measured and cond.get("schedule_row") and cond.get("finish_tag")
+                and not cond.get("not_priced")):
+            from_schedule = _sched_counts.condition_schedule_count(cond)
+            if from_schedule:
+                schedule_counted[cond["id"]] = from_schedule[1]
+                waiting = {"computed": {"count": from_schedule[0]}, "measure_role": "count"}
+            else:
+                waiting = {"computed": {}, "measure_role": "floor_area"}
+            c_alt, c_ded = _alt.shape_membership(waiting, cond)
+            if c_alt or c_ded:
+                shape_members.append((waiting, cond, c_alt, c_ded))
+                any_alternate = True
+            if not c_alt:
+                _accumulate(totals, waiting, cond)
 
     # Membrane plans: checked once against every condition's own measure, then each trusted plan's
     # band LF lands on its carriers (cond_measures "band_lf"), so a KERDI-BAND row (basis band_lf)
@@ -22773,6 +23824,10 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     committed = []
     bucket_notes: list[dict] = []
     base_vals_by_si: dict[str, dict] = {}     # scope item id → its base totals (alternates below)
+    # a condition whose source page a carry re-issued names the new page (revision_api.repoint_sources; tester W7): a
+    # project carried before the carry did this itself reads the right sheet from its next send
+    import revision_api
+    revision_api.repoint_sources(model, ann)
     for vals in totals.values():
         si = vals["scope_item"]
         if si is None:
@@ -22782,7 +23837,10 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
             # second condition in this same commit reconciles onto it rather than
             # minting a twin.
             tag = vals["finish_tag"]
-            si = ScopeItem(id=_canvas_scope_id(vals.get("trade", ""), tag, vals.get("work_package_id", "")), finish_tag=tag,
+            # an item renamed with its condition keeps the old tag's id (_carry_renames): a new condition under
+            # the old tag gets an id of its own, never a second item under the same id
+            sid = pipeline._uniq(_canvas_scope_id(vals.get("trade", ""), tag, vals.get("work_package_id", "")), set(si_by_id))
+            si = ScopeItem(id=sid, finish_tag=tag,
                            trade=vals.get("trade", ""), work_package_id=vals.get("work_package_id", ""), measure=Measure())
             model.scope_items.append(si)
             si_by_id[si.id] = si
@@ -22812,6 +23870,7 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
         si.measure.perimeter_lf = round(vals["perimeter_lf"], 6) or None
         si.measure.outline_lf = round(vals.get("outline_lf", 0), 6) or None
         si.measure.count = round(vals["count"], 6) or None
+        _sched_counts.schedule_count_metadata(si.measure, vals.get("cond_ids") or [], schedule_counted)
         si.measure.wall_sf = round(vals.get("wall_sf", 0), 6) or None
         si.trade = vals.get("trade", "")
         # An explicitly ceiling-trade area uses the same plan-area ruler as a
@@ -22880,6 +23939,10 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
         # Leveling Labor) sprout off source=="takeoff" and are phantoms on a traced job —
         # prep is an alternate, labor only, and there is no trench.
         si.measure.source = "canvas"
+        # An empty schedule condition is still a known measurement type. Use the canvas
+        # default for floor areas, but never guess between mixed conditions or assemblies.
+        declared = {_sched_counts.condition_schedule_unit(cond_by_id[cid]) for cid in vals.get("cond_ids") or []}
+        si.measure.canvas_unit = declared.pop() if len(declared) == 1 else ""
         # State the planset the quantity came from — the shapes know exactly which
         # document pages were traced. A parse citation (schedule sheet) is the stronger
         # claim about WHY the scope exists and is kept; the traced planset fills in only
@@ -23028,12 +24091,13 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     # the estimate showed a "needs a build-up" line for work no longer on the job that held the bid as unpriced (doors
     # trade check 2026-11-21). An item the canvas made (its package / trade id, which the document parse never gives)
     # that nothing measures and no condition maps to any more leaves the model; scope read off the documents stays.
-    def _canvas_orphan(si):
-        m = si.measure
-        return (si.id not in claimed and si.trade and si.id == _canvas_scope_id(si.trade, si.finish_tag, si.work_package_id)
-                and not any(getattr(m, f, None) for f in ('area_sf', 'perimeter_lf', 'wall_sf', 'count', 'volume_cy'))
-                and not (si.source_sheet or si.spec_line_refs or si.product_ref or si.room_ids or si.alternate_measures))
-    model.scope_items = [si for si in model.scope_items if not _canvas_orphan(si)]
+    # An item with no trade has the id the document parse gives its tag, so the id alone does not say the canvas made it:
+    # the canvas measured it (it was cleared above, or an earlier send recorded a canvas measure for it) does. Without
+    # this, deleting a flooring condition made from a finish schedule (CT, no trade, nothing measured) left its "needs a
+    # quantity" lines in the estimate for good, where nothing could edit or delete them, and the client copy stayed
+    # blocked (tester 2026-12-15); the same rule clears such a line an earlier delete left in a saved project.
+    canvas_measured = _canvas_measured_ids(project_id, cleared_scope_ids)
+    model.scope_items = [si for si in model.scope_items if not _canvas_orphan(si, claimed, canvas_measured)]
     # A condition whose every shape is in an add-alternate committed too — into its
     # alternate, not the base — so the canvas must clear its unsent marker like any other.
     for a in alt_summary:
@@ -23056,6 +24120,8 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     except Exception:   # noqa: BLE001 — a Decision must never fail a commit
         log.exception("pattern-waste decisions failed for %s", project_id)
         pattern_raised = []
+    # a renamed condition's questions name it by its new tag (saved with the decisions below, never on a dry run)
+    renamed_questions = _renamed_question_records(model, renamed_tags, datetime.now(timezone.utc).isoformat())
     takeoff_engine.run_takeoff(model)
     commit_record = {
         "ts": datetime.now(timezone.utc).isoformat(), "target": "canvas_commit",
@@ -23103,7 +24169,8 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     snapshots = [{"ts": ts, "target": "canvas_measure", "id": si.id, "fields": {
         **({"work_package_id": si.work_package_id, "phase": si.phase} if si.work_package_id else {}),
         **({"method": si.method.model_dump(mode="json") if si.method else None} if si.method or prior_scope.get(si.id, {}).get("method") else {}),
-        **({"finish_tag": si.finish_tag} if si.trade else {}),
+        # (a renamed item carries its new tag, so a replay renames it: _carry_renames)
+        **({"finish_tag": si.finish_tag} if si.trade or si.finish_tag in renamed_tags.values() else {}),
         "trade": si.trade, "measure": si.measure.model_dump(), "measure_by": [row.model_dump() for row in si.measure_by],
         "buildup": [row.model_dump() for row in (si.buildup or [])] if si.buildup is not None else None,
         "alternate_measures": [row.model_dump() for row in si.alternate_measures], "alternate_only": si.alternate_only}}
@@ -23113,6 +24180,8 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     if snapshots:
         pipeline.save_decisions(project_id, pipeline.load_decisions(project_id) + snapshots +
                                 [{"ts": ts, "target": "canvas_commit", "id": None, "fields": {"conditions": len(committed)}}])
+    if renamed_questions:
+        pipeline.save_decisions(project_id, pipeline.load_decisions(project_id) + renamed_questions)
     # Each scope item this commit moves is credited to the person whose takeoff changes moved it (collab.team.credit): any
     # open canvas may send, and the sender is not who measured (three-person run 2026-11-01).
     from collab import config as collab_config, context as collab_context
@@ -23174,7 +24243,7 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
     # could lose the tail of a session). `ann_rev_from` lets the canvas adopt the new rev only
     # when nobody else wrote in between.
     ann_rev: dict = {}
-    if fingerprints:
+    if fingerprints or hvac_confirmation:
         stamped = {cid for row in committed for cid in (row.get("cond_ids") or [])}
         with project_write_lock(project_id), _ANN_LOCK:
             doc = _read_annotations(project_id)
@@ -23193,9 +24262,15 @@ def _commit_annotations(project_id: str, request: Request | None, fingerprints: 
                     if (rs is not None or "committed_roll_setup" in c) and c.get("committed_roll_setup", ...) != rs:
                         c["committed_roll_setup"] = rs
                         touched = True
+            if hvac_confirmation:
+                doc["_hvac_confirmation"] = hvac_confirmation
+                touched = True
             if touched:
-                ann_rev = {"ann_rev_from": rev_from, "ann_rev": _write_annotations(project_id, doc)}
+                ann_rev = {"ann_rev_from": rev_from, "ann_rev": _write_annotations(
+                    project_id, doc, server_state=bool(hvac_confirmation))}
+    removed_lines = _removed_lines(model_before, model)
     return {"ok": True, "committed": committed, "labels_captured": labels_captured, **ann_rev,
+            **({"removed_lines": removed_lines} if removed_lines else {}),
             **({"estimate_change": change} if change else {}),
             **({"snapshot": snapshot} if snapshot else {}),
             **({"bucket_notes": bucket_notes} if bucket_notes else {}),
@@ -23477,8 +24552,8 @@ async def reset_demo(request: Request, _: None = Depends(require_auth)) -> dict:
         # first plan set's offer when the platform makes one
         try:
             import ka_account
-            got = (ka_account.billing_known() or {}).get("first_set_free") or {}   # what is known: never asks, never caches
-            free = f"{int(got.get('pages') or 50)} pages" if got else ""   # the first 50 pages, whatever else an older platform sent
+            pages = ka_account.free_pages_of(ka_account.billing_known())   # what is known: never asks, never caches
+            free = f"{pages} pages" if pages else ""   # the count the platform sent (billing.starter); none named when it sent none
         except Exception:  # noqa: BLE001 - signed out or offline: no offer named
             free = ""
         demo_tour.seed_sample_chat(_assistant_user_key(current_user(request)), _read_annotations(pid), free)
@@ -24206,7 +25281,8 @@ class ConditionTradeBody(BaseModel):
     trade: str = Field(..., min_length=2, max_length=60)
 
 
-from condition_height import ConditionHeightBody, condition_height_entry  # noqa: E402
+from condition_height import ConditionHeightBody, condition_height_entry, condition_height_ft  # noqa: E402
+from run_openings import run_openings_lf  # noqa: E402
 
 
 @app.post("/api/projects/{project_id}/canvas/condition-height")
@@ -24635,7 +25711,9 @@ def duplicate_condition(project_id: str, body: DuplicateConditionBody,
             material_groups.append({**g, "id": "smg-" + uuid.uuid4().hex[:8], "item_ids": ids,
                                     "selected": id_map.get(sel) if sel else None})
         twin = {k: v for k, v in src.items()
-                if k not in ("id", "buildup", "material_groups", "buildup_dropped", "edits", "scope_item_id")}
+                if k not in ("id", "buildup", "material_groups", "buildup_dropped", "edits", "scope_item_id",
+                             # the twin has sent nothing: the parent's send stamp would read it as sent (readiness)
+                             "committed_fp", "committed_at")}
         twin.update({
             "id": "cnd-" + uuid.uuid4().hex[:8], "finish_tag": tag, "family_id": family_id,
             "variant_of": src["id"], "variant_label": label, "buildup": buildup,
@@ -24840,6 +25918,17 @@ def list_corrections(project_id: str, _: None = Depends(require_auth)) -> dict:
     return {"corrections": corrections.read_corrections(project_id)}
 
 
+def _require_image_reader() -> None:
+    """Refuse a drawing read before it starts when the model it would go to reads text only (the platform's
+    capabilities.vision false): 409 ``needs_image_model`` with plain words and the model picker's place, never a job that
+    fails with the provider's message and a Try again that repeats it."""
+    import jobs
+    import llm
+    if llm.drawing_reader().get("vision") is False:
+        raise HTTPException(status_code=409, detail={"code": jobs.NEEDS_IMAGE_MODEL, "message": jobs.IMAGE_MODEL_MESSAGE,
+                                                     "fix_path": jobs.MODEL_PICKER_PATH, "retry": False})
+
+
 @app.get("/api/projects/{project_id}/parse-estimate")
 def parse_estimate(project_id: str, sheets: list[str] | None = Query(default=None), _: None = Depends(require_auth)) -> dict:
     """Pre-run cost guardrail: pages, size class, and a rough $ to read the
@@ -24896,6 +25985,7 @@ def parse_project(project_id: str, request: Request, body: ParseBody | None = No
     selection = document_reading.capture(project_id, body.sheets if body else [])
     if not claude.is_configured():
         raise HTTPException(status_code=503, detail=_ai_unavailable_message())
+    _require_image_reader()
     if not _ai_settings(record).get("parser"):
         raise HTTPException(status_code=409, detail={
             "needs_enable": True, "feature": "parser",
@@ -26746,6 +27836,18 @@ def _assistant_spec_instruction_context(body: ChatBody,user:dict) -> dict|None:
     return instructions.context(body.project_id,body.confirmed_spec_instruction_id,user)
 
 
+def _free_question_chars() -> int:
+    """The longest question while this one is free (the starter allowance: no card, free questions left), else 0: no cap."""
+    try:
+        import ka_account
+        got = ka_account.billing_known() or ka_account.billing()
+        if not got or got.get("card_on_file") or ka_account.free_left("questions") <= 0:
+            return 0
+        return int(((got.get("starter") or {}).get("questions") or {}).get("max_chars") or 500)
+    except Exception:  # noqa: BLE001 - not known: no cap here (the platform holds the cost)
+        return 0
+
+
 def _assistant_gate(body: ChatBody, request: Request) -> tuple[dict, list[dict]]:
     """Who may spend a turn, on which project, with which attachments. Shared by
     the blocking and the streaming routes so the two can never drift apart.
@@ -26784,6 +27886,10 @@ def _assistant_gate(body: ChatBody, request: Request) -> tuple[dict, list[dict]]
                 "You don't have access to this project.")})
     if not (body.message or "").strip() and not body.attachments:
         raise HTTPException(status_code=422, detail="say something or attach an image")
+    free_cap = _free_question_chars()
+    if free_cap and len((body.message or "").strip()) > free_cap:
+        raise HTTPException(status_code=422, detail={"code": "free_question_too_long", "max_chars": free_cap, "message": (
+            f"A free question is at most {free_cap} characters. Shorten it, or add a card to ask longer ones.")})
     try:
         atts = chat_runtime.validate_attachments([a.model_dump() for a in (body.attachments or [])])
     except chat_runtime.AttachmentError as e:
@@ -26870,7 +27976,7 @@ def agent_settings_read(request: Request) -> dict:
 
 @app.put("/api/agent/settings")
 def agent_settings_write(body: AgentSettingsBody, request: Request) -> dict:
-    """Set how much one AI-model call may cost before the agent asks (default $5; 0 = always ask). Only a person who may
+    """Set how much one AI-model call may cost before the agent asks (0 = always ask). Only a person who may
     add paid features on the Kentucky AI account (the owner) may change it."""
     current_user(request)
     import kentucky_ai
@@ -27019,6 +28125,8 @@ def _assistant_stream(body: ChatBody, request: Request):
     nonlocal_pid = [pid]    # where the finished turn is saved (moves if a tool created a project)
 
     def work() -> None:
+        import ai_context
+        ai_context.TURN.set(turn_id)   # every model call of this turn says which turn it is (a free question counts once)
         steps: list[dict] = []
 
         plan: list = [None]   # the turn's announced work plan (assistant_plan), saved with the turn
@@ -27247,7 +28355,45 @@ def kentucky_added_models(request: Request) -> dict:
                     prices[kind] = usd
         except Exception:  # noqa: BLE001 - unreadable reads as not added
             added[kind] = False
+    # Floors & Rooms, HVAC and the door finder report no price in their status: their per-sheet price is the model's
+    # row in the company's tool catalogue (live e2e: the AI takeoff menu said no price and no "free" for them)
+    missing = {k: s for k, s in (("doors", _safe(lambda: door_detect.slug())), ("floors", _safe(floor_model.FLOOR_SLUG)),
+                                  ("hvac", _safe(hvac_model.HVAC_SLUG))) if added.get(k) and k not in prices and s}
+    if missing:
+        prices.update(_catalogue_prices(missing))
     return {"added": added, "prices": prices, "marketplace_url": "/marketplace"}
+
+
+def _safe(read):
+    try:
+        return str(read() or "")
+    except Exception:  # noqa: BLE001 - an unreadable slug: no price looked up
+        return ""
+
+
+def _catalogue_prices(slugs: dict) -> dict:
+    """{kind: dollars per sheet} for ``slugs`` ({kind: model slug}) out of the company's tool catalogue (GET /v1/tools):
+    ``model.price_per_call_usd`` of the row whose slug, model slug or tool name names the model. "0" when the catalogue
+    lists the model free; a kind whose row lists no price is left out. Never raises."""
+    import ka_stacks
+    try:
+        js = kentucky_ai.call("hosted_models", "GET", "/v1/tools", timeout=15.0).json()
+    except Exception:  # noqa: BLE001 - signed out, refused or unreachable: no price known
+        return {}
+    rows = js.get("tools") if isinstance(js, dict) else js
+    out = {}
+    for kind, slug in slugs.items():
+        names = {slug, slug.replace("-", "_") + "_predict"}
+        for row in rows or []:
+            if not isinstance(row, dict):
+                continue
+            m = row.get("model") if isinstance(row.get("model"), dict) else {}
+            if names & {row.get("slug"), row.get("name"), m.get("slug")}:
+                usd = ka_stacks._usd(m.get("price_per_call_usd")) if m.get("price_per_call_usd") not in (None, "") else ""
+                if usd:
+                    out[kind] = usd
+                break
+    return out
 
 
 class PaywallShownBody(BaseModel):

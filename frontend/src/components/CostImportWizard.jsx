@@ -41,6 +41,7 @@ import StatusMark from "./set/StatusMark.jsx";
 import MakeConditionsDialog, { madeMessage } from "./MakeConditionsDialog.jsx";
 import LibraryAssistant from "./LibraryAssistant.jsx";
 import "./CostImportWizard.css";
+import { batchNameText } from "../lib/storedWords.js";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 const CostbookGrid = lazy(() => import("./CostbookGrid.jsx"));
@@ -211,7 +212,7 @@ export default function CostImportWizard({ kind: askedKind = "items", book: book
     onCommitted?.({ ...r, preview_id: preview.preview_id, book: next });
   }
   async function rollback() {
-    if (!(await confirmDialog({ title: tx("Roll back “{{batch_name}}”?", { batch_name: result.batch_name }), confirmLabel: tx("Roll back"), tone: "danger",
+    if (!(await confirmDialog({ title: tx("Roll back “{{batch_name}}”?", { batch_name: batchNameText(result.batch_name) }), confirmLabel: tx("Roll back"), tone: "danger",
       body: tx("The {{plural}} it added are removed and the {{plural2}} it changed get their earlier values back. Anything edited since is left alone (the roll back is refused).", { plural: plural(result.added, "entry", "entries"), plural2: plural(result.changed, "entry", "entries") }) }))) return;
     const r = await run(tx("Rolling back…"), () => api.costbookRollback(result.preview_id));
     if (!r) return;
@@ -617,7 +618,7 @@ function DoneStep({ kind, result, batch, rolledBack, made, book, onRollback, onM
     <div className="ciw-done">
       <div className="ciw-done-head set-grid">
         <span className="set-stamp" data-tone={rolledBack ? "muted" : "accent"}><span className="set-stamp-word">{rolledBack ? tx("Rolled back") : tx("Imported")}</span></span>
-        <h3>{result.batch_name}</h3>
+        <h3>{batchNameText(result.batch_name)}</h3>
         <p>{rolledBack ? tx("The library is back as it was before this batch.") : tx("{{v1}} — now in your library.", { v1: (kind === "items" && batch
           ? [batch.added && plural(batch.added, "new item"), batch.changed && plural(batch.changed, "updated item")]
           : [result.added && plural(result.added, "new entry", "new entries"), result.changed && plural(result.changed, "updated entry", "updated entries")]
@@ -635,7 +636,7 @@ function DoneStep({ kind, result, batch, rolledBack, made, book, onRollback, onM
             {projectId ? <Link className="ot-btn ot-btn-primary" to={`/projects/${encodeURIComponent(projectId)}/canvas`}>{tx("Open")}{" "}{here?.name || tx("the project")}</Link>
               : projects === null ? <span className="ciw-muted">{tx("Finding your projects…")}</span>
               : projects.length ? projects.map((p, i) => <Link key={p.id} className={`ot-btn ${i ? "ot-btn-ghost" : "ot-btn-primary"}`} to={`/projects/${encodeURIComponent(p.id)}/canvas`}>{p.name || p.id}</Link>)
-              : <Link className="ot-btn ot-btn-primary" to="/projects/new">{tx("Start a project")}</Link>}
+              : <Link className="ot-btn ot-btn-primary" to="/projects/start">{tx("Start a project")}</Link>}
           </span>
         </li>}
         {kind === "items" && (batchNeeds.length > 0 || (needs > 0 && onShowNeedsPrice)) && <li data-needs="">

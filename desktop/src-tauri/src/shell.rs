@@ -6,6 +6,7 @@
 //! The app UI is always served by the local server over http://127.0.0.1, never from the bundled tauri:// assets;
 //! those hold only the splash/error page, which has no IPC access (see capabilities/default.json).
 
+use crate::close;
 use crate::launcher::{self, Backend, LaunchSpec};
 use crate::lock::WorkspaceLock;
 use crate::paths::{DesktopPaths, Runtime, Settings};
@@ -13,7 +14,7 @@ use crate::portal;
 use crate::secrets::{self, FileStore, KeySource, KeychainStore, Secrets};
 use crate::workspace;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -65,6 +66,10 @@ struct Desktop {
     views: Mutex<std::collections::HashMap<String, PathBuf>>,
     /// The Kentucky AI portal pane (a child webview over the page's content area).
     portal: Mutex<PortalPane>,
+    /// The page's answer to "send your waiting saves" before a close (close.rs).
+    flush: close::FlushWait,
+    /// A close or quit is flushing the page: a second request waits for the first.
+    closing: AtomicBool,
     #[cfg(feature = "updater")]
     updates: updater::State,
 }
@@ -400,6 +405,11 @@ macro_rules! wire {
     let dl_app = app.clone();
     builder
         .on_navigation(move |url| {
+            // the page's saves are flushed (close.rs): a signal, never a page
+            if url.path() == close::FLUSHED_PATH && is_app_url(url, nav_port.load(Ordering::SeqCst)) {
+                nav_app.state::<Desktop>().flush.signal();
+                return false;
+            }
             #[cfg(feature = "updater")]
             if url.path() == crate::updates::APPLY_PATH && is_app_url(url, nav_port.load(Ordering::SeqCst)) {
                 updater::apply_in_background(nav_app.clone());
@@ -927,13 +937,35 @@ fn move_workspace(app: AppHandle) {
     });
 }
 
+/// Ask the app page to send every save still waiting (the canvas saves 700 ms after the last edit) and wait until they
+/// landed or [`close::FLUSH_TIMEOUT`] (W1: an edit made just before a close was lost). Off the main thread only: the
+/// page's answer arrives through the navigation guard, which runs there.
+fn flush_page(app: &AppHandle) {
+    let Some(w) = window(app) else { return };
+    let port = app.state::<Desktop>().port.load(Ordering::SeqCst);
+    let on_app = w.url().map(|u| u.host_str() == Some("127.0.0.1") && is_app_url(&u, port)).unwrap_or(false);
+    if !on_app {
+        return; // the splash or an error page: nothing of the person's to save
+    }
+    let state = app.state::<Desktop>();
+    state.flush.arm();
+    if w.eval(close::flush_js(close::FLUSH_TIMEOUT)).is_err() {
+        return;
+    }
+    let landed = state.flush.wait(close::FLUSH_TIMEOUT);
+    log_line(app, if landed { "closing: the page's waiting saves were sent" } else { "closing: the page did not answer the save flush in time" });
+}
+
 fn quit(app: &AppHandle) {
     if let Ok(mut inner) = app.state::<Desktop>().inner.lock() {
         inner.shutting_down = true;
     }
-    show_splash(app, "stopping");
+    app.state::<Desktop>().closing.store(true, Ordering::SeqCst);
     let app = app.clone();
     std::thread::spawn(move || {
+        // the page's last edit is saved before the page leaves and the server stops
+        flush_page(&app);
+        show_splash(&app, "stopping");
         stop(&app);
         app.exit(0);
     });
@@ -1016,11 +1048,31 @@ pub fn run() {
             port: port.clone(),
             views: Mutex::default(),
             portal: Mutex::new(PortalPane::default()),
+            flush: close::FlushWait::default(),
+            closing: AtomicBool::new(false),
             #[cfg(feature = "updater")]
             updates: updater::State::default(),
         })
         .menu(|app| build_menu(app))
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
+        // Closing the window: the page sends its waiting saves first and the close waits for them (close.rs)
+        .on_window_event(|window, event| {
+            if window.label() != FRAME {
+                return;
+            }
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let app = window.app_handle().clone();
+                if app.state::<Desktop>().closing.swap(true, Ordering::SeqCst) {
+                    return; // already closing: that close finishes the job
+                }
+                let window = window.clone();
+                std::thread::spawn(move || {
+                    flush_page(&app);
+                    let _ = window.destroy();
+                });
+            }
+        })
         .setup(move |app| {
             let handle = app.handle().clone();
             #[cfg(target_os = "macos")]
@@ -1053,13 +1105,26 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building the OpenTakeoff app");
 
-    app.run(|app, event| {
-        if let RunEvent::Exit = event {
+    app.run(|app, event| match event {
+        // an exit nobody flushed for (the last window went another way): the page's waiting saves go first (close.rs).
+        // An exit the app asked for itself (`code` set: Quit, restart to update) has flushed already.
+        RunEvent::ExitRequested { api, code, .. } => {
+            if code.is_none() && !app.state::<Desktop>().closing.swap(true, Ordering::SeqCst) {
+                api.prevent_exit();
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    flush_page(&app);
+                    app.exit(0);
+                });
+            }
+        }
+        RunEvent::Exit => {
             if let Ok(mut inner) = app.state::<Desktop>().inner.lock() {
                 inner.shutting_down = true;
             }
             stop(app);
         }
+        _ => {}
     });
 }
 
@@ -1299,7 +1364,9 @@ mod updater {
         }
         let version = state.updates.ready.lock().unwrap().as_ref().map(|r| r.update.version.clone()).unwrap_or_default();
         log_line(app, &format!("installing update {version}: flushing the page, stopping the server"));
-        // 1. Leave the canvas inside the app: React unmounts it and flushes a pending save.
+        // 1. Send the page's waiting saves and wait for them (close.rs), then leave the canvas inside the app: React
+        //    unmounts it and flushes anything left.
+        flush_page(app);
         if let Some(w) = window(app) {
             let _ = w.eval(updates::FLUSH_JS);
         }

@@ -24,8 +24,10 @@ import { EmptyState, ErrorState, LoadingTable, ViewTabs, loadingCells } from "..
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
+// a message's kind, read through tx() where it is shown
+// i18n: translate values
 const CATEGORY = {
-  rfi_answer: "RFI answer", addendum: "Addendum", bid_invite: "Bid invite", question: tx("Question"), vendor: "Vendor quote",
+  rfi_answer: "RFI answer", addendum: "Addendum", bid_invite: "Bid invite", question: "Question", vendor: "Vendor quote",
   vendor_quote: "Vendor quote", sub_quote: "Sub bid", award: "Award", customer_po: "PO / subcontract",
   change_order_request: "Change order", bid_result: "Bid result", schedule: "Schedule", po_acknowledgement: "PO confirmation",
   other: "Other",
@@ -311,7 +313,7 @@ export default function Inbox() {
 
   async function retriage() {
     setBusy((b) => ({ ...b, triage: true }));
-    try { const r = await api.triageInbox(msg.id); setMsg((m) => ({ ...m, triage: r.triage })); if (!r.triage) toast.warn(tx("The assistant couldn't read this one. Check that Kentucky AI is set up under Settings → Account & AI."), { key: "inbox-triage", action: { label: tx("Open Account & AI"), onClick: () => { window.location.assign("/settings#account-ai"); } } }); }
+    try { const r = await api.triageInbox(msg.id); setMsg((m) => ({ ...m, triage: r.triage })); if (!r.triage) toast.warn(tx("The assistant couldn't read this one. Check that Kentucky AI is set up under Settings → Account & AI."), { key: "inbox-triage", action: { label: tx("Open Account & AI"), onClick: () => { window.location.assign("/library#account-ai"); } } }); }
     catch (e) { lockedOr(e, (x) => toast.error(x.message, { key: "inbox-triage" })); }
     setBusy((b) => ({ ...b, triage: false }));
   }
@@ -381,17 +383,18 @@ export default function Inbox() {
   const receiving = connected;
   const canConnect = emailPossible(mail);
   const mailCell = canConnect
-    ? { label: tx("Mail"), value: "Not connected", tone: "muted", note: tx("connect a mailbox to receive"), href: "/settings?focus=set-mailbox#account", title: tx("Connect your mailbox") }
-    : { label: tx("Mail"), value: "Not set up", tone: "muted", note: tx("mail is off in this copy") };
+    ? { label: tx("Mail"), value: tx("Not connected"), tone: "muted", note: tx("connect a mailbox to receive"), href: "/library?focus=set-mailbox#account", title: tx("Connect your mailbox") }
+    : { label: tx("Mail"), value: tx("Not set up"), tone: "muted", note: tx("mail is off in this copy") };
   const hasMail = inboxHasMail({ connected, messages: messages.length, total: box?.total || 0, ingestion: ka.loaded && ka.mail_ingestion });
   const cells = loading || mail === undefined ? loadingCells(["Inbox", "Bid invites waiting", "RFI replies", "Auto-import"]) : !hasMail ? [
-    { label: tx("Inbox"), value: "No mail yet", lead: true, tone: "muted", note: tx("nothing arrives until mail is on") },
-    { label: tx("RFI replies"), value: "None yet", tone: "muted", note: tx("answers to your RFIs") },
+    { label: tx("Inbox"), value: tx("No mail yet"), lead: true, tone: "muted", note: tx("nothing arrives until mail is on") },
+    { label: tx("RFI replies"), value: tx("None yet"), tone: "muted", note: tx("answers to your RFIs") },
     mailCell,
   ] : [
-    { label: tx("Inbox"), value: box.unread ? `${box.unread} unread` : "All read", lead: true, note: filter === "archived" ? tx("showing archived") : `${plural(box.total > messages.length ? box.total : messages.length, "message")}${filter === "unread" ? " unread" : ""}` },
-    { label: tx("Bid invites waiting"), value: invites ? plural(invites, "invite") : "None", status: invites ? "needs" : undefined, tone: invites ? "default" : "muted", note: invites ? tx("not started yet") : tx("nothing to start") },
-    { label: tx("RFI replies"), value: rfiReplies ? plural(rfiReplies, "reply", "replies") : "None yet", tone: rfiReplies ? "default" : "muted", note: tx("answers to your RFIs") },
+    { label: tx("Inbox"), value: box.unread ? tx("{{unread}} unread", { unread: box.unread.toLocaleString(appLocale()) }) : tx("All read"), lead: true,
+      note: filter === "archived" ? tx("showing archived") : filter === "unread" ? tx("{{plural}} unread", { plural: plural(box.total > messages.length ? box.total : messages.length, "message") }) : plural(box.total > messages.length ? box.total : messages.length, "message") },
+    { label: tx("Bid invites waiting"), value: invites ? plural(invites, "invite") : tx("None"), status: invites ? "needs" : undefined, tone: invites ? "default" : "muted", note: invites ? tx("not started yet") : tx("nothing to start") },
+    { label: tx("RFI replies"), value: rfiReplies ? plural(rfiReplies, "reply", "replies") : tx("None yet"), tone: rfiReplies ? "default" : "muted", note: tx("answers to your RFIs") },
     { label: tx("Auto-import"), ...autoImportCell(auto, { loaded: ka.loaded, added: ka.mail_ingestion }) },
   ];
 
@@ -407,9 +410,9 @@ export default function Inbox() {
                     ? <>{tx("Connect your Outlook or Microsoft 365 mailbox: bid invites, addenda and the replies to the RFIs and RFQs you send come in here. Gmail is coming soon.")}</>
                     : <>{tx("Mail isn't turned on for this copy of OpenTakeoff, so nothing arrives here. You can still start a bid from New project, and RFIs go out from your own email.")}</>}
                 action={connected ? { label: tx("Check now"), onClick: sync, icon: "refresh" }
-                  : emailPossible(mail) ? { label: tx("Connect my mailbox"), to: "/settings?focus=set-mailbox#account", icon: "inbox" }
-                  : { label: tx("New project"), to: "/projects/new", icon: "plus" }}
-                secondary={connected || emailPossible(mail) ? { label: tx("Start a project instead"), to: "/projects/new" } : { label: tx("Mail settings"), to: "/settings?focus=set-mailbox#account" }} />
+                  : emailPossible(mail) ? { label: tx("Connect my mailbox"), to: "/library?focus=set-mailbox#account", icon: "inbox" }
+                  : { label: tx("New project"), to: "/projects/start", icon: "plus" }}
+                secondary={connected || emailPossible(mail) ? { label: tx("Start a project instead"), to: "/projects/start" } : { label: tx("Mail settings"), to: "/library?focus=set-mailbox#account" }} />
             : <EmptyState size="inline" mark="done" title={filter === "unread" ? tx("Nothing unread") : tx("Nothing archived")} style={{ border: 0, borderRadius: 0, minHeight: 240 }}
                 action={{ label: tx("Show all mail"), onClick: () => setFilter("all") }} />
         ) : <div role="listbox" aria-label={tx("Messages")} style={{ display: "contents" }}>{messages.map((m) => (
@@ -420,7 +423,7 @@ export default function Inbox() {
             <div className="pf-inbox-subj">{m.subject || tx("(no subject)")}</div>
             <div className="pf-inbox-prev">{m.triage?.summary || m.preview}</div>
             <div className="pf-inbox-tags">
-              {m.triage?.category && <span className="pf-chip">{CATEGORY[m.triage.category] || m.triage.category}</span>}
+              {m.triage?.category && <span className="pf-chip">{CATEGORY[m.triage.category] ? tx(CATEGORY[m.triage.category]) : m.triage.category}</span>}
               {m.thread?.kind === "rfq" ? <span className="pf-chip">{tx("RFQ reply")}</span> : m.thread?.ref_id && <span className="pf-chip">{tx("RFI reply")}</span>}
               {m.action_done?.kind === "start_project" && <span className="pf-chip" data-tone="accent">{m.action_done.auto ? tx("Imported") : tx("Project started")}</span>}
               {m.files.length > 0 && <span className="pf-chip"><Icon name="paperclip" size={11} />{m.files.length}</span>}
@@ -463,7 +466,7 @@ export default function Inbox() {
           <div className="pf-ai">
             <div className="pf-ai-head">
               <Icon name="sparkle" size={14} /><b>{tx("Assistant")}</b>
-              {msg.triage?.category && <span className="pf-chip">{CATEGORY[msg.triage.category] || msg.triage.category}</span>}
+              {msg.triage?.category && <span className="pf-chip">{CATEGORY[msg.triage.category] ? tx(CATEGORY[msg.triage.category]) : msg.triage.category}</span>}
             </div>
             {msg.triage ? (<>
               <div>{msg.triage.summary}</div>

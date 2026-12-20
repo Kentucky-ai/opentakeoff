@@ -33,7 +33,7 @@ for (const scheme of ['light', 'dark']) {
   const fr = p.getByTestId('first-run');
   if (await fr.count()) { await scan('00-first-run'); await p.getByRole('button', { name: 'Continue without an account' }).click(); await fr.waitFor({ state: 'detached' }); }
   if (!pid) {
-    await p.goto(base + '/projects/new'); await p.getByLabel('Project name').fill(`Axe Check ${Date.now() % 100000}`);
+    await p.goto(base + '/projects/new?form=full'); await p.getByLabel('Project name').fill(`Axe Check ${Date.now() % 100000}`);
     await p.locator('input[type=file]').first().setInputFiles(pdf);
     await p.getByRole('button', { name: /^Create project/ }).click();
     await p.waitForURL((u) => /^\/projects\/[^/]+/.test(u.pathname) && u.pathname !== '/projects/new');

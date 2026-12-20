@@ -1,16 +1,17 @@
 import { view3dGate } from "../lib/view3dGate.js";
 import { wallBand, WALL_BAND_COLOR, ringPathD, linePathD } from "../lib/wallBand.js";
-import { unconfirmedSheets, CONFIRM_SCALE_FIRST, agentConfirmedSheets, agentConfirmedNote } from "../lib/keepGate.js";
+import { unconfirmedSheets, CONFIRM_SCALE_FIRST, agentConfirmedSheets, agentConfirmedNote, keepHeldForScale } from "../lib/keepGate.js";
 import NoteCallout from "../components/NoteCallout.jsx";
 import AgentActivityChip from "../components/AgentActivityChip.jsx";
 import ConditionTagInput from "../components/ConditionTagInput.jsx";
-import { multiplierValue } from "../lib/conditionDefaults.js";
+import { parseMultiplier, MAX_MULTIPLIER } from "../lib/numericInput.js";
 import { CONSTRAINED } from "../lib/deviceBudget.js";
 import ToolbarMenu from "../components/ToolbarMenu.jsx";
 import AgentCorrectionPermission from "../components/AgentCorrectionPermission.jsx";
 import { LearningToolbar } from "../components/LearningControls.jsx";
 import { createStampLibraryWriter } from "../lib/stampSync.js";
 import { useAnnotationWorkbench } from '../components/AnnotationWorkbench.jsx';
+import RoomSelection from '../components/RoomSelection.jsx';
 import { markupPatch, applyMarkupPatch } from '../lib/annotationTools.js';
 import { conditionsClick, conditionsShown } from '../lib/dockPanels.js';
 import { doorMarkBox, isDoorCondition, matchTagsToDoors } from '../lib/doorMarker.js';
@@ -19,9 +20,11 @@ import RunPickPanel, { runSizeWords, fittingWords } from "../components/RunPickP
 import { systemConditions, systemFamily, systemWords, takenBy, lineElbows } from "../lib/runSizes.js";
 import RunBreakdown from "../components/RunBreakdown.jsx";
 import { toast, clearToast, toastShowing } from "../lib/toast.js";
+import { dockedWidths, referenceFits } from "../lib/rightDock.js";
+import { focusPopup } from "../lib/popupFocus.js";
 import { confirmDialog, promptDialog } from "../lib/dialogs.js";
 import { canvasToastSpec, buildupProvenance, keyGlyphs, platformShortcut, isMacPlatform } from "../lib/canvasFeedback.js";
-import { historyLabel, entryLabel, historyKey, conditionEditEntry, foldConditionEdit, applyConditionEdit } from "../lib/canvasHistory.js";
+import { historyLabel, entryLabel, historyKey, conditionEditEntry, foldConditionEdit, applyConditionEdit, deletedText } from "../lib/canvasHistory.js";
 import { carriedScaleOnly, carriedScaleWaiting, carrySummary } from "../lib/carryFit.js";
 // Takeoff Canvas — Phase 1 (+ pan/zoom + standard scales).
 // Persistent, condition-driven 2D takeoff. Pick a color-coded condition (finish
@@ -42,10 +45,13 @@ import { carriedScaleOnly, carriedScaleWaiting, carrySummary } from "../lib/carr
 import { isPricedRow } from "../suites/trades/tradeSuites.js";
 import { isSiteworkFeeder } from "../suites/trades/siteworkMath.js";
 import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import * as pdfjsLib from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { api } from "../api.js";
+import { assemblyPatch as scheduleAssemblyPatch, listAssembly as scheduleListAssembly, perSizeAssembly } from "../lib/assemblies.js";
+import { libraryCodeMatch, libraryPriceOffer, priceMeasure, pickAssembly, pickPriceText, priceFields, undoPrice } from "../lib/libraryCodePrice.js";
+import { formatMoney } from "../lib/displayFormat.js";
 import useDragTop from "../hooks/useDragTop.js";
 import CloudSyncDialog, { runLinkedSync, AUTO_SYNC_MS } from "../components/CloudSyncDialog.jsx";
 import { loadLink as loadCloudLink, syncSummary, cloudDoc } from "../lib/cloud/projectSync.js";
@@ -59,34 +65,57 @@ import IssuePanel from "../components/IssuePanel.jsx";
 import CanvasToolRail from "../components/CanvasToolRail.jsx";
 import ManualPreviewCard from "../components/ManualPreviewCard.jsx";
 import ToolMenu from "../components/ToolMenu.jsx";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { rightRail } from "../lib/rightRail.js";
-import { takeoffByTag } from "../lib/scheduleWorkspace.js";
+import { conditionPlainName, codeSubtitle } from "../lib/conditionName.js";
+import { takeoffByTag, groupOpenings, orderScheduleCopies, scheduleRowCount, conditionScheduleCount } from "../lib/scheduleWorkspace.js";
 import { proposalItems } from "../lib/proposalReview.js";
 import SheetGallery from "../components/SheetGallery.jsx";
 import PlanSchedules, { SCHEDULES_FLOAT_KEY } from "../components/PlanSchedules.jsx";
 import { personTrades, sheetDiscipline } from "../lib/scheduleTrades.js";
 import { savedFloating } from "../components/useFloatPanel.jsx";
 import { evidenceFocus } from "../lib/planEvidence.js";
+import { guideIndexState, indexWalk, marksCount, readFailed, readOver, readingNow, walkDelay, walkMove, walkPhase } from "../lib/indexWalk.js";
+import { usePlanMarks } from "../components/PageMarks.jsx";
+import IndexingStage, { STAGE_LIST_W, STAGE_CARD_H } from "../components/IndexingStage.jsx";
 import usePlanIndex from "../hooks/usePlanIndex.js";
 import PlanIndexProgress from "../components/PlanIndexProgress.jsx";
+import PriceDropHost from "../components/PriceDropDialog.jsx";
+import { TOAST_AVOID, toastBottom } from "../lib/toastPlace.js";
+import LibraryPriceOffer from "../components/LibraryPriceOffer.jsx";
+import { offersPriceDrop, sendToPriceDrop } from "../lib/priceDropOffer.js";
+import { dropNotice, sortProjectsDrop } from "../lib/projectsDrop.js";
 import NextStepCard from "../components/NextStepCard.jsx";
-import { lastTabHash } from "../lib/projectNav.js";
-import CanvasEstimateLink from "../components/CanvasEstimateLink.jsx";
+import FreebiesChip from "../components/FreebiesChip.jsx";
+import { projectPath } from "../lib/projectNav.js";
+import { requestProject } from "../lib/projectSummary.js";
+import CanvasEstimateSwitch from "../components/CanvasEstimateLink.jsx";
 import { planIndexStatus } from "../lib/planIndexStatus.js";
+import { scheduleScopeSig, scaleUnread, SCALE_UNREAD_ASKS } from "../lib/planIndexPoll.js";
 import { Icon } from "../brand/icons.jsx";
 import RevisionsPanel from "../components/RevisionsPanel.jsx";
 import HistoryControls from "../components/HistoryControls.jsx";
 import CanvasState from "../components/CanvasState.jsx";
+import { ScanStar } from "../brand/marks.jsx";
+import { STARTER_NAME, nameFromFile, announceRename, announceArchived, PROJECT_ARCHIVED } from "../lib/projectName.js";
+import { pageToolFollow } from "../lib/pageToolFollow.js";
+import { pageEditReadNote } from "../lib/pageEditCost.js";
+import { billingNow, freeLeft } from "../lib/billing.js";
+import { indexerRateWords } from "../lib/stacks.js";
+import { uploadOutcome, namingFile } from "../lib/uploadRefusals.js";
 import SheetSwitcher from "../components/SheetSwitcher.jsx";
 import ShortcutsOverlay from "../components/ShortcutsOverlay.jsx";
 import SelectionMenu from "../components/SelectionBar.jsx";
 import { ScaleSetCard, CalibrateCard, ViewportCard } from "../components/ScaleCards.jsx";
-import { sheetName, firstPlanSheet, stepSheet, landingSheet, sortSheetEntries } from "../lib/sheetNames.js";
+import { sheetName, stepSheet, landingSheet, sortSheetEntries, readLanding, walkMayMove } from "../lib/sheetNames.js";
+import { aimIsFresh, areaGuide, isFit, recallView, rememberView, restoredTransform, viewKey } from "../lib/canvasView.js";
+import { zoomLimits } from "../lib/zoomLimits.js";
 import { conditionCreatedProps } from "../lib/conditionEvents.js";
-import { describeScale, sameSizeOfferKey, sameSizeScaleTargets, sameSizeUnconfirmed, scaleDisagrees } from "../lib/scaleCheck.js";
+import { scaleEntry, applyScaleEntry } from "../lib/scaleHistory.js";
+import { chipScaleText, describeScale, sameSizeOfferKey, sameSizeScaleTargets, sameSizeUnconfirmed, scaleDisagrees, scaleRatioText } from "../lib/scaleCheck.js";
 import { describeShapes } from "../lib/canvasHistory.js";
-import { defaultAppearance, normalizeMeasure, MEASURES, pitchFactor } from "../lib/conditionDefaults.js";
+import { defaultAppearance, normalizeMeasure, MEASURES, pitchFactor, measureUnit } from "../lib/conditionDefaults.js";
+import { conditionMeasure, measureOptions, measureChangeBlock, measurePatch, convertMeasure } from "../lib/measureChange.js";
 import LengthInput from "../components/LengthInput.jsx";
 import AddendaPanel from "../components/AddendaPanel.jsx";
 import RevisionOverlay from "../components/RevisionOverlay.jsx";
@@ -99,8 +128,8 @@ import TakeoffsPanel, { BaseDoorsBox, clampPanelW, PALETTE_MAX, CONDITION_DND_MI
 import { HATCHES, NO_FILL, PALETTE, HatchPattern, HatchSwatch, getHatchStrength, setHatchStrength, onHatchStrength } from "../components/hatches.jsx";
 import { altValue, altPatch, altOptions } from "../lib/alternates.js";
 import { canSeedFlooringSpec, conditionBasis, unitForBasis, inferFlooringType, flooringFromScheduleType, finishUom, primaryRole, primarySpecRow, hasFinishLine, shouldMintPrimary, repairMaterialGroups } from "../lib/buildup.js";
-import { runConditionLike, TOOL_ROLE, policyFor, roleAllowed, toolAllowed, policyMessage, preferredTool } from "../lib/measurePolicy.js";
-import { roomEvidence, coincidentCount, containedCutout } from "../lib/manualAssistance.js";
+import { runConditionLike, TOOL_ROLE, policyFor, roleAllowed, toolAllowed, policyMessage, preferredTool, reassignBlock } from "../lib/measurePolicy.js";
+import { roomEvidence, coincidentCount, containedCutout, stackedCountMove } from "../lib/manualAssistance.js";
 import { reconcileTransitions, linkedTransitionIds } from "../lib/derivedTransitions.js";   // the transition geometry, shared with the MCP verb
 // Condition twins — the whole inheritance rule is in lib/variants.js (scripts/test_variants.mjs);
 // this file only calls it from the build-up write paths and the condition delete.
@@ -109,7 +138,7 @@ import { mintTwin, variantTag, localCount, familyView,
   markRowLocal, dropRowLocal, followFamily, splitFromFamily, promoteOnDelete } from "../lib/variants.js";
 import { RENDER_SCALE, MAX_GROUP, STANDARD_SCALES, parseSheetKey, scaleFromLabel } from "../lib/sheets.js";
 import { reviewSubset, subsetBounds, subsetFrame as subsetFrame_ } from "../lib/reviewSubset.js";
-import { wordsToMarks, wordsToItems, wordsInRect, IMAGE_PX_TRANSFORM, scaleFromSuggestion, scaleFromIndexRow, indexedLabelsOf, scheduleTablesFromReply, planFromReconcileReply, mergePlans, wordsToTextRuns } from "../lib/servedPlanText.js";
+import { wordsToMarks, wordsToItems, wordsInRect, IMAGE_PX_TRANSFORM, scaleFromSuggestion, indexedScalesOf, indexedLabelsOf, scheduleTablesFromReply, planFromReconcileReply, mergePlans, wordsToTextRuns } from "../lib/servedPlanText.js";
 // NET ENGINE (OpenTakeoff #330/#334 port): One-Click on a vector sheet reads
 // the WALLS — rooms are faces of the wall network (lib/netroom.js), not a
 // raster flood. The nets hold closures, so they live in a worker and never
@@ -194,13 +223,13 @@ import { canvasSession, holdCanvasSession, releaseCanvasSession } from "../lib/c
 import { requiredDensity as tileRequiredDensity } from "../lib/tiles.js";
 import { conditionFingerprint, dirtyConditionIds, stampCommitted, withRollBaseline } from "../lib/dirty.js";
 import { isBidLocked, isLockedError, lockedSaveConfirm, lockedSaveReceipt } from "../lib/bidLock.js";
-import { autoSendKey, autoSendDecision, autoSendReceipt, commitTotals, AUTO_SEND_SETTLE_MS, AUTO_SEND_RETRY_MS, ownedConditionIds, touchedConditions, loadOwnConditions, saveOwnConditions, releasedByTeammates, pruneOwnConditions, leaveSendFingerprints } from "../lib/autosend.js";
+import { autoSendKey, autoSendDecision, autoSendReceipt, deleteReceipt, autoSendWait, owedAgain, commitTotals, countParts, updatedNote, AUTO_SEND_RETRY_MS, ownedConditionIds, touchedConditions, loadOwnConditions, saveOwnConditions, releasedByTeammates, pruneOwnConditions, leaveSendFingerprints } from "../lib/autosend.js";
 import { parseSchedule, rowToSeed } from "../lib/scheduleParse.js";
 import { importStep } from "../lib/osScheduleImport.js";
 import { normalizeScanRows, scanRasterScale } from "../lib/scheduleScan.js";
 import { normalizeTag as normalizeScheduleTag } from "../lib/scheduleEdit.js";
-import { normTag, byTag } from "../lib/tags.js";
-import { parseTakeoffImport, planTakeoffImport, computeImported } from "../lib/importTakeoff.js";
+import { normTag, byTag, conditionForTag, tagLead } from "../lib/tags.js";
+import { parseTakeoffImport, planTakeoffImport, computeImported, isPlansFile } from "../lib/importTakeoff.js";
 import ImportSchedulePanel from "../components/ImportSchedulePanel.jsx";
 // The room-schedule reader (lib/roomFinishSchedule + roomReconcile + the vendored sheet graph) is
 // ~134 kB: loaded on first use (a room-schedule marquee), never in a normal session's main chunk.
@@ -226,6 +255,10 @@ import AiTakeoffLauncher from "../components/AiTakeoffLauncher.jsx";
 import RunModelsButton from "../components/RunModelsButton.jsx";
 import FloorModelPanel from "../components/FloorModelPanel.jsx";
 import HvacModelPanel from "../components/HvacModelPanel.jsx";
+import SprinklerCoverageControl from "../components/SprinklerCoverageControl.jsx";
+import SprinklerCoverageLayer from "../components/SprinklerCoverageLayer.jsx";
+import { DEFAULT_COVERAGE_STATE, buildLocalCoverage, extractSprinklerPoints } from "../lib/sprinklerCoverage.js";
+import { hvacEvidence } from "../lib/hvacResult.js";
 import ToolPalette from "../components/ToolPalette.jsx";
 import { trayGroups } from "../lib/toolTray.js";
 import { safeFilename } from "../lib/downloadFilename.js";
@@ -235,6 +268,10 @@ import { attachScheduleRooms } from "../lib/scheduleRooms.js";
 import CanvasDock from "../components/CanvasDock.jsx";
 import PaidFeatureLocked, { paidFeatureOf } from "../components/PaidFeatureLocked.jsx";
 import { usePaidFeatures, useAddedModels } from "../hooks/useKentuckyExtensions.js";
+import { useStoredReviews } from "../hooks/useStoredReviews.js";
+import { REVIEW_KINDS, liveReview, mergeReviews } from "../lib/storedReviews.js";
+import { refreshNow } from "../lib/account.js";
+import { accountRecheckDue, recallSchedulesOpen, rememberSchedulesOpen, schedulesDockOn } from "../lib/schedulesDock.js";
 import { canAddFeatures, hostedModelsReady, marketplacePath } from "../lib/kaAccess.js";
 import { freePlanReading, freePlanReadingAllowed, isPlanIndexerLocked, planContentAllowedNow, planContentKnown } from "../lib/planContentGate.js";
 import { notePlanIndexer, notePlanIndexerOnce } from "../components/PaidFeatureLocked.jsx";
@@ -243,6 +280,9 @@ import { useTeamPresence } from "../hooks/useTeamPresence.js";
 import TeamShareButton from "../components/TeamShareButton.jsx";
 import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
 import { DoorOverlay, DrawnDoorsPanel, isDoorsPackage, useDoorSuite } from "../components/DoorsPanel.jsx";
+import CanvasQuestionsPanel, { useProjectQuestions } from "../components/CanvasQuestionsPanel.jsx";
+import CanvasScopePanel, { scopeItems, measureFor as scopeMeasureFor, readAddNo, saveAddNo } from "../components/CanvasScopePanel.jsx";
+import { tableTitleText as scheduleTitleText } from "../lib/scheduleBrowse.js";
 import { CvSuiteDock, CvSuiteOverlay, SuiteSwitcher, reviewLeft, suiteRowBoxes, suitesFor, suiteTakeoff, useCvSuite } from "../components/CvSuite.jsx";
 import OcrReadControl from "../components/OcrReadControl.jsx";
 import { extractSvgPrimitives, svgToStamp } from "../lib/os/svgImport.js";
@@ -251,12 +291,13 @@ import { openLauncher } from "../lib/assistantRun.js";
 import { resolveQuickTag, quickRows, quickCsv, quickWorkbook } from "../lib/quickTakeoff.js";
 import { isSuggestion, isFlagged, suggestionSummary, keptReceipt, selectedSuggestions, suggestionKeyAction, sendStatus, lastSentAt,
   keepHerePlan, existingLookingIds, keepAllPlan, keepAllTitle, suggestionEvidence, reviewQueue, arrivalAnnouncement, splitQtyText, buildupDiff, swapBuildup,
-  emptiedAssistantConditions, removeEmptyAssistantLabel } from "../lib/suggestions.js";
-import { DEFAULT_COND_SCOPE, arrivalConditions, hiddenWork, hiddenWorkText, lensConditions, listedUnderLens } from "../lib/conditionLens.js";
-import { areaVal, areaUnit, lenVal, lenUnit, fmtCheckLen, parsePlanLength, dimLabel, signedPct } from "../lib/units.js";
+  emptiedAssistantConditions, removeEmptyAssistantLabel, reviewShapeName } from "../lib/suggestions.js";
+import { DEFAULT_COND_SCOPE, arrivalConditions, hiddenWork, hiddenWorkText, lensConditions, lensEmptiedScope, listedUnderLens } from "../lib/conditionLens.js";
+import { guideSpan, guideCaption, guideHint } from "../lib/scaleGuide.js";
+import { areaVal, areaUnit, lenVal, lenUnit, qtyDigits, fmtCheckLen, dimLabel, dimReadout, signedPct } from "../lib/units.js";
 import { thumbCacheFor, sheetShaSig } from "../lib/thumbCache.js";
 import { setVoidedSheets, isVoidedSheet, unitConv, conditionTotals, sheetTotals, labelGroupedRows, totalsToCsv, reportJson, downloadText, shapeFloorDelta, conditionRows } from "../lib/totals.js";
-import { sanitizeShapeLabels, sanitizeShapeLabelsOnShapes, shapeLabelValue, assignShapeLabel, renameShapeLabel } from "../lib/shapeLabels.js";
+import { sanitizeShapeLabels, sanitizeShapeLabelsOnShapes, shapeLabelValue, assignShapeLabel, renameShapeLabel, isReviewMark, pickerLabels, pickerValue } from "../lib/shapeLabels.js";
 import { planConditionDelete, deleteAfterConfirm, activeConditionLost, conditionBackNotice } from "../lib/conditionDelete.js";
 import { refusalNotice } from "../lib/syncNotices.js";
 import { adoptServerScales, learnIds, learnDocIds, mergeForFlush, mergeServerDoc, snapshotDoc, unionRowTombstones, tombstonesForRemoval, ROW_TOMBSTONE_MAX, ownEchoIds, recordWriters, stillOwn, unsupersededIds, liveOpsHints, ownWriteBase } from "../lib/annReconcile.js";
@@ -281,7 +322,7 @@ import { findTrade, useTradeCatalog } from "../lib/tradeCatalog.js";
 // sheet claims + hard sheet locks, stale-edit flags, honest per-user undo (collab coordination, stream B)
 import { useSheetLocks } from "../hooks/useSheetLocks.js";
 import { SheetLockControl, SheetLockBanner, SheetBadge } from "../components/SheetCoordination.jsx";
-import { SheetVoidBanner, SheetVoidControl, VOID_HINT } from "../components/SheetVoid.jsx";
+import { SheetVoidBanner, toggleSheetVoid, VOID_HINT } from "../components/SheetVoid.jsx";
 import EditFlagsTray, { useEditFlags } from "../components/EditFlagsTray.jsx";
 import { lockedByOther, lockedSheetsTouched, lockedKeysChanged, freeOfLocks, conditionLockedSheets, changedConditionIds, lockedMessage, lockToastUpdate, claimWarning } from "../lib/sheetLocks.js";
 import { recordForeign, stampEntry, teammateChanges, withoutShapes, skippedMessage } from "../lib/honestUndo.js";
@@ -290,7 +331,8 @@ import { diffAnnotations, applyCanvasOps, sameCanvasValue } from "../lib/canvasO
 import { useAuth } from "../auth.jsx";
 import { createSaveGate } from "../lib/autosaveGate.js";
 import { carryDerived } from "../lib/derivedSave.js";
-import { stampPayloadEpoch, payloadIsStale } from "../lib/payloadEpoch.js";
+import { stampPayloadEpoch, payloadIsStale, payloadOlderThanSent, payloadSeq } from "../lib/payloadEpoch.js";
+import { unloadFlush, flushPlan } from "../lib/unloadFlush.js";
 import { READ_ONLY_HINT, READ_ONLY_SHAPE_COMMANDS, lockPanelHandlers, toolAllowedFor } from "../lib/readOnlySeat.js";
 import { applyShapeCommand, recordCommand, vertsEqual, geomSnapshot } from "../lib/shapeCommands.js";
 import { applyApprovalCommand, sanitizeApprovals, approvalInk, APPROVAL_R } from "../lib/approvals.js";
@@ -299,6 +341,7 @@ import { scopeCollisions, collisionFix } from "../lib/scopeCollision.js";
 import { scheduleBindings, roomsForBinder } from "../lib/scheduleRoomBindings.mjs";
 import { filterRoomProposals } from "../lib/roomProposalOverlap.mjs";
 import { conditionSurfaceHeight, editedParameterMetadata } from "../lib/genericConditions.js";
+import { conditionHeightFt, withConditionHeight } from "../lib/conditionHeight.js";
 import { wallsAtOtherHeight, heightOfferLabel } from "../lib/wallHeight.js";
 import { resolveCalibration, ringFeet, lineFeet, calibrationExtras, validateRegions, REGION_SCHEMA } from "../lib/calibration.js";
 import RegionalCalibration from "../components/RegionalCalibration.jsx";
@@ -306,12 +349,12 @@ import DrywallProposalEvidence from "../suites/drywall/ProposalEvidence.jsx";
 import AxisCalibration from "../components/AxisCalibration.jsx";
 import ScaleExtras from "../components/ScaleExtras.jsx";
 import { restoreRevisionShapes } from "../lib/revisionRestore.mjs";
-import { computeShapeMetrics, needsMetrics, shapeLxW, runLegsText, parseOpenings } from "../lib/shapeMetrics.js";
+import { computeShapeMetrics, needsMetrics, shapeLxW, runLegsText, parseOpenings, runOpeningsLf, runOpeningsText, runOriginWithOpenings, runGrossPlanLf } from "../lib/shapeMetrics.js";
 import { qtyLabels, resolveMarkup } from "../lib/noteFields.js";
 import { PHONE_MAX_W, isPhoneWidth, panelOpen } from "../lib/phonePanel.js";
 import TradeQuantities from "../suites/trades/TradeQuantities.jsx";
 import { buildPickedStrokeIndex, pickedStrokeProposal } from "../lib/pickedStroke.js";
-import { manualMetrics, validateManualGeometry, measureSpan, uniformScaleFromReference, copyManualShape, placePhysicalCopies } from "../lib/manualTakeoff.js";
+import { manualMetrics, validateManualGeometry, measureSpan, uniformScaleFromReference, copyManualShape, placePhysicalCopies, destinationScaleOffer } from "../lib/manualTakeoff.js";
 import { stairOfShapes } from "../lib/stairs.js";
 // the shower / tub surround builder (the Tread wizard on the wall model) + the stair card
 import SurroundBuilder from "../components/SurroundBuilder.jsx";
@@ -369,16 +412,18 @@ import { flipAboutBbox } from "../lib/flipGeometry.js";
 import { repeatPlan } from "../lib/repeatTool.js";
 import ExactDraftCard from "../components/ExactDraftCard.jsx";
 import {closeDraftTarget,copyAnchor,duplicatePlacementCount} from "../lib/manualFlow.js";
-import {translateGeometry,mirrorGeometry,clampMove,exactGeometry,planErase,cutConditionId,DEFAULT_CUT_TARGET} from "../lib/manualEditing.js";
+import {translateGeometry,mirrorGeometry,rotateGeometry,clampMove,exactGeometry,planErase,cutConditionId,DEFAULT_CUT_TARGET} from "../lib/manualEditing.js";
 import {volumeFromArea} from "../lib/genericConditions.js";
 import {volumeVal,volumeUnit} from "../lib/units.js";
+import { parseHeight, parseCalibrationLength } from "../lib/lengthInput.js";
 
 import { edgeInsertHit, insertVertexAt } from "../lib/edgeInsert.js";
 import { buildRoomIndex, findRoomLabels, dedupeBindings, ringCentroid, unitMultiplierPlan } from "../lib/roombinder.js";
 import { LABOR_CLASSES, FLOORING_TYPES } from "../lib/laborClasses.js";
 import useProjectCapabilities from '../hooks/useProjectCapabilities.js';
 import WorkPackageSwitcher from '../components/WorkPackageSwitcher.jsx';
-import { activePackage, conditionDefaults, conditionInput, flooringPackageRows, packageForTrade, packagesServingTrade, projectActivePackageId, sheetFollowDiscipline, sheetTradePackage, suiteOn } from "../lib/projectPackages.js";
+import { mintedCondition, mintPackageFor } from "../lib/mintCondition.js";
+import { activePackage, conditionDefaults, conditionInput, flooringPackageRows, newConditionPackageId, packagesServingTrade, projectActivePackageId, sheetFollowDiscipline, sheetTradePackage, suiteOn } from "../lib/projectPackages.js";
 import { useViewTrade } from '../hooks/useViewTrade.js';
 import { conditionTypeList } from "../lib/conditionTypes.js";
 import { rollCutNumbers, isRollType, stripCutLenFt, rollColorForType, rollReportRows, figureRollPlans, rollPlanPayload, patternMatchLabel } from "../lib/rollgoods.js";
@@ -409,12 +454,28 @@ const TOPBAR_FOLDS = ["edit"];
 import { Z } from "../lib/ui.js";
 import { capture } from "../lib/capture.js";
 import { track, bucket } from "../lib/track.js";
+import { sheetFailures, sheetOpenFailedProps } from "../lib/sheetOpenFailures.js";
+import { drawHint, drawToolFor, rowPick, rowMoveSplit, rowPickAction, scheduleTakeOff } from "../lib/firstMeasure.js";
+import { keepOnClear, offerAfter, offerLive } from "../lib/historyOffer.js";
 import { appAction } from "../lib/appActivity.js";
-import { groupByTrade, loadHiddenTrades, saveHiddenTrades, tradeConditionIds, tradeCount, withHiddenTrades } from "../lib/conditionTrades.js";
-import { authedFetch, authHeaders } from "../authToken.js";
+import { tradeLabelText } from "../lib/tradeWords.js";
+import { hotkeyCondition, hotkeyNumber } from "../lib/conditionHotkeys.js";
+import { followPackageId, groupByTrade, loadHiddenTrades, saveHiddenTrades, tradeConditionIds, tradeCount, withHiddenTrades } from "../lib/conditionTrades.js";
+import { authedFetch, authHeaders, tabSession } from "../authToken.js";
+import { ownWritesOnly } from "../lib/ownWrites.js";
+import { questionCounts } from "../lib/projectWorkspace.js";
 import { publishAssistantContext, canvasAssistantContext, viewportNorm, calibrationState } from "../lib/assistantContext.js";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
+// set once the reading screen has played for this person (their first indexed set): later sets play it on a canvas drop only
+const INDEX_WALK_SEEN = "otp.index-walk.seen";
+// The setup guide's first run asks for the reading screen on the set dropped in it, whatever this browser saw before
+// (guide/GuideHost.jsx forceIndexWalk): this tab's sessionStorage names the project, and the flag goes once the walk has
+// played (or cannot: no Plan Indexer, nothing read). The canvas marks itself data-walk-due meanwhile, so the guide waits.
+const INDEX_WALK_FORCE = "otp.index-walk.force";
+// this tab's storage for the view kept across a trip away from the canvas (lib/canvasView.js); null when blocked
+const viewStore = () => { try { return globalThis.sessionStorage || null; } catch { return null; } };
+const walkForced = (id) => { try { return !!id && sessionStorage.getItem(INDEX_WALK_FORCE) === String(id); } catch { return false; } };
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -556,26 +617,28 @@ function hitShapeC(s, x, y, w, h, thr, boxOverride = null) {
 // raster scale — keeps the 40-per-cell cap from dropping endpoints in dense linework
 const SNAP_CELL = 12;
 // toolbar menus — the menu face shows the armed tool
+// labels are getters: read at render, so they follow the language (built at load they stayed English)
 const MEASURE_TOOLS = [
-  { id: "area", icon: "area", label: tx("Area"), shortcut: "A" },
-  { id: "rect", icon: "rectTool", label: tx("Rectangle"), shortcut: "R" },
-  { id: "linear", icon: "linear", label: tx("Linear"), shortcut: "L" },
-  { id: "trace", icon: "traceLine", label: tx("Trace line — click a drawn line to review the measured run"), shortcut: "⇧L" },
-  { id: "surface", icon: "surface", label: tx("Surface Area"), shortcut: "S" },
-  { id: "count", icon: "count", label: tx("Count"), shortcut: "C" },
+  { id: "area", icon: "area", get label() { return tx("Area"); }, shortcut: "A" },
+  { id: "rect", icon: "rectTool", get label() { return tx("Rectangle"); }, shortcut: "R" },
+  { id: "linear", icon: "linear", get label() { return tx("Linear"); }, shortcut: "L" },
+  { id: "trace", icon: "traceLine", get label() { return tx("Trace line — click a drawn line to review the measured run"); }, shortcut: "⇧L" },
+  { id: "surface", icon: "surface", get label() { return tx("Surface Area"); }, shortcut: "S" },
+  { id: "count", icon: "count", get label() { return tx("Count"); }, shortcut: "C" },
 ];
 const isCutTool = (t) => t === "deduct" || t === "deduct-rect";
+const MEASURE_WORD = () => ({ area: tx("Area"), linear: tx("Linear"), count: tx("Count"), volume: tx("Volume") });
 const CUT_TOOLS = [
-  { id: "deduct", icon: "deduct", label: tx("Polygon cutout"), shortcut: "D" },
-  { id: "deduct-rect", icon: "deductRect", label: tx("Rectangle cutout"), shortcut: "⇧D" },
+  { id: "deduct", icon: "deduct", get label() { return tx("Polygon cutout"); }, shortcut: "D" },
+  { id: "deduct-rect", icon: "deductRect", get label() { return tx("Rectangle cutout"); }, shortcut: "⇧D" },
 ];
 const MARKUP_TOOLS = [
-  { id: "highlight", icon: "highlighter", label: tx("Highlighter"), shortcut: "H" },
-  { id: "cloud", icon: "cloud", label: tx("Revision cloud") },
-  { id: "callout", icon: "callout", label: tx("Callout") },
-  { id: "text", icon: "textNote", label: tx("Text note") },
-  { id: "dimension", icon: "dimension", label: tx("Dimension line"), shortcut: "N" },
-  { id: "image", icon: "image", label: tx("Image — marquee a region, or upload in the Markups panel") },
+  { id: "highlight", icon: "highlighter", get label() { return tx("Highlighter"); }, shortcut: "H" },
+  { id: "cloud", icon: "cloud", get label() { return tx("Revision cloud"); } },
+  { id: "callout", icon: "callout", get label() { return tx("Callout"); } },
+  { id: "text", icon: "textNote", get label() { return tx("Text note"); } },
+  { id: "dimension", icon: "dimension", get label() { return tx("Dimension line"); }, shortcut: "N" },
+  { id: "image", icon: "image", get label() { return tx("Image — marquee a region, or upload in the Markups panel"); } },
 ];
 // highlighter inks — literal hex (SVG attrs; CSS vars don't resolve there)
 const HL_INKS = ["#ffd60a", "#ff9f0a", "#34c759", "#3fa9ff", "#ff6ea8"];
@@ -590,13 +653,14 @@ const MARKUP_UPLOAD_MAX_BYTES = 25 * 1024 * 1024;  // reject an upload FILE larg
 const MARKUP_DECODE_MAX_AREA = 40e6;               // reject a decoded upload above ~40M px (bounds the transient RGBA allocation)
 // status-bar tool column — the armed tool in the words the rail's tooltips use.
 // (The MCP verb names are for agents; a customer reads "Area", not measure_polygon.)
+// i18n: translate values
 const TOOL_NAME = {
   select: "Select", area: "Area", rect: "Rectangle",
   linear: "Linear", surface: "Surface area",
   count: "Count", oneclick: "One-click fill", calibrate: "Calibrate",
   check: "Check a dimension", zone: "Zone check", sweep: "Symbol sweep", runpoint: "Point at a run", runpick: "Pick a run",
   "stitch-align": "Align match line", schedule: "Import from schedule", approve: "Approval stamp",
-  highlight: "Highlighter", cloud: "Cloud", callout: "Callout", text: tx("Text note"),
+  highlight: "Highlighter", cloud: "Cloud", callout: "Callout", text: "Text note",
   dimension: "Dimension", pin: "Pin", annotation: "Mark up", viewport: "Viewport scale",
   trace: "Trace line", "deduct-rect": "Rectangle cutout", deduct: "Polygon cutout", image: "Image",
 };
@@ -670,6 +734,11 @@ const HARDWOOD_INSTALLS = [["glue_down", "glue-down"], ["sleeper_staple", "2x4 s
 // what it loads as unsaved work, so its own save loop (with its retry) owns the write.
 const tails = new Map();
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// one canvas PUT's id (W1): a save sent while the page goes away names the save still in the air (after_save)
+const newSaveId = () => {
+  try { if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID(); } catch { /* not a secure context */ }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+};
 function flushOnUnmount(id, payload, knownIds, base, { inflight = null, revRef = null, ownRef = null } = {}) {
   if (!payload) return null;
   const tail = { payload, knownIds, base, state: "landing" };
@@ -712,8 +781,32 @@ async function takeOverTail(id) {
   return tail;
 }
 
-export default function TakeoffCanvas() {
+// A page of the project (Estimate, Proposal, …) covers the canvas (pages/ProjectWorkspace.jsx): the canvas's
+// single-key shortcuts stand down until it has the screen again.
+const pageCovers = () => typeof document !== "undefined" && document.body.hasAttribute("data-project-covers");
+// a key pressed inside a modal dialog (the Keyboard shortcuts list, a confirm) is the dialog's, never the drawing's: + and -
+// zoomed the canvas behind the open shortcuts list (retest G15)
+const inModal = (e) => !!e?.target?.closest?.('[role="dialog"][aria-modal="true"]');
+
+/**
+ * `projectBase`: the project's tab on screen, "canvas" or "estimate" (the Estimate lies over the canvas, under this
+ * page's top bar). `projectSheet`: a page of the project open as a sheet over that tab, or "" (pages/ProjectWorkspace.jsx).
+ */
+// The Scope column (Plan Indexer) is wider than the Conditions column it replaces, but never at the drawing's cost: a
+// docked Assistant takes its width from the same row (live 2026-12-14: Assistant + Scope left the drawing ~580 px), so
+// the column narrows back toward the Conditions width as the room runs out.
+const SCOPE_COL_W = "clamp(236px, calc(100vw - var(--assistant-w, 0px) - 960px), 360px)";
+
+export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "" }) {
   const { id } = useParams();
+  const routeNav = useNavigate();
+  const onEstimate = projectBase === "estimate";
+  const panelStage = onEstimate ? "estimate" : projectSheet;   // what covers the canvas; "" while it has the screen
+  const openPage = useCallback((stage = "", section = "") => routeNav(projectPath(id, stage, section)), [id, routeNav]);
+  // the canvas's own offers are about the plan on screen: once the Estimate or a project page covers it (or the canvas
+  // closes), "Use this scale on the other sheets?" goes too, instead of riding along into the Proposal
+  useEffect(() => { if (panelStage) clearToast("scale-same-size"); }, [panelStage]);
+  useEffect(() => () => clearToast("scale-same-size"), []);
   const [sheets, setSheets] = useState([]);
   const indexSourceKey = sheets.map(s => `${s.name}:${s.sha256 || s.rev || ""}`).join("|");
   // the "drawings are ready" card is remembered per set by its file names (a sheet's hash arriving later changed
@@ -721,7 +814,13 @@ export default function TakeoffCanvas() {
   const readyKey = sheets.map((s) => s.name).sort().join("|");
   const planIndex = usePlanIndex(id, indexSourceKey);
   const indexStatus = planIndexStatus(planIndex);
+  // "Drop your price list while I read" (lib/priceDropOffer.js): the reading bar, the reading screen and Foreman offer the
+  // Library's drop in a dialog over the canvas while the set is read, to a person who can change the Library
+  const [priceCanEdit, setPriceCanEdit] = useState(false);
+  const [priceDropOpen, setPriceDropOpen] = useState(false);
+  const readMarks = usePlanMarks(id, planIndex);   // what the Plan Indexer read on each page, for the walk over a set just dropped
   const [hiddenIndexCard, setHiddenIndexCard] = useState(null);
+  const [sprinklerCov, setSprinklerCov] = useState(DEFAULT_COVERAGE_STATE);   // NFPA 13 head coverage overlay (free, on the heads already on the sheet)
   const [qaReviewOpen, setQaReviewOpen] = useState(false);   // the double-count / QA panel is open: no next-step card over it
   // "Your drawings are ready" is news once per reading of a set, not on every open (e2e3 #33): the first time it
   // shows (or is hidden) for this set it is remembered in this browser
@@ -738,7 +837,10 @@ export default function TakeoffCanvas() {
   const [page, setPage] = useState(1);           // 1-based page within the active PDF
   const [pageCount, setPageCount] = useState(1); // pages in the active PDF
   const [view, setView] = useState("canvas");    // "gallery" overlays the canvas (gallery-first on empty projects)
-  const [schedulesOpen, setSchedulesOpen] = useState(false);
+  // the Schedules dock opens as it was left on this project (lib/schedulesDock.js; the canvas remounts per project)
+  const [schedulePreview, setSchedulePreview] = useState(null);
+  const [schedulesOpen, setSchedulesOpen] = useState(() => recallSchedulesOpen(id));
+  useEffect(() => { rememberSchedulesOpen(id, schedulesOpen); }, [id, schedulesOpen]);
   // A Kentucky AI paid feature an action on the canvas needed (402 paid_feature_locked, e.g. conditions from the
   // documents): one card over the canvas says so, in place of a generic "failed" line.
   const [paidLock, setPaidLock] = useState(null);
@@ -753,14 +855,8 @@ export default function TakeoffCanvas() {
   useEffect(() => {
     const root = document.documentElement;
     const place = () => {
-      const w = window.innerWidth, h = window.innerHeight, band = [w / 2 - 290, w / 2 + 290];
-      let top = h;
-      for (const el of document.querySelectorAll(".cv-float-tools .annotation-tool-row, .rv-card, .ps-panel.ps-floating, .as-panel.as-floating, .qq-chips, [data-bottom-bar]")) {
-        const r = el.getBoundingClientRect();
-        if (!r.width || r.bottom < h * 0.4 || r.right < band[0] || r.left > band[1]) continue;
-        top = Math.min(top, r.top);
-      }
-      const v = `${Math.max(40, Math.round(h - top + 10))}px`;
+      const rects = [...document.querySelectorAll(TOAST_AVOID)].map((el) => el.getBoundingClientRect());
+      const v = `${toastBottom(rects, window.innerWidth, window.innerHeight)}px`;
       if (root.style.getPropertyValue("--cv-toast-bottom") !== v) root.style.setProperty("--cv-toast-bottom", v);
     };
     place();
@@ -779,18 +875,38 @@ export default function TakeoffCanvas() {
   useEffect(() => {
     if (!railWide) return undefined;
     const onDown = (e) => { if (!e.target.closest?.(".cv-float-tools")) setRailWide(false); };
-    const onKey = (e) => { if (e.key === "Escape") setRailWide(false); };
+    // Esc puts the tray away; focus that was in it goes back to its ⋯ button (W23: the tray now takes focus as it opens)
+    const onKey = (e) => { if (e.key === "Escape") { const inTray = !!document.getElementById("cv-tool-tray")?.contains(document.activeElement); setRailWide(false); if (inTray) document.querySelector('[aria-controls="cv-tool-tray"]')?.focus(); } };
     document.addEventListener("pointerdown", onDown, true);
     window.addEventListener("keydown", onKey, true);
     return () => { document.removeEventListener("pointerdown", onDown, true); window.removeEventListener("keydown", onKey, true); };
   }, [railWide]);
   // the project's name for the top bar (the canvas route carries only the id)
   const [projectName, setProjectName] = useState("");
+  // an archived project opened by its address says so (retest G7: nothing on the canvas told it apart): a word beside its
+  // name, and once per opening a toast that offers Restore
+  const [archived, setArchived] = useState(false);
   useEffect(() => {
     let live = true;
-    api.getProject(id).then((p) => { if (live) { setProjectName(p?.name || ""); capture.setProject(id, p?.created_at); } }).catch(() => {});
-    return () => { live = false; };
-  }, [id]);
+    setArchived(false);
+    api.getProject(id).then((p) => {
+      if (!live) return;
+      setProjectName(p?.name || ""); capture.setProject(id, p?.created_at);
+      setArchived(!!p?.archived);
+      if (p?.archived) toast(tx("{{name}} is archived. It stays out of the active list until you restore it.", { name: p?.name || tx("This project") }),
+        { tone: "info", key: `archived-${id}`, ms: 10000, action: readOnlyRef.current ? null : { label: tx("Restore"), onClick: () => restoreArchived(p?.name) } });
+    }).catch(() => {});
+    // a rename typed in the project panel or Settings (lib/projectName.js announceRename) reaches the top bar at once
+    const onRenamed = (e) => { const d = e?.detail; if (live && d?.id === id && d.name) setProjectName(d.name); };
+    const onArchived = (e) => { const d = e?.detail; if (live && d?.id === id) { setArchived(!!d.archived); if (!d.archived) clearToast(`archived-${id}`); } };
+    window.addEventListener(PROJECT_ARCHIVED, onArchived);
+    window.addEventListener("otp-project-renamed", onRenamed);
+    return () => { live = false; window.removeEventListener("otp-project-renamed", onRenamed); window.removeEventListener(PROJECT_ARCHIVED, onArchived); clearToast(`archived-${id}`); };
+  }, [id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const restoreArchived = (name) => api.archiveProject(id, false).then((r) => {
+    announceArchived(id, !!r?.archived);
+    toast(tx("{{name}} restored to active.", { name: name || tx("This project") }), { tone: "positive", key: `archived-${id}` });
+  }).catch((e) => toast.error(e?.message || tx("That didn't save. Try again."), { key: `archived-${id}` }));
   // a floating Schedules window leaves the drawing its full width and its side rails
   const [schedulesFloating, setSchedulesFloating] = useState(() => savedFloating(SCHEDULES_FLOAT_KEY, false));
   const schedulesDocked = schedulesOpen && !schedulesFloating;
@@ -848,6 +964,19 @@ export default function TakeoffCanvas() {
   // split screen (OT splitView port): the primary canvas beside ONE read-only reference pane — persisted additively
   // as `split_view` (omit-when-absent), a per-person view setting like the open tabs
   const [splitView, setSplitView] = useState(null);
+  // W21: a side-by-side Reference (kept with the project, so it comes back on the next visit) beside a docked panel
+  // (Schedules, the Assistant) left the plan about 200 px at 900 px. When the plan's share would fall under
+  // rightDock.js REFERENCE_MIN_PLAN, the Reference closes and says so (the Reference button opens it again)
+  useEffect(() => {
+    const check = () => {
+      if (!splitView || referenceFits(window.innerWidth, dockedWidths(), splitView)) return;
+      setSplitView(null);
+      toast(tx("Reference closed to make room for the plan beside the panel."), { tone: "info", key: "reference-yields" });
+    };
+    check();
+    window.addEventListener("otp:dock-change", check);
+    return () => window.removeEventListener("otp:dock-change", check);
+  }, [splitView]);
   const layerOverridesRef = useRef({});
   const stitchMemberSegsRef = useRef(new Map());   // stitch key → { memberKey: {segs, meta} } (member-local px)
   const layerTableRef = useRef(new Map());   // sheetKey → { layerIds, layerOf, infos } for re-deriving roles on an override
@@ -1061,10 +1190,13 @@ export default function TakeoffCanvas() {
       app_build: import.meta.env?.MODE || "",
     });
   }, [sessionBoot, roleKnown, readOnly, id]);
+  const [roomToolsEnabled, setRoomToolsEnabled] = useState(true);
+  const [multiSelect, setMultiSelect] = useState(false);
   const [tool, setToolRaw] = useState("select");   // no pan tool — panning is always available (empty-drag with a measure tool, middle/right/Space-drag, wheel)
   // Every way of arming a tool (rail, menus, hotkeys, restored per-condition memory) comes through
   // here, so a read-only seat cannot reach a drawing tool by any route. Accepts an updater like setState.
   const setTool = useCallback((next) => {
+    setMultiSelect(false);
     setToolRaw((prev) => {
       const t = typeof next === "function" ? next(prev) : next;
       if (toolAllowedFor(readOnlyRef.current, t) && toolAllowedFor(sheetLockGateRef.current.here, t)) return t;
@@ -1099,8 +1231,11 @@ export default function TakeoffCanvas() {
   const sameSizeGenRef = useRef(0);                  // incremented on project switch or unmount to cancel in-flight same-size scans
   const detectedScalesRef = useRef({});
   const ntsSheetsRef = useRef({});
-  const stampScaleOrigin = (key, via, selection = {}, confirmed = true) =>
-    setScaleOrigins((o) => ({ ...o, [key]: { ...selection, actor: "human", via, confirmed, ts: new Date().toISOString() } }));
+  const stampScaleOrigin = (key, via, selection = {}, confirmed = true) => {
+    const origin = { ...selection, actor: "human", via, confirmed, ts: new Date().toISOString() };
+    setScaleOrigins((o) => ({ ...o, [key]: origin }));
+    return origin;   // the history step of a scale change keeps it (recordScaleStep)
+  };
   const [ntsSheets, setNtsSheets] = useState({});   // sheets the Plan Indexer's read marks NOT TO SCALE (and that print no scale)
   ntsSheetsRef.current = ntsSheets;
   const [printedScales, setPrintedScales] = useState({}); // { sheetKey: ["1/8\" = 1'-0\"", ...] } the sheet prints several scales (Plan Indexer only)
@@ -1281,6 +1416,11 @@ export default function TakeoffCanvas() {
   const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
   const selSet = new Set(selectedIds);
   const [importExtra, setImportExtra] = useState(null);      // the open-source read's skipped codes and plan set ("on the plans?")
+  // the canvas's side panels (components/CanvasQuestionsPanel.jsx, CanvasScopePanel.jsx): one open at a time
+  const [sidePanel, setSidePanel] = useState(() => { const h = new URLSearchParams(window.location.search).get("panel"); return h === "questions" || h === "scope" ? h : ""; });
+  // Scope sits in the Conditions column, so it stays open beside the Questions dropdown
+  const [scopeOn, setScopeOn] = useState(() => new URLSearchParams(window.location.search).get("panel") === "scope");
+  const [questionFocusId, setQuestionFocusId] = useState("");
   const [importRows, setImportRows] = useState(null);        // Import-from-schedule approval rows (null = dialog closed)
   // The assistant's change-set card reviews pending proposals through the canvas's own Accept / delete-before-accept
   // paths (lib/proposalReview.js): one window event, answered synchronously from the latest handlers.
@@ -1380,6 +1520,7 @@ export default function TakeoffCanvas() {
   const [pageRevisions, setPageRevisions] = useState({});    // {sheet_id: lineage node} from /canvas/sheets page_revisions
   const revisionLineage = useMemo(() => withFileRevisions(pageRevisions, sheets), [pageRevisions, sheets]);   // + the same-name re-upload chain
   const [snapOn, setSnapOn] = useState(false);   // snap-to-vector (beta) — off until calibrated on real plans
+  const [runOpeningsRefused, setRunOpeningsRefused] = useState(null);   // the run whose openings text did not read: {id, text}
   const [angleOn, setAngleOn] = useState(true);  // 45°/90° angle guides (polar tracking) — on by default; ⇧ = hard lock
   // One-Click fill sensitivity (0..1) — how eagerly a fill crosses a room's hatch;
   // per-browser pref (hlStyle precedent), defaults to the calibrated Balanced preset.
@@ -1441,7 +1582,9 @@ export default function TakeoffCanvas() {
   const [saveState, setSaveState] = useState("idle");
   const [committing, setCommitting] = useState(false);
   const commitRef = useRef(null);                 // this render's commit, for the auto-send timer (lib/autosend.js)
-  const autoSendRef = useRef({ lastKey: "" });    // the unsent-work key the last auto attempt ran on
+  const estimateRefreshRef = useRef(null);         // re-read the committed stamps after the estimate moved elsewhere
+  const autoSendRef = useRef({ lastKey: "" });
+  const restoreRetriedRef = useRef(false);          // a restore the server did not commit is sent once more on its own    // the unsent-work key the last auto attempt ran on
   const scaleWaitToldRef = useRef("");          // the sheet whose unconfirmed carried scale held the auto-send (said once)
   // collab: the conditions THIS person changed since their last send — the only ones their canvas sends on its own
   const [ownConds, setOwnConds] = useState(() => new Set());
@@ -1459,13 +1602,23 @@ export default function TakeoffCanvas() {
   const [finalizing, setFinalizing] = useState(false);
   // in-app AI (the final review) runs on Kentucky AI models: GET /api/ka/account features.hosted_models
   const kaView = usePaidFeatures();
+  const projectQuestions = useProjectQuestions(id, { poll: 60000 });
+  const scopeSide = scopeOn && view === "canvas" && !!kaView.plan_indexer;
+  const openQuestionCount = questionCounts(projectQuestions.data?.questions).open;   // the project panel's count too
   // Schedules read off the drawings come from the Plan Indexer, a setting the company picks in the Marketplace (or when it
   // sets up a bid) — never a prompt on the canvas (owner 2026-11-21: "i dont want to upsell schedules"). Without it the
   // Schedules button and panel are not shown; the person's own agent can still read a schedule off the sheet image.
   // the Schedules tab is the Plan Indexer's: shown only when the company has it AND this set is indexed (or indexing);
   // a project set up without the indexer has no Schedules tab and no upsell in its place
-  const schedulesOn = !!kaView?.features?.plan_indexer && planIndex?.state !== "locked"
-    && (planIndex?.state === "indexing" || (planIndex?.files_indexed || 0) > 0);
+  // (lib/schedulesDock.js: from the live read state, and the account asked again when the read ends)
+  const schedulesOn = schedulesDockOn(kaView, planIndex);
+  const dockIndexRef = useRef(null);
+  useEffect(() => {
+    const prev = dockIndexRef.current;
+    dockIndexRef.current = planIndex;
+    if (prev && accountRecheckDue(prev, planIndex, kaView)) refreshNow().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planIndex?.state, planIndex?.files_indexed, planIndex?.indexer?.state, planIndex?.indexer?.job]);
   const aiReady = hostedModelsReady(kaView);
   // Free reading, paid indexing (lib/planContentGate.js): what the open-source app reads (FREE_PLAN_READS) runs for
   // everyone; a tool that reads beyond it (the Plan Indexer's) says so each time it is asked for and does nothing;
@@ -1501,7 +1654,9 @@ export default function TakeoffCanvas() {
   const setCommitMsg = useCallback((next, opts = null) => {
     const prev = feedbackRef.current;
     const text = typeof next === "function" ? next(prev.text) : next;
-    if (!text) { if (prev.text) clearToast(prev.key); feedbackRef.current = { ...prev, text: "", tone: "info" }; return; }
+    // an undo offer ("Deleted CT. Undo") lives as long as its step is the last one, not until the next message clears
+    // the line (lib/historyOffer.js): the delete's own send to the estimate starts with this clear
+    if (!text) { if (prev.text && !keepOnClear(prev.key)) clearToast(prev.key); feedbackRef.current = { ...prev, text: "", tone: "info" }; return; }
     const spec = canvasToastSpec(text, opts || {});
     feedbackRef.current = { text: String(text), tone: spec.tone, seq: prev.seq + 1, key: spec.key, sticky: spec.sticky };
     toast(spec.message, spec);
@@ -1582,6 +1737,9 @@ export default function TakeoffCanvas() {
   // Full only (2026-10-15): Quick mode is retired — focus mode is the lean canvas. A project
   // saved as Quick opens as Full; the stored takeoff_mode is ignored.
   const quick = false;
+  // A project with no plans yet (owner 2026-12-10): the canvas's tool dock and panel bar show, greyed out, around the
+  // drop card, so the first screen is the screen the person works in; the Conditions column stays closed until plans arrive.
+  const noPlans = status === "empty" && !sheets.length;
   useEffect(() => {
     // The collapsed Assistant must not cover controls in the resizable
     // Quantities/Materials dock. Reset on route exit as well as collapse.
@@ -1679,6 +1837,38 @@ export default function TakeoffCanvas() {
   const focusActionRef = useRef(null);   // Focus: hide the chrome and frame the work in hand (focusAction, below)
   const [showCondEdit, setShowCondEdit] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);          // the "?" shortcuts overlay (audit #52)
+  // a project with no plans: the blank canvas takes them (components/CanvasState.jsx) and opens the sheets in place
+  const [firstUpload, setFirstUpload] = useState({ msg: "", err: "" });
+  const uploadFirstPlans = async (dropped) => {
+    // Add plans takes plans only (retest G2: a .txt or a price CSV was stored as an "attachment" without a word): price
+    // lists go to the Library's price drop, anything else is named and left out
+    const sorted = await sortProjectsDrop(dropped);
+    const notice = dropNotice(sorted);
+    if (sorted.prices.length) sendToPriceDrop(sorted.prices);
+    const files = sorted.plans;
+    if (!files.length) { setFirstUpload({ msg: "", err: notice || tx("That didn't save. Try again.") }); return; }
+    if (notice) toast(notice, { tone: "info", key: "add-plans-left-out", ms: 12000 });
+    setFirstUpload({ msg: tx("Uploading…"), err: "" });
+    try {
+      const r = await api.uploadDocuments(id, files, (p) => setFirstUpload({ err: "", msg: tx("Uploading {{file}}: {{pct}}%", { file: p.file, pct: p.pct ?? 0 }) }));
+      // nothing stored (a text file renamed .pdf, an empty file, the same PDF again): say why, in plain words, and leave
+      // the project and its name as they were (live test 80: it read as a takeoff-JSON failure and was renamed "Fake")
+      const outcome = uploadOutcome(r, files);
+      if (!outcome.stored) { setFirstUpload({ msg: "", err: outcome.message || tx("That didn't save. Try again.") }); return; }
+      setFirstUpload({ msg: "", err: "" });
+      if (outcome.message) toast(outcome.message, { tone: "warn", key: "first-plans-refused" });
+      freshDropRef.current = true;
+      // plans dropped on the sample project start a project of their own (api.uploadDocuments): open it
+      if (r?.from_sample && r.project_id) { routeNav(projectPath(r.project_id)); return; }
+      // a project started from New project is named by the first plan set dropped on it (pages/ProjectStart.jsx); a name
+      // the person typed is never replaced, and a file the server refused never names it
+      const named = nameFromFile(namingFile(outcome));
+      if (named && projectName === tx(STARTER_NAME)) {
+        api.renameProject(id, named).then((p) => { setProjectName(p?.name || named); announceRename(id, p?.name || named); }).catch(() => {});
+      }
+      setStatus("loading"); setLoadNonce((n) => n + 1);
+    } catch (e) { setFirstUpload({ msg: "", err: e?.message || tx("That didn't save. Try again.") }); }
+  };
   const [loadNonce, setLoadNonce] = useState(0);            // Try again on a sheet that failed to open (audit #54)
   const [scaleCard, setScaleCard] = useState(null);         // {key, kept} — the unscaled-sheet card on the first measure click (audit #11)
   const [scaleFlash, setScaleFlash] = useState(0);          // bumps to flash the Scale chip once a scale is set (audit #50)
@@ -1814,6 +2004,11 @@ export default function TakeoffCanvas() {
   const rasterMaskCacheRef = useRef(new Map()); // sheetKey → Promise<MaskObj|null> — scan-pixel mask (lazy, shared across clicks)
   const recentSheetsRef = useRef([]); // sheet/stitch keys by recency (most recent LAST) — drives the switch-retention LRU (lib/sheetcache.js)
   const snapMarkRef = useRef(null);    // SVG snap indicator
+  const guideLimitedRef = useRef(false);
+  // Optional local click history. Only the display needs the coordinates.
+  const [clicks, setClicks] = useState(null);
+  const [clicksLeft, setClicksLeft] = useState(false);
+  const lastAimPointer = useRef(null);
   const angleRef = useRef(null);       // current angle-locked image point (or null) — the click commits it
   const aimMarkRef = useRef(null);     // four floating liquid-glass pickets thickening the crosshair crossing
   const aimChipRef = useRef(null);     // readout chip by the cursor (locked angle · live segment length)
@@ -1847,11 +2042,30 @@ export default function TakeoffCanvas() {
   const thumbCacheRef = useRef(new Map());
   const legacyPinnedRef = useRef(null);    // old `pinned` page numbers awaiting their one-shot tab migration
   const autoGalleryRef = useRef(false);    // the gallery opened only because no tab was saved: the first sheet replaces it
+  // plans just dropped on the blank canvas: the canvas walks the set while the Plan Indexer reads it, then shows what it
+  // read on each sheet in the evidence boxes, and lands on the first floor plan (lib/indexWalk.js, the effects below)
+  const freshDropRef = useRef(false);
+  // the sheet this person had on screen when the canvas opened (the remembered last sheet, read before this visit writes
+  // it): a read never moves them off it, and a read set lands back on it
+  const priorLastRef = useRef({ id: null, key: "" });
+  if (priorLastRef.current.id !== id) priorLastRef.current = { id, key: readLastSheet() };
+  // a set dropped while the company has no Plan Indexer: ask once whether to turn it on (2026-12-10). Turned on, the set is
+  // read and, if this person has never seen it, the reading screen plays for it.
+  const [indexAsk, setIndexAsk] = useState(false);
   const tabInitRef = useRef(false);        // snap to the first restored tab exactly once
   const statusRef = useRef("loading");     // mirror for the gallery's thumbnail worker
   const viewRef = useRef("canvas");        // mirror for the keyboard handlers
   const hydrated = useRef(false);
+  // the project's takeoff (its conditions, shapes, scales) is in: the root says so (data-hydrated), so Foreman waits for it
+  // instead of showing a step the loaded data would answer ("Now a condition (1 of 4)" on a project with 4: retest H4)
+  const [canvasHydrated, setCanvasHydrated] = useState(false);
   const tfRef = useRef({ x: 0, y: 0, scale: 1 });
+  // the view kept across a trip away from the canvas (lib/canvasView.js): the group on screen and its stage size, whether
+  // this mount has put a remembered view back yet, and the view the last pointer move found its snap / angle aim in
+  const viewGroupRef = useRef({ key: "", w: 0, h: 0 });
+  const viewRestoredRef = useRef(false);
+  const walkOnRef = useRef(false);
+  const aimStampRef = useRef(null);
   const syncRaf = useRef(0);
   const paintedWindowRef = useRef(null);   // the stage rectangle the shape overlay last painted (null: everything, no culling)
   const lastSyncRef = useRef(0);       // last tf mirror sync (perf.now) — scheduleSync throttles against it
@@ -1874,6 +2088,9 @@ export default function TakeoffCanvas() {
   const leaveSendRef = useRef(null);   // () => the unsent conditions' fingerprints, for a send on navigate-away
   const ownAdvanceRef = useRef(null);   // {from, to}: the rev step our own last save made (see saveAnnotationsOnce)
   const inflightSaveRef = useRef(null); // {payload, promise} of the save in the air — the unmount flush waits for it
+  // W1 (lib/unloadFlush.js): the debounced save still waiting ({timer, fire}), the PUT last issued ({payload, id, done}),
+  // and the render sequence of the newest payload sent (lib/payloadEpoch.js payloadOlderThanSent)
+  const pendingSaveRef = useRef(null), sentSaveRef = useRef(null), newestSentSeqRef = useRef(0), payloadRenderSeqRef = useRef(0);
   const saveStateRef = useRef("idle"); // mirror of saveState for the unmount/beforeunload guard
   // #93 optimistic concurrency: the doc rev this canvas last agreed with, and
   // every shape id it has ever seen. The id set is what makes a 409 merge
@@ -1911,6 +2128,7 @@ export default function TakeoffCanvas() {
 
   // page 1 keeps the bare file name (pre-paging takeoffs still load); pages 2+ → "name#page"
   const sheetKey = page > 1 ? `${active}#${page}` : active;
+  useEffect(() => { setClicks(null); }, [id, sheetKey]);
   useEffect(() => {   // ?sheet=…&compare=1: Compare opens on that sheet once its lineage is known (plan 1.4)
     if (!wantCompareRef.current || !sheetKey) return;
     const want = wantCompareSheetRef.current;   // as the URL named it on arrival (the canvas rewrites ?sheet= while it loads)
@@ -1920,6 +2138,7 @@ export default function TakeoffCanvas() {
 
   // the Assistant reads which sheet is on screen, so "this sheet" means this one
   useEffect(() => {
+    if (panelStage) return;   // a page of the project is on screen: it says where the person is
     publishAssistantContext(sheetKey ? canvasAssistantContext({ projectId: id, sheetId: sheetKey,
       sheetLabel: pageLabels[page] || "", planView: view === "canvas" && openTabs.length > 0, selectedIds, shapes, activeConditionId: activeCond,
       sequence: serverDocSeqRef.current, conditions,
@@ -1928,7 +2147,7 @@ export default function TakeoffCanvas() {
       calibration: calibrationState(scales[sheetKey], scaleOrigins[sheetKey], sheetCalibrations[sheetKey]),
       // single-sheet mode only: a side-by-side group has no one sheet frame to report
       viewport: () => (sheetGroup.length ? null : viewportNorm(tfRef.current, containerRef.current, panelImgs[sheetKey])) }) : null);
-  }, [id, sheetKey, page, pageLabels, selectedIds, shapes, activeCond, view, openTabs.length, conditions, scales, scaleOrigins, sheetCalibrations, sheetGroup.length, panelImgs, runPoints, runProposal]);
+  }, [id, panelStage, sheetKey, page, pageLabels, selectedIds, shapes, activeCond, view, openTabs.length, conditions, scales, scaleOrigins, sheetCalibrations, sheetGroup.length, panelImgs, runPoints, runProposal]);
   useEffect(() => () => publishAssistantContext(null), []);
   // toggle a sheet in/out of the side-by-side group; first toggle from single
   // mode seeds the group with the sheet currently on screen
@@ -2044,6 +2263,16 @@ export default function TakeoffCanvas() {
     const busy = () => { const sync = canvasSyncRef.current; return saveStateRef.current === "saving" || (sync?.pending?.length || 0) > 0 || !!pendingDraftRef.current; };
     for (let i = 0; i < 75 && busy(); i++) await new Promise((r) => setTimeout(r, 200));
     if (busy() || saveStateRef.current === "error") throw new Error(tx("Your latest edits are still saving — try again in a moment."));
+    // the edit is a new revision the Plan Indexer reads again: what that costs is said before it is made (retest G17)
+    if (body.op !== "extract") {
+      const now = billingNow();
+      const pages = body.op === "delete" ? Math.max(0, (pageCountByFile[body.file] || 0) - (body.pages || []).length)
+        : (pageCountByFile[body.file] || 0) + (body.files || (body.source_file ? [body.source_file] : [])).reduce((n, f) => n + (pageCountByFile[f] || 0), 0);
+      const note = pageEditReadNote({ index: planIndex, pages, file: body.file, freePages: freeLeft(now, "pages"), rate: indexerRateWords(now?.indexer) });
+      if (note && !(await confirmDialog({ title: tx("Read the edited file again?"), body: note, confirmLabel: tx("Save the edit") }))) {
+        const err = new Error(tx("Not changed: the edit was cancelled.")); err.cancelled = true; throw err;
+      }
+    }
     let r;
     // deleting pages with their takeoff (confirmed in PageTools): the takeoff is kept as a revision first
     if (body.op === "delete" && body.drop_takeoff) {
@@ -2064,6 +2293,15 @@ export default function TakeoffCanvas() {
     for (const x of sh.sheets || []) if (x.sha256) shaByFileRef.current.set(x.name, x.sha256);
     for (const x of sh.sheets || []) if (x.pages > 0) pagesByFileRef.current.set(x.name, x.pages);
     setSheets(sh.sheets || []); setPageRevisions(sh.page_revisions || {}); setVoidedMap(sh.voided || {});
+    // the open sheets follow their pages into the new revision (retest G17: after Rotate the canvas stayed on, or jumped
+    // to, a superseded page of the old file): the turned page is the one on screen
+    if (r?.op !== "extract" && r?.new_file) {
+      const follow = pageToolFollow(r);
+      setOpenTabs((t) => { const next = [...new Set(t.map(follow))]; return next.join("|") === t.join("|") ? t : next; });
+      setSheetGroup((g) => (g.length ? g.map(follow) : g));
+      const here = follow(curSheetKey);
+      if (here && here !== curSheetKey) goToSheet(here);
+    }
     return r;
   }
   // Google Drive / Microsoft 365 sync (components/CloudSyncDialog.jsx, lib/cloud/projectSync.js): the project's side of
@@ -2281,7 +2519,7 @@ export default function TakeoffCanvas() {
     if (!f || !sheets.length || status === "error") return;
     const spot = f.spots[f.i];
     const tag = `${f.q}|${f.i}`;
-    if (!spot || decisionZoomedRef.current === tag) return;
+    if (!spot || decisionZoomedRef.current === tag) return;   // the indexing screen keeps its own size-keyed tag (below)
     const live = isStitchKey(spot.sheet_id) ? !!stitchById[spot.sheet_id] : sheets.some((s) => s.name === parseSheetKey(spot.sheet_id).file);
     setDecisionMissing(!live);
     if (!live) { decisionZoomedRef.current = tag; return; }
@@ -2292,7 +2530,10 @@ export default function TakeoffCanvas() {
       if (decisionOpenRef.current.tries === 0 || (status === "ready" && decisionOpenRef.current.tries < 4)) {
         decisionOpenRef.current.tries += 1;
         tabInitRef.current = true;   // the restored-tab jump must not steal the deep link
-        openSheets([spot.sheet_id], false);
+        if (f.kind === "Index") {   // the indexer walk steps one tab through the set rather than opening a tab per sheet
+          setOpenTabs((t) => (t.length === 1 && t[0] === spot.sheet_id ? t : [spot.sheet_id]));
+          goToSheet(spot.sheet_id); setView("canvas");
+        } else openSheets([spot.sheet_id], false);
       }
       return;
     }
@@ -2300,9 +2541,24 @@ export default function TakeoffCanvas() {
     const el = containerRef.current;
     if (status !== "ready" || !sp?.img?.w || !el) return;
     const r = el.getBoundingClientRect();
+    if (f.kind === "Index") {
+      const sized = `${tag}|${sp.img.w}x${sp.img.h}`;
+      if (decisionZoomedRef.current === sized) return;
+      const t = fitBoxTransform(spot.box, sp.img, sp.xOffset, r.width - STAGE_LIST_W, r.height - STAGE_CARD_H, { pad: 0, margin: 20 });
+      if (!t) return;
+      setTfNow({ ...t, x: t.x + STAGE_LIST_W, y: t.y + STAGE_CARD_H });
+      decisionZoomedRef.current = sized;
+      return;
+    }
+    if (spot.plan) {
+      const gutter = Math.min(76, r.width * .12);
+      const t = fitBoxTransform(spot.box, sp.img, sp.xOffset, r.width - gutter * 2, r.height - 164, { pad:0, margin:8, maxScale:2 });
+      if (t) { setTfNow({ ...t, x:t.x + gutter, y:t.y + 80 }); decisionZoomedRef.current = tag; }
+      return;
+    }
     const t = fitBoxTransform(spot.box, sp.img, sp.xOffset, r.width, r.height,
       f.kind === "Schedule" || f.kind === "Source" ? { pad: 0, margin: 24 }
-        : f.kind === "Scope" ? { pad: 0.25, margin: 24 } : undefined);   // the row, with its neighbours in view
+        : f.kind === "Scope" ? { pad: 0.25, margin: 24 } : f.kind === "Index" ? { pad: 0, margin: 32 } : undefined);   // the row, with its neighbours in view
     if (!t) return;
     setTfNow(t);
     decisionZoomedRef.current = tag;
@@ -2320,7 +2576,8 @@ export default function TakeoffCanvas() {
   const stepDecisionFocus = (d) => setDecisionFocus((f) => {
     if (!f || f.spots.length < 2) return f;
     const next = { ...f, i: (f.i + d + f.spots.length) % f.spots.length };
-    if (next.kind === "Search") return next;   // a search walk is session-only — never written into the Decisions link
+    if (next.kind === "Index") return { ...next, auto: false };   // stepping by hand stops the walk; never in the URL
+    if (next.kind === "Search" || next.spots[next.i]?.plan) return next;   // a search walk is session-only — never written into the Decisions link
     try {
       const u = new URL(window.location.href);
       u.searchParams.set("focus", encodeFocus({ q: next.q, n: next.n, title: next.title, spots: next.spots, i: next.i, kind: next.kind }));
@@ -2329,6 +2586,7 @@ export default function TakeoffCanvas() {
     return next;
   });
   const closeDecisionFocus = () => {
+    freshDropRef.current = false;   // closing the indexer walk ends it
     setDecisionFocus(null); setDecisionMissing(false); decisionZoomedRef.current = "";
     try { const u = new URL(window.location.href); u.searchParams.delete("focus"); window.history.replaceState(window.history.state, "", u); } catch { /* ignore */ }
   };
@@ -2360,6 +2618,23 @@ export default function TakeoffCanvas() {
     const result = resolveCalibration(calibrationFor(key), shape?.measure_role || "floor_area", shape);
     return result.status === "resolved" ? result.upp / factorFor(key) : null;
   };
+  // sprinkler heads per sheet on the canvas (model results once kept, or counted by hand) and, with the overlay on,
+  // their NFPA 13 coverage: worked out here, once per change, not on every pan or zoom
+  const panelSig = panels.map((p) => `${p.key}:${p.img?.w}x${p.img?.h}`).join("|");   // panels is rebuilt every render; its sheets and sizes are what count here
+  const sprinklerHeads = useMemo(() => {
+    const out = {};
+    for (const p of panels) out[p.key] = extractSprinklerPoints(shapes, conditions, p.key);
+    return out;
+  }, [panelSig, shapes, conditions]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const sprinklerCoverage = useMemo(() => {
+    if (!sprinklerCov.enabled) return {};
+    const out = {};
+    for (const p of panels) {
+      const pts = sprinklerHeads[p.key];
+      if (pts?.length && p.img?.w && p.img?.h) out[p.key] = buildLocalCoverage(pts, { imgW: p.img.w, imgH: p.img.h, upp: uppFor(p.key), hazardClass: sprinklerCov.hazardClass });
+    }
+    return out;
+  }, [sprinklerCov.enabled, sprinklerCov.hazardClass, sprinklerHeads, panelSig, scales, sheetCalibrations]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const spanAt = (points) => {
     if (points.some(p => panelAt(p[0]).key !== panelAt(points[0][0]).key)) return { status: "unsupported", reason: tx("Measure on one sheet — the gap between sheets is not physical distance.") };
@@ -2388,7 +2663,7 @@ export default function TakeoffCanvas() {
   // the drawing strip shows the same number as the cursor readout (placed corners + the cursor), by direct DOM write
   function stripQty(metrics, role){
     const q=hudQtyRef.current;if(!q||!metrics)return;
-    const v=role==="linear"?(metrics.perimeter_lf>0?fl(metrics.perimeter_lf,0):""):(metrics.area_sf>0?fa(metrics.area_sf,0):"");
+    const v=role==="linear"?(metrics.perimeter_lf>0?fl(metrics.perimeter_lf,qtyDigits(units)):""):(metrics.area_sf>0?fa(metrics.area_sf,qtyDigits(units)):"");
     if(v){q.textContent=v;q.hidden=false;q.title=tx("This shape, to the cursor");}
   }
   function cursorDraft(cur){
@@ -2519,6 +2794,20 @@ export default function TakeoffCanvas() {
     return () => { off = true; };
   }, [id, loadNonce]);
 
+  // ── a sheet that will not open ───────────────────────────────────────────
+  // Each failure is counted per sheet (lib/sheetOpenFailures.js, kept across leaving and coming back to the canvas) and
+  // sent as sheet_open_failed {reason_code, attempt, pages}: a fixed code, never the message or the file's name. A
+  // successful open of the sheet resets its count. CanvasState offers another sheet or replacing the file after two.
+  const [openFailures, setOpenFailures] = useState(0);
+  useEffect(() => {
+    const key = `${id}|${active || ""}`;
+    if (status === "ready") { sheetFailures.opened(key); setOpenFailures(0); return; }
+    if (status !== "error") return;
+    const attempt = sheetFailures.fail(key);
+    setOpenFailures(attempt);
+    try { track("sheet_open_failed", sheetOpenFailedProps(err, attempt, active ? pagesByFileRef.current.get(String(active).split("#")[0]) : 0)); } catch { /* analytics never breaks the canvas */ }
+  }, [status]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   const applyHydratedShapes = useEffectEvent((loaded) => dispatchShape({ type: "replace", shapes: loaded }, { reset: true }));
   const hasDecisionFocus = useEffectEvent(() => !!decisionFocus);
 
@@ -2625,6 +2914,7 @@ export default function TakeoffCanvas() {
       // tab and width pref survive, unlike a key remount)
       setPanelEpoch((e) => e + 1);
       hydrated.current = true;
+      setCanvasHydrated(true);
       // sam2 click tier: bool probe; anything but {enabled:true} leaves
       // the flood path untouched (kill switch = unset SPLINE_SAM_MODELS).
       // Also re-probed on window focus (registered at effect top): a
@@ -2641,6 +2931,7 @@ export default function TakeoffCanvas() {
       setSessionBoot({ id, sheet_group: grp });
     }).catch(() => {
       hydrated.current = true;
+      setCanvasHydrated(true);
       setSessionBoot({ id, sheet_group: [] });
     });
     return () => { off = true; window.removeEventListener("focus", probeSam); };
@@ -2736,10 +3027,16 @@ export default function TakeoffCanvas() {
   // models, its menu reopens the review where it was left (answers are saved on the project), and closing it with
   // items left says so in a toast with Reopen.
   const cvLeft = cvSuite?.open && cvSuite.view ? reviewLeft(cvSuite.view) : 0;
-  const cvReviews = cvSuite?.open && cvSuite.view && cvLeft > 0 ? { [suiteKind]: cvLeft } : {};
+  // after a page reload no suite is open: the reviews still waiting come back from what the server keeps (the models'
+  // stored reads, the saved answers: lib/storedReviews.js); the open suite's own count replaces its kind's once loaded
+  const storedReviews = useStoredReviews({ projectId: id, sheet: view === "canvas" ? sheetKey : null,
+    kinds: kaView.features?.hosted_models ? REVIEW_KINDS.filter((k) => addedModels[k]) : [], refresh: `${suiteKind || ""}|${cvPanelOn ? 1 : 0}` });
+  const cvReviews = mergeReviews(storedReviews, liveReview(cvSuite));
   const reopenReview = (kind) => {
     setSuiteForced(kind); setSuiteChoice(kind); setView("canvas"); setSchedulesOpen(false);
     if (cvSuite && cvSuite.kind === kind) cvSuite.setPanel(true);
+    // the suite is not on yet (a review restored after a reload): its panel opens once it has loaded (the effect below)
+    else cvOpenRef.current = { kind, compare: false, autoRun: false };
   };
   const cvPanelWas = useRef(false);
   useEffect(() => {
@@ -2968,9 +3265,11 @@ export default function TakeoffCanvas() {
   useEffect(() => {
     if (sessionBoot?.id !== id || !sheets.length) return;
     const names = new Set(sheets.map((s) => s.name));
+    // a page past the end of its file is no sheet either (retest G16: a deep link to page 99 of a 6-page set came back
+    // as a phantom tab on every reload)
     const keyLive = (k) => (isStitchKey(k)
       ? !!stitchById[k] && stitchAlive(stitchById[k], names)
-      : names.has(parseSheetKey(k).file));
+      : names.has(parseSheetKey(k).file) && !!lastSheetLive(k));
     const liveKeys = (g) => {
       const f = g.filter(keyLive);
       return f.length === g.length ? g : (f.length >= 2 || (f.length === 1 && isStitchKey(f[0])) ? f : []);
@@ -2992,7 +3291,10 @@ export default function TakeoffCanvas() {
       // ...or on the sheet the takeoff work is on, when there is any (live 2026-11-05: the cover G000, "0 shapes on this
       // sheet", with all 42 shapes on A601)
       const last = lastSheetLive(readLastSheet());
-      const landing = last || landingSheet(sheets[0].name, shapes.filter((x) => names.has(parseSheetKey(String(x.sheet_id || "")).file)));
+      // no sheet of their own yet: the first floor plan once the set is read (else the first sheet), or the takeoff's sheet
+      const setKeys = sheets.flatMap((s) => Array.from({ length: Math.max(1, s.pages || 1) }, (_, i) => (i ? `${s.name}#${i + 1}` : s.name)));
+      const firstPlan = readLanding(setKeys, Object.fromEntries((planIndex?.sheets || []).map((x) => [x.sheet_id, x]))) || sheets[0].name;
+      const landing = last || landingSheet(firstPlan, shapes.filter((x) => names.has(parseSheetKey(String(x.sheet_id || "")).file)));
       setOpenTabs((t) => (t.length ? t : [landing]));
       if (!last && landing !== sheets[0].name) setCommitMsg(tx("Opened {{landingName}}, where your takeoff is. All sheets: G.", { landingName: landingName(landing) }), { tone: "info" });
       setView((v) => (v === "gallery" ? "canvas" : v));
@@ -3008,14 +3310,146 @@ export default function TakeoffCanvas() {
     if (!autoGalleryRef.current || openTabs.length || view !== "gallery" || !planIndex?.sheets?.length || !sheets.length) return;
     const order = sheets.flatMap((s) => Array.from({ length: Math.max(1, s.pages || 1) }, (_, i) => (i ? `${s.name}#${i + 1}` : s.name)));
     const indexed = Object.fromEntries(planIndex.sheets.map((s) => [s.sheet_id, s]));
-    const first = firstPlanSheet(order, indexed);
+    const first = readLanding(order, indexed, lastSheetLive(priorLastRef.current.key));   // the first floor plan, or their own sheet
     if (!first) return;
     autoGalleryRef.current = false;
     openSheets([first], false);
-    const nm = sheetName(first, { indexed });
-    setCommitMsg(tx("Opened {{full}} — the first floor plan in the set. All sheets: G.", { full: nm.full }), { tone: "info" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planIndex, sheets, openTabs.length, view]);
+
+  // A set just dropped: the canvas walks it while the Plan Indexer reads it (lib/indexWalk.js), in the evidence view.
+  // Reading: every sheet in turn under a sweep, the bar naming the indexer's step. Answered: each sheet with what the
+  // indexer read on it boxed, then the walk stops on the first floor plan. A press, a wheel or ◀ ▶ stops the walk where it
+  // is; ✕ ends it. Nothing here runs for a project opened later, only for the drop.
+  const [walkDue, setWalkDue] = useState(() => walkForced(id));
+  useEffect(() => {
+    const on = () => setWalkDue(walkForced(id));
+    on();
+    window.addEventListener("otp:index-walk-force", on);
+    return () => window.removeEventListener("otp:index-walk-force", on);
+  }, [id]);
+  const endWalkForce = () => {
+    if (!walkForced(id)) return;
+    try { sessionStorage.removeItem(INDEX_WALK_FORCE); } catch { /* blocked */ }
+    setWalkDue(false);
+  };
+  const setOrder = useMemo(() => sheets.flatMap((s) => Array.from({ length: Math.max(1, s.pages || 1) }, (_, i) => (i ? `${s.name}#${i + 1}` : s.name))), [sheets]);
+  // the reading screen is tied to the REAL read (owner 2026-12-10): it plays only while the Plan Indexer is actually reading
+  // this set, and closes when the read is done. A set that was already read (a cached read, an old project) never plays it.
+  // It waits READ_SHOW_MS of steady reading before it comes up, so a read that finishes in a second or two does not flash.
+  const READ_SHOW_MS = 1500;
+  // only a FINISHED read ends the walk (lib/indexWalk.js readOver): a poll blipping mid-read is not the end, a read that
+  // failed (an error and no live progress) is
+  const readingSinceRef = useRef(0);
+  const [readTick, setReadTick] = useState(0);
+  useEffect(() => {
+    if (!setOrder.length) return undefined;
+    const st = planIndex?.state || "";
+    const reading = readingNow(planIndex);
+    if (!reading) readingSinceRef.current = 0;
+    else if (!readingSinceRef.current) readingSinceRef.current = Date.now();
+    const onScreen = decisionFocus?.kind === "Index";
+    if (!onScreen) {
+      if (!reading && st === "locked" && freshDropRef.current) setIndexAsk(true);
+      if (readOver(planIndex)) { freshDropRef.current = false; endWalkForce(); }
+      return undefined;
+    }
+    // the read just ended (done, failed or locked): the walk's own effect closes it at once, nothing is stepped through
+    // after the read (owner 2026-12-16)
+    if (!reading) return undefined;
+    const step = indexStatus?.stageLabel || "";
+    try { localStorage.setItem(INDEX_WALK_SEEN, "1"); } catch { /* blocked */ }   // it is on screen now: played once
+    setDecisionFocus((f) => {
+      if (f && f.kind !== "Index") return f;   // something else is on screen: leave it
+      // rebuilt as the indexer's pages or its live table boxes come in (lib/indexWalk.js marksCount)
+      const readN = marksCount(readMarks);
+      if (f && f.reading && f.step === step && f.spots.length === setOrder.length && f.readN === readN) return f;
+      const keepI = f && f.kind === "Index" ? Math.min(f.i, setOrder.length - 1) : 0;
+      return { ...indexWalk(setOrder, readMarks, { reading: true, step, labelOf: planSearchLabel, i: keepI, seen: f?.kind === "Index" ? f.seen : [] }),
+        readN, auto: f && f.kind === "Index" ? f.auto : true };
+    });
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planIndex?.state, planIndex?.error, planIndex?.progress, readMarks, setOrder, indexStatus?.stageLabel, walkDue, readTick, tool, poly.length, multiSelect]);
+  // the guide's flag ends with the walk it asked for (closed with ✕, a press on the canvas, or played through)
+  const walkShownRef = useRef(false);
+  useEffect(() => {
+    if (decisionFocus?.kind === "Index") { walkShownRef.current = true; return; }
+    if (walkShownRef.current) { walkShownRef.current = false; endWalkForce(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [decisionFocus?.kind]);
+  // The reading screen follows the read: while the Plan Indexer reads, it sits on the sheet the read's progress is on, the
+  // scan looping, nothing boxed. As the indexer returns sheets during the read (each page's table boxes as its table read
+  // comes back, or an early result), it steps onto them in the order they came back, each sheet's tables popping up boxed
+  // as its scan passes and its row turning read (owner 2026-12-16: "boxes show up on each sheet as it is read"). When the
+  // read ends it closes at once, on the first floor plan: no step-through after the read, no dwell waited on, the final
+  // result's boxes on the canvas. lib/indexWalk.js walkMove is the state machine.
+  const walkSheetShown = decisionFocus?.kind === "Index" && panels.some((pp) => pp.key === decisionFocus.spots[decisionFocus.i]?.sheet_id && pp.img?.w > 0);
+  const walkClockRef = useRef({ at: "", steppedAt: 0, shownAt: 0 });
+  useEffect(() => {
+    const f = decisionFocus;
+    const clock = walkClockRef.current;
+    if (f?.kind !== "Index") { walkClockRef.current = { at: "", steppedAt: 0, shownAt: 0 }; return undefined; }
+    const now = Date.now();
+    // the dwell on a sheet starts when it is boxed: a sheet the walk sat on while it was read starts over when it is returned
+    const at = `${f.i}|${f.spots[f.i]?.sheet_id || ""}|${f.spots[f.i]?.reading ? "r" : "x"}`;
+    if (clock.at !== at) Object.assign(clock, { at, steppedAt: now, shownAt: 0 });
+    if (walkSheetShown && !clock.shownAt) clock.shownAt = now;
+    const over = readOver(planIndex);
+    const move = walkMove(f, { over, failed: readFailed(planIndex) });
+    if (move.do === "close") {
+      // their own sheet or the first floor plan, not wherever the reading screen was
+      endIndexWalk(readLanding(setOrder, Object.fromEntries((planIndex?.sheets || []).map((x) => [x.sheet_id, x])), lastSheetLive(priorLastRef.current.key)));
+      return undefined;
+    }
+    if (move.do === "step") {
+      const take = () => setDecisionFocus((g) => (g?.kind === "Index" && g.i === f.i && (g.seen || []).length === (f.seen || []).length
+        ? { ...g, i: move.i, seen: move.seen } : g));
+      const ms = walkDelay(move.dwell, { steppedAt: clock.steppedAt, shownAt: clock.shownAt, now });
+      if (!ms) { take(); return undefined; }
+      const t = setTimeout(take, ms);
+      return () => clearTimeout(t);
+    }
+    // waiting on the read itself
+    if (!f.auto) return undefined;
+    // nothing returned yet: sit where the read's own progress is (pages done of the set, else its overall %), so the screen
+    // crosses the set as fast as the read does
+    const n = f.spots.length;
+    const frac = indexStatus?.determinate && indexStatus.total ? indexStatus.done / indexStatus.total
+      : Number.isFinite(indexStatus?.overall) ? indexStatus.overall / 100 : 0;
+    const to = Math.max(f.i, Math.min(n - 1, Math.max(0, Math.floor(frac * n))));
+    if (to !== f.i) setDecisionFocus((g) => (g?.kind === "Index" ? { ...g, i: to } : g));
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [decisionFocus, walkSheetShown, readMarks, planIndex?.state, planIndex?.error, planIndex?.progress, planIndex?.indexer?.state, indexStatus?.done, indexStatus?.overall]);
+  // a row of the indexing screen's sheet list: the printed number, the title and the scale the indexer read
+  const indexRowOf = useCallback((key) => {
+    const row = (planIndex?.sheets || []).find((x) => x.sheet_id === key);
+    const marks = readMarks.sheets?.[key] || [];
+    const said = (kind) => marks.find((m) => m.kind === kind)?.label || "";
+    return { no: row?.sheet_no || said("sheet_no"), title: row?.title || said("title"),
+      scale: said("scale").replace(/\s*=\s*/g, "=") };
+  }, [planIndex, readMarks]);
+  // the indexing screen ends: the walk closes, the sheet it ends on (or the one showing) fills the canvas again
+  const fitViewRef = useRef(null);
+  const restoreViewRef = useRef(null);
+  const endIndexWalk = (key) => {
+    const showing = decisionFocus?.kind === "Index" ? decisionFocus.spots[decisionFocus.i]?.sheet_id : "";
+    const to = key || showing;
+    closeDecisionFocus();
+    if (to) { setOpenTabs((t) => (t.length === 1 && t[0] === to ? t : [to])); goToSheet(to); setView("canvas"); }
+    // after the conditions rail is back and the canvas has its width again: the view the estimator had on this sheet
+    // (the reading screen came up over it on the way back to the canvas), else the sheet fitted
+    setTimeout(() => { if (!restoreViewRef.current?.()) fitViewRef.current?.(); }, 250);
+  };
+  // a press or a wheel on the canvas while the set is being read: they want to work, the graphic steps out of the way
+  const pauseIndexWalk = () => { if (decisionFocus?.kind === "Index") endIndexWalk(""); };
+  // so does arming a tool: the tool bar stays on screen while the set is read ("You can start measuring now"), and a tool
+  // picked there measures the sheet the walk stood on, with the conditions rail back (time-to-value 2026-12-15)
+  useEffect(() => {
+    if (tool !== "select" || multiSelect) pauseIndexWalk();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tool, multiSelect]);
   // the remembered last sheet, while it still resolves (a removed file, a dropped page or a deleted stitch → "")
   const lastSheetLive = (key) => {
     if (!key) return "";
@@ -3057,6 +3491,7 @@ export default function TakeoffCanvas() {
 
   useEffect(() => { statusRef.current = status; }, [status]);
   useEffect(() => { viewRef.current = view; }, [view]);
+  useEffect(() => { walkOnRef.current = decisionFocus?.kind === "Index"; }, [decisionFocus?.kind]);
   useEffect(() => { proposalRef.current = proposal; }, [proposal]);
   useEffect(() => { condsLiveRef.current = conditions; }, [conditions]);
 
@@ -3184,6 +3619,7 @@ export default function TakeoffCanvas() {
     // Cached dimensions can let the evidence effect frame before this new
     // render's fitToView runs. Re-arm it so ready frames the source again.
     decisionZoomedRef.current = "";
+    saveViewNow();   // the group being left keeps its view for when it comes back
     setStatus("rendering"); setErr(""); clearPoly(); setCalib([]); setPendingLen(""); setCheck([]); setCheckStated(""); setScaleGuide(null); setSelectedIds([]); setProposal(null);
     for (const [, rt] of renderTasksRef.current) { try { rt.cancel(); } catch { /* done */ } }
     renderTasksRef.current.clear();
@@ -3257,7 +3693,11 @@ export default function TakeoffCanvas() {
       setRenderScales(Object.fromEntries(metas.map((m) => [m.key, m.rs])));   // commit WITH panelImgs so factor & dims stay in lockstep
       let rw = 0, rh = 0;
       for (const m of metas) { rw += (rw ? PANEL_GAP : 0) + m.w; rh = Math.max(rh, m.h); }
-      fitToView(rw, rh);
+      viewGroupRef.current = { key: viewKey(id, groupKeys), w: rw, h: rh };
+      // back on the canvas (a trip to the Library, the Estimate): the view it was left in, a fit fitted to the window now;
+      // a sheet opened afresh fits
+      if (viewRestoredRef.current || !restoreView()) fitToView(rw, rh);
+      viewRestoredRef.current = true;
       // phase B — open each SOURCE sheet in the worker pool + paint its coarse
       // base layer (a stitch contributes one canvas per member, positioned by
       // the drawPanels expansion). Sheets are independent pdf.js docs in the
@@ -3280,9 +3720,13 @@ export default function TakeoffCanvas() {
       // The printed scale is the Plan Indexer's scale read (GET canvas/plan-scale; the browser reads no page text). The
       // server answers from kept reads only; on a miss it may read the sheet in the background and say pending: ask
       // again a little later, twice at most, never waiting on it.
-      const askScale = (sheetId, setKey, tries = 2) => api.planScale(id, sheetId).then((r) => {
+      const askScale = (sheetId, setKey, tries = 2, waits = SCALE_UNREAD_ASKS) => api.planScale(id, sheetId).then((r) => {
         if (stale()) return;
-        if (r?.pending && tries > 0) { setTimeout(() => { if (!stale()) askScale(sheetId, setKey, tries - 1); }, 10000); return; }
+        if (r?.pending && tries > 0) { setTimeout(() => { if (!stale()) askScale(sheetId, setKey, tries - 1, waits); }, 10000); return; }
+        // not read by anyone yet while the set is still being read (the Plan Indexer's job starting, before the free
+        // readers answer): asked again shortly, so the sheet's chip comes up as soon as it can be read, not when the
+        // whole set is (time-to-value 2026-12-15: answered once, empty, at 14 s, and the chip waited 100 s for the list)
+        if (scaleUnread(r, planIndexRef.current) && waits > 0) { setTimeout(() => { if (!stale()) askScale(sheetId, setKey, tries, waits - 1); }, 5000); return; }
         if (r?.not_to_scale) setNtsSheets((d) => (d[setKey] ? d : { ...d, [setKey]: true }));
         if (r?.printed_scales?.length > 1) setPrintedScales((d) => (d[setKey]?.join("|") === r.printed_scales.join("|") ? d : { ...d, [setKey]: r.printed_scales }));
         const det = scaleFromSuggestion(r?.suggestion);
@@ -3434,16 +3878,10 @@ export default function TakeoffCanvas() {
           return withScannedLabels(cur, active, found);
         });
       }
-      const scaled = {};
-      for (const row of planIndex.sheets) {
-        if (row?.file !== active || !row.sheet_id) continue;
-        const det = scaleFromIndexRow(row);
-        if (det) scaled[row.sheet_id] = det;
-      }
-      // a panel's own plan-scale answer (it carries why) is kept; the summary fills the other pages
-      if (Object.keys(scaled).length) setDetectedScales((d) => {
-        const add = Object.entries(scaled).filter(([k]) => !d[k]);
-        return add.length ? { ...d, ...Object.fromEntries(add) } : d;
+      // a panel's own plan-scale answer (it carries why) is kept; the summary fills the other pages as each is read
+      setDetectedScales((d) => {
+        const add = indexedScalesOf(planIndex, active, d);
+        return Object.keys(add).length ? { ...d, ...add } : d;
       });
     });
     return () => { alive = false; };
@@ -3576,6 +4014,14 @@ export default function TakeoffCanvas() {
   openSheetKeyRef.current = (raw) => {
     const key = String(raw || "").replace(/#1$/, "");   // page 1 is the bare file name here
     if (!/\.pdf(#\d+)?$/i.test(key) || !sheets.some((s) => s.name === parseSheetKey(key).file)) return false;
+    // a page past the end of its file (retest G16: a link to page 99 of a 6-page set opened a phantom tab and a "No sheet"
+    // picker, kept by the address and the restored tabs across a reload): said, and the canvas opens as it would anyway
+    if (!lastSheetLive(key)) {
+      const t = parseSheetKey(key), f = sheets.find((s) => s.name === t.file);
+      toast(tx("That link names page {{page}} of {{file}}, which has {{pages}} pages. Opened the plan set instead.", { page: t.page, file: t.file, pages: f?.pages || 0 }),
+        { tone: "warn", key: "sheet-past-end" });
+      return false;
+    }
     if (!hydrated.current) openingSheetRef.current = key;
     tabInitRef.current = true;   // the restored-tab jump must not steal the deep link
     openSheets([key], false);
@@ -3658,6 +4104,8 @@ export default function TakeoffCanvas() {
   // The adoption this render's state reflects (lib/payloadEpoch.js): a save built from an older render never diffs
   // against a newer server copy.
   const renderAdoptEpoch = saveGateRef.current.epoch();
+  // which render built a payload: one older than a payload already sent is never written over it (W1)
+  const payloadRenderSeq = ++payloadRenderSeqRef.current;
   const buildPayload = (shapesForSave = shapes) => {
     // palette holds condition ids; drop any that no longer resolve (defensive —
     // delete unpins and hydrate sanitizes, but a revision restore swaps the
@@ -3719,7 +4167,7 @@ export default function TakeoffCanvas() {
       ...(Object.keys(scaleReads).length ? { scale_reads: Object.values(scaleReads) } : {}),
       session: { ...sessionRef.current, client: "spline-canvas/2" },
       base_rev: serverRevRef.current,   // #93: server 409s if the doc moved under us
-    }, renderAdoptEpoch);
+    }, renderAdoptEpoch, payloadRenderSeq);
   };
 
   // #201: the ONE place a server document is folded into this session — the
@@ -3733,6 +4181,11 @@ export default function TakeoffCanvas() {
   const applyServerDoc = (server, own = null, hints = null) => {
     const live = liveRef.current;
     if (!live || !server) return null;
+    // A slower poll must not roll back a newer 409 recovery or a completed multi-batch add.
+    if (!collabModeRef.current && Number.isInteger(server.rev) && server.rev < serverRevRef.current) return null;
+    // every write since the rev this canvas last had was this tab's own (a card's Add to sheet written on the server for
+    // this person, lib/ownWrites.js): what it brings is not work that arrived from elsewhere (live test 2026-12-15)
+    const ownWrites = ownWritesOnly(server._writers, serverRevRef.current, server.rev, tabSession());
     // the ruler for a shape whose outline and another quantity input (condition, height …) arrive from two people:
     // its numbers are figured again from the merged record (annReconcile.mergeShape) and that re-figure is saved
     const condsNow = new Map([...(live.conditions || []), ...(server.conditions || [])].map((c) => [c?.id, c]));
@@ -3756,6 +4209,10 @@ export default function TakeoffCanvas() {
       if (Object.keys(carried.origins).length) setScaleOrigins((cur) => ({ ...carried.origins, ...cur }));
     }
     if (!merged.changed) return merged;
+    // A poll and a 409 recovery can resolve in the same render. Publish the merged arrays together
+    // with the IDs we just learned, otherwise the next merge reads new objects as local deletions.
+    liveRef.current = { ...live, shapes: merged.shapes, conditions: merged.conditions,
+      markups: merged.markups, approvals: merged.approvals };
     if (merged.shapes !== live.shapes) {
       // `sync`, not `replace`: the reconciled array lands whole and the undo
       // timeline is left alone — an agent proposal arriving in the background
@@ -3784,7 +4241,7 @@ export default function TakeoffCanvas() {
       });
     }
     const total = Object.values(merged.arrived).reduce((a, b) => a + b, 0);
-    if (total) setArrived({ ...merged.arrived, total });
+    if (total && !ownWrites) setArrived({ ...merged.arrived, total });
     // what arrived stays in view whatever trade the panel shows, and the Assistant's newest suggestion's condition is
     // selected (a bare new condition only when none is selected: a teammate's condition never takes the pen)
     if (merged.conditions !== live.conditions || merged.shapes !== live.shapes) {
@@ -4087,19 +4544,28 @@ export default function TakeoffCanvas() {
   // rule above, without touching the undo timeline, and let the resulting
   // render fire a fresh save at the new rev.
   // `send`: this save goes with a send to the estimate, so it carries the figured plans (lib/canvasOps.js)
-  const saveAnnotations = async (payload, { send = false } = {}) => {
+  // the PUT this canvas issues now: what it carries, an id the server remembers with the rev it makes (a save sent while
+  // the page goes away names it, backend main.py after_save), and the newest render sent so far
+  const noteSent = (payload) => {
+    const seq = payloadSeq(payload);
+    if (seq != null && seq > newestSentSeqRef.current) newestSentSeqRef.current = seq;
+    const sent = { payload, id: newSaveId(), done: false };
+    sentSaveRef.current = sent;
+    return sent;
+  };
+  const saveAnnotations = async (payload, { send = false, keepalive = false } = {}) => {
     saveGateRef.current.begin();
     // files mode: one whole-document PUT at a time — two in the air carry one base rev and the
     // second draws a 409 against our own first (it then lands on the rev the first left)
     const prev = !collabModeRef.current && inflightSaveRef.current?.promise;
-    const promise = prev ? prev.catch(() => {}).then(() => saveAnnotationsOnce(payload, send)) : saveAnnotationsOnce(payload, send);
+    const promise = prev ? prev.catch(() => {}).then(() => saveAnnotationsOnce(payload, send, keepalive)) : saveAnnotationsOnce(payload, send, keepalive);
     inflightSaveRef.current = { payload, promise };   // an unmount flush waits for this before it writes
     try {
       return await promise;
     } finally { saveGateRef.current.end(); }
   };
   const [saveWhy, setSaveWhy] = useState(null);   // why the last save failed, when the server named a disk problem
-  const saveAnnotationsOnce = async (payload, send = false) => {
+  const saveAnnotationsOnce = async (payload, send = false, keepalive = false) => {
     if (readOnlyRef.current) return "saved";   // a read-only seat never writes, whenever its role was learned
     const sync = canvasSyncRef.current;
     if (collabModeRef.current) {
@@ -4134,14 +4600,23 @@ export default function TakeoffCanvas() {
         const offConflict = sync.subscribe("conflict", () => finish("conflict"));
       });
     }
+    // A payload built in an older render than one already sent (a send to the estimate awaits its capture enrichment
+    // before it saves; a scale set meanwhile was saved first) would put the older state back over the newer: the scale
+    // was gone a few seconds after it was set (W1). Save the latest render instead — it holds everything the older one did.
+    if (payloadOlderThanSent(payload, newestSentSeqRef.current) && buildPayloadRef.current) payload = buildPayloadRef.current();
     // A payload built while this session's previous save was still in the air carries the rev
     // from before it; when nothing but that save moved the rev since, build on the rev it left
     // (it is our own write, and this payload already holds it) instead of drawing our own 409.
     const own = ownAdvanceRef.current;
     if (own && payload.base_rev === own.from && serverRevRef.current === own.to) payload = { ...payload, base_rev: own.to };
+    // Queued saves can outlive a poll that merged a partly placed HVAC job.
+    const sentEpoch = saveGateRef.current.epoch();
+    if (payloadIsStale(payload, sentEpoch)) { setSaveTick((n) => n + 1); return "saving"; }
+    const sent = noteSent(payload);
     try {
-      const r = await api.putAnnotations(id, payload);
+      const r = await api.putAnnotations(id, { ...payload, client_save_id: sent.id }, { keepalive });
       if (Number.isInteger(r?.rev)) { if (serverRevRef.current === payload.base_rev) ownAdvanceRef.current = { from: payload.base_rev, to: r.rev }; serverRevRef.current = r.rev; }
+      sent.done = true;
       learnIds(knownShapeIdsRef.current, payload.shapes);
       // our save landed, so this payload IS the server's copy now
       snapshotDoc(serverBaseRef.current, payload);
@@ -4149,26 +4624,35 @@ export default function TakeoffCanvas() {
       setSaveWhy(null);
       return "saved";
     } catch (e) {
+      sent.done = true;
       // "error", never "idle": a failed PUT is unsaved work — the status bar says so, the unload
       // guard/unmount flush cover it and the retry effect below tries again with backoff
       if (e?.status !== 409) { setSaveWhy(DISK_CODES[e?.detail?.code] ? { short: DISK_CODES[e.detail.code], full: e.message } : null); return "error"; }   // a full or read-only disk says so
       const server = await api.getAnnotations(id).catch(() => null);
       if (!server) return "error";
       const before = liveRef.current;
+      const advanced = saveGateRef.current.epoch() !== sentEpoch;
       const merged = applyServerDoc(server);
+      // The poll may already have adopted this response, so merged.changed alone is insufficient.
+      // Never promote the old payload to a newer base revision in that case.
+      if (!merged || advanced) { setSaveTick((n) => n + 1); return "saving"; }
       // a calm word instead of a silent 409 (fix round F3): another session's edits are in, and this one is saving.
       // The server also moves the rev by itself (it books a suite on conditions that have none when the document is
       // read): that lands conditions only, and nobody else's work arrived, so there is nothing to announce.
       if (merged?.changed) {
-        const theirWork = !before || merged.shapes !== before.shapes || merged.markups !== before.markups || merged.approvals !== before.approvals
-          || (merged.conditions || []).length !== (before.conditions || []).length;
+        // the writes since this save's base were this tab's own (the HVAC card's Add to sheet, written on the server for
+        // this person: lib/ownWrites.js): nobody else's work arrived, so no "another session" (live test 2026-12-15)
+        const own = ownWritesOnly(server._writers, payload.base_rev, server.rev, tabSession());
+        const theirWork = !own && (!before || merged.shapes !== before.shapes || merged.markups !== before.markups || merged.approvals !== before.approvals
+          || (merged.conditions || []).length !== (before.conditions || []).length);
         if (theirWork) setCommitMsg(tx("Synced the latest changes from another session; yours are saving on top."), { tone: "info" });
         return "saving";
       }   // the state change re-runs the save effect at the fresh rev
       // nothing new to us (the other writer only touched conditions/markups):
       // retry once at the fresh rev rather than leaving the edit unsaved
       try {
-        const r2 = await api.putAnnotations(id, { ...payload, base_rev: serverRevRef.current });
+        const again = noteSent(payload);
+        const r2 = await api.putAnnotations(id, { ...payload, base_rev: serverRevRef.current, client_save_id: again.id }).finally(() => { again.done = true; });
         if (Number.isInteger(r2?.rev)) serverRevRef.current = r2.rev;
         saveGateRef.current.saved(payload);
         setCommitMsg(tx("Synced the latest changes; your edit is saved."), { tone: "info" });
@@ -4185,6 +4669,9 @@ export default function TakeoffCanvas() {
     // unchanged bumped the rev on every open and 409'd a seat editing alongside. (lib/autosaveGate.js)
     if (readOnlyRef.current) { saveDataRef.current = null; return; }
     if (!roleKnownRef.current) return;   // re-runs when the project record answers (roleKnown is a dep)
+    // a project with no plans has nothing to save yet: the blank canvas used to PUT a sheet with no id, which the
+    // server refuses (422), and sat on "Not saved — retrying"
+    if (!sheets.length) { saveDataRef.current = null; return; }
     const payload = buildPayload();
     // Collab mode writes only the ops that differ from the intent doc, so an unchanged doc is already no write;
     // the content gate tracks files-mode PUTs only and would go stale across pushed or op-based saves.
@@ -4201,13 +4688,22 @@ export default function TakeoffCanvas() {
     saveDataRef.current = payload;          // keep the freshest payload for an unmount flush
     setSaveState("saving");
     const epoch = saveGateRef.current.epoch();
-    const t = setTimeout(() => {
+    // `flushing`: the page is hiding or going away (lib/unloadFlush.js) — no later render will come to rebuild a stale
+    // payload, so it is rebuilt here from the latest render, and it goes now, keepalive
+    const fire = ({ flushing = false } = {}) => {
+      if (pendingSaveRef.current?.fire === fire) pendingSaveRef.current = null;
+      let body = payload;
       // a pushed/merged document landed after this payload was built: it predates that document, so saving it
       // would diff the other seat's change into a delete. Rebuild from the render that follows the adoption.
-      if (saveGateRef.current.epoch() !== epoch || payloadIsStale(payload, saveGateRef.current.epoch())) { setSaveTick((n) => n + 1); return; }
-      saveAnnotations(payload).then(setSaveState).catch(() => setSaveState("conflict"));
-    }, 700);
-    return () => clearTimeout(t);
+      if (saveGateRef.current.epoch() !== epoch || payloadIsStale(payload, saveGateRef.current.epoch())) {
+        if (!flushing || !buildPayloadRef.current) { setSaveTick((n) => n + 1); return null; }
+        body = buildPayloadRef.current();
+      }
+      return saveAnnotations(body, { keepalive: flushing }).then((state) => { setSaveState(state); return state; }).catch(() => { setSaveState("conflict"); return "conflict"; });
+    };
+    const t = setTimeout(fire, 700);
+    pendingSaveRef.current = { timer: t, fire };
+    return () => { clearTimeout(t); if (pendingSaveRef.current?.fire === fire) pendingSaveRef.current = null; };
     // buildPayload is intentionally NOT a dep (new identity each render — it
     // would fire a save on every render); this dep list IS the exact state set
     // it serializes.
@@ -4287,10 +4783,26 @@ export default function TakeoffCanvas() {
       wroteTimer = setTimeout(tick, e.detail?.revealPackage ? 50 : 300);   // a burst of tool results is one fetch
       Promise.resolve(refreshCapsRef.current?.()).catch(() => {});   // a new work package (e.g. "Plumbing") joins the switcher
     };
+    // The estimate moved somewhere other than this canvas's own save/send (the Estimate page, a Keep in the Assistant, a
+    // teammate's send): the "Not in estimate yet" line reads each condition's committed stamp, which that write set on
+    // the server, not here. Fetch the document so the stamps land, and let the auto-send look again at what is still owed
+    // (it skips numbers it already tried, and those may be in the estimate now) (live test 65).
+    const onEstimateChanged = (e) => {
+      if (e.detail?.projectId && e.detail.projectId !== id) return;
+      if (e.detail?.source === "canvas") return;   // this canvas's own save or send: it stamps its own result
+      autoSendRef.current.lastKey = "";
+      forceDue = true;
+      clearTimeout(wroteTimer);
+      wroteTimer = setTimeout(tick, 300);
+    };
+    estimateRefreshRef.current = () => onEstimateChanged({ detail: { projectId: id } });
     const t = setInterval(tick, LIVE_POLL_MS);
     document.addEventListener("visibilitychange", tick);   // returning to the tab checks at once
     window.addEventListener("otp:assistant-wrote", onAssistantWrote);
+    window.addEventListener("otp:estimate-changed", onEstimateChanged);
     return () => {
+      window.removeEventListener("otp:estimate-changed", onEstimateChanged);
+      estimateRefreshRef.current = null;
       stopped = true;
       clearInterval(t);
       clearTimeout(wroteTimer);
@@ -4332,10 +4844,51 @@ export default function TakeoffCanvas() {
   // this (activeCond unchanged) — the panel's own click handler covers that.
   useEffect(() => { panelSelectionRef.current?.(); }, [activeCond, selectedIds]);
 
+  // W1: a reload or a window close inside the 700 ms wait lost the edit (shapes, counts, scale, units). The wait ends now
+  // when the page hides or goes away, and when the desktop shell closes the window (lib/unloadFlush.js decides how).
+  const flushSaveRef = useRef(null);
+  flushSaveRef.current = (reason) => {
+    if (readOnlyRef.current || !hydrated.current) return null;
+    const pending = pendingSaveRef.current;
+    if (collabModeRef.current) {
+      // collaboration: the save becomes ops on the live channel at once (it keeps them queued across a reload)
+      if (!pending) return null;
+      clearTimeout(pending.timer);
+      return pending.fire({ flushing: true });
+    }
+    const latest = saveDataRef.current;
+    const plan = flushPlan({ latest, pending: !!pending, queued: !!latest && inflightSaveRef.current?.payload === latest,
+      saveState: saveStateRef.current, sent: sentSaveRef.current, reason });
+    if (plan.action === "save") {
+      if (pending) { clearTimeout(pending.timer); return pending.fire({ flushing: true }); }
+      return saveAnnotations(latest, { keepalive: true }).then((state) => { setSaveState(state); return state; }).catch(() => null);
+    }
+    if (plan.action === "jump") {
+      // the page is going and a save is in the air: a save queued behind it would never be sent. This one goes now and
+      // the server takes it on the rev that save makes, and on nothing else (backend main.py after_save)
+      if (pending) { clearTimeout(pending.timer); pendingSaveRef.current = null; }
+      const sent = noteSent(latest);
+      return api.putAnnotations(id, { ...latest, base_rev: serverRevRef.current, client_save_id: sent.id, after_save: plan.afterSave }, { keepalive: true })
+        .catch(() => null).finally(() => { sent.done = true; });
+    }
+    // nothing new to send: the desktop close still waits for what is in the air
+    return reason === "desktop-close" ? Promise.all([inflightSaveRef.current?.promise, tails.get(id)?.promise]).catch(() => null) : null;
+  };
+  useEffect(() => unloadFlush.register(`canvas:${id}`, async (reason) => {
+    // the desktop close waits until nothing is left: a save that drew a 409 merges and arms a fresh save on top
+    for (let round = 0; round < 4; round++) {
+      await Promise.resolve(flushSaveRef.current?.(reason)).catch(() => null);
+      if (reason !== "desktop-close") return;
+      await pause(120);   // the merge's render arms its save
+      if (!pendingSaveRef.current) return;
+    }
+  }), [id]);
+
   // Flush a pending debounced save on navigate-away (unmount), and warn before a
   // tab close while a save is in flight — so the tail of a tracing session is never lost.
   useEffect(() => {
-    const onBeforeUnload = (e) => { if (["saving", "conflict", "error"].includes(saveStateRef.current) || tails.size) { e.preventDefault(); e.returnValue = ""; } };
+    // the desktop shell closing the window has flushed and waited (lib/unloadFlush.js): no prompt to hold it up
+    const onBeforeUnload = (e) => { if (unloadFlush.closing) return; if (["saving", "conflict", "error"].includes(saveStateRef.current) || tails.size) { e.preventDefault(); e.returnValue = ""; } };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
       window.removeEventListener("beforeunload", onBeforeUnload);
@@ -4352,6 +4905,23 @@ export default function TakeoffCanvas() {
     };
   }, [id]);
 
+  // the view memory (lib/canvasView.js): the group on screen keeps its view whenever it changes, when another group opens
+  // and when the canvas unmounts — never the reading screen's framing, which is the read's, not the estimator's
+  function saveViewNow() {
+    const g = viewGroupRef.current;
+    if (!g.key || walkOnRef.current) return;
+    rememberView(viewStore(), g.key, { tf: tfRef.current, fit: isFit(tfRef.current, lastFitRef.current?.tf), w: g.w, h: g.h });
+  }
+  // put the remembered view of the group on screen back; false when there is none to put back (then the caller fits)
+  function restoreView() {
+    const g = viewGroupRef.current;
+    const saved = recallView(viewStore(), g.key, { w: g.w, h: g.h });
+    if (!saved) return false;
+    if (saved.fit) { fitToView(g.w, g.h); return true; }
+    lastFitRef.current = null;
+    setTfNow(restoredTransform(saved, null));
+    return true;
+  }
   function fitToView(w, h) {
     const el = containerRef.current;
     if (!el) return setTfNow({ x: 0, y: 0, scale: 1 });
@@ -4373,6 +4943,10 @@ export default function TakeoffCanvas() {
   const lastFitRef = useRef(null);
   const fitToViewRef = useRef(fitToView);
   fitToViewRef.current = fitToView;
+  const saveViewRef = useRef(saveViewNow);
+  saveViewRef.current = saveViewNow;
+  useEffect(() => { saveViewRef.current(); }, [tf]);
+  useEffect(() => () => saveViewRef.current(), []);   // leaving the canvas: the last pan counts too (pans skip the tf mirror)
   useEffect(() => {
     let t = 0;
     const onResize = () => {
@@ -4526,7 +5100,7 @@ export default function TakeoffCanvas() {
 
   // Space = temporary pan (any tool)
   useEffect(() => {
-    const down = (e) => { if (e.code === "Space" && !e.repeat && e.target.tagName !== "INPUT") { spaceRef.current = true; if (containerRef.current) containerRef.current.style.cursor = "grab"; } };
+    const down = (e) => { if (pageCovers()) return; if (e.code === "Space" && !e.repeat && e.target.tagName !== "INPUT") { spaceRef.current = true; if (containerRef.current) containerRef.current.style.cursor = "grab"; } };
     const up = (e) => { if (e.code === "Space") { spaceRef.current = false; if (containerRef.current) containerRef.current.style.cursor = ""; } };
     window.addEventListener("keydown", down); window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
@@ -4620,6 +5194,7 @@ export default function TakeoffCanvas() {
   // while a toolbar menu is open. ⌘-combos and 1–9 live in their own handlers.
   useEffect(() => {
     const onKey = (e) => {
+      if (pageCovers() || inModal(e)) return;
       const tg = e.target.tagName;
       if (tg === "INPUT" || tg === "SELECT" || tg === "TEXTAREA") return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -4644,7 +5219,9 @@ export default function TakeoffCanvas() {
       if (lower === "f") { focusActionRef.current?.(); return; }   // focus mode — collapse the chrome and frame the selection / restore
       if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomBy(1.25); return; }
       if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomBy(0.8); return; }
-      if (e.key === "0") { e.preventDefault(); fitView(); return; }
+      // the newest fit, through its ref: this handler is re-bound on its own deps, not on the stage size, so the fitView it
+      // closed over kept stage.w 0 on a fresh canvas and the last sheet's size after a sheet change (retest G14)
+      if (e.key === "0") { e.preventDefault(); fitViewRef.current?.(); return; }
       if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); stepSheetBy(e.key === "PageDown" ? 1 : -1); return; }
       if (e.key === "L" && e.shiftKey) { if (!toolAllowed(aCond, "trace")) { if (!visitorArmRef.current("trace")) setCommitMsg(policyMessage(aCond)); return; } toolViaRef.current = "key"; setTool("trace"); return; }
       if (e.key === "D" && e.shiftKey) { if (!toolAllowed(aCond, "deduct-rect")) { setCommitMsg(policyMessage(aCond)); return; } toolViaRef.current = "key"; setTool("deduct-rect"); return; }
@@ -4684,6 +5261,7 @@ export default function TakeoffCanvas() {
   // (which navigates to the user guide and would lose the sheet, zoom and solo); typing in a field is left alone.
   useEffect(() => {
     const onKey = (e) => {
+      if (pageCovers()) return;
       if (e.key !== "?" || e.metaKey || e.ctrlKey || e.altKey) return;
       if (viewRef.current === "gallery" || e.target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
       e.preventDefault(); e.stopPropagation();
@@ -4730,6 +5308,7 @@ export default function TakeoffCanvas() {
   // text — it is a canvas bitmap), or the ⌘K palette's action. Not while typing.
   useEffect(() => {
     const onKey = (e) => {
+      if (pageCovers()) return;
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f") return;
       const tg = e.target?.tagName;
       if (tg === "INPUT" || tg === "TEXTAREA" || tg === "SELECT" || e.target?.isContentEditable) return;
@@ -4785,9 +5364,11 @@ export default function TakeoffCanvas() {
     // markup, stamps, calibrate and the schedule marquee are deliberate modes; only a measure
     // tool (or an idle select) is a state the estimator is happy to have re-armed for them
     if (!MEASURE_TOOLS.some((t) => t.id === tool) && tool !== "select") return;
-    // Picking a condition from Select only picks it: the cursor never turns into a counter or a pen until the
-    // estimator chooses a tool (a "+1 Doors · click places a marker" under an idle pointer was unasked — owner, 2026-10-30).
-    // With a measure tool already armed, switching condition still swaps to the tool that condition takes.
+    // Here, activating a condition from Select (a 1–9 key, a takeoff picked on the plan) only picks it. The 2026-10-30
+    // rule that a condition list pick never arms a tool was reversed on 2026-12-09 by the owner because replays showed
+    // users creating conditions and drawing nothing: a click on a condition row arms its tool (pickRow), Esc or the
+    // Select tool returns to selecting. With a measure tool already armed, switching condition still swaps to the tool
+    // that condition takes.
     if (tool === "select") return;
     const want = preferredTool({
       flooringType: cond,
@@ -4846,11 +5427,13 @@ export default function TakeoffCanvas() {
   // the shortcut works out of the box before anyone pins anything.
   useEffect(() => {
     const onKey = (e) => {
+      if (pageCovers() || inModal(e)) return;
       if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
       const n = parseInt(e.key, 10);
       if (n < 1 || n > 9) return;
-      const cid = palette.length ? palette[n - 1] : conditions[n - 1]?.id;
-      if (cid && conditions.some((c) => c.id === cid)) { condViaRef.current = "hotkey"; setActiveCond(cid); }
+      // one numbering (lib/conditionHotkeys.js): pinned first, then the rest, so 2–9 work with one pin (W14)
+      const cid = hotkeyCondition(conditions, palette, n);
+      if (cid) { condViaRef.current = "hotkey"; setActiveCond(cid); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -4860,6 +5443,7 @@ export default function TakeoffCanvas() {
   // point; Escape cancels the whole in-progress shape.
   useEffect(() => {
     const onKey = (e) => {
+      if (pageCovers()) return;
       const t = e.target.tagName;
       // the status strip's Trade / Label dropdowns keep focus after a pick: Esc there still stops the tool
       if (e.key === "Escape" && t === "SELECT" && e.target.closest(".cv-status")) e.target.blur();
@@ -4890,6 +5474,7 @@ export default function TakeoffCanvas() {
         if (tool === "select" && !poly.length) { setSelectedMarkupId(null); setSelectedIds(visibleShapes.map((s) => s.id)); }
       }
       else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") { if (selectedIds.length) { e.preventDefault(); copySelected(); } }
+      else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "x") { if (selectedIds.length && !readOnly) { e.preventDefault(); cutSelected(); } }
       else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v") { if (clipRef.current.length) { e.preventDefault(); (e.shiftKey?armClipboardPlacement:pasteClipboard)(); } }
       else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") { if (selectedIds.length) { e.preventDefault(); duplicateSelected(); } }
     };
@@ -4939,11 +5524,19 @@ export default function TakeoffCanvas() {
       setCommitMsg(tx("Image placed."));
       return;
     }
+    // The last pointermove can precede Shift down/up or a change of anchor.
+    // Resolve against this press, using the same rules as the preview.
+    if (!zonePaste && ["area", "deduct", "linear", "surface", "rect", "deduct-rect", "calibrate", "check"].includes(tool)) {
+      moveCrosshair(e);
+    }
     // schedule (marquee) wants the raw cursor — snapping a corner to a vector
     // vertex would shift the box off the schedule and misread the region
     const rawCursor = !!zonePaste || ["schedule","image","pin","trace","sweep","count"].includes(tool) || (tool === "oneclick" && !fillAid);
-    const p = (!rawCursor && snapOn && snapRef.current) ? snapRef.current
-      : (!rawCursor && angleOn && angleRef.current) ? angleRef.current
+    // the snap / angle aim of the last move holds only in the view it was found in: after a fit, a restore or the reading
+    // screen stepping aside with no move since, the point is the one under the pointer now (lib/canvasView.js aimIsFresh)
+    const aimFresh = aimIsFresh(aimStampRef.current, tfRef.current, containerRef.current?.getBoundingClientRect());
+    const p = (!rawCursor && aimFresh && snapOn && snapRef.current) ? snapRef.current
+      : (!rawCursor && aimFresh && (angleOn || e.shiftKey) && angleRef.current) ? angleRef.current
         : toImage(e.clientX, e.clientY);
     const fp = panelAt(p[0]);
     if (fp.key !== focusKey) setFocusKey(fp.key);
@@ -4981,17 +5574,38 @@ export default function TakeoffCanvas() {
     // or one-finger trackpad press) pans mid-measurement instead of placing.
     // capture v4: whether snap took this point (and by how many screen px) is
     // decided HERE — stamp it on the pending click for the draw episode.
-    const snapTook = !rawCursor && snapOn && !!snapRef.current;
-    const rawPt = snapTook ? toImage(e.clientX, e.clientY) : null;
+    const snapTook = !rawCursor && aimFresh && snapOn && !!snapRef.current;
+    const guided = !rawCursor && aimFresh && !snapTook && p === angleRef.current;
+    const rawPt = snapTook || guided ? toImage(e.clientX, e.clientY) : null;
+    const inspect = clicks !== null && ["area", "deduct", "linear", "surface", "rect", "deduct-rect"].includes(tool);
+    const raw = rawPt || p;
+    const scale = tfRef.current.scale;
     pendingClickRef.current = { p, cx: e.clientX, cy: e.clientY,
+      check: inspect ? {
+        tool, x: e.clientX, y: e.clientY, dx: (p[0] - raw[0]) * scale, dy: (p[1] - raw[1]) * scale,
+        reason: snapTook ? tx("Plan snap") : guided ? (e.shiftKey ? tx("Shift lock") : tx("Angle guide"))
+          : guideLimitedRef.current ? tx("Guide skipped (>4 px)") : tx("Free click"),
+      } : null,
+      anglePx: guided ? Math.hypot(p[0] - rawPt[0], p[1] - rawPt[1]) * tfRef.current.scale : null,
+      forced: guided && e.shiftKey, limited: !rawCursor && aimFresh && guideLimitedRef.current,
       snapDist: snapTook ? Math.round(Math.hypot(p[0] - rawPt[0], p[1] - rawPt[1]) * tfRef.current.scale * 10) / 10 : null };
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* a keyboard-made press has no real pointer */ }
+  }
+  function logClick(item) {
+    if (item) setClicks((prev) => prev && [item, ...prev.slice(0, 4)]);
   }
   // the deferred click — runs on pointer-up when the press didn't become a pan.
   // pc = the pending-click record (carries capture v4's snap distance stamp).
   function performClick(p, ev, pc) {
     if(precisionOpen)return;
-    if(closeDraftTarget({tool,points:poly,cursor:p,scale:tfRef.current.scale,bowOpen,curve:curveMode!==!!ev?.altKey})){finishShape();return;}
+    const close = closeDraftTarget({tool,points:poly,cursor:p,scale:tfRef.current.scale,bowOpen,curve:curveMode!==!!ev?.altKey});
+    if (close) {
+      if (pc?.check) logClick({ ...pc.check, reason: tx("Close outline"),
+        dx: pc.check.dx + (close[0] - p[0]) * tfRef.current.scale,
+        dy: pc.check.dy + (close[1] - p[1]) * tfRef.current.scale });
+      finishShape();
+      return;
+    }
     if (scaleGuide) setScaleGuide(null);
     if (zonePaste) { dropZoneAt(p); return; }   // armed copy-zone: the click drops the group here
     if (tool === "oneclick" && fillAid) { placeFillAid(p); return; }
@@ -5006,7 +5620,6 @@ export default function TakeoffCanvas() {
       // first point of a trace opens the draw episode; every point notes its
       // timing + snap distance into it (capture v4 — refs/module state only)
       if (!poly.length) { capture.beginEpisode("draw"); capture.emit("draw_start", { tool }); }
-      capture.noteVertex({ snap_dist_px: pc ? pc.snapDist : null });
       // Curve alternates bow → end → bow → end. A bow needs a vertex behind it
       // to arc away from, so the very first point of a trace is always a corner.
       const wantCurve = CURVABLE.has(tool) && (curveMode !== !!(ev && ev.altKey));
@@ -5014,10 +5627,13 @@ export default function TakeoffCanvas() {
       // vertex handle) on the first. The trace keeps one point there; the double-click still finishes it.
       const lastPt = poly[poly.length - 1];
       if (lastPt && Math.hypot(p[0] - lastPt[0], p[1] - lastPt[1]) * tfRef.current.scale < 1) return;
+      capture.noteVertex({ snap_dist_px: pc?.snapDist, angle_px: pc?.anglePx, forced: pc?.forced, limited: pc?.limited });
+      logClick(pc?.check);
       addPoint(p, wantCurve && poly.length > 0 && !bowOpen);
     }
     else if (tool === "count") commitCount(p);
     else if (tool === "rect" || tool === "deduct-rect") {
+      logClick(pc?.check);
       if (poly.length === 0) { capture.beginEpisode("draw"); capture.emit("draw_start", { tool }); capture.noteVertex({ snap_dist_px: pc ? pc.snapDist : null }); addPoint(p, false); }
       else { capture.noteVertex({ snap_dist_px: pc ? pc.snapDist : null }); const a = poly[0]; commitPoly([[a[0], a[1]], [p[0], a[1]], [p[0], p[1]], [a[0], p[1]]], tool === "deduct-rect"); clearPoly(); }
     }
@@ -5127,12 +5743,16 @@ export default function TakeoffCanvas() {
   // discoverable mouse pan now that the pan tool is gone). ⇧-drag on open
   // canvas sweeps the marquee (keeps + adds). Every shape hit-tests in ITS
   // panel's local frame (stage x minus xOffset).
-  function selectAt(p, e) {
+  function topShapeAt(p) {
     const thr = 8 / tfRef.current.scale;
-    const topHit = () => [...stackedShapes].reverse().find((s) => {
+    return [...stackedShapes].reverse().find((s) => {
       const sp = panelByKey(s.sheet_id);
       return hitShapeC(s, p[0] - sp.xOffset, p[1], sp.img.w, sp.img.h, thr, doorTagBoxRef.current.get(s.id));
     });
+  }
+  function selectAt(p, e) {
+    const thr = 8 / tfRef.current.scale;
+    const topHit = () => topShapeAt(p);
     // ⇧: toggle the hit shape in/out of the selection; on open canvas, start
     // an ADDITIVE marquee that keeps what's already selected
     if (e.shiftKey) {
@@ -5405,6 +6025,23 @@ export default function TakeoffCanvas() {
     }
     chip.__vals = vals;
   }
+  // A stationary mouse produces no pointermove when Shift changes.
+  const refreshModifierAim = useEffectEvent((e) => {
+    const pos = lastAimPointer.current;
+    if (e.key !== "Shift" || e.repeat || !pos || panRef.current || pendingClickRef.current || zonePaste) return;
+    if (!["area", "deduct", "linear", "surface", "calibrate", "check"].includes(tool)) return;
+    if (!containerRef.current?.matches(":hover")) return;
+    moveCrosshair({ ...pos, shiftKey: e.shiftKey, altKey: e.altKey });
+  });
+  useEffect(() => {
+    const refresh = (e) => refreshModifierAim(e);
+    window.addEventListener("keydown", refresh);
+    window.addEventListener("keyup", refresh);
+    return () => {
+      window.removeEventListener("keydown", refresh);
+      window.removeEventListener("keyup", refresh);
+    };
+  }, []);
   function moveCrosshair(e) {
     if(precisionOpen){hideCrosshair();return;}
     const ds = dsRef.current;   // resolved drawing style — refs only in this hot path (render-body assigned, never stale)
@@ -5413,10 +6050,12 @@ export default function TakeoffCanvas() {
     if (status !== "ready" || !containerRef.current) return;
 
 
+    lastAimPointer.current = { clientX: e.clientX, clientY: e.clientY };
     // snap-to-vector: nearest PDF endpoint within threshold becomes the active
     // point — looked up in the hovered panel's grid, in that panel's local frame
     let cur = toImage(e.clientX, e.clientY);
     snapRef.current = null;
+    { const r = containerRef.current.getBoundingClientRect(); aimStampRef.current = { tf: tfRef.current, left: r.left, top: r.top }; }
     if (snapMarkRef.current) snapMarkRef.current.style.display = "none";
     if (snapOn && !zonePaste && !["oneclick","trace","sweep","count","schedule","image","pin"].includes(tool) && !panRef.current && snapGridsRef.current.size) {
       const sc = tfRef.current.scale;
@@ -5449,7 +6088,8 @@ export default function TakeoffCanvas() {
     const drawing = (tool === "area" || tool === "deduct" || tool === "linear" || tool === "surface");
 
     // polar tracking: endpoint snap wins (osnap beats polar); otherwise pull the
-    // rubber band onto the 45° family. ⇧ forces the lock at any angle. The click
+    // rubber band onto the 45° family. ⇧ forces the lock at any angle, with the guides off too (the menu says "hold ⇧ to
+    // force"; with them off, Shift did nothing — Linear tool check 2026-12-16). The click
     // path commits angleRef, so the placed vertex is exactly on-axis — not just
     // the preview. The lock reads as a QUIET state change (crosshair brightens,
     // rubber band thickens, chip shows the angle) — no extra chrome on the sheet.
@@ -5457,11 +6097,16 @@ export default function TakeoffCanvas() {
       : (tool === "calibrate" && calib.length === 1 ? calib[0]
       : (tool === "check" && check.length === 1 ? check[0] : null));
     angleRef.current = null;
+    guideLimitedRef.current = false;
     let lock = null;
-    if (angleOn && anchor && !bowOpen && !closing && !snapRef.current && !panRef.current) {
+    if ((angleOn || e.shiftKey) && anchor && !bowOpen && !closing && !snapRef.current && !panRef.current) {
       const sc = tfRef.current.scale;
       if (Math.hypot(cur[0] - anchor[0], cur[1] - anchor[1]) >= 12 / sc)
         lock = angleSnap(anchor, cur, e.shiftKey);
+      if ((tool === "area" || tool === "deduct") && lock) {   // a deduct is an area cut-out: the same 4 px guide (Michael 2026-12-18)
+        lock = areaGuide(lock, cur, sc, e.shiftKey);
+        guideLimitedRef.current = !lock;
+      }
       if (lock) { angleRef.current = lock.pt; cur = lock.pt; }
     }
 
@@ -5514,13 +6159,13 @@ export default function TakeoffCanvas() {
         // live length to the cursor while picking the second end of the dimension.
         // No CARPET_ROLL_FT amber here — a dimension string is not a seam plan.
         const span = spanAt([check[0], cur]);
-        if (span.status === "resolved") txt = fmtCheckLen(span.feet, units) + (lock ? ` · ${lock.deg}°` : "");
+        if (span.status === "resolved") txt = dimReadout(span.feet, units) + (lock ? ` · ${lock.deg}°` : "");   // the quarter inch, as the Dimension line
       } else if (tool === "dimension" && markupDraft) {
         // live length while picking the dimension's second end — same readout
         // as check, and like check no roll-width amber: a dimension string is
         // a label, not a seam plan
         const span = spanAt([markupDraft, cur]);
-        if (span.status === "resolved") txt = fmtCheckLen(span.feet, units);
+        if (span.status === "resolved") txt = dimReadout(span.feet, units);   // to the quarter inch, as its label
       } else if ((tool === "rect" || tool === "deduct-rect") && poly.length === 1) {
         // rectangle: live W × H + area (SF and SY — carpet is bought in SY; m² in metric)
         const a = poly[0];
@@ -5553,7 +6198,7 @@ export default function TakeoffCanvas() {
         }
         const d=cursorDraft(cur),v=chip.__vals;stripQty(d.metrics,tool==="linear"?"linear":"floor_area");
         v.linLabel.textContent=["area","deduct"].includes(tool)?tx("Perimeter"):tx("Run");
-        v.areaLabel.textContent=tool==="surface"?tx("Wall area"):aCond?.measure_kind==="volume"?tx("Volume"):tool==="linear"?tx("Strip area"):tx("Area");
+        v.areaLabel.textContent=tool==="surface"?tx("Vertical surface"):aCond?.measure_kind==="volume"?tx("Volume"):tool==="linear"?tx("Strip area"):tx("Area");
         v.lin.textContent=d.metrics?fmtCheckLen(d.metrics.perimeter_lf,units):"—";
         v.area.textContent=d.quantity||"—";
         if(chipT.chrome==="panelDark")v.segLabel.textContent=closing?tx("Click to close"):tx("This segment");
@@ -5693,6 +6338,8 @@ export default function TakeoffCanvas() {
     if (!aiming) for (const ref of [crossVRef, crossHRef, snapMarkRef, aimMarkRef, aimChipRef]) if (ref.current) ref.current.style.display = "none";
   }
   function hideCrosshair() {
+    lastAimPointer.current = null;
+    snapRef.current = null;
     for (const ref of [crossVRef, crossHRef, rubberRef, rubberCasingRef, closeRef, arcRef, rectRef, cloudRef, dimRef, snapMarkRef, aimMarkRef, aimChipRef]) if (ref.current) ref.current.style.display = "none";
     if (hlRef.current == null && hlPathRef.current) hlPathRef.current.style.display = "none";
     if (hoverRef.current) hoverRef.current.style.display = "none";
@@ -5721,7 +6368,7 @@ export default function TakeoffCanvas() {
       // mirror recomputeShape: an explicit override reads as its own value, even 0
       const h = s.height_override === true
         ? s.height_ft
-        : (s.height_ft || condById[s.condition_id]?.height_ft);
+        : (s.height_ft || conditionHeightFt(condById[s.condition_id]));
       return tx("{{tag}} · {{fa}} wall ({{fl}} × {{num}}′)", { tag, fa: fa(a), fl: fl(lf), num: num(Number(h) || 0, 2) });
     }
     // a run with drop / rise legs reads plan + legs (open-source #441)
@@ -5784,11 +6431,12 @@ export default function TakeoffCanvas() {
       return hitShapeC(s, pt[0] - sp.xOffset, pt[1], sp.img.w, sp.img.h, thr, doorTagBoxRef.current.get(s.id));
     });
     if (!hit) { el.style.display = "none"; hoverIdRef.current = ""; return; }
-    if (hoverIdRef.current !== hit.id) { el.textContent = (isSuggestion(hit) ? tx("Suggested by OpenTakeoff ·") + " " : "") + describeShape(hit); hoverIdRef.current = hit.id; }
+    if (hoverIdRef.current !== hit.id) { el.textContent = (isSuggestion(hit) ? tx("Suggested by OpenTakeoff ·") + " " : "") + describeShape(hit) + hvacEvidence(hit.origin?.hvac); hoverIdRef.current = hit.id; }
     const r = containerRef.current.getBoundingClientRect();
-    el.style.left = `${e.clientX - r.left + 14}px`;
-    el.style.top = `${e.clientY - r.top + 16}px`;
     el.style.display = "block";
+    const left = e.clientX - r.left + 14, top = e.clientY - r.top + 16;
+    el.style.left = String(hit.origin?.hvac ? Math.max(0, Math.min(left, r.width - el.offsetWidth)) : left) + "px";
+    el.style.top = String(hit.origin?.hvac ? Math.max(0, Math.min(top, r.height - el.offsetHeight)) : top) + "px";
   }
   function onPointerMove(e) {
     if(canvasSyncRef.current){
@@ -6050,8 +6698,11 @@ export default function TakeoffCanvas() {
       // the release of a dragged-out rectangle: the opposite corner, where the pointer let go (snapped like a click)
       const { a } = rectDragRef.current;
       rectDragRef.current = false;
-      const q = (snapOn && snapRef.current) ? snapRef.current : toImage(e.clientX, e.clientY);
-      capture.noteVertex({ snap_dist_px: null });
+      const raw = toImage(e.clientX, e.clientY);
+      const q = (snapOn && snapRef.current) ? snapRef.current : raw;
+      const dx = (q[0] - raw[0]) * tfRef.current.scale, dy = (q[1] - raw[1]) * tfRef.current.scale;
+      capture.noteVertex({ snap_dist_px: q === raw ? null : Math.hypot(dx, dy) });
+      if (clicks) logClick({ tool, x: e.clientX, y: e.clientY, dx, dy, reason: q === raw ? tx("Drag release") : tx("Plan snap") });
       commitPoly([[a[0], a[1]], [q[0], a[1]], [q[0], q[1]], [a[0], q[1]]], tool === "deduct-rect");
       clearPoly();
       try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* gone */ }
@@ -6107,6 +6758,12 @@ export default function TakeoffCanvas() {
         // the preview. Zero-delta movement records no command.
         if (d.prevs && d.lastDelta && (d.lastDelta[0] || d.lastDelta[1])) {
           const plan=plannedMove(d,d.lastDelta);
+          // a count marker dropped on a marker of its own condition would count it twice: refused, as placing one there is (W15)
+          if(stackedCountMove(shapes, plan.targets, (key) => panelByKey(key).img, 4/tfRef.current.scale)){
+            setShapes(ss=>ss.map(shape=>d.sources?.has(shape.id)?{...shape,...geomSnapshot(d.sources.get(shape.id))}:shape));
+            setCommitMsg(tx("Not moved: this condition already has a marker there. The marker went back where it was."), { tone: "warn" });
+            return;
+          }
           if(plan.targets.length)dispatchShape({type:"geom",editKind:"move",targets:plan.targets},{base:shapes.map(shape=>d.sources?.has(shape.id)?{...shape,...geomSnapshot(d.sources.get(shape.id))}:shape)});
 
         }
@@ -6139,13 +6796,13 @@ export default function TakeoffCanvas() {
     const uppBitmap = uppStored / factorFor(key);   // feet per bitmap px, matches uppFor math
     const z = tfRef.current.scale;
     // round guide length picked so the bar is legible (≥160 screen px) at the current zoom
-    const CAND = [2, 5, 10, 20, 50, 100, 200];
-    const feet = CAND.find((f) => (f / uppBitmap) * z >= 160) ?? CAND[CAND.length - 1];
+    const span = guideSpan(uppBitmap, z, units);   // round feet, or round metres in a metric job (W16)
+    const feet = span.feet;
     const r = containerRef.current.getBoundingClientRect();
     const t = tfRef.current;
     const cx = Math.min(Math.max(((r.width / 2) - t.x) / t.scale, p.xOffset + p.img.w * 0.1), p.xOffset + p.img.w * 0.9);
     const cy = Math.min(Math.max(((r.height * 0.78) - t.y) / t.scale, p.img.h * 0.1), p.img.h * 0.92);
-    setScaleGuide({ key, feet, px: feet / uppBitmap, label, at: [cx, cy] });
+    setScaleGuide({ key, feet, n: span.n, unit: span.unit, px: feet / uppBitmap, label, at: [cx, cy] });
     clearTimeout(scaleGuideTimerRef.current);
     scaleGuideTimerRef.current = setTimeout(() => setScaleGuide(null), 8000);
   }
@@ -6174,10 +6831,13 @@ export default function TakeoffCanvas() {
   const calibrationSignature = Object.fromEntries([...new Set([...Object.keys(scales), ...Object.keys(sheetCalibrations)])].map(key =>
     [key, JSON.stringify([scales[key], scaleOrigins[key], sheetCalibrations[key]])]));
   const prevScalesRef = useRef(calibrationSignature);
+  const scaleToldRef = useRef(new Set());   // sheets whose scale change its own action already reported (Calibrate)
   useEffect(() => {
     const prev = prevScalesRef.current;
     prevScalesRef.current = calibrationSignature;
     const changed = new Set(Object.keys(calibrationSignature).filter(k => prev[k] !== undefined && prev[k] !== calibrationSignature[k]));
+    const told = scaleToldRef.current;
+    scaleToldRef.current = new Set();
     if (!changed.size) return;                       // first hydrate (undefined → value) never reflows
     // a sheet a teammate holds locked: its holder re-figures it (their write arrives live); a write here would hit the lock
     const reflow = (s) => changed.has(s.sheet_id) && !sheetLockGateRef.current.isLocked(s.sheet_id);
@@ -6193,7 +6853,12 @@ export default function TakeoffCanvas() {
     // A carry (Slip-sheet) gives the new sheet the earlier sheet's scale together with the takeoffs it moved there: its
     // own summary says so, so no scale warning follows it (H01-11, H03-B05)
     if (carriedScaleOnly(changed, prev, calibrationSignature)) return;
-    if (moved) setCommitMsg(tx("Calibration changed — updated {{moved}} takeoff{{v1}}. Physical quantities require a supported, confirmed scale.", { moved, v1: moved === 1 ? "" : "s" }));
+    if ([...changed].every((k) => told.has(k))) return;
+    // the "needs a confirmed scale" warning only while a changed sheet still has none: never after a person confirmed it
+    const unresolved = [...changed].some((k) => resolveCalibration(calibrationFor(k)).status === "unconfirmed");
+    if (moved) setCommitMsg(unresolved
+      ? tx("Calibration changed — updated {{moved}} takeoff{{v1}}. Physical quantities require a supported, confirmed scale.", { moved, v1: moved === 1 ? "" : "s" })
+      : tx("Scale changed — re-measured {{moved}} takeoff{{v1}}.", { moved, v1: moved === 1 ? "" : "s" }), unresolved ? undefined : { tone: "positive" });
     else setCommitMsg(tx("Scale changed — no takeoff on this sheet moved: those inside a viewport or an X / Y scale keep that scale; count markers have none."), { tone: "warn" });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire on scale change only; shapes/recomputeShape read from the same commit
   }, [scales, scaleOrigins, sheetCalibrations]);
@@ -6306,8 +6971,10 @@ export default function TakeoffCanvas() {
   }
 
   async function applyCalibration() {
-    const feet = parsePlanLength(pendingLen, units);
-    if (!Number.isFinite(feet) || !(feet > 0) || calib.length !== 2) return;
+    const lenRead = parseCalibrationLength(pendingLen, { units });
+    if (calib.length !== 2) return;
+    if (lenRead.error) { setCommitMsg(lenRead.error, { tone: "warn" }); return; }
+    const feet = lenRead.value;
     const pa = panelAt(calib[0][0]), pb = panelAt(calib[1][0]);
     if (pa.key !== pb.key) {
       setCommitMsg(tx("Calibrate on one sheet — those two clicks landed on different sheets."));
@@ -6338,7 +7005,7 @@ export default function TakeoffCanvas() {
             {det && <><dt>{tx("Plan says")}</dt><dd>{det.label}{det.multi ? " " + tx("(one of several on this sheet)") : ""}</dd></>}
             {prior > 0 && !disagrees && <><dt>{tx("Now")}</dt><dd>{describeScale(prior, STANDARD_SCALES)}</dd></>}
             <dt>{tx("Your calibration")}</dt><dd>{describeScale(calibratedUpp, STANDARD_SCALES)}</dd>
-            <dt>{tx("Effect")}</dt><dd><Tx k={"lengths ×<0/>, areas ×<1/> compared with"} c={[k.toFixed(2), (k * k).toFixed(2)]} />{" "} {det ? tx("the printed scale") : "now"}</dd>
+            <dt>{tx("Effect")}</dt><dd><Tx k={"lengths ×<0/>, areas ×<1/> compared with"} c={[scaleRatioText(k), scaleRatioText(k * k)]} />{" "} {det ? tx("the printed scale") : "now"}</dd>
           </dl>
           <p>{affected ? tx("{{affected}} takeoff{{v1}} on this sheet will be re-measured.", { affected, v1: affected === 1 ? "" : "s" }) : tx("No takeoffs on this sheet yet.")}{" "}{tx("A wrong scale makes every measurement on the sheet wrong — check a known dimension (K) if unsure.")}</p>
         </div>),
@@ -6346,8 +7013,10 @@ export default function TakeoffCanvas() {
       });
       if (!ok) return;   // the two points stay, so another length can be typed
     }
+    scaleToldRef.current.add(pa.key);   // the calibrated line below says what changed; the scale-change effect stays quiet
+    const calBefore = { upp: scales[pa.key], origin: scaleOrigins[pa.key] };
     setScales((s) => ({ ...s, [pa.key]: calibratedUpp })); // per page — remembered for this sheet
-    stampScaleOrigin(pa.key, "calibrate");
+    recordScaleStep(pa.key, calBefore, { upp: calibratedUpp, origin: stampScaleOrigin(pa.key, "calibrate") });
     showScaleGuide(pa.key, calibratedUpp, "calibrated");
     capture.emit("scale_set", { sheet: pa.key, via: "calibrate", upp: calibratedUpp });
     offerSameSizeRef.current?.(pa.key, calibratedUpp, describeScale(calibratedUpp, STANDARD_SCALES));
@@ -6361,8 +7030,10 @@ export default function TakeoffCanvas() {
   // Check tool's one-tap recalibrate: the measured span IS a calibration line —
   // same math as applyCalibration, sourced from the check points + stated value.
   function recalibrateFromCheck() {
-    const feet = parsePlanLength(checkStated, units);
-    if (!Number.isFinite(feet) || !(feet > 0) || check.length !== 2 || spansPanels(check)) return;
+    const lenRead = parseCalibrationLength(checkStated, { units });
+    if (check.length !== 2 || spansPanels(check)) return;
+    if (lenRead.error) { setCommitMsg(lenRead.error, { tone: "warn" }); return; }
+    const feet = lenRead.value;
     if (sheetCalibrations[panelAt(check[0][0]).key]?.calibration_axes || sheetCalibrations[panelAt(check[0][0]).key]?.calibration_regions?.length) { setCommitMsg(tx("Edit the regional or X/Y references in Calibration; a dimension check cannot replace them with a uniform scale.")); return; }
     const pa = panelAt(check[0][0]);
     const px = Math.hypot(check[1][0] - check[0][0], check[1][1] - check[0][1]);
@@ -6371,8 +7042,9 @@ export default function TakeoffCanvas() {
     let calibratedUpp;
     try { calibratedUpp = uniformScaleFromReference(feet, px, toBase); }
     catch (error) { setCommitMsg(error.message); return; }
+    const checkBefore = { upp: scales[pa.key], origin: scaleOrigins[pa.key] };
     setScales((s) => ({ ...s, [pa.key]: calibratedUpp }));
-    stampScaleOrigin(pa.key, "check_recalibrate");
+    recordScaleStep(pa.key, checkBefore, { upp: calibratedUpp, origin: stampScaleOrigin(pa.key, "check_recalibrate") });
     showScaleGuide(pa.key, calibratedUpp, "calibrated");
     capture.emit("scale_set", { sheet: pa.key, via: "check_recalibrate", upp: calibratedUpp });
     resolveScaleRead(pa.key, "overridden", { chosen_label: "calibrated", chosen_upp: calibratedUpp, chosen_method: "check_recalibrate" });
@@ -7586,6 +8258,7 @@ export default function TakeoffCanvas() {
   useEffect(() => {
     if (!sweepKeysOn) return undefined;
     const onKey = (e) => {
+      if (pageCovers()) return;
       if (e.__sweepKey) return; e.__sweepKey = true;
       const t = e.target;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
@@ -8689,6 +9362,14 @@ export default function TakeoffCanvas() {
     catch(error){setCommitMsg(error.message);return;}
     setCommitMsg(tx("Copied{{v1}} — ⌘V pastes onto the sheet under your cursor.", { v1: sel.length > 1 ? ` ${sel.length} takeoffs` : "" }));
   }
+  function cutSelected() {
+    const sel = shapes.filter((s) => selSet.has(s.id));
+    if (!sel.length) { setCommitMsg(tx("Select a takeoff to cut.")); return; }
+    try { clipRef.current = sel.map(clipEntry); clipProjectRef.current = id; }
+    catch(error){setCommitMsg(error.message);return;}
+    deleteSelected();
+    setCommitMsg(tx("Cut {{length}} takeoff{{v1}} — ⌘V pastes onto the sheet under your cursor.", { length: sel.length, v1: sel.length === 1 ? "" : "s" }));
+  }
   function pasteClipboard(offset = 0.03) {
     if (!clipRef.current.length) return;
     if (clipProjectRef.current !== id) { setCommitMsg(tx("Copy takeoffs within the current project before pasting.")); return; }
@@ -8702,11 +9383,34 @@ export default function TakeoffCanvas() {
         if (s.verts_norm_holes?.length && sheetCalibrations[tp.key]?.calibration_regions?.length) throw Error(tx("Regional cutout publication needs a supported topology method; paste this cutout on a uniformly calibrated sheet."));
         return { ...s, computed: manualMetrics(s, measurementDims(tp.key), scales[tp.key], condById[s.condition_id], calibrationFor(tp.key)) };
       });
-    } catch (error) { setCommitMsg(tx("Couldn't paste takeoff: {{message}}", { message: error.message })); return; }
+    } catch (error) {
+      if (offerCopyScale(error, () => pasteRef.current?.(offset))) return;
+      setCommitMsg(tx("Couldn't paste takeoff: {{message}}", { message: error.message })); return;
+    }
     dispatchShape({ type: "add", shapes: made });   // one command per paste; undo deletes the copies, clipRef stays (paste-again works)
     setSelectedIds(made.map((s) => s.id));   // the whole paste lands selected — drag positions it as one
     setTool("select");
     setCommitMsg(tx("Pasted {{length}} takeoff{{v1}}{{v2}} — physical size preserved; drag to position.", { length: made.length, v1: made.length === 1 ? "" : "s", v2: cross ? ` onto ${labelFor(tp)}` : "" }));
+  }
+  const pasteRef = useRef(null);
+  pasteRef.current = pasteClipboard;
+  // A copy stopped by the destination's scale: when that sheet has a scale that is only suggested (set but unconfirmed,
+  // or read off the sheet and not yet used), offer it — the Scale menu's own confirm / "Use …" — then place the copy.
+  function offerCopyScale(error, retry) {
+    if (error?.code !== "destination_scale" || readOnlyRef.current) return false;
+    const key = error.sheet_id;
+    const offer = destinationScaleOffer({ upp: scales[key], origin: scaleOrigins[key], detected: detectedScales[key] });
+    if (!offer) return false;
+    const label = offer.label || describeScale(offer.upp, STANDARD_SCALES), sheet = nameOf(key).full;
+    setCommitMsg(offer.kind === "confirm"
+      ? tx("The scale on {{sheet}} ({{label}}) is only suggested, not confirmed. Confirm it to place the copy at its physical size.", { sheet, label })
+      : tx("{{sheet}} has no scale yet; the sheet reads {{label}}. Use it to place the copy at its physical size.", { sheet, label }),
+    { tone: "warning", action: { label: offer.kind === "confirm" ? tx("Confirm {{label}}", { label }) : tx("Use {{label}}", { label }), onClick: () => {
+      scaleToldRef.current.add(key);   // the placed copy says what happened; no scale-change line over it
+      flushSync(() => { if (offer.kind === "confirm") confirmSheetScale(key); else applySheetScale(key, offer.upp, offer.ai ? "ai_read" : "detected", offer.label, offer.ai); });
+      setTimeout(retry, 0);   // after the confirmed scale has rendered, so the retry reads it
+    } } });
+    return true;
   }
   function armCopyPlacement(entries){
     if(readOnlyRef.current){setCommitMsg(READ_ONLY_HINT);return;}
@@ -8787,12 +9491,14 @@ export default function TakeoffCanvas() {
   function dropZoneAt(p) {
     let made;
     try { made=placedZoneAt(p).map(s=>({...s,id:uid("shp"),gid:newGid()})); }
-    catch(error){setCommitMsg(tx("Couldn't place takeoff: {{message}}", { message: error.message }));return;}
+    catch(error){if(offerCopyScale(error,()=>dropZoneRef.current?.(p)))return;setCommitMsg(tx("Couldn't place takeoff: {{message}}", { message: error.message }));return;}
     if(duplicatePlacementCount(made,shapes)){setCommitMsg(tx("A matching takeoff is already here. Move the ghost to the next position; nothing added."));return;}
     if(dispatchShape({type:"add",shapes:made}).refused)return;
     setZonePaste(z=>z?{...z,batches:[...(z.batches||[]),made.map(s=>s.id)]}:z);
     setCommitMsg(tx("Dropped {{length}} takeoff{{v1}} — physical size and cutouts preserved. Click the next room; Esc finishes.", { length: made.length, v1: made.length===1?"":"s" }));
   }
+  const dropZoneRef = useRef(null);
+  dropZoneRef.current = dropZoneAt;
   function zoneGhostPaths(p) {
     const made=placedZoneAt(p),tp=panelAt(p[0]);
     return made.map(s=>{
@@ -9374,9 +10080,7 @@ export default function TakeoffCanvas() {
       const what = historyLabel({ type: "delete", ids: [...del] }, shapes, condById).replace(/^delete /, "");
       const dismissed = doomed.every((s) => s.origin && s.origin.reviewed === false);
       offerAssistantCleanup(doomed.filter((s) => s.origin && s.origin.reviewed === false));
-      setCommitMsg(dismissed
-        ? tx("Dismissed {{v1}} — {{what}}.", { v1: doomed.length === 1 ? tx("1 suggestion") : `${doomed.length} suggestions`, what })
-        : tx("Deleted {{v1}} — {{what}}.", { v1: doomed.length === 1 ? tx("1 shape") : `${doomed.length} shapes`, what }), { tone: "info", key: "canvas-delete", action: { label: tx("Undo"), onClick: () => historyRef.current.undo() } });
+      setCommitMsg(deletedText(doomed, what, dismissed), { tone: "info", key: "canvas-delete", action: undoOffer("canvas-delete") });
     }
   }
   // ── flip the selection — mirror about the COMBINED selection bbox axis, so a
@@ -9425,6 +10129,41 @@ export default function TakeoffCanvas() {
     }
     if (targets.length) dispatchShape({ type: "geom", editKind: "flip", targets });   // one command per flip = one ⌘Z
     setCommitMsg(tx("Flipped {{length}} takeoff{{v1}} {{v2}} — quantities unchanged; flip again to undo.", { length: selectedIds.length, v1: selectedIds.length === 1 ? "" : "s", v2: axis === "h" ? tx("horizontally") : tx("vertically") }));
+  }
+  function rotateSelected(quarterTurns = 1) {
+    if (!selectedIds.length) return;
+    const rot = new Set(selectedIds);
+    const bySheet = new Map();
+    for (const s of shapes) {
+      if (!rot.has(s.id)) continue;
+      const g = bySheet.get(s.sheet_id);
+      if (g) g.push(s); else bySheet.set(s.sheet_id, [s]);
+    }
+    const targets = [];
+    for (const [sheetId, group] of bySheet) {
+      const dims = measurementDims(sheetId);
+      const all = group.flatMap((s) => [...s.verts_norm, ...(s.verts_norm_holes || []).flat()]);
+      const bounds = [Math.min(...all.map((p) => p[0])), Math.min(...all.map((p) => p[1])), Math.max(...all.map((p) => p[0])), Math.max(...all.map((p) => p[1]))];
+      try {
+        const rotated = group.map((shape) => ({ shape, next: { ...shape, ...rotateGeometry(shape, bounds, dims, quarterTurns) } }));
+        const rPts = rotated.flatMap(({ next }) => [...next.verts_norm, ...(next.verts_norm_holes || []).flat()]);
+        const minX = Math.min(...rPts.map((p) => p[0])), maxX = Math.max(...rPts.map((p) => p[0]));
+        const minY = Math.min(...rPts.map((p) => p[1])), maxY = Math.max(...rPts.map((p) => p[1]));
+        const shiftX = minX < 0 ? -minX : maxX > 1 ? 1 - maxX : 0;
+        const shiftY = minY < 0 ? -minY : maxY > 1 ? 1 - maxY : 0;
+        for (const { shape, next: rawNext } of rotated) {
+          const next = (shiftX || shiftY) ? { ...rawNext, ...translateGeometry(rawNext, [shiftX, shiftY]) } : rawNext;
+          if (shape.measure_role !== "count") {
+            const frame = calibrationFor(shape.sheet_id), a = resolveCalibration(frame, shape.measure_role, shape), b = resolveCalibration(frame, next.measure_role, next);
+            if (a.status !== "resolved" || b.status !== "resolved" || a.upp !== b.upp) throw Error(tx("Keep rotated geometry within its original calibration region."));
+          }
+          const computed = manualMetrics(next, dims, scales[shape.sheet_id], condById[shape.condition_id], calibrationFor(shape.sheet_id));
+          targets.push({ id: shape.id, ...geomSnapshot({ ...next, computed }), prev: geomSnapshot(shape) });
+        }
+      } catch (error) { setCommitMsg(error.message); return; }
+    }
+    if (targets.length) dispatchShape({ type: "geom", editKind: "rotate", targets });
+    setCommitMsg(tx("Rotated {{length}} takeoff{{v1}} 90° — undo restores the original.", { length: selectedIds.length, v1: selectedIds.length === 1 ? "" : "s" }));
   }
   // ── Tidy — ringTidy as a user action (ungated: the user is the authority) ──
   // A mask-derived ring carries dozens–hundreds of staircase vertices no hand
@@ -9478,7 +10217,35 @@ export default function TakeoffCanvas() {
   const redoStackRef = useRef([]);
   // the stacks are refs (a gesture must never wait on a render); this tick re-renders the visible Undo/Redo buttons
   const [, setHistTick] = useState(0);
-  const setStacks = (undo, redo) => { undoStackRef.current = undo; redoStackRef.current = redo; setHistTick((t) => t + 1); };
+  // the toast's "Deleted CT. Undo" takes back ITS step only: withdrawn the moment another step is on top
+  // (lib/historyOffer.js), so it can never undo a count placed after it
+  const undoOfferRef = useRef(null);   // { key, entry }
+  // a sheet's scale change is a step of this history (W16: Ctrl+Z did not undo it); lib/scaleHistory.js
+  const recordScaleStep = (key, before, after) => {
+    const entry = scaleEntry(key, before, after);
+    if (!entry) return;
+    const { undo, redo } = recordCommand(undoStackRef.current, { ...entry, label: tx("scale change") });
+    setStacks(undo, redo);
+  };
+  const applyScaleStep = (e, dir) => {
+    const r = applyScaleEntry(scales, scaleOrigins, e, dir);
+    scaleToldRef.current.add(e.key);   // the line below says what changed; the re-measure stays quiet
+    setScales(r.scales); setScaleOrigins(r.origins);
+    const sheet = nameOf(e.key).full, upp = (dir === "undo" ? e.before : e.after).upp;
+    return upp > 0 ? tx("Scale of {{sheet}}: {{scale}} again.", { sheet, scale: describeScale(upp, STANDARD_SCALES) })
+      : tx("{{sheet}} has no scale again.", { sheet });
+  };
+  const setStacks = (undo, redo) => {
+    undoStackRef.current = undo; redoStackRef.current = redo; setHistTick((t) => t + 1);
+    const offer = undoOfferRef.current;
+    if (offer && !offerAfter(offer, undo)) { undoOfferRef.current = null; clearToast(offer.key); }
+  };
+  // the Undo of a toast naming the step on top of the history now
+  const undoOffer = (key) => {
+    const entry = undoStackRef.current[undoStackRef.current.length - 1];
+    undoOfferRef.current = entry ? { key, entry } : null;
+    return { label: tx("Undo"), onClick: () => { if (offerLive(undoStackRef.current, entry)) historyRef.current.undoStep(); } };
+  };
   // `base` overrides the array the command applies to (and so what its
   // inverse restores) — a gesture whose live preview already wrote the array
   // passes its grab-time state, so undo returns to before the gesture no
@@ -9490,6 +10257,14 @@ export default function TakeoffCanvas() {
       // a read-only seat's every edit lands here (delete, paste, nudge, flip...): refuse it whole
       setCommitMsg(READ_ONLY_HINT);
       return { shapes: base || shapes, inverse: null, refused: true };
+    }
+    if (cmd.type === "reassign" && !cmd.restore) {
+      // a takeoff moves only to a condition that measures it (W2): every move lands here (a row or chip pick, Change
+      // condition, a merge), and none is converted on the way
+      const to = (condsLiveRef.current.length ? condsLiveRef.current : conditions).find((c) => c.id === cmd.condition_id);
+      const ids = new Set(cmd.ids || []);
+      const why = reassignBlock(to, (base || shapes).filter((x) => ids.has(x.id) && x.condition_id !== cmd.condition_id));
+      if (why) { setCommitMsg(why, { tone: "warn" }); return { shapes: base || shapes, inverse: null, refused: true }; }
     }
     let res, recordedCmd = cmd;
     try { res = applyShapeCommand(base || shapes, cmd, { assignShapeLabel }); }
@@ -9567,12 +10342,12 @@ export default function TakeoffCanvas() {
       // lib/appActivity.js: "a shape was added" with its measure and numbers only (an onboarding guide, e2e)
       const s0 = cmd.shapes[0], c0 = s0?.computed || {};
       appAction("canvas:shape-added", { shapes: cmd.shapes.length, measure_role: s0?.measure_role || "", condition_id: s0?.condition_id || "",
-        area_sf: Number(c0.area_sf) || 0, perimeter_lf: Number(c0.perimeter_lf) || 0, count: Number(c0.count) || 0 });
+        area_sf: Number(c0.area_sf) || 0, perimeter_lf: Number(c0.perimeter_lf) || 0, count: Number(c0.count) || 0, volume_cy: Number(c0.volume_cy) || 0 });
     }
     if (!reset && !cmd.restore && (cmd.type === "add" || cmd.type === "ruleApply") && cmd.shapes?.length) qaLayerRef.current?.drawn(res.shapes.slice(-cmd.shapes.length).map((x) => x.id));
     // a reset (a recalibration re-figured every quantity) drops the shape history, but never a carry's step: Ctrl+Z
     // takes a carry back on the server, which no local quantity froze (a carry sets the new sheet's scale itself)
-    if (reset) { const keepCarry = (x) => x?.family === "carry"; setStacks(undoStackRef.current.filter(keepCarry), redoStackRef.current.filter(keepCarry)); return res; }
+    if (reset) { const keepCarry = (x) => x?.family === "carry" || x?.family === "scale"; setStacks(undoStackRef.current.filter(keepCarry), redoStackRef.current.filter(keepCarry)); return res; }
     if (record && res.inverse) {
       const { undo, redo } = recordCommand(undoStackRef.current, stampEntry(
         { apply: recordedCmd, revert: res.inverse, kind: cmd.type, label: historyLabel(cmd, base || shapes, condById), ...(tombs?.length ? { tombs } : {}), ...(extra || {}) },
@@ -9667,6 +10442,23 @@ export default function TakeoffCanvas() {
     const undoNext = undoStackRef.current.slice(0, -1);
     const said = `Undid ${entryLabel(e)}.`;
     const redoAction = { label: tx("Redo"), onClick: () => historyRef.current.redo() };
+    if (e.family === "schedadd") {   // a schedule's "Add to conditions? Yes": its conditions, prices and marks, as one
+      const madeIds = new Set(e.made.map((c) => c.id));
+      if (madeIds.size) removeConditionsNow(madeIds, { record: false });
+      const before = new Map(e.finBefore.map((c) => [c.id, c]));
+      if (before.size) setConditions((cs) => cs.map((c) => before.get(c.id) || c));
+      const left = e.marks.filter((m) => !madeIds.has(m.condition_id)).map((m) => m.id);
+      if (left.length) dispatchShape({ type: "delete", ids: left }, { record: false });
+      setStacks(undoNext, [...redoNext, e]);
+      setCommitMsg(said, { tone: "info", action: redoAction });
+      return;
+    }
+    if (e.family === "scale") {   // a sheet's scale change (W16): the earlier scale, or none, comes back
+      const told = applyScaleStep(e, "undo");
+      setStacks(undoNext, [...redoNext, e]);
+      setCommitMsg(told, { tone: "info", action: redoAction });
+      return;
+    }
     if (e.family === "carry") {   // a slip-sheet carry (plan 1.8, B30): the server takes that one carry back
       setStacks(undoNext, redoNext);
       api.slipSheetUndo(id, e.carryId).then((r) => {
@@ -9749,6 +10541,20 @@ export default function TakeoffCanvas() {
     let undoNext = undoStackRef.current;
     const said = `Redid ${entryLabel(e)}.`;
     const undoAction = { label: tx("Undo"), onClick: () => historyRef.current.undo() };
+    if (e.family === "schedadd") {
+      const after = new Map(e.finAfter.map((c) => [c.id, c]));
+      setConditions((cs) => [...cs.map((c) => after.get(c.id) || c), ...e.made.filter((m) => !cs.some((c) => c.id === m.id))]);
+      if (e.marks.length) dispatchShape({ type: "add", shapes: e.marks }, { record: false });
+      setStacks([...undoNext, e], redoNext);
+      setCommitMsg(said, { tone: "info", action: undoAction });
+      return;
+    }
+    if (e.family === "scale") {
+      const told = applyScaleStep(e, "redo");
+      setStacks([...undoNext, e], redoNext);
+      setCommitMsg(told, { tone: "info", action: undoAction });
+      return;
+    }
     if (e.family === "carry") {   // carry the same pairs again (a new carry: new suggestion ids)
       setStacks(undoNext, redoNext);
       api.slipSheetApply(id, { pairs: e.pairs || [], base_rev: serverRevRef.current }).then((res) => {
@@ -9824,12 +10630,43 @@ export default function TakeoffCanvas() {
     return () => { window.removeEventListener("otp:carry-applied", onCarry); window.removeEventListener("otp:carry-undone", onUndone); };
   }, [id]);   // eslint-disable-line react-hooks/exhaustive-deps
   // A toast's Undo/Redo runs long after the render that raised it — always through the CURRENT handlers.
-  const historyRef = useRef({ undo: () => {}, redo: () => {} });
-  historyRef.current = { undo: () => runCanvasHistory(false), redo: () => runCanvasHistory(true) };
+  const historyRef = useRef({ undo: () => {}, redo: () => {}, undoStep: () => {} });
+  // undoStep: the step on top of the history, never a vertex of a shape being drawn (the delete toast's Undo: a trace
+  // started after the delete would otherwise lose its last point and the delete stay)
+  historyRef.current = { undo: () => runCanvasHistory(false), redo: () => runCanvasHistory(true),
+    undoStep: () => { if (readOnlyRef.current) return; setRunChain(null); undoShapeCommand(); } };
   // Undo back to (and including) a chosen history entry — the history list's "Undo to here".
   const undoTo = (n) => { for (let i = 0; i < n; i++) { if (!undoStackRef.current.length || gestureLive()) break; undoShapeCommand(); } };
 
+  // A condition row picked (its name, its keyboard focus, or anywhere on the row outside its own buttons): with a
+  // takeoff selected under Select it moves there and no tool is armed. Otherwise the condition becomes the active one
+  // and its drawing tool is armed, with the once-per-session hint (reversed 2026-12-09 by the owner; see
+  // armActivatedCondition). A double-click's first click arms the tool and its second click changes nothing; the
+  // double-click opens the panel. Deliberate modes (markup, calibrate, stamps) and a shape mid-trace are left alone.
+  function pickRow(condId) {
+    const act = rowPickAction({ tool, selectedId, selectedCount: selectedIds.length, readOnly, drafting: poly.length > 0, measureTools: MEASURE_TOOLS.map((t) => t.id) });
+    if (act === "reassign") { reassignSelected(condId); setActiveCond(condId); return; }
+    condViaRef.current = "ui";
+    setActiveCond(condId);
+    if (act !== "arm") return;
+    const cond = conditions.find((x) => x.id === condId);
+    const want = drawToolFor(cond, condToolRef.current.get(condId), recentRoleByCond.get(condId));
+    if (!want) return;
+    if (want !== tool) setTool(want);
+    if (drawHint.take()) toast.info(tx("Click on the plan to start measuring"), { key: "draw-hint", ms: 9000 });
+  }
   function reassignSelected(condId) {
+    if (!selectedId && selectedIds.length > 1) {
+      // several takeoffs selected (W15): they move together, under the measure rule (dispatchShape refuses a move the
+      // condition cannot measure, whole, with the reason); suggestions not yet reviewed stay where they were proposed
+      const { move, proposals } = rowMoveSplit(shapes, selectedIds, condId);
+      const why = reassignBlock(conditions.find((x) => x.id === condId), move);
+      if (why) { setPendingReassign(null); setCommitMsg(why, { tone: "warn" }); return; }
+      if (move.length && dispatchShape({ type: "reassign", ids: move.map((s) => s.id), condition_id: condId, ts: new Date().toISOString() }).refused) return;
+      if (proposals.length) setCommitMsg(proposals.length === 1 ? tx("One suggestion stayed where it was proposed: review it first, then move it.")
+        : tx("{{count}} suggestions stayed where they were proposed: review them first, then move them.", { count: proposals.length }), { tone: "info" });
+      return;
+    }
     if (!selectedId) return;
     // A PENCIL proposal's condition is part of what Accept grades — silently
     // moving it because a rail chip was clicked while it happened to be
@@ -9839,6 +10676,9 @@ export default function TakeoffCanvas() {
     // estimator reviews it where it was proposed, and can reassign after
     // Accept like any other shape.
     const s = shapes.find((x) => x.id === selectedId);
+    // a move the measure refuses says so before any "Move it?" question (dispatchShape refuses it again)
+    const why = s && s.condition_id !== condId ? reassignBlock(conditions.find((x) => x.id === condId), [s]) : "";
+    if (why) { setPendingReassign(null); setCommitMsg(why, { tone: "warn" }); return; }
     if (s?.origin?.reviewed === false) {
       const c = conditions.find((x) => x.id === condId);
       const from = conditions.find((x) => x.id === s.condition_id);
@@ -9861,7 +10701,7 @@ export default function TakeoffCanvas() {
     const ids = (Array.isArray(shapeIds) ? shapeIds : [shapeIds]).filter((sid) => shapes.some((x) => x.id === sid && isSuggestion(x) && x.condition_id !== condId));
     if (!ids.length) return;
     const c = conditions.find((x) => x.id === condId);
-    dispatchShape({ type: "reassign", ids, condition_id: condId, pencil: true, ts: new Date().toISOString() });
+    if (dispatchShape({ type: "reassign", ids, condition_id: condId, pencil: true, ts: new Date().toISOString() }).refused) return;
     setCommitMsg("");
     toast.info(tx("Moved {{v1}} to {{v2}} — still suggested; {{keep}} puts {{v3}} in the estimate.", { v1: ids.length === 1 ? tx("the suggestion") : pluralWord(ids.length, "suggestion"), v2: c?.finish_tag || tx("the condition"), keep: REVIEW.keep, v3: ids.length === 1 ? "it" : "them" }),
       { key: "suggestion-move", action: { label: tx("Undo"), onClick: () => undoShapeCommand() } });
@@ -10256,9 +11096,13 @@ export default function TakeoffCanvas() {
   function addTradePackage(trade, packages) {
     if (readOnly || tradePackageAskedRef.current || !capabilities) return;
     tradePackageAskedRef.current = true;
+    // a General condition is project-wide work: "so general prices" read as a typo (coordinator check 2026-12-16)
+    const general = String(trade || "").trim().toLowerCase() === "general";
     api.setWorkPackages(id, { work_packages: packages, active_work_package_id: projectActivePackageId(capabilities), base_version: capabilities.version })
-      .then(() => { refreshCapabilities(); toast.info(tx("Added a General work package so {{trade}} prices in this project's estimate.", { trade }), { key: "general-package" }); })
-      .catch((e) => { tradePackageAskedRef.current = false; toast.error(tx("{{trade}} has no work package in this project yet: {{message}}", { trade, message: e.message }), { key: "general-package" }); });
+      .then(() => { refreshCapabilities(); toast.info(general ? tx("Added a General work package for this project's own costs.") : tx("Added a General work package so {{trade}} prices in this project's estimate.", { trade }), { key: "general-package" }); })
+      // 409: the project moved on meanwhile, most often because the condition's own save already gave it General on the
+      // server (project_scope.gain_general_package): read the packages again; the effect below asks again only if needed
+      .catch((e) => { tradePackageAskedRef.current = false; if (e?.status === 409) { refreshCapabilities(); return; } toast.error(tx("{{trade}} has no work package in this project yet: {{message}}", { trade, message: e.message }), { key: "general-package" }); });
   }
   useEffect(() => {
     if (!capabilities || readOnly) return;
@@ -10279,7 +11123,7 @@ export default function TakeoffCanvas() {
       const generic = heightFt ? { trade: "framing", measure_kind: "linear", params: { height_ft: heightFt } } : null;
       if (!made.has(tag)) {
         let c = condsLiveRef.current.find((x) => x.finish_tag === tag);
-        if (c && heightFt && Number(c.params?.height_ft ?? c.height_ft) !== Number(heightFt)) {
+        if (c && heightFt && conditionHeightFt(c) !== Number(heightFt)) {
           // an existing wall condition takes the height set in the Walls panel (it prices wall area from it)
           const patched = { ...c, params: { ...(c.params || {}), height_ft: heightFt }, height_ft: heightFt };
           condsLiveRef.current = condsLiveRef.current.map((x) => (x.id === c.id ? patched : x));
@@ -10313,39 +11157,24 @@ export default function TakeoffCanvas() {
       : tx("Added {{n}} takeoff marks from the suite on {{sheet}} to the estimate.", { n: add.length, sheet: sheetBaseLabel(key) })) + offNote, off.length ? { tone: "warn" } : undefined);
   }
   function mintCondition(tag, scopeItem = null, generic = null, { via = "", measure = "", color = "", kindLike = null } = {}) {
-    const defaults = conditionDefaults(capabilities);
     generic = conditionInput(capabilities, generic);
     const tradePackages = generic?.trade ? packagesServingTrade(capabilities, generic.trade) : null;
+    // filed under the trade of its type (lib/projectPackages.js newConditionPackageId), never the trade on screen: a
+    // Flooring condition made with the picker on Paint was filed in Paint and left out of the bid (trades tester 2026-12-16)
+    const packageFor = mintPackageFor(capabilities, generic);
     // a distinct high-contrast colour nobody uses yet; lines and counts carry no hatch (audit #57)
     const kind = normalizeMeasure(generic?.measure_kind || measure || "area");
     const look = defaultAppearance(condsLiveRef.current, kind, color);
     const candidate = scopeItem || (generic ? null : scopeByTagKey.get(normTag(tag)));
-    const si = candidate && (!candidate.work_package_id || candidate.work_package_id === defaults.work_package_id) ? candidate : null;
-    const c = {
-      id: uid("cnd"), finish_tag: tag,
-      work_package_id: defaults.work_package_id || '',
-      color: look.color,    // line color
-      fill: look.fill,      // fill color (NO_FILL for outline-only)
-      hatch: look.hatch,
-      multiplier: 1,        // ×N for identical repeated units (measure one, multiply)
-      // a Flooring condition created AS a count (thresholds, transition pieces) — lib/measurePolicy.js lets it count
-      ...(!generic && measure === "count" ? { measure_kind: "count" } : {}),
-      // where the tag came from, so its summary can say so truthfully (audit #18); absent = unknown, never guessed
-      ...(via ? { created_via: via } : {}),
-      flooring_type: generic || si?.trade ? "unknown" : mintFlooringType(tag, scopeItem || si),
-      // like another condition's kind (a system's runs: lib/measurePolicy runConditionLike)
-      ...(kindLike && !generic && !si?.trade ? kindLike : {}),
-      ...(generic || (si?.trade ? { trade: si.trade, measure_kind: si.measure_kind || "area", params: si.measure?.params || {} } : {})),
-      // a trade condition books to its own trade's package (else General), not to whichever suite is active
-      ...(generic?.trade ? { work_package_id: tradePackages ? "general" : packageForTrade(capabilities, generic.trade) } : {}),
-      ...(generic?.params?.height_ft != null ? { height_ft: conditionSurfaceHeight(generic) ?? 0 } : {}),
-      substrate: "",              // subfloor under this condition → Measure.substrate on commit
-      ...(si ? { scope_item_id: si.id } : {}),
-      // The waste ladder (lib/waste.js): the default this condition was minted under — mine,
-      // else the company's. Its primary row takes it when one exists (the effect below);
-      // absent (prefs not loaded) the condition mints exactly as it always did.
-      ...(wasteStamp(wastePrefsRef.current) ? { waste_default: wasteStamp(wastePrefsRef.current) } : {}),
-    };
+    const si = candidate && (!candidate.work_package_id || candidate.work_package_id === packageFor(candidate)) ? candidate : null;
+    // the condition itself (lib/mintCondition.js): its package is set last, from its trade, so an input's own
+    // work_package_id (the dialog sent the active package's) cannot override it (coordinator check of 16d16de23)
+    const c = mintedCondition({ id: uid("cnd"), tag, capabilities, generic, si, look, via, measure, kindLike,
+      flooringType: generic || si?.trade ? "unknown" : mintFlooringType(tag, scopeItem || si),
+      heightFt: generic?.params?.height_ft != null ? conditionSurfaceHeight(generic) : null,
+      // The waste ladder (lib/waste.js): the default this condition was minted under — mine, else the company's. Its
+      // primary row takes it when one exists (the effect below); absent (prefs not loaded) it mints as it always did.
+      wasteDefault: wasteStamp(wastePrefsRef.current) || null });
     condsLiveRef.current = [...condsLiveRef.current, c];
     setConditions((cs) => [...cs, c]);
     if (tradePackages) addTradePackage(generic.trade, tradePackages);
@@ -10363,6 +11192,23 @@ export default function TakeoffCanvas() {
   // analytics (lib/track.js): a condition was made; kind and route only, never its name
   const trackConditionCreated = (measure, via) => track("condition_created", conditionCreatedProps(measure, via));
   function addCondition() { setAddCondOpen(true); }
+  // A condition just made becomes the active one with ITS tool armed — count, area or linear (live test 66). The tool
+  // memory is seeded from the condition's own measure (the dialog's pick only when the condition allows it: a library
+  // or plans row brings its own measure), and a selected takeoff is let go, so the selection-follows-condition rule
+  // cannot hand the pen back to the selected shape's condition.
+  function armNewCondition(c, measure = "") {
+    if (!c) return "";
+    const own = MEASURES[normalizeMeasure(c.measure_kind || measure || "area")]?.tool;
+    const picked = measure && MEASURES[normalizeMeasure(measure)] ? MEASURES[normalizeMeasure(measure)].tool : "";
+    const seed = [picked, own].find((t) => t && toolAllowed(c, t));
+    if (seed) condToolRef.current.set(c.id, seed);
+    setSelectedIds([]); setSelectedMarkupId(null);
+    setActiveCond(c.id);
+    if (readOnly) return "";
+    const want = drawToolFor(c, condToolRef.current.get(c.id));
+    if (want && want !== tool) setTool(want);
+    return want;
+  }
   // What the picker hands back — the prompt's old tail, unchanged.
   // `via` says where the tag came from (audit #18): "typed" (the estimator named it), "plans" (a parsed scope item),
   // "schedule" (a finish-schedule row). It is stamped on the condition so its settings can say so truthfully.
@@ -10379,8 +11225,10 @@ export default function TakeoffCanvas() {
       setConditions((cs) => cs.map((x) => (x.id === c.id ? merged : x)));
       c = merged;
     }
-    if (measure && MEASURES[normalizeMeasure(measure)]) condToolRef.current.set(c.id, MEASURES[normalizeMeasure(measure)].tool);
-    setActiveCond(c.id);
+    // straight to drawing: the new condition's tool is armed (Select would only pick it) and, once per session, a hint
+    // says where to click (lib/firstMeasure.js)
+    const want = armNewCondition(c, measure);
+    if (want && drawHint.take()) toast.info(tx("Click on the plan to start measuring"), { key: "draw-hint", ms: 9000 });
     if (via === "typed" && !scopeItem) setCommitMsg(tx("{{t}}: created by you.", { t }), { tone: "positive" });
     // auto-populate the typical assembly when we could infer the type from the
     // tag (UI flow only — a voice mint stays populate-free, the binder
@@ -10391,6 +11239,419 @@ export default function TakeoffCanvas() {
   // "Linear 1", "Count 1": the next free number), in the active trade's package (mintCondition books to the active
   // suite, else it is unassigned = General), and the shape lands on it. Minted through mintCondition, like the Add
   // condition dialog, so its colour, defaults and package rules cannot drift. kind: "area" | "linear" | "count".
+  // Scope's Take off: the condition carrying this tag (picked, its tool armed), else a new one in the item's trade with
+  // the trade's measure (a count for doors and fixtures, an area for floors and walls). A flooring tag mints the way
+  // the Add condition dialog does, so its type and assembly are inferred.
+  function takeOffScopeItem({ tag, measure, trade }) {
+    const t = String(tag || "").trim();
+    if (!t || readOnly) return;
+    const have = conditionForTag(condsLiveRef.current, t, trade);
+    if (have) {
+      setActiveCond(have.id);
+      const want = drawToolFor(have, condToolRef.current.get(have.id));
+      if (want && want !== tool) setTool(want);
+      return;
+    }
+    const generic = trade && trade !== "flooring" ? { trade, measure_kind: measure, params: {}, buildup: [] } : null;
+    addConditionFromPicker(t, null, generic, { via: "schedule", measure });
+  }
+  // Scope's "Add to conditions?" (schedules to conditions): every row of a schedule the Plan Indexer read becomes a
+  // condition in its trade, priced with the company assembly (or price-list item) the server matched to the row's own
+  // words (backend/schedule_assemblies.py), and each place the indexer found its tag on that trade's plans becomes a
+  // suggested count mark (dashed, origin.reviewed:false): the binder / import review flow, Accept to keep. Rows that
+  // already have a condition keep it and get no second set of marks. One dispatchShape add = one undo entry.
+  const scheduleBookRef = useRef(null);
+  // The Library as the canvas prices from it, read again when the window comes back or the price-list drop over the
+  // canvas closes (a price file dropped after the conditions exist: it was read once per canvas and the conditions never
+  // saw it). It also feeds Yes.
+  const [libBook, setLibBook] = useState(null);
+  const libNoRef = useRef(new Set());   // conditions whose Library price was undone: not offered again this session
+  useEffect(() => {
+    if (readOnly) return undefined;
+    let live = true;
+    const read = () => Promise.all([
+      api.libraryTemplates("assembly").then((d) => d.templates || []).catch(() => null),
+      api.costbook().then((b) => b?.items || []).catch(() => null),
+    ]).then(([asm, items]) => {
+      if (!live || asm == null || items == null) return;
+      scheduleBookRef.current = { asm, items };
+      setLibBook({ asm, items });
+    });
+    read();
+    const onVis = () => { if (document.visibilityState === "visible") read(); };
+    window.addEventListener("focus", read);
+    document.addEventListener("visibilitychange", onVis);
+    return () => { live = false; window.removeEventListener("focus", read); document.removeEventListener("visibilitychange", onVis); };
+  }, [readOnly, priceDropOpen]);
+  // "Price N lines from your Library": conditions waiting for a price that a Library item now prices by its code
+  const libOffer = useMemo(() => (libBook ? libraryPriceOffer(conditions.filter((c) => !libNoRef.current.has(c.id)), libBook.items, libBook.asm) : []),
+    [libBook, conditions]);
+  function priceFromLibrary() {
+    const { items: book } = libBook || {};
+    const done = [];
+    for (const { condition, pick } of libOffer) {
+      const live = condsLiveRef.current.find((x) => x.id === condition.id);
+      if (!live) continue;
+      try {
+        const chosen = pickAssembly(pick, book, { ...live, measure_kind: priceMeasure(live) });
+        if (!chosen?.components?.length) continue;
+        const merged = { ...live, ...scheduleAssemblyPatch({ ...live, measure_kind: priceMeasure(live) }, chosen) };
+        condsLiveRef.current = condsLiveRef.current.map((x) => (x.id === live.id ? merged : x));
+        done.push({ id: live.id, tag: live.finish_tag || live.name, pick, assemblyId: merged.assembly_id, before: priceFields(live) });
+      } catch { /* left for its Price with */ }
+    }
+    if (!done.length) return;
+    const ids = new Set(done.map((d) => d.id));
+    const by = new Map(condsLiveRef.current.filter((x) => ids.has(x.id)).map((x) => [x.id, x]));
+    setConditions((cs) => cs.map((x) => by.get(x.id) || x));
+    track("library_code_price", { conditions: done.length, via: "offer" });
+    offerLibraryPriceUndo(done);
+  }
+  // marks per tag for Scope's "marked / on plans" (pending = suggested, not yet accepted)
+  const scopeMarked = useMemo(() => {
+    const byCond = new Map();
+    for (const sh of shapes) {
+      if (sh.measure_role !== "count") continue;
+      const o = byCond.get(sh.condition_id) || { n: 0, pending: 0 };
+      o.n += Number(sh.computed?.count) || 1;
+      if (sh.origin?.reviewed === false) o.pending += 1;
+      byCond.set(sh.condition_id, o);
+    }
+    const out = new Map();
+    const exact = new Set(conditions.map((c) => normTag(c.finish_tag)));
+    for (const c of conditions) {
+      // "R1 2x4 troffer" made by hand counts toward the schedule's R1 (lib/tags.js conditionForTag)
+      const lead = !c.schedule_row && tagLead(c.finish_tag);
+      const k = normTag(c.finish_tag);
+      const o = byCond.get(c.id);
+      if (!o) continue;
+      for (const key of [k, lead && !exact.has(lead) ? lead : ""]) {
+        if (!key) continue;
+        const had = out.get(key) || { n: 0, pending: 0 };
+        out.set(key, { n: had.n + o.n, pending: had.pending + o.pending });
+      }
+    }
+    return out;
+  }, [shapes, conditions]);
+  // The Schedules tab's "Add N to conditions?" pill: the schedule the user opens, matched to the Plan Indexer's rows
+  // (scope-tables: plan counts, suggested price) by title and sheet. Loaded when the tab opens.
+  const [scheduleScope, setScheduleScope] = useState(null);
+  const [scheduleAddNo, setScheduleAddNo] = useState(() => readAddNo(id));
+  const [scheduleAdding, setScheduleAdding] = useState(false);
+  useEffect(() => { setScheduleScope(null); setScheduleAddNo(readAddNo(id)); }, [id]);
+  // asked again each time the read moves on (its sheets, then its record), so a tab opened while the set was still being
+  // read shows the pills the moment the schedules are in, not after it is closed and opened again (time-to-value 2026-12-15)
+  const scopeReadSig = scheduleScopeSig(planIndex);
+  useEffect(() => {
+    if (!schedulesOpen || !id || readOnly) return undefined;
+    let live = true;
+    api.scopeTables(id).then((d) => { if (live) setScheduleScope(d?.add_to_conditions ? d : null); }).catch(() => { if (live) setScheduleScope(null); });
+    return () => { live = false; };
+  }, [schedulesOpen, id, readOnly, scopeReadSig]);
+  const scheduleTitleKey = (t) => String(t || "").toUpperCase().replace(/[^A-Z0-9]+/g, "");
+  const scheduleNoKey = (t) => `title:${scheduleTitleKey(t?.title)}|${String(t?.sheet || "").replace(/#1$/, "")}`;
+  // the Schedules tab's Plans column shows these counts too, so the table and the pill never disagree
+  const schedulePlanCounts = useMemo(() => {
+    if (!scheduleScope?.trades) return null;
+    const by = new Map();
+    for (const v of scheduleScope.trades) for (const t of v.tables || []) {
+      const m = new Map();
+      for (const r of t.rows || []) if (r.plans && r.key) m.set(normTag(r.key), r.plans);
+      if (!m.size) continue;
+      const k = scheduleTitleKey(t.title);
+      by.set(`${k}|${String(t.sheet || "").replace(/#1$/, "")}`, m);
+      by.set(`${k}|*`, by.has(`${k}|*`) ? null : m);   // title alone only when one schedule has it
+    }
+    return (title, sheet) => by.get(`${scheduleTitleKey(title)}|${String(sheet || "").replace(/#1$/, "")}`) || by.get(`${scheduleTitleKey(title)}|*`) || null;
+  }, [scheduleScope]);
+  const scheduleOffer = (table) => {
+    if (!scheduleScope?.trades) return null;
+    const title = scheduleTitleKey(scheduleTitleText(table));
+    if (!title) return null;
+    // one schedule can be filed under several trades (a room finish schedule: drywall for its GWB ceiling, flooring for
+    // LVT / CPT, paint): each copy offers its own codes, all in one bar
+    let hits = [];
+    const loose = [];
+    for (const v of scheduleScope.trades) for (const t of v.tables || []) {
+      if (t.items === false || scheduleTitleKey(t.title) !== title) continue;
+      if (t.sheet === table.sheet) hits.push({ trade: v.trade, t });
+      else loose.push({ trade: v.trade, t });
+    }
+    if (!hits.length && loose.length === 1) hits = loose;
+    // a No holds by the schedule's id and by its title and sheet: a re-read of the set gives the same schedule a new id,
+    // and the pill came back after a reload (live 2026-12-14)
+    hits = orderScheduleCopies(hits.filter((h) => !scheduleAddNo.has(h.t.schedule_id) && !scheduleAddNo.has(scheduleNoKey(h.t))));
+    if (!hits.length) return null;
+    // code-shaped marks only, never "EXISTING TO REMAIN", "TBD" or a sideways schedule's "GENERAL": a code carries a digit
+    // (P-1, FCU-4, LVT-1), or — outside a room-finish schedule — is a short capital code (FD, TP) or one seen on the plans
+    const mark = (it) => {
+      if (it.numbered) return true;
+      const k = String(it.tag || "").trim();
+      if (!/^[A-Z0-9][A-Z0-9.\-/]{0,15}$/i.test(k) || /^\d+$/.test(k)) return false;
+      // a room finish schedule's own letter codes (LVT, CPT, CT, VCT) are finishes too; its placeholders are not
+      if (it.rooms && /^(?:TBD|NA|N\/A|NONE|SIM|TYP|EQ|ETC|EXIST|EXISTING|MATCH)$/i.test(k)) return false;
+      if (/\d/.test(k) || /^[A-Z]{2,4}$/.test(k) || (!it.rooms && it.plans?.n > 0)) return true;
+      // outside a room finish schedule a type is often one letter (luminaire A, toilet accessory B, shear wall C) or
+      // lettered past its trade code (RTU-G)
+      return !it.rooms && (/^[A-Z]$/.test(k) || /^[A-Z]{1,5}-[A-Z]{1,3}$/.test(k));
+    };
+    // "RTU-1 (ALT#2)": the row's tag is RTU-1; the aside stays in its description
+    const bare = (it) => { const t = String(it.tag || "").trim(), b = t.replace(/\s*\([^)]*\)\s*$/, ""); return b && b !== t ? { ...it, tag: b } : it; };
+    // a door or window schedule numbered 1, 2, 3 (or 101, 102): each row is "Door 1", "Window 1" — a bare number is
+    // no code on its own, and door 1 and window 1 are two things (Porterville ADU: both schedules run 1-8)
+    const seen = new Set();
+    const items = hits.flatMap((h) => {
+      const noun = h.t.kind === "door" ? "Door" : h.t.kind === "window" ? "Window" : "";
+      // a door schedule's rows of one type and size are one condition counting their marks (lib/scheduleWorkspace.js)
+      return groupOpenings(scopeItems(h.t).map(bare)).map((it) => (!it.group && noun && /^\d{1,4}[A-Z]?$/i.test(String(it.tag || "").trim())
+        ? { ...it, tag: `${noun} ${String(it.tag).trim()}`, numbered: true } : it)).map((it) => ({ ...it, hit: h }));
+    }).filter(mark).filter((it) => { const k = normTag(it.tag); if (seen.has(k)) return false; seen.add(k); return true; });
+    // a row's condition: its tag, or one named by hand that leads with it ("R1 2x4 troffer" for R1)
+    const condOf = new Map(items.map((it) => [normTag(it.tag), conditionForTag(conditions, it.tag, it.hit.trade)]).filter(([, c]) => c));
+    const have = new Set(condOf.keys());
+    const fresh = items.filter((it) => !have.has(normTag(it.tag)));
+    // rows whose condition exists but is unfinished: no price where the library has one, or nothing counted where the
+    // indexer found its tags (made by hand or by "Create conditions…")
+    const counted = new Set(shapes.filter((sh) => sh.measure_role === "count").map((sh) => sh.condition_id));
+    const unfinished = items.filter((it) => {
+      const c = condOf.get(normTag(it.tag));
+      return c && ((it.assembly && !(c.buildup || []).length) || (it.plans?.marks?.length && !counted.has(c.id)));
+    });
+    const open = [...fresh, ...unfinished];
+    if (!open.length) return null;
+    return {
+      n: fresh.length, finish: unfinished.length, busy: scheduleAdding,
+      // what Yes leaves taken off nowhere (no mark to place, nothing counted on it before) — the same list the toast after
+      // Yes names, with one click to start it. "count" only when every one of them is counted: a room finish, a ceiling
+      // or a paint is measured
+      unfound: open.filter((it) => !it.plans?.marks?.length && !counted.has(condOf.get(normTag(it.tag))?.id)).map((it) => it.tag),
+      differs: open.filter((it) => it.plans?.n && it.qty != null && Number(it.qty) !== it.plans.n).map((it) => it.tag),
+      priced: fresh.filter((it) => it.assembly && (!it.assembly.per_size || it.assembly.per_size_priced)).length + unfinished.filter((it) => it.assembly && (!it.assembly.per_size || it.assembly.per_size_priced) && !(condOf.get(normTag(it.tag))?.buildup || []).length).length,
+      sized: fresh.filter((it) => it.assembly?.per_size && !it.assembly.per_size_priced).length + unfinished.filter((it) => it.assembly?.per_size && !it.assembly.per_size_priced && !(condOf.get(normTag(it.tag))?.buildup || []).length).length,
+      marks: fresh.reduce((n, it) => n + (it.plans?.marks?.length || 0), 0) + unfinished.filter((it) => !counted.has(condOf.get(normTag(it.tag))?.id)).reduce((n, it) => n + (it.plans?.marks?.length || 0), 0),
+      yes: async () => {
+        setScheduleAdding(true);
+        try {
+          // every copy's rows in one Yes: one undo entry and one message whose count is the pill's (live 2026-12-14: the
+          // pill said "Add 4", the message after it "Added 3" — the last copy's message replaced the others')
+          const acc = scheduleAddAcc();
+          for (const hit of hits) {
+            const mine = open.filter((it) => it.hit === hit);
+            if (!mine.length) continue;
+            await addScheduleRows({ trade: hit.trade, table: hit.t, measure: scopeMeasureFor(hit.trade, ""), acc,
+              rows: mine.map((it) => {
+                // a room finish code: measured as the column it sits in says (BASE → linear, FLOOR / WALL / CEILING → area)
+                const col = it.rooms ? Object.entries(it.rows?.[0]?.cells || {}).find(([, v]) => normTag(v).includes(normTag(it.tag)))?.[0] : "";
+                return { id: it.id, key: it.tag, what: it.what, assembly: it.assembly, plans: it.plans, ...(it.marks ? { marks: it.marks } : {}), ...(col ? { measure: scopeMeasureFor(hit.trade, col) } : {}),
+                  ...(it.rooms ? {} : scheduleRowCount(it)) };
+              }) });
+          }
+          scheduleAddReport(acc);
+        } finally { setScheduleAdding(false); }
+      },
+      no: () => { const n = new Set(scheduleAddNo); for (const h of hits) { n.add(h.t.schedule_id); n.add(scheduleNoKey(h.t)); } saveAddNo(id, n); setScheduleAddNo(n); },
+    };
+  };
+  // what one Yes made across its schedule copies (addScheduleRows with ``acc``), reported once by scheduleAddReport
+  function scheduleAddAcc() {
+    return { made: [], priced: [], sized: [], marks: [], finished: [], finBefore: [], finAfter: [], kept: 0, titles: [], measures: [], fromLib: [], offers: [] };
+  }
+  async function addScheduleRows({ trade, table, rows, measure, acc: into = null }) {
+    if (readOnly || !rows?.length) return;
+    if (!scheduleBookRef.current) {
+      const [asm, book] = await Promise.all([
+        api.libraryTemplates("assembly").then((d) => d.templates || []).catch(() => []),
+        api.costbook().then((b) => b?.items || []).catch(() => []),
+      ]);
+      scheduleBookRef.current = { asm, items: book };
+    }
+    const { asm, items: book } = scheduleBookRef.current;
+    const files = new Set(sheets.map((x) => x.name));
+    const ts = new Date().toISOString();
+    const made = [], priced = [], sized = [], marks = [], finished = [], finBefore = [], finAfter = [];
+    // a room finish code is priced by the Library item of its code, or the one of its tag family, measured as its column
+    // says (lib/libraryCodePrice.js); several candidates or another unit stay an offer in its Price with
+    const fromLib = [], offers = [];
+    const codePrice = (tag, cond) => {
+      if (table.kind !== "room_finish") return null;
+      const m = libraryCodeMatch(tag, priceMeasure(cond), book, asm);
+      if (m?.offer) offers.push({ tag, why: m.why, n: m.offer.length });
+      if (!m?.pick) return { none: true };
+      try {
+        const chosen = pickAssembly(m.pick, book, cond);
+        return chosen?.components?.length ? { pick: m.pick, chosen } : { none: true };
+      } catch { return { none: true }; }
+    };
+    let kept = 0;
+    for (const r of rows) {
+      const tag = String(r.key || "").trim();
+      if (!tag) continue;
+      const have = conditionForTag(condsLiveRef.current, tag, trade);
+      if (have) {
+        // a condition already carries the tag (made by hand, or by "Create conditions…" before): the pill finishes it —
+        // its price when it has none, and the indexer's marks when nothing is counted on it yet. Never overwrites.
+        kept++;
+        const hrm = r.measure || measure;
+        const lib = !(have.buildup || []).length ? codePrice(tag, { ...have, measure_kind: have.measure_kind || hrm }) : null;
+        if (lib?.pick) {
+          const base = { ...have, measure_kind: have.measure_kind || hrm };
+          const merged = { ...base, schedule_row: have.schedule_row || { schedule_id: table.schedule_id, row_id: r.id, title: table.title, sheet: table.sheet_number || "", text: r.what || "" } };
+          Object.assign(merged, scheduleAssemblyPatch(merged, lib.chosen));
+          condsLiveRef.current = condsLiveRef.current.map((x) => (x.id === have.id ? merged : x));
+          setConditions((cs) => cs.map((x) => (x.id === have.id ? merged : x)));
+          finished.push(tag); finBefore.push(have); finAfter.push(merged);
+          fromLib.push({ id: have.id, tag, pick: lib.pick, assemblyId: merged.assembly_id, before: priceFields(have) });
+        } else if (!lib && !(have.buildup || []).length && r.assembly) {
+          try {
+            const base = { ...have, measure_kind: have.measure_kind || hrm };
+            const chosen = perSizeAssembly(r.assembly.assembly_id ? asm.find((a) => a.id === r.assembly.assembly_id)
+              : r.assembly.item_id ? scheduleListAssembly(book.find((x) => x.id === r.assembly.item_id), book, base) : null, r.assembly.per_size, book);
+            if (chosen?.components?.length) {
+              const merged = { ...base, schedule_row: have.schedule_row || { schedule_id: table.schedule_id, row_id: r.id, title: table.title, sheet: table.sheet_number || "", text: r.what || "" } };
+              Object.assign(merged, scheduleAssemblyPatch(merged, chosen));
+              condsLiveRef.current = condsLiveRef.current.map((x) => (x.id === have.id ? merged : x));
+              setConditions((cs) => cs.map((x) => (x.id === have.id ? merged : x)));
+              finished.push(tag); finBefore.push(have); finAfter.push(merged);
+            }
+          } catch { /* left for the estimator's "Price with" */ }
+        }
+        if (!shapes.some((sh) => sh.condition_id === have.id && sh.measure_role === "count")) {
+          for (const m of r.plans?.marks || []) {
+            const sid = String(m.sheet_id || "").replace(/#1$/, "");
+            if (!files.has(parseSheetKey(sid).file) || !Array.isArray(m.at)) continue;
+            marks.push({ id: uid("shp"), gid: newGid(), sheet_id: sid, condition_id: have.id, measure_role: "count",
+              verts_norm: [[m.at[0], m.at[1]]], computed: { count: 1 },
+              origin: { method: "plan_index_tag_v1", actor: "plan-indexer", reviewed: false, proposed_ts: ts,
+                proposed_verts_norm: [[m.at[0], m.at[1]]], proposed_condition_id: have.id, tag } });
+          }
+        }
+        continue;
+      }
+      const rm = r.measure || measure;    // a finish code's own column: VB-1 under BASE is linear, LVT-1 under FLOOR area
+      // a flooring schedule's rows are flooring conditions whatever trade the canvas has picked (an Electrical canvas made
+      // LVT-1 an electrical area the floor model could not find, so it minted a second LVT-1 — walk 2026-12-12)
+      const generic = trade && trade !== "flooring" ? { trade, measure_kind: rm, params: {}, buildup: [] } : trade === "flooring" ? { suite_id: "flooring" } : null;
+      let c = mintCondition(tag, null, generic, { via: "schedule", measure: rm });
+      // the count the schedule gives (its QTY column, the doors a type groups, else the tags found on the plans): the
+      // condition's quantity until something is counted (backend schedule_counts.condition_schedule_count)
+      let patch = { schedule_row: { schedule_id: table.schedule_id, row_id: r.id, title: table.title, sheet: table.sheet_number || "", text: r.what || "", ...(r.marks ? { marks: r.marks } : {}),
+        ...(r.qty > 0 ? { qty: r.qty, qty_from: r.qty_from || "schedule" } : {}) } };
+      // a room finish schedule names only the code (EP-1 under FLOORING, VB-1 under BASE): the set's finish legend says
+      // what it is ("EPOXY", "VINYL BASE"), so the condition is born an epoxy area and a base run, not "unknown"
+      if (trade === "flooring" && c.flooring_type === "unknown") {
+        const legend = (scheduleScope?.trades || []).flatMap((v) => v.tables || []).filter((t) => t.kind === "material")
+          .flatMap((t) => t.rows || []).find((x) => normTag(x.key) === normTag(tag));
+        const ft = inferFlooringType(Object.values(legend?.cells || {}).join(" ")) || (rm === "linear" ? "base" : "");
+        if (ft) patch.flooring_type = ft;
+      }
+      const pick = r.assembly;
+      const lib = codePrice(tag, { ...c, ...patch, measure_kind: rm });
+      if (lib?.pick) {
+        const before = priceFields({ ...c, ...patch });
+        patch = { ...patch, ...scheduleAssemblyPatch({ ...c, ...patch, measure_kind: rm }, lib.chosen) };
+        priced.push(tag);
+        fromLib.push({ id: c.id, tag, pick: lib.pick, assemblyId: patch.assembly_id, before });
+      } else if (!lib) try {
+        const chosen = perSizeAssembly(pick?.assembly_id ? asm.find((a) => a.id === pick.assembly_id)
+          : pick?.item_id ? scheduleListAssembly(book.find((x) => x.id === pick.item_id), book, { ...c, measure_kind: rm }) : null, pick?.per_size, book);
+        if (chosen?.components?.length) {
+          patch = { ...patch, ...scheduleAssemblyPatch({ ...c, ...patch }, chosen) };
+          (pick?.per_size && !chosen.components.every((x) => x.cost_item_ref || x.unit_cost != null) ? sized : priced).push(tag);
+        }
+      } catch { /* an assembly that needs an input the row does not give stays for the estimator to apply */ }
+      const merged = { ...c, ...patch };
+      condsLiveRef.current = condsLiveRef.current.map((x) => (x.id === c.id ? merged : x));
+      setConditions((cs) => cs.map((x) => (x.id === c.id ? merged : x)));
+      c = merged;
+      made.push(c);
+      for (const m of r.plans?.marks || []) {
+        const sid = String(m.sheet_id || "").replace(/#1$/, "");
+        if (!files.has(parseSheetKey(sid).file) || !Array.isArray(m.at)) continue;
+        marks.push({
+          id: uid("shp"), gid: newGid(), sheet_id: sid, condition_id: c.id, measure_role: "count",
+          verts_norm: [[m.at[0], m.at[1]]], computed: { count: 1 },
+          origin: { method: "plan_index_tag_v1", actor: "plan-indexer", reviewed: false, proposed_ts: ts,
+            proposed_verts_norm: [[m.at[0], m.at[1]]], proposed_condition_id: c.id, tag },
+        });
+      }
+    }
+    if (marks.length) dispatchShape({ type: "add", shapes: marks }, { record: false });
+    for (const c of made) trackConditionCreated(measure, "schedule");
+    track("schedule_to_conditions", { trade, rows: rows.length, made: made.length, priced: priced.length, finished: finished.length, marks: marks.length, kept });
+    const acc = into || scheduleAddAcc();
+    acc.made.push(...made); acc.priced.push(...priced); acc.sized.push(...sized); acc.marks.push(...marks);
+    acc.finished.push(...finished); acc.finBefore.push(...finBefore); acc.finAfter.push(...finAfter); acc.kept += kept;
+    acc.fromLib.push(...fromLib); acc.offers.push(...offers);
+    if (!acc.titles.includes(table.title)) acc.titles.push(table.title);
+    acc.measures.push(...made.map((c) => [c.id, c.measure_kind || measure, table]));
+    if (!into) scheduleAddReport(acc);
+  }
+  function scheduleAddReport(acc) {
+    const { made, priced, sized, marks, finished, finBefore, finAfter, kept } = acc;
+    const title = acc.titles[0] || "";
+    if (made.length || finished.length || marks.length) {   // ONE history entry: Ctrl+Z takes the whole Yes back
+      const { undo, redo } = recordCommand(undoStackRef.current, { family: "schedadd", made: made.slice(), finBefore, finAfter, marks,
+        label: tx("add {{title}}", { title }) });
+      setStacks(undo, redo);
+    }
+    if (made[0]) setActiveCond(made[0].id);
+    const table = { title };
+    const parts = [];
+    if (made.length) parts.push(tx(made.length === 1 ? "Added 1 condition from {{title}}" : "Added {{n}} conditions from {{title}}", { n: made.length, title: table.title }));
+    else if (finished.length) parts.push(tx(finished.length === 1 ? "Priced 1 condition from {{title}}" : "Priced {{n}} conditions from {{title}}", { n: finished.length, title: table.title }));
+    else if (marks.length) parts.push(tx("Placed the marks the Plan Indexer found"));
+    // priced from the Library by its code: said with the price, and its own Undo (the conditions stay)
+    const libTags = new Set(acc.fromLib.map((p) => p.tag));
+    const byWords = priced.filter((t) => !libTags.has(t)).length;
+    if (byWords) parts.push(tx("{{n}} priced with your library", { n: byWords }));
+    if (acc.fromLib.length) parts.push(libraryPricedText(acc.fromLib));
+    // a code the Library has several items for, or one in another unit: offered in its Price with, never guessed
+    for (const o of acc.offers.slice(0, 3)) parts.push(o.why === "unit" ? tx("{{tag}}: the Library item is sold in another unit, see Price with", { tag: o.tag })
+      : tx("{{tag}}: {{n}} Library items could price it, choose one in Price with", { tag: o.tag, n: o.n }));
+    if (sized.length) parts.push(tx("{{n}} sizes with labor priced, material to price per size", { n: sized.length }));
+    if (made.length - priced.length - sized.length > 0) { const k = made.length - priced.length - sized.length; parts.push(k === 1 ? tx("1 still needs a price") : tx("{{n}} still need a price", { n: k })); }
+    if (marks.length) parts.push(marks.length === 1 ? tx("1 suggested mark on the plans to review") : tx("{{n}} suggested marks on the plans to review", { n: marks.length }));
+    // what Yes left with nothing on the plans is in no line of the bid yet: named in the same message, so it is not missed
+    const marked = new Set(marks.map((m) => m.condition_id));
+    const uncounted = made.filter((c) => !marked.has(c.id));
+    if (uncounted.length) parts.push(tx("still to take off: {{list}}", { list: uncounted.slice(0, 3).map((c) => c.finish_tag).join(", ") + (uncounted.length > 3 ? ` +${uncounted.length - 3}` : "") }));
+    if (made.length && finished.length) parts.push(tx("{{n}} existing priced", { n: finished.length }));
+    if (kept && made.length && !finished.length) parts.push(tx("{{n}} already had a condition", { n: kept }));
+    // what is left to take off is one click away: its sheet opens with its tool armed on it (Ctrl+Z still undoes the Yes)
+    const sheetOf = new Map(acc.measures.map(([cid, , t]) => [cid, t?.sheet || ""]));
+    const next = scheduleTakeOff(uncounted, (cid) => sheetOf.get(cid));
+    const action = next ? { label: next.count ? tx("Count {{tag}}", { tag: next.tag }) : tx("Measure {{tag}}", { tag: next.tag }), onClick: () => takeOffScheduled(next) }
+      : { label: tx("Undo"), onClick: () => historyRef.current.undo() };
+    setCommitMsg(parts.length ? `${parts.join(" · ")}.` : tx("Nothing to add."), made.length || marks.length || finished.length
+      ? { tone: "positive", action } : undefined);
+    if (acc.fromLib.length) offerLibraryPriceUndo(acc.fromLib);
+  }
+  // "priced from Library: LVT-1 $4.25/SF, CPT-1 $3.10/SF" (lib/libraryCodePrice.js pickPriceText)
+  function libraryPricedText(list) {
+    const shown = list.slice(0, 3).map((p) => pickPriceText(p.pick, (n) => formatMoney(n, "USD"))).join(", ");
+    return tx("priced from Library: {{list}}", { list: shown + (list.length > 3 ? ` +${list.length - 3}` : "") });
+  }
+  // the Library price just attached, taken back alone: the conditions and what is drawn on them stay (Ctrl+Z still takes
+  // back the whole step)
+  function offerLibraryPriceUndo(list) {
+    const msg = libraryPricedText(list);
+    toast.success(msg.charAt(0).toUpperCase() + msg.slice(1) + ". " + tx("Material only: labor is offered in Price with."), { key: "library-price", ms: 15000, action: { label: tx("Undo"), onClick: () => {
+      const by = new Map(list.map((p) => [p.id, p]));
+      for (const p of list) libNoRef.current.add(p.id);
+      const back = (x) => (by.has(x.id) ? undoPrice(x, by.get(x.id).before, by.get(x.id).assemblyId) : x);
+      condsLiveRef.current = condsLiveRef.current.map(back);
+      setConditions((cs) => cs.map(back));
+      toast.info(list.length === 1 ? tx("{{tag}} no longer priced from the Library.", { tag: list[0].tag }) : tx("{{n}} conditions no longer priced from the Library.", { n: list.length }), { key: "library-price" });
+    } } });
+  }
+  // the schedule's sheet opened (through the canvas's own otp:open-sheet), the condition picked and its tool armed
+  function takeOffScheduled(next) {
+    if (!condsLiveRef.current.some((c) => c.id === next.id)) return;
+    if (next.sheet) window.dispatchEvent(new CustomEvent("otp:open-sheet", { detail: { projectId: id, sheetId: next.sheet } }));
+    condViaRef.current = "ui";
+    setActiveCond(next.id);
+    setTimeout(() => { setTool(next.tool); if (drawHint.take()) toast.info(tx("Click on the plan to start measuring"), { key: "draw-hint", ms: 9000 }); }, 0);
+  }
   function autoCondition(kind) {
     const word = { area: tx("Area"), linear: tx("Linear"), count: tx("Count") }[kind];
     if (!word) return null;
@@ -10459,7 +11720,7 @@ export default function TakeoffCanvas() {
         } : {}),
       };
     }));
-    setActiveCond(base.id);
+    armNewCondition(merged);
     setDupCond(null);
   }
   // Split a twin out of its family: every inherited row freezes where it stands and parent
@@ -10491,13 +11752,14 @@ export default function TakeoffCanvas() {
     const shapeRes = doomed.size ? dispatchShape({ type: "delete", ids: [...doomed] }, { record: false, base: now.shapes }) : null;
     // a condition already in the estimate leaves it on the next send: the auto-send counts its removal as unsent work
     const sent = now.conditions.filter((c) => del.has(c.id) && c.committed_fp).map((c) => c.id);
+    for (const c of now.conditions) if (del.has(c.id)) deletedTagsRef.current.set(c.id, c.finish_tag || "");   // the delete's receipt names them
     if (sent.length) setRemovedUnsent((ids) => [...new Set([...ids, ...sent])]);
     setRestoredUnsent((ids) => (ids.some((x) => del.has(x)) ? ids.filter((x) => !del.has(x)) : ids));
     if (record) {
       const label = `delete ${tags.length === 1 ? tags[0] : `${tags.length} conditions`}${doomed.size ? " " + tx("and {{size}} takeoff{{v1}}", { size: doomed.size, v1: doomed.size === 1 ? "" : "s" }) : ""}`;
       const { undo, redo } = recordCommand(undoStackRef.current, { family: "condition", ids: [...del], before, shapesRevert: shapeRes?.inverse || null, label });
       setStacks(undo, redo);
-      setCommitMsg(tx("Deleted {{replaceN}}.", { replaceN: label.replace(/^delete /, "") }), { tone: "info", key: "canvas-delete", action: { label: tx("Undo"), onClick: () => historyRef.current.undo() } });
+      setCommitMsg(tx("Deleted {{replaceN}}.", { replaceN: label.replace(/^delete /, "") }), { tone: "info", key: "canvas-delete", action: undoOffer("canvas-delete") });
     }
     // Lineage first, removal second: deleting a parent must not orphan its twins. The eldest
     // survivor is promoted to root (its rows are already materialized — propagate-on-write
@@ -10513,6 +11775,7 @@ export default function TakeoffCanvas() {
     if (del.has(now.activeCond)) setActiveCond(survivors[0]?.id || "");
     if (doomed.size) setSelectedIds((ids) => ids.filter((sid) => !doomed.has(sid)));
   };
+  const deletedTagsRef = useRef(new Map());   // condition id → its name when deleted (lib/autosend.js deleteReceipt)
   const condDeleteStateRef = useRef(null);
   condDeleteStateRef.current = { conditions, shapes, markups, palette, activeCond };
   const removeConditionsNowRef = useRef(null);
@@ -10530,7 +11793,8 @@ export default function TakeoffCanvas() {
       const live = new Map(cs.map((c) => [c.id, c]));
       const out = [];
       for (const b of e.before.conditions) {
-        if (del.has(b.id)) { if (!live.has(b.id)) out.push(b); continue; }
+        // back with its send stamp marked owed again (lib/autosend.js owedAgain): it reads unsent until it is sent, a reload too
+        if (del.has(b.id)) { if (!live.has(b.id)) out.push(owedAgain(b)); continue; }
         const cur = live.get(b.id);
         if (cur) { out.push(cur.variant_of !== b.variant_of && !(cur.edits || []).slice((b.edits || []).length).length ? b : cur); live.delete(b.id); }
       }
@@ -10587,7 +11851,7 @@ export default function TakeoffCanvas() {
       const { undo, redo } = recordCommand(undoStackRef.current, { family: "condition", ids: [...del], before, shapesRevert: res?.inverse || null, label,
         merge: { targetId, sourceIds: [...del], carriedKeys, linked } });
       setStacks(undo, redo);
-      setCommitMsg(tx("Merged {{replaceN}} — {{pluralWord}} moved.", { replaceN: label.replace(/^merge /, ""), pluralWord: pluralWord(plan.moveIds.length, "takeoff") }), { tone: "info", key: "canvas-merge", action: { label: tx("Undo"), onClick: () => historyRef.current.undo() } });
+      setCommitMsg(tx("Merged {{replaceN}} — {{pluralWord}} moved.", { replaceN: label.replace(/^merge /, ""), pluralWord: pluralWord(plan.moveIds.length, "takeoff") }), { tone: "info", key: "canvas-merge", action: undoOffer("canvas-merge") });
     }
     return true;
   }
@@ -10633,6 +11897,8 @@ export default function TakeoffCanvas() {
     // edits trail (Phase 1); the event stream never carries label content
     capture.emit("cond_edit", { condition_id: activeCond, fields: Object.keys(patch || {}) });
     const patchOne = (c) => {
+      // one height: a patch that sets params.height_ft sets height_ft too, and the other way round (lib/conditionHeight.js)
+      patch = withConditionHeight(c, patch);
       if (c.drywall && patch.params) {
         const spec = { ...c.drywall };
         for (const key of ["sides", "layers", "sheet_width_ft", "sheet_length_ft", "insulation_layers"]) {
@@ -10664,6 +11930,42 @@ export default function TakeoffCanvas() {
     }
     setConditions((cs) => cs.map((c) => (c.id === activeCond ? patchOne(c) : c)));
   };
+  // The measure (Area / Linear / Count / Volume) after the condition was made (lib/measureChange.js): any measure while it
+  // has no takeoff; with takeoff only where every shape converts without guessing, behind a confirm.
+  async function changeCondMeasure(to) {
+    const c = aCond;
+    if (!c || readOnly || conditionMeasure(c) === to) return;
+    const block = measureChangeBlock(c, to, shapes);
+    if (block) { setCommitMsg(block, { tone: "warn" }); return; }
+    const patch = measurePatch(c, to), word = MEASURE_WORD()[to] || to;
+    const own = shapes.filter((s) => s.condition_id === c.id);
+    if (!own.length) {
+      updateCond(patch);
+      condToolRef.current.set(c.id, MEASURES[to].tool);
+      setCommitMsg(tx("{{tag}} now measures {{measure}}.", { tag: c.finish_tag, measure: word }), { tone: "positive" });
+      return;
+    }
+    const { shapes: next, converted } = convertMeasure(c, to, shapes);
+    const ok = await confirmDialog({
+      title: tx("Change {{tag}} to {{measure}}?", { tag: c.finish_tag, measure: word }),
+      body: converted
+        ? (to === "linear"
+          ? tx("{{n}} outline(s) become runs around their edge, measured as their perimeter. Quantities are re-measured and the undo history starts over.", { n: converted })
+          : tx("{{n}} closed run(s) become the outlines they enclose, measured as areas. Quantities are re-measured and the undo history starts over.", { n: converted }))
+        : tx("The takeoff stays as drawn and is re-measured as {{measure}}. The undo history starts over.", { measure: word }),
+      confirmLabel: tx("Change measure"),
+    });
+    if (!ok) return;
+    const nextCond = { ...c, ...patch };
+    updateCond(patch);
+    condToolRef.current.set(c.id, MEASURES[to].tool);
+    dispatchShape({ type: "replace", shapes: next.map((s) => {
+      if (s.condition_id !== c.id) return s;
+      try { return { ...s, computed: computeShapeMetrics(s, measurementDims(s.sheet_id), scales[s.sheet_id] || 0, nextCond, calibrationFor(s.sheet_id)) }; }
+      catch { return { ...s, computed: {} }; }
+    }) }, { reset: true });
+    setCommitMsg(tx("{{tag}} now measures {{measure}}; {{n}} takeoff(s) re-measured.", { tag: c.finish_tag, measure: word, n: own.length }), { tone: "positive" });
+  }
   // Height/Thickness are LIVE parameters (as in common takeoff tools): changing them re-flows
   // every dependent shape on this condition — wall SF tracks the tile height.
   // Another trade's height / depth live in its params (what the commit and lib/totals.js read), with the length metadata a
@@ -10860,9 +12162,27 @@ export default function TakeoffCanvas() {
         const dry = await api.commitCanvas(id, null, { dry_run: true });
         const ok = await confirmDialog({ title: tx("Save to a submitted bid's estimate?"), body: <div style={{ whiteSpace: "pre-line" }}>{lockedSaveConfirm(dry?.change, owedTags, new Date().toISOString().slice(0, 10))}</div>, confirmLabel: tx("Save to estimate") });
         if (!ok) { setCommitMsg(tx("Not saved — the submitted estimate is unchanged. Your canvas edits are saved to the takeoff.")); return; }
-        r = await api.commitCanvas(id, fingerprints, { locked_ok: true, ...captureOpts });
-      } else {
-        r = await api.commitCanvas(id, fingerprints, captureOpts);
+      }
+      const saveOpts = lockedOk ? { locked_ok: true, ...captureOpts } : captureOpts;
+      try {
+        r = await api.commitCanvas(id, fingerprints, saveOpts);
+      } catch (err) {
+        const check = err?.detail;
+        if (auto || check?.code !== "hvac_review_required" || !check.fingerprint) throw err;
+        const ok = await confirmDialog({
+          title: tx("Send HVAC quantities with unresolved checks?"),
+          body: <div>
+            <p>{check.count === 1 ? tx("One kept HVAC run needs review. Sending includes this quantity in the estimate.") : tx("{{n}} kept HVAC runs need review. Sending includes these quantities in the estimate.", { n: check.count })}</p>
+            {check.reasons.missing_size > 0 && <p>{tx("Missing sizes · {{n}}", { n: check.reasons.missing_size })}</p>}
+            {check.reasons.length_mismatch > 0 && <p>{tx("Length conflicts · {{n}}", { n: check.reasons.length_mismatch })}</p>}
+            {check.reasons.flex_material > 0 && <p>{tx("Flex material conflicts · {{n}}", { n: check.reasons.flex_material })}</p>}
+            {check.reasons.invalid_curve > 0 && <p>{tx("Unverified flex paths · {{n}}", { n: check.reasons.invalid_curve })}</p>}
+            <p>{check.conditions.join(", ")}</p>
+          </div>,
+          confirmLabel: tx("Include and send"),
+        });
+        if (!ok) { setSendFailed(check.message); return; }
+        r = await api.commitCanvas(id, fingerprints, { ...saveOpts, hvac_confirmation: check.fingerprint });
       }
       // the server stamped committed_fp and bumped the rev: build the next save on it, unless
       // another writer got in between (then the 409 merge is the right answer)
@@ -10875,30 +12195,46 @@ export default function TakeoffCanvas() {
       const tot = [
         totals.sf ? `${num(areaVal(totals.sf, units), 0)} ${areaUnit(units)}` : "",
         totals.lf ? `${num(lenVal(totals.lf, units), 0)} ${lenUnit(units)}` : "",
-        totals.ea ? `${num(totals.ea, 0)} EA` : "",
+        ...(totals.ea ? countParts(r.committed, conditions, (n) => num(n, 0)) : []),   // doors and windows each by name
         totals.cy ? `${num(volumeVal(totals.cy, units), 2)} ${volumeUnit(units)}` : "",
       ].filter(Boolean).join(" · ") || "no measured quantity";
       const lc = r.labels_captured ? ` · +${r.labels_captured} training row${r.labels_captured === 1 ? "" : "s"}` : "";
-      const merged = (r.committed || []).filter((c) => c.reconciled).length;
-      const mc = merged ? ` · ${merged} merged into existing scope item${merged === 1 ? "" : "s"}` : "";
+      // scope items this save updated rather than added, per kind, in plain words (lib/autosend.js updatedNote)
+      const upd = updatedNote(r.committed, conditions);
+      const mc = upd ? ` · ${upd}` : "";
       // bid alternates: the base above never includes them — say where they went
       const altN = (r.alternates || []).length;
       const ac = altN ? ` · ${altN} alternate${altN === 1 ? "" : "s"} priced separately` : "";
       capture.emit("commit", { conditions: r.committed?.length || 0, shapes: shapes.length, captured: r.labels_captured || 0 });
       capture.flush("commit");   // a commit is a natural batch boundary
       const sw = r.scale_unconfirmed?.length
-        ? ` · ⚠ ${r.scale_unconfirmed.length} sheet${r.scale_unconfirmed.length === 1 ? "'s scale is" : "s' scales are"} agent-set and unconfirmed — check a dimension and confirm before the numbers go out`
+        ? " · ⚠ " + (r.scale_unconfirmed.length === 1
+          ? tx("1 sheet's scale is agent-set and unconfirmed — check a dimension and confirm before the numbers go out")
+          : tx("{{n}} sheets' scales are agent-set and unconfirmed — check a dimension and confirm before the numbers go out", { n: r.scale_unconfirmed.length }))
         : "";
       // #748: an agent's confirmation counts, but the person sees which sends rest on one
       const agentN = Object.values(r.scale_confirmed_by || {}).filter((v) => v === "agent").length;
       const agentScaleWarning = agentN ? ` · ⚠ ${agentConfirmedNote(agentN)}` : "";
       // a save that moved a never-committed estimate (or a submitted one) banked it first
-      const snap = r.snapshot?.name ? ` · the estimate before this save is in Revisions ("${r.snapshot.name}")` : "";
+      const snap = r.snapshot?.name ? " · " + tx("the estimate before this save is in Revisions (\"{{name}}\")", { name: r.snapshot.name }) : "";
+      // the receipt's tone from what it says, not its words: a scale to confirm is a warning; otherwise it is a result
+      // that fades (a snapshot named "Before first save…" used to read as a warning and stay on screen into the Proposal)
+      const receiptTone = sw ? "warn" : "positive";
+      // a send that only took deleted conditions out says so in plain words, on the delete's own toast while its Undo
+      // still takes that delete back (lib/historyOffer.js); its totals and its note on updated conditions said
+      // nothing of the delete (tester 2026-12-15)
+      const goneIds = removedUnsent.filter((x) => !conditions.some((c) => c.id === x));
+      if (auto && !lockedOk && !owedTags.length && goneIds.length && !sw && !agentScaleWarning) {
+        const msg = deleteReceipt(goneIds.map((x) => deletedTagsRef.current.get(x)), r.removed_lines);
+        const offer = undoOfferRef.current;
+        const live = offer?.key === "canvas-delete" && offerLive(undoStackRef.current, offer.entry);
+        setCommitMsg(msg, live ? { tone: "info", key: "canvas-delete", action: undoOffer("canvas-delete") } : { tone: "positive" });
+      } else
       setCommitMsg(lockedOk
         ? `${lockedSaveReceipt(r.estimate_change, r.snapshot)}${mc}${ac}${sw}${agentScaleWarning}`
         : auto
         ? `${autoSendReceipt(owedTags, tot)}${mc}${ac}${sw}${agentScaleWarning}${snap}`
-        : tx("Committed {{v1}} condition(s) · {{tot}} → estimate{{mc}}{{ac}}{{lc}}{{sw}}{{snap}}", { v1: r.committed?.length || 0, tot, mc, ac, lc, sw: sw + agentScaleWarning, snap }));
+        : tx("Committed {{v1}} condition(s) · {{tot}} → estimate{{mc}}{{ac}}{{lc}}{{sw}}{{snap}}", { v1: r.committed?.length || 0, tot, mc, ac, lc, sw: sw + agentScaleWarning, snap }), { tone: receiptTone });
       // Stamp what actually landed, so the unsent marker clears on exactly those
       // rows (lib/dirty.js). The next autosave persists the stamps; it is not
       // forced here because a failed save must leave the rows reading UNSENT —
@@ -10908,7 +12244,13 @@ export default function TakeoffCanvas() {
       const sentIds = new Set((r.committed || []).flatMap((c) => c.cond_ids || []));
       setOwnConds((have) => ([...have].some((cid) => sentIds.has(cid)) ? new Set([...have].filter((cid) => !sentIds.has(cid))) : have));
       setRemovedUnsent((ids) => ids.filter((x) => !removedUnsent.includes(x)));   // those deletions are in the estimate now
-      setRestoredUnsent((ids) => ids.filter((x) => !restoredUnsent.includes(x)));   // and those restores
+      // a restore (the undo of a condition delete) is in the estimate only when the server committed it: one it did not
+      // stays owed and the next settle sends it again — the chip read "In estimate ✓" over an estimate with no lines
+      // for the restored condition (live test 79)
+      const notLanded = restoredUnsent.filter((x) => !sentIds.has(x) && conditions.some((c) => c.id === x));
+      setRestoredUnsent((ids) => ids.filter((x) => !restoredUnsent.includes(x) || notLanded.includes(x)));
+      if (notLanded.length && !restoreRetriedRef.current) { restoreRetriedRef.current = true; autoSendRef.current.lastKey = ""; }
+      else if (!notLanded.length) restoreRetriedRef.current = false;
       setSendHeld(null); setSendFailed(""); setSentAt(landedAt);
       // the model just changed — refresh the scope index so the next reconcile,
       // crossref lookup and add-condition picker see the items this send created
@@ -11013,6 +12355,7 @@ export default function TakeoffCanvas() {
   printMarkedSetRef.current = () => { if (!exporting) exportMarkedSet(); };
   useEffect(() => {
     const onKey = (e) => {
+      if (pageCovers()) return;
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "p") return;
       const t = e.target;
       if (t?.tagName === "INPUT" || t?.tagName === "SELECT" || t?.tagName === "TEXTAREA" || t?.isContentEditable) return;
@@ -11361,7 +12704,7 @@ export default function TakeoffCanvas() {
       if (!mine) continue;
       if (role === "surface_area") {
         // the height the run was drawn at — lib/shapeMetrics.js's rule, so the unwrapped strip is the SF the commit sums
-        const h = s.height_override === true ? Number(s.height_ft) || 0 : Number(s.height_ft) || Number(cById[s.condition_id]?.height_ft) || 0;
+        const h = s.height_override === true ? Number(s.height_ft) || 0 : Number(s.height_ft) || conditionHeightFt(cById[s.condition_id]) || 0;
         if (pts.length >= 2 && h > 0) walls.push({ id: s.id, condId: s.condition_id, name: s.label || "", pts, heightFt: h, areaSf: s.computed?.area_sf || 0, sheet: s.sheet_id });
         continue;
       }
@@ -11567,7 +12910,7 @@ export default function TakeoffCanvas() {
     const sh = shapes.find((x) => x.id === op.runId);
     if (!sh || sh.measure_role !== "surface_area") return;
     const cond = condById[sh.condition_id];
-    const H = sh.height_override === true ? Number(sh.height_ft) || 0 : Number(sh.height_ft) || Number(cond?.height_ft) || 0;
+    const H = sh.height_override === true ? Number(sh.height_ft) || 0 : Number(sh.height_ft) || conditionHeightFt(cond) || 0;
     const B = Math.max(0, Number(sh.wall?.base_aff_ft) || 0);
     const r3 = (v) => Math.round(v * 1000) / 1000;
     const metrics = (x) => computeShapeMetrics(x, measurementDims(x.sheet_id, sheetDims[x.sheet_id] || panelByKey(x.sheet_id)?.img), scales[x.sheet_id] || 0, condById[x.condition_id], calibrationFor(x.sheet_id));
@@ -11944,9 +13287,9 @@ export default function TakeoffCanvas() {
     return volumeFromArea(sf, cond.params?.depth_ft ?? cond.depth_ft, cond.parameter_metadata?.depth_ft);
   };
   const qtyParts = (r, cond) => [
-    r.sf ? (railVolume(cond, r.sf) != null ? `${num(volumeVal(railVolume(cond, r.sf), units), 2)} ${volumeUnit(units)}` : `${num(areaVal(r.sf, units), 0)} ${areaUnit(units)}`) : "",
-    r.wall ? `${num(areaVal(r.wall, units), 0)} ${areaUnit(units)} wall` : "",
-    r.lf ? `${num(lenVal(r.lf, units), 0)} ${lenUnit(units)}` : "",
+    r.sf ? (railVolume(cond, r.sf) != null ? `${num(volumeVal(railVolume(cond, r.sf), units), 2)} ${volumeUnit(units)}` : `${num(areaVal(r.sf, units), qtyDigits(units))} ${areaUnit(units)}`) : "",
+    r.wall ? `${num(areaVal(r.wall, units), qtyDigits(units))} ${areaUnit(units)} wall` : "",
+    r.lf ? `${num(lenVal(r.lf, units), qtyDigits(units))} ${lenUnit(units)}` : "",
     r.ea ? `${num(r.ea, 0)} EA` : "",
   ].filter(Boolean).join(" · ");
   // { kept, suggested }: "0 SF kept" / "1,940 SF suggested" when the condition holds suggestions, else the kept
@@ -11970,7 +13313,7 @@ export default function TakeoffCanvas() {
   // conditions, "All" lists every one. A condition with no package (a project from before packages) always shows.
   const [condScope, setCondScope] = useState(DEFAULT_COND_SCOPE);
   const suitePackages = capabilities?.work_packages || [];
-  const suiteLabel = suitePackages.find((p) => p.id === activeWorkPackageId)?.label || tx("This suite");
+  const suiteLabel = tradeLabelText(suitePackages.find((p) => p.id === activeWorkPackageId)?.label) || tx("This suite");
   // The lens is strict (owner, 2026-10-31): a roofer on Roofing sees roofing and nothing of another trade — not its
   // conditions, not its waiting AI suggestions, not a line pointing at them. All shows every trade.
   const lensOn = !(condScope === "all" || suitePackages.length < 2 || !activeWorkPackageId);
@@ -11996,6 +13339,20 @@ export default function TakeoffCanvas() {
     setCommitMsg(tx("Showing {{label}} for {{followNo}}. Pick a trade below to keep one.", { label: pkg.label, followNo }), { tone: "info" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [followSheet, followDisc, !!capabilities]);
+  // the Trade picker follows the condition in hand (R12): arming a Doors or Drywall condition's tool while the picker said
+  // Flooring left the strip on Flooring. A view choice like the sheet follow above: never remembered, never a write.
+  const armedCond = tool !== "select" && activeCond ? conditions.find((c) => c.id === activeCond) : null;
+  // once per arming (a new condition, or its trade changed): a trade the person then picks themselves is left alone
+  const armedKey = armedCond ? [armedCond.id, armedCond.trade, armedCond.work_package_id, armedCond.flooring_type].join("|") : "";
+  const armedFollowRef = useRef("");
+  useEffect(() => {
+    if (armedKey === armedFollowRef.current) return;
+    armedFollowRef.current = armedKey;
+    if (!armedCond || suitePackages.length < 2) return;
+    const pkgId = followPackageId(armedCond, suitePackages, { lensOn });
+    if (pkgId && pkgId !== activeWorkPackageId) viewTrade.setPick(pkgId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [armedKey]);
   useEffect(() => {
     if (view === "canvas" && sessionBoot?.id === id && indexStatus?.ready && !indexStatus.busy && readyKey) markReadyCardSeen(readyKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -12003,6 +13360,14 @@ export default function TakeoffCanvas() {
   lensRef.current = { lensOn, activePackageId: activeWorkPackageId };
   const scopeConds = useMemo(() => lensConditions(conditions, { lensOn, activePackageId: activeWorkPackageId }),
   [conditions, lensOn, activeWorkPackageId]);
+  // the trade's last condition deleted (here, by a merge or by a teammate): its list would sit empty, so it shows All
+  const lensSeenRef = useRef(null);
+  useEffect(() => {
+    const now = { scope: lensOn ? condScope : DEFAULT_COND_SCOPE, packageId: activeWorkPackageId, listed: scopeConds.length, total: conditions.length };
+    const to = lensEmptiedScope(lensSeenRef.current, now);
+    lensSeenRef.current = now;
+    if (to) setCondScope(to);
+  }, [lensOn, condScope, activeWorkPackageId, scopeConds.length, conditions.length]);
   // nothing hidden silently: new or waiting work in another trade, counted on the filter
   const lensHidden = useMemo(() => hiddenWork(conditions, shapes, { lensOn, activePackageId: activeWorkPackageId, arrived: arrivedConds, packages: suitePackages }),
   [conditions, shapes, lensOn, activeWorkPackageId, arrivedConds, suitePackages]);
@@ -12028,7 +13393,10 @@ export default function TakeoffCanvas() {
     return [...pinned, ...rest];
   }, [scopeConds, palette]);
   // more than one trade in the list: a header per trade (Framing, Flooring, Electrical...) with its own hide / show
-  const railGroups = useMemo(() => (tradeCount(railConds) > 1 ? groupByTrade(railConds) : null), [railConds]);
+  // grouped by the work package each condition is filed under when it has one — the trade the Estimate shows its lines
+  // under, so the two agree (lib/conditionTrades.js)
+  const railPackages = capabilities?.work_packages;
+  const railGroups = useMemo(() => (tradeCount(railConds, railPackages) > 1 ? groupByTrade(railConds, railPackages) : null), [railConds, railPackages]);
   // twin depth for the rail's indent, computed off the FULL list so a twin whose parent is
   // pinned still reads as a twin
   const railDepth = useMemo(() => {
@@ -12076,8 +13444,9 @@ export default function TakeoffCanvas() {
   const checkSpan = check.length === 2 && !checkCross ? spanAt(check) : null;
   const checkFeet = checkSpan?.status === "resolved" ? checkSpan.feet : null;
   const checkCanRecalibrate = checkPanel && !sheetCalibrations[checkPanel.key]?.calibration_axes && !sheetCalibrations[checkPanel.key]?.calibration_regions?.length;
-  const parsedCheckFeet = parsePlanLength(checkStated, units);
-  const checkStatedFeet = Number.isFinite(parsedCheckFeet) ? parsedCheckFeet : NaN;
+  // the stated length is what Recalibrate would calibrate from: the one calibration rule (1/8" to 10,000 ft)
+  const checkStatedRead = parseCalibrationLength(checkStated, { units });
+  const checkStatedFeet = checkStatedRead.value ?? NaN;
   const checkErrPct = checkFeet && checkStatedFeet > 0 ? ((checkFeet - checkStatedFeet) / checkStatedFeet) * 100 : null;
 
   // ── manual supporting-materials build-up (per active condition) ──────────────
@@ -12920,17 +14289,22 @@ export default function TakeoffCanvas() {
     const linear = selShape.measure_role === "linear";
     const parsed = parseOpenings(text, { linear });
     if (!parsed) return false;
-    const key = linear ? "openings_lf" : "openings_sf";
-    const v = linear ? parsed.lf : parsed.sf;
-    const derived = { ...(selShape.origin?.derived || {}), [key]: v, openings_by: "hand", openings_text: String(text).trim() };
-    if (!v) { delete derived[key]; delete derived.openings_by; delete derived.openings_text; }
-    const origin = { ...(selShape.origin || {}), derived };
+    // a run's openings never mark it derived (lib/shapeMetrics runOriginWithOpenings): origin.derived made an ordinary run
+    // drop its rise / drop for good (Linear tool check 2026-12-16)
+    let origin;
+    if (linear) origin = runOriginWithOpenings(selShape, parsed.lf, text);
+    else {
+      const v = parsed.sf;
+      const derived = { ...(selShape.origin?.derived || {}), openings_sf: v, openings_by: "hand", openings_text: String(text).trim() };
+      if (!v) { delete derived.openings_sf; delete derived.openings_by; delete derived.openings_text; }
+      origin = { ...(selShape.origin || {}), derived };
+    }
     dispatchShape({ type: "patch", id: selShape.id, set: { origin }, computed: recomputeShape({ ...selShape, origin }) });
     return true;
   };
   const clearShapeHeight = () => {
     if (!selShape) return;
-    const next = { ...selShape, height_ft: Number(condById[selShape.condition_id]?.height_ft) || 0, height_override: false };
+    const next = { ...selShape, height_ft: conditionHeightFt(condById[selShape.condition_id]) || 0, height_override: false };
     dispatchShape({ type: "patch", id: selShape.id, set: { height_ft: next.height_ft, height_override: false }, computed: recomputeShape(next) });
   };
   const finishOk = !bowOpen && (((tool === "area" || tool === "deduct" || tool === "zone") && poly.length >= 3) || ((tool === "linear" || tool === "surface") && poly.length >= 2));
@@ -13013,7 +14387,8 @@ export default function TakeoffCanvas() {
     }
     // A suggestion the agent already labelled ("106") brings its label into the list too: before, it showed in
     // the Label menu as "106 (removed)" — a label nobody removed (audit #82).
-    for (const s of pendingList) { const v = shapeLabelValue(s); if (v) vocab.add(v); }
+    // (a model's review mark, "Equipment (check)", is not a label: lib/shapeLabels.isReviewMark)
+    for (const s of pendingList) { const v = shapeLabelValue(s); if (v && !isReviewMark(v)) vocab.add(v); }
     // the project's label vocabulary grows with them, so they're pickable/renamable like any
     // other label (and the by-label report sections light up for free)
     if (vocab.size !== shapeLabels.length) {
@@ -13123,7 +14498,13 @@ export default function TakeoffCanvas() {
     }
     if (readOnly) return { done: 0, refused: "This canvas is read-only." };
     const wanted = new Set(d.ids || []);
-    if (op === "accept") return { done: acceptBinderShapes(shapes.filter((s) => wanted.has(s.id))) };
+    if (op === "accept") {
+      // held back for an unconfirmed agent-set scale: the canvas shows its Confirm, the asker says why (lib/keepGate.js)
+      const list = shapes.filter((s) => wanted.has(s.id));
+      const held = unconfirmedSheets(list.filter(isSuggestion), scales, scaleOrigins);
+      const done = acceptBinderShapes(list);
+      return !done && held.length ? { done, refused: keepHeldForScale(held.length) } : { done };
+    }
     if (op === "reject") return { done: rejectProposals([...wanted]) };
     return null;
   };
@@ -13222,7 +14603,11 @@ export default function TakeoffCanvas() {
       window.history.replaceState(window.history.state, "", u);
     } catch { /* the URL is a convenience; review works without it */ }
   };
+  // A reload of a page in review (?review=) reopens the walker; its first step frames the suggestion but selects nothing:
+  // a selection carried over a reload made the next drag-to-pan in Select move the framed shape (live test 60).
+  const reviewFromUrlRef = useRef(new URLSearchParams(window.location.search).has("review"));
   const openReview = (condId = "", sheet = "") => {
+    reviewFromUrlRef.current = false;
     const r = { condId, sheet };
     setReview(r); setReviewOpened(true); setAnnounce(null); setView("canvas"); setReviewTicks([]); setSubsetFrame(null);
     syncReviewUrl(r);
@@ -13239,7 +14624,7 @@ export default function TakeoffCanvas() {
     const s = shapes.find((x) => x.id === ids[0]);
     if (ids.length !== 1 || !s) return pluralWord(ids.length, "suggestion");
     const tag = conditions.find((c) => c.id === s.condition_id)?.finish_tag || "";
-    return s.label ? `${/^\d/.test(String(s.label)) ? tx("Room") + " " : ""}${s.label}${tag ? ` (${tag})` : ""}` : tag || tx("the suggestion");
+    return reviewShapeName(s, tag);
   };
   const reviewKeep = (ids, nextId) => {
     const n = acceptBinderShapes(shapes.filter((s) => ids.includes(s.id)), { quiet: true });
@@ -13492,6 +14877,13 @@ export default function TakeoffCanvas() {
   // flow: dashed pencil → Accept → ink, corrections banked.
   async function importTakeoffFile(file) {
     if (!file) return;
+    if (isPlansFile(file)) {
+      // plans picked here are plans: a project with none takes them as its first set; one with sheets adds them on the
+      // Documents tab. Either way their refusal is the plans upload's, never this importer's JSON message (live test 80)
+      if (!sheets.length && !readOnly) { uploadFirstPlans([file]); return; }
+      setCommitMsg(tx("{{name}} is a plans file, not a takeoff export. Add plans on the project's Documents tab.", { name: file.name }), { tone: "warn" });
+      return;
+    }
     try {
       const doc = parseTakeoffImport(await file.text());
       const panelFor = (key) => {
@@ -13614,7 +15006,10 @@ export default function TakeoffCanvas() {
   // collab: "Saving…" is only what THIS canvas will send (this person's own unsent conditions); a teammate's unsent work
   // is theirs to send and reads as a calm note with a Send (lib/suggestions.sendStatus `others`)
   const ownedOwed = collabModeRef.current ? ownedConditionIds(dirtyConds, ownConds).size : dirtyConds.size;
-  const saveStatus = sendStatus({ saveFailed: !readOnly && saveState === "error" ? (saveWhy ? `Not saved — ${saveWhy.short}` : "Not saved — retrying") : "", saveFailedDetail: saveWhy?.full || "", committing, reconcileOpen: !!reconcile, owed: readOnly ? 0 : ownedOwed, others: readOnly ? 0 : dirtyConds.size - ownedOwed, held: sendHeld, failed: sendFailed, sentAt: sentAt || lastSentAt(conditions), locked: bidLocked === true,
+  // a delete or an undone delete this canvas still owes the estimate is unsent work too: never "In estimate ✓" over it
+  const pendingRemovals = removedUnsent.filter((x) => !conditions.some((c) => c.id === x)).length
+    + restoredUnsent.filter((x) => conditions.some((c) => c.id === x) && !dirtyConds.has(x)).length;
+  const saveStatus = sendStatus({ saveFailed: !readOnly && saveState === "error" ? (saveWhy ? `Not saved — ${saveWhy.short}` : "Not saved — retrying") : "", saveFailedDetail: saveWhy?.full || "", committing, reconcileOpen: !!reconcile, owed: readOnly ? 0 : ownedOwed + pendingRemovals, others: readOnly ? 0 : dirtyConds.size - ownedOwed, held: sendHeld, failed: sendFailed, sentAt: sentAt || lastSentAt(conditions), locked: bidLocked === true,
     // honest about what is NOT in the estimate (audit #4): suggestions are left out until kept
     pending: suggestSum.shapes, kept: shapes.length - suggestSum.shapes,
     // review progress: AI shapes already kept (origin kept, reviewed flipped true) and dismissed (rejection tombstones)
@@ -13699,11 +15094,32 @@ export default function TakeoffCanvas() {
       autoSendRef.current.lastKey = autoSendKeyStr;
       commitRef.current?.({ auto: true });
     };
-    t = setTimeout(attempt, AUTO_SEND_SETTLE_MS);
+    // the settle waits out a run of drawing on the canvas. With a project page up (the Estimate's Keep all, a price set
+    // there) nobody is drawing, and the person is looking at the total: it goes at once (10 s of a stale total before);
+    // so does a condition delete or its undo, one act with nothing to batch (lib/autosend.js autoSendWait)
+    t = setTimeout(attempt, autoSendWait(autoSendKeyStr, autoSendRef.current.lastKey, { panelStage: !!panelStage }));
     return () => clearTimeout(t);
     // gestureLive / hydrated are refs read at fire time; commit reaches state through commitRef
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoSendKeyStr, committing, reconcile, saveState, bidLocked]);
+  }, [autoSendKeyStr, committing, reconcile, saveState, bidLocked, panelStage]);
+  // Back from a page of the project (the Estimate) to the plan: what was done there may have put lines in the estimate.
+  const wasPanelStageRef = useRef(panelStage);
+  useEffect(() => {
+    const was = wasPanelStageRef.current;
+    wasPanelStageRef.current = panelStage;
+    if (was && !panelStage) estimateRefreshRef.current?.();
+  }, [panelStage]);
+  // Flipping to a page of the project (the Estimate above all) is leaving the canvas: what the estimate does not have
+  // yet goes now, not after the settle, so the page opens on today's quantities.
+  useEffect(() => {
+    if (!panelStage) return;
+    const d = autoSendDecision({ hydrated: hydrated.current, key: autoSendKeyStr, lastKey: autoSendRef.current.lastKey,
+      committing, reconcileOpen: !!reconcile, saveState, gesture: gestureLive(), locked: bidLocked !== false || readOnly });
+    if (!d.go) return;
+    autoSendRef.current.lastKey = autoSendKeyStr;
+    commitRef.current?.({ auto: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelStage]);
   // Whole-project per-condition totals — the number the bid is built on, and
   // since 2026-09-16 the number the flat rows LEAD with (visRowById's open-
   // sheet slice is the aside). Before that the slice led and this fed a Σ
@@ -13828,7 +15244,7 @@ export default function TakeoffCanvas() {
   };
   // one click hides or shows a whole trade (the rail's trade header). Hiding prunes the selection like a row's hide.
   const toggleTradeHidden = (key) => {
-    const ids = tradeConditionIds(conditions, key);
+    const ids = tradeConditionIds(conditions, key, capabilities?.work_packages);
     const show = hiddenTrades.has(key) || (ids.length > 0 && ids.every((cid) => hiddenConds.has(cid)));
     setHiddenTrades((prev) => { const n = new Set(prev); if (show) n.delete(key); else n.add(key); return n; });
     setHiddenConds((prev) => {
@@ -13843,7 +15259,7 @@ export default function TakeoffCanvas() {
   };
   useEffect(() => { saveHiddenTrades(id, hiddenTrades); }, [id, hiddenTrades]);
   useEffect(() => {
-    setHiddenConds((prev) => withHiddenTrades(prev, conditions.filter((c) => c.id !== activeCond), hiddenTrades));
+    setHiddenConds((prev) => withHiddenTrades(prev, conditions.filter((c) => c.id !== activeCond), hiddenTrades, capabilities?.work_packages));
   }, [conditions, hiddenTrades]); // eslint-disable-line react-hooks/exhaustive-deps
   // activating a condition always reveals it — drawing into an invisible
   // condition is never OK
@@ -13886,6 +15302,8 @@ export default function TakeoffCanvas() {
   // ── view: zoom keys and buttons, sheet names, the switcher and sheet stepping (audit #52, #79) ──
   const zoomBy = (factor) => { const el = containerRef.current; if (!el) return; const r = el.getBoundingClientRect(); zoomAround(r.width / 2, r.height / 2, factor); };
   const fitView = () => { if (stage.w) fitToView(stage.w, stage.h); };
+  fitViewRef.current = fitView;   // for a fit fired after a layout change (the indexing screen closing): the newest stage size
+  restoreViewRef.current = restoreView;
   // Focus (OpenTakeoff #678) — the corner button, F, the View menu and the ⌘K palette all come here. Off → on hides the
   // chrome, then frames, in order: the selected shape(s) (they fill the view), the selected markup (centred), everything
   // the active condition placed on the open sheets, else the whole sheet. On → off only restores the chrome, so a
@@ -13945,9 +15363,17 @@ export default function TakeoffCanvas() {
   presenceNameRef.current = (key) => { try { return nameOf(key)?.full || tabLabel(key); } catch { return tabLabel(key); } };   // presence: "A111 REFLECTED CEILING PLAN"
   const needsScale = (key) => !(scales[key] > 0) && !sheetCalibrations[key]?.calibration_regions?.length && !sheetCalibrations[key]?.calibration_axes;
   needsScaleRef.current = needsScale;
+  // The set's one order, for the picker and the gallery alike (retest G17: they differed, and the picker's changed on its
+  // own): drawing-set order by the numbers the set itself carries (the plan index, an addendum's lineage, a name the
+  // person gave), never by a label a thumbnail reads as the gallery scrolls.
+  const orderNameOf = (key) => {
+    if (sheetNames[key] || isStitchKey(key)) return nameOf(key);
+    return sheetName(key, { labels: {}, indexed: indexedByKey, revisions: pageRevisions });
+  };
   const sheetEntries = sortSheetEntries(rawSheetOrder.map((key) => {
     const file = parseSheetKey(key).file;
-    return { key, ...nameOf(key), pageCount: pageCountByFile[file] || 1, level: sheetLevels[key] || "", unscaled: needsScale(key),
+    const o = orderNameOf(key);
+    return { key, ...nameOf(key), sortNumber: o.number, sortNamed: o.named, pageCount: pageCountByFile[file] || 1, level: sheetLevels[key] || "", unscaled: needsScale(key),
       superseded: !!supersededNotice(revisionLineage, key, []), compare: earlierIssues(revisionLineage, key).length > 0 };
   })).sort((a, b) => (a.superseded ? 1 : 0) - (b.superseded ? 1 : 0))   // B50: earlier issues after the current sheets, marked
     // an addendum's narrative (a page its record classed as a document) is no sheet: not in the header list, as the
@@ -14009,11 +15435,12 @@ export default function TakeoffCanvas() {
   }, [curSheetKey, sheets.length]);
   // remember the sheet on screen for the next open — only once the open has landed (before that the list's default,
   // sheets[0], is on screen and would overwrite the sheet to come back to)
+  // The reading screen's sheet is the read's, not theirs: it is never remembered (a reload landed on S-422, the last sheet read).
   useEffect(() => {
-    if (!curSheetKey || !sheets.length || !tabInitRef.current || view !== "canvas") return;
+    if (!curSheetKey || !sheets.length || !tabInitRef.current || view !== "canvas" || decisionFocus?.kind === "Index") return;
     saveLastSheet(curSheetKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [curSheetKey, sheets.length, view, id]);
+  }, [curSheetKey, sheets.length, view, id, decisionFocus?.kind]);
   const stepSheetBy = (dir) => {
     const next = stepSheet(sheetOrder, curSheetKey, dir);
     if (next) goToSheet(next);
@@ -14110,9 +15537,15 @@ export default function TakeoffCanvas() {
         onClick: () => { if (!cancelled()) applyScaleToSheetsRef.current?.(targets, upp, label); } },
     });
   };
+  // The Scale menu's confirm of a scale set but not confirmed (agent-set, carried, same-size): a person stands behind it.
+  const confirmSheetScale = (key) => {
+    stampScaleOrigin(key, "confirm_agent_scale");
+    capture.emit("scale_confirmed", { sheet: key, upp: scales[key] });
+  };
   const applySheetScale = (key, upp, via, label, ai = false) => {
+    const pickBefore = { upp: scales[key], origin: scaleOrigins[key] };
     setScales((s) => ({ ...s, [key]: upp }));
-    stampScaleOrigin(key, via, { selected_label: label, units_per_px: upp });
+    recordScaleStep(key, pickBefore, { upp, origin: stampScaleOrigin(key, via, { selected_label: label, units_per_px: upp }) });
     showScaleGuide(key, upp, label);
     capture.emit("scale_set", { sheet: key, via, upp });
     offerSameSizeRef.current?.(key, upp, label);
@@ -14138,7 +15571,7 @@ export default function TakeoffCanvas() {
   // Cancelling a scale step is a stop: back to Select, unless a shape in progress is waiting for its tool.
   const cancelScaleTool = () => { if (poly.length) disarmScaleTool(); else setTool("select"); };
   const focusDet = detectedScales[focusPanel.key] || null;
-  const scaleText = unitsPerPx ? (stdValue || describeScale(unitsPerPx, STANDARD_SCALES)) : "";
+  const scaleText = unitsPerPx ? (stdValue || chipScaleText(unitsPerPx, STANDARD_SCALES, scaleOrigins[focusPanel.key])) : "";
   const scaleMismatch = !!unitsPerPx && !!focusDet && scaleDisagrees(unitsPerPx, focusDet);
   // the viewport tool's clicks: two corners, then (optionally) two points of a known dimension inside the box
   const vpStage = !vpDraft?.a ? "box" : !vpDraft.b ? "box2" : vpDraft.calibrating ? (vpDraft.cal.length === 0 ? "cal1" : vpDraft.cal.length === 1 ? "cal2" : "len") : "scale";
@@ -14163,7 +15596,7 @@ export default function TakeoffCanvas() {
     const d = vpDraft;
     if (!d) return 0;
     if (d.calibrating && d.cal.length === 2) {
-      const feet = parsePlanLength(d.len || "", units);
+      const feet = parseCalibrationLength(d.len || "", { units }).value ?? NaN;
       const px = Math.hypot(d.cal[1][0] - d.cal[0][0], d.cal[1][1] - d.cal[0][1]);
       try { return feet > 0 && px > 0 ? uniformScaleFromReference(feet, px, factorFor(d.key)) : 0; } catch { return 0; }
     }
@@ -14418,6 +15851,7 @@ export default function TakeoffCanvas() {
   // Mark up (the two markup systems merged, every tool kept) and Aids. Tooltips are short and carry the shortcut.
   const PRIMARY = [
     ["select", "select", tx("Select"), "V", tx("Select / pan — click a takeoff, drag to pan, ⇧-drag to box-select, drag a point to reshape")],
+    ...(roomToolsEnabled && !readOnly ? [["multiSelect", "multiSelect", tx("Multi-select"), null, tx("Select takeoffs or markups by rectangle or polygon to copy or delete together")]] : []),
     ["area", "area", tx("Area"), "A", tx("Area — click each corner; ↵ or double-click finishes")],
     ["rect", "rectTool", tx("Rect"), "R", tx("Rectangle — click two opposite corners; it measures as an area")],
     ["linear", "linear", tx("Linear"), "L", tx("Linear — click along the run; ↵ finishes")],
@@ -14425,7 +15859,14 @@ export default function TakeoffCanvas() {
     ["cut", "scissors", tx("Cut"), "D", tx("Cut — polygon cutout (D) or rectangle cutout (⇧D)")],
   ];
   const primaryTile = ([tid, icon, text, key, tip]) => {
-    if (tid === "select") return railTile(tid, icon, text, key, null, { text, title: `${tip} (${key})` });
+    if (tid === "select") return railTile(tid, icon, text, key, null, { text, armed: tool === "select" && !multiSelect, title: `${tip} (${key})` });
+    if (tid === "multiSelect") return railTile(tid, icon, text, key, () => {
+      setTool("select");
+      setZonePaste(null);
+      setSelectedMarkupId(null);
+      setSelectedIds([]);
+      setMultiSelect(!multiSelect);
+    }, { text, armed: multiSelect, title: tip, disabled: sheetLockedHere || status !== "ready" });
     if (tid === "cut") return railTile(tid, icon, text, key, () => setTool(lastCutRef.current), { text, armed: isCutTool(tool), title: `${tip}` });
     const ok = toolAllowed(aCond, tid);
     const fit = !ok ? fitFor(tid) : null;
@@ -14447,9 +15888,12 @@ export default function TakeoffCanvas() {
   const moreItems = [
     { section: "Measure" },
     moreTool("trace", "traceLine", tx("Trace a drawn line"), "⇧L", { title: tx("Click a drawn line to review the measured run. Alt-click reviews only the picked stroke.") }),
-    moreTool("surface", "surface", tx("Surface (wall) area"), "S"),
+    moreTool("surface", "surface", tx("Vertical surface area"), "S"),
     { section: "Check & find" },
     moreTool("check", "check", tx("Check a dimension"), "K"),
+    ...(!readOnly ? [{ id: "multiSelect", icon: "multiSelect", label: tx("Multi-select"), active: multiSelect, disabled: sheetLockedHere || status !== "ready",
+      title: tx("Select an entire room (walls, floors, ceilings, counts) to copy, cut, paste, flip, or rotate together"),
+      onSelect: () => { setTool("select"); setZonePaste(null); setSelectedMarkupId(null); setSelectedIds([]); setMultiSelect((v) => !v); } }] : []),
     moreTool("zone", "zone", tx("Zone check — quantities inside an area"), null, { title: tx("Trace a region to read every condition's quantities inside it. Nothing is saved.") }),
     moreTool("sweep", "symbolSweep", tx("Symbol sweep — count every match"), null, { title: tx("Box one example of a repeated symbol; every match is counted and doubtful ones are held for you. Vector sheets only.") }),
     moreTool("runpick", "runPick", tx("Pick a drawn run"), null, { onSelect: armRunPick, disabled: status !== "ready", onHover: (on) => { if (on) preWarmRuns(); }, title: tx("Hover a drawn line to see its whole run and LF; click to take it") }),
@@ -14459,7 +15903,7 @@ export default function TakeoffCanvas() {
       title: tx("Approval stamp — your sign-off that a takeoff was checked. Keep puts a suggestion in the estimate; the stamp goes one step further and marks a kept takeoff (or a sheet) as checked by a person, so the assistant never changes it. Click a kept takeoff to stamp it, or empty plan to stamp the sheet at that point; click a stamp to lift it. Undo works. Only a person can place it — never the Assistant or an agent."),
       onSelect: () => { setTool((t) => (t === "approve" ? "select" : "approve")); setMarkupDraft(null); } },
     { section: "Automate" },
-    // the AI takeoff card (AiTakeoffLauncher) has no bar button of its own until a run is going; it opens from here or the assistant
+    // the AI takeoff card (AiTakeoffLauncher) also has its own bar button; it opens from here, the bar or the assistant
     ...(!quick && !readOnly && sheetKey ? [{ id: "ai-takeoff", icon: "takeoff", label: tx("AI takeoff — pick a trade and sheets…"),
       title: tx("Run the server takeoff for one trade on this sheet, several or all of them — results land as Suggested until you Keep them"), onSelect: () => openLauncher({ projectId: id, sheets: [sheetKey] }) }] : []),
     ...(!quick && flooringOn ? [{ id: "propose", icon: "takeoff", label: proposingRooms ? tx("Proposing rooms…") : tx("Propose rooms from the schedule"), disabled: readOnly || !!binderBlocked || proposingRooms,
@@ -14490,12 +15934,17 @@ export default function TakeoffCanvas() {
       onSelect: () => annotations.arm("copytext") },
     "divider",
     { id: "m-favorites", icon: "stamp", label: tx("Favorite styles"), checked: !!annotations.presetOpen, onSelect: () => annotations.setPresetOpen((v) => !v) },
+    { id: "questions", icon: "flag", label: tx("Questions"), count: openQuestionCount, checked: sidePanel === "questions",
+      title: tx("Questions — what the plans, schedules and specs leave open, and the RFIs out"),
+      onSelect: () => { setQuestionFocusId(""); setSidePanel((p) => (p === "questions" ? "" : "questions")); } },
     ...panelTools.filter((p) => p.annotate).map((p) => ({ id: p.label, icon: p.icon, label: p.label, count: p.count, checked: !!p.on, onSelect: p.click })),
   ];
   const markupArmed = MARKUP_IDS.includes(tool) || tool === "annotation";
   const aidsItems = [
     { id: "snap", icon: "snap", label: tx("Snap to plan lines and corners"), checked: snapOn, stayOpen: true, onSelect: toggleSnap },
     { id: "angle", icon: "angle", label: tx("45° / 90° guides (hold ⇧ to force)"), checked: angleOn, stayOpen: true, onSelect: toggleAngle },
+    { id: "inspect-clicks", icon: "target", label: tx("Inspect clicks"), checked: clicks !== null,
+      title: tx("Compare your last five drawing clicks with the points placed on screen"), onSelect: () => setClicks((c) => c ? null : []) },
     ...(CURVABLE.has(tool) ? [{ id: "curve", custom: <div className="cv-menu-row">{curveSwitch}</div> }] : []),
   ];
   const scaleItems = [
@@ -14514,10 +15963,10 @@ export default function TakeoffCanvas() {
       title: scaleOrigins[focusPanel.key]?.method === "slip_sheet"
         ? tx("This sheet took the earlier sheet's scale when its takeoff was carried over, and the two do not line up closely enough to be sure it still holds. Check it against a known dimension, then confirm — quantities from this sheet are flagged until you do.")
         : tx("The agent set this scale. Check it against a known dimension, then confirm — quantities from this sheet are flagged until you do."),
-      onSelect: () => { stampScaleOrigin(focusPanel.key, "confirm_agent_scale"); capture.emit("scale_confirmed", { sheet: focusPanel.key, upp: scales[focusPanel.key] }); } }] : []),
+      onSelect: () => confirmSheetScale(focusPanel.key) }] : []),
     { id: "standard", custom: (
       <label className="cv-menu-row cv-menu-field">{tx("Standard scale")}
-        <select className="ot-input" value={stdValue} disabled={readOnly}
+        <select className="ot-input" data-guide="scale-standard" value={stdValue} disabled={readOnly}
           onChange={(e) => { const f = STANDARD_SCALES.find((s) => s.label === e.target.value); if (f) applySheetScale(focusPanel.key, f.upp, "standard_select", f.label); }}>
           <option value="">{unitsPerPx ? (stdValue ? stdValue : tx("Custom ({{scaleText}})", { scaleText })) : tx("Choose…")}</option>
           {STANDARD_SCALES.map((s) => <option key={s.label} value={s.label}>{s.label}</option>)}
@@ -14602,9 +16051,9 @@ export default function TakeoffCanvas() {
             shape's label so changing it reliably re-labels the shape (a
             value-always-active select couldn't reassign to the already-active
             label — onChange wouldn't fire). */}
-        {cluster(tool === "select" && selShape ? tx("Shape label") : "Label", <>
+        {cluster(tool === "select" && selShape ? tx("Shape label") : tx("Label"), <>
         {(() => {
-          const cur = tool === "select" && selShape ? shapeLabelValue(selShape) : (activeLabel || "");
+          const cur = pickerValue(tool === "select" && selShape ? shapeLabelValue(selShape) : (activeLabel || ""));
           return (
             <select
               className="cv-label-select"
@@ -14613,10 +16062,10 @@ export default function TakeoffCanvas() {
               title={tx("Phase/area label — new takeoffs get the active label; group the Takeoffs panel and exports By label. With a shape selected (Select tool), the dropdown shows and re-labels that shape.")}
               style={{ fontSize: 12, padding: "4px 6px", border: tool === "select" && selShape ? "1px dashed var(--cobalt)" : `1px solid ${activeLabel ? "var(--cobalt)" : "var(--ink-faint)"}`, background: activeLabel && !(tool === "select" && selShape) ? "var(--cobalt)" : "transparent", color: activeLabel && !(tool === "select" && selShape) ? "var(--paper-bright)" : "var(--ink)", cursor: "pointer", maxWidth: 150 }}>
               <option value="">{tx("No label")}</option>
-              {shapeLabels.map((v) => <option key={v} value={v}>{v}</option>)}
+              {pickerLabels(shapeLabels).map((v) => <option key={v} value={v}>{v}</option>)}
               {/* a value outside the list, explained (audit #82): a suggestion's own room number joins the list when it
                   is kept; otherwise the label was taken off the list and the shape still carries it */}
-              {cur && !shapeLabels.includes(cur) && <option value={cur}>{tool === "select" && selShape && isSuggestion(selShape)
+              {cur && !pickerLabels(shapeLabels).includes(cur) && <option value={cur}>{tool === "select" && selShape && isSuggestion(selShape)
                 ? tx("{{cur}} · suggested, joins your labels when kept", { cur }) : tx("{{cur}} · taken off the label list (this shape keeps it)", { cur })}</option>}
               <option value="__add__">{tx("＋ New label…")}</option>
             </select>
@@ -14648,8 +16097,13 @@ export default function TakeoffCanvas() {
           );
         })())}
   </span>);
+  const curSheetVoid = voidedMap[String(curSheetKey).replace(/#1$/, "")];
+  const priceOffer = !readOnly && offersPriceDrop({ status: indexStatus, canEdit: priceCanEdit, open: priceDropOpen });
   return (
-    <div className={premiumLook !== "classic" ? "cv-root premium-workspace" : "cv-root"} data-workspace-look={premiumLook} data-placing={tool !== "select" ? "" : undefined} style={{ position: "relative", display: "flex", flexDirection: "column", height: "100%", minWidth: 0, overflowX: "clip" }}>
+    <div className={premiumLook !== "classic" ? "cv-root premium-workspace" : "cv-root"} data-workspace-look={premiumLook} data-placing={tool !== "select" ? "" : undefined}
+      data-guide-yield={["area", "rect", "deduct", "deduct-rect", "linear", "surface"].includes(tool) ? "" : undefined}
+      data-index-state={guideIndexState(planIndex)} data-focus-kind={decisionFocus?.kind || ""} data-walk-phase={walkPhase(decisionFocus) || undefined} data-walk-due={walkDue ? "" : undefined} data-price-offer={priceOffer ? "" : undefined} data-hydrated={canvasHydrated ? "" : undefined}
+      data-schedules={planIndex?.state === "ready" && planIndex?.graph && typeof planIndex.graph.tables === "number" ? String(planIndex.graph.tables) : undefined} style={{ position: "relative", display: "flex", flexDirection: "column", height: "100%", minWidth: 0, overflowX: "clip" }}>
       {pinWindow}
       <LearningToolbar projectId={id} readOnly={readOnly} />
       {!!actionLocks.length && <div role="status" style={{padding:"8px 16px",background:"var(--paper-cream)",borderBottom:"1px solid var(--ink-faint)"}}>{actionLocks[0].message}</div>}
@@ -14660,56 +16114,69 @@ export default function TakeoffCanvas() {
           nothing shifts position mid-work. The draw tools live on the left
           rail now. Focus mode (F) hides the whole bar: rail + status strip
           carry the essentials — the full cockpit. */}
-      {!focusMode && (
-      <div data-topbar ref={topbarRef} className="cv-topbar" style={{ overflowX: "auto", overflowY: "hidden", flexShrink: 0, display: "flex", gap: "var(--sp-2)", alignItems: "center", padding: compact ? "6px 10px" : "8px 14px", borderBottom: "1px solid var(--ink-faint)", background: "var(--paper-bright)", whiteSpace: "nowrap" }}>
+      {(!focusMode || !!panelStage) && (
+      <div data-topbar ref={topbarRef} className="cv-topbar" data-page={onEstimate ? "estimate" : undefined} style={{ overflowX: "auto", overflowY: "hidden", flexShrink: 0, alignItems: "center", borderBottom: "1px solid var(--ink-faint)", background: "var(--paper-bright)", whiteSpace: "nowrap" }}>
 
         <span className="cv-bar-side" data-side="left">
         {/* shown only while the seat has put the app navigation away (components/Shell.jsx, body[data-canvas-nav-hidden]) */}
         <button type="button" className="cv-nav-show" onClick={() => window.dispatchEvent(new CustomEvent("otp:canvas-nav", { detail: { hidden: false } }))}
           aria-label={tx("Show navigation")} title={tx("Show the app navigation (Ctrl/⌘ \\\\)")}><Icon name="sidebar" size={16} /></button>
-        <Link to={`/projects/${id}${lastTabHash(id)}`} className="cv-back cv-back-ic" aria-label={tx("Back to the project")} title={tx("Back to the project page, on the tab you left")}><Icon name="chevronLeft" size={16} /></Link>
-        {/* the project, and whether the canvas's work has reached the estimate (SaveStatus speaks up only when you must act) */}
+        {/* The project, by name: it opens the project panel (pages/project/ProjectPanel.jsx) — who the bid is for and
+            when it is due, what is left before it goes out, and the project's other pages — so none of that stands
+            between opening a project and measuring (owner, 2026-12-09). */}
+        <Link to="/" className="cv-back cv-back-ic" aria-label={tx("Back to projects")} title={tx("Back to projects")}><Icon name="chevronLeft" size={16} /></Link>
         <span className="cv-bar-project">
-          <b title={projectName || undefined}>{projectName || tx("Project")}</b>
-          <SaveStatus status={saveStatus} onAction={onSaveStatusAction} compact />
+          <button type="button" className="cv-project-face" data-testid="canvas-project" aria-haspopup="dialog" onClick={() => requestProject(id, "panel")}
+            title={tx("{{name}} — project", { name: projectName || tx("Project") })}>
+            <b>{projectName || tx("Project")}</b><Icon name="chevronDown" size={11} />
+          </button>
+          {archived ? <span className="cv-bar-hint" data-archived="" title={tx("Archived: kept out of the active list. Restore it from the project's Settings or the Projects page's Archived list.")}>{tx("Archived")}</span>
+            : sheets.length === 0 ? <span className="cv-bar-hint">{tx("Drop plans to start")}</span> : !saveStatus?.idle && <SaveStatus status={saveStatus} onAction={onSaveStatusAction} compact />}
         </span>
         <span className="cv-bar-rule" aria-hidden="true" />
-        <button type="button" className="cv-bar-btn" onClick={() => setView("gallery")} aria-pressed={view === "gallery"}
+        <button type="button" className="cv-bar-btn" onClick={() => { if (panelStage) openPage(); setView("gallery"); }} aria-pressed={view === "gallery" && !panelStage}
           aria-label={tx("Sheets")} data-testid="canvas-sheets" aria-keyshortcuts="G"
           title={tx("Plan set — every sheet as a picture; open one or several, side by side (G)")}>
           <Icon name="sheets" size={15} /><span className="cv-bar-btn-word">{tx("Sheets")}</span><kbd className="cv-kbd">{tx("G")}</kbd></button>
         <div ref={topbarSpacerRef} style={{ flex: 1 }} />
         </span>
-        {/* the sheet in hand, centred: its name, search across the set, ‹ › / PageUp PageDown stepping (audit #79) */}
-        {sheets.length > 0 && <SheetSwitcher entries={sheetEntries} current={curSheetKey} presence={presenceBySheet} onPick={goToSheet} onStep={stepSheetBy} onBrowse={() => setView("gallery")}
+        {/* The centre of the bar, exactly on its centre line: two controls of one width that mirror each other —
+            the sheet in hand with its scale, and the project's two tabs (owner, 2026-12-09). */}
+        <span className="cv-bar-center">
+        <span className="cv-center-pill" data-empty={sheets.length > 0 ? undefined : ""}>
+        {/* a project with no plans yet keeps the pill, saying so, so the bar's centre stays balanced */}
+        {sheets.length === 0 && <span className="cv-pill-none">{tx("No sheets yet")}<span className="cv-pill-none-scale"><Icon name="scaleRule" size={13} />{tx("not set")}</span></span>}
+        {sheets.length > 0 && <SheetSwitcher entries={sheetEntries} current={curSheetKey} presence={presenceBySheet}
+          onPick={(k) => { if (panelStage) openPage(); goToSheet(k); }} onStep={(d) => { if (panelStage) openPage(); stepSheetBy(d); }} onBrowse={() => { if (panelStage) openPage(); setView("gallery"); }}
           onCompare={(k) => { if (k !== curSheetKey) goToSheet(k); setShowCompare(true); }}
           canPrev={!!stepSheet(sheetOrder, curSheetKey, -1)} canNext={!!stepSheet(sheetOrder, curSheetKey, 1)}
           onRename={readOnly ? null : renameSheet} onMenuOpenChange={menuOpenChange} badgeFor={(k) => <SheetBadge state={sheetLocks} sheetId={k} />} />}
-        <span className="cv-bar-side" data-side="right">
-        {/* the sheet's lock and scale sit after the centred switcher, not inside the centred group: their width changes from
-           sheet to sheet (a scale suggestion, a lock holder's name) and must never move the ‹ › arrows under the cursor */}
-        {sheets.length > 0 && view === "canvas" && <SheetVoidControl api={api} projectId={id} sheetId={curSheetKey} sheetName={nameOf(curSheetKey).full} readOnlySeat={readOnly}
-          voided={voidedMap[String(curSheetKey).replace(/#1$/, "")]} onChanged={() => api.canvasSheets(id).then((x) => setVoidedMap(x.voided || {}))} />}
-        {sheets.length > 0 && view === "canvas" && <SheetLockControl locks={sheetLocks} sheetId={curSheetKey} sheetName={nameOf(curSheetKey).full}
-          packages={capabilities?.work_packages || []} activeId={activeWorkPackageId} readOnlySeat={readOnly} />}
-        {/* this sheet's scale, beside its name — every measurement depends on it, so it never hides in a tool menu */}
-        {view === "canvas" && focusPanel && <span className="cv-bar-scale">
+        {view === "canvas" && focusPanel && <>
           {/* Scale: the chip names the sheet's scale and flashes when it changes (audit #50) */}
           <span key={`scale-${scaleFlash}`} data-tour="canvas-scale" className="cv-scale-chip" data-confirmed={focusPanel && scaleOrigins[focusPanel.key]?.confirmed === false ? "false" : "true"}
             title={focusPanel && unitsPerPx && scaleOrigins[focusPanel.key]?.confirmed === false ? (scaleOrigins[focusPanel.key]?.method === "slip_sheet"
               ? tx("Scale not confirmed: carried from {{from}} — open Scale to confirm it", { from: scaleOrigins[focusPanel.key]?.carried_from ? nameOf(scaleOrigins[focusPanel.key].carried_from).full : tx("the earlier sheet") })
-              : tx("Scale not confirmed — open Scale to confirm it")) : undefined} data-flash={scaleFlash ? "" : undefined} data-state={!unitsPerPx ? "unset" : scaleMismatch ? "mismatch" : "set"}>
+              : tx("Scale not confirmed — open Scale to confirm it")) : undefined} data-flash={scaleFlash ? "" : undefined} data-state={!unitsPerPx ? "unset" : scaleMismatch ? "mismatch" : "set"} data-suggest={focusDet && !unitsPerPx && !readOnly ? "" : undefined}>
             <ToolMenu label={tx("Scale")} title={tx("Scale — set, calibrate (⇧K) or check (K) this sheet's scale")} faceClassName="cv-tile cv-tile-menu"
               active={tool === "calibrate" || tool === "viewport"} onOpenChange={menuOpenChange} items={scaleItems} menuStyle={{ minWidth: 300 }}
-              face={<><Icon name="scaleRule" size={16} /><span className="cv-tile-text"><span className="cv-scale-word">{tx("Scale")}</span> <b>{unitsPerPx ? scaleText : tx("not set")}</b></span></>} />
-          </span>
-          {focusDet && !unitsPerPx && !readOnly && (
-            <button type="button" className="cv-scale-use" onClick={() => applySheetScale(focusPanel.key, focusDet.upp, focusDet.ai ? "ai_read" : "detected", focusDet.label, focusDet.ai)}
+              face={focusDet && !unitsPerPx && !readOnly ? <Icon name="scaleRule" size={16} />
+                : <><Icon name="scaleRule" size={16} /><span className="cv-tile-text"><span className="cv-scale-word">{tx("Scale")}</span> <b>{unitsPerPx ? scaleText : tx("not set")}</b>
+                  {unitsPerPx && scaleOrigins[focusPanel.key]?.confirmed === false && <span className="cv-scale-unconfirmed">{tx("unconfirmed")}</span>}</span></>} />
+            {/* a scale read off the sheet sits in the scale slot itself, one click to use it (the Scale menu stays beside it) */}
+            {focusDet && !unitsPerPx && !readOnly && <button type="button" className="cv-scale-use" data-guide="scale-use" onClick={() => applySheetScale(focusPanel.key, focusDet.upp, focusDet.ai ? "ai_read" : "detected", focusDet.label, focusDet.ai)}
               onMouseEnter={() => showScaleGuide(focusPanel.key, focusDet.upp, focusDet.label)}
               onMouseLeave={() => { if (!scales[focusPanel.key]) { clearTimeout(scaleGuideTimerRef.current); setScaleGuide(null); } }}
               title={tx("{{v1}} {{label}} on {{labelFor}} — click to use it", { v1: focusDet.ai ? tx("The AI reader read") : tx("The plan notes"), label: focusDet.label, labelFor: labelFor(focusPanel) })}>
-              <Icon name="target" size={13} /><span className="cv-scale-use-word">{tx("Use")}{" "}</span>{focusDet.label}{focusDet.multi ? " ±" : ""}</button>
-          )}
+              <Icon name="target" size={13} /><span className="cv-scale-use-word">{tx("Use")}{" "}</span>{focusDet.label}{focusDet.multi ? " ±" : ""}</button>}
+          </span>
+        </>}
+        </span>
+        <CanvasEstimateSwitch projectId={id} stage={onEstimate ? "estimate" : ""} onCanvas={() => openPage()} onEstimate={() => openPage("estimate")} />
+        </span>
+        <span className="cv-bar-side" data-side="right">
+        <span className="cv-bar-canvas-only" style={{ flex: 1 }}>
+        {/* what the scale chip has to say beyond its face: a scale read off the sheet to use, a mismatch, viewport scales */}
+        {view === "canvas" && focusPanel && <span className="cv-bar-scale">
           {scaleMismatch && <span className="cv-scale-warn" role="status" title={tx("You set {{scaleText}}, but the plan notes {{label}} on {{labelFor}} — double-check before tracing.", { scaleText, label: focusDet.label, labelFor: labelFor(focusPanel) })}>
             <Icon name="warning" size={13} />{tx("≠ plan says")}{" "}{focusDet.label}</span>}
           {focusPanel.img.w > 0 && (sheetCalibrations[focusPanel.key]?.calibration_regions?.length > 0 || !!sheetCalibrations[focusPanel.key]?.calibration_axes) && (
@@ -14724,6 +16191,10 @@ export default function TakeoffCanvas() {
             </ScaleExtras>
           )}
         </span>}
+        {/* the sheet's lock and scale sit after the centred switcher, not inside the centred group: their width changes from
+           sheet to sheet (a scale suggestion, a lock holder's name) and must never move the ‹ › arrows under the cursor */}
+        {sheets.length > 0 && view === "canvas" && <SheetLockControl locks={sheetLocks} sheetId={curSheetKey} sheetName={nameOf(curSheetKey).full}
+          packages={capabilities?.work_packages || []} activeId={activeWorkPackageId} readOnlySeat={readOnly} />}
         <div ref={topbarSpacerRightRef} style={{ flex: 1 }} />
         {hostedWorkspace&&!syncSeed?.collab&&<TeamShareButton projectId={id} shared={teamPresence.shared} status={teamPresence.status} pending={teamPresence.pending} notices={teamPresence.notices} storage={teamPresence.storage} toast={toast} />}
         {collabOn&&<CanvasRoster people={canvasPresence.people} connected={canvasPresence.connected} selfId={selfId} sheetKey={presenceSheet} sheetName={presenceName} following={following}
@@ -14732,11 +16203,12 @@ export default function TakeoffCanvas() {
         </CanvasRoster>}
         {markupDraft && (tool === "cloud" || tool === "callout" || tool === "dimension") && <span style={{ fontSize: "var(--fs-xs)", color: "var(--cobalt)" }}>{tx("click the")}{" "}{tool === "cloud" ? tx("opposite corner") : tool === "dimension" ? tx("other end") : tx("label spot")}…</span>}
         {/* Suggested by OpenTakeoff — job-wide Keep all + Review sheet by sheet (Full only: Quick has no review steps) */}
-        {/* Run models: the Kentucky AI drawing models (floors, walls, doors, windows) one click from the plan, no Assistant */}
-        {!quick && !readOnly && sheetKey && <RunModelsButton projectId={id} sheetId={sheetKey} reviews={cvReviews} onReview={reopenReview} />}
-        {!quick && !readOnly && sheetKey && <FloorModelPanel projectId={id} sheet={sheetKey} />}
+        {!quick && !readOnly && sheetKey && <FloorModelPanel projectId={id} sheet={sheetKey} onSetScale={() => setScaleCard({ key: sheetKey, kept: 0 })} />}
         {!quick && !readOnly && sheetKey && <HvacModelPanel projectId={id} sheet={sheetKey} hasScale={!needsScale(sheetKey)}
+          scaleConfirmed={scaleOrigins[sheetKey]?.confirmed === true}
           onSetScale={() => setScaleCard({ key: sheetKey, kept: 0 })} />}
+        {!quick && sheetKey && <SprinklerCoverageControl headCount={sprinklerHeads[sheetKey]?.length || 0} hasScale={!needsScale(sheetKey)}
+          state={sprinklerCov} onChange={setSprinklerCov} coverage={sprinklerCoverage[sheetKey] || null} />}
         {!quick && !readOnly && sheetKey && <AiTakeoffLauncher projectId={id} sheetId={sheetKey} readOnly={readOnly} />}
         {!quick && !readOnly && <SuggestionsBar summary={suggestSum} jobSummary={jobSuggestSum} herePlan={herePlan} currentKeys={groupKeys} sheetLabel={sheetLabel} condRows={suggestCondRows}
           compact={compact} onKeepAll={keepAllSuggestions} onKeepHere={keepHere} onReview={() => openReview()} onDismissHere={dismissHere} existingCount={existingIds.length} onDismissExisting={dismissExisting}
@@ -14754,9 +16226,44 @@ export default function TakeoffCanvas() {
             <Icon name="check" size={12} />{arrivedText}
           </button>
         )}
+        {view === "canvas" && (
+          <span className="cv-topbar-tools" style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            {sheetGroup.length > 0 && (
+              <button type="button" onClick={ungroup} className="ot-btn ot-btn-sm"
+                title={sheetGroup.length === 1 && isStitchKey(sheetGroup[0])
+                  ? tx("Back to a single sheet (the stitch's first member) — the stitch keeps its takeoffs and reopens from its tab or the gallery")
+                  : tx("Back to one sheet — you land on the sheet you were last working; every sheet keeps its takeoffs and markups")}>
+                {sheetGroup.length === 1 && isStitchKey(sheetGroup[0]) ? tx("Leave stitch") : tx("Ungroup")}</button>
+            )}
+            {panels.length === 1 && isStitchKey(panels[0].key) && (
+              <button type="button" onClick={() => setTool((t) => (t === "stitch-align" ? "select" : "stitch-align"))} aria-pressed={tool === "stitch-align"}
+                title={tx("Align the match line — click a point near the joint, then the SAME point where the other sheet draws it; that sheet slides so the two coincide. Do this before tracing (a stitch with takeoffs on it won't re-align).")}
+                className="ot-btn ot-btn-sm" style={tool === "stitch-align" ? { background: "var(--cobalt)", color: "var(--accent-contrast)", borderColor: "var(--cobalt)" } : undefined}>
+                <Icon name="calibrate" size={14} />{tx("Align")}</button>
+            )}
+            {kaView.plan_indexer && (
+              <button type="button" className="ot-btn ot-btn-sm" data-scope-toggle aria-pressed={scopeOn}
+                onClick={() => setScopeOn((v) => !v)}
+                title={tx("Scope — every schedule in the set, filed by trade, with what is taken off")}>
+                <Icon name="list" size={14} />{tx("Scope")}</button>
+            )}
+            <button type="button" className="ot-btn ot-btn-sm" data-split-toggle aria-pressed={!!splitView}
+              onClick={() => setSplitView((sv) => sv ? null : { orientation: "v", ratio: 0.6, refKey: refDefault(), refSet: [refDefault()].filter(Boolean) })}
+              title={splitView ? tx("Close the reference pane") : tx("Split screen — keep another sheet (a schedule, an elevation) beside this one, at its own zoom; read-only")}>
+              <Icon name="sideBySide" size={14} />{splitView ? tx("Close reference") : tx("Reference")}</button>
+            {layerEntries.length > 0 && (
+              <button type="button" className="ot-btn ot-btn-sm" data-layers-toggle aria-pressed={layersOpen} onClick={() => setLayersOpen((v) => !v)}
+                title={tx("Layers — inspect this drawing's PDF layers and their stated roles")}>
+                <Icon name="layers" size={14} />{tx("Layers")}</button>
+            )}
+            {!sheetGroup.length && lastGroup.length >= 2 && (
+              <button type="button" onClick={regroup} className="ot-btn ot-btn-sm" title={tx("Side-by-side again with the same {{length}} sheets — each keeps its own scale, takeoffs and markups", { length: lastGroup.length })}>{tx("Regroup (")}{lastGroup.length})</button>
+            )}
+          </span>
+        )}
         <input name="takeoff-import" ref={importInputRef} type="file" accept=".json,application/json" style={{ display: "none" }}
           onChange={(e) => { importTakeoffFile(e.target.files?.[0]); e.target.value = ""; }} />
-        <CanvasEstimateLink projectId={id} />
+        </span>
         {/* pinned to the row's right end: when the row scrolls (assistant open, narrow window) ⋯ and the bell stay in view */}
         {/* full bar height (into the padding the cluster captions sit in), so a row scrolled under it never shows a stray caption */}
         <span data-bar-end style={{ position: "sticky", right: 0, marginLeft: "auto", flexShrink: 0, display: "inline-flex", alignItems: "center", alignSelf: "stretch", gap: "var(--sp-2)", paddingLeft: "var(--sp-2)", marginBlock: compact ? "-6px" : "-8px", paddingBlock: compact ? "6px" : "8px", background: "var(--paper-bright)", zIndex: 2 }}>
@@ -14772,6 +16279,8 @@ export default function TakeoffCanvas() {
           items={[
             // the selection verbs live on right-click and their shortcuts (⋯ no longer carries the Edit section)
             { section: "Project" },
+            // on a page of the project the dock is put away: the Assistant is here
+            ...(panelStage ? [{ id: "assistant", icon: "assistant", label: tx("Assistant"), shortcut: "⌘J", onSelect: () => window.dispatchEvent(new Event("spline:ask-open")) }] : []),
             ...([
               { id: "addenda", icon: "revisions", label: tx("Addenda"), title: tx("Record an addendum and match its pages to the sheets they replace"), onSelect: () => setShowAddenda(true) },
               { id: "find", icon: "search", label: tx("Find in drawings"), shortcut: "⌘F", onSelect: () => setPlanSearchOpen(true) },
@@ -14783,6 +16292,13 @@ export default function TakeoffCanvas() {
             { id: "export-takeoff", icon: "document", label: tx("Export takeoff (JSON)…"), title: tx("Save this whole takeoff to a takeoff_canvas.v1 JSON file — the open-source app's export; Import takeoff loads it back here or there"), onSelect: exportTakeoffFile },
             { id: "import-takeoff", icon: "document", label: tx("Import takeoff (JSON)…"), title: tx("Load an OpenTakeoff export — shapes land as dashed proposals on open, scaled sheets; Accept turns them to ink"), onSelect: () => importInputRef.current?.click() },
             ...(view === "canvas" ? [] : panelTools.filter(p => p.annotate).map(p => ({ id: p.label, icon: p.icon, label: p.label, count: p.count, checked: !!p.on, onSelect: p.click }))),
+            ...(sheets.length > 0 && view === "canvas" && !readOnly && curSheetKey ? [
+              { section: tx("Sheet") },
+              { id: "void-sheet", icon: curSheetVoid ? "unlock" : "flag", label: curSheetVoid ? tx("Restore sheet") : tx("Void sheet"), disabled: curSheetVoid?.source === "addendum",
+                title: curSheetVoid?.source === "addendum" ? tx("{{reason}}: unlink that addendum page to bring the sheet back", { reason: curSheetVoid.reason }) : curSheetVoid ? tx("Count this sheet's takeoff again") : tx("This sheet was deleted: keep its takeoff but stop counting it"),
+                onSelect: () => toggleSheetVoid({ api, projectId: id, sheetId: curSheetKey, sheetName: nameOf(curSheetKey).full, voided: curSheetVoid,
+                  onChanged: () => api.canvasSheets(id).then((x) => setVoidedMap(x.voided || {})) }) },
+            ] : []),
             { section: "Export" },
             { id: "marked", icon: "document", label: exporting ? tx("Exporting…") : tx("Export marked set (PDF)"), shortcut: "⌘P", disabled: exporting, onSelect: exportMarkedSet },
             { id: "xlsx", icon: "takeoffs", label: exportingXlsx ? tx("Exporting…") : tx("Export Excel (.xlsx)"), disabled: exportingXlsx, onSelect: exportExcel },
@@ -14834,6 +16350,12 @@ export default function TakeoffCanvas() {
       </div>
       )}
 
+      {/* Under the Estimate (and a page over it) the canvas below the top bar is covered: inert, so its ~50 controls (the
+          tools, condition rows, the status bar, the dock) leave the Tab order and the accessibility tree (live test
+          2026-12-15). The top bar above stays live (the Canvas / Estimate tabs), and so do the dialogs after the status bar
+          (Find in drawings, Import, revisions), which the top bar can open over the Estimate. display: contents keeps the
+          flex layout of what it holds. */}
+      <div data-canvas-covered={panelStage ? "" : undefined} inert={!!panelStage || undefined} style={{ display: "contents" }}>
       {/* ── TOOL ROW — one row of tools across the top, grouped by MCP module (OT #248/#249).
           It replaced the two-column left rail: Select · Measure · Cut · Mark up · Check · Scale,
           then the Annotate tools folded into one menu, then Label. Markup keeps its
@@ -14842,12 +16364,14 @@ export default function TakeoffCanvas() {
           a disallowed tool is dimmed with the policy message as its tooltip. */}
 
 
+      {/* the set being read and what is free (2026-12-10): a tab hanging from the top bar over the canvas, in plain sight; the
+          sheet row under it stays the pages they have opened. A zero-height anchor in the flow, right under the bar. */}
       {view === "canvas" && <SheetLockBanner locks={sheetLocks} sheetId={curSheetKey} sheetName={nameOf(curSheetKey).full} />}
       {/* open-sheet tabs — what you opened from the gallery; click to view,
           ⊞ to side-by-side, ✕ to close; the dropdown lists every open sheet.
           Focus mode hides the row — the gallery (G) and hotkeys cover it */}
       {!focusMode && (
-        <div data-sheet-row className="cv-sheet-row" data-single={(openTabs.length > 1 || sheetGroup.length > 0 || lastGroup.length >= 2) ? undefined : ""}>
+        <div data-sheet-row className="cv-sheet-row" data-guide-dock="row" data-single={(openTabs.length > 1 || sheetGroup.length > 0 || lastGroup.length >= 2) ? undefined : ""}>
           <div ref={setTabStrip} data-sheet-tab-strip className="cv-tab-strip" data-overflow={tabOverflow || undefined}>
           {(openTabs.length > 1 || sheetGroup.length > 0 || lastGroup.length >= 2) && openTabs.map((k) => {
             const inGroup = sheetGroup.includes(k);
@@ -14887,38 +16411,26 @@ export default function TakeoffCanvas() {
               items={openTabs.map((k) => ({ id: k, icon: "document", label: nameOf(k).full, active: sheetGroup.length ? sheetGroup.includes(k) : k === sheetKey, onSelect: () => goToSheet(k) }))}
             />
           )}
-          {/* side-by-side / stitch actions, only while they apply */}
-          <span data-sheet-stepper className="cv-sheet-row-end">
-            {sheetGroup.length > 0 && (
-              <button type="button" onClick={ungroup} className="ot-btn ot-btn-sm"
-                title={sheetGroup.length === 1 && isStitchKey(sheetGroup[0])
-                  ? tx("Back to a single sheet (the stitch's first member) — the stitch keeps its takeoffs and reopens from its tab or the gallery")
-                  : tx("Back to one sheet — you land on the sheet you were last working; every sheet keeps its takeoffs and markups")}>
-                {sheetGroup.length === 1 && isStitchKey(sheetGroup[0]) ? tx("Leave stitch") : tx("Ungroup")}</button>
-            )}
-            {/* Align — only while a stitch is the lone open panel; joins the match
-                line with two clicks (the Calibrate idiom). Do it BEFORE tracing. */}
-            {panels.length === 1 && isStitchKey(panels[0].key) && (
-              <button type="button" onClick={() => setTool((t) => (t === "stitch-align" ? "select" : "stitch-align"))} aria-pressed={tool === "stitch-align"}
-                title={tx("Align the match line — click a point near the joint, then the SAME point where the other sheet draws it; that sheet slides so the two coincide. Do this before tracing (a stitch with takeoffs on it won't re-align).")}
-                className="ot-btn ot-btn-sm" style={tool === "stitch-align" ? { background: "var(--cobalt)", color: "var(--accent-contrast)", borderColor: "var(--cobalt)" } : undefined}>
-                <Icon name="calibrate" size={14} />{tx("Align")}</button>
-            )}
-            <button type="button" className="ot-btn ot-btn-sm" data-split-toggle aria-pressed={!!splitView}
-              onClick={() => setSplitView((sv) => sv ? null : { orientation: "v", ratio: 0.6, refKey: refDefault(), refSet: [refDefault()].filter(Boolean) })}
-              title={splitView ? tx("Close the reference pane") : tx("Split screen — keep another sheet (a schedule, an elevation) beside this one, at its own zoom; read-only")}>
-              <Icon name="sideBySide" size={14} />{splitView ? tx("Close reference") : tx("Reference")}</button>
-            {layerEntries.length > 0 && (
-              <button type="button" className="ot-btn ot-btn-sm" data-layers-toggle aria-pressed={layersOpen} onClick={() => setLayersOpen((v) => !v)}
-                title={tx("Layers — inspect this drawing's PDF layers and their stated roles")}>
-                <Icon name="layers" size={14} />{tx("Layers")}</button>
-            )}
-            {!sheetGroup.length && lastGroup.length >= 2 && (
-              <button type="button" onClick={regroup} className="ot-btn ot-btn-sm" title={tx("Side-by-side again with the same {{length}} sheets — each keeps its own scale, takeoffs and markups", { length: lastGroup.length })}>{tx("Regroup (")}{lastGroup.length})</button>
-            )}
-          </span>
+          {/* the reading bar and the free allowance sit in the sheet row, in their notch's own colour, never over the drawing
+              (live test 2026-12-15: hanging under the row they covered the top of the plan); focus mode hides the row, so there
+              they still hang below it */}
+          {view === "canvas" && decisionFocus?.kind !== "Index" && (
+            <div className="cv-hang cv-hang-row" data-hang="row">
+              <PlanIndexProgress index={planIndex} strip quietWhenReady onOpen={() => setView("gallery")} priceOffer={priceOffer} />
+              {!readOnly && <FreebiesChip strip />}
+            </div>)}
+          {/* sheet row displays active sheets only (Reference / Scope / Layers moved up to the upper toolbar, Questions to Mark up) */}
+          <span data-sheet-stepper className="cv-sheet-row-end"></span>
         </div>
       )}
+      {/* the notch hangs under the sheet row, so it never sits on the open tabs or on Questions / Scope / Reference */}
+      {focusMode && view === "canvas" && decisionFocus?.kind !== "Index" && (
+        <div className="cv-hang-anchor">
+          <div className="cv-hang" data-hang="">
+            <PlanIndexProgress index={planIndex} strip quietWhenReady onOpen={() => setView("gallery")} priceOffer={priceOffer} />
+            {!readOnly && <FreebiesChip strip />}
+          </div>
+        </div>)}
 
 
       {sheetVoidedHere && view === "canvas" && <SheetVoidBanner info={voidedMap[Object.keys(voidedMap).find((k) => isVoidedKey(curSheetKey) && (k === curSheetKey || k + "#1" === curSheetKey || k === String(curSheetKey).replace(/#1$/, "")))]} readOnlySeat={readOnly}
@@ -14942,7 +16454,10 @@ export default function TakeoffCanvas() {
         </div>
       )}
       {/* canvas + issue desk */}
-      <div className="cv-canvas-body" data-voided-canvas={sheetVoidedHere ? "true" : undefined} style={{ position: "relative", flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}>
+      {/* never scrolls: a panel's scrollIntoView (a schedule picked in the Schedules tab) would otherwise slide the whole
+          workspace up and leave a blank band under it */}
+      <div className="cv-canvas-body" data-voided-canvas={sheetVoidedHere ? "true" : undefined} style={{ position: "relative", flex: 1, display: "flex", overflow: "hidden", minHeight: 0 }}
+        onScroll={(e) => { const el = e.currentTarget; if (e.target === el && (el.scrollTop || el.scrollLeft)) { el.scrollTop = 0; el.scrollLeft = 0; } }}>
         {/* ── CONDITIONS RAIL ─────────────────────────────────────────────
             The conditions list, its 1–9 quick-access pins and the active
             condition's settings were three stacked horizontal bands above the
@@ -14957,8 +16472,14 @@ export default function TakeoffCanvas() {
         <div data-tour={quick ? undefined : "canvas-conditions"}
           onDragOver={(e) => { if (e.dataTransfer.types.includes(CONDITION_DND_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
           onDrop={(e) => { if (!e.dataTransfer.types.includes(CONDITION_DND_MIME)) return; e.preventDefault(); const cid = e.dataTransfer.getData(CONDITION_DND_MIME); if (cid) pinToPalette(cid); }}
-          className="cv-cond-col"
-          style={{ width: 236, flexShrink: 0, display: quick || !railOpen || (schedulesDocked && view === "canvas") || cvPanelOn ? "none" : "flex", flexDirection: "column", overflow: "hidden" }}>
+          className="cv-cond-col" data-guide-dock="" data-scope={scopeSide ? "" : undefined} data-rail-hidden={(quick || noPlans || !railOpen || (schedulesDocked && view === "canvas") || cvPanelOn || decisionFocus?.kind === "Index") && !scopeSide ? "" : undefined}
+          style={{ width: scopeSide ? SCOPE_COL_W : 236, flexShrink: 0, display: (quick || noPlans || !railOpen || (schedulesDocked && view === "canvas") || cvPanelOn || decisionFocus?.kind === "Index") && !scopeSide ? "none" : "flex", flexDirection: "column", overflow: "hidden" }}>
+          {/* Scope (Plan Indexer) takes the Conditions column's place, wider: its rows become conditions */}
+          {scopeSide && <CanvasScopePanel docked projectId={id} open conditions={conditions}
+          refreshKey={projectQuestions.data?.rev ?? ""} sheetLabel={sheetBaseLabel} onClose={() => setScopeOn(false)}
+          onFocus={(f) => { decisionZoomedRef.current = ""; setDecisionFocus(f); }} onTakeOff={takeOffScopeItem}
+          onAddRows={readOnly ? null : addScheduleRows} marked={scopeMarked}
+          onQuestion={(qid) => { setQuestionFocusId(qid || ""); setSidePanel("questions"); }} />}
           {/* header — title + the collapse toggle */}
           <div className="cv-col-head" style={{ display: "flex", alignItems: "center", justifyContent: railOpen ? "space-between" : "center", gap: 6, padding: railOpen ? "7px 8px 7px 12px" : "7px 0", borderBottom: "1px solid var(--ink-faint)" }}>
             {railOpen && <span className="cv-panel-title">{tx("Conditions")}{sheetKey ? <span className="cv-col-sub"> · {sheetLabel(sheetKey)}</span> : null}</span>}
@@ -14969,11 +16490,13 @@ export default function TakeoffCanvas() {
               <Icon name="chevronRight" size={13} />
             </button>
           </div>
+          {/* a price file dropped after the conditions exist: the conditions its codes price, in one click (with Undo) */}
+          {railOpen && !readOnly && <LibraryPriceOffer offer={libOffer} onPrice={priceFromLibrary} />}
 
           {railOpen && suitePackages.length > 1 && (
             <div role="group" aria-label={tx("Which conditions to list")} data-cond-scope
               style={{ display: "flex", gap: 0, margin: "6px 8px 2px", border: "1px solid var(--ink-faint)" }}>
-              {[["suite", suiteLabel], ["all", "All"]].map(([k, label]) => (
+              {[["suite", suiteLabel], ["all", tx("All")]].map(([k, label]) => (
                 <button key={k} type="button" aria-pressed={condScope === k} onClick={() => setCondScope(k)}
                   title={k === "all" ? tx("List the conditions of every suite in this project") : tx("List only {{label}} conditions — switch suites on the bottom bar", { label })}
                   style={{ flex: k === "all" ? "0 0 auto" : 1, padding: "3px 8px", border: "none", cursor: "pointer", fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
@@ -14993,7 +16516,7 @@ export default function TakeoffCanvas() {
             </div>
           )}
           {/* the condition rows — pinned first (they own 1–9), then the rest */}
-          <div className="cv-cond-rows" style={{ flex: 1, overflowY: "auto", overflowX: "hidden", minHeight: 0 }}>
+          <div className="cv-cond-rows" data-guide-room="" style={{ flex: 1, overflowY: "auto", overflowX: "hidden", minHeight: 0 }}>
             {conditions.length > 0 && railConds.length === 0 && railOpen && (
               <div style={{ padding: "10px 12px", fontSize: 11.5, color: "var(--ink-muted)", fontStyle: "italic", lineHeight: 1.5 }}>
                 <Tx k={"No <0/> conditions yet. Add one, or show All."} c={[suiteLabel]} />
@@ -15032,12 +16555,12 @@ export default function TakeoffCanvas() {
               const on = c.id === activeCond;
               const split = railQtySplit(c.id);
               const reassign = tool === "select" && selectedId;
-              const pinnedPal = palette.length > 0;
-              const hIdx = pinnedPal ? palette.indexOf(c.id) : conditions.indexOf(c);
+              const hIdx = hotkeyNumber(conditions, palette, c.id) - 1;   // one numbering: pins first, then the rest (W14)
               const hot = hIdx >= 0 && hIdx < 9;
               const pinned = palette.includes(c.id);
               const hidden = hiddenConds.has(c.id);
               const qtyText = railQtyText(c.id);
+              const schedCount = !qtyText && !split.suggested ? conditionScheduleCount(c) : null;
               // family: a twin indents under its parent and says how many of its rows have
               // stopped following it. Pinned rows sit flat — a pin is a deliberate placement.
               const depth = pinned ? 0 : railDepth(c.id);
@@ -15048,24 +16571,25 @@ export default function TakeoffCanvas() {
                   onDragOver={(e) => { if (e.dataTransfer.types.includes(CONDITION_DND_MIME) && pinned) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "move"; } }}
                   onDrop={(e) => { if (!e.dataTransfer.types.includes(CONDITION_DND_MIME)) return; e.preventDefault(); e.stopPropagation(); const dragId = e.dataTransfer.getData(CONDITION_DND_MIME); if (!dragId) return; if (palette.includes(dragId) && pinned) movePalette(dragId, palette.indexOf(c.id)); else pinToPalette(dragId); }}
                   title={reassign ? tx("Reassign the selected takeoff to {{finish_tag}}", { finish_tag: c.finish_tag }) : tx("{{finish_tag}}{{v1}}{{v2}} · click activates, double-click opens the panel{{v3}}", { finish_tag: c.finish_tag, v1: hot ? " " + tx("— press {{v1}}", { v1: hIdx + 1 }) : "", v2: c.variant_of ? " " + tx("· a twin of {{v1}}{{v2}}", { v1: conditions.find((x) => x.id === c.variant_of)?.finish_tag || tx("another condition"), v2: nLocal ? " " + tx("· {{nLocal}} row{{v1}} of its own", { nLocal, v1: nLocal === 1 ? "" : "s" }) : " " + tx("· following the family") }) : "", v3: pinned ? tx(", drag to reorder the hotkeys") : "" })}
-                  className="cv-cond-row" data-guide="cond-row" data-cond-id={c.id} data-trade={c.trade || undefined} data-measure={c.measure_kind || undefined} data-active={on || undefined}
+                  onClick={(e) => { if (rowPick(e.target, e.currentTarget)) pickRow(c.id); }}
+                  className="cv-cond-row" data-guide="cond-row" data-cond-id={c.id} data-trade={c.trade || "flooring"} data-measure={c.measure_kind || undefined} data-active={on || undefined}
                   style={{ display: "flex", alignItems: "center", gap: 6, padding: railOpen ? `5px 6px 5px ${8 + depth * 11}px` : "5px 0",
                     justifyContent: railOpen ? "flex-start" : "center",
                     borderLeft: `3px solid ${on ? c.color : "transparent"}`,
                     background: on ? "var(--surface-pop)" : "transparent",
                     opacity: hidden ? 0.6 : 1, cursor: "pointer" }} data-hidden={hidden || undefined}>
-                  <button type="button"
-                    onClick={() => { if (tool === "select" && selectedId) reassignSelected(c.id); setActiveCond(c.id); }}
+                  <button type="button" aria-pressed={on} data-cond-pick=""
+                    onClick={() => pickRow(c.id)}
                     onDoubleClick={() => openConditionInPanel(c.id)}
                     style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6, padding: 0, border: "none", background: "none", cursor: "pointer", textAlign: "left", color: "var(--ink)" }}>
                     <span style={{ borderRadius: 4, overflow: "hidden", lineHeight: 0, flexShrink: 0 }}><HatchSwatch type={c.hatch || "solid"} line={c.color} fill={c.fill} /></span>
                     {railOpen && (
                       <>
                         {/* every row carries its number; 1–9 are also its key (audit #57: a tenth condition showed none) */}
-                        <span className="cv-cond-num" data-hot={hot || undefined} data-pinned={(hot && pinnedPal) || undefined}
-                          title={hot ? tx("Press {{v1}} to make it active", { v1: hIdx + 1 }) : tx("Pin it to give it a 1–9 key")}>{(pinnedPal && hIdx >= 0 ? hIdx : conditions.indexOf(c)) + 1}</span>
+                        <span className="cv-cond-num" data-hot={hot || undefined} data-pinned={(hot && pinned) || undefined}
+                          title={hot ? tx("Press {{v1}} to make it active", { v1: hIdx + 1 }) : tx("Pin it to give it a 1–9 key")}>{hIdx + 1}</span>
                         {depth > 0 && <span aria-hidden style={{ fontSize: "var(--fs-2xs)", color: "var(--text-faint)", flexShrink: 0, lineHeight: 1 }}>↳</span>}
-                        <span data-cond-tag="" title={c.finish_tag} style={{ flex: "1 1 auto", minWidth: "3.5em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12.5, fontWeight: on ? 700 : 500 }}>{c.finish_tag}</span>
+                        <span data-cond-tag="" title={codeSubtitle(c) ? `${c.finish_tag} · ${codeSubtitle(c)}` : c.finish_tag} style={{ flex: "1 1 auto", minWidth: "3.5em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 12.5, fontWeight: on ? 700 : 500 }}>{c.finish_tag}{codeSubtitle(c) && <span data-cond-name="" style={{ color: "var(--ink-muted)", fontWeight: 400 }}>{` · ${codeSubtitle(c)}`}</span>}</span>
                         {/* shown on the plan, kept out of the estimate (the walls takeoff's "Existing to remain") */}
                         {c.not_priced && (
                           <span data-cond-not-priced="" title={tx("Shown on the plan, never in the estimate")}
@@ -15077,9 +16601,14 @@ export default function TakeoffCanvas() {
                         )}
                         {/* one figure on the row, as on the released canvas: everything measured, kept or suggested; the
                             tooltip says how much of it is still a suggestion (audit #4) */}
-                        <span data-cond-qty="" title={split.suggested ? `${qtyText} · ${split.suggested}` : qtyText || undefined} style={{ flex: "0 0 auto", maxWidth: "48%", fontSize: 11, color: "var(--ink-muted)", fontVariantNumeric: "tabular-nums", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>
+                        {schedCount
+                          // nothing counted yet: the count the schedule gives, which the estimate prices until one is (QA 2026-12-15)
+                          ? <span data-cond-qty="" data-qty-from={schedCount.from} style={{ flex: "0 0 auto", maxWidth: "48%", fontSize: 11, color: "var(--ink-muted)", fontVariantNumeric: "tabular-nums", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                              title={schedCount.from === "plans" ? tx("{{n}} from the tags on the plans, not counted yet", { n: schedCount.n }) : tx("{{n}} from the schedule, not counted on the plans yet", { n: schedCount.n })}>
+                              {schedCount.from === "plans" ? tx("{{n}} EA · plan tags", { n: schedCount.n }) : tx("{{n}} EA · schedule", { n: schedCount.n })}</span>
+                          : <span data-cond-qty="" title={split.suggested ? `${qtyText} · ${split.suggested}` : qtyText || undefined} style={{ flex: "0 0 auto", maxWidth: "48%", fontSize: 11, color: "var(--ink-muted)", fontVariantNumeric: "tabular-nums", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>
                           {split.suggested ? qtyParts(railQtyAll(c.id), c) : qtyText}
-                        </span>
+                        </span>}
                       </>
                     )}
                   </button>
@@ -15187,7 +16716,7 @@ export default function TakeoffCanvas() {
           {/* the selected condition's settings under the list, always open, laid out as on the released canvas (owner,
               2026-10-30). Collapsed rail hides them. */}
           {railOpen && aCond && (
-            <div className="cv-cond-edit" inert={readOnly || undefined} title={readOnly ? tx("Read-only seat — conditions can be read, not edited") : undefined} style={{ opacity: readOnly ? 0.6 : undefined, borderTop: "1px solid var(--ink-faint)", padding: "10px 10px", display: "flex", flexDirection: "column", gap: 8, fontSize: 11.5, maxHeight: "52%", overflowY: "auto", flexShrink: 0 }}>
+            <div className="cv-cond-edit" data-guide-room="" inert={readOnly || undefined} title={readOnly ? tx("Read-only seat — conditions can be read, not edited") : undefined} style={{ opacity: readOnly ? 0.6 : undefined, borderTop: "1px solid var(--ink-faint)", padding: "10px 10px", display: "flex", flexDirection: "column", gap: 8, fontSize: 11.5, maxHeight: "52%", overflowY: "auto", flexShrink: 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <span style={{ fontWeight: 600, fontSize: 12.5, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{aCond.finish_tag}</span>
                 <span style={{ color: "var(--ink-muted)" }}>{tx("settings")}</span>
@@ -15197,8 +16726,27 @@ export default function TakeoffCanvas() {
                 )}
               </div>
               <ConditionTagInput condition={aCond} conditions={conditions} onChange={updateCond} />
+              {(() => {
+                // the measure, changeable after creation (live test 60); a measure the takeoff cannot convert to is
+                // listed, greyed, with the reason under the picker
+                const opts = measureOptions(aCond, shapes), words = MEASURE_WORD();
+                const why = [...new Set(opts.filter((o) => !o.current && o.block).map((o) => o.block))];
+                return <div className="cv-ce-row" data-measure-row>
+                  <span className="cv-field-label">{tx("Measure")}</span>
+                  <span style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, width: "100%" }}>
+                    <select value={conditionMeasure(aCond)} aria-label={tx("Condition measure")} disabled={readOnly}
+                      title={why.length ? why.join(" ") : tx("Change what this condition measures")}
+                      onChange={(e) => changeCondMeasure(e.target.value)}
+                      style={{ width: "100%", padding: "3px 5px", borderRadius: "var(--cv-r, 0)", border: "1px solid var(--ink-faint)", fontSize: 12, background: "var(--paper-bright)" }}>
+                      {opts.map((o) => <option key={o.measure} value={o.measure} disabled={!o.current && !!o.block}>
+                        {`${words[o.measure]} (${measureUnit(o.measure, units)})`}</option>)}
+                    </select>
+                    {why.length > 0 && <span data-measure-why style={{ color: "var(--ink-muted)", fontSize: 11, lineHeight: 1.35, whiteSpace: "normal" }}>{why[0]}</span>}
+                  </span>
+                </div>;
+              })()}
               <RunBreakdown shapes={shapes} condId={aCond.id} />
-              <ConditionAssemblyPicker key={aCond.id} condition={aCond} onApply={updateCond} />
+              <ConditionAssemblyPicker key={aCond.id} condition={aCond} onApply={updateCond} units={units} />
               <ConditionWeightFields key={`weight-${aCond.id}`} condition={aCond} onChange={updateCond} lf={projRowById.get(aCond.id)?.lf || 0} ea={projRowById.get(aCond.id)?.ea || 0} />
               {aCond.flooring_type === "base" && <BaseDoorsBox key={`doors-${aCond.id}`} cond={aCond} onBaseDoors={panelHandlers.onBaseDoors} />}
               {aCond.trade === "drywall" && <WallInputs key={`${aCond.id}:${JSON.stringify(aCond.drywall)}`} condition={aCond} sources={sheets}
@@ -15222,12 +16770,12 @@ export default function TakeoffCanvas() {
                   <input type="number" min="0" step={aCond.measure_kind === "count" ? "1" : "any"} key={`mult-${aCond.id}-${aCond.multiplier || 1}`} defaultValue={aCond.multiplier || 1} aria-label={tx("Multiplier — identical units")}
                     title={aCond.measure_kind === "count" ? tx("Whole units for a count — ×3 for three identical floors") : tx("×N identical units; a decimal is kept (×1.5)")}
                     onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                    onBlur={(e) => { const count = aCond.measure_kind === "count"; const n = count ? Number(e.target.value) : multiplierValue(e.target.value); if (count ? Number.isInteger(n) && n >= 1 : n > 0) { if (n !== (aCond.multiplier || 1)) updateCond({ multiplier: n }); } else e.target.value = String(aCond.multiplier || 1); }}
+                    onBlur={(e) => { const r = parseMultiplier(e.target.value, { count: aCond.measure_kind === "count" }); if (r.error) { e.target.value = String(aCond.multiplier || 1); setCommitMsg(tx("Multiplier not changed — {{why}}", { why: tx(r.error, { max: MAX_MULTIPLIER }) }), { tone: "warn" }); } else if (r.value !== (aCond.multiplier || 1)) updateCond({ multiplier: r.value }); }}
                     style={{ width: 40, padding: "3px 5px", borderRadius: "var(--cv-r, 0)", border: "1px solid var(--ink-faint)", fontSize: 12 }} />
                 </span>
                 {!aCond.trade && <><span style={{ display: "flex", alignItems: "center", gap: 3 }} title={tx("Height (ft) — the default for NEW wall traces (SF = LF × H) and the vertical-SF display on floor areas. Walls keep the height they were drawn at — select a wall to change just that one.")}>
                   <Icon name="height" size={12} /><span style={{ color: "var(--ink-muted)" }}>{tx("H")}</span>
-                  <LengthInput value={aCond.height_ft} units={units} aria-label={tx("Condition wall height in feet")}
+                  <LengthInput parse={parseHeight} value={conditionHeightFt(aCond) ?? undefined} units={units} aria-label={tx("Condition wall height in feet")}
                     onCommit={(v) => setCondParam("height_ft", v == null ? "" : String(v))}
                     style={{ width: 44, padding: "3px 5px", borderRadius: "var(--cv-r, 0)", border: "1px solid var(--ink-faint)", fontSize: 12 }} />
                 </span>
@@ -15258,7 +16806,7 @@ export default function TakeoffCanvas() {
                     footing created without a depth could never be priced (trade check 2026-10-30). */}
                 {aCond.trade && ["area", "linear"].includes(aCond.measure_kind) && <span style={{ display: "flex", alignItems: "center", gap: 3 }} title={tx("Height (ft) — a wall-area build-up reads the run × this height")}>
                   <Icon name="height" size={12} /><span style={{ color: "var(--ink-muted)" }}>{tx("H")}</span>
-                  <LengthInput value={aCond.params?.height_ft} units={units} aria-label={tx("Condition height in feet")}
+                  <LengthInput parse={parseHeight} value={conditionHeightFt(aCond) ?? undefined} units={units} aria-label={tx("Condition height in feet")}
                     onCommit={(v) => setTradeParam("height_ft", v == null ? "" : String(v))}
                     style={{ width: 52, padding: "3px 5px", borderRadius: "var(--cv-r, 0)", border: "1px solid var(--ink-faint)", fontSize: 12 }} />
                 </span>}
@@ -15493,15 +17041,23 @@ export default function TakeoffCanvas() {
             </div>
           )}
         </div>
-       <div ref={drawAreaRef} data-draw-area style={{ flex: 1, position: "relative", overflow: "hidden" }}>
+       <div ref={drawAreaRef} data-draw-area data-no-plans={noPlans || undefined} style={{ flex: 1, position: "relative", overflow: "hidden" }}>
         {/* the tool rail floats over the drawing's left edge (layout 2026-10-30); the label picker sits bottom-left */}
-        {view === "canvas" && <div className="cv-float-tools" data-wide={railWide || undefined}
+        {(view === "canvas" || noPlans) && <div className="cv-float-tools" data-wide={railWide || undefined} inert={noPlans || undefined}
           onMouseDown={(e) => { if (e.target.closest("button")) { e.preventDefault(); if (document.activeElement?.matches?.("input, textarea, select, [contenteditable='true']")) document.activeElement.blur(); } }}>
         {annotations.toolbar(null, {
           annotate: false,   // its tools are in the one Mark up menu (audit #51)
           panels: [],
           leading: (
               <CanvasToolRail>
+                {/* Run models: the Kentucky AI drawing models (floors, walls, doors, windows), first in the dock, beside
+                    the tools that measure by hand (it was "Run models" in the top bar) */}
+                {!quick && !readOnly && !sheetKey && noPlans && <><span className="cv-tool-primary" role="group" aria-label={tx("Run models")}>
+                    <button type="button" className="cv-tile" disabled aria-label={tx("Run models")}><ScanStar size={16} /><span className="cv-tile-text">{tx("Run models")}</span></button></span>
+                  <span className="cv-tool-sep" aria-hidden="true" /></>}
+                {!quick && !readOnly && sheetKey && <><span className="cv-tool-primary" role="group" aria-label={tx("Run models")}>
+                    <RunModelsButton tile projectId={id} sheetId={sheetKey} reviews={cvReviews} onReview={reopenReview} /></span>
+                  <span className="cv-tool-sep" aria-hidden="true" /></>}
                 <span className="cv-tool-primary" data-tour="canvas-measure" role="group" aria-label={tx("Main tools")}>
                   {PRIMARY.map(primaryTile)}
                 </span>
@@ -15511,7 +17067,7 @@ export default function TakeoffCanvas() {
                   const armed = moreArmed || (markupArmed ? { icon: "markup", label: tx("Mark up") } : null);
                   return (
                     <button type="button" className="cv-tile cv-tile-tray" data-armed={armed || railWide ? "" : undefined} aria-expanded={railWide}
-                      aria-controls="cv-tool-tray" aria-label={tx("More tools")} onClick={() => setRailWide((v) => !v)}
+                      aria-controls="cv-tool-tray" aria-label={tx("More tools")} onClick={() => setRailWide((v) => { if (!v) focusPopup(() => document.getElementById("cv-tool-tray")); return !v; })}
                       title={armed ? tx("{{v1}} — more tools, mark up, scale and aids", { v1: armed.label.split(" — ")[0] }) : tx("More tools — mark up, scale, aids, checks, sweeps and automation")}>
                       <Icon name={armed && !railWide ? armed.icon : "more"} size={16} />
                     </button>
@@ -15534,15 +17090,31 @@ export default function TakeoffCanvas() {
           ),
         })}
         </div>}
+        {clicks && view === "canvas" && !panelStage && !railWide && (
+          <aside className="cv-click-check cv-popover ph-no-capture" data-left={clicksLeft || undefined} data-ph-block="" aria-label={tx("Inspect clicks")}>
+            <header><strong>{tx("Inspect clicks")}</strong>
+              <button className="cv-icon-btn" aria-label={tx("Move click inspector")} onClick={() => setClicksLeft((v) => !v)}>{clicksLeft ? "→" : "←"}</button>
+              <button className="cv-icon-btn" aria-label={tx("Close click inspector")} onClick={() => setClicks(null)}>×</button>
+            </header>
+            {!clicks.length ? <p>{tx("Draw an area, rectangle, line or cutout to check where each click lands.")}</p>
+              : <>{clicks.map(({tool: kind, x, y, dx, dy, reason}, i) => (
+                <div className="cv-click-row" key={i}>
+                  <div><b>{reason}</b> · {kind}<span>{Math.hypot(dx, dy).toFixed(1)} px</span></div>
+                  <code>{x.toFixed(1)}, {y.toFixed(1)} → {(x + dx).toFixed(1)}, {(y + dy).toFixed(1)}</code>
+                </div>
+              ))}</>}
+            <small>{tx("Screen pixels · newest first · clears when closed")}</small>
+          </aside>
+        )}
         {/* the armed tool's own settings, only while it is armed: straight / curve for Area and Linear, the fill reach and
             wall reader for One-click (they used to sit in the Aids menu) */}
-        {view === "canvas" && (tool === "oneclick" || CURVABLE.has(tool)) && !isCutTool(tool) && (
+        {view === "canvas" && !panelStage && (tool === "oneclick" || CURVABLE.has(tool)) && !isCutTool(tool) && (
           <div className="cv-tool-opts" role="group" aria-label={tx("Tool settings")} title={tool === "oneclick" ? fillTip : undefined}>
             {CURVABLE.has(tool) && curveSwitch}
             {tool === "oneclick" && fillControls}
           </div>
         )}
-        {view === "canvas" && isCutTool(tool) && !precisionOpen && (
+        {view === "canvas" && !panelStage && isCutTool(tool) && !precisionOpen && (
           <div className="cv-tool-opts cv-cut-opts" role="group" aria-label={tx("Cut settings")} data-erasure-impact>
             <div className="cv-cut-row">
               <Icon name="scissors" size={15} />
@@ -15554,22 +17126,24 @@ export default function TakeoffCanvas() {
                 ))}
               </div>
               <label className="cv-cut-target">{tx("Cut from")}{" "}<select aria-label={tx("Cut target")} value={activeCond ? eraseTarget : "all"} onChange={e=>setEraseTarget(e.target.value)}><option value="all">{tx("All conditions")}</option><option value="active" disabled={!activeCond}>{tx("Only")}{" "}{aCond?.finish_tag||tx("active condition")}</option></select></label>
-              {tool === "deduct" && <><kbd className="cv-kbd">↵</kbd><span className="cv-draw-mut">{tx("finish")}</span></>}
-              <kbd className="cv-kbd">{tx("Esc")}</kbd><span className="cv-draw-mut">{tx("stop")}</span>
+              {/* each key stays with its word: "stop" wrapped alone onto the next line (retest I2) */}
+              {tool === "deduct" && <span className="cv-cut-key"><kbd className="cv-kbd">↵</kbd><span className="cv-draw-mut">{tx("finish")}</span></span>}
+              <span className="cv-cut-key"><kbd className="cv-kbd">{tx("Esc")}</kbd><span className="cv-draw-mut">{tx("stop")}</span></span>
             </div>
             {tool === "deduct" && curveSwitch}
             <div className="cv-cut-note" role="status">{erasePreview?.message||(erasePreview?eraseDescription(erasePreview):IDLE_HINT[tool])}</div>
           </div>
         )}
         {/* what you're drawing with, while a measuring tool is armed */}
-        {view === "canvas" && aCond && DRAW_TOOLS.has(tool) && (
+        {view === "canvas" && !panelStage && aCond && DRAW_TOOLS.has(tool) && (
           <div className="cv-draw-hud" role="status" aria-live="polite">
             <span className="cv-draw-sw" style={{ background: aCond.fill && aCond.fill !== NO_FILL ? aCond.fill : "transparent", borderColor: aCond.color || "currentColor" }} />
             <b>{aCond.finish_tag}</b>
             <span className="cv-draw-mut">{(() => {
-              // what it is, then the tool: "Carpet tile · Area", "Electrical · Count" — nothing invented for an unknown finish
-              const kind = aCond.trade ? String(aCond.trade).replace(/_/g, " ") : aCond.flooring_type && aCond.flooring_type !== "unknown" ? String(aCond.flooring_type).replace(/_/g, " ") : "";
-              return `${kind ? `${kind[0].toUpperCase()}${kind.slice(1)} · ` : ""}${TOOL_NAME[tool] || tool}`;
+              // what it is, then the tool: "Luxury vinyl tile · Area", "Electrical · Count" — the condition's own words
+              // (lib/conditionName.js), never a code word cased ("Lvt · Area": retest 2026-12-16)
+              const kind = conditionPlainName(aCond);
+              return `${kind ? `${kind} · ` : ""}${TOOL_NAME[tool] ? tx(TOOL_NAME[tool]) : tool}`;
             })()}</span>
             {(() => {
               // the shape being drawn while it has one (live, the same draft metrics as the cursor readout); otherwise
@@ -15586,12 +17160,12 @@ export default function TakeoffCanvas() {
         )}
         {/* the panel bar, on the drawing's right edge — the side of whatever panel is open there (the takeoff column,
             a docked Schedules, the docked assistant), as on main; the panels slide out of the right (owner, 2026-10-30) */}
-        {view === "canvas" && !show3d && !quick && (
-          <CanvasDock takeoffOpen={conditionsShown(railOpen, schedulesDocked) && !cvPanelOn} conditionCount={conditions.length}
-            onTakeoff={() => { if (cvPanelOn) { cvSuite.setPanel(false); setRailOpen(true); return; } const next = conditionsClick(railOpen, schedulesDocked); setRailOpen(next.railOpen); if ("schedulesOpen" in next) setSchedulesOpen(next.schedulesOpen); }}
+        {(view === "canvas" || noPlans) && !show3d && !quick && (<div style={{ display: "contents" }} inert={noPlans || undefined}>
+          <CanvasDock takeoffOpen={!noPlans && conditionsShown(railOpen, schedulesDocked) && !cvPanelOn && !scopeSide} conditionCount={conditions.length}
+            onTakeoff={() => { if (scopeSide) { setScopeOn(false); setRailOpen(true); return; } if (cvPanelOn) { cvSuite.setPanel(false); setRailOpen(true); return; } const next = conditionsClick(railOpen, schedulesDocked); setRailOpen(next.railOpen); if ("schedulesOpen" in next) setSchedulesOpen(next.schedulesOpen); }}
             schedules={schedulesOn || suiteRan} schedulesOpen={schedulesOpen || cvPanelOn} onSchedules={toggleSchedules} schedulesAvailable={openTabs.length > 0}
             compare={sheetKey && earlierIssues(revisionLineage, sheetKey).length > 0} compareOpen={showCompare} onCompare={() => setShowCompare((v) => !v)} />
-        )}
+        </div>)}
         {view === "canvas" && splitView && !show3d && (
           <div data-split-reference style={{ position: "absolute", zIndex: 6, ...(splitView.orientation === "v"
             ? { top: 0, bottom: 0, right: layerW, width: `calc((100% - ${layerW}px) * ${(1 - splitView.ratio).toFixed(4)})` }
@@ -15618,10 +17192,23 @@ export default function TakeoffCanvas() {
         {view === "canvas" && <CanvasCollabLayer collab={canvasCollab} people={canvasPresence.people} following={following} onStopFollow={() => setFollowing(null)}
           containerRef={containerRef} enabled={collabOn} selfColor={selfColor}
           lens={authorLens} lensPerson={authorLens?.who != null ? lensPeople(shapes, shapeAuthors.authors, shapeAuthors.people).find(p => p.id === authorLens.who) : null} onLens={setAuthorLens} />}
-        <div ref={containerRef} data-presence-canvas onPointerDownCapture={(e) => { releaseForeignFocus(); if (!e.target.closest?.('[data-door-overlay]')) annotations.onPointerDownCapture(e); }} onPointerMoveCapture={annotations.onPointerMoveCapture} onPointerUpCapture={annotations.onPointerUpCapture} onPointerCancelCapture={annotations.onPointerCancelCapture} onDoubleClickCapture={annotations.onDoubleClickCapture} onPointerDown={event=>{setFollowing(null);onPointerDown(event);}} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+        <div ref={containerRef} data-presence-canvas onPointerDownCapture={(e) => { releaseForeignFocus(); if (!multiSelect && !e.target.closest?.('[data-door-overlay]')) annotations.onPointerDownCapture(e); }} onPointerMoveCapture={annotations.onPointerMoveCapture} onPointerUpCapture={annotations.onPointerUpCapture} onPointerCancelCapture={annotations.onPointerCancelCapture} onDoubleClickCapture={multiSelect ? undefined : annotations.onDoubleClickCapture} onPointerDown={event=>{setFollowing(null);pauseIndexWalk();onPointerDown(event);}} onWheelCapture={pauseIndexWalk} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
           onPointerLeave={()=>{cursorPresenceRef.current=null;publishCanvasPresence();leaveCanvas();}} onContextMenu={(e) => { e.preventDefault(); if ((selectedIds.length || clipRef.current.length) && !poly.length) { const r = containerRef.current.getBoundingClientRect(); setSelCtx({ left: e.clientX - r.left, top: e.clientY - r.top }); } }}
           onDoubleClick={() => { if (tool === "runpick") { takeRunNow(); return; } if (tool === "oneclick") { if (proposal?.regions.length) createProposal(); } else if (tool === "area" || tool === "deduct" || tool === "linear" || tool === "surface" || tool === "zone") finishShape(); }}
           style={{ position: "absolute", ...splitInset, background: darkMode ? "#0b0e14" : "var(--paper-cream)", cursor: tool === "annotation" ? "crosshair" : tool === "select" ? "default" : "none", touchAction: "none" }}>
+          {multiSelect && !readOnly && !sheetLockedHere && status === "ready" && view === "canvas" &&
+            <RoomSelection key={groupSig} tf={tf} toImage={toImage} spaceRef={spaceRef} panels={panels}
+              shapes={visibleShapes} hit={p => topShapeAt(p)?.id} ids={selectedIds} select={setSelectedIds}
+              markups={markups} commit={commitAnnotationBatch} place={placeSelectedCopies}
+              onCopy={copySelected} onCut={cutSelected} onPaste={() => pasteClipboard()} canPaste={clipRef.current.length > 0}
+              onFlip={flipSelected} onRotate={rotateSelected} remove={deleteSelected}
+              close={() => setMultiSelect(false)} message={setCommitMsg}
+              locked={key => {
+                const gate = sheetLockGateRef.current;
+                if (!gate.isLocked(key)) return false;
+                setCommitMsg(gate.messageFor([key]));
+                return true;
+              }} />}
           <PresenceCursors people={canvasPresence.people} panels={panels} transform={tf} />
           {view === "canvas" && <AgentActivityChip projectId={id} sheetLabel={sheetLabel} />}
           <ChangeTints projectId={id} enabled={!!syncSeed?.collab && view === "canvas"} sheetKey={focusKey || sheetKey} panels={panels} transform={tf} />
@@ -15647,13 +17234,16 @@ export default function TakeoffCanvas() {
                 and glows while the 45° lock holds (drafting: the house star) */}
             <svg width={22} height={22} viewBox="0 0 22 22" style={{ position: "absolute", left: -11, top: -11, transition: "transform 120ms ease, filter 120ms ease", filter: "drop-shadow(0 1px 2px rgba(14,26,46,.3))" }}>
               {DS.aimMark === "ring"
-                ? <circle cx={11} cy={11} r={6.5} fill="none" stroke={DS.aimMarkColor} strokeWidth={1.6} />
+                ? (<>
+                    {DS.casing && <circle cx={11} cy={11} r={6.5} fill="none" stroke={DS.casing.color} strokeOpacity={0.6} strokeWidth={3} />}
+                    <circle cx={11} cy={11} r={6.5} fill="none" stroke={DS.aimMarkColor} strokeWidth={1.6} />
+                  </>)
                 : <path d={markerPath(DS.aimMark, 11, 11, DS.aimMark === "star" ? 8.5 : 6)} fill={DS.aimMarkColor} stroke="#fff" strokeWidth={1.4} />}
             </svg>
           </div>
           <div ref={aimChipRef} data-aim-readout style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", display: "none", zIndex: 6, padding: "2px 8px", background: DS.chip.bg, border: `1px solid ${DS.chip.border}`, boxShadow: "var(--shadow-1)", fontFamily: DS.chip.font === "mono" ? "var(--f-mono)" : "var(--f-body)", fontSize: 10.5, fontWeight: 600, color: DS.chip.fg, whiteSpace: "nowrap", willChange: "transform" }} />
           {/* hover readout — what takeoff is under the cursor (DOM-direct) */}
-          <div ref={hoverRef} data-shape-hover style={{ position: "absolute", display: "none", pointerEvents: "none", zIndex: 8, background: "var(--paper-bright)", border: "1px solid var(--ink)", boxShadow: "var(--shadow-1)", padding: "4px 8px", fontFamily: "var(--f-mono)", fontSize: 11, color: "var(--ink)", whiteSpace: "nowrap" }} />
+          <div ref={hoverRef} data-shape-hover style={{ position: "absolute", display: "none", pointerEvents: "none", zIndex: 8, background: "var(--paper-bright)", border: "1px solid var(--ink)", boxShadow: "var(--shadow-1)", padding: "4px 8px", fontFamily: "var(--f-mono)", fontSize: 11, color: "var(--ink)", whiteSpace: "pre-line", maxWidth: "min(380px, 90%)", overflowWrap: "anywhere" }} />
           {(["oneclick","sweep","count"].includes(tool) && !fillAid) && (()=>{
             const staged=tool==="oneclick"&&proposal?.regions?.length;
             const preview=staged?{key:proposal.key,region:proposal.regions.find(r=>r.kind==="pos"),holes:proposal.regions.filter(r=>r.kind==="neg")}:manualPreview;
@@ -15735,6 +17325,8 @@ export default function TakeoffCanvas() {
                 return (
                   <g key={p.key} transform={`translate(${p.xOffset},0)`}>
                     {panels.length > 1 && <text x={0} y={-26} fontSize={64} fontWeight={700} fill={darkMode ? "#9a917f" : "#6b6256"}>{label}</text>}
+                    {sprinklerCov.enabled && sprinklerCoverage[p.key] && <SprinklerCoverageLayer coverage={sprinklerCoverage[p.key]} imgW={p.img.w} imgH={p.img.h}
+                      scale={tf.scale} mode={sprinklerCov.mode} showLabels={sprinklerCov.showLabels} />}
                     {pShapes.map((s) => {
                       const cond = condById[s.condition_id];
                       const col = cond?.color || "#888";
@@ -15865,6 +17457,44 @@ export default function TakeoffCanvas() {
                         // down the middle (owner 2026-12-03)
                         const band = !surf && s.wall_band?.width_norm > 0 ? wallBand(lpts, s.wall_band.width_norm * p.img.w) : null;
                         const bandCol = band ? (WALL_BAND_COLOR[s.wall_band.kind] || col) : null;
+                        // an HVAC model run: the duct as the model drew it (its outline, filled in the condition's colour) with its
+                        // printed size along it, the way the model's own overlay shows it; still measured on the centreline
+                        const hv = !surf && !band ? s.origin?.hvac : null;
+                        const duct = hv && Array.isArray(hv.outline_norm) && hv.outline_norm.length >= 3 ? dn(hv.outline_norm) : null;
+                        if (duct) {
+                          const a = lpts[0], b = lpts[lpts.length - 1];
+                          const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+                          let ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+                          if (ang > 90) ang -= 180; else if (ang < -90) ang += 180;   // never upside down
+                          const tag = hv.size || "";
+                          const fs = 11 / z;
+                          const showTag = tag && len * z > tag.length * 7 + 16;
+                          // a dark condition colour (slate, navy) at full tint turns the duct into a grey slab over the
+                          // drawing's own linework and printed size; tint it by how dark it is, and multiply so ink stays black
+                          const lum = (() => { const m = /^#?([0-9a-f]{6})$/i.exec(col || ""); if (!m) return 0.5; const v = parseInt(m[1], 16);
+                            return (0.2126 * ((v >> 16) & 255) + 0.7152 * ((v >> 8) & 255) + 0.0722 * (v & 255)) / 255; })();
+                          const tint = Math.max(0.45, Math.min(1, lum / 0.45));
+                          // the printed size usually sits mid-run inside the duct: put the tag just outside the duct's
+                          // upper edge, a quarter of the way along, so it never covers the drawing's own label
+                          const r = ang * Math.PI / 180, ux = (b[0] - a[0]) / (len || 1), uy = (b[1] - a[1]) / (len || 1);
+                          const hw = duct.reduce((m, q) => Math.max(m, Math.abs((q[0] - a[0]) * uy - (q[1] - a[1]) * ux)), 0);
+                          const off = hw + fs * 0.9, nx = Math.sin(r), ny = -Math.cos(r);
+                          const tx = a[0] + ux * len * 0.25 + nx * off, ty = a[1] + uy * len * 0.25 + ny * off;
+                          return (
+                            <g key={s.id} opacity={lens} data-suggested={prov || undefined} data-review-ticked={tickedIds.has(s.id) || undefined} data-hvac-duct>
+                              {halo(<polygon points={duct.map((q) => q.join(",")).join(" ")} fill="none" stroke={DS.selection.color} strokeWidth={6 / z} strokeLinejoin="round" />)}
+                              <polygon points={duct.map((q) => q.join(",")).join(" ")} fill={col} fillOpacity={(sel ? 0.5 : prov ? 0.28 : 0.4) * tint}
+                                stroke={sel ? DS.selection.color : col} strokeWidth={(sel ? 2.4 : 1.2) / z} strokeDasharray={prov && !sel ? `${5 / z} ${3 / z}` : undefined} strokeLinejoin="round" style={{ ...(warn || {}), mixBlendMode: "multiply" }} />
+                              <polyline points={line} fill="none" stroke={sel ? DS.selection.color : col} strokeWidth={(sel ? 2 : 1) / z} strokeLinecap="round" opacity={0.9} />
+                              {showTag && (
+                                <text x={tx} y={ty} transform={`rotate(${ang} ${tx} ${ty})`}
+                                  textAnchor="middle" dominantBaseline="central" fontSize={fs} fontWeight={700} fill={col} stroke="#fff" strokeWidth={3 / z} paintOrder="stroke"
+                                  style={{ pointerEvents: "none" }}>{tag}</text>
+                              )}
+                              {mid && qBadge(mid[0], mid[1])}
+                            </g>
+                          );
+                        }
                         return (
                           <g key={s.id} opacity={lens} data-suggested={prov || undefined} data-review-ticked={tickedIds.has(s.id) || undefined} data-wall-band={band ? s.wall_band.kind : undefined}>
                             {halo(<polyline points={line} fill="none" stroke={DS.selection.color} strokeWidth={9 / z} strokeLinecap="round" strokeLinejoin="round" />)}
@@ -16117,7 +17747,7 @@ export default function TakeoffCanvas() {
                         const dl = Math.hypot(tx2 - fx, ty2 - fy) || 1;
                         const dnx = -(ty2 - fy) / dl, dny = (tx2 - fx) / dl;   // unit normal
                         const tick = 7 / tf.scale;
-                        const dimText = [Number(m.len_ft) > 0 ? dimLabel(m.len_ft, units) : "", m.text].filter(Boolean).join(" · ");
+                        const dimText = [Number(m.len_ft) > 0 ? dimReadout(m.len_ft, units) : "", m.text].filter(Boolean).join(" · ");
                         const sel = m.id === selectedMarkupId;
                         return (
                           <g key={m.id}>
@@ -16252,7 +17882,8 @@ export default function TakeoffCanvas() {
                     })()}
                     {/* Decisions evidence — the cited region framed, the rest dimmed, the
                         question's highlights painted (components/DecisionFocus.jsx). */}
-                    <DecisionFocusOverlay focus={decisionFocus} panelKey={p.key} w={p.img.w} h={p.img.h} scale={tf.scale} />
+                    {schedulesOpen && schedulePreview && <DecisionFocusOverlay preview shapes={shapes} focus={schedulePreview} panelKey={p.key} w={p.img.w} h={p.img.h} scale={tf.scale} />}
+                    <DecisionFocusOverlay shapes={shapes} activeTag={aCond?.finish_tag} focus={decisionFocus} panelKey={p.key} w={p.img.w} h={p.img.h} scale={tf.scale} />
                     {!cvSuite?.open && <DoorOverlay doors={doorSuite} panelKey={p.key} w={p.img.w} h={p.img.h} scale={tf.scale} interactive={tool === "select"} />}
                     <CvSuiteOverlay suite={cvSuite} panelKey={p.key} w={p.img.w} h={p.img.h} scale={tf.scale} darkMode={darkMode} interactive={tool === "select"}
                       onPickRow={(k) => { const it = cvSuite?.view?.items.find((x) => x.mark === k); if (it) cvSuite.setSel(it.id); }} />
@@ -16668,7 +18299,7 @@ export default function TakeoffCanvas() {
                   {checkFeet != null && (
                     <text x={(check[0][0] + check[1][0]) / 2} y={(check[0][1] + check[1][1]) / 2 - 8 / tf.scale}
                       fontSize={12.5 / tf.scale} fontWeight={700} fill={DS.accent} textAnchor="middle"
-                      stroke="#fff" strokeWidth={3 / tf.scale} paintOrder="stroke">{fmtCheckLen(checkFeet, units)}</text>
+                      stroke="#fff" strokeWidth={3 / tf.scale} paintOrder="stroke">{dimReadout(checkFeet, units)}</text>
                   )}
                 </>
               )}
@@ -16678,9 +18309,10 @@ export default function TakeoffCanvas() {
               {scaleGuide && panelKeySet.has(scaleGuide.key) && (() => {
                 const [gx, gy] = scaleGuide.at;
                 const z = tf.scale;
-                const unitPx = scaleGuide.px / scaleGuide.feet;   // one foot in px
+                const n = scaleGuide.n ?? scaleGuide.feet;
+                const unitPx = scaleGuide.px / n;   // one foot (one metre in a metric job) in px
                 const step = unitPx * z >= 6 ? 1 : unitPx * z * 5 >= 6 ? 5 : 0;
-                const ticks = step ? Array.from({ length: Math.floor(scaleGuide.feet / step) + 1 }, (_, i) => i * step) : [0, scaleGuide.feet];
+                const ticks = step ? Array.from({ length: Math.floor(n / step) + 1 }, (_, i) => i * step) : [0, n];
                 return (
                   <g style={{ pointerEvents: "none" }}>
                     <line x1={gx} y1={gy} x2={gx + scaleGuide.px} y2={gy} stroke="#fff" strokeWidth={7 / z} strokeLinecap="round" />
@@ -16690,9 +18322,9 @@ export default function TakeoffCanvas() {
                         stroke={selInk} strokeWidth={(u % 5 === 0 ? 2 : 1.2) / z} />
                     ))}
                     <text x={gx + scaleGuide.px / 2} y={gy - 14 / z} fontSize={13 / z} fontWeight={700} fill={selInk}
-                      textAnchor="middle" stroke="#fff" strokeWidth={3.5 / z} paintOrder="stroke">{tx("{{feet}}′ at {{label}}", { feet: scaleGuide.feet, label: scaleGuide.label })}</text>
+                      textAnchor="middle" stroke="#fff" strokeWidth={3.5 / z} paintOrder="stroke">{guideCaption(scaleGuide, scaleGuide.label, units)}</text>
                     <text x={gx + scaleGuide.px / 2} y={gy + 16 / z} fontSize={10.5 / z} fill="#5b544a"
-                      textAnchor="middle" stroke="#fff" strokeWidth={3 / z} paintOrder="stroke">{tx("a door opening is about 3′ — if this bar looks wildly off, the scale is wrong")}</text>
+                      textAnchor="middle" stroke="#fff" strokeWidth={3 / z} paintOrder="stroke">{guideHint(units)}</text>
                   </g>
                 );
               })()}
@@ -16721,7 +18353,8 @@ export default function TakeoffCanvas() {
             </svg>
           </div>
 
-          <CanvasState status={status} err={err} projectId={id} onRetry={() => { setErr(""); setLoadNonce((n) => n + 1); }}
+          <CanvasState status={status} err={err} projectId={id} failures={openFailures} onRetry={() => { setErr(""); setLoadNonce((n) => n + 1); }}
+            onUpload={readOnly ? null : uploadFirstPlans} uploading={firstUpload.msg} uploadError={firstUpload.err}
             onGallery={sheets.length ? () => setView("gallery") : null} />
 
           {/* scale cards float over the drawing and never move it (audit #11, #12, #49) */}
@@ -16735,7 +18368,8 @@ export default function TakeoffCanvas() {
                 onCalibrate={armCalibrate} onClose={() => setScaleCard(null)} />;
             })()}
             {tool === "calibrate" && (() => {
-              const feet = parsePlanLength(pendingLen, units);
+              const lenRead = parseCalibrationLength(pendingLen, { units });
+              const feet = lenRead.value ?? NaN;
               let preview = "", mismatch = "", refusal = "";
               if (feet > 0) preview = units === "imperial" ? `${num(feet, 4)} ft` : fmtCheckLen(feet, units);
               if (calib.length === 2) {
@@ -16751,15 +18385,16 @@ export default function TakeoffCanvas() {
                   if (det && scaleDisagrees(upp, det)) mismatch = `The plan notes ${det.label}; this length reads as ${describeScale(upp, STANDARD_SCALES)}. You'll be asked before it applies.`;
                 } catch { /* an unusable length shows no comparison */ }
               }
-              return <CalibrateCard points={calib.length} units={units} length={pendingLen} onLength={setPendingLen} parsedFeet={feet} preview={preview} mismatch={mismatch} refusal={refusal}
+              return <CalibrateCard points={calib.length} units={units} length={pendingLen} onLength={setPendingLen} parsedFeet={feet} lengthError={lenRead.bounds ? lenRead.error : ""} preview={preview} mismatch={mismatch} refusal={refusal}
                 onApply={applyCalibration} onReset={() => { setCalib([]); setPendingLen(""); }} onCancel={() => { setCalib([]); setPendingLen(""); cancelScaleTool(); }} />;
             })()}
             {tool === "viewport" && (
               <ViewportCard printedScales={vpDraft?.key ? printedScales[vpDraft.key] : undefined} stage={vpStage} units={units} name={vpDraft?.name || ""} onName={(v) => setVpDraft((d) => ({ ...d, name: v }))}
                 standard={STANDARD_SCALES} scaleLabel={vpDraft?.label || ""} onPickStandard={(s) => setVpDraft((d) => ({ ...d, upp: s.upp, label: s.label, calibrating: false, cal: [], error: "" }))}
-                length={vpDraft?.len || ""} onLength={(v) => setVpDraft((d) => ({ ...d, len: v }))} parsedFeet={parsePlanLength(vpDraft?.len || "", units)}
+                length={vpDraft?.len || ""} onLength={(v) => setVpDraft((d) => ({ ...d, len: v }))} parsedFeet={parseCalibrationLength(vpDraft?.len || "", { units }).value ?? NaN}
                 onCalibrate={() => setVpDraft((d) => ({ ...d, calibrating: true, cal: [], upp: 0, label: "", error: "" }))}
-                onApply={applyViewport} onCancel={() => { setVpDraft(null); cancelScaleTool(); }} error={vpDraft?.error || ""} canApply={vpUpp() > 0} />
+                onApply={applyViewport} onCancel={() => { setVpDraft(null); cancelScaleTool(); }} canApply={vpUpp() > 0}
+                error={vpDraft?.error || (vpStage === "len" && String(vpDraft?.len || "").trim() ? parseCalibrationLength(vpDraft.len, { units }).error || "" : "")} />
             )}
             {tool === "check" && (
               <div className="cv-float-card" role="dialog" aria-label={tx("Check a dimension")}>
@@ -16772,7 +18407,7 @@ export default function TakeoffCanvas() {
                 ) : checkFeet === null ? (
                   <p className="cv-float-warn" role="alert">{checkSpan?.reason || tx("Set a supported scale for {{labelFor}} before checking this dimension.", { labelFor: labelFor(checkPanel) })}</p>
                 ) : (<>
-                  <p><Tx k={"Measures <0/> at"} c={[<b style={{ fontFamily: "var(--f-mono)" }}>{fmtCheckLen(checkFeet, units)}</b>]} />{" "} {scaleText || tx("custom scale")}.</p>
+                  <p><Tx k={"Measures <0/> at"} c={[<b style={{ fontFamily: "var(--f-mono)" }}>{dimReadout(checkFeet, units)}</b>]} />{" "} {scaleText || tx("custom scale")}.</p>
                   <label className="cv-float-len">{tx("Drawing says")}
                     <input className="ot-input" aria-label={tx("Printed dimension length")} value={checkStated} onChange={(e) => setCheckStated(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} placeholder={units === "metric" ? "meters" : tx("feet (12'6 ok)", {  })} />
                     <span>{units === "metric" ? "m" : "ft"}</span></label>
@@ -16812,7 +18447,7 @@ export default function TakeoffCanvas() {
             // clicking a shape only selects it; its actions come up on right-click, at the pointer (owner, 2026-10-30)
             if (!selCtx) return null;
             return <SelectionMenu at={selCtx} count={sel.length} what={describeShapes(sel, condById)} readOnly={readOnly} onClose={() => setSelCtx(null)}
-              onPlaceCopies={placeSelectedCopies} onRepeat={repeatSelected} onFlip={flipSelected} onTidy={tidySelected} onDuplicate={duplicateSelected} onDelete={deleteSelected}
+              onCopy={copySelected} onCut={cutSelected} onPlaceCopies={placeSelectedCopies} onRepeat={repeatSelected} onFlip={flipSelected} onRotate={rotateSelected} onTidy={tidySelected} onDuplicate={duplicateSelected} onDelete={deleteSelected}
               onFlag={sel.length === 1 && syncSeed?.collab ? () => qaLayerRef.current?.flag(sel[0]) : null} />;
           })()}
           {selCtx && !selectedIds.length && view === "canvas" && (
@@ -16820,9 +18455,13 @@ export default function TakeoffCanvas() {
               onPaste={() => pasteClipboard()} onPlaceClip={armClipboardPlacement} />
           )}
 
-          <DecisionFocusBar focus={decisionFocus} projectId={id} missing={decisionMissing}
+          <IndexingStage focus={decisionFocus} rowOf={indexRowOf} overall={indexStatus?.overall} priceOffer={priceOffer}
+            sheetShown={walkSheetShown}
+            onJump={(k) => endIndexWalk(decisionFocus?.spots?.[k]?.sheet_id || "")} onClose={() => endIndexWalk("")} />
+          <DecisionFocusBar shapes={shapes} units={units} focus={decisionFocus?.kind === "Index" ? null : decisionFocus} projectId={id} missing={decisionMissing}
             onStep={stepDecisionFocus} onRecenter={() => { decisionZoomedRef.current = ""; setDecisionFocus((f) => (f ? { ...f } : f)); }}
-            onClose={closeDecisionFocus} onSearch={() => setPlanSearchOpen(true)} />
+            onClose={closeDecisionFocus} onSearch={() => setPlanSearchOpen(true)}
+          />
 
           {/* corner cluster — fit + focus (+ the roll-goods trio when live).
               Zoom buttons are gone: wheel-notch/pinch zoom toward the cursor
@@ -16835,13 +18474,13 @@ export default function TakeoffCanvas() {
               coordinates. Right/middle/Space presses still bubble so a pan can
               start on top of the stack; dblclick stops too so rapid clicks
               can't finishShape(). */}
-          <div data-tour="canvas-zoom" {...viewDrag.props} role="toolbar" aria-label={tx("View controls")}
+          <div data-tour="canvas-zoom" {...viewDrag.props} inert={noPlans || undefined} role="toolbar" aria-label={tx("View controls")}
             title={tx("View controls — drag up or down to move them; double-click to put them back")}
             onPointerDown={(e) => { if (e.button === 0 && !spaceRef.current) { e.stopPropagation(); viewDrag.props.onPointerDown(e); } }}
             onDoubleClick={(e) => { e.stopPropagation(); viewDrag.props.onDoubleClick(e); }}
             className="cv-float-view" style={{ position: "absolute", right: 14, bottom: 14, display: "flex", flexDirection: "row", gap: 2, ...viewDrag.props.style }}>
-            <button type="button" className="cv-corner-btn" onClick={() => zoomBy(1.25)} aria-label={tx("Zoom in")} title={tx("Zoom in (+)")}><Icon name="zoomIn" size={16} /></button>
-            <button type="button" className="cv-corner-btn" onClick={() => zoomBy(0.8)} aria-label={tx("Zoom out")} title={tx("Zoom out (−)")}><Icon name="zoomOut" size={16} /></button>
+            <button type="button" className="cv-corner-btn" onClick={() => zoomBy(1.25)} disabled={!zoomLimits(tf.scale, MIN_SCALE, MAX_SCALE).canIn} aria-label={tx("Zoom in")} title={tx("Zoom in (+)")}><Icon name="zoomIn" size={16} /></button>
+            <button type="button" className="cv-corner-btn" onClick={() => zoomBy(0.8)} disabled={!zoomLimits(tf.scale, MIN_SCALE, MAX_SCALE).canOut} aria-label={tx("Zoom out")} title={tx("Zoom out (−)")}><Icon name="zoomOut" size={16} /></button>
             <button type="button" className="cv-corner-btn" onClick={fitView} aria-label={tx("Fit sheet to view")} title={tx("Fit the sheet — show the whole sheet in the window (0)")}><Icon name="fit" size={16} /></button>
             <button onClick={focusAction}
               title={focusMode ? tx("Focus mode on (F) — restore the top bar and sheet tabs")
@@ -16945,7 +18584,7 @@ export default function TakeoffCanvas() {
           <ReviewModePanel queue={reviewQ} currentId={selectedIds.length === 1 ? selectedIds[0] : ""} startId={reviewStart}
             sheetLabel={sheetLabel} multiSheet={suggestSum.sheets.length > 1} flaggedOf={isFlagged}
             filter={review.condId ? { tag: conditions.find((c) => c.id === review.condId)?.finish_tag || "this condition" } : null}
-            hereKeep={readOnly ? 0 : herePlan.ids.length} onStep={(sid) => focusSuggestion(sid)}
+            hereKeep={readOnly ? 0 : herePlan.ids.length} onStep={(sid) => { const restored = reviewFromUrlRef.current; reviewFromUrlRef.current = false; focusSuggestion(sid, { select: !restored }); }}
             onKeep={readOnly ? () => {} : reviewKeep} onDismiss={readOnly ? () => {} : reviewDismiss}
             onKeepHere={keepHere} onDismissHere={dismissHere}
             note={reviewNote} onUndo={readOnly ? null : () => { undoShapeCommand(); setReviewNote(""); }}
@@ -17047,7 +18686,7 @@ export default function TakeoffCanvas() {
               if (selShape.measure_role === "surface_area") {
                 const h = selShape.height_override === true
                   ? Number(selShape.height_ft) || 0
-                  : Number(selShape.height_ft) || Number(condById[selShape.condition_id]?.height_ft) || 0;
+                  : Number(selShape.height_ft) || conditionHeightFt(condById[selShape.condition_id]) || 0;
                 return <>{big(num(areaVal(a, units)), `${areaUnit(units)} wall`)}{sub2(`${fl(lf)} × ${num(h, 2)}′`)}{foot}</>;
               }
               const ded = selShape.measure_role === "deduct";
@@ -17097,12 +18736,22 @@ export default function TakeoffCanvas() {
             title={tx("Door widths to take out of THIS run, in feet: 3 (one 3' door), 2@3 (two), 3 + 2.67, or a door size (3x7 — its width counts). The run's LF drops by it.")}>
             <span style={{ fontSize: 11, color: "var(--ink-muted)", width: 66 }}>{tx("openings")}</span>
             <input aria-label={tx("Openings deducted from the selected run")} name="run-openings-lf" type="text" inputMode="decimal" placeholder={tx("e.g. 2@3")}
-              key={`ol${selShape.id}${selShape.origin?.derived?.openings_lf ?? 0}`} defaultValue={selShape.origin?.derived?.openings_text ?? selShape.origin?.derived?.openings_lf ?? ""}
-              onBlur={(e) => { const p = parseOpenings(e.target.value, { linear: true }); if (!p) { e.target.setAttribute("aria-invalid", "true"); return; } e.target.removeAttribute("aria-invalid"); if (Math.abs(p.lf - (Number(selShape.origin?.derived?.openings_lf) || 0)) > 1e-6 || (e.target.value.trim() !== (selShape.origin?.derived?.openings_text ?? ""))) setShapeOpenings(e.target.value); }}
+              key={`ol${selShape.id}${runOpeningsLf(selShape)}`} defaultValue={runOpeningsText(selShape)}
+              onBlur={(e) => { const p = parseOpenings(e.target.value, { linear: true }); if (!p) { e.target.setAttribute("aria-invalid", "true"); setRunOpeningsRefused({ id: selShape.id, text: e.target.value.trim() }); return; } e.target.removeAttribute("aria-invalid"); setRunOpeningsRefused(null); if (Math.abs(p.lf - runOpeningsLf(selShape)) > 1e-6 || (e.target.value.trim() !== String(runOpeningsText(selShape)))) setShapeOpenings(e.target.value); }}
               onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
               style={{ width: 96, padding: "2px 5px", border: "1px solid var(--ink-faint)", fontSize: 12 }} />
-            <span style={{ fontSize: 11, color: "var(--ink-muted)" }}>−{num(Number(selShape.origin?.derived?.openings_lf) || 0)} {" "}<Tx k={"LF → <0/> LF net"} c={[num(selShape.computed?.perimeter_lf || 0)]} /></span>
+            <span style={{ fontSize: 11, color: "var(--ink-muted)" }}>−{num(runOpeningsLf(selShape))} {" "}<Tx k={"LF → <0/> LF net"} c={[num(selShape.computed?.perimeter_lf || 0)]} /></span>
           </div>
+          {runOpeningsRefused?.id === selShape.id && <div role="alert" data-run-openings-refused style={{ fontSize: 11, color: "var(--c-danger)", marginTop: 6, maxWidth: 260 }}>
+            {tx("“{{text}}” was not read, so the openings stay at {{lf}} LF. Type door widths in feet: 3, 2@3, 3 + 2.67 or 3x7.", { text: runOpeningsRefused.text, lf: num(runOpeningsLf(selShape)) })}</div>}
+          {(() => {
+            // openings longer than the run take the whole run and no more: say so, never a quiet "0 LF net"
+            let gross = 0;
+            try { gross = runGrossPlanLf(selShape, measurementDims(selShape.sheet_id), scales[selShape.sheet_id] || 0, calibrationFor(selShape.sheet_id)); } catch { return null; }
+            const open = runOpeningsLf(selShape);
+            return open > 0 && gross > 0 && open - gross > 0.005 && <div role="status" data-run-openings-over style={{ fontSize: 11, color: "var(--c-warning)", marginTop: 6, maxWidth: 260 }}>
+              {tx("The openings ({{open}} LF) are longer than this run ({{run}} LF): only the run's own length comes off. Check the widths.", { open: num(open), run: num(gross) })}</div>;
+          })()}
         </div>}
         {selShape?.measure_role === "surface_area" && <div style={{ position: "absolute", right: 14, bottom: 48, background: "var(--paper-bright)", border: "1px solid var(--ink-faint)", padding: 12, zIndex: 9 }}>
           {selShape?.measure_role === "surface_area" && (
@@ -17346,7 +18995,7 @@ export default function TakeoffCanvas() {
               <div key={m.id} style={{ padding: "10px 12px", borderTop: "1px solid var(--ink-faint)" }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
                   <span style={{ fontSize: 11, fontWeight: 600, color: "var(--cobalt)", textTransform: "capitalize" }}>{m.type}</span>
-                  <span style={{ flex: 1, color: "var(--ink)" }}>{[m.type === "dimension" && Number(m.len_ft) > 0 ? dimLabel(m.len_ft, units) : "", m.text].filter(Boolean).join(" · ") || <em style={{ color: "var(--ink-muted)" }}>{tx("(no text)")}</em>}</span>
+                  <span style={{ flex: 1, color: "var(--ink)" }}>{[m.type === "dimension" && Number(m.len_ft) > 0 ? dimReadout(m.len_ft, units) : "", m.text].filter(Boolean).join(" · ") || <em style={{ color: "var(--ink-muted)" }}>{tx("(no text)")}</em>}</span>
                   <button onClick={async () => { const t = await promptDialog({ title: tx("Edit note"), label: tx("Text"), defaultValue: m.text || "" }); if (t != null) updateMarkup(m.id, { text: t.trim() }); }} title={tx("Edit text")} aria-label={tx("Edit text")} style={{ border: "none", background: "none", cursor: "pointer", color: "var(--ink-muted)" }}>✎</button>
                   <button onClick={() => deleteMarkup(m.id)} title={tx("Delete markup")} aria-label={tx("Delete markup")} style={{ border: "none", background: "none", cursor: "pointer", color: "var(--c-danger)" }}>🗑</button>
                 </div>
@@ -17551,14 +19200,30 @@ export default function TakeoffCanvas() {
          projectName={projectName}
          {...panelHandlers}
        />
-        <PlanSchedules projectId={id} index={planIndex} doorSuite={doorSuite}
+        <PlanSchedules canvasSheet={curSheetKey} servedWords={servedWords} onPreview={setSchedulePreview} projectId={id} activeTag={aCond?.finish_tag} scheduleCell={decisionFocus?.spots?.[decisionFocus.i]?.scheduleCell} index={planIndex} doorSuite={doorSuite}
           modelResults={suiteRan ? { label: cvSuite.view?.title || tx("Model results"), open: () => { setSchedulesOpen(false); cvSuite.setPanel(true); } } : null} open={schedulesOn && schedulesOpen && view === "canvas"} labelOf={sheetBaseLabel}
           sheetTitleOf={(k) => { const n = nameOf(k); return n.number && n.title ? `${n.number} · ${n.title}` : n.full; }}
           takeoff={scheduleTakeoff} onImportRows={rows => { setImportRows(rows); setImportExtra(null); }} onFloatingChange={setSchedulesFloating}
+          addOffer={readOnly || !scheduleScope?.trades ? null : scheduleOffer} planCounts={schedulePlanCounts}
+          canvasOffer={!readOnly && schedulesDocked ? <LibraryPriceOffer offer={libOffer} onPrice={priceFromLibrary} where="schedules" /> : null}
           trades={personTrades({ packages: capabilities?.work_packages, company: companyTrades })}
-          onClose={() => setSchedulesOpen(false)} onFocus={f => { decisionZoomedRef.current = ""; setDecisionFocus(f); setView("canvas"); if (window.innerWidth < 760) setSchedulesOpen(false); }} />
-        {view === "canvas" && !cvSuite?.open && <DrawnDoorsPanel doors={doorSuite} labelOf={sheetBaseLabel}
+          onClose={() => setSchedulesOpen(false)} onFocus={f => {
+            if (f?.spots?.[f.i]?.plan) {
+              if (poly.length || pendingClickRef.current || rectDragRef.current || dragRef.current) {
+                setCommitMsg(tx("Finish your measurement before jumping to a room.")); return;
+              }
+              if (tool === "area") {
+                clearToast("draw-hint");
+                setTool("select");
+              }
+            }
+            decisionZoomedRef.current = ""; setDecisionFocus(f); setView("canvas"); if (window.innerWidth < 760) setSchedulesOpen(false);
+          }} />
+        {/* held while the setup guide walks someone through the canvas (it covered the Conditions rail Foreman points at) */}
+        {view === "canvas" && !cvSuite?.open && !guideActive && <DrawnDoorsPanel doors={doorSuite} labelOf={sheetBaseLabel}
           onFocus={f => { decisionZoomedRef.current = ""; setDecisionFocus(f); }} />}
+        {view === "canvas" && <CanvasQuestionsPanel projectId={id} questions={projectQuestions} open={sidePanel === "questions"} focusId={questionFocusId} sheetLabel={sheetBaseLabel}
+          onClose={() => setSidePanel("")} onFocus={(f) => { decisionZoomedRef.current = ""; setDecisionFocus(f); }} />}
         {/* Read page text / Read picture text: the open-source on-device OCR on a scan or a sheet's pictures, free */}
         <OcrReadControl projectId={id} sheetKey={sheetKey} active={view === "canvas" && openTabs.length > 0 && !!sheetKey}
           getPage={async () => { for (let i = 0; i < 100; i++) { const pg = pageObjsRef.current.get(sheetKey); if (pg) return pg; await new Promise((r) => setTimeout(r, 100)); } throw new Error("The page is not open on the canvas."); }} />
@@ -17586,8 +19251,11 @@ export default function TakeoffCanvas() {
         dismissed: hiddenIndexCard === indexSourceKey || (!!indexStatus?.locked && lockedCardClosed(id, indexSourceKey)),
         booted: sessionBoot?.id === id, shapes: shapes.length,
         readySeen: !shapes.length && readySeenAtOpen(readyKey), trayOpen: railWide, reviewOpen: qaReviewOpen })
+        && decisionFocus?.kind !== "Index"
+        // reading and read live in the status bar's small reading bar at the bottom (2026-12-10): only a failure gets a card
+        && !(indexStatus.busy || planIndex.state === "reconnecting" || indexStatus.ready)
         // The setup guide is walking a first takeoff: the card waits for the next visit (it is marked shown only once it shows)
-        // …and the locked card waits for a first measurement: opening a sheet is for measuring, which is free by hand
+        // …and the locked (upsell) card waits for a first measurement: opening a sheet is for measuring, which is free by hand
         && !(indexStatus.locked && (guideActive || !shapes.length)) && (
         indexStatus.locked
           // no Plan Indexer: nothing is being read. The locked card no longer floats over the drawing (revisions plan
@@ -17599,9 +19267,16 @@ export default function TakeoffCanvas() {
           onOpenTakeoff={() => setView("gallery")} onOpenSchedules={() => setView("gallery")}
           onDismiss={() => setHiddenIndexCard(indexSourceKey)} />
       )}
+      {indexAsk && indexStatus?.locked && view === "canvas" && !readOnly && (
+        <div data-index-ask="" style={{ position: "fixed", left: "50%", bottom: "var(--cv-toast-bottom, 44px)", transform: "translateX(-50%)", zIndex: 60,
+          width: "min(460px, calc(100vw - 32px))", boxShadow: "var(--shadow-pop)", borderRadius: "var(--r-1)" }}>
+          <PaidFeatureLocked feature="plan_indexer" compact onClose={() => setIndexAsk(false)}
+            detail={{ ...indexStatus.locked, title: tx("Read this set with the Plan Indexer?"),
+              message: tx("It reads every page while you work: sheet numbers and titles, printed scales and schedules. You can keep measuring by hand either way.") }} />
+        </div>)}
       <footer onChange={(e) => { if (e.target.tagName === "SELECT") e.target.blur(); }} className="ink-panel ticks cv-status" data-save-state={saveState}
         style={{ height: "var(--status-h)", flex: "0 0 auto", display: "flex", alignItems: "center", gap: 12, padding: "0 14px", fontFamily: "var(--f-body)", fontSize: 11.5, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", userSelect: "none" }}>
-        <span className="cv-status-tool">{TOOL_NAME[tool] || tool}</span>
+        <span className="cv-status-tool">{TOOL_NAME[tool] ? tx(TOOL_NAME[tool]) : tool}</span>
         <WorkPackageSwitcher compact projectId={id} capabilities={capabilities} refresh={refreshCapabilities} onPick={pickViewTrade} />
         {/* the phase/area label for new takeoffs — drawing state, so it sits with the suite picker here */}
         {view === "canvas" && !quick && <span className="cv-status-label">{labelRow}</span>}
@@ -17617,15 +19292,15 @@ export default function TakeoffCanvas() {
               style={{ font: "inherit", fontSize: 11, padding: "0 6px", height: 20, border: "1px solid var(--ink-faint)", background: "transparent", color: "inherit", borderRadius: 4, cursor: "pointer" }}>{tx("Leave on")}{" "}{from?.finish_tag || tx("its condition")}</button>
           </span>;
         })()}
-        <PlanIndexProgress index={planIndex} compact quietWhenReady onOpen={() => setView("gallery")} />
         {focusMode && <span style={{ marginLeft: 8, display: "inline-flex" }}><SaveStatus status={saveStatus} onAction={onSaveStatusAction} compact /></span>}
         {/* right: where the pointer is and what is on the sheet; saving is the top bar's — only trouble repeats here */}
         <span className="cv-status-right" aria-live="polite">
           <span ref={statusCoordRef} aria-hidden="true" className="cv-status-coord" />
-          {(() => { const n = shapes.filter((s) => panelKeySet.has(s.sheet_id)).length; return <span data-shape-count={n}>{n} {" "}<Tx k={"shape<0/> on this sheet"} c={[n === 1 ? "" : "s"]} /></span>; })()}
+          {(() => { const n = shapes.filter((s) => panelKeySet.has(s.sheet_id)).length; return <span data-shape-count={n}>{n === 1 ? tx("1 shape on this sheet") : tx("{{n}} shapes on this sheet", { n })}</span>; })()}
           {(saveState === "error" || saveState === "conflict") && <span style={{ color: "var(--c-danger)" }} title={saveState === "error" ? saveWhy?.full : undefined} role={saveWhy ? "alert" : undefined}>{saveState === "conflict" ? tx("Needs review") : saveWhy ? tx("Not saved — {{short}}; retrying", { short: saveWhy.short }) : tx("Not saved — retrying")}</span>}
         </span>
       </footer>
+      </div>
 
       {/* Find in drawings — over the canvas or the gallery. A pick opens a
           focus walk over every match (the Decisions evidence view): the sheet
@@ -17652,9 +19327,10 @@ export default function TakeoffCanvas() {
       {view === "canvas" && (schedulesOn || suiteRan) && openTabs.length > 0 && !show3d && <button type="button" className="ps-launcher" aria-label={tx("Schedules")} aria-pressed={schedulesOpen || cvPanelOn}
         title={tx("Schedules — jump to and box the source table on the plan")} onClick={toggleSchedules}><Icon name="takeoff" size={20} /><span>{tx("Schedules")}</span></button>}
       </>, rightRail())}
-      {view === "gallery" && (
+      {/* never over a project with no plans (the blank canvas takes them), nor over a page of the project */}
+      {view === "gallery" && sheets.length > 0 && !panelStage && (
         <SheetGallery
-          sheets={sheets} planIndex={planIndex} getDoc={docFor} scales={scales} scaleOrigins={scaleOrigins} detectedScales={detectedScales}
+          sheets={sheets} order={sheetOrder} planIndex={planIndex} getDoc={docFor} scales={scales} scaleOrigins={scaleOrigins} detectedScales={detectedScales}
           shapes={shapes} labels={galleryLabels} presence={presenceBySheet}
           onLabel={(k, lbl) => setGalleryLabels((m) => (m[k] === lbl ? m : { ...m, [k]: lbl }))}
           onDetect={(k, det) => setDetectedScales((d) => (d[k]?.label === det.label ? d : { ...d, [k]: det }))}
@@ -17663,6 +19339,7 @@ export default function TakeoffCanvas() {
           stitches={stitches} stitchBusy={stitchBusy} onStitch={createStitch} onOpenStitch={openStitch} onDeleteStitch={deleteStitch}
           onPageTool={readOnly ? null : runPageTool}
           levels={sheetLevels} badgeFor={(k) => <SheetBadge state={sheetLocks} sheetId={k} />}
+          onAddPlans={readOnly ? null : uploadFirstPlans} addPlansNote={firstUpload.err || firstUpload.msg}
           pageRevs={pageRevisions} onAddenda={() => setShowAddenda(true)} onFind={() => setPlanSearchOpen(true)}
           projectId={id}
           onOpenSchedule={table => { setSchedulesOpen(true); setView("canvas"); const f = evidenceFocus([table], table.title || "Schedule", "Schedule");
@@ -17713,11 +19390,12 @@ export default function TakeoffCanvas() {
           // to a removed item, so Send to Scope would mint a duplicate.
           scopes={parsedScopes.filter((s) => !s.excluded)}
           scheduleOnly={scheduleOnlyFinishes}
-          taken={new Set(conditions.filter((c) => !c.trade && (c.work_package_id || '') === (conditionDefaults(capabilities).work_package_id || '')).map((c) => normTag(c.finish_tag)))}
+          taken={new Set(conditions.filter((c) => !c.trade && (c.work_package_id || '') === newConditionPackageId(capabilities, null)).map((c) => normTag(c.finish_tag)))}
           conditions={conditions}
           linked={new Set(conditions.map((c) => c.scope_item_id).filter(Boolean))}
           units={units}
           packageTrades={(capabilities?.work_packages || []).map(packageTrade).filter(Boolean)}
+          packageOf={(trade) => newConditionPackageId(capabilities, trade ? { trade } : null)}
           onCreate={(tag, si, generic, meta) => { addConditionFromPicker(tag, si, generic, meta); setAddCondOpen(false); }}
           onClose={() => setAddCondOpen(false)}
         />
@@ -17808,7 +19486,7 @@ export default function TakeoffCanvas() {
       )}
       {showCompare && sheetKey && (
         <RevisionOverlay projectId={id} sheetKey={sheetKey} pageRevisions={revisionLineage} shapes={shapes} conditions={conditions}
-          readOnly={readOnly} labelOf={(k) => nameOf(k)?.full || tabLabel(k)} onClose={() => setShowCompare(false)}
+          readOnly={readOnly} labelOf={(k) => nameOf(k)?.full || tabLabel(k)} numberOf={(k) => nameOf(k)?.number || ""} onClose={() => setShowCompare(false)}
           markups={markups} onMarkupChecked={(mid) => setMarkups((ms) => ms.map((m) => (m.id === mid ? markupChecked(m, authUser?.name || "") : m)))}
           approvals={approvals} units={units}
           onApproveEntry={readOnly ? undefined : (rec) => dispatchApproval({ type: "add", approvals: [{ ...rec, by: authUser?.name || "" }] })}
@@ -17875,6 +19553,7 @@ export default function TakeoffCanvas() {
         <div style={{ display: "flex", gap: 8 }}><button className="ot-btn ot-btn-sm" onClick={() => acceptTraceProposal(true)}>{tx("Keep only this fragment")}</button><button className="ot-btn ot-btn-sm" onClick={() => setTraceProposal(null)}>{tx("Discard")}</button></div>
       </div>}
       {keysOpen && <ShortcutsOverlay mac={isMacPlatform()} onClose={() => setKeysOpen(false)} />}
+      {!readOnly && <PriceDropHost projectId={id} onCanEdit={setPriceCanEdit} onOpenChange={setPriceDropOpen} />}
       {/* live counter — floating running totals, drag to park anywhere; focus mode hides it */}
       {!focusMode && !quick && showCounter && <LiveCounter rows={liveCounterRows} onActivate={(id) => { condViaRef.current = "counter"; setActiveCond(id); }} />}
     </div>

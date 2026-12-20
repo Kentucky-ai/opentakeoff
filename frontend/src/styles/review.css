@@ -61,7 +61,7 @@
 
 /* ── review mode ─────────────────────────────────────────────────────────── */
 .rv-mode {
-  position: absolute; right: 12px; top: 12px; z-index: 10; width: 352px; max-height: calc(100% - 96px);
+  position: absolute; right: 12px; top: 12px; z-index: 10; width: 352px; max-height: calc(100% - 172px);
   display: flex; flex-direction: column; background: var(--paper-bright); color: var(--ink);
   border: 1px solid var(--cobalt); border-radius: var(--r-1); box-shadow: var(--shadow-pop); font: var(--fs-s)/1.4 var(--f-body);
 }

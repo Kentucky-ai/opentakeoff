@@ -22,3 +22,14 @@ export function installFocusRescue(doc = document) {
   doc.addEventListener("focusout", onOut, true);
   return () => doc.removeEventListener("focusout", onOut, true);
 }
+
+// A step that replaces the control that had focus (Library's Accept: the button goes disabled while it saves, the browser
+// drops focus on <body>, then the review gives way to the done banner) hands focus to what replaced it, when focus is
+// still lost. Focus someone put elsewhere in the meantime stays where it is. Returns whether it moved focus.
+export function takeLostFocus(el, doc = typeof document !== "undefined" ? document : null) {
+  if (!el || !doc) return false;
+  const a = doc.activeElement;
+  if (a && a !== doc.body && a !== doc.documentElement && a.isConnected !== false) return false;
+  el.focus?.({ preventScroll: true });
+  return true;
+}

@@ -4,16 +4,15 @@
 // › Bid settings, Bid & proposal, Audit); the other two places now show <OutputsLink/> (this file's default export,
 // so their mounts did not have to change).
 //
-// Client-facing files go through the readiness panel (exportWithReadiness → components/ReadinessPanel.jsx): the same
-// rules for the proposal, bid sheet, estimate spreadsheet, bid summary and accounting files. With an open blocker
-// they download as an Internal draft, named as one. Internal files (quantities, the marked set, CAD, purchase orders)
-// download directly. owner 2026-10-20: "make sure people can download thier estimates and proposals and takeoffs
+// Client-facing files (the proposal) go through the readiness panel (exportWithReadiness → components/ReadinessPanel.jsx).
+// With an open blocker they download as an Internal draft, named as one. Files for the team (the estimate spreadsheet,
+// bid sheet, bid summary, budget, takeoff data, the marked set, CAD, purchase orders) download directly. owner 2026-10-20: "make sure people can download thier estimates and proposals and takeoffs
 // into pdf, csv whatever format they would use" — every format stays reachable.
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api.js";
 import { Icon } from "../brand/icons.jsx";
-import { INTERNAL_PREFIX } from "../lib/clientReadiness.js";
+import { INTERNAL_PREFIX, isClientDocument } from "../lib/clientReadiness.js";
 import { toast } from "../lib/toast.js";
 import Notice from "./Notice.jsx";
 import { ProjectMenu } from "../pages/project/Workspace.jsx";
@@ -32,6 +31,9 @@ function parseMap(value) {
   }));
 }
 const draftOpts = (internal) => (internal ? { prefix: INTERNAL_PREFIX } : {});
+// the Estimate spreadsheet: the client copy prints the sell; the Internal draft also carries each line's direct cost and
+// labor hours (backend takeoff_export internal) — it was the client file under another name (live test 2026-12-14)
+const estimateOpts = (internal) => ({ view: "estimate", internal: !!internal, ...draftOpts(internal) });
 
 /** Where the downloads went: a pointer to the one Outputs area, for the tabs that used to carry their own copy. */
 export default function OutputsLink() {
@@ -64,15 +66,16 @@ export function useOutputActions(projectId, exportWithReadiness) {
     catch (e) { setError(e.message); }
     finally { pending.current = false; setBusy(""); }
   };
-  // a client file: through the readiness panel (or, outside a project page, the server's gate)
+  // a client file (the proposal): through the readiness panel (or, outside a project page, the server's gate); a file for
+  // the team (estimate, bid sheet, bid summary, budget, takeoff data) downloads directly (lib/clientReadiness.js)
   const client = (key, document, run, extra) => {
     setError("");
-    if (exportWithReadiness) { exportWithReadiness(document, run, extra); return; }
+    if (exportWithReadiness && isClientDocument(document)) { exportWithReadiness(document, run, extra); return; }
     direct(key, () => run({ internal: false }));
   };
   const proposal = (format) => client(`proposal-${format}`, "proposal", ({ internal, open }) => api.exportProposal(projectId, format, { draft: internal, open }),
     format === "pdf" ? { htmlFallback: ({ internal, open } = {}) => api.exportProposalHtml(projectId, { draft: internal, open }) } : undefined);
-  const estimate = (format) => client(`estimate-${format}`, "estimate", ({ internal }) => api.exportTakeoff(projectId, format, "bid", { view: "estimate", ...draftOpts(internal) }));
+  const estimate = (format) => client(`estimate-${format}`, "estimate", ({ internal }) => api.exportTakeoff(projectId, format, "bid", estimateOpts(internal)));
   const bidSheet = () => client("bidsheet", "bid_sheet", ({ internal }) => api.exportBidSheet(projectId, draftOpts(internal)));
   const markedSet = () => direct("marked", () => api.downloadMarkedSet(projectId));
   return { busy, error, setError, direct, client, proposal, estimate, bidSheet, markedSet };
@@ -123,8 +126,8 @@ export function OutputsPanel({ projectId, isManager = false, exportWithReadiness
       <li><span>{tx("Proposal")}</span>{button("proposal-pdf", "PDF", () => proposal("pdf"), { title: tx("What the GC reads: price, scope, inclusions and exclusions, terms and signature") })}{button("proposal-docx", "Word", () => proposal("docx"), { title: tx("An editable Word copy of the same proposal") })}</li>
       <li><span>{tx("Bid sheet")}</span>{button("bidsheet", "XLSX", () => client("bidsheet", "bid_sheet", ({ internal }) => api.exportBidSheet(projectId, draftOpts(internal))), { title: tx("Your company's bid-sheet template (Library), filled from this bid") })}</li>
       <li><span>{tx("Marked set")}</span>{button("marked", "PDF", () => direct("marked", () => api.downloadMarkedSet(projectId)), { title: tx("The drawings with the takeoff drawn on them and a legend per sheet") })}</li>
-      <li><span>{tx("Estimate")}</span>{button("estimate-xlsx", "XLSX", () => client("estimate-xlsx", "estimate", ({ internal }) => api.exportTakeoff(projectId, "xlsx", "bid", { view: "estimate", ...draftOpts(internal) })), { title: tx("Every line with its quantity, unit price, extension and status, and the bid totals") })}
-        {button("estimate-csv", "CSV", () => client("estimate-csv", "estimate", ({ internal }) => api.exportTakeoff(projectId, "csv", "bid", { view: "estimate", ...draftOpts(internal) })))}</li>
+      <li><span>{tx("Estimate")}</span>{button("estimate-xlsx", "XLSX", () => client("estimate-xlsx", "estimate", ({ internal }) => api.exportTakeoff(projectId, "xlsx", "bid", estimateOpts(internal))), { title: tx("Every line with its quantity, unit price, extension and status, and the bid totals") })}
+        {button("estimate-csv", "CSV", () => client("estimate-csv", "estimate", ({ internal }) => api.exportTakeoff(projectId, "csv", "bid", estimateOpts(internal))))}</li>
       {extra}
     </ul>
   ) : null;
@@ -161,8 +164,8 @@ export function OutputsPanel({ projectId, isManager = false, exportWithReadiness
             <h3 id="out-estimate">{tx("Estimate spreadsheet")}</h3>
             <p>{tx("Every line with its quantity, unit price, extension and status, and the bid totals.")}</p>
             <div className="out-row">
-              {button("estimate-xlsx", <><Icon name="list" size={14} />{tx("Estimate XLSX")}</>, () => client("estimate-xlsx", "estimate", ({ internal }) => api.exportTakeoff(projectId, "xlsx", "bid", { view: "estimate", ...draftOpts(internal) })))}
-              {button("estimate-csv", "CSV", () => client("estimate-csv", "estimate", ({ internal }) => api.exportTakeoff(projectId, "csv", "bid", { view: "estimate", ...draftOpts(internal) })))}
+              {button("estimate-xlsx", <><Icon name="list" size={14} />{tx("Estimate XLSX")}</>, () => client("estimate-xlsx", "estimate", ({ internal }) => api.exportTakeoff(projectId, "xlsx", "bid", estimateOpts(internal))))}
+              {button("estimate-csv", "CSV", () => client("estimate-csv", "estimate", ({ internal }) => api.exportTakeoff(projectId, "csv", "bid", estimateOpts(internal))))}
             </div>
           </article>
         </div>}

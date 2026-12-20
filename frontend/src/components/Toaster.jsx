@@ -11,7 +11,8 @@ function Item({ t }) {
   return (
     <div className={`ot-toast is-${t.tone}`}>
       <span className="ot-toast-ico" aria-hidden="true"><Icon name={ICON[t.tone] || "info"} size={16} /></span>
-      <div className="ot-toast-msg">{t.message}</div>
+      {/* the words take the pointer (select, copy), the line's empty rest passes it to the plans under it (feedback.css) */}
+      <div className="ot-toast-msg"><span>{t.message}</span></div>
       {t.action && (
         <button type="button" className="ot-toast-act" onClick={() => { dismissToast(t.id); t.action.onClick?.(); }}>
           {t.action.label}

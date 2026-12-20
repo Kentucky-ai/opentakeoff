@@ -5,22 +5,25 @@
 // with Undo. Select rows for the glass bulk bar: price change with preview, waste, cost code / trade, supplier, tags,
 // delete with impact. A row opens the inspector (details · prices · used in · activity); J / K move, Enter opens.
 // Search, view, facets and the open item live in the URL, so they survive leaving and coming back (and Back works).
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api.js";
-import { formatMoney } from "../../lib/displayFormat.js";
+import { formatPrice } from "../../lib/displayFormat.js";
 import { confirmDialog, promptDialog } from "../../lib/dialogs.js";
 import { toast } from "../../lib/toast.js";
 import { commitFailure } from "../../lib/reviewCommit.js";
 import { parseDecimalInput } from "../../lib/numericInput.js";
-import { DEFAULT_VIEWS, EDITABLE, FACETS, STATUS_LABEL, cellProblem, cellValue, facetCounts, facetsFromJSON, facetsToJSON,
-  codeLabel, filterRows, hourRate, impactOf, impactWords, laborCost, loadViews, material, productRows, saveViews, stagedCount, stagedToChanges,
+import { DEFAULT_VIEWS, EDITABLE, FACETS, STATUS_LABEL, cellProblem, plainLibraryError, cellValue, facetCounts, facetsFromJSON, facetsToJSON,
+  ariaSort, clearOfBar, codeLabel, CONFIRMED_TAG, confirmPriceAsk, duplicateAsk, duplicatesOf, pricesToConfirm, implausibleAsk, implausiblePrices, stagedPriceEdits, filterRows, hourRate, nextSort, parseSort, sortRows, impactOf, impactWords, laborCost, loadViews, material, productRows, saveViews, stagedCount, stagedToChanges,
   wasteHint } from "../../lib/libraryItems.js";
 import { GlassBar, GlassButton, GlassRule } from "../set/GlassBar.jsx";
 import Inspector from "../set/Inspector.jsx";
 import StatusMark from "../set/StatusMark.jsx";
 import CostCodeSelect from "../CostCodeSelect.jsx";
 import ItemInspector from "./ItemInspector.jsx";
+import LibraryDrop from "./LibraryDrop.jsx";
 import { EmptySheet, FacetMenu, SectionHead, Sheet, TableSkeleton } from "./parts.jsx";
+import { tradeLabelText } from "../../lib/tradeWords.js";
+import { fitColumns } from "../../lib/fitColumns.js";
 import { tx, appLocale } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
 
@@ -30,12 +33,14 @@ const encodeFacets = (facets) => Object.entries(facetsToJSON(facets)).map(([k, v
 const decodeFacets = (text) => facetsFromJSON(Object.fromEntries(String(text || "").split(";").filter(Boolean)
   .map((part) => { const [k, v = ""] = part.split(":"); return [k, v.split(",").filter((x) => x !== "" || v === "").map(decodeURIComponent)]; })));
 const storage = () => { try { return window.localStorage; } catch { return null; } };
-const COLUMNS = [["code", "Code"], ["name", "Name"], ["unit", "Unit"], ["material", "Material"], ["labor", "Labor"], ["waste", "Waste %"], ["vendor", "Supplier"]];
+const COLUMNS = [["code", tx("Code")], ["name", tx("Name")], ["unit", tx("Unit")], ["material", tx("Material")], ["labor", tx("Labor")], ["waste", tx("Waste %")], ["vendor", tx("Supplier")]];
+const cents = (v) => Math.round(Number(v) * 100) / 100;   // a derived rate (hours × a loaded rate) shows to the cent
 const NUMERIC = new Set(["material", "labor", "waste"]);
-const COLCLASS = { vendor: "lib-col-vendor", waste: "lib-col-waste", unit: "lib-col-unit" };
+const COLCLASS = { vendor: "lib-col-vendor", waste: "lib-col-waste", unit: "lib-col-unit", updated: "lib-col-updated", used: "lib-col-used" };
 
-export default function ItemsSection({ book, setBook, reloadBook, canEdit, currency = "USD", usage, reloadUsage, params, setParams, onImport, loadError, onRetry }) {
-  const money = (v) => formatMoney(v, currency);
+export default function ItemsSection({ book, setBook, reloadBook, canEdit, currency = "USD", usage, reloadUsage, reloadBatches, onBuild, params, setParams, onImport, drop, loadError, onRetry }) {
+  // a Library unit price shows the decimals it was saved with (12.345 stays $12.345, never a silent $12.35; retest 12)
+  const money = (v) => formatPrice(v, currency);
   const rows = useMemo(() => (book ? productRows(book.items, { tags: book.item_tags || {}, codes: book.cost_codes }) : []), [book]);
   const query = params.get("q") || "";
   const viewId = params.get("view") || "all";
@@ -54,9 +59,13 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
   const [bulk, setBulk] = useState(null);           // { kind: "price" | "waste" | "code" | "vendor" | "tag" }
   const [creating, setCreating] = useState(false);
   const [cursor, setCursor] = useState(-1);
-  const searchRef = useRef(null), tableRef = useRef(null);
+  const searchRef = useRef(null), tableRef = useRef(null), barsRef = useRef(null);
 
-  const filtered = useMemo(() => filterRows(rows, { query, facets }), [rows, query, facets]);
+  const sort = parseSort(params.get("sort"));
+  const sortKey = params.get("sort") || "";
+  const filtered = useMemo(() => sortRows(filterRows(rows, { query, facets }), parseSort(sortKey), {
+    usedCount: (row) => { const u = impactOf(usage || {}, row.ids); return u.assemblies.length + u.conditions.length + u.projects.length; },
+  }), [rows, query, facets, sortKey, usage]);
   const counts = useMemo(() => facetCounts(rows), [rows]);
   const nStaged = stagedCount(rows, staged);
   const byKey = useMemo(() => new Map(rows.map((r) => [r.key, r])), [rows]);
@@ -64,6 +73,7 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
   const allViews = [...DEFAULT_VIEWS, ...views];
   const needs = rows.filter((r) => r.statuses.includes("needs")).length;
   const samples = rows.filter((r) => r.statuses.includes("sample")).length;
+  const rates = rows.filter((r) => r.statuses.includes("labor_rate")).length;
 
   // "/" or ⌘K / Ctrl K focuses the search (the canvas palette owns ⌘K there; here it is the Library's search)
   useEffect(() => {
@@ -115,9 +125,27 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
       if (!book.grid_enabled) { setReview({ changes, busy: false, direct: true }); return; }
       const r = await api.costbookGridPreview({ kind: "items", revision: book.revision, changes });
       setReview({ changes, busy: false, preview: r.preview, errors: r.errors || [], valid: r.valid });
-    } catch (e) { setReview({ changes, busy: false, error: e.message }); }
+    } catch (e) { setReview({ changes, busy: false, error: plainLibraryError(e.message) }); }
   }
   async function saveReview() {
+    // a price that looks like a slip (52.75 → 5,275) asks before the changes save; "Keep editing" goes back to the
+    // cells (retest 13)
+    const off = implausiblePrices(stagedPriceEdits(rows, staged));
+    if (off.length && !(await confirmDialog(implausibleAsk(off, money)))) { setReview(null); return; }
+    // a code or name typed that another item has, and a price under one cent, are asked about before they save (W9)
+    const rowOf = (id) => rows.find((r) => r.ids.includes(id)) || null;
+    const twins = review.changes.filter((c) => "name" in c.fields || "code" in c.fields).flatMap((c) => {
+      const own = rowOf(c.id), item = book.items.find((x) => x.id === c.id) || {};
+      return duplicatesOf({ name: c.fields.name ?? item.name, code: c.fields.code ?? item.code, category: c.fields.category ?? item.category }, rows, own || { ids: [c.id] });
+    });
+    if (twins.length && !(await confirmDialog(duplicateAsk(twins)))) { setReview(null); return; }
+    const cheap = pricesToConfirm(review.changes.filter((c) => "unit_cost" in c.fields).map((c) => {
+      const item = book.items.find((x) => x.id === c.id) || {};
+      return { id: c.id, name: c.fields.name ?? item.name, unit: c.fields.unit ?? item.unit, after: c.fields.unit_cost };
+    }));
+    if (cheap.length && !(await confirmDialog(confirmPriceAsk(cheap, money)))) { setReview(null); return; }
+    // marked after the save (a save that moves a price clears the mark)
+    const confirmCheap = async () => { if (cheap.length) await api.costbookTags({ ids: [...new Set(cheap.map((e) => e.id))], add: [CONFIRMED_TAG] }); };
     setReview((r) => ({ ...r, busy: true }));
     try {
       if (review.direct) {   // the reviewed grid is off on this server: save row by row, in order
@@ -125,6 +153,7 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
           const base = book.items.find((x) => x.id === change.id) || {};
           await api.costbookPut("items", change.id, { ...base, ...change.fields });
         }
+        await confirmCheap();
         await reloadBook();
         setStaged(new Map()); setReview(null);
         toast.success(`${review.changes.length} item${review.changes.length === 1 ? "" : "s"} saved`);
@@ -132,7 +161,8 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
         return;
       }
       const result = await api.costbookGridCommit(review.preview.preview_id);
-      setBook(result.book); setStaged(new Map()); setReview(null); reloadUsage?.();
+      if (cheap.length) { await confirmCheap(); await reloadBook(); } else setBook(result.book);
+      setStaged(new Map()); setReview(null); reloadUsage?.();
       const id = review.preview.preview_id;
       toast.success(`${nStaged} change${nStaged === 1 ? "" : "s"} saved`, { key: "lib-review", action: { label: tx("Undo"), onClick: async () => {
         try { await api.costbookRollback(id); await reloadBook(); toast.info(tx("Changes undone"), { key: "lib-review" }); }
@@ -141,12 +171,37 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
     } catch (e) {
       // no response or a server error: the batch may have landed; the retry replays the same preview (never twice)
       const failure = commitFailure(e);
-      setReview((r) => ({ ...r, busy: false, error: failure.message, retry: failure.retry }));
+      setReview((r) => ({ ...r, busy: false, error: plainLibraryError(failure.message), retry: failure.retry }));
     }
   }
 
   // ── selection and keyboard ──
   const visible = filtered.slice(0, shown);
+  // the number columns grow to what this language prints ("Desperdicio %", "0,42 US$"), never clipped (lib/fitColumns.js)
+  useLayoutEffect(() => {
+    fitColumns(tableRef.current);
+    let live = true;
+    document.fonts?.ready?.then(() => { if (live) fitColumns(tableRef.current); });
+    // the grid fits its pane (data-fit-pane): sized again when the pane narrows or widens (the inspector, the window)
+    const wrap = tableRef.current?.parentElement;
+    let width = wrap?.clientWidth || 0;
+    const seen = typeof ResizeObserver === "function" && wrap ? new ResizeObserver(() => {
+      if (live && wrap.clientWidth !== width) { width = wrap.clientWidth; fitColumns(tableRef.current); }
+    }) : null;
+    seen?.observe(wrap);
+    return () => { live = false; seen?.disconnect(); };
+  }, [visible, staged]);
+  // the floating bar never covers the row being edited: when it appears (or grows) over that row, the row scrolls up
+  // clear of it (retest 10)
+  const barShown = nStaged > 0 || (selected.size > 0 && canEdit);
+  useLayoutEffect(() => {
+    if (!barShown || !barsRef.current || !tableRef.current) return;
+    const at = document.activeElement?.closest?.("tr[data-row]");
+    const row = at && tableRef.current.contains(at) ? at : tableRef.current.querySelector("tr[data-staged]");
+    const shift = row ? clearOfBar(row.getBoundingClientRect(), barsRef.current.getBoundingClientRect()) : 0;
+    const scroller = row?.closest(".lib-main");
+    if (shift > 0) (scroller && scroller.scrollHeight > scroller.clientHeight ? scroller : window).scrollBy({ top: shift });
+  }, [barShown, nStaged, selected.size]);   // eslint-disable-line react-hooks/exhaustive-deps
   const allSelected = visible.length > 0 && visible.every((r) => selected.has(r.key));
   const toggle = (key) => setSelected((s) => { const n = new Set(s); n.has(key) ? n.delete(key) : n.add(key); return n; });
   const openRow = (key) => setUrl({ item: key });
@@ -177,8 +232,9 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
           {canEdit && <button type="button" className="ot-btn" onClick={onImport}>{tx("Import price list")}</button>}
         </SectionHead>
 
-        {!rows.length ? (
-          <EmptySheet title={tx("Your price book is empty")} actions={canEdit ? <>
+        <LibraryDrop canEdit={canEdit} currency={currency} reloadBook={reloadBook} reloadBatches={reloadBatches} onBuild={onBuild} onWizard={() => onImport()} flow={drop} idleOnly={!!drop} />
+
+        {!rows.length ? (canEdit ? null /* the drop box above is the way in; Add item is in the header */ : <EmptySheet title={tx("Your price book is empty")} actions={canEdit ? <>
             <button type="button" className="ot-btn ot-btn-primary" onClick={onImport}>{tx("Import your price list")}</button>
             <button type="button" className="ot-btn" onClick={() => setCreating(true)}>{tx("Add an item by hand")}</button></> : null}>
             {tx("Bring your supplier's list (Excel or CSV): columns are matched for you, and every suspect row is shown before anything is saved.")}{" "}{canEdit ? "" : tx("A company admin adds items.")}
@@ -186,7 +242,7 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
         ) : <>
           <div className="lib-views" role="tablist" aria-label={tx("Saved views")}>
             {allViews.map((v) => {
-              const n = v.id === "needs" ? needs : v.id === "sample" ? samples : null;
+              const n = v.id === "needs" ? needs : v.id === "sample" ? samples : v.id === "labor_rate" ? rates : null;
               return (
                 <span key={v.id} className="lib-view-wrap">
                   <button type="button" role="tab" className="lib-view" aria-selected={viewId === v.id} onClick={() => applyView(v)}>
@@ -207,23 +263,27 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
             </label>
             {FACETS.map(([facet, name]) => (
               <FacetMenu key={facet} label={name} values={counts[facet]} picked={facets[facet]} onChange={(next) => setFacet(facet, next)}
-                format={(v) => (facet === "status" ? STATUS_LABEL[v] : facet === "cost_code" ? codeLabel(book, v) : v || "None")} />
+                format={(v) => (facet === "status" ? STATUS_LABEL[v] : facet === "cost_code" ? codeLabel(book, v) : facet === "trade" && v ? tradeLabelText(v) : v || tx("None"))} />
             ))}
             {(Object.values(facets).some((s) => s.size) || query) && <button type="button" className="lib-clear" onClick={() => setUrl({ q: "", f: "", view: "" })}>{tx("Clear")}</button>}
             {filtered.length !== rows.length && <span className="lib-filter-n">{filtered.length.toLocaleString(appLocale())} {" "}<Tx k={"of <0/> shown"} c={[rows.length.toLocaleString(appLocale())]} /></span>}
           </div>
 
           <div className="set-table-wrap lib-grid-wrap" style={{ "--set-table-min": "980px" }}>
-            <table ref={tableRef} className="set-table lib-grid" data-fixed="" aria-label={tx("Items")} aria-rowcount={filtered.length} onKeyDown={onTableKey}>
+            <table ref={tableRef} className="set-table lib-grid" data-fixed="" data-fit-pane="" aria-label={tx("Items")} aria-rowcount={filtered.length} onKeyDown={onTableKey}>
               <colgroup>
-                <col style={{ width: 40 }} /><col style={{ width: 90 }} /><col /><col className="lib-col-unit" style={{ width: 50 }} /><col style={{ width: 82 }} />
-                <col style={{ width: 82 }} /><col className="lib-col-waste" style={{ width: 74 }} /><col className="lib-col-vendor" style={{ width: 150 }} /><col className="lib-col-updated" style={{ width: 72 }} /><col className="lib-col-used" style={{ width: 84 }} />
+                <col style={{ width: 40 }} /><col style={{ width: 90 }} data-fit="" data-give="84" /><col data-min="80" data-pane-min="140" /><col className="lib-col-unit" style={{ width: 50 }} data-fit="" /><col style={{ width: 82 }} data-fit="" />
+                <col style={{ width: 82 }} data-fit="" /><col className="lib-col-waste" style={{ width: 74 }} data-fit="" /><col className="lib-col-vendor" style={{ width: 150 }} data-give="100" /><col className="lib-col-updated" style={{ width: 168 }} data-give="100" /><col className="lib-col-used" style={{ width: 84 }} data-fit="" />
               </colgroup>
               <thead><tr>
                 <th data-check=""><input type="checkbox" aria-label={tx("Select all shown items")} checked={allSelected}
                   onChange={() => setSelected(allSelected ? new Set() : new Set(visible.map((r) => r.key)))} /></th>
-                {COLUMNS.map(([c, name]) => <th key={c} data-num={NUMERIC.has(c) ? "" : undefined} className={COLCLASS[c]}>{name}</th>)}
-                <th data-num="" className="lib-col-updated">{tx("Price set")}</th><th data-num="" className="lib-col-used">{tx("Used in")}</th>
+                {[...COLUMNS, ["updated", tx("Price source")], ["used", tx("Used in")]].map(([c, name]) => (
+                  <th key={c} data-num={NUMERIC.has(c) || c === "updated" || c === "used" ? "" : undefined} className={COLCLASS[c]} aria-sort={ariaSort(sort, c)}>
+                    {/* a header sorts its column: ascending, descending, then the Library's own order (retest 8) */}
+                    <button type="button" className="lib-sort" data-fit-text="" onClick={() => { setUrl({ sort: nextSort(sort, c) }); setShown(PAGE); }}>
+                      {name}<span className="lib-sort-mark" aria-hidden="true">{sort?.by === c ? (sort.dir === "asc" ? "▲" : "▼") : ""}</span>
+                    </button></th>))}
               </tr></thead>
               <tbody>
                 {visible.map((row, n) => {
@@ -238,10 +298,10 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
                       {COLUMNS.map(([c]) => <Cell key={c} row={row} column={c} value={c in cells ? cells[c] : cellValue(row, c)}
                         staged={c in cells && String(cells[c]) !== String(cellValue(row, c) ?? "")} canEdit={canEdit} money={money}
                         onStage={(v) => stage(row.key, c, v)} onOpen={() => openRow(row.key)} />)}
-                      <td data-num="" data-muted="" className="lib-col-updated">{row.statuses.includes("sample") ? <span className="lib-sample-cell"><span className="lib-sample">{tx("Sample")}</span>
+                      <td data-num="" data-muted="" data-wrap="" className="lib-col-updated" title={row.age.label}>{row.statuses.includes("sample") ? <span className="lib-sample-cell"><span className="lib-sample">{tx("Sample")}</span>
                         {canEdit && <button type="button" className="ot-btn ot-btn-xs lib-use-price" title={tx("Keep this number as your own price: the Sample mark is removed and bids can use it")}
                           onClick={async () => { try { await api.costbookTags({ ids: row.ids, remove: ["sample"] }); await reloadBook(); toast.success(tx("{{name}}: price kept as yours", { name: row.name })); } catch (e) { toast.error(e.message); } }}>{tx("Use this price")}</button>}</span>
-                        : row.updated ? shortDate(row.updated) : tx("Not dated")}</td>
+                        : <><span className="ldrop-src">{row.age.label}</span>{row.age.old && <> <span className="ot-badge is-warning no-dot" title={row.age.why === "expired" ? tx("This quote is past its valid-through date. It still prices estimates.") : tx("This price is older than your limit. It still prices estimates.")}>{tx("Old price")}</span></>}</>}</td>
                       <td data-num="" className="lib-col-used">
                         <button type="button" className="lib-used" onClick={() => setUrl({ item: row.key, tab: "cost_items", it: "used" })} aria-label={`${row.name}: ${impactWords(used)}`}>
                           {usedN || <span className="lib-used-none" title={tx("Not in any assembly, condition or open project yet")}>{tx("Not used")}</span>}
@@ -259,7 +319,7 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
         </>}
 
         {(nStaged > 0 || selected.size > 0) && (
-          <div className="lib-bars">
+          <div className="lib-bars" ref={barsRef}>
             {nStaged > 0 && (
               <GlassBar label={tx("Unsaved changes")} floating className="lib-glass">
                 <span className="set-glass-count">{nStaged}{" "}{tx("unsaved change")}{nStaged === 1 ? "" : "s"}</span>
@@ -288,8 +348,9 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
         eyebrow={creating ? tx("New item") : open?.type} title={creating ? tx("Add an item") : open ? open.name : ""}
         subtitle={open ? [open.code, open.unit && open.unit.toUpperCase(), open.trade].filter(Boolean).join(" · ") : tx("Material, labor or another unit price")}
         tab={params.get("it") || undefined} onTabChange={(t) => setUrl({ it: t === "details" ? "" : t })}
-        tabs={(creating || open) ? ItemInspector.tabs({ row: creating ? null : open, book, usage, canEdit, money, onSaved: async (key) => {
-          const next = await reloadBook(); reloadUsage?.(); setCreating(false); if (key) setUrl({ item: key }); return next;
+        tabs={(creating || open) ? ItemInspector.tabs({ row: creating ? null : open, book, usage, canEdit, money, onSaved: async (key, { added = false } = {}) => {
+          // an added item keeps the panel on a blank new-item form for the next one (#75); an edit stays on its item
+          const next = await reloadBook(); reloadUsage?.(); if (added) return next; setCreating(false); if (key) setUrl({ item: key }); return next;
         }, onDeleted: async () => { await reloadBook(); reloadUsage?.(); setUrl({ item: "" }); } }) : []} />
 
       {review && <ReviewSheet review={review} rows={rows} book={book} usage={usage} money={money} onClose={() => setReview(null)} onSave={saveReview} />}
@@ -314,7 +375,6 @@ export default function ItemsSection({ book, setBook, reloadBook, canEdit, curre
   }
 }
 
-const shortDate = (s) => new Date(s).toLocaleDateString(appLocale(), { month: "short", day: "numeric" });
 
 /** One grid cell: text (name, code, supplier, unit) or number (prices, waste); an editable one is an input that looks
  *  like text until hovered or focused. Enter / Esc leave it; a staged cell carries a teal tick on its left. */
@@ -333,7 +393,7 @@ function Cell({ row, column, value, staged, canEdit, money, onStage, onOpen }) {
   const read = numeric ? (display === "" ? "" : !Number.isFinite(n) ? display : column === "waste" ? `${n} %` : money(n)) : column === "unit" ? display.toUpperCase() : display;
   if (!editable) {
     return <td className={COLCLASS[column]} data-num={numeric ? "" : undefined} data-code={column === "code" ? "" : undefined} data-muted={column === "material" && row.primary.category === "labor" ? "" : undefined}>
-      {column === "name" ? <button type="button" className="lib-name" onClick={onOpen}>{display}</button> : read || (fromHours != null ? <span className="lib-muted-13" title={tx("Labor hours per unit × the labor class's loaded rate")}>{money(fromHours)}{" "}{tx("from hours")}</span> : priceMissing ? <span className="lib-needs" title={tx("Needs a price")}>{tx("No price")}</span> : column === "material" ? <span className="lib-muted-13">{tx("Labor only")}</span> : <span className="lib-muted-13">{tx("None")}</span>)}
+      {column === "name" ? <button type="button" className="lib-name" onClick={onOpen}>{display}</button> : read || (fromHours != null ? <span className="lib-muted-13" title={tx("Labor hours per unit × the labor class's loaded rate")}>{money(cents(fromHours))}{" "}{tx("from hours")}</span> : priceMissing ? <span className="lib-needs" title={tx("Needs a price")}>{tx("No price")}</span> : column === "material" ? <span className="lib-muted-13">{tx("Labor only")}</span> : <span className="lib-muted-13">{tx("None")}</span>)}
     </td>;
   }
   return (
@@ -342,11 +402,12 @@ function Cell({ row, column, value, staged, canEdit, money, onStage, onOpen }) {
       {/* the name wraps to two lines (a one-line textarea that grows with its text); every other cell is one line */}
       <Field className={`lib-cell ot-flat${column === "name" ? " lib-cell-wrap" : ""}`} data-needs={priceMissing ? "" : undefined} value={focused || problem ? display : read} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} inputMode={numeric ? "decimal" : undefined} spellCheck={false}
         {...(column === "name" ? { rows: 1 } : {})}
-        placeholder={fromHours != null ? tx("{{money}} from hours", { money: money(fromHours) }) : priceMissing ? tx("No price") : column === "unit" ? tx("Unit") : column === "labor" ? tx("No labor") : column === "vendor" ? tx("No supplier") : ""}
-        aria-label={`${COLUMNS.find(([c]) => c === column)[1]} for ${row.name}`} aria-invalid={problem ? "true" : undefined}
+        placeholder={fromHours != null ? tx("{{money}} from hours", { money: money(cents(fromHours)) }) : priceMissing ? tx("No price") : column === "unit" ? tx("Unit") : column === "labor" ? tx("No labor") : column === "vendor" ? tx("No supplier") : ""}
+        aria-label={tx("{{column}} for {{name}}", { column: COLUMNS.find(([c]) => c === column)[1], name: row.name })} aria-invalid={problem ? "true" : undefined} aria-describedby={problem ? `lib-err-${row.key}-${column}` : undefined}
         title={problem || (hint ? tx("Did you mean {{hint}} %?", { hint }) : column === "name" ? display : undefined)}
         onChange={(e) => onStage(column === "name" ? e.target.value.replace(/[\r\n]+/g, " ") : e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); if (e.key === "Escape") onStage(cellValue(row, column) ?? ""); e.currentTarget.closest("tr")?.focus(); } }} />
+      {problem && <span className="lib-cell-error" id={`lib-err-${row.key}-${column}`} role="alert">{problem}</span>}
       {hint && <button type="button" className="lib-hint" onClick={() => onStage(String(hint))}>{hint} %?</button>}
       {column === "name" && <button type="button" className="lib-open" aria-label={tx("Open {{name}}", { name: row.name })} onClick={onOpen}>
         <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 2.5L8 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg></button>}
@@ -384,7 +445,7 @@ function ReviewSheet({ review, book, usage, money, onClose, onSave }) {
                 <td>{c.fields.name || before?.name}<span className="ciw-muted"> · {c.create ? tx("new labor item") : before?.category}</span></td>
                 <td data-wrap="">{Object.entries(c.fields).filter(([f]) => c.create ? ["unit_cost", "hours_per_unit"].includes(f) : true).map(([f, v]) => (
                   <span key={f} className="lib-diff-pair">{FIELD_WORDS[f] || f}: <s>{fmt(f, before?.[f])}</s> → <b>{fmt(f, v)}</b></span>))}
-                  {errs.map((e, i) => <span key={i} className="lib-diff-err">{e.message}</span>)}</td>
+                  {errs.map((e, i) => <span key={i} className="lib-diff-err">{plainLibraryError(e.message)}</span>)}</td>
                 <td data-muted="">{impactWords(impactOf(usage || {}, [c.id]))}</td>
               </tr>
             );
@@ -410,7 +471,7 @@ function BulkSheet({ kind, keys, byKey, book, money, impact, onStage, onDone, on
     if (!ids.length) { setErr(""); setPreview({ kind: "items", pct, rows: [], applied: false, empty: true }); return; }
     setBusy(true); setErr("");
     try { setPreview(await api.costbookBulkAdjust({ kind: "items", pct, ids })); }
-    catch (e) { setErr(e.message); }
+    catch (e) { setErr(plainLibraryError(e.message)); }
     setBusy(false);
   }
   async function applyPrice() {
@@ -455,7 +516,7 @@ function BulkSheet({ kind, keys, byKey, book, money, impact, onStage, onDone, on
             <small>{tx("5 raises 5 %, −3 lowers 3 %.")}</small></label>
           <div className="ciw-field"><span>{tx("Prices")}</span>
             <div className="ciw-choices" role="group" aria-label={tx("Which prices")}>
-              {[["material", "Material"], ["labor", "Labor"], ["both", "Both"]].map(([id, name]) =>
+              {[["material", tx("Material")], ["labor", tx("Labor")], ["both", tx("Both")]].map(([id, name]) =>
                 <button key={id} type="button" className="ciw-choice" aria-pressed={scope === id} onClick={() => { setScope(id); setPreview(null); }}>{name}</button>)}
             </div></div>
         </div>

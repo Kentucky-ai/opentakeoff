@@ -317,3 +317,30 @@ def test_a_chunked_upload_of_a_damaged_pdf_is_refused_too(client, tmp_path):
 def test_a_good_pdf_still_uploads_with_the_check_on(client, tmp_path):
     r = client.post("/api/projects/proj1/upload", files={"files": ("A101.pdf", _real_pdf(3), "application/pdf")})
     assert r.status_code == 200 and r.json()["added"] == 1
+
+
+@pytest.mark.parametrize("chunked", [False, True])
+def test_same_content_under_another_name_is_named_and_keeps_the_original_role(client, tmp_path, chunked):
+    """W12a: the same bytes uploaded again under another name (from the Documents tab, typed "unknown") were silently
+    left out, and the original's role flipped from drawing to unclassified. The answer names the file it duplicates and
+    the original keeps its role."""
+    body = real_pdf("w12 duplicate")
+    first = client.post("/api/projects/proj1/upload", data={"document_type": "drawing"},
+                        files={"files": ("A101.pdf", body, "application/pdf")})
+    assert first.status_code == 200 and first.json()["source_files"][0]["document_role"] == "drawing"
+    if chunked:
+        r = client.post("/api/projects/proj1/upload-chunk",
+                        data={"upload_id": "dup", "name": "Copy of A101.pdf", "index": "0", "total": "1", "document_type": "unknown"},
+                        files={"chunk": ("chunk", body, "application/octet-stream")})
+    else:
+        r = client.post("/api/projects/proj1/upload", data={"document_type": "unknown"},
+                        files={"files": ("Copy of A101.pdf", body, "application/pdf")})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["added"] == 0
+    rows = j["source_files"]
+    assert [x["name"] for x in rows] == ["A101.pdf"]
+    assert rows[0]["document_role"] == "drawing"
+    assert store.get_project("proj1")["source_files"][0]["document_role"] == "drawing"
+    dup = [k for k in j.get("skipped", []) if k.get("code") == "duplicate"]
+    assert len(dup) == 1 and dup[0]["name"] == "Copy of A101.pdf" and dup[0].get("same_as") == "A101.pdf"

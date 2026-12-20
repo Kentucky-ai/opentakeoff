@@ -1,0 +1,227 @@
+{
+  "kind": "price_sheet",
+  "items": [
+    {
+      "name": "LVT 20mil 7x48 plank",
+      "unit": "SF",
+      "unit_cost": 3.65,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "VCT 12x12 1/8\" std",
+      "unit": "SF",
+      "unit_cost": 1.85,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Carpet tile 24x24 commercial",
+      "unit": "SF",
+      "unit_cost": 3.2,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Carpet broadloom 26oz",
+      "unit": "SY",
+      "unit_cost": 24.5,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Carpet pad 8lb",
+      "unit": "SY",
+      "unit_cost": 4.35,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Sheet vinyl 2mm",
+      "unit": "SY",
+      "unit_cost": 19.8,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Rubber base 4\" coved",
+      "unit": "LF",
+      "unit_cost": 1.62,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Rubber base 6\" coved",
+      "unit": "LF",
+      "unit_cost": 2.1,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Transition strip, aluminum",
+      "unit": "EA",
+      "unit_cost": 14.75,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Flooring adhesive 4 gal",
+      "unit": "GAL",
+      "unit_cost": 38.0,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Self-leveling underlayment",
+      "unit": "SF",
+      "unit_cost": 1.9,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Entry matting system (pkg)",
+      "unit": "EA",
+      "unit_cost": 1234.5,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Porcelain tile 12x24",
+      "unit": "SF",
+      "unit_cost": null,
+      "trade": "09",
+      "category": "material",
+      "note": "TBD"
+    },
+    {
+      "name": "Interior wall paint, 2 coats (installed)",
+      "unit": "SF",
+      "unit_cost": 0.42,
+      "trade": "09",
+      "category": "subcontract"
+    },
+    {
+      "name": "Ceiling paint, flat (installed)",
+      "unit": "SF",
+      "unit_cost": 0.52,
+      "trade": "09",
+      "category": "subcontract"
+    },
+    {
+      "name": "PVA primer (installed)",
+      "unit": "SF",
+      "unit_cost": 0.18,
+      "trade": "09",
+      "category": "subcontract"
+    },
+    {
+      "name": "Epoxy paint 2 coat (installed)",
+      "unit": "SF",
+      "unit_cost": 1.35,
+      "trade": "09",
+      "category": "subcontract"
+    },
+    {
+      "name": "Eggshell latex",
+      "unit": "GAL",
+      "unit_cost": 38.5,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Semi-gloss latex",
+      "unit": "GAL",
+      "unit_cost": 44.75,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Ceiling flat white",
+      "unit": "GAL",
+      "unit_cost": 29.9,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Caulk, paintable",
+      "unit": "EA",
+      "unit_cost": 4.2,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "HM frame 3070 16ga welded",
+      "unit": "EA",
+      "unit_cost": 168.0,
+      "trade": "08",
+      "category": "material"
+    },
+    {
+      "name": "HM frame 6070 16ga welded pair",
+      "unit": "EA",
+      "unit_cost": 214.0,
+      "trade": "08",
+      "category": "material"
+    },
+    {
+      "name": "SC wood door 3070 birch",
+      "unit": "EA",
+      "unit_cost": 245.0,
+      "trade": "08",
+      "category": "material"
+    },
+    {
+      "name": "Hinge 4.5x4.5 US26D (pr)",
+      "unit": "PR",
+      "unit_cost": 18.5,
+      "trade": "08",
+      "category": "material"
+    },
+    {
+      "name": "Lever lockset Grade 2 storeroom",
+      "unit": "EA",
+      "unit_cost": 142.0,
+      "trade": "08",
+      "category": "material"
+    },
+    {
+      "name": "Surface closer, adj. size",
+      "unit": "EA",
+      "unit_cost": 96.5,
+      "trade": "08",
+      "category": "material"
+    },
+    {
+      "name": "Wall stop",
+      "unit": "EA",
+      "unit_cost": 7.8,
+      "trade": "08",
+      "category": "material"
+    },
+    {
+      "name": "Kickplate 10x34 SS",
+      "unit": "EA",
+      "unit_cost": 31.0,
+      "trade": "08",
+      "category": "material"
+    },
+    {
+      "name": "Rim panic device",
+      "unit": "EA",
+      "unit_cost": 412.0,
+      "trade": "08",
+      "category": "material"
+    },
+    {
+      "name": "Electric strike 24VDC",
+      "unit": "EA",
+      "unit_cost": null,
+      "trade": "08",
+      "category": "material",
+      "note": "call for price"
+    }
+  ],
+  "company_name": "Harbor Interiors Estimating",
+  "date": "2026-02-10",
+  "notes": "Items with unit_cost null are 'TBD'/'call' text prices; importer should flag, not guess."
+}

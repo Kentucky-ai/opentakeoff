@@ -1,6 +1,6 @@
 import { resolveCalibration } from './calibration.js';
 import { closedMetrics, ringSelfIntersects } from './geometry.js';
-import { computeShapeMetrics } from './shapeMetrics.js';
+import { computeShapeMetrics, runOpeningsLf } from './shapeMetrics.js';
 import {containedCutout} from './manualAssistance.js';
 import { tx } from "../i18n/index.js";
 
@@ -74,7 +74,7 @@ export function measureSpan(verts_norm, dims, calibration) {
 // run is split. Refuse that ambiguous edit instead of copying deductions to
 // every surviving piece or scaling an already-rounded net quantity.
 export function requireSimpleRunCut(shape) {
-  if (Number(shape.origin?.derived?.openings_lf) > 0 || shape.drywall_openings?.length || shape.wall) {
+  if (runOpeningsLf(shape) > 0 || shape.drywall_openings?.length || shape.wall) {
     throw Error('This run has openings or a wall profile. Review and retrace its surviving pieces before cutting.');
   }
 }
@@ -94,7 +94,8 @@ export function copyManualShape(shape, frame = null) {
   return structuredClone({ ...Object.fromEntries(keys.filter(k => Object.hasOwn(shape,k)).map(k => [k,shape[k]])),
     from: shape.sheet_id, ...(shape.gid ? { src_gid: shape.gid } : {}),
     ...(copy_frame?{copy_frame}:{}),
-    ...(shape.origin?.derived ? { origin: { derived: shape.origin.derived } } : {}) });
+    ...(shape.origin?.derived || shape.origin?.openings ? { origin: { ...(shape.origin.derived ? { derived: shape.origin.derived } : {}),
+      ...(shape.origin.openings ? { openings: shape.origin.openings } : {}) } } : {}) });
 }
 
 // A batch shares one physical origin and translation, so holes, wall openings,
@@ -109,12 +110,16 @@ export function placePhysicalCopies(entries, sheet_id, frame, {anchor, target, o
   const ruler=resolveCalibration(frame,'linear',{verts_norm:[at]});
   const physical=entries.some(e=>e.measure_role!=='count');
   const source=entries.find(e=>e.copy_frame)?.copy_frame;
-  if(physical&&(!source||ruler.status!=='resolved'))throw Error(ruler.reason||'Copy again from an open, calibrated source sheet.');
+  if(physical&&!source)throw Error('Copy again from an open, calibrated source sheet.');
+  // The destination has no scale a person stands behind (none, or one only suggested): say so with a code, so the
+  // canvas can offer that sheet's suggested scale instead of a dead end.
+  if(physical&&ruler.status!=='resolved')throw Object.assign(Error(ruler.reason||'Set and confirm the destination sheet\'s scale before placing this takeoff.'),
+    {code:'destination_scale',status:ruler.status,sheet_id});
   if(source&&entries.some(e=>e.copy_frame && (e.copy_frame.x_ft!==source.x_ft||e.copy_frame.y_ft!==source.y_ft)))
     throw Error('Copy one calibration region at a time to preserve physical spacing.');
   const sx=source&&ruler.status==='resolved'?source.x_ft/(frame.w*(ruler.axis_upp?.x??ruler.upp)):1;
   const sy=source&&ruler.status==='resolved'?source.y_ft/(frame.h*(ruler.axis_upp?.y??ruler.upp)):1;
-  if(![sx,sy].every(n=>Number.isFinite(n)&&n>0))throw Error('Load and calibrate the destination sheet before placing this takeoff.');
+  if(![sx,sy].every(n=>Number.isFinite(n)&&n>0))throw Object.assign(Error('Open the destination sheet before placing this takeoff.'),{code:'destination_frame',sheet_id});
   const move=ring=>ring.map(([px,py])=>[at[0]+(px-origin[0])*sx,at[1]+(py-origin[1])*sy]);
   let made=entries.map(entry=>{
     const {from,copy_frame,...s}=structuredClone(entry);
@@ -128,6 +133,15 @@ export function placePhysicalCopies(entries, sheet_id, frame, {anchor, target, o
   if(shift.some(Boolean))made=made.map(s=>({...s,verts_norm:s.verts_norm.map(p=>p.map((v,i)=>v+shift[i])),
     ...(s.verts_norm_holes?{verts_norm_holes:s.verts_norm_holes.map(r=>r.map(p=>p.map((v,i)=>v+shift[i])))}:{})}));
   return made;
+}
+
+// What a copy can offer for a destination sheet whose scale stopped it: the sheet's scale that is only suggested.
+// confirm: a scale is set but not confirmed (carried, same-size, agent-set) — confirming it is the Scale menu's confirm.
+// use: no scale, but one read off the sheet (printed or read) — the Scale menu's "Use …".
+// null: nothing to offer; the person calibrates.
+export function destinationScaleOffer({ upp, origin, detected } = {}) {
+  if (upp > 0) return origin && origin.confirmed === false ? { kind: 'confirm', upp } : null;
+  return detected?.upp > 0 ? { kind: 'use', upp: detected.upp, label: detected.label, ai: !!detected.ai } : null;
 }
 
 export function placeManualCopy(entry, sheet_id, offset = .03) {

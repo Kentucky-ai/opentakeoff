@@ -4,12 +4,17 @@ import { fileSizeLabel } from "../lib/displayFormat.js";
 // dropped on the projects page arrive here already attached (lib/pendingFiles.js). Opened from company setup's last
 // sheet (?from=setup) or as a re-bid of a past job (?mode=rebid), it says so and keeps the same form.
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
+import { projectPath } from "../lib/projectNav.js";
+import { nameFromFile } from "../lib/projectName.js";
 import { api } from "../api.js";
+import { confirmDialog } from "../lib/dialogs.js";
+import { checkProjectName, keepEditingWords } from "../lib/projectNameDupes.js";
 import { Icon } from "../brand/icons.jsx";
 import { createProjectUpload, isCancelled, refusedWords, uploadLabel, uploadOutcome } from "../lib/projectUpload.mjs";
 import Notice from "../components/Notice.jsx";
-import { takePlanFiles, takeSpecFiles, takeProjectName, takeProjectSource, PLAN_FILE } from "../lib/pendingFiles.js";
+import { takePlanFiles, takeSpecFiles, takeProjectName, takeProjectSource, heldFiles, PLAN_FILE } from "../lib/pendingFiles.js";
+import { newProjectRedirect } from "../lib/projectStart.js";
 import { track, trackOnce } from "../lib/track.js";
 import { batchProps } from "../lib/uploadEvents.js";
 // a spec book (project manual) is a PDF, or a .zip of them; the server's spec reader takes nothing else
@@ -18,26 +23,38 @@ import { defaultActivePackageId } from '../lib/projectPackages.js';
 import TradeChips from '../components/TradeChips.jsx';
 import "./Setup/setup.css";
 import { tx, isEnglish } from "../i18n/index.js";
+import { useBilling } from "../lib/billing.js";
+import { usePaidFeatures } from "../hooks/useKentuckyExtensions.js";
+import { freePagesWords, indexerRateWords } from "../lib/stacks.js";
 import { Tx } from "../i18n/Tx.jsx";
 
 const fmtSize = fileSizeLabel;   // an empty file says "0 KB", not "1 KB"
 const fmtMB = (b) => (b / 1024 / 1024).toFixed(b < 10 * 1024 * 1024 ? 1 : 0);
-// A project name suggested from a single dropped file ("A-101 Finish Plan.pdf" → "A-101 Finish
-// Plan"; "sample-finish-plan.pdf" → "Sample finish plan").
-const nameFromFile = (f) => {
-  const base = (f?.name || "").replace(/\.(pdf|zip|dxf|png|jpg|jpeg)$/i, "");
-  const spaced = (/\s/.test(base) ? base.replace(/_+/g, " ") : base.replace(/[_-]+/g, " ")).replace(/\s+/g, " ").trim();
-  return (spaced.charAt(0).toUpperCase() + spaced.slice(1)).slice(0, 80);
-};
-
 // "Flooring", "Flooring and Paint": the suggested trades by the label the trade chips show
 const tradeWords = (trades, choices) => {
   const names = trades.map((t) => (choices || []).find((c) => c.trade === t)?.label || t.charAt(0).toUpperCase() + t.slice(1));
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] || "";
 };
 
+// A plain New project is the blank canvas (lib/projectStart.js newProjectRedirect); the form opens only for handed-over
+// plans, a re-bid or the canvas's "Use the full form instead".
 export default function NewProject() {
+  const loc = useLocation();
+  const to = newProjectRedirect(loc.search, heldFiles());
+  if (to) return <Navigate to={to} replace />;
+  return <NewProjectForm />;
+}
+
+function NewProjectForm() {
   const nav = useNavigate();
+  // the Plan Indexer's prices from the platform's own (the billing answer: lib/stacks.js indexerRateWords), never written here
+  const indexerRate = indexerRateWords(useBilling()?.indexer);
+  // whether the company has the Plan Indexer, and the free pages the platform says are left (tester W20: the lead said
+  // "Add the Plan Indexer" with it on, and nothing about the free pages)
+  const billing = useBilling();
+  const paid = usePaidFeatures();
+  const indexerOn = !!(paid.loaded && paid.plan_indexer);
+  const freePages = freePagesWords(billing);
   const [params] = useSearchParams();
   const rebid = params.get("mode") === "rebid";
   const fromSetup = params.get("from") === "setup";
@@ -64,12 +81,14 @@ export default function NewProject() {
   // onRemove). Typing the project name is not that: a form-wide onInputCapture once counted it, so a name typed before
   // the company's trades arrived left the new project with General only (integration journey 2026-11-20).
   const packageEdited = useRef(false);
+  const [companyActiveId, setCompanyActiveId] = useState("");   // the company's primary trade's package
   useEffect(() => {
     api.tradePackages().then(r => {
       setTradeChoices(r.choices || []);
       setTradeCatalog(r.catalog || []);
       setCompanyTradesSet(r.company_trades_set !== false);
       if (r.suggested_trades?.length) setSuggested({ trades: r.suggested_trades, projects: r.suggested_from_projects || 0 });
+      if (r.company_active_package_id) setCompanyActiveId(r.company_active_package_id);
       if (!packageEdited.current && r.company_packages?.length) setPackages(r.company_packages);
     }).catch(() => {}).finally(() => setTradesLoaded(true));
   }, []);
@@ -103,20 +122,24 @@ export default function NewProject() {
   async function submit(e) {
     e.preventDefault();
     if (submitting.current) return;
-    if (outcome?.kind === "refused" && created) { nav(`/projects/${created.id}`); return; }   // they have read what was left out
+    if (outcome?.kind === "refused" && created) { nav(projectPath(created.id)); return; }   // they have read what was left out
     if (!name.trim()) { setNameErr(tx("Give the project a name.")); nameRef.current?.focus(); return; }
     submitting.current = true;
+    // a name another project has is asked about before the project is made, never refused (P3)
+    if (!created && !(await checkProjectName(name, null, { list: api.listProjects, confirm: confirmDialog, create: true }))) {
+      submitting.current = false; setNameErr(keepEditingWords()); nameRef.current?.focus(); return;
+    }
     setBusy(true); setErr(""); setOutcome(null); setProg(null);
     try {
       const work_packages = packages.map(({ id, label, trade, suite_id }) => ({ id, label, trade, suite_id: suite_id || null }));
       if (!work_packages.length) throw new Error(tx("Add at least one trade."));
       const proj = await uploadSession.current.run({ name, gc, market, bid_due_date: bidDate,
-        work_packages, active_work_package_id: defaultActivePackageId(work_packages) }, files, (p) => { lastPct.current = p?.pct ?? lastPct.current; setProg(p); },
+        work_packages, active_work_package_id: defaultActivePackageId(work_packages, companyActiveId) }, files, (p) => { lastPct.current = p?.pct ?? lastPct.current; setProg(p); },
         (p) => { setCreated(p); trackOnce(`np:${p?.id}`, "project_source_chosen", { source: sourceRef.current === "practice_set" ? "practice_set" : "blank", has_files: files.length > 0 }); },
         { roleOf, onBatch: (sums) => { if (sums.added) track("plans_uploaded", batchProps({ files: sums.added, pages: sums.pages_added })); } });
       const refused = uploadSession.current.refusedFiles();
       if (refused.length) { setBusy(false); setProg(null); setOutcome({ kind: "refused", words: refusedWords(refused) }); }   // read it before the project opens
-      else nav(`/projects/${proj.id}`);
+      else nav(projectPath(proj.id));
     } catch (e2) {
       setBusy(false); setProg(null);
       // Before the project exists the error is about the form; after, it is about the upload of a project that is safe.
@@ -128,8 +151,9 @@ export default function NewProject() {
 
   const totalBytes = files.reduce((s, f) => s + f.size, 0);
   const locked = busy || !!created;
-  const primary = busy ? (prog ? `Uploading ${prog.pct}%` : "Creating…")
-    : created ? (outcome?.kind === "refused" ? "Open the project" : outcome?.kind === "failed" ? "Retry upload" : "Continue upload") : files.length ? "Create project and upload" : "Create project";
+  const primary = busy ? (prog ? tx("Uploading {{pct}}%", { pct: prog.pct }) : tx("Creating…"))
+    : created ? (outcome?.kind === "refused" ? tx("Open the project") : outcome?.kind === "failed" ? tx("Retry upload") : tx("Continue upload"))
+    : files.length ? tx("Create project and upload") : tx("Create project");
 
   return (
     // A file dropped anywhere on the page (not only on a box) is a plan file: the drafting grid around the form is not a dead
@@ -188,7 +212,9 @@ export default function NewProject() {
 
           <section aria-labelledby="np-docs" className="np-section">
             <h2 className="set-h" id="np-docs"><span className="set-h-n">03</span>{tx("Plans and specifications")}</h2>
-            <p className="setup-help np-section-lead">{tx("Uploading, opening and measuring on plans is free.")}{" "}{tx("Add the Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) and it reads every sheet, scanned ones too: sheet titles, every schedule, legends and the spec book, so the set is searchable and the Assistant can answer from it. Without it the app has only the text printed into each PDF, which is often missing or scrambled. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.")}</p>
+            <p className="setup-help np-section-lead">{tx("Uploading, opening and measuring on plans is free.")}{" "}{indexerOn ? (indexerRate ? tx("The Plan Indexer is on ({{rate}}): it reads every sheet, scanned ones too: sheet titles, every schedule, legends and the spec book, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.", { rate: indexerRate })
+              : tx("The Plan Indexer is on: it reads every sheet, scanned ones too: sheet titles, every schedule, legends and the spec book, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature."))
+              : indexerRate ? tx("Add the Plan Indexer ({{rate}}) and it reads every sheet, scanned ones too: sheet titles, every schedule, legends and the spec book, so the set is searchable and the Assistant can answer from it. Without it the app has only the text printed into each PDF, which is often missing or scrambled. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.", { rate: indexerRate }) : tx("Add the Plan Indexer and it reads every sheet, scanned ones too: sheet titles, every schedule, legends and the spec book, so the set is searchable and the Assistant can answer from it. Without it the app has only the text printed into each PDF, which is often missing or scrambled. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.")}{freePages ? ` ${freePages}` : ""}</p>
             <div className="np-drops">
               <DropBox kind="plan" title={tx("Plans")} empty={tx("Drop the plan set here")} sub={tx("PDF, DXF, PNG, JPG or a .zip")} accept="application/pdf,application/zip,image/png,image/jpeg,.zip,.pdf,.dxf,.png,.jpg,.jpeg"
                 list={plans} busy={busy} inputRef={fileRef} onAdd={(l) => addTo("plan", l)} />
@@ -197,7 +223,7 @@ export default function NewProject() {
             </div>
             {skipped.length > 0 && (
               <Notice tone="warn" onClose={() => setSkipped([])}>
-                {tx("Skipped")}{" "}{skipped.length === 1 ? <b>{skipped[0].name}</b> : `${skipped.length} files`}: {skipped[0].kind === "spec"
+                {tx("Skipped")}{" "}{skipped.length === 1 ? <b>{skipped[0].name}</b> : tx("{{n}} files", { n: skipped.length })}: {skipped[0].kind === "spec"
                   ? tx("a spec book needs to be a PDF, or a .zip of PDFs.")
                   : tx("plans need to be PDF, DXF, PNG, JPG or a planset .zip (a DWG: export it as DXF or PDF first).")}
               </Notice>
@@ -239,12 +265,12 @@ export default function NewProject() {
           {/* Only after the run ended without opening the project: Cancel ("stopped") or a real failure ("failed").
               While the upload runs, the progress row above says what is happening — never "Retry". */}
           {created && outcome?.kind === "refused" && !busy && (
-            <Notice tone="warn"><b>“{created.name || name}{tx("” was created; some files were left out.")}</b> {outcome.words} <Link to={`/projects/${created.id}`}>{tx("Open the project")}</Link></Notice>
+            <Notice tone="warn"><b>“{created.name || name}{tx("” was created; some files were left out.")}</b> {outcome.words} <Link to={projectPath(created.id)}>{tx("Open the project")}</Link></Notice>
           )}
           {created && outcome && outcome.kind !== "refused" && !busy && (() => {
             const o = uploadOutcome({ kind: outcome.kind, name: created.name || name, error: outcome.error, pct: outcome.pct,
               done: uploadSession.current.completedCount(files), total: files.length });
-            return <Notice tone={o.tone}><b>{o.title}.</b> {o.text} <Link to={`/projects/${created.id}`}>{tx("Open the project")}</Link></Notice>;
+            return <Notice tone={o.tone}><b>{o.title}.</b> {o.text} <Link to={projectPath(created.id)}>{tx("Open the project")}</Link></Notice>;
           })()}
           <Notice tone="danger" onClose={() => setErr("")}>{err}</Notice>
 

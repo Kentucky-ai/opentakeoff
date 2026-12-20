@@ -48,7 +48,7 @@ export function ScaleSetCard({ sheetName, printedScales, detected, standard = []
   );
 }
 
-export function CalibrateCard({ points, units, length, onLength, parsedFeet, preview, onApply, onReset, onCancel, mismatch, refusal = "" }) {
+export function CalibrateCard({ points, units, length, onLength, parsedFeet, preview, onApply, onReset, onCancel, mismatch, refusal = "", lengthError = "" }) {
   const unit = lenUnitWord(units);
   return (
     <div className="cv-float-card" role="dialog" aria-label={tx("Calibrate the scale")} onPointerDown={(e) => e.stopPropagation()}>
@@ -60,15 +60,15 @@ export function CalibrateCard({ points, units, length, onLength, parsedFeet, pre
         <>
           <label className="cv-float-len">{tx("Real length")}
             <input className="ot-input" autoFocus aria-label={tx("Known length in {{v1}}", { v1: unit === "m" ? tx("meters") : tx("feet") })} value={length}
-              onChange={(e) => onLength(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && parsedFeet > 0 && !refusal) onApply(); if (e.key === "Escape") onCancel(); }}
+              onChange={(e) => onLength(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (parsedFeet > 0 && !refusal) onApply(); } if (e.key === "Escape") onCancel(); }}
               placeholder={units === "metric" ? "meters" : `12'6 1/2"`} />
             <span>{unit}</span>
           </label>
           {preview && <p className="cv-float-sub" data-calibration-length>{preview}</p>}
           {String(length || "").trim() && !(parsedFeet > 0) && (
-            <p className="cv-float-warn" role="alert" data-calibration-unreadable><Icon name="warning" size={13} /> {units === "metric"
+            <p className="cv-float-warn" role="alert" data-calibration-unreadable><Icon name="warning" size={13} /> {lengthError || (units === "metric"
               ? tx("That length can't be used. Type a number of meters greater than zero, like 12.5.")
-              : tx("That length can't be used. Type feet and inches greater than zero, like 12'6 1/2\" or 12.5.")}</p>
+              : tx("That length can't be used. Type feet and inches greater than zero, like 12'6 1/2\" or 12.5."))}</p>
           )}
           {refusal && <p className="cv-float-warn" role="alert" data-calibration-refused><Icon name="warning" size={13} /> {refusal}</p>}
           {mismatch && <p className="cv-float-warn" role="status"><Icon name="warning" size={13} /> {mismatch}</p>}
@@ -103,7 +103,7 @@ export function ViewportCard({ printedScales, stage, units, name, onName, standa
         {(stage === "cal1" || stage === "cal2") && <p role="status">{tx("Click both ends of a known dimension inside the box (")}{stage === "cal1" ? 0 : 1}/2).</p>}
         {stage === "len" && <label className="cv-float-len">{tx("Real length")}
           <input className="ot-input" autoFocus aria-label={tx("Known length in {{v1}}", { v1: unit === "m" ? tx("meters") : tx("feet") })} value={length} onChange={(e) => onLength(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && canApply) onApply(); }} placeholder={units === "metric" ? "meters" : `4'0"`} /><span>{unit}</span></label>}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (canApply) onApply(); } }} placeholder={units === "metric" ? "meters" : `4'0"`} /><span>{unit}</span></label>}
         {error && <p className="cv-float-warn" role="alert">{error}</p>}
         <div className="cv-float-actions">
           <button type="button" className="ot-btn ot-btn-primary" disabled={!canApply} onClick={onApply}>{tx("Apply to this box")}</button>

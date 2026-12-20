@@ -229,11 +229,29 @@ def test_the_friction_fix_events_reach_the_platform_on_the_relay(desk):
     assert app_events.clean_activity("plans_uploaded", {"file_count_bucket": "7", "page_count_bucket": "26-50"}) == {"page_count_bucket": "26-50"}
 
 def test_measured_goes_once_a_day_with_nothing_else(desk):
-    """A day someone saved a measurement: one ``measured`` a day however many shapes they draw, never a property."""
+    """A day someone saved a measurement: one ``measured`` a day however many shapes they draw, never a property (weekly retention)."""
     assert app_events.track("measured") is True
     assert app_events.track("measured") is False
     pending = [e for e in _queue(desk)["pending"] if e["event"] == "measured"]
     assert len(pending) == 1 and set(pending[0]) == {"event", "day"}
+
+
+def test_trace_activity_is_minimized_and_isolated(desk):
+    private = {"project_id": "secret-project", "sheet_id": "hidden.pdf", "verts_norm": [[1, 2]],
+               "client": "untrusted", "arguments": "private", "error": "private"}
+    draw = {"tool": "area", "corners": "2-5", "guided": "1", "limited": "1",
+            "vector_snaps": "0", "forced": "0", "max_auto_px": "1_to_4"}
+    call = {"action": "propose_takeoff", "kind": "pencil", "outcome": "returned"}
+    for event, expected in (("canvas_draw_completed", draw), ("mcp_write_result", call)):
+        assert app_events.activity(event, {**expected, **private})
+        assert app_events.clean_activity(event, {k: "hidden" for k in expected}) == {}
+    assert app_events.activity("estimate_viewed")
+    app_events.flush()
+    batches = [s["body"]["events"] for s in desk["sent"] if s["url"].endswith("/activity")]
+    assert [[e["props"] for e in batch] for batch in batches] == [[{}], [draw, call]]
+    assert "private" not in json.dumps(batches)
+    (desk["dir"] / "desktop.json").write_text(json.dumps({"send_install_id": False, "install_id": desk["iid"]}))
+    assert not app_events.activity("mcp_write_result", call)
 
 
 def test_estimate_total_rounds_hashes_and_throttles(tmp_path, monkeypatch):

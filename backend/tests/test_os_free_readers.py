@@ -214,6 +214,20 @@ def test_the_free_path_reads_no_plan_indexer_code():
 # ── with the Plan Indexer: unchanged, it answers ─────────────────────────────────────────────────────────────────────
 def test_with_the_plan_indexer_the_routes_answer_from_it_as_before(client, monkeypatch):
     _account(monkeypatch, True)
+    # the Plan Indexer answered this set (its fictional plans have no recorded job: an unanswered start is now the set's
+    # failure, which the free readers answer, test_plan_index_start_fails)
+    import time
+    import plan_indexer_client as pic
+    d = store.PROJECTS_DIR / client.pid
+    for _ in range(200):                     # the upload's own pass has finished: it writes the ledger too
+        if not plan_index.running(client.pid):
+            break
+        time.sleep(0.05)
+    live = [f for f in plan_index.plan_files(d, store.get_project(client.pid)) if not f.get("superseded_by")]
+    led = pic.ledger(d)
+    led["sets"] = {pic.set_key(live): {"state": "ready", "uid": "job_fictional", "at": 1.0}}
+    pic._save_ledger(d, led)
+    monkeypatch.setattr(plan_index, "schedule", lambda *a, **k: False)
     ran = []
     monkeypatch.setattr(os_reading, "run", lambda *a, **k: ran.append(a[0]) or {})
     import plan_search

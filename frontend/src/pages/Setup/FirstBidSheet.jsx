@@ -52,7 +52,7 @@ export default function FirstBidSheet({ flow }) {
           return;
         }
         nav(`/projects/${SAMPLE_PROJECT_ID}`);
-      } else nav(path === "rebid" ? "/projects/new?mode=rebid&from=setup" : "/projects/new?from=setup");
+      } else nav(path === "rebid" ? "/projects/new?mode=rebid&from=setup" : "/projects/start");
     } catch (e) { toast(e.message, { tone: "danger" }); setBusy(false); }
   }
   const label = path === "sample" ? tx("Open the sample project") : path === "rebid" ? tx("Re-bid a past job") : tx("Upload plans");

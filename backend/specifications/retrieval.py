@@ -134,7 +134,7 @@ def ensure_index(generation,path):
     build_index(generation,path)
 
 
-def candidates(generation,index_path,query,*,limit=80,section_id=None):
+def candidates(generation,index_path,query,*,limit=80,section_id=None,clause_ids=None):
     if not query.strip() or len(query)>1000:raise ValueError('query must be 1–1000 characters')
     if not 1<=limit<=100:raise ValueError('candidate bound must be 1–100')
     if section_id is not None and section_id!='unclassified' and not any(s.id==section_id for s in generation.sections):
@@ -145,8 +145,9 @@ def candidates(generation,index_path,query,*,limit=80,section_id=None):
     # Quote tokenizer output; users cannot inject FTS operators or SQL.
     match=' OR '.join('"'+w.replace('"','""')+'"' for w in words)
     scope='';params=[match]
-    if section_id is not None:
-        ids=[c.id for c in generation.clauses if c.section_id==(None if section_id=='unclassified' else section_id)]
+    if section_id is not None or clause_ids is not None:
+        ids=[c.id for c in generation.clauses if (section_id is None or c.section_id==(None if section_id=='unclassified' else section_id))
+             and (clause_ids is None or c.id in clause_ids)]
         scope=' AND clause_id IN (SELECT value FROM json_each(?))'
         params.append(json.dumps(ids))
     params.append(limit)

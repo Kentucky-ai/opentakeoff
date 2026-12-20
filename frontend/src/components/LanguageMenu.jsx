@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { api } from "../api.js";
 import { tx, appLanguage, languageName } from "../i18n/index.js";
 import { LANGUAGES, chooseLanguage, savedLanguage } from "../i18n/load.js";
+import { tabTarget } from "../lib/tabKeys.js";
 import "./LanguageMenu.css";
 
 /** "EN", "PT", "ZH" — the short label on the button. */
@@ -36,12 +37,14 @@ export default function LanguageMenu() {
   };
   const saved = savedLanguage();
   const inHere = (code) => { try { return new Intl.DisplayNames([here], { type: "language" }).of(code); } catch { return ""; } };
-  const onKey = (e) => {   // arrow keys move through the list
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const onKey = (e) => {   // arrow keys move through the list, Home / End to its ends; Tab closes it back onto the button
+    // (W23: Home / End did nothing, and Tab from the last language left the open menu for the page's body)
+    if (e.key === "Tab") { e.preventDefault(); setOpen(false); ref.current?.querySelector("button")?.focus(); return; }
+    const items = [...(panelRef.current?.querySelectorAll("button[role=menuitemradio], button[role=menuitem]") || [])].filter((b) => !b.disabled);
+    const next = tabTarget(e.key, items.indexOf(document.activeElement), items.length, true);
+    if (next == null) return;
     e.preventDefault();
-    const items = [...(panelRef.current?.querySelectorAll("button[role=menuitemradio]") || [])];
-    const i = items.indexOf(document.activeElement);
-    items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+    items[next]?.focus();
   };
   return (
     <div className="ot-lang-menu" ref={ref}>

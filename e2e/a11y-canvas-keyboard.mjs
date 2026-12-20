@@ -27,7 +27,7 @@ const live = () => p.locator('[data-kb-live]').innerText();
 // a project with its plan, then the canvas with a printed scale chosen by keyboard
 await p.goto(base + '/'); await p.waitForTimeout(2500);
 if (await p.getByTestId('first-run').count()) { await tabTo(/Continue without an account/); await p.keyboard.press('Enter'); }
-await p.goto(base + '/projects/new'); await p.getByLabel('Project name').fill('Keyboard Measure');
+await p.goto(base + '/projects/new?form=full'); await p.getByLabel('Project name').fill('Keyboard Measure');
 await p.locator('input[type=file]').first().setInputFiles(pdf);
 await p.getByRole('button', { name: /^Create project/ }).click();
 await p.waitForURL((u) => /^\/projects\/[^/]+/.test(u.pathname) && u.pathname !== '/projects/new');

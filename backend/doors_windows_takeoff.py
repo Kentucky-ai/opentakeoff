@@ -366,6 +366,7 @@ def pick_tags(found: dict, allowed: dict, skip: str | None = None) -> tuple[list
     return tags, best
 
 
+UNCAPPED = 99         # a mark counted per tag drawn (a window type), not once per schedule row
 GRID_REACH = 0.6      # a tag whose centre is within this many bubble diameters of a column grid bubble's is that bubble
 
 
@@ -452,6 +453,11 @@ def locate(project_dir: Path, graph: dict, marks: list[str], allowed: dict, numb
             # 2026-10-28, a bank's AD2.01 and A2.01; the floor plan is where the work is)
             rank = (min(len(ats), max(1, allowed.get(mark, 1))), not _DEMO_SHEET.match(s["number"] or ""),
                     symbol not in (None, "none"), len(tags))
+            # a window type (counted per tag, no cap) goes to the sheet that tags most of the schedule's types: the floor
+            # plan, not an elevation that draws one type three times (Porterville ADU, 2026-12-14: window 3 counted 3 off
+            # A3-204's elevations while A3-101's plan tags windows 1-8 once each)
+            if allowed.get(mark, 1) >= UNCAPPED:
+                rank = (len(per),) + rank
             if cur is None or rank > cur[2]:
                 best[mark] = (s["sheet_id"], ats, rank)
         extra += [{**u, "sheet_id": s["sheet_id"]} for u in found.get("unscheduled") or [] if u["symbol"] == symbol]
@@ -744,17 +750,10 @@ def shared_tag_class(door_sheets: list[dict], window_sheets: list[dict]) -> tupl
     return door_skip, win_skip
 
 
-def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_for=None, scale_for=None,
-            glass_for=None) -> dict:
-    """The whole doors & windows reading of one project. Pure: nothing is written.
-
-    -> {status, doors: {...group_doors..., "scheduled", "located", "unlocated"}, windows: [...], sheets, needs_you,
-        "schedules"}. With no door schedule rows the doors come off the plans' swings and the windows off their tags or
-    the glass in the rooms' walls (``status`` "from_plans"); "nothing_found" only when the plans show no door either.
-    ``lines_for(key)``: the index's text lines of a sheet (outlined lettering); ``scale_for(key)``: its set units per px;
-    ``glass_for(keys)``: glazing stretches along the rooms on those sheets."""
+def _schedule_graph(project_dir: Path) -> dict:
+    """The plan index's graph with its door and window schedules, read off the sheets' own text layer when the Plan
+    Indexer has none (free, on this computer)."""
     import plan_index
-    project_dir = Path(project_dir)
     try:
         graph = plan_index.graph(project_dir) or {}
     except Exception as e:   # noqa: BLE001
@@ -775,6 +774,51 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
         graph = _recover_rows(project_dir, graph)
     except Exception:   # noqa: BLE001 - the index's rows stand
         pass
+    return graph
+
+
+def _door_rows(drows: list[dict]) -> tuple[list[dict], bool]:
+    """The rows of each door schedule read as door numbers, and whether the schedules read only as header words."""
+    read = len(drows)
+    tables: dict = defaultdict(list)
+    for r in drows:
+        tables[(r.get("sheet"), r.get("title"))].append(r)
+    out = []
+    for rs in tables.values():
+        marks = [r for r in rs if DOOR_MARK.match(str(r.get("mark") or "").strip())]
+        if len(marks) >= 0.5 * len(rs):
+            # a table read as door numbers keeps its lettered service doors too ("FRR", the fire riser room)
+            out += [r for r in rs if DOOR_MARK.match(str(r.get("mark") or "").strip())
+                    or ROW_MARK.match(str(r.get("mark") or "").strip())]
+    return out, bool(read) and not out      # only header words: the schedule was not read, not empty
+
+
+def _locate_both(project_dir, graph, dmarks, d_allowed, wmarks, w_allowed, numbers, prefer) -> tuple[dict, dict]:
+    """The door tags and the window tags of the plans, each schedule leaving the other the outline it tags with where
+    both number alike (shared_tag_class)."""
+    empty = {"located": {}, "sheets": [], "unscheduled": []}
+    doors = locate(project_dir, graph, dmarks, d_allowed, numbers, prefer, with_unscheduled=True) if dmarks else dict(empty)
+    wins = locate(project_dir, graph, wmarks, w_allowed, numbers, prefer, with_unscheduled=False) if wmarks else dict(empty)
+    if set(dmarks) & set(wmarks):
+        door_skip, win_skip = shared_tag_class(doors["sheets"], wins["sheets"])
+        if door_skip:
+            doors = locate(project_dir, graph, dmarks, d_allowed, numbers, prefer, with_unscheduled=True, skip=door_skip)
+        if win_skip:
+            wins = locate(project_dir, graph, wmarks, w_allowed, numbers, prefer, with_unscheduled=False, skip=win_skip)
+    return doors, wins
+
+
+def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_for=None, scale_for=None,
+            glass_for=None) -> dict:
+    """The whole doors & windows reading of one project. Pure: nothing is written.
+
+    -> {status, doors: {...group_doors..., "scheduled", "located", "unlocated"}, windows: [...], sheets, needs_you,
+        "schedules"}. With no door schedule rows the doors come off the plans' swings and the windows off their tags or
+    the glass in the rooms' walls (``status`` "from_plans"); "nothing_found" only when the plans show no door either.
+    ``lines_for(key)``: the index's text lines of a sheet (outlined lettering); ``scale_for(key)``: its set units per px;
+    ``glass_for(keys)``: glazing stretches along the rooms on those sheets."""
+    project_dir = Path(project_dir)
+    graph = _schedule_graph(project_dir)
     drows, dsched = wo.schedule_rows(graph, "door")
     if not drows:
         # the index read no door schedule: read one from the sheets' words where a sheet names it (its region keeps the
@@ -790,18 +834,7 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
     # 2026-10-19, USDA Mt Sterling: an OCR'd schedule gave "MAT'L.", "DETAIL JAMB", "HGT." ... as 16 doors)
     # judged per schedule: one table of header words, or another table read in with the doors, never sets a readable
     # door schedule aside (live 2026-10-22, a bank plan: the 13-row DOOR SCHEDULE went with 74 hardware rows read as doors)
-    read = len(drows)
-    tables: dict = defaultdict(list)
-    for r in drows:
-        tables[(r.get("sheet"), r.get("title"))].append(r)
-    drows = []
-    for rs in tables.values():
-        marks = [r for r in rs if DOOR_MARK.match(str(r.get("mark") or "").strip())]
-        if len(marks) >= 0.5 * len(rs):
-            # a table read as door numbers keeps its lettered service doors too ("FRR", the fire riser room)
-            drows += [r for r in rs if DOOR_MARK.match(str(r.get("mark") or "").strip())
-                      or ROW_MARK.match(str(r.get("mark") or "").strip())]
-    unreadable = bool(read) and not drows      # only header words: the schedule was not read, not empty
+    drows, unreadable = _door_rows(drows)
     wrows, wsched = wo.schedule_rows(graph, "window")
     schedules = dsched + wsched
     numbers = numbers or {}
@@ -823,17 +856,8 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
     dmarks = list(dict.fromkeys(r["mark"] for r in drows))
     wmarks = list(dict.fromkeys(r["mark"] for r in wrows))
     d_allowed = Counter(r["mark"] for r in drows)
-    w_allowed = {m: 99 for m in wmarks}
-    doors = locate(project_dir, graph, dmarks, d_allowed, numbers, prefer, with_unscheduled=True) if dmarks else \
-        {"located": {}, "sheets": [], "unscheduled": []}
-    wins = locate(project_dir, graph, wmarks, w_allowed, numbers, prefer, with_unscheduled=False) if wmarks else \
-        {"located": {}, "sheets": [], "unscheduled": []}
-    if set(dmarks) & set(wmarks):
-        door_skip, win_skip = shared_tag_class(doors["sheets"], wins["sheets"])
-        if door_skip:
-            doors = locate(project_dir, graph, dmarks, d_allowed, numbers, prefer, with_unscheduled=True, skip=door_skip)
-        if win_skip:
-            wins = locate(project_dir, graph, wmarks, w_allowed, numbers, prefer, with_unscheduled=False, skip=win_skip)
+    w_allowed = {m: UNCAPPED for m in wmarks}
+    doors, wins = _locate_both(project_dir, graph, dmarks, d_allowed, wmarks, w_allowed, numbers, prefer)
 
     grouped = group_doors(drows)
     existing_rows = grouped.pop("_existing_rows", {})
@@ -1920,14 +1944,80 @@ def _latest_kept(project_dir) -> dict | None:
     return None
 
 
-def fill_reconciliation(project_dir, summary: dict) -> dict:
+TAGS_VERSION = "2026-12-14-schedule-tags"
+
+
+def located_tags(project_dir, numbers: dict) -> dict | None:
+    """The door and window schedules' mark tags located on the plan sheets, without the rest of the takeoff (no swings,
+    hands, hardware or windows from glass): {"schedules", "_located": {"doors", "windows"}}, kept per sources, sheet
+    numbers and schedule marks under index/doors_windows/tags-<key>.json. The tags are the marks drawn inside the door
+    ovals and window diamonds (door_tags classes each hit by the outline round it), read off the sheets' text layer:
+    free, no model.
+    None when the plans have no door or window schedule rows."""
+    import hashlib
+    import json as _json
+    project_dir = Path(project_dir)
+    graph = _schedule_graph(project_dir)
+    drows, dsched = wo.schedule_rows(graph, "door")
+    drows, _unreadable = _door_rows(drows)
+    wrows, wsched = wo.schedule_rows(graph, "window")
+    if not drows and not wrows:
+        return None
+    dmarks = list(dict.fromkeys(r["mark"] for r in drows))
+    wmarks = list(dict.fromkeys(r["mark"] for r in wrows))
+    # kept per sources, sheet numbers and the schedules' marks: a re-read schedule is located afresh
+    files = sorted((p.name, p.stat().st_size) for p in (project_dir / "source").glob("*.pdf"))
+    key = hashlib.sha256(_json.dumps([TAGS_VERSION, files, sorted((numbers or {}).items()), dmarks, wmarks,
+                                      [(s.get("sheet"), s.get("title")) for s in dsched + wsched]], default=str).encode()).hexdigest()[:32]
+    path = project_dir / "index" / "doors_windows" / f"tags-{key}.json"
+    try:
+        data = _json.loads(path.read_text())
+        if isinstance(data, dict) and "_located" in data:
+            return data
+    except (OSError, ValueError):
+        pass
+    doors, wins = _locate_both(project_dir, graph, dmarks, Counter(r["mark"] for r in drows), wmarks,
+                               {m: UNCAPPED for m in wmarks}, numbers or {}, [])
+    out = {"status": "tags", "schedules": dsched + wsched,
+           "_located": {"doors": doors["located"], "windows": wins["located"]}}
+    store = path.with_suffix(".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        store.write_text(_json.dumps(out, default=str))
+        durable.replace(store, path)
+    except (OSError, TypeError, ValueError):
+        pass
+    return out
+
+
+def _tag_tables(summary: dict) -> bool:
+    """A door or window schedule in the reconciliation with a row the index saw no tag of."""
+    return any(_DOOR_OR_WINDOW_TITLE.search(str(t.get("title") or "")) and any(not r.get("plan") for r in (t.get("rows") or {}).values())
+               for t in (summary or {}).get("tables") or [])
+
+
+_DOOR_OR_WINDOW_TITLE = re.compile(r"\b(DOORS?|WINDOWS?|GLAZING|STOREFRONTS?|OPENINGS?)\b", re.I)
+
+
+def fill_reconciliation(project_dir, summary: dict, numbers: dict | None = None) -> dict:
     """The door and window schedule rows the plan index saw no tag of, counted where the doors & windows takeoff located
     their tags (its kept result): the Schedules panel and the takeoff read one count. Live 2026-12-03, Porterville ADU
     A3-101: the index links a bare number ("1".."8", printed by both schedules) to no row, so every DOOR and WINDOW
     SCHEDULE row said "Not found on plans" while the takeoff had circled each tag. A row the index did see, or one the
-    takeoff did not locate, is left as the index read it. Nothing is read or run here."""
+    takeoff did not locate, is left as the index read it.
+
+    With no takeoff kept, the schedules' tags are located on the plans here (located_tags, given ``numbers``): live
+    2026-12-14, the same sheet before any takeoff ran still said "Not found on plans" for every door and window row,
+    though the floor plan draws doors 1-8 in ovals and windows 1-8 in diamonds."""
+    if not summary or not summary.get("tables"):
+        return summary
     kept = _latest_kept(project_dir)
-    if not kept or not summary or not summary.get("tables"):
+    if not kept and numbers is not None and _tag_tables(summary):
+        try:
+            kept = located_tags(project_dir, numbers)
+        except Exception:   # noqa: BLE001 - the index's observations stand
+            kept = None
+    if not kept:
         return summary
     norm = lambda s: str(s or "").removesuffix("#1")  # noqa: E731
     ours = {(norm(s.get("sheet")), str(s.get("title") or "").upper().strip()) for s in kept.get("schedules") or []}

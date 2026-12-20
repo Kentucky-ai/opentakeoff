@@ -13,7 +13,8 @@ import { emailPossible } from "../../components/CompanySetup.jsx";
 import { usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
 import { AddFeatureAction } from "../../components/PaidFeatureLocked.jsx";
 import { marketplacePath } from "../../lib/kaAccess.js";
-import { needsCard, useBilling } from "../../lib/billing.js";
+import { useBilling } from "../../lib/billing.js";
+import { AI_KINDS, cardState, freeRuleWords, indexerRateWords } from "../../lib/stacks.js";
 import { AddCardButton } from "../../components/AddCardCard.jsx";
 import { tx } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
@@ -28,24 +29,31 @@ export default function ServicesStatus({ compact = false }) {
     return () => { live = false; };
   }, []);
   const models = !!ka.features?.hosted_models;
-  // added on the account but no card on file: "Added — needs a card", never a green tick (nothing runs yet)
-  const noCard = needsCard(useBilling());
+  // added on the account but no card on file: "Added — needs a card", never a green tick, only once its free part of the
+  // starter allowance is used (lib/stacks.js cardState); with free questions, runs or pages left it runs now and says what is free
+  const billing = useBilling();
+  const ai = cardState(billing, AI_KINDS), ix = cardState(billing, ["pages"]);
+  const rate = indexerRateWords(billing?.indexer);
   const rows = [
     {
       id: "ai", label: "AI",
-      status: !ka.loaded ? "progress" : models && !noCard ? "done" : "needs",
-      text: !ka.loaded ? tx("Checking…") : models && noCard ? <>{tx("Added — needs a card. It runs on Kentucky AI, billed to your company, once a card is on file.")}{" "}<AddCardButton className="ot-btn ot-btn-sm" /></>
+      status: !ka.loaded ? "progress" : models && ai !== "needs_card" ? "done" : "needs",
+      text: !ka.loaded ? tx("Checking…") : models && ai === "free" ? <>{freeRuleWords(billing, AI_KINDS)}{" "}<AddCardButton className="ot-btn ot-btn-sm" /></>
+        : models && ai === "needs_card" ? <>{tx("Added — needs a card. It runs on Kentucky AI, billed to your company, once a card is on file.")}{" "}<AddCardButton className="ot-btn ot-btn-sm" /></>
         : models ? tx("Runs on Kentucky AI, billed to your company. No key needed.")
-        : ka.error && !ka.signed_in ? <><Tx k={"Could not reach Kentucky AI. See <0>Account & AI</0>"} c={[<Link to="/settings#account-ai" className="ot-link" />]} />.</>
-        : !ka.signed_in ? <><Tx k={"Sign in to Kentucky AI to use AI features (<0>Account & AI</0>). Manual takeoff, pricing and bids work without it."} c={[<Link to="/settings#account-ai" className="ot-link" />]} /></>
+        : ka.error && !ka.signed_in ? <><Tx k={"Could not reach Kentucky AI. See <0>Account & AI</0>"} c={[<Link to="/library#account-ai" className="ot-link" />]} />.</>
+        : !ka.signed_in ? <><Tx k={"Sign in to Kentucky AI to use AI features (<0>Account & AI</0>). Manual takeoff, pricing and bids work without it."} c={[<Link to="/library#account-ai" className="ot-link" />]} /></>
         : <>{tx("Your Kentucky AI account has no models yet.")}{" "}<AddFeatureAction feature="hosted_models" className="ot-btn ot-btn-sm" />{" "}{tx("Manual takeoff, pricing and bids work without them.")}</>,
     },
     {
       id: "indexer", label: tx("Plan Indexer"),
-      status: !ka.loaded ? "progress" : ka.features?.plan_indexer ? (noCard ? "needs" : "done") : "none",
-      text: ka.features?.plan_indexer && noCard ? tx("Added — needs a card. Until then sheet numbers, printed scales and page text are read free on this computer.")
+      status: !ka.loaded ? "progress" : ka.features?.plan_indexer ? (ix === "needs_card" ? "needs" : "done") : "none",
+      text: ka.features?.plan_indexer && ix === "free" ? `${tx("On: every sheet's numbers, titles, scales, legends, schedules and specs are read automatically, and search works across the set.")} ${freeRuleWords(billing, ["pages"])}`
+        : ka.features?.plan_indexer && ix === "needs_card" ? tx("Added — needs a card. Until then sheet numbers, printed scales and page text are read free on this computer.")
         : ka.features?.plan_indexer ? tx("On: every sheet's numbers, titles, scales, legends, schedules and specs are read automatically, and search works across the set.")
-        : <>{tx("Free on this computer: sheet numbers, printed scales, page text, and finding and counting drawn doors. The Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.")}{" "}<Link to={marketplacePath("plan_indexer")} className="ot-link">{tx("See it in the Marketplace")}</Link>.</>,
+        // the Plan Indexer's prices from the platform's own (the billing answer: lib/stacks.js indexerRateWords), never written here
+        : <>{rate ? tx("Free on this computer: sheet numbers, printed scales, page text, and finding and counting drawn doors. The Plan Indexer ({{rate}}) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.", { rate })
+          : tx("Free on this computer: sheet numbers, printed scales, page text, and finding and counting drawn doors. The Plan Indexer reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.")}{" "}<Link to={marketplacePath("plan_indexer")} className="ot-link">{tx("See it in the Marketplace")}</Link>.</>,
     },
     {
       id: "mail", label: tx("Bid invites by email"),

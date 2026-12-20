@@ -1,6 +1,6 @@
 """Scans in the revision compare: real alignment and clean pixel diffs (revisions 2.3; B12, B19, B54).
 
-The revisions/addenda build plan §4.3 and §6 item 2.3. A scanned re-issue is rarely at the earlier scan's
+docs/research/REVISIONS_ADDENDA_RESEARCH.md §4.3 and §6 item 2.3. A scanned re-issue is rarely at the earlier scan's
 offset, rotation or size: a re-scan turns a few tenths of a degree and a re-plot changes the size by a percent or two,
 and compared through a translation alone every line of the sheet is a change (H03: one region over the whole page).
 Here:

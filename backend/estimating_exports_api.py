@@ -46,16 +46,17 @@ def _filename(record: dict, label: str, ext: str) -> str:
 @app_events.counts_as("estimate_exported")
 def export_takeoff(project_id: str, format: Literal["csv", "xlsx", "json"],
                    prices: Literal["none", "cost", "bid"] = "none", view: Literal["data", "estimate"] = "data",
-                   _: None = Depends(require_auth)):
+                   internal: bool = False, _: None = Depends(require_auth)):
     """``view=estimate``: the Estimate spreadsheet a person reads (named columns, a status per line, the totals).
-    ``view=data``: every field, for integrations."""
+    ``view=data``: every field, for integrations. ``internal=1`` (a bid file): the Internal draft, which carries each
+    line's direct cost and labor hours beside the sell the client copy prints."""
     model, priced, record, settings = _context(project_id)
     import export_units
-    data = takeoff_export.build(model, priced, record, settings, prices=prices,
+    data = takeoff_export.build(model, priced, record, settings, prices=prices, internal=internal,
                                 units=export_units.project_system(project_id, model, settings))
     if view == "estimate" and format != "json":
         content = getattr(takeoff_export, f"estimate_{format}")(data)
-        name = _filename(record, "Estimate", format)
+        name = _filename(record, "Estimate", format)   # the browser names an Internal draft as one (INTERNAL_PREFIX)
     else:
         content = json.dumps(data, ensure_ascii=False, allow_nan=False) if format == "json" else getattr(takeoff_export, format)(data)
         name = _filename(record, f"Takeoff data ({_PRICE_NAMES[prices]})", format)

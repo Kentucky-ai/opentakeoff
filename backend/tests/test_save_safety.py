@@ -141,6 +141,8 @@ def test_an_open_existing_bid_reads_per_line_and_the_read_writes_nothing(ws):
 
 def test_dry_run_says_what_would_move_and_writes_nothing(ws):
     c, tmp = ws
+    import settings
+    settings.update_settings(stub_mode="flat")   # the dollars move at the $1.00 placeholder the company chose
     _seed(tmp, {"status": "submitted", "submitted_at": "2026-09-14"})
     before = _bytes(tmp)
     r = c.post("/api/projects/p1/canvas/commit", json={"dry_run": True})

@@ -37,7 +37,7 @@ ALIASES = {
     "MIT-0": "MIT", "MIT-CMU": "HPND",
     "Mozilla Public License 2.0 (MPL 2.0)": "MPL-2.0",
     "Apache2.0": "Apache-2.0",  # rank-bm25 0.2.2 metadata; its LICENSE is the full Apache 2.0 text
-    "Apache 2.0": "Apache-2.0",  # flatbuffers 26.12.11 metadata; uses space instead of hyphen
+    "Apache 2.0": "Apache-2.0",  # flatbuffers metadata writes "Apache 2.0" with a space
 }
 # "MPL-2.0 AND MIT" is tqdm's dual-file notice; like plain MPL-2.0 it is accepted only for an exact-version,
 # unmodified, dynamically imported library.
@@ -203,11 +203,13 @@ def assess(packages, exceptions, evidence):
                         and raw == "Apache Software License; BSD License")
             # pyrage 1.4.0 dropped the License metadata field; the shipped file is the same MIT text as 1.3.0.
             pyrage = (name == "pyrage" and item["license"] == "MIT" and raw == "UNKNOWN")
+            # Activepieces community pieces omit package.json "license"; upstream repo LICENSE is MIT.
+            activepieces = (name.startswith("@activepieces/piece-") and item["license"] == "MIT" and raw == "UNKNOWN")
             pdfium_bundle = (name == 'pypdfium2' and raw == 'BSD-3-Clause, Apache-2.0, dependency licenses'
                              and item['license'] == 'BSD-3-Clause AND Apache-2.0'
                              and item.get('bundled_components')
                              and all(permitted(c['license']) for c in item['bundled_components']))
-            if not (bsd or pyphen or dateutil or pyrage or pdfium_bundle):
+            if not (bsd or pyphen or dateutil or pyrage or activepieces or pdfium_bundle):
                 errors.append(f"unsupported licence reclassification: {package['package']}")
                 continue
             pinned = item["sha256"] if isinstance(item["sha256"], list) else [item["sha256"]]

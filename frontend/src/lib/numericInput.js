@@ -120,3 +120,24 @@ export function normalizeAmountText(raw, options) {
   const n = parseAmountText(raw, options);
   return Number.isFinite(n) ? String(n) : String(raw ?? "").trim();
 }
+
+// The most identical units a condition multiplies by: the server's own cap (main.py set_multiplier, 1..500).
+export const MAX_MULTIPLIER = 500;
+// Why the multiplier box refused (English, like MSG above; the caller passes it through tx() with { max }).
+// i18n: translate values
+export const MULTIPLIER_MSG = {
+  count: "A count multiplies by whole units, 1 to {{max}}.",
+  measured: "A multiplier is a number above 0, up to {{max}} (×1.5 is kept).",
+};
+/** The multiplier box (W4: 1e9 was kept; 0 and -1 stayed on screen with no word). A count is whole units 1..500; a
+ *  measured condition takes a number above 0 up to 500, kept to 4 places (×1.5). Blank is ×1 (it clears the count).
+ *  Reads "1,25" and "1.25" alike (parseDecimalInput). → { value } or { error } (a MULTIPLIER_MSG sentence). */
+export function parseMultiplier(raw, { count = false } = {}) {
+  const text = String(raw ?? "").trim();
+  if (!text) return { value: 1 };
+  const r = parseDecimalInput(text, { grouping: false, allowNegative: true });
+  const v = r.error || r.value == null ? NaN : r.value;
+  if (count) return Number.isInteger(v) && v >= 1 && v <= MAX_MULTIPLIER ? { value: v } : { error: MULTIPLIER_MSG.count };
+  const kept = Math.round(v * 10000) / 10000;
+  return Number.isFinite(v) && kept > 0 && v <= MAX_MULTIPLIER ? { value: kept } : { error: MULTIPLIER_MSG.measured };
+}

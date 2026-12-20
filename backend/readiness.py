@@ -9,6 +9,7 @@ Levels: ``ready`` (all clear) · ``warn`` (bid-able with stated assumptions) ·
 from __future__ import annotations
 
 import re
+from datetime import date, datetime, timezone
 
 
 def _enum(v, default: str = "") -> str:
@@ -95,11 +96,36 @@ def setup_labor_rate(book: dict | None = None) -> dict | None:
     if not pick:
         return None
     c = pick[0]
-    try:
-        rate = round(float(costbook.loaded_rate({"burden_pct": 0, "fringe": 0, "overtime_multiplier": 1, **c})), 2)
-    except (TypeError, ValueError, KeyError):
-        return None
+    rate = costbook.shown_loaded_rate(c)  # as Settings › Company › Labor rates shows it
     return {"id": c.get("id") or "", "name": c.get("name") or "", "rate": rate} if rate > 0 else None
+
+
+def worker_labor_rates(book: dict | None = None) -> dict | None:
+    """The company's worker rates when it has several and no blended rate (Setup › Labor's "Worker rates": a $29/hr
+    apprentice to a $66/hr foreman), for the offer to choose from: {"workers": [{"id", "name", "rate"}] cheapest first,
+    each loaded as costbook.shown_loaded_rate (the rates page's figure), "blended": {"rate", "n", "low", "high"} their plain average}. None with a setup
+    rate (setup_labor_rate offers that) or fewer than two rates. Never applied by itself (founder 2026-11-30): the person
+    picks the average or one worker's rate (QA 2026-12-15: "No company labor rate yet" beside $29-$66/hr worker rates)."""
+    import costbook
+    if setup_labor_rate(book) is not None:
+        return None
+    try:
+        book = book if book is not None else costbook.load()
+        classes = [c for c in (book.get("labor_classes") or {}).values()
+                   if isinstance(c, dict) and float(c.get("base_wage") or 0) > 0]
+    except Exception:  # noqa: BLE001 - no library: no offer
+        return None
+    workers = []
+    for c in classes:
+        rate = costbook.shown_loaded_rate(c)  # as Settings › Company › Labor rates shows it (QA: $66.62 vs $66.63)
+        if rate > 0:
+            workers.append({"id": c.get("id") or "", "name": str(c.get("name") or "").strip(), "rate": rate})
+    if len(workers) < 2:
+        return None
+    workers.sort(key=lambda w: (w["rate"], w["name"].lower()))
+    rates = [w["rate"] for w in workers]
+    return {"workers": workers,
+            "blended": {"rate": costbook.round_cents_js(sum(rates) / len(rates)), "n": len(rates), "low": rates[0], "high": rates[-1]}}
 
 
 def labor_unpriced(model, pricing: dict | None) -> list[dict]:
@@ -142,8 +168,17 @@ def labor_unpriced(model, pricing: dict | None) -> list[dict]:
             per = None
         if per is None and str(line.get("unit") or "").strip().lower() in _HOUR_UNITS:
             per = 1.0
+        # the line's own Library labor item (chosen on its build-up, or its material's labor twin) that states hours and
+        # waits for a rate (a price book's labor twin): the offer gives that item the setup labor class, so it prices
+        # hours x the rate wherever it is used. A labor line found by name keeps the project's labor rate edit.
+        chosen = bool(line.get("labor_twin_of")) or bool(ln is not None and getattr(ln, "cost_item_ref", "") == ref)
+        twin = item if chosen and item and item.get("category") == "labor" and item.get("unit_cost") in (None, "") \
+            and not item.get("labor_class_id") and not item.get("crew_id") and per is not None else None
         out.append({"id": line.get("id"), "item": line.get("item") or "", "label": label,
-                    "finish_tag": line.get("finish_tag") or "", "unit": line.get("unit") or "", "hours_per_unit": per})
+                    "finish_tag": line.get("finish_tag") or "", "unit": line.get("unit") or "", "hours_per_unit": per,
+                    **({"item_id": twin.get("id") or ref} if twin else {}),
+                    # a line typed on the estimate (an add-on) prices from its own rate, not a project labor rate by label
+                    **({"addon_id": line["addon_id"], "addon_part": line.get("addon_part") or "item"} if line.get("addon_id") else {})})
     return out
 
 
@@ -159,16 +194,33 @@ def labor_offer(model, pricing: dict | None, book: dict | None = None) -> dict |
     setup = setup_labor_rate(book)
     usable = [m for m in missing if m["hours_per_unit"]]
     check = {"key": "labor_unpriced", "label": "Labor priced", "status": "warn", "count": n, "lines": [m["id"] for m in missing]}
+    # each line's own hours, for the offer on the estimate line itself (final walk 2026-12-15: a labor line with hours and
+    # no rate showed no offer unless it came from a price book's labor twin), with or without a setup rate to offer
+    if usable:
+        check["hours"] = [{"line": m["id"], "hours_per_unit": m["hours_per_unit"], "unit": m["unit"]} for m in usable]
+    def edits_at(rate):
+        return [{"label": m["label"], "finish_tags": [m["finish_tag"]] if m["finish_tag"] else [], "unit": m["unit"],
+                 **({"rate": round(m["hours_per_unit"] * rate, 4)} if rate is not None else {}),
+                 "hours_per_unit": m["hours_per_unit"], "line": m["id"],
+                 **({"item_id": m["item_id"]} if m.get("item_id") else {}),
+                 **({"addon_id": m["addon_id"], "addon_part": m["addon_part"]} if m.get("addon_id") else {})}
+                for m in usable]
+    workers = worker_labor_rates(book) if not setup and usable else None
     if setup and usable:
-        edits = [{"label": m["label"], "finish_tags": [m["finish_tag"]] if m["finish_tag"] else [], "unit": m["unit"],
-                  "rate": round(m["hours_per_unit"] * setup["rate"], 4), "hours_per_unit": m["hours_per_unit"], "line": m["id"]}
-                 for m in usable]
+        edits = edits_at(setup["rate"])
         rest = n - len(usable)
         detail += (f" Your setup labor rate is ${setup['rate']:,.2f}/hr; using it prices "
                    f"{len(usable)} of them from their hours per unit."
                    + (f" {rest} more need hours per unit or a production rate first." if rest else ""))
-        check["action"] = {"kind": "use_setup_labor_rate", "rate": setup["rate"], "labor_class": setup["name"],
+        check["action"] = {"kind": "use_setup_labor_rate", "rate": setup["rate"], "labor_class": setup["name"], "labor_class_id": setup["id"],
                            "label": f"Use your setup labor rate (${setup['rate']:,.2f}/hr)", "edits": edits}
+    elif workers:
+        # several worker rates and no blended one: offered to choose from, each line's edit priced by the choice (its
+        # hours per unit x the rate picked), never applied by itself
+        b = workers["blended"]
+        detail += (f" You have {b['n']} worker rates (${b['low']:,.2f}-${b['high']:,.2f}/hr) and no blended rate: use their "
+                   f"average (${b['rate']:,.2f}/hr) or one worker's rate to price {len(usable)} of them from their hours per unit.")
+        check["choose"] = {**workers, "edits": edits_at(None)}
     elif setup:
         detail += (f" Your setup labor rate is ${setup['rate']:,.2f}/hr, but these lines state no hours per unit to "
                    "apply it to: choose a production rate or type the labor price on each.")
@@ -176,6 +228,88 @@ def labor_offer(model, pricing: dict | None, book: dict | None = None) -> dict |
         detail += " Set your labor rate in Setup › Labor, or type the labor price on each line."
     check["detail"] = detail
     return check
+
+
+def _carried(tag: str, scope, links: dict, pricing: dict | None) -> bool:
+    """Is a schedule condition's work in the bid although nothing is drawn on it: a measured scope item or a priced line
+    with a quantity under its tag (or its tag as a word: "CPT Carpet tile"), the scope item it links to measured or priced,
+    or a measured / priced condition renamed to the plain words its code names ("Carpet tile 24x24" for CPT, "Gypsum
+    board" for GWB). A condition whose own tag is another code is never taken for it."""
+    import proposal_export as px
+    from modules.estimator_guide.extract_merge import norm_tag
+    key, link = norm_tag(tag), links.get(tag)
+    words = (px._letters_kind(tag) or px._SPELLED.get(re.sub(r"\d+[A-Z]?$", "", px.tag_key(tag)), "")).lower()
+
+    def same(own_tag, name="") -> bool:
+        own = str(own_tag or "")
+        if norm_tag(own) == key or key in {norm_tag(w) for w in re.split(r"[\s,;:/()]+", own) if w}:
+            return True
+        # renamed to words: the code's own words start its tag or its item ("CPT" → carpet: "Carpet tile 24x24")
+        return bool(words) and px.wordy(own) and any(str(x or "").lower().startswith(words) for x in (own, name))
+    for s in scope or []:
+        if _is_measured(s) and ((link and getattr(s, "id", "") == link) or same(getattr(s, "finish_tag", ""))):
+            return True
+    for ln in (pricing or {}).get("lines") or []:
+        if not isinstance(ln, dict) or ln.get("needs_qty") or not float(ln.get("qty") or 0) > 0:
+            continue
+        if (link and ln.get("scope_item_ref") == link) or same(ln.get("finish_tag"), ln.get("item")):
+            return True
+    return False
+
+
+def price_and_overhead_checks(pricing, *, today: date, stale_days: float) -> list[dict]:
+    """Check included lines only. An advisory never adds an estimated cost."""
+    def day(value):
+        try:
+            return date.fromisoformat(str(value)[:10])
+        except ValueError:
+            return None
+
+    expired, stale = [], []
+    labor_trades, labels = set(), {}
+    for line in pricing.get("lines") or []:
+        if not line.get("extended") or not line.get("qty") or any(
+                line.get(k) for k in ("by_owner", "by_others", "unassigned", "left_out", "responsibility_pending")):
+            continue
+        label = str(line.get("item") or line.get("id") or "")
+        if line.get("matched_by") in ("costbook", "costbook_ref"):
+            until, as_of = day(line.get("price_valid_until")), day(line.get("price_as_of"))
+            if until and until < today:
+                expired.append(f"{label} ({until})")
+            elif as_of and (today - as_of).days > stale_days:
+                stale.append(f"{label} ({as_of})")
+        trade = str(line.get("trade") or "").strip().lower()
+        if trade and line.get("cost_category") == "labor":
+            labor_trades.add(trade)
+        labels.setdefault(trade, []).append(label)
+
+    checks = []
+    for key, items, status, title in [
+        ("expired_prices", expired, "block", "Expired supplier prices"),
+        ("stale_prices", stale, "warn", "Older library prices"),
+    ]:
+        if items:
+            examples = ", ".join(dict.fromkeys(items[:5]))
+            checks.append(dict(key=key, status=status, label=title,
+                               detail=f"Review {len(items)} priced line(s) before sending. Refresh the rate or enter a project price. {examples}"))
+    # Shared allowances can cover multiple trades. Check for a group of
+    # omissions to avoid nagging on every bid that bundles a single service.
+    groups = [
+        ("mobilization", r"\b(?:de)?mobili[sz]\w*|\bsite setup\b"),
+        ("supervision", r"\b(?:supervis\w*|foreman|superintendent)\b"),
+        ("cleanup or closeout", r"\b(?:clean[- ]?up|cleaning|punch(?:list)?|close[- ]?out|protection)\b"),
+    ]
+    gaps = []
+    for trade in sorted(labor_trades):
+        text = " ".join(labels.get(trade, []) + labels.get("", []) + labels.get("general", []))
+        missing = [name for name, pattern in groups if not re.search(pattern, text, re.I)]
+        if len(missing) >= 2:
+            gaps.append(f"{trade} ({', '.join(missing)})")
+    if gaps:
+        checks.append(dict(key="overhead_review", status="warn", label="Review job overhead",
+                           detail="No separate lines found for " + ", ".join(gaps) +
+                           ". Check whether these costs are included in your rates. No costs were added."))
+    return checks
 
 
 def compute(model, project: dict | None = None, takeoff: dict | None = None,
@@ -329,6 +463,35 @@ def compute(model, project: dict | None = None, takeoff: dict | None = None,
             add("takeoff_committed", "Takeoff sent to scope", "ok",
                 f"{shape_count} shape(s) traced, every condition committed.")
 
+    # ── suggestions waiting on review: never in the bid until kept (lib/suggestions.js sendStatus says the same) ────
+    suggested = {str(t): int(n) for t, n in dict((takeoff or {}).get("suggested_tags") or {}).items() if t and n}
+    if suggested:
+        tags = sorted(suggested)
+        shown = ", ".join(tags[:6]) + ("…" if len(tags) > 6 else "")
+        add("suggestions_review", "Suggestions reviewed", "warn",
+            f"{sum(suggested.values())} suggested mark(s) on {len(tags)} condition(s) ({shown}) wait for review — they reach "
+            "the bid only once kept. Keep or dismiss them on the plans, or Keep all from the estimate.")
+
+    # ── schedule rows taken in as conditions but counted nowhere (the Schedules tab's "count by hand") ─────────────
+    uncounted = [str(t) for t in (takeoff or {}).get("schedule_uncounted") or () if t]
+    # …and not carried by the bid some other way (retest 2026-12-16, item 8: CPT, GWB and LVT read "in no line of the bid"
+    # beside their priced lines): drawn on a condition renamed to the item's plain name, or summed onto the scope item it
+    # links to
+    uncounted = [t for t in uncounted if not _carried(t, scope, (takeoff or {}).get("traced_links") or {}, pricing)]
+    if uncounted:
+        shown = ", ".join(uncounted[:8]) + ("…" if len(uncounted) > 8 else "")
+        add("schedule_uncounted", "Schedule items taken off", "warn",
+            f"{len(uncounted)} schedule item(s) with nothing taken off the plans yet ({shown}) — they are in no line of "
+            "the bid. Count or measure them on the plans, or delete the condition if the job has none.")
+
+    # ── schedule rows priced at the schedule's own count until they are counted on the plans ──────────────────────
+    from_schedule = [str(t) for t in (takeoff or {}).get("schedule_counted") or () if t]
+    if from_schedule:
+        shown = ", ".join(from_schedule[:8]) + ("…" if len(from_schedule) > 8 else "")
+        add("schedule_counted", "Schedule counts checked", "warn",
+            f"{len(from_schedule)} schedule item(s) priced at the count the schedule gives ({shown}), not counted on the "
+            "plans yet. Count them on the plans to check it; a count there replaces the schedule's.")
+
     # ── the same work measured twice (overlap_api / overlap_guard) ───────────────────────────────────────
     # A split bid's most expensive error: two estimators (or an estimator and the AI, or a revision and its
     # original) measuring one floor. A WARNING, never a blocker (owner decision 2026-11-21: a layered roof assembly
@@ -380,6 +543,12 @@ def compute(model, project: dict | None = None, takeoff: dict | None = None,
 
     # ── margin ────────────────────────────────────────────────────────────────
     if pricing is not None:
+        import settings
+        try:
+            stale_days = float(settings.get_settings().get("price_stale_days", 180))
+        except (TypeError, ValueError):
+            stale_days = 180
+        checks.extend(price_and_overhead_checks(pricing, today=datetime.now(timezone.utc).date(), stale_days=stale_days))
         formula_issues = [line for line in pricing.get("lines", []) if line.get("formula_issue")]
         if formula_issues:
             names = ", ".join(str(line.get("item") or line.get("id")) for line in formula_issues[:6])

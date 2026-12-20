@@ -59,3 +59,11 @@ assert.equal(evidenceWalk([{ title: 'x', citations: [] }]), null);
 const { encodeFocus, decodeFocus } = await import('../frontend/src/lib/decisionFocus.js');
 assert.deepEqual(decodeFocus(encodeFocus(walk)).spots.map(s => s.title), ['DOOR SCHEDULE', 'ROOM FINISH SCHEDULE']);
 console.log('Evidence walk: several sources step in one bar, each with its own title, through a shared link');
+
+// Identical printed values remain separate, even after skipping a row with no box.
+const cellWalk = evidenceWalk([0, 1, 2].map(ri => ({
+  citations: ri === 1 ? [] : scheduleCitations(table, row, 'MARK'),
+  scheduleCell: { table: 3, ri, column: 'MARK', tag: 'RA-1' },
+})), 2, 'Schedule');
+assert.deepEqual(cellWalk.spots.map(s => s.scheduleCell.ri), [0, 2]);
+assert.equal(cellWalk.i, 1);

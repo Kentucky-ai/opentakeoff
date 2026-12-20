@@ -36,6 +36,8 @@ def test_diff_matches_semantics_when_sequential_ids_move():
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
     monkeypatch.setenv("SPLINE_PRICING_FILE", "/nonexistent")
+    import settings
+    settings.update_settings(stub_mode="flat")   # priced at the $1.00 placeholder the company chose
     (tmp_path / "p1").mkdir()
     (tmp_path / "p1/project.json").write_text(json.dumps({"id": "p1", "name": "Fictional", "status": "in_review"}))
     pipeline.save_model("p1", model())

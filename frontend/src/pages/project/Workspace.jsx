@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../../brand/icons.jsx";
 import ProjectAssistantActions from "../../components/ProjectAssistantActions.jsx";
 import { stageMeta } from "../../lib/projectNav.js";
+import { menuPlacement, visibleBounds } from "../../lib/menuPlacement.js";
 import { tx } from "../../i18n/index.js";
 
 // the assistant's page names for each stage (components/ProjectAssistantActions.jsx)
@@ -94,15 +95,24 @@ export function useSectionReveal(rootRef, active, section, tick) {
 /** The project's secondary actions behind one ⋯ button: keyboard operable (focus moves in, arrows, Esc returns). */
 export function ProjectMenu({ items, trigger = null }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef(null), btn = useRef(null);
+  const ref = useRef(null), btn = useRef(null), list = useRef(null);
+  // all of the menu stays on screen: above the button when it does not fit below (the Estimate's Export sits low in the
+  // Bid total card), lined up on the left when the card would cut it, scrolling inside itself when taller than the room
+  const [place, setPlace] = useState(null);
+  useLayoutEffect(() => {
+    if (!open) { setPlace(null); return; }
+    const m = list.current, b = btn.current;
+    if (!m || !b) return;
+    setPlace(menuPlacement({ button: b.getBoundingClientRect(), menu: m.getBoundingClientRect(), bounds: visibleBounds(ref.current) }));
+  }, [open]);
   useEffect(() => {
     if (!open) return undefined;
-    ref.current?.querySelector("[role=menuitem]:not(:disabled)")?.focus();
+    (ref.current?.querySelector("[role^=menuitem][aria-checked=true]") || ref.current?.querySelector("[role^=menuitem]:not(:disabled)"))?.focus();
     const onDown = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
     const onKey = (e) => {
       if (e.key === "Escape") { setOpen(false); btn.current?.focus(); return; }
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-      const all = [...(ref.current?.querySelectorAll("[role=menuitem]:not(:disabled)") || [])];
+      const all = [...(ref.current?.querySelectorAll("[role^=menuitem]:not(:disabled)") || [])];
       const at = all.indexOf(document.activeElement);
       all[(at + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
       e.preventDefault();
@@ -114,19 +124,27 @@ export function ProjectMenu({ items, trigger = null }) {
   return (
     <div ref={ref} className="ot-more">
       {/* trigger ({ label, icon }): a labelled button (Export) instead of the ⋯ */}
-      <button ref={btn} type="button" className={trigger ? "ot-btn ot-btn-sm" : "ot-btn ot-btn-square"} aria-haspopup="menu" aria-expanded={open}
+      {/* trigger.iconOnly: a square icon button (the Estimate's grouping and filter) instead of a labelled one */}
+      <button ref={btn} type="button" className={trigger && !trigger.iconOnly ? "ot-btn ot-btn-sm" : "ot-btn ot-btn-square"} aria-haspopup="menu" aria-expanded={open}
         aria-label={trigger ? trigger.label : tx("More project actions")} title={trigger ? trigger.title || trigger.label : tx("More")}
-        data-testid={trigger?.testid} onClick={() => setOpen((o) => !o)}>
-        {trigger ? <><Icon name={trigger.icon || "download"} size={14} />{trigger.label}<Icon name="chevronDown" size={12} /></> : <Icon name="more" size={18} />}
+        aria-pressed={trigger?.active ? true : undefined} data-testid={trigger?.testid} onClick={() => setOpen((o) => !o)}>
+        {trigger?.iconOnly ? <Icon name={trigger.icon} size={16} />
+          : trigger ? <><Icon name={trigger.icon || "download"} size={14} />{trigger.label}<Icon name="chevronDown" size={12} /></> : <Icon name="more" size={18} />}
       </button>
       {open && (
-        <div className="ot-menu ot-more-menu" role="menu" aria-label={trigger ? trigger.label : tx("Project actions")}>
+        <div ref={list} className="ot-menu ot-more-menu" role="menu" aria-label={trigger ? trigger.label : tx("Project actions")}
+          data-up={place?.up ? "" : undefined} data-align={place?.alignLeft ? "left" : undefined}
+          style={place?.maxHeight ? { maxHeight: place.maxHeight, overflowY: "auto" } : undefined}>
+          {/* { heading } names the choices under it; { checked } makes an item one of a set of choices (a tick on the chosen) */}
           {items.filter(Boolean).map((it, i) => it === "sep"
             ? <div key={i} className="ot-menu-sep" role="separator" />
+            : it.heading ? <div key={`h${i}`} className="ot-menu-label" role="presentation">{it.heading}</div>
             : (
-              <button key={it.label} type="button" role="menuitem" className={`ot-menu-item${it.danger ? " is-danger" : ""}`} disabled={it.disabled}
+              <button key={`${i}-${it.label}`} type="button" role={it.checked != null ? "menuitemradio" : "menuitem"} aria-checked={it.checked != null ? !!it.checked : undefined}
+                className={`ot-menu-item${it.danger ? " is-danger" : ""}`} disabled={it.disabled}
                 onClick={() => { setOpen(false); it.run(); }}>
-                <Icon name={it.icon} size={16} />{it.label}{it.hint && <span className="ot-menu-hint">{it.hint}</span>}
+                {it.checked != null ? <span className="ot-menu-tick" aria-hidden="true">{it.checked && <Icon name="check" size={14} />}</span> : <Icon name={it.icon} size={16} />}
+                {it.label}{it.hint && <span className="ot-menu-hint">{it.hint}</span>}
               </button>
             ))}
         </div>

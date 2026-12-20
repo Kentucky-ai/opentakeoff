@@ -7,5 +7,5 @@ let n = 0;
 assert.match(src, /cancelLabel: tx\("Keep the old price"\)/); n++;
 const body = src.slice(src.indexOf("async function commitRate"), src.indexOf("async function priceLooksRight"));
 assert.match(body, /price not changed/); n++;
-assert.match(body, /label: tx\("Undo"\), onClick: \(\) =>\s*attempt\(`\$\{row\.id\}:rate`, \(\) => onRate\(kind, row\.item, value/); n++;
+assert.match(body, /label: tx\("Undo"\), onClick: \(\) =>\s*attempt\(`\$\{row\.id\}:rate`, \(\) => onRate\(kind, row\.item, (?:toStoredRate\(row, value\)|value)/); n++;
 console.log(`test_price_kept_toast: ${n} assertions passed`);

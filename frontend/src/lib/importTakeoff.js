@@ -32,6 +32,12 @@ const OT_SCHEMA = "opentakeoff.takeoff_canvas.v1";
 // counted, not guessed at.
 const ROLES = new Set(["floor_area", "deduct", "linear"]);
 
+// A plan file (a PDF, a zip, a drawing, a picture) picked for Import takeoff is plans, not a takeoff export: it goes to the
+// plans upload, whose refusal reads "This file isn't a readable PDF" for a text file renamed .pdf (live test 80), never
+// "that file is not valid JSON".
+const PLANS_FILE = /\.(pdf|zip|dxf|dwg|png|jpe?g|tiff?)$/i;
+export const isPlansFile = (file) => PLANS_FILE.test(String(file?.name || ""));
+
 /** Parse + gate an import file's text. Throws banner-ready copy — "Couldn't…"
  * is the commit-message danger convention, so the failure sticks on screen. */
 export function parseTakeoffImport(text) {

@@ -4,6 +4,11 @@
   padding: 0 var(--sp-3); border: 1px solid var(--ink-faint); border-radius: var(--r-1); background: var(--paper-bright); color: var(--ink);
   font: 600 var(--fs-m) var(--f-body); cursor: pointer; }
 .ait-trigger:hover { border-color: var(--ink-muted); }
+/* idle: the canvas's primary fill, so AI takeoff reads as the main action on the bar (owner 2026-12-18: "the AI takeoff
+   button more apparent"); open / running / done fall back to the outlined states below */
+.ait-trigger.is-idle { background: var(--ot-btn-primary-bg, var(--cobalt)); border-color: var(--ot-btn-primary-bg, var(--cobalt));
+  color: var(--accent-fill-ink, var(--paper-bright)); }
+.ait-trigger.is-idle:hover { filter: brightness(.96); }
 .ait-trigger:focus-visible { outline: none; box-shadow: var(--ring); }
 .ait-trigger[aria-expanded="true"], .ait-trigger.is-running { border-color: var(--cobalt); color: var(--cobalt); }
 .ait-trigger.is-done { border-color: var(--c-positive); }

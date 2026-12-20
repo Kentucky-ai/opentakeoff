@@ -265,7 +265,7 @@ export default function MaterialPicker({ open, onClose, onAdd }) {
                       <div style={{ fontFamily: "var(--f-mono)", fontSize: 11.5, color: "var(--ink-faint)" }}>{[m.vendor, m.category].filter(Boolean).join(" · ")}</div>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                      {m.price != null && <span style={{ fontFamily: "var(--f-mono)", fontSize: 12, color: "var(--ink)" }}>${Number(m.price).toFixed(2)}/{m.unit || "ea"}</span>}
+                      {m.price != null && <span style={{ fontFamily: "var(--f-mono)", fontSize: 12, color: "var(--ink)" }}>{formatMoney(Number(m.price))}/{m.unit || "ea"}</span>}
                       <button className="btn-primary" style={{ padding: "5px 12px" }} onClick={() => add({ ...m, id: undefined, source: "library" })}>{tx("Add")}</button>
                       <button title={tx("Remove from my favorites")} aria-label={tx("Remove {{name}} from my favorites", { name: m.name })} disabled={removing.has(m.id)} onClick={() => removeMaterial(m)}
                         style={{ border: "none", background: "transparent", cursor: "pointer", color: "var(--ink-faint)", display: "inline-flex" }}><Icon name="close" size={14} /></button>

@@ -1,0 +1,223 @@
+{
+  "kind": "cost_catalog",
+  "items": [
+    {
+      "name": "Metal Stud 3-5/8 20ga 10ft",
+      "unit": "EA",
+      "unit_cost": 5.12,
+      "trade": "09",
+      "category": "material",
+      "code": "0920",
+      "unit_price": 7.4
+    },
+    {
+      "name": "5/8 Type X GWB 4x12",
+      "unit": "SHT",
+      "unit_cost": 17.85,
+      "trade": "09",
+      "category": "material",
+      "code": "0925",
+      "unit_price": 24.5
+    },
+    {
+      "name": "Drywall Hang & Finish L4",
+      "unit": "SF",
+      "unit_cost": 1.95,
+      "trade": "09",
+      "category": "subcontract",
+      "code": "0925",
+      "unit_price": 2.6
+    },
+    {
+      "name": "ACT 2x4 Fissured",
+      "unit": "SF",
+      "unit_cost": 1.38,
+      "trade": "09",
+      "category": "material",
+      "code": "0951",
+      "unit_price": 2.1
+    },
+    {
+      "name": "Carpenter - Journeyman",
+      "unit": "HR",
+      "unit_cost": 61.64,
+      "trade": "06",
+      "category": "labor",
+      "code": "0600",
+      "unit_price": 95.0
+    },
+    {
+      "name": "Laborer",
+      "unit": "HR",
+      "unit_cost": 42.0,
+      "trade": "01",
+      "category": "labor",
+      "code": "0100",
+      "unit_price": 62.0
+    },
+    {
+      "name": "Scissor Lift - Day",
+      "unit": "DAY",
+      "unit_cost": 165.0,
+      "trade": "01",
+      "category": "equipment",
+      "code": "0150",
+      "unit_price": 195.0
+    },
+    {
+      "name": "Dumpster 20yd",
+      "unit": "EA",
+      "unit_cost": 420.0,
+      "trade": "01",
+      "category": "equipment",
+      "code": "0150",
+      "unit_price": 585.0
+    },
+    {
+      "name": "Interior Paint Walls 2 Coats",
+      "unit": "SF",
+      "unit_cost": 0.72,
+      "trade": "09",
+      "category": "subcontract",
+      "code": "0990",
+      "unit_price": 1.2
+    },
+    {
+      "name": "LVT Plank Install",
+      "unit": "SF",
+      "unit_cost": 3.6,
+      "trade": "09",
+      "category": "subcontract",
+      "code": "0965",
+      "unit_price": 4.85
+    },
+    {
+      "name": "LVT Plank Material",
+      "unit": "SF",
+      "unit_cost": 3.65,
+      "trade": "09",
+      "category": "material",
+      "code": "0965",
+      "unit_price": 4.9
+    },
+    {
+      "name": "HM Frame 3070",
+      "unit": "EA",
+      "unit_cost": 168.0,
+      "trade": "08",
+      "category": "material",
+      "code": "0810",
+      "unit_price": 245.0
+    },
+    {
+      "name": "SC Wood Door 3070",
+      "unit": "EA",
+      "unit_cost": 245.0,
+      "trade": "08",
+      "category": "material",
+      "code": "0810",
+      "unit_price": 340.0
+    },
+    {
+      "name": "Lockset Storeroom",
+      "unit": "EA",
+      "unit_cost": 142.0,
+      "trade": "08",
+      "category": "material",
+      "code": "0871",
+      "unit_price": 205.0
+    },
+    {
+      "name": "Ready-mix 4000psi",
+      "unit": "CY",
+      "unit_cost": 158.5,
+      "trade": "03",
+      "category": "material",
+      "code": "0330",
+      "unit_price": 195.0
+    },
+    {
+      "name": "Rebar #4 Placed",
+      "unit": "LF",
+      "unit_cost": 0.52,
+      "trade": "03",
+      "category": "subcontract",
+      "code": "0320",
+      "unit_price": 0.8
+    },
+    {
+      "name": "CMU 8 inch Standard",
+      "unit": "EA",
+      "unit_cost": 2.38,
+      "trade": "04",
+      "category": "material",
+      "code": "0420",
+      "unit_price": 3.4
+    },
+    {
+      "name": "EMT 1/2 inch",
+      "unit": "LF",
+      "unit_cost": 0.785,
+      "trade": "26",
+      "category": "material",
+      "code": "2605",
+      "unit_price": 1.2
+    },
+    {
+      "name": "MC Cable 12/2",
+      "unit": "LF",
+      "unit_cost": 1.89,
+      "trade": "26",
+      "category": "material",
+      "code": "2605",
+      "unit_price": 2.6
+    },
+    {
+      "name": "LED Troffer 2x4",
+      "unit": "EA",
+      "unit_cost": 68.5,
+      "trade": "26",
+      "category": "material",
+      "code": "2651",
+      "unit_price": 98.0
+    },
+    {
+      "name": "PVC DWV 2 inch",
+      "unit": "LF",
+      "unit_cost": 2.1,
+      "trade": "22",
+      "category": "material",
+      "code": "2205",
+      "unit_price": 3.1
+    },
+    {
+      "name": "RTU 5 Ton",
+      "unit": "EA",
+      "unit_cost": 11250.0,
+      "trade": "23",
+      "category": "material",
+      "code": "2374",
+      "unit_price": 14800.0
+    },
+    {
+      "name": "Permit Allowance",
+      "unit": "LS",
+      "unit_cost": 1800.0,
+      "trade": "01",
+      "category": "other",
+      "code": "0100",
+      "unit_price": 1800.0
+    },
+    {
+      "name": "Sealant Backer & Caulk",
+      "unit": "EA",
+      "unit_cost": 6.2,
+      "trade": "07",
+      "category": "material",
+      "code": "0790",
+      "unit_price": 9.0
+    }
+  ],
+  "company_name": "fictional",
+  "notes": "Cost Code is '<4 digits> <name>' not a CSI division; trade derived from the cost code/description. Unit Cost is cost, Unit Price is the sell price."
+}

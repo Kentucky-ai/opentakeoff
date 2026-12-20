@@ -1,0 +1,136 @@
+{
+  "kind": "bid",
+  "items": [
+    {
+      "name": "3-5/8\" 20ga metal stud framing, 9' walls",
+      "unit": "SF",
+      "unit_cost": 3.45,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-18"
+    },
+    {
+      "name": "5/8\" Type X gypsum board, both sides, hang",
+      "unit": "SF",
+      "unit_cost": 1.12,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-18"
+    },
+    {
+      "name": "Tape & finish Level 4",
+      "unit": "SF",
+      "unit_cost": 0.98,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-18"
+    },
+    {
+      "name": "R-11 acoustical batt insulation",
+      "unit": "SF",
+      "unit_cost": 0.82,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-18"
+    },
+    {
+      "name": "ACT 2x4 fissured ceiling with grid",
+      "unit": "SF",
+      "unit_cost": 4.65,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-18"
+    },
+    {
+      "name": "Corner bead and trim accessories",
+      "unit": "LF",
+      "unit_cost": 2.1,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-18"
+    },
+    {
+      "name": "Install owner-furnished HM door frames",
+      "unit": "EA",
+      "unit_cost": 118.0,
+      "trade": "08",
+      "category": "subcontract",
+      "date": "2026-11-18"
+    },
+    {
+      "name": "Fire caulk at rated penetrations",
+      "unit": "EA",
+      "unit_cost": 22.5,
+      "trade": "07",
+      "category": "subcontract",
+      "date": "2026-11-18"
+    }
+  ],
+  "markups": {
+    "overhead_pct": 10,
+    "profit_pct": 8,
+    "bond_pct": 1.5,
+    "tax_pct": 7,
+    "contingency_pct": null
+  },
+  "markup_notes": "tax applies to material portion only; profit applied on subtotal+overhead; bond on subtotal+OH+profit",
+  "labor_rates": [
+    {
+      "name": "Carpenter",
+      "rate": 68.5
+    },
+    {
+      "name": "Taper",
+      "rate": 64.0
+    },
+    {
+      "name": "Laborer",
+      "rate": 42.0
+    }
+  ],
+  "inclusions": [
+    "All labor, material and equipment for the scope above",
+    "Submittals, shop drawings and as-builts for framing",
+    "One mobilization; daily cleanup of our debris",
+    "Scaffolding up to 10' working height",
+    "Layout from GC control lines"
+  ],
+  "exclusions": [
+    "Painting and wall coverings",
+    "Plaster, shaft-wall systems and lead-lined board",
+    "Demolition and patching of existing construction",
+    "Overtime or night work",
+    "Permits, fees and special inspections",
+    "Hollow metal frames and door hardware (install only)"
+  ],
+  "qualifications": [
+    "Pricing based on single continuous mobilization and clear access to all areas.",
+    "Ceiling grid by others where specified as accessible-type; none assumed.",
+    "Material escalation after 30 days is subject to adjustment."
+  ],
+  "terms": "valid 30 days; net 30; 5% retainage",
+  "proposal_sections": [
+    "Scope of Work",
+    "Priced Schedule",
+    "Labor Rates (time and material / change orders)",
+    "Bid Summary",
+    "Inclusions",
+    "Exclusions",
+    "Qualifications",
+    "Terms and Acceptance"
+  ],
+  "summary": {
+    "subtotal": 156301.0,
+    "overhead": 15630.1,
+    "profit": 13754.49,
+    "bond": 2785.28,
+    "material": 72643.25,
+    "tax": 5085.03,
+    "total": 193555.9
+  },
+  "company_name": "Cedarbrook Interiors Inc.",
+  "client": "Granite Peak Builders",
+  "project": "Alder Street Medical Office TI",
+  "date": "2026-11-18",
+  "valid_through": "2026-12-18"
+}

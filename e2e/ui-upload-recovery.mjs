@@ -22,7 +22,7 @@ async function pick(files) {
 }
 try {
   await run('new-project validation rejects unsupported plans and allows removal', async () => {
-    await page.goto(base + '/projects/new');
+    await page.goto(base + '/projects/new?form=full');
     await hit(page.getByRole('button', { name: 'Create project', exact: true }), 'Create unnamed project');
     await page.getByText('Give the project a name.', { exact: true }).waitFor();
     await pick([{ name: 'unsupported.dwg', mimeType: 'application/octet-stream', buffer: Buffer.from('fictional unsupported format') }, { name: 'A-plan.pdf', mimeType: 'application/pdf', buffer: fs.readFileSync(new URL('../scripts/fixtures/room-plan-set.pdf', import.meta.url)) }]);
@@ -33,7 +33,7 @@ try {
     await hit(page.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel new project'); await page.waitForURL(base + '/');
   });
   await run('partial upload retries the failed file in the same project', async () => {
-    await page.goto(base + '/projects/new');
+    await page.goto(base + '/projects/new?form=full');
     const name = 'Fictional upload recovery'; await page.locator('#np-name').fill(name);
     await pick([
       { name: 'A-plan.pdf', mimeType: 'application/pdf', buffer: fs.readFileSync(new URL('../scripts/fixtures/room-plan-set.pdf', import.meta.url)) },

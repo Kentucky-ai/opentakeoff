@@ -403,6 +403,12 @@ def retag(project_id: str, addendum_id: str, body: RetagBody, request: Request) 
             raise HTTPException(409, f"that takeoff is no longer on {body.from_tag} — reload and try again")
         target = next((c for c in conds if isinstance(c, dict) and _cond_tag(c) == _n(body.to_tag)), None)
         made = False
+        if target is not None:
+            # a takeoff moves only to a condition that measures it (W2): never a floor into an LF-only base
+            from shape_measure import refuse_move
+            why = refuse_move(shapes, target)
+            if why:
+                raise HTTPException(409, why)
         if target is None:
             src = by_id.get(shapes[0].get("condition_id")) or {}
             drop = {"id", "committed_fp", "committed_at", "edits", "scope_item_id", "variant_of", "origin_keys", "buildup",

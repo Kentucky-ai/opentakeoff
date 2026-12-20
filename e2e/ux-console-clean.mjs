@@ -20,7 +20,7 @@ async function open(viewport) {
   page.on('console', (m) => { if (m.type() === 'error') problems.push(`console error ${page.url()} ${m.text().slice(0, 160)}`); });
   page.on('pageerror', (e) => problems.push(`page error ${e.message.slice(0, 160)}`));
   page.on('response', (r) => { if (r.status() >= 400) problems.push(`HTTP ${r.status()} ${r.request().method()} ${r.url()}`); });
-  await page.goto(base + '/projects/new');
+  await page.goto(base + '/projects/new?form=full');
   const skip = page.getByRole('button', { name: 'Continue without an account' });
   if (await skip.count()) await skip.click();
   return page;

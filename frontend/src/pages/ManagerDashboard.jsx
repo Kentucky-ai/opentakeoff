@@ -9,7 +9,7 @@ import { AiUseSection, FeedbackSection, personName, useAiSpend } from "../compon
 import { isSample, stageWord } from "../lib/projectNext.js";
 import { formatMoney } from "../lib/displayFormat.js";
 import { plural } from "../lib/vocabulary.js";
-import { lastTabHash } from "../lib/projectNav.js";
+import { projectPath } from "../lib/projectNav.js";
 import { PageFrame, StatusMark, countdownWords } from "../components/set/index.js";
 import { EmptyState, ErrorState, LoadingTable, loadingCells } from "../components/set-states/index.jsx";
 import { tx, appLocale } from "../i18n/index.js";
@@ -97,7 +97,7 @@ export default function ManagerDashboard() {
             )}
           </div>
           {loading ? <LoadingTable rows={6} cols={[40, 16, 14, 22, 8]} label={tx("Loading the team")} />
-            : list.length === 0 ? <EmptyState icon="team" title={tx("No active projects")} body={tx("Projects your team creates show up here, grouped by estimator, with their due dates and open RFIs.")} action={{ label: tx("New project"), to: "/projects/new", icon: "plus" }} />
+            : list.length === 0 ? <EmptyState icon="team" title={tx("No active projects")} body={tx("Projects your team creates show up here, grouped by estimator, with their due dates and open RFIs.")} action={{ label: tx("New project"), to: "/projects/start", icon: "plus" }} />
             : (
               <div className="set-table-wrap" style={{ "--set-table-min": "720px" }}>
                 <table className="set-table" data-fixed="" aria-label={tx("Projects by estimator")}>
@@ -119,7 +119,7 @@ export default function ManagerDashboard() {
                         const word = stageWord(full[p.id] || p);   // the same word as Projects and Bids
                         return (
                           <tr key={p.id}>
-                            <td><Link className="pf-row-link" to={`/projects/${p.id}${lastTabHash(p.id)}`}><b style={{ fontWeight: 600 }}>{p.name}</b></Link><span className="pf-muted"> · {p.gc || tx("no GC")}</span></td>
+                            <td><Link className="pf-row-link" to={projectPath(p.id)}><b style={{ fontWeight: 600 }}>{p.name}</b></Link><span className="pf-muted"> · {p.gc || tx("no GC")}</span></td>
                             <td><span className="pf-state"><StatusMark status={p.status === "error" ? "needs" : ["intake", "lost"].includes(p.status) ? "none" : ["exported", "submitted", "won"].includes(p.status) ? "done" : "progress"} decorative size="sm" />{word}</span></td>
                             <td><span className="pf-due" data-tone={d != null && d <= 0 ? "error" : d != null && d <= 7 ? "needs" : undefined}><b style={{ fontWeight: 600 }}>{p.due ? parseDate(p.due).toLocaleDateString(appLocale(), { month: "short", day: "numeric" }) : tx("No bid date")}</b>{d != null && <span>{countdownWords(d)}</span>}</span></td>
                             <td data-muted="">{c.scope || 0} {" "}<Tx k={"scope · <0/> <1/> · <2/> high-risk"} c={[c.open_rfis || 0, c.open_rfis === 1 ? "RFI" : tx("RFIs"), c.high_risks || 0]} /></td>

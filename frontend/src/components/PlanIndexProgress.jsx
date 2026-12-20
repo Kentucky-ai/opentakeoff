@@ -11,6 +11,8 @@ import { useMarketplaceOpen } from "../lib/marketplace.js";
 import { SAMPLE_PROJECT_ID } from "../lib/tourPref.js";
 import PaidFeatureLocked, { AddFeatureAction } from "./PaidFeatureLocked.jsx";
 import { AddCardButton } from "./AddCardCard.jsx";
+import IndexCostOk from "./IndexCostOk.jsx";
+import { openPriceDrop } from "../lib/priceDropOffer.js";
 import "../styles/intake.css";
 import { tx } from "../i18n/index.js";
 
@@ -60,7 +62,15 @@ export function IndexActions({ pid, status, onIndex, dark = false }) {
   );
 }
 
-export default function PlanIndexProgress({ index: given, compact = false, onOpen, onReview, projectId = null, projectName = "", quietWhenReady = false, hidden = false, quietToast = false }) {
+// "Drop your price list while I read": the canvas passes `priceOffer` while the set is read (lib/priceDropOffer.js
+// offersPriceDrop); it opens the Library's drop over the canvas (components/PriceDropDialog.jsx)
+export function PriceDropOffer({ show, dark = false }) {
+  if (!show) return null;
+  return <button type="button" className={`ot-btn ot-btn-sm${dark ? " ot-btn-ghost" : ""}`} data-price-drop-offer="" onClick={openPriceDrop}
+    title={tx("Bring your prices in while the plans are read. Nothing is saved until you accept.")}>{tx("Drop your price list while I read")}</button>;
+}
+
+export default function PlanIndexProgress({ index: given, priceOffer = false, compact = false, strip = false, onOpen, onReview, projectId = null, projectName = "", quietWhenReady = false, hidden = false, quietToast = false }) {
   const params = useParams();
   const pid = projectId || params.id || null;
   // what Stop indexing / Index again answered, until the parent's next poll brings a newer summary
@@ -71,10 +81,20 @@ export default function PlanIndexProgress({ index: given, compact = false, onOpe
   const market = useMarketplaceOpen();
   if (!status || hidden) return null;
   if (status.locked && !market) return null;   // the Indexer is hidden until the Marketplace opens
-  // No Plan Indexer: nothing is being read, so no bar — the locked card (compact: one "Add Plan Indexer" action)
+  // No Plan Indexer: nothing is being read, so no bar — the locked card (compact: one "Add Plan Indexer" action). On the canvas's
+  // top strip it is one slim action too: the full card there ran across the canvas and covered Add condition and Download PDF
+  // (TTV walk 2026-12-11); the free pages sit beside it (FreebiesChip) and the price is in its title and on the Sheets view.
+  if (status.locked && strip) return (
+    <div data-index-progress data-phase="locked" className="cv-strip-card" title={status.message}>
+      {status.locked?.code === "cost_ok_required" ? <IndexCostOk detail={status.locked} strip onDone={(r) => setAnswered(r)} />
+        : status.locked?.code === "card_required"
+        ? <AddCardButton className="ot-btn ot-btn-sm" label={tx("Plan Indexer: add a card")} />
+        : <AddFeatureAction feature="plan_indexer" className="ot-btn ot-btn-sm" label={tx("Add Plan Indexer")} />}
+    </div>);
   if (status.locked) return compact
     ? <div data-index-progress data-phase="locked" className="ot-readprog is-compact" style={{ marginLeft: 12 }} title={status.message}>
-        {status.locked?.code === "card_required"
+        {status.locked?.code === "cost_ok_required" ? <IndexCostOk detail={status.locked} compact onDone={(r) => setAnswered(r)} />
+          : status.locked?.code === "card_required"
           ? <AddCardButton className="ot-btn ot-btn-sm" label={tx("Plan Indexer: add a card")} />
           : <AddFeatureAction feature="plan_indexer" className="ot-btn ot-btn-sm" label={tx("Add Plan Indexer")} />}
       </div>
@@ -87,6 +107,28 @@ export default function PlanIndexProgress({ index: given, compact = false, onOpe
   const left = !status.busy ? "" : status.indexer ? elapsedText(elapsed) : status.finishing ? "" : etaText(eta);
   const live = status.busy ? `${words}${left ? `, ${left}` : ""}` : status.title;
 
+  if (strip) {
+    // the canvas's top row (2026-12-10: "bigger and in a better place for them to see"): the stage, a wide bar and the percent
+    const pct = status.overall == null ? null : Math.round(status.overall);
+    const fill = status.warning ? "#FF9E8A" : tone === "warn" ? "#F5C542" : status.ready ? "#9AF0C0" : "#73AEFF";
+    return (
+      <div data-index-progress data-strip="" data-phase={index.progress?.stage || index.state} className="cv-strip-card">
+        <button type="button" onClick={onOpen} disabled={!onOpen} title={`${status.title}. ${status.message}`} className="cv-strip-text">
+          <b style={status.warning ? { color: "#F5C542" } : undefined}>{status.busy ? tx("Parsing your plans") : status.title}</b>
+          <span>{status.busy ? `${words}${left ? ` · ${left}` : ""}${status.price ? ` · ${status.price}` : ""}` : status.message}</span>
+        </button>
+        {status.busy && <>
+          <span role="progressbar" aria-label={tx("Drawing reading progress")} aria-valuemin={0} aria-valuemax={100}
+            aria-valuenow={status.overall ?? undefined} aria-valuetext={live} className="cv-strip-bar">
+            <span className={pct == null ? "plan-index-pulse" : undefined} style={{ width: pct == null ? "35%" : `${pct}%`, background: fill }} />
+          </span>
+          {pct != null && <span className="cv-strip-pct">{pct}%</span>}
+        </>}
+        <PriceDropOffer show={priceOffer && status.busy} />
+        <IndexActions pid={pid} status={status} onIndex={(r) => setAnswered(r)} />
+      </div>
+    );
+  }
   if (compact) {
     // Compact sits in the dark canvas status bar.
     const color = status.warning ? "var(--status-danger, #FF9E8A)"
@@ -96,7 +138,7 @@ export default function PlanIndexProgress({ index: given, compact = false, onOpe
         <button type="button" onClick={onOpen} disabled={!onOpen} title={`${status.title}. ${status.message}`}
           style={{ border: 0, padding: 0, background: "transparent", color, font: "inherit", cursor: onOpen ? "pointer" : "default", textAlign: "left", minWidth: 0 }}>
           <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 420 }}>
-            {status.busy ? `${words}${left ? ` · ${left}` : ""}` : status.title}
+            {status.busy ? `${words}${left ? ` · ${left}` : ""}${status.price ? ` · ${status.price}` : ""}` : status.title}
           </span>
         </button>
         <span role="progressbar" aria-label={tx("Drawing reading progress")} aria-valuemin={0} aria-valuemax={100}
@@ -105,6 +147,7 @@ export default function PlanIndexProgress({ index: given, compact = false, onOpe
           <span className={status.overall == null && status.busy ? "plan-index-pulse" : undefined}
             style={{ display: "block", height: "100%", width: status.overall == null ? "35%" : `${status.overall}%`, background: color, transition: "width 120ms linear" }} />
         </span>
+        <PriceDropOffer show={priceOffer && status.busy} dark />
         <IndexActions pid={pid} status={status} onIndex={(r) => setAnswered(r)} dark />
       </div>
     );
@@ -115,7 +158,7 @@ export default function PlanIndexProgress({ index: given, compact = false, onOpe
       <div className="ot-readprog-head">
         <span className="ot-readprog-title">{status.title}</span>
         <span className="ot-readprog-meta">
-          {status.busy ? [words, left].filter(Boolean).join(" · ") : status.message}
+          {status.busy ? [words, left, status.price].filter(Boolean).join(" · ") : status.message}
         </span>
         <span className="ot-readprog-actions">
           {status.warning && onReview && <button type="button" className="ot-btn ot-btn-sm" onClick={onReview}>{tx("See which pages")}</button>}

@@ -75,7 +75,7 @@ preview_estimate_template apply_estimate_template
 # Work that is not a trade: offered when the request is about it, on any suite.
 SPECS = frozenset("""
 get_spec_index get_spec_sections get_spec_coverage search_specifications read_spec_clause read_spec_section
-quote_spec_clause get_spec_instructions read_spec_instruction get_spec_requirements read_spec_requirement
+get_spec_trades get_spec_trade_packet read_spec_article quote_spec_clause get_spec_instructions read_spec_instruction get_spec_requirements read_spec_requirement
 propose_spec_requirement index_specification
 """.split())
 ESTIMATING = frozenset("""

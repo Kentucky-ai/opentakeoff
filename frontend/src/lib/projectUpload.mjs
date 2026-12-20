@@ -41,7 +41,7 @@ export function createProjectUpload(client) {
               progress?.({ ...p, fileIndex: i, fileCount: files.length, loaded, total: grand,
                 pct: Math.min(100, Math.round((100 * loaded) / grand)) });
             }, roleOf?.(file) ?? null, { signal, batchEvent: false });
-            for (const row of result?.skipped || []) refused.push({ name: row.name || file.name, reason: row.reason || "it was not stored" });
+            for (const row of result?.skipped || []) refused.push({ name: row.name || file.name, reason: row.reason || "it was not stored", ...(row.code ? { code: row.code } : {}) });
             completed.add(file);
             stored.added += Number(result?.added) || 0;
             stored.pages_added += Number(result?.pages_added) || 0;
@@ -78,7 +78,9 @@ export function uploadLabel(prog, fileCount = 1) {
 // What the page says when the project is made and every file went through, but the server did not store some of them
 // ("a.pdf — the file is damaged…"): the project is not opened over the top of it, so the person reads which file and why.
 export function refusedWords(rows) {
-  const list = (rows || []).map((r) => `${r.name} — ${String(r.reason || "not stored").replace(/[.!?…]+$/, "")}`);
+  // a refusal with a code reads plainly (live test 80): a text file renamed .pdf or an empty file, the same PDF again
+  const plain = (r) => (r.code === "unreadable_pdf" ? "This file isn't a readable PDF" : r.code === "duplicate" ? "Already in this project" : r.reason);
+  const list = (rows || []).map((r) => `${r.name} — ${String(plain(r) || "not stored").replace(/[.!?…]+$/, "")}`);
   return list.length ? `Not stored: ${list.join("; ")}.` : "";
 }
 

@@ -8,15 +8,18 @@ import { ApplyEstimateTemplate, TemplatePick } from "../../components/LibraryPic
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { Icon } from "../../brand/icons.jsx";
+import EstimateTabsRow from "../../components/EstimateTabsRow.jsx";
 import EstimateWorkbench from "../../components/EstimateWorkbench.jsx";
 import MarkupStack from "../../components/MarkupStack.jsx";
 import { confirmDialog } from "../../lib/dialogs.js";
 import { pendingByCondition } from "../../lib/estimateReviewQueue.js";
+import { addonEntryRefusal, measuredSheetsByTag } from "../../lib/estimateGrid.js";
+import { toast } from "../../lib/toast.js";
 import { AddLineEditor, LibraryDrawer } from "../../components/EstimateAddLine.jsx";
 import { Inspector } from "../../components/set/index.js";
 import { formatDay, formatMoney } from "../../lib/displayFormat.js";
 import { costResponsibility } from "../../lib/estimateView.js";
-import { areaUnit, lenUnit, measureVal, measureInput } from "../../lib/units.js";
+import { areaUnit, lenUnit, measureVal, measureInput, estimateUnits } from "../../lib/units.js";
 import EstimatingControls from "../../components/EstimatingControls.jsx";
 import BidLedgerPanel from "../../components/BidLedgerPanel.jsx";
 import { Link } from "react-router";
@@ -28,6 +31,9 @@ import { Tx } from "../../i18n/Tx.jsx";
 import { ExportMenu } from "../../components/EstimateExports.jsx";
 
 export default function EstimateTab(props) {
+  // still fetching: a loading sheet, not the "no lines yet" page (that one is for an estimate that really is empty)
+  if (!props.model && props.modelKnown === false && !props.running)
+    return <div data-tour="estimate-price" className="es" aria-busy="true"><EmptySheet title={tx("Loading…")} /></div>;
   if (!props.model || props.running) return <EstimateEmpty {...props} />;
   return <EstimateStage {...props} />;
 }
@@ -38,42 +44,64 @@ export default function EstimateTab(props) {
 // focus on the page body. The grid opens its own Add line row on arrival instead, focus in its Description (a11y pass 2).
 let continueAdding = false;
 
-function EstimateEmpty({ id, running, libState, actionBusy, onEstimateApplied, setModel, onGo, docs, api, commitAddon, uploadTakeoffCsv, project, canEdit, canvasState, onSendUnsent, sending }) {
+function EstimateEmpty({ id, running, libState, actionBusy, onEstimateApplied, setModel, onGo, docs, api, commitAddon, uploadTakeoffCsv, project, canEdit, canvasState, onSendUnsent, sending, pages, openSheet }) {
   const [adding, setAdding] = useState(false), [book, setBook] = useState(null);
   const csvRef = useRef(null), addBtn = useRef(null);
   const unsent = canvasState?.unsent || [];
   useEffect(() => { if (adding && !book) api.costbook().then(setBook).catch(() => setBook({ items: [] })); }, [adding, book, api]);
   const packages = (project?.work_packages || []).filter((p) => p.trade !== "general" && p.id !== "general").map((p) => ({ id: p.id, label: p.label || p.trade }));
   if (running) return <EmptySheet title={tx("Reading the documents…")}>{tx("The estimate opens when the reading finishes; you can measure on the canvas meanwhile.")}</EmptySheet>;
+  // The same two cards as a priced estimate (owner, 2026-12-09), so nothing jumps when the first line lands: the lines'
+  // card says there are none yet and sends you back to the canvas; the other ways to start sit quietly under it.
+  const money0 = formatMoney(0, project?.currency || "USD");
   return (
-    <div className="es-empty set-grid">
-      <h2 className="eg-title"><span className="eg-title-no" aria-hidden="true">03</span>{tx("Estimate")}</h2>
-      {/* measured on the canvas but never sent (the canvas sends a few seconds after the last change; closing it sooner
-          left 21 measured shapes behind "No lines yet", trade check 2026-11-21) */}
-      {unsent.length > 0 && isBidLocked(project) === false ? <div className="setup-callout" data-tone="needs" role="status">
-        <p><b>{unsent.length === 1 ? tx("1 condition is") : tx("{{length}} conditions are", { length: unsent.length })}{" "}{tx("measured on the canvas but not in the estimate yet")}</b>
-          {" "}({unsent.slice(0, 6).map((c) => c.tag).join(", ")}{unsent.length > 6 ? " " + tx("and {{v1}} more", { v1: unsent.length - 6 }) : ""}).</p>
-        <button type="button" className="ot-btn ot-btn-sm ot-btn-primary" disabled={sending} onClick={onSendUnsent}>{sending ? tx("Bringing in…") : tx("Bring them in")}</button>
-      </div> : <p className="es-empty-lead">{tx("No lines yet. Start any of three ways; you can mix them later.")}</p>}
-      <ol className="es-starts">
-        <li><span className="es-start-no">1</span><div><b>{tx("Take off on the plans")}</b><span>{tx("Measure on the canvas; each condition's materials and labor arrive here, priced from your cost library.")}</span></div>
-          <span className="es-start-go">{docs ? <Link className="ot-btn ot-btn-sm ot-btn-primary" to={`/projects/${id}/canvas`}>{tx("Open the plans")}</Link>
-            : <button type="button" className="ot-btn ot-btn-sm ot-btn-primary" onClick={() => onGo("documents", "upload")}>{tx("Upload the plan set")}</button>}</span></li>
-        <li><span className="es-start-no">2</span><div><b>{tx("Add lines from your library")}</b><span>{tx("Type a description or search your cost items; set the quantity, unit and cost.")}</span></div>
-          <span className="es-start-go">{canEdit !== false && <button type="button" ref={addBtn} className="ot-btn ot-btn-sm" onClick={() => setAdding(true)}>{tx("Add a line")}</button>}</span></li>
-        <li><span className="es-start-no">3</span><div><b>{tx("Import a takeoff")}</b><span>{tx("An “Item Cost By Type” CSV from another takeoff tool, or your company's estimate template.")}</span></div>
-          <span className="es-start-go"><button type="button" className="ot-btn ot-btn-sm" onClick={() => csvRef.current?.click()}>{tx("Import a CSV")}</button>
-            <input ref={csvRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => { uploadTakeoffCsv?.(e.target.files); e.target.value = ""; }} /></span></li>
-      </ol>
+    <div className="ewg es2 es2-empty">
+      <EstimateTabsRow pages={pages} openSheet={openSheet} onGo={onGo} />
+      <div className="es2-grid">
+      <div className="es2-card es2-main">
+        <header className="es2-head"><div className="es2-titles"><h2 className="es2-h">{tx("Estimate")}</h2><p className="es2-sub">{tx("Lines arrive as you measure")}</p></div></header>
+        <div className="es2-blank">
+          {/* measured on the canvas but never sent (the canvas sends a few seconds after the last change; closing it sooner
+              left 21 measured shapes behind "No lines yet", trade check 2026-11-21) */}
+          {unsent.length > 0 && isBidLocked(project) === false ? <>
+            <b>{unsent.length === 1 ? tx("1 condition is") : tx("{{length}} conditions are", { length: unsent.length })}{" "}{tx("measured on the canvas but not in the estimate yet")}</b>
+            <span>{unsent.slice(0, 6).map((c) => c.tag).join(", ")}{unsent.length > 6 ? " " + tx("and {{v1}} more", { v1: unsent.length - 6 }) : ""}</span>
+            <button type="button" className="ot-btn ot-btn-primary" disabled={sending} onClick={onSendUnsent}>{sending ? tx("Bringing in…") : tx("Bring them in")}</button>
+          </> : <>
+            <b>{tx("No lines yet")}</b>
+            <span>{tx("Measure on the canvas; each condition's materials and labor arrive here, priced from your cost library.")}</span>
+            <button type="button" className="ot-btn ot-btn-primary" data-testid="estimate-back-to-canvas" onClick={() => onGo("canvas")}><Icon name="takeoff" size={15} />{tx("Back to the canvas")}</button>
+          </>}
+          <span className="es2-blank-more">
+            {canEdit !== false && <button type="button" ref={addBtn} className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => setAdding(true)}>{tx("Add a line")}</button>}
+            <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => csvRef.current?.click()}>{tx("Import a CSV")}</button>
+            <input ref={csvRef} type="file" accept=".csv,text/csv" hidden onChange={(e) => { uploadTakeoffCsv?.(e.target.files); e.target.value = ""; }} />
+          </span>
+        </div>
       {adding && <div className="es-empty-add"><AddLineEditor book={book} packages={packages} packageId={packages[0]?.id || ""} currency={project?.currency || "USD"} onCancel={() => { setAdding(false); requestAnimationFrame(() => addBtn.current?.focus()); }}
         onAdd={async (fields) => { continueAdding = true; try { await commitAddon(`ln-${Date.now().toString(36)}`, fields, { mint: true }); } catch (e) { continueAdding = false; throw e; } }} /></div>}
-      <div className="es-empty-tpl"><span>{tx("Or start from a company template:")}</span><TemplatePick kind="estimate" label={tx("Template")} state={libState} />
-        <ApplyEstimateTemplate projectId={id} client={api} state={libState} disabled={actionBusy} onApplied={(m) => { setModel(m); onEstimateApplied?.(m); }} /></div>
+        <footer className="es2-foot es2-foot-tpl"><span>{tx("Or start from a company template:")}</span><span className="es2-tpl"><TemplatePick kind="estimate" label={tx("Template")} state={libState} />
+          <ApplyEstimateTemplate projectId={id} client={api} state={libState} disabled={actionBusy} onApplied={(m) => { setModel(m); onEstimateApplied?.(m); }} /></span></footer>
+      </div>
+      <aside className="es2-card es2-side" aria-label={tx("Bid total")}>
+        <header className="es2-head"><div className="es2-titles"><h2 className="es2-h">{tx("Bid total")}</h2></div></header>
+        <dl className="es2-rows">
+          {[tx("Material"), tx("Labor"), tx("Sales tax"), tx("Overhead"), tx("Profit")].map((label) => <div key={label}><dt>{label}</dt><dd>{money0}</dd></div>)}
+        </dl>
+        <div className="es2-total"><span className="es2-total-l">{tx("Bid total")}</span><b className="es2-total-v">{money0}</b><span className="es2-total-n">{tx("Nothing measured yet")}</span></div>
+        <div className="es2-actions">
+          <button type="button" className="ot-btn" disabled>{tx("Export")}</button>
+          <button type="button" className="ot-btn ot-btn-primary" disabled>{tx("Proposal")}<Icon name="arrowRight" size={14} /></button>
+        </div>
+        <div className="es2-note"><b>{tx("Where these prices come from")}</b>
+          <p>{tx("Library prices come from your company cost library. A price typed here stays with this bid only.")}</p></div>
+      </aside>
+      </div>
     </div>
   );
 }
 
-function EstimateStage({ actionBusy, addAlternate, api, buildEstimate, commitAddon, commitAlternate, commitProductivity, commitSettings, commitTravel, deleteAddon, deleteAlternate, distBusy, distMsg, estRules, estView, explodeBusy, flooringOn, getDistance, id, libState, model, priced, pricedBusy, project, saveAddress, setAtticStock, setContainerRounding, setErr, setEstView, setEstimatingRule, setModel, setPriced, setScopeMeasure, settings, showPricing, priceError, uploadTakeoffCsv, flags, questions, section, navTick, onGo, canvasState, onSendUnsent, sending, checks = [], onOpenReadiness, exportWithReadiness }) {
+function EstimateStage({ actionBusy, addAlternate, api, buildEstimate, commitAddon, commitAlternate, commitProductivity, commitSettings, commitTravel, deleteAddon, deleteAlternate, distBusy, distMsg, estRules, estView, explodeBusy, flooringOn, getDistance, id, libState, model, priced, pricedBusy, project, saveAddress, setAtticStock, setContainerRounding, setErr, setEstView, setEstimatingRule, setModel, setPriced, setScopeMeasure, settings, showPricing, priceError, uploadTakeoffCsv, flags, questions, section, navTick, onGo, canvasState, onSendUnsent, sending, checks = [], onOpenReadiness, exportWithReadiness, pages, openSheet }) {
   // the stage is the grid; markups, bid settings and the library open as drawers beside it (fix round F1, owner 2026-10-31)
   const [drawer, setDrawer] = useState(""), [addRequest, setAddRequest] = useState(() => { const go = continueAdding; continueAdding = false; return go ? { takeoff: false, n: Date.now() } : null; });
   useEffect(() => {
@@ -93,7 +121,13 @@ function EstimateStage({ actionBusy, addAlternate, api, buildEstimate, commitAdd
   // The company costbook (cost codes, production rates, tax jurisdictions) and the canvas's waiting suggestions: what
   // the grid offers in its pickers and links to review (audit #31, #32, #34).
   const [book, setBook] = useState(null), [pending, setPending] = useState(null);
-  useEffect(() => { let live = true; api.costbook().then((b) => { if (live) setBook(b); }).catch(() => { if (live) setBook(null); }); return () => { live = false; }; }, [api, id]);
+  const [conditionColors, setConditionColors] = useState(null);
+  const [conditionKinds, setConditionKinds] = useState(null);   // each condition's measure kind, for its group's "N SF measured"
+  const [areaDocument, setAreaDocument] = useState(null);
+  const [conditionSheets, setConditionSheets] = useState(null);   // where each condition was measured, for "measured on A1-111"
+  // the units the Estimate shows, decided as the canvas and the exports decide them (lib/units.js estimateUnits; tester W6)
+  const [canvasUnits, setCanvasUnits] = useState(""), [companyUnits, setCompanyUnits] = useState("");
+  useEffect(() => { let live = true; api.getSettings?.().then((c) => { if (live) setCompanyUnits(c?.units_system || ""); }).catch(() => {}); return () => { live = false; }; }, [api]);
   // a Keep made from here or from the chat (otp:assistant-wrote) re-reads them, so the waiting count follows it
   const [keptTick, setKeptTick] = useState(0);
   useEffect(() => {
@@ -101,10 +135,16 @@ function EstimateStage({ actionBusy, addAlternate, api, buildEstimate, commitAdd
     window.addEventListener("otp:assistant-wrote", again);
     return () => window.removeEventListener("otp:assistant-wrote", again);
   }, [id]);
+  // the Library too: a labor rate taken from a line's offer changes its labor item (lib/laborOffer.js)
+  useEffect(() => { let live = true; api.costbook().then((b) => { if (live) setBook(b); }).catch(() => { if (live) setBook(null); }); return () => { live = false; }; }, [api, id, keptTick]);
   useEffect(() => {
     let live = true;
     Promise.all([api.getAnnotations(id), api.planIndex(id, true).catch(() => null)])
-      .then(([ann, index]) => { if (live) setPending(pendingByCondition(ann, index?.sheets || [])); })
+      .then(([ann, index]) => { if (!live) return; setPending(pendingByCondition(ann, index?.sheets || []));
+        // each condition's colour on the canvas, for its swatch in the estimate
+        setConditionColors(new Map((ann?.conditions || []).filter((c) => c.color).map((c) => [String(c.finish_tag || c.name || "").trim().toLowerCase(), c.color])));
+        setConditionKinds(new Map((ann?.conditions || []).filter((c) => c.measure_kind).map((c) => [String(c.finish_tag || c.name || "").trim().toLowerCase(), c.measure_kind])));
+        setAreaDocument({ id, ann }); setConditionSheets(measuredSheetsByTag(ann)); setCanvasUnits(ann?.units || ""); })
       .catch(() => { if (live) setPending(null); });
     return () => { live = false; };
   }, [api, id, model?.rev, keptTick]);
@@ -168,7 +208,7 @@ function EstimateStage({ actionBusy, addAlternate, api, buildEstimate, commitAdd
             const byId = Object.fromEntries(pricedAlts.map((x) => [x.id, x]));
             const unlisted = pricedAlts.filter((x) => !x.registered);
             const cell = { padding: "4px 6px", border: "1px solid var(--ink-faint)", background: "var(--paper-bright)", fontFamily: "var(--f-mono)", fontSize: 11 };
-            const money = (n) => (priced?.currency || model.currency || "USD") === "USD" ? `${Number(n) < 0 ? "−" : ""}$${Math.abs(Number(n || 0)).toLocaleString(appLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : formatMoney(n, priced?.currency || model.currency);
+            const money = (n) => formatMoney(Number(n || 0), priced?.currency || model.currency || "USD");
             // an alternate whose every line is still unrated has no amount yet — "ADD $0.00"
             // would read as a price
             const amount = (pa) => (pa.unpriced && !pa.total
@@ -303,7 +343,7 @@ function EstimateStage({ actionBusy, addAlternate, api, buildEstimate, commitAdd
       const open = checks.filter((c) => !c.done && !c.after);
       const labor = open.find((c) => c.id === "gate:labor_unpriced");
       const readiness = { open: open.length, blocking: open.filter((c) => c.blocking).length,
-        labor: labor ? { count: labor.count || 0, detail: labor.detail || "", offer: labor.quick || null } : null };
+        labor: labor ? { count: labor.count || 0, detail: labor.detail || "", offer: labor.quick || null, hours: labor.hours || [], choose: labor.choose || null } : null };
       const menu = [
         { label: tx("Add from your library…"), icon: "plus", run: () => setDrawer("library"), disabled: locked || !canEdit },
         { label: tx("Add from the takeoff…"), icon: "takeoff", run: () => setAddRequest({ takeoff: true, n: Date.now() }), disabled: locked || !canEdit },
@@ -322,7 +362,8 @@ function EstimateStage({ actionBusy, addAlternate, api, buildEstimate, commitAdd
             <div className="eg-head"><h2 className="eg-title"><span className="eg-title-no" aria-hidden="true">03</span>{tx("Estimate · takeoff as imported")}</h2><span className="pw-spacer" />
               <button type="button" className="ot-btn ot-btn-sm" onClick={() => setEstView("spline")}>{tx("Back to the priced estimate")}</button></div>
             {importedView}</>
-          : <EstimateWorkbench key={id} exportMenu={<ExportMenu projectId={id} exportWithReadiness={exportWithReadiness} onMore={() => onGo("proposal", "track")} />} {...{id, model, project, pricedBusy, priceError, pending, book, canEdit, onEdit, flags, questions, section, navTick, onGo, canvasState, onSendUnsent, sending, locked, menu, readiness, onOpenReadiness, addRequest, commitAddon, deleteAddon}} onRefresh={showPricing}
+          : <EstimateWorkbench key={id} exportMenu={<ExportMenu projectId={id} exportWithReadiness={exportWithReadiness} onMore={() => onGo("proposal", "track")} />}
+            conditionColors={conditionColors} conditionKinds={conditionKinds} conditionSheets={conditionSheets} areaDocument={areaDocument?.id === id ? areaDocument.ann : null} units={estimateUnits({ model, canvas: canvasUnits, company: companyUnits })} onProposal={() => onGo("proposal")} pages={pages} openSheet={openSheet} {...{id, model, project, pricedBusy, priceError, pending, book, canEdit, onEdit, flags, questions, section, navTick, onGo, canvasState, onSendUnsent, sending, locked, menu, readiness, onOpenReadiness, addRequest, commitAddon, deleteAddon}} onRefresh={showPricing}
             pricing={editorPricing} current={pricingCurrent} onRate={onRate} highlight={highlightLines} onOpenMarkups={() => setDrawer("markups")} />}
           <Inspector open={drawer === "markups"} onClose={() => setDrawer("")} placement="fixed" eyebrow={tx("Estimate")} title={tx("Markups")} className="es-drawer es-drawer-wide"
             subtitle={tx("Every step of the bid total, in the order it is calculated. The running total ends on the Bid total.")}>
@@ -389,14 +430,16 @@ function EstimateStage({ actionBusy, addAlternate, api, buildEstimate, commitAdd
                           onBlur={(e) => e.target.value !== a.name && commitAddon(a.id, { name: e.target.value })}
                           style={{ ...cell, flex: "1 1 190px", minWidth: 150 }} />
                         <DraftInput field="qty" legacyKey={JSON.stringify(num(a.qty))} defaultValue={num(a.qty)} placeholder={tx("qty")} inputMode="decimal" title={tx("How many — blank counts as one")}
-                          onBlur={(e) => String(num(a.qty) ?? "") !== e.target.value && commitAddon(a.id, { qty: e.target.value })}
+                          onBlur={(e) => { if (String(num(a.qty) ?? "") === e.target.value) return; const why = addonEntryRefusal("qty", e.target.value);
+                            if (why) { e.target.value = String(num(a.qty) ?? ""); toast.error(why, { key: `addon-qty-${a.id}` }); return; } commitAddon(a.id, { qty: e.target.value }); }}
                           style={{ ...cell, width: 62, textAlign: "right" }} />
                         <DraftSelect value={a.unit || "ls"} onChange={(e) => commitAddon(a.id, { unit: e.target.value })} style={{ ...cell, width: 62, cursor: "pointer" }}>
                           {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                         </DraftSelect>
                         <label className="ot-label" style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" checked={!!a.credit} onChange={(e) => commitAddon(a.id, { credit: e.target.checked, ...(!e.target.checked && Number(a.unit_cost) < 0 ? { unit_cost: 0 } : {}) })} />{tx("Credit")}</label>
                         <DraftInput field="unit_cost" legacyKey={JSON.stringify(num(a.unit_cost))} defaultValue={num(a.unit_cost)} placeholder={tx("$ each")} inputMode="decimal" title={tx("Your cost per unit — margin is applied on top, by section")}
-                          onBlur={(e) => String(num(a.unit_cost) ?? "") !== e.target.value && commitAddon(a.id, { unit_cost: e.target.value })}
+                          onBlur={(e) => { if (String(num(a.unit_cost) ?? "") === e.target.value) return; const why = addonEntryRefusal("unit_cost", e.target.value, { credit: !!a.credit });
+                            if (why) { e.target.value = String(num(a.unit_cost) ?? ""); toast.error(why, { key: `addon-cost-${a.id}` }); return; } commitAddon(a.id, { unit_cost: e.target.value }); }}
                           style={{ ...cell, width: 84, textAlign: "right" }} />
                         <DraftSelect value={a.section || "labor"} onChange={(e) => commitAddon(a.id, { section: e.target.value })}
                           title={tx("Which half of the bid it lands in — labor takes labor margin; material takes material margin, tax and freight")}

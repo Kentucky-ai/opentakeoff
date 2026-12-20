@@ -227,6 +227,11 @@ def _component_qty_need(comp: dict, measure, room_count: int, *, new_units=False
         # the estimate, its General rows riding area_sf)
         basis = "wall_sf"
         comp = {**comp, "basis": "wall_sf"}
+    elif (basis == "area_sf" and comp.get("basis_qty") is None and comp.get("coverage") and _run_only(measure)
+          and _BASIS_UNIT_DIMENSION.get(norm_unit(comp.get("unit"))) == "area"):
+        # an SF row on a run, with the LF one SF covers stated (what _run_area_gap asks for): ordered off the run
+        basis = "perimeter_lf"
+        comp = {**comp, "basis": "perimeter_lf"}
     if not current_quantity(measure, basis):
         return None, None, None
     # A row can STATE the measure it rides (BuildupComponent.basis_qty), and when it
@@ -407,6 +412,25 @@ def purchase_unit_gap(comp: dict, basis: str, unit: str) -> str | None:
     measured = {"area": "SF", "length": "LF", "volume": "CY"}[dimension]
     return (f"sold per {unit}, measured in {measured}: state how many {measured} one {unit} covers (the row's coverage) "
             f"before this line is ordered or priced — no {unit} count is figured from the {measured}")
+
+
+def _run_area_gap(comp: dict, measure) -> str | None:
+    """Why an area row on a condition measured only as a run has no quantity: purchase_unit_gap's unit mismatch, as a
+    run's SF row would be stated on its LF. None for any other row, or a run whose row states its own quantity."""
+    if comp.get("basis", "area_sf") != "area_sf" or comp.get("basis_qty") is not None or comp.get("coverage"):
+        return None
+    if _BASIS_UNIT_DIMENSION.get(norm_unit(comp.get("unit"))) != "area" or not _run_only(measure):
+        return None
+    return purchase_unit_gap(comp, "perimeter_lf", comp.get("unit", ""))
+
+
+def _run_only(measure) -> bool:
+    """A condition measured only as a run: LF, and no area, wall surface or volume."""
+    have = lambda f: (getattr(measure, f, None) or 0) > 0
+    return have("perimeter_lf") and not (have("area_sf") or have("wall_sf") or have("volume_cy"))
+
+
+_BASIS_UNIT_DIMENSION = {u: d for d, units in _BASIS_UNITS.items() for u in units}
 
 
 COVERAGE_NOTE = "look up the manufacturer's published coverage (the assistant's find_manufacturer_coverage)"
@@ -1374,12 +1398,22 @@ def run_takeoff(model: WorksheetModel, scenario: str | None = None) -> Worksheet
                 qty, need, needs_qty = None, None, True
         gap = None if (needs_qty or qty is None or fixed is not None or (roll and roll.get("qty") is not None)
                        or (tile and tile.get("qty") is not None)) else purchase_unit_gap(comp, basis, unit)
+        if gap is None and needs_qty and not force_needs_qty and fixed is None:
+            # an area row on a condition measured only as a run (a linear condition priced per SF, no height to make its
+            # wall): the SF cannot come from the LF, said as the unit mismatch it is, never "needs a floor area measure"
+            # of a run that has none (tester 3b)
+            gap = _run_area_gap(comp, si.measure)
         if gap:
             # A measured SF/LF stated in a pack unit (2026-11-05 parity run: a per-roll price x the measured SF priced six figures of membrane):
             # never priced until the row states how much one pack covers.
             notes.append(gap if gap.startswith("Needs weight") else gap + "; or " + COVERAGE_NOTE)
             if gap.startswith("Needs weight"):
                 rationale = f"{item_label or 'Steel'} for {si.finish_tag or 'this scope'}. {gap}."
+            elif rationale:
+                # its quantity sentence says why there is none, never "→ order 50 sf" beside no quantity (tester 3b)
+                head = rationale.split(". ", 1)[0] + "."
+                at = min((i for i in (rationale.find("Owner-furnished"), rationale.find("Cost = ")) if i >= 0), default=-1)
+                rationale = f"{head} Quantity pending — {gap}." + (f" {rationale[at:]}" if at >= 0 else "")
             qty, need, needs_qty = None, None, True
         if need is not None and not needs_qty and not owner_furnished:
             container_need[f"EL-{counter[0]:04d}"] = need

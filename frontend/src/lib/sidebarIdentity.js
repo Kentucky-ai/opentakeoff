@@ -34,17 +34,28 @@ export function companyToAdopt(currentName, account) {
 }
 
 const LOCAL_DEFAULT_PERSON = /^local estimator$/i;
+/** Whether `name` is the local seat's stand-in ("Local estimator", backend/local_mode.py): the sidebar says it in the
+ *  person's language (retest I4). */
+export const isLocalStandIn = (name) => LOCAL_DEFAULT_PERSON.test(String(name ?? "").trim());
 
 /** The one person row: {name, role, company, account} where `role` is a ROLE key or a Kentucky AI role word and `account`
  *  says the row is the Kentucky AI account (it carries the signed-in dot and the account's menu). Signed in, the account's
  *  name and company role replace the local seat's stand-in ("Local estimator · Admin"); a local seat someone named on
  *  purpose (OTP_LOCAL_USER_NAME) keeps its name, with the account's role. Signed out: the local seat as it is. */
-export function sidebarPerson(localUser, account) {
+export function sidebarPerson(localUser, account, savedCompany = "") {
   const local = { name: String(localUser?.name || ""), role: localUser?.role || "", kaRole: "", company: "", account: false, state: "" };
   if (!accountInside(account)) return local;
   const p = account.profile || {};
   const accountName = String(p.name || p.email || "").trim();
   const keepLocal = local.name && !LOCAL_DEFAULT_PERSON.test(local.name.trim());
   return { name: keepLocal ? local.name : accountName || local.name, role: local.role, kaRole: String(p.role || ""),
-    company: String(p.company || ""), account: true, state: account.state };
+    company: shownCompany(savedCompany, account), account: true, state: account.state };
+}
+
+/** The company the sidebar names: the workspace's saved company name (Settings) once the person set one, else the
+ *  Kentucky AI account's company. Live e2e: after a rename in Settings the footer kept the sign-in's old name. */
+export function shownCompany(savedCompany, account) {
+  const saved = String(savedCompany ?? "").replace(/\s+/g, " ").trim();
+  if (saved && !isDefaultCompanyName(saved)) return saved;
+  return String(account?.profile?.company || "");
 }

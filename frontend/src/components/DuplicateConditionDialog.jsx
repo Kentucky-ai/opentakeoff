@@ -18,6 +18,14 @@ import { variantTag, baseTagOf } from "../lib/variants.js";
 import { tx } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
+// what the twin brings along: its build-up rows and its type (a trade condition) or its finish type and subfloor
+function CarriesLine({ rows, trade }) {
+  const n = <b style={{ color: "var(--ink)" }}>{rows}</b>;
+  if (rows === 0) return trade ? tx("It carries its type, with no supporting materials yet.") : tx("It carries the finish type and the subfloor, with no supporting materials yet.");
+  if (rows === 1) return trade ? tx("It carries its one build-up row and its type.") : tx("It carries its one build-up row, the finish type and the subfloor.");
+  return trade ? <Tx k={"It carries its <0/> build-up rows and its type."} c={[n]} /> : <Tx k={"It carries its <0/> build-up rows, the finish type and the subfloor."} c={[n]} />;
+}
+
 export default function DuplicateConditionDialog({ cond, taken = new Set(), levels = [], onCreate, onClose }) {
   const [label, setLabel] = useState("");
   const [labelOriginal, setLabelOriginal] = useState("");
@@ -85,7 +93,9 @@ export default function DuplicateConditionDialog({ cond, taken = new Set(), leve
         </div>
 
         <div style={{ margin: "2px 18px 0", padding: "10px 12px", background: "var(--surface-pop)", border: "1px solid var(--ink-faint)", borderRadius: 8, fontSize: 12, color: "var(--ink-muted)", lineHeight: 1.5 }}>
-          {tx("Carries")}{" "}{rows === 0 ? tx("no supporting materials yet") : <><Tx k={"the <0/> build-up row"} c={[<b style={{ color: "var(--ink)" }}>{rows}</b>]} />{rows === 1 ? "" : "s"}</>}{cond.trade ? " " + tx("and its type") : tx(", the finish type and the subfloor")}<Tx k={". No regions — you measure into it.<0/>Rows keep <1>following <2/></1> until you edit them here."} c={[<br />, <b style={{ color: "var(--ink)" }} />, cond.finish_tag]} />
+          {/* whole sentences, so each language words them whole (tester W14: the pieces read garbled) */}
+          <CarriesLine rows={rows} trade={!!cond.trade} />{" "}
+          <Tx k={"It starts with no takeoffs: you measure into it.<0/>Its rows keep <1>following <2/></1> until you edit them here."} c={[<br />, <b style={{ color: "var(--ink)" }} />, cond.finish_tag]} />
         </div>
 
         {!cond.variant_label && (

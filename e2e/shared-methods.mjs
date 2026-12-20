@@ -36,7 +36,7 @@ try {
       verts_norm: [[1/6,1/6],[5/6,1/6]], computed: { area_sf: 160, perimeter_lf: 20 }, origin: { reviewed: true, source_hash: sourceHash } }] };
   await call('put', `/api/projects/${project.id}/canvas/annotations`, ann);
   await page.goto(`${base}/projects/${project.id}/canvas`);
-  await page.getByLabel('Company assembly', { exact: true }).selectOption(template.id);
+  await page.getByLabel('Company assembly', { exact: true }).click(); await page.locator(`[role="option"][data-value="${template.id}"]`).click();
   await page.getByRole('button', { name: 'Apply assembly', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'Enter Sides' }).waitFor();
   await page.getByLabel('Assembly parameter sides', { exact: true }).fill('2');

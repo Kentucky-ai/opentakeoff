@@ -370,4 +370,14 @@ t("a cycle in a hand-edited payload cannot hang propagation", () => {
   assert.equal(cs.length, 2);
 });
 
+t("a twin has sent nothing: the parent's send stamp never travels with it", () => {
+  // coordinator's check of 87dbe7050: a copy carrying its parent's committed_fp read as sent, so a floor drawn and
+  // never sent could hide behind the parent's quantity on the readiness check
+  const p = { ...parent(), committed_fp: "fp-parent", committed_at: "2026-12-16T10:00:00Z" };
+  const { twin } = twinOf(p);
+  assert.equal(twin.committed_fp, undefined);
+  assert.equal(twin.committed_at, undefined);
+  assert.equal(p.committed_fp, "fp-parent", "the parent keeps its own");
+});
+
 console.log(`variants: ${n} tests passed`);

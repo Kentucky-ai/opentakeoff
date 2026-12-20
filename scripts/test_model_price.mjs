@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { priceStep } from "../frontend/src/lib/modelPrice.js";
+const m = (id, i, o) => ({ id, name: id, pricing: { input_per_mtok_usd: String(i), output_per_mtok_usd: String(o) } });
+const ds = m("deepseek", 0.6, 2.4), sonnet = m("sonnet", 3.6, 18), haiku = m("haiku", 1.2, 6), ds2 = m("deepseek-fast", 0.9, 3);
+const all = [ds, sonnet, haiku, ds2, { id: "unpriced", name: "unpriced" }];
+const s = priceStep(all, "deepseek", "sonnet");
+assert.ok(s && s.times >= 6, "DeepSeek to Sonnet asks first");
+assert.equal(priceStep(all, "sonnet", "deepseek"), null, "a cheaper model never asks");
+assert.equal(priceStep(all, "deepseek", "deepseek-fast"), null, "under twice the price does not ask");
+assert.ok(priceStep(all, "deepseek", "haiku"), "2x or more asks");
+assert.equal(priceStep(all, "deepseek", "unpriced"), null, "no price known: no made-up multiple");
+assert.equal(priceStep(all, "", "sonnet"), null, "nothing chosen yet: nothing to compare");
+console.log("model price: ok", s.times + "x");

@@ -111,22 +111,32 @@ export function readLocale(code) {
 }
 export const localeCodes = () => readdirSync(LOCALES).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort();
 
+/** i18next's plural suffixes: "<key>_one", "_few", "_many"… A language file may carry the forms its language has
+ *  (Intl.PluralRules) beside a key the code passes a count with (tx(key, { count })). */
+export const PLURAL_FORM = /^([\s\S]+)_(zero|one|two|few|many|other)$/;
+export function pluralForms(code) {
+  try { return new Intl.PluralRules(code).resolvedOptions().pluralCategories; } catch { return []; }
+}
+
 /** One language's table against the English keys: `missing` (absent or empty: shown in English), `stale` (keys en.json
  *  lacks) and `problems` (malformed entries: placeholders or tags differ, tags badly nested). */
 export function checkLocale(code, englishKeys, table = readLocale(code)) {
   const problems = [];
   const english = new Set(englishKeys);
   const missing = englishKeys.filter((k) => typeof table[k] !== "string" || !table[k].trim());
-  const stale = Object.keys(table).filter((k) => !english.has(k));
-  for (const k of englishKeys) {
+  // a plural form ("<key>_few"): one of the language's own categories, next to a key the code has (lib/vocabulary.js plural)
+  const forms = pluralForms(code);
+  const formOf = (k) => { const m = PLURAL_FORM.exec(k); return m && english.has(m[1]) && forms.includes(m[2]) ? m[1] : null; };
+  const stale = Object.keys(table).filter((k) => !english.has(k) && !formOf(k));
+  for (const k of [...englishKeys, ...Object.keys(table).filter((x) => formOf(x))]) {
     const v = table[k];
     if (v === undefined || (typeof v === "string" && !v.trim())) continue;
     if (typeof v !== "string") { problems.push(`${code}: not a string for ${JSON.stringify(k)}`); continue; }
     // A translation must keep every named placeholder and add none. The positional {{v1}}… values the extractor made
     // are English grammar (a plural "s", "is"/"are") that another language may express differently, so they may be dropped.
-    const want = placeholders(k), have = placeholders(v);
+    const want = placeholders(formOf(k) ?? k), have = placeholders(v);
     if (have.some((p) => !want.includes(p)) || want.some((p) => !/^v\d+$/.test(p) && !have.includes(p))) problems.push(`${code}: placeholders differ in ${JSON.stringify(k)} → ${JSON.stringify(v)}`);
-    if (tags(v).join() !== tags(k).join()) problems.push(`${code}: tags differ in ${JSON.stringify(k)} → ${JSON.stringify(v)}`);
+    if (tags(v).join() !== tags(formOf(k) ?? k).join()) problems.push(`${code}: tags differ in ${JSON.stringify(k)} → ${JSON.stringify(v)}`);
     else if (nestingProblem(v) && !nestingProblem(k)) problems.push(`${code}: broken tags (${nestingProblem(v)}) in ${JSON.stringify(k)} → ${JSON.stringify(v)}`);
   }
   for (const k of stale.slice(0, 50)) problems.push(`${code}: key not in en.json: ${JSON.stringify(k)}`);
@@ -146,7 +156,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     // drop every language's entries for strings the code no longer has (the public build: private screens' strings go)
     for (const code of localeCodes().filter((c) => c !== "en")) {
       const table = readLocale(code);
-      const kept = Object.fromEntries(Object.entries(table).filter(([k]) => keys.has(k)));
+      const kept = Object.fromEntries(Object.entries(table).filter(([k]) => keys.has(k) || (PLURAL_FORM.test(k) && keys.has(PLURAL_FORM.exec(k)[1]))));
       if (Object.keys(kept).length !== Object.keys(table).length) writeFileSync(join(LOCALES, `${code}.json`), JSON.stringify(kept, null, 1) + "\n");
     }
   }

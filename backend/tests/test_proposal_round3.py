@@ -67,7 +67,7 @@ def _schedule(html):
 
 def test_a_material_bought_with_waste_says_what_it_was_measured_at():
     _, ctx = _ctx()
-    fields = px.template_fields(ctx)
+    fields = px.template_fields(px.as_internal(ctx))   # the Internal draft: its schedule and lines keep the tags
     materials = _sections(fields["itemized_table"].html)["Materials"]
     tpo = next(r for r in materials if r[0].startswith("Fictional TPO"))
     assert "3,675.45 sf measured + 10% waste" in tpo[0] and tpo[2] == "4,043.00", tpo
@@ -86,7 +86,7 @@ def test_a_material_bought_with_waste_says_what_it_was_measured_at():
 
 def test_every_priced_item_has_its_measured_quantity_on_the_schedule():
     _, ctx = _ctx()
-    fields = px.template_fields(ctx)
+    fields = px.template_fields(px.as_internal(ctx))   # the Internal draft: its schedule and lines keep the tags
     schedule = _schedule(fields["materials_table"].html)
     tags = {r[0][0] for r in schedule}
     sections = _sections(fields["itemized_table"].html)

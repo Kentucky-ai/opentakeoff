@@ -9,6 +9,7 @@ import { QUESTION_STAGES, questionStage } from "../../lib/projectWorkspace.js";
 import { personRfis } from "../../lib/projectNav.js";
 import RfisTab, { RfiTools } from "./RfisTab.jsx";
 import { EmptySheet } from "./Workspace.jsx";
+import { Icon } from "../../brand/icons.jsx";
 import { tx } from "../../i18n/index.js";
 
 const viewOf = (section) => (String(section || "").split("/")[0] === "rfis" ? "rfis" : "questions");
@@ -16,6 +17,9 @@ const viewOf = (section) => (String(section || "").split("/")[0] === "rfis" ? "r
 export default function QuestionsStage({ api, id, model, onSendAsRfi, lines = [], questions = [], onQuestionsChanged, rfis, onGo, project, section, navTick }) {
   const [stage, setStage] = useState("");
   const [view, setView] = useState(() => viewOf(section));
+  // Add a question: the empty list's placeholder opens the form, and once there are questions the view's tools do (W12c:
+  // the placeholder was the only way in, so a second question could not be added)
+  const [adding, setAdding] = useState(false);
   useEffect(() => { if (section) setView(viewOf(section)); }, [section, navTick]);
   const allRfis = model?.rfis || [];
   const counts = Object.fromEntries(QUESTION_STAGES.map(([k]) => [k, 0]));
@@ -38,13 +42,14 @@ export default function QuestionsStage({ api, id, model, onSendAsRfi, lines = []
               {QUESTION_STAGES.map(([k, label]) => <option key={k} value={k} disabled={!counts[k]}>{label} · {counts[k]}</option>)}
             </select>
             <a className="ot-btn ot-btn-sm" href={api.questionsMarkdownUrl(id)} title={tx("Every question with its options and answer, as a Markdown list")}>{tx("Download list")}</a>
+            {model && <button type="button" className="ot-btn ot-btn-sm" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>{adding ? tx("Cancel") : <><Icon name="plus" size={15} />{tx("Add a question")}</>}</button>}
           </>}
           {view === "rfis" && <RfiTools {...rfis} model={rfiModel} />}
         </div>
       </div>
       <div hidden={view !== "questions"} data-section="list" data-tour="questions-list">
         {model ? <DecisionsPanel key={id} projectId={id} client={api} modelRevision={model?.rev} onSendAsRfi={onSendAsRfi} openRfis={() => onGo("questions", "rfis")}
-          lines={lines} rfis={allRfis} onGo={onGo} onChanged={() => onQuestionsChanged?.()} stageFilter={stage} />
+          lines={lines} rfis={allRfis} onGo={onGo} onChanged={() => onQuestionsChanged?.()} stageFilter={stage} adding={adding} onAdding={setAdding} />
           : <EmptySheet title={tx("No questions yet")}>{tx("They come from reading the documents.")}</EmptySheet>}
       </div>
       <div hidden={view !== "rfis"} data-section="rfis">

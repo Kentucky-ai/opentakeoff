@@ -9,6 +9,7 @@ import pytest
 import agent_tools
 import floor_model
 import main
+from conftest import write_annotations_file
 from agent_runtime import candidates
 from test_agent_shapes import HDR, _read_doc, ws  # noqa: F401 — ws is a fixture
 
@@ -102,7 +103,7 @@ def test_uncalibrated_sheet_is_refused(env):
     client, root, calls = env
     doc = _read_doc(root)
     doc["sheets"][0]["units_per_px"] = 0
-    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    write_annotations_file(root / "p1" / "takeoff_canvas" / "annotations.json", doc)
     r = client.post(BASE + "/start", json={"sheet_id": SHEET}, headers=HDR)
     assert r.status_code == 422 and "scale" in r.text and calls["start"] == []
 
@@ -184,7 +185,7 @@ def test_scale_change_while_running_is_refused(env):
     client.post(BASE + "/start", json={"sheet_id": SHEET}, headers=HDR).raise_for_status()
     doc = _read_doc(root)
     doc["sheets"][0]["units_per_px"] = 0.1
-    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    write_annotations_file(root / "p1" / "takeoff_canvas" / "annotations.json", doc)
     calls["status"]["sh_1"] = {"status": "done", "rooms": fc([SQUARE])}
     r = client.get(BASE + "/sh_1", headers=HDR)
     assert r.status_code == 409 and "floor_model_start again" in r.text
@@ -603,7 +604,7 @@ def test_a_finished_job_is_published_once_and_repeat_polls_return_the_same_ids(e
     # is to start the page again (the service answers a page it already ran at once)
     doc = _read_doc(root)
     doc["sheets"][0]["units_per_px"] = 0.1
-    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    write_annotations_file(root / "p1" / "takeoff_canvas" / "annotations.json", doc)
     rev = _read_doc(root)["rev"]
     expired = client.get(BASE + "/sh_1", headers=HDR).json()
     assert expired["status"] == "expired" and "Start the floor model again" in expired["message"]
@@ -662,7 +663,7 @@ def test_an_unconfirmed_scale_is_refused_before_the_paid_run(env):
     client, root, calls = env
     doc = _read_doc(root)
     doc["sheets"][0]["scale_origin"] = {"confirmed": False, "source": "agent"}
-    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    write_annotations_file(root / "p1" / "takeoff_canvas" / "annotations.json", doc)
     r = client.post(BASE + "/start", json={"sheet_id": SHEET}, headers=HDR)
     assert r.status_code == 422 and r.json()["detail"]["code"] == "calibration_unconfirmed"
     assert "no credits" in r.json()["detail"]["message"] and calls["start"] == []
@@ -685,6 +686,9 @@ def test_status_waits_server_side_for_a_short_job(env, monkeypatch):
     assert out["status"] == "done" and out["candidate_count"] == 1
     # without a wait it answers at once, and a still-running job tells the model what to do instead of polling
     monkeypatch.setattr(floor_model, "status", lambda job_id, transport=None: {"status": "running", "created": 0})
+    doc = _read_doc(root)
+    doc.pop(floor_model.JOBS_KEY)        # a sheet with no earlier job (a finished one is reused, not started again)
+    write_annotations_file(root / "p1" / "takeoff_canvas" / "annotations.json", doc)
     client.post(BASE + "/start", json={"sheet_id": SHEET}, headers=HDR)
     running = client.get(BASE + "/sh_1", params={"wait_s": 0}, headers=HDR).json()
     assert running["status"] == "running" and "Never restart it" in running["message"] and "back to back" not in running["message"]

@@ -149,3 +149,79 @@ assert.equal(changedInput.parameter_metadata.layers.state, 'resolved');
   assert.deepEqual(after.buildup.map((r) => r.waste_pct), [0, 0], "a stated 0 % survives the company default");
   console.log("assembly waste of 0 % is kept");
 }
+
+// one assembly matched FCU-1..4 (four sizes): labor carries to each, material is left for that size's own price
+{
+  const { perSizeAssembly } = await import("../frontend/src/lib/assemblies.js");
+  const fcu = { id: "f", name: "Fictional fan coil", components: [
+    { item: "Fictional fan coil", role: "material", cost_item_ref: "m1", unit_cost: 2400 },
+    { item: "Fictional install", role: "labor", cost_item_ref: "l1" }] };
+  const sized = perSizeAssembly(fcu, "MODEL-05 · 5.8 MBH");
+  assert.equal(sized.components[0].item, "Fictional fan coil – MODEL-05 · 5.8 MBH");
+  assert.equal(sized.components[0].cost_item_ref, "");
+  assert.equal(sized.components[0].unit_cost, null);
+  assert.deepEqual(sized.components[1], fcu.components[1], "labor keeps its price");
+  assert.equal(fcu.components[0].cost_item_ref, "m1", "the library assembly is untouched");
+  assert.equal(perSizeAssembly(fcu, ""), fcu);
+  console.log("per-size assembly keeps labor and leaves material to price");
+}
+
+// a size priced on an earlier job (its typed price saved to the Library under the line's name) links to that item
+{
+  const { perSizeAssembly } = await import("../frontend/src/lib/assemblies.js");
+  const fcu = { id: "f", name: "Fictional fan coil", components: [
+    { item: "Fictional fan coil", role: "material", cost_item_ref: "m1" }, { item: "Fictional install", role: "labor", cost_item_ref: "l1" }] };
+  const book = [{ id: "s5", name: "Fictional fan coil – MODEL-05 · 5.8 MBH", category: "material", unit: "ea", unit_cost: 2100 },
+                { id: "x", name: "Fictional fan coil – MODEL-05 · 5.8 MBH", category: "labor" }];
+  assert.equal(perSizeAssembly(fcu, "MODEL-05 · 5.8 MBH", book).components[0].cost_item_ref, "s5");
+  assert.equal(perSizeAssembly(fcu, "MODEL-09 · 9.5 MBH", book).components[0].cost_item_ref, "");
+  console.log("a size priced once prices itself on the next job");
+}
+{
+  const { rankForCondition } = await import("../frontend/src/lib/assemblies.js");
+  const list = [{ id: "fcu", name: "Fan coil unit", trade: "mechanical" }, { id: "cpt", name: "Carpet tile", trade: "flooring" },
+    { id: "stud", name: "3-5/8 metal stud", trade: "drywall" }, { id: "r1", code: "EL-R1", name: "2x4 edge-lit LED troffer" },
+    { id: "wire", name: "THHN wire", trade: "electrical" }];
+  const troffer = { finish_tag: "R1", trade: "electrical", schedule_row: { text: "2x4 edge lit LED troffer" } };
+  assert.deepEqual(rankForCondition(list, troffer).map((x) => x.id).slice(0, 2), ["r1", "wire"]);
+  assert.equal(rankForCondition(list, { finish_tag: "LVT-1", flooring_type: "lvt" })[0].id, "cpt");
+  assert.equal(rankForCondition(list, troffer).length, list.length);
+  console.log("Price with lists the condition's own trade and its words first, dropping nothing");
+}
+
+{
+  // HVAC live test 2026-12-14: the duct condition's Price with offered LVT and FL-1. Another trade's items are left out;
+  // items of no known trade, General ones and the one already applied stay; a condition of no known trade sees all.
+  const { scopeToTrade, conditionTrade } = await import("../frontend/src/lib/assemblies.js");
+  const trades = { lvt: "flooring", fl1: "flooring", duct: "mechanical", diff: "mechanical", gen: "general" };
+  const items = [{ id: "lvt", name: "LVT" }, { id: "fl1", code: "FL-1", name: "Luxury vinyl tile" }, { id: "duct", name: "Galvanized ductwork" },
+    { id: "diff", name: "Supply diffuser" }, { id: "misc", name: "Fictional widget" }, { id: "gen", name: "Mobilization" }];
+  const of = (x) => trades[x.id] || "";
+  const duct = { id: "d", finish_tag: 'Supply duct 8"Ø', trade: "mechanical", measure_kind: "linear" };
+  assert.deepEqual(scopeToTrade(items, duct, of).map((x) => x.id), ["duct", "diff", "misc", "gen"]);
+  assert.deepEqual(scopeToTrade(items, { ...duct, assembly_id: "list:lvt" }, of, (x) => `list:${x.id}` === "list:lvt").map((x) => x.id),
+    ["lvt", "duct", "diff", "misc", "gen"], "the applied price stays listed");
+  assert.deepEqual(scopeToTrade(items, { finish_tag: "LVT-1", flooring_type: "lvt" }, of).map((x) => x.id), ["lvt", "fl1", "misc", "gen"]);
+  assert.equal(scopeToTrade(items, { finish_tag: "X" }, of).length, items.length);
+  assert.equal(conditionTrade({ trade: "Mechanical" }), "mechanical");
+  console.log("Price with offers only the condition's own trade");
+}
+
+// retest 15: a Drywall condition read "No assemblies or price list yet" with 32 (flooring) items in the Library
+{
+  const { pickerState, scopeToTrade, listChoices } = await import("../frontend/src/lib/assemblies.js");
+  const { readFileSync } = await import("node:fs");
+  const items = Array.from({ length: 32 }, (_, i) => ({ id: `f${i}`, name: `Fictional tile ${i}`, unit: "sf", unit_cost: 3 + i, category: "material" }));
+  const tradeOf = () => "flooring";
+  const gwb = { id: "c1", finish_tag: "GWB-1", trade: "drywall" };
+  const tradeItems = scopeToTrade(listChoices(items), gwb, tradeOf, () => false);
+  assert.equal(tradeItems.length, 0, "no drywall item among the flooring ones");
+  assert.equal(pickerState({ assemblies: [], tradeAssemblies: [], items, tradeItems }), "none_for_trade", "the Library is not empty");
+  assert.equal(pickerState({}), "empty", "only an empty Library says so");
+  assert.equal(pickerState({ items, tradeItems: items.slice(0, 2) }), "choices");
+  assert.equal(pickerState({ assemblies: [{ id: "a" }], tradeAssemblies: [{ id: "a" }] }), "choices");
+  const ui = readFileSync(new URL("../frontend/src/components/ConditionAssemblyPicker.jsx", import.meta.url), "utf8");
+  assert.match(ui, /: noneForTrade \? <p className="ot-help" data-none-for-trade="">\{offerWhy \? offerWhyText\(offerWhy\) : tx\("No Library item for \{\{what\}\}"/);
+  assert.match(ui, /: state === "empty" && !loadErr \? <p className="ot-help"><Tx k=\{"No assemblies or price list yet\./, "the empty Library words only when it is empty");
+  console.log("Price with says the Library has nothing for this trade, not that it is empty");
+}

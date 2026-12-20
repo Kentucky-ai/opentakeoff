@@ -13,11 +13,12 @@ export function noticeWhen(iso, now = new Date()) {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return "";
   const time = d.toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" });
-  const day = d.toDateString() === now.toDateString() ? "Today" : d.getFullYear() === now.getFullYear()
+  const day = d.toDateString() === now.toDateString() ? tx("Today") : d.getFullYear() === now.getFullYear()
     ? d.toLocaleDateString(appLocale(), { month: "short", day: "numeric" }) : formatDay(d.toISOString());
   return `${day} · ${time}`;
 }
 import { noticeTitle, prefRows, SNOOZES } from "../lib/notificationRules.js";
+import { focusPopup } from "../lib/popupFocus.js";
 import "./NotificationBell.css";
 import { tx, appLocale } from "../i18n/index.js";
 
@@ -96,8 +97,10 @@ export default function NotificationBell() {
       if (!ref.current?.contains(e.target) && !panelRef.current?.contains(e.target)) setOpen(false);
     };
     const key = (e) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") { setOpen(false); if (panelRef.current?.contains(document.activeElement)) ref.current?.querySelector("button")?.focus(); }
     };
+    // the panel takes focus as it opens (W23): portalled to the end of the page, Tab reached it last
+    focusPopup(() => panelRef.current);
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", key);
     return () => {
@@ -191,6 +194,7 @@ export default function NotificationBell() {
         <section
           ref={panelRef}
           id="otp-notifications"
+          tabIndex={-1}
           className="ot-notification-panel"
           aria-label={tx("Notifications")}
           style={{ position: "fixed", top: open.top, right: open.right }}

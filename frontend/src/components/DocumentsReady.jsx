@@ -28,12 +28,12 @@ export function documentsSettled(state) {
 
 function plansLine(p) {
   if (!p || p.state === "empty") return { text: tx("No drawings came with it"), tone: "muted" };
-  if (p.state === LOCKED) return { text: tx("{{v1}} by file and page. Measuring by hand works.", { v1: p.pages_total ? tx("{{plural}}, named", { plural: plural(p.pages_total, "page") }) : "Named" }), tone: "muted", locked: true };
+  if (p.state === LOCKED) return { text: tx("{{v1}} by file and page. Measuring by hand works.", { v1: p.pages_total ? tx("{{plural}}, named", { plural: plural(p.pages_total, "page") }) : tx("Named") }), tone: "muted", locked: true };
   if (p.state === "ready") {
     const extra = [p.rooms > 0 && plural(p.rooms, "room"), p.schedules > 0 && plural(p.schedules, "schedule")].filter(Boolean);
-    const read = `${plural(p.pages_total || p.pages_read, "page")} read${extra.length ? ` · ${extra.join(" · ")} found` : ""}`;
-    const missing = [p.failed_files > 0 && `${plural(p.failed_files, "file")} could not be opened`,
-      p.scanned_pages > 0 && `${plural(p.scanned_pages, "scanned page")} without searchable text`].filter(Boolean);
+    const read = tx("{{pages}} read", { pages: plural(p.pages_total || p.pages_read, "page") }) + (extra.length ? " · " + tx("{{what}} found", { what: extra.join(" · ") }) : "");
+    const missing = [p.failed_files > 0 && tx("{{files}} could not be opened", { files: plural(p.failed_files, "file") }),
+      p.scanned_pages > 0 && tx("{{pages}} without searchable text", { pages: plural(p.scanned_pages, "scanned page") })].filter(Boolean);
     return missing.length ? { text: `${read}. ${missing.join("; ")}.`, tone: "warn", unread: true } : { text: read, tone: "done" };
   }
   if (p.state === "error") return { text: tx("Some pages could not be read. Re-read them, or open them and measure by hand."), tone: "warn", unread: true };

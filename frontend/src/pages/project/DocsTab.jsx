@@ -35,15 +35,22 @@ import { usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
 import UnreadPages from "../../components/UnreadPages.jsx";
 import { api } from "../../api.js";
 import SheetTitle from "../../components/SheetTitle.jsx";
-import { sheetTitleCell } from "../../lib/sheetNames.js";
+import { renamedSheetCell, sheetTitleCell } from "../../lib/sheetNames.js";
 import { confirmDialog } from "../../lib/dialogs.js";
 import { toast } from "../../lib/toast.js";
 import { useTeamColors } from "../../hooks/useTeamColors.js";
 import { PersonDot } from "../../components/presence/Avatar.jsx";
 import { planIndexStatus, progressWords, readStatusTitle } from "../../lib/planIndexStatus.js";
 import "../../styles/intake.css";
-import { scaleWords } from "../../lib/scaleWords.js";
-import { tx, appLocale } from "../../i18n/index.js";
+import { scaleCell } from "../../lib/scaleWords.js";
+import { dismissFile, loadDismissed, revisionNotices } from "../../lib/possibleRevisions.js";
+import { prefillFor, sendPrefill } from "../../lib/revisionIntake.js";
+import { tx } from "../../i18n/index.js";
+import { readPriceWords } from "../../lib/takeoffPrice.js";
+import { jobNeedsModel, modelPickerPath } from "../../lib/readErrors.js";
+import ReadSetAction from "../../components/ReadSetAction.jsx";
+import { indexerRateWords, money, readSetStep, usdToCents } from "../../lib/stacks.js";
+import { useBilling } from "../../lib/billing.js";
 import { Tx } from "../../i18n/Tx.jsx";
 
 const sourceText = value => typeof value === "string" ? value : typeof value?.text === "string" ? value.text : "";
@@ -60,6 +67,13 @@ function SourceTable({ fact }) {
       .map(cell=><td key={cell.column} rowSpan={cell.row_span} colSpan={cell.column_span}>{sourceText(cell.text)}</td>)}</tr>)}</tbody>
       : <><thead><tr>{fact.columns?.map((col,j)=><th key={j}>{col}</th>)}</tr></thead><tbody>{fact.rows.map((row,j)=><tr key={j}>{row.map((cell,k)=><td key={k}>{cell}</td>)}</tr>)}</tbody></>}
   </table></div>;
+}
+
+// A sheet's scale: its words, and "unconfirmed" when it is only a suggestion, in the words and warning colour of the
+// canvas's scale chip (lib/scaleWords.js scaleCell)
+function ScaleText({ scale }) {
+  const c = scaleCell(scale);
+  return <>{c.text}{c.unconfirmed && <span className="ds-scale-unconfirmed" data-scale-unconfirmed="" title={c.title}>{c.mark}</span>}</>;
 }
 
 // One document's sheets, from the sheet index: number, title, detected scale, Open on canvas. Without the Plan Indexer
@@ -93,7 +107,7 @@ function SheetList({ projectId, doc, sheets, state, canEdit = false }) {
               <td className={`is-num${s.sheet_no ? "" : " is-faint"}`}>{s.sheet_no || tx("p.{{page}}", { page: s.page })}</td>
               <td><SheetTitle projectId={projectId} sheet={s} canEdit={canEdit} given={given[s.sheet_id] ?? null}
                 onSaved={(id, name) => setGiven((m) => ({ ...m, [id]: name }))} />{!s.has_text && <span className="ot-badge no-dot" style={{ marginLeft: 6 }}>{tx("scanned")}</span>}</td>
-              <td className={s.scale?.label ? "is-num" : "is-faint"}>{s.scale?.label ? scaleWords(s.scale) : tx("not printed")}</td>
+              <td className={s.scale?.label ? "is-num" : "is-faint"}>{s.scale?.label ? <ScaleText scale={s.scale} /> : tx("not printed")}</td>
               <td style={{ textAlign: "right" }}><Link className="ot-link" to={canvasHref(projectId, s.sheet_id)} aria-label={tx("Open {{v1}} on canvas", { v1: s.sheet_no || `page ${s.page}` })}>{tx("Open on canvas")}</Link></td>
             </tr>))}
             {!shown.length && <tr><td colSpan={4} className="is-faint">{tx("No sheet matches “")}{q}”.</td></tr>}
@@ -173,34 +187,37 @@ export function DocumentList({ projectId, docs, planIndex, canEdit = false, kind
   </>);
 }
 
-const usd = (v) => new Intl.NumberFormat(appLocale(), { style: "currency", currency: "USD", maximumFractionDigits: v < 1 ? 2 : 0 }).format(v);
-
 // What the AI read costs, said in the money actually spent: dollars on the company's own key (UX audit #45).
+// What the AI read costs (GET parse-estimate's price: the reading model's own listed prices), never "est. $0.00": with no
+// listed price it says so (lib/takeoffPrice.js readPriceWords).
 export function readCost(estimate) {
   if (!estimate || !(estimate.pages > 0)) return null;
-  const pages = `${estimate.pages} drawing page${estimate.pages === 1 ? "" : "s"}`;
-  if (Number.isFinite(estimate.est_cost_usd)) return { basis: "key", text: tx("est. {{usd}} for all {{pages}}", { usd: usd(estimate.est_cost_usd), pages }) };
-  return null;
+  const w = readPriceWords(estimate);
+  return { basis: w.known ? "listed" : "unlisted", text: w.text };
 }
 
 export const READING_OPTIONS = [
-  ["parser", "Draft scope from the drawings", "The AI read drafts scope items for your trades. Off: only the sheet index and text search."],
-  ["rfi", "Draft RFIs", "Writes a cited RFI for anything the documents leave open."],
-  ["scale_read", "Read drawing scales", "Sets each sheet's scale from its title block."],
-  ["schedule_reader", "Read scanned schedules", "Lets Import from schedule read a schedule that was scanned. Schedules drawn in the PDF are read without it."],
-  ["parse_all_pages", "Read every page", "On: the AI reads every page of every discipline. Off: only the pages that look like your trades' work, which costs less but can miss notes on other sheets."],
+  ["parser", tx("Draft scope from the drawings"), tx("The AI read drafts scope items for your trades. Off: only the sheet index and text search.")],
+  ["rfi", tx("Draft RFIs"), tx("Writes a cited RFI for anything the documents leave open.")],
+  ["scale_read", tx("Read drawing scales"), tx("Sets each sheet's scale from its title block.")],
+  ["schedule_reader", tx("Read scanned schedules"), tx("Lets Import from schedule read a schedule that was scanned. Schedules drawn in the PDF are read without it.")],
+  ["parse_all_pages", tx("Read every page"), tx("On: the AI reads every page of every discipline. Off: only the pages that look like your trades' work, which costs less but can miss notes on other sheets.")],
 ];
 
 // The two kinds of reading, side by side: the sheet index (Plan Indexer, on every upload) and the AI document read (on request).
 export function ReadingChoices({ projectId, planIndex, estimate, claudeReady, isManager, canGenerate, generateWhy, onRead, aiSettings, setAiToggle, docsCount }) {
   const kaIn = usePaidFeatures().signed_in;
+  const billing = useBilling();
+  const rate = indexerRateWords(billing?.indexer), drawing = money(usdToCents(billing?.indexer?.drawing_page_usd));
   const idx = planIndexStatus(planIndex);
   const cost = readCost(estimate);
   return (
     <div className="ot-readmodes" data-reading-choices>
       <section className="ot-readmode" aria-labelledby="rm-index">
-        <h3 id="rm-index"><Tx k={"Sheet indexing <0>Plan Indexer · 5¢ a drawing page</0>"} c={[<span className="ot-chip-tag" />]} /></h3>
-        <p>{tx("Free on this computer: sheet numbers, printed scales, page text, and finding and counting drawn doors. The Plan Indexer (5¢ a drawing page, 3¢ a spec page, $2 minimum per upload) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.")}</p>
+        <h3 id="rm-index">{drawing ? <Tx k={"Sheet indexing <0>Plan Indexer · {{drawing}} a drawing page</0>"} values={{ drawing }} c={[<span className="ot-chip-tag" />]} />
+          : <Tx k={"Sheet indexing <0>Plan Indexer</0>"} c={[<span className="ot-chip-tag" />]} />}</h3>
+        {/* the Plan Indexer's prices from the platform's own (the billing answer: lib/stacks.js indexerRateWords), never written here */}
+        <p>{rate ? tx("Free on this computer: sheet numbers, printed scales, page text, and finding and counting drawn doors. The Plan Indexer ({{rate}}) reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.", { rate }) : tx("Free on this computer: sheet numbers, printed scales, page text, and finding and counting drawn doors. The Plan Indexer reads sheet titles, every schedule, legends and specs, so the set is searchable and the Assistant can answer from it. The door suite (a box on each door, the review list and the door schedule match) is a paid Kentucky AI feature.")}</p>
         {idx?.locked ? <PaidFeatureLocked feature="plan_indexer" detail={idx.locked} compact /> : <p data-index-state={planIndex?.state || "none"}><b>{idx ? (idx.busy ? progressWords(idx) : idx.title) : docsCount ? tx("Waiting for the first upload to be read") : tx("Starts when you add the plan set")}</b>
           {idx && !idx.busy && idx.message ? ` · ${idx.message}` : ""}</p>}
         <div><Link to={canvasHref(projectId)} className="ot-btn ot-btn-sm">{tx("Open the plans")}</Link></div>
@@ -291,6 +308,7 @@ function SheetCard({ projectId, sheet, locks, canEdit = false, override = null, 
   const cell = sheetTitleCell(sheet, override);
   // a title added to a sheet whose title was not read keeps its number; any other name a person gave replaces the label
   const named = cell.added || cell.addTitle ? null : override ?? (sheet.named_by_estimator ? sheet.title : null);
+  const renamedCell = named != null ? renamedSheetCell(named, sheet) : null;   // its number stays in the number slot
   async function commitName() {
     const next = draft.trim();
     if (next === ((cell.addTitle || cell.added ? cell.title : named) || "")) { setEditing(false); return; }
@@ -320,9 +338,9 @@ function SheetCard({ projectId, sheet, locks, canEdit = false, override = null, 
           {src ? <img src={src} alt="" /> : <svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="3" width="42" height="30" /><rect x="31" y="25" width="14" height="8" /></svg>}
         </span>
         <span className="ds-cap">
-          <span className="ds-no">{named != null ? tx("p.{{page}}", { page: sheet.page }) : sheet.sheet_no || tx("p.{{page}}", { page: sheet.page })}</span>
-          <span className="ds-title">{cell.added ? cell.title : cell.addTitle ? <span className="is-faint" title={cell.note || undefined}>{tx("Title not read")}</span> : named != null ? (named || tx("Untitled")) : sheet.named_from_file ? sheet.title : sheet.title ? sheet.title.toLowerCase().replace(/(^|[\s/(-])([a-z])/g, (m, a, b) => a + b.toUpperCase()) : tx("Untitled")}</span>
-          <span className="ds-scale">{sheet.scale?.label ? scaleWords(sheet.scale) : sheetScaleLabel(sheet)}{!sheet.has_text && !sheet.named_from_file ? " · scanned" : ""}</span>
+          <span className="ds-no">{(named != null ? renamedCell.number : sheet.sheet_no) || tx("p.{{page}}", { page: sheet.page })}</span>
+          <span className="ds-title">{cell.added ? cell.title : cell.addTitle ? <span className="is-faint" title={cell.note || undefined}>{tx("Title not read")}</span> : named != null ? (renamedCell.title || tx("Untitled")) : sheet.named_from_file ? sheet.title : sheet.title ? sheet.title.toLowerCase().replace(/(^|[\s/(-])([a-z])/g, (m, a, b) => a + b.toUpperCase()) : tx("Untitled")}</span>
+          <span className="ds-scale">{sheet.scale?.label ? <ScaleText scale={sheet.scale} /> : sheetScaleLabel(sheet)}{!sheet.has_text && !sheet.named_from_file ? " · scanned" : ""}</span>
           {revChip(sheet) && <span className="ds-rev" data-rev-chip title={revChip(sheet).title}>{revChip(sheet).text}</span>}
           {locks && <SheetBadge state={locks} sheetId={sheet.sheet_id} />}
         </span>
@@ -415,7 +433,7 @@ function SheetIndexTable({ projectId, sheets, docs, state }) {
                   <tr key={s.sheet_id}>
                     <td data-code="">{s.sheet_no || tx("p.{{page}}", { page: s.page })}</td>
                     <td><SheetTitle projectId={projectId} sheet={s} />{!s.has_text && <span className="pw-tag">{tx("scanned")}</span>}</td>
-                    {s.scale?.label ? <td data-num="" style={{ textAlign: "left" }}>{scaleWords(s.scale)}</td> : <td data-muted="">{tx("Not printed")}</td>}
+                    {s.scale?.label ? <td data-num="" style={{ textAlign: "left" }}><ScaleText scale={s.scale} /></td> : <td data-muted="">{tx("Not printed")}</td>}
                     {anyRev && <td>{rev > 1 ? <span className="set-cell-flex"><Delta count={rev} changes={tx("Revision {{rev}} of {{v1}}", { rev, v1: revOf.get(s.file)?.revises || tx("an earlier sheet") })} since={tx("the earlier issue")} size="sm" /></span> : ""}</td>}
                     <td style={{ textAlign: "right" }}><Link className="ot-link" to={canvasHref(projectId, s.sheet_id)} aria-label={tx("Open {{v1}} on the canvas", { v1: s.sheet_no || `page ${s.page}` })}>{tx("Open")}</Link></td>
                   </tr>
@@ -456,6 +474,11 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
   // the plan set re-reads when an addendum record changes the page lineage (B06: superseded pages leave the count)
   const lineageSig = (addenda || []).map((a) => `${a.id}:${(a.pages || []).map((p) => `${p.status}${p.revises || ""}`).join(",")}`).join("|");
   const [reissue, setReissue] = useState(null);   // revision-check of an upload that re-issues sheets (plan 1.2)
+  // a plain upload whose sheet numbers the set already has (the summary's possible_revisions, live 2026-12-14): offered
+  // to the Record-an-addendum flow; a dismiss holds per file in this browser (lib/possibleRevisions.js)
+  const [maybeRevisions, setMaybeRevisions] = useState([]);
+  const [offerDismissed, setOfferDismissed] = useState(() => loadDismissed(id));
+  useEffect(() => { setOfferDismissed(loadDismissed(id)); }, [id]);
   // Upload from Documents: a file whose pages re-use sheet numbers the project has is held out of the plan set and
   // the person is asked what it is (RevisionDetectDialog). Everything else is a plain upload, as before.
   const [holding, setHolding] = useState(false);   // the plan set waits for the re-issue check (no 6 → 11 → 6 flash)
@@ -481,6 +504,7 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
       if (!live) return;
       // an addendum's narrative / form pages are not sheets of the set (B47): they stay in All files and Addenda
       setSheets((r.sheets || []).filter((s) => !s.addendum_document));
+      setMaybeRevisions(r.possible_revisions || []);
       if (r.free_reading?.state === "reading" && tries++ < 120) timer = setTimeout(load, 2500);
     }).catch(() => { if (live) setSheets([]); });
     load();
@@ -516,14 +540,23 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
       {showRead && !idx?.locked && <ReadStatus planIndex={planIndex} docs={docs.length} job={job} running={running} />}
       {reissue && <RevisionDetectDialog projectId={id} check={reissue} onClose={() => { setReissue(null); onProjectChanged?.(); }}
         onRecord={() => setView("addenda")} onAdded={() => onProjectChanged?.()} />}
-      {!running && job?.state === "error" && <Notice tone="danger"><b>{tx("Reading the documents didn’t finish.")}</b> {job.message}{" "}
-        <button type="button" className="ot-btn ot-btn-sm" onClick={() => generate()} disabled={!canGenerate} title={generateWhy}>{tx("Try again")}</button></Notice>}
+      {!running && job?.state === "error" && (jobNeedsModel(job)
+        ? <Notice tone="warn"><b>{tx("This model can't read drawings.")}</b> {tx("Your company's AI model reads text only, so it can't read drawing pages. Nothing was sent or charged.")}{" "}
+            <Link to={modelPickerPath(job)} className="ot-btn ot-btn-sm ot-btn-primary" data-testid="choose-image-model">{tx("Choose a model that reads drawings")}</Link></Notice>
+        : <Notice tone="danger"><b>{tx("Reading the documents didn’t finish.")}</b> {job.message}{" "}
+        <button type="button" className="ot-btn ot-btn-sm" onClick={() => generate()} disabled={!canGenerate} title={generateWhy}>{tx("Try again")}</button></Notice>)}
       {!running && project?.extraction_degraded?.length ? (
         <Notice tone="warn"><Tx k={"<0>The last read came back short</0> — <1/>. Check the schedules against the sheets, or read the documents again."} c={[<b />, project.extraction_degraded.some((d) => /^single_model\b/i.test(String(d)))
           ? tx("it was read with one reader instead of the usual two") : tx("one of the readers was unavailable")]} />{" "}
           <button type="button" className="ot-btn ot-btn-sm" onClick={() => generate()} disabled={!claudeReady} title={generateWhy}>{tx("Read again")}</button></Notice>
       ) : null}
       <SplitNotices projectId={id} sources={docs} canEdit={canEdit} onChanged={onProjectChanged} />
+      {canEdit && revisionNotices(maybeRevisions, { dismissed: offerDismissed }).map((n) => (
+        <Notice key={n.file} tone="info" onClose={() => setOfferDismissed(dismissFile(id, n.file, offerDismissed))}>
+          <span data-possible-revision={n.file}>{n.text}</span>{" "}
+          <button type="button" className="ot-btn ot-btn-sm" data-possible-revision-record=""
+            onClick={() => { sendPrefill(id, prefillFor([n.file])); setView("addenda"); }}>{tx("Record it")}</button>
+        </Notice>))}
 
       {!docs.length ? (
         <div className="ds-first">
@@ -553,7 +586,8 @@ export default function DocumentsStage({ id, project, model, docs, planIndex, jo
       <div hidden={view !== "sheets"} data-section="sheets">
         {revised.length > 0 && <p className="pw-note ds-note"><Delta count={revised.length} size="sm" changes={revised.map((d) => `${d.name} revises ${d.revises}`)} since={tx("the earlier issue")} />{" "}
           {plural(revised.length, "file")}{" "}{tx("revise an earlier issue; the earlier sheets are kept and your takeoff still points at them until you move it.")}</p>}
-        {idx?.locked && <p className="pw-note ds-indexer-line" data-indexer-inline>{tx("Sheet numbers and printed scales are read on this computer. Sheet titles and scanned sheets: Plan Indexer")}{" "}
+        <ReadSetAction projectId={id} index={planIndex} onStarted={() => onProjectChanged?.()} />
+        {idx?.locked && !readSetStep(planIndex) && <p className="pw-note ds-indexer-line" data-indexer-inline>{tx("Sheet numbers and printed scales are read on this computer. Sheet titles and scanned sheets: Plan Indexer")}{" "}
           <AddFeatureAction feature="plan_indexer" className="ot-btn ot-btn-sm" /></p>}
         <SheetGrid projectId={id} sheets={sheets} state={planIndex?.state} q={q} discipline={discipline} locks={sheetLocks} canEdit={canEdit} />
         {planIndex && <UnreadPages projectId={id} index={planIndex} />}

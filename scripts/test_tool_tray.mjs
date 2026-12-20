@@ -26,7 +26,8 @@ test("schedule import and the room binder stay in the tray; AI takeoff and Trace
   assert.ok(all.includes("transitions"));
   assert.ok(!all.includes("ai-takeoff"), "the assistant runs AI takeoffs; no tray tile");
   assert.ok(!all.includes("trace"), "Trace line keeps its key; Pick run is the tile");
-  assert.deepEqual(ids(groups, "Measure"), ["oneclick", "surface", "propose", "transitions", "schedule"]);
+  assert.deepEqual(ids(groups, "Measure"), ["oneclick", "surface", "propose", "transitions"]);
+  assert.deepEqual(ids(groups, "Check & find"), ["schedule"]);
 });
 
 test("columns: section titles become heads, empty columns drop out, scale Check is not doubled", () => {

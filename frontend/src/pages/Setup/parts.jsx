@@ -12,7 +12,7 @@ import DecimalInput from "../../components/DecimalInput.jsx";
 import { parseDecimalInput } from "../../lib/numericInput.js";
 
 /** The sheet frame: index of steps, the one decision, the live preview. `flow` comes from SetupFlow / CompanyArea. */
-export function SetupSheet({ flow, id, title, lead, preview, previewLabel = "What this sets up", foot, wide = false, roomy = false, full = false, children }) {
+export function SetupSheet({ flow, id, title, lead, preview, previewLabel = tx("What this sets up"), foot, wide = false, roomy = false, full = false, children }) {
   const meta = sheetById(id) || {};
   const cls = `setup-sheet${wide ? " setup-sheet-wide" : ""}${roomy ? " setup-sheet-roomy" : ""}${full ? " setup-sheet-full" : ""}`;
   return (

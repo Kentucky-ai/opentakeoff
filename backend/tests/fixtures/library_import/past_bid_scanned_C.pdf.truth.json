@@ -1,0 +1,95 @@
+{
+  "kind": "bid",
+  "items": [
+    {
+      "name": "Paint walls, 2 coats eggshell",
+      "unit": "SF",
+      "unit_cost": 0.58,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-30"
+    },
+    {
+      "name": "Paint ceilings, flat",
+      "unit": "SF",
+      "unit_cost": 0.52,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-30"
+    },
+    {
+      "name": "Paint HM door and frame",
+      "unit": "EA",
+      "unit_cost": 68.0,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-30"
+    },
+    {
+      "name": "Floor prep, patch and level",
+      "unit": "SF",
+      "unit_cost": 1.15,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-30"
+    },
+    {
+      "name": "Install LVT 20mil plank",
+      "unit": "SF",
+      "unit_cost": 6.35,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-30"
+    },
+    {
+      "name": "Install carpet tile 24x24",
+      "unit": "SF",
+      "unit_cost": 5.1,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-30"
+    },
+    {
+      "name": "Install VCT 12x12",
+      "unit": "SF",
+      "unit_cost": 3.6,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-30"
+    },
+    {
+      "name": "Install 4\" rubber base",
+      "unit": "LF",
+      "unit_cost": 3.4,
+      "trade": "09",
+      "category": "subcontract",
+      "date": "2026-11-30"
+    }
+  ],
+  "markups": {
+    "overhead_pct": 12,
+    "profit_pct": 8,
+    "bond_pct": null,
+    "tax_pct": 6.5,
+    "contingency_pct": null
+  },
+  "labor_rates": [],
+  "inclusions": [],
+  "exclusions": [
+    "Wallcovering and special coatings",
+    "Moving of furniture or equipment",
+    "Asbestos abatement of existing floors",
+    "Work outside normal hours"
+  ],
+  "terms": "valid 30 days; net 30",
+  "proposal_sections": [
+    "UNIT PRICE SCHEDULE",
+    "MARKUPS",
+    "EXCLUSIONS"
+  ],
+  "company_name": "Brightwater Paint & Floor Co.",
+  "client": "Birchfield Construction Group",
+  "date": "2026-11-30",
+  "valid_through": "2026-12-30",
+  "note": "scanned image-only PDF (no text layer); needs OCR"
+}

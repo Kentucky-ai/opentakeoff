@@ -166,6 +166,10 @@ def test_proposal_scope_names_each_condition_by_its_item_not_the_trade():
                                            role="finish", unit="sf", qty=1926.03),
                               EstimateLine(id="L2", scope_item_ref="c", finish_tag="CT-1", item="CT-1", role="finish", unit="sf", qty=100)])
     priced = pricing.price_model(m, pricing.STUB)
-    scope = proposal_export.build_context(m, {}, {}, priced)["scope_by_tag"]
-    assert scope[0].startswith("GRC-020 Vapor retarder 10 mil") and "Concrete" not in scope[0]
-    assert scope[1].startswith("CT-1 Concrete")   # a line named only by its tag still says what trade it is
+    ctx = proposal_export.build_context(m, {}, {}, priced)
+    scope = ctx["scope_by_tag"]
+    assert scope[0].startswith("Vapor retarder 10 mil") and "Concrete" not in scope[0]
+    # a line named only by its tag names nothing: the condition is left out, never printed as its trade's name
+    # (tester 2026-12-15: "General", "Doors" as inclusions), and the pre-flight says why (R8: never the tag either)
+    assert len(scope) == 1 and not any(x.startswith(("Concrete", "CT-1")) for x in scope)
+    assert next(i for i in ctx["issues"] if i["key"] == "unnamed_scope")["items"] == ["CT-1"]

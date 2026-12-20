@@ -16,7 +16,9 @@ const items = [
   { id: 'rfl', code: 'RF-1-L', name: 'Shingle install', unit: 'SQ', unit_cost: 60, category: 'labor' },
 ];
 const by = (id) => items.find((x) => x.id === id);
-assert(laborTwin(by('dfp'), items)?.id === 'ld', 'the one EA labor item goes with an EA material');
+// the one EA labor item is offered, never attached by itself: a twin is linked explicitly (time-to-value 2026-12-15)
+assert(laborTwin(by('dfp'), items) === null, 'the only EA labor item is not the twin of an EA material');
+assert(laborChoices(by('dfp'), items).map((x) => x.id).join() === 'ld', 'it is offered');
 assert(laborTwin(by('egg'), items) === null, 'two SF labor items: no guess');
 assert(laborChoices(by('egg'), items).map((x) => x.id).join() === 'lw,le', 'both SF labor items are offered');
 assert(laborChoices(by('epx'), items).map((x) => x.id).join() === 'le,lw', 'the one sharing a word comes first');
@@ -24,7 +26,8 @@ assert(laborTwin(by('rf'), items)?.id === 'rfl', 'a "<code>-L" labor item is the
 const pick = listAssembly(by('egg'), items, { measure_kind: 'area' }, { laborId: 'lw' });
 assert(pick.components.map((c) => `${c.role}:${c.cost_item_ref}`).join() === 'finish:egg,labor:lw', 'the picked labor prices with it');
 assert(listAssembly(by('dfp'), items, { measure_kind: 'count' }, { laborId: '' }).components.length === 1, '"No labor" is no labor');
-assert(listAssembly(by('dfp'), items, { measure_kind: 'count' }).components.length === 2, 'no pick: the linked labor rides along');
+assert(listAssembly(by('dfp'), items, { measure_kind: 'count' }).components.length === 1, 'no pick: labor linked only by unit stays an offer');
+assert(listAssembly(by('rf'), items, { measure_kind: 'area' }).components.length === 2, 'no pick: its own twin rides along');
 assert(listChoices(items).some((x) => x.id === 'ld'), 'a labor item linked only by unit can still be priced on its own');
 assert(!listChoices(items).some((x) => x.id === 'rfl'), 'an exact twin is carried by its material');
 assert(importPicks([{ item_id: 'egg', trade: 'painting', measure_kind: 'area' }], { checked: new Set(['egg']), rowLabor: { egg: 'lw' } })[0].labor_item_id === 'lw', 'the dialog sends the pick');

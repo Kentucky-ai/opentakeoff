@@ -1,0 +1,100 @@
+{
+  "kind": "labor_rates",
+  "items": [],
+  "labor_rates": [
+    {
+      "name": "Carpenter - Journeyman",
+      "rate": 61.64
+    },
+    {
+      "name": "Carpenter - Apprentice",
+      "rate": 40.46
+    },
+    {
+      "name": "Taper / Finisher",
+      "rate": 57.56
+    },
+    {
+      "name": "Laborer",
+      "rate": 38.06
+    },
+    {
+      "name": "Foreman",
+      "rate": 70.24
+    },
+    {
+      "name": "Painter",
+      "rate": 52.1
+    },
+    {
+      "name": "Floor Layer",
+      "rate": 55.95
+    },
+    {
+      "name": "Electrician - Journeyman",
+      "rate": 75.68
+    },
+    {
+      "name": "Plumber / Pipefitter",
+      "rate": 78.28
+    },
+    {
+      "name": "Operator (Equipment)",
+      "rate": 66.12
+    }
+  ],
+  "crews": [
+    {
+      "name": "Framing Crew A",
+      "members": [
+        {
+          "name": "Foreman",
+          "qty": 1
+        },
+        {
+          "name": "Carpenter - Journeyman",
+          "qty": 3
+        },
+        {
+          "name": "Laborer",
+          "qty": 1
+        }
+      ],
+      "hours": 8,
+      "cost_per_day": 2345.76
+    },
+    {
+      "name": "Finish Crew",
+      "members": [
+        {
+          "name": "Taper / Finisher",
+          "qty": 3
+        },
+        {
+          "name": "Laborer",
+          "qty": 1
+        }
+      ],
+      "hours": 8,
+      "cost_per_day": 1685.92
+    },
+    {
+      "name": "Flooring Crew",
+      "members": [
+        {
+          "name": "Floor Layer",
+          "qty": 2
+        },
+        {
+          "name": "Laborer",
+          "qty": 1
+        }
+      ],
+      "hours": 8,
+      "cost_per_day": 1199.68
+    }
+  ],
+  "company_name": "fictional",
+  "date": "2026-01-01",
+  "notes": "Loaded Rate = base * (1+burden) + fringe; crew-day rows are not rate rows."
+}

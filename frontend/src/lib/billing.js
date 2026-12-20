@@ -12,6 +12,7 @@ import { track, setAccountProperties } from "./track.js";
 import { ADD_CARD_PAGE, createCardFlow, dispatchResume, returnPath } from "./cardFlow.js";
 import { toast } from "./toast.js";
 import { tx } from "../i18n/index.js";
+import { indexerRateWords } from "./stacks.js";
 
 export const BILLING_PAGE = "/ka/billing/";
 export { ADD_CARD_PAGE };
@@ -90,6 +91,10 @@ try {
   document.addEventListener("visibilitychange", () => { if (flow.isOpen() && document.visibilityState === "visible") refreshBilling(true); });
 } catch { /* no window (tests) */ }
 
+// a model run ended (lib/modelRunEvents.js MODEL_RUN_ENDED): it may have used a free AI takeoff, so the Run models pill and
+// menu ask again, fresh (QA 2026-12-15: "2 left" stayed after the server said 1 left)
+try { window.addEventListener("otp:model-run-ended", () => { refreshBilling(true).catch(() => {}); }); } catch { /* no window (tests) */ }
+
 /** The last answer, without asking again. */
 export const billingNow = () => current;
 
@@ -111,6 +116,34 @@ export function useBilling() {
 
 /** True only when the platform said there is no card (never while unknown). */
 export const needsCard = (billing) => billing?.card_on_file === false;
+
+/** What is left of the starter allowance (owner 2026-12-10; billing.starter from the platform): kind "pages" | "model_sheets" |
+ *  "questions". 0 with a card on file (nothing needs it), when used up, outside the starter countries, or on an older platform. */
+export const freeLeft = (billing, kind) => {
+  if (billing?.card_on_file !== false) return 0;
+  const n = billing?.starter?.[kind]?.left;
+  return Number.isInteger(n) && n > 0 ? n : 0;
+};
+
+/** No card and nothing free left for this kind: the feature asks for a card (never while unknown). */
+export const cardFor = (billing, kind) => needsCard(billing) && freeLeft(billing, kind) <= 0;
+
+/** The line under "Drop your plans" and on a set the Plan Indexer has not read: what is read free, and when the Plan Indexer
+ *  runs (free pages left with no card, a card on file, or a card needed). */
+export function indexerNote(billing) {
+  const local = tx("Sheet numbers, printed scales and page text are read free on this computer.");
+  const pages = freeLeft(billing, "pages");
+  if (pages > 0) return `${local} ${tx("Your first {{n}} Plan Indexer pages are free, no card needed.", { n: pages.toLocaleString() })}`;
+  // the price of the read an upload starts, before anything is dropped (QA 2026-12-15: a 1-page upload was billed the $2.00
+  // minimum and the drop screen named no price), from the platform's own Plan Indexer prices
+  const rate = indexerRateWords(billing?.indexer);
+  if (billing?.card_on_file === true) return `${local} ${rate ? tx("The Plan Indexer adds titles, scales and schedules: {{rate}}.", { rate }) : tx("The Plan Indexer adds titles, scales and schedules.")}`;
+  if (billing?.card_on_file === false) return `${local} ${tx("The Plan Indexer starts once a card is on file.")}`;
+  return local;
+}
+
+/** Anything of the starter allowance left (any kind). */
+export const anyFree = (billing) => ["pages", "model_sheets", "questions"].some((k) => freeLeft(billing, k) > 0);
 
 let watching = null;
 function stopWatching() { if (watching) { clearInterval(watching); watching = null; } }

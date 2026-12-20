@@ -51,7 +51,8 @@ SAMPLE_ROWS = 5
 PDF_MAX_PAGES = 400
 STALE_READ_S = 900                     # a read that died with its process is restarted after this
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif", ".heic", ".heif")
-SUFFIXES = (".xlsx", ".xlsm", ".xls", ".xlsb", ".ods", ".csv", ".tsv", ".txt", ".json", ".pdf", *IMAGE_SUFFIXES)
+SUFFIXES = (".xlsx", ".xlsm", ".xls", ".xlsb", ".ods", ".csv", ".tsv", ".txt", ".json", ".pdf", *IMAGE_SUFFIXES,
+            ".docx", ".otprices", ".iif")   # the Library drop box reads Word bids and colleagues' price packs (library_drop)
 KINDS = costbook.KINDS
 _ID = re.compile(r"^[a-f0-9]{32}$")
 _LOCK = threading.Lock()
@@ -113,8 +114,8 @@ def upload_chunk(request: Request, upload_id: str = Form(...), offset: int = For
     name = lib.sanitize_filename(filename, "company-file")
     suffix = Path(name).suffix.lower()
     if suffix not in SUFFIXES:
-        raise HTTPException(415, "Send a spreadsheet (XLSX, XLS, ODS, CSV), a PDF price list, a photo of a quote, or "
-                                 "pasted text")
+        raise HTTPException(415, "Send a spreadsheet (XLSX, XLS, ODS, CSV), a PDF or Word document, a photo of a quote, "
+                                 "a price pack, or pasted text")
     if not 0 < total <= MAX_BYTES:
         raise HTTPException(413, f"Company files are limited to {MAX_BYTES // (1024 * 1024)} MB")
     data = chunk.file.read(CHUNK_MAX + 1)

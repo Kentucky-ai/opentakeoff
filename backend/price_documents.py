@@ -27,23 +27,46 @@ def _segments(page) -> list[dict]:
     """The text layer's words (PDFium text runs, split on spaces) with their boxes, top-left origin, points."""
     textpage = page.get_textpage()
     try:
-        height = page.get_height()
-        words = []
+        rotation = page.get_rotation() % 360
+        mx0, my0, mx1, my1 = page.get_mediabox()
+        width0, height0 = mx1 - mx0, my1 - my0       # the page as stored, before its /Rotate
+        words, turned_words = [], []
+        wide = tall = 0
         for i in range(textpage.count_rects()):
             left, bottom, right, top = textpage.get_rect(i)
             text = textpage.get_text_bounded(left, bottom, right, top)
             pieces = text.split()
             if not pieces:
                 continue
-            # a run holds several words; share its width by character count so columns still separate
-            total = sum(len(p) for p in pieces) + len(pieces) - 1
-            x = left
-            per = (right - left) / max(1, total)
-            for piece in pieces:
-                x1 = x + per * len(piece)
-                words.append({"text": piece, "bbox": [round(x, 2), round(height - top, 2), round(x1, 2),
-                                                       round(height - bottom, 2)], "conf": 1.0})
-                x = x1 + per
+            if len(text.strip()) >= 4:
+                if (right - left) >= (top - bottom):
+                    wide += 1
+                else:
+                    tall += 1
+            left, right, bottom, top = left - mx0, right - mx0, bottom - my0, top - my0
+            upright = (left, height0 - top, right, height0 - bottom)
+            # a landscape bid tab stored portrait with /Rotate 90 reads across its rows only once turned
+            if rotation == 90:
+                turned = (bottom, left, top, right)
+            elif rotation == 180:
+                turned = (width0 - right, bottom, width0 - left, top)
+            elif rotation == 270:
+                turned = (height0 - top, width0 - right, height0 - bottom, width0 - left)
+            else:
+                turned = upright
+            for target, box in ((words, upright), (turned_words, turned)):
+                # a run holds several words; share its width by character count so columns still separate
+                total = sum(len(p) for p in pieces) + len(pieces) - 1
+                x = box[0]
+                per = (box[2] - box[0]) / max(1, total)
+                for piece in pieces:
+                    x1 = x + per * len(piece)
+                    target.append({"text": piece, "bbox": [round(x, 2), round(box[1], 2), round(x1, 2), round(box[3], 2)], "conf": 1.0})
+                    x = x1 + per
+        if rotation and turned_words and tall > wide:
+            # some files store the text upright and only flag the page as turned; others store it turned so it prints
+            # upright: their runs of letters stand taller than wide as stored, and only the turned reading runs across
+            return turned_words
         return words
     finally:
         textpage.close()
@@ -134,7 +157,22 @@ def read(path: str, max_pages: int, mode: str = "text") -> dict:
         raise ValueError(f"unknown mode {mode!r}")
     ocr = mode == "os-ocr"
     if not path.lower().endswith(IMAGE_SUFFIXES):
-        return _read(path, max_pages, ocr)
+        first = _read(path, max_pages, ocr)
+        if not ocr or not first.get("ocr_pages") or first.get("text_pages") or first.get("ocr_unavailable") \
+                or _legibility(first) >= ENOUGH_LEGIBLE or _upright(first) or first.get("pages", 0) > 4:
+            return first
+        # a scanned PDF filed sideways or upside down (a faxed sheet turned 90 degrees): read turned, the most legible wins
+        best, best_score = first, _legibility(first)
+        for degrees in (90, 270, 180):
+            turned = _turned_pdf(path, degrees, max_pages)
+            if not turned:
+                break
+            candidate = _read(turned, max_pages, ocr)
+            if _legibility(candidate) > best_score:
+                best, best_score = candidate, _legibility(candidate)
+            if best_score >= 3 * ENOUGH_LEGIBLE and _upright(best):
+                break                                  # a clearly upright page: no need to try the other turns
+        return best
     from PIL import Image
     first = _read(image_pdf(path), max_pages, ocr)
     if not ocr or first.get("ocr_unavailable") or _legibility(first) >= ENOUGH_LEGIBLE or _upright(first):
@@ -156,6 +194,102 @@ def read(path: str, max_pages: int, mode: str = "text") -> dict:
     return best
 
 
+def _turned_pdf(path: str, degrees: int, max_pages: int):
+    """The scanned PDF's pages rendered and turned `degrees`, saved as a new image PDF; None when that fails."""
+    try:
+        try: import pdfium_guard  # noqa: F401,E401
+        except ImportError: from backend import pdfium_guard  # noqa: F401
+        import pypdfium2 as pdfium
+        doc = pdfium.PdfDocument(path)
+        images = []
+        try:
+            for number in range(min(len(doc), max_pages)):
+                page = doc[number]
+                try:
+                    images.append(page.render(scale=200 / 72).to_pil().convert("RGB").rotate(degrees, expand=True))
+                finally:
+                    page.close()
+        finally:
+            doc.close()
+        if not images:
+            return None
+        out = f"{path}.turn{degrees}.pdf"
+        images[0].save(out, "PDF", resolution=200.0, save_all=True, append_images=images[1:])
+        return out
+    except Exception:   # noqa: BLE001 - the first reading stands
+        return None
+
+
+def _skew(gray) -> float:
+    """The angle (degrees) that makes a scanned page's text lines horizontal: the rotation whose row ink profile is
+    sharpest (projection-profile method on a small binarized copy). 0 when the page is straight or unclear."""
+    import numpy as np
+    from PIL import Image
+    small = gray.copy()
+    small.thumbnail((900, 900))
+    ink = np.asarray(small) < 128
+    if ink.mean() < 0.002:
+        return 0.0
+    img = Image.fromarray((ink * 255).astype('uint8'))
+    best, best_score = 0.0, None
+    for angle in [a / 4 for a in range(-16, 17)]:     # -4 to +4 degrees, quarter-degree steps
+        rows = np.asarray(img.rotate(angle, resample=Image.NEAREST, expand=False)).sum(axis=1).astype('float64')
+        score = float(((rows[1:] - rows[:-1]) ** 2).sum())
+        if best_score is None or score > best_score:
+            best, best_score = angle, score
+    return best if abs(best) >= 0.25 else 0.0
+
+
+def _prepare_scans(path: str, scans: list[int]):
+    """Scanned pages straightened (deskew) and their contrast stretched before OCR: a page fed in 1-3 degrees crooked or
+    faded loses whole lines otherwise. Returns (pdf path, {prepared page: original page}); the original when nothing
+    needed doing or anything fails, so the read is never worse than before."""
+    try:
+        import pypdfium2 as pdfium
+        from PIL import Image, ImageOps
+        doc = pdfium.PdfDocument(path)
+        images, changed = [], False
+        try:
+            for number in scans:
+                page = doc[number - 1]
+                try:
+                    width, height = page.get_width(), page.get_height()
+                    gray = page.render(scale=200 / 72, grayscale=True).to_pil().convert('L')
+                finally:
+                    page.close()
+                angle = _skew(gray)
+                lo, hi = gray.getextrema()
+                if angle:
+                    gray = gray.rotate(angle, resample=Image.BICUBIC, expand=False, fillcolor=255)
+                    changed = True
+                if hi - lo < 200:
+                    gray = ImageOps.autocontrast(gray, cutoff=1)
+                    changed = True
+                images.append((gray, width, height))
+        finally:
+            doc.close()
+        if not changed:
+            return path, {n: n for n in scans}
+        out = path + '.prepared.pdf'
+        first, rest = images[0][0], [i[0] for i in images[1:]]
+        first.save(out, 'PDF', resolution=200.0, save_all=True, append_images=rest)
+        return out, {i + 1: n for i, n in enumerate(scans)}
+    except Exception:   # noqa: BLE001 - preparation is extra care; the page is read as it is
+        return path, {n: n for n in scans}
+
+
+def _blank(page) -> bool:
+    """A text-less page with no ink on it (a blank separator sheet in a scan): nothing to read, so the OCR skips it. Judged
+    on a small grayscale render: almost every pixel the same shade."""
+    try:
+        image = page.render(scale=0.12, grayscale=True).to_pil().convert('L')
+    except Exception:   # noqa: BLE001 - when in doubt, read the page
+        return False
+    hist = image.histogram()
+    total = sum(hist) or 1
+    return max(hist) / total > 0.995 or sum(hist[:200]) / total < 0.002
+
+
 def _read(path: str, max_pages: int, ocr: bool = False) -> dict:
     try: import pdfium_guard  # noqa: F401,E401  PDFium is not thread-safe: one lock per process (pdfium_guard.py)
     except ImportError: from backend import pdfium_guard  # noqa: F401
@@ -170,7 +304,7 @@ def _read(path: str, max_pages: int, ocr: bool = False) -> dict:
                 textpage = page.get_textpage()
                 has_text = textpage.count_chars() > 0
                 textpage.close()
-                texts[number] = _segments(page) if has_text else None
+                texts[number] = _segments(page) if has_text else ([] if _blank(page) else None)
             finally:
                 page.close()
     finally:
@@ -184,7 +318,9 @@ def _read(path: str, max_pages: int, ocr: bool = False) -> dict:
         except ImportError:
             import os_ocr
         try:
-            read_by_ocr = os_ocr.read_pages(path, scans, json.loads(os.environ.get("OTP_OS_OCR_MODELS") or "null"))
+            prepared, mapping = _prepare_scans(path, scans)
+            got = os_ocr.read_pages(prepared, sorted(mapping), json.loads(os.environ.get("OTP_OS_OCR_MODELS") or "null"))
+            read_by_ocr = {mapping[n]: words for n, words in got.items() if n in mapping}
         except os_ocr.Unavailable as e:
             return {**out, "ocr_unavailable": str(e), "needs_ocr": scans}
         out.update(ocr_pages=len(scans), offline=True, reader=os_ocr.READER)

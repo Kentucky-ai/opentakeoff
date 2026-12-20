@@ -16,6 +16,10 @@ import * as pendingFiles from "./pendingFiles.js";
 import * as logo from "./logo.js";
 import * as companyName from "./companyName.js";
 import * as guideActive from "./guideActive.js";
+import * as account from "./account.js";
+import * as tradeCatalog from "./tradeCatalog.js";
+import * as TradePicker from "../components/TradePicker.jsx";
+import * as LanguagePicker from "../components/LanguagePicker.jsx";
 import * as setupStore from "../pages/Setup/setupStore.js";
 import { forgetPlatformModule, loadPlatformModule } from "./platformModules.js";
 
@@ -25,8 +29,9 @@ const LOADERS = Object.freeze({
   "pdfjs-dist/build/pdf.worker.min.mjs?url": () => import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
 });
 
-/** The host contract's version: a module refuses to start on a host older than it needs. */
-export const HOST_VERSION = 1;
+/** The host contract's version: a module refuses to start on a host older than it needs. 2: also lends lib/account.js,
+ *  lib/tradeCatalog.js and the trade and language pickers (Foreman's per-person progress and its trade and language steps). */
+export const HOST_VERSION = 2;
 
 let host = null;
 /** The host object handed to a module: { version, modules: { "react", "react/jsx-runtime", "react-dom", "react-router", "api.js", ... },
@@ -39,6 +44,8 @@ export function moduleHost() {
       "api.js": apiModule, "i18n/index.js": i18nModule, "i18n/load.js": i18nLoad,
       "lib/appActivity.js": appActivity, "lib/billing.js": billing, "lib/track.js": track, "lib/pendingFiles.js": pendingFiles,
       "lib/logo.js": logo, "lib/companyName.js": companyName, "lib/guideActive.js": guideActive, "pages/Setup/setupStore.js": setupStore,
+      "lib/account.js": account, "lib/tradeCatalog.js": tradeCatalog, "components/TradePicker.jsx": TradePicker,
+      "components/LanguagePicker.jsx": LanguagePicker,
     }),
     load: (key) => (LOADERS[key] ? LOADERS[key]() : Promise.reject(new Error(`no package ${key}`))),
   });

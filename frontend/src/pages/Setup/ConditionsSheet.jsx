@@ -54,7 +54,10 @@ export default function ConditionsSheet({ flow }) {
       // an item already in the company's conditions (under its own trade or any of the company's) starts unticked: it
       // shows Saved in its trade's group and is updated only when ticked
       const trades = [...new Set([...(s?.trades_in_scope || []), ""])];
-      setOff(new Set(list.filter((x) => x.needs_measure || isLumpSum(x.unit) || x.existing_id || [x.trade, ...trades].some((t) => savedCondition(x, t, saved)))
+      // conditions built from assemblies already measure the work (a wall, a ceiling): a single item's own condition
+      // (a box of screws counted EA) is then something to add on purpose, so none starts ticked
+      const fromAssemblies = saved.some((c) => c?.source === "assembly");
+      setOff(new Set(list.filter((x) => fromAssemblies || x.needs_measure || isLumpSum(x.unit) || x.existing_id || [x.trade, ...trades].some((t) => savedCondition(x, t, saved)))
         .map((x) => x.item_id)));
     }).catch((e) => { if (live) { setRows([]); setErr(e.message); } });
     return () => { live = false; };
@@ -157,13 +160,15 @@ export default function ConditionsSheet({ flow }) {
         <div className="setup-empty set-grid">
           <PlanDrawing />
           <p><b>{tx("No items to make conditions from yet.")}</b></p>
-          <p>{err || tx("Conditions are made from your priced items. Import your price list or add sample prices first.")}</p>
+          <p>{err || (v?.demo_samples ? tx("Conditions are made from your priced items. Import your price list or add sample prices first.")
+            : tx("Conditions are made from your priced items. Import your price list first."))}</p>
           <div className="setup-callout-actions">
             <button type="button" className="ot-btn" onClick={() => flow.go("import")}>{tx("Import a price list")}</button>
             <button type="button" className="ot-btn ot-btn-ghost" onClick={() => flow.go("cost_data")}>{tx("Other ways to add prices")}</button>
           </div>
         </div>
       ) : <div className="cond-groups">
+        {conds.some((c) => c?.source === "assembly") && <p className="setup-help" role="note">{tx("You have {{n}} conditions from your assemblies, ready for takeoff. Tick an item below only if you measure it on its own.", { n: conds.filter((c) => c?.source === "assembly").length })}</p>}
         {groups.map(([t, list, keys]) => {
           // the group's tick-all covers the items to MAKE; the already-saved ones sit in the same group, quietly marked
           // Saved, and are updated only when ticked one by one (or by the tick-all when everything is saved)

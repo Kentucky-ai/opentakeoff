@@ -39,7 +39,7 @@ def _pdf(n, tag=""):
 def ws(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
     monkeypatch.setattr(config, "AGENT_TOKEN", TOKEN)
-    monkeypatch.setenv("SPLINE_PRICING_FILE", "/nonexistent")
+    monkeypatch.setenv("SPLINE_PRICING_FILE", str(tmp_path / "no-price-list.json"))
     (tmp_path / "p1").mkdir()
     (tmp_path / "p1" / "project.json").write_text(json.dumps(
         {"id": "p1", "name": "Maple Street Clinic", "status": "in_review", "source_files": [], "addenda": []}))

@@ -48,25 +48,24 @@ try {
   let reply={...first,state:'indexing',pages_read:0,pages_indexed:0,progress:{stage:'pages',file:'schedule.pdf',done:0,total:first.pages_total}};
   await page.route(`**/api/projects/${pid}/plan-index?*`,route=>route.fulfill({json:reply}));
   await page.goto(`${base}/projects/${pid}/canvas`);
-  const bar=page.locator('.cv-status [data-index-progress]');
+  const bar=page.locator('[data-index-progress]').first();
   // the compact status-bar line names the stage and its count while busy (lib/planIndexStatus progressWords)
-  await bar.getByText(/^Reading sheets · 0 of \d+ page/).waitFor();
+  await bar.getByText(/^Parsing sheets · 0 of \d+ page/).waitFor();
   assert.equal(await bar.getByRole('progressbar').getAttribute('aria-valuenow'),'0');
-  await page.locator('[data-next-step=reading]').waitFor();
+  assert.equal(await page.locator('[data-next-step]').count(),0,'busy parsing stays in the strip, not a floating card');
   await page.waitForFunction(() => !document.body.textContent.includes('Rendering sheet…'));
   if(process.env.OTP_INDEX_SCREENSHOT_DIR) {
     fs.mkdirSync(process.env.OTP_INDEX_SCREENSHOT_DIR,{recursive:true});
     await page.screenshot({path:`${process.env.OTP_INDEX_SCREENSHOT_DIR}/reading.png`});
   }
   reply={...reply,pages_read:first.pages_total,progress:{stage:'schedules',done:0,total:0}};
-  await bar.getByText('Finding schedules',{exact:true}).waitFor({timeout:15000});
+  await bar.getByText(/^Finding schedules/).waitFor({timeout:15000});
   // the bar is the whole pass weighted across stages (UX audit #47): schedule assembly sits at its stage's floor, past
   // the pages stage and never at 100% done
   const assembling=Number(await bar.getByRole('progressbar').getAttribute('aria-valuenow'));
   assert(assembling>0&&assembling<100,`schedule assembly must not show 100% done (shows ${assembling}%)`);
   reply=first;
-  // a read, healthy set leaves the status bar quiet (quietWhenReady); the next-step card says it is ready
-  await page.locator('[data-next-step=ready]').waitFor({timeout:15000});
+  // a read, healthy set leaves the progress strip quiet (quietWhenReady) without popping a floating card
   await bar.waitFor({state:'detached',timeout:15000});
   if(process.env.OTP_INDEX_SCREENSHOT_DIR) await page.screenshot({path:`${process.env.OTP_INDEX_SCREENSHOT_DIR}/ready.png`});
   // Add another actual PDF while this ready canvas remains mounted. The hook
@@ -76,18 +75,18 @@ try {
   assert.equal(second.files.length,2);
   assert.equal(second.pages_total,2*first.pages_total);
   reply={...second,state:'indexing',pages_read:first.pages_total,progress:{stage:'pages',file:'second.pdf',done:0,total:first.pages_total}};
-  await bar.getByText(/^Reading sheets · \d+ of \d+ page/).waitFor({timeout:15000});
-  await bar.locator('button').hover();
-  assert.match(await bar.locator('button').getAttribute('title'),/second.pdf/);
+  await bar.getByText(/^Parsing sheets · \d+ of \d+ page/).waitFor({timeout:15000});
+  await bar.locator('button').first().hover();
+  assert.match(await bar.locator('button').first().getAttribute('title'),/second.pdf/);
   reply={...second,files:second.files.map((f,i)=>i?{...f,error:'could not read'}:f)};
   await bar.getByText('Some pages could not be read',{exact:true}).waitFor({timeout:15000});
-  assert.notEqual(await bar.locator('button').evaluate(el=>getComputedStyle(el).color),'rgb(154, 240, 192)');
+  assert.notEqual(await bar.locator('button').first().evaluate(el=>getComputedStyle(el).color),'rgb(154, 240, 192)');
+  await page.locator('[data-next-step=failed] button[aria-label="Hide this"]').click();
+  assert.equal(await page.locator('[data-next-step]').count(),0);
+  assert.equal(await bar.count(),1,'dismissing the failure card must retain the progress strip');
   reply={...second,graph:{...second.graph,tables:0}};
   await bar.getByText('Drawings read · no schedules found',{exact:true}).waitFor({timeout:15000});
-  await page.locator('[data-next-step] button[aria-label="Hide this"]').click();
-  assert.equal(await page.locator('[data-next-step]').count(),0);
-  assert.equal(await bar.count(),1,'dismissing the card must retain the bottom progress');
-  await bar.locator('button').click();
+  await bar.locator('button').first().click();
   await page.locator('[data-plan-index]').waitFor();
   await page.locator('[data-plan-index]').click();
   await page.locator('[data-plan-index-panel]').getByText('second.pdf',{exact:true}).waitFor();

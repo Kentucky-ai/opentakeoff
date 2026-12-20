@@ -33,6 +33,22 @@ export const AUTO_SEND_SETTLE_MS = 8000;
 // background tab hurts nothing, and macOS reports an occluded window as
 // hidden — a canvas behind another window would never send.
 export const AUTO_SEND_RETRY_MS = 1500;
+// A condition deleted, or its delete undone, is one deliberate act, not a run of drawing: nothing is left to batch, and
+// the person is watching the top bar's total move (tester 2026-12-15: after an Undo the top bar and the Estimate kept the
+// post-delete total for 20 s and more, the canvas holding the undo for the whole settle). It goes once the autosave lands.
+export const AUTO_SEND_PROMPT_MS = 400;
+
+const structural = (key) => String(key || "").split("\n").filter((row) => /:(removed|restored)$/.test(row)).sort().join("\n");
+
+/** How long the canvas waits before it sends `key`: at once (AUTO_SEND_PROMPT_MS) with a page of the project up
+ *  (nobody is drawing) or when what is owed newly holds a condition delete or the undo of one (`removed` / `restored`
+ *  rows of autoSendKey that `lastKey`, the last key sent, did not have); otherwise the settle that batches a run of rooms. */
+export function autoSendWait(key, lastKey, { panelStage = false } = {}) {
+  if (panelStage) return AUTO_SEND_PROMPT_MS;
+  const now = structural(key);
+  if (now && now !== structural(lastKey)) return AUTO_SEND_PROMPT_MS;
+  return AUTO_SEND_SETTLE_MS;
+}
 
 /** One stable string for "this exact set of unsent work". The same key seen
  *  twice means the previous attempt already ran on these numbers (held on a
@@ -50,11 +66,27 @@ export function autoSendKey(dirtyIds, conditions, shapes, removed = [], restored
   const byId = new Map((conditions || []).map((c) => [c.id, c]));
   const dirty = [...(dirtyIds || [])].filter((id) => byId.has(id));
   const owed = new Set(dirty);
+  // a restored condition carries its owed-again stamp in the document (owedAgain), so it is still a restore after a reload
+  const back = new Set([...(restored || [])].filter((id) => byId.has(id) && !owed.has(id)));
+  for (const id of dirty) if (isOwedAgain(byId.get(id))) back.add(id);
   return [
     ...dirty.sort().map((id) => `${id}:${sendFingerprint(byId.get(id), shapes)}`),
     ...[...(removed || [])].filter((id) => !byId.has(id)).sort().map((id) => `${id}:removed`),
-    ...[...(restored || [])].filter((id) => byId.has(id) && !owed.has(id)).sort().map((id) => `${id}:restored`),
+    ...[...back].sort().map((id) => `${id}:restored`),
   ].join("\n");
+}
+
+// An undone delete of a condition that had been in the estimate: its send stamp is kept, marked owed again. The delete's
+// removal may have reached the estimate, so the condition reads unsent in the document itself, not only in this canvas's
+// memory: an Undo and then a reload left the condition back on the canvas, out of the estimate, and nothing ever sent it
+// (tester 2026-12-15: the top bar and the Estimate kept the post-delete total after a reload). Still truthy, so it still
+// counts as sent once (a second delete is a removal to send); the next send stamps the real fingerprint over it.
+const OWED_AGAIN = "owed-again:";
+export function owedAgain(c) {
+  return c?.committed_fp && !isOwedAgain(c) ? { ...c, committed_fp: OWED_AGAIN + c.committed_fp } : c;
+}
+export function isOwedAgain(c) {
+  return typeof c?.committed_fp === "string" && c.committed_fp.startsWith(OWED_AGAIN);
 }
 
 /** The unsent conditions this canvas may send on its own: only those this person changed. Any open canvas sees
@@ -153,6 +185,47 @@ export function commitTotals(committed = []) {
   }, { sf: 0, lf: 0, ea: 0, cy: 0 });
 }
 
+/** What kind of opening a committed scope item is: "door", "window" or "" (anything else), by its conditions' trade, else
+ *  its tag ("DR-A 3-0x6-8", "WN-SLIDER 4-0x3-0"). `conditions`: the canvas's conditions (each entry's cond_ids name them). */
+export function committedKind(entry, conditions = []) {
+  const ids = new Set(entry?.cond_ids || []);
+  const trades = (conditions || []).filter((c) => ids.has(c?.id)).map((c) => String(c.trade || ""));
+  const tag = String(entry?.finish_tag || "").trim().toUpperCase();
+  if (trades.includes("windows") || (!trades.includes("doors") && /^WN\b|^WN-/.test(tag))) return "window";
+  if (trades.includes("doors") || /^DR\b|^DR-/.test(tag)) return "door";
+  return "";
+}
+
+/** The receipt's counts, per kind, so doors and windows are not one "16 EA" (retest 2026-12-16): ["8 doors", "8
+ *  windows", "3 EA"]. `fmt` formats a number. */
+export function countParts(committed = [], conditions = [], fmt = (n) => String(n)) {
+  const by = { door: 0, window: 0, "": 0 };
+  for (const c of committed || []) by[committedKind(c, conditions)] += Number(c?.count) || 0;
+  return [
+    by.door ? (by.door === 1 ? tx("1 door") : tx("{{n}} doors", { n: fmt(by.door) })) : "",
+    by.window ? (by.window === 1 ? tx("1 window") : tx("{{n}} windows", { n: fmt(by.window) })) : "",
+    by[""] ? `${fmt(by[""])} EA` : "",
+  ].filter(Boolean);
+}
+
+/** The receipt's note on scope items this save updated rather than added (a condition already in the estimate: the
+ *  commit's `reconciled`), per kind and in plain words: "4 door and 2 window conditions were already in the estimate:
+ *  updated". It replaced "8 merged into existing scope items" (retest 2026-12-16: unclear, and doors and windows as one).
+ *  "" when the save updated none. */
+export function updatedNote(committed = [], conditions = []) {
+  const by = { door: 0, window: 0, "": 0 };
+  for (const c of committed || []) if (c?.reconciled) by[committedKind(c, conditions)] += 1;
+  const n = by.door + by.window + by[""];
+  if (!n) return "";
+  const parts = [
+    by.door ? tx("{{n}} for doors", { n: by.door }) : "",
+    by.window ? tx("{{n}} for windows", { n: by.window }) : "",
+    by[""] && (by.door || by.window) ? tx("{{n}} other", { n: by[""] }) : "",
+  ].filter(Boolean);
+  const head = n === 1 ? tx("1 condition was already in the estimate and was updated") : tx("{{n}} conditions were already in the estimate and were updated", { n });
+  return parts.length ? `${head} (${parts.join(", ")})` : head;
+}
+
 /** The status-bar receipt. Names what moved, so an estimate that changed under
  *  someone says what changed. `tags` are the conditions that were unsent before
  *  this send; `totalsText` is the WHOLE commit's landed total (the response
@@ -162,6 +235,22 @@ export function autoSendReceipt(tags, totalsText) {
   const list = (tags || []).filter(Boolean);
   const named = list.length <= 4 ? list.join(", ") : `${list.slice(0, 3).join(", ")} +${list.length - 3} more`;
   return tx("Saved to estimate — {{v1}}{{v2}}", { v1: named || tx("no conditions"), v2: totalsText ? " " + tx("· estimate now {{totalsText}}", { totalsText }) : "" });
+}
+
+/** The receipt of a send that only took deleted conditions out of the estimate, in plain words: "Deleted CT. Its 3
+ *  estimate lines were removed." `tags` are the deleted conditions' names, `removed` the server's count of the estimate
+ *  lines this send took out (commit answer `removed_lines`, [{ finish_tag, lines }]). It replaced "Saved to estimate —
+ *  no conditions · estimate now 646 SF · 8 EA · 7 merged into existing scope items", which said nothing of the delete
+ *  (tester 2026-12-15). */
+export function deleteReceipt(tags, removed = []) {
+  const names = [...new Set((tags || []).filter(Boolean))];
+  const n = (removed || []).reduce((a, r) => a + (Number(r?.lines) || 0), 0);
+  const who = names.length <= 4 ? names.join(", ") : `${names.slice(0, 3).join(", ")} +${names.length - 3} more`;
+  const head = tx("Deleted {{who}}.", { who: who || tx("the condition") });
+  const one = names.length <= 1;
+  if (!n) return `${head} ${one ? tx("It had no lines in the estimate.") : tx("They had no lines in the estimate.")}`;
+  if (n === 1) return `${head} ${one ? tx("Its estimate line was removed.") : tx("Their estimate line was removed.")}`;
+  return `${head} ${one ? tx("Its {{n}} estimate lines were removed.", { n }) : tx("Their {{n}} estimate lines were removed.", { n })}`;
 }
 
 /** What a canvas left before its settle timer fired still owes the estimate: {condition id: fingerprint} of its unsent

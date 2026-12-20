@@ -1,4 +1,5 @@
 import { isCeilingByName, ceilingHeightOf, ceilingGridOf, soffitDrops } from "./scene3dCeilings.js";
+import { conditionHeightFt } from "./conditionHeight.js";
 // Based on Kevin Murphy's OpenTakeoff 3D takeoff view (knmurphy/opentakeoff feat/3d-takeoff-view,
 // web/src/lib/scene3d.js). Copyright 2026 Kevin N. Murphy and the OpenTakeoff contributors,
 // licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
@@ -174,7 +175,7 @@ export const isUnderLayer = (c) => !!c && UNDER_RE.test(`${c.finish_tag || ""} $
 // a condition's height lives on it (height_ft) or in its params (an add-condition with params.height_ft, the walls
 // takeoff's framing conditions): either stands a wall up
 export const heightOf = (s, c) => (s?.height_override === true ? Number(s.height_ft) || 0
-  : Number(s?.height_ft) || Number(c?.height_ft) || Number(c?.params?.height_ft) || 0);
+  : Number(s?.height_ft) || conditionHeightFt(c) || 0);
 export const isCeilingCondition = c => ['ceiling', 'ceilings'].includes(String(c?.trade || '').trim().toLowerCase());
 // a fur-down / soffit's underside elevation (condition params.bottom_ft, set from its note; a shape's own wins)
 export const bottomOf = (s, c) => Number(s?.bottom_ft) || Number(c?.params?.bottom_ft) || Number(c?.bottom_ft) || 0;

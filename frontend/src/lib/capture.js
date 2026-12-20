@@ -7,7 +7,7 @@ import { appAction } from "./appActivity.js";
 import { track, trackOnce, trackOncePersistent } from "./track.js";
 
 const noop = () => undefined;
-const SAY = new Set(["tool_select", "cond_select", "scale_set", "scale_confirmed", "commit", "draw_start"]);
+const SAY = new Set(["tool_select", "cond_select", "scale_set", "scale_confirmed", "commit", "draw_start", "undo"]);
 const pick = (o, keys) => {
   const out = {};
   for (const k of keys) if (o && (typeof o[k] === "string" || typeof o[k] === "number" || typeof o[k] === "boolean")) out[k] = o[k];
@@ -46,6 +46,22 @@ export function createCapture(deps = {}) {
   let switches = [];                 // tool switches since the last finished measurement
   const session = { n: 0, tools: new Set(), sheets: new Set() };   // this project's measurements since it opened (local keys only)
 
+  // One coarse event per completed canvas draw. Click counts describe the
+  // interaction (including corrections), not the geometry of a saved polygon.
+  let draw = null;
+  const drawTools = new Set(["area", "rect", "linear", "surface", "deduct", "deduct-rect"]);
+  function reportDraw(data) {
+    const d = draw;
+    draw = null;
+    if (!d || d.tool !== here.tool || data?.cancelled) return;
+    const px = d.max;
+    sink.track("canvas_draw_completed", {
+      tool: d.tool, corners: countBucket(data?.vertex_count), guided: countBucket(d.guided),
+      forced: countBucket(d.forced), vector_snaps: countBucket(d.vector), limited: countBucket(d.limited),
+      max_auto_px: !d.guided ? "none" : px <= 1 ? "up_to_1" : px <= 4 ? "1_to_4" : px <= 10 ? "4_to_10" : "over_10",
+    });
+  }
+
   function summary() {
     if (!session.n) return false;
     const props = { measurements: countBucket(session.n), tools: session.tools.size, sheets: countBucket(session.sheets.size) };
@@ -56,6 +72,9 @@ export function createCapture(deps = {}) {
 
   function analyticsFor(type, data) {
     if (type === "tool_select" || type === "draw_start") here.tool = String(data?.tool || here.tool || "");
+    if (type === "draw_start") {
+      draw = drawTools.has(here.tool) ? { tool: here.tool, guided: 0, forced: 0, vector: 0, limited: 0, max: 0 } : null;
+    } else if (type === "tool_select" && draw?.tool !== here.tool) draw = null;
     if (type === "scale_set") {
       const method = scaleMethod(data?.via);
       // a bulk set announces each sheet (the guide follows every one) but is one decision: one event, with how many sheets
@@ -113,7 +132,7 @@ export function createCapture(deps = {}) {
     /** The open project (its id is only a local key for "once per project", never sent), when it was created, and when it opened. */
     setProject: (id, createdAt) => {
       const next = String(id || "");
-      if (next !== here.project) { try { summary(); } catch { /* never */ } here.openedAt = now(); }
+      if (next !== here.project) { draw = null; try { summary(); } catch { /* never */ } here.openedAt = now(); }
       here.project = next; const t = Date.parse(createdAt || ""); here.createdAt = Number.isFinite(t) ? t : 0;
     },
     startSession: () => null,
@@ -124,21 +143,30 @@ export function createCapture(deps = {}) {
         const extra = type === "commit"
           ? { conditions: Array.isArray(data?.conditions) ? data.conditions.length : Number(data?.conditions) || 0,
             shapes: Array.isArray(data?.shapes) ? data.shapes.length : Number(data?.shapes) || 0 }
+          : type === "undo" ? { undo: String(data?.kind || ""), cmd_type: String(data?.cmd_type || "") }   // never `kind`: it names the event's sort
           : pick(data, ["tool", "prev", "via", "condition_id", "sheet", "label"]);
         appAction(`canvas:${type}`, extra);
       } catch { /* never affects drawing */ }
     },
     beginEpisode: noop,
     endEpisode: (kind, data) => {
+      try { if (kind === "draw") reportDraw(data); } catch { /* analytics cannot affect the draw */ }
       try { if (kind === "draw" && !data?.cancelled) appAction("canvas:draw-end", pick(data, ["vertex_count", "area_sf"])); } catch { /* never */ }
       try { if (kind === "draw" && !data?.cancelled) measurementMade(data); } catch { /* never */ }
     },
-    abortEpisode: noop,
-    noteVertex: noop,
+    abortEpisode: (kind) => { if (kind === "draw") draw = null; },
+    noteVertex: (v) => {
+      if (!draw) return;
+      if (Number.isFinite(v?.snap_dist_px)) draw.vector++;
+      else if (Number.isFinite(v?.angle_px)) {
+        if (v.forced) draw.forced++;
+        else { draw.guided++; draw.max = Math.max(draw.max, v.angle_px); }
+      } else if (v?.limited) draw.limited++;
+    },
     noteUndo: noop,
     samplePoint: noop,
     samplingActive: () => false,
-    setSheet: (key) => { here.sheet = String(key || ""); try { appAction("canvas:sheet", { sheet: String(key || "") }); } catch { /* never */ } },
+    setSheet: (key) => { if (String(key || "") !== here.sheet) draw = null; here.sheet = String(key || ""); try { appAction("canvas:sheet", { sheet: String(key || "") }); } catch { /* never */ } },
     /** "unmount" / "pagehide": the project closed, so its session summary goes now; a commit is not an end. */
     flush: (why) => { try { if (why === "unmount" || why === "pagehide") summary(); } catch { /* never */ } },
   };

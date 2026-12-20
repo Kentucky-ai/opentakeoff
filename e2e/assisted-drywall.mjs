@@ -37,7 +37,7 @@ try {
     await page.getByLabel(`Drywall ${label}`, { exact: true }).fill(value);
   }
   await page.getByRole("button", { name: "Apply wall inputs", exact: true }).click();
-  await page.getByLabel("Company assembly", { exact: true }).selectOption(template.id);
+  await page.getByLabel("Company assembly", { exact: true }).click(); await page.locator(`[role="option"][data-value="${template.id}"]`).click();
   await page.getByRole("button", { name: "Apply assembly", exact: true }).click();
   await page.waitForTimeout(1200); // Existing annotation debounce.
   const ann = await call("get", `/api/projects/${project.id}/canvas/annotations`);

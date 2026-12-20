@@ -23,7 +23,7 @@ class OpenAICompatibleClient(CerebrasClient):
     provider = "openai_compatible"
     supports_images = False
     honor_model = False      # True: a call's own model= wins (the Kentucky AI account serves several models)
-    max_output_tokens = 4096
+    max_output_tokens = 16384  # reasoning models' thinking tokens count against max_tokens (4096 truncates multi-room tool calls)
 
     def __init__(self, *, base_url: str, model: str, key: str = "", token_source=None, service: str = "Your own AI endpoint",
                  provider: str | None = None, supports_images: bool | None = None, honor_model: bool = False,
@@ -50,6 +50,11 @@ class OpenAICompatibleClient(CerebrasClient):
             if token_source is not None:
                 def stamp(request):
                     request.headers["Authorization"] = f"Bearer {token_source()}"
+                    try:  # who, what kind, and which Assistant turn (ai_context.py): a free question is counted per turn
+                        import ai_context
+                        ai_context.stamp_request(request)
+                    except Exception:  # noqa: BLE001 - the headers are bookkeeping, never a reason to fail a call
+                        pass
                 http_client = DefaultHttpxClient(event_hooks={"request": [stamp]})
             sdk = OpenAI(api_key=key or NO_KEY, base_url=self.base_url, max_retries=0, timeout=claude.model_timeout(sys.modules.get("openai")),
                          **({"http_client": http_client} if http_client is not None else {}))

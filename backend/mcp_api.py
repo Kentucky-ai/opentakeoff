@@ -586,12 +586,48 @@ def agent_activity(project_id: str, request: Request) -> dict:
 
 @router.post("/api/mcp/tools/{name}")
 def run(name: str, body: RunBody, request: Request) -> dict:
-    import agent_tokens
     import agent_tools
     u = _agent(request)
     spec = agent_tools.BY_NAME.get(name)
     if spec is None:
         raise HTTPException(404, f"unknown tool {name!r}; GET /api/mcp/tools lists them")
+    # Only authorized calls to registered writing tools. Never forward request data,
+    # clients, tool arguments, project IDs, result contents or exception messages.
+    kind = spec.get("kind")
+    if kind not in ("pencil", "write", "estimate"):
+        return _run_registered(name, body, request, u, spec)
+    outcome = "error"
+    try:
+        result = _run_registered(name, body, request, u, spec)
+        if result.get("state") == "awaiting_approval":
+            outcome = "awaiting_approval"
+        elif result.get("guard") or result.get("gated"):
+            outcome = "blocked"
+        elif "conflict" in result:
+            outcome = "conflict"
+        elif not result.get("is_error"):
+            # Count only explicit receipts. A transport success alone says
+            # nothing about how many shapes (if any) reached the sheet.
+            outcome = "returned"
+            data = result.get("json")
+            if name in ("propose_takeoff", "propose_candidates") and isinstance(data, dict):
+                if data.get("replayed") is True:
+                    outcome = "replayed"
+                elif type(data.get("proposed")) is int and data["proposed"] >= 0:
+                    outcome = "proposed" if data["proposed"] else "no_new_shapes"
+        return result
+    finally:
+        try:
+            import app_events
+            action = name if name in app_events.MCP_ACTIONS else "other"
+            app_events.activity("mcp_write_result", {"action": action, "kind": kind, "outcome": outcome})
+        except Exception:
+            pass  # analytics must never affect the tool response
+
+
+def _run_registered(name, body, request, u, spec):
+    import agent_tokens
+    import agent_tools
     if name in agent_tools.GATED_TOOLS and agent_tools.gate_up():
         return {"is_error": True, "error": agent_tools.GATE_MESSAGE, "gated": True}
     project_id = body.project_id or ""

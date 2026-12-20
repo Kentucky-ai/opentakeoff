@@ -17,4 +17,15 @@ const conditions = [{ id: "c1", finish_tag: "HW-SET-1" }, { id: "c2", finish_tag
 assert.deepEqual(removedScopeItems(model, conditions), [{ id: "SI-tmp", tag: "TMP-1", removed: true }]);
 assert.deepEqual(removedScopeItems(null, conditions), []);
 assert.equal(removedScopeItems(model, [...conditions, { id: "c4", finish_tag: "tmp 1" }]).length, 0);
+
+// a deleted schedule condition's lines with no quantity (CT from a finish schedule, tester 2026-12-15): the measure is
+// empty, so only the server can say the canvas made it (priced estimate `canvas_orphans`); still in the model and
+// claimed by no condition, it is owed to the estimate as a removal
+const withCt = { scope_items: [...model.scope_items, si("SI-ct", "CT", { source: "extracted" })] };
+const orphans = [{ id: "SI-ct", tag: "CT" }, { id: "SI-gone", tag: "GONE" }, { id: "SI-tmp", tag: "TMP-1" }];
+assert.deepEqual(removedScopeItems(withCt, conditions, orphans),
+  [{ id: "SI-tmp", tag: "TMP-1", removed: true }, { id: "SI-ct", tag: "CT", removed: true }]);
+// a condition named CT again (the undo) claims it: nothing owed
+assert.deepEqual(removedScopeItems(withCt, [...conditions, { id: "c5", finish_tag: "ct" }], orphans),
+  [{ id: "SI-tmp", tag: "TMP-1", removed: true }]);
 console.log("removed scope items ok");

@@ -8,7 +8,7 @@
 //  1. the bid set's sheet numbers appear in Documents › Plan set without a reload (B28); no Plan Indexer card over the
 //     page, one inline line instead (B27)
 //  2. Documents › Upload addendum_02.pdf: "This looks like a revision" names the re-used numbers (B26), the Plan set count
-//     does not move (the file is held out, B25), `ot:revision-detected` fires (a setup guide module may listen)
+//     does not move (the file is held out, B25), `ot:revision-detected` fires (the Foreman mission listens)
 //  3. Record it: Documents › Addenda opens with the form filled (Addendum 2) and the file ticked; the bid set is not
 //     offered (0.9); a reload keeps the tick
 //  4. recorded: the rows read the free sheet numbers, three pairs are SUGGESTED (never linked), A2.2 is new; picker search

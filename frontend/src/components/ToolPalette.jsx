@@ -8,9 +8,10 @@ import { tx } from "../i18n/index.js";
 // the tray's tile names: short enough to sit under an icon (the full name is the tile's tooltip), and each says what the
 // tool does in plain words — "Pick run" or "Zone check" left the estimator guessing
 // i18n: translate values
-const SHORT = { trace: "Follow a line", surface: "Wall area", deduct: "Polygon cutout", "deduct-rect": "Rectangle cutout",
-  check: "Check a dimension", zone: "Totals in an area", sweep: "Count all like this", runpick: "Take a drawn run", runpoint: "Run between 2 ends",
+const SHORT = { trace: "Follow a line", surface: "Vertical surface", deduct: "Polygon cutout", "deduct-rect": "Rectangle cutout",
+  check: "Check a dimension", multiSelect: "Multi-select", sweep: "Count all like this", runpick: "Take a drawn run", runpoint: "Run between 2 ends",
   approve: "Approval stamp", "ai-takeoff": "AI takeoff", propose: "Rooms from schedule", transitions: "Make transitions", schedule: "Import a schedule",
+  questions: "Questions",
   "m-arrow": "Arrow", "m-highlight": "Highlight", "m-callout": "Callout", "m-cloud": "Cloud", "m-text": "Text",
   "m-dimension": "Dimension", "m-image": "Image", "m-sweep": "Mark all like this", "m-select": "Select markups", Stamps: "Stamp library", "m-favorites": "Saved styles",
   calibrate: "Set scale by length", snap: "Snap to lines", angle: "45° / 90° guides" };
@@ -27,7 +28,7 @@ export default function ToolPalette({ groups, short = false, onPicked = null }) 
         if (it.custom) return <div key={it.id || i} className="cv-pal-custom">{it.custom}</div>;
         const checkable = "checked" in it;
         return (
-          <button key={it.id || i} type="button" className="cv-pal-item" data-active={it.active || undefined} data-locked={it.locked ? "" : undefined} disabled={!!it.disabled}
+          <button key={it.id || i} type="button" className="cv-pal-item" data-active={it.active || undefined} data-locked={it.locked ? "" : undefined} data-questions-toggle={it.id === "questions" ? "" : undefined} disabled={!!it.disabled}
             title={`${it.title || (short && typeof it.label === "string" ? it.label : "")}${short && it.shortcut ? ` (${platformShortcut(it.shortcut)})` : ""}`} aria-pressed={checkable ? !!it.checked : it.active ? true : undefined}
             onClick={() => { if (!it.disabled) { it.onSelect?.(); onPicked?.(it); } }}
             onMouseEnter={() => { if (!it.disabled) it.onHover?.(true); }} onMouseLeave={() => { if (!it.disabled) it.onHover?.(false); }}>

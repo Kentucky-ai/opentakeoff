@@ -31,7 +31,7 @@ _LOCK = Lock("condition_library")
 MEASURE_KINDS = ("area", "linear", "count", "volume")
 # The unit an item is priced in → what a condition measures to buy it. lib/assemblies.js UNIT_FAMILY, plus a lump sum
 # and a pair/set, which are counted.
-UNIT_MEASURE = {"sf": "area", "sy": "area", "sq": "area", "m2": "area", "lf": "linear", "m": "linear",
+UNIT_MEASURE = {"sf": "area", "sy": "area", "sq": "area", "m2": "area", "msf": "area", "lf": "linear", "m": "linear",
                 "ea": "count", "each": "count", "ls": "count", "pr": "count", "set": "count",
                 "cy": "volume", "cf": "volume", "m3": "volume"}
 WRITER_ROLES = ("precon_manager", "estimator", "lead")
@@ -142,6 +142,41 @@ def measure_for_unit(unit: str) -> str | None:
     """The measure kind an item's unit takes off: SF/SY/SQ → area, LF → linear, EA → count, CY → volume.
     None for a unit that names a package (gal, roll, box): the estimator picks what is measured."""
     return UNIT_MEASURE.get(str(unit or "").strip().lower().rstrip("."))
+
+
+# a pail or bag of something (joint compound 4.5 GAL, thinset 50 LB): sold each, but what it covers is never counted off a plan
+_BULK_PACK = re.compile(r"\b\d+(?:\.\d+)?\s*(?:gal|gallons?|lbs?|#|oz)\b|\b(?:pails?|buckets?|bags?)\b", re.I)
+
+
+def purchase_cover(item: dict) -> tuple[str, float] | None:
+    """(measure kind, SF one purchase unit covers) for an item sold in a unit the plan is not measured in but converts to
+    exactly: a sheet whose size its name states ("5/8 TYPE X GWB 4x12" by the SHT: 48 SF) and a thousand SF (MSF). The
+    condition measures SF and orders whole sheets. Nothing is guessed: a sheet with no size stated is not converted."""
+    import library_units as U
+    unit, _ = U.read_unit(item.get("unit") or "", supplier=False)
+    if unit == "sheet":
+        sf = U.sheet_sf(f"{item.get('name') or ''} {item.get('description') or ''}")
+        return ("area", sf) if sf else None
+    if unit == "msf":
+        return ("area", 1000.0)
+    return None
+
+
+def bulk_pack(item: dict) -> bool:
+    """An item priced each that is a pail, bag or bucket of material: what is measured for it is the estimator's call, never
+    a count (a drywall list's "JOINT COMPOUND AP 4.5 GAL", EA, made a Count condition — TTV walk 2026-12-10)."""
+    return measure_for_unit(item.get("unit")) == "count" and bool(_BULK_PACK.search(str(item.get("name") or "")))
+
+
+def _covered_rows(item: dict, labor: dict | None, cover: float, waste: float) -> list[dict]:
+    """The build-up rows of a condition priced from a sheet or MSF item: each measured SF orders 1/cover of a unit, rounded up."""
+    def row(x, role, w):
+        return {"item": x.get("name") or "", "role": role, "unit": x.get("unit") or "ea", "basis": "area_sf", "cost_item_ref": x["id"],
+                "cost_category": x.get("category") or ("labor" if role == "labor" else "material"), "waste_pct": w, "coverage": cover}
+    out = [row(item, "finish", waste)]
+    if labor:
+        out.append(row(labor, "labor", 0))
+    return out
 
 
 def entry_key(trade: str, tag: str) -> tuple[str, str]:
@@ -503,7 +538,7 @@ def remember_from_save(project_id: str, prior_doc: dict, body: dict, user: dict)
             old = template_from_condition(before)
             if old is not None and _content(old) == _content(template) and old.get("measure_implied") == template.get("measure_implied"):
                 continue
-        work.append(("save", condition, template))
+        work.append(("save", condition, template, before))
     if not work:
         return []
     by = user.get("name", "")
@@ -511,7 +546,10 @@ def remember_from_save(project_id: str, prior_doc: dict, body: dict, user: dict)
     with _LOCK:
         rows = _load()
         changed = False
-        for action, condition, template in work:
+        for action, condition, template, *was in work:
+            if action == "save" and was and was[0] is not None:
+                rows, moved = _follow_rename(rows, project_id, was[0], template)
+                changed = changed or moved
             if action == "forget":
                 mine = [r for r in rows if (r.get("origin") or {}).get("project_id") == project_id
                         and (r.get("origin") or {}).get("condition_id") == condition.get("id")]
@@ -533,6 +571,29 @@ def remember_from_save(project_id: str, prior_doc: dict, body: dict, user: dict)
 
 
 # ── from a price list ─────────────────────────────────────────────────────────
+
+def _follow_rename(rows: list[dict], project_id: str, before: dict, template: dict) -> tuple[list[dict], bool]:
+    """A condition renamed on its job: the company condition it made takes the new name (tester W14: "Your
+    conditions" kept every former name, RF-7, RF-7A, RF-7B, after two renames on one job). Only the entry this very
+    condition made is renamed (its origin); when the new name is another entry's already, that entry is the one the
+    save updates and the former name goes. Returns (rows, changed)."""
+    old = template_from_condition(before)
+    old_tag = old["tag"] if old else _text(before.get("finish_tag"), MAX_TAG)
+    old_trade = old["trade"] if old else (_text(before.get("trade"), 80).lower() or "flooring")
+    new_key = entry_key(template["trade"], template["tag"])
+    if not old_tag or entry_key(old_trade, old_tag) == new_key:
+        return rows, False
+    origin = {"project_id": project_id, "condition_id": before.get("id")}
+    mine = next((r for r in rows if r.get("origin") == origin and entry_key(r.get("trade"), r.get("tag")) == entry_key(old_trade, old_tag)), None)
+    if mine is None:
+        return rows, False
+    if any(r is not mine and entry_key(r.get("trade"), r.get("tag")) == new_key for r in rows):
+        return [r for r in rows if r is not mine], True
+    if str(mine.get("name") or "").strip() in ("", old_tag):
+        mine["name"] = template["tag"]
+    mine.update(tag=template["tag"], trade=template["trade"])
+    return rows, True
+
 
 def _same(a, b) -> bool:
     return str(a or "").strip().lower() == str(b or "").strip().lower() and bool(str(a or "").strip())
@@ -571,15 +632,17 @@ def labor_choices(item: dict, items: list[dict]) -> list[dict]:
 
 
 def labor_twin(item: dict, items: list[dict]) -> dict | None:
-    """The labor item that goes with a material item without asking: same code, else same name, "<name> labor" or
-    "<code>-L", else the one labor item in its unit. Several candidates are the estimator's choice, never a guess.
-    The Python twin of lib/assemblies.js laborTwin (they must agree)."""
-    choices = labor_choices(item, items)
-    return choices[0] if len(choices) == 1 else None
+    """The labor item that goes with a material item without asking: its own twin, linked explicitly (same code, else
+    same name, "<name> labor" or "<code>-L", as library_drop.with_labor_twins pairs them). The only labor item in its
+    unit is a choice (labor_choices), never attached by itself (founder rule: labor is offered; QA 2026-12-15 CPT-1 took
+    LVT-1's install labor). The Python twin of lib/assemblies.js laborTwin (they must agree)."""
+    return _exact_labor_twin(item, items)
 
 
 def _item_trade(item: dict, book: dict) -> str:
-    """The trade an item's cost code names (Library → Cost codes), else ''."""
+    """The item's own trade (set by the Library drop), else the trade its cost code names (Library → Cost codes), else ''."""
+    if item.get("trade"):
+        return _text(item["trade"], 80).lower()
     code = str(item.get("cost_code") or "")
     if not code:
         return ""
@@ -603,8 +666,11 @@ def suggest_from_items(book: dict, item_ids: list[str] | None = None, trade: str
             continue
         if item.get("category") == "labor" and item.get("id") in carried:
             continue
-        labor = labor_twin(item, items)
-        measure = measure_for_unit(item.get("unit"))
+        packed = bulk_pack(item)
+        cover = purchase_cover(item)
+        # a pail of compound takes no labor by its unit ("each"): the stud labor offered with it confused a drywall estimator
+        labor = _exact_labor_twin(item, items) if packed else labor_twin(item, items)
+        measure = None if packed else (cover[0] if cover else measure_for_unit(item.get("unit")))
         item_trade = package_trade(_item_trade(item, book)) or default_trade
         tag = _text(item.get("code"), MAX_TAG) or _text(item.get("name"), MAX_TAG)
         name = _text(f"{item.get('code')} {item.get('name')}" if item.get("code") else item.get("name"), MAX_NAME)
@@ -616,7 +682,8 @@ def suggest_from_items(book: dict, item_ids: list[str] | None = None, trade: str
                     "needs_trade": not item_trade, "needs_measure": measure is None, "unit": item.get("unit") or "ea",
                     "category": item.get("category") or "material", "waste_pct": waste,
                     "labor_item_id": labor["id"] if labor else "", "labor_name": labor.get("name", "") if labor else "",
-                    "labor_choices": [] if labor else [{"id": x["id"], "name": x.get("name", ""), "unit_cost": x.get("unit_cost")}
+                    "coverage": cover[1] if cover else None,
+                    "labor_choices": [] if labor or packed else [{"id": x["id"], "name": x.get("name", ""), "unit_cost": x.get("unit_cost")}
                                                        for x in labor_choices(item, items)[:6]],
                     "existing_id": existing.get(entry_key(item_trade, tag), "") if item_trade else "", "pricing": pricing})
     return out
@@ -653,6 +720,14 @@ def from_items(book: dict, picks: list[dict], *, trade: str = "", by: str = "", 
             picked = str((pick or {}).get("labor_item_id") or "")
             if picked and picked in labor_ids and suggestion.get("category") != "labor":
                 raw["pricing"] = {**suggestion["pricing"], "labor_item_id": picked}
+            # sold by the sheet (or MSF) and measured as an area: the rows order whole sheets of what was measured
+            cover = suggestion.get("coverage")
+            if cover and raw.get("measure_kind") == "area" and suggestion.get("category") != "labor":
+                lid = raw["pricing"].get("labor_item_id")
+                item = book.get("items", {}).get(item_id)
+                labor = book.get("items", {}).get(lid) if lid else None
+                if item:
+                    raw["pricing"] = {**raw["pricing"], "rows": _covered_rows(item, labor, cover, suggestion.get("waste_pct") or 0)}
             try:
                 clean = normalize(raw)
                 key = entry_key(clean["trade"], clean["tag"])

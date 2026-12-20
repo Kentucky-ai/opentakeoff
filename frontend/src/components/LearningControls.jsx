@@ -243,7 +243,7 @@ export function LearningToolbar({ projectId, readOnly }) {
   }
   return <div aria-label={tx("Workflow learning")} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8,
     padding: "5px 14px", borderBottom: "1px solid var(--ink-faint)", flexShrink: 0, background: "var(--paper-bright)", fontSize: 12 }}>
-    <Link to="/settings#account">{on ? tx("Private learning on") : tx("Private learning off")}</Link>
+    <Link to="/library#account">{on ? tx("Private learning on") : tx("Private learning off")}</Link>
     {on && <button className="ot-btn" disabled={busy || current?.state === "RECORDING"} onClick={() => action("start")}>{tx("Teach workflow")}</button>}
     {current && <span role="status">{current.state === "RECORDING" ? tx("Recording demonstration") : current.state === "FINISHED_DRAFT" ? tx("Demonstration draft saved") : tx("Demonstration paused")}
       {" " + tx("· {{action_count}}/100 actions", { action_count: current.action_count })}{current.stop_reason && labels[current.stop_reason] ? ` · ${labels[current.stop_reason]}` : ""}</span>}

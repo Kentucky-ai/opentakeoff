@@ -98,6 +98,8 @@
 .cv-panel .ds-conf { white-space: nowrap; font: 600 11px var(--f-mono, monospace); padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; margin-left: 6px; }
 .cv-panel .ds-conf-high { color: #30a46c; } .cv-panel .ds-conf-medium { color: #c7891d; } .cv-panel .ds-conf-low { color: #e5484d; }
 .cv-chip { position: fixed; right: 16px; bottom: 72px; z-index: 40; padding: 8px 14px; border: 1px solid var(--ink-faint); background: var(--paper-cream); color: var(--ink); font: 600 13px var(--f-body); cursor: pointer; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
+/* When rendered inside the suite panel header switcher ("All schedules"), keep it inline instead of floating over the list */
+.cv-panel .cv-chip { position: static; right: auto; bottom: auto; z-index: auto; padding: 5px 10px; border-radius: 7px; font-size: var(--fs-xs); box-shadow: none; }
 @media (max-width: 760px) { .cv-panel.ds-panel { left: auto; right: auto; width: 100%; flex-basis: auto; } }
 
 /* ── The suite panel, roomier (owner 2026-12-01: "this UI looks cramped ... these were supposed to have great UI for whatever

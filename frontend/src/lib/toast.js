@@ -23,10 +23,21 @@ export function toast(message, { tone = "info", action = null, key = null, stick
   const id = `t${++seq}`;
   const life = sticky ? 0 : (ms ?? DEFAULT_MS[tone] ?? 4000);
   const entry = { id, key, tone, message: String(message), action, life, at: Date.now() };
-  toasts = [...toasts.filter((t) => !key || t.key !== key), entry].slice(-5);
+  toasts = placeToast(toasts, entry);
   emit();
   if (life > 0) setTimeout(() => dismissToast(id), life);
   return id;
+}
+
+/** The list with `entry` added (replacing a toast of the same key). The stack sits on the status bar and grows
+ *  upward, so a toast added below one that carries an action (Undo) would push that button up from under the pointer:
+ *  a new toast, with an action or without, goes in above the first toast that has one, and an action's button stays
+ *  where it appeared. At most `cap` toasts, the oldest (top) going first. Pure. */
+export function placeToast(list, entry, cap = 5) {
+  const rest = (list || []).filter((t) => !entry.key || t.key !== entry.key);
+  const at = rest.findIndex((t) => t.action);
+  const next = at < 0 ? [...rest, entry] : [...rest.slice(0, at), entry, ...rest.slice(at)];
+  return next.slice(-cap);
 }
 
 export function dismissToast(id) {

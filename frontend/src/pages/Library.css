@@ -4,10 +4,12 @@
    for codes and numbers inside tables. */
 
 /* ── page frame: title block on top, the index left, the section right (each section owns its inspector) ───────── */
-.lib2 { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--set-page); color: var(--ink); font-family: var(--f-body); }
-.lib2 .lib-tb { flex-shrink: 0; }
-.lib2 .set-tb-label { font-size: 12px; letter-spacing: .04em; }
-.lib2 .set-tb-note { font-size: 13px; }
+/* .lib-frame is the page (title block, index, section); .lib2 joins it on the price sections, whose own rules it scopes.
+   A settings section (pages/Settings.jsx SettingsPanel) is drawn in the frame without .lib2, in its own .pf-settings look. */
+.lib-frame { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--set-page); color: var(--ink); font-family: var(--f-body); }
+.lib-frame .lib-tb { flex-shrink: 0; }
+.lib-tb .set-tb-label { font-size: 12px; letter-spacing: .04em; }
+.lib-tb .set-tb-note { font-size: 13px; }
 .lib-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); }
 .lib-side { min-height: 0; overflow-y: auto; border-right: 1px solid var(--set-rule); }
 .lib-main { min-width: 0; min-height: 0; overflow: auto; padding: 24px 32px 96px; container-type: inline-size; scroll-padding-top: 16px; }
@@ -21,6 +23,21 @@
 .lib-index-n { font: 500 13px/1 var(--f-body); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
 .lib-index .set-mark-n { font: 700 12px/1 var(--f-body); font-variant-numeric: tabular-nums; }
 .lib-index-select { display: none; }
+/* the Library's groups (Prices & items, Company, Account): the Templates tab strip, across the page under the title
+   block; the index lists the open group, with the search above it */
+.lib-views.lib-groups { flex-shrink: 0; margin: 0; padding: 10px 20px 0; border-bottom: 1px solid var(--set-rule); }
+.lib-groups .lib-view { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+/* a settings group's index has no sheet numbers: its labels start at the edge */
+.lib-index-list[data-plain] .set-index-item { grid-template-columns: minmax(0, 1fr) auto; }
+.lib-index-list[data-plain] .set-index-num { display: none; }
+.lib-find { padding: 0 2px 12px; }
+.lib-find .ot-input { width: 100%; box-sizing: border-box; }
+.lib-find-list .set-index-item { min-height: 44px; }
+.lib-find-list .set-index-label { white-space: normal; padding: 5px 0; line-height: 1.25; }
+.lib-find-in { display: block; font: 400 12px/1.3 var(--f-body); color: var(--ink-muted); }
+.lib-find-none { padding: 8px 10px; font: 400 13px/1.4 var(--f-body); color: var(--ink-muted); }
+/* a settings section brings its own gutters (.pf-body) */
+.lib-main.lib-main-flush { padding: 0; }
 
 /* ── section head: a numbered title, one line of what it is, its actions on the right ────────────────────────── */
 .lib-sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; padding-bottom: 16px; margin-bottom: 20px; border-bottom: 1px solid var(--set-rule); }
@@ -124,10 +141,13 @@
 /* The inspector is the workspace's overlay drawer (set Inspector, placement "fixed"): it floats over the right edge
    below the top bar and never narrows the index or the table (e2e P1-13); the rows keep their names on the left. */
 .lib-items, .lib-rates { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 24px; align-items: start; }
-.lib2 { --set-insp-top: var(--ot-topbar-h, 56px); }
+.lib-frame { --set-insp-top: var(--ot-topbar-h, 56px); }
 .lib-insp-drawer[data-placement="fixed"] { width: min(var(--set-inspector-w, 400px), 100vw); }
 .lib-items-main, .lib-rates-main { min-width: 0; }
 .lib-grid-wrap { border-top: 1px solid var(--set-rule); }
+/* a header wraps between its words where a language's is longer ("Mano de obra"); a word that still does not fit widens
+   its column (lib/fitColumns.js) */
+.lib2 .lib-grid th { white-space: normal; overflow-wrap: normal; }
 .lib-grid tbody tr { outline: none; }
 .lib-grid tbody tr:focus-visible > td { background: var(--set-hover); box-shadow: inset 0 1px 0 var(--set-accent), inset 0 -1px 0 var(--set-accent); }
 .lib-grid td { position: relative; }
@@ -210,6 +230,8 @@ td[data-problem] .lib-cell { border-color: var(--set-error); }
 .lib-diff-pair s { color: var(--ink-muted); }
 .lib-diff-pair b { color: var(--ink); }
 .lib-diff-err { display: block; color: var(--set-error); font: 500 13px/1.4 var(--f-body); }
+/* why a staged cell is refused, under it (the review sheet's error words, sized for a grid cell) */
+.lib-cell-error { display: block; max-width: 180px; margin-top: 2px; white-space: normal; color: var(--set-error); font: 500 12px/1.3 var(--f-body); text-align: left; }
 .lib-form-row { display: flex; gap: 32px; flex-wrap: wrap; }
 .lib-pct { display: inline-flex; align-items: center; gap: 6px; font: 400 14px/1 var(--f-body); color: var(--ink-soft); }
 .lib-bulk-preview { max-height: 320px; border: 1px solid var(--set-rule); border-radius: var(--set-r); }
@@ -223,6 +245,10 @@ td[data-problem] .lib-cell { border-color: var(--set-error); }
 .lib-list-empty { margin: 0 0 8px; padding: 14px 0; border-top: 1px solid var(--set-rule); border-bottom: 1px solid var(--set-rule); font: 400 14px/1.5 var(--f-body); color: var(--ink-muted); }
 .lib-rate-table tbody tr { cursor: pointer; }
 .lib-rate-name { font-weight: 600; }
+.lib-rate-name-in { display: block; max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the labor classes' rates are all short figures: the class name takes the width they leave and ends in an ellipsis there */
+.lib-rate-table[data-kind="labor_classes"] td.lib-rate-name { width: 100%; max-width: 0; }
+.lib-rate-table[data-kind="labor_classes"] .lib-rate-name-in { max-width: none; }
 .lib-code { font: 400 14px/1 var(--f-mono); }
 
 /* ── 04 assemblies ────────────────────────────────────────────────────────────────────────────────────────────── */
@@ -234,7 +260,7 @@ td[data-problem] .lib-cell { border-color: var(--set-error); }
 .lib-asm-item[aria-current="true"] { background: var(--set-select); box-shadow: inset 2px 0 0 var(--set-accent); }
 .lib-asm-item:disabled { cursor: default; }
 .lib-asm-name { font: 600 14px/1.3 var(--f-body); }
-.lib-asm-meta { grid-column: 1; font: 400 13px/1.3 var(--f-body); color: var(--ink-muted); text-transform: capitalize; }
+.lib-asm-meta { grid-column: 1; font: 400 13px/1.3 var(--f-body); color: var(--ink-muted); }
 .lib-asm-item .set-mark { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 .lib-asm-draft { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; border: 1px dashed var(--set-rule); border-radius: var(--set-r); font: 500 14px/1.3 var(--f-body); color: var(--ink-soft); }
 .lib-asm-editor { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
@@ -257,7 +283,10 @@ td[data-problem] .lib-cell { border-color: var(--set-error); }
 .lib-asm-test-in { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
 .lib-asm-test-in .lib-f { flex: 0 1 180px !important; }
 .lib-rounded { color: var(--set-accent); font-family: var(--f-body); }
-.lib-asm-foot { position: sticky; bottom: -96px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 14px 0; border-top: 1px solid var(--set-rule); background: var(--set-page); }
+/* the bar stays in view only while there is something to save: kept stuck, it covered the bottom of the component card
+   ("Waste %", "Priced from") on a saved assembly (QA walk 2026-12-15); above the test table's sticky head either way */
+.lib-asm-foot[data-sticky] { position: sticky; bottom: -96px; }
+.lib-asm-foot { position: relative; z-index: 3; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 14px 0; border-top: 1px solid var(--set-rule); background: var(--set-page); }
 .lib-asm-check { flex: 1 1 260px; display: inline-flex; align-items: center; gap: 8px; font: 500 14px/1.4 var(--f-body); color: var(--ink-soft); }
 .lib-asm-more { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 
@@ -438,11 +467,11 @@ td[data-problem] .lib-cell { border-color: var(--set-error); }
 .lib-view .set-mark { margin-left: 2px; }
 .lib-asm-others { margin-top: 8px; align-self: flex-start; }
 @media (max-width: 760px) {
-  .lib2 { height: auto; }
+  .lib-frame { height: auto; }
   .lib-body { grid-template-columns: minmax(0, 1fr); }
   .lib-side { border-right: 0; border-bottom: 1px solid var(--set-rule); overflow: visible; }
   .lib-index { padding: 10px 16px; }
-  .lib-index .set-index-head, .lib-index .lib-index-list { display: none; }
+  .lib-index .set-index-head, .lib-index .lib-index-list, .lib-index .lib-find { display: none; }
   .lib-index-select { display: block; }
   .lib-index-select select { width: 100%; min-height: 42px; font-size: 15px; }
   .lib-main { padding: 16px 16px 96px; overflow: visible; }
@@ -451,7 +480,7 @@ td[data-problem] .lib-cell { border-color: var(--set-error); }
   .lib-search { max-width: none; flex-basis: 100%; }
   .lib-filter-n { margin-left: 0; }
   .lib-example-in { flex-direction: column; }
-  .lib2 .set-tb-actions { flex-wrap: wrap; }
+  .lib-tb .set-tb-actions { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { .lib-view, .lib-cell { transition: none; } }
 
@@ -459,12 +488,14 @@ td[data-problem] .lib-cell { border-color: var(--set-error); }
 .lib2 table.lib-grid td:has(> .lib-cell) { padding: 0 6px; }
 .lib2 .lib-grid .lib-cell { font-size: 14px; font-family: var(--f-body); }
 /* hide the least-needed columns as the grid narrows (the inspector shows them) */
-/* the price set's own columns go last: Unit and Waste stay at 1100 (e2e: Unit/Waste/Price set all hidden) */
-@container (max-width: 980px) { .lib-col-vendor { display: none; } }
-/* the table fits its pane once the supplier column is gone (e2e4: Used in cut off at 1100) */
+/* the price set's own columns go last: Unit and Waste stay at 1100 (e2e: Unit/Waste/Price set all hidden). Unit never
+   hides (tester: hidden at 1024); Supplier, which is typed in the grid, outlasts Price source and Used in, which the
+   inspector shows (tester: Supplier hidden below ~1700 px) */
+@container (max-width: 980px) { .lib-col-updated { display: none; } }
+/* the table fits its pane once the price source column is gone (e2e4: Used in cut off at 1100) */
 @container (max-width: 980px) { .lib-grid-wrap { --set-table-min: 680px !important; } }
-@container (max-width: 720px) { .lib-col-updated { display: none; } }
-@container (max-width: 700px) { .lib-col-used { display: none; } }
+@container (max-width: 800px) { .lib-col-used { display: none; } }
+@container (max-width: 720px) { .lib-col-vendor { display: none; } }
 /* empty-state line drawing */
 .lib-empty-art { width: 120px; height: 72px; color: var(--ink-faint); margin-bottom: 4px; }
 .lib-empty-art * { vector-effect: non-scaling-stroke; }
@@ -485,7 +516,6 @@ td[data-problem] .lib-cell { border-color: var(--set-error); }
 .lib2 table.lib-stack tbody tr[data-group] > td { font: 400 14px/20px var(--f-body); }
 .lib2 .ot-badge { font: 500 12px/1.3 var(--f-body) !important; letter-spacing: 0 !important; text-transform: none !important; }
 .lib-asm-in-table select.lib-cell-in { min-width: 96px; }
-@container (max-width: 480px) { .lib-col-unit { display: none; } }
 
 .lib-cond-tag { font: 600 14px/1.3 var(--f-body); }
 /* a condition's tag and name carry the meaning: the name wraps under the tag (up to two lines), never "E-100 Fi…" */
@@ -503,7 +533,7 @@ td[data-problem] .lib-cell { border-color: var(--set-error); }
 
 /* Inter's contextual alternates draw "2x4" as "2×4": names are shown exactly as typed or imported (e2e P2) */
 /* (every element: a `font:` shorthand on a cell resets the inherited setting) */
-:is(.lib2, .ciw, .lib2 *, .ciw *) { font-feature-settings: "calt" 0; }
+:is(.lib2, .ciw, .lib2 *, .ciw *, .lib-tb *, .lib-side *) { font-feature-settings: "calt" 0; }
 
 /* the head's first cell is the page's title, not a figure (e2e4: "LIBRARY / Cost library" read like a stat): its caption
    is for screen readers only and the name is set as a title */
@@ -517,3 +547,246 @@ td[data-problem] .lib-cell { border-color: var(--set-error); }
 /* a sample price can be kept as the company's own in one click (test 2026-11-21) */
 .lib-sample-cell { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .lib-use-price { padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+
+/* the drop box (components/library/LibraryDrop.jsx): layout only; everything else is the set look's own classes */
+.ldrop { display: flex; flex-direction: column; gap: 20px; margin-bottom: 28px; }
+.ldrop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.ldrop-ai { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.ldrop-price, .set-table .ot-input.ldrop-price { width: 96px; min-width: 0; text-align: right; }   /* beats .ot-input-sm's width: auto */
+/* a review row's choices stack, so the actions column stays narrow and never runs past the table */
+.lib-row-act .ldrop-fixes { flex-direction: column; align-items: flex-end; }
+.ldrop-fixes { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.ldrop-progress { flex: 0 0 160px; }
+.ldrop-learned { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.ldrop-group { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.ldrop-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font: 400 14px/1.4 var(--f-body); color: var(--ink-soft); }
+.ldrop-trade { margin-bottom: 12px; }
+.ldrop-allold { margin: 0 0 8px; }
+.ldrop-trade > summary { cursor: pointer; padding: 8px 0; font: 400 14px/1.4 var(--f-body); }
+/* the headline and Accept stay at the top of the Library pane while the review scrolls under them */
+.ldrop-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 16px; background: var(--set-sheet); border: 1px solid var(--set-rule); border-radius: var(--set-r); }
+.ldrop-bar h3 { margin: 0; font: 600 18px/1.3 var(--f-body); letter-spacing: -.01em; color: var(--ink); }
+.ldrop-bar p { margin: 0; font: 400 14px/1.4 var(--f-body); color: var(--ink-soft); }
+.ldrop-bar .ldrop-actions { margin-top: 0; }
+.ldrop-done { position: static; }
+.ldrop-done-text { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.ldrop-grouphead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.ldrop-fixes { justify-content: flex-end; }
+.ldrop-src { display: block; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.lbuild-name { width: 100%; min-width: 300px; }
+.lbuild-measure { white-space: nowrap; }
+.lbuild-detail { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 10px; }
+.lbuild-params { display: flex; flex-wrap: wrap; gap: 12px; }
+.lbuild-params .ot-input { width: 96px; }
+.ldrop-sending { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font: 500 14px/1.4 var(--f-body); color: var(--ink); }
+.ldrop-sending .ldrop-progress { flex: 1 1 240px; }
+
+/* ── setting up: the first visit's two ways in, the drop's sorting and review, the by-hand steps (full width) ── */
+.lib-body.lm-full { grid-template-columns: minmax(0, 1fr); }
+.lm-pane { padding: 28px 32px 48px; }
+.lm-flow .cv-drop-card, .lm-side-drop .cv-drop-card { display: flex; flex-direction: column; align-items: center; gap: 8px; box-sizing: border-box;
+  border: 1.5px dashed color-mix(in srgb, var(--cobalt) 55%, var(--ink-faint)); border-radius: 10px;
+  background: color-mix(in srgb, var(--paper) 88%, transparent); color: var(--ink-muted); text-align: center; }
+.lm-flow .cv-drop-card.is-over, .lm-side-drop .cv-drop-card.is-over { border-color: var(--cobalt); background: color-mix(in srgb, var(--cobalt) 6%, var(--paper)); }
+.lm-flow .cv-drop-card > svg { color: var(--ink); }
+.lm-flow .cv-drop-sub { max-width: 46ch; margin: 0; color: var(--ink-soft); font: 15px/1.45 var(--f-body); text-wrap: pretty; }
+.lm-flow .cv-state-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; justify-content: center; }
+.lm-flow .cv-drop-note { max-width: 52ch; margin: 14px 0 0; font: 12.5px/1.45 var(--f-body); color: var(--ink-muted); text-wrap: pretty; }
+
+.lm-choice { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; max-width: 1060px; margin: 18px auto 0; align-items: stretch; }
+.lm-choice.lm-choice-one { grid-template-columns: minmax(0, 1fr); max-width: 680px; }
+.lm-choice .cv-drop-card { width: 100%; height: 100%; justify-content: center; padding: 40px 36px 30px; }
+.lm-choice .cv-drop-title { margin: 4px 0 0; color: var(--ink); font: 600 28px/1.15 var(--f-body); letter-spacing: -.02em; text-wrap: balance; }
+.lm-kinds { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 460px; margin-top: 4px; }
+.lm-kind { font: 400 11px/1 var(--f-mono); letter-spacing: .04em; color: var(--ink-soft); border: 1px solid var(--ink-faint); background: var(--paper-bright); padding: 5px 7px; border-radius: 2px; }
+.lm-hand { display: flex; flex-direction: column; border: 1px solid var(--set-rule); border-radius: 10px; background: var(--paper-bright); padding: 30px 30px 26px; }
+.lm-hand h2 { margin: 2px 0 6px; font: 600 22px/1.2 var(--f-body); letter-spacing: -.01em; color: var(--ink); }
+.lm-hand > p { margin: 0 0 18px; color: var(--ink-soft); font: 14px/1.5 var(--f-body); }
+.lm-eyebrow { font: 400 11px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--set-accent); }
+.lm-steps { list-style: none; margin: 0 0 22px; padding: 0; border-top: 1px solid var(--set-rule); }
+.lm-steps li { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: baseline; gap: 8px; padding: 11px 0; border-bottom: 1px solid var(--set-rule); font: 14px/1.35 var(--f-body); color: var(--ink); }
+.lm-steps li span:first-child { font: 400 12px/1 var(--f-mono); color: var(--ink-muted); }
+.lm-steps li em { font-style: normal; color: var(--ink-muted); font-size: 12.5px; }
+.lm-hand .ot-btn-primary { align-self: flex-start; }
+.lm-hand-note { margin-top: auto; padding-top: 16px; color: var(--ink-muted); font: 12.5px/1.45 var(--f-body); }
+
+.lm-sort { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; max-width: 1120px; margin: 0 auto; }
+.lm-sort-head { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; min-height: 34px; }   /* high enough to hold Foreman's one-line chip (data-guide-dock="row") */
+.lm-sort-head h2 { margin: 0; font: 600 26px/1.15 var(--f-body); letter-spacing: -.02em; color: var(--ink); }
+.lm-sort-head span { color: var(--ink-muted); font: 14px/1.3 var(--f-body); }
+.lm-col-h { display: flex; justify-content: space-between; margin: 0 0 8px; font: 400 11px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-muted); }
+.lm-files, .lm-trades { border-top: 1px solid var(--set-rule); }
+.lm-file { display: grid; grid-template-columns: 44px minmax(0, 1fr) 170px; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--set-rule); }
+.lm-ext { font: 700 10px/1 var(--f-mono); letter-spacing: .06em; text-align: center; padding: 8px 0; border: 1px solid var(--ink-faint); background: var(--paper-bright); color: var(--ink-soft); border-radius: 2px; }
+.lm-file b { display: block; font: 600 14px/1.3 var(--f-body); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-file small { display: block; margin-top: 3px; font: 12.5px/1.3 var(--f-body); color: var(--ink-muted); }
+.lm-file small i { font-style: normal; color: var(--set-accent); }
+.lm-bar { height: 3px; margin-top: 7px; background: var(--ink-faint); overflow: hidden; }
+.lm-bar > i { display: block; height: 100%; background: var(--cobalt); transition: width .7s var(--ot-ease-out, ease); }
+.lm-file-n { text-align: right; font: 600 13px/1.3 var(--f-body); color: var(--ink); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .3s; }
+.lm-file[data-done] .lm-file-n { opacity: 1; }
+.lm-trade { display: grid; grid-template-columns: 170px minmax(0, 1fr) 40px; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--set-rule); font: 13.5px/1.2 var(--f-body); color: var(--ink); opacity: .35; transition: opacity .3s; }
+.lm-trade[data-on] { opacity: 1; }
+.lm-trade-bar { height: 10px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.lm-trade-bar > i { display: block; height: 100%; background: color-mix(in srgb, var(--cobalt) 70%, var(--paper-bright)); transition: width .8s var(--ot-ease-out, ease); }
+.lm-trade b { text-align: right; font-variant-numeric: tabular-nums; }
+.lm-also { grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap; }
+.lm-also span { border: 1px solid var(--set-rule); background: var(--paper-bright); padding: 8px 12px; font: 13px/1.3 var(--f-body); color: var(--ink-soft); border-radius: 2px; }
+.lm-also span b { color: var(--ink); }
+
+/* the review: one bar on top, the groups on the left, the open group on the right */
+.lm-pane:has(.lm-review-wrap) { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.lm-pane:has(.lm-review-wrap) > .lm-flow { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lm-review-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lm-review-bar { display: flex; align-items: center; gap: 14px; padding: 14px 32px; border-bottom: 1px solid var(--set-rule); background: var(--paper-bright); }
+/* the strip's words wrap beside the buttons instead of being cut off (live test 2026-12-15) */
+.lm-review-bar > div:first-child { flex: 0 1 auto; min-width: 0; }
+.lm-review-bar .ldrop-actions { flex: none; }
+.lm-review-bar h2 { margin: 0; font: 600 20px/1.2 var(--f-body); letter-spacing: -.01em; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.lm-review-bar h2:focus { outline: none; }
+.lm-review-bar p { margin: 2px 0 0; color: var(--ink-muted); font: 13px/1.3 var(--f-body); overflow-wrap: anywhere; }
+.lm-sp { flex: 1; }
+.lm-review { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); }
+.lm-groups { border-right: 1px solid var(--set-rule); overflow: auto; padding: 14px 12px; }
+.lm-groups h4 { margin: 14px 8px 6px; font: 400 10px/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.lm-groups h4:first-child { margin-top: 2px; }
+.lm-g { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: 2px; background: none; color: var(--ink-soft); font: 13.5px/1.2 var(--f-body); text-align: left; cursor: pointer; letter-spacing: 0; text-transform: none; }
+.lm-g:hover { background: var(--paper-shadow); color: var(--ink); }
+.lm-g[aria-current="true"] { background: var(--tint-08, var(--paper-shadow)); color: var(--ink); font-weight: 600; box-shadow: inset 2px 0 0 var(--accent-fill); }
+.lm-g span { flex: 1; }
+.lm-g b { font: 400 12px/1 var(--f-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.lm-g[data-warn] b { color: var(--c-warning); }
+.lm-g[data-ok] b { color: var(--c-positive); }
+.lm-main { overflow: auto; padding: 20px 32px 48px; min-width: 0; }
+.lm-allclear { display: flex; align-items: center; gap: 12px; padding: 18px; border: 1px solid var(--set-rule); background: var(--paper-bright); color: var(--ink); font: 14px/1.4 var(--f-body); }
+.lm-allclear i, .lm-done i { width: 10px; height: 10px; border-radius: 50%; background: var(--c-positive); flex: none; }
+.ldrop-bar h3[tabindex="-1"]:focus { outline: none; }
+
+/* done: a banner over the section, then the next steps as cards */
+.lm-done-wrap { margin-bottom: 26px; }
+.lm-done { display: flex; align-items: center; gap: 14px; padding: 14px 18px; margin-bottom: 14px; border: 1px solid color-mix(in srgb, var(--c-positive) 40%, var(--set-rule)); background: color-mix(in srgb, var(--c-positive) 6%, var(--paper-bright)); border-radius: 2px; }
+.lm-done-text { flex: 1; min-width: 0; }
+.lm-done-text h3 { margin: 0; font: 600 15px/1.35 var(--f-body); color: var(--ink); }
+.lm-done-text p { margin: 2px 0 0; color: var(--ink-muted); font: 13px/1.4 var(--f-body); }
+.lm-next { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.lm-next button { text-align: left; border: 1px solid var(--set-rule); background: var(--paper-bright); padding: 14px 16px; border-radius: 2px; cursor: pointer; font: 13px/1.4 var(--f-body); color: var(--ink-soft); letter-spacing: 0; text-transform: none; }
+.lm-next button:hover { border-color: var(--cobalt); }
+.lm-next button[data-primary] { border-color: var(--cobalt); box-shadow: inset 3px 0 0 var(--cobalt); }
+.lm-next button b { display: block; font: 600 14px/1.3 var(--f-body); color: var(--ink); margin-bottom: 3px; }
+
+/* by hand: the steps on a rail, the step's own section, a drop box beside it */
+.lm-hand-main { display: flex; flex-direction: column; overflow: hidden; }
+.lm-hand-banner { padding: 16px 32px 0; }
+.lm-setup { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr) 250px; }
+.lm-rail { border-right: 1px solid var(--set-rule); padding: 18px 12px; overflow: auto; display: flex; flex-direction: column; }
+.lm-rail ol { list-style: none; margin: 0; padding: 0; }
+.lm-rail li button { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; background: none; color: var(--ink-soft); font: 14px/1.2 var(--f-body); text-align: left; cursor: pointer; border-radius: 2px; letter-spacing: 0; text-transform: none; }
+.lm-rail li button:hover { background: var(--paper-shadow); color: var(--ink); }
+.lm-rail li button[aria-current] { background: var(--tint-08, var(--paper-shadow)); color: var(--ink); font-weight: 600; box-shadow: inset 2px 0 0 var(--accent-fill); }
+.lm-rail li button span:first-child { font: 400 12px/1 var(--f-mono); color: var(--ink-muted); }
+.lm-rail li button em { font-style: normal; font: 400 11px/1 var(--f-mono); color: var(--c-positive); }
+.lm-rail-note { margin: 18px 10px 10px; color: var(--ink-muted); font: 12.5px/1.45 var(--f-body); }
+.lm-rail-close { align-self: flex-start; margin-left: 4px; }
+.lm-step { overflow: auto; padding: 24px 32px 40px; min-width: 0; container-type: inline-size; }
+.lm-step > section > h2 { margin: 6px 0 6px; font: 600 24px/1.2 var(--f-body); letter-spacing: -.015em; color: var(--ink); }
+.lm-step > section > p { margin: 0 0 20px; color: var(--ink-soft); font: 14px/1.5 var(--f-body); max-width: 68ch; }
+.lm-step-save { margin-top: 18px; }
+.lm-stepnav { display: flex; align-items: center; gap: 10px; margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--set-rule); }
+.lm-stepnav small { color: var(--ink-muted); font: 12.5px/1.3 var(--f-body); }
+.lm-side-drop { border-left: 1px solid var(--set-rule); padding: 22px 20px; overflow: auto; }
+.lm-side-drop .cv-drop-card { padding: 22px 16px; }
+.lm-side-drop .cv-drop-card b { color: var(--ink); font: 600 15px/1.25 var(--f-body); }
+.lm-side-drop .cv-drop-card span { font: 12.5px/1.45 var(--f-body); color: var(--ink-muted); }
+.lm-side-drop h5 { margin: 20px 0 8px; font: 400 10px/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+.lm-side-drop ul { list-style: none; margin: 0; padding: 0; font: 13px/1.4 var(--f-body); color: var(--ink-soft); }
+.lm-side-drop li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--set-rule); }
+.lm-side-drop li b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (max-width: 1100px) {
+  .lm-choice, .lm-sort { grid-template-columns: minmax(0, 1fr); }
+  .lm-setup { grid-template-columns: 180px minmax(0, 1fr); }
+  .lm-side-drop { display: none; }
+}
+@media (max-width: 720px) {
+  .lm-review, .lm-setup { grid-template-columns: minmax(0, 1fr); }
+  .lm-groups, .lm-rail { border-right: 0; border-bottom: 1px solid var(--set-rule); max-height: 200px; }
+  .lm-review-bar { flex-wrap: wrap; padding: 12px 16px; }
+  .lm-file { grid-template-columns: 40px minmax(0, 1fr); }
+  .lm-file-n { grid-column: 2; text-align: left; }
+}
+
+/* Build your assemblies: tick what you price, Kentucky AI builds each from your items, you check the parts once */
+.lm-asm .ldrop-bar { align-items: flex-start; }
+.lm-asm-locked { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.lm-asm-progress { display: flex; align-items: center; gap: 12px; margin: 12px 0; color: var(--ink-muted); font: 13px/1.3 var(--f-body); }
+.lm-asm-progress .ot-progress { flex: 1; max-width: 360px; }
+.lm-asm-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; margin-top: 12px; }
+.lm-asm-group { min-width: 0; margin: 0; border: 1px solid var(--set-rule); border-radius: var(--set-r-lg); background: var(--set-sheet); padding: 10px 12px 12px; }
+.lm-asm-group legend { display: flex; align-items: center; gap: 8px; padding: 0 4px; font: 600 13px/1.2 var(--f-body); color: var(--ink); }
+.lm-asm-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.lm-tp { border: 1px solid var(--set-rule); border-radius: 999px; background: var(--paper-bright); padding: 5px 11px; font: 13px/1.2 var(--f-body); color: var(--ink-soft); cursor: pointer; text-align: left; }
+.lm-tp:hover { background: var(--set-hover); }
+.lm-tp[aria-pressed="true"] { border-color: var(--set-accent); background: var(--set-select); color: var(--ink); }
+.lm-tp:focus-visible { outline: 2px solid var(--set-accent); outline-offset: 1px; }
+.lm-asm-card { border: 1px solid var(--set-rule); border-radius: var(--set-r-lg); background: var(--set-sheet); padding: 12px 14px; margin-top: 12px; min-width: 0; }
+.lm-asm-card > header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.lm-asm-card h3 { margin: 0; font: 600 15px/1.25 var(--f-body); color: var(--ink); }
+.lm-asm-cost { font: 600 15px/1 var(--f-mono); color: var(--ink); white-space: nowrap; }
+.lm-asm-cost small { font-weight: 400; color: var(--ink-muted); }
+.lm-asm-item { max-width: 320px; width: 100%; }
+.lm-draft { margin-left: 6px; }
+.lm-src { font: 11px/1 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
+.lm-src[data-src="ai"] { color: var(--set-accent); }
+.lm-src[data-src="remembered"], .lm-src[data-src="person"] { color: var(--ink); }
+.lm-asm-extra { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.lm-asm-card > header b { display: block; font: 600 15px/1.25 var(--f-body); color: var(--ink); }
+.lm-asm-card > header small { color: var(--ink-muted); font: 12px/1.3 var(--f-body); }
+.lm-asm-locked { scroll-margin-top: 140px; }
+.lm-tp { display: flex; align-items: flex-start; gap: 9px; border-radius: var(--set-r); padding: 8px 11px; width: 100%; }
+.lm-tp > i { flex: none; width: 15px; height: 15px; margin-top: 2px; border: 1.5px solid var(--set-rule); border-radius: 4px; background: var(--paper-bright); }
+.lm-tp[aria-pressed="true"] > i { border-color: var(--set-accent); background: var(--set-accent); box-shadow: inset 0 0 0 2px var(--paper-bright); }
+.lm-tp > span { min-width: 0; }
+.lm-tp b { display: block; font: 600 13px/1.3 var(--f-body); color: var(--ink); }
+.lm-tp small { display: block; margin-top: 2px; font: 12px/1.35 var(--f-body); color: var(--ink-muted); }
+.lm-asm-picks { flex-direction: column; }
+.lm-asm-card tr[data-check] td:first-child { box-shadow: inset 3px 0 0 var(--set-accent); }
+.lm-asm-why { display: block; margin-top: 4px; font: 12px/1.35 var(--f-body); color: var(--ink-soft); }
+.lm-asm-tocheck { color: var(--set-accent); font-weight: 600; }
+.lm-asm-ok { color: var(--ink-soft); }
+.lm-asm-more { margin-top: 6px; }
+.lm-asm-signin { margin: 4px 0 0 !important; color: var(--set-accent) !important; }
+.lm-asm-how { margin: 12px 0 0; border: 1px solid var(--set-rule); border-radius: var(--set-r-lg); background: var(--set-sheet); padding: 10px 14px 14px; min-width: 0; }
+.lm-asm-how legend { display: flex; align-items: center; gap: 10px; padding: 0 4px; font: 600 13px/1.2 var(--f-body); color: var(--ink); }
+.lm-asm-how-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px 14px; margin-top: 6px; }
+.lm-asm-how-grid label { display: flex; flex-direction: column; gap: 3px; min-width: 0; font: 13px/1.3 var(--f-body); color: var(--ink-soft); }
+.lm-asm-how-in { display: flex; align-items: center; gap: 6px; }
+.lm-asm-how-in input { width: 90px; }
+.lm-asm-how-in small { color: var(--ink-muted); font: 12px/1 var(--f-body); }
+.lm-asm-how-in { flex-wrap: wrap; min-width: 0; }
+.lm-asm-how-in input.ot-input { width: 88px; min-width: 0; max-width: 88px; flex: none; }
+.lm-asm-how-in small { white-space: normal; min-width: 0; flex: 1 1 60px; line-height: 1.25; }
+/* an assembly's chat: the person finishes it in their own words */
+.lm-asm-chat { margin-top: 10px; display: grid; gap: 6px; }
+.lm-asm-say { display: flex; gap: 8px; }
+.lm-asm-say .ot-input { flex: 1; min-width: 0; }
+.lm-asm-talk { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font: 13px/1.4 var(--f-body); }
+.lm-asm-talk li[data-role="user"] { color: var(--ink); font-weight: 600; }
+.lm-asm-talk li[data-role="assistant"] { color: var(--ink-soft); }
+.ldrop-rate { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+.lm-asm-own { display: flex; gap: 8px; margin: 8px 0 12px; flex-wrap: wrap; }
+.lm-asm-own .ot-input:first-child { flex: 1; min-width: 220px; }
+/* "Used in N projects — update them?" after an assembly is saved (#73) */
+.lib-asm-uses { flex-wrap: wrap; border-color: var(--c-warning, var(--set-rule)); }
+.lib-asm-uses-say { flex: 1 1 260px; min-width: 0; }
+
+/* a sortable header: the header's own words as a button (retest 8); the mark shows the sorted column and direction */
+.lib-grid th .lib-sort { all: unset; cursor: pointer; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; text-align: inherit; }
+.lib-grid th .lib-sort:hover { color: var(--ink); }
+.lib-grid th .lib-sort:focus-visible { outline: 2px solid var(--set-accent); outline-offset: 2px; border-radius: 2px; }
+.lib-grid th[aria-sort="ascending"], .lib-grid th[aria-sort="descending"] { color: var(--ink); }
+.lib-sort-mark { display: inline-block; min-width: 0; margin-left: 4px; font-size: 9px; vertical-align: 1px; }
+.lib-sort-mark:empty { margin-left: 0; }
+/* while a floating bar shows, a focused cell scrolls into view above it, never under it (retest 10) */
+.lib-main:has(.lib-bars) { scroll-padding-bottom: 96px; }
+/* the pane's 96 px bottom padding counts in a sticky bar's inset: at bottom 16px it floated 112 px up, over the rows
+   (retest 10); it sits 16 px above the pane's edge instead. A phone's page scrolls (no pane): the plain inset there. */
+@media (min-width: 761px) { .lib-bars { bottom: -80px; } }

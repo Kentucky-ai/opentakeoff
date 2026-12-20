@@ -102,7 +102,9 @@ def test_a_project_made_without_packages_follows_the_company_trades(tmp_path, mo
     rec = store.get_project(pid)
     # owner 2026-10-31: picked Plumbing and Electrical are trades of their own, not folded into General
     assert [p["trade"] for p in rec["work_packages"]] == ["general", "plumbing", "electrical"]
-    assert rec["active_work_package_id"] == "general"
+    # it opens on the company's trade, not General (tester 2026-12-15); General only for a company that picked none
+    assert rec["active_work_package_id"] == "plumbing"
+    assert store.get_project(first["id"])["active_work_package_id"] == "general"
     # the company's own trades only: no flooring for a company that did not pick it
     assert not suites.is_available("flooring", pid) and suites.is_available("plumbing", pid)
     assert suites.is_available("electrical", pid)

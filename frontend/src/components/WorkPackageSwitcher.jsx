@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api.js';
 import { activePackage, addedWorkPackage, projectActivePackageId } from '../lib/projectPackages.js';
-import { Z } from '../lib/ui.js';
 import { useTradeCatalog } from '../lib/tradeCatalog.js';
 import { tx } from "../i18n/index.js";
+import { tradeLabelText } from "../lib/tradeWords.js";
+// a package named after a catalog trade ("General", "Flooring", "Drywall & Framing") prints in the app's language; a name
+// the company typed stays as typed
+const catalogWord = tradeLabelText;
 
 // The canvas status bar's trade picker. The project's trades are chosen in the Scope tab (TradeChips); the project
 // header's Work package / Suites control was removed when Scope became one (2026-10-21).
@@ -21,12 +24,27 @@ export default function WorkPackageSwitcher({ projectId, capabilities, refresh, 
   const [packageTrade, setPackageTrade] = useState('');
   const [responsibility, setResponsibility] = useState('contractor');
   useEffect(()=>{setAdding(false);setPackageName('');setPackageTrade('');setResponsibility('contractor');},[projectId]);
+  // Manage trades & suites opens as the app's dialog (styles/feedback.css .ot-dialog, as lib/dialogs.js and Purchase setup
+  // do): centred over a scrim, focus moved in and kept there, Escape or a click outside closes it, focus goes back to the
+  // trade picker (live test 2026-12-15: it was an unstyled wide panel at the bottom-left)
+  const box = useRef(null);
+  const back = useRef(null);
   useEffect(() => {
     if (!suiteMenu) return;
+    back.current = document.activeElement;
     const close = event => { if (event.key === 'Escape') setSuiteMenu(false); };
     window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
+    box.current?.querySelector('button:not(:disabled), input, select')?.focus();
+    return () => { window.removeEventListener('keydown', close); back.current?.focus?.(); back.current = null; };
   }, [suiteMenu]);
+  const trapTab = event => {
+    if (event.key !== 'Tab' || !box.current) return;
+    const f = [...box.current.querySelectorAll('button, input, select, textarea, a[href]')].filter(n => !n.disabled);
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (event.shiftKey && i <= 0) { event.preventDefault(); f[f.length - 1].focus(); }
+    else if (!event.shiftKey && i === f.length - 1) { event.preventDefault(); f[0].focus(); }
+  };
   const package_ = activePackage(capabilities);
   if (!package_) return null;
   const suite = capabilities.suites.find(s => s.id === package_.suite_id);
@@ -68,16 +86,18 @@ export default function WorkPackageSwitcher({ projectId, capabilities, refresh, 
           if (event.target.value === '__suites__') { setSuiteMenu(true); return; }
           change(event.target.value);
         }}>
-        {capabilities.work_packages.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+        {capabilities.work_packages.map(p => <option key={p.id} value={p.id}>{catalogWord(p.label)}</option>)}
         {compact && <option value="__suites__">{tx("Manage trades & suites…")}</option>}
       </select>
     </label>
     {!compact && <span style={{ color: 'var(--ink-muted)' }}>{status}{tx(". All project documents stay available.")}</span>}
-    {(!compact || suiteMenu) && (compact ? createPortal(<div onClick={() => setSuiteMenu(false)} style={{position:'fixed',inset:0,zIndex:Z.modal}}>
-      <div role="dialog" aria-label={tx("Project suites")} onClick={event => event.stopPropagation()} style={{position:'absolute',bottom:36,left:16,maxWidth:'calc(100vw - 32px)',padding:12,background:'var(--paper-bright)',color:'var(--ink)',border:'1px solid var(--ink-faint)',boxShadow:'var(--shadow-pop)'}}>
-        <button type="button" onClick={() => setSuiteMenu(false)}>{tx("Close suites")}</button>
+    {(!compact || suiteMenu) && (compact ? createPortal(<div className="ot-dialog-scrim" data-suites-dialog="" onMouseDown={event => { if (event.target === event.currentTarget) setSuiteMenu(false); }}>
+      <div ref={box} className="ot-dialog" role="dialog" aria-modal="true" aria-label={tx("Project suites")} aria-labelledby="wps-suites-title" onKeyDown={trapTab}
+        style={{ whiteSpace: 'normal', fontSize: 'var(--fs-m)' }}>
+        <h2 id="wps-suites-title" className="ot-dialog-title">{tx("Project suites")}</h2>
         {suiteControls()}
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert" className="ot-dialog-problem" style={{ color: 'var(--danger, #a33a2b)', margin: 0 }}>{error}</p>}
+        <div className="ot-dialog-actions"><button type="button" className="ot-btn" onClick={() => setSuiteMenu(false)}>{tx("Close suites")}</button></div>
       </div>
     </div>, document.body) : <details><summary>{tx("Suites")}</summary>{suiteControls()}</details>)}
     {error && <span role="alert">{error}</span>}
@@ -101,10 +121,10 @@ export default function WorkPackageSwitcher({ projectId, capabilities, refresh, 
         await refresh();onPick?.(id);setAdding(false);setPackageName('');setPackageTrade('');setResponsibility('contractor');
       } catch(err) {setError(err.message);await refresh().catch(()=>{});} finally {setBusy(false);}
     }}>
-      <label>{tx("Package name")}<input className="ot-input" aria-label={tx("New work package name")} required maxLength={120} disabled={busy} value={packageName} onChange={e=>setPackageName(e.target.value)}/></label>
-      <label>{tx("Trade")}<input className="ot-input" aria-label={tx("New work package trade")} required maxLength={80} placeholder={tx("e.g. roofing")} list="wps-trades" disabled={busy} value={packageTrade} onChange={e=>setPackageTrade(e.target.value)}/>
+      <label className="ot-dialog-field">{tx("Package name")}<input className="ot-input" aria-label={tx("New work package name")} required maxLength={120} disabled={busy} value={packageName} onChange={e=>setPackageName(e.target.value)}/></label>
+      <label className="ot-dialog-field">{tx("Trade")}<input className="ot-input" aria-label={tx("New work package trade")} required maxLength={80} placeholder={tx("e.g. roofing")} list="wps-trades" disabled={busy} value={packageTrade} onChange={e=>setPackageTrade(e.target.value)}/>
         <datalist id="wps-trades">{catalog.trades.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</datalist></label>
-      <label>{tx("Responsibility")}<select className="ot-input" aria-label={tx("New work package responsibility")} disabled={busy} value={responsibility} onChange={e=>setResponsibility(e.target.value)}>
+      <label className="ot-dialog-field">{tx("Responsibility")}<select className="ot-input" aria-label={tx("New work package responsibility")} disabled={busy} value={responsibility} onChange={e=>setResponsibility(e.target.value)}>
         <option value="contractor">{tx("Contractor furnished and installed")}</option><option value="owner_furnished">{tx("Owner furnished materials")}</option><option value="by_others">{tx("By others")}</option><option value="unresolved">{tx("Unresolved")}</option>
       </select></label>
       <p className="ot-help">{tx("Adds and selects this package. Existing conditions and responsibilities stay as saved. Measurements and company assemblies are available; specialist suites are opened separately.")}</p>

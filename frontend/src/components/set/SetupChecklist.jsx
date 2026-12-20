@@ -4,7 +4,7 @@
 // "Next". Dismissible through `onDismiss` (the caller keeps it reachable from Company settings).
 //
 //   <SetupChecklist title="Finish setting up" onDismiss={hide} items={[
-//     { id: "company", label: "Company and region", done: true, href: "/settings#company" },
+//     { id: "company", label: "Company and region", done: true, href: "/library#company" },
 //     { id: "prices", label: "Replace sample prices", count: 23, detail: "Flooring starter kit", onClick: openLibrary },
 //   ]} />
 import { useEffect, useId, useState } from "react";

@@ -88,6 +88,16 @@ def _person(row):
             "actor_kind": row["actor_kind"], "at": row["ts"].isoformat()}
 
 
+def _drawn_by(shape):
+    """Who saved the shape first, as the canvas save stamped it (main._stamp_drawn_by), where the team change log has no
+    record of it (no team workspace on this computer); None for a shape saved before the stamp (unknown)."""
+    d = shape.get("drawn_by")
+    if not isinstance(d, dict) or not str(d.get("name") or "").strip():
+        return None
+    kind = d.get("actor_kind") if d.get("actor_kind") in ("user", "agent") else "user"
+    return {"name": str(d["name"]).strip(), "user_id": str(d.get("user_id") or ""), "actor_kind": kind, "at": str(d.get("at") or "")}
+
+
 def _log(project_id, shape_ids, addon_ids):
     """(authors, accepters, addon authors) from the change log; empty without collaboration storage."""
     from collab import config
@@ -184,7 +194,7 @@ def provenance(project_id: str) -> dict:
                     stamp = (who or {}).get("at") or origin.get("accepted_ts")
                     entry["at"] = max(filter(None, [entry["at"], stamp]), default=None)
             row = authors.get(shape["id"])
-            who = _person(row) if row else None
+            who = _person(row) if row else _drawn_by(shape)
             if who is None:
                 unknown += 1
             else:

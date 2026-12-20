@@ -62,7 +62,8 @@ t("one stage word per job, wherever it is listed (e2e round 3)", () => {
   const ph = { name: "A", gc: "G", bid_due_date: "2026-11-01", source_files: [{}], status: "in_review", estimate_summary: sum({ state: "placeholder" }) };
   assert.equal(stageWord(ph), "Estimate");   // not "In review" or "Bidding \u00b7 in review"
   assert.equal(stageWord(ph), stageStrip(ph).current);
-  assert.equal(stageWord({ name: "A", status: "intake" }), "Setting up");
+  assert.equal(stageWord({ name: "A", status: "intake" }), "New", "the word its Settings show (retest G13)");
+  assert.equal(stageWord({ name: "A", status: "parsed" }), "Setting up");
   assert.equal(stageWord({ status: "generating" }), "Reading plans");
   assert.equal(stageWord({ status: "won" }), "Won");
 });

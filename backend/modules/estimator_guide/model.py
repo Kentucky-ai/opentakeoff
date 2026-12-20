@@ -307,6 +307,8 @@ class Room(_Tolerant):
 
 
 class Measure(_Tolerant):
+    # The canvas can declare a unit before any shapes exist. Never infer a quantity from it.
+    canvas_unit: str = Field(default="", exclude_if=lambda value: not value)
     area_sf: Optional[float] = None
     perimeter_lf: Optional[float] = None
     # the part of perimeter_lf that is only a trade area's outline (a ceiling's wall angle, a roof's edge): written by the
@@ -1288,7 +1290,8 @@ class WorksheetModel(_Tolerant):
     cost_code_overrides: dict[str, str] = Field(default_factory=dict)
     # The estimator's per-line edits in the estimate grid, keyed by pricing.line_key (scope :: label :: role), so they
     # survive a re-run of the takeoff engine: {"qty": typed quantity over the takeoff's, "description": the words the
-    # line shows}. Dollar-free like the rest of the model; the takeoff quantity is never overwritten (audit #34).
+    # line shows, "by_others": left out of the bid as work by others}. Dollar-free like the rest of the model; the
+    # takeoff quantity is never overwritten (audit #34).
     line_overrides: dict[str, dict] = Field(default_factory=dict)
     # Reviewed marks per line: {"by", "at", "sig"}; sig is what the estimator looked at (pricing.review_signature), so
     # a later change to the line's item, quantity or price reopens it (audit #67).

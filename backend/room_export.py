@@ -18,6 +18,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 
 import csv_export
+from run_openings import run_openings_lf
 
 FIELDS = ("sheet", "sheet_id", "condition", "description", "room", "measure", "status", "area_sf", "perimeter_lf",
           "length_lf", "wall_sf", "count", "multiplier", "total", "unit", "shape_id")
@@ -106,14 +107,16 @@ def build(ann: dict, source_dir: Path, sheet_labels: dict | None = None, *, incl
         role = s.get("measure_role") or "floor_area"
         cond = conds.get(s.get("condition_id")) or {}
         computed = dict(s.get("computed") or {})
-        if not computed and role != "count":
+        # the canvas's own measure is net: a run's computed.perimeter_lf already has its openings taken off (shapeMetrics)
+        traced_here = not computed and role != "count"
+        if traced_here:
             computed = _measured(s, *_frame(source_dir, s.get("sheet_id") or "", upp.get(s.get("sheet_id"), 0.0), frames))
         area = computed.get("area_sf")
         perim = computed.get("perimeter_lf")
         count = (computed.get("count") or 1) if role == "count" else None
         length = None
         if role == "linear":
-            length = max(0.0, float(perim or 0) - float(((origin.get("derived") or {}).get("openings_lf")) or 0))
+            length = max(0.0, float(perim or 0) - (run_openings_lf(s) if traced_here else 0.0))
         wall = area if role == "surface_area" else None
         qty = {"floor_area": area, "deduct": -(area or 0) if not s.get("cuts_shape_id") else 0.0,
                "surface_area": area, "linear": length, "count": count}.get(role)

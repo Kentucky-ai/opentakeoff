@@ -146,7 +146,7 @@ title is the Plan Indexer's (AGENTS.md), so without it every page of a recorded 
 
 ## Classes, words and honest statistics (plan 2.1 / 2.2 / 2.3 / 2.7)
 
-The revisions/addenda build plan §4.2, §4.3 and §6. All free, on-device, deterministic.
+`docs/research/REVISIONS_ADDENDA_RESEARCH.md` §4.2, §4.3 and §6. All free, on-device, deterministic.
 
 - **Classes before matching** (`backend/revision_classify.py`, run by `revision_explain.classify_sheet` on each sheet):
   - *revision clouds*: a loop of short arcs joined at regular sharp cusps (one PDF path, or a chain of one-arc paths;

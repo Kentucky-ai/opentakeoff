@@ -358,6 +358,12 @@ def identity(facts: dict, entry: dict | None = None, page: int | None = None) ->
         out["confidence"] = min(out["confidence"], REPEATED_TITLE_CONFIDENCE)
         if not title:
             out["title_note"] = (REPEATED_TITLE_NOTE if repeated else f"title not read (the title block's '{block_title}' {what})")
+        elif repeated and f.get("title_repeat_scope") == "set":
+            out["title_note"] = (f"the title block's '{block_title}' is printed as the title of {f['title_repeats']} sheets "
+                                 "of the set: not a sheet title")
+        elif repeated and f.get("title_repeat_scope") == "boilerplate":
+            out["title_note"] = (f"the title block's '{block_title}' is printed on {f['title_repeats']} sheets of the set "
+                                 "(the title block's project text): not a sheet title")
         elif repeated:
             out["title_note"] = (f"the title block's '{block_title}' is the same on all {f['title_repeats']} sheets of this "
                                  "file: not a sheet title")
@@ -379,30 +385,86 @@ GENERIC_TITLE = re.compile(
     r"scales?|key\s*plan)\s*(?:[(/:\-–|,]\s*[^/:]{0,12})?$", re.I)
 
 
+# A title block's field label read where the title is ("View Name", "Sheet Title", "Drawing Title", "Project Name"),
+# a callout ("SEE A-402", "REFER TO SHEET S-201"), or a legend's title ("UNIT C DOOR LEGEND"): never the sheet's title
+# (live test 2026-12-14, a public multifamily set: G-102 read "View Name", AE-101/102 "SEE A-402", A-403/404 "UNIT C
+# DOOR LEGEND").
+FIELD_LABEL_TITLE = re.compile(
+    r"^(?:view|sheet|drawing|dwg\.?|project|plan|job|client|owner|file|page)\s*(?:name|title|no\.?|number|#)\s*[:#]?$|"
+    r"^(?:title|name|scale|date|drawn(?:\s+by)?|checked(?:\s+by)?|approved(?:\s+by)?|designed(?:\s+by)?|revisions?|"
+    r"issue(?:\s+date)?|project\s+(?:no\.?|number)|job\s+(?:no\.?|number)|seal|stamp|consultant|architect|engineer|"
+    r"description|issued\s+for)\s*[:#]?$", re.I)
+CALLOUT_TITLE = re.compile(r"^(?:see|refer\s+to|ref\.?|sim(?:ilar)?\.?|typ(?:ical)?\.?\s+see|match\s*line)\b.*"
+                           r"(?:\b[A-Z]{1,3}[-.]?\d|sheets?\b|details?\b|plans?\b)", re.I)
+LEGEND_TITLE = re.compile(r"\blegends?\s*(?:\([^)]{0,20}\))?$", re.I)
+
+
 def is_generic_title(text) -> bool:
-    """A label of a part of a sheet ("GENERAL NOTES", "KEY PLAN", "TYP. DETAILS"), never a sheet's title."""
+    """A label of a part of a sheet ("GENERAL NOTES", "KEY PLAN", "TYP. DETAILS", "DOOR LEGEND"), a title block's field
+    label ("View Name") or a callout ("SEE A-402"), never a sheet's title."""
     t = " ".join(str(text or "").split()).strip(" .:")
-    return bool(t) and bool(GENERIC_TITLE.match(t))
+    return bool(t) and bool(GENERIC_TITLE.match(t) or FIELD_LABEL_TITLE.match(t) or CALLOUT_TITLE.match(t)
+                            or LEGEND_TITLE.search(t))
 
 
 def _table_words(text) -> str:
     return " ".join(re.sub(r"[^A-Z0-9]+", " ", str(text or "").upper()).split())
 
 
-def mark_repeated_titles(sheets: dict) -> None:
-    """facts.title_repeats = n on every sheet of a file whose n (3 or more) sheets all print the same title: the title
-    block's project name, not a sheet title."""
+# A title printed identically on this many sheets of the set (any file) is the title block's boilerplate (a project or
+# program name, "PROTOTYPES" on every structural sheet), not a sheet's title; a sheet title repeats on 2 or 3 at most.
+TITLE_REPEAT_SET_MIN = 4
+# …and a title whose words are a printed line on this share of the set's other sheets (at least 3) is the title block's
+# project name read on a few sheets only ("PORTERVILLE MULTIFAMILY" on the CALGreen sheets).
+TITLE_BOILERPLATE_SHARE = 0.5
+
+
+def _title_key(text) -> str:
+    return " ".join(re.sub(r"[^A-Z0-9&]+", " ", str(text or "").upper()).split())
+
+
+def mark_repeated_titles(sheets: dict, pages_by_sheet: dict | None = None) -> None:
+    """facts.title_repeats = n on a sheet whose title is not its own because it repeats: every one of a file's n (3 or
+    more) sheets prints the same title (title_repeat_scope "file"), the same title is on n (4 or more) sheets of the
+    set ("set"), or the title is a printed line on most of the set's other sheets ("boilerplate")."""
     by_file = defaultdict(list)
     for key, e in sheets.items():
         by_file[key.split("#", 1)[0]].append(e)
+        e["facts"].pop("title_repeats", None)
+        e["facts"].pop("title_repeat_scope", None)
     for group in by_file.values():
         titles = {" ".join(str(e["facts"].get("title") or "").upper().split()) for e in group}
-        repeats = len(group) >= TITLE_REPEAT_MIN_SHEETS and len(titles) == 1 and "" not in titles
-        for e in group:
-            if repeats:
+        if len(group) >= TITLE_REPEAT_MIN_SHEETS and len(titles) == 1 and "" not in titles:
+            for e in group:
                 e["facts"]["title_repeats"] = len(group)
-            else:
-                e["facts"].pop("title_repeats", None)
+                e["facts"]["title_repeat_scope"] = "file"
+    by_title = defaultdict(list)
+    for e in sheets.values():
+        k = _title_key(e["facts"].get("title"))
+        if k:
+            by_title[k].append(e)
+    for group in by_title.values():
+        if len(group) >= TITLE_REPEAT_SET_MIN:
+            for e in group:
+                if not e["facts"].get("title_repeats"):
+                    e["facts"]["title_repeats"] = len(group)
+                    e["facts"]["title_repeat_scope"] = "set"
+    if not pages_by_sheet or len(sheets) < 4:
+        return
+    printed: dict[str, set] = {}
+    for key in sheets:
+        page = pages_by_sheet.get(key) or {}
+        printed[key] = {_title_key(ln[0]) for ln in page.get("lines") or []
+                        if isinstance(ln, (list, tuple)) and ln and str(ln[0]).strip()}
+    for key, e in sheets.items():
+        k = _title_key(e["facts"].get("title"))
+        if not k or e["facts"].get("title_repeats") or len(k) < 6:
+            continue
+        others = [o for o in sheets if o != key]
+        on = sum(1 for o in others if k in printed.get(o, ()))
+        if on >= 3 and on >= TITLE_BOILERPLATE_SHARE * len(others):
+            e["facts"]["title_repeats"] = on + 1
+            e["facts"]["title_repeat_scope"] = "boilerplate"
 
 
 def mark_table_titles(sheets: dict, part) -> None:
@@ -597,7 +659,7 @@ def build(part, pages_by_sheet: dict, info: dict) -> dict:
                 row["discipline"] = disc
             unnumbered.append(row)
         i = j
-    mark_repeated_titles(sheets)
+    mark_repeated_titles(sheets, pages_by_sheet)
     mark_table_titles(sheets, part)
     disciplines = defaultdict(list)
     plan_types = defaultdict(list)

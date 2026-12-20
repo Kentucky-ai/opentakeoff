@@ -106,6 +106,34 @@ def _kentucky_vision() -> dict:
     return out
 
 
+def drawing_reader() -> dict:
+    """The model a drawing-page read goes to and what the company's model list says about it: ``{model, vision, pricing}``.
+    The read asks for the extraction model and gets it when the company has it in My models, else the company's chosen model
+    (OpenAICompatibleClient.target_model). ``vision`` is the platform's capabilities.vision (None when it says nothing);
+    ``pricing`` the row's customer prices per 1M tokens, or None when the row lists none. Never raises."""
+    import claude
+    import kentucky_link
+    try:
+        from agent_runtime.provider_settings import selection
+        chosen = str(selection().get("model") or "")
+        rows = [r for r in kentucky_link.rows() if r.get("kind") != "extension" and r.get("id")]
+    except Exception:  # noqa: BLE001 - not known: nothing said
+        return {"model": "", "vision": None, "pricing": None}
+    want = claude.extract_model()
+    have = {str(r["id"]): r for r in rows}
+    model = want if want in have else chosen
+    row = have.get(model) or {}
+    caps = row.get("capabilities") if isinstance(row.get("capabilities"), dict) else {}
+    p = row.get("pricing") if isinstance(row.get("pricing"), dict) else None
+    try:
+        ok = p is not None and float(p.get("input_per_mtok_usd")) >= 0 and float(p.get("output_per_mtok_usd")) >= 0 \
+            and (float(p["input_per_mtok_usd"]) > 0 or float(p["output_per_mtok_usd"]) > 0)
+    except (TypeError, ValueError):
+        ok = False
+    return {"model": model, "vision": caps["vision"] if isinstance(caps.get("vision"), bool) else None,
+            "pricing": {"input_per_mtok_usd": str(p["input_per_mtok_usd"]), "output_per_mtok_usd": str(p["output_per_mtok_usd"])} if ok else None}
+
+
 def kentucky_client(model: str):
     """Kentucky AI's Chat Completions at ``/api/ka/v1``, billed to the company; None when signed out. Each call's own model= is sent, so extraction and chat keep their models."""
     from agent_runtime.provider_settings import kentucky_credential

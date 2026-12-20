@@ -108,6 +108,12 @@ def plan(ann: dict, q, idx: int) -> dict:
     pending = [m for m in moves if leave_out or m["from"]["condition_id"] != m["to"]["condition_id"]]
     if not pending:
         return {"applicable": False, "already": True, "why": "The canvas already carries this answer.", "moves": moves}
+    if not leave_out:
+        # a takeoff moves only to a condition that measures it (W2): an outline never lands in an LF-only base
+        from shape_measure import refuse_move
+        why = refuse_move([s for s in present if s.get("id") in {m["shape_id"] for m in pending}], target)
+        if why:
+            return {"applicable": False, "why": why, "moves": moves}
     return {"applicable": True, "leave_out": leave_out, "target": None if leave_out else moves[0]["to"], "moves": pending}
 
 

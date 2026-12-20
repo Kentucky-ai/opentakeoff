@@ -1,7 +1,7 @@
 // A condition priced straight from the price list (trade check 2026-10-30): no assembly per item — a material item
 // becomes a one-row build-up plus its labor item, and it previews, applies and rolls up like a company assembly.
 import assert from "node:assert/strict";
-import { appliedAssembly, assemblyPatch, assemblyRollup, laborTwin, listAssembly, listBasis, listChoices, listPriceNote, LIST_PREFIX, replacedRows } from "../frontend/src/lib/assemblies.js";
+import { appliedAssembly, assemblyPatch, assemblyRollup, laborTwin, listAssembly, listBasis, listChoices, listUnitWarning, listPriceNote, LIST_PREFIX, replacedRows } from "../frontend/src/lib/assemblies.js";
 
 const items = [
   { id: "m1", code: "E-100", name: "Fictional duplex receptacle", category: "material", unit: "ea", unit_cost: 4.1, suggested_waste: 0 },
@@ -28,6 +28,13 @@ assert.equal(listBasis({ measure_kind: "linear", params: { height_ft: 9 } }, ite
 assert.equal(listBasis({ measure_kind: "linear" }, items[2]), "perimeter_lf");
 const paint = listAssembly(items[2], items, { trade: "paint", measure_kind: "linear", params: { height_ft: 9 } });
 assert.deepEqual(paint.components.map((c) => [c.cost_item_ref, c.basis, c.waste_pct]), [["m2", "wall_sf", 0.1], ["l2", "wall_sf", 0]]);
+
+// Direct list prices respect legacy schedule areas and calculated wall surfaces.
+const base = { id: "b", name: "Fictional base", unit: "lf", category: "material" };
+assert.match(listUnitWarning(listAssembly(base, [base], { flooring_type: "carpet_tile", schedule_row: {} })), /LF.*SF/);
+assert.match(listUnitWarning(listAssembly(items[2], items, { flooring_type: "base" })), /SF.*LF/);
+assert.equal(listUnitWarning(paint), "");
+assert.equal(listUnitWarning(listAssembly(base, [base], { flooring_type: "base" })), "");
 
 // a labor-only item prices as labor alone
 assert.deepEqual(listAssembly(items[4], items, { measure_kind: "count" }).components.map((c) => [c.cost_item_ref, c.role]), [["l3", "labor"]]);

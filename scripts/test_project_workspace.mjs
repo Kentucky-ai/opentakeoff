@@ -2,8 +2,9 @@
 // stage marks, the honest bid total, address conflicts, question → line flags, question stages, the plan set by
 // discipline, line states and grouping. Fictional fixtures only.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-  addressConflict, bidTotalState, checkAction, countdown, disciplineOf, groupRows, lifecycle, lineState, linesForQuestion,
+  addressConflict, bidTotalState, plansJobsite, ackKey, loadAcks, saveAcks, checkAction, countdown, disciplineOf, groupRows, lifecycle, lineState, linesForQuestion,
   currentSheetCount, hasEstimateRows, openForDraft, questionLineFlags, questionStage, readinessChecks, readinessSummary, sheetsByDiscipline,
   stageStatuses, checksDoneText, sendAnywayText,
 } from "../frontend/src/lib/projectWorkspace.js";
@@ -26,7 +27,7 @@ t("countdown: days to the bid, in words, amber in the last three days, coral onc
 
 t("the bid total: a $1 placeholder or an unpriced line makes it a draft, never a bid", () => {
   assert.equal(bidTotalState(null).state, "none");
-  assert.deepEqual(bidTotalState(priced([line("a")])), { priced: true, total: 130, placeholders: 0, unpriced: 0, state: "priced" });
+  assert.deepEqual(bidTotalState(priced([line("a")])), { priced: true, total: 130, placeholders: 0, unpriced: 0, noPrice: 0, noQty: 0, noOwner: 0, state: "priced" });
   const stub = bidTotalState(priced([line("a"), line("b", { matched_by: "stub", unit_price: 1 })]));
   assert.equal(stub.state, "draft"); assert.equal(stub.placeholders, 1); assert.equal(stub.priced, false);
   const open = bidTotalState(priced([line("a"), line("b", { unit_price: null, extended: null })]));
@@ -118,6 +119,48 @@ t("address: the plans' state against the project's flags a conflict, with the sh
   assert.equal(addressConflict({ market: "Macclenny, FL" }, { found: {} }), null);
 });
 
+t("jobsite from the plans: never an office the plans print, and Compose offers only a sure read", () => {
+  // retest 2026-12-16, item 4 (fictional): Compose offered the architect's office in the title block, one click from the
+  // Jobsite field ("The plans state 3765 S Sample St…"): an unlabeled cover read
+  const weak = { found: { address: { value: "3765 S Sample St, Suite 102, San Luis Obispo, CA 93401", sheet: "set.pdf#1", strong: false } }, offices: [] };
+  assert.equal(plansJobsite(weak, { sure: true }), null);
+  assert.equal(plansJobsite(weak)?.value, weak.found.address.value);       // still read (the header gap shows it, unoffered)
+  // an office the plans' directory prints is no jobsite, however sure the read (title_block.office_addresses keys)
+  const office = { found: { address: { ...weak.found.address, strong: true } }, offices: ["3765SSAMPLEST"] };
+  assert.equal(plansJobsite(office, { sure: true }), null);
+  assert.equal(plansJobsite(office), null);
+  assert.equal(addressConflict({ market: "Macclenny, FL" }, office), null);
+  const site = { found: { address: { value: "12 Example Way, Sample City, OR 97814", sheet: "set.pdf#1", strong: true } }, offices: ["3765SSAMPLEST"] };
+  assert.equal(plansJobsite(site, { sure: true }).value, "12 Example Way, Sample City, OR 97814");
+  const bid = readFileSync(new URL("../frontend/src/pages/project/BidTab.jsx", import.meta.url), "utf8");
+  assert.match(bid, /key === "address" \? plansJobsite\(fromPlans, \{ sure: true \}\)/);
+});
+
+t("acknowledgements: a reload keeps the ticks of the project's checks as they read", () => {
+  // retest 2026-12-16, item 10: the Download PDF dialog's ticks read "0 of 7" on the Send tab after a reload
+  const mem = new Map();
+  const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const checks = [{ id: "terms", label: "Terms", detail: "No terms on file.", status: "warn" }, { id: "tax", label: "Tax", detail: "6% vs 7%", status: "warn" }];
+  const ticked = new Set(checks.map(ackKey));
+  saveAcks("p1", ticked, storage);
+  const back = loadAcks("p1", storage);                       // the page reloaded: the ticks come back
+  assert.deepEqual([...back], [...ticked]);
+  assert.equal(loadAcks("p2", storage).size, 0);              // per project
+  // a check that changed since it was ticked comes back unticked
+  const changed = [checks[0], { ...checks[1], detail: "6% vs 8%" }];
+  assert.equal([...back].filter((k) => changed.map(ackKey).includes(k)).length, 1);
+  saveAcks("p1", new Set(), storage);
+  assert.equal(loadAcks("p1", storage).size, 0);
+  // storage that is missing or refuses: no ticks kept, nothing thrown
+  const refusing = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); }, removeItem: () => {} };
+  saveAcks("p1", ticked, refusing);
+  assert.equal(loadAcks("p1", refusing).size, 0);
+  assert.equal(loadAcks("p1", null).size, 0);
+  const detail = readFileSync(new URL("../frontend/src/pages/ProjectDetail.jsx", import.meta.url), "utf8");
+  assert.match(detail, /useState\(\(\) => loadAcks\(id\)\)/);
+  assert.match(detail, /saveAcks\(id, n\)/);
+});
+
 t("questions: an answer flags the lines it touches until each is reviewed after the answer", () => {
   const q = { id: "q1", title: "Adhesive for RF-1", status: "decided", choice: "B", answered_at: "2026-10-31T10:00:00", options: [{ key: "B", label: "By others" }],
     relates_to: { finish_tags: ["RF-1"] } };
@@ -133,6 +176,11 @@ t("questions: an answer flags the lines it touches until each is reviewed after 
   assert.equal(questionStage(q, { lines: [lines[1]] }), "resolved");
   assert.equal(questionStage({ id: "q2", status: "open", rfi_id: "R1" }, { rfis: [{ id: "R1", sent_at: "x" }] }), "sent");
   assert.equal(questionStage({ id: "q3", status: "open" }), "open");
+  // W12d: a draft saved in the person's mailbox was not sent: the Questions page's Sent stage does not count it
+  assert.equal(questionStage({ id: "q6", status: "open", rfi_id: "R4" }, { rfis: [{ id: "R4", drafted_at: "x" }] }), "open");
+  // W12b: an RFI draft resolved without being sent or answered leaves its question open, not "Answered"
+  assert.equal(questionStage({ id: "q4", status: "open", rfi_id: "R2" }, { rfis: [{ id: "R2", status: "resolved" }] }), "open");
+  assert.equal(questionStage({ id: "q5", status: "open", rfi_id: "R3" }, { rfis: [{ id: "R3", status: "resolved", sent_at: "x" }] }), "answered");
 });
 
 t("lines: Draft · Needs review · Reviewed", () => {
@@ -166,6 +214,9 @@ t("the plan set by discipline, in drawing-set order", () => {
   assert.equal(disciplineOf("ES1.1", "ELECTRICAL SITE PLAN"), "Electrical");
   assert.equal(disciplineOf("E1.01", "POWER PLAN"), "Electrical");
   assert.equal(disciplineOf("R1.01", "ROOF PLAN"), "Architectural");
+  // live e2e: Title 24 energy-compliance sheets were filed under Telecommunications
+  for (const no of ["T24-1", "T24-2", "T24-3", "T-24.1", "T24.1"]) assert.equal(disciplineOf(no, "TITLE 24 ENERGY COMPLIANCE"), "General", no);
+  for (const no of ["T-101", "T1.01", "TN-001", "T0.01"]) assert.equal(disciplineOf(no), "Telecommunications", no);
   assert.equal(disciplineOf("R1.01", "RESOURCE INVENTORY"), "Resource");
   assert.deepEqual(sheetsByDiscipline([{ sheet_no: "R1.01", title: "ROOF PLAN" }, { sheet_no: "E1.01", title: "POWER PLAN" },
     { sheet_no: "ESC1", title: "EROSION & SEDIMENT CONTROL" }]).map((x) => x.name), ["Civil", "Architectural", "Electrical"]);
@@ -209,6 +260,17 @@ t("lifecycle: the project list's own status word until it goes out, then Submitt
 t("an Internal draft is sent each open check with its detail", () => {
   const open = openForDraft([{ label: "Every line reviewed", detail: "12 of 12 lines not reviewed." }, { label: "Due date", detail: "" }]);
   assert.deepEqual(open, ["Every line reviewed::12 of 12 lines not reviewed.", "Due date"]);
+});
+
+t("an Internal draft does not name a check the server already names on its banner (tester: \"Unpriced lines; No unpriced…\")", () => {
+  const gate = { blockers: [{ key: "unpriced", severity: "block", label: "Unpriced lines", detail: "1 line has no price and is not in the total (Fictional tile).", fix: { tab: "estimate" } }], warnings: [] };
+  const checks = readinessChecks({ project: { id: "p", bid_due_date: "" }, model: { scope_items: [] }, gate, settings: { terms_text: "Net 30" },
+    pricing: priced([line("a"), line("b", { unit_price: null, extended: null })]) });
+  const open = checks.filter((c) => !c.done && !c.na && (c.blocking || c.id === "due"));
+  assert.ok(open.some((c) => c.id === "priced"), "the check stays open in the workspace");
+  const sent = openForDraft(open);
+  assert.ok(!sent.some((x) => x.startsWith("No unpriced or placeholder lines")), sent.join(" | "));
+  assert.ok(sent.some((x) => x.startsWith("Due date")), "a check the server does not report is still named");
 });
 
 t("an estimate typed line by line (Estimate › Add line: addons) counts as lines to price (sweep-10)", () => {

@@ -909,6 +909,13 @@ def search(project_id: str, subject: dict, *, project_dir: Path | None = None, r
         return out
     ix = _index(d, rec or {})
     out["searched"], out["not_searched"] = list(ix["searched"]), list(ix["not_searched"])
+    finishing = search_finishing(d)
+    if finishing:
+        # the sheets are read but the Plan Indexer's search index (OCR words, record) is not in yet: never a full-index answer
+        out["partial"] = True
+        out["still_indexing"] = finishing
+        out["not_searched"].insert(0, "the plan set's search index: " + (
+            "still indexing for search" if finishing == "indexing" else "not built (the Plan Indexer stopped after reading the sheets)"))
     try:
         rows = ix["db"].execute(f"SELECT rowid FROM u WHERE u MATCH ? ORDER BY bm25(u, {CODE_W}, {TEXT_W}) LIMIT ?",
                                 (q, CANDIDATES)).fetchall()
@@ -973,8 +980,20 @@ def search(project_id: str, subject: dict, *, project_dir: Path | None = None, r
     out["passages"] = kept
     out["count"] = len(kept)
     if not kept:
-        out["say"] = "no indexed text prints " + " / ".join(terms[:6])
+        out["say"] = ("still indexing for search: the sheets are read, their text is not all searchable yet; "
+                      "nothing found so far prints " if out.get("still_indexing") == "indexing"
+                      else "no indexed text prints ") + " / ".join(terms[:6])
     return out
+
+
+def search_finishing(project_dir: Path) -> str:
+    """"indexing" while the plan set's search index is still being built after its sheets were read, "unavailable" when
+    it never came (plan_indexer_client.search_state), "" otherwise."""
+    try:
+        import plan_indexer_client
+        return plan_indexer_client.search_state(Path(project_dir))
+    except Exception:  # noqa: BLE001 - never stops a search
+        return ""
 
 
 REF_PASSAGES = 3            # passages of the sheets the handed passages refer to ("SEE 5/A-501"), added after them

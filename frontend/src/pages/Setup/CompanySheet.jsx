@@ -23,9 +23,9 @@ export default function CompanySheet({ flow }) {
 
   async function save() {
     const e = {};
-    if (!String(d.company_name || "").trim()) e.name = "Enter your company name.";
-    if (!d.company_region) e.region = "Choose where you work: it sets your currency and units.";
-    if (d.company_region === "other" && !/^[A-Za-z]{3}$/.test(String(d.currency || "").trim())) e.currency = "Enter a three-letter currency code, for example CHF.";
+    if (!String(d.company_name || "").trim()) e.name = tx("Enter your company name.");
+    if (!d.company_region) e.region = tx("Choose where you work: it sets your currency and units.");
+    if (d.company_region === "other" && !/^[A-Za-z]{3}$/.test(String(d.currency || "").trim())) e.currency = tx("Enter a three-letter currency code, for example CHF.");
     setErrs(e);
     if (Object.keys(e).length) { (e.name ? nameRef.current : document.getElementById(e.region ? "g1-region-us" : "g1-currency"))?.focus(); return; }
     setBusy(true);
@@ -42,11 +42,11 @@ export default function CompanySheet({ flow }) {
   const preview = (
     <div className="setup-preview-stack">
       <TitleBlock label={tx("Your title block")} density="compact" cells={[
-        { label: tx("Company"), value: d?.company_name?.trim() || "Your company's name", tone: d?.company_name?.trim() ? undefined : "muted", lead: true },
-        { label: tx("Region"), value: region?.label || "Choose where you work", tone: region ? undefined : "muted" },
-        { label: tx("Currency"), value: region ? (region.currency || String(d?.currency || "").toUpperCase() || "Type it below") : "From your region", tone: region ? undefined : "muted" },
-        { label: tx("Units"), value: region ? (region.units === "metric" ? "Metric (m, m²)" : "Imperial (ft, SF)") : "From your region", tone: region ? undefined : "muted" },
-        { label: tx("Tax"), value: region?.tax || "From your region", tone: region ? undefined : "muted" },
+        { label: tx("Company"), value: d?.company_name?.trim() || tx("Your company's name"), tone: d?.company_name?.trim() ? undefined : "muted", lead: true },
+        { label: tx("Region"), value: region?.label || tx("Choose where you work"), tone: region ? undefined : "muted" },
+        { label: tx("Currency"), value: region ? (region.currency || String(d?.currency || "").toUpperCase() || tx("Type it below")) : tx("From your region"), tone: region ? undefined : "muted" },
+        { label: tx("Units"), value: region ? (region.units === "metric" ? tx("Metric (m, m²)") : tx("Imperial (ft, SF)")) : tx("From your region"), tone: region ? undefined : "muted" },
+        { label: tx("Tax"), value: region?.tax || tx("From your region"), tone: region ? undefined : "muted" },
       ]} />
       {/* a picture of the title block, not a form: people clicked it to type in it */}
       <p className="setup-note">{tx("This is a preview. Type your name and pick your region on the left; it fills in as you go.")}</p>

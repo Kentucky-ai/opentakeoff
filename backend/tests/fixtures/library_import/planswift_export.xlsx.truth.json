@@ -1,0 +1,118 @@
+{
+  "kind": "takeoff_export",
+  "items": [
+    {
+      "name": "Partition Type A 3-5/8 @16 OC 5/8 GWB x2",
+      "unit": "LF",
+      "unit_cost": 21.4,
+      "trade": "09",
+      "category": "subcontract",
+      "price_each": 24.61,
+      "markup_pct": 15,
+      "quantity": 1240
+    },
+    {
+      "name": "Partition Type B 6 @16 OC 5/8 GWB x2",
+      "unit": "LF",
+      "unit_cost": 27.85,
+      "trade": "09",
+      "category": "subcontract",
+      "price_each": 32.03,
+      "markup_pct": 15,
+      "quantity": 310
+    },
+    {
+      "name": "Hang 5/8 Type X both sides",
+      "unit": "SF",
+      "unit_cost": 1.05,
+      "trade": "09",
+      "category": "material",
+      "price_each": 1.21,
+      "markup_pct": 15,
+      "quantity": 24800
+    },
+    {
+      "name": "Tape and finish L4",
+      "unit": "SF",
+      "unit_cost": 0.92,
+      "trade": "09",
+      "category": "material",
+      "price_each": 1.06,
+      "markup_pct": 15,
+      "quantity": 24800
+    },
+    {
+      "name": "ACT 2x4 fissured w/ grid",
+      "unit": "SF",
+      "unit_cost": 3.9,
+      "trade": "09",
+      "category": "material",
+      "price_each": 4.48,
+      "markup_pct": 15,
+      "quantity": 8600
+    },
+    {
+      "name": "GWB ceiling 5/8 hard lid",
+      "unit": "SF",
+      "unit_cost": 4.6,
+      "trade": "09",
+      "category": "material",
+      "price_each": 5.29,
+      "markup_pct": 15,
+      "quantity": 640
+    },
+    {
+      "name": "LVT plank 20mil",
+      "unit": "SF",
+      "unit_cost": 5.4,
+      "trade": "09",
+      "category": "material",
+      "price_each": 6.21,
+      "markup_pct": 15,
+      "quantity": 3200
+    },
+    {
+      "name": "Carpet tile 24x24",
+      "unit": "SF",
+      "unit_cost": 4.35,
+      "trade": "09",
+      "category": "material",
+      "price_each": 5.0,
+      "markup_pct": 15,
+      "quantity": 5100
+    },
+    {
+      "name": "Rubber base 4in",
+      "unit": "LF",
+      "unit_cost": 2.9,
+      "trade": "09",
+      "category": "material",
+      "price_each": 3.33,
+      "markup_pct": 15,
+      "quantity": 1850
+    },
+    {
+      "name": "HM frame 3070 w/ SC door",
+      "unit": "EA",
+      "unit_cost": 665.0,
+      "trade": "08",
+      "category": "material",
+      "price_each": 764.75,
+      "markup_pct": 15,
+      "quantity": 36
+    },
+    {
+      "name": "Lever lockset storeroom",
+      "unit": "EA",
+      "unit_cost": 148.0,
+      "trade": "08",
+      "category": "material",
+      "price_each": 170.2,
+      "markup_pct": 15,
+      "quantity": 36
+    }
+  ],
+  "company_name": "fictional estimator",
+  "date": "2026-11-30",
+  "notes": "Cost Each is the library cost; Price Each includes 15% markup. Folder rows and Subtotal rows are not items. Names are indented with spaces."
+}

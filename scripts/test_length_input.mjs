@@ -48,3 +48,34 @@ assert.equal((lib.match(/<LengthInput/g) || []).length, 2, "library height and d
 assert.match(lib, /measureUnit\(r\.measure_kind, units\)/, "the Library table follows the company's units");
 assert.match(read("../frontend/src/pages/Library.jsx"), /units=\{data\.settings\?\.units_system === "metric"/, "the Library hands the company's units to the conditions");
 console.log("length boxes wired: ok");
+
+// W4: one rule per kind of value, with the reason in words.
+// A height (the condition's H box, a trade's H box, the Add-condition dialog): blank is none, otherwise above 0 and at most
+// MAX_LENGTH_FT; 0, -5, 1e9 and abc are refused.
+const { parseHeight, parseCalibrationLength, lengthBoxLeave, MAX_LENGTH_FT } = await import("../frontend/src/lib/lengthInput.js");
+assert.deepEqual(parseHeight(""), { value: null });
+assert.equal(parseHeight("9'-6\"").value, 9.5); assert.equal(parseHeight("2.9", { units: "metric" }).value, +(2.9 / 0.3048).toFixed(10));
+for (const bad of ["0", "-5", "1e9", "abc", String(MAX_LENGTH_FT + 1)]) assert.ok(parseHeight(bad).error, `height refuses ${bad}`);
+assert.match(parseHeight("0").error, /blank/i, "a zero height says to leave the box blank for none");
+// A calibration's known length: 1/8" to 10,000 ft (1e9 ft made 1.25e17 SF; 1e-9 did nothing and said nothing)
+assert.equal(parseCalibrationLength("40").value, 40); assert.equal(parseCalibrationLength("12'6 1/2\"").value, +(12 + 6.5 / 12).toFixed(10));
+assert.equal(parseCalibrationLength("10000").value, 10000); assert.equal(parseCalibrationLength("1/8\"").value, +(1 / 96).toFixed(10));
+assert.equal(parseCalibrationLength("12.5", { units: "metric" }).value, +(12.5 / 0.3048).toFixed(10));
+for (const bad of ["1e9", "1000000000", "10001", "1e-9", "0.000000001", "0", "-5", "abc", ""]) assert.ok(parseCalibrationLength(bad).error, `calibration refuses ${JSON.stringify(bad)}`);
+assert.match(parseCalibrationLength("1000000000").error, /10,000 ft/); assert.match(parseCalibrationLength("0.000000001").error, /1\/8"/);
+// Leaving a box it cannot read: it goes back to the saved value and says why ("reverted silently"), or, in a dialog that
+// holds the text until Create, keeps the text and its hint
+const left = lengthBoxLeave("-5", { parse: parseHeight });
+assert.equal(left.draft, null); assert.match(left.refused, /Not saved/); assert.ok(left.refused.includes(parseHeight("-5").error));
+assert.deepEqual(lengthBoxLeave("-5", { parse: parseHeight, keepInvalid: true }), { draft: "-5", refused: "" });
+assert.deepEqual(lengthBoxLeave("9.5", { parse: parseHeight }), { draft: null, refused: "" });
+assert.deepEqual(lengthBoxLeave(null, {}), { draft: null, refused: "" });
+// wiring: every height box reads parseHeight; the dialog's Create waits for a readable height; calibration reads the one rule
+for (const label of ["Condition wall height in feet", "Condition height in feet"])
+  assert.match(canvas, new RegExp(`<LengthInput[^>]*parse=\\{parseHeight\\}[^>]*aria-label=\\{tx\\("${label}"\\)\\}|<LengthInput[^>]*aria-label=\\{tx\\("${label}"\\)\\}[^>]*parse=\\{parseHeight\\}`), label);
+assert.match(dlg, /<LengthInput[^>]*parse=\{parseHeight\}[^>]*keepInvalid[^>]*onError=\{setHeightErr\}/, "dialog height");
+assert.match(dlg, /disabled=\{!freeTag \|\| !!freeTaken \|\| !!heightErr\}/, "Create waits for a readable height");
+assert.match(dlg, /if \(!freeTag \|\| freeTaken \|\| heightErr\) return;/, "Enter in the name box waits too");
+assert.ok((canvas.match(/parseCalibrationLength\(/g) || []).length >= 4, "calibrate, its card, the check's recalibrate and the viewport read one rule");
+assert.doesNotMatch(canvas, /parsePlanLength\((pendingLen|checkStated|d\.len|vpDraft)/, "no calibration length is read past the bounds");
+console.log("W4 length bounds: ok");

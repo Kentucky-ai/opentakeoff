@@ -79,12 +79,18 @@ export default function ReviewModePanel({ queue, currentId, startId = "", sheetL
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
+  // stepping onto a suggestion (← / →, a click on the plan) opens its group if it was folded, so the current row is in view;
+  // folding the group you're on is allowed and sticks until you step again
+  useEffect(() => {
+    const g = items.find((s) => s.id === currentId)?.condition_id;
+    if (g) setCollapsed((c) => { if (!c.has(g)) return c; const n = new Set(c); n.delete(g); return n; });
+  }, [currentId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const row = listRef.current?.querySelector('[aria-current="true"]');
     row?.scrollIntoView?.({ block: "nearest" });
-  }, [currentId]);
+  }, [currentId, collapsed]);
 
-  const curGroup = idx >= 0 ? items[idx].condition_id : "";
   const sheets = useMemo(() => new Set(items.map((s) => s.sheet_id)).size, [items]);
   const cur = idx >= 0 ? items[idx] : null;
   const next = cur ? (items[idx + 1] || items[idx - 1] || null)?.id || null : null;
@@ -161,7 +167,7 @@ export default function ReviewModePanel({ queue, currentId, startId = "", sheetL
       )}
       <div className="rv-mode-list" ref={listRef}>
         {queue.groups.map((g) => {
-          const shut = collapsed.has(g.id) && g.id !== curGroup;
+          const shut = collapsed.has(g.id);
           const nTicked = ticks ? g.items.reduce((n, s) => n + (tickSet.has(s.id) ? 1 : 0), 0) : 0;
           return (
             <div key={g.id} className="rv-group">

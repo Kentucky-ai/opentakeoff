@@ -33,7 +33,10 @@ assert.notDeepEqual([early.done, early.total, early.blocking], [late.done, late.
 // the page wires it: the title block's figures and the Overview wait on figuresPending, latched once per project
 const detail = readFileSync(new URL("../frontend/src/pages/ProjectDetail.jsx", import.meta.url), "utf8");
 assert.match(detail, /figuresPending\(\{ modelKnown, model, questionsKnown, gate, gateError, pricing: priced, priceError \}\)/);
-assert.match(detail, /figuresLoading \? \{ label: tx\("Ready to send"\), value: <span className="skeleton ph-fig-skel"/);
+// the project page's header figure went with the header (canvas first, 2026-12-09): the project panel holds the count now,
+// and shows no figure while it loads
+assert.match(detail, /<ProjectPanel [\s\S]{0,400}loading=\{figuresLoading\}/);
+assert.match(readFileSync(new URL("../frontend/src/pages/project/ProjectPanel.jsx", import.meta.url), "utf8"), /!sent && !loading && <span className="ov-h-n">\{checksDoneText\(rsum\)\}<\/span>/);
 assert.match(detail, /loading=\{figuresLoading\}/);
 const home = readFileSync(new URL("../frontend/src/pages/project/HomeTab.jsx", import.meta.url), "utf8");
 assert.match(home, /if \(loading\) for \(const t of tiles\) if \(t\.id === "takeoff" \|\| t\.id === "estimate" \|\| t\.id === "questions"\)/);

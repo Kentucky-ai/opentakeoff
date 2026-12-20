@@ -9,6 +9,7 @@ import { Link } from "react-router";
 import { formatDay, formatRate } from "../../lib/displayFormat.js";
 import { marginToMarkup } from "../../lib/setupModel.js";
 import { Icon } from "../../brand/icons.jsx";
+import ProjectNameField from "./ProjectNameField.jsx";
 import { STATUS } from "../../lib/projectStatus.js";
 import { READING_OPTIONS } from "./DocsTab.jsx";
 import { pctDiffers, pctLabel } from "../../lib/setupModel.js";
@@ -18,8 +19,8 @@ import { useHostedWorkspace } from "../../lib/hostedWorkspace.js";
 
 // the working states a person sets by hand; Submitted / Won / Lost follow the bid going out (Proposal › Send, Track)
 const WORKING = ["intake", "parsed", "in_review", "exported"];
-const MARKUPS = [["labor_margin_pct", "Labor margin", "%"], ["material_margin_pct", "Material margin", "%"], ["overhead_pct", "Overhead", "%"],
-  ["profit_pct", "Profit", "%"], ["tax_rate_pct", "Sales tax", "%"], ["freight_rate_pct", "Materials handling", "%"], ["bond_pct", "Bond", "%"], ["contingency_pct", "Contingency", "%"]];
+const MARKUPS = [["labor_margin_pct", tx("Labor margin"), "%"], ["material_margin_pct", tx("Material margin"), "%"], ["overhead_pct", tx("Overhead"), "%"],
+  ["profit_pct", tx("Profit"), "%"], ["tax_rate_pct", tx("Sales tax"), "%"], ["freight_rate_pct", tx("Materials handling"), "%"], ["bond_pct", tx("Bond"), "%"], ["contingency_pct", tx("Contingency"), "%"]];
 
 function Block({ id, title, aside, children }) {
   return (
@@ -30,7 +31,7 @@ function Block({ id, title, aside, children }) {
   );
 }
 
-export default function SettingsStage({ project, model, priced, onStatus, tradeChips, aiSettings, setAiToggle, changeBidDate, toggleArchive, onDelete, onDownload, onGo, settings, canEdit }) {
+export default function SettingsStage({ project, model, onRename, team, priced, onStatus, tradeChips, aiSettings, setAiToggle, changeBidDate, toggleArchive, onDelete, onDownload, onGo, settings, canEdit }) {
   const sent = ["submitted", "won", "lost"].includes(project.status);
   const hosted = useHostedWorkspace();   // the Team block: a hosted workspace's only (the desktop app has no Team)
   const [editDue, setEditDue] = useState(false);
@@ -49,6 +50,10 @@ export default function SettingsStage({ project, model, priced, onStatus, tradeC
       <div className="ps-col">
         <Block id="project" title={tx("The project")}>
           <div className="pp-grid">
+            {/* the project's name, renamed in place (it used to be the project page's heading) */}
+            {/* the project's name, typed in place (it used to be the project page's heading; a hover-only pencil read as not editable) */}
+            <ProjectNameField id="ps-name" name={project.name} onRename={onRename} disabled={!canEdit}
+              badge={project.archived ? <span className="ph-archived">{tx("Archived")}</span> : null} />
             {/* the date reads the app's one way ("Nov 14, 2026"); the browser's picker (its own locale format) opens on Change */}
             <div className="pp-field"><label htmlFor="ps-due">{tx("Bid due")}</label>
               {editDue || !project.bid_due_date
@@ -71,8 +76,8 @@ export default function SettingsStage({ project, model, priced, onStatus, tradeC
           {tradeChips || <p className="pw-note">{tx("Loading the trades…")}</p>}
         </Block>
 
-        {hosted && <Block id="team" title={tx("Team")}>
-          <p className="ps-line">{project.collaboration ? <><Tx k={"Shared · add people or change roles from <0>People</0> in the head above"} c={[<b />]} /></> : tx("Yours alone")}{project.owner ? " " + tx("· started by {{owner}}", { owner: project.owner }) : ""}</p>
+        {hosted && <Block id="team" title={tx("Team")} aside={team}>
+          <p className="ps-line">{project.collaboration ? <>{tx("Shared")}</> : tx("Yours alone")}{project.owner ? " " + tx("· started by {{owner}}", { owner: project.owner }) : ""}</p>
         </Block>}
 
         <Block id="file" title={tx("Project file")}>
@@ -86,7 +91,7 @@ export default function SettingsStage({ project, model, priced, onStatus, tradeC
 
       <div className="ps-col">
         <Block id="markups" title={tx("Markups")} aside={<>
-          <Link className="ot-btn ot-btn-sm ot-btn-ghost" to="/settings#company" title={tx("Company defaults apply to new bids")}>{tx("Company defaults")}</Link>
+          <Link className="ot-btn ot-btn-sm ot-btn-ghost" to="/library#company" title={tx("Company defaults apply to new bids")}>{tx("Company defaults")}</Link>
           <button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("estimate", "markups")}>{tx("Edit in the estimate")}</button></>}>
           {markupRows.length ? (
             <table className="set-table pw-markups" data-density="compact">

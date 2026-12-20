@@ -16,6 +16,7 @@ import { downloadText } from "../lib/totals.js";
 import { areaVal, areaUnit, lenVal, lenUnit } from "../lib/units.js";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
+import { bankedName } from "../lib/builtinNames.js";
 
 const num = (v, d = 1) => (Number(v) || 0).toLocaleString(appLocale(), { maximumFractionDigits: d });
 const STATUS_COLOR = { added: "var(--c-positive)", removed: "var(--c-danger)", changed: "var(--c-warning)", unchanged: "var(--ink-muted)" };
@@ -61,9 +62,9 @@ export default function RevisionsPanel({ actionBusy, projectId, projectName = ""
     const tip = n?.superseded_by ? ` → ${revSheetLabel(n.superseded_by)}` : "";
     return n?.sheet_no ? `${n.sheet_no} · ${revSheetLabel(sid)}${tip}` : revSheetLabel(sid);
   };
-  const AUTO_TAG = { before_addendum: "auto · before addendum", as_submitted: "auto · as submitted" };
+  const AUTO_TAG = { before_addendum: tx("auto · before addendum"), as_submitted: tx("auto · as submitted") };
 
-  const nameOf = (id) => (id === "current" ? tx("Current takeoff") : revs?.find((r) => r.id === id)?.name || "Revision");
+  const nameOf = (id) => (id === "current" ? tx("Current takeoff") : bankedName(revs?.find((r) => r.id === id)?.name) || tx("Revision"));
   const defaultName = () => tx("Rev {{v1}} — {{localeDateString}}", { v1: (revs?.length || 0) + 1, localeDateString: new Date().toLocaleDateString(appLocale()) });
 
   const save = async (name) => {
@@ -169,7 +170,7 @@ export default function RevisionsPanel({ actionBusy, projectId, projectName = ""
               <tbody>
                 {revs.map((r) => (
                   <tr key={r.id}>
-                    <td style={{ ...td, textAlign: "left", fontWeight: 600 }}>{r.name}{r.auto && <span style={{ marginLeft: 8, fontFamily: "var(--f-body)", fontSize: 11.5, color: "var(--cobalt)", fontWeight: 700 }}>{AUTO_TAG[r.auto] || "auto"}</span>}</td>
+                    <td style={{ ...td, textAlign: "left", fontWeight: 600 }}>{bankedName(r.name)}{r.auto && <span style={{ marginLeft: 8, fontFamily: "var(--f-body)", fontSize: 11.5, color: "var(--cobalt)", fontWeight: 700 }}>{AUTO_TAG[r.auto] || tx("auto")}</span>}</td>
                     <td style={{ ...td, color: "var(--ink-muted)" }}>{r.created_at ? new Date(r.created_at).toLocaleString(appLocale()) : "—"}</td>
                     <td style={{ ...td, textAlign: "left", paddingLeft: 18, color: "var(--ink-muted)" }}>{r.saved_by || "—"}</td>
                     <td style={td}>{r.conditions}</td>
@@ -200,12 +201,12 @@ export default function RevisionsPanel({ actionBusy, projectId, projectName = ""
               <h3 style={{ fontFamily: "var(--f-display)", fontSize: 14, color: "var(--ink)", margin: 0 }}>{tx("Compare")}</h3>
               <select value={baseId} onChange={(e) => setBaseId(e.target.value)} style={sel} name="compare-baseline">
                 <option value="" disabled>{tx("baseline…")}</option>
-                {revs.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                {revs.map((r) => <option key={r.id} value={r.id}>{bankedName(r.name)}</option>)}
               </select>
               <span style={{ color: "var(--ink-muted)" }}>→</span>
               <select value={compareId} onChange={(e) => setCompareId(e.target.value)} style={sel} name="compare-to">
                 <option value="current">{tx("Current takeoff")}</option>
-                {revs.filter((r) => r.id !== baseId).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                {revs.filter((r) => r.id !== baseId).map((r) => <option key={r.id} value={r.id}>{bankedName(r.name)}</option>)}
               </select>
               <div style={{ flex: 1 }} />
               <label style={{ fontSize: 12, color: "var(--ink-muted)", display: "inline-flex", gap: 6, alignItems: "center", cursor: "pointer" }}>

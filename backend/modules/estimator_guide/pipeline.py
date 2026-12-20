@@ -1071,6 +1071,10 @@ def _dispatch_decision(model: WorksheetModel, d: dict) -> bool:
                 if key in f:
                     lo = -1e12 if key == "unit_cost" and row.credit else 0.0
                     setattr(row, key, None if f[key] in (None, "") else _num(f[key], lo=lo))
+            if "qty" in f and row.qty is not None:
+                # kept to the four decimals a typed quantity is priced and printed at (markup.typed_qty, owner E2)
+                from markup import typed_qty
+                row.qty = typed_qty(row.qty)
             if not row.credit and row.unit_cost is not None and row.unit_cost < 0:
                 # Turning a credit off without a new rate: the old negative rate is not
                 # a charge and not a zero. Leave it unpriced so the estimator restates it.
@@ -1224,6 +1228,8 @@ def _dispatch_decision(model: WorksheetModel, d: dict) -> bool:
         if si is None:
             return False
         si.measure = Measure.model_validate(f["measure"])
+        if f.get("finish_tag"):   # a condition renamed on the canvas renames its item (main._commit_annotations _carry_renames)
+            si.finish_tag = str(f["finish_tag"])
         if "trade" in f:
             si.trade = str(f["trade"] or "")
         if "work_package_id" in f:
@@ -1665,6 +1671,26 @@ def _source_pdfs(project_id: str, only_sha: str | None = None) -> list[dict[str,
 # so the estimate leans conservative. It's a heads-up, not a bill — actual cost varies with
 # page density.
 USD_PER_PAGE = 0.015
+# What the person is quoted for an AI page read (estimate_parse "price"): the tokens a page and a batch's prompt take
+# (document_reading's allowances) and the reply a page gets, at the reading model's own per-1M-token prices from the
+# company's model list. Live test 2026-12-14: "est. $0.00" and "billed per use" were all the person saw.
+READ_OUTPUT_TOKENS_PER_PAGE = 1500
+
+
+def read_price(pages: int) -> dict:
+    """What reading ``pages`` drawing pages costs at the reading model's listed prices: ``{known: True, model, per_page_usd,
+    usd}``, or ``{known: False, model}`` when the company's model list gives no prices for it (then nothing is made up)."""
+    import document_reading
+    import llm
+    reader = llm.drawing_reader()
+    p = reader.get("pricing")
+    if not p or pages <= 0:
+        return {"known": False, "model": reader.get("model") or ""}
+    i, o = float(p["input_per_mtok_usd"]) / 1e6, float(p["output_per_mtok_usd"]) / 1e6
+    batches = -(-pages // _MAX_BATCH_PAGES)
+    usd = (pages * document_reading.PAGE_TOKEN_ALLOWANCE + batches * document_reading.PROMPT_TOKEN_ALLOWANCE) * i \
+        + pages * READ_OUTPUT_TOKENS_PER_PAGE * o
+    return {"known": True, "model": reader.get("model") or "", "per_page_usd": round(usd / pages, 4), "usd": round(usd, 4)}
 # The parser is not one model any more. With SPLINE_EXTRACT_UNION=1 every extraction chunk
 # is read by Gemini AND Sonnet, and with SPLINE_EXTRACT_UNION3=1 + an OpenAI key by GPT too
 # (_extract_union_enabled / _extract_union3_enabled — the same predicates _extract_once runs).
@@ -1780,6 +1806,8 @@ def estimate_parse(project_id: str, only_sha: str = "", sheets: list[str] | None
             "legs": legs, "cost_multiple": multiple,
             "size_class": size_class, "outlier": size_class != "typical",
             "pages_known": pages_known}
+    if claude.hosted_enabled():
+        result["price"] = read_price(pages)   # what the person is quoted: the reading model's own listed prices
     if selection is not None:
         result.update(sheets=selection["sheets"], profile=selection["profile"],
                       prompt_token_estimate=min(pages, _MAX_BATCH_PAGES) * document_reading.PAGE_TOKEN_ALLOWANCE + document_reading.PROMPT_TOKEN_ALLOWANCE,
@@ -3691,14 +3719,16 @@ def _promote_project_meta(project_id: str, model: WorksheetModel) -> None:
     stayed blank while the answer sat in the model. Copy-if-empty only: a manual
     correction on the record (/project-info) outlives every reparse. Re-fetches the
     record — the one passed into the parse was read minutes ago and an estimator may
-    have typed a field while the models ran."""
+    have typed a field while the models ran. Never the address: the title block's is as often the architect's office
+    as the jobsite (tester 2026-12-15: "3765 S Higuera St, Suite 102" printed as the jobsite); the jobsite comes from
+    the project's own label (title_block.fill) or the person."""
     with project_write_lock(project_id):
         pm = getattr(model, "project_meta", None)
         if pm is None:
             return
         rec = store.get_project(project_id) or {}
         patch = {field: value.strip() for field, value in
-                 (("architect", pm.architect), ("plan_date", pm.plan_date), ("address", pm.address))
+                 (("architect", pm.architect), ("plan_date", pm.plan_date))
                  if (value or "").strip() and not (rec.get(field) or "").strip()}
         if patch:
             store.update_project(project_id, **patch)

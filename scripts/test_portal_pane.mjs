@@ -3,7 +3,7 @@
 // the pane itself), plus what the Marketplace route must NOT contain any more (its own marketplace UI).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { APP_MODE, COMMAND_PATH, FINISH_IN_BROWSER, UNREACHABLE, browserUrl, commandUrl, openBody, paneEvent, paneHistory, paneState, paneUrl, portalHref, returnTarget, noteAppRoute, appRouteBefore, portalNext, rectParams, themeOf, validNext, validProof, withQuery } from "../frontend/src/lib/portal.js";
+import { APP_MODE, COMMAND_PATH, FINISH_IN_BROWSER, UNREACHABLE, browserUrl, commandUrl, openBody, paneEvent, paneSignIn, paneHistory, paneState, paneUrl, portalHref, returnTarget, noteAppRoute, appRouteBefore, portalNext, rectParams, themeOf, validNext, validProof, withQuery } from "../frontend/src/lib/portal.js";
 
 let failed = 0;
 function test(name, fn) {
@@ -161,6 +161,20 @@ test("Back steps inside the portal only; Return goes to the app page the Marketp
   const page = readFileSync(new URL("../frontend/src/pages/Marketplace.jsx", import.meta.url), "utf8");
   assert.ok(page.includes('data-testid="mk-return"') && page.includes("disabled={!canBack}"), "Return and an in-portal Back that is off with nowhere to go");
   assert.ok(!/history\.back\(\)\)/.test(page.split("const back = ")[1]?.split("\n")[0] || ""), "no bare history.back() on Back");
+});
+
+test("the Marketplace starts a sign-in by itself only until the person signs out", () => {
+  // a fresh install, signed out: the page opens the sign-in (the first sign-in, as before)
+  assert.equal(paneSignIn({ signedIn: false, state: "signed_out", intent: "" }), "signin");
+  assert.equal(paneSignIn({ signedIn: false, state: "signed_out", intent: "create" }), "create");
+  assert.equal(paneSignIn({ signedIn: true, state: "signed_in", intent: "signin" }), "", "signed in: the signed-in page");
+  assert.equal(paneSignIn({ signedIn: false, state: "not_allowed", intent: "" }), "");
+  // signed out from the account menu: opening /marketplace (even an old ?intent=signin link) signs nobody back in
+  // (bug: within ~8 s /api/account read signed_in again, as whoever the browser was signed in as on the platform)
+  for (const intent of ["", "signin", "create"]) assert.equal(paneSignIn({ signedIn: false, state: "signed_out", intent, signedOutByUser: true }), "", intent);
+  const page = readFileSync(new URL("../frontend/src/pages/Marketplace.jsx", import.meta.url), "utf8");
+  assert.ok(page.includes("paneSignIn({"), "the page asks paneSignIn whether to start a sign-in");
+  assert.ok(/startSignIn\(wantIntent, next, \{ pressed: false \}\)/.test(page), "the page's own start is not a press: the server refuses it after a sign-out");
 });
 
 if (failed) { console.log(`${failed} failed`); process.exit(1); }

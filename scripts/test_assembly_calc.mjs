@@ -88,3 +88,42 @@ console.log('typed formula drops the recipe dimension: ok');
     ['perimeter_lf', 'height_ft'], 'a linear assembly is unchanged');
 }
 console.log('area assembly test asks for the perimeter: ok');
+
+// R5: "Measured as" Area → Length kept "of the measured area (SF)" components, still said "Complete." and their quantity
+// became 0 on a condition. A component that reads a quantity the new measure does not measure is flagged "needs a new
+// basis" (Save waits for it, the test names it instead of pricing it); nothing is re-based by a guess; a basis both
+// measures carry stays; a blank first line follows the measure.
+{
+  const { basisMismatch, remeasure } = await import('../frontend/src/lib/assemblyCalc.js');
+  const area = { name: 'Fictional carpet', trade: 'flooring', measure_kind: 'area', components: [
+    { item: 'Carpet', unit: 'sf', basis: 'area_sf', cost_category: 'material' },
+    { item: 'Pad', unit: 'sf', basis: 'formula', qty_formula: 'area_sf * 1.05' },
+    { item: 'Base', unit: 'lf', basis: 'perimeter_lf' },
+    { item: 'Seam kit', unit: 'ea', basis: 'manual', manual_qty: 2 }] };
+  assert.deepEqual(draftProblems(area), [], 'complete as an area');
+  const linear = { ...area, ...remeasure(area, 'linear') };
+  assert.equal(linear.measure_kind, 'linear');
+  assert.deepEqual(linear.components, area.components, 'no basis is guessed: a per-SF factor needs a height to be per-LF');
+  assert.deepEqual(linear.components.map((c) => basisMismatch(c, 'linear')), [['area_sf'], ['area_sf'], [], []]);
+  const problems = draftProblems(linear);
+  assert.equal(problems.length, 2, 'not "Complete."');
+  assert.equal(problems[0], 'Component 1 needs a new basis: it reads the measured area (SF), and the assembly is measured as a length (LF).');
+  assert.match(problems[1], /^Component 2 needs a new basis/);
+  const t = testAssembly(linear, { perimeter_lf: 100, area_sf: 100 }, {});
+  assert.deepEqual(t.rows.map((r) => [r.net, r.problem || '']), [[null, 'needs a new basis'], [null, 'needs a new basis'], [100, ''], [2, '']],
+    'never a silent quantity: the test names them');
+  assert.equal(t.rows.filter((r) => r.problem === 'needs a new basis').length, 2);
+  assert.ok(!testInputNames(linear).includes('area_sf'), 'a length does not ask for an area');
+  // back to Area: nothing was lost
+  assert.deepEqual(draftProblems({ ...linear, ...remeasure(linear, 'area') }), []);
+  // count and each are one measure; a count on an area is flagged
+  assert.deepEqual(basisMismatch({ basis: 'count' }, 'each'), []);
+  assert.deepEqual(basisMismatch({ basis: 'count' }, 'area'), ['count']);
+  // the new draft's untouched first line follows the measure
+  const fresh = { measure_kind: 'area', components: [{ item: '', unit: 'sf', basis: 'area_sf', cost_category: 'material', role: 'finish', waste_pct: 0 }] };
+  assert.deepEqual(remeasure(fresh, 'linear').components[0], { ...fresh.components[0], basis: 'perimeter_lf', unit: 'lf' });
+  const src = (await import('node:fs')).readFileSync(new URL('../frontend/src/components/AssemblyLibraryPanel.jsx', import.meta.url), 'utf8');
+  assert.match(src, /onChange=\{\(e\) => setDraft\(\(d\) => \(\{ \.\.\.d, \.\.\.remeasure\(d, e\.target\.value\) \}\)\)\}/, 'Measured as goes through remeasure');
+  assert.match(src, /basisMismatch\(c, kind\)\.length > 0 && <p className="lib-asm-say" role="note" data-needs-basis="">/, 'each component says it needs a new basis');
+}
+console.log('a changed measure flags each component that needs a new basis: ok');

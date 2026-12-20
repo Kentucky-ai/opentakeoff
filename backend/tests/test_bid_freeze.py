@@ -22,6 +22,7 @@ from modules.estimator_guide.model import EstimateLine, Measure, ScopeItem, Work
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
     monkeypatch.setenv("SPLINE_PRICING_FILE", "/nonexistent")
+    settings.update_settings(stub_mode="flat")   # these bids are priced at the $1.00 placeholder the company chose
     (tmp_path / "p1").mkdir()
     (tmp_path / "p1/project.json").write_text(json.dumps({"id": "p1", "name": "Fictional project", "status": "in_review"}))
     model = WorksheetModel(project_id="p1", labor_margin_pct=0, material_margin_pct=0,

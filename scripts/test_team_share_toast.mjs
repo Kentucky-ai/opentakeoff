@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 const settings = readFileSync(new URL("../frontend/src/pages/Settings.jsx", import.meta.url), "utf8");
 const button = readFileSync(new URL("../frontend/src/components/TeamShareButton.jsx", import.meta.url), "utf8");
-const tabs = Object.fromEntries([...settings.matchAll(/\["([a-z-]+)", "([^"]+)", "[a-z]+"\]/g)].map((m) => [m[1], m[2]]));
+const tabs = Object.fromEntries([...settings.matchAll(/\["([a-z-]+)", (?:tx\()?"([^"]+)"\)?, "[a-z]+"\]/g)].map((m) => [m[1], m[2]]));
 const line = settings.split("\n").find((l) => l.includes("<TeamsSection />"));
 const tab = line.match(/tab === "([a-z-]+)" \? <[A-Za-z]+ [^>]*teams=\{<TeamsSection \/>\}/)?.[1];
 assert.ok(tab && tabs[tab], `the tab that renders <TeamsSection /> (${tab}) has a label`);

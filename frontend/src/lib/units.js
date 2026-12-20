@@ -29,6 +29,8 @@ export const areaUnit = (units) => (units === "metric" ? "m²" : "SF");
 /** length for display: LF in, LF or m out */
 export const lenVal = (lf, units) => (units === "metric" ? lf * M_PER_FT : lf);
 export const lenUnit = (units) => (units === "metric" ? "m" : "LF");
+// decimals a canvas quantity shows: whole SF / LF, but a metre is 3.3 ft and a m² 10.8 SF, so two in metric (W16)
+export const qtyDigits = (units) => (units === "metric" ? 2 : 0);
 
 /** calibration input → internal feet (metric users type meters) */
 export const calInputToFeet = (v, units) => (units === "metric" ? v / M_PER_FT : v);
@@ -59,6 +61,18 @@ export function dimLabel(feet, units = "imperial") {
   let inch = Math.round((Math.abs(feet) - ft) * 12);
   if (inch === 12) { ft += 1; inch = 0; }
   return `${sign}${ft}'-${inch}"`;
+}
+
+/** A dimension string's length (the Dimension line tool: its live readout, its label, the markup list and the marked
+ *  set's PDF, backend/canvas_export.py): feet-inches to the nearest quarter inch, 13.7917 → `13'-9½"` (live test r30,
+ *  item 17c: it read 13'-9"). The fractions ¼ ½ ¾ are in WinAnsi, so the marked set's helv prints them; metric as dimLabel. */
+const QUARTERS = ["", "¼", "½", "¾"];
+export function dimReadout(feet, units = "imperial") {
+  if (!Number.isFinite(feet)) return "";
+  if (units === "metric") return `${(feet * M_PER_FT).toFixed(2)} m`;
+  const q = Math.round(Math.abs(feet) * 48);   // quarter inches
+  const ft = Math.floor(q / 48), rem = q - ft * 48;
+  return `${feet < 0 && q ? "-" : ""}${ft}'-${Math.floor(rem / 4)}${QUARTERS[rem % 4]}"`;
 }
 
 /** Parse a typed dimension into internal feet. Imperial accepts decimal feet
@@ -115,3 +129,48 @@ export function signedPct(p) {
   const r = Math.round(p * 10) / 10;
   return `${r > 0 ? "+" : ""}${(r === 0 ? 0 : r).toFixed(1)}`;
 }
+
+// ── the Estimate in the project's units (tester W6: a metric company's grid read "1,210.17 SF" while the canvas and
+// the proposal read m²) ────────────────────────────────────────────────────────────────────────────────────────────
+/** "metric" or "imperial" for the Estimate, decided as the exports decide it (backend/export_units.py system): the
+ *  estimate's own units, else the canvas's choice, else the company's. */
+export function estimateUnits({ model = null, canvas = "", company = "" } = {}) {
+  if (String(model?.units_system || "").toLowerCase() === "metric") return "metric";
+  if (canvas === "metric" || canvas === "imperial") return canvas;
+  return company === "metric" ? "metric" : "imperial";
+}
+// imperial unit (lower case) -> [metric per one, metric label]: backend/export_units.py _UNITS
+const TO_METRIC = {
+  sf: [M2_PER_SF, "m²"], sqft: [M2_PER_SF, "m²"], "sq ft": [M2_PER_SF, "m²"], ft2: [M2_PER_SF, "m²"],
+  sy: [9 * M2_PER_SF, "m²"], yd2: [9 * M2_PER_SF, "m²"], "sq yd": [9 * M2_PER_SF, "m²"], sq: [100 * M2_PER_SF, "m²"],
+  lf: [M_PER_FT, "m"], ft: [M_PER_FT, "m"], cy: [M3_PER_CY, "m³"], cf: [M_PER_FT ** 3, "m³"],
+};
+const metricOf = (unit) => TO_METRIC[String(unit ?? "").trim().toLowerCase()] || null;
+const times = (v, f) => (v == null || v === "" || !Number.isFinite(Number(v)) ? v : Number(v) * f);
+/** An estimate line as a metric Estimate shows it, as the proposal prints it (export_units.qty / price): its quantities
+ *  in m / m² / m³ and its unit prices per that unit, so its amount (the engine's, priced on the stored quantity) is the
+ *  same dollars. `stored` keeps what the line is saved in, for toStoredQty / toStoredRate. A count, an hour or a lump sum,
+ *  and every line of an imperial estimate, is the line as it is. */
+export function metricLine(row, units) {
+  const hit = units === "metric" ? metricOf(row?.unit) : null;
+  if (!hit) return row;
+  const [f, unit] = hit;
+  return { ...row, unit, qty: times(row.qty, f), base_qty: times(row.base_qty, f), takeoff_qty: times(row.takeoff_qty, f),
+    unit_price: times(row.unit_price, 1 / f), library_price: times(row.library_price, 1 / f), stored: { row, f } };
+}
+/** A quantity typed on a line metricLine shows, in the unit the line is saved in (an imperial line's as typed), to the 2
+ *  decimals the estimate prints and prices it at (backend markup.line_amount): 50 m is 164.04 lf, never 164.0419947… lf,
+ *  which read "164.041995 lf" once the Estimate was back in imperial. */
+export const toStoredQty = (row, v) => (row?.stored && v != null && Number.isFinite(v) ? Math.round((v / row.stored.f) * 100) / 100
+  : row?.stored && v != null ? v / row.stored.f : v);
+/** A unit price typed on a line metricLine shows, per the unit the line is saved in. */
+export const toStoredRate = (row, v) => (row?.stored && v != null ? v * row.stored.f : v);
+/** A condition's measured quantity ({ qty, unit }) for its group header, in the Estimate's units. */
+export function metricMeasured(gm, units) {
+  const hit = gm && units === "metric" ? metricOf(gm.unit) : null;
+  return hit ? { ...gm, qty: Math.round(gm.qty * hit[0] * 100) / 100, unit: hit[1] } : gm;
+}
+/** A unit price per the stored unit (a Library item's, a crew's) as a line metricLine shows it: per its metric unit. */
+export const toShownRate = (row, v) => (row?.stored && v != null ? v / row.stored.f : v);
+/** The line as it is saved (imperial), for what compares it with the Library or asks the server about it. */
+export const storedLine = (row) => row?.stored?.row || row;

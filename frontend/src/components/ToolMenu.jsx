@@ -172,7 +172,7 @@ export default function ToolMenu({ face, label = "", active = false, accent = "c
             // kept even on icon-less rows when the menu has icons so the labels line up; count,
             // shortcut and the check mark trail. Hover and keyboard focus share one state.
             return (
-              <button key={it.id || i} type="button" className="cv-menu-item" data-active={it.active || undefined} disabled={dis} title={it.title || ""}
+              <button key={it.id || i} type="button" className="cv-menu-item" data-item={it.id || undefined} data-active={it.active || undefined} disabled={dis} title={it.title || ""}
                 role={checkable ? "menuitemcheckbox" : "menuitem"} aria-checked={checkable ? !!it.checked : undefined} tabIndex={-1}
                 aria-label={typeof it.label === "string" ? `${it.label}${it.shortcut ? ` (${platformShortcut(it.shortcut)})` : ""}` : undefined}
                 onClick={() => { if (!dis) { if (!it.stayOpen) close(false); it.onSelect?.(); } }}

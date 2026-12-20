@@ -6,7 +6,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "../api.js";
 import "../pages/Library.css";
-import { tx, appLocale } from "../i18n/index.js";
+import { tx, formatCurrency } from "../i18n/index.js";
+import { formatPrice } from "../lib/displayFormat.js";
+import { templateName } from "../lib/builtinNames.js";
 
 const TAB = { bidsheet: "bidsheets", estimate: "estimate", proposal: "proposal", rfi: "rfi" };
 
@@ -23,8 +25,8 @@ export function useProjectLibrary(projectId) {
   }, [projectId]);
   const pick = useCallback(async (kind, value) => {
     setErr("");
-    try { setChoice(await api.setProjectLibrary(projectId, { [kind]: value })); }
-    catch (e) { setErr(e.message); }
+    try { setChoice(await api.setProjectLibrary(projectId, { [kind]: value })); return true; }
+    catch (e) { setErr(e.message); return false; }
   }, [projectId]);
   return { lib, choice, pick, err };
 }
@@ -35,7 +37,9 @@ function options(lib, kind) {
   return lib.templates[kind] || [];
 }
 
-export function TemplatePick({ kind, label, state }) {
+// `onPicked(kind)`: once a pick is saved (the Proposal stage renders its preview again: W10 a, the preview kept the old
+// template until the drawer was reopened)
+export function TemplatePick({ kind, label, state, onPicked }) {
   const { id: projectId } = useParams();   // the Library offers "Back to estimate" when it is opened from a project (audit #69)
   const { lib, choice, pick } = state;
   const rows = options(lib, kind);
@@ -44,15 +48,15 @@ export function TemplatePick({ kind, label, state }) {
   return (
     <label className="lib-pick" title={tx("From your Company Library — the default is preselected")}>
       {label}
-      <select name={`library-${kind}`} value={value} onChange={(e) => pick(kind, e.target.value === choice.defaults[kind] ? "" : e.target.value)}>
-        {rows.map((t) => <option key={t.id} value={t.id}>{t.name}{t.id === choice.defaults[kind] ? " · default" : ""}</option>)}
+      <select name={`library-${kind}`} value={value} onChange={(e) => pick(kind, e.target.value === choice.defaults[kind] ? "" : e.target.value).then((ok) => { if (ok) onPicked?.(kind); })}>
+        {rows.map((t) => <option key={t.id} value={t.id}>{templateName(t)}{t.id === choice.defaults[kind] ? " " + tx("· default") : ""}</option>)}
       </select>
       <Link to={`/library?tab=${TAB[kind]}${projectId ? `&project=${encodeURIComponent(projectId)}` : ""}`}>{tx("Library")}</Link>
     </label>
   );
 }
 
-const fmtV = (field, v) => (field === "round_to" ? (v ? `$${Number(v).toLocaleString(appLocale())}` : "off") : `${Number(v)}%`);
+const fmtV = (field, v) => (field === "round_to" ? (v ? formatCurrency(Number(v), "USD", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) : tx("off")) : `${Number(v)}%`);
 
 export function ApplyEstimateTemplate({ projectId, state, onApplied, disabled, client = api }) {
   const [plan, setPlan] = useState(null);
@@ -90,7 +94,7 @@ export function ApplyEstimateTemplate({ projectId, state, onApplied, disabled, c
                   <div key={c.field} className="r"><span className="k">{c.label}</span><span className="keep">{fmtV(c.field, c.from)}</span><span>→</span><span className="add">{fmtV(c.field, c.to)}</span></div>
                 ))}
                 {plan.add.map((a) => (
-                  <div key={`add-${a.name}`} className="r"><span className="k">+ {a.name}</span><span className="add">{a.qty ?? "—"} {a.unit}{a.unit_cost != null ? ` × $${a.unit_cost}` : ""}</span><span className="keep">{a.cost_section}</span></div>
+                  <div key={`add-${a.name}`} className="r"><span className="k">+ {a.name}</span><span className="add">{a.qty ?? "—"} {a.unit}{a.unit_cost != null ? ` × ${formatPrice(a.unit_cost)}` : ""}</span><span className="keep">{a.cost_section}</span></div>
                 ))}
                 {plan.keep.map((a) => (
                   <div key={`keep-${a.name}`} className="r"><span className="k">{a.name}</span><span className="keep">{tx("already on the estimate — kept as typed")}</span></div>

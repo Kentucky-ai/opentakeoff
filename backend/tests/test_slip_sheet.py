@@ -69,6 +69,11 @@ OUTLET = [_n(600, 600)]
 def ws(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
     monkeypatch.setattr(config, "AGENT_TOKEN", TOKEN)
+    # the Plan Indexer's text path (a test that wants the free reader says so): these fictional plans have no recorded
+    # Plan Indexer job, and a set whose job failed is read free (plan_index.free_reading), part way through a test as the
+    # upload's background pass ends
+    import os_reading
+    monkeypatch.setattr(os_reading, "use", lambda *a, **k: False)
     (tmp_path / "p1").mkdir()
     (tmp_path / "p1" / "project.json").write_text(json.dumps(
         {"id": "p1", "name": "Maple", "status": "in_review", "source_files": []}))

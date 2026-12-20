@@ -24,7 +24,7 @@ const WITH_EDIT = { shape: new Set(["computed"]) };
 // one of these. A relabel / note / colour used to send this canvas's copy of the numbers too, so a teammate's move
 // that landed first was left holding numbers figured from the old outline (2026-11-01, FIX5).
 export const SHAPE_GEOMETRY = ["verts_norm", "verts_norm_holes", "curved"];
-export const SHAPE_QTY_INPUTS = ["measure_role", "height_ft", "height_override", "stair", "wall", "drywall_openings", "condition_id", "origin.derived"];
+export const SHAPE_QTY_INPUTS = ["measure_role", "height_ft", "height_override", "stair", "wall", "drywall_openings", "condition_id", "origin.derived", "origin.openings"];
 // What is figured from the geometry and so travels with it, never apart (gid is identity, not derived from it).
 export const SHAPE_FOLLOWS_GEOMETRY = ["computed", "quantity_status", "text_spans", "vector_segs_norm"];
 const qtyPath = (path) => [...SHAPE_GEOMETRY, ...SHAPE_QTY_INPUTS].some((key) => path === key || path.startsWith(key + ".") || key.startsWith(path + "."));

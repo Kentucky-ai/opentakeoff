@@ -3,7 +3,7 @@
 Bid forms ask the bidder to list each addendum it received ("Addendum No. 2 dated 2026-11-16"), and an unacknowledged
 addendum can make a bid non-responsive (A701 §3.4.4, FAR 14.405). Recording an addendum in the app only files it: its
 acknowledgement starts PENDING and the estimator acknowledges it on purpose (Documents > Addenda, or the proposal's
-Addenda block). Research plan item 0.2 (the revisions/addenda build plan, bug B07).
+Addenda block). Research plan item 0.2 (docs/research/REVISIONS_ADDENDA_RESEARCH.md, bug B07).
 
 Storage stays where the proposal reads it: ``project.addenda`` (the "Addenda acknowledged" lines, free text the
 estimator may also type). Acknowledging a record appends ONE line for it ("Addendum No. 1 dated 2026-11-16"; the

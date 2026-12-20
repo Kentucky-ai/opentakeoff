@@ -5,7 +5,7 @@ export async function armTool(page, name) {
   const rail = (label) => page.locator('[data-tool-rail]').getByRole('button', { name: label, exact: true });
   if (name === 'Surface Area') {
     await page.getByRole('button', { name: 'More tools' }).first().click();
-    await page.locator('#cv-tool-tray').getByRole('button', { name: /^Wall area/ }).first().click();
+    await page.locator('#cv-tool-tray').getByRole('button', { name: /^Vertical surface/ }).first().click();
     return;
   }
   if (name === 'Rectangle cutout' || name === 'Polygon cutout') {

@@ -144,6 +144,13 @@ def _referenced_price(line, item, info, matched):
         return None, 'costbook_unit_mismatch', {**info, 'rate_issue': (
             f"Company cost is per {item.get('unit') or 'unstated unit'}; this order is in {line.unit or 'unstated units'}. "
             "Choose a matching company cost item or state the purchase conversion in the assembly.")}
+    # Carry only the effective library price's dates, never the vendor document.
+    source = item.get('source') if isinstance(item.get('source'), dict) else {}
+    as_of = source.get('as_of') or item.get('price_updated_at')
+    if as_of:
+        info['price_as_of'] = str(as_of)[:10]
+    if source.get('valid_until'):
+        info['price_valid_until'] = str(source['valid_until'])[:10]
     return item['unit_cost'] * factor, matched, info
 
 
@@ -286,7 +293,10 @@ def resolve(line, model, feed, book, materials, scope_by_id, products_by_id):
     if line.cost_item_ref and item is None:
         return None, 'costbook_ref_missing', {**info, 'rate_issue': 'The selected company cost no longer exists. Choose a current cost item or enter a project rate.'}
     if item is not None and item.get('unit_cost') is None:
-        return None, 'costbook_ref_unpriced', {**info, 'rate_issue': 'The selected company cost has no unit cost. Enter its cost or a project rate.'}
+        # a labor item that states its install hours keeps them while it waits for a rate (a price book's labor twin):
+        # the line reads "1.5 h/EA" and the company's setup rate can be offered for it (readiness.labor_offer)
+        hours = _with_item_hours(line, item, info) if line.role == 'labor' else info
+        return None, 'costbook_ref_unpriced', {**hours, 'rate_issue': 'The selected company cost has no unit cost. Enter its cost or a project rate.'}
     if line.role == 'labor':
         binding = model.labor_bindings.get(line.id) or model.labor_bindings.get(label)
         if binding and binding.get('company_default'):

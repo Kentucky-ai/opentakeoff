@@ -1,0 +1,32 @@
+Code,Item,UOM,Unit Cost,Notes
+C-3000,Ready-mix concrete 3000 psi,CY,148.00,
+C-4000,Ready-mix concrete 4000 psi,CY,158.50,
+C-5000,Ready-mix concrete 5000 psi,CY,171.00,
+RB-4-LB,Rebar #4 Gr60 stock lengths,LB,0.78,
+RB-5-LB,Rebar #5 Gr60 stock lengths,LB,0.76,
+RB-4-LF,"Rebar #4 placed, per LF (0.668 lb/ft)",LF,0.52,
+RB-5-LF,"Rebar #5 placed, per LF (1.043 lb/ft)",LF,0.81,
+WWF,Welded wire fabric 6x6 W2.9,SF,0.34,
+FRM-W,"Wall formwork, 8' high, 3 uses",SF,3.85,
+VB-10,Vapor barrier 10 mil,SF,0.18,
+
+,--- MASONRY ---,,,
+CMU-8,"CMU 8"" standard 8x8x16",EA,2.38,
+CMU-8SF,"CMU 8"" wall, laid complete",SF,14.90,
+CMU-12,"CMU 12"" standard 12x8x16",EA,3.45,
+MORT,"Mortar mix type S, 80 lb bag",EA,11.25,
+GROUT,"Grout, coarse, delivered",CY,205.00,delivered
+ASPH-SY,"Asphalt paving 2"" surface course, in place",SY,22.50,installed
+ASPH-T,"Hot mix asphalt, delivered",TON,96.00,delivered
+BASE-6,"Aggregate base 6"" compacted",SY,7.10,
+STONE,"Crushed stone #57, delivered",TON,28.50,delivered
+EXC,"Excavation, machine, common soil",CY,9.75,
+BKFL,"Backfill & compact, imported",CY,14.20,
+TRN-24,"Trenching 24"" wide x 4' deep",LF,18.50,
+TRN-36,"Trenching 36"" wide x 6' deep",LF,31.00,
+CURB,"Curb & gutter, 24"" machine-formed",LF,34.00,
+WALK,"Sidewalk 4"" w/ base",SF,7.20,
+STM-12,"12"" HDPE storm pipe, installed",LF,31.50,installed
+MH-48,"Precast manhole 48"" dia. w/ frame",EA,3450.00,
+HAUL,"Haul-off, spoil, 10 mi",TON,14.80,
+,All prices FOB yard unless noted. Fuel surcharge may apply.,,,

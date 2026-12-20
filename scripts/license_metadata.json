@@ -303,5 +303,25 @@
     "sha256": "a276fa944e6becfe51ae313094cb048f7aa6c2e5cc823138e8c1e74f73f79d61",
     "reason": "Reviewed exact wheel license: three redistribution clauses. Unmodified library; no source copied into proprietary code.",
     "source": "https://files.pythonhosted.org/packages/fe/5e/3be305568fe5f34448807976dc82fc151d76c3e0e03958f34770286278c1/flexparser-0.4-py3-none-any.whl"
+  },
+  {
+    "ecosystem": "mcp",
+    "package": "@activepieces/piece-microsoft-excel-365",
+    "version": "0.16.3",
+    "reported": "UNKNOWN",
+    "license": "MIT",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "reason": "Activepieces community piece omits package.json license field; published from the MIT-licensed activepieces/activepieces monorepo.",
+    "source": "https://github.com/activepieces/activepieces/blob/main/LICENSE"
+  },
+  {
+    "ecosystem": "mcp",
+    "package": "@activepieces/piece-quickbooks",
+    "version": "0.3.7",
+    "reported": "UNKNOWN",
+    "license": "MIT",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "reason": "Activepieces community piece omits package.json license field; published from the MIT-licensed activepieces/activepieces monorepo.",
+    "source": "https://github.com/activepieces/activepieces/blob/main/LICENSE"
   }
 ]

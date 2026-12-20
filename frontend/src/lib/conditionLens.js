@@ -11,6 +11,7 @@
 // to that trade when clicked.
 import { isSuggestion } from "./suggestions.js";
 import { tx } from "../i18n/index.js";
+import { tradeLabelText } from "./tradeWords.js";
 
 export const DEFAULT_COND_SCOPE = "all";
 
@@ -45,7 +46,7 @@ export function hiddenWork(conditions, shapes, { lensOn = false, activePackageId
     if (!c?.work_package_id || inLens(c, activePackageId) || waiting.has(c.id) || !withShapes.has(c.id)) continue;
     kept.set(c.work_package_id, (kept.get(c.work_package_id) || 0) + 1);
   }
-  const label = (id) => (packages || []).find((p) => p.id === id)?.label || id;
+  const label = (id) => tradeLabelText((packages || []).find((p) => p.id === id)?.label || id);
   const ids = new Set([...counts.keys(), ...kept.keys()]);
   return [...ids].map((packageId) => ({ packageId, label: label(packageId), count: counts.get(packageId) || 0, kept: kept.get(packageId) || 0 }))
     .sort((a, b) => b.count - a.count || b.kept - a.kept || a.label.localeCompare(b.label));
@@ -68,3 +69,14 @@ export function arrivalConditions({ conditions = [], seenConditionIds = null, fr
 
 // Whether the panel lists this condition under the current lens (the server merge selects only a listed condition).
 export const listedUnderLens = (c, { lensOn = false, activePackageId = "" } = {}) => !!c && (!lensOn || inLens(c, activePackageId));
+
+// The picked trade's list emptied under the person (final walk 2026-12-15: deleting the last condition of the trade
+// left "No … conditions yet. Add one, or show All." in the Conditions column): the same trade, the same view, it listed
+// conditions a moment ago and lists none now while the project still has some. The list falls back to All then. Picking
+// a trade that has nothing yet keeps its empty view (that is a choice, not a removal). `prev` / `next`:
+// { scope, packageId, listed, total } — the lens scope, the trade, how many conditions it lists, how many the job has.
+export function lensEmptiedScope(prev, next) {
+  if (!prev || !next || next.scope === DEFAULT_COND_SCOPE) return null;
+  if (prev.scope !== next.scope || prev.packageId !== next.packageId) return null;
+  return prev.listed > 0 && next.listed === 0 && next.total > 0 ? DEFAULT_COND_SCOPE : null;
+}

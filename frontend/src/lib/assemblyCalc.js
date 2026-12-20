@@ -1,14 +1,47 @@
 // The assembly editor's simple forms and live test calculator (docs/ui-rewrite/redesign-v2.md §3.4). Pure, so
 // scripts/test_assembly_calc.mjs pins it. The engine (backend formulas / engines/takeoff.py) stays the authority on a
 // project's quantities; this mirrors its arithmetic so the editor can show "what 100 SF of this costs" as you type.
-import { evalFormula } from "./assemblies.js";
+import { componentCost } from "./assemblies.js";
 import { tx } from "../i18n/index.js";
 
 export const MEASURE_OF = { area: "area_sf", linear: "perimeter_lf", count: "count", each: "count", volume: "volume_cy" };
 export const MEASURE_WORD = { area_sf: "SF", wall_sf: "wall SF", perimeter_lf: "LF", count: "EA", volume_cy: "CY", joint_lf: "joint LF" };
 export const MEASURE_LABEL = { area_sf: tx("Measured area"), wall_sf: tx("Wall area"), perimeter_lf: tx("Measured length"), count: tx("Count"), volume_cy: tx("Volume"), joint_lf: tx("Joint length") };
-// bought as whole things: a partial one can't be ordered, so the order rounds up (engines/takeoff.py _DISCRETE_UNITS)
-export const DISCRETE = new Set(["ea", "bag", "box", "pail", "roll", "tube", "carton", "sheet", "pc"]);
+// What a condition of each measure measures, so the bases its components can read (an area carries its outline's
+// perimeter, and its walls with a height; a run with a height is a wall surface; a volume is a slab of an area).
+export const MEASURE_BASES = { area: ["area_sf", "perimeter_lf", "wall_sf", "joint_lf"], linear: ["perimeter_lf", "wall_sf", "joint_lf"],
+  count: ["count"], each: ["count"], volume: ["volume_cy", "area_sf", "perimeter_lf"] };
+const MEASURE_NAMES = new Set(Object.keys(MEASURE_WORD));
+/** The measured quantities a component reads (its basis, or the measure names in its formula). */
+export function basesOf(c) {
+  if (!c || c.basis === "manual") return [];
+  if (c.basis === "formula") return namesIn(c.qty_formula).filter((n) => MEASURE_NAMES.has(n));
+  return MEASURE_NAMES.has(c.basis) ? [c.basis] : [];
+}
+/** The measured quantities a component reads that an assembly measured as `kind` does not measure: on a condition they
+ *  are 0, so the component needs a new basis (bug R5: Area → Length left "of the measured area (SF)" components on a
+ *  length, said "Complete." and priced them at 0). [] when it fits. */
+export function basisMismatch(c, kind) {
+  const have = MEASURE_BASES[kind || "area"] || MEASURE_BASES.area;
+  return basesOf(c).filter((b) => !have.includes(b));
+}
+/** A changed "Measured as" → the draft's fields. A component per unit of the old measure (per SF of the area, per LF
+ *  of the run, per EA, per CY) has no per-unit equivalent in another measure without a dimension nobody stated (a per-SF
+ *  factor needs a height to become per-LF), so it keeps its basis and is flagged by basisMismatch / draftProblems as
+ *  needing a new basis: never re-based by a guess, and never left to price at 0. A basis both measures carry (an area's
+ *  perimeter on a length) is kept, count and each are one measure, and a blank component nobody has filled in yet (no
+ *  name, no cost linked: the new draft's first line) simply follows the new measure. */
+export function remeasure(draft, kind) {
+  const was = MEASURE_OF[draft?.measure_kind || "area"] || "area_sf";
+  const now = MEASURE_OF[kind] || "area_sf";
+  const unitOf = (m) => (m === "wall_sf" ? "sf" : String(MEASURE_WORD[m] || "ea").toLowerCase());
+  const components = (draft?.components || []).map((c) => {
+    const blank = !String(c.item || "").trim() && !c.cost_item_ref && !c.productivity_ref && c.unit_cost == null;
+    if (!blank || c.basis !== was || !basisMismatch(c, kind).length) return c;
+    return { ...c, basis: now, unit: !c.unit || c.unit === unitOf(was) ? unitOf(now) : c.unit };
+  });
+  return { measure_kind: kind, components };
+}
 
 // ── the simple forms, read back from a component ───────────────────────────────────────────────────────────────────
 // per unit   qty = measure × factor                    (basis = the measure, or formula "area_sf * 1.05")
@@ -65,33 +98,18 @@ export function namesIn(formula) {
   return [...new Set(String(formula || "").match(/[A-Za-z_][A-Za-z0-9_]*/g) || [])].filter((n) => !["ceil", "floor", "round", "min", "max"].includes(n));
 }
 
-/** One component on a test: { qty, net, waste, order, orderUnit, unitCost, extended, problem }. */
+/** One component on a test: { qty, net, waste, order, orderUnit, unitCost, extended, fixed, problem } — the estimate's
+ *  arithmetic, shared with the condition panel (lib/assemblies.js componentCost). */
 export function testComponent(c, env, book) {
-  let net;
-  if (c.basis === "manual") net = c.manual_qty != null ? Number(c.manual_qty) : null;
-  else if (c.basis === "formula") net = evalFormula(c.qty_formula, env);
-  else net = Number.isFinite(Number(env[c.basis])) && env[c.basis] !== "" && env[c.basis] != null ? Number(env[c.basis]) : null;
-  if (net == null) {
+  const r = componentCost(c, env, book);
+  if (r.net == null) {
+    if (c.basis === "manual") return { net: null, fixed: true, problem: tx("needs its fixed quantity") };
     const missing = c.basis === "formula" ? namesIn(c.qty_formula).filter((n) => env[n] === "" || env[n] == null) : [c.basis];
     return { net: null, problem: missing.length ? `needs ${missing.map((n) => MEASURE_LABEL[n]?.toLowerCase() || n.replaceAll("_", " ")).join(", ")}` : "formula cannot be read" };
   }
-  const waste = Number(c.waste_pct) || 0;
-  let qty = net * (1 + waste);
-  const unit = String(c.unit || "").toLowerCase();
-  let order = qty;
-  if (Number(c.coverage) > 0) order = qty / Number(c.coverage);
-  else if (["area_sf", "wall_sf"].includes(c.basis) && ({ sy: 9, sq: 100 })[unit]) order = qty / ({ sy: 9, sq: 100 })[unit];
-  const rounded = Number(c.coverage) > 0 || DISCRETE.has(unit) ? Math.ceil(order - 1e-9) : order;
-  const items = new Map([...(book?.items || []), ...(book?.equipment || [])].map((r) => [r.id, r]));
-  const crews = new Map((book?.crews || []).map((r) => [r.id, r]));
-  const prod = (book?.productivity || []).find((p) => p.id === c.productivity_ref);
-  const item = items.get(c.cost_item_ref);
-  let unitCost = null, source = "no cost linked";
-  if (item && (item.unit_cost ?? item.rate) != null) { unitCost = Number(item.unit_cost ?? item.rate); source = item.name; }
-  else if (prod && crews.get(prod.crew_id)?.hourly_rate && Number(prod.units_per_hour) > 0) { unitCost = crews.get(prod.crew_id).hourly_rate / Number(prod.units_per_hour); source = `crew rate ÷ ${prod.units_per_hour}/hr`; }
-  else if (c.unit_cost != null && c.unit_cost !== "") { unitCost = Number(c.unit_cost); source = "typed on the assembly"; }
-  return { net, qty, order: rounded, exactOrder: order, rounded: rounded !== order, orderUnit: unit, unitCost, source,
-    extended: unitCost != null ? rounded * unitCost : null };
+  const source = r.from === "item" ? r.item.name : r.from === "productivity" ? `crew rate ÷ ${r.prod.units_per_hour}/hr` : r.from === "typed" ? "typed on the assembly" : "no cost linked";
+  return { net: r.net, qty: r.qty, order: r.order, exactOrder: r.exactOrder, rounded: r.rounded, orderUnit: r.orderUnit, unitCost: r.unitCost, source,
+    extended: r.extended, fixed: r.fixed };
 }
 
 /** The whole test: per component, the total, and the cost per measured unit. */
@@ -102,6 +120,7 @@ export function testInputNames(assembly) {
   const used = new Set([measure]);
   if (measure === "area_sf") used.add("perimeter_lf");
   for (const c of assembly?.components || []) {
+    if (basisMismatch(c, assembly?.measure_kind).length) continue;   // named "needs a new basis", not asked for
     if (c.basis && c.basis !== "formula" && c.basis !== "manual") used.add(c.basis);
     for (const n of namesIn(c.qty_formula)) used.add(n);
   }
@@ -110,10 +129,43 @@ export function testInputNames(assembly) {
 
 export function testAssembly(assembly, env, book) {
   const measure = MEASURE_OF[assembly?.measure_kind || "area"] || "area_sf";
-  const rows = (assembly?.components || []).map((c) => ({ component: c, ...testComponent(c, env, book) }));
+  const rows = (assembly?.components || []).map((c) => (basisMismatch(c, assembly?.measure_kind).length
+    ? { component: c, net: null, problem: tx("needs a new basis") }
+    : { component: c, ...testComponent(c, env, book) }));
   const total = rows.reduce((s, r) => s + (r.extended || 0), 0);
+  // a fixed part is once per condition (the estimate's line), so the rate per measured unit leaves it out (W3)
+  const fixed = rows.reduce((s, r) => s + (r.fixed ? r.extended || 0 : 0), 0);
   const q = Number(env[measure]);
-  return { rows, total, measure, perUnit: q > 0 ? total / q : null, missing: rows.filter((r) => r.extended == null).length };
+  return { rows, total, fixed, measure, perUnit: q > 0 ? (total - fixed) / q : null, missing: rows.filter((r) => r.extended == null).length };
+}
+
+/** How many parts have no cost: nothing linked, or a link to a Library item or production rate that no longer prices
+ *  anything (deleted, or waiting for its price). The footer's "Complete." and the list's "without a cost" both read it
+ *  (W3: a priced item deleted from the Library left its part linked to nothing and the footer said "Complete."). With
+ *  the Library not loaded yet, only what is linked is read. */
+export function unpricedParts(components = [], book = null) {
+  return (components || []).filter((c) => (book ? componentCost(c, {}, book).unitCost == null
+    : !c.cost_item_ref && !c.productivity_ref && (c.unit_cost == null || c.unit_cost === ""))).length;
+}
+
+/** Test it's values belong to the assembly they were typed on (W3: opening another assembly kept the last one's): the
+ *  assembly's id, or an unsaved draft's own first component key. */
+export function testDraftKey(draft) {
+  return draft?.id ? `id:${draft.id}` : `draft:${draft?.components?.[0]?._k || ""}`;
+}
+/** The test values to show: those typed on this assembly, else a fresh 100 of its measure. `held`: { key, values }. */
+export function heldTestValues(held, draft) {
+  if (held && held.key === testDraftKey(draft)) return held.values;
+  return { [MEASURE_OF[draft?.measure_kind || "area"] || "area_sf"]: "100" };
+}
+
+const kindWord = (kind) => (kind === "linear" ? tx("a length (LF)") : kind === "count" || kind === "each" ? tx("a count (EA)")
+  : kind === "volume" ? tx("a volume (CY)") : tx("an area (SF)"));
+/** "Component 2 needs a new basis: it reads the measured area (SF), and the assembly is measured as a length (LF)." */
+export function basisWords(i, off, kind) {
+  return tx("Component {{n}} needs a new basis: it reads the {{what}}, and the assembly is measured as {{kind}}.", {
+    n: i + 1, what: off.map((b) => `${String(MEASURE_LABEL[b] || b).toLowerCase()} (${MEASURE_WORD[b] || b})`).join(", "),
+    kind: kindWord(kind) });
 }
 
 /** Is a draft complete enough to save? The things a reviewer must see first, as words. */
@@ -135,6 +187,29 @@ export function inputUnitFor(name = "", label = "") {
   return null;
 }
 
+// ── a component's cost type and the Library entry it is priced from (retest 16) ───────────────────────────────────
+/** A component's cost type: material, labor, equipment, subcontract or other. */
+export const costTypeOf = (c) => c?.cost_category || (c?.role === "labor" ? "labor" : "material");
+/** A Library entry's cost type: an item's category; an equipment rate (no category, a rate per period) is equipment. */
+export const entryTypeOf = (x) => x?.category || (x && (x.rate != null || x.period) ? "equipment" : "material");
+/** The Library entries "Priced from" offers a component: those of its own cost type (a Labor line lists labor items),
+ *  and the one it links now whatever its type, so nothing linked disappears from the list. */
+export function pricedFromChoices(c, priceable = []) {
+  const want = costTypeOf(c);
+  return priceable.filter((x) => entryTypeOf(x) === want || x.id === c?.cost_item_ref);
+}
+/** The components priced from an entry of another cost type (a Labor line linked to a material-only item): it prices
+ *  that item's material price as labor, so the assembly is not complete. → [{ i, type, other }] */
+export function typeMismatches(components = [], priceable = []) {
+  const byId = new Map(priceable.map((x) => [x.id, x]));
+  const out = [];
+  components.forEach((c, i) => {
+    const x = c?.cost_item_ref ? byId.get(c.cost_item_ref) : null;
+    if (x && entryTypeOf(x) !== costTypeOf(c)) out.push({ i, type: costTypeOf(c), other: entryTypeOf(x) });
+  });
+  return out;
+}
+
 export function draftProblems(draft) {
   const out = [];
   for (const [n, d] of Object.entries(draft?.parameter_definitions || {}))
@@ -149,6 +224,8 @@ export function draftProblems(draft) {
     if (!String(c.item || "").trim()) out.push(`Component ${i + 1} needs a name.`);
     if (!String(c.unit || "").trim()) out.push(`Component ${i + 1} needs a unit.`);
     if (c.basis === "formula" && !String(c.qty_formula || "").trim()) out.push(`Component ${i + 1} needs its formula.`);
+    const off = basisMismatch(c, draft?.measure_kind);
+    if (off.length) out.push(basisWords(i, off, draft?.measure_kind));
   });
   return out;
 }

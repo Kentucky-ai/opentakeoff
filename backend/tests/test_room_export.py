@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import zipfile
+from pathlib import Path
 
 import pdf_fixtures as fitz
 import pytest
@@ -137,3 +138,21 @@ def test_a_metric_project_exports_its_rooms_in_square_metres_and_metres(client):
     assert next(csv.reader(io.StringIO(room_export.csv(imperial)))) == list(room_export.FIELDS)   # imperial unchanged
     wb = load_workbook(io.BytesIO(room_export.xlsx(metric)))
     assert [c.value for c in wb["Rooms"][1]] == head
+
+
+def test_a_measured_runs_openings_come_off_once():
+    """A run the canvas measured carries its net length in computed.perimeter_lf: the canvas already took its openings off
+    (shapeMetrics: LF = trace - openings). The export took them off again, so a 20 LF run with 3 LF of openings exported
+    14 LF instead of 17. A run with no computed (measured here from its vertices) still has them taken off once."""
+    ann = {"sheets": [{"sheet_id": SHEET, "units_per_px": 0.05}],
+           "conditions": [{"id": "c2", "finish_tag": "B-1"}],
+           "shapes": [
+               {"id": "r1", "sheet_id": SHEET, "condition_id": "c2", "measure_role": "linear",
+                "verts_norm": [[0.1, 0.1], [0.2, 0.1]], "computed": {"perimeter_lf": 17.0},
+                "origin": {"reviewed": True, "openings": {"lf": 3, "text": "3", "by": "hand"}}},
+               {"id": "r2", "sheet_id": SHEET, "condition_id": "c2", "measure_role": "linear",
+                "verts_norm": [[0.1, 0.1], [0.2, 0.1]], "computed": {"perimeter_lf": 9.5},
+                "origin": {"reviewed": True, "derived": {"openings_lf": 0.5}}}]}
+    rows = {r["shape_id"]: r for r in room_export.build(ann, Path("/nonexistent"))["rows"]}
+    assert rows["r1"]["length_lf"] == 17.0 and rows["r1"]["total"] == 17.0
+    assert rows["r2"]["length_lf"] == 9.5

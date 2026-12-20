@@ -108,7 +108,10 @@ function cmpNumKey(a, b) {
  *  order within each discipline), with unnumbered documents/pages grouped cleanly after numbered sheets in page order. */
 export function sortSheetEntries(entries = []) {
   const withIdx = entries.map((e, origIdx) => {
-    const numKey = e?.named && e.number ? sheetNumberKey(e.number, e.key) : sheetNumberKey("", e?.key);
+    // `sortNumber` / `sortNamed`, when given, order the entry instead of the number it shows: a number read off a
+    // thumbnail as the gallery scrolls must not move the sheet (retest G17: the picker's order changed on its own)
+    const named = e?.sortNamed ?? e?.named, number = e?.sortNumber ?? e?.number;
+    const numKey = named && number ? sheetNumberKey(number, e.key) : sheetNumberKey("", e?.key);
     const [file, pg] = String(e?.key || "").split("#");
     return { e, origIdx, numKey, file, page: Number(pg) || 1 };
   });
@@ -118,8 +121,8 @@ export function sortSheetEntries(entries = []) {
 }
 
 // Words that mark a sheet nobody takes off from first.
-const NOT_A_PLAN = /\b(cover|title sheet|index|general notes|code|life safety|site|civil|demolition|demo|reflected|ceiling|roof|elevation|section|detail|schedule|enlarged|partial|electrical|mechanical|plumbing|structural|foundation|framing)\b/i;
-const FLOOR_PLAN = /\bfloor\s*plan\b|\bfinish\s*plan\b/i;
+const NOT_A_PLAN = /\b(cover|title ?sheet|perspectives?|renderings?|index|general notes|code|life safety|site|civil|demolition|demo|reflected|ceiling|roof|elevation|section|detail|schedule|enlarged|partial|electrical|mechanical|plumbing|structural|foundation|framing)\b/i;
+const FLOOR_PLAN = /\bfloor\s*plans?\b|\bfinish\s*plans?\b/i;   // "FLOOR PLANS & FINISH PLANS" (Porterville A3-101) is one
 
 // The first floor plan in set order: an architectural/interiors floor plan first ("A101 FLOOR PLAN"), then any floor
 // or finish plan, then the first sheet that is not a cover / notes / index sheet. `order` is the set order of keys.
@@ -130,6 +133,20 @@ export function firstPlanSheet(order = [], indexed = {}) {
     || rows.find(plan)?.k
     || rows.find((r) => (r.title || r.no) && !NOT_A_PLAN.test(r.title) && !/^(G|T|CS)[-\s.]?\d/i.test(r.no))?.k
     || order[0] || "";
+}
+
+// The sheet the canvas stands on once a plan read ends, and where it opens a read set: the sheet this person last had on
+// screen (when it is still in the set), else the first floor plan. Never the sheet the reading screen happened to be
+// on: live e2e, the canvas followed the read across the set, then jumped, and a reload landed on its last sheet (S-422).
+export function readLanding(order = [], indexed = {}, lastViewed = "") {
+  if (lastViewed && order.includes(lastViewed)) return lastViewed;
+  return firstPlanSheet(order, indexed);
+}
+
+/** Whether the reading screen may walk the set: only for a person with no sheet of their own in this project yet (a set
+ *  just dropped), or when the guide asks for it. Someone already working on a sheet is not moved by a read. */
+export function walkMayMove({ lastViewed = "", forced = false } = {}) {
+  return !!forced || !lastViewed;
 }
 
 // The searchable switcher: every word must appear in the number, title, level or key.
@@ -189,6 +206,21 @@ export function sheetTitleCell(sheet = {}, given = null) {
   const number = String(s.sheet_no || "").trim();
   const added = !!title && (!!s.title_added || (given != null && (!!s.title_note || (!!number && !String(s.title || "").trim()))));
   return { number, title, added, addTitle: !title && !!number, note: String(s.title_note || "") };
+}
+
+/** The Documents card's number and title for a sheet a person renamed (pages/project/DocsTab.jsx SheetCard). The rename
+ *  takes the whole label ("A-101 Level 1 floor plan", prefilled from the number and title) and the index keeps it as the
+ *  sheet's one name, with no number beside it; the card's number slot then read "p.1" (live test r30, item 13b). The
+ *  number is the one the name leads with, else the one the sheet had before the name, else the page. */
+const LEAD_NO_RE = /^([A-Z]{1,3}[-.]?\d{1,4}(?:\.\d{1,2}){0,2}[A-Z]?|\d{1,4}[-.]?[A-Z]{1,3}[-.]?\d{2,3})(?:\s*[—–:-]\s*|\s+)(.+)$/i;
+export function renamedSheetCell(name, sheet = {}) {
+  const text = String(name || "").trim();
+  const before = String(sheet?.sheet_no_before_name || sheet?.sheet_no_read || sheet?.sheet_no || "").trim();
+  if (before && text.toUpperCase() === before.toUpperCase()) return { number: before, title: "" };
+  if (before && text.toUpperCase().startsWith(before.toUpperCase() + " ")) return { number: before, title: text.slice(before.length).replace(/^\s*[—–:-]?\s*/, "") };
+  const lead = text.match(LEAD_NO_RE);
+  if (lead && /\d/.test(lead[1])) return { number: lead[1], title: lead[2].trim() };
+  return { number: before, title: text };
 }
 
 /** A set whose pages carry no names ("006 p.9" ×32): a list of file-and-page labels cannot say which page is the floor plan,

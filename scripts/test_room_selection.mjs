@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { enclosed, corners } from '../frontend/src/lib/roomSelection.js';
+const room = [[0,0],[10,0],[10,10],[6,10],[6,4],[4,4],[4,10],[0,10]];
+assert.equal(enclosed([[0,0],[4,10]],room),true);
+assert.equal(enclosed([[2,8],[8,8]],room),false,'both ends inside, line crosses excluded bay');
+assert.equal(enclosed([[1,1],[2,8],[8,1]],room,true),false);
+assert.equal(enclosed([[5,5]],room),false);
+assert.equal(enclosed([[1,2]],room),true);
+assert.equal(enclosed([],room),false);
+assert.equal(enclosed(corners([[0,0],[3,3]]),room,true),true);
+assert.equal(enclosed(corners([[0,0],[11,3]]),room,true),false);
+console.log('PASS room selection geometry');

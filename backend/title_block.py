@@ -161,6 +161,8 @@ def read(source_dir: Path, sheets: list[str]) -> dict:
                 m = pat.match(str(label["text"]))
                 if not m or _SENTENCE.search(label["text"]):
                     continue
+                if field == "address" and not m.groupdict().get("own") and _contact_block(label, lines):
+                    continue      # the ADDRESS of a contact block (owner, architect): an office, never the jobsite
                 rest = _clean(m.groupdict().get("rest") or m.groupdict().get("rest2") or "")
                 after = [l["text"] for l in _below(label, lines)] + [l["text"] for l in _beside(label, lines)]
                 value = _value(field, rest, after)
@@ -181,7 +183,9 @@ def read(source_dir: Path, sheets: list[str]) -> dict:
             if len(sites) == 1:
                 found["address"] = {"value": sites[0], "sheet": sheet, "line": "cover sheet project block", "strong": True}
             elif "address" not in found:
-                texts = [l["text"] for l in sorted(lines, key=lambda l: (round(l["bbox"][0], 2), l["bbox"][1]))]
+                # an office's address (a phone, an e-mail or a CONTACT label right by it) is never the jobsite
+                texts = [l["text"] for l in sorted(lines, key=lambda l: (round(l["bbox"][0], 2), l["bbox"][1]))
+                         if not (_STREET.search(str(l["text"])) and _office(l, lines))]
                 value = sites[0] if sites else _address(texts)
                 if value and _CITY.search(value):
                     found["address"] = {"value": value, "sheet": sheet, "line": "cover sheet", "strong": False}
@@ -193,6 +197,30 @@ def read(source_dir: Path, sheets: list[str]) -> dict:
         if all(f in found and found[f]["strong"] for f in FIELDS):
             break
     return found
+
+
+# a party's contact block prints these beside its ADDRESS: an office (the owner's, the architect's), not the jobsite
+_CONTACT_LABEL = re.compile(r"^\s*(?:CONTACT|ATTN|EMAIL|E-MAIL|PHONE|TEL|FAX|CELL|MOBILE|WEB(?:SITE)?)\s*:?\s*$", re.I)
+
+
+def _contact_block(label: dict, lines: list[dict]) -> bool:
+    """A bare ADDRESS label in a contact block: a CONTACT / EMAIL / PHONE label in its column just under it, or a phone or
+    e-mail among the lines beside and under it ("ADDRESS: 3765 S Higuera St ... CONTACT: ... P:(805) 543-1794")."""
+    x0, y1 = label["bbox"][0], label["bbox"][3]
+    near = [l for l in lines if l is not label and _flat(l) and 0 <= l["bbox"][1] - y1 <= 0.04
+            and -0.02 <= l["bbox"][0] - x0 <= 0.12]
+    return any(_CONTACT_LABEL.match(str(l["text"])) or _PHONE.search(str(l["text"])) or "@" in str(l["text"]) for l in near)
+
+
+def _office(line: dict, lines: list[dict]) -> bool:
+    """A street line printed with an office's contact details: a phone or e-mail under it in its column, or a CONTACT /
+    PHONE label just left of the lines under it (the label column of a contact block)."""
+    under = _column_after(line, lines, 0.05)
+    if any(_PHONE.search(str(l["text"])) or "@" in str(l["text"]) for l in under):
+        return True
+    x0, y1 = line["bbox"][0], line["bbox"][3]
+    return any(_CONTACT_LABEL.match(str(l["text"])) for l in lines
+               if _flat(l) and 0 <= l["bbox"][1] - y1 <= 0.04 and 0 <= x0 - l["bbox"][2] <= 0.03)
 
 
 def _flat(line: dict) -> bool:
@@ -344,7 +372,47 @@ def from_plans(project_dir: Path) -> dict:
         if len(_FROM_PLANS) > 200:
             _FROM_PLANS.clear()
         _FROM_PLANS[key] = got
-    return copy.deepcopy(_FROM_PLANS[key])
+    out = copy.deepcopy(_FROM_PLANS[key])
+    out["offices"] = office_addresses(out)
+    _drop_offices(out.get("found") or {}, out["offices"])
+    return out
+
+
+def _street_key(text) -> str:
+    """A street address's comparable key without its suite ("3765 S Higuera St, Suite 102" -> "3765SHIGUERAST")."""
+    m = _STREET.search(str(text or ""))
+    if not m:
+        return ""
+    street = re.sub(r"\s*,?\s*(?:SUITE|STE|UNIT|#)\s*[A-Z0-9-]+$", "", m.group(0), flags=re.I)
+    return re.sub(r"[^A-Z0-9]", "", street.upper())
+
+
+def office_addresses(info: dict) -> list[str]:
+    """The street addresses the cover's design-team directory prints under a role (the architect's, an engineer's, the
+    owner's): an office, never the jobsite (tester 2026-12-15: the proposal's jobsite read "3765 S Higuera St, Suite
+    102", the architect's office in the title block). Street keys (_street_key)."""
+    out: list[str] = []
+    for block in (info or {}).get("directory") or []:
+        for text in block.get("lines") or []:
+            own = _LABELS["address"][0].match(str(text))
+            if own and own.group("own"):
+                continue        # "PROJECT ADDRESS: …" stacked under a heading is the project's own, not the firm's
+            k = _street_key(text)
+            if k and k not in out:
+                out.append(k)
+    return out
+
+
+def is_office(address, offices) -> bool:
+    """`address` is one of the directory's office addresses (office_addresses)."""
+    k = _street_key(address)
+    return bool(k) and k in set(offices or [])
+
+
+def _drop_offices(found: dict, offices: list[str]) -> None:
+    """An address read that is an office's is no jobsite: never printed, filled or offered."""
+    if is_office((found.get("address") or {}).get("value"), offices):
+        found.pop("address", None)
 
 
 def fill(project_id: str) -> dict:
@@ -357,7 +425,9 @@ def fill(project_id: str) -> dict:
     found = for_project(project_dir)
     try:
         sheets = project_sheets(project_dir)
-        _from_directory(found, directory(project_dir / "source", sheets))
+        info = directory(project_dir / "source", sheets)
+        _from_directory(found, info)
+        _drop_offices(found, office_addresses(info))
     except Exception:   # noqa: BLE001 - the labeled reads still answer
         log.warning("project directory read failed for %s", project_id, exc_info=True)
     patch = {f: v["value"] for f, v in found.items() if v["strong"] and not str(rec.get(f) or "").strip()}

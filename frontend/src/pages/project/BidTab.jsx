@@ -27,19 +27,21 @@ import { ReadinessChecks } from "../../components/ReadinessPanel.jsx";
 import Notice from "../../components/Notice.jsx";
 import { Stamp, StatusMark } from "../../components/set/index.js";
 import { confirmDialog, promptDialog } from "../../lib/dialogs.js";
-import { downloadedMessage } from "../../lib/clientReadiness.js";
+import { downloadedMessage, fillFromPlansMessage, proposalExpiry } from "../../lib/clientReadiness.js";
 import { formatDay, formatMoney } from "../../lib/displayFormat.js";
 import ListMore from "../../components/ListMore.jsx";
 import { toast } from "../../lib/toast.js";
 import { plural } from "../../lib/vocabulary.js";
 import { ackLine, namesRecord, withoutRecord } from "../../lib/addendaAck.js";
 import { BidDayChecklist } from "../../components/AddendaExtras.jsx";
-import { openForDraft, readinessVerdict, sendAnywayText } from "../../lib/projectWorkspace.js";
+import { openForDraft, plansJobsite, readinessVerdict, sendAnywayText } from "../../lib/projectWorkspace.js";
 import { isSample } from "../../lib/projectNext.js";
-import { isUnassigned, scopeLines } from "../../lib/proposalScope.js";
+import { fillFromText } from "../../lib/proposalScope.js";
+import { pendingSaves } from "../../lib/pendingSaves.js";
 import "../../styles/outputs.css";
 import { tx, appLocale } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
+import { templateName } from "../../lib/builtinNames.js";
 
 const splitLines = (text) => String(text || "").split("\n").map((s) => s.trim()).filter(Boolean);
 const CLAR = "Clarification: ";
@@ -49,18 +51,20 @@ const shortDate = (iso) => { const d = iso ? new Date(iso) : null; return d && !
 /** Per-field save state for blur-saved fields: Saving… / Saved / Not saved, shown beside the label. */
 function useSaveMarks() {
   const [marks, setMarks] = useState({});
+  const [reasons, setReasons] = useState({});   // why a save was refused, per field (W10 h: "Not saved" said no more)
   const timers = useRef({});
   useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), []);
   const track = useCallback(async (key, work) => {
     clearTimeout(timers.current[key]);
     setMarks((m) => ({ ...m, [key]: "saving" }));
-    let ok = false;
-    try { ok = (await work()) !== false; } catch { ok = false; }
+    let ok = false, why = "";
+    try { ok = (await work()) !== false; } catch (e) { ok = false; why = e?.message || ""; }
     setMarks((m) => ({ ...m, [key]: ok ? "saved" : "error" }));
+    setReasons((r) => ({ ...r, [key]: ok ? "" : why }));
     if (ok) timers.current[key] = setTimeout(() => setMarks((m) => ({ ...m, [key]: undefined })), 2500);
     return ok;
   }, []);
-  return [marks, track];
+  return [marks, track, reasons];
 }
 function SaveMark({ state }) {
   if (!state) return null;
@@ -68,11 +72,12 @@ function SaveMark({ state }) {
   return <span className={`save-mark${state === "saved" ? " is-saved" : state === "error" ? " is-error" : ""}`} role="status">{text}</span>;
 }
 
-function ProposalSections({ projectId, onChanged }) {
+// `template`: the project's pick, so a new pick reads that template's layout (W10 a: the old one's sections stayed)
+function ProposalSections({ projectId, onChanged, template }) {
   const [view, setView] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { api.proposalLayout(projectId).then(setView).catch((e) => setErr(e.message)); }, [projectId]);
+  useEffect(() => { setErr(""); api.proposalLayout(projectId).then(setView).catch((e) => setErr(e.message)); }, [projectId, template]);
   async function save(body) {
     const before = view;
     setView((v) => (v && !body.reset ? { ...v, layout: { ...v.layout, ...(body.detail ? { detail: body.detail } : {}),
@@ -85,7 +90,7 @@ function ProposalSections({ projectId, onChanged }) {
   if (err && !view) return <p className="pw-note" role="alert">{tx("The proposal sections could not load:")}{" "}{err}</p>;
   if (!view) return <div className="rd-loading"><span className="rd-spinner" aria-hidden="true" />{tx("Loading the proposal sections…")}</div>;
   if (view.mode === "advanced") {
-    return <p className="pw-note">“{view.template.name}<Tx k={"” is written as template code, so its sections are set in the template itself (<0>Library › Proposal templates</0>). Pick a builder template above to switch sections here."} c={[<Link className="ot-link" to="/library?tab=proposal" />]} /></p>;
+    return <p className="pw-note">“{templateName(view.template)}<Tx k={"” is written as template code, so its sections are set in the template itself (<0>Library › Proposal templates</0>). Pick a builder template above to switch sections here."} c={[<Link className="ot-link" to="/library?tab=proposal" />]} /></p>;
   }
   const lay = view.layout;
   return (
@@ -100,7 +105,7 @@ function ProposalSections({ projectId, onChanged }) {
       </fieldset>
       <label className="pp-field">{tx("Price detail the GC sees")}
         <select className="ot-input ot-input-sm" value={lay.detail} disabled={busy} onChange={(e) => save({ detail: e.target.value })}>
-          {Object.entries(view.details).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          {Object.entries(view.details).map(([k, label]) => <option key={k} value={k}>{tx(label)}</option>)}
         </select></label>
       {view.project_layout && <button type="button" className="ot-btn ot-btn-sm" disabled={busy} onClick={() => save({ reset: true })}>{tx("Use the template's sections")}</button>}
       {err && <span className="save-mark is-error" role="alert">{err}</span>}
@@ -199,16 +204,16 @@ const OUTLINE = [
   ["recipient", tx("Recipient")], ["project", tx("Project")], ["layout", tx("Layout")], ["inclusions", tx("Inclusions")],
   ["exclusions", tx("Exclusions & clarifications")], ["warranty", tx("Warranty")], ["addenda", tx("Addenda")], ["company", tx("Company & terms")],
 ];
-const STEPS = [["compose", "Compose"], ["send", "Send"], ["track", "Track"]];
+const STEPS = [["compose", tx("Compose")], ["send", tx("Send")], ["track", tx("Track")]];
 // what a send attached, in words (backend/outbound_docs.py DOCUMENTS keys), never the key
-const DOC_WORDS = { proposal_pdf: "Proposal", estimate_xlsx: "Estimate spreadsheet", bid_summary_pdf: "Bid summary", bidsheet_xlsx: "Bid sheet" };
+const DOC_WORDS = { proposal_pdf: tx("Proposal"), estimate_xlsx: tx("Estimate spreadsheet"), bid_summary_pdf: tx("Bid summary"), bidsheet_xlsx: tx("Bid sheet") };
 
 export default function ProposalStage({ id, project, model, priced, exportWithReadiness, fillProjectInfo, isManager = false, libState, onStatus, roster,
   saveList, saveProjectInfo, settings, gate, gateLoading, gateError, refreshGate, checks = [], rsum, onCheck, onOpenReadiness, questions = [], addenda = [],
   conflict, fromPlans, markSubmitted, markWon, markLost, marking, versions = [], exportVersion, exporting, crBusy, downloadConditionReport,
   shareReport, shareUrl, shareCopied, actionBusy, total, section = "", navTick, onGo, currency, acked = new Set(), onAck, downloadProposal, aiReady = false, canEdit = true }) {
   const outs = useOutputActions(id, exportWithReadiness);   // before any early return: a hook runs on every render
-  const [marks, track] = useSaveMarks();
+  const [marks, track, reasons] = useSaveMarks();
   const [previewKey, setPreviewKey] = useState(0);
   const [fillBusy, setFillBusy] = useState(false);
   const [draftBusy, setDraftBusy] = useState(false);
@@ -236,33 +241,59 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
     settle.current = setTimeout(() => { refreshGate?.(); setPreviewKey((n) => n + 1); }, 500);
   }, [refreshGate]);
   useEffect(() => () => clearTimeout(settle.current), []);
+  // the full preview is the proposal as it renders now: rendered again on every open (W10 a: in the drawer, which has no
+  // live column to refresh, Preview showed the template picked before)
+  const openFull = () => { preview.reload(); setFull(true); };
+  // the fields save as you type (live test #49: saved only on blur, the last field typed was lost when the panel
+  // closed): each waits a moment after the last key, saves at once on blur, and every one still waiting is saved when
+  // the panel closes or the page goes away (lib/pendingSaves.js)
+  const saves = useRef(null);
+  if (!saves.current) saves.current = pendingSaves();
+  useEffect(() => {
+    const s = saves.current, away = () => s.flushAll();
+    window.addEventListener("pagehide", away);
+    return () => { window.removeEventListener("pagehide", away); s.flushAll(); };
+  }, []);
+  const [inclFill, setInclFill] = useState(0);   // a fill restarts Inclusions on what it saved, even a list like the last
   const firstRev = useRef(true);
   useEffect(() => { if (firstRev.current) { firstRev.current = false; return; } changed(); }, [model?.rev, changed]);
   if (!model) return <div className="pw-empty-line"><span>{tx("Nothing priced to propose yet.")}</span><button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("estimate")}>{tx("Open the estimate")}</button></div>;
 
-  const info = (field) => (e) => {
-    const next = e.target.value;
+  const saveInfo = (field, next) => {
     if (String(project?.[field] ?? "") === next) return;
-    track(field, () => saveProjectInfo({ [field]: next })).then((ok) => ok && changed());
+    return track(field, () => saveProjectInfo({ [field]: next }, { throws: true })).then((ok) => ok && changed());
   };
-  const listSave = (target) => (e) => {
-    const next = splitLines(e.target.value);
-    if (JSON.stringify(next) === JSON.stringify(model?.[target] || [])) return;
-    track(target, () => saveList(target, e.target.value)).then((ok) => ok && changed());
+  const saveListText = (target, text) => {
+    if (JSON.stringify(splitLines(text)) === JSON.stringify(model?.[target] || [])) return;
+    return track(target, () => saveList(target, text)).then((ok) => ok && changed());
   };
+  // onChange schedules the save, onBlur sends it now: spread on a field as {...typed(key, save)}
+  const typed = (key, save) => ({
+    onChange: (e) => { const v = e.target.value; saves.current.schedule(key, () => save(v)); },
+    onBlur: () => saves.current.flush(key),
+  });
+  const info = (field) => typed(field, (v) => saveInfo(field, v));
+  const listSave = (target) => typed(target, (v) => saveListText(target, v));
+  // the inclusions field's text as it is now (a cleared or edited field may not be saved, or read back, yet)
+  const inclField = () => (typeof document !== "undefined" ? document.getElementById("pp-incl") : null);
   async function fillFromScope() {
-    // a line an earlier fill added for the takeoff's UNASSIGNED FLOOR holding tag goes; it never prints
-    const before = (model?.inclusions || []).filter((x) => !isUnassigned(String(x).split(" — ")[0]));
-    const { lines: scope, unassigned } = scopeLines(model);
-    const have = new Set(before.map((x) => x.toLowerCase()));
-    const add = scope.filter((x) => !have.has(x.toLowerCase()));
-    const held = unassigned ? ` ${unassigned} UNASSIGNED FLOOR area${unassigned === 1 ? "" : "s"} left out: assign ${unassigned === 1 ? "it" : "them"} a finish on the takeoff (the client copy waits until you do).` : "";
-    if (!add.length && before.length === (model?.inclusions || []).length) { toast.info(tx("Every scope item is already on the list.{{held}}", { held }), { key: "inclusions" }); return; }
-    const ok = await track("inclusions", () => saveList("inclusions", [...before, ...add].join("\n")));
+    // against the field's current text, never the list as last saved (lib/proposalScope.js fillFromText); a line an
+    // earlier fill added for the takeoff's UNASSIGNED FLOOR holding tag goes, it never prints
+    const el = inclField();
+    const text = el ? el.value : (model?.inclusions || []).join("\n");
+    const { list, add, unchanged, typed: was, unassigned, unnamed } = fillFromText(text, model, priced);
+    const held = (unassigned ? " " + (unassigned === 1 ? tx("1 UNASSIGNED FLOOR area left out: assign it a finish on the takeoff (the client copy waits until you do).")
+      : tx("{{n}} UNASSIGNED FLOOR areas left out: assign them a finish on the takeoff (the client copy waits until you do).", { n: unassigned })) : "")
+      // a condition no item names is left out, never printed by its group's name ("General", "Doors"); the pre-flight says why
+      + (unnamed.length ? " " + tx("Left out with no item to name them: {{tags}} (the pre-flight says why).", { tags: unnamed.slice(0, 6).join(", ") + (unnamed.length > 6 ? "…" : "") }) : "");
+    if (unchanged) { saves.current.flush("inclusions"); toast.info(tx("Every scope item is already on the list.{{held}}", { held }), { key: "inclusions" }); return; }
+    saves.current.cancel("inclusions");   // this save carries the field's own lines: a typed save still waiting is superseded
+    const ok = await track("inclusions", () => saveList("inclusions", list.join("\n")));
     if (!ok) return;
+    setInclFill((n) => n + 1);
     changed();
-    toast.success(tx("Added {{length}} from the scope, each by tag, product and rooms; your own lines stay.{{held}}", { length: add.length, held }), { key: "inclusions",
-      action: { label: tx("Undo"), onClick: () => track("inclusions", () => saveList("inclusions", (model?.inclusions || []).join("\n"))).then(changed) } });
+    toast.success(tx("Added {{length}} from the scope, each by its item and rooms; your own lines stay.{{held}}", { length: add.length, held }), { key: "inclusions",
+      action: { label: tx("Undo"), onClick: () => track("inclusions", () => saveList("inclusions", was.join("\n"))).then(() => { setInclFill((n) => n + 1); changed(); }) } });
   }
   async function mergeStandards() {
     const merge = (cur, std) => [...new Set([...(cur || []), ...(std || [])])];
@@ -275,24 +306,28 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
     setFillBusy(true);
     try {
       const out = await fillProjectInfo();
-      const n = out?.filled?.length || 0;
-      const weak = Object.entries(out?.candidates || {}).length;
-      toast(n ? tx("Filled {{n}} field{{v1}} from the plans.", { n, v1: n === 1 ? "" : "s" }) : weak ? tx("The plans state more, but not under a clear label: use “Use what the plans say” beside a field to take it.") : tx("Nothing to fill: every field the plans state is already here."), { tone: n ? "positive" : "info", key: "fill-plans" });
+      if (!out) return;   // the request failed: its error is shown, nothing is claimed
+      const said = fillFromPlansMessage(out);   // judged against the fields as they are now (lib/clientReadiness.js)
+      toast(said.text, { tone: said.tone, key: "fill-plans" });
       changed();
     } finally { setFillBusy(false); }
   }
   const field = (key, label, props = {}, help, wide = false) => {
     const fid = `pp-${key}`;
+    const why = marks[key] === "error" ? reasons[key] : "";   // a refused save says why under its field
     return (
       <div className={`pp-field${wide ? " is-wide" : ""}`}>
         <label htmlFor={fid}>{label}<SaveMark state={marks[key]} /></label>
-        <DraftInput id={fid} type="text" legacyKey={JSON.stringify(project[key] || "")} defaultValue={project[key] || ""} onBlur={info(key)} className="ot-input ot-input-sm" {...props} />
-        {help && <small>{help}</small>}
+        <DraftInput id={fid} type="text" legacyKey={JSON.stringify(project[key] || "")} defaultValue={project[key] || ""} {...info(key)} className="ot-input ot-input-sm"
+          aria-invalid={why ? true : undefined} {...props} />
+        {why ? <span className="pp-missing" role="alert"><StatusMark status="needs" decorative size="sm" />{tx("Not saved: {{v1}}", { v1: why })}</span>
+          : help && <small>{help}</small>}
       </div>
     );
   };
   const plansSay = (key) => {
-    const hit = fromPlans?.found?.[key];
+    // the jobsite: only the plans' sure read that is no office's (plansJobsite), never an unlabeled cover address
+    const hit = key === "address" ? plansJobsite(fromPlans, { sure: true }) : fromPlans?.found?.[key];
     if (!hit?.value || String(project[key] || "").trim().toUpperCase() === String(hit.value).trim().toUpperCase()) return null;
     return <span className="pp-plans">{tx("The plans state")}{" "}<b>{hit.value}</b>{hit.sheet ? ` (${hit.sheet.replace(/^.*#/, "p.")})` : ""}.{" "}
       <button type="button" className="ot-link" onClick={() => track(key, () => saveProjectInfo({ [key]: hit.value })).then((ok) => { if (ok) { changed(); toast.success(tx("Taken from the plans."), { key: "plans-take" }); } })}>{tx("Use what the plans say")}</button></span>;
@@ -384,12 +419,12 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
       <button type="button" onClick={mergeStandards} disabled={!settings || (!settings.standard_inclusions?.length && !settings.standard_exclusions?.length)} className="ot-btn ot-btn-sm ot-btn-ghost"
         title={tx("Merge the company's standard inclusion and exclusion language (never overwrites what is typed)")}>{tx("Add company standards")}</button>
     </>,
-    company: <Link className="ot-btn ot-btn-sm ot-btn-ghost" to="/settings#company">{tx("Edit company profile")}</Link>,
+    company: <Link className="ot-btn ot-btn-sm ot-btn-ghost" to="/library#company">{tx("Edit company profile")}</Link>,
   };
   const blocks = {
     recipient: <div className="pp-grid">
       {field("gc", tx("General contractor"), { autoComplete: "organization" })}
-      {field("gc_attn", "Attention")}
+      {field("gc_attn", tx("Attention"))}
       {field("gc_email", tx("GC email"), { type: "email", autoComplete: "email", placeholder: tx("Proposal and RFIs go here") })}
       {field("gc_phone", tx("GC phone"), { type: "tel" })}
       {field("gc_address", tx("GC address"), {}, null, true)}
@@ -404,27 +439,33 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
       <div className="pp-grid">
         {field("address", tx("Jobsite address"), { autoComplete: "street-address" }, null, true)}
         {/* the jobsite address the proposal prints when none is typed: from the plans, and said so here (plain on the PDF) */}
-        {!String(project.address || "").trim() && fromPlans?.found?.address?.value
+        {!String(project.address || "").trim() && plansJobsite(fromPlans, { sure: true })
           ? <p className="pp-plans-note is-wide"><StatusMark status="progress" decorative size="sm" />
               <span><Tx k={"From the plans<0/>: the proposal prints <1/> until you type an address."} c={[fromPlans.found.address.sheet ? ` (${fromPlans.found.address.sheet.replace(/^.*#/, "p.")})` : "", <b>{fromPlans.found.address.value}</b>]} />{" "}
                 <button type="button" className="ot-link" onClick={() => track("address", () => saveProjectInfo({ address: fromPlans.found.address.value })).then((ok) => { if (ok) { changed(); toast.success(tx("Taken from the plans."), { key: "plans-take" }); } })}>{tx("Use it as the address")}</button></span></p>
           : plansSay("address") && <div className="is-wide">{plansSay("address")}</div>}
-        <div>{field("architect", "Architect")}{plansSay("architect")}</div>
+        <div>{field("architect", tx("Architect"))}{plansSay("architect")}</div>
         <div>{field("building_owner", tx("Building owner"))}{plansSay("building_owner")}</div>
         {field("plan_date", tx("Date of the plans"), { placeholder: tx("As printed on the drawings") })}
-        {field("bid_expiration_date", tx("Proposal expires"), { type: "date" }, tx("Blank: today plus the company default"))}
+        {(() => { const exp = proposalExpiry(project, settings);   // never before the bid is due (lib/clientReadiness.js, live test #63)
+          // a date already past is kept as typed and said so (W10 g: accepted with no word)
+          return field("bid_expiration_date", tx("Proposal expires"), { type: "date" }, exp.past
+            ? <span className="pp-missing" role="status"><StatusMark status="needs" decorative size="sm" />{tx("This date has passed: the proposal would already have expired. Set a later date.")}</span>
+            : exp.beforeDue
+            ? <span className="pp-missing" role="status"><StatusMark status="needs" decorative size="sm" />{tx("This is before the bid is due ({{due}}): the offer would lapse before the GC opens it.", { due: formatDay(project.bid_due_date) || project.bid_due_date })}</span>
+            : tx("Blank: {{date}}, the bid due date plus the company's {{days}} days", { date: formatDay(exp.date) || exp.date, days: Math.round(Number(settings?.proposal_valid_days) || 30) })); })()}
       </div>
     </>,
     layout: <>
-      <div className="pp-picks"><TemplatePick kind="proposal" label={tx("Proposal template")} state={libState} /><TemplatePick kind="bidsheet" label={tx("Bid sheet template")} state={libState} /></div>
-      <ProposalSections projectId={id} onChanged={changed} />
+      <div className="pp-picks"><TemplatePick kind="proposal" label={tx("Proposal template")} state={libState} onPicked={changed} /><TemplatePick kind="bidsheet" label={tx("Bid sheet template")} state={libState} /></div>
+      <ProposalSections projectId={id} onChanged={changed} template={libState?.choice?.choice?.proposal} />
     </>,
     inclusions: <div className="pp-field"><label htmlFor="pp-incl">{tx("One per line")}<SaveMark state={marks.inclusions} /></label>
-      <DraftTextarea id="pp-incl" data-activity-kind="model_setting" data-activity-id="inclusions" legacyKey={`incl-${(model.inclusions || []).join("|")}`} defaultValue={(model.inclusions || []).join("\n")} onBlur={listSave("inclusions")} className="ot-input" rows={6} />
+      <DraftTextarea id="pp-incl" data-activity-kind="model_setting" data-activity-id="inclusions" legacyKey={`incl-${inclFill}-${(model.inclusions || []).join("|")}`} defaultValue={(model.inclusions || []).join("\n")} {...listSave("inclusions")} className="ot-input" rows={6} />
       <small>{(settings?.standard_inclusions || []).length ? tx("Blank prints your {{plural}}.", { plural: plural(settings.standard_inclusions.length, "company standard") }) : tx("Blank lists the priced scope.")}</small></div>,
     exclusions: <>
       <div className="pp-field"><label htmlFor="pp-excl">{tx("One per line · “Clarification:” states an assumption")}<SaveMark state={marks.exclusions} /></label>
-        <DraftTextarea id="pp-excl" data-activity-kind="model_setting" data-activity-id="exclusions" legacyKey={`excl-${exclusions.join("|")}`} defaultValue={exclusions.join("\n")} onBlur={listSave("exclusions")} className="ot-input" rows={6} />
+        <DraftTextarea id="pp-excl" data-activity-kind="model_setting" data-activity-id="exclusions" legacyKey={`excl-${exclusions.join("|")}`} defaultValue={exclusions.join("\n")} {...listSave("exclusions")} className="ot-input" rows={6} />
         <small>{(co.standard_exclusions || []).length ? tx("Blank prints your {{plural}}.", { plural: plural(co.standard_exclusions.length, "company standard") }) : tx("Blank prints none.")}</small></div>
       {openQ.length > 0 && <div className="pp-clar">
         <p className="pp-sub">{tx("Open questions ·")}{" "}{openQ.length}</p>
@@ -438,7 +479,7 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
       </div>}
     </>,
     warranty: <div className="pp-field"><label htmlFor="pp-warranty">{tx("For this project")}<SaveMark state={marks.warranty_override} /></label>
-      <DraftTextarea id="pp-warranty" legacyKey={JSON.stringify(project.warranty_override || "")} defaultValue={project.warranty_override || ""} onBlur={info("warranty_override")} className="ot-input" rows={3} />
+      <DraftTextarea id="pp-warranty" legacyKey={JSON.stringify(project.warranty_override || "")} defaultValue={project.warranty_override || ""} {...info("warranty_override")} className="ot-input" rows={3} />
       <small>{co.warranty_text ? tx("Blank prints the company standard warranty.") : tx("Blank prints no warranty: the company has none on file.")}</small></div>,
     addenda: <>
       <BidDayChecklist projectId={id} bidDue={project.bid_due_date || ""} onGo={onGo}
@@ -451,7 +492,7 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
       {(addenda || []).length > 0 && !ackText ? <button type="button" className="ot-link" aria-expanded={false} onClick={() => setAckText(true)}>{tx("Edit the acknowledged list as text…")}</button> :
       <div className="pp-field"><label htmlFor="pp-addenda">{tx("Acknowledged · one per line")}<SaveMark state={marks.addenda} /></label>
         <DraftTextarea id="pp-addenda" legacyKey={JSON.stringify((project.addenda || []).join("\n"))} defaultValue={(project.addenda || []).join("\n")} className="ot-input" rows={2}
-          onBlur={(e) => { const next = splitLines(e.target.value); if (JSON.stringify(next) === JSON.stringify(project.addenda || [])) return; track("addenda", () => saveProjectInfo({ addenda: next })).then((ok) => ok && changed()); }} /></div>}
+          {...typed("addenda", (text) => { const next = splitLines(text); if (JSON.stringify(next) === JSON.stringify(project.addenda || [])) return; return track("addenda", () => saveProjectInfo({ addenda: next })).then((ok) => ok && changed()); })} /></div>}
     </>,
     // printed on every bid and edited once for the company: what this bid will print, in one ruled list
     company: <dl className="pp-facts">
@@ -477,7 +518,7 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
         </div>
         <div className="ds-tools">
           {step === "compose" && <>
-            <button type="button" className="ot-btn ot-btn-sm pp-full-btn" onClick={() => setFull(true)} disabled={!preview.html}><Icon name="external" size={14} />{tx("Preview")}</button>
+            <button type="button" className="ot-btn ot-btn-sm pp-full-btn" onClick={openFull} disabled={!preview.html}><Icon name="external" size={14} />{tx("Preview")}</button>
             <button type="button" className="ot-btn ot-btn-sm" data-testid="compose-download-pdf" data-guide="proposal-download" onClick={() => outs.proposal("pdf")} disabled={!!outs.busy}
               title={tx("The proposal as the GC will read it. With open items it downloads as an Internal draft.")}><Icon name="download" size={14} />{outs.busy === "proposal-pdf" ? tx("Building…") : tx("Download PDF")}</button>
             <button type="button" className="ot-btn ot-btn-sm" onClick={() => onGo("proposal", "send")}>{tx("Continue to Send")}<Icon name="arrowRight" size={14} /></button>
@@ -492,13 +533,13 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
         <div className="pp-compose" data-section="compose">
           <div className="pp-form">
             {OUTLINE.map(([k, label]) => (
-              <section key={k} className="pp-block" data-section={`compose/${k}`} aria-labelledby={`pp-h-${k}`}>
+              <section key={k} className="pp-block" data-section={`compose/${k}`} data-guide={k === "inclusions" ? "proposal-inclusions" : undefined} aria-labelledby={`pp-h-${k}`}>
                 {blockHead(k, label, acts[k])}
                 {blocks[k]}
               </section>
             ))}
           </div>
-          <LivePreview preview={preview} onFull={() => setFull(true)} />
+          <LivePreview preview={preview} onFull={openFull} />
         </div>
       )}
 
@@ -578,7 +619,7 @@ export default function ProposalStage({ id, project, model, priced, exportWithRe
                 </ol>
                 {sentHistory.length > 0 && <table className="set-table pp-sent" data-density="compact"><thead><tr><th scope="col">{tx("Sent")}</th><th scope="col">{tx("To")}</th><th scope="col">{tx("Documents")}</th><th scope="col">{tx("Bid")}</th></tr></thead>
                   <tbody>{sentHistory.slice(0, sentLimit).map((h, i) => <tr key={i}><td>{shortDate(h.at) || formatDay(h.at) || tx("Earlier")}</td><td>{[].concat(h.to || []).join(", ")}</td>
-                    <td data-muted="">{[].concat(h.documents || []).map((k) => DOC_WORDS[k] || k).join(", ")}{h.drafted ? " · drafted" : ""}</td><td data-code="">{h.bid_number ? `#${h.bid_number}` : ""}</td></tr>)}</tbody></table>}
+                    <td data-muted="">{[].concat(h.documents || []).map((k) => DOC_WORDS[k] || k).join(", ")}{h.drafted ? " · " + tx("drafted") : ""}</td><td data-code="">{h.bid_number ? `#${h.bid_number}` : ""}</td></tr>)}</tbody></table>}
                 <ListMore shown={Math.min(sentLimit, sentHistory.length)} total={sentHistory.length} page={10} onLimit={setSentLimit} noun={tx("sends, newest first")} />
               </section>
               <section className="pp-block" data-section="versions" aria-label={tx("Versions")}>

@@ -1,6 +1,6 @@
 {
- "about": "Leak-scan lines reviewed by eye and allowed (scripts/leak_scan.sh): each is a fictional example price. An entry is a path and the sha256 of that line's exact text; editing the line, or a new price anywhere, trips the scan again, and a private name on a listed line still fails. Prices quoted from live sessions were replaced with fictional ones before listing. Approved by the owner, 2026-11-20 (34 lines) and 2026-11-21 (21 lines from merged sweeps).",
- "approved": "owner, 2026-11-20 (34 lines); owner, 2026-11-21 (21 lines from merged sweeps)",
+ "about": "Leak-scan lines reviewed by eye and allowed (scripts/leak_scan.sh): each is a fictional example price. An entry is a path and the sha256 of that line's exact text; editing the line, or a new price anywhere, trips the scan again, and a private name on a listed line still fails. Prices quoted from live sessions were replaced with fictional ones before listing. Approved by the owner, 2026-11-20 (34 lines) and 2026-11-21 (21 lines from merged sweeps) and 2026-12-11 (16 lines from the library import).",
+ "approved": "owner, 2026-11-20 (34 lines); owner, 2026-11-21 (21 lines from merged sweeps); owner, 2026-12-11 (16 lines from the library import)",
  "lines": [
   {
    "path": "backend/agent_runtime/estimate_changes.py",
@@ -261,6 +261,136 @@
    "path": "scripts/test_estimate_grid.mjs",
    "sha256": "ea48dacda113fc51bbe50a4f1abb132b7f0229f05c2baa97d0476a22dd0f7e60",
    "reason": "fictional example price in a hand-computed test or its comment"
+  },
+  {
+   "path": "backend/labor_sentence.py",
+   "sha256": "53deea16cc814590e02f6f2ed265308056a69261a1ad4c44881836caa6e6c63f",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "backend/library_assemblies.py",
+   "sha256": "923a7251ecf4c33b3360dcd8f90f42e14daa9cf4c0d1e9ad6de07053131dd93b",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "backend/library_drop.py",
+   "sha256": "ecc0f45ce3e25e869a1b7280c19af8ecd4f27261397a958205f64bf5881cbb81",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "backend/library_setup.py",
+   "sha256": "782dad88fb9e46585ae089f348601b39c5d9a71318a9971f6ba81cdca1991875",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "backend/library_units.py",
+   "sha256": "423f29a04750718145f55e55f31c5701e38623db89f7f9f27642c19e3a30cb1e",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "backend/tests/test_library_drop.py",
+   "sha256": "f32186a0849d9b5b805c363911e003dfca5c1153a4bc6e06c54ad7382dfc090e",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "docs/library-import/design.md",
+   "sha256": "ad6b29487afe8cb7d2562f7dbf12c210fcef10fa19c228afb7af49d5a10ae78b",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "docs/library-import/design.md",
+   "sha256": "ee37003cb84fed66a0ce52cb4b9503733aa291201d35b9c879506a21955151ba",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "docs/library-import/design.md",
+   "sha256": "8b1a72938f823489a534822cb020a10a2bc7d897631264fdc9628ffa8c832643",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "docs/library-import/design.md",
+   "sha256": "1a4056b9e4f7a8cc100a4f365bee8650f48797a046a2df19ce07474da604e78c",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "docs/library-import/research.md",
+   "sha256": "65ead230af9faba804eb6e3b907dbe26010a0618dbbdb37c855bd464f232d3b4",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "docs/library-import/research.md",
+   "sha256": "8cc485d32e693f132129885a7ba66a45c618459ef50f7d09a2a9ffccc1b7e92e",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "docs/library-import/research/backend_survey.md",
+   "sha256": "f58e73513eeee43fb3a9bbf2c48dd68c3602b0f837792f6808a20a89e63720d7",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "scripts/library_corpus_adversarial.py",
+   "sha256": "946fa5778b1dcb4d63984f638721cd298adf9e0ca379829a96a7272199cbb0be",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "scripts/library_corpus_adversarial.py",
+   "sha256": "26b3aec052a5df55228849cc23b91c9811ccdd12dbe5d95f0027a1b844b9bfc9",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "scripts/library_corpus_adversarial.py",
+   "sha256": "62bf9d538700e3988c9043c3ea403a05a7fab930aef38a557bc95839e80c7399",
+   "reason": "fictional example price in a comment, docstring, doc or test showing what the library import reads"
+  },
+  {
+   "path": "backend/tests/test_price_sanity.py",
+   "sha256": "41c7619ff87c71de4ca479fd0fb61c19c845ff04d80412fb1fb0b42f8a3d0d3e",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "backend/tests/test_typed_qty_exact.py",
+   "sha256": "37a7d9615e610b5ba1ec6d387a407608d83698c2aa53258395290d9e45e80e48",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "frontend/src/lib/estimateGrid.js",
+   "sha256": "2a6a9c047bd2246689591b47c21d7fede591383e9fa63602f5a4f54211b377d5",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "frontend/src/lib/libraryCodePrice.js",
+   "sha256": "fec9970082efbc92ab7929c71709166403dc20e9c1ecf95448c4a298b95a99c0",
+   "reason": "fictional example price in a comment or docstring showing what the price parser handles"
+  },
+  {
+   "path": "scripts/test_amount_gaps.mjs",
+   "sha256": "e5fd7072ff5f2fd19788a7f36cb2e64baeebaa1cd1d7419fe97f4087397f69b4",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "scripts/test_estimate_typed_qty_exact.mjs",
+   "sha256": "0eb4b52be846042fe6297c51d5bd5e7c90df914ee03764f2539589eb51dca846",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "scripts/test_library_code_price.mjs",
+   "sha256": "ae9372cb0666bf6d8d07c96d7857a14a68f2a9775e490ab7097213b50d556751",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "scripts/test_library_items.mjs",
+   "sha256": "4d0e7cd0028de1e45e5f621b1aba8f0a30209df14df8f8e17f36b022feeca275",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "scripts/test_library_items.mjs",
+   "sha256": "3c81ce7923abbeb0bebcfe48c63598b49115f18e71c9810b6c2f4491ca85270d",
+   "reason": "fictional price in a test's input or expected text"
+  },
+  {
+   "path": "frontend/src/pages/TakeoffCanvas.jsx",
+   "sha256": "71ca1a5e88e02a266b9bff62a793338a8a8d7445287663bd1934b80945e576f8",
+   "reason": "fictional example price in a comment showing pickPriceText format"
   }
  ]
 }

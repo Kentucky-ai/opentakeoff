@@ -46,6 +46,12 @@ export const TRADE_CODE_SETS = {
   sitework: [["31 00 00", "Earthwork"], ["32 12 00", "Flexible paving"], ["32 16 00", "Curbs and gutters"], ["33 00 00", "Utilities"]],
   landscaping: [["32 84 00", "Planting irrigation"], ["32 90 00", "Planting"]],
   demolition: [["02 41 00", "Demolition"], ["02 41 19", "Selective demolition"]],
+  "general conditions": [["01 50 00", "Temporary facilities and controls"], ["01 52 00", "Construction facilities"],
+    ["01 56 00", "Temporary barriers and enclosures"], ["01 74 00", "Cleaning and waste management"]],
+  equipment: [["11 00 00", "Equipment"], ["11 40 00", "Foodservice equipment"], ["11 30 00", "Residential equipment"]],
+  furnishings: [["12 00 00", "Furnishings"], ["12 20 00", "Window treatments"], ["12 48 00", "Rugs and mats"]],
+  "special construction": [["13 00 00", "Special construction"], ["13 34 19", "Metal building systems"]],
+  conveying: [["14 00 00", "Conveying equipment"], ["14 20 00", "Elevators"]],
 };
 
 const digits = (code) => String(code || "").replace(/\D+/g, "");

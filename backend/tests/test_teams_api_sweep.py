@@ -407,6 +407,13 @@ def test_joining_a_shared_project_fetches_the_sharers_index_jobs_instead_of_payi
     client, relay, state, pid = world
     state["on"] = True
     add_plan(client, pid)
+    # the upload's own index pass writes the ledger too: let it finish first, or under load it lands after the ledger below
+    # and overwrites it (a failed start is recorded on the set since test_plan_index_start_fails)
+    import time
+    for _ in range(400):
+        if not plan_index.running(pid):
+            break
+        time.sleep(0.05)
     files = plan_index.plan_files(store.PROJECTS_DIR / pid, store.get_project(pid))
     key = plan_indexer_client.set_key(files)
     led = plan_indexer_client.ledger(store.PROJECTS_DIR / pid)
@@ -435,7 +442,7 @@ def test_joining_a_shared_project_fetches_the_sharers_index_jobs_instead_of_payi
     monkeypatch.setattr(plan_indexer_client, "_start_job", lambda *a, **k: started.append(a) or "ix_new")
     monkeypatch.setattr(plan_indexer_client.kentucky_ai, "require", lambda feature: None)
     waited = []
-    monkeypatch.setattr(plan_indexer_client, "_wait_result", lambda uid, budget, on_progress=None: waited.append(uid))
+    monkeypatch.setattr(plan_indexer_client, "_wait_result", lambda uid, budget, on_progress=None, **_: waited.append(uid))
     lfiles = plan_index.plan_files(store.PROJECTS_DIR / lid, store.get_project(lid))
     assert plan_indexer_client.set_key(lfiles) == key
     plan_indexer_client.index_plans(lid, store.PROJECTS_DIR / lid, lfiles, index_version=1, graph_path=tmp_path / "g.json")

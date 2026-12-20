@@ -86,13 +86,18 @@ def test_readiness_uses_priced_lines_and_both_margins():
     assert 'pricing_stub' not in {c['key'] for c in readiness.compute(model, pricing={'stub': True, 'stub_lines': 0})['checks']}
 
 
-def test_unpriced_stub_is_opt_in_and_overrides_still_price(monkeypatch):
+def test_placeholder_is_opt_in_and_overrides_still_price(monkeypatch):
+    # an unknown price is unpriced and adds nothing to the bid unless the company chose the $1.00 placeholder
+    # (live test 2026-12-14: an "unpriced" line carried $1/unit into the Bid total)
     monkeypatch.delenv('SPLINE_PRICING_URL', raising=False)
     monkeypatch.setenv('SPLINE_PRICING_FILE', '/nonexistent')
     model = WorksheetModel(project_id='p', estimate_lines=[EstimateLine(id='l', item='Labor', role='labor', qty=100)])
+    out = pricing.price_model(model)
+    assert out['totals']['unpriced'] == 1 and out['totals']['labor_cost'] == 0 and out['stub_lines'] == 0
+    assert out['totals']['bid_total'] == 0
+    settings.update_settings(stub_mode='flat')
     assert pricing.price_model(model)['totals']['labor_cost'] == 100
     settings.update_settings(stub_mode='unpriced')
-    assert pricing.price_model(model)['totals']['unpriced'] == 1
     model.labor_rate_overrides = {'labor': 5}
     out = pricing.price_model(model)
     assert out['totals']['labor_cost'] == 500 and out['stub_lines'] == 0
@@ -131,6 +136,7 @@ def test_failed_render_publishes_nothing(client, monkeypatch):
 
 
 def test_bidsheet_has_placeholder_banner_warnings_and_headers(client):
+    settings.update_settings(stub_mode='flat')   # the company chose the $1.00 placeholder
     response = client.get('/api/projects/p1/bidsheet')
     assert response.status_code == 200
     assert response.headers['X-OTP-Stub'] == '1' and response.headers['X-OTP-Unpriced'] == '0'
@@ -143,6 +149,7 @@ def test_bidsheet_has_placeholder_banner_warnings_and_headers(client):
 def test_configured_but_failed_pricing_url_still_warns(client, monkeypatch):
     monkeypatch.setenv('SPLINE_PRICING_URL', 'https://example.invalid/pricing')
     monkeypatch.setattr(pricing, '_load_url', lambda _: None)
+    settings.update_settings(stub_mode='flat')   # the company chose the $1.00 placeholder
     response = client.get('/api/projects/p1/readiness')
     assert response.status_code == 200
     assert any(c['key'] == 'pricing_stub' for c in response.json()['checks'])

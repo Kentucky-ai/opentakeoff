@@ -3,8 +3,8 @@
     python e2e/revision_fixtures.py [OUTDIR]      # default: a new temporary directory (printed); about 20 s
 
 Writes the PDFs and ground_truth.json to OUTDIR; nothing is committed (the PDFs are made on demand). The browser
-helper e2e/lib/revisionApp.mjs makes them when OTP_REVISION_FX is unset (e2e/revision-60.mjs and the
-revision scripts that follow). e2e/revision-fixtures.py (with a dash) is the older, smaller two-sheet set that
+helper e2e/lib/revisionApp.mjs makes them when OTP_REVISION_FX is unset (e2e/revision-60.mjs, e2e/foreman-addendum.mjs
+and the revision scripts that follow). e2e/revision-fixtures.py (with a dash) is the older, smaller two-sheet set that
 free-addenda.mjs and revision-known-changes.mjs use: its "clinic_bid_set.pdf" is a different drawing, so keep the two
 output directories apart.
 

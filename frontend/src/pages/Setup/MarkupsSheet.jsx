@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api.js";
 import { formatMoney } from "../../lib/displayFormat.js";
-import { MARKUP_KEYS, marginToMarkup, markupErrors, markupPatch, markupToMargin, exampleStepLabel, regionById, savedMarkupBasis, savedMarkupValue, STACK } from "../../lib/setupModel.js";
+import { MARKUP_KEYS, marginToMarkup, markupBasisSwitch, markupErrors, markupPatch, exampleStepLabel, regionById, savedMarkupBasis, savedMarkupExact, savedMarkupValue, STACK } from "../../lib/setupModel.js";
 import { toast } from "../../lib/toast.js";
 import { companyDoes } from "../../lib/companyTrades.js";
 import { Field, Segmented, SetupSheet, SheetFoot, SheetSkeleton, UnitInput, useSheetDraft } from "./parts.jsx";
@@ -44,13 +44,15 @@ const fromSaved = (s, saved = null, basis = savedMarkupBasis(s)) => ({
   // sheet read "Not set"). The server default is 0, so a nonzero rate in settings is always the company's own.
   values: Object.fromEntries(MARKUP_KEYS.map((k) => [k, k === TAX && saved && !saved.includes(TAX) && !(Number(s[k]) > 0) ? "" : savedMarkupValue(k, str(s[k]), basis)])),
   min_margin_pct: str(s.min_margin_pct), installed_margin_pct: str(s.installed_margin_pct), installed_tax_pct: str(s.installed_tax_pct),
+  // the margins the labor and material figures stand for (they show rounded): saved untouched, they stay exact
+  exact: savedMarkupExact(s, basis),
 });
 
 export default function MarkupsSheet({ flow }) {
   const s = flow.settings;
   const [d, update, draft] = useSheetDraft("markups", () => fromSaved(s || {}, flow.view?.saved_markups || null), !!s);
   // blank tax = no tax, in the example and when saved
-  const patchOf = (values, basis) => ({ ...markupPatch(values, basis), ...(values[TAX] === "" || values[TAX] == null ? { [TAX]: 0 } : {}) });
+  const patchOf = (values, basis, exact) => ({ ...markupPatch(values, basis, exact), ...(values[TAX] === "" || values[TAX] == null ? { [TAX]: 0 } : {}) });
   const [busy, setBusy] = useState(false);
   const [example, setExample] = useState(null);
   const [found, setFound] = useState(null);
@@ -78,7 +80,7 @@ export default function MarkupsSheet({ flow }) {
   useEffect(() => {
     if (!d || Object.keys(errs).length) return undefined;
     const t = setTimeout(() => {
-      api.markupExample({ ...patchOf(d.values, d.basis), pricing_method: d.pricing_method, ...methodsOf(d),
+      api.markupExample({ ...patchOf(d.values, d.basis, d.exact), pricing_method: d.pricing_method, ...methodsOf(d),
         installed_margin_pct: Number(d.installed_margin_pct || 0), installed_tax_pct: Number(d.installed_tax_pct || 0) })
         .then(setExample).catch(() => {});
     }, 220);
@@ -87,13 +89,9 @@ export default function MarkupsSheet({ flow }) {
 
   function setBasis(b) {
     if (!d || b === d.basis) return;
-    const values = { ...d.values };
-    for (const row of STACK.filter((r) => r.margin)) {
-      if (values[row.key] === "") continue;
-      const x = Number(values[row.key]);
-      values[row.key] = String(b === "markup" ? marginToMarkup(x) : markupToMargin(x));
-    }
-    update({ basis: b, values });
+    // the figures shown round to two places; the switch keeps the margin each stands for, so saving never moves the bid
+    const { values, exact } = markupBasisSwitch(d.values, d.basis, b, d.exact);
+    update({ basis: b, values, exact });
   }
   async function readOld(file) {
     if (!file) return;
@@ -113,7 +111,7 @@ export default function MarkupsSheet({ flow }) {
     if (Object.keys(errs).length) { document.querySelector(".setup-stack [aria-invalid='true']")?.focus(); return; }
     setBusy(true);
     try {
-      await saveSettings({ ...patchOf(d.values, d.basis), pricing_method: d.pricing_method, ...methodsOf(d),
+      await saveSettings({ ...patchOf(d.values, d.basis, d.exact), pricing_method: d.pricing_method, ...methodsOf(d),
         ...(d.min_margin_pct !== "" ? { min_margin_pct: Number(d.min_margin_pct) } : {}),
         ...(installed ? { installed_margin_pct: Number(d.installed_margin_pct || 0), installed_tax_pct: Number(d.installed_tax_pct || 0) } : {}) });
       draft.saved(d);   // settle only what this save sent: text typed while it ran stays unsaved (parts.jsx, lib/sheetDraft.js)

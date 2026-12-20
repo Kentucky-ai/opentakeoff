@@ -38,6 +38,17 @@ OTP_E2E_SIGNED_IN=1 OTP_E2E_URL=http://127.0.0.1:8767 OTP_E2E_PDF=/tmp/A101.pdf 
 Each step writes a screenshot and a line of `journey.json` to `OTP_E2E_EVIDENCE`. Part B needs the stand-in, so it runs
 in the private repository only.
 
+`price-drop-while-reading.mjs` drops a fictional price list from the canvas while the plan set is being read ("Drop your
+price list while I read": the reading card, the reading bar and Foreman offer it), reloads half way through the review
+and checks it comes back where it was, then finishes and accepts it. It signs in to the fake platform
+(`backend/tests/fake_ka_platform.py`), whose Plan Indexer keeps the set being read; the command is in its header.
+
+`reading-live-boxes.mjs` reads three fictional sheets against the fake platform's scripted indexer job
+(`POST /__test/indexer`), whose progress carries each page's table boxes (`progress.live`) poll by poll: the reading
+screen boxes them and turns their rows read while the set is still being read, then closes within a beat of the read's
+end with nothing replayed; with the platform's switch off (no live field) it also closes at the read's end. The command
+is in its header.
+
 `geometry-free-tools.mjs` drives the free geometry tools with no account and no Plan Indexer, on the fictional sheets of
 `geometry-plan.py` (72 / 28 / a scan; four rooms of known size), and checks every figure against what was drawn: Symbol
 sweep on one sheet and on every sheet (hand counts, the already-counted left out, "count them again" and its undo, a scan
@@ -51,6 +62,12 @@ OTP_E2E_URL=http://127.0.0.1:8765 OTP_E2E_DIR=/tmp/geo node e2e/geometry-free-to
 ```
 
 
+`reload-keeps-edits.mjs` draws a rectangle, places a count, switches the units and sets a scale, each followed by a reload
+within 150 ms, and reads the saved document back (the canvas saves 700 ms after the last edit; the wait now ends when the
+page hides or goes away). It also reloads while an older save is still in the air, calls the desktop close's page hook
+(`window.__otpFlushSaves`), and sets a scale while a send to the estimate waits on its enrichment (the send must not put the
+old scale back). Fictional plan from `integration-plan.py`; the command is in its header.
+
 `scale-geometry.mjs` measures runs drawn to a known size (40 ft and 20 ft at 1/4" = 1'-0"; 20 m at 1:100) on plain, turned,
 UserUnit 2, mediabox-offset, cropped and cropped + offset + turned pages, through the Scale chip, the Linear tool, the
 estimate and the Calibrate card, then changes the scale after takeoff. It reads each length to a hundredth of a foot.
@@ -61,6 +78,13 @@ local-mode server (`OTP_LOCAL=1`, `OTP_REQUIRE_SIGN_IN=0`) with `OTP_E2E_URL` an
 a different scale on every sheet (`python e2e/scale-set-pdf.py /tmp/scale-set.pdf`) and checks that four sheets opened
 side by side each offer, and keep, their own printed scale (1/8", 1/4", 1" = 20', 1:100), and that the "NOT TO SCALE"
 and unlabelled sheets offer none.
+
+`scale-while-reading.mjs` (signed in to the fake platform, `backend/tests/fake_ka_platform.py --user pat --scripted-tools`,
+no stand-in) drops a fictional 40-sheet set (`python e2e/reading-set-pdf.py /tmp/set40.pdf`) heavy enough that its read takes minutes and times what a new account sees
+while it is read: the sheet on screen, the first scale chip, a scale picked by hand from the Scale menu and a measurement,
+then the read finishing; the hand-set scale must stay (the read only offers) and no request may wait on the whole set's
+read. `OTP_E2E_MODE=indexer` (default: the Plan Indexer job stays queued, the free readers answer meanwhile) or `free`
+(no Plan Indexer). It prints the timings as one JSON line.
 
 `cost-labor-import.mjs` imports the fictional contractor price lists and labor sheets
 (`backend/tests/fixtures/cost_imports`) through the Library import wizard of a local-mode server (`OTP_LOCAL=1`, `OTP_REQUIRE_SIGN_IN=0`, a
@@ -307,3 +331,11 @@ local session (the token exchanged at `/api/local/session` for the cookie, then 
 `shot(name)` (to `OTP_REVISION_SHOTS`), `clean()` (throws on page errors, console errors, failed requests or 5xx) and
 `close()`; `fx(name)`, `groundTruth()`, `sheetId(file, page)` and `until(fn)` are exported beside it.
 
+`e2e/foreman-addendum.mjs` checks the Foreman "Addendum in" mission (record → pair → compare → carry): signed out, the
+Addenda screen says in one line that the guide needs a free Kentucky AI account; with `OTP_E2E_SIGNED_IN=1` against
+the fake platform (`backend/tests/fake_ka_platform.py`, see `integration-journey.mjs`) it walks the mission on the
+clinic fixtures and checks it never ticks the acknowledgement.
+
+`library-and-total-fit.mjs` (any local server; the command is in its header) checks three layouts at deviceScaleFactor 1
+on fictional rows it writes: the Library items grid keeps Unit at 1024 px and Supplier from 1280 px, a 200-character labor
+class name ends in an ellipsis (whole in its title) inside its pane, and a twelve-digit bid total stays in the Bid total card.

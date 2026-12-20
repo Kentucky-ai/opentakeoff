@@ -88,8 +88,9 @@ def test_measured_counts_with_no_price_block_as_included_at_zero_and_leave_the_i
     zero = next(i for i in ctx["issues"] if i["key"] == "included_at_zero")
     assert zero["severity"] == "block" and zero["detail"].startswith("11 EA included at $0.00")
     assert zero["items"] == ["FT-1", "W2"]
-    assert any("SV-1" in x for x in ctx["inclusions"])
-    assert not any("FT-1" in x or "W2" in x for x in ctx["inclusions"])
+    text = {c["tag"]: c["scope_text"] for c in ctx["conditions"]}
+    assert text["SV-1"] in ctx["inclusions"]
+    assert text["FT-1"] not in ctx["inclusions"] and text["W2"] not in ctx["inclusions"]
     assert ctx["mode"] == "internal"
 
 
@@ -181,7 +182,7 @@ def test_the_estimate_spreadsheet_adds_up_to_the_bid_with_readable_unit_prices()
     data = takeoff_export.build(m, priced, {}, {}, prices="bid")
     rows = takeoff_export.estimate_rows(data)
     head = rows[0]
-    ext = head.index("Extended (USD)")
+    ext = head.index("Sell extended (USD)")
     blank = rows.index([""] * len(head))
     summary = rows[blank + 1:]
     assert summary[-1][0] == "Bid total"
@@ -193,7 +194,7 @@ def test_the_estimate_spreadsheet_adds_up_to_the_bid_with_readable_unit_prices()
     assert round(sum(r[ext] for r in summary[:sub]), 2) == summary[sub][ext]
     parts = summary[sub][ext] + sum(r[ext] for r in summary[sub + 1:-1])
     assert round(parts, 2) == summary[-1][ext] == priced["totals"]["bid_total"]
-    up = head.index("Unit price (USD)")
+    up = head.index("Sell unit price (USD)")
     for r in rows[1:blank]:
         if isinstance(r[up], float):
             assert len(repr(r[up]).split(".")[-1]) <= 4, r
@@ -208,14 +209,14 @@ def test_the_estimate_spreadsheet_bid_rows_add_up_to_the_bid_total():
     priced = pricing_mod.price_model(m, PRICING)
     data = takeoff_export.build(m, priced, {}, {}, prices="bid")
     rows = takeoff_export.estimate_rows(data)
-    amount = rows[0].index("Extended (USD)")
+    amount = rows[0].index("Sell extended (USD)")
     summary = rows[rows.index([""] * len(rows[0])) + 1:]
     assert summary[-1][0] == "Bid total"
     # the addends: the Subtotal row (owner decision B6, electrical) is a running total of the sections, not one of them
     parts = [Decimal(str(r[amount])) for r in summary[:-1] if r[0] != "Subtotal"]
     assert sum(parts) == Decimal(str(summary[-1][amount])) == Decimal(str(priced["totals"]["bid_total"]))
     assert any(r[0].startswith("Sales tax") for r in summary) and any(r[0] == "Profit" for r in summary)
-    unit = rows[1][rows[0].index("Unit price (USD)")]
+    unit = rows[1][rows[0].index("Sell unit price (USD)")]
     assert Decimal(str(unit)).as_tuple().exponent >= -4, unit
 
 

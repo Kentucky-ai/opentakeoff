@@ -54,7 +54,7 @@ function loadImage(src) {
   });
 }
 
-export default function RevisionOverlay({ projectId, sheetKey, pageRevisions, labelOf = (k) => k, shapes = [], conditions = [],
+export default function RevisionOverlay({ projectId, sheetKey, pageRevisions, labelOf = (k) => k, numberOf = null, shapes = [], conditions = [],
   markups = [], readOnly = false, onClose, onCarried, onShowShape, onMarkupChecked,
   approvals = [], units = "imperial", onApproveEntry, onLiftApproval }) {
   const issues = useMemo(() => earlierIssues(pageRevisions, sheetKey), [pageRevisions, sheetKey]);
@@ -705,7 +705,7 @@ export default function RevisionOverlay({ projectId, sheetKey, pageRevisions, la
         </aside>
       </div>
       {slip && (
-        <SlipSheetDialog projectId={projectId} files={[fileOf(incoming)]} labelOf={labelOf}
+        <SlipSheetDialog projectId={projectId} files={[fileOf(incoming)]} labelOf={labelOf} numberOf={numberOf}
           prefer={{ incoming, base, alignment: alignment ? { ...alignment, method: alignment.method || "manual" } : null }}
           onClose={() => setSlip(false)}
           onApplied={(res) => { setSlip(false); onCarried?.(res); run(); }} />

@@ -25,6 +25,8 @@ import { detectedScalePlan } from "../lib/scaleCheck.js";
 import { tx } from "../i18n/index.js";
 import { issueChip, matchByText } from "../lib/revisionText.js";
 import { Tx } from "../i18n/Tx.jsx";
+import { uploadOutcome } from "../lib/uploadRefusals.js";
+import { platformShortcut } from "../lib/canvasFeedback.js";
 
 const SIZE_KEY = "otp.gallery.size";
 const readSize = () => { try { const v = localStorage.getItem(SIZE_KEY); return ["small", "medium", "large", "tree"].includes(v) ? v : "small"; } catch { return "small"; } };
@@ -38,7 +40,7 @@ const thumbPixelWidth = () =>
   Math.round(THUMB_W * Math.min(Math.max(window.devicePixelRatio || 1, 1), 2));
 
 export default function SheetGallery({
-  sheets, getDoc, scales, scaleOrigins = {}, detectedScales, shapes, labels, onLabel, onDetect, presence = null,
+  sheets, order = null, getDoc, scales, scaleOrigins = {}, detectedScales, shapes, labels, onLabel, onDetect, presence = null,
   thumbCacheRef, busyRef, openTabs, onOpen, onClose, canClose,
   // stitches (OT #161 port): persisted match-line composites — created from a
   // 2..MAX_GROUP selection, reopened/deleted from the strip below the grid
@@ -49,6 +51,9 @@ export default function SheetGallery({
   // {sheet_no, rev, revises, superseded_by, addendum_label, status, confirmed}})
   // and the Addenda panel opener
   pageRevs = {}, onAddenda,
+  // more plans for a project that already has a set: the canvas's own upload (the blank canvas's drop path); absent on a
+  // read-only seat. addPlansNote: its progress or error, said beside the button
+  onAddPlans = null, addPlansNote = "",
   // Find in drawings opener (components/PlanSearch.jsx)
   onFind, onOpenSchedule,
   // the project — the plan-set index (components/PlanIndexChip.jsx) is read for it
@@ -80,6 +85,9 @@ export default function SheetGallery({
     setPlanUpload(tx("Uploading…"));
     try {
       const r = await api.uploadDocuments(projectId, files, null, "unknown");
+      // nothing stored (not a readable PDF, already in this project): say so, never reload onto the same empty gallery
+      const outcome = uploadOutcome(r, files);
+      if (!outcome.stored) { setPlanUpload(""); toast(outcome.message || tx("The upload didn't finish. Try again."), { tone: "danger", key: "canvas-plan-upload" }); return; }
       window.location.assign(`/projects/${encodeURIComponent(r?.project_id || projectId)}/canvas`);
     } catch (e) { setPlanUpload(""); toast(e.message || tx("The upload didn't finish. Try again."), { tone: "danger", key: "canvas-plan-upload" }); }
   };
@@ -397,8 +405,11 @@ export default function SheetGallery({
   // state, so the sort key changed up to 96 times while the estimator was scrolling: cards
   // reshuffled from filename order toward A-sheet order underneath the scroll position, which
   // reads exactly like being thrown back to the top. The label is still what each card SHOWS.
+  // The canvas hands the set's one order (`order`, the sheet picker's), so the gallery and the picker list the sheets
+  // alike (retest G17); keys it does not name follow in (file, page) order.
   const fileIdx = new Map(sheets.map((sh, i) => [sh.name, i]));
-  const ord = (k) => { const t = parseSheetKey(k); return [fileIdx.get(t.file) ?? 1e6, t.page || 1]; };
+  const orderIdx = new Map((order || []).map((k, i) => [k, i]));
+  const ord = (k) => { if (orderIdx.has(k)) return [-1, orderIdx.get(k)]; const t = parseSheetKey(k); return [fileIdx.get(t.file) ?? 1e6, t.page || 1]; };
   for (const g of groups) g.keys = [...g.keys].sort((a, b) => { const A = ord(a), B = ord(b); return A[0] - B[0] || A[1] - B[1]; });
   // the selection bar's Select all takes every card the search shows, in gallery order
   const matchesQuery = (key) => `${labelOf(key)} ${titleOf(key)} ${key}`.toLowerCase().includes(query.trim().toLowerCase());
@@ -450,11 +461,20 @@ export default function SheetGallery({
         <PlanIndexChip projectId={projectId} index={planIndex} labelOf={labelOf}
           onOpenSheet={(key) => onOpen([key], false)} onOpenSchedule={onOpenSchedule} />
         {onFind && (
-          <button onClick={onFind} title={tx("Find in drawings — search every sheet's text for a tag, room or note (⌘F)")}
+          <button onClick={onFind} title={platformShortcut(tx("Find in drawings — search every sheet's text for a tag, room or note (⌘F)"))}
             style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 10px", border: "1px solid var(--ink-faint)", background: "transparent", color: "var(--ink)", cursor: "pointer", fontFamily: "var(--f-mono)", fontSize: 10.5, letterSpacing: "0.08em", textTransform: "uppercase" }}>
             <Icon name="search" size={12} />{tx("Find")}
           </button>
         )}
+        {onAddPlans && (
+          <label data-add-plans title={tx("Add plans — upload more PDF sheets (or a ZIP, DXF or image) to this project")}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 10px", border: "1px solid var(--ink-faint)", background: "transparent", color: "var(--ink)", cursor: "pointer", fontFamily: "var(--f-body)", fontSize: 11.5 }}>
+            <input type="file" multiple hidden accept=".pdf,.zip,.dxf,.png,.jpg,.jpeg,application/pdf"
+              onChange={(e) => { const files = [...(e.target.files || [])]; e.target.value = ""; if (files.length) onAddPlans(files); }} />
+            <Icon name="plus" size={12} />{tx("Add plans")}
+          </label>
+        )}
+        {onAddPlans && addPlansNote && <span role="status" style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>{addPlansNote}</span>}
         {onAddenda && (
           <button onClick={onAddenda} title={tx("Addenda — record an addendum and see which page replaced which, matched by title-block sheet number")}
             style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 10px", border: "1px solid var(--ink-faint)", background: "transparent", color: "var(--ink)", cursor: "pointer", fontFamily: "var(--f-body)", fontSize: 11.5 }}>

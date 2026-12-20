@@ -6,17 +6,19 @@
 // built-in pieces are read-only and say so ("Duplicate to edit"), and engine words never reach the screen.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
-import { formatMoney } from "../lib/displayFormat.js";
+import { formatMoney, formatPrice } from "../lib/displayFormat.js";
 import { confirmDialog } from "../lib/dialogs.js";
 import { toast } from "../lib/toast.js";
 import { costItemLabel } from "../lib/costbookLabels.js";
-import { MEASURE_LABEL, MEASURE_OF, MEASURE_WORD, applyForm, draftProblems, formOf, inputUnitFor, inputsFor, namesIn, testAssembly, testInputNames, typedFormula } from "../lib/assemblyCalc.js";
+import { MEASURE_LABEL, MEASURE_OF, MEASURE_WORD, applyForm, basisMismatch, basisWords, draftProblems, formOf, inputUnitFor, inputsFor, namesIn, pricedFromChoices, remeasure, typeMismatches, testAssembly, testInputNames, typedFormula, unpricedParts, heldTestValues, testDraftKey } from "../lib/assemblyCalc.js";
+import { updateSummary, usesPrompt } from "../lib/assemblies.js";
 import { madeMessage } from "./MakeConditionsDialog.jsx";
 import TemplateTransfer from "./TemplateTransfer.jsx";
 import LibraryAssistant from "./LibraryAssistant.jsx";
 import { Icon } from "../brand/icons.jsx";
 import StatusMark from "./set/StatusMark.jsx";
 import { EmptySheet, SectionHead, TableSkeleton } from "./library/parts.jsx";
+import { tradeLabelText, tradeOfLabelText } from "../lib/tradeWords.js";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
@@ -28,13 +30,23 @@ const withKeys = (a) => (a ? { ...a, components: (a.components || []).map((c) =>
 const clean = (a) => { const { _k, _draft, _starter, _assistant, builtin, default: _d, ...rest } = a; return { ...rest, components: a.components.map(({ _k: _, ...c }) => c) }; };
 const shape = (a) => JSON.stringify(clean(a || { components: [] }));
 
-export default function AssemblyLibraryPanel({ canEdit, book, currency = "USD", params, setParams, trades = [], tradeIds = [], onConditionsMade }) {
+export default function AssemblyLibraryPanel({ canEdit, book, currency = "USD", params, setParams, trades = [], tradeIds = [], onConditionsMade, onBuild, onChanged }) {
   const money = (v) => formatMoney(v, currency);
   const [rows, setRows] = useState(null), [starters, setStarters] = useState([]);
   const [draft, setDraft] = useState(null), [saved, setSaved] = useState(null);
   const [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const [assist, setAssist] = useState(false);
   const [others, setOthers] = useState(false);   // recipes of trades the company did not pick, shown only on request
+  // where the open assembly is used (backend/assembly_uses.py): conditions keep their copy until they are updated
+  const [uses, setUses] = useState(null);
+  const usesFor = draft && !draft._draft && !draft.builtin ? draft.id : "";
+  useEffect(() => {
+    setUses(null);
+    if (!usesFor) return undefined;
+    let live = true;
+    api.libraryAssemblyUses(usesFor).then((u) => { if (live) setUses(u); }).catch(() => { /* the editor works without the count */ });
+    return () => { live = false; };
+  }, [usesFor]);
   const wanted = params?.get("id") || "";
   const select = useCallback((a) => { const v = withKeys(a); setDraft(v); setSaved(v); setErr(""); }, []);
   const load = useCallback(async (id) => {
@@ -43,12 +55,16 @@ export default function AssemblyLibraryPanel({ canEdit, book, currency = "USD", 
     setRows(list); setStarters(recipes.starters || []);
     return list.find((t) => t.id === id) || null;
   }, []);
+  // the Library index's "04 Assemblies" count reads the page's own copy of the Library: a save, delete or import here
+  // refreshes it (QA walk 2026-12-15: the count stayed at what the page opened with)
+  const changed = () => { onChanged?.(); };
   useEffect(() => { load(wanted).then((hit) => { if (hit) select(hit); }).catch((e) => setErr(e.message)); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = draft && (draft._draft || shape(draft) !== shape(saved));
   const picked = new Set(tradeIds.map((t) => String(t).toLowerCase()));
   const mineOf = (r) => !picked.size || picked.has(String(r.trade || "").toLowerCase());
   const mine = starters.filter(mineOf), theirs = starters.filter((r) => !mineOf(r));
-  const tradeName = (t) => String(t || "").replace(/\b\w/g, (c) => c.toUpperCase());
+  // a trade prints as the trade catalogue names it ("Mechanical / HVAC"), never its id title-cased ("Mechanical / Hvac")
+  const tradeName = (t) => tradeLabelText(t);
   const ro = !canEdit || draft?.builtin;
   const setId = (id) => setParams?.((p) => { const n = new URLSearchParams(p); if (id) n.set("id", id); else n.delete("id"); return n; }, { replace: true });
 
@@ -61,7 +77,7 @@ export default function AssemblyLibraryPanel({ canEdit, book, currency = "USD", 
     if (!(await leave())) return;
     const d = recipe ? { name: recipe.name, trade: recipe.trade, measure_kind: recipe.measure_kind, description: recipe.description, params: { ...(recipe.params || {}) },
       parameter_definitions: recipe.parameter_definitions || {}, components: recipe.components, starter_ref: recipe.id, starter_version: recipe.version, _draft: true, _starter: recipe.name }
-      : { name: "", trade: trades[0] || "", measure_kind: "area", description: "", params: {}, components: [{ item: "", unit: "sf", basis: "area_sf", cost_category: "material", role: "finish", waste_pct: 0 }], _draft: true };
+      : { name: "", trade: tradeOfLabelText(trades[0] || ""), measure_kind: "area", description: "", params: {}, components: [{ item: "", unit: "sf", basis: "area_sf", cost_category: "material", role: "finish", waste_pct: 0 }], _draft: true };
     setDraft(withKeys(d)); setSaved(null); setErr(""); setId("");
   }
   async function save() {
@@ -69,12 +85,16 @@ export default function AssemblyLibraryPanel({ canEdit, book, currency = "USD", 
     if (problems.length) { setErr(problems[0]); return; }
     setBusy(true); setErr("");
     try {
-      const body = clean(draft);
+      // the trade id, also for one saved before as its label ("mechanical / hvac")
+      const body = { ...clean(draft), trade: tradeOfLabelText(draft.trade || "") };
       const result = draft._assistant ? await api.applyLibraryAssembly(draft.id, body)
         : draft._draft ? await api.libraryCreateTemplate("assembly", body) : await api.librarySaveTemplate("assembly", draft.id, body);
       const hit = await load(result.id);
+      changed();
       select(hit || result); setId(result.id);
-      toast.success(`${body.name} saved`);
+      if (result.uses) setUses(result.uses);
+      const ask = usesPrompt(result.uses);
+      toast.success(ask ? tx("{{name}} saved. {{title}}", { name: body.name, title: ask.title }) : tx("{{name}} saved", { name: body.name }));
     } catch (e) { setErr(e.message); }
     setBusy(false);
   }
@@ -85,8 +105,17 @@ export default function AssemblyLibraryPanel({ canEdit, book, currency = "USD", 
   async function remove() {
     if (!(await confirmDialog({ title: tx("Delete {{name}}?", { name: draft.name }), tone: "danger", confirmLabel: tx("Delete"), body: tx("Conditions already priced with it keep their own copy. Conditions in your library that link it lose the link.") }))) return;
     setBusy(true);
-    try { await api.libraryDeleteTemplate("assembly", draft.id); await load(); setDraft(null); setSaved(null); setId(""); toast.success(tx("Assembly deleted")); }
+    try { await api.libraryDeleteTemplate("assembly", draft.id); await load(); changed(); setDraft(null); setSaved(null); setId(""); toast.success(tx("Assembly deleted")); }
     catch (e) { setErr(e.message); }
+    setBusy(false);
+  }
+  async function updateUses() {
+    setBusy(true); setErr("");
+    try {
+      const out = await api.libraryUpdateAssemblyUses(draft.id);
+      (out.failed?.length ? toast.info : toast.success)(updateSummary(out));
+      setUses(await api.libraryAssemblyUses(draft.id).catch(() => null));
+    } catch (e) { setErr(e.message); }
     setBusy(false);
   }
   async function makeCondition() {
@@ -98,8 +127,9 @@ export default function AssemblyLibraryPanel({ canEdit, book, currency = "USD", 
 
   return (
     <div className="lib-asm">
-      <SectionHead number="04" title={tx("Assemblies")} lead={tx("A build-up turns one measured quantity into its materials and labor, priced from your items. Apply one to a condition and the estimate follows.")}>
+      <SectionHead number="04" title={tx("Assemblies")} lead={tx("A build-up turns one measured quantity into its materials and labor, priced from your items. Applying one prices a condition in the estimate. A condition keeps the version it was applied with: when you save a change here, you are offered to update the projects that use it.")}>
         {canEdit && <button type="button" className="ot-btn" onClick={() => setAssist(true)} aria-pressed={assist} disabled={assist}><Icon name="assistant" size={15} />{tx("Draft with the assistant")}</button>}
+        {canEdit && onBuild && <button type="button" className="ot-btn" onClick={() => onBuild("")}>{tx("Build from your prices")}</button>}
         {canEdit && <button type="button" className="ot-btn" onClick={() => startFrom(null)}>{tx("New assembly")}</button>}
       </SectionHead>
       {assist && canEdit && <LibraryAssistant purpose="assembly" disabled={busy} onClose={() => setAssist(false)} onUse={async (s, requestId) => {
@@ -112,10 +142,10 @@ export default function AssemblyLibraryPanel({ canEdit, book, currency = "USD", 
           <nav className="lib-asm-list" aria-label={tx("Assemblies")}>
             {rows.length > 0 && <h2 className="set-h">{tx("Company assemblies")}<span className="lib-list-n">{rows.length}</span></h2>}
             <ul>{rows.map((a) => {
-              const unlinked = (a.components || []).filter((c) => !c.cost_item_ref && !c.productivity_ref && c.unit_cost == null).length;
+              const unlinked = unpricedParts(a.components, book);
               return <li key={a.id}><button type="button" className="lib-asm-item" aria-current={draft?.id === a.id && !draft?._draft ? "true" : undefined} onClick={() => open(a)}>
                 <span className="lib-asm-name">{a.name}</span>
-                <span className="lib-asm-meta">{a.trade || tx("Any trade")} · {(a.components || []).length}{" "}{tx("part")}{(a.components || []).length === 1 ? "" : "s"}</span>
+                <span className="lib-asm-meta">{a.trade ? tradeName(a.trade) : tx("Any trade")} · {(a.components || []).length}{" "}{tx("part")}{(a.components || []).length === 1 ? "" : "s"}</span>
                 {unlinked > 0 && <StatusMark status="needs" count={unlinked} size="sm" label={tx("{{unlinked}} without a cost", { unlinked })} />}
               </button></li>;
             })}</ul>
@@ -141,7 +171,8 @@ export default function AssemblyLibraryPanel({ canEdit, book, currency = "USD", 
               : <Editor draft={draft} setDraft={setDraft} book={book} money={money} ro={ro} trades={trades} busy={busy} err={err} dirty={dirty}
                 onSave={save} onDiscard={async () => { if (await leave()) { if (draft._draft) { setDraft(null); setId(""); } else select(saved); } }}
                 onDuplicate={duplicate} onDelete={remove} onMakeCondition={makeCondition} canEdit={canEdit}
-                transfer={<TemplateTransfer kind="assembly" template={draft} canEdit={canEdit} disabled={busy || dirty} onImported={async (row) => { const hit = await load(row.id); select(hit || row); setId(row.id); }} />} />}
+                notice={<UsesNotice uses={uses} canEdit={canEdit} busy={busy} dirty={dirty} onUpdate={updateUses} onDismiss={() => setUses(null)} />}
+                transfer={<TemplateTransfer kind="assembly" template={draft} canEdit={canEdit} disabled={busy || dirty} onImported={async (row) => { const hit = await load(row.id); changed(); select(hit || row); setId(row.id); }} />} />}
           </div>
         </div>
       )}
@@ -149,23 +180,42 @@ export default function AssemblyLibraryPanel({ canEdit, book, currency = "USD", 
   );
 }
 
-function Editor({ draft, setDraft, book, money, ro, trades, busy, err, dirty, onSave, onDiscard, onDuplicate, onDelete, onMakeCondition, canEdit, transfer }) {
+// "Used in N projects — update them?": after a save (and on opening one) when conditions are priced with an older
+// version. Update re-applies it everywhere it is used; a submitted bid is skipped and named.
+function UsesNotice({ uses, canEdit, busy, dirty, onUpdate, onDismiss }) {
+  const ask = usesPrompt(uses);
+  if (!ask) return null;
+  return (
+    <div className="lib-ro-note lib-asm-uses" role="status">
+      <StatusMark status="needs" decorative />
+      <span className="lib-asm-uses-say"><b>{ask.title}</b>{" "}{ask.body}</span>
+      {canEdit && <button type="button" className="ot-btn ot-btn-sm ot-btn-primary" onClick={onUpdate} disabled={busy || dirty || !ask.open}
+        title={dirty ? tx("Save it first") : undefined}>{tx("Update them")}</button>}
+      <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={onDismiss}>{tx("Not now")}</button>
+    </div>
+  );
+}
+
+function Editor({ draft, setDraft, book, money, ro, trades, busy, err, dirty, onSave, onDiscard, onDuplicate, onDelete, onMakeCondition, canEdit, transfer, notice }) {
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const measure = MEASURE_OF[draft.measure_kind] || "area_sf";
   const line = (i, patch) => setDraft((d) => ({ ...d, components: d.components.map((c, j) => (j === i ? { ...c, ...patch } : c)) }));
   const addInputs = (defs) => setDraft((d) => ({ ...d, parameter_definitions: { ...defs, ...(d.parameter_definitions || {}) } }));
   const problems = draftProblems(draft);
-  const unlinked = draft.components.filter((c) => !c.cost_item_ref && !c.productivity_ref && c.unit_cost == null).length;
+  const unlinked = unpricedParts(draft.components, book);
   const priceable = [...(book?.items || []), ...(book?.equipment || [])];
+  // a Labor line linked to a material-only item prices that material as labor: never "Complete." (retest 16)
+  const mismatched = typeMismatches(draft.components, priceable);
+  const TYPE_WORD = { material: tx("material"), labor: tx("labor"), equipment: tx("equipment"), subcontract: tx("subcontract"), other: tx("other") };
   return (
     <div className="lib-asm-editor">
       {draft.builtin && <p className="lib-ro-note"><StatusMark status="none" decorative />{" "}{tx("Built-in and read-only.")}{" "}<button type="button" className="lib-link" onClick={onDuplicate}>{tx("Duplicate to edit")}</button></p>}
+      {notice}
       {draft._draft && <p className="lib-ro-note"><StatusMark status="progress" decorative /> {" "}<Tx k={"Draft<0/> — nothing is saved until you save it."} c={[draft._starter ? " " + tx("from the recipe “{{_starter}}”", { _starter: draft._starter }) : ""]} /></p>}
       <fieldset className="lib-asm-head" disabled={ro || busy}>
         <label className="lib-f lib-f-wide"><span>{tx("Name")}</span><input className="ot-input" value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} placeholder={tx("e.g. Interior partition, one layer each side")} /></label>
-        <label className="lib-f"><span>{tx("Trade")}</span><input className="ot-input" list="lib-asm-trades" value={draft.trade} maxLength={80} onChange={(e) => set({ trade: e.target.value })} placeholder={tx("Choose a trade")} />
-          <datalist id="lib-asm-trades">{trades.map((t) => <option key={t} value={t} />)}</datalist></label>
-        <label className="lib-f"><span>{tx("Measured as")}</span><select className="ot-input" value={draft.measure_kind} onChange={(e) => set({ measure_kind: e.target.value })}>{KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        <TradeField key={draft.id || "draft"} trade={draft.trade} trades={trades} onChange={(trade) => set({ trade })} />
+        <label className="lib-f"><span>{tx("Measured as")}</span><select className="ot-input" value={draft.measure_kind} onChange={(e) => setDraft((d) => ({ ...d, ...remeasure(d, e.target.value) }))}>{KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         <label className="lib-f lib-f-wide"><span>{tx("What it includes")}</span><input className="ot-input" value={draft.description || ""} maxLength={200} onChange={(e) => set({ description: e.target.value })} placeholder={tx("One line a reviewer reads before applying it")} /></label>
       </fieldset>
 
@@ -173,7 +223,7 @@ function Editor({ draft, setDraft, book, money, ro, trades, busy, err, dirty, on
 
       <section className="lib-asm-parts" aria-label={tx("Components")}>
         <h2 className="set-h">{tx("Components")}<span className="lib-list-n">{draft.components.length}</span></h2>
-        {draft.components.map((c, i) => <Component key={c._k} c={c} i={i} measure={measure} line={line} priceable={priceable} book={book} ro={ro || busy}
+        {draft.components.map((c, i) => <Component key={c._k} c={c} i={i} kind={draft.measure_kind} measure={measure} line={line} priceable={priceable} book={book} ro={ro || busy}
           onRemove={() => set({ components: draft.components.filter((_, j) => j !== i) })} addInputs={addInputs} />)}
         {!ro && <button type="button" className="ot-btn ot-btn-sm" onClick={() => set({ components: [...draft.components, { _k: editKey(), item: "", unit: MEASURE_WORD[measure]?.toLowerCase() === "wall sf" ? "sf" : (MEASURE_WORD[measure] || "ea").toLowerCase(), basis: measure, cost_category: "material", role: "finish", waste_pct: 0 }] })}>{tx("Add a component")}</button>}
       </section>
@@ -181,9 +231,10 @@ function Editor({ draft, setDraft, book, money, ro, trades, busy, err, dirty, on
       <TestCalculator draft={draft} book={book} money={money} />
 
       {err && <p className="ciw-error" role="alert">{err}</p>}
-      <footer className="lib-asm-foot">
+      <footer className="lib-asm-foot" data-sticky={!ro && dirty ? "" : undefined}>
         <span className="lib-asm-check">{problems.length ? <><StatusMark status="needs" decorative /> {problems[0]}{problems.length > 1 ? " " + tx("(+{{v1}} more)", { v1: problems.length - 1 }) : ""}</>
           : unlinked ? <><StatusMark status="needs" decorative /> {unlinked} {" "}<Tx k={"component<0/> no cost linked — <1/> as needs price."} c={[unlinked === 1 ? " has" : "s have", unlinked === 1 ? tx("it prices") : tx("they price")]} /></>
+          : mismatched.length ? <><StatusMark status="needs" decorative /> {tx("Component {{n}} is a {{type}} line priced from a {{other}} item: link a {{type}} item.", { n: mismatched[0].i + 1, type: TYPE_WORD[mismatched[0].type] || mismatched[0].type, other: TYPE_WORD[mismatched[0].other] || mismatched[0].other })}{mismatched.length > 1 ? " " + tx("(+{{v1}} more)", { v1: mismatched.length - 1 }) : ""}</>
           : <><StatusMark status="done" decorative />{" "}{tx("Complete.")}</>}</span>
         {!draft._draft && !draft.builtin && <span className="lib-asm-more">{transfer}
           {canEdit && <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={onDuplicate} disabled={busy}>{tx("Duplicate")}</button>}
@@ -194,6 +245,16 @@ function Editor({ draft, setDraft, book, money, ro, trades, busy, err, dirty, on
       </footer>
     </div>
   );
+}
+
+// The trade as the catalogue prints it ("Mechanical / HVAC", "Flooring"), stored as its trade id ("mechanical",
+// "flooring"); a trade outside the catalogue is kept as typed. The text is the field's own while it is typed in.
+function TradeField({ trade, trades, onChange }) {
+  const [text, setText] = useState(() => tradeLabelText(trade));
+  useEffect(() => { setText((t) => (tradeOfLabelText(t) === String(trade || "") ? t : tradeLabelText(trade))); }, [trade]);
+  return <label className="lib-f"><span>{tx("Trade")}</span><input className="ot-input" list="lib-asm-trades" value={text} maxLength={80}
+    onChange={(e) => { setText(e.target.value); onChange(tradeOfLabelText(e.target.value)); }} placeholder={tx("Choose a trade")} />
+    <datalist id="lib-asm-trades">{[...new Set(trades.map((t) => tradeLabelText(t)))].map((t) => <option key={t} value={t} />)}</datalist></label>;
 }
 
 // typed inputs: label, unit, default (blank = asked on every condition)
@@ -244,7 +305,7 @@ function Inputs({ draft, set, ro }) {
   );
 }
 
-function Component({ c, i, measure, line, priceable, book, ro, onRemove, addInputs }) {
+function Component({ c, i, kind, measure, line, priceable, book, ro, onRemove, addInputs }) {
   const f = formOf(c, measure);
   const [form, setForm] = useState(f.form);
   const [custom, setCustom] = useState(f.form === "custom");
@@ -286,7 +347,7 @@ function Component({ c, i, measure, line, priceable, book, ro, onRemove, addInpu
           <small><Tx k={"Names: <0/> and your inputs. The test below reads it."} c={[["area_sf", "wall_sf", "perimeter_lf", "count", "volume_cy"].join(", ")]} /></small></label>}
         <label className="lib-f lib-f-num"><span>{tx("Waste %")}</span><input className="ot-input lib-num" inputMode="decimal" value={+((Number(c.waste_pct) || 0) * 100).toFixed(4)}
           onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v >= 0 && v <= 100) line(i, { waste_pct: v / 100 }); }} /></label>
-        <label className="lib-f lib-f-num"><span>{(c.unit || "unit").toUpperCase()}{" "}{tx("covers")}</span><input className="ot-input lib-num" inputMode="decimal" value={c.coverage ?? ""} placeholder="1:1"
+        <label className="lib-f lib-f-num"><span>{String(c.unit || "").trim() ? String(c.unit).trim().toUpperCase() : tx("Unit")}{" "}{tx("covers")}</span><input className="ot-input lib-num" inputMode="decimal" value={c.coverage ?? ""} placeholder="1:1"
           onChange={(e) => line(i, { coverage: e.target.value === "" ? null : Number(e.target.value) })} /></label>
       </div>
       <div className="lib-asm-part-row">
@@ -295,12 +356,16 @@ function Component({ c, i, measure, line, priceable, book, ro, onRemove, addInpu
             const x = priceable.find((v) => v.id === e.target.value);
             line(i, { cost_item_ref: e.target.value, ...(x ? { item: c.item || x.name, unit: x.unit || x.period || c.unit, cost_category: x.category || "equipment", role: x.category === "labor" ? "labor" : x.category === "material" ? "finish" : x.category || "equipment",
               ...(Number(x.suggested_waste) > 0 && !(Number(c.waste_pct) > 0) ? { waste_pct: Number(x.suggested_waste) / 100 } : {}) } : {}) });
-          }}><option value="">{tx("No item linked — needs price")}</option>{priceable.map((x) => <option key={x.id} value={x.id}>{costItemLabel(x)}</option>)}</select></label>
-        {(c.cost_category === "labor" || c.role === "labor") && <label className="lib-f lib-f-wide"><span>{tx("Or a productivity rate")}</span>
-          <select className="ot-input" value={c.productivity_ref || ""} onChange={(e) => line(i, { productivity_ref: e.target.value, ...(e.target.value ? { role: "labor", cost_category: "labor" } : {}) })}>
-            <option value="">{tx("None")}</option>{(book?.productivity || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
-        <span className="lib-asm-src">{item ? `${item.name}: ${formatMoney(item.unit_cost ?? item.rate)} / ${(item.unit || item.period || "").toUpperCase()}` : prod ? tx("{{name}}: {{units_per_hour}} {{v122}}/crew-hr", { name: prod.name, units_per_hour: prod.units_per_hour, v122: String(prod.unit || "").toUpperCase() }) : c.unit_cost != null ? tx("typed price {{money}}", { money: formatMoney(c.unit_cost) }) : ""}</span>
+          }}><option value="">{tx("No item linked — needs price")}</option>{pricedFromChoices(c, priceable).map((x) => <option key={x.id} value={x.id}>{costItemLabel(x)}</option>)}</select></label>
+        {/* a picker that offers only "None" is no choice (retest 16): with no production rates, it says so */}
+        {(c.cost_category === "labor" || c.role === "labor") && ((book?.productivity || []).length || c.productivity_ref
+          ? <label className="lib-f lib-f-wide"><span>{tx("Or a productivity rate")}</span>
+            <select className="ot-input" value={c.productivity_ref || ""} onChange={(e) => line(i, { productivity_ref: e.target.value, ...(e.target.value ? { role: "labor", cost_category: "labor" } : {}) })}>
+              <option value="">{tx("None")}</option>{(book?.productivity || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          : <div className="lib-f lib-f-wide" data-no-productivity=""><span>{tx("Or a productivity rate")}</span><small>{tx("No production rates in the company library yet.")}</small></div>)}
+        <span className="lib-asm-src">{item ? `${item.name}: ${formatPrice(item.unit_cost ?? item.rate)} / ${(item.unit || item.period || "").toUpperCase()}` : prod ? tx("{{name}}: {{units_per_hour}} {{v122}}/crew-hr", { name: prod.name, units_per_hour: prod.units_per_hour, v122: String(prod.unit || "").toUpperCase() }) : c.unit_cost != null ? tx("typed price {{money}}", { money: formatPrice(c.unit_cost) }) : ""}</span>
       </div>
+      {basisMismatch(c, kind).length > 0 && <p className="lib-asm-say" role="note" data-needs-basis=""><StatusMark status="needs" decorative />{" "}{basisWords(i, basisMismatch(c, kind), kind)}</p>}
       {unknown.length > 0 && shown === "custom" && <p className="lib-asm-say">{tx("Reads:")}{" "}{unknown.join(", ")}</p>}
     </fieldset>
   );
@@ -309,7 +374,10 @@ function Component({ c, i, measure, line, priceable, book, ro, onRemove, addInpu
 function TestCalculator({ draft, book, money }) {
   const measure = MEASURE_OF[draft.measure_kind] || "area_sf";
   const names = useMemo(() => testInputNames(draft), [draft]);
-  const [values, setValues] = useState({ [measure]: "100" });
+  // what was typed here belongs to this assembly: another one opened starts from its own measure (W3)
+  const [held, setHeld] = useState(null);
+  const values = heldTestValues(held, draft);
+  const setValues = (fn) => setHeld({ key: testDraftKey(draft), values: fn(values) });
   // a blank test input is left out, so the calculator names it instead of reading it as 0
   const env = Object.fromEntries(names.map((n) => [n, values[n] ?? draft.params?.[n] ?? ""]).filter(([, v]) => v !== "" && v != null).map(([n, v]) => [n, Number(v)]));
   const result = testAssembly(draft, env, book);
@@ -332,7 +400,7 @@ function TestCalculator({ draft, book, money }) {
               <td data-num="">{r.unitCost == null ? tx("Needs price") : money(r.unitCost)}</td>
               <td data-num="">{r.extended == null ? tx("Needs price") : money(r.extended)}</td></>}
           </tr>))}</tbody>
-        <tfoot><tr><td>{tx("Total")}</td><td colSpan={3} data-num="">{result.perUnit != null ? `${money(result.perUnit)} per ${MEASURE_WORD[measure]}` : ""}</td><td data-num="">{money(result.total)}</td></tr></tfoot>
+        <tfoot><tr><td>{tx("Total")}</td><td colSpan={3} data-num="">{result.perUnit != null ? `${money(result.perUnit)} per ${MEASURE_WORD[measure]}` : ""}{result.fixed > 0 ? " " + tx("+ {{money}} per condition", { money: money(result.fixed) }) : ""}</td><td data-num="">{money(result.total)}</td></tr></tfoot>
       </table></div>
       {result.missing > 0 && <p className="ciw-muted">{result.missing} {" "}<Tx k={"component<0/> not in the total yet. A project prices it the same way once each condition states its inputs."} c={[result.missing === 1 ? "" : "s"]} /></p>}
     </section>

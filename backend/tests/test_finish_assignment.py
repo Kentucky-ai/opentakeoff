@@ -164,7 +164,72 @@ def test_floor_takeoff_gives_a_room_the_one_floor_code_it_prints(env, monkeypatc
     client, root, calls = env
     monkeypatch.setattr(plan_index, "graph", lambda d: {"tables": [], "rooms": []})
     calls["status"]["sh_1"] = {"status": "done", "rooms": fc([SQ])}
-    monkeypatch.setattr(main, "_printed_floor_codes", lambda pid, sheet, cids: {cids[0]: "PT-10"})
+    reads = []
+
+    def printed(pid, sheet, cids):
+        reads.append("printed")
+        return {cids[0]: "PT-10"}
+
+    def units(pid, sheet, cids):
+        reads.append("units")
+        return {}
+
+    monkeypatch.setattr(main, "_printed_floor_codes", printed)
+    monkeypatch.setattr(main, "_unit_finish_rooms", units)
     out = client.post("/api/projects/p1/canvas/floor-takeoff", json={"sheet_id": SHEET}, headers=HDR).json()
     by = {p["finish"]: p["rooms"] for p in out["proposed"]}
+    assert reads == ["printed", "units"]
     assert by == {"PT-10": ["untagged (PT-10, printed in the room)"]} and "PT-10" in out["conditions_created"]
+
+
+def _record_with_floor_code(root, sheet, code_label, x, y, family="floor"):
+    """A project record that locates one code on the sheet (page fractions), as the indexer writes it."""
+    import gzip
+    (root / "p1" / "index").mkdir(parents=True, exist_ok=True)
+    rec = {"schema": "test", "entities": [
+        {"id": "code:FT01W", "kind": "code", "key": "FT01W", "facts": {"family": family, "aliases": [code_label]}},
+        {"id": "room:102", "kind": "room", "key": "102", "facts": {}}],
+        "links": [{"id": "lnk_1", "from": "code:FT01W", "to": "room:102", "rel": "located_in", "method": "room_region",
+                   "source": {"sheet_id": sheet, "bbox_norm": [x - 0.01, y - 0.003, x + 0.01, y + 0.003]}}]}
+    (root / "p1" / "index" / "record.json.gz").write_bytes(gzip.compress(json.dumps(rec).encode()))
+
+
+def _printed_codes_env(monkeypatch, root, words):
+    """_printed_floor_codes with the page's words given and one candidate room over ROOM."""
+    import floor_model_check
+    import sheet_image
+    from shapely.geometry import Polygon
+    import store
+    monkeypatch.setattr(store, "PROJECTS_DIR", root)
+    monkeypatch.setattr(main, "_read_annotations", lambda pid: {"sheets": [{"sheet_id": SHEET, "units_per_px": 0.05}]})
+    monkeypatch.setattr(floor_model_check, "native_words", lambda d, s: words)
+    monkeypatch.setattr(sheet_image, "sheet_page_pt", lambda d, s: (W, H, 0))
+    monkeypatch.setattr(main, "_floor_takeoff_geometry", lambda pid, ids: {"c1": Polygon(ROOM)})
+
+
+def test_a_floor_code_the_record_locates_in_the_room_counts_without_a_material_word(ws, monkeypatch):
+    """a coffee shop Goshen A2.0: every room prints "FT-01 (W)" over the base line "FTB-01(W) COVE" and no material word, so
+    floor_labels alone found nothing and every room came back UNASSIGNED FLOOR. The record's finish schedule says
+    FT-01 (W) is floor and its link puts the printed tag inside room 102."""
+    client, root = ws
+    _record_with_floor_code(root, SHEET, "FT-01 (W)", 0.3, 0.25)
+    _printed_codes_env(monkeypatch, root, [word("FT-01", 0.3, 0.25), word("(W)", 0.31, 0.25), word("FTB-01(W)", 0.3, 0.26)])
+    assert main._printed_floor_codes("p1", SHEET, ["c1"]) == {"c1": "FT-01 (W)"}
+
+
+def test_the_record_and_the_page_spelling_the_same_code_differently_is_still_one_code(ws, monkeypatch):
+    client, root = ws
+    _record_with_floor_code(root, SHEET, "FT-01 (W)", 0.3, 0.25)
+    _printed_codes_env(monkeypatch, root, [word("TILE", 0.2, 0.25), word("FT-01(W).", 0.2, 0.256)])
+    assert main._printed_floor_codes("p1", SHEET, ["c1"]) == {"c1": "FT-01 (W)"}
+
+
+def test_a_code_the_record_locates_outside_the_room_or_in_another_family_does_not_count(ws, monkeypatch):
+    client, root = ws
+    _record_with_floor_code(root, SHEET, "FT-01 (W)", 0.8, 0.8)              # another room's tag
+    _printed_codes_env(monkeypatch, root, [])
+    assert main._printed_floor_codes("p1", SHEET, ["c1"]) == {}
+    _record_with_floor_code(root, SHEET, "WT-04 (W)", 0.3, 0.25, family="wall")
+    from project_record import storage
+    storage._CACHE.clear()
+    assert main._printed_floor_codes("p1", SHEET, ["c1"]) == {}

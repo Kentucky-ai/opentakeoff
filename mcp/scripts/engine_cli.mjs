@@ -75,6 +75,12 @@
 //   frontend/src/lib/roomFinishTools.js (the sheet graph's room-finish reader) — the SAME
 //   module the MCP verbs run. Needs Node's TypeScript stripping for sheetgraph.ts.
 //
+// Mode 8 (one-shot):  node engine_cli.mjs assembly-patch   < JSON, > JSON
+//
+//   stdin  {"items":[{"condition":<canvas condition>,"assembly":<library assembly>}, …]}
+//   stdout {"ok":true,"results":[{"patch":{…}} | {"error":"…"}, …]}
+//   frontend/src/lib/assemblyPatch.js — the condition panel's Apply assembly, one engine.
+//
 // Errors go to stderr + exit 1. Every unit conversion and every filesystem/
 // network touch stays with the caller.
 import { createInterface } from "node:readline";
@@ -370,6 +376,16 @@ try {
       };
     }
     process.stdout.write(JSON.stringify({ ok: true, out, surround_parts: surround }));
+  } else if (mode === "assembly-patch") {
+    // Re-applying a changed Library assembly to the conditions that use it (backend/assembly_uses.py): the SAME
+    // assemblyPatch the condition panel's Apply assembly runs (frontend/src/lib/assemblyPatch.js), one per condition.
+    const { items } = JSON.parse(await read());
+    if (!Array.isArray(items)) throw new Error("stdin must carry {items: [...]}");
+    const { assemblyPatch } = await import("../../frontend/src/lib/assemblyPatch.js");
+    const results = items.map(({ condition, assembly }) => {
+      try { return { patch: assemblyPatch(condition, assembly) }; } catch (e) { return { error: String(e?.message || e) }; }
+    });
+    process.stdout.write(JSON.stringify({ ok: true, results }));
   } else if (mode === "room-schedule") {
     const job = JSON.parse(await read());
     const { readScheduleResult, reconcileResult } = await import("../../frontend/src/lib/roomFinishTools.js");
@@ -378,7 +394,7 @@ try {
       : readScheduleResult({ sheet_id: job.sheet_id, doc: job.doc || null, model: job.model || null, graph: job.graph || null });
     process.stdout.write(JSON.stringify({ ok: true, out }));
   } else {
-    throw new Error(`unknown mode ${JSON.stringify(mode)} — expected "shared-runs", "dxf", "trace-room", "trace-room-sam", "trace-room-net", "detect-rooms", "symbol-sweep", "trace-line", "wall-model" or "room-schedule"`);
+    throw new Error(`unknown mode ${JSON.stringify(mode)} — expected "shared-runs", "dxf", "trace-room", "trace-room-sam", "trace-room-net", "detect-rooms", "symbol-sweep", "trace-line", "wall-model", "assembly-patch" or "room-schedule"`);
   }
 } catch (e) {
   console.error(String(e?.message || e));

@@ -75,3 +75,22 @@ export function assignShapeLabel(shapes, id, value) {
 export function renameShapeLabel(shapes, oldV, newV) {
   return shapes.map((s) => (s?.label === oldV ? { ...s, label: newV } : s));
 }
+
+// A model's internal review mark on a suggestion's label ("Equipment (check)", "Fitting (check)", "Needs size (check)": the
+// HVAC model marks what it is unsure of this way, backend hvac_model.rows) is not a phase/area label: it never joins the
+// label list when the suggestion is kept, and the canvas's Label picker never lists it (retest 2026-12-16: the picker
+// listed "Equipment (check)" and "Fitting (check)").
+const REVIEW_MARK = /\s\(check\)\s*$/i;
+export function isReviewMark(v) {
+  return typeof v === "string" && REVIEW_MARK.test(v);
+}
+
+/** The labels the Label picker lists: the vocabulary without review marks. */
+export function pickerLabels(labels) {
+  return (Array.isArray(labels) ? labels : []).filter((v) => !isReviewMark(v));
+}
+
+/** The picker's value for a shape's label: "" (No label) for a review mark, else the label. */
+export function pickerValue(v) {
+  return isReviewMark(v) ? "" : (v || "");
+}

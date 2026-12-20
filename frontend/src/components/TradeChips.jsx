@@ -40,7 +40,7 @@ export default function TradeChips({ packages, activeId, choices, catalog, canEd
       {canEdit && !adding && <button type="button" className="ot-btn ot-btn-sm" disabled={busy} onClick={() => setAdding(true)}>{tx("+ Add trade")}</button>}
     </div>
     {confirming && (() => { const p = packages.find(x => x.id === confirming); return p && <div className="ot-trade-confirm" role="alertdialog" aria-label={tx("Remove {{label}}", { label: p.label })}>
-      <span><Tx k={"Remove <0/> from this bid?"} c={[p.trade === 'general' ? tx("General takeoff") : p.label]} />{" "} {removeNote || tx("Its scope moves to By others and its takeoff tools are hidden.")}</span>
+      <span><Tx k={"Remove <0/> from this bid?"} c={[p.trade === 'general' ? tx("General takeoff") : p.label]} />{" "} {removeNote || tx("Its takeoff tools are hidden. A trade that still holds takeoff or estimate lines stays in this bid until they are removed.")}</span>
       <button type="button" className="ot-btn ot-btn-sm" disabled={busy} onClick={() => { setConfirming(''); onRemove(p.id); }}>{tx("Remove")}</button>
       <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => setConfirming('')}>{tx("Keep it")}</button>
     </div>; })()}

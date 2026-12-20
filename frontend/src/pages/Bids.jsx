@@ -18,7 +18,7 @@ import { Icon } from "../brand/icons.jsx";
 import { bidBoard, boardTotals, cardValue, OPEN_STAGES, STAGES } from "../lib/bidBoard.js";
 import { bidNumbers, nextAction, stageWord, totalWords, tradeNames } from "../lib/projectNext.js";
 import { documentsSettled, useDocumentsReady } from "../components/DocumentsReady.jsx";
-import { lastTabHash } from "../lib/projectNav.js";
+import { projectPath } from "../lib/projectNav.js";
 import { formatMoney } from "../lib/displayFormat.js";
 import { plural } from "../lib/vocabulary.js";
 import { toast } from "../lib/toast.js";
@@ -47,13 +47,13 @@ const person = (n) => (/^visitor-/.test(n || "") ? tx("Demo visitor {{slice}}", 
 
 /** When a bid is due and how urgent: error (late, or today and not sent), needs (this week), "" otherwise. */
 function dueOf(c) {
-  if (!c.due) return { date: "No bid date", when: "", tone: "muted" };
+  if (!c.due) return { date: tx("No bid date"), when: "", tone: "muted" };
   const d = dateOf(c.due);
   const decided = c.stage === "won" || c.stage === "lost";
   const unsent = c.stage === "invite" || c.stage === "working";
   const tone = decided ? "" : unsent && c.daysLeft <= 0 ? "error" : unsent && c.daysLeft <= 7 ? "needs" : "";
   // a sent bid no longer counts down to its due date (e2e4): it says it went out
-  const when = decided ? "" : c.stage === "submitted" ? "sent" : countdownWords(c.daysLeft);
+  const when = decided ? "" : c.stage === "submitted" ? tx("sent") : countdownWords(c.daysLeft);
   return { date: `${shortDate(d)}${c.dueTime ? ` · ${c.dueTime}` : ""}`, when, tone };
 }
 
@@ -170,7 +170,7 @@ export default function Bids() {
 
   const setView = (next) => setParams((p) => { const q = new URLSearchParams(p); if (next === "open") q.delete("stage"); else q.set("stage", next); q.delete("bid"); return q; }, { replace: true });
   const select = (key) => setParams((p) => { const q = new URLSearchParams(p); if (key) q.set("bid", key); else q.delete("bid"); return q; }, { replace: true });
-  const openProject = (c) => nav(`/projects/${c.projectId}${lastTabHash(c.projectId)}`);
+  const openProject = (c) => nav(projectPath(c.projectId));
 
   async function start(c) {
     setBusy(c.key);
@@ -253,21 +253,21 @@ export default function Bids() {
     nextDue
       ? { label: tx("Next due"), value: nextDue.name, lead: true, note: `${dueOf(nextDue).date} · ${countdownWords(nextDue.daysLeft)}`, status: nextDue.daysLeft <= 7 ? "needs" : undefined,
         onClick: () => { setView("open"); select(nextDue.key); }, title: tx("Open this bid's details") }
-      : { label: tx("Next due"), value: totals.overdue ? `${plural(totals.overdue, "bid")} past due` : "Nothing due", lead: true, status: totals.overdue ? "needs" : undefined, tone: totals.overdue ? "default" : "muted",
+      : { label: tx("Next due"), value: totals.overdue ? tx("{{plural}} past due", { plural: plural(totals.overdue, "bid") }) : tx("Nothing due"), lead: true, status: totals.overdue ? "needs" : undefined, tone: totals.overdue ? "default" : "muted",
         note: totals.overdue ? tx("not sent, date passed") : tx("no open bid has a date ahead") },
     totals.pipeline > 0
       ? { label: tx("Pipeline"), value: money(totals.pipeline), mono: true, note: totals.pipelineUnpriced ? tx("{{v1}} of {{open}} open bids priced", { v1: totals.open - totals.pipelineUnpriced, open: totals.open }) : totals.open === 1 ? tx("the 1 open bid is priced") : tx("all {{open}} open bids priced", { open: totals.open }),
         title: tx("Priced totals of open bids. A total still carrying placeholder prices is not counted.") }
-      : { label: tx("Pipeline"), value: "No priced bids yet", tone: "muted", note: totals.open ? tx("{{plural}} to price", { plural: plural(totals.open, "open bid") }) : "" },
+      : { label: tx("Pipeline"), value: tx("No priced bids yet"), tone: "muted", note: totals.open ? tx("{{plural}} to price", { plural: plural(totals.open, "open bid") }) : "" },
     (() => {
       const sent = cards.filter((c) => !c.sample && c.stage === "submitted");
       const value = sent.reduce((n, c) => n + (cardValue(c) || 0), 0);
       return sent.length
-        ? { label: tx("Awaiting a result"), value: plural(sent.length, "bid"), note: value ? `${money(value)} sent` : tx("sent, no answer yet"), onClick: () => setView("submitted"), title: tx("Show the sent bids") }
-        : { label: tx("Awaiting a result"), value: "None", tone: "muted", note: tx("nothing sent and waiting") };
+        ? { label: tx("Awaiting a result"), value: plural(sent.length, "bid"), note: value ? tx("{{amount}} sent", { amount: money(value) }) : tx("sent, no answer yet"), onClick: () => setView("submitted"), title: tx("Show the sent bids") }
+        : { label: tx("Awaiting a result"), value: tx("None"), tone: "muted", note: tx("nothing sent and waiting") };
     })(),
     totals.winRate == null
-      ? { label: tx("Win rate"), value: "No decided bids yet", tone: "muted", note: tx("record won or lost on a sent bid") }
+      ? { label: tx("Win rate"), value: tx("No decided bids yet"), tone: "muted", note: tx("record won or lost on a sent bid") }
       : { label: tx("Win rate"), value: `${Math.round(totals.winRate * 100)}%`, mono: true, note: tx("{{won}} won of {{decided}} decided", { won: totals.counts.won, decided: totals.decided }) },
   ];
 
@@ -312,12 +312,12 @@ export default function Bids() {
 
   const emptyFor = {
     open: mailOn
-      ? { title: tx("No open bids"), body: tx("A bid starts as a project with a due date — or an invitation to bid from your connected mailbox lands here to start."), action: { label: tx("New project"), to: "/projects/new", icon: "plus" }, secondary: { label: tx("Open the Inbox"), to: "/inbox" } }
-      : { title: tx("No open bids"), body: tx("A bid starts as a project: upload its plans and set the due date on New project."), action: { label: tx("New project"), to: "/projects/new", icon: "plus" } },
+      ? { title: tx("No open bids"), body: tx("A bid starts as a project with a due date — or an invitation to bid from your connected mailbox lands here to start."), action: { label: tx("New project"), to: "/projects/start", icon: "plus" }, secondary: { label: tx("Open the Inbox"), to: "/inbox" } }
+      : { title: tx("No open bids"), body: tx("A bid starts as a project: upload its plans and set the due date on New project."), action: { label: tx("New project"), to: "/projects/start", icon: "plus" } },
     invite: mailOn
       ? { title: tx("No invitations waiting"), body: tx("Invitations the Inbox reads and nobody has started yet show here."), action: { label: tx("Open the Inbox"), to: "/inbox", icon: "inbox" }, secondary: { label: tx("Show open bids"), onClick: () => setView("open") } }
-      : { title: tx("No invitations waiting"), body: tx("Mail is off in this copy, so no invitations come in. Start a bid from New project with its plans."), action: { label: tx("New project"), to: "/projects/new", icon: "plus" }, secondary: { label: tx("Show open bids"), onClick: () => setView("open") } },
-    working: { title: tx("Nothing in progress"), body: tx("Projects being taken off and priced show here until they're sent."), action: { label: tx("New project"), to: "/projects/new", icon: "plus" }, secondary: { label: tx("Show open bids"), onClick: () => setView("open") } },
+      : { title: tx("No invitations waiting"), body: tx("Mail is off in this copy, so no invitations come in. Start a bid from New project with its plans."), action: { label: tx("New project"), to: "/projects/start", icon: "plus" }, secondary: { label: tx("Show open bids"), onClick: () => setView("open") } },
+    working: { title: tx("Nothing in progress"), body: tx("Projects being taken off and priced show here until they're sent."), action: { label: tx("New project"), to: "/projects/start", icon: "plus" }, secondary: { label: tx("Show open bids"), onClick: () => setView("open") } },
     submitted: { title: tx("Nothing sent and waiting"), body: tx("Bids you've sent wait here for the GC's answer. Record won or lost from the bid."), action: { label: tx("Show open bids"), onClick: () => setView("open") } },
     won: { title: tx("No wins recorded yet"), body: tx("Record a sent bid won from its row; the award total counts in the win rate."), action: { label: tx("Show sent bids"), onClick: () => setView("submitted") } },
     lost: { title: tx("No losses recorded"), body: tx("Bids you mark lost show here and count in the win rate."), action: { label: tx("Show sent bids"), onClick: () => setView("submitted") } },
@@ -325,7 +325,7 @@ export default function Bids() {
 
   return (
     <PageFrame className="pf" mainLabel={tx("Bid board")} inspector={inspector}
-      titleBlock={{ cells, label: tx("Bid board summary"), actions: <Link className="ot-btn" to="/projects/new" title={tx("A bid starts as a project with a due date")}><Icon name="plus" size={16} />{tx("New bid")}</Link> }}>
+      titleBlock={{ cells, label: tx("Bid board summary"), actions: <Link className="ot-btn" to="/projects/start" title={tx("A bid starts as a project with a due date")}><Icon name="plus" size={16} />{tx("New bid")}</Link> }}>
       <div className="pf-body" data-fill="">
         <div className="pf-bar">
           <ViewTabs label={tx("Bid stage")} views={views} value={stage} onChange={setView} />
@@ -356,7 +356,7 @@ export default function Bids() {
                     const v = cardValue(c);
                     const tot = c.projectId ? (v != null ? { text: money(v), money: true } : totalWords(c.summary, c.stage === "won" ? c.award : null)) : { text: tx("Not started"), money: false };
                     const no = numbers.get(c.projectId);
-                    const sub = [c.gcs.length ? c.gcs.join(", ") : "No GC yet", c.owner && person(c.owner), p && tradeNames(p).join(", ")].filter(Boolean).join(" · ");
+                    const sub = [c.gcs.length ? c.gcs.join(", ") : tx("No GC yet"), c.owner && person(c.owner), p && tradeNames(p).join(", ")].filter(Boolean).join(" · ");
                     return (
                       <tr key={c.key} data-row="" tabIndex={0} aria-selected={c.key === selKey} onClick={() => select(c.key)}
                         onDoubleClick={() => c.projectId && openProject(c)} onKeyDown={(e) => onRowKey(e, i)}>

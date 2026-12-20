@@ -118,3 +118,66 @@ def test_a_typed_labor_rate_keeps_the_library_items_install_hours():
     priced = out["lines"][0]
     assert priced["matched_by"] == "override" and priced["extended"] == 380.0
     assert priced["hours"] == 6.0 and out["totals"]["labor_hours"] == 6.0
+
+
+# ── R10: a blank quantity is never 1, and a price on a line with no quantity is kept ─────────────────────────────────
+
+def test_a_typed_line_with_no_quantity_needs_one_and_prices_nothing(client):
+    """R10 (fictional): Add line with the quantity left blank saved 1 and priced the line. It stays blank: the saved add-on
+    has no quantity, its line reads "needs a quantity" and adds nothing to the bid; a lump sum is still one."""
+    r = client.post("/api/projects/p1/edit", json={"target": "addon_add", "id": "Q1", "fields": {
+        "name": "Fictional curb adapters", "qty": None, "unit": "ea", "unit_cost": 25, "section": "material"}})
+    assert r.status_code == 200, r.text
+    saved = next(a for a in pipeline.load_model("p1").addons if a.id == "Q1")
+    assert saved.qty is None and saved.unit_cost == 25
+    priced = client.get("/api/projects/p1/priced-estimate").json()
+    line = next(l for l in priced["lines"] if l["id"] == "ADD-Q1")
+    assert line["qty"] is None and line["needs_qty"] is True and line["extended"] is None and line["unit_price"] == 25
+    assert priced["totals"]["bid_total"] == 0
+    # typing the quantity prices it
+    client.post("/api/projects/p1/edit", json={"target": "addon_update", "id": "Q1", "fields": {"qty": 4}})
+    line = next(l for l in client.get("/api/projects/p1/priced-estimate").json()["lines"] if l["id"] == "ADD-Q1")
+    assert line["needs_qty"] is False and line["extended"] == 100.0
+    # a lump sum with no quantity is one of it, as before
+    client.post("/api/projects/p1/edit", json={"target": "addon_add", "id": "Q2", "fields": {
+        "name": "Fictional mobilization", "unit": "ls", "unit_cost": 300, "section": "other"}})
+    line = next(l for l in client.get("/api/projects/p1/priced-estimate").json()["lines"] if l["id"] == "ADD-Q2")
+    assert line["needs_qty"] is False and line["extended"] == 300.0
+
+
+def test_a_price_typed_on_a_takeoff_line_with_no_quantity_is_saved_and_survives_a_resend(tmp_path, monkeypatch):
+    """R10 (fictional): a price typed on a takeoff line with no quantity (a primer row bought by hand, nothing measured
+    for it; a line whose quantity is 0) is the person's price: it is in the saved model, prices the line after a reload
+    and after the canvas sends again, and waits for the quantity."""
+    from conftest import put_ann
+    from modules.estimator_guide.model import WorksheetModel
+    monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
+    monkeypatch.setenv("SPLINE_PRICING_FILE", "/nonexistent")
+    (tmp_path / "p2").mkdir()
+    (tmp_path / "p2/project.json").write_text(json.dumps({"id": "p2", "name": "Fictional suite"}))
+    pipeline.save_model("p2", WorksheetModel(project_id="p2"))
+    c = TestClient(main.app)
+    cond = {"id": "c1", "finish_tag": "P-1", "trade": "general", "measure_kind": "area", "params": {}, "color": "#336699",
+            "buildup": [{"key": "b1", "item": "Fictional paint", "role": "finish", "unit": "sf", "waste_pct": 0},
+                        {"key": "b2", "item": "Fictional primer", "role": "primer", "unit": "gal", "basis": "manual"}]}
+    shapes = [{"id": "s1", "condition_id": "c1", "measure_role": "floor_area", "computed": {"area_sf": 400, "perimeter_lf": 80},
+               "origin": {"reviewed": True}}]
+    assert put_ann(c, {"conditions": [cond], "shapes": shapes}, project_id="p2").status_code == 200
+    c.post("/api/projects/p2/canvas/commit", json={"fingerprints": {"c1": "fp1"}})
+    primer = next(l for l in c.get("/api/projects/p2/priced-estimate").json()["lines"] if l["item"] == "Fictional primer")
+    assert primer["qty"] is None and primer["needs_qty"]
+    r = c.post("/api/projects/p2/edit", json={"target": "finish_price", "fields": {"label": "Fictional primer", "price": 31.5}})
+    assert r.status_code == 200, r.text
+    assert pipeline.load_model("p2").finish_price_overrides.get("fictional primer") == 31.5
+    c.post("/api/projects/p2/canvas/commit", json={"fingerprints": {"c1": "fp2"}})     # the canvas sends again
+    assert pipeline.load_model("p2").finish_price_overrides.get("fictional primer") == 31.5
+    primer = next(l for l in c.get("/api/projects/p2/priced-estimate").json()["lines"] if l["item"] == "Fictional primer")
+    assert primer["unit_price"] == 31.5 and primer["matched_by"] == "override" and primer["extended"] is None
+    # a quantity typed over it (0, then 3) keeps the price
+    key = primer["line_key"]
+    c.post("/api/projects/p2/edit", json={"target": "line_override", "id": key, "fields": {"qty": 0}})
+    primer = next(l for l in c.get("/api/projects/p2/priced-estimate").json()["lines"] if l["item"] == "Fictional primer")
+    assert primer["unit_price"] == 31.5 and primer["qty"] == 0
+    c.post("/api/projects/p2/edit", json={"target": "line_override", "id": key, "fields": {"qty": 3}})
+    primer = next(l for l in c.get("/api/projects/p2/priced-estimate").json()["lines"] if l["item"] == "Fictional primer")
+    assert primer["unit_price"] == 31.5 and primer["extended"] == 94.5

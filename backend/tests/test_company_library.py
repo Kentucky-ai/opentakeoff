@@ -291,7 +291,8 @@ def _evaluate(ws, ref, seen=None):
     py = re.sub(r'(?<!")\b([A-Z]{1,2}\d+)\b(?!")', r'_V("\1")', py)
     py = py.replace("SUMIF(", "_SUMIF(").replace("SUM(", "_SUM(").replace("IF(", "_IF(") \
            .replace("AND(", "_AND(").replace("ISNUMBER(", "_ISNUM(").replace("CEILING(", "_CEIL(").replace("ROUND(", "_ROUND(") \
-           .replace("<>", "!=").replace("_SUM_IF", "_SUMIF")
+           .replace("ABS(", "_ABS(").replace("<>", "!=").replace("_SUM_IF", "_SUMIF")
+    py = re.sub(r"(?<![<>!=])=(?!=)", "==", py)     # a comparison (I14="Labor")
     num = lambda x: x if isinstance(x, (int, float)) else 0.0
 
     class Blank(float):            # an empty cell: 0 in arithmetic, not a number to ISNUMBER
@@ -308,6 +309,7 @@ def _evaluate(ws, ref, seen=None):
         "_ISNUM": lambda x: type(x) in (int, float),
         "_ROUND": lambda x, n: float(Decimal(repr(float(x))).quantize(Decimal(1).scaleb(-int(n)), rounding=ROUND_HALF_UP)),   # Excel rounds half away from zero
         "_CEIL": lambda x, s: math.ceil(x / s) * s if s else x,
+        "_ABS": lambda x: abs(num(x)),
     }
     return eval(py, {"__builtins__": {}}, env)   # test-only: our own generated formulas
 

@@ -94,6 +94,7 @@ public mcp/scripts/engine_cli.mjs
 public mcp/scripts/html_pdf.mjs
 public mcp/scripts/os_read_cli.mjs
 public mcp/scripts/os_read_hooks.mjs
+public mcp/scripts/pieces_cli.mjs
 public mcp/scripts/publish-guard.mjs
 public mcp/scripts/reading_cli.mjs
 public mcp/scripts/runtime-check.mjs

@@ -12,6 +12,7 @@
 // same detection #365's container_rounding_mode uses. The server enforces it on the commit
 // (HTTP 423) — this copy only decides what the page offers. Pure; scripts/test_save_safety.mjs.
 import { tx } from "../i18n/index.js";
+import { formatMoney } from "./displayFormat.js";
 
 export const LOCKED_BID_STATUSES = ["submitted", "won", "lost", "awarded"];
 
@@ -31,7 +32,7 @@ export function isLockedError(e) {
   return !!(d && typeof d === "object" && d.code === "bid_locked") || /\bbid_locked\b/.test(String(e.message || ""));
 }
 
-const money = (v) => `$${Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (v) => formatMoney(Number(v || 0));   // in the app's language ("$1,250.00", de "1.250,00 $")
 const signed = (v) => `${v >= 0 ? "+" : "−"}${money(Math.abs(v))}`;
 
 /** The status-bar line on a locked bid. `owed` = conditions whose takeoff differs from what the

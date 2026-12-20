@@ -137,9 +137,9 @@ def margin_factor(rate):
 
 # ── the cents a contractor can reproduce (e2e round 4, P1 pennies) ───────────────────────────────────────────────────
 # Every figure the engine reports can be checked by hand from the figures printed beside it:
-#   * a line's cost is its printed quantity (2 decimals) × its unit cost AT FULL PRECISION (a crew's $/hr ÷ units/hr, a
-#     price converted from SY to SF), rounded ONCE to the cent (line_amount; the Estimate grid computes exactly this,
-#     frontend lib/estimateGrid.js shownLine). The unit cost the grid prints (2–4 decimals) is for display only: a
+#   * a line's cost is its printed quantity (2 decimals; a typed quantity as typed, to 4: typed_qty) × its unit cost
+#     AT FULL PRECISION (a crew's $/hr ÷ units/hr, a price converted from SY to SF), rounded ONCE to the cent
+#     (line_amount; the Estimate grid computes exactly this, frontend lib/estimateGrid.js shownLine). The unit cost the grid prints (2–4 decimals) is for display only: a
 #     line is the hours × the rate, not the hours × a rate rounded for the screen (owner, 2026-11-20: exact to the cent);
 #   * a line's selling price is its cost × (1 + each cost step on it) ÷ (1 − each margin on it), rounded ONCE;
 #   * a category (Labor, Materials, …) is the sum of its lines' selling prices;
@@ -179,10 +179,36 @@ def printed_rate(value) -> Decimal:
     return v.quantize(Decimal(1).scaleb(-rate_places(v)), rounding=ROUND_HALF_UP)
 
 
-def line_amount(qty, unit_price) -> float:
-    """A line's cost: its printed quantity (2 decimals) × its unit cost at full precision, rounded once to the cent. The
-    printed unit cost (rate_places / printed_rate) is for display only."""
-    q = dec(qty).quantize(_CENT, rounding=ROUND_HALF_UP)
+# A quantity the estimator types over a line in the Estimate (line_overrides) is priced and printed as typed, to at most
+# TYPED_QTY_PLACES decimals (owner, E2): 558.354 SF at $2.37 prints 558.354 and amounts to $1,323.30, so the printed
+# quantity × the printed unit price is the printed amount. A measured quantity stays on its two decimals.
+TYPED_QTY_PLACES = 4
+
+
+def typed_qty(value) -> float:
+    """A typed quantity as it is priced and printed: half up to TYPED_QTY_PLACES decimals (558.35449 → 558.3545)."""
+    return float(dec(value).quantize(Decimal(1).scaleb(-TYPED_QTY_PLACES), rounding=ROUND_HALF_UP))
+
+
+def typed_places(value) -> int:
+    """The decimals a typed quantity prints with: those typed, 0 to TYPED_QTY_PLACES, trailing zeros trimmed (13 → 0,
+    558.3 → 1, 558.354 → 3). lib/estimateGrid.js typedPlaces is the same rule."""
+    if not isinstance(value, (int, float, Decimal)) or isinstance(value, bool):
+        return 2
+    q = dec(typed_qty(value)).normalize()
+    return max(0, min(TYPED_QTY_PLACES, -q.as_tuple().exponent))
+
+
+def qty_places(line: dict | None) -> int:
+    """The decimals a priced line's quantity prints with: a typed quantity's own (typed_places), else two."""
+    line = line or {}
+    return typed_places(line.get("qty")) if line.get("qty_typed") else 2
+
+
+def line_amount(qty, unit_price, places: int = 2) -> float:
+    """A line's cost: its printed quantity (2 decimals; a typed quantity's TYPED_QTY_PLACES) × its unit cost at full
+    precision, rounded once to the cent. The printed unit cost (rate_places / printed_rate) is for display only."""
+    q = dec(qty).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
     return float((q * dec(unit_price)).quantize(_CENT, rounding=ROUND_HALF_UP))
 
 

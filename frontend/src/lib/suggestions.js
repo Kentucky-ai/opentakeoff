@@ -494,7 +494,7 @@ export function sendStatus({ committing = false, reconcileOpen = false, owed = 0
   const reviewed = Math.max(0, reviewedKept) + Math.max(0, reviewedDismissed);
   const total = pending + reviewed;
   const nf = (n) => n.toLocaleString(appLocale());
-  const toReview = pending ? tx("{{count}} AI suggestion{{s}} to review", { count: nf(pending), s: pending === 1 ? "" : "s" }) : "";
+  const toReview = pending ? tx("{{count}} AI suggestion{{v1}} to review", { count: nf(pending), v1: pending === 1 ? "" : "s" }) : "";
   const partial = pending && reviewed ? tx("{{done}} of {{total}} reviewed", { done: nf(reviewed), total: nf(total) }) : "";
   const allDone = !pending && reviewed ? tx("All {{total}} reviewed", { total: nf(total) }) : "";
   const progress = partial || toReview || allDone;
@@ -504,7 +504,9 @@ export function sendStatus({ committing = false, reconcileOpen = false, owed = 0
     const keptN = Math.max(0, reviewedKept);
     const line = pending ? (partial ? tx("{{partial}} · {{kept}} kept", { partial, kept: nf(keptN) }) : toReview)
       : reviewed ? tx("All {{total}} reviewed · {{kept}} kept", { total: nf(total), kept: nf(keptN) }) : "";
-    return { tone: "busy", text: line || tx("Nothing kept yet"), short: line ? (pending ? progress : line) : tx("Nothing kept yet"), action: null,
+    // idle: nothing measured or suggested yet; the top bar shows no status for it (owner 2026-12-13: "we dont need the
+    // weird nothing kept yet"), the project's name sits alone on the bar's line
+    return { tone: "busy", idle: !line, text: line || tx("Nothing kept yet"), short: line ? (pending ? progress : line) : tx("Nothing kept yet"), action: null,
       detail: pending ? tx("Suggestions reach the estimate only once you keep them.") : tx("Kept takeoff reaches the estimate a few seconds after you stop editing.") };
   }
   const t = clockLabel(sentAt);
@@ -516,6 +518,18 @@ export function sendStatus({ committing = false, reconcileOpen = false, owed = 0
 // "Room 1"). A room outline with a number is that room; anything else is its condition tag, sheet and number in the
 // group ("WC-1 · P103 #4"), or its own label when the label says more than the tag. One function with the doors check's
 // rule for marks placed at a schedule tag.
+/** One suggestion named in the Keep / Dismiss note ("Kept {{name}} — it's in the estimate."). Only a room outline is a
+ *  "Room": a duct run labelled with its size read "Kept Room 12x10" (HVAC live test 2026-12-14). A label the condition's
+ *  tag already says ("12x10" under "Supply duct 12x10") names it by the tag alone. */
+export function reviewShapeName(s, tag = "") {
+  const label = String(s?.label ?? "").trim();
+  if (!label) return tag || tx("the suggestion");
+  const outline = /area|room/.test(String(s?.measure_role || "floor_area"));
+  if (outline && /^\d/.test(label)) return `${tx("Room")} ${label}${tag ? ` (${tag})` : ""}`;
+  if (tag && (tag === label || tag.includes(label.replace(/\s*\(check\)$/, "")))) return tag;
+  return `${label}${tag ? ` (${tag})` : ""}`;
+}
+
 export function reviewRowLabel(s, tag, n, sheet = "") {
   const label = String(s?.label ?? "").trim();
   const at = sheet ? ` · ${sheet}` : "";

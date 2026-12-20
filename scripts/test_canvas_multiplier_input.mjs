@@ -10,6 +10,8 @@ assert(at > 0, "found the multiplier input");
 const tag = src.slice(src.lastIndexOf("<input", at), src.indexOf("/>", at));
 assert(!/onChange=/.test(tag), "no save per keystroke");
 assert(/onBlur=/.test(tag) && /defaultValue=/.test(tag), "the typed value is committed on blur");
-assert(/Number\.isInteger\(n\) && n >= 1/.test(tag), "only a whole number of at least 1 is saved; anything else puts the saved value back");
+// the rule (a count: whole units 1..500) is lib/numericInput.js parseMultiplier, pinned in scripts/test_condition_defaults.mjs
+assert(/parseMultiplier\(e\.target\.value, \{ count: aCond\.measure_kind === "count" \}\)/.test(tag), "the box reads through the one multiplier rule");
+assert(/if \(r\.error\) \{ e\.target\.value = String\(aCond\.multiplier \|\| 1\); setCommitMsg\(/.test(tag), "anything it refuses puts the saved value back, and says why");
 assert(/key=\{`mult-\$\{aCond\.id\}-\$\{aCond\.multiplier \|\| 1\}`\}/.test(tag), "keyed by the saved value, so an undo shows");
 console.log("canvas multiplier input: ok");

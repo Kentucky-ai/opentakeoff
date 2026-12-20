@@ -62,8 +62,8 @@ let failed = null;
 try {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`${APP}/api/account`)).ok) break; } catch { /* booting */ } await new Promise((r) => setTimeout(r, 500)); }
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  // the tour offer and the first-run company setup are other tests' business
-  await ctx.addInitScript(() => { try { localStorage.setItem("spline_tour_seen", "1"); } catch { /* storage blocked */ } });
+  // the tour offer, the first-run company setup and the first landing on a blank canvas are other tests' business
+  await ctx.addInitScript(() => { try { localStorage.setItem("spline_tour_seen", "1"); localStorage.setItem("ot.firstCanvas", "1"); } catch { /* storage blocked */ } });
   const page = await ctx.newPage();
   const signIn = async () => {
     await fetch(`${KA}/__test/user?name=olive&allow=1`);
@@ -112,7 +112,7 @@ try {
   const empty = page.locator("[data-first-project]");
   const primary = empty.locator(".ot-btn-primary");
   assert.equal((await primary.innerText()).trim(), "New project");
-  assert.equal(await primary.getAttribute("href"), "/projects/new");
+  assert.equal(await primary.getAttribute("href"), "/projects/start");
   assert.equal(await empty.getByText("Start without plans").count(), 0);
   await empty.getByRole("button", { name: "Import from OpenTakeoff" }).waitFor();
   await shot(page, "02-empty-projects-1440x900");
@@ -138,7 +138,7 @@ try {
   await page.locator(".np-files").getByText("Harbor Clinic plans.pdf").waitFor();
   assert.equal((await json("GET", "/api/projects")).length, 0, "dropping files made no project");
   // the New project form makes a project with no plans too (what "Start without plans" did)
-  await page.goto(APP + "/projects/new");
+  await page.goto(APP + "/projects/new?form=full");
   await page.locator("#np-name").fill("No plans yet");
   await page.getByRole("button", { name: "Create project", exact: true }).click();
   await page.waitForURL(/\/projects\/(?!new)[^/]+/);

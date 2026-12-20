@@ -1,0 +1,120 @@
+{
+  "kind": "qb_purchases",
+  "items": [
+    {
+      "name": "5/8 Type X 4x12",
+      "unit": null,
+      "unit_cost": 17.85,
+      "trade": "09",
+      "category": "material",
+      "vendor": "Ridgeline Drywall Supply",
+      "date": "2026-01-12",
+      "code": "10441",
+      "product_service": "Drywall:5/8 Type X 4x12"
+    },
+    {
+      "name": "Studs 3-5/8 20ga 10'",
+      "unit": null,
+      "unit_cost": 5.12,
+      "trade": "09",
+      "category": "material",
+      "vendor": "Ridgeline Drywall Supply",
+      "date": "2026-01-12",
+      "code": "10441",
+      "product_service": "Framing:3-5/8 Stud 20ga 10ft"
+    },
+    {
+      "name": "AP compound",
+      "unit": null,
+      "unit_cost": 16.75,
+      "trade": "09",
+      "category": "material",
+      "vendor": "Ridgeline Drywall Supply",
+      "date": "2026-02-20",
+      "code": "10502",
+      "product_service": "Drywall:Joint Compound 4.5gal"
+    },
+    {
+      "name": "Damaged sheets returned",
+      "unit": null,
+      "unit_cost": 17.85,
+      "trade": "09",
+      "category": "material",
+      "vendor": "Ridgeline Drywall Supply",
+      "date": "2026-02-27",
+      "code": "CR-77",
+      "product_service": "Drywall:5/8 Type X 4x12",
+      "credit": true
+    },
+    {
+      "name": "MC 12/2 per ft",
+      "unit": null,
+      "unit_cost": 1.89,
+      "trade": "26",
+      "category": "material",
+      "vendor": "Amberlight Electrical Supply",
+      "date": "2026-03-03",
+      "code": "720101",
+      "product_service": "Electrical:MC Cable 12/2 per ft"
+    },
+    {
+      "name": "Receptacle 20A SG",
+      "unit": null,
+      "unit_cost": 2.85,
+      "trade": "26",
+      "category": "material",
+      "vendor": "Amberlight Electrical Supply",
+      "date": "2026-03-03",
+      "code": "720101",
+      "product_service": "Electrical:Duplex Receptacle 20A"
+    },
+    {
+      "name": "2x4x8 SPF stud",
+      "unit": null,
+      "unit_cost": 3.85,
+      "trade": "06",
+      "category": "material",
+      "vendor": "Northfork Lumber & Building Supply",
+      "date": "2026-04-14",
+      "code": "5521",
+      "product_service": "Lumber"
+    },
+    {
+      "name": "3/4 T&G OSB 4x8",
+      "unit": null,
+      "unit_cost": 34.6,
+      "trade": "06",
+      "category": "material",
+      "vendor": "Northfork Lumber & Building Supply",
+      "date": "2026-04-14",
+      "code": "5521",
+      "product_service": "Lumber"
+    },
+    {
+      "name": "2x10x16 DF #2",
+      "unit": null,
+      "unit_cost": 28.4,
+      "trade": "06",
+      "category": "material",
+      "vendor": "Northfork Lumber & Building Supply",
+      "date": "2026-05-09",
+      "code": "88231",
+      "product_service": "Lumber"
+    },
+    {
+      "name": "Ready-mix 4000 psi",
+      "unit": null,
+      "unit_cost": 158.5,
+      "trade": "03",
+      "category": "material",
+      "vendor": "Stonebridge Materials Co",
+      "date": "2026-06-02",
+      "code": "SB-3321",
+      "product_service": "Concrete:Ready-mix 4000psi"
+    }
+  ],
+  "company_name": "Brookline Builders Co (fictional)",
+  "date": "2026-12-31",
+  "grand_total": 22743.1,
+  "notes": "Vendor group header rows carry the vendor name in column A only; 'Total for ...' and TOTAL rows are not items; one vendor credit has negative Qty."
+}

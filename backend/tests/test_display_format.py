@@ -117,7 +117,9 @@ def test_generic_fractional_quoted_quantity_does_not_print_as_a_whole_unit():
     rows, _ = proposal_export._section_lines([{"item": "Fictional volume", "unit": "m3", "qty": .76,
                                                "unit_price": 2, "extended": 1.52}], 0, precise=True)
     assert proposal_export._qty(rows[0]["qty"], True) == "0.76" and rows[0]["amount"] == 1.52
-    assert proposal_export._qty(100.4) == "100"  # existing flooring display stays unchanged
+    # a flooring quantity prints whole when it is whole, and to the hundredth it is priced on when it is not (W10 e:
+    # "558" printed beside an amount priced on 558.35)
+    assert proposal_export._qty(100.0) == "100" and proposal_export._qty(100.4) == "100.40"
 
 
 def test_display_defaults_do_not_opt_existing_work_into_an_unset_waste_mode():

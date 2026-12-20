@@ -731,6 +731,7 @@ def _build(project_id: str, project_dir: Path | None = None) -> dict:
             log.warning("plan index failed for %s: %s", project_id, e)
             st["state"] = "error"
             st["error"] = str(e)[:300]
+            st["failed_at"] = time.time()   # the status route waits PASS_RETRY_S before another pass (summary retry_in)
         try:
             _save_state(project_dir, st)
         except ProjectGone:
@@ -876,7 +877,7 @@ def indexer_failed(project_dir: Path, files: list[dict]) -> str:
 
 # The Plan Indexer's states in which it has not read the set and is not reading it: refused (no card, a missing feature, the
 # monthly limit), failed, stopped, or waiting for a card. The free open-source readers then answer, as without it.
-_NOT_READING = ("needs_card", "locked", "error", "stopped")
+_NOT_READING = ("needs_card", "needs_ok", "locked", "error", "stopped")
 
 
 def free_reading(project_dir: Path, files: list[dict]) -> bool:
@@ -894,7 +895,7 @@ def free_reading(project_dir: Path, files: list[dict]) -> bool:
     try:
         import plan_indexer_client
         got = plan_indexer_client.status(project_dir, live)
-        return got["state"] in _NOT_READING or (got["state"] == "pending" and bool(got.get("job")))
+        return got["state"] in _NOT_READING or (got["state"] == "pending" and bool(got.get("job") or got.get("was_locked")))
     except Exception:  # noqa: BLE001 - an unreadable ledger: the free readers answer rather than nothing
         log.warning("plan index: indexer state unreadable for %s", project_dir, exc_info=True)
         return True
@@ -921,8 +922,12 @@ def is_stale(project_dir: Path, record: dict) -> bool:
     if files and _indexer_stopped(project_dir, files):
         return False   # the person stopped the Plan Indexer (billed per page): never re-run until they index again
     import plan_indexer_client
+    if files and plan_indexer_client.status(project_dir, files)["state"] == "locked":
+        return False   # the Plan Indexer's refusal still stands (plan_indexer_client._lock_holds): a pass reads nothing
     if files and plan_indexer_client.waiting_for_card(project_dir, files):
         return False   # no card on file: nothing is sent on its own; the summary offers the set's price with "Add a card"
+    if files and plan_indexer_client.waiting_for_cost_ok(project_dir, files):
+        return False   # its price not yet agreed: nothing is sent on its own; the summary asks once, with the price
     if files and plan_indexer_client.blocked(project_dir, files):
         # refused for good, or waiting out its back-off: not stale, so a status read never starts another pass (live
         # 2026-11-21: a refused set re-ran on every poll, 122 rejected jobs in two minutes, then 429 for everything)
@@ -1085,6 +1090,37 @@ def _page_lineage(record: dict, rows: list[dict]) -> None:
             row["current"] = tip
 
 
+def possible_revisions(record: dict, rows: list[dict]) -> list[dict]:
+    """Pages of a plan file uploaded into the set as plain sheets whose sheet number (normalised: A101 == A-101) is a
+    live sheet of another file: likely a revision nobody recorded (live 2026-12-14: a one-page A101.pdf added to an
+    indexed 45-page set became an unlinked 46th sheet "A101" beside A-101, and no addendum was offered). Only files that
+    are not the base set, not delivered by an addendum record, not waiting to be recorded (staged), not added as new
+    sheets on purpose and not replaced; matches are sheets of other files that nothing superseded. Documents offers to
+    record such a file as an addendum: [{file, sheet_id, sheet_no, matches: [{sheet_id, sheet_no, file}]}]."""
+    import addenda
+    import sheet_index
+    entries = {e.get("name"): e for e in record.get("source_files") or [] if isinstance(e, dict)}
+    owners = addenda.owner_of(record)
+    base = addenda.base_files(record)
+    live = [r for r in rows or [] if r.get("file") and not r.get("superseded_by") and not r.get("addendum_document")
+            and sheet_index.norm_sheet_no(r.get("sheet_no"))]
+    by_no: dict[str, list[dict]] = {}
+    for r in live:
+        by_no.setdefault(sheet_index.norm_sheet_no(r["sheet_no"]), []).append(r)
+    out = []
+    for r in live:
+        name = r["file"]
+        e = entries.get(name) or {}
+        if (name in base or owners.get(name) or r.get("addendum_id") or r.get("revises") or e.get("staged")
+                or e.get("revision_choice") or e.get("superseded_by") or e.get("kind") in ("spec", "attachment")):
+            continue
+        matches = [{"sheet_id": m["sheet_id"], "sheet_no": m.get("sheet_no") or "", "file": m["file"]}
+                   for m in by_no[sheet_index.norm_sheet_no(r["sheet_no"])] if m["file"] != name]
+        if matches:
+            out.append({"file": name, "sheet_id": r["sheet_id"], "sheet_no": r.get("sheet_no") or "", "matches": matches})
+    return out
+
+
 def name_rows(project_id: str, rows: list[dict], *, keep_numbers: bool = False) -> None:
     """Sheet rows anywhere the app shows a sheet (plan search, addenda) named as the Documents list names them: the
     project record's resolved number and title (by title_basis; a sheet whose title was not read says its number, with
@@ -1139,6 +1175,9 @@ def _uploaded_pages(project_dir: Path, record: dict, plan_pages: dict) -> dict:
         name = Path(str(entry.get("name") or "")).name
         if entry.get("kind") == "attachment" or not name.lower().endswith(".pdf"):
             continue
+        # a page edit's old file is the same upload as its revision, not a second one (retest G17: 43 -> 86 after Rotate)
+        if entry.get("superseded_reason") == "page_edit":
+            continue
         if not (project_dir / "source" / name).exists():
             continue
         files += 1
@@ -1150,6 +1189,24 @@ def _uploaded_pages(project_dir: Path, record: dict, plan_pages: dict) -> dict:
         total += n
     return {"pages_uploaded": total, "pages_uploaded_known": known and files > 0, "files_uploaded": files,
             "pages_drawings": drawings}
+
+
+def _new_pages(project_dir: Path, files: list[dict], pages_total: int) -> int:
+    """The drawing pages a new Plan Indexer job reads and bills: the pages of the files no job has read yet (a page added
+    to a read set is quoted as that page, not the set again); every page when none was read."""
+    try:
+        import plan_indexer_client
+        fresh = plan_indexer_client.new_files(project_dir, files)
+    except Exception:  # noqa: BLE001 - the whole set, as before
+        return pages_total
+    live = [f for f in files if not f.get("superseded_by")]
+    if len(fresh) == len(live):
+        return pages_total
+    n = 0
+    for f in fresh:
+        name = Path(str(f.get("name") or "")).name
+        n += int(f.get("pages") or 0) or _page_count(project_dir / "source" / name, str(f.get("sha256") or ""))
+    return n
 
 
 def _card_detail(pages: int, indexer: dict) -> dict:
@@ -1167,6 +1224,41 @@ def _card_detail(pages: int, indexer: dict) -> dict:
             "message": "Add a card to start the Plan Indexer. Until then the app has only the text printed into each PDF, which is often missing or scrambled.",
             "quote": quote, "billing_path": "/ka/billing/", "signed_in": True,
             **({"platform_message": indexer["message"]} if indexer.get("message") else {})}
+
+
+def _set_quote(pages: int) -> dict:
+    """What reading ``pages`` with the Plan Indexer costs (ka_stacks.indexer_quote at the platform's prices when it sent them)."""
+    import ka_account
+    import ka_stacks
+    try:
+        got = ka_account.billing()
+    except Exception:  # noqa: BLE001 - the built-in prices then
+        got = None
+    quote = ka_stacks.indexer_quote(pages, (got or {}).get("indexer"))
+    # no card on file: the starter's free pages the platform says are left (ka_account.free_pages_of), which a read uses first
+    free = ka_account.free_pages_of(got) if isinstance(got, dict) and got.get("card_on_file") is False else None
+    return {**quote, "free_pages_left": free} if free else quote
+
+
+def _cost_ok_detail(pages: int, project_id: str = "") -> dict:
+    """The ask before the first paid read: what indexing THIS set costs (ka_stacks.indexer_quote, the platform's own prices
+    when it sent them) and the free pages left, if any. Agreed once (POST .../plan-index/cost-ok), never asked again."""
+    import ka_account
+    import ka_stacks
+    got = None
+    try:
+        got = ka_account.billing()
+    except Exception:  # noqa: BLE001 - the built-in prices then
+        pass
+    try:
+        quote = ka_stacks.indexer_quote(pages, (got or {}).get("indexer")) if pages > 0 else None
+    except Exception:  # noqa: BLE001 - not priced: the ask still stands, without a price (frontend costOkWords)
+        quote = None
+    return {"code": "cost_ok_required", "feature": "plan_indexer",
+            "title": "This set costs more than $10 to read" if quote else "Read this set with the Plan Indexer?",
+            "message": "The Plan Indexer is billed per page to your company's card. Reads over $10 wait for your OK; "
+                       "nothing is read or charged until you click.",
+            "quote": quote, "signed_in": True, "project_id": project_id}
 
 
 def _locked_detail() -> dict:
@@ -1196,6 +1288,10 @@ def _hand_scales(project_dir: Path) -> dict:
     return out
 
 
+# A pass that failed (state "error") is not run again by the status route before this long (summary retry_in).
+PASS_RETRY_S = 60
+
+
 def summary(project_id: str, *, sheets: bool = True) -> dict:
     """Where the index stands for this project, and what it found."""
     project_dir = store.PROJECTS_DIR / project_id
@@ -1206,7 +1302,10 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
     pages_total = pages_indexed = pages_read = shx = queued = 0
     totals_known = True
     import plan_reading
-    locked = bool(files) and not plan_reading.allowed()
+    indexer = _indexer_summary(project_dir, files)
+    # locked: the account has no Plan Indexer, or the Plan Indexer itself says it is locked for this project (a refusal
+    # that still stands, plan_indexer_client._lock_holds): nothing more is read, so no pass is run for it
+    locked = bool(files) and (not plan_reading.allowed() or indexer.get("state") == "locked")
     # the free readers answer: no Plan Indexer, or one that refused, failed or waits for a card (free_reading)
     free_mode = bool(files) and (locked or free_reading(project_dir, files))
     hand_scales = _hand_scales(project_dir) if sheets and free_mode else {}
@@ -1236,8 +1335,11 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
         read = len(pages) if pages is not None else min(n, int(entry.get("pages_read") or 0))
         if pages is None and f.get("superseded_by"):
             n = read = 0       # replaced before it was read, and never read now: not part of what is waiting
-        pages_total += n
-        pages_read += read
+        # a superseded file (a page edit's old file, an earlier issue) is not part of the set's count: a rotated 43-sheet
+        # file read 86 (retest G17). It is still listed, with superseded_by, as before.
+        if not f.get("superseded_by"):
+            pages_total += n
+            pages_read += read
         totals_known = totals_known and (n > 0 or bool(f.get("superseded_by")))
         err = file_error(project_dir, f["sha256"]) if pages is None else ""
         out_files.append({"name": f["name"], "sha256": f["sha256"], "indexed": pages is not None, "pages": n,
@@ -1274,7 +1376,8 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
                                        **({"read_by": os_reading.SOURCE} if got else {}),
                                        **({"superseded_by": f["superseded_by"]} if f.get("superseded_by") else {})})
             continue
-        pages_indexed += len(pages)
+        if not f.get("superseded_by"):
+            pages_indexed += len(pages)
         for p in pages:
             key = sheet_key(f["name"], int(p["page"]))
             shx += int(p.get("shx_labels") or 0)
@@ -1301,7 +1404,16 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
         _resolved_identities(project_id, out_sheets)
         import sheet_names
         sheet_names.apply_to_rows(project_id, out_sheets)   # a name a person gave wins (the canvas shows the same)
-    indexer = _indexer_summary(project_dir, files)
+    # a plain upload whose sheet numbers the set already has: Documents offers to record it as an addendum
+    try:
+        maybe_revisions = possible_revisions(record, out_sheets) if sheets else []
+    except Exception:   # noqa: BLE001 - the offer is a hint; the sheet list stands without it
+        log.warning("plan index: possible revisions unreadable for %s", project_id, exc_info=True)
+        maybe_revisions = []
+    # the sheets are stored from the job's early result while its final result (search index, record) is still coming
+    sheets_read_early = bool(files) and indexer.get("state") == "pending" and bool(indexer.get("sheets_ready")) \
+        and _graph_path(project_dir).exists() \
+        and all(f["indexed"] or f.get("superseded_by") for f in out_files)
     card = None
     if not files:
         status = "empty"
@@ -1311,22 +1423,38 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
         # the company has the Plan Indexer but no card: read free, like a set without it, with this set's price and
         # "Add a card" in place of the refusal (the frontend's locked card, code card_required)
         status = "locked"
-        card = _card_detail(pages_total, indexer)
+        card = _card_detail(_new_pages(project_dir, files, pages_total), indexer)
+    elif free_mode and indexer.get("state") == "needs_ok" and plan_indexer_client.waiting_for_cost_ok(project_dir, files):
+        # billed per page with a card on file, and the person has not been told the price: read free meanwhile, and ask
+        # once (the frontend's locked card, code cost_ok_required: the price, then "Read it"), for the new pages only
+        status = "locked"
+        card = _cost_ok_detail(_new_pages(project_dir, files, pages_total), project_id)
     elif not available():
         status = "unavailable"
     elif files and _indexer_stopped(project_dir, files):
         status = "stopped"       # Stop indexing: shown at once, even while the pass that was polling winds down
+    elif sheets_read_early:
+        # the Plan Indexer handed back the sheets (its early result) and is building its search index: the plans are read
+        # (owner 2026-12-11: the reading screen closes here), and "search" says the search is still finishing
+        status = "ready"
     elif running(project_id):
         status = "indexing"
     elif st.get("state") == "error":
         status = "error"
+        # a pass that failed is tried again after a while, never on every status poll (each poll answered "indexing" with
+        # the error, for good): the set's own refusal or failure says it in the Plan Indexer's words when it has one
+        failed = indexer_failed(project_dir, files) if files and not locked else ""
+        st = {**st, "error": failed or st.get("error") or "Reading the plans failed. It tries again in a minute."}
+        indexer_wait = indexer_wait or max(0, int(float(st.get("failed_at") or 0) + PASS_RETRY_S - time.time() + 0.999))
     elif files and not locked and any(not f["indexed"] and not f.get("superseded_by") for f in out_files) \
             and indexer_failed(project_dir, files):
         # the Plan Indexer refused or failed the set: said, never an endless "Reading sheets", also when part of it was
         # read before (e2e 2026-11-25: a second plan file over the monthly limit read "93 of 164 pages read" for good)
         status = "error"
         st = {**st, "error": indexer_failed(project_dir, files)}
-    elif any(not f["indexed"] and not f.get("error") and not f.get("superseded_by") for f in out_files) or is_stale(project_dir, record):
+    elif not locked and (any(not f["indexed"] and not f.get("error") and not f.get("superseded_by") for f in out_files)
+                         or is_stale(project_dir, record)):
+        # a locked set is never "stale": a pass could read nothing of it, and each status poll ran one (live 2026-12-15)
         status = "stale"
     else:
         status = "ready"
@@ -1341,11 +1469,24 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
                                        "room-finish schedules", "room labels", "door swings"]}} if free_mode and sheets else {}),
         "files": out_files, "files_indexed": sum(1 for f in out_files if f["indexed"]),
         "pages_indexed": pages_indexed, "pages_total": pages_total,
+        # the pages a new Plan Indexer job would read and bill: only the files no job read yet (B16, live test 2026-12-14)
+        "pages_new": _new_pages(project_dir, files, pages_total) if files else 0,
+        # the Plan Indexer did not run (stopped, or it failed or was refused): "Read this set" offers it again with this
+        # price (live test 2026-12-14: nothing in a project offered to run it)
+        **({"quote": _set_quote(_new_pages(project_dir, files, pages_total))} if files and status in ("stopped", "error") else {}),
+        # the Plan Indexer is reading the upload: what this read costs, or the free pages it uses, said as it starts (QA
+        # 2026-12-15: a 1-page upload was billed the $2.00 minimum and the screen named no price)
+        **({"read_quote": _set_quote(_new_pages(project_dir, files, pages_total))}
+           if files and status == "indexing" and (st.get("progress") or {}).get("stage") == "indexer" else {}),
         "pages_read": pages_read, "pages_total_known": totals_known, **uploaded,
         "files_total": len(out_files), "files_queued": queued if status in ("indexing", "stale") else 0,
         "progress": st.get("progress") if status == "indexing" else None,
+        # the plans are read, their search index is still being built (plan_indexer_client.search_state)
+        **({"search": "indexing"} if sheets_read_early else {}),
         # when this pass started (epoch s): the bar shows how long the Plan Indexer has been reading
         **({"started_at": st.get("started_at")} if status == "indexing" and st.get("started_at") else {}),
+        # when the Plan Indexer's progress last moved (epoch s): the bar says a job that stopped moving has stalled
+        **({"progress_at": st.get("progress_at")} if status == "indexing" and st.get("progress_at") else {}),
         "graph_degraded": bool(st.get("graph_degraded")),
         "scanned_pages": scanned, "shx_labels": shx,
         **({"titles_unread": titles_unread} if titles_unread else {}),
@@ -1361,7 +1502,7 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
                       for f in out_files if not f.get("superseded_by")],
             "instruction": "An incomplete index is not a missing original. Read referenced uploaded pages directly with file.pdf#page (one-based). Native text may be empty on scans; use a legible source crop. Index coverage and source-reading coverage remain separate.",
         },
-        **({"sheets": out_sheets} if sheets else {}),
+        **({"sheets": out_sheets, "possible_revisions": maybe_revisions} if sheets else {}),
     }
 
 

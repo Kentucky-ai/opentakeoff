@@ -149,3 +149,17 @@ def test_an_answer_that_removes_a_placeholder_row_takes_it_off_the_condition(cli
     with main.project_write_lock(pid), main._ANN_LOCK:
         rows = [x["key"] for x in main._read_annotations(pid)["conditions"][0]["buildup"]]
     assert rows == ["bld-fin"]
+
+
+def test_an_answer_never_moves_an_area_into_a_base_condition(client, monkeypatch):
+    # W2: a takeoff moves only to a condition that measures it — a floor outline answered as the base RB-1 (LF only)
+    pid, qid = _setup(client, monkeypatch)
+    with main.project_write_lock(pid), main._ANN_LOCK:
+        ann = main._read_annotations(pid)
+        ann["conditions"][1] = {"id": "c-rf", "finish_tag": "RF-2", "flooring_type": "base"}
+        main._write_annotations(pid, ann, server_state=True)
+    out = client.get(f"/api/projects/{pid}/questions/{qid}/apply", params={"choice": "B"}).json()
+    assert out["applicable"] is False and "RF-2" in out["why"] and "LF" in out["why"], out
+    r = client.post(f"/api/projects/{pid}/questions/{qid}/apply", json={"choice": "B"})
+    assert r.status_code == 409, r.text
+    assert main._read_annotations(pid)["shapes"][0]["condition_id"] == "c-cpt"

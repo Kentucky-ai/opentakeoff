@@ -18,7 +18,7 @@ import { api } from "../../api.js";
 import AgentCorrectionPermission from "../AgentCorrectionPermission.jsx";
 import { AddFeatureAction } from "../PaidFeatureLocked.jsx";
 import AddCardCard from "../AddCardCard.jsx";
-import { needsCard, useBilling } from "../../lib/billing.js";
+import { cardFor, freeLeft, refreshBilling, useBilling } from "../../lib/billing.js";
 import { useMarketplaceOpen } from "../../lib/marketplace.js";
 import { refreshKentuckyExtensions, usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
 import { hostedModelsReady } from "../../lib/kaAccess.js";
@@ -32,9 +32,11 @@ import {
   stopTurn, TAKEOFF_ASK, turnLinks, wroteProject, frameBatcher,
 } from "../../lib/assistantTurns.js";
 import { introMessage, mb, nameFromFile, progressView, splitDropped, totalBytes, namesList } from "../../lib/assistantIntake.js";
+import { uploadOutcome } from "../../lib/uploadRefusals.js";
 import { openLauncher } from "../../lib/assistantRun.js";
 import { browserStore, displayLabel, preparedLabel, rememberLabel } from "../../lib/assistantMemory.js";
 import { toast } from "../../lib/toast.js";
+import { setReadStarters } from "../../lib/setReadStarters.js";
 import { assistantApi } from "./assistantApi.js";
 import { forgetRun, pendingRun, rememberRun, runOwner, tabStorage } from "../../lib/assistantRunAnchor.js";
 import Composer from "./Composer.jsx";
@@ -63,7 +65,7 @@ function projectPage(pathname) {
 
 function currentProjectId(pathname) {
   const m = pathname.match(/^\/projects\/([^/]+)/);
-  return m && m[1] !== "new" ? decodeURIComponent(m[1]) : null;
+  return m && m[1] !== "new" && m[1] !== "start" ? decodeURIComponent(m[1]) : null;
 }
 
 const prefsKey = (name) => `otp.assistant.v1:${name || "anon"}`;
@@ -108,11 +110,21 @@ export default function Assistant() {
   const ka = usePaidFeatures();
   const [modelsRefused, setModelsRefused] = useState(false);
   useEffect(() => { setModelsRefused(false); }, [ka]);
-  const keyState = !ka.loaded ? "unknown" : hostedModelsReady(ka) && !modelsRefused ? "ok" : "missing";   // unknown | ok | missing
-  // models added but no card on file (the platform says so): the "add a card" card instead of an input that would fail
   const billing = useBilling();
+  // no card yet, free questions left (the starter allowance): the Assistant answers them on Kentucky AI's own model, with no
+  // models added and nothing to set up
+  const freeQs = freeLeft(billing, "questions");
+  const keyState = !ka.loaded ? "unknown" : (hostedModelsReady(ka) || (ka.signed_in && freeQs > 0)) && !modelsRefused ? "ok" : "missing";   // unknown | ok | missing
+  // no card on file and no free questions left (the platform says so): the "add a card" card instead of an input that would fail
   const marketOpen = useMarketplaceOpen();
-  const cardMissing = keyState === "ok" && needsCard(billing);
+  const cardMissing = keyState === "ok" && cardFor(billing, "questions");
+  const free = keyState === "ok" && freeQs > 0 ? { left: freeQs, max: billing?.starter?.questions?.max_chars || 500 } : null;
+  // a free question just finished: ask the platform how many are left (the count it keeps)
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !busy && billing?.card_on_file === false) refreshBilling(true).catch(() => {});
+    wasBusy.current = busy;
+  }, [busy, billing?.card_on_file]);
   const [online, setOnline] = useState(() => navigator.onLine !== false);
   const [notice, setNotice] = useState("");
   const [speaking, setSpeaking] = useState(false);
@@ -205,7 +217,13 @@ export default function Assistant() {
         return next;
       });
     };
-    const onOpen = () => { if (available) setPref({ open: true }); };
+    // Foreman's "ask it something" step opens the Assistant with a question typed in, not sent: the person presses Send
+    const onOpen = (e) => {
+      if (!available) return;
+      const q = typeof e?.detail?.question === "string" ? e.detail.question.trim() : "";
+      if (q) { if (composerRef.current && open) { composerRef.current.setText(q); composerRef.current.focus(); } else pendingPromptRef.current = q; }
+      setPref({ open: true });
+    };
     const onClose = () => setPref({ open: false });
     window.addEventListener("keydown", onKey);
     window.addEventListener("spline:ask-open", onOpen);
@@ -767,7 +785,7 @@ export default function Assistant() {
     try { await assistantApi.download(p, l.filename); }
     catch (e) { setNotice(tx("Couldn't download {{filename}}: {{message}}", { filename: l.filename, message: e.message })); }
   };
-  const goSettings = () => { nav("/settings#account-ai"); if (narrow) setPref({ open: false }); };
+  const goSettings = () => { nav("/library#account-ai"); if (narrow) setPref({ open: false }); };
 
   const openProject = (pid) => { if (!pid) return; nav(projectHref(pid)); if (narrow) setPref({ open: false }); };
   // An AI takeoff starts from the canvas launcher, prefilled — the trade and sheets are on screen before anything runs,
@@ -812,7 +830,10 @@ export default function Assistant() {
         it = { ...it, projectId: pid };
         setIntake((x) => (x ? { ...x, projectId: pid } : x));
       }
-      await api.uploadDocuments(pid, it.files, (p) => setIntake((x) => (x ? { ...x, progress: p } : x)), it.documentType || 'unknown');
+      const r = await api.uploadDocuments(pid, it.files, (p) => setIntake((x) => (x ? { ...x, progress: p } : x)), it.documentType || 'unknown');
+      // nothing stored (not a readable PDF, already in this project): the card says why instead of reading an empty set
+      const outcome = uploadOutcome(r, it.files);
+      if (!outcome.stored) throw new Error(outcome.message || tx("The upload failed."));
     } catch (err) {
       setIntake((x) => (x ? { ...x, stage: "error", error: err?.message || tx("The upload failed.") } : x));
       return;
@@ -849,6 +870,15 @@ export default function Assistant() {
     if (e.key === "ArrowRight") { e.preventDefault(); setPref({ width: clampWidth(width - 24, vw) }); }
   };
 
+  // the set's own schedules once the Plan Indexer has read it: what was read, shown without a question, and questions about
+  // this set in place of the generic ones (lib/setReadStarters.js). Read once per project; nothing is charged until a click.
+  const [setRead, setSetRead] = useState({ facts: [], starters: [] });
+  useEffect(() => {
+    if (!projectId) { setSetRead({ facts: [], starters: [] }); return undefined; }
+    let live = true;
+    api.scopeTables(projectId).then((d) => { if (live) setSetRead(setReadStarters(d)); }).catch(() => {});
+    return () => { live = false; };
+  }, [projectId]);
   const sheetLabel = where && where.projectId === projectId ? (where.sheetLabel || (where.sheetId || "").replace(/\.pdf(#|$)/i, "$1") || where.page || '') : '';
   const starters = !projectId ? [
     { title: tx("Bring my rates"), prompt: 'Help me import my company rates. Explain where to upload them and how to review the mapping and rejected rows. Read my current library before suggesting changes.' },
@@ -859,7 +889,7 @@ export default function Assistant() {
     // The card shows its prompt: plain words, never tool names (live 2026-10-20: "…with get_estimate_review_context…").
     // "pre-bid review" is what gives the turn its review tools (agent_runtime/tool_catalog.py).
     { title: tx("Check before bidding"), prompt: "Do a pre-bid review: read the current estimate and the source documents, and save each concern with its citation. Say what you checked and what you didn't. Don't change quantities or prices." },
-  ] : STARTERS;
+  ] : setRead.starters.length ? setRead.starters : STARTERS;
   const noKey = keyState === "missing";
   const mac = useMemo(() => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || ""), []);
   const shortcut = mac ? "⌘J" : "Ctrl J";
@@ -976,7 +1006,7 @@ export default function Assistant() {
         // person's own plans (onboarding 2026-12-02: estimators judge AI on their own drawings)
         <div className="as-banner as-banner-sample" data-testid="assistant-sample-banner">
           <span>{tx("Sample project: these answers were recorded from the sample's sheets.")}</span>
-          <button type="button" className="as-btn as-btn-quiet" onClick={() => nav("/projects/new")}>{tx("Try it on your own plans")}</button>
+          <button type="button" className="as-btn as-btn-quiet" onClick={() => nav("/projects/start")}>{tx("Try it on your own plans")}</button>
         </div>
       )}
       {!online && <div className="as-banner as-banner-warn">{Ico.offline(14)}{" "}{tx("You're offline. The assistant needs a connection; manual takeoff keeps working.")}</div>}
@@ -1016,6 +1046,9 @@ export default function Assistant() {
                       ? tx("Ask about this page, trace a requirement, or review your estimate. I’ll read current records, cite evidence and keep changes available for your review.")
                       : tx("Upload rates in Cost items or Labor & crews, and bid sheets in their own section. Plans and specifications stay in your project. I can help with mapping, errors and assembly drafts.")}
                   </p>
+                  {projectId && setRead.facts.length > 0 && (
+                    <ul className="as-muted" data-set-read>{setRead.facts.map((f) => <li key={f}>{f}</li>)}</ul>
+                  )}
                 </div>
                 <div className="as-starters">
                   {starters.map((s) => (
@@ -1117,7 +1150,7 @@ export default function Assistant() {
         </div>
       )}
 
-      <Composer ref={composerRef} busy={busy && !restoring} disabled={!online} noKey={noKey ? { signedOut: !ka.signed_in } : cardMissing ? { needsCard: true } : null} speaking={speaking} holdVoice={!open} dropping={dropping}
+      <Composer ref={composerRef} free={free} busy={busy && !restoring} disabled={!online} noKey={noKey ? { signedOut: !ka.signed_in } : cardMissing ? { needsCard: true } : null} speaking={speaking} holdVoice={!open} dropping={dropping}
         placeholder={projectId ? tx("Ask about this project — / for requests, @ for a sheet") : tx("Ask about rates, imports or assemblies…")}
         onSend={({ text, attachments, mentions }) => send({ text, attachments, mentions })} onStop={stop} onNotice={setNotice}
         getMentionSources={projectId ? getMentionSources : null} onEditLast={editLast} editing={editingLast} onPlanFiles={onComposerPlans}

@@ -204,7 +204,7 @@ def classify_error(e: BaseException) -> tuple[str, str]:
     if isinstance(e, kentucky_ai.PaidFeatureLocked) and not getattr(e, "signed_in", True):
         return ("signed_out", SIGNED_OUT)
     if isinstance(e, (kentucky_ai.PaidFeatureLocked, kentucky_ai.PlatformRefused)) and (
-            getattr(e, "code", "") == "card_required"
+            getattr(e, "code", "") in ("card_required", "free_questions_used")
             or (getattr(e, "code", "") in ("", "payment_required") and _no_card_words(str(getattr(e, "message", "") or "")))):
         return ("card_required", CARD_REQUIRED)
     if isinstance(e, kentucky_ai.PaidServiceError):
@@ -258,7 +258,7 @@ def classify_error(e: BaseException) -> tuple[str, str]:
         if code in messages:
             return code,messages[code]
         said = str(detail.get("message") or "").strip() if isinstance(detail, dict) else ""
-        if code == "card_required" or (code in ("", None, "payment_required") and said and _no_card_words(said)):
+        if code in ("card_required", "free_questions_used") or (code in ("", None, "payment_required") and said and _no_card_words(said)):
             # no card on file yet: not a failure; the panel shows the "add a card" card with its button (launch 2026-12-02:
             # it read "Something went wrong ... Add a card first" with no way to add one)
             return ("card_required", CARD_REQUIRED)

@@ -421,6 +421,9 @@ _VOCAB = re.compile(r'^(item(no|number|code|desc(ription)?)?|code|sku|partno|par
                     r'hoursday|hoursperday|task|vendor|supplier|manufacturer|category|type|waste|coverage|qty|quantity|'
                     r'costcode|csi|division|equipment|period|tax(rate)?|notes?|section|size|color|finish|mfr|brand|'
                     r'style|model|ext(ended)?|amount|total|'
+                    # supplier shorthand: "DESCR | PKG | UM | NET $", "ORD | SHP", "List Price | Contract Price", "Unit Rate"
+                    r'descr|pkg(qty)?|pack(qty|size)?|package|net|netcost|neteach|contract(price)?|your(price|cost)|'
+                    r'unitrate|mult(iplier)?|ord(ered)?|shp|shipped|scope|selluom|sellunit|'
                     # the same headers in Spanish, French and Portuguese (accents folded): "Código | Descripción |
                     # Unidad | Precio", "Référence | Désignation | Unité | Prix", "Código | Descrição | Unidade | Preço"
                     r'codigo|clave|referencia|reference|ref|descripcion|designation|libelle|descricao|producto|produit|'

@@ -173,3 +173,18 @@ def test_a_product_category_column_is_not_taken_for_the_cost_type():
     typed = costbook.preview('items', b'Name,Price,Category\nFictional crew hour,50,labor\nFictional wire,1,material\n', 'items.csv')
     assert typed['mapping']['category'] == typed['suggested_mapping']['category'] == 'Category'
     assert sorted(d['after']['category'] for d in typed['diff']) == ['labor', 'material']
+
+
+def test_the_summary_says_each_items_trade_so_a_condition_is_priced_from_its_own_trade():
+    """HVAC live test 2026-12-14: a duct condition's Price with offered LVT and FL-1. The summary names each item's trade
+    (its own, its cost code's, else its words) beside the rows; the stored rows are unchanged."""
+    costbook.put('items', 'lvt', {'name': 'LVT', 'unit': 'sf', 'unit_cost': 4})
+    costbook.put('items', 'fl1', {'name': 'FL-1 Luxury vinyl tile', 'code': 'FL-1', 'unit': 'sf', 'unit_cost': 4})
+    costbook.put('items', 'duct', {'name': 'Galvanized ductwork', 'unit': 'lb', 'unit_cost': 3})
+    costbook.put('items', 'odd', {'name': 'Fictional widget', 'unit': 'ea', 'unit_cost': 1})
+    trades = costbook.summary()['item_trades']
+    assert trades['lvt'] == 'flooring' and trades['fl1'] == 'flooring' and trades['duct'] == 'mechanical'
+    assert 'odd' not in trades                               # not known: the picker keeps offering it
+    assert 'trade' not in costbook.load()['items']['lvt']
+    costbook.put('items', 'lvt', {'name': 'Supply diffuser', 'unit': 'ea', 'unit_cost': 4})
+    assert costbook.summary()['item_trades']['lvt'] == 'mechanical'      # a change to the library is read again

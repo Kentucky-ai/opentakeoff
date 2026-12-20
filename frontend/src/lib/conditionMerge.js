@@ -15,6 +15,7 @@
 //    not become a square-foot condition.
 // Pure; no React, no network.
 import { normTag } from "./tags.js";
+import { conditionMeasure } from "./measureChange.js";
 import { tx } from "../i18n/index.js";
 
 const rowKey = (r) => `${(r?.role || "").trim().toLowerCase()}|${(r?.item || "").trim().toLowerCase()}`;
@@ -22,9 +23,11 @@ const isRow = (r) => !!(r && (r.item || r.role));
 // a pencilled ADD is not a real row yet (it travels with its review, not with a merge)
 const isPencilAdd = (r) => r?.origin?.reviewed === false && r?.origin?.op === "add";
 
-/** How a condition measures: its trade card's kind, else its finish type. "" when it says neither. */
+/** How a condition measures: its trade and the measure it takes off in (lib/measureChange.js conditionMeasure: area,
+ *  linear, count, volume). Not the finish type: LVT, CPT, CT and a Floors & Rooms "UNASSIGNED FLOOR" are all Area (SF), but
+ *  compared by flooring_type / a missing measure_kind they read as different, and Merge into offered nothing (QA 2026-12-15). */
 export function measureOf(c) {
-  return `${c?.trade || ""}:${c?.measure_kind || c?.flooring_type || ""}`;
+  return `${c?.trade || ""}:${conditionMeasure(c)}`;
 }
 
 /** Why `src` cannot merge into `target`, or "" when it can. */

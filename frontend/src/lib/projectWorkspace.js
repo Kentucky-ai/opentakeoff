@@ -11,6 +11,8 @@
 import { statusOf } from "./projectStatus.js";
 import { tx } from "../i18n/index.js";
 import { namesRecord } from "./addendaAck.js";
+import { amountGaps, amountGapWords, lineNeedsQty } from "./estimateGrid.js";
+import { rfiStage } from "./projectNav.js";
 
 const SENT = ["submitted", "won", "lost"];
 const norm = (s) => String(s || "").toUpperCase().replace(/[\s\-._]+/g, "");
@@ -35,13 +37,16 @@ export function countdown(dueISO, today = new Date()) {
  * → { priced: bool, total: number|null, placeholders, unpriced, state: "none" | "draft" | "priced" }
  */
 export function bidTotalState(pricing) {
-  if (!pricing?.totals) return { priced: false, total: null, placeholders: 0, unpriced: 0, state: "none" };
+  if (!pricing?.totals) return { priced: false, total: null, placeholders: 0, unpriced: 0, noPrice: 0, noQty: 0, noOwner: 0, state: "none" };
   const lines = pricing.lines || [];
   const placeholders = (pricing.placeholder_lines || lines.filter((l) => l.matched_by === "stub")).length;
-  const unpriced = lines.filter((l) => !l.by_owner && !l.by_others && !l.responsibility_pending && (l.extended == null || l.unit_price == null)).length;
+  // a line without an amount, split by why (lib/estimateGrid.js lineAmountGap, the Estimate's own split); `unpriced` is both
+  // `noOwner`: left out of the bid because who supplies it is not set — no price either (trades tester 2026-12-16)
+  const { noPrice, noQty, noOwner } = amountGaps(lines);
+  const unpriced = noPrice + noQty;
   const total = Number(pricing.totals.bid_total) || 0;
-  const clean = !placeholders && !unpriced && total > 0;
-  return { priced: clean, total, placeholders, unpriced, state: clean ? "priced" : "draft" };
+  const clean = !placeholders && !unpriced && !noOwner && total > 0;
+  return { priced: clean, total, placeholders, unpriced, noPrice, noQty, noOwner, state: clean ? "priced" : "draft" };
 }
 
 // ── address conflicts between the plans and the project ────────────────────────────────────────────────────────────
@@ -51,8 +56,24 @@ const stateOf = (s) => (STATE_RE.exec(String(s || "").toUpperCase().replace(/[.,
  * The plans' title-block address against what the project says (its jobsite address, else its market "City, ST").
  * A different state is a conflict worth stopping for. → null | { plans, project, sheet, message }
  */
+// a street address as the server keys an office (title_block._street_key): letters and digits, upper case
+const streetKey = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+/**
+ * The address the plans state, as a jobsite: never one of the offices the plans print (the server's
+ * title_block.office_addresses, sent as `offices`: the architect's, an engineer's), and with `sure`, only a read under the
+ * project's own label or project block (`strong`), the one the proposal prints. An unlabeled cover address is as often
+ * the architect's office in the title block: Compose offered "The plans state 3765 S Higuera St…" one click from the
+ * Jobsite field (retest 2026-12-16, item 4). → the found row, or null.
+ */
+export function plansJobsite(fromPlans, { sure = false } = {}) {
+  const hit = fromPlans?.found?.address;
+  if (!hit?.value || (sure && !hit.strong)) return null;
+  const key = streetKey(hit.value);
+  return (fromPlans?.offices || []).some((o) => o && key.startsWith(String(o))) ? null : hit;
+}
+
 export function addressConflict(project, fromPlans) {
-  const plans = fromPlans?.found?.address?.value || "";
+  const plans = plansJobsite(fromPlans)?.value || "";
   if (!plans) return null;
   const mine = project?.address || project?.market || "";
   const a = stateOf(plans), b = stateOf(mine);
@@ -70,10 +91,20 @@ export function questionStage(q, { rfis = [], lines = [] } = {}) {
     const flagged = linesForQuestion(q, lines).some((l) => lineNeedsAnswerReview(l, q));
     return flagged ? "answered" : "resolved";
   }
-  if (rfi?.status === "resolved") return "answered";
-  if (rfi && (rfi.sent_at || rfi.drafted_at)) return "sent";
+  // an RFI closed without being sent or answered (rfiStage "closed") answered nothing: the question stays open (W12b)
+  if (rfi?.status === "resolved") return rfiStage(rfi) === "answered" ? "answered" : "open";
+  // Sent only once it went to the GC: a draft saved in the person's mailbox is not sent yet (W12d)
+  if (rfi?.sent_at) return "sent";
   return "open";
 }
+/** The questions waiting on an answer and how many there are in all, ONE count for every place that says it: the project
+ *  panel's Questions row, the readiness check, the workspace stage and the canvas's Questions button (live test
+ *  2026-12-15, item 35b: the chip said 1 beside a list of 12; one place counted status "open", another "not decided"). */
+export function questionCounts(questions = []) {
+  const list = questions || [];
+  return { open: list.filter((q) => q && q.status !== "decided").length, total: list.length };
+}
+
 export const QUESTION_STAGES = Object.freeze([["open", "Open"], ["sent", "Sent"], ["answered", "Answered"], ["resolved", "Resolved"]]);
 
 /** The estimate lines a question touches: the finish tags (conditions) it relates to. */
@@ -113,7 +144,8 @@ export function questionLineFlags(questions = [], lines = []) {
  */
 export function lineState(row, { attention = false, flagged = false } = {}) {
   // a line with no amount yet (no quantity or no price) is never "reviewed": there is nothing priced to review
-  const empty = !!row && "extended" in row && row.extended == null && !row.by_others && !row.by_owner;
+  // (a priced line at quantity 0 has $0.00, not an amount: lib/estimateGrid.js lineNeedsQty, R6)
+  const empty = !!row && "extended" in row && (row.extended == null || lineNeedsQty(row)) && !row.by_others && !row.by_owner;
   if (row?.review?.current && !flagged && !empty) return "reviewed";
   if (empty && row?.review?.current) return "needs";
   if (flagged || attention || (row?.review && !row.review.current)) return "needs";
@@ -132,7 +164,7 @@ export function groupRows(rows = [], by = "trade", { scopeById = new Map(), code
   const keyOf = (r) => {
     const si = scopeById.get(r.scope_item_ref);
     if (by === "code") return r.cost_code ? codeLabel(r.cost_code) : tx("No cost code");
-    if (by === "condition") return r.finish_tag || (r.addon ? "Add-ons" : tx("Project costs"));
+    if (by === "condition") return r.finish_tag || (r.addon ? tx("Add-ons") : tx("Project costs"));
     // `sheetLabel(si)` names the sheet as the set does ("A121 · Roof plan", lib/projectNav.js sourceSheetLabel)
     if (by === "sheet") return (si && sheetLabel?.(si)) || si?.source_sheet || (si?.source_file ? `${si.source_file}${si.source_page ? ` p.${si.source_page}` : ""}` : tx("No sheet"));
     if (by === "area") {
@@ -167,6 +199,9 @@ export function disciplineOf(sheetNo, title = "") {
   const s = String(sheetNo || "").toUpperCase().trim();
   const t = String(title || "").toUpperCase();
   if (!s) return "Unnumbered";
+  // Title 24 energy-compliance sheets (T24-1, T-24.2): energy forms, not telecommunications (a telecom number's second
+  // character is its sheet-type digit: T-101, T1.01, TN-001)
+  if (/^T[-. ]?24(?![0-9])/.test(s)) return "General";
   if (/^(ESC|EC)(?![A-Z])/.test(s) || (/^E/.test(s) && /\b(EROSION|SEDIMENT|SWPPP|STORM\s*WATER POLLUTION)\b/.test(t))) return "Civil";
   if (/^FP/.test(s)) return tx("Fire protection");
   if (/^(FA)/.test(s)) return tx("Fire alarm");
@@ -208,7 +243,7 @@ export function sheetsByDiscipline(sheets = []) {
 // The gate keys each check absorbs (bid_gate / readiness / proposal_export issue keys).
 const ABSORBS = {
   quantities: ["estimate", "scope", "quantities", "unmeasured", "takeoff_committed"],
-  priced: ["placeholder_prices", "unpriced", "no_buildup", "pricing_stub", "price_tbd", "zero_priced", "measured_zero", "included_at_zero"],
+  priced: ["placeholder_prices", "unpriced", "responsibility", "no_buildup", "pricing_stub", "price_tbd", "zero_priced", "measured_zero", "included_at_zero"],
   sample: ["sample_prices"],
   suggestions: ["pending_suggestions"],
   questions: ["partial", "rfis_open"],
@@ -234,6 +269,9 @@ function gateTarget(item) {
     const first = (item.fields || []).find((f) => HEADER_FIELD_ID[f]);
     return { stage: "proposal", section: first === "gc" || first === "gc_email" ? "compose/recipient" : "compose/project", ...(first ? { focus: HEADER_FIELD_ID[first] } : {}) };
   }
+  // a priced condition no item names (owner, W10 d: it blocks the client copy) is named on its estimate line: the line's
+  // inspector opens on "Description on the proposal" (EstimateWorkbench, #estimate/line/<id>)
+  if (item?.key === "unnamed_scope" && item.lines?.[0]?.id) return { stage: "estimate", section: `line/${item.lines[0].id}`, focus: "eg-line-description" };
   // the possible double counts open the canvas in review mode; the QA queue is on the Overview
   if (fix.route === "canvas" && fix.anchor === "overlaps") return { canvas: true, review: "overlaps", stage: "takeoff" };
   if (fix.anchor === "qa") return { stage: "overview", section: "qa" };
@@ -279,6 +317,23 @@ export function tradeKey(t) {
   return TRADE_SYNONYMS[k] || k;
 }
 
+/** The gate's offer to leave its unpriced lines out of the client copy as work by others: { kind, keys, count } | null. */
+export function leaveOutOffer(items = [], key = "unpriced", kind = "leave_out_unpriced") {
+  const a = (items || []).find((g) => g?.key === key && g.action?.kind === kind)?.action;
+  const keys = Array.isArray(a?.keys) ? a.keys.filter((k) => typeof k === "string" && k) : [];
+  return keys.length ? { kind, keys, count: keys.length } : null;
+}
+/** The lines the bid already leaves out as work by others (the gate's `left_out`): { keys, items } | null. */
+export function leftOutLines(gate) {
+  const keys = Array.isArray(gate?.left_out?.keys) ? gate.left_out.keys.filter((k) => typeof k === "string" && k) : [];
+  return keys.length ? { keys, items: Array.isArray(gate.left_out.items) ? gate.left_out.items.map(String) : [] } : null;
+}
+/** The one edit that leaves `keys` out of the bid as work by others (`out` true) or puts them back (false): the Undo of
+ *  the click is the same edit with false, so a line returns exactly as it was. */
+export function leaveOutEdit(keys = [], out = true) {
+  return { target: "lines_by_others", fields: { keys: Object.fromEntries((keys || []).map((k) => [k, !!out])) } };
+}
+
 export function readinessChecks({ project = {}, model = null, pricing = null, gate = null, questions = [], addenda = [], settings = null } = {}) {
   const lines = pricing?.lines || [];
   const gateItems = [...(gate?.blockers || []), ...(gate?.warnings || [])];
@@ -297,7 +352,7 @@ export function readinessChecks({ project = {}, model = null, pricing = null, ga
   const reviewable = lines.filter((l) => l.line_key);
   const unreviewed = reviewable.filter((l) => !l.review?.current).length;
   const sample = lines.filter((l) => /\b(sample|starter)\b/i.test(`${l.library_source || ""} ${l.price_source || ""}`)).length;
-  const openQ = (questions || []).filter((q) => q.status === "open").length;
+  const openQ = questionCounts(questions).open;
   // every addendum received while bidding needs the bidder's acknowledgement (an ASI after award does not); matched by
   // whole token on the proposal's lines, so "Addendum 10" never acknowledges Addendum 1 (lib/addendaAck.js, plan 0.2)
   const recorded = (addenda || []).filter((a) => a && a.ack !== "not_required" && !["asi", "sketch"].includes(a.kind));
@@ -322,9 +377,11 @@ export function readinessChecks({ project = {}, model = null, pricing = null, ga
     { id: "quantities", label: tx("Every trade in scope has quantities"), done: (!!model && !missingTrades.length && hasAnyQuantity(scope, lines)) && !gateFor("quantities").length,
       detail: !model ? tx("Nothing is measured yet.") : missingTrades.length ? tx("No quantities yet for {{missingTrades2}}.", { missingTrades2: missingTrades.join(", ") }) : gateFor("quantities")[0]?.detail || "",
       target: { stage: "takeoff", section: "scope" } },
-    { id: "priced", label: tx("No unpriced or placeholder lines"), done: !!pricing && !total.placeholders && !total.unpriced && !blockedBy("priced"),
-      count: total.placeholders + total.unpriced,
-      detail: !pricing ? tx("The estimate is not priced yet.") : [total.placeholders && `${pl(total.placeholders, "line")} at the $1 placeholder`, total.unpriced && `${pl(total.unpriced, "line")} without a price`].filter(Boolean).join(" · "),
+    // a line out of the bid because who supplies it is not set is not priced either: the check said done beside it, with
+    // the server's "Who furnishes it" as a second blocker for the same line (trades tester 2026-12-16)
+    { id: "priced", label: tx("No unpriced or placeholder lines"), done: !!pricing && !total.placeholders && !total.unpriced && !total.noOwner && !blockedBy("priced"),
+      count: total.placeholders + total.unpriced + total.noOwner,
+      detail: !pricing ? tx("The estimate is not priced yet.") : [total.placeholders && tx("{{pl}} at the $1 placeholder", { pl: pl(total.placeholders, "line") }), amountGapWords(total)].filter(Boolean).join(" · "),
       target: { stage: "estimate", section: total.placeholders ? "placeholder" : "attention" }, blockingDefault: true },
     { id: "sample", label: tx("No sample prices"), done: !sample && !blockedBy("sample") && !gateFor("sample").length, count: sample,
       detail: sample ? tx("{{pl}} priced from a sample or starter list.", { pl: pl(sample, "line") }) : gateFor("sample")[0]?.detail || "", target: { stage: "estimate", section: "sample" } },
@@ -339,7 +396,7 @@ export function readinessChecks({ project = {}, model = null, pricing = null, ga
       target: { stage: "proposal", section: "compose/addenda" } },
     { id: "markups", label: tx("Markups set"), done: markupsSet && !blockedBy("markups"),
       detail: markupsSet ? "" : priceable ? tx("The bid total carries no margin, overhead or profit.") : tx("No margin, overhead or profit is set for this company or project."),
-      target: model ? { stage: "estimate", section: "markups" } : { href: "/settings?section=markups#company" } },
+      target: model ? { stage: "estimate", section: "markups" } : { href: "/library?section=markups#company" } },
     // the terms are the company's (setup › Proposal); the link lands on that one field, highlighted (e2e: it opened sheet 01)
     { id: "terms", label: tx("Proposal terms set"), done: terms,
       detail: terms ? "" : tx("No terms and conditions print on the proposal yet. They are set once for the company."),
@@ -352,9 +409,22 @@ export function readinessChecks({ project = {}, model = null, pricing = null, ga
       detail: pending?.detail || "", target: pending ? gateTarget(pending) : { canvas: true, stage: "takeoff" } },
     { id: "header", label: tx("Proposal header"), done: !headerBlank.length, count: headerBlank.length || undefined,
       // the count is the badge; the detail names the fields, never the number again (e2e4: "Proposal header 3 · 3 header fields")
-      detail: String(headerGate?.detail || (headerBlank.length ? `${pl(headerBlank.length, "header field")} would print blank: ${headerBlank.map((f) => HEADER_FIELDS.find(([k]) => k === f)?.[1] || f).join(", ")}.` : "")).replace(/^\d+ header fields? would print blank:/, "Would print blank:"),
+      detail: String(headerGate?.detail || (headerBlank.length ? `${pl(headerBlank.length, "header field")} would print blank: ${headerBlank.map((f) => HEADER_FIELDS.find(([k]) => k === f)?.[1] || f).join(", ")}.` : "")).replace(/^\d+ header fields? would print blank:/, tx("Would print blank:")),
       target: gateTarget(headerItem) },
   ];
+  // unpriced lines: the server offers one click that leaves them out of the client copy as work by others (never applied
+  // by itself; backend proposal_export, the "unpriced" item's action), and names what it already left out (Put back)
+  {
+    const priced = checks.find((c) => c.id === "priced");
+    const offer = leaveOutOffer(gateFor("priced")) || leaveOutOffer(gateFor("priced"), "no_buildup", "leave_out_no_quantity");
+    if (offer && !priced.done) priced.quick = offer;
+    // an in-scope line with no quantity blocks the client copy: the same one click leaves it out as by others
+    const q = checks.find((c) => c.id === "quantities");
+    const qOffer = leaveOutOffer(gateFor("quantities"), "unmeasured", "leave_out_no_quantity");
+    if (q && qOffer && !q.done) q.quick = qOffer;
+    const out = leftOutLines(gate);
+    if (out) priced.leftOut = out;
+  }
   // measured, but the canvas holds work the estimate has not got (the server's takeoff_committed warning): the action
   // brings it in from the Overview, not "measure" (concrete trade check 2026-11-21)
   {
@@ -370,18 +440,23 @@ export function readinessChecks({ project = {}, model = null, pricing = null, ga
   for (const c of checks) {
     c.gate = gateFor(c.id).map((g) => g.key);
     c.blocking = !c.done && (blockedBy(c.id) || (!!c.blockingDefault && !!pricing));
+    // the server blocks on it itself, so an Internal draft's banner already names it in the server's words
+    if (!c.done && blockedBy(c.id)) c.serverNamed = true;
     delete c.blockingDefault;
     if (!hasLines && c.done && VACUOUS.has(c.id)) {
       c.done = false;
       c.na = true;
-      c.detail = NA_DETAIL[c.id]?.({ markups: markupsSet, terms }) || "Applies once the estimate has lines.";
+      c.detail = NA_DETAIL[c.id]?.({ markups: markupsSet, terms }) || tx("Applies once the estimate has lines.");
     }
   }
   // every other gate item, so nothing the server reports is hidden
   for (const g of gateItems) {
     if (ABSORBED.has(g.key)) continue;
-    checks.push({ id: `gate:${g.key}`, label: g.label, done: false, blocking: g.severity === "block", count: g.count, detail: g.detail, target: gateTarget(g), gate: [g.key],
-      ...(g.action && typeof g.action === "object" ? { quick: g.action } : {}) });   // a one-click fix the server offers (labor_unpriced: the setup rate)
+    checks.push({ id: `gate:${g.key}`, label: gateLabel(g), done: false, blocking: g.severity === "block", ...(g.severity === "block" ? { serverNamed: true } : {}), count: g.count, detail: g.detail, target: gateTarget(g), gate: [g.key],
+      ...(g.action && typeof g.action === "object" ? { quick: g.action } : {}),   // a one-click fix the server offers (labor_unpriced: the setup rate)
+      ...(Array.isArray(g.hours) ? { hours: g.hours } : {}),   // labor_unpriced: each line's hours, for the offer on the line
+      // labor_unpriced with several worker rates and no blended one: the rates to choose from (readiness.worker_labor_rates)
+      ...(g.choose && typeof g.choose === "object" ? { choose: g.choose } : {}) });
   }
   if (sentOrPricedOut) for (const c of checks) c.after = true;   // the bid went out: the list is a record, not a gate
   // each open check's next action, as a verb the button can say
@@ -420,10 +495,28 @@ export function checkAction(c) {
   if (c.id === "gate:double_counts") return tx("Review the double counts");
   if (c.id === "gate:qa_review") return tx("Open the QA flags");
   if (c.id === "gate:labor_unpriced") return tx("Price the labor");
-  return `Fix: ${String(c.label || "").toLowerCase()}`;
+  if (c.id === "gate:unnamed_scope" && c.blocking) return tx("Name the item");
+  return tx("Fix: {{what}}", { what: String(c.label || "").toLowerCase() });
+}
+// The server's gate items (backend/bid_gate.py, readiness.py, addenda_ack.py) carry English labels: the fixed ones are
+// said in the person's language here, by key and only while the label is the one listed (retest I4: the Send tab's
+// gate read English). Their details are the server's sentences and stay as sent.
+// i18n: translate values
+const GATE_LABELS = {
+  estimate: "Estimate", pending_suggestions: "Suggestions not reviewed", ai_review_stale: "AI review is out of date",
+  ai_review_open: "Review findings open", header_fields: "Proposal header", addenda_unpaired: "Addendum pages not paired",
+  takeoff_on_superseded: "Takeoff on replaced sheets", addenda_unacknowledged: "Addenda not acknowledged", rfis_open: "RFIs out",
+  price_tbd: "Products specified", quantities: "Quantities entered", same_material_twice: "Same material priced twice",
+  concrete_unpriced: "Concrete priced", scope: "Scope captured", labor_unpriced: "Labor priced", voided_excluded: "Items on voided sheets, not counted",
+  unnamed_scope: "Scope with no item named", unnamed_scope_unpriced: "Scope with no item named",
+};
+/** A gate item's label as shown: a fixed one in the person's language, any other as the server sent it. */
+export function gateLabel(g) {
+  const en = GATE_LABELS[g?.key];
+  return en && g.label === en ? tx(en) : String(g?.label ?? "");
 }
 // The company's terms field (setup › Proposal, in Settings › Company): the link focuses and highlights it.
-export const TERMS_HREF = "/settings?section=proposal&field=g8-terms#company";
+export const TERMS_HREF = "/library?section=proposal&field=g8-terms#company";
 // proposal header field → its input on Proposal › Compose (BidTab's `pp-<field>` ids)
 const HEADER_FIELD_ID = { gc: "pp-gc", gc_email: "pp-gc_email", address: "pp-address", architect: "pp-architect", building_owner: "pp-building_owner", plan_date: "pp-plan_date" };
 const RATE_KEYS = ["labor_margin_pct", "material_margin_pct", "equipment_margin_pct", "subcontract_margin_pct", "overhead_pct", "contingency_pct", "profit_pct"];
@@ -471,7 +564,7 @@ export const sendAnywayText = (n) => tx("{{n}} {{v1}}. Send anyway?", { n, v1: n
  */
 export function estimateNeeds(lines = [], flagged = new Set()) {
   return (lines || []).filter((l) => l.matched_by === "stub"
-    || (!l.by_owner && !l.by_others && !l.responsibility_pending && (l.extended == null || l.unit_price == null))
+    || (!l.by_owner && !l.by_others && (l.responsibility_pending || l.extended == null || l.unit_price == null || lineNeedsQty(l)))
     || (l.line_key && l.review && !l.review.current)
     || (flagged && flagged.has && flagged.has(l.id))).length;
 }
@@ -488,10 +581,10 @@ export function stageStatuses({ project = {}, model = null, docs = 0, index = nu
   const measured = scope.some((si) => ["area_sf", "perimeter_lf", "wall_sf", "count"].some((k) => Number(si.measure?.[k]) > 0)) || lines.length > 0;
   const indexBusy = ["indexing", "stale", "reconnecting"].includes(index?.state);
   const unread = (index?.scanned_pages || []).length + (index?.files || []).filter((f) => f.error).length;
-  const openQ = (questions || []).filter((q) => q.status === "open").length;
+  const openQ = questionCounts(questions).open;
   const s = (status, count) => (count ? { status, count } : { status });
   // with the flagged line ids, each line counts once (estimateNeeds); a bare number keeps the older sum
-  const needs = !flagged ? total.placeholders + total.unpriced + changed + flags
+  const needs = !flagged ? total.placeholders + total.unpriced + total.noOwner + changed + flags
     : pricing ? estimateNeeds(lines, flagged) : changed + (flagged.size || 0);
   return {
     overview: sent ? s("done") : s(sum.done ? "progress" : "none"),
@@ -526,8 +619,39 @@ export function lifecycle(project = {}) {
 /** What an acknowledgement of a warning vouches for: the check and its detail. A changed detail asks again. */
 /** The open checks an Internal draft names, each with its detail ("Every line reviewed::12 of 12 lines not reviewed."),
  *  so every review note on the draft says what is open (backend proposal_export.as_internal). */
-export const openForDraft = (checks = []) => checks.map((c) => (c.detail ? `${c.label}::${c.detail}` : c.label));
+// A check the server itself blocks on is left out: the draft's banner names the server's item already, and the check's
+// goal-worded label beside it contradicted it ("Open items: Unpriced lines; No unpriced or placeholder lines", tester).
+export const openForDraft = (checks = []) => checks.filter((c) => !c.serverNamed)
+  .map((c) => (c.detail ? `${c.label}::${c.detail}` : c.label));
 export const ackKey = (c) => `${c?.id || ""}|${c?.detail || ""}|${c?.count ?? ""}`;
+
+// The acknowledgements a person ticked, kept per project in this browser (retest 2026-12-16, item 10: the Download PDF
+// dialog's ticks read "0 of 7" on the Send tab after a reload; they lived in memory only). A tick is for a check as it
+// read (ackKey holds its detail and count), so a check that changed comes back unticked. Storage may be missing or
+// refuse (a private window): the ticks then last as long as the page, as before.
+const ACK_STORE = (projectId) => `otp:readiness-acks:${projectId}`;
+const ACK_MAX = 200;
+const storageOf = (storage) => { try { return storage === undefined ? globalThis.localStorage : storage; } catch { return null; } };
+
+/** The project's saved acknowledgements, as the Set the readiness views read. */
+export function loadAcks(projectId, storage) {
+  try {
+    const raw = projectId ? storageOf(storage)?.getItem(ACK_STORE(projectId)) : null;
+    const list = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(list) ? list.filter((k) => typeof k === "string").slice(-ACK_MAX) : []);
+  } catch { return new Set(); }
+}
+
+/** Keep the project's acknowledgements (the most recent ACK_MAX); none clears them. */
+export function saveAcks(projectId, acked, storage) {
+  try {
+    const store = projectId ? storageOf(storage) : null;
+    if (!store) return;
+    const list = [...(acked || [])].slice(-ACK_MAX);
+    if (list.length) store.setItem(ACK_STORE(projectId), JSON.stringify(list));
+    else store.removeItem(ACK_STORE(projectId));
+  } catch { /* the ticks last as long as the page */ }
+}
 
 /**
  * { state: "block" | "warn" | "ready", blocking: [checks], warnings: [checks], unacked: [checks], clientAllowed,

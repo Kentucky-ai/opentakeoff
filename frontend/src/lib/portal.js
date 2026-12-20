@@ -38,6 +38,15 @@ export function portalHref(next, intent) {
   return `/marketplace${s ? `?${s}` : ""}`;
 }
 
+/** The sign-in the Marketplace starts by itself on opening ("signin" | "create"), or "" for none. Signed out on a fresh
+ *  install it opens the sign-in, as before; once the person has signed out (`signedOutByUser`, the server's
+ *  signed_out_by_user) it starts none, not even for an old ?intent= link: only pressing Sign in signs the app back in
+ *  (bug 2026-12-16: opening /marketplace after a sign-out signed the app in again as whoever the browser was signed in as). */
+export function paneSignIn({ signedIn, state, intent, signedOutByUser } = {}) {
+  if (signedIn || state === "not_allowed" || signedOutByUser) return "";
+  return intent === "create" ? "create" : "signin";
+}
+
 /** Go to the pane (an SPA navigation, no page load). */
 export function openPortal(next, intent) {
   if (intent === "signin" || intent === "create") {
@@ -174,7 +183,7 @@ export function returnTarget(path) {
   if (!p.startsWith("/") || p.startsWith("//") || p.includes("\\") || /^\/marketplace(?:[/?#]|$)/.test(p)) return { path: "/", kind: "projects" };
   const bare = p.split(/[?#]/)[0];
   if (/^\/projects\/[^/]+\/canvas\/?$/.test(bare)) return { path: bare, kind: "canvas" };
-  if (/^\/projects\/[^/]+\/?$/.test(bare) && bare !== "/projects/new") return { path: p, kind: "project" };
+  if (/^\/projects\/[^/]+\/?$/.test(bare) && bare !== "/projects/new" && bare !== "/projects/start") return { path: p, kind: "project" };
   if (bare === "/" || bare === "/projects") return { path: p, kind: "projects" };
   if (bare === "/settings") return { path: p, kind: "settings" };
   if (bare === "/library") return { path: p, kind: "library" };

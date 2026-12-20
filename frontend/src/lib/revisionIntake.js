@@ -4,7 +4,7 @@
 // sheets. Pure helpers, no DOM (scripts/test_revision_intake.mjs).
 import { tx } from "../i18n/index.js";
 
-export const REVISION_DETECTED = "ot:revision-detected";   // a setup guide module may listen
+export const REVISION_DETECTED = "ot:revision-detected";   // the Foreman "Addendum in" mission listens (GuideHost.jsx)
 export const PREFILL_EVENT = "ot:addendum-prefill";        // Documents › Addenda fills its Record form from this
 const PREFILL_KEY = (projectId) => `ot:addendum-prefill:${projectId}`;
 const FORM_KEY = (projectId) => `ot:addendum-form:${projectId}`;

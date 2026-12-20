@@ -11,14 +11,16 @@
 // the schedule-page stage have different denominators, 65 then 48, so the bar is weighted across stages instead of
 // restarting), an ETA from the observed rate, and estimator words: no "SHX", "helper failed" or "Linking everything
 // together". unreadGroups() lists what could not be read, per file, for "Re-read these pages" / "Open page" (#9).
-import { tx, appLocale } from "../i18n/index.js";
+import { tx, appLocale, isEnglish } from "../i18n/index.js";
+import { costOkWords, readPriceWords } from "./stacks.js";
 
 // What each reading helper does, in words an estimator knows (the page's TEXT was read either way).
+// i18n: translate values
 const HELPER = { vectorgrid: "tables", odl: "tables and layout", ink: "hand-drawn marks", ocr: "scanned text", visible: "visible text" };
 
 // The stages a person sees, in order; the server's stage names map onto them.
 export const STAGES = [
-  { id: "pages", label: tx("Reading sheets") },
+  { id: "pages", label: tx("Parsing sheets") },
   { id: "schedules", label: tx("Finding schedules") },
   { id: "legends", label: tx("Reading legends") },
   { id: "record", label: tx("Cross-referencing sheets and schedules") },
@@ -33,7 +35,7 @@ const INDEXER_STEPS = {
   queued: { label: tx("Waiting for the Plan Indexer"), span: [0, 4] },
   starting: { label: tx("Sending the set"), span: [4, 8] },
   staging: { label: tx("Sending the set"), span: [4, 8] },
-  drawings: { label: tx("Reading sheets"), span: [8, 60] },
+  drawings: { label: tx("Parsing sheets"), span: [8, 60] },
   scale_reads: { label: tx("Reading scales"), span: [60, 72] },
   search_index: { label: tx("Making the text searchable"), span: [72, 82] },
   record: { label: tx("Cross-referencing sheets and schedules"), span: [82, 95] },
@@ -53,9 +55,13 @@ const fileOf = (key) => String(key || "").replace(/#\d+$/, "");
 const plural = (n, word) => `${n} ${tx(n === 1 ? word : `${word}s`)}`;
 
 function helperWords(failures) {
-  const words = [...new Set((failures || []).map(f => HELPER[f.engine] || tx("some details")))];
-  return words.length ? words.join(" and ") : tx("some details");
+  const words = [...new Set((failures || []).map(f => (HELPER[f.engine] ? tx(HELPER[f.engine]) : tx("some details"))))];
+  if (words.length > 1) return tx("{{first}} and {{last}}", { first: words.slice(0, -1).join(", "), last: words[words.length - 1] });
+  return words.length ? words[0] : tx("some details");
 }
+// Every sentence below is said in the app's language (live test 2026-12-15: "Drawings read" stayed English in Spanish):
+// counts go in as {{placeholders}}, and the English plural endings as {{vN}} grammar fragments other languages drop.
+const pagesWord = (n) => tx("{{n}} page{{v1}}", { n: n.toLocaleString(appLocale()), v1: n === 1 ? "" : "s" });
 
 // Without the Plan Indexer (state "locked", owner rule "no free indexing") nothing reads the drawings: the sheets are
 // named from the file and page ("A-set p.3"), and the place that shows progress shows the locked card instead — never
@@ -65,8 +71,10 @@ function lockedStatus(index) {
   const detail = index.locked && typeof index.locked === "object" ? index.locked : { code: "paid_feature_locked", feature: "plan_indexer", title: tx("Add Plan Indexer") };
   // the Plan Indexer is added but no card is on file (backend plan_index._card_detail): said calmly, read free meanwhile
   const card = detail.code === "card_required";
-  return { title: card ? tx("Plan Indexer: add a card to start") : detail.title || tx("Add Plan Indexer"), locked: detail,
-    message: card ? tx("Sheet numbers, printed scales and page text are read free on this computer. The Plan Indexer starts once a card is on file.")
+  // a card on file, the paid read's price not yet said (backend plan_index._cost_ok_detail): asked once, read free meanwhile
+  const ask = detail.code === "cost_ok_required" ? costOkWords(detail.quote) : null;
+  return { title: ask ? ask.title : card ? tx("Plan Indexer: add a card to start") : detail.title || tx("Add Plan Indexer"), locked: detail,
+    message: ask ? ask.message : card ? tx("Sheet numbers, printed scales and page text are read free on this computer. The Plan Indexer starts once a card is on file.")
       : detail.message || tx("Sheets are named from the file and page. Add the Plan Indexer to read sheet numbers, titles, scales, text and schedules."),
     note: null, busy: false, warning: false, noSchedules: false, ready: false, failed: [], files: index.files || [], stage: null,
     stages: STAGES.map(s => ({ ...s, state: "todo" })), finishing: false, unit: "pages", stageLabel: null, stageNo: 0,
@@ -98,10 +106,10 @@ export function planIndexStatus(index, labelOf) {
     }
     const shown = [...byWords].map(([w, names]) =>
       tx("{{charAt2}}{{slice}} could not be read on {{slice22}}{{v1}}", { charAt2: w.charAt(0).toUpperCase(), slice: w.slice(1), slice22: names.slice(0, 6).join(", "), v1: names.length > 6 ? " " + tx("and {{v1}} more", { v1: names.length - 6 }) : "" }));
-    noteParts.push(`${shown.join(". ")}. Their text is complete.`);
+    noteParts.push(tx("{{sentences}}. Their text is complete.", { sentences: shown.join(". ") }));
   }
-  if (files.some(file => file.reading_degraded)) noteParts.push("A file was read in the basic mode; its text is complete.");
-  if (index.graph_degraded) noteParts.push("Schedules and rooms were built from the text alone; tables may be thinner.");
+  if (files.some(file => file.reading_degraded)) noteParts.push(tx("A file was read in the basic mode; its text is complete."));
+  if (index.graph_degraded) noteParts.push(tx("Schedules and rooms were built from the text alone; tables may be thinner."));
   const note = noteParts.length ? noteParts.join(" ") : null;
   const count = index.pages_read ?? index.pages_indexed ?? 0;
   const total = index.pages_total || 0;
@@ -113,50 +121,56 @@ export function planIndexStatus(index, labelOf) {
   const warning = !stopped && (index.state === "error" || failed.length > 0 || degraded);
   let title, message;
   if (stopped) {
-    title = "Indexing stopped — not charged";
-    message = "Nothing more was read or charged. Index again when the right set is uploaded.";
+    title = tx("Indexing stopped — not charged");
+    message = tx("Nothing more was read or charged. Index again when the right set is uploaded.");
   } else if (index.state === "reconnecting") {
-    title = "Reconnecting to drawing progress…";
-    message = "The server did not answer. Checking again shortly.";
+    title = tx("Reconnecting to drawing progress…");
+    message = tx("The server did not answer. Checking again shortly.");
   } else if (index.state === "unavailable") {
-    title = "Sheet indexing is unavailable here";
-    message = "This server cannot index the drawings. You can still open and measure the plans.";
+    title = tx("Sheet indexing is unavailable here");
+    message = tx("This server cannot index the drawings. You can still open and measure the plans.");
   } else if (index.state === "error") {
-    title = "The drawings could not finish reading";
-    message = "You can still open and measure the plans. Re-read the pages below, or open them on the canvas.";
+    title = tx("The drawings could not finish reading");
+    message = tx("You can still open and measure the plans. Re-read the pages below, or open them on the canvas.");
     // Kentucky AI refused the set for the company's monthly spending limit (or its card): its own words say what to do
     // (app e2e 2026-11-25: the page said only "Re-read the pages below", and re-reading was refused the same way)
-    if (MONEY_REFUSALS.includes(index.indexer?.code)) message = `${index.error || index.indexer.message} You can still open and measure the plans.`;
+    if (MONEY_REFUSALS.includes(index.indexer?.code)) message = tx("{{why}} You can still open and measure the plans.", { why: index.error || index.indexer.message });
   } else if (busy) {
     const tableProgress = rawStage === "tables" && index.progress?.total > 0;
-    title = "Reading your drawings";
+    title = tx("Parsing your drawings");
+    const step = INDEXER_STEPS[index.progress?.step]?.label;
     message = rawStage === "indexer"
-      ? (INDEXER_STEPS[index.progress?.step] ? `The Plan Indexer: ${INDEXER_STEPS[index.progress.step].label.toLowerCase()}.`
-        : "The set is with the Plan Indexer; reading starts shortly.")
+      ? (step ? tx("The Plan Indexer: {{step}}.", { step: isEnglish() ? step.toLowerCase() : step })
+        : tx("The set is with the Plan Indexer; reading starts shortly."))
       : stage === "pages"
-      ? (known ? `${count} of ${total} page${total === 1 ? "" : "s"} read.` : "Checking the uploaded PDFs and counting their pages.")
+      ? (known ? tx("{{count}} of {{total}} page{{v1}} read.", { count, total, v1: total === 1 ? "" : "s" }) : tx("Checking the uploaded PDFs and counting their pages."))
       : stage === "schedules"
-        ? (tableProgress ? `Checking ${index.progress.done} of ${plural(index.progress.total, "sheet")} that may hold schedules.`
-          : "Building the schedules, rooms and tags from the drawings.")
-        : stage === "legends" ? "Reading the hatch, symbol and line legends on each sheet."
-          : "Connecting rooms, schedules, notes and specs so search and the assistant can answer from them.";
+        ? (tableProgress ? tx("Checking {{done}} of {{sheets}} that may hold schedules.", { done: index.progress.done, sheets: plural(index.progress.total, "sheet") })
+          : tx("Building the schedules, rooms and tags from the drawings."))
+        : stage === "legends" ? tx("Reading the hatch, symbol and line legends on each sheet.")
+          : tx("Connecting rooms, schedules, notes and specs so search and the assistant can answer from them.");
     if (index.progress?.file) message += ` ${index.progress.file}`;
     // uploads waiting for the running pass: their pages are in the total but not read yet (live 2026-11-05: "33 pages"
     // with 56 uploaded, because the queued files were left out of the count)
     const queued = Number(index.files_queued) || 0;
-    if (queued > 0) message += ` ${plural(queued, "file")} still queued.`;
+    if (queued > 0) message += ` ${tx("{{files}} still queued.", { files: plural(queued, "file") })}`;
   } else if (warning) {
-    title = "Some pages could not be read";
-    const bits = [failed.length ? `${plural(failed.length, "file")} could not be opened` : "",
-      scanned ? `${plural(scanned, "scanned page")} ${scanned === 1 ? "has" : "have"} no searchable text` : ""].filter(Boolean);
-    message = `${bits.join("; ")}. Re-read them, or open them on the canvas and measure by hand.`;
+    title = tx("Some pages could not be read");
+    const bits = [failed.length ? tx("{{files}} could not be opened", { files: plural(failed.length, "file") }) : "",
+      scanned ? tx("{{pages}} {{v1}} no searchable text", { pages: plural(scanned, "scanned page"), v1: scanned === 1 ? "has" : "have" }) : ""].filter(Boolean);
+    message = tx("{{problems}}. Re-read them, or open them on the canvas and measure by hand.", { problems: bits.join("; ") });
   } else if (tables === 0) {
-    title = "Drawings read · no schedules found";
-    message = "You can search the drawings and measure by hand. No schedule was found in this set.";
+    title = tx("Drawings read · no schedules found");
+    message = tx("You can search the drawings and measure by hand. No schedule was found in this set.");
   } else {
-    title = "Your drawings are ready";
-    message = `${total} page${total === 1 ? "" : "s"} read${tables != null ? ` · ${tables} schedule${tables === 1 ? "" : "s"}` : ""}.`;
+    title = tx("Your drawings are ready");
+    message = tables != null
+      ? tx("{{total}} page{{v1}} read · {{tables}} schedule{{v2}}.", { total, tables, v1: total === 1 ? "" : "s", v2: tables === 1 ? "" : "s" })
+      : tx("{{total}} page{{v1}} read.", { total, v1: total === 1 ? "" : "s" });
   }
+  // the sheets are read (the Plan Indexer's early result) and its search index is still being built: ready, and said
+  const searching = index.state === "ready" && index.search === "indexing";
+  if (searching) message += ` ${tx("Search is still finishing.")}`;
   const tableProgress = busy && rawStage === "tables" && index.progress.total > 0;
   // the hosted Plan Indexer's own steps (plan_indexer_client.job_progress): its count, never "0 of 39 pages read" for the
   // whole time it reads (platform e2e 2026-11-24)
@@ -168,7 +182,11 @@ export function planIndexStatus(index, labelOf) {
   const finishing = busy && (indexerProgress ? index.progress.step === "export"
     : tableProgress ? index.progress.done >= index.progress.total
     : stage === "pages" && rawStage !== "indexer" && known && count >= total);
-  if (finishing) message = indexerProgress ? "The Plan Indexer has read the set; storing its answer." : stage === "pages" ? "Every page is read; putting the sheets in order." : "Every sheet is checked; building the schedules found.";
+  if (finishing) message = indexerProgress ? tx("The Plan Indexer has read the set; storing its answer.") : stage === "pages" ? tx("Every page is read; putting the sheets in order.") : tx("Every sheet is checked; building the schedules found.");
+  // the Plan Indexer stopped reporting progress (live test 2026-12-14: "55% · Waiting" for a whole session): said, with how
+  // long, so a stuck job is never a silent bar; the app keeps asking and the person can stop it
+  const stalledMin = stalledMinutes(index);
+  if (stalledMin) message = tx("The Plan Indexer hasn't reported progress for {{min}} minutes. It may be busy: this keeps checking, or stop it and index again later.", { min: stalledMin });
   // the Plan Indexer's inner counts are not shown (they restart per inner stage): its bar is the weighted whole, no count
   const determinate = !finishing && !indexerProgress && (tableProgress
     || (busy && !["schedules", "legends", "record", "indexer"].includes(rawStage) && known) || (!busy && known));
@@ -195,10 +213,24 @@ export function planIndexStatus(index, labelOf) {
   const stageNo = stage ? STAGES.findIndex(s => s.id === stage) + 1 : 0;
   // a Plan Indexer job is queued or running for the set: it can be stopped (POST .../plan-index/stop)
   const stoppable = index.state === "indexing" && rawStage === "indexer";
-  return { title, message, note, busy, warning, noSchedules: !busy && !stopped && tables === 0, stopped, stoppable,
+  // what this read costs, or the free pages it uses, while the Plan Indexer reads the upload (backend read_quote; QA
+  // 2026-12-15: a 1-page upload was billed the $2.00 minimum and nothing named a price)
+  const price = stoppable ? readPriceWords(index.read_quote) : "";
+  if (price) message += ` ${tx("This read: {{price}}.", { price })}`;
+  return { title, message, note, busy, warning, noSchedules: !busy && !stopped && tables === 0, stopped, stoppable, price, searching, stalled: !!stalledMin,
     ready: index.state === "ready" && !warning, failed, files, stage, stages, finishing, unit, indexer: indexerProgress,
     stageLabel: indexerStep ? indexerStep.label : stage ? STAGES.find(s => s.id === stage).label : null, stageNo, stageCount: STAGES.length,
     determinate, done, total: max, pct, overall };
+}
+
+// A running Plan Indexer job whose progress has not moved for this long is said as stalled.
+export const STALL_S = 10 * 60;
+/** Whole minutes a running Plan Indexer job has reported no progress, once that is STALL_S or more; else 0. */
+export function stalledMinutes(index, now = Date.now() / 1000) {
+  if (!index || index.state !== "indexing" || index.progress?.stage !== "indexer") return 0;
+  const since = Number(index.progress_at || index.started_at) || 0;
+  if (!since || now - since < STALL_S) return 0;
+  return Math.floor((now - since) / 60);
 }
 
 /** The busy line in words: "Reading sheets · 45 of 65 pages read", "Finding schedules · finishing". "" when idle. */
@@ -212,8 +244,10 @@ export function quietInBar(status, index) {
 
 export function progressWords(status) {
   if (!status?.busy) return "";
-  if (status.finishing) return `${status.stageLabel} · finishing`;
-  return status.determinate ? tx("{{stageLabel}} · {{done}} of {{total}} {{unit}}", { stageLabel: status.stageLabel, done: status.done, total: status.total, unit: status.unit }) : status.stageLabel || status.title;
+  if (status.finishing) return tx("{{stageLabel}} · finishing", { stageLabel: status.stageLabel });
+  // status.unit stays the English name of what is counted; the line says it in the app's language
+  const unit = status.unit === "sheets checked" ? tx("sheets checked") : status.unit === "pages read" ? tx("pages read") : status.unit;
+  return status.determinate ? tx("{{stageLabel}} · {{done}} of {{total}} {{unit}}", { stageLabel: status.stageLabel, done: status.done, total: status.total, unit }) : status.stageLabel || status.title;
 }
 
 /**
@@ -270,7 +304,7 @@ export function unreadGroups(index, labelOf) {
     if (!f.error) continue;
     const g = group(f.name);
     g.whole = true;
-    g.why = /timed out/i.test(f.error) ? "Reading this file took too long." : "This file could not be opened (damaged, password-protected or not a drawing).";
+    g.why = /timed out/i.test(f.error) ? tx("Reading this file took too long.") : tx("This file could not be opened (damaged, password-protected or not a drawing).");
   }
   const scanned = new Set(index.scanned_pages || []);
   for (const key of scanned) {
@@ -297,9 +331,9 @@ export function documentsFigure(index, files = 0) {
   if (!size) return files ? plural(files, "file") : "";
   const read = Number(index?.pages_read ?? index?.pages_indexed) || 0;
   const busy = ["indexing", "stale"].includes(index?.state);
-  if (index?.state === "locked") return `${size.toLocaleString(appLocale())} page${size === 1 ? "" : "s"}`;   // nothing is read without the Plan Indexer
+  if (index?.state === "locked") return pagesWord(size);   // nothing is read without the Plan Indexer
   const reading = busy || !drawingsKnown || read < drawings;
-  return `${size.toLocaleString(appLocale())} page${size === 1 ? "" : "s"}${reading ? " " + tx("· {{read2}} read", { read2: read.toLocaleString(appLocale()) }) : ""}`;
+  return `${pagesWord(size)}${reading ? " " + tx("· {{read2}} read", { read2: read.toLocaleString(appLocale()) }) : ""}`;
 }
 
 /** The Documents tab's reading-status line before/without a sheet index (``idx`` = planIndexStatus(index), null for none).

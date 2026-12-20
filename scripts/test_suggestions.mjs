@@ -244,6 +244,8 @@ t("status never says 'saved' over suggestions: they are counted as not included 
   assert.equal(none.tone, "busy");                                 // no green tick over an empty estimate
   assert.equal(none.text, "76 AI suggestions to review");
   assert.equal(sendStatus({ kept: 0 }).text, "Nothing kept yet");
+  assert.equal(sendStatus({ kept: 0 }).idle, true);   // the top bar shows no status for it
+  assert.equal(!!sendStatus({ kept: 0, pending: 2 }).idle, false);
   assert.equal(sendStatus({ pending: 70, kept: 0, reviewedKept: 2, reviewedDismissed: 4 }).text, "6 of 76 reviewed · 2 kept");
   assert.equal(sendStatus({ pending: 0, kept: 0, reviewedKept: 0, reviewedDismissed: 76 }).text, "All 76 reviewed · 0 kept");
   assert.match(sendStatus({ sentAt: "2026-09-27T16:04:00Z", pending: 0, kept: 12, reviewedKept: 12, reviewedDismissed: 64 }).text, /· All 76 reviewed$/);

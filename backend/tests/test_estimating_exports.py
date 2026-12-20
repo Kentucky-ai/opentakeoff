@@ -411,7 +411,7 @@ def test_estimate_rows_print_unit_prices_without_float_noise():
                                        {"finish_tag": "FTG", "item": "Fictional ready-mix", "qty": 15.56, "unit": "cy",
                                         "unit_price": 170.7750642673522, "extended": 2657.26, "cost_category": "material"}]}
     rows = takeoff_export.estimate_rows(data)
-    price = rows[0].index("Unit price (USD)")
+    price = rows[0].index("Sell unit price (USD)")
     assert [r[price] for r in rows[1:3]] == [1.38, 170.7751]
 
 

@@ -800,7 +800,8 @@ def _rotated_view(pv: dict, rot: tuple) -> dict:
 def extract_sheet_vectors(source_dir: Path, sheet_key: str, *, crop=None,
                           max_segs: int = MAX_SEGS,
                           drop_layers: set[str] | frozenset[str] | None = None,
-                          include_luminance: bool = False) -> dict:
+                          include_luminance: bool = False,
+                          min_width_pt: float = 0.0) -> dict:
     """The PDF's own linework as segments — the READ-THE-LINES half of agent
     takeoff, and the server-side twin of the canvas's ``extractVectorGeometry``.
 
@@ -867,10 +868,18 @@ def extract_sheet_vectors(source_dir: Path, sheet_key: str, *, crop=None,
     luminance = []
     psegs, pflags, pwidths, plyr, pdrw = (pv["segs"], pv["flags"], pv["widths"],
                                           pv["seg_layers"], pv["seg_drawing"])
+    min_w = max(0.0, float(min_width_pt or 0.0))
     for si in _window_candidates(pv, cx0, cy0, cx1, cy1):
         if drop:
             nm = dl[pdrw[si]] if dl is not None else None
             if nm in drop:
+                continue
+        if min_w > 0.0:
+            fl = pflags[si]
+            # Drop clip-only paths and thin stroked hatch lines BEFORE applying the segment cap
+            # so dense carpet-dot hatch patterns don't trip MAX_SEGS before walls are collected.
+            # Keep fill-only outlines so callers can still pair filled wall slivers.
+            if (fl & SEG_CLIP) or (not (fl & SEG_FILLONLY) and pwidths[si] < min_w):
                 continue
         i = si * 4
         ax, ay, bx, by = psegs[i], psegs[i + 1], psegs[i + 2], psegs[i + 3]

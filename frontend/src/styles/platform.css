@@ -267,6 +267,15 @@
 .pf-settings .set-frame-index .set-index { padding-top: 16px; }
 .pf-settings .ot-card { box-shadow: none; border-radius: var(--set-r-lg); background: var(--set-sheet); }
 .pf-settings .ot-card-head { padding: 18px 22px 0; }
+/* a card's head folds its body (components/SettingsCard.jsx): the title is the button, the whole head takes the click */
+.st-card > .st-card-head { cursor: pointer; align-items: center; }
+.st-card:not([data-open]) > .st-card-head { padding-bottom: 18px; }
+.st-card > .ot-card-body[hidden] { display: none; }
+.st-card-toggle { all: unset; cursor: pointer; font: inherit; color: inherit; border-radius: 3px; }
+.st-card-toggle:focus-visible { outline: 2px solid var(--set-accent, var(--cobalt)); outline-offset: 2px; }
+.st-card-chev { display: flex; flex-shrink: 0; color: var(--ink-muted); transition: transform var(--set-t-fast, .12s) var(--set-ease, ease); }
+.st-card:not([data-open]) .st-card-chev { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .st-card-chev { transition: none; } }
 .pf-settings .ot-card-ico { width: 32px; height: 32px; border-radius: var(--set-r); background: transparent; border-color: var(--set-rule); color: var(--set-accent); }
 .pf-settings .ot-label { font: 500 13px/1.3 var(--f-body); letter-spacing: 0; text-transform: none; color: var(--ink-soft); }
 .pf-settings .ot-tabs { display: none; }
@@ -424,6 +433,16 @@
 .pf .pf-next.ot-btn-primary:hover { background: var(--ot-btn-primary-bg); filter: brightness(.96); }
 .pf-next-group { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; }
 .pf-next-group .pf-row-act { width: 32px; height: 32px; }
+/* a long word in another language (German "Zeichenfläche", "Kalkulation") stays inside the row's last column and is
+   read in full: the buttons give way and their words wrap onto a second line, hyphenated where the language allows
+   ("Zeichen-fläche"), never cut to "Zeichenflä…" (R13); each button's title says where it goes */
+.pf-next-cell .pf-next-group { display: flex; max-width: 100%; min-width: 0; }
+.pf-next-group .pf-next { flex: 0 1 auto; min-width: 0; height: auto; padding-block: 3px; }
+.pf-next-group .pf-row-act { flex: none; }
+.pf-next-label { min-width: 0; white-space: normal; text-align: center; line-height: 1.15; overflow-wrap: break-word; hyphens: auto; }
+/* where the page has room the Projects list's last column is wide enough for both on one line ("Zeichenfläche" and
+   "Kalkulation" beside the archive button); narrower, they wrap as above */
+@media (min-width: 1200px) { .pf-projects .set-table col:last-child { width: 300px !important; } }
 /* the projects toolbar: one row; it wraps only when the page is narrow */
 .pf-toolbar { flex-wrap: wrap; row-gap: 10px; }
 .pf-toolbar .pf-search-sm { flex: 0 1 220px; min-width: 160px; }
@@ -440,12 +459,25 @@
 }
 /* narrower pages give the name the room: the cover thumbnail goes first, then (phone) the archive button */
 @media (max-width: 1240px) { .pf-bid .set-thumb { display: none; } .pf-bid { gap: 0; } }
-@media (max-width: 760px) { .pf-next-group .pf-row-act { display: none; } .pf-bidno::before { margin-right: 4px; } .pf-bidno { font-size: 12px; } }
+@media (max-width: 760px) { .pf-bidno::before { margin-right: 4px; } .pf-bidno { font-size: 12px; } }
 @media (max-width: 760px) {
   .pf-sheet .set-table col:first-child { width: 84px !important; }
   .pf-sheet .set-table col:last-child { width: 112px !important; }
   .pf .pf-next { height: auto; min-height: 32px; padding: 6px 8px; white-space: normal; line-height: 1.2; text-align: center; max-width: 100%; }
   .set-date-day { font-size: 20px; }
+}
+/* the Projects list at 760 px and under (retest G6): each row keeps Archive / Restore, and Canvas / Estimate never break
+   inside a word ("C a n v a s", one letter per line, in a 112 px column): the column is as wide as the two buttons and the
+   archive button, and a long translation wraps between words only. On a phone the Canvas button steps out (the row's
+   name opens the canvas too). */
+@media (max-width: 760px) {
+  .pf-projects.pf-sheet .set-table col:last-child { width: 204px !important; }
+  .pf-projects .pf-next-label { overflow-wrap: normal; word-break: normal; hyphens: manual; }
+  .pf-projects .pf-next-group .pf-row-act { opacity: 1; }
+}
+@media (max-width: 480px) {
+  .pf-projects.pf-sheet .set-table col:last-child { width: 132px !important; }
+  .pf-projects .pf-next-group .pf-next:not(.ot-btn-primary) { display: none; }
 }
 .pf-company { max-width: none; }
 
@@ -471,6 +503,9 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--set-accent) 45%, transparent);
 }
 
+/* a long translated caption or note wraps inside its cell instead of running on across the next cell's rule (pt "AGUARDANDO
+   UM RESULTADO" into "TAXA DE SUCESSO" on Bids at 1366, a note into the next cell at 1000; live check 2026-12-16) */
+.pf .set-tb-cell :is(.set-tb-label, .set-tb-note) { white-space: normal; overflow-wrap: anywhere; }
 /* a page's title block stays one ruled row on a laptop (four cells never strand one on a half-empty second row): the
    cells share the width, and a cell's note drops under its value instead of pushing a cell off the row */
 @media (min-width: 1100px) {

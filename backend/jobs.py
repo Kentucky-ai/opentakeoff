@@ -51,7 +51,38 @@ def _customer_error(project_id: str, e: Exception) -> str:
 
 
 
+# A drawing read on a model that reads text only (the company's chosen model, when the extraction model is not in its My
+# models): the job stops before any request is sent. Said in plain words with where to fix it; the page offers the model
+# picker (Library > Account & AI) instead of a "Try again" that would fail the same way (live test 2026-12-14: a raw
+# "UnsupportedCapability ... Choose a model that reads images in Settings", and the sidebar has no Settings).
+NEEDS_IMAGE_MODEL = "needs_image_model"
+IMAGE_MODEL_MESSAGE = ("Your company's AI model reads text only, so it can't read drawing pages. Nothing was sent or charged. "
+                       "Choose a model that reads images in Library > Account & AI, then read the pages again.")
+MODEL_PICKER_PATH = "/library#account-ai"
+
+
+def _error_message(error: Exception) -> str:
+    """What a failed document read records: the plain words for a text-only model, else the error as before."""
+    from agent_runtime.cerebras_provider import UnsupportedCapability
+    if isinstance(error, UnsupportedCapability):
+        log.warning("document read stopped: %s", str(error)[:300])
+        return IMAGE_MODEL_MESSAGE
+    return f"{type(error).__name__}: {str(error)[:240]}"
+
+
+def _coded(record: dict) -> dict:
+    """A job record with ``code`` (and where to fix it) when it stopped on a text-only model. Only the message survives the
+    background queue, so the code is read back from it."""
+    if isinstance(record, dict) and record.get("state") == "error" and record.get("message") == IMAGE_MODEL_MESSAGE:
+        return {**record, "code": NEEDS_IMAGE_MODEL, "retry": False, "fix_path": MODEL_PICKER_PATH}
+    return record
+
+
 def status(project_id: str) -> dict:
+    return _coded(_status(project_id))
+
+
+def _status(project_id: str) -> dict:
     if (store.get_project(project_id) or {}).get("document_reading_mode") == "index":
         return _index_status(project_id)
     import background_jobs
@@ -440,7 +471,7 @@ def _run(project_id: str, do_crossref: bool, ai: dict | None = None, final: bool
             with suite_extraction.bound(project_id, extraction_binding):
                 return _run_bound(project_id, do_crossref, ai, final)
     except Exception as error:
-        _set_status(project_id, {"state": "error", "message": f"{type(error).__name__}: {str(error)[:240]}", "finished": _now()})
+        _set_status(project_id, {"state": "error", "message": _error_message(error), "finished": _now()})
 
 
 def _run_bound(project_id: str, do_crossref: bool, ai: dict | None = None, final: bool = False) -> None:
@@ -484,6 +515,7 @@ def _run_bound(project_id: str, do_crossref: bool, ai: dict | None = None, final
 
 def _run_index(project_id: str) -> None:
     import plan_index
+    last_sig = None
     while True:
         record = store.get_project(project_id)
         if record is None or record.get("archived"):
@@ -504,8 +536,16 @@ def _run_index(project_id: str) -> None:
         import plan_indexer_client
         project_dir = store.PROJECTS_DIR / project_id
         files = [f for f in plan_index.plan_files(project_dir, record) if not f.get("superseded_by")]
-        if plan_indexer_client.status(project_dir, files).get("state") in ("error", "locked"):
+        served_state = plan_indexer_client.status(project_dir, files).get("state")
+        if served_state in ("error", "locked"):
             return
+        # Hard loop guard: if a full build() pass made zero progress on the exact same files and state while the
+        # indexer is not actively reading (e.g. a mismatched sample index stuck in "ready"), stop instead of spinning
+        # forever and starving every queued project behind it.
+        sig = (tuple(sorted(f.get("sha256") or "" for f in files)), result.get("state"), result.get("graph_key"), served_state)
+        if served_state not in ("pending", "running", "indexing", "queued") and sig == last_sig:
+            return
+        last_sig = sig
 
 
 
@@ -567,7 +607,7 @@ def _run_ingest(project_id: str, sha: str, extraction_binding: dict | None = Non
             with suite_extraction.bound(project_id, extraction_binding):
                 return _run_ingest_bound(project_id, sha)
     except Exception as error:
-        _set_status(project_id, {"state": "error", "message": f"{type(error).__name__}: {str(error)[:240]}", "finished": _now()})
+        _set_status(project_id, {"state": "error", "message": _error_message(error), "finished": _now()})
 
 
 def _run_ingest_bound(project_id: str, sha: str) -> None:

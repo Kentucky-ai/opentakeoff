@@ -207,6 +207,18 @@ ok(tradeSummary(new Set(["flooring:finishes", "kw:glass block"]), facets, { mine
   tradeSummary(new Set(["flooring:finishes", "kw:glass block"]), facets, { mineKeys: ["flooring:finishes", "kw:glass block"] }));
 ok(tradeSummary(new Set(["doors:doors"]), facets) === "Doors & windows", "summary: one trade");
 
+console.log("a braced wall's panel is structural (live 2026-12-14)");
+is(t("BRACE WALL-WOOD STRUCTURAL PANEL (WSP)", ["MARK", "TYPE", "LENGTH"]), ["structural:members"]);
+is(t("BRACED WALL PANEL SCHEDULE", ["MARK", "METHOD", "LENGTH"]), ["structural:members"], { sheetLabel: "S-2" });
+ok(classifySchedule(t("PANEL SCHEDULE LP-1", ["CKT", "LOAD", "BREAKER"])).includes("electrical:distribution"), "an electrical panel stays electrical");
+// the indexer files it as a "reference" table with no trade: no path guesses Electrical from its "PANEL"
+for (const [headers, sheetLabel] of [[[], ""], [[], "E-1"], [["MARK", "TYPE", "LENGTH"], "A-101"], [["PANEL", "NAILING", "EDGE"], "S-2"]]) {
+  const ref = t("BRACE WALL-WOOD STRUCTURAL PANEL (WSP)", headers, { kind: "reference" });
+  const got = tableCategories(ref, { sheetLabel });
+  ok(got.length && !got.some((k) => k.startsWith("electrical:")), `a reference-kind braced wall panel on ${sheetLabel || "no sheet"} is not Electrical`, `got ${got.join(", ")}`);
+  ok(classifySchedule({ ...ref, title: "BRACE WALL-WOOD STRUCTURAL PANEL (WSP)" }, { sheetLabel }).every((k) => !k.startsWith("electrical:")), "nor with a plain-string title");
+}
+
 console.log("export names");
 ok(exportFileName([t("Door Schedule")]) === "door-schedule.csv" && exportFileName([t("A"), t("B")]) === "schedules-2.csv", "file names");
 

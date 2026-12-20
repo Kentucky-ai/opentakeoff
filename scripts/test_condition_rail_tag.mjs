@@ -5,7 +5,8 @@
 import fs from "node:fs";
 import assert from "node:assert/strict";
 const src = fs.readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "utf8");
-const tag = src.match(/<span data-cond-tag="" title=\{c\.finish_tag\} style=\{\{([^}]*)\}\}>\{c\.finish_tag\}<\/span>/);
+// the title is the tag, with a bare code's plain name when it has one (lib/conditionName.js codeSubtitle)
+const tag = src.match(/<span data-cond-tag="" title=\{codeSubtitle\(c\) \? `\$\{c\.finish_tag\} · \$\{codeSubtitle\(c\)\}` : c\.finish_tag\} style=\{\{([^}]*)\}\}>\{c\.finish_tag\}/);
 assert(tag, "the rail's tag carries its full text as a title");
 assert(/flex: "1 1 auto"/.test(tag[1]) && /textOverflow: "ellipsis"/.test(tag[1]), "the tag is the part that gives way, with an ellipsis");
 assert(/minWidth: "3\.5em"/.test(tag[1]), "the tag keeps a few characters however long the quantity is");

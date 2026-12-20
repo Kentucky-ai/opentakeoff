@@ -125,7 +125,7 @@ jobs:
     needs: changes
     if: github.repository == 'Kentucky-ai/opentakeoff' && (needs.changes.outputs.ready == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 40   # the suite outgrew 20 (cancelled at 91%, nothing failing, 2026-12-01)
+    timeout-minutes: 60   # Major grew the suite past 40 min serial (cancelled at 89% with 0 failures, 2026-12-20)
     services:
       postgres:
         image: postgres:17-bookworm

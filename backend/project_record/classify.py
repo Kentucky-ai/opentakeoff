@@ -69,7 +69,7 @@ TITLE_RULES = [
                  r"BASE PLATES?", r"BRACING", r"DECK(?:ING)? SCHEDULE")),
     ("structural", _T(r"FOOTINGS?", r"PIERS?", r"PILES?", r"CAISSONS?", r"COLUMN SCHEDULE", r"BEAM SCHEDULE",
                       r"GRADE BEAMS?", r"SLAB SCHEDULE", r"REBAR", r"REINFORC\w*", r"CONCRETE (?:SCHEDULE|MIX\w*)",
-                      r"SHEAR WALLS?", r"HOLD-?DOWNS?", r"ANCHOR BOLTS?", r"HEADER SCHEDULE", r"FOUNDATION SCHEDULE")),
+                      r"SHEAR WALLS?", r"BRACED? WALLS?", r"WOOD STRUCTURAL PANELS?", r"WSP", r"HOLD-?DOWNS?", r"ANCHOR BOLTS?", r"HEADER SCHEDULE", r"FOUNDATION SCHEDULE")),
     ("insulation", _T(r"INSULATION")),
     ("waterproofing", _T(r"WATERPROOF\w*", r"DAMPPROOF\w*", r"AIR BARRIER", r"VAPOR (?:BARRIER|RETARDER)", r"MEMBRANES?",
                          r"SEALANT SCHEDULE", r"FLASHING")),
@@ -135,6 +135,17 @@ def opening_columns(headers) -> int:
     return sum(1 for h in headers or [] if _OPENING_COLUMN.search(str(h or "")) and not _NOT_OPENING_COLUMN.search(str(h or "")))
 
 
+_OPENING_TITLE = re.compile(r"\b(?:DOOR|WINDOW|STOREFRONT)S?\b.*\bSCHEDULE\b", re.I)
+
+
+def _opening_schedule(title: str, headers: list[str], schedule_type: str = "") -> bool:
+    """A door / window schedule whose own columns name details (DETAIL HEAD / JAMB / SILL / THRESHOLD: the detail each
+    opening uses) is no elevation read as a table: the Plan Indexer typed it door or window, or its title says so, and it
+    has a schedule's opening columns (stress test 2026-12-15, A-601 "DOOR SCHEDULE" filed as non_schedule)."""
+    typed = str(schedule_type or "") in ("door", "window") or bool(_OPENING_TITLE.search(str(title or "")))
+    return typed and opening_columns(headers) >= 2
+
+
 def classify_schedule(title: str, headers: list[str], row_keys: list[str], graph_kind: str = "",
                       other_family: str = "", schedule_type: str = "") -> str:
     """The record's kind (_classify); a door or window kind stands only with two opening columns (opening_columns),
@@ -155,7 +166,7 @@ def _classify(title: str, headers: list[str], row_keys: list[str], graph_kind: s
     keys = [canonical(k) for k in row_keys or []]
     if keys and sum(k in _TITLE_BLOCK_WORDS or k.startswith(("ISSUEDATE", "COMMNO", "DRAWNBY")) for k in keys) >= 2:
         return "title_block"
-    if sum(bool(_NON_SCHEDULE_HEADER.search(h)) for h in headers) >= 2:
+    if sum(bool(_NON_SCHEDULE_HEADER.search(h)) for h in headers) >= 2 and not _opening_schedule(title, headers, schedule_type):
         return "non_schedule"      # elevation titles read as headers (Office Building A251A "EQUIPMENT SCHEDULE - AOB")
     typed = SCHEDULE_TYPES.get(str(schedule_type or ""))
     if typed in _TYPE_WINS:

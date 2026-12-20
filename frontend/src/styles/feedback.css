@@ -9,13 +9,18 @@
 .ot-toaster-stack { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ot-toast {
   --tone: var(--cobalt);
-  pointer-events: auto; display: flex; align-items: center; gap: var(--sp-2);
+  pointer-events: none; display: flex; align-items: center; gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
   background: var(--surface-pop); color: var(--ink); font: var(--fs-m)/1.4 var(--f-body);
   border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--ink-faint));
   border-left: 4px solid var(--tone); border-radius: var(--r-1); box-shadow: var(--shadow-2);
   animation: ot-toast-in var(--t) var(--ease);
 }
+/* A toast floats over the work (the plans on the canvas): only its buttons take the pointer. Its padding, icon and
+   message words pass a click through to what is under it (time-to-value round 4: a room's corner placed under "Use
+   this scale on the other 3 sheets" was eaten by the toast, and the room came out a triangle; round 5: a corner on a
+   toast's words after "Add all" was eaten the same way). */
+.ot-toast-act, .ot-toast-x { pointer-events: auto; }
 .ot-toast.is-warn { --tone: var(--c-warning); }
 .ot-toast.is-danger { --tone: var(--c-danger); }
 .ot-toast.is-positive { --tone: var(--c-positive); }
@@ -31,6 +36,11 @@
 .ot-toast-x:hover { background: var(--paper-shadow); color: var(--ink); }
 .ot-toast-act:focus-visible, .ot-toast-x:focus-visible { outline: none; box-shadow: var(--ring); }
 @keyframes ot-toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* A toast that offers an action (Undo after a delete) arrives where it stays: it fades in without the slide, so its
+   button is under the pointer from the first frame and a click right after the delete lands (final walk 2026-12-15:
+   the Undo did not respond within 1.5 s while the toast was still moving). */
+.ot-toast:has(> .ot-toast-act) { animation-name: ot-toast-fade; }
+@keyframes ot-toast-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ot-toast { animation: none; } }
 
 .ot-dialog-scrim {

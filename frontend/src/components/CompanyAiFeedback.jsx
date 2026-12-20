@@ -1,7 +1,8 @@
 // The company's AI use (/api/ai-spend: by model and by project, 7 or 30 days) and the product feedback people sent from
 // the per-page widget (/api/feedback, with its status button). Both are manager-only on the server. Shown on Company
 // overview (pages/OwnerDashboard.jsx); the hosted version's Team rollup (pages/ManagerDashboard.jsx, /dashboard) shows
-// the same two sections. Moved here unchanged from ManagerDashboard.
+// the same two sections. Moved here unchanged from ManagerDashboard (owner 2026-12-08: Team left the desktop app, its
+// AI use and feedback stay useful to a single company).
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
 import ListMore from "./ListMore.jsx";
@@ -42,7 +43,7 @@ export function AiUseSection({ spend, spendDays, setSpendDays, projectNames = {}
     <section className="pf-section" aria-labelledby={headingId}>
       <div className="pf-bar">
         <h2 className="set-h" id={headingId} style={{ flex: 1 }}>{tx("AI use")}</h2>
-        <ViewTabs label={tx("Usage window")} value={spendDays} onChange={setSpendDays} views={[{ id: 7, label: "7 days" }, { id: 30, label: "30 days" }]} />
+        <ViewTabs label={tx("Usage window")} value={spendDays} onChange={setSpendDays} views={[{ id: 7, label: tx("{{n}} days", { n: 7 }) }, { id: 30, label: tx("{{n}} days", { n: 30 }) }]} />
       </div>
       <div className="pf-cols">
         {Object.keys(spend.by_model || {}).length > 0 && (

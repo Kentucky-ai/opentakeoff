@@ -281,6 +281,10 @@ def apply(model: WorksheetModel, target: str, did, f: dict) -> bool:
         return True
     if target == "question_delete":
         model.questions = [x for x in model.questions if x.id != did]
+        # the RFI a person sent from it stays, unlinked: it no longer points at a question that is gone (W12e)
+        for rfi in getattr(model, "rfis", None) or []:
+            if getattr(rfi, "question_id", "") == did:
+                rfi.question_id = ""
         return True
     return True
 

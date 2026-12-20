@@ -11,7 +11,9 @@ logo is the company logo from Settings → Company (company_library.letterhead_d
     PUT    /api/library/bidsheets/{id}/mapping           save the mapping (admin)
     POST   /api/library/defaults                         {kind, id} — the company default (admin)
     POST   /api/library/templates/{kind}                 create / duplicate (admin)
-    PUT    /api/library/templates/{kind}/{id}            save (admin)
+    PUT    /api/library/templates/{kind}/{id}            save (admin); an assembly's answer carries ``uses``
+    GET    /api/library/templates/assembly/{id}/uses     projects / conditions priced with it, how many are stale
+    POST   /api/library/templates/assembly/{id}/update-uses   re-apply it to them all (admin; submitted bids skipped)
     DELETE /api/library/templates/{kind}/{id}            (admin)
     POST   /api/library/preview/{kind}                   render a draft template with sample data
 
@@ -28,6 +30,7 @@ service principals). The workspace is already one per tenant, so nothing is shar
 """
 from __future__ import annotations
 
+import logging
 import tempfile
 from pathlib import Path
 
@@ -40,6 +43,7 @@ from project_lock import project_write_lock
 from deps import ModelWriteBody, model_base_rev, actor_fields, acting_name, current_user, is_real_manager, require_auth
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 
 def _admin(request: Request) -> dict:
@@ -210,7 +214,38 @@ def update_template(kind: str, item_id: str, body: dict, request: Request) -> di
     if item_id in (lib.BUILTIN, lib.LETTERHEAD):
         raise HTTPException(status_code=409, detail="the built-in template can't be edited — duplicate it")
     try:
-        return lib.save_template(kind, body or {}, item_id, by=u.get("name", ""))
+        saved = lib.save_template(kind, body or {}, item_id, by=u.get("name", ""))
+    except lib.LibraryError as e:
+        raise _err(e)
+    if kind == "assembly":
+        # the conditions priced with it keep their copy until they are updated: the save says how many there are, so
+        # the Library can offer "Used in N projects — Update them?" (assembly_uses.py)
+        import assembly_uses
+        try:
+            saved["uses"] = assembly_uses.uses(saved["id"])
+        except Exception:   # noqa: BLE001 - the save stands; the count is a courtesy
+            log.warning("assembly uses not counted for %s", saved["id"], exc_info=True)
+    return saved
+
+
+@router.get("/api/library/templates/assembly/{item_id}/uses")
+def assembly_template_uses(item_id: str, _: None = Depends(require_auth)) -> dict:
+    """The projects and conditions priced with this assembly, and how many are on an older version of it."""
+    import assembly_uses
+    try:
+        return assembly_uses.uses(item_id)
+    except lib.LibraryError as e:
+        raise _err(e)
+
+
+@router.post("/api/library/templates/assembly/{item_id}/update-uses")
+def assembly_template_update_uses(item_id: str, request: Request) -> dict:
+    """Re-apply the assembly to every condition that uses it (the condition panel's Apply assembly, server side);
+    a submitted bid is skipped and named."""
+    import assembly_uses
+    u = _admin(request)
+    try:
+        return assembly_uses.update_all(item_id, u)
     except lib.LibraryError as e:
         raise _err(e)
 

@@ -57,6 +57,23 @@ def _model_or_bootstrap(project_id: str, by: str = "", *, persist: bool = True):
         return model
 
 
+def _rfi_stage(rfi) -> str:
+    """answered | closed (resolved as a draft: never sent, no answer) | sent | drafted (a draft in the person's mailbox) |
+    draft (here, not sent) — the frontend's rfiStage. A draft resolved without being sent or answered answered nothing
+    (W12b: it read ANSWERED beside the question's carried option)."""
+    if rfi is None:
+        return "draft"
+    status = getattr(getattr(rfi, "status", ""), "value", getattr(rfi, "status", ""))
+    if status == "resolved":
+        answered = getattr(rfi, "sent_at", "") or getattr(rfi, "drafted_at", "") or str(getattr(rfi, "answer", "") or "").strip()
+        return "answered" if answered else "closed"
+    if getattr(rfi, "sent_at", ""):
+        return "sent"
+    if getattr(rfi, "drafted_at", ""):
+        return "drafted"
+    return "draft"
+
+
 def _payload(model) -> dict:
     from modules.estimator_guide import questions as Q
 
@@ -67,9 +84,18 @@ def _payload(model) -> dict:
                                                    "and appears once the model loads.")
 
     qs = Q.ordered(model)
+    rfis = {r.id: r for r in (getattr(model, "rfis", None) or [])}
+
+    def summary(q) -> dict:
+        d = Q.summarize(q)
+        # where the RFI a person made of it stands, so a draft never reads as sent (live test r30, item 13a: the canvas
+        # said "RFI out · waiting" while the RFI was still a draft)
+        d["rfi_stage"] = _rfi_stage(rfis.get(q.rfi_id)) if q.rfi_id else ""
+        return d
+
     return {
         "rev": model.rev,   # the estimate revision this read reflects
-        "questions": [Q.summarize(q) for q in qs],
+        "questions": [summary(q) for q in qs],
         "counts": {
             "total": len(qs),
             "open": sum(1 for q in qs if q.status == "open"),
@@ -86,10 +112,57 @@ def list_questions(project_id: str, _: None = Depends(require_auth)) -> dict:
 
     if not store.is_safe_id(project_id) or store.get_project(project_id) is None:
         raise HTTPException(status_code=404, detail="project not found")
-    model = pipeline.load_model(project_id)
+    model = _record_questions(project_id) or pipeline.load_model(project_id)
     if model is None:
         return {"rev": 0, "questions": [], "counts": {"total": 0, "open": 0, "decided": 0, "unreviewed": 0, "changed_from_carried": 0}}
     return _payload(model)
+
+
+_RECORD_SEEN: dict[str, tuple] = {}
+
+
+def _record_questions(project_id: str):
+    """The questions the indexed set supports for the project's trades (engines/record_questions.py), raised on the
+    estimate model when the record or the trades change, so a canvas-first or MEP project gets real questions without
+    running the flooring estimate. Plan Indexer only; any failure leaves the stored questions as they are. Returns the
+    saved model when it changed, else None."""
+    from modules.estimator_guide import pipeline
+    try:
+        import plan_reading
+        if not plan_reading.allowed():
+            return None
+        import project_record
+        import scope_tables
+        import trade_catalog
+        from project_record.storage import record_path
+        pdir = store.PROJECTS_DIR / project_id
+        project = store.get_project(project_id) or {}
+        try:
+            import costbook
+            mine = costbook.company_trade_ids()
+        except Exception:   # noqa: BLE001 - no company setup
+            mine = []
+        bid = set(trade_catalog.project_trades(project)) | set(mine)
+        stamp = tuple(p.stat().st_mtime_ns if p.exists() else 0
+                      for p in (record_path(pdir), pdir / "index" / "graph.v1.plan-indexer.json.gz")) + (tuple(sorted(bid)),)
+        if _RECORD_SEEN.get(project_id) == stamp or not bid:
+            return None
+        record = project_record.load(pdir)
+        if not record:
+            return None
+        from modules.estimator_guide.engines import record_questions
+        scope = scope_tables.build(project_id, project, record, {}, company_trades=mine)
+        with project_write_lock(project_id):
+            model = _model_or_bootstrap(project_id, by="OpenTakeoff", persist=False)
+            changed = record_questions.sync(model, record, scope, bid)
+            if changed:
+                pipeline.save_model(project_id, model, by="OpenTakeoff")
+        _RECORD_SEEN[project_id] = stamp
+        return model if changed else None
+    except Exception:   # noqa: BLE001 - the stored questions still answer
+        import logging
+        logging.getLogger(__name__).info("record questions skipped for %s", project_id, exc_info=True)
+        return None
 
 
 class RaiseBody(ModelWriteBody):

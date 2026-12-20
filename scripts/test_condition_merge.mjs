@@ -70,3 +70,22 @@ assert.match(canvas, /buildup: \[\.\.\.\(c\.buildup \|\| \[\]\), \.\.\.carriedRo
 assert.match(canvas, /Merge into…/);
 assert.match(canvas, /<MergeConditionDialog/);
 console.log("condition merge: all checks passed");
+
+// QA 2026-12-15: a Floors & Rooms result with no finish match lands as "UNASSIGNED FLOOR" (no measure_kind, no
+// flooring_type); Merge into said "No other condition measures the same way" though LVT, CPT and CT are all Area (SF)
+{
+  const floors = [
+    { id: "u", finish_tag: "UNASSIGNED FLOOR", buildup: [] },
+    { id: "lvt", finish_tag: "LVT-1", flooring_type: "lvt", buildup: [] },
+    { id: "cpt", finish_tag: "CPT-1", flooring_type: "carpet", buildup: [] },
+    { id: "ct", finish_tag: "CT-1", flooring_type: "tile", measure_kind: "area", buildup: [] },
+    { id: "cnt", finish_tag: "FD-1", flooring_type: "lvt", measure_kind: "count", buildup: [] },
+    { id: "mw", finish_tag: "CT-2", trade: "millwork", measure_kind: "area", buildup: [] },
+  ];
+  assert.deepEqual(mergeTargets(floors, "u").map((c) => c.id), ["cpt", "ct", "lvt"], "every Area (SF) flooring condition is offered");
+  assert.equal(mergeBlocker(floors[0], floors[1]), "");
+  assert.match(mergeBlocker(floors[0], floors[4]), /do not measure the same way/, "a count is still not an area");
+  assert.match(mergeBlocker(floors[0], floors[5]), /millwork/, "another trade is still not offered");
+  assert.ok(planConditionMerge({ conditions: floors, shapes: [] }, ["u"], "lvt").ok);
+  console.log("merge: UNASSIGNED FLOOR into LVT, CPT, CT ok");
+}

@@ -9,7 +9,8 @@ import trade_catalog
 
 def test_the_screen_words_are_the_catalog_labels():
     src = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "tradeWords.js").read_text()
-    body = src[src.index("TRADE_WORDS = Object.freeze({") + len("TRADE_WORDS = Object.freeze("):src.index("});") + 1]
+    start = src.index("const TRADE_WORD_TABLE = {") + len("const TRADE_WORD_TABLE = ")
+    body = src[start:src.index("\n};", start) + 2]
     words = json.loads(re.sub(r",\s*}$", "}", body.strip()))
     for t in (trade_catalog.GENERAL, *trade_catalog.TRADES):
         assert words[t.id] == t.label and words[t.trade] == t.label

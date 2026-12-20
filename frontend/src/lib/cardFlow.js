@@ -1,6 +1,6 @@
 // The "Add a card" round trip, as pure state (no React, no fetch, no window): scripts/test_card_flow.mjs runs it under Node.
 //
-// "Add a card" used to go to the platform's
+// Friction fix (analytics 2026-12-05..09: 0 of 16 people who met a paywall added a card): "Add a card" went to the platform's
 // Billing page, which asked for a second "Add card" click before Stripe's form. The app now opens the form itself
 // (ADD_CARD_PAGE: /ka/billing/?add_card=1, the platform opens the card form at once), and once the card is saved it brings the
 // person back to the app page they were on and picks up what they were blocked on:

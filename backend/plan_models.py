@@ -253,6 +253,8 @@ def catalogue_models(fresh: bool = False) -> dict[str, dict]:
             noun = str(m.get("name") or row.get("title") or s_).strip()
             rows[s_] = {"slug": s_, "noun": noun, "title": noun, "classes": classes, "out_shape": out["shape"],
                         "px_per_ft": GENERIC_PX_PER_FT, "needs_px_per_ft": "px_per_ft" in props,
+                        # the model reads the PDF page itself (HVAC, fire suppression): the page goes beside the picture
+                        "reads_pdf": bool(m.get("reads_pdf")),
                         "price_usd": m.get("price_per_call_usd"), "description": str(row.get("description") or ""),
                         "words": model_words(noun, s_, classes)}
     except Exception:  # noqa: BLE001 - a catalogue that cannot be read offers no extra models; the built-in ones stand
@@ -293,7 +295,8 @@ def spec(kind: str) -> dict:
         raise ModelError(404, f"no plan model for {kind!r}")
     _generic_seen[kind] = c
     return {"slug": c["slug"], "px_per_ft": c["px_per_ft"], "shape": "generic", "out_shape": c["out_shape"],
-            "classes": c["classes"], "noun": c["noun"], "generic": True, "trade": "model:" + c["slug"], "words": c["words"]}
+            "classes": c["classes"], "noun": c["noun"], "generic": True, "trade": "model:" + c["slug"], "words": c["words"],
+            **({"pdf": True} if c.get("reads_pdf") else {})}
 
 
 _generic_seen: dict[str, dict] = {}     # a catalogue model once seen keeps its spec (its saved reads stay readable)
@@ -414,6 +417,23 @@ def forget_status() -> None:
     with _status_lock:
         _status_cache.clear()
         _resolved_slugs.clear()
+
+
+def _forget_on_refresh() -> None:
+    """The app asked Kentucky AI afresh (kentucky_link.refresh: an add or a removal in the Marketplace, window focus): the
+    next look at whether a model is added asks the platform, never the minute-old answer (tester 2026-12-15: after the wall
+    detector was added again, the AI takeoff menu hid Walls for one to two minutes: STATUS_TTL_S, then CATALOGUE_TTL_S).
+    The resolved slugs stay: a run in flight keeps the slug it was quoted with."""
+    with _status_lock:
+        _status_cache.clear()
+    forget_catalogue()
+
+
+try:
+    import kentucky_link
+    kentucky_link.on_refresh(_forget_on_refresh)
+except Exception:  # noqa: BLE001 - a build without the platform link keeps the timed expiry
+    pass
 
 
 # ── the model's answer, read into one shape ─────────────────────────────────────────────────────────────────────────
@@ -1353,8 +1373,15 @@ def read_predictions(js, classes: list[str]) -> list[dict]:
             pts = [[b[0], b[1]], [b[0] + b[2], b[1]], [b[0] + b[2], b[1] + b[3]], [b[0], b[1] + b[3]]]
         score = _num(p.get("confidence", p.get("score")))
         label = p.get("label", p.get("class"))
-        items.append({"points": pts, "score": max(0.0, min(1.0, score if score is not None else 1.0)),
-                      "label": str(label) if label not in (None, "") else None})
+        item = {"points": pts, "score": max(0.0, min(1.0, score if score is not None else 1.0)),
+                "label": str(label) if label not in (None, "") else None}
+        # a run the model traced (a pipe, a duct): its centreline and the model's own length
+        line = [[_num(q[0]), _num(q[1])] for q in (p.get("line") or []) if isinstance(q, (list, tuple)) and len(q) >= 2]
+        if len(line) >= 2 and not any(None in q for q in line):
+            item["line"] = line
+            if _num(p.get("length_ft")) is not None and _num(p.get("length_ft")) > 0:
+                item["length_ft"] = _num(p.get("length_ft"))
+        items.append(item)
     return items
 
 
@@ -1411,7 +1438,8 @@ def predict(kind: str, png: bytes, px_per_ft: float, pdf: bytes | None = None) -
         raise ModelError(503, "this build has no Kentucky AI platform client")
     if spec(kind).get("generic"):
         # any catalogue model: the platform's own predict body (an image, and the image's scale for a model that reads it)
-        body = {"image": base64.b64encode(png).decode(), "px_per_ft": px_per_ft}
+        body = {"image": base64.b64encode(png).decode(), "px_per_ft": px_per_ft,
+                **({"pdf_page_b64": base64.b64encode(pdf).decode()} if pdf else {})}
     else:
         body = {"inputs": {"image_png_b64": base64.b64encode(png).decode(), "px_per_ft": px_per_ft,
                            **({"pdf_page_b64": base64.b64encode(pdf).decode()} if pdf else {})}}
@@ -1662,12 +1690,16 @@ def run(project_id: str, sheet_key: str, kind: str, again: bool = False) -> dict
         for it in read_predictions(js, m["classes"]):
             pts = it["points"]
             q = measure_outline(pts, m["out_shape"], pxf)
+            if it.get("line"):    # a traced run is measured along its line: the model's length, else the line's own
+                q = {"measure": "lf", "length_ft": round(it.get("length_ft") or polyline_length(it["line"]) / pxf, 2)}
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
             f = {"box_norm": [round(min(xs) / z / W, 6), round(min(ys) / z / H, 6), round(max(xs) / z / W, 6), round(max(ys) / z / H, 6)],
                  "kind": it["label"] or m["noun"], "score": round(it["score"], 3), **q}
             if m["out_shape"] != "box":
                 f["points_norm"] = norm(pts)
-            if q["measure"] == "lf":
+            if it.get("line"):
+                f["line_norm"] = norm(it["line"])
+            elif q["measure"] == "lf":
                 try:
                     f["line_norm"] = norm(centreline(pts))
                 except Exception:  # noqa: BLE001 - a centreline that cannot be traced: the outline's long axis

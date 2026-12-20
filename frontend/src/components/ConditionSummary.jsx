@@ -6,6 +6,7 @@ import { tradeWord } from "../lib/tradeWords.js";
 import { HatchSwatch } from "./hatches.jsx";
 import { pitchLabel } from "../lib/conditionDefaults.js";
 import { tx } from "../i18n/index.js";
+import { conditionHeightFt } from "../lib/conditionHeight.js";
 
 // Truthful provenance: only a stamp written when the condition was created is reported; an older condition with no
 // stamp says nothing rather than guess.
@@ -29,7 +30,7 @@ export default function ConditionSummary({ cond: c, onEdit, editing = false, edi
   if (!c) return null;
   const parts = [conditionKind(c)];
   if ((c.multiplier || 1) > 1) parts.push(`×${c.multiplier}${c.unit_type ? ` ${c.unit_type}` : ""}`);
-  if (Number(c.height_ft) > 0) parts.push(`H ${+Number(c.height_ft).toFixed(2)}′`);
+  if (conditionHeightFt(c) > 0) parts.push(`H ${+conditionHeightFt(c).toFixed(2)}′`);
   if (Number(c.thickness_in) > 0) parts.push(`T ${+Number(c.thickness_in).toFixed(2)}″`);
   const pitch = pitchLabel(c.pitch_rise ?? c.params?.pitch_rise);
   if (pitch) parts.push(`pitch ${pitch}`);

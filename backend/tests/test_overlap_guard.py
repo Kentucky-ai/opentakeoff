@@ -485,6 +485,32 @@ def test_two_marks_of_one_condition_a_tags_width_apart_or_at_one_tag_are_a_possi
     assert og.summarize(both)["open"] == 2 and og.summarize(both)["sure"] == 1
 
 
+def test_two_marks_of_one_condition_are_a_possible_double_count_only_within_one_symbol():
+    """Live test 59: "Possible double counts" flagged count markers sitting on two different openings. The reach was a
+    fixed page fraction (0.012 page heights: 31 pt on a 36x48 sheet). With the page size known it is the marker's own
+    symbol on paper: the condition's count ring (count_diameter_pt), else a door tag's width (TAG_SYMBOL_PT)."""
+    DOOR = {"id": "c-hm", "finish_tag": "HM-1", "trade": "doors_windows", "measure_kind": "count"}
+    RINGED = {"id": "c-ring", "finish_tag": "HM-2", "trade": "doors_windows", "measure_kind": "count", "count_diameter_pt": 40}
+    conds = [*CONDS, DOOR, RINGED]
+    h = 2592.0                                                  # a 36x48 sheet, 2592 pt high; this fixture: 1 pt = FPU/h ft
+    sheets = {"A201": {**SHEETS["A201"], "ft_per_unit": FPU * 4, "height_pt": h}}   # 1/16": a page height is 400 ft
+    pt = lambda n: n * FPU / h                                  # noqa: E731 - n points on paper, as mark() offsets
+    # two openings 25 pt apart (inside the old 31 pt page fraction): two symbols, no double count
+    assert og.find_overlaps([mark("a", DOOR, 10, 10), mark("b", DOOR, 10 + pt(25), 10)], conds, sheets) == []
+    unknown = {"A201": {**SHEETS["A201"], "ft_per_unit": FPU * 4}}
+    assert og.find_overlaps([mark("a", DOOR, 10, 10), mark("b", DOOR, 10 + pt(25), 10)], conds, unknown)  # page size unknown: as before
+    # one symbol marked twice, 12 pt apart (past a foot, within a tag): still a possible double count
+    near = og.find_overlaps([mark("a", DOOR, 10, 10), mark("b", DOOR, 10 + pt(12), 10)], conds, sheets)
+    assert [p["possible"] for p in near] == ["tag_radius"]
+    # a condition with a 40 pt ring: 30 pt apart is within its symbol, 50 pt is the next one
+    ringed = og.find_overlaps([mark("a", RINGED, 10, 10), mark("b", RINGED, 10 + pt(30), 10)], conds, sheets)
+    assert [p["possible"] for p in ringed] == ["tag_radius"]
+    assert og.find_overlaps([mark("a", RINGED, 10, 10), mark("b", RINGED, 10 + pt(50), 10)], conds, sheets) == []
+    # within a foot is a sure double count, whatever the symbol
+    sure = og.find_overlaps([mark("a", DOOR, 10, 10), mark("b", DOOR, 10.2, 10)], conds, sheets)   # 0.8 ft
+    assert sure and "possible" not in sure[0]
+
+
 def test_siding_openings_drawn_inside_the_wall_face_are_not_a_double_count():
     """Siding trade check (Pass 2): the siding suite's own workflow traces each window and door under SD-OPEN inside the
     SD-WALL face, and the guard read five "sure" double counts on one elevation. An openings condition is the hole in the

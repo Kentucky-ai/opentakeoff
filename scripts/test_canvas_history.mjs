@@ -1,6 +1,6 @@
 // Node tests for lib/canvasHistory.js — named undo entries and the undo/redo key map (UI rewrite 2026-10-30,
 // audit #15). Run: node scripts/test_canvas_history.mjs — exits non-zero on failure.
-import { historyLabel, describeShapes, entryLabel, historyKey } from "../frontend/src/lib/canvasHistory.js";
+import { historyLabel, describeShapes, entryLabel, historyKey, deletedText } from "../frontend/src/lib/canvasHistory.js";
 
 let failed = 0;
 const ok = (cond, name, detail = "") => { if (cond) console.log(`  ✓ ${name}`); else { failed++; console.error(`  ✗ ${name} ${detail}`); } };
@@ -20,6 +20,9 @@ ok(historyLabel({ type: "add", shapes: [{ condition_id: "c2", measure_role: "lin
 ok(historyLabel({ type: "geom", editKind: "flip", targets: [{ id: "c" }] }, shapes, conds) === "flip RB-1 linear", "flip");
 ok(historyLabel({ type: "reassign", ids: ["a"], condition: "c2" }, shapes, conds) === "move CPT-1 area to RB-1", "reassign names the target");
 ok(historyLabel({ type: "derived", commands: [{ type: "delete", ids: ["c"] }] }, shapes, conds) === "delete RB-1 linear", "derived reads its source command");
+// live test 59: the Cut tools dispatch `erase`; their undo line said "erase CPT-1 area"
+ok(historyLabel({ type: "erase", targets: [{ id: "a" }] }, shapes, conds) === "cut CPT-1 area", "a cut reads as cut, not erase",
+  historyLabel({ type: "erase", targets: [{ id: "a" }] }, shapes, conds));
 ok(describeShapes([], conds) === "shape", "empty fallback");
 
 console.log("2. entry labels for other families");
@@ -53,4 +56,20 @@ console.log("\nall passed");
   ok(after[0].height_ft === 8, "undo puts the setting back");
   ok(applyConditionEdit(after, folded[0], "redo")[0].height_ft === 12, "redo applies it again");
   console.log("condition settings undo ok");
+}
+
+{
+  // the delete toast names what went without saying the count twice (tester: "Deleted 7 shapes — 7 shapes.")
+  const mixed = Array.from({ length: 7 }, (_, i) => ({ id: `m${i}`, condition_id: i % 2 ? "c1" : "c2", measure_role: i % 2 ? "floor_area" : "linear" }));
+  const said = deletedText(mixed, describeShapes(mixed, conds), false);
+  ok(said === "Deleted 7 shapes.", "mixed shapes: the count once", said);
+  const same = shapes.slice(0, 2);
+  const one = deletedText(same, describeShapes(same, conds), false);
+  ok(one === "Deleted 2 shapes — 2 CPT-1 areas.", "one condition: the count and what they are", one);
+  const single = deletedText([shapes[2]], describeShapes([shapes[2]], conds), false);
+  ok(single === "Deleted 1 shape — RB-1 linear.", "one shape", single);
+  const dis = deletedText(mixed, describeShapes(mixed, conds), true);
+  ok(dis === "Dismissed 7 suggestions.", "dismissed mixed suggestions: the count once", dis);
+  if (failed) process.exit(1);
+  console.log("delete toast ok");
 }

@@ -1,7 +1,7 @@
 // Model-run analytics, as pure state (no React, no fetch, no window): scripts/test_model_runs.mjs runs it under Node; the app's
 // one instance is lib/modelRunEvents.js.
 //
-// Fixes: model_run_started/finished could be sent twice, and a run could end with no outcome event:
+// Friction fix (analytics 2026-12-05..09: 12 HVAC runs, none finished; model_run_started/finished sent twice; one run with no outcome):
 //  * one run per model at a time (a key: the model, or model:sheet): model_run_started once, however many surfaces see the start
 //    (Run models' menu click, then the panel's own Run, used to send it twice);
 //  * every started run ends in exactly ONE model_run_finished {model, seconds, items_found} or model_run_failed {model, reason_code}:
@@ -45,13 +45,16 @@ export function reasonOf(e) {
   return "network";
 }
 
-/** One set of model runs. `track(name, props)` is lib/track.js; the clock and timers are injected so tests drive them. */
-export function createModelRuns({ track = () => {}, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms),
+/** One set of model runs. `track(name, props)` is lib/track.js; the clock and timers are injected so tests drive them.
+ *  `onEnd(model, outcome)` runs once when a run ends (finished or failed): the app asks the platform again for the free AI-takeoff
+ *  count then (lib/modelRunEvents.js -> refreshBilling(true)); QA 2026-12-15: "2 left" stayed after the server said 1 left. */
+export function createModelRuns({ track = () => {}, onEnd = () => {}, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms),
   clearTimer = (t) => clearTimeout(t), timeoutMs = RUN_TIMEOUT_MS, followEveryMs = FOLLOW_EVERY_MS, followMaxErrors = FOLLOW_MAX_ERRORS } = {}) {
   const runs = new Map();      // key -> { model, at, timer, follow }
   const intents = new Map();   // model -> { props, at }
   const addedSent = new Set();
   const send = (name, props) => { try { track(name, props); } catch { /* analytics never break a run */ } };
+  const ended = (model, outcome) => { try { Promise.resolve(onEnd(model, outcome)).catch(() => {}); } catch { /* never breaks a run */ } };
   const keyOf = (model, key) => String(key || model);
   const end = (key) => {
     const r = runs.get(key);
@@ -94,6 +97,7 @@ export function createModelRuns({ track = () => {}, now = () => Date.now(), setT
       if (!r) return false;
       const n = Math.max(0, Math.round(Number(items_found) || 0));
       send("model_run_finished", { model: r.model, seconds: Math.max(0, Math.round((now() - r.at) / 1000)), items_found: n });
+      ended(r.model, "finished");
       return true;
     },
     /** The run failed for `reason` (a code, or an error: reasonOf). false when none is open. */
@@ -101,6 +105,7 @@ export function createModelRuns({ track = () => {}, now = () => Date.now(), setT
       const r = end(keyOf(String(model), key));
       if (!r) return false;
       send("model_run_failed", { model: r.model, reason_code: typeof reason === "string" ? code(reason) : reasonOf(reason) });
+      if (reason !== "app_closed") ended(r.model, "failed");   // a failed run may still have used a free sheet: asked again either way
       return true;
     },
     /** A status answer for an open run: {state: "done", items} | {state: "failed", reason} | {state: "not_started"} | anything else (still running). */
@@ -154,7 +159,7 @@ export function createModelRuns({ track = () => {}, now = () => Date.now(), setT
       send("model_added", { model: m });
       return true;
     },
-    /** The app is closing: every open run ends now (it may still finish on the server; no run stays open). */
+    /** The app is closing: every open run ends now (it may still finish on the server; the funnel must not hang). */
     closeAll(reason = "app_closed") {
       for (const k of [...runs.keys()]) { const r = runs.get(k); api.fail(r.model, reason, k); }
     },

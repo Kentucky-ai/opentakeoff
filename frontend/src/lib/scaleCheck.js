@@ -24,7 +24,27 @@ export function describeScale(upp, list = []) {
   return "custom";
 }
 
+// The scale chip's face. A scale a person calibrated is seldom exactly a standard one: naming it plainly by the nearest
+// standard ("1/4″ = 1′-0″" for 0.3% off) made the chip look unchanged after Calibrate, so a calibrated scale that is not
+// exactly standard reads "≈ …" (or "custom").
+const CALIBRATED_VIA = new Set(["calibrate", "check_recalibrate"]);
+export function chipScaleText(upp, list = [], origin = null) {
+  const n = nearestScale(upp, list);
+  if (!n) return tx("not set");
+  if (n.rel < 1e-9) return n.label;
+  if (CALIBRATED_VIA.has(origin?.via)) return n.rel < 0.06 ? `≈ ${n.label}` : "custom";
+  return describeScale(upp, list);
+}
+
 // True when a set scale and the plan's printed scale differ by more than `tol` (2% ≈ a quarter inch in a foot).
+/** How many times a calibration is the printed scale, as the calibration guard prints it ("lengths ×0.25"): two decimals,
+ *  but two significant figures under 0.01, which two decimals printed as "0.00" (a 40 ft entry, live check 2026-12). */
+export function scaleRatioText(k) {
+  const n = Number(k);
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  return n >= 0.01 ? n.toFixed(2) : String(+n.toPrecision(2));
+}
+
 export function scaleDisagrees(upp, detected, tol = 0.02) {
   if (!(upp > 0) || !(detected?.upp > 0)) return false;
   return Math.abs(upp / detected.upp - 1) > tol;

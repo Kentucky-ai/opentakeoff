@@ -128,6 +128,9 @@ const PRODUCT_LEGEND = /\b(?:FOOTING|COLUMN|JOIST|BEAM|LINTEL|PIER|PILE|BASE PLA
 const TITLE_RULES = [
   // civil and survey tables first: "EROSION CONTROL", "ALIGNMENT DATA", "LAYOUT DATA" and quantity summaries are site work, whatever word they share with a trade
   [/EROSION|SEDIMENT|ALIGNMENT|LAYOUT DATA|BUILDING CORNER|SURVEY|(SUMMARY|ESTIMATE|TABULATION) OF QUANTITIES|ESTIMATED QUANTITIES|BID ITEM|CONTROL POINT|POINT OF INTEREST|BENCH ?MARK|COORDINATES?|CURVE TABLE|LINE TABLE/, ["site:civil"]],
+  // a braced or shear wall's "PANEL" is wood structural sheathing, never an electrical panel nor a wall panel finish (live
+  // 2026-12-14, a public ADU set: "BRACE WALL-WOOD STRUCTURAL PANEL (WSP)" was filed under Electrical)
+  [/\bBRACED? WALLS?\b|WOOD STRUCTURAL PANEL|\bWSP\b|SHEAR ?WALL/, ["structural:members"]],
   [/ACCESSOR(Y|IES) (LEGEND|NOTES?|MOUNTING)|ACCESSORIES MOUNTING/, ["specialties:toilet"]],
   [/TOILET PARTITION|TOILET COMPARTMENT|TOILET (ROOM )?ACCESSOR|(BATH|WASH|REST|TOILET)( ?ROOM)? ACCESSOR|TOILET (AND|&) BATH|(?<!PLUMBING )(?<!PIPING )(?<!PIPE )\bACCESSOR(Y|IES) SCHEDULE/, ["specialties:toilet"]],
   [/(?<!EXIT )\bSIGN(AGE|S)?\b/, ["specialties:signage"]],
