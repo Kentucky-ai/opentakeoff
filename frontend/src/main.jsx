@@ -6,6 +6,7 @@ import "./styles/tokens.css";
 import "./styles/app.css";
 import "./styles/premiumWorkspace.css";
 import "./styles/premiumApp.css";
+import "./styles/canvasPanels.css";
 import "./styles/feedback.css";
 import "./styles/set.css";
 import { initTheme } from "./lib/theme.js";
@@ -22,8 +23,8 @@ import Dashboard from "./pages/Dashboard.jsx";
 import OwnerDashboard from "./pages/OwnerDashboard.jsx";
 import ManagerDashboard from "./pages/ManagerDashboard.jsx";
 import NewProject from "./pages/NewProject.jsx";
-import ProjectDetail from "./pages/ProjectDetail.jsx";
-import TakeoffCanvas from "./pages/TakeoffCanvas.jsx";
+import ProjectStart from "./pages/ProjectStart.jsx";
+import ProjectWorkspace from "./pages/ProjectWorkspace.jsx";
 import UserGuide from "./pages/UserGuide.jsx";
 import About from "./pages/About.jsx";
 import Login from "./pages/Login.jsx";
@@ -45,7 +46,8 @@ function MarketplaceGate() {
   const intent = new URLSearchParams(window.location.search).get("intent");
   React.useEffect(() => {
     // an old "sign in" link to /marketplace?intent=signin: the native-app sign-in, top-level (never this page's pane)
-    if (!open && (intent === "signin" || intent === "create")) startSignIn(intent).catch(() => {});
+    // (not a press: after a sign-out the server refuses it; ka_account.begin)
+    if (!open && (intent === "signin" || intent === "create")) startSignIn(intent, "", { pressed: false }).catch(() => {});
   }, [open, intent]);
   if (open) return <Marketplace />;
   return (
@@ -128,8 +130,11 @@ function Gate() {
         {/* The dashboard at / is titled Projects: an old link or a typed /projects lands there, filters kept. */}
         <Route path="/projects" element={<ProjectsAlias />} />
         <Route path="/projects/new" element={<NewProject />} />
-        <Route path="/projects/:id" element={<ProjectDetail />} />
-        <Route path="/projects/:id/canvas" element={<TakeoffCanvas />} />
+        <Route path="/projects/start" element={<ProjectStart />} />
+        {/* A project is its canvas (pages/ProjectWorkspace.jsx); its other pages open over it by hash. The old project
+            page's address is the same element, which replaces it with the canvas address: nothing remounts. */}
+        <Route path="/projects/:id" element={<ProjectWorkspace />} />
+        <Route path="/projects/:id/canvas" element={<ProjectWorkspace />} />
         <Route path="/guide" element={<UserGuide />} />
         <Route path="/about" element={<About />} />
         <Route path="/library" element={<Library />} />
@@ -138,8 +143,9 @@ function Gate() {
         <Route path="/inbox" element={<Inbox />} />
         {/* the review link an MCP-connected agent hands the person for an exact-action approval (pages/AgentApproval.jsx) */}
         <Route path="/approvals/:projectId/:approvalId" element={<AgentApproval />} />
-        {/* Contacts moved into Settings (2026-10-21): old links land there. */}
-        <Route path="/contacts" element={<Navigate to="/settings#contacts" replace />} />
+        {/* Contacts live in the Library (Company › Contacts): old links land there. */}
+        <Route path="/contacts" element={<Navigate to="/library#contacts" replace />} />
+        {/* Settings moved into the Library: every old /settings address opens the same section there (pages/Settings.jsx). */}
         <Route path="/settings" element={<Settings />} />
         <Route path="/setup/:sheet?" element={<SetupFlow />} />
         <Route path="*" element={<NotFound />} />

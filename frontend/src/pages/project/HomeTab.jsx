@@ -25,6 +25,7 @@ import EstimateChangesCard from "../../components/EstimateChangesCard.jsx";
 import { Section } from "./Workspace.jsx";
 import { tx } from "../../i18n/index.js";
 import { AddendaDashboardRows } from "../../components/AddendumMoney.jsx";
+import { notInBidWords } from "../../lib/estimateGrid.js";
 
 // A project that came in by email: where its plans and specs reading stands, until the person puts the card away.
 function FromEmail({ id, project, onTab }) {
@@ -133,7 +134,7 @@ export default function OverviewStage({ id, project, model, priced, docs, indexR
       note: canvasState?.pending ? tx("{{plural}} waiting on the canvas", { plural: plural(canvasState.pending, "suggestion") }) : unsent.length ? tx("{{plural}} not in the estimate", { plural: plural(unsent.length, "change") }) : scope.length ? tx("Every condition is in the estimate") : tx("Measure on the canvas"),
       tone: canvasState?.pending ? "needs" : !scope.length ? "muted" : undefined },
     { id: "estimate", label: tx("Estimate"), value: total?.state === "priced" ? money(total.total) : lines.length ? "Not priced" : "No lines yet",
-      note: lines.length ? [plural(lines.length, "line"), unreviewed && `${unreviewed} to review`, (total?.placeholders || 0) + (total?.unpriced || 0) > 0 && `${(total.placeholders || 0) + (total.unpriced || 0)} without a price`].filter(Boolean).join(" · ") : tx("Lines arrive as you measure"),
+      note: lines.length ? [plural(lines.length, "line"), unreviewed && `${unreviewed} to review`, (total?.placeholders || 0) + (total?.noPrice ?? total?.unpriced ?? 0) > 0 && `${(total.placeholders || 0) + (total.noPrice ?? total.unpriced ?? 0)} without a price`, total?.noQty > 0 && (total.noQty === 1 ? tx("1 line has no quantity") : tx("{{n}} lines have no quantity", { n: total.noQty })), total?.noOwner > 0 && notInBidWords(total.noOwner)].filter(Boolean).join(" · ") : tx("Lines arrive as you measure"),
       tone: total?.state === "draft" ? "needs" : !lines.length ? "muted" : undefined },
     { id: "questions", label: tx("Questions"), value: openQs ? `${openQs} open` : "None open",
       note: openQs ? tx("The estimate carries a default for each") : tx("Nothing waiting on an answer"), tone: openQs ? "needs" : "muted" },
@@ -296,7 +297,7 @@ export default function OverviewStage({ id, project, model, priced, docs, indexR
                   {(project.proposal_sent || []).slice(-3).reverse().map((s, i) => <li key={`s${i}`}><span>{tx("Proposal sent")}{s.to ? ` to ${[].concat(s.to).join(", ")}` : ""}</span><time>{formatDay(s.at)}</time></li>)}
                   {(project.rfq_sent || []).slice(-2).reverse().map((s, i) => <li key={`r${i}`}><span>{tx("Vendor request sent")}{s.vendor ? ` to ${s.vendor}` : ""}</span><time>{formatDay(s.at)}</time></li>)}
                   <li><span>{tx("Last change")}</span><time>{formatDay(project.updated_at)}</time></li>
-                  <li><span>{tx("Created")}{project.owner ? ` by ${project.owner}` : ""}</span><time>{formatDay(project.created_at)}</time></li>
+                  <li><span>{project.owner ? tx("Created by {{owner}}", { owner: project.owner }) : tx("Created")}</span><time>{formatDay(project.created_at)}</time></li>
                 </ul>
               </section>}
         </aside>

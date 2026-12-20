@@ -85,6 +85,20 @@ def test_unpriced_addon_is_explicit_in_proposal_and_draft_banner():
     assert 'DRAFT' in proposal_export.template_fields(ctx)['draft_banner'].text
 
 
+def test_one_unpriced_item_reads_in_the_singular():
+    """Tester: "1 item has NO PRICE on file and are not in the total"."""
+    m = model(scope_items=[ScopeItem(id='s', finish_tag='X', measure=Measure(area_sf=10))],
+              addons=[EstimateAddon(id='a', name='Fictional mobilization', qty=2)])
+    priced = pricing.price_model(m, {'source': 'fictional', 'items': {}})
+    ctx = proposal_export.build_context(m, {}, {}, priced)
+    said = [w for w in ctx['warnings'] if 'NO PRICE' in w]
+    assert said and all(w.startswith('1 item has NO PRICE on file and is not in the total') for w in said), said
+    m.addons.append(EstimateAddon(id='b', name='Fictional cleanup', qty=1))
+    priced = pricing.price_model(m, {'source': 'fictional', 'items': {}})
+    said = [w for w in proposal_export.build_context(m, {}, {}, priced)['warnings'] if 'NO PRICE' in w]
+    assert said and all(w.startswith('2 items have NO PRICE on file and are not in the total') for w in said), said
+
+
 def test_missing_quantity_is_explicit_in_workbook_warnings(tmp_path):
     m = model(scope_items=[ScopeItem(id='s', finish_tag='X', measure=Measure(), buildup=[
         BuildupComponent(item='Fictional labor', role='labor', unit='sf')])])

@@ -32,6 +32,8 @@
 .ot-btn-square { width: 36px; padding: 0; }
 .ot-more { position: relative; }
 .ot-more-menu { right: 0; top: calc(100% + 6px); min-width: 232px; }
+.ot-more-menu[data-up] { top: auto; bottom: calc(100% + 6px); }   /* no room below: opens upward (lib/menuPlacement.js) */
+.ot-more-menu[data-align="left"] { right: auto; left: 0; }
 .ot-menu-item:disabled:hover { background: transparent; }
 .ot-project-fields {
   display: flex; align-items: center; gap: 10px 22px; flex-wrap: wrap;
@@ -231,3 +233,51 @@ textarea.ot-input { resize: vertical; line-height: 1.5; }
 .adi-flag { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; color: var(--ink-soft); }
 .adi-src { font-size: 12px; color: var(--c-warning); }
 .adi-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+
+/* ── Canvas first (2026-12-09, pages/ProjectWorkspace.jsx) ─────────────────────────────────────────────────────────────
+   A project is its canvas. The Estimate, its second tab, is one scrolling page laid over the canvas under the canvas's
+   top bar; the canvas stays mounted underneath, so flipping back is instant. Every other page of the project slides in
+   as a sheet from the right over whichever tab is up, and closes back to it. */
+.pcw { position: relative; height: 100%; min-width: 0; overflow: hidden; }
+.pcw-panel { position: absolute; left: 0; right: 0; bottom: 0; z-index: 40; overflow: auto; background: var(--paper); overscroll-behavior: contain; }
+.pcw-panel[hidden], .pcw-sheet[hidden] { display: none; }
+.pcw-scrim { position: absolute; left: 0; right: 0; bottom: 0; z-index: 41; background: var(--scrim); animation: pcw-fade .16s ease-out; }
+.pcw-sheet { position: absolute; right: 0; bottom: 0; z-index: 42; width: min(1180px, calc(100% - 72px)); overflow: auto; overscroll-behavior: contain;
+  background: var(--paper); border-left: 1px solid var(--ink-faint); box-shadow: var(--shadow-2); animation: pcw-in .18s ease-out; }
+.pcw-sheet-head { position: sticky; top: 0; z-index: 5; align-items: center; margin: 0 0 16px; padding: 16px 16px 14px var(--pw-gutter, 24px); background: var(--paper); }
+.pcw-sheet .pw-main { padding-top: 0; }
+.pcw-sheet-head .pw-stage-h { font-size: 22px; line-height: 28px; }
+.pcw-sheet > .pw { padding-top: 0; }
+@keyframes pcw-in { from { transform: translateX(28px); opacity: 0; } }
+@keyframes pcw-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pcw-sheet, .pcw-scrim { animation: none; } }
+@media (max-width: 900px) { .pcw-sheet { width: 100%; border-left: 0; } }
+/* a project page: a card that slides out from the right over the Estimate, under its row of tabs (owner 2026-12-11, as in
+   the mockup). It is built like the Estimate's own cards (workspace.css .es2-card / .es2-head): 12 px corners, one hairline,
+   a 60 px head with the 16 px title; its top lines up with theirs and its right edge with the row of tabs (ProjectDetail
+   measures both), with the same 24 px below it. Its body scrolls under a head that stays put. */
+.pcw-drawer { position: absolute; bottom: 24px; z-index: 43; width: min(880px, calc(100% - 136px)); display: flex; flex-direction: column;
+  border: 1px solid var(--ink-faint); border-radius: 12px; background: var(--surface-pop, var(--paper-bright)); overflow: hidden;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent), 0 16px 48px -8px color-mix(in srgb, var(--ink) 22%, transparent);
+  animation: pcw-slide .2s var(--ot-ease-out, cubic-bezier(.2, .8, .2, 1)); }
+.pcw-drawer[hidden] { display: none; }
+.pcw-drawer-head { justify-content: space-between; gap: 16px; }
+.pcw-drawer-titles { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.pcw-drawer-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.pcw-drawer-body > .pw { min-height: 0; background: transparent; }
+.pcw-drawer-body .pw-body { display: block; }
+.pcw-drawer-body .pw-main { padding: 20px 20px 28px; }
+.pcw-drawer-body .pw-stage { max-width: none; }
+@keyframes pcw-slide { from { transform: translateX(32px); opacity: 0; } }
+.pcw-veil { position: absolute; left: 0; right: 0; bottom: 0; z-index: 42; background: color-mix(in srgb, var(--paper) 62%, transparent); animation: pcw-fade .2s ease-out; }
+/* the project's own tiles and figures, a size down so they fit the card instead of clipping */
+.pcw-drawer .ov-tile-value { font-size: 18px; line-height: 24px; white-space: normal; text-wrap: balance; }
+body[data-project-drawer] :is(.fm-badge:not(.fm-badge-on), .fm-badge-hint) { display: none; }
+@media (prefers-reduced-motion: reduce) { .pcw-drawer, .pcw-veil { animation: none; } }
+@media (max-width: 900px) { .pcw-drawer { width: auto; left: 16px; } }
+/* the project panel (pages/project/ProjectPanel.jsx): the set's drawer, with the overview's own rows */
+.pw-project-panel .pj-block { margin-top: 24px; }
+.pw-project-panel .pj-h { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pw-project-panel .ov-h-row { align-items: flex-end; margin-bottom: 10px; }
+.pw-project-panel .ov-item > svg { justify-self: center; color: var(--ink-muted); }
+.pw-project-panel .ov-item-detail[data-tone="needs"] { color: var(--set-needs); }

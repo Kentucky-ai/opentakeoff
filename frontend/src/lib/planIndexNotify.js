@@ -11,13 +11,15 @@ const announced = new Map();   // projectId -> the pass already announced (every
 const watching = new Map();    // projectId -> true while a pass is seen running in this tab
 
 // The announcement for a finished pass, or null. Pure (node-tested).
+// Said in the app's language (live test 2026-12-15: "Drawings read" stayed English with the app in Spanish).
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 export function completionNotice(status, { projectName = "", wasBusy = false } = {}) {
   if (!wasBusy || !status || status.busy) return null;
-  const name = projectName ? `${projectName}: ` : "";
-  if (status.warning) return { tone: "warn", text: cap(`${name}drawings read, but some pages could not be read. Re-read them from the Docs tab.`) };
-  if (status.noSchedules) return { tone: "info", text: cap(`${name}drawings read · no schedules found.`) };
-  if (status.ready) return { tone: "positive", text: cap(`${name}drawings ready · ${status.message}`) };
+  const name = projectName ? cap(projectName) : "";
+  if (status.warning) return { tone: "warn", text: name ? tx("{{name}}: drawings read, but some pages could not be read. Re-read them from the Docs tab.", { name })
+    : tx("Drawings read, but some pages could not be read. Re-read them from the Docs tab.") };
+  if (status.noSchedules) return { tone: "info", text: name ? tx("{{name}}: drawings read · no schedules found.", { name }) : tx("Drawings read · no schedules found.") };
+  if (status.ready) return { tone: "positive", text: name ? tx("{{name}}: drawings ready · {{message}}", { name, message: status.message }) : tx("Drawings ready · {{message}}", { message: status.message }) };
   return null;
 }
 

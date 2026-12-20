@@ -11,19 +11,18 @@ import { setSuites, useSuite } from "../../lib/suites.js";
 import { toast } from "../../lib/toast.js";
 import { Field, SetupSheet, SheetFoot, SheetSkeleton, useSheetDraft } from "./parts.jsx";
 import { saveSettings } from "./setupStore.js";
+import { TIME_ZONES, timeZoneFor } from "../../lib/setupModel.js";
+import { formatMoney } from "../../lib/displayFormat.js";
 import { tx } from "../../i18n/index.js";
 
 const KEYS = ["currency", "units_system", "stub_mode", "supporting_waste", "service_area", "auto_floor_takeoff", "inbox_actions",
   "inbox_auto_import", "rfq_send", "rfq_quantity_breakdown", "rfq_carpet_unit", "mail_send_mode", "po_prefix", "po_start_number", "time_zone"];
-const TIME_ZONES = [["America/New_York", "Eastern"], ["America/Chicago", "Central"], ["America/Denver", "Mountain"],
-  ["America/Phoenix", "Arizona"], ["America/Los_Angeles", "Pacific"], ["America/Anchorage", "Alaska"], ["Pacific/Honolulu", "Hawaii"],
-  ["America/Toronto", "Toronto"], ["America/Vancouver", "Vancouver"], ["Europe/London", "London"], ["Europe/Dublin", "Dublin"],
-  ["Australia/Sydney", "Sydney"], ["Pacific/Auckland", "Auckland"]];
-const fromSaved = (s) => ({
+const fromSaved = (s, saved = true) => ({
   ...Object.fromEntries(KEYS.map((k) => [k, s[k] == null ? "" : String(s[k])])),
-  stub_mode: s.stub_mode || "flat", units_system: s.units_system || "imperial", supporting_waste: s.supporting_waste || "own",
+  stub_mode: s.stub_mode || "unpriced", units_system: s.units_system || "imperial", supporting_waste: s.supporting_waste || "own",
   auto_floor_takeoff: s.auto_floor_takeoff || "auto", po_prefix: s.po_prefix ?? "PO-", po_start_number: s.po_start_number == null ? "" : String(Math.round(s.po_start_number)),
-  time_zone: s.time_zone || "America/New_York",
+  // Eastern was preset for every company; one in a region of several zones that never chose one now picks it (tester W24)
+  time_zone: timeZoneFor(s, saved),
 });
 
 function Select({ id, value, onChange, options, ...rest }) {
@@ -33,20 +32,26 @@ function Select({ id, value, onChange, options, ...rest }) {
 
 export default function MoreSettings({ flow }) {
   const s = flow.settings;
-  const [d, update, draft] = useSheetDraft("more", () => fromSaved(s || {}), !!s);
+  const tzSaved = flow.view?.time_zone_saved !== false;   // an older server says nothing: the saved setting, as before
+  const [d, update, draft] = useSheetDraft("more", () => fromSaved(s || {}, tzSaved), !!s);
   const [busy, setBusy] = useState(false);
   // the flooring rows show only to a company that does flooring (its saved trades), with the flooring suite on
   const flooringCo = useSuite("flooring") && companyDoes(s, "flooring");
   const set = (k) => (v) => update({ [k]: v });
   async function save() {
     setBusy(true);
-    const base = fromSaved(s);
+    const base = fromSaved(s, tzSaved);
     const body = Object.fromEntries(KEYS.filter((k) => d[k] !== base[k]).map((k) => [k, d[k]]));
+    // a zone the region preset is the company's once it saves the sheet; none chosen ("") is never sent
+    if (!tzSaved && d.time_zone && !("time_zone" in body)) body.time_zone = d.time_zone;
+    if (body.time_zone === "") delete body.time_zone;
     const sent = d;   // typing during the save is kept (parts.jsx useSheetDraft saved)
     try { await saveSettings(body); draft.saved(sent); await flow.done("more"); }
     catch (e) { toast(e.message, { tone: "danger", key: "setup-save" }); }
     setBusy(false);
   }
+  // the placeholder in the company's currency (tester W24: "$1.00" for a CAD company)
+  const placeholderPrice = d ? formatMoney(1, d.currency || s?.currency || "USD") : "";
   return (
     <SetupSheet flow={flow} id="more" title={tx("More settings")} lead={tx("Everything else your company sets once: units, unpriced items, mail and RFQs, purchase orders, the time zone and your trade tools.")}
       foot={<SheetFoot flow={flow} id="more" onSave={save} busy={busy} dirty={draft.dirty} onDiscard={draft.reset} />}>
@@ -59,8 +64,8 @@ export default function MoreSettings({ flow }) {
           <Field id="m-currency" label={tx("Currency")} help={tx("Three letters. New projects price in it; amounts are never converted.")}>
             <input id="m-currency" className="ot-input setup-input-code" maxLength={3} value={d.currency} onChange={(e) => update({ currency: e.target.value.toUpperCase() })} />
           </Field>
-          <Field id="m-stub" label={tx("When an item has no price")} help={tx("Unpriced lines are marked and hold the bid until priced. A $1 placeholder only makes the quantity visible as money; it is never a real price.")}>
-            <Select id="m-stub" value={d.stub_mode} onChange={set("stub_mode")} options={[["unpriced", tx("Leave the line unpriced (recommended)")], ["flat", tx("Show a $1.00 placeholder price")]]} />
+          <Field id="m-stub" label={tx("When an item has no price")} help={tx("Unpriced lines are marked and hold the bid until priced. A {{price}} placeholder only makes the quantity visible as money; it is never a real price.", { price: placeholderPrice })}>
+            <Select id="m-stub" value={d.stub_mode} onChange={set("stub_mode")} options={[["unpriced", tx("Leave the line unpriced (recommended)")], ["flat", tx("Show a {{price}} placeholder price", { price: placeholderPrice })]]} />
           </Field>
           <Field id="m-area" label={tx("Service area")} optional help={tx("Where you work. The assistant reads it; it is not printed.")}>
             <input id="m-area" className="ot-input" value={d.service_area} onChange={(e) => update({ service_area: e.target.value })} />
@@ -100,8 +105,9 @@ export default function MoreSettings({ flow }) {
             </div>
           </Field>
           <Field id="m-tz" label={tx("Time zone")} help={tx("When bid-due reminders and morning summaries go out.")}>
-            <Select id="m-tz" value={d.time_zone} onChange={set("time_zone")} options={[...TIME_ZONES.map(([v, l]) => [v, `${l} (${v})`]),
-              ...(TIME_ZONES.some(([v]) => v === d.time_zone) ? [] : [[d.time_zone, d.time_zone]])]} />
+            <Select id="m-tz" value={d.time_zone} onChange={set("time_zone")} options={[...(d.time_zone === "" ? [["", tx("Choose your time zone")]] : []),
+              ...TIME_ZONES.map(([v, l]) => [v, `${l} (${v})`]),
+              ...(d.time_zone === "" || TIME_ZONES.some(([v]) => v === d.time_zone) ? [] : [[d.time_zone, d.time_zone]])]} />
           </Field>
         </div>
         <h2 className="set-h">{tx("Shared mailbox")}</h2>

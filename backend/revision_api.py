@@ -369,6 +369,29 @@ def _carry_calibration(brec: dict, irec: dict | None, incoming: str, al: dict, b
     return "confirmed calibration " + " and ".join(k.split("_")[1] for k, _ in carried) + " carried with it"
 
 
+def _blank(v) -> bool:
+    return v is None or not str(v).strip()
+
+
+def presentable_issue(issue: list[dict]) -> list[dict]:
+    """The title-block list as shown: a revision-table change with no row key (a column the reader could not name:
+    "revision None column 5") and a text or cell change with nothing on either side are noise, not a change to read."""
+    out = []
+    for it in issue:
+        if it.get("kind") == "revision_row":
+            if _blank(it.get("key")):
+                continue
+            if it.get("type") == "cell" and _blank(it.get("before")) and _blank(it.get("after")):
+                continue
+        elif it.get("kind") == "text":
+            t = it.get("type")
+            if (t == "added" and _blank(it.get("after"))) or (t == "removed" and _blank(it.get("before"))) \
+                    or (t == "modified" and (_blank(it.get("before")) or _blank(it.get("after")))):
+                continue
+        out.append(it)
+    return out
+
+
 def misaligned_q(quality: dict | None) -> bool:
     return bool(quality and quality.get("warning") == "misaligned")
 
@@ -819,8 +842,7 @@ def compare(project_id: str, base: str, incoming: str, alignment: dict | None = 
                          + (f" ({absorbed} redrawn table line group{'s' if absorbed != 1 else ''} belong to them)" if absorbed else ""))
         if text_truncated:
             notes.append("a sheet has more text than one read returns; text past the cap is not compared")
-        for it in tc["issue"]:
-            issue.append(it)
+        issue += presentable_issue(tc["issue"])
         minor = [{"type": m["type"], "text": m.get("after") or m.get("before"), "bounds": m["bounds"]} for m in tc["minor"]]
         minor += [{"type": "moved", "text": m.get("after"), "bounds": m["bounds"], "reflow": True} for m in reflowed]
     elif vc is None and method == "vector" and text and mode == "auto" and not scan:
@@ -1824,6 +1846,13 @@ def apply(project_id: str, body: ApplyBody, user: dict) -> dict:
             _tombstone(ann, [s.get("id") for s in rebased], now, actor)
         ann["slip_sheets"] = (list(ann.get("slip_sheets") or []) + run_log)[-200:]
         rev = main._write_annotations(project_id, ann, server_state=True)
+        # the estimate's conditions name the new sheet as their source, not the page it re-issues (tester W7); a
+        # submitted bid's estimate never moves on its own (the next confirmed send re-points it)
+        from modules.estimator_guide import pipeline
+        model = None if pipeline.bid_is_locked(store_record(project_id)) else pipeline.load_model(project_id)
+        if model is not None and repoint_sources(model, pairs=[(k, p.incoming) for p in body.pairs
+                                                                for k in (p.base, *_ancestors(lin, p.base))]):
+            pipeline.save_model(project_id, model, by=actor)
     _progress(body.progress_id, project_id, state="done")
     fit_total: dict = {}
     for r in report:
@@ -1838,6 +1867,56 @@ def apply(project_id: str, body: ApplyBody, user: dict) -> dict:
             **({"measure_note": note} if note else {}),
             "note": "Shapes that cross changed linework are suggestions, re-fitted to the new linework where it is clear: "
                     "Keep one on the new sheet to retire the original; until then the original keeps counting where it was."}
+
+
+def _split_key(key: str) -> tuple[str, int]:
+    """A sheet key as (file, page): "set.pdf#3" -> ("set.pdf", 3), a bare file is its page 1."""
+    f, _, pg = str(key).rpartition("#")
+    return (f, int(pg)) if f and pg.isdigit() else (str(key), 1)
+
+
+def _source_key(si) -> str:
+    """The one sheet a scope item names as its source (lib/docSources.js scopeCiteSheet), or "" for none or several."""
+    file = str(getattr(si, "source_file", "") or "").strip()
+    if not file or "," in file or "(" in file:
+        return ""
+    page = getattr(si, "source_page", None)
+    return _canon(f"{file}#{page if isinstance(page, int) and page > 1 else 1}")
+
+
+def _reissue_map(pairs) -> dict[str, str]:
+    """{earlier page: the page that re-issues it last}, the chain followed (A -> B, then B -> C: A -> C)."""
+    step = {}
+    for base, incoming in pairs:
+        if base and incoming and not _same_key(base, incoming):
+            step[_canon(base)] = _canon(incoming)
+    out = {}
+    for start in step:
+        cur, seen = start, {start}
+        while cur in step and step[cur] not in seen:
+            cur = step[cur]
+            seen.add(cur)
+        out[start] = cur
+    return out
+
+
+def repoint_sources(model, ann: dict | None = None, pairs=None) -> int:
+    """Scope items whose source is a page a carry re-issued name the page that re-issued it (tester W7: after a carry
+    the Estimate said "measured on" the superseded sheet and Show on canvas opened it). ``pairs`` are (earlier, new)
+    page keys; without them, the carries in the takeoff's run log (``ann["slip_sheets"]``), so a project carried
+    before this reads the right sheet on its next send. Returns how many items changed."""
+    if pairs is None:
+        pairs = [(r.get("base"), r.get("incoming")) for r in (ann or {}).get("slip_sheets") or [] if isinstance(r, dict)]
+    tips = _reissue_map(pairs)
+    changed = 0
+    for si in getattr(model, "scope_items", None) or []:
+        tip = tips.get(_source_key(si))
+        if tip:
+            # the earlier page's printed number goes with it: the new page is named by the set's index, else its file
+            si.source_file, si.source_page = _split_key(tip)
+            si.source_sheet = ""
+            changed += 1
+    return changed
 
 
 def _tombstone(ann: dict, ids: list, ts: str, by: str) -> None:

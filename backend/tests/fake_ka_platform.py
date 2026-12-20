@@ -91,6 +91,9 @@ class Platform:
         self.request_log: list[tuple[str, str, int]] = []   # (method, path, status) of every answer
         # Plan Indexer jobs: uid -> {"status": queued | running | done | cancelled, "owner": user}
         self.index_jobs: dict[str, dict] = {}
+        # e2e only (POST /__test/indexer): a scripted read. {"live": [the job's progress.live on each poll, growing; null
+        # = the platform's switch off], "result": the v1 result, "done": the read is over}. None: jobs stay queued.
+        self.index_script: dict | None = None
 
     # ── what a browser does on the authorize page ──
     def approve(self, authorize_url: str, user: str | None = None) -> str:
@@ -371,10 +374,18 @@ class Platform:
         """POST /api/ka/v1/indexer/jobs (a job, queued), GET .../jobs/{uid} (its status), POST .../jobs/{uid}/cancel (platform
         2026-11-21: 200 cancelled while queued or running; 409 not_cancellable once it ended; 403 cancel_not_allowed for
         anyone but who started it or an owner/admin)."""
-        m = re.fullmatch(r"/api/ka/v1/indexer/jobs(?:/([A-Za-z0-9_-]+)(/cancel)?)?/?", path)
+        m = re.fullmatch(r"/api/ka/v1/indexer/jobs(?:/([A-Za-z0-9_-]+)(/cancel|/result)?)?/?", path)
         if not m:
             return None
         uid, cancel = m.group(1), m.group(2)
+        script = self.index_script
+        if cancel == "/result":
+            job = self.index_jobs.get(uid or "")
+            if job is None or not script:
+                return 404, {"error": {"code": "not_found", "message": "No such job."}}
+            if not script.get("done"):
+                return 409, {"error": {"code": "result_not_ready", "message": "Still reading."}}
+            return 200, script.get("result") or {}
         if method == "POST" and not uid:
             uid = f"job_{len(self.index_jobs) + 1}"
             self.index_jobs[uid] = {"status": "queued", "owner": user}
@@ -383,8 +394,18 @@ class Platform:
         if job is None:
             return 404, {"error": {"code": "not_found", "message": "No such job."}}
         if method == "GET" and not cancel:
+            if script and job["status"] in ("queued", "running"):
+                # the scripted read: running, its progress (and live table boxes) growing poll by poll, until it is done
+                job["polls"] = polls = job.get("polls", 0) + 1
+                if script.get("done"):
+                    return 200, {"id": uid, "state": "done"}
+                steps = script.get("live") or [None]
+                live = steps[min(polls, len(steps)) - 1]
+                return 200, {"id": uid, "state": "running",
+                             "progress": {"stage": "drawings", "done": min(polls, len(steps)), "total": len(steps) + 1,
+                                          **({"live": live} if live is not None else {})}}
             return 200, {"uid": uid, "status": job["status"]}
-        if method == "POST" and cancel:
+        if method == "POST" and cancel == "/cancel":
             if job["status"] not in ("queued", "running"):
                 return 409, {"error": {"code": "not_cancellable", "message": f"The job is {job['status']}."}}
             if user != job["owner"] and self.users[user]["role"] not in ("owner", "admin"):
@@ -637,6 +658,14 @@ def make_handler(p: Platform):
                 if p.bearer_user(self.headers.get("Authorization", ""))[0] == 200:
                     self.rfile.read(int(self.headers.get("Content-Length") or 0))
                     return self._send(402, {"error": {"code": "payment_required", "message": NO_CARD}})
+            if path == "/__test/indexer":     # e2e only: script the Plan Indexer's read (index_script), or end it
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                if body.get("script") is not None:
+                    p.index_script = body["script"] or None
+                if body.get("done") and p.index_script:
+                    p.index_script["done"] = True
+                return self._send(200, {"jobs": {k: {"status": v["status"], "polls": v.get("polls", 0)}
+                                                  for k, v in p.index_jobs.items()}})
             if path.startswith("/api/ka/v1/indexer/jobs"):
                 return self._index_job("POST", path)
             if path == "/api/ka/app/stacks/ask-owner/" and p.stacks_on:   # a teammate asks the owner to add a card (once an hour)

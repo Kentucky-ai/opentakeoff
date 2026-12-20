@@ -421,4 +421,17 @@ def search_plan_set(project_dir: Path, record: dict, q: str, limit: int = DEFAUL
         "no_text_pages": no_text,
         "truncated": truncated,
         "partial": partial,
+        **_search_finishing(project_dir),
     }
+
+
+def _search_finishing(project_dir: Path) -> dict:
+    """While the Plan Indexer's search index is still being built after the sheets were read, scanned pages have no OCR
+    words yet: said, so "no match" on them is never read as final."""
+    try:
+        import plan_indexer_client
+        got = plan_indexer_client.search_state(Path(project_dir))
+    except Exception:  # noqa: BLE001
+        return {}
+    return {"still_indexing": True, "note": "Still indexing for search: scanned pages are not searchable yet."} \
+        if got == "indexing" else {}

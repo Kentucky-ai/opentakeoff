@@ -1,0 +1,25 @@
+Name,Description,Cost Code,Cost Type,Unit,Unit Cost,Unit Price,Taxable
+Metal Stud 3-5/8 20ga 10ft,"3-5/8"" 20ga stud",0920 Framing,Materials,EA,5.12,7.40,TRUE
+5/8 Type X GWB 4x12,Gypsum board,0925 Drywall,Materials,SHT,17.85,24.50,TRUE
+Drywall Hang & Finish L4,Install and finish,0925 Drywall,Subcontractor,SF,1.95,2.60,FALSE
+ACT 2x4 Fissured,Ceiling tile,0951 Ceilings,Materials,SF,1.38,2.10,TRUE
+Carpenter - Journeyman,Hourly labor,0600 Carpentry,Labor,HR,61.64,95.00,FALSE
+Laborer,Hourly labor,0100 General,Labor,HR,42.00,62.00,FALSE
+Scissor Lift - Day,19ft electric,0150 Equipment,Equipment,DAY,165.00,195.00,FALSE
+Dumpster 20yd,Haul and dump,0150 Equipment,Equipment,EA,420.00,585.00,FALSE
+Interior Paint Walls 2 Coats,Sub price,0990 Painting,Subcontractor,SF,0.720,1.20,FALSE
+LVT Plank Install,Sub price,0965 Flooring,Subcontractor,SF,3.60,4.85,FALSE
+LVT Plank Material,20 mil,0965 Flooring,Materials,SF,3.65,4.90,TRUE
+HM Frame 3070,16ga welded,0810 Doors,Materials,EA,168.00,245.00,TRUE
+SC Wood Door 3070,Birch veneer,0810 Doors,Materials,EA,245.00,340.00,TRUE
+Lockset Storeroom,Grade 2 lever,0871 Hardware,Materials,EA,142.00,205.00,TRUE
+Ready-mix 4000psi,Delivered,0330 Concrete,Materials,CY,158.50,195.00,TRUE
+Rebar #4 Placed,Furnish and place,0320 Rebar,Subcontractor,LF,0.520,0.80,FALSE
+CMU 8 inch Standard,8x8x16,0420 Masonry,Materials,EA,2.38,3.40,TRUE
+EMT 1/2 inch,10 ft stick,2605 Conduit,Materials,LF,0.785,1.20,TRUE
+MC Cable 12/2,Per foot,2605 Conduit,Materials,LF,1.89,2.60,TRUE
+LED Troffer 2x4,40W 4000K,2651 Lighting,Materials,EA,68.50,98.00,TRUE
+PVC DWV 2 inch,Per foot,2205 Piping,Materials,LF,2.10,3.10,TRUE
+RTU 5 Ton,Gas/Electric,2374 HVAC,Materials,EA,11250.00,14800.00,TRUE
+Permit Allowance,Misc fees,0100 General,Other,LS,1800.00,1800.00,FALSE
+Sealant Backer & Caulk,Per tube,0790 Sealants,Materials,EA,6.20,9.00,TRUE

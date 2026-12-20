@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { formatMoney } from "../lib/displayFormat.js";
-import { reconcileEstimate } from "../lib/estimateGrid.js";
+import { reconcileEstimate, stepName } from "../lib/estimateGrid.js";
 import { marginAsMarkup } from "../lib/setupModel.js";
 import { Icon } from "../brand/icons.jsx";
 import { DraftInput, LiveDraftContext } from "../pages/project/DraftField.jsx";
@@ -50,31 +50,37 @@ function PlainRate({ value, ...props }) {
   return <input ref={ref} {...props} defaultValue={value ?? 0} />;
 }
 
-const KIND = { cost: "added to cost", margin: "margin", tax: "tax", sell: "markup", round: "rounding" };
+const KIND = { cost: tx("added to cost"), margin: tx("margin"), tax: tx("tax"), sell: tx("markup"), round: tx("rounding") };
 const ALL = 5;   // a step on every cost category is described by its basis, not a list
-const list = (cats) => (cats.length > 2 ? `${cats.slice(0, -1).join(", ")} and ${cats.at(-1)}` : cats.join(" and "));
+// i18n: translate values
+const CATEGORY_WORDS = { material: "material", labor: "labor", equipment: "equipment", subcontract: "subcontract", other: "other" };
+const catWord = (c) => (Object.hasOwn(CATEGORY_WORDS, c) ? tx(CATEGORY_WORDS[c]) : c);
+const list = (cats) => {
+  const w = cats.map(catWord);
+  return w.length > 1 ? tx("{{list}} and {{last}}", { list: w.slice(0, -1).join(", "), last: w.at(-1) }) : w.join("");
+};
 // What a step's rate is taken of, in words: "material cost", "material sell", "direct cost", "running total".
 export function baseWords(r) {
   const cats = (r.categories || []).filter((c) => c !== "travel");
   const every = cats.length >= ALL;
   if (r.kind === "round") return "";
   if (r.basis === "total") return tx("running total");
-  if (r.kind === "cost" || r.kind === "margin" || r.basis === "cost") return every ? tx("direct cost") : `${list(cats)} cost`;
-  return every ? tx("sell so far") : `${list(cats)} sell`;
+  if (r.kind === "cost" || r.kind === "margin" || r.basis === "cost") return every ? tx("direct cost") : tx("{{categories}} cost", { categories: list(cats) });
+  return every ? tx("sell so far") : tx("{{categories}} sell", { categories: list(cats) });
 }
 
 /** The step in words a contractor checks against the figures beside it (P0-5, e2e round 2): a percentage is "of $X
  *  material cost"; a margin is figured on the selling price, "on $X labor cost → sells for $Y, line by line" (each
  *  line's cost ÷ (1 − m), to the cent, added up). */
 export function stepWords(r, money) {
-  if (r.settle) return { main: "The cents from showing each line to the cent" };
-  if (r.kind === "round") return { main: r.rate ? `Up to the next ${money(r.rate)}` : "Not rounded" };
-  if (r.base == null) return { main: r.running == null ? "Applies once priced" : "" };
+  if (r.settle) return { main: tx("The cents from showing each line to the cent") };
+  if (r.kind === "round") return { main: r.rate ? tx("Up to the next {{money}}", { money: money(r.rate) }) : tx("Not rounded") };
+  if (r.base == null) return { main: r.running == null ? tx("Applies once priced") : "" };
   // The engine figures each step from the printed figures (backend markup.py): a percentage is its rate × the base
   // beside it, to the cent; a margin prices each line, cost ÷ (1 − margin), to the cent, and sells for their sum — the
   // Labor / Materials figure on the proposal.
-  if (r.kind === "margin") return { main: `on ${money(r.base)} ${baseWords(r)}`, then: r.sells != null && r.rate ? `→ sells for ${money(r.sells)}, line by line` : "" };
-  return { main: `of ${money(r.base)} ${baseWords(r)}` };
+  if (r.kind === "margin") return { main: tx("on {{money}} {{base}}", { money: money(r.base), base: baseWords(r) }), then: r.sells != null && r.rate ? tx("→ sells for {{money}}, line by line", { money: money(r.sells) }) : "" };
+  return { main: tx("of {{money}} {{base}}", { money: money(r.base), base: baseWords(r) }) };
 }
 
 // The bid total, built one step at a time in the order the pricing engine ran it (audit #36): direct cost, the steps
@@ -122,9 +128,10 @@ export default function MarkupStack({ model, pricing, current, book, canEdit = t
             const zero = !r.amount;
             const isTax = r.id === "tax";
             const kind = r.settle ? "" : KIND[r.kind] || r.kind;
-            const words = current && pricing ? stepWords(r, money) : { main: r.settle ? "" : "Applies once priced" };
+            const words = current && pricing ? stepWords(r, money) : { main: r.settle ? "" : tx("Applies once priced") };
+            const name = stepName(r);
             return <tr key={r.id} className={[zero && "is-zero", r.settle && "ems-settle"].filter(Boolean).join(" ") || undefined} data-step={r.id}>
-              <td><span className="ems-name">{r.name}</span>{kind && !r.name.toLowerCase().includes(kind) && <span className="ems-kind">{kind}</span>}
+              <td><span className="ems-name">{name}</span>{kind && !name.toLowerCase().includes(kind.toLowerCase()) && <span className="ems-kind">{kind}</span>}
                 {isTax && taxes.length > 0 && <div><select className="ewg-select ems-juris" aria-label={tx("Tax jurisdiction")} disabled={!canEdit}
                   value={model.tax_jurisdiction || ""} onChange={(e) => onRates({ tax_jurisdiction: e.target.value })}>
                   <option value="">{tx("This project's rate")}</option>{taxes.map((t) => <option key={t.id} value={t.id}>{t.name} · {t.rate_pct}%</option>)}</select></div>}
@@ -132,7 +139,7 @@ export default function MarkupStack({ model, pricing, current, book, canEdit = t
               <td className="num">{r.settle ? "" : r.kind === "round"
                 ? (r.field && canEdit ? <Rate value={r.rate} label={tx("Round the bid up to")} max={1000000} suffix="" onSave={set(r.field)} setting={r.field} /> : r.rate ? money(r.rate) : "")
                 : isTax && jurisdiction ? `${jurisdiction.rate_pct}%`
-                : r.field && canEdit ? <Rate value={r.rate} label={`${r.name} rate`} max={r.kind === "margin" ? 95 : 100} onSave={set(r.field)} setting={r.field} />
+                : r.field && canEdit ? <Rate value={r.rate} label={tx("{{step}} rate", { step: name })} max={r.kind === "margin" ? 95 : 100} onSave={set(r.field)} setting={r.field} />
                 : `${r.rate ?? 0}%`}
                 {r.kind === "margin" && (() => { const mk = marginAsMarkup(r.rate); return mk && <div className="ems-markup" data-margin-markup="">
                   <span className="ot-help">= {mk.markup.toFixed(2)}{tx("% markup")}</span>

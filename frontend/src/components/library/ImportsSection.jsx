@@ -8,23 +8,30 @@ import { formatDay } from "../../lib/displayFormat.js";
 import Stamp from "../set/Stamp.jsx";
 import { EmptySheet, SectionHead, TableSkeleton } from "./parts.jsx";
 import ListMore from "../ListMore.jsx";
+import LibraryDrop from "./LibraryDrop.jsx";
+import { batchNameText } from "../../lib/storedWords.js";
 import { tx, appLocale } from "../../i18n/index.js";
 
-const KINDS = [["items", "Price list (items)"], ["labor_classes", "Labor rates"], ["crews", "Crews"], ["productivity", "Productivity"], ["equipment", "Equipment rates"], ["cost_codes", "Cost codes"], ["taxes", "Tax rates"]];
+const KINDS = [["items", tx("Price list (items)")], ["labor_classes", tx("Labor rates")], ["crews", tx("Crews")], ["productivity", tx("Productivity")], ["equipment", tx("Equipment rates")], ["cost_codes", tx("Cost codes")], ["taxes", tx("Tax rates")]];
 const KIND_WORD = Object.fromEntries(KINDS);
 const when = (s) => new Date(s).toLocaleString(appLocale(), { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 
-export default function ImportsSection({ canEdit, batches, reloadBatches, onImport, reloadBook, error }) {
+export default function ImportsSection({ drop, canEdit, batches, reloadBatches, onImport, reloadBook, error, currency = "USD", onShowItems, onBuild }) {
   const [busy, setBusy] = useState("");
   const list = batches?.batches || [];
   const mappings = batches?.mappings || [];
   const [limit, setLimit] = useState(10);   // the newest batches; a long import history opens on request
   async function rollback(b) {
-    if (!(await confirmDialog({ title: tx("Roll back “{{name}}”?", { name: b.name }), tone: "danger", confirmLabel: tx("Roll back"),
+    if (!(await confirmDialog({ title: tx("Roll back “{{name}}”?", { name: batchNameText(b.name) }), tone: "danger", confirmLabel: tx("Roll back"),
       body: tx("The {{added}} {{entries}} it added are removed and the {{changed}} it changed get their earlier values back. If anything was edited since, nothing is changed and you are told which entries.", { added: b.added, entries: b.added === 1 ? tx("entry") : tx("entries"), changed: b.changed }) }))) return;
     setBusy(b.id);
     try { const r = await api.costbookRollback(b.id); toast.success(tx("Rolled back: {{removed}} removed, {{restored}} restored", { removed: r.removed, restored: r.restored })); await Promise.all([reloadBatches(), reloadBook()]); }
     catch (e) { toast.error(e.message); }
+    setBusy("");
+  }
+  async function sharePack() {
+    setBusy("pack");
+    try { await api.libraryPricePack(); } catch (e) { toast.error(e.message); }
     setBusy("");
   }
   async function forget(m) {
@@ -35,8 +42,11 @@ export default function ImportsSection({ canEdit, batches, reloadBatches, onImpo
     <div className="lib-imports">
       <SectionHead number="07" title={tx("Price lists & imports")} lead={tx("Bring a supplier's list in, see every suspect row before it lands, and roll a whole batch back if it was wrong.")}>
         {/* with no batches yet the empty sheet below carries the one Import a price list */}
-        {canEdit && list.length > 0 && <button type="button" className="ot-btn ot-btn-primary" onClick={() => onImport("items")}>{tx("Import a price list")}</button>}
+        {canEdit && <button type="button" className="ot-btn" disabled={busy === "pack"} onClick={sharePack}
+          title={tx("Saves your prices, labor, sources and dates, markups and wording as one file. A colleague drops it in the same box.")}>{tx("Share with your company")}</button>}
+        {canEdit && list.length > 0 && <button type="button" className="ot-btn" onClick={() => onImport("items")}>{tx("Import a price list")}</button>}
       </SectionHead>
+      <LibraryDrop canEdit={canEdit} currency={currency} reloadBook={reloadBook} reloadBatches={reloadBatches} onBuild={onBuild} onWizard={onImport} onShowItems={onShowItems} flow={drop} idleOnly={!!drop} />
       {canEdit && <div className="lib-import-kinds" role="group" aria-label={tx("Import another list")}>
         <span className="lib-import-kinds-l">{tx("Also import")}</span>
         {KINDS.slice(1).map(([k, name]) => <button key={k} type="button" className="ot-btn ot-btn-sm" onClick={() => onImport(k)}>{name}</button>)}
@@ -51,7 +61,7 @@ export default function ImportsSection({ canEdit, batches, reloadBatches, onImpo
               <thead><tr><th>{tx("Batch")}</th><th>{tx("List")}</th><th>{tx("Committed")}</th><th data-num="">{tx("New")}</th><th data-num="">{tx("Updated")}</th><th aria-label={tx("Status and actions")} /></tr></thead>
               <tbody>{list.slice(0, limit).map((b) => (
                 <tr key={b.id}>
-                  <td><b>{b.name}</b>{b.filename && b.filename !== b.name && <span className="lib-sub">{b.filename}{b.mapping_profile ? " " + tx("· mapping “{{mapping_profile}}”", { mapping_profile: b.mapping_profile }) : ""}</span>}</td>
+                  <td><b>{batchNameText(b.name)}</b>{b.filename && b.filename !== b.name && <span className="lib-sub">{b.filename}{b.mapping_profile ? " " + tx("· mapping “{{mapping_profile}}”", { mapping_profile: b.mapping_profile }) : ""}</span>}</td>
                   <td>{b.grid ? tx("Reviewed table edits") : KIND_WORD[b.kind] || b.kind}</td>
                   <td>{when(b.committed_at)}{b.by && <span className="lib-sub">{tx("by")}{" "}{b.by}</span>}</td>
                   <td data-num="">{b.added}</td><td data-num="">{b.changed}</td>

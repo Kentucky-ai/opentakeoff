@@ -69,6 +69,8 @@ import { purchaseCeil, layoutPurchase } from "../suites/flooring/lib/purchase.js
 import ReportTab from "./ReportTab.jsx";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
+import { conditionHeightFt } from "../lib/conditionHeight.js";
+import { hotkeyNumber } from "../lib/conditionHotkeys.js";
 
 export const PANEL_MIN_W = 240;
 export const PANEL_MAX_W = 560;
@@ -327,9 +329,9 @@ function WasteSourceChip({ cond, me, wastePrefs, onUseWasteDefault, estRules = n
       )}
       {offer && (
         <button name="use-waste-default" onClick={() => onUseWasteDefault(cond.id)}
-          title={tx("Put this condition back on the {{v1}} default — {{dfltPct}}%. Nothing else changes.", { v1: dfltLabel === "mine" ? tx("your own") : "company", dfltPct })}
+          title={tx("Put this condition back on the {{v1}} default — {{dfltPct}}%. Nothing else changes.", { v1: dfltLabel === "mine" ? tx("your own") : tx("company"), dfltPct })}
           style={{ border: "1px dashed var(--ink-faint)", background: "transparent", color: "var(--ink-muted)", cursor: "pointer", fontSize: 10.5, lineHeight: 1, padding: "2px 5px", whiteSpace: "nowrap" }}>
-          {tx("use")}{" "}{dfltLabel} {dfltPct}%
+          {tx("use")}{" "}{dfltLabel === "mine" ? tx("mine") : tx("company")} {dfltPct}%
         </button>
       )}
     </span>
@@ -421,7 +423,7 @@ function BuildupEditor({ cond: aCond, sourcebook, buildupQty, measured = [], sla
       const row = buildup.find((r) => r.key === rowKey);
       const g = { ...(p.grout_defaults || GROUT_DEFAULTS) };
       patch.grout = g;
-      const cov = groutCoverageForRow(g, row?.basis, aCond?.height_ft);
+      const cov = groutCoverageForRow(g, row?.basis, conditionHeightFt(aCond));
       if (cov) patch.coverage = roundCoverage(cov);
     } else if (p.kind === "sealant") {
       // Same story as grout: the LF/tube is a function of the bead, not a vendor number.
@@ -778,7 +780,7 @@ function BuildupEditor({ cond: aCond, sourcebook, buildupQty, measured = [], sla
               // there doubles the grout). No height on the condition = not figurable, which
               // shows as an explicit prompt instead of a rate computed off a default.
               const linear = (r.basis || "area_sf") === "perimeter_lf";
-              const hFt = Number(aCond?.height_ft) || 0;
+              const hFt = conditionHeightFt(aCond) || 0;
               const g = groutParamsForRow({ ...GROUT_DEFAULTS, ...(r.grout || {}) }, r.basis, hFt);
               const covUnit = groutCoverageUnit(r.basis);
               const courses = linear ? baseCourses(g, hFt) : 1;
@@ -1376,9 +1378,9 @@ function TakeoffsPanel({
     const checked = checkedConds.has(c.id);
     const pinIdx = palette.indexOf(c.id);
     const pinned = pinIdx >= 0;
-    // 1–9 hotkey badge follows the same rule as the keys (and the bands):
-    // palette order (cobalt) when curated, condition order (muted) otherwise
-    const hIdx = palette.length ? pinIdx : conditions.findIndex((x) => x.id === c.id);
+    // 1–9 hotkey badge follows the same rule as the keys (lib/conditionHotkeys.js): the pins first, in palette
+    // order (cobalt), then every other condition in list order (muted) — one number per row (W14)
+    const hIdx = hotkeyNumber(conditions, palette, c.id) - 1;
     const hot = hIdx >= 0 && hIdx < 9;
     const vis = { sf: r?.floor_sf || 0, wsf: r?.wall_sf || 0, lf: r?.lf || 0, ea: r?.ea || 0 };
     // whole-project Σ suffix (flat view only — grouped views already reconcile

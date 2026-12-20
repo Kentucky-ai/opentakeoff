@@ -5,7 +5,7 @@
 // pricing: { kind: "none" | "list" | "assembly" | "buildup", item_id, labor_item_id, waste_pct (a FRACTION),
 // assembly_id, assembly_name, rows } }. Flooring is the trade "flooring" here; on a job a flooring condition has no
 // trade (the flooring suite's conditions).
-import { assemblyPatch, listAssembly, LIST_PREFIX } from "./assemblies.js";
+import { assemblyPatch, laborTwin, listAssembly, LIST_PREFIX } from "./assemblies.js";
 import { defaultAppearance, normalizeMeasure } from "./conditionDefaults.js";
 import { normTag } from "./tags.js";
 import { inferFlooringType } from "./buildup.js";
@@ -91,7 +91,11 @@ export function pricingLabel(entry, book = null) {
 // What an entry prices with right now (backend condition_library.price_status, sent as `price_status`): "priced",
 // "needs" (an item it uses has no price — a placeholder imported as needs price), "sample", "missing" (its item is
 // gone) or "none". Without the server's word, the cost library decides; an unknown state never reads "priced".
-export const PRICE_STATUS_LABEL = { priced: "priced", needs: tx("needs price"), sample: tx("sample price"), missing: tx("item missing"), none: tx("no price") };
+// read when shown (getters), so a label follows the app's language even when it changes after this module loaded
+export const PRICE_STATUS_LABEL = {
+  get priced() { return tx("priced"); }, get needs() { return tx("needs price"); }, get sample() { return tx("sample price"); },
+  get missing() { return tx("item missing"); }, get none() { return tx("no price"); },
+};
 export function entryPriceStatus(entry, book = null) {
   if (entry?.price_status && PRICE_STATUS_LABEL[entry.price_status]) return entry.price_status;
   const p = entry?.pricing || {};
@@ -178,7 +182,7 @@ export function libraryAddition(entry, { book = null, assemblies = [], condition
     ...(flooring && (entry.flooring_type || named) ? { flooring_type: entry.flooring_type || named } : {}) };
   if (recipe) {
     const priced = assemblyPatch(base, recipe, makeKey, params);
-    Object.assign(patch, { buildup: priced.buildup, assembly_id: priced.assembly_id, assembly_name: priced.assembly_name });
+    Object.assign(patch, { buildup: priced.buildup, assembly_id: priced.assembly_id, assembly_name: priced.assembly_name, assembly_rev: priced.assembly_rev });
     if (Object.keys(priced.params || {}).length) patch.params = { ...params, ...priced.params };
     if (priced.parameter_metadata) patch.parameter_metadata = { ...parameter_metadata, ...priced.parameter_metadata };
   }
@@ -216,3 +220,45 @@ export function importPicks(suggestions = [], { checked = new Set(), groupTrade 
       ...(rowLabor[s.item_id] ? { labor_item_id: rowLabor[s.item_id] } : {}) };
   });
 }
+
+// ── labor rates in the condition's labor picker ──────────────────────────────────────────────────────────────────
+// A labor-rates file (Library drop) saves labor classes ($/hr), not labor items, so the picker, which lists labor items,
+// offered only "No labor". Each labor class is offered too: picked, it becomes the material's labor item priced from
+// hours ("<material> labor", the material's hours per unit x the class's loaded rate; backend costbook.hour_rate), the
+// twin condition_library and lib/assemblies.js already find by that name.
+export const CLASS_PREFIX = "class:";
+const _same = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+// A material's install hours: its own (an older import), else its labor twin's, where a price book's hours are kept
+// (library_drop.with_labor_twins, bug 38)
+export function materialHours(material, items = []) {
+  const own = material?.hours_per_unit;
+  const hours = own != null && own !== "" ? own : laborTwin(material, items)?.hours_per_unit;
+  const n = Number(hours);
+  return hours != null && hours !== "" && Number.isFinite(n) && n > 0 ? n : null;
+}
+export function laborRateChoices(material, book) {
+  if (!material || material.category === "labor") return [];
+  const hours = materialHours(material, book?.items || []);
+  const timed = hours != null;
+  return (book?.labor_classes || []).filter((c) => c?.id).map((c) => {
+    const rate = c.loaded_rate ?? c.base_wage ?? null;
+    return { id: `${CLASS_PREFIX}${c.id}`, class_id: c.id, name: c.name || "", rate, hours: timed ? hours : null,
+      unit: material.unit || "ea", unit_cost: timed && rate != null ? Math.round(hours * Number(rate) * 10000) / 10000 : null };
+  });
+}
+// The labor item a picked labor class makes for a material (stated fields only; its price comes from the hours)
+export const laborItemFor = (material, laborClass, items = []) => ({
+  name: `${material.name} labor`, category: "labor", unit: material.unit || "ea", unit_cost: null,
+  hours_per_unit: materialHours(material, items) ?? material.hours_per_unit, labor_class_id: laborClass.id,
+  ...(material.code ? { code: `${material.code}-L` } : {}), ...(material.trade ? { trade: material.trade } : {}) });
+// The material's own labor twin, unpriced, holding the price book's hours: a picked labor class prices that twin (one
+// labor item per material, never a second "<material> labor" beside it). Its saved row with the class, else null.
+export function twinWithClass(material, laborClass, items = []) {
+  const twin = laborTwin(material, items);
+  if (!twin || (twin.unit_cost != null && twin.unit_cost !== "") || twin.hours_per_unit == null || twin.hours_per_unit === "") return null;
+  const { hour_rate: _rate, rate_from_hours: _from, ...row } = twin;
+  return { ...row, labor_class_id: laborClass.id };
+}
+// An hour-priced labor item already made for this material and class (picking the same class twice makes one)
+export const laborItemOf = (items, material, laborClass) => (items || []).find((x) => x.category === "labor"
+  && x.labor_class_id === laborClass.id && _same(x.name, `${material.name} labor`)) || null;

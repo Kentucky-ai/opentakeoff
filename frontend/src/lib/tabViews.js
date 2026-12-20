@@ -1,6 +1,6 @@
-// Hash-tab views (the route events drop the #hash, so a hash tab being opened was not reported).
+// Hash-tab views (friction fix 2026-12: the route analytics clean the #hash away, so nobody could count who opened the Estimate).
 // Pure (scripts/test_friction_analytics.mjs). Each time a hash tab is SHOWN (opened, or switched to): tab_viewed {page, tab}, and
-// for the project's Estimate also estimate_viewed {}. Re-renders of the same tab send nothing; a tab name that
+// for the project's Estimate also estimate_viewed {} (the funnel step). Re-renders of the same tab send nothing; a tab name that
 // is not on the page's list is "other" (never free text from the address bar).
 export const TAB_PAGES = Object.freeze({
   project: ["overview", "documents", "takeoff", "estimate", "proposal", "questions", "purchasing", "settings"],

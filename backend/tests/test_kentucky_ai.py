@@ -171,3 +171,24 @@ def test_a_feature_refusal_is_not_held(platform, client, monkeypatch):
     with pytest.raises(kentucky_ai.PaidFeatureLocked):
         kentucky_ai.call("plan_indexer", "POST", "/v1/indexer/jobs", json_body={})
     assert kentucky_ai._REFUSED == {}
+
+
+def test_a_model_run_forgets_the_cached_free_count(platform, client, monkeypatch):
+    """QA 2026-12-15: the Run models pill said "2 left" after the platform said 1 left, and a reload read the same answer
+    (GET /api/marketplace/billing without fresh is kept a minute). A model job submitted, polled or predicted forgets it."""
+    _sign_in(client, platform, "pat")
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"ok": True}
+    monkeypatch.setattr(kentucky_ai.httpx, "request", lambda *a, **k: R())
+    for method, path, changes in (("POST", "/v1/models/kai-floors/jobs", True), ("GET", "/v1/models/kai-floors/jobs/j1", True),
+                                  ("POST", "/v1/models/kai-hvac/predict", True), ("GET", "/v1/models", False),
+                                  ("POST", "/v1/chat/completions", False)):
+        monkeypatch.setattr(ka_account, "_billing", {"at": 123.0, "value": {"card_on_file": False,
+                                                                            "starter": {"model_sheets": {"left": 2}}}})
+        kentucky_ai.call("hosted_models", method, path, json_body={}, gate=False)
+        assert (ka_account._billing["at"] == 0.0) is changes, path
+        assert ka_account._billing["value"]["starter"]["model_sheets"]["left"] == 2   # kept to show until the platform answers

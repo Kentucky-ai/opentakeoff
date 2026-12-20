@@ -470,6 +470,8 @@ export function modelView({ kind, suite, sheet, sheetLabel, answers = {}, status
       review, held, kindTag, rowTitle, size, rowText, source: null,
       cells: [kindWord(x.kind) + (x.via === "note" ? ` · ${tx("by note")}` : ""), measured, pct(x.score) || "—"],
       status: needsCheck ? "question" : out ? "out" : "counted", confidence: x.score, mark: key,
+      // a wall's own kind and thickness from the model: an untyped wall is grouped by them on Add (untypedWallGroup)
+      ...(kind === "walls" ? { wallKind: x.kind || null, thicknessIn: Number(x.thickness_in) > 0 ? Number(x.thickness_in) : null } : {}),
       // a wall: its whole centreline network (every branch of a T or an office row) and its faces (outline and inner
       // rings), so it is taken off as centreline LF or as faces (Michael 2026-12-01)
       plan: kind === "walls" ? { kind: "line", points: x.points, ...(x.outline ? { outline: x.outline } : {}),
@@ -637,12 +639,15 @@ export function suiteTakeoff(s) {
     }
     return out;
   }
+  // untyped walls the model tells apart (exterior / interior / existing, or their thickness) go to one condition each, not
+  // all into one WALL UNTYPED (live test 2026-12-15, item 14b); one WALL UNTYPED only when nothing tells them apart
+  const untypedName = untypedWallNames(v.kind === "walls" ? v.items.filter((it) => !it.out && !it.mark) : []);
   for (const it of v.items) {
     // a wall the documents do not type still goes in, under WALL UNTYPED (Michael 2026-12-01: with no wall-type legend
     // linked every wall was a question and "Add to estimate" added nothing); its question stays open in the panel
     if (it.out || (it.status === "question" && v.kind !== "walls")) continue;
     const p = it.plan;
-    const type = it.mark || (v.kind === "windows" ? "UNMARKED" : "UNTYPED");
+    const type = it.mark || (v.kind === "windows" ? "UNMARKED" : untypedName(it));
     if (v.kind === "windows") out.push({ tag: `WIN ${type}`, measure: "count", verts_norm: [[(p.box[0] + p.box[2]) / 2, (p.box[1] + p.box[3]) / 2]], origin: it.id });
     else if (v.kind === "walls") {
       const h = v.wallHeight ? { height_ft: v.wallHeight } : {};
@@ -655,6 +660,24 @@ export function suiteTakeoff(s) {
 }
 
 
+
+/** Untyped walls grouped by what the model says of each: its kind (exterior, interior, existing) and its thickness
+ *  (rounded to the half inch). -> (item) => "UNTYPED EXTERIOR 8 IN" when the walls differ on either, else "UNTYPED" for
+ *  every one (nothing tells them apart: one condition, as before). App-side only: the model's output is read as it is. */
+export function untypedWallGroup(it) {
+  const kind = { exterior: "EXTERIOR", interior: "INTERIOR", existing_poche: "EXISTING" }[it?.wallKind] || "";
+  const t = Number(it?.thicknessIn) > 0 ? Math.round(Number(it.thicknessIn) * 2) / 2 : null;
+  return [kind, t != null ? `${t} IN` : ""].filter(Boolean).join(" ");
+}
+
+export function untypedWallNames(items) {
+  const keys = new Set((items || []).map(untypedWallGroup));
+  const split = keys.size > 1;
+  return (it) => {
+    const g = split ? untypedWallGroup(it) : "";
+    return g ? `UNTYPED ${g}` : "UNTYPED";
+  };
+}
 
 // ── the drawings a window's and a wall's card lead with (owner 2026-12-01: "love this door image but why don't walls or
 // windows have this"): built from what the documents say, like the door's elevation from its schedule row ───────────

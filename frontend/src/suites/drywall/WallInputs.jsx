@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { conditionPatch, SCHEMA } from "./measurement.js";
 import { tx } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
+import { conditionHeightFt } from "../../lib/conditionHeight.js";
 
 const fieldStyle = { width: "100%", minWidth: 0, padding: "4px 6px" };
 const fields = [["sides", "Sides"], ["layers", "Board layers"], ["sheet_width_ft", "Board width (ft)"],
@@ -10,7 +11,7 @@ const fields = [["sides", "Sides"], ["layers", "Board layers"], ["sheet_width_ft
 
 export function WallInputs({ condition, enabled, onApply, sources = [] }) {
   const existing = condition.drywall;
-  const sourceHeight = condition.height_ft ?? condition.params?.height_ft ?? "";
+  const sourceHeight = conditionHeightFt(condition) ?? "";
   const [form, setForm] = useState(() => ({ wall_type: existing?.wall_type || "", finish_level: existing?.finish_level || "",
     height_ft: sourceHeight,
     requirements_note: existing?.requirements_note || "", ...Object.fromEntries(fields.map(([key]) => [key,

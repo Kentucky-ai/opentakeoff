@@ -72,7 +72,8 @@ def test_promote_fills_only_blanks(tmp_path, monkeypatch):
     saved = store.get_project(rec["id"])
     assert saved["architect"] == "Example Architects LLC"
     assert saved["plan_date"] == "2026-06-26"
-    assert saved["address"] == "100 Main Street, Springfield, ST"
+    # never the address: the title block's is as often the architect's office (tester 2026-12-15)
+    assert not saved.get("address")
 
     # the estimator corrects the architect; a second parse reads something else — the fix stays
     store.update_project(rec["id"], architect="Corrected Architects LLC")

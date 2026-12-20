@@ -1,9 +1,9 @@
-// Page fixes, rendered where they can be:
+// The page fixes from the 2026-12 friction review, rendered where they can be:
 //  * the title block: a value that links looks like a link at rest (accent, underline, an arrow); a plain value looks like text and
-//    takes no click;
+//    takes no click (3 people clicked plain values);
 //  * /projects/new: each drop box is one click target across its whole visible box with a visible "Choose files", a busy box does
 //    not look clickable, a file dropped anywhere on the page is a plan file, the next step stays in view, and "What happens next"
-//    does not look like a stepper.
+//    does not look like a stepper (17 dead clicks, 2 people left without a project).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

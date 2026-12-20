@@ -172,3 +172,18 @@ console.log(`\ntest_dirty: ${pass} passed`);
   assert.doesNotMatch(conditionFingerprint({ id: "c", trade: "sitework", finish_tag: "EW-CUT" }, []), /swfeed/);
   assert.doesNotMatch(conditionFingerprint({ id: "e", trade: "electrical", finish_tag: "EW-EG" }, []), /swfeed/);
 }
+
+// a condition the Schedules panel's Yes made (schedule_row) is an estimate line with nothing drawn: it is owed to the
+// estimate until sent, so the auto-send carries it (QA 2026-12-15: the Estimate showed 0 lines after Yes until the first
+// shape was measured). Once sent it reads clean; a plain empty condition and a plan-only one never read unsent.
+{
+  const sched = { id: "d1", finish_tag: "DR-A 3-0x6-8", trade: "doors_windows", measure_kind: "count",
+    schedule_row: { title: "DOOR SCHEDULE", row_id: "s1:1", marks: ["1", "3", "5"], qty: 3, qty_from: "schedule" } };
+  assert.ok(dirtyConditionIds([sched], []).has("d1"));
+  const sent = stampCommitted([sched], [], [{ cond_ids: ["d1"] }], "2026-12-15T00:00:00Z");
+  assert.equal(dirtyConditionIds(sent, []).size, 0);
+  assert.equal(dirtyConditionIds([{ id: "e", finish_tag: "CPT-1" }], []).size, 0);
+  assert.equal(dirtyConditionIds([{ ...sched, not_priced: true }], []).size, 0);
+  assert.equal(dirtyConditionIds([{ ...sched, finish_tag: "" }], []).size, 0);
+  pass++; console.log("  ok  a schedule condition with nothing drawn is owed to the estimate");
+}

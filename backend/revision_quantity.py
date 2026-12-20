@@ -13,6 +13,7 @@ carry's "before" and the compare's hits all read this one function, so a quantit
 from __future__ import annotations
 
 import math
+from condition_height import condition_height_ft
 
 UNITS = ("SF", "LF", "EA", "CY")
 
@@ -55,7 +56,8 @@ def priced_quantity(shape: dict, cond: dict | None = None) -> tuple:
         ln = next((float(c[k]) for k in ("length_lf", "perimeter_lf") if _num(c.get(k)) and c[k] > 0), None)
         if ln is None:
             return None, ""
-        height = _param(cond, "height_ft") if cond.get("trade") else None
+        height = condition_height_ft(cond) if cond.get("trade") else None
+        height = height if height and height > 0 else None
         if height:
             return ln * height * _sides(cond) * mult, "SF"
         return ln * mult, "LF"

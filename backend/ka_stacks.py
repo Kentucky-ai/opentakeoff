@@ -23,7 +23,7 @@ ka_account_api.py fetches and calls ``normalize``.
 from __future__ import annotations
 
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Callable
 
 _SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}")
@@ -32,6 +32,12 @@ MAX_ITEMS = 6
 
 # The Indexer's own prices, used only when the platform's item does not carry them (cents).
 INDEXER_DEFAULT = {"drawing_page_usd": "0.05", "spec_page_usd": "0.03", "min_job_usd": "2.00"}
+
+# One Assistant question, in tokens (prompt and tools in, the answer out): what the app prices a question at from a model's
+# per-1M-token prices, so each stack's model is priced by its own rates (live test 2026-12-14: the three stacks all read
+# "$4.33 about" and every model "about 0.5 cents a question", small or large). frontend/src/lib/modelPrice.js uses the same.
+QUESTION_TOKENS = {"input": 8000, "output": 600}
+_LABEL_PRICES = re.compile(r"\$\s*([0-9]+(?:\.[0-9]+)?)\s*/\s*\$\s*([0-9]+(?:\.[0-9]+)?)\s*per\s*1M\s*tokens", re.I)
 
 # What an item turns on in the app, by id (the app words them; the platform does not send this).
 UNLOCKS = {"plan-indexer": ["schedules", "find_doors", "search"], "teams": ["shared_projects"]}
@@ -46,10 +52,20 @@ BUILTIN = {"stacks": [{
 }]}
 
 
-def _text(value, limit: int) -> str:
+# A template comment the platform's page left in its text ("{# ... #}", which its template engine prints as-is when it spans
+# lines): the Marketplace showed one raw (QA 2026-12-15). Never shown.
+_TEMPLATE_COMMENT = re.compile(r"\{#.*?#\}", re.S)
+
+
+def plain_text(value, limit: int) -> str:
+    """Platform text as the app shows it: no template comments, no markup, one line, at most ``limit`` characters."""
     s = value if isinstance(value, str) else ""
+    s = _TEMPLATE_COMMENT.sub("", s)
     s = re.sub(r"<[^>]*>", "", s)          # no markup: the app renders these as plain text
     return re.sub(r"\s+", " ", s).strip()[:limit]
+
+
+_text = plain_text
 
 
 def _usd(value, default: str = "") -> str:
@@ -95,10 +111,66 @@ def _item(raw, page_path: Callable[[dict], str | None]) -> dict | None:
     if kind == "extension" and ident == "plan-indexer":
         for k, v in INDEXER_DEFAULT.items():
             out[k] = _usd(raw.get(k), v)
+    if kind == "model":
+        prices = model_pricing(raw)
+        if prices:
+            out["pricing"] = prices
+            out["question_usd"] = question_usd(prices)
     page = page_path({"page_url": raw.get("href")})
     if page:
         out["path"] = page
     return out
+
+
+def model_pricing(raw: dict) -> dict | None:
+    """A model's customer prices per 1M tokens ``{input_per_mtok_usd, output_per_mtok_usd}``: the item's ``pricing`` when the
+    platform sends it, else its ``price_label`` ("$0.78 / $3.12 per 1M tokens"); None when neither says."""
+    p = raw.get("pricing") if isinstance(raw.get("pricing"), dict) else {}
+    i, o = _usd(p.get("input_per_mtok_usd")), _usd(p.get("output_per_mtok_usd"))
+    if not (i and o):
+        m = _LABEL_PRICES.search(raw.get("price_label") if isinstance(raw.get("price_label"), str) else "")
+        i, o = (_usd(m.group(1)), _usd(m.group(2))) if m else ("", "")
+    return {"input_per_mtok_usd": i, "output_per_mtok_usd": o} if i and o and (Decimal(i) > 0 or Decimal(o) > 0) else None
+
+
+def question_usd(prices: dict) -> str:
+    """What one Assistant question costs on a model with these per-1M-token prices (QUESTION_TOKENS), as dollars, unrounded
+    (to the millionth): every figure built on it (the stack's "about 0.6¢ a question", its bid package, the model rows in
+    Account & AI, which price it the same way in lib/modelPrice.js) rounds once, where it is shown, never twice."""
+    usd = (Decimal(prices["input_per_mtok_usd"]) * QUESTION_TOKENS["input"]
+           + Decimal(prices["output_per_mtok_usd"]) * QUESTION_TOKENS["output"]) / Decimal(1_000_000)
+    return f"{usd.quantize(Decimal('0.000001'), rounding=ROUND_HALF_UP).normalize():f}"
+
+
+def _cents(d: Decimal) -> Decimal:
+    """Dollars to the cent, half up: the rounding the app shows prices with (lib/stacks.js usdToCents)."""
+    return d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _job(items: list[dict], job: dict) -> dict:
+    """A stack's typical bid package priced from its own items: the questions at its model's rates (question_usd) and the pages
+    at its Plan Indexer's prices (never under the minimum). Each part is rounded to the cent and the price is their sum, so the
+    breakdown the card shows (``job_parts``) adds up to it. The platform's figure and breakdown stand when a part cannot be
+    priced here (no breakdown, or a model with no listed rates). ``{job_usd, job_parts, job_source: "items" | "platform"}``."""
+    parts = _parts(job)
+    model = next((i for i in items if i["kind"] == "model"), None)
+    ix = next((i for i in items if i["id"] == "plan-indexer"), None)
+    total, priced, out = Decimal(0), bool(parts), []
+    for part in parts:
+        if part["kind"] == "llm" and "questions" in part and model and model.get("question_usd"):
+            usd = _cents(Decimal(model["question_usd"]) * part["questions"])
+            out.append({**part, "name": model["name"], "usd": f"{usd:f}"})
+        elif part["kind"] == "indexer" and ix and ("drawing_pages" in part or "spec_pages" in part):
+            pages = (Decimal(ix["drawing_page_usd"]) * part.get("drawing_pages", 0) + Decimal(ix["spec_page_usd"]) * part.get("spec_pages", 0))
+            usd = _cents(max(pages, Decimal(ix["min_job_usd"])))
+            out.append({**part, "usd": f"{usd:f}"})
+        else:
+            priced = False
+            break
+        total += usd
+    if priced:
+        return {"job_usd": f"{total:f}", "job_parts": out, "job_source": "items"}
+    return {"job_usd": _usd(job.get("usd")), "job_parts": parts, "job_source": "platform"}
 
 
 def unlocks_of(items: list[dict]) -> list[str]:
@@ -133,7 +205,7 @@ def normalize(payload, page_path: Callable[[dict], str | None]) -> dict:
                     "best_for": _text(raw.get("best_for"), 200), "badge": _text(raw.get("badge"), 24),
                     "featured": raw.get("featured") is True, "also": [t for t in (_text(x, 30) for x in (raw.get("also") or [])[:4]) if t],
                     "items": items, "unlocks": unlocks_of(items),
-                    "job_usd": _usd(job.get("usd")), "job_label": _text(job.get("label"), 60), "job_estimate": job.get("estimate") is not False, "job_parts": _parts(job),
+                    **_job(items, job), "job_label": _text(job.get("label"), 60), "job_estimate": job.get("estimate") is not False,
                     "can_add": raw["can_add"] if isinstance(raw.get("can_add"), bool) else None,
                     "landing_label": _text(landing.get("label"), 60),
                     "all_added": raw.get("all_added") is True or all(i["added"] for i in items)})
@@ -177,6 +249,17 @@ def billing_of(payload) -> dict | None:
         granted, used, left = nonneg(models.get("granted")), nonneg(models.get("used")), nonneg(models.get("left"))
         if granted is not None and left is not None:
             out["first_model_sheets"] = {"granted": granted, "used": used if used is not None else max(0, granted - left), "left": left}
+    # the starter allowance (owner 2026-12-10): free pages, model sheets and Assistant questions with no card, in the starter
+    # countries; when one runs out that feature asks for a card. Absent on an older platform: the card gates everything as before.
+    st = b.get("starter")
+    if isinstance(st, dict):
+        nonneg = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0  # noqa: E731
+        part = lambda k: st.get(k) if isinstance(st.get(k), dict) else {}  # noqa: E731
+        out["starter"] = {"pages": {"granted": nonneg(part("pages").get("granted")), "left": nonneg(part("pages").get("left"))},
+                          "model_sheets": {"granted": nonneg(part("model_sheets").get("granted")), "left": nonneg(part("model_sheets").get("left"))},
+                          "questions": {"granted": nonneg(part("questions").get("granted")), "left": nonneg(part("questions").get("left")),
+                                        "max_chars": nonneg(part("questions").get("max_chars")) or 500},
+                          "eligible": st.get("eligible") is True}
     if isinstance(b.get("can_add"), bool):
         out["can_add"] = b["can_add"]
         out["owner_name"] = _text(b.get("owner_name"), 80)
@@ -220,4 +303,7 @@ def job_of(payload) -> dict | None:
 def mark_active(stacks: list[dict], have: set[str]) -> list[dict]:
     """``active``: every item of the stack is on the company's account. The platform's own ``added`` flags are the answer when it
     sent them; the app's view of the company's rows (models and extensions it can use) covers the built-in fallback."""
-    return [{**s, "active": s["all_added"] or all(i["id"] in have for i in s["items"])} for s in stacks]
+    # each item reads as added when the company has it, whichever way it was added (the Plan Indexer from a project): the shelf
+    # stops saying "Start here" once anything is on (tester W20)
+    return [{**s, "active": s["all_added"] or all(i["id"] in have for i in s["items"]),
+             "items": [{**i, "added": bool(i.get("added")) or i["id"] in have} for i in s["items"]]} for s in stacks]

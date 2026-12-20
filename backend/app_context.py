@@ -72,23 +72,26 @@ def facts(request: Request) -> dict:
 
         for p in store.list_projects()[:50]:
             pid = p.get("id")
-            if not pid or pid == "demo-tour" or p.get("archived") or p.get("sample"):
+            if not pid or pid == "demo-tour" or p.get("archived") or p.get("sample") or store.untouched_blank_start(p):
                 continue
             projects.append({"id": pid, "name": p.get("name") or pid, "sheets": p.get("sheet_count") or p.get("sheets") or _plan_pages(p)})
     except Exception as e:  # noqa: BLE001
         log.info("app context: projects not listed: %s", e)
     # the company's trades as catalog ids ("Drywall & framing" -> "drywall"), primary first
-    trade_ids = trade_catalog.company_trade_ids(([s.get("primary_trade")] if s.get("primary_trade") else []) + list(s.get("trades_in_scope") or []))
+    # (a primary trade no longer among the company's trades does not lead: trade_catalog.company_primary)
+    primary = trade_catalog.company_primary(s.get("primary_trade"), s.get("trades_in_scope") or [])
+    trade_ids = trade_catalog.company_trade_ids(([primary] if primary else []) + list(s.get("trades_in_scope") or []))
     indexer = bill.get("indexer") or {}
-    free = bill.get("first_set_free") or {}
+    free_pages = ka_account.free_pages_of(bill) if bill else None
     return {
         "app": VERSION, "admin": admin, "user": {"name": (user or {}).get("name") or ""},
         "signed_in": _signed_in(),
         "checklist": setup.get("checklist", []), "progress": setup.get("progress", {}), "open": setup.get("open", []),
-        "trades": list(s.get("trades_in_scope") or []), "primary_trade": s.get("primary_trade") or "",
+        "trades": list(s.get("trades_in_scope") or []), "primary_trade": primary,
         "trade_ids": trade_ids, "trade_label": trade_catalog.label_for(trade_ids[0]) if trade_ids else "",
         "units": s.get("units_system") or "imperial", "company": s.get("company_name") or "", "logo": bool(s.get("company_logo")),
-        "card_on_file": card, "free_pages": free.get("pages") or free.get("drawing_pages") or 50,
+        "card_on_file": card, "free_pages": free_pages,
+        "free_pages_left": free_pages,   # the platform's guide state, when it says, wins (setup_guide.guide_state)
         "page_price": indexer.get("drawing_page_usd") or "0.05", "projects": projects,
     }
 

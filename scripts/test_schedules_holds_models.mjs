@@ -26,5 +26,5 @@ assert(/setSuiteForced\(d\.kind\); setSuiteChoice\(d\.kind\); setView\("canvas"\
   "a run's result opens its results in the Schedules slot");
 // between the results and the schedule tables, both ways
 assert(/data-testid="suite-to-schedules"/.test(canvas) && /modelResults=\{suiteRan \?/.test(canvas), "the results link to the schedule tables");
-assert(/modelResults = null \}\) \{/.test(sched) && /data-testid="schedules-model-results"/.test(sched), "the schedule tables link back to the results");
+assert(/modelResults = null(, [^)]*)? \}\) \{/.test(sched) && /data-testid="schedules-model-results"/.test(sched), "the schedule tables link back to the results");
 console.log("schedules holds model results: ok");

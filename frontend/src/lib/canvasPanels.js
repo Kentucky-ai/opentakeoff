@@ -19,14 +19,24 @@ export function schedulesRect() {
   return { x, y: Math.round(a.bottom - DOCK - h), w, h };
 }
 
-// Assistant: a card on the drawing's right, above the dock.
+// The panel bar standing at the drawing's right edge (Conditions, Assistant…: .cv-dock, styles/canvas.css layout v2):
+// its left edge, or null when it is not there (or not on the right).
+export function panelBarLeft(a = drawArea()) {
+  if (typeof document === "undefined" || !a) return null;
+  const el = document.querySelector("[data-draw-area] .cv-dock");
+  const b = el ? el.getBoundingClientRect() : null;
+  return b && b.width > 0 && b.left > a.left + a.width / 2 ? Math.round(b.left) : null;
+}
+
+// Assistant: a card on the drawing's right, above the dock, left of the panel bar (never over it).
 export function assistantRect() {
   const a = drawArea();
   if (!a || a.width < 520) return null;
-  const w = Math.round(Math.min(420, a.width * 0.45));
+  const right = Math.min(a.right, panelBarLeft(a) ?? a.right);
+  const w = Math.round(Math.min(420, (right - a.left) * 0.45));
   // below the drawing strip (top centre while a tool is armed), above the dock
   const y = Math.round(a.top + 58), h = Math.round(a.bottom - DOCK - y);
-  return { x: Math.round(a.right - GAP - w), y, w, h };
+  return { x: Math.round(right - GAP - w), y, w, h };
 }
 
 // Any other page: the same card at the right of the page's content, under the top bar.

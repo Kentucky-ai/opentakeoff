@@ -11,7 +11,7 @@ RATES = ('profit_pct', 'escalation_pct', 'equipment_margin_pct', 'subcontract_ma
          'labor_margin_pct', 'material_margin_pct', 'tax_rate_pct', 'freight_rate_pct',
          'overhead_pct', 'contingency_pct', 'bond_pct', 'round_to')
 TARGETS = {'markup', 'labor_binding', 'cost_code_override', 'sub_quote_add', 'sub_quote_update', 'sub_quote_delete', 'sub_quote_select',
-           'line_override', 'line_review', 'coverage_override'}
+           'line_override', 'line_review', 'coverage_override', 'lines_by_others'}
 
 
 def _finite(value, name, *, positive=False, limit=1e12):
@@ -69,6 +69,16 @@ def validate(target, did, fields, model):
             _finite(fields['qty'], 'quantity')
         if len(str(fields.get('description') or '')) > 300:
             raise lib.LibraryError(400, 'a description is limited to 300 characters')
+        if fields.get('cost_item'):
+            item = book['items'].get(str(fields['cost_item']))
+            if not item or item.get('category') == 'labor':
+                raise lib.LibraryError(400, 'choose a material item of your Library')
+    elif target == 'lines_by_others':
+        keys = fields.get('keys')
+        if not isinstance(keys, dict) or not keys or len(keys) > 2000:
+            raise lib.LibraryError(400, 'name the lines to leave out or put back')
+        if any(not isinstance(k, str) or not k or len(k) > 400 or not isinstance(v, bool) for k, v in keys.items()):
+            raise lib.LibraryError(400, 'each line needs its key and true (by others) or false (back in the bid)')
     elif target == 'line_review':
         keys = fields.get('keys')
         if not isinstance(keys, dict) or not keys or len(keys) > 5000:
@@ -173,17 +183,40 @@ def apply(model, target, did, fields):
             if fields['qty'] in (None, ''):
                 row.pop('qty', None)
             else:
-                row['qty'] = _finite(fields['qty'], 'quantity')
+                # kept as typed, to the four decimals it is priced and printed at (markup.typed_qty, owner E2)
+                from markup import typed_qty
+                row['qty'] = typed_qty(_finite(fields['qty'], 'quantity'))
         if 'description' in fields:
             text = ' '.join(str(fields['description'] or '').split())[:300]
             if text:
                 row['description'] = text
             else:
                 row.pop('description', None)
+        if 'cost_item' in fields:
+            # "Use a company price": the line is priced from that Library item (pricing.price_model binds it), so it
+            # reads as the Library's price and the item's labor twin comes with it, never a bare price for this bid only
+            if fields['cost_item']:
+                row['cost_item'] = str(fields['cost_item'])
+            else:
+                row.pop('cost_item', None)
         if row:
             model.line_overrides[did] = row
         else:
             model.line_overrides.pop(did, None)
+    elif target == 'lines_by_others':
+        # Lines left out of the bid as work by others (the readiness gate's "Leave out N unpriced lines from the client
+        # copy"; pricing then carries them as by_others, the proposal lists them under Exclusions). False puts a line
+        # back: its price, or its "no price" block, returns as it was.
+        for key, out in (fields.get('keys') or {}).items():
+            row = dict(model.line_overrides.get(key) or {})
+            if out:
+                row['by_others'] = True
+            else:
+                row.pop('by_others', None)
+            if row:
+                model.line_overrides[key] = row
+            else:
+                model.line_overrides.pop(key, None)
     elif target == 'coverage_override':
         value = coverage_fields(did, fields)
         if value is None:

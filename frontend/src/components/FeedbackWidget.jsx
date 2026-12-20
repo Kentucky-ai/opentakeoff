@@ -24,7 +24,7 @@ export const openFeedback = (kind) => window.dispatchEvent(new CustomEvent("spli
 
 function currentProjectId(pathname) {
   const m = pathname.match(/^\/projects\/([^/]+)/);
-  return m && m[1] !== "new" ? m[1] : null;
+  return m && m[1] !== "new" && m[1] !== "start" ? m[1] : null;
 }
 
 export default function FeedbackWidget() {

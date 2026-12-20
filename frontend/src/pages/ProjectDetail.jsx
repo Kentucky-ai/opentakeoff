@@ -23,8 +23,10 @@ import OverviewStage from "./project/HomeTab.jsx";
 import StatusSlot from '../components/StatusSlot.jsx';
 import { toast, clearToast } from '../lib/toast.js';
 import { confirmDialog, promptDialog } from '../lib/dialogs.js';
+import { checkProjectName, keepEditingWords } from '../lib/projectNameDupes.js';
 import { awardProblem, lostReasonProblem, parseAward } from '../lib/bidResult.js';
-import { CANVAS_TAB, STAGES, UTILITIES, landingTab, personRfis, rememberTab, stageFromHash, stageHash } from '../lib/projectNav.js';
+import { CANVAS_TAB, CLOSE_SHEET, STAGES, UTILITIES, panelFromHash, personRfis, projectPath, rememberTab, sheetCloseStage, sheetEscape, stageFromHash } from '../lib/projectNav.js';
+import ProjectPanel from "./project/ProjectPanel.jsx";
 import { publishAssistantContext } from '../lib/assistantContext.js';
 import TakeoffStage from "./project/TakeoffStage.jsx";
 import ProposalStage from "./project/BidTab.jsx";
@@ -34,21 +36,21 @@ import SettingsStage from "./project/SettingsStage.jsx";
 import DocumentsStage from "./project/DocsTab.jsx";
 import EstimateTab from "./project/EstimateTab.jsx";
 import ReadinessDrawer from "./project/ReadinessDrawer.jsx";
-import { ProjectMenu, useSectionReveal } from "./project/Workspace.jsx";
+import { useSectionReveal } from "./project/Workspace.jsx";
 import { GlassBar, GlassButton } from "../components/set/index.js";
-import ProjectHeader from "./project/ProjectHeader.jsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { api as baseApi, onModelRevisions } from "../api.js";
+import { announceArchived, announceRename } from "../lib/projectName.js";
 import { useAuth } from "../auth.jsx";
 import { usePaidFeatures } from "../hooks/useKentuckyExtensions.js";
 import { hostedModelsReady } from "../lib/kaAccess.js";
-import { conditionFingerprint, dirtyConditionIds, removedScopeItems } from "../lib/dirty.js";
+import { conditionFingerprint, dirtyConditionIds, removedScopeItems, sendToastText } from "../lib/dirty.js";
 import { isBidLocked, isLockedError } from "../lib/bidLock.js";
 import useProjectCapabilities from '../hooks/useProjectCapabilities.js';
 import TradeChips from '../components/TradeChips.jsx';
 import { packagesWith, packagesWithout } from '../lib/projectPackages.js';
-import { incomingModel, modelFromWrite, ownRevisions, refreshAction, versionedEstimateApi, conflictRetryArgs, estimateWriteArgs } from "../lib/modelSync.js";
+import { incomingModel, modelFromWrite, ownRevisions, refreshAction, versionedEstimateApi, conflictRetryArgs, estimateWriteArgs, tabModelWrites } from "../lib/modelSync.js";
 import EditFlagsTray, { useEditFlags } from "../components/EditFlagsTray.jsx";
 import ModelConflictDialog from "../components/ModelConflictDialog.jsx";
 import RfiEmailDialog from "../components/RfiEmailDialog.jsx";
@@ -68,26 +70,30 @@ import { companyNameChanged } from "../lib/companyName.js";
 import { LOCKED_PROMPT } from "../lib/lockedRetry.js";
 import { suiteOn } from "../lib/projectPackages.js";
 import { formatMoney } from "../lib/displayFormat.js";
-import { ackKey, addressConflict, bidTotalState, countdown, figuresPending, lifecycle, questionLineFlags, readinessChecks, readinessSummary, stageStatuses, hasEstimateRows, estimateFlushKey } from "../lib/projectWorkspace.js";
+import { publishPriced } from "../lib/pricedFeed.js";
+import { ackKey, loadAcks, saveAcks, addressConflict, bidTotalState, questionCounts, countdown, figuresPending, lifecycle, questionLineFlags, readinessChecks, readinessSummary, stageStatuses, hasEstimateRows, estimateFlushKey } from "../lib/projectWorkspace.js";
 import { homeChecklist } from "../lib/projectNav.js";
 import { pendingByCondition, reviewLink } from "../lib/estimateReviewQueue.js";
 import { plural } from "../lib/vocabulary.js";
 import { scrollBehavior } from "../lib/motion.js";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
+import { refusalKind, refusalWords } from "../lib/uploadRefusals.js";
 
-// the status marks in words, for the phone's stage picker (a <select> option cannot draw ○ ◐ ● △)
-const STAGE_WORD = { progress: "in progress", done: "done", needs: "needs you" };
-
-// What a tab's done dot says (hover and screen readers). Overview and Settings have none: Overview's "done" is the
-// sent bid the head already shows, and a set-up project is the normal state, not news.
-const TAB_DONE = { documents: "Every sheet read", estimate: "Every line reviewed", proposal: "Sent", questions: "Every question answered", purchasing: "Quotes requested" };
 const fmtDue = (iso) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
   return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(appLocale(), { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : "";
 };
 
-export default function ProjectDetail() {
+/**
+ * The project's pages, mounted beside the canvas (pages/ProjectWorkspace.jsx). `base`: the tab on screen, "canvas" or
+ * "estimate" (the Estimate lies over the canvas, under the top bar). `sheet`: the page open as a sheet over that tab
+ * ("documents", "proposal", …), or "". While neither shows, the pages keep their state and stay quiet. `top`: the height
+ * of the canvas's top bar, which stays above everything here. `request`: the top bar asked for the project panel or
+ * the readiness checklist (lib/projectSummary.js).
+ */
+export default function ProjectDetail({ base = "canvas", sheet = "", closeTo = "", top = 0, request = null }) {
+  const shown = base === "estimate" || !!sheet;
   const { id } = useParams();
   const { capabilities, refresh: refreshCapabilities } = useProjectCapabilities(id);
   const flooringOn = suiteOn(capabilities, 'flooring');
@@ -115,6 +121,20 @@ export default function ProjectDetail() {
   const nav = useNavigate();
   const loc = useLocation();
   const [project, setProject] = useState(null);
+  // the panel's and Settings' Project name field: saved, then told to every open view (the canvas's top bar, the shell).
+  // A name another project has is asked about, never refused (P3); Keep editing leaves the typed name in the field.
+  const renameProject = async (name) => {
+    if (!(await checkProjectName(name, id, { list: api.listProjects, confirm: confirmDialog }))) throw new Error(keepEditingWords());
+    const r = await api.renameProject(id, name);
+    const named = r?.name || name;
+    setProject((p) => (p ? { ...p, name: named } : p));
+    announceRename(id, named);
+  };
+  useEffect(() => {   // a rename made elsewhere (the canvas naming a new project from its plans) reaches the header and panel
+    const on = (e) => { const d = e?.detail; if (d?.id === id && d.name) setProject((p) => (p ? { ...p, name: d.name } : p)); };
+    window.addEventListener("otp-project-renamed", on);
+    return () => window.removeEventListener("otp-project-renamed", on);
+  }, [id]);
   useEffect(() => {   // the tab says which job this is, and follows a rename
     if (!project?.name) return undefined;
     const before = document.title;
@@ -134,7 +154,29 @@ export default function ProjectDetail() {
   const focusRevRef = useRef(null);
   const writesRef = useRef(0);
   const pageRef = useRef(null);
+  const panelRef = useRef(null), sheetRef = useRef(null);   // what scrolls: the Estimate under the top bar, or the page drawer over it while one is open
   const projectIdRef = useRef(id);
+  // the drawer starts under the Estimate's row of tabs while that row is on screen, else at the top of the Estimate
+  const [drawerBox, setDrawerBox] = useState({ top: 62, right: 24 });   // where the row of tabs puts it, before the Estimate has drawn
+  // while a page is out, Foreman's badge steps aside (as in the mockup) unless his guide is open
+  useEffect(() => {
+    const on = !!sheet && base === "estimate"; document.body.toggleAttribute("data-project-drawer", on);
+    return () => document.body.removeAttribute("data-project-drawer");
+  }, [sheet, base]);
+  useEffect(() => {
+    if (!sheet || base !== "estimate") return undefined;
+    // the Estimate may still be loading (its first panel is replaced once the project arrives): find it on every measure
+    const measure = () => { const el = panelRef.current; if (!el) return; const row = el.querySelector(".es2-tabs"); const p = el.getBoundingClientRect();
+      // lines up with the Estimate's cards: its top with theirs (16 px under the row of tabs), its right edge with the row's
+      if (!row) return;   // keep the last place until the Estimate draws its row
+      const r = row.getBoundingClientRect(), next = { top: Math.max(16, Math.round(r.bottom - p.top + 16)), right: Math.max(16, Math.round(p.right - r.right)) };
+      setDrawerBox((b) => (b.top === next.top && b.right === next.right ? b : next)); };
+    let raf = 0; const soon = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(measure); };
+    measure(); window.addEventListener("scroll", soon, true); window.addEventListener("resize", soon);
+    const mo = typeof MutationObserver !== "undefined" ? new MutationObserver(soon) : null;
+    mo?.observe(pageRef.current?.parentElement || document.body, { childList: true, subtree: true });
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("scroll", soon, true); window.removeEventListener("resize", soon); mo?.disconnect(); };
+  }, [sheet, base]);
   const conflictQueueRef = useRef([]);
   const conflictIdRef = useRef(0);
   const [remoteUpdate, setRemoteUpdate] = useState(null);
@@ -179,6 +221,8 @@ export default function ProjectDetail() {
     onRecovered:async()=>{const snapshot=await baseApi.getProjectState(id);reloadPushRef.current(snapshot);setDraftReset(value=>value+1);},
   }), {
     getRev: () => focusRevRef.current ?? ownRevsRef.current.advance(modelRevRef.current),
+    // read once this tab's own writes in flight (the canvas's send included) have landed (lib/modelSync.js ownWrites)
+    writes: tabModelWrites,
     onBusy: (delta) => { writesRef.current += delta; },
     onStale: (detail) => setRemoteUpdate({ rev: detail.current_rev, updated_by: "another editor" }),
     onConflict: (error, conflicts) => new Promise((resolve) => {
@@ -272,13 +316,14 @@ export default function ProjectDetail() {
   const [section, setSection] = useState(() => initialHash?.section || "");
   const [navTick, setNavTick] = useState(0);
   // analytics: the stage on screen (the #hash is cleaned out of page views): tab_viewed, and estimate_viewed for the Estimate
-  useEffect(() => { if (active) tabViews.shown("project", active, id); }, [active, id]);
+  useEffect(() => { if (active && shown) tabViews.shown("project", active, id); else tabViews.left("project", id); }, [active, id, shown]);
   useEffect(() => () => tabViews.left("project", id), [id]);
   const [modelKnown, setModelKnown] = useState(false);
   useEffect(() => {
+    if (!shown) return undefined;   // the canvas speaks for the page while it has the screen
     publishAssistantContext({ projectId: id, page: active || undefined, modelRevision: model?.rev, workPackageId: project?.active_work_package_id });
     return () => publishAssistantContext(null);
-  }, [id, active, model?.rev, project?.active_work_package_id]);
+  }, [id, active, shown, model?.rev, project?.active_work_package_id]);
   const [presenceEditing,setPresenceEditing]=useState(null);
   const [projectChannel,setProjectChannel]=useState(null);
   const actionLocks=useActionLocks(id,projectChannel,!!project?.collaboration);
@@ -288,24 +333,20 @@ export default function ProjectDetail() {
   const scrollMemo = useRef({});
   const activeRef = useRef(active);
   activeRef.current = active;
-  const scroller = () => pageRef.current?.closest(".ot-content");
+  const scroller = () => (sheetRef.current && sheet && base === "estimate" ? sheetRef.current : panelRef.current);
   useEffect(() => {
-    const target = stageFromHash(loc.hash);
-    if (target?.stage === CANVAS_TAB) { nav(`/projects/${id}/canvas`, { replace: true }); return; }
+    const target = panelFromHash(loc.hash);   // no hash (or #canvas) is the canvas: the page last open stays as it was, hidden
     if (!target) return;
     const el = scroller();
     if (el && activeRef.current && activeRef.current !== target.stage) scrollMemo.current[activeRef.current] = el.scrollTop;
     setActive(target.stage); setSection(target.section || ""); setNavTick((n) => n + 1);
   }, [loc.hash, loc.key, id, nav]);
-  useEffect(() => {
-    if (active || !project) return;
-    nav({ pathname: loc.pathname, search: loc.search, hash: stageHash(landingTab({ hash: "" })) }, { replace: true });
-  }, [active, project]); // eslint-disable-line react-hooks/exhaustive-deps
-  // One way to move: a stage (and block) by hash. The canvas is its own route; a page outside the project by path.
+  // One way to move: a page (and block) by hash, over the canvas; no hash is the canvas (lib/projectNav.js projectPath).
+  // the open page's tab pressed again (CLOSE_SHEET) closes it to where it was opened from, like its close button
   const go = useCallback((stage, sec = "") => {
-    if (stage === CANVAS_TAB) { nav(`/projects/${id}/canvas`); return; }
-    nav({ pathname: `/projects/${id}`, search: "", hash: stageHash(stage, sec) });
-  }, [id, nav]);
+    if (stage === CLOSE_SHEET) { nav(projectPath(id, sheetCloseStage(closeTo))); return; }
+    nav(projectPath(id, stage, sec));
+  }, [id, nav, closeTo]);
   const [showPicker, setShowPicker] = useState(false);
   const [tplOpen, setTplOpen] = useState(false);
   const [templates, setTemplates] = useState([]);
@@ -334,7 +375,9 @@ export default function ProjectDetail() {
   const [walkOpen, setWalkOpen] = useState({ docs: true });
   const [takeoffBusy, setTakeoffBusy] = useState(false);
   const [priced, setPricedState] = useState(null);
-  const setPriced = useCallback((value) => { if (pricedSeqRef.current.accept(value)) setPricedState(value); }, []);
+  // every priced result shown here is the one the canvas top bar's Estimate total shows too, at once (lib/pricedFeed.js);
+  // a cleared one tells it the total moved, so it reads again when nothing here re-prices (R4: a condition deleted)
+  const setPriced = useCallback((value) => { if (pricedSeqRef.current.accept(value)) { setPricedState(value); publishPriced(projectIdRef.current, value); } }, []);
   // forward-only estimating rules (2026-09-27): recipe pricing retired, pattern waste as a Decision
   const [estRules, setEstRules] = useState(null);
   useEffect(() => {
@@ -528,7 +571,7 @@ export default function ProjectDetail() {
     if(handle.sync.lastSeq!==syncSeed.seq)handle.sync.hydrate(syncSeed.seq,{resume:!handle.sync.lastConflict});
     return()=>{stopped=true;off();offStatus();offAck();handle.release();modelSyncRef.current=null;setProjectChannel(null);};
   },[id,syncSeed?.collab,syncSeed?.projectId,syncSeed?.live,syncSeed?.seq,user?.user_id]);
-  const projectPresence=useProjectPresence(modelSyncRef,syncSeed,user?.user_id,{page:active,...presenceEditing});
+  const projectPresence=useProjectPresence(modelSyncRef,syncSeed,user?.user_id,{page:shown?active:undefined,...(shown?presenceEditing:null)});
   useProjectVisit(id, !!project?.collaboration);   // "since you left": one visit per open, a heartbeat while visible
 
   // The in-app Assistant wrote to this project (saved its plans, started or finished the read): re-pull
@@ -583,7 +626,7 @@ export default function ProjectDetail() {
     if (saved != null) el.scrollTop = saved;
     else el.scrollTop = 0;   // a stage not seen before opens at the top, title block in view
   }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
-  useSectionReveal(bodyRef, active, section, navTick);
+  useSectionReveal(pageRef, shown ? active : null, section, navTick);
   // The Estimate tab opens PRICED — the dollars are the point of the tab. The overlay is runtime-only and cheap, so fetch it on entry; the
   // "Price it" button stays as a manual refresh. One try per visit (the ref), so a
   // down pricing feed shows its error once instead of hammering the endpoint.
@@ -625,10 +668,10 @@ export default function ProjectDetail() {
       for (const row of pending.values()) { waiting += row.count; for (const s of row.sheets) if (row.count) sheets.add(s.id); }
       // ... and conditions deleted on the canvas whose quantities the estimate still prices
       setCanvasState({ unsent: [...conds.filter((c) => dirty.has(c.id)).map((c) => ({ id: c.id, tag: c.finish_tag || c.name || "untitled" })),
-        ...removedScopeItems(model, conds)],
+        ...removedScopeItems(model, conds, priced?.canvas_orphans)],
         pending: waiting, sheets: [...sheets], conditions: conds.length });
     } catch { setCanvasState(null); }
-  }, [api, id, planIndex?.sheets, model]);
+  }, [api, id, planIndex?.sheets, model, priced?.canvas_orphans]);
   useEffect(() => { if (project) readCanvas(); }, [project?.id, model?.rev, readCanvas]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // `force` (Scope's Bring in, drywall trade test 2026-11-21): an item drawn on the canvas whose quantity is not in the
@@ -659,8 +702,9 @@ export default function ProjectDetail() {
       setModel(await api.getModel(id));
       setPriced(null);                 // the dollars on screen were the old quantities
       autoPriceRef.current = false;
-      toast.success(tx("{{plural}} brought into the estimate: {{tags2}}. Review the changed lines.", { plural: plural(tags.length, "condition"), tags2: tags.join(", ") }), { key: "send-canvas",
-        action: { label: tx("Review them"), onClick: () => go("estimate", "unreviewed") } });
+      // a condition deleted on the canvas left the estimate: said so, not "brought in" (lib/dirty.js sendToastText)
+      toast.success(sendToastText(unsent, opts?.tags), { key: "send-canvas",
+        ...(unsent.some((c) => !c.removed) || !unsent.length ? { action: { label: tx("Review them"), onClick: () => go("estimate", "unreviewed") } } : {}) });
       readCanvas();
     } catch (e) {
       if (isLockedError(e)) return;
@@ -671,11 +715,12 @@ export default function ProjectDetail() {
   // the Estimate never prices quantities the canvas has since changed: opening it brings them in first
   const flushRef = useRef("");
   useEffect(() => {
-    const key = estimateFlushKey({ stage: active, unsent: canvasState?.unsent || [], locked: isBidLocked(project) !== false, sending, last: flushRef.current });
+    // only while the Estimate is on screen: while the canvas has the screen it sends its own work (lib/autosend.js)
+    const key = estimateFlushKey({ stage: shown ? active : "", unsent: canvasState?.unsent || [], locked: isBidLocked(project) !== false, sending, last: flushRef.current });
     if (!key) return;
     flushRef.current = key;
     sendUnsent({ auto: true });
-  }, [active, canvasState, sending, project?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active, shown, canvasState, sending, project?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (project) setGcEmail(project.gc_email || ""); }, [project]);
   useEffect(() => { api.getAiSettings(id).then(setAiSettings).catch(() => {}); }, [id, api]);
 
@@ -788,6 +833,8 @@ export default function ProjectDetail() {
     try { const st = await api.parseProject(id, confirm, "extract", sheets); setJob(st); startPolling(); }
     catch (e) {
       if (e.status === 409 && e.detail?.needs_enable) { setErr(e.detail.message); return; }   // Parser toggled off
+      // the company's model reads text only: say so with the model picker, as a stopped read does (DocsTab), no Try again
+      if (e.status === 409 && e.detail?.code === "needs_image_model") { setJob({ state: "error", code: e.detail.code, message: e.detail.message, fix_path: e.detail.fix_path, retry: false }); return; }
       if (e.status === 409 && e.detail?.needs_confirm) {
         if (await confirmDialog({ title: tx("Read these pages with AI?"), body: e.detail.message, confirmLabel: tx("Read anyway") })) return generate(true, sheets);
         return;   // user declined the large parse
@@ -1079,9 +1126,11 @@ export default function ProjectDetail() {
   }
   // Bid-document header fields (architect / building owner / plan date / expiration /
   // warranty / addenda) — partial update on the project RECORD, so they survive reparse.
-  async function saveProjectInfo(fields) {   // true when saved: the Bid tab shows "Saved" beside the field
+  // true when saved: the Bid tab shows "Saved" beside the field. `throws`: the refusal goes back to the caller, which says
+  // why beside its field (W10 h: an invalid GC email read "Not saved" with no reason; the page's own error was behind the drawer)
+  async function saveProjectInfo(fields, { throws = false } = {}) {
     try { await api.setProjectInfo(id, fields); setProject((p) => (p ? { ...p, ...fields } : p)); return true; }
-    catch (e) { setErr(e.message); return false; }
+    catch (e) { if (throws) throw e; setErr(e.message); return false; }
   }
   async function fillProjectInfo() {  // from the cover sheet and title blocks; only empty fields, typed values win
     try {
@@ -1279,7 +1328,7 @@ export default function ProjectDetail() {
       }
       // a file the server named and did not store says why (a DWG: export DXF or PDF)
       const skipped = r?.skipped || [];
-      if (skipped.length) notice = [notice, ...skipped.map((k) => tx("Not stored: {{name}} — {{reason}}.", { name: k.name, reason: k.reason }))].filter(Boolean).join(" ");
+      if (skipped.length) notice = [notice, ...skipped.map((k) => tx("Not stored: {{name}} — {{reason}}.", { name: k.name, reason: refusalKind(k) === "other" ? k.reason : refusalWords(k) }))].filter(Boolean).join(" ");
       if (documentType === 'specification') notice += ' Specifications saved. Local indexing is queued; check each source in the Specification library.';
       const split = splitSummary(r?.source_files, picked.map((f) => f.name));
       if (split) notice = [notice, split, "Each part is being read by its own reader."].filter(Boolean).join(" ");
@@ -1306,6 +1355,7 @@ export default function ProjectDetail() {
     try {
       const r = await api.archiveProject(id, !project.archived);
       setProject((p) => ({ ...p, archived: r.archived }));
+      announceArchived(id, r.archived);   // the canvas's top bar shows (or drops) "Archived"
     } catch (e) { setErr(e.message); }
   }
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -1335,6 +1385,43 @@ export default function ProjectDetail() {
   const [fromPlans, setFromPlans] = useState(null);
   useEffect(() => { if (planIndex?.state === "ready") api.projectInfoFromPlans(id).then(setFromPlans).catch(() => setFromPlans(null)); }, [id, planIndex?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const [drawer, setDrawer] = useState(false);
+  // the project's name in the canvas's top bar opens the project panel, over whatever is on screen
+  const [projPanel, setProjPanel] = useState(false);
+  const requestN = request?.n || 0;
+  useEffect(() => {
+    if (!requestN) return;
+    if (request.what === "readiness") setDrawer(true); else setProjPanel(true);
+  }, [requestN]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a sheet closes back to the tab it was opened over (`closeTo`: the canvas when asked for from the canvas); Esc closes
+  // it unless a drawer, menu or dialog is up (theirs first)
+  const closeSheet = useCallback(() => nav(projectPath(id, sheetCloseStage(closeTo))), [id, closeTo, nav]);
+  useEffect(() => {
+    if (!sheet) return undefined;
+    const onKey = (e) => {
+      const what = sheetEscape({ key: e.key, defaultPrevented: e.defaultPrevented, otherOpen: !!document.querySelector(".set-insp, [data-tool-menu], [aria-modal='true']:not(.pcw-drawer), [role='menu']"),
+        inField: !!e.target?.matches?.("input, textarea, select, [contenteditable='true']") });
+      if (!what) return;
+      if (what === "leave-field-and-close") e.target.blur();
+      closeSheet();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [sheet, closeSheet]);
+  // The canvas, beside these pages, saves and sends its own work: the estimate here follows the moment that lands
+  // (api.js fires otp:estimate-changed after a canvas save or commit) instead of waiting for the next poll.
+  useEffect(() => {
+    let timer = 0;
+    const changed = (e) => {
+      if (e.detail?.projectId && e.detail.projectId !== id) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (projectIdRef.current !== id || modelSyncRef.current || writesRef.current) return;   // live sync brings it; never under a save of ours
+        baseApi.getModel(id).then((m) => { if (projectIdRef.current === id && (m?.rev ?? 0) !== modelRevRef.current) { setModel(m); setPriced(null); } }).catch(() => {});
+      }, 500);
+    };
+    window.addEventListener("otp:estimate-changed", changed);
+    return () => { clearTimeout(timer); window.removeEventListener("otp:estimate-changed", changed); };
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   // after the drawer stepped aside for a fix, one small glass bar brings it back (and on to the next item)
   const [resume, setResume] = useState(false);
   // The index keeps its names at every desktop width (fix round F3, P1-14): below 1280 px the app sidebar rails to its
@@ -1367,9 +1454,14 @@ export default function ProjectDetail() {
   }, [canvasState?.sheets, go, id, nav, focusField]);
   // The warnings the estimator has checked and acknowledged — one set for this project, shared by Proposal › Send and the
   // pre-download dialog (an acknowledgement covers the check as it reads now: a changed detail asks again).
-  const [acked, setAcked] = useState(() => new Set());
-  useEffect(() => { setAcked(new Set()); }, [id]);
-  const onAck = useCallback((c, on) => setAcked((s) => { const n = new Set(s); if (on) n.add(ackKey(c)); else n.delete(ackKey(c)); return n; }), []);
+  // the ticks are kept per project in this browser, so a reload keeps them (lib/projectWorkspace.js loadAcks)
+  const [acked, setAcked] = useState(() => loadAcks(id));
+  useEffect(() => { setAcked(loadAcks(id)); }, [id]);
+  const onAck = useCallback((c, on) => setAcked((s) => {
+    const n = new Set(s); if (on) n.add(ackKey(c)); else n.delete(ackKey(c));
+    saveAcks(id, n);
+    return n;
+  }), [id]);
   // Can this server send email for this person? The Proposal's one primary action follows it: Send to the GC only when it
   // can; otherwise the realistic next step, downloading the proposal (e2e: "Send to the GC" on a server with no mail).
   const [mailReady, setMailReady] = useState(null);
@@ -1381,16 +1473,19 @@ export default function ProjectDetail() {
     return () => { live = false; };
   }, [active, id, mailReady, !!project]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (err && !project) return (
+  // the sheet the pages sit on: over the canvas, under its top bar (styles/project.css .pcw-panel)
+  const frame = (children) => (
+    <div ref={panelRef} className="pcw-panel" data-project-panel="" hidden={!shown} style={{ top }}>{children}</div>
+  );
+  if (err && !project) return frame(
     <div className="ot-page ot-project">
       <Notice tone="danger">{err}</Notice>
       <div><Link to="/" className="ot-btn"><Icon name="chevronLeft" size={16} />{tx("Back to projects")}</Link></div>
     </div>
   );
-  // the skeleton is the final layout (title block, index, stage), so nothing jumps when the project arrives
-  if (!project) return (
+  // the skeleton is the final layout (the page), so nothing jumps when the project arrives
+  if (!project) return frame(
     <div className="pw ot-page ot-project" aria-busy="true">
-      <div className="ph ph-skel"><div className="skeleton" style={{ height: 26, width: 320 }} /><div className="skeleton" style={{ height: 18, width: 520, marginTop: 8 }} /><div className="skeleton" style={{ height: 30, width: 620, marginTop: 16 }} /></div>
       <div className="pw-body">
         <div className="pw-main"><div className="skeleton" style={{ height: 34, width: 280 }} /><div className="skeleton" style={{ height: 320, marginTop: 24 }} /></div>
       </div>
@@ -1452,72 +1547,20 @@ export default function ProjectDetail() {
         catch (e) { setErr(e.message); } }}>{tx("Restore waiting shapes")}</button> },
   ].filter(Boolean);
 
-  // ── the title block ──────────────────────────────────────────────────────────────────────────────────────────
-  const totalCell = total.state === "priced"
-    ? { label: tx("Bid total"), value: money(total.total), onClick: () => go("estimate"), title: tx("Open the estimate") }
-    : total.state === "draft"
-      ? { label: tx("Bid total"), value: "Not priced", tone: "needs", onClick: () => go("estimate", total.placeholders ? "placeholder" : "attention"),
-          note: `draft ${money(total.total)}`, title: tx("{{filter2}} — a placeholder total is not a bid", { filter2: [total.placeholders && plural(total.placeholders, "line") + " at the $1 placeholder", total.unpriced && plural(total.unpriced, "line") + " without a price"].filter(Boolean).join(", ") }) }
-      : { label: tx("Bid total"), value: hasEstimateRows(model) ? (pricedBusy ? "Pricing…" : "—") : "—", tone: "muted", note: hasEstimateRows(model) ? "" : tx("nothing priced yet") };
-
-
-  // the head's facts and figures (pages/project/ProjectHeader.jsx)
-  const headFacts = [
-    project.market && { label: tx("Where"), value: project.market },
-    { label: tx("Client / GC"), value: project.gc || "Add the GC", tone: project.gc ? undefined : "muted", onClick: project.gc ? undefined : () => go("proposal", "compose/recipient") },
-    // once sent, the due date is history: no countdown, no urgency (e2e4 P1-3)
-    sent
-      ? project.bid_due_date && { label: tx("Bid due"), value: `Due ${fmtDue(project.bid_due_date)}`, tone: "muted" }
-      : { label: tx("Bid due"), value: project.bid_due_date ? `Due ${fmtDue(project.bid_due_date)}${due?.text ? ` · ${due.text}` : ""}` : "Set a due date",
-        tone: !project.bid_due_date ? "muted" : due?.tone === "needs" || due?.tone === "error" ? "needs" : undefined, onClick: () => go("settings", "project"), title: tx("Change the due date") },
-  ];
-  // Once the bid went out, the readiness figure becomes the bid's status — the one place the head says "sent"
-  // (e2e3: "Sent" four times, and a sentence inside the tab bar pushing Purchasing and Settings off)
-  const sentOn = project.submitted_at ? fmtDue(String(project.submitted_at).slice(0, 10)) : "";
-  const headReady = sent
-    ? { label: tx("Bid status"), value: project.status === "submitted" ? `Sent${sentOn ? ` ${sentOn.replace(/, \d{4}$/, "")}` : ""}` : life.word,
-        note: project.status === "submitted" ? tx("awaiting answer") : sentOn ? `sent ${sentOn}` : undefined,
-        onClick: () => go("proposal", "track"), title: tx("Track the bid") }
-    : figuresLoading ? { label: tx("Ready to send"), value: <span className="skeleton ph-fig-skel" aria-hidden="true" />, note: tx("Checking…"), tone: "muted" }
-    : { label: tx("Ready to send"), value: `${rsum.done} of ${rsum.total}`, tone: rsum.blocking ? "needs" : undefined,
-        note: tx("checks done · {{v1}}", { v1: rsum.blocking ? `${rsum.blocking} blocking` : rsum.warnings ? tx("{{warnings}} to check", { warnings: rsum.warnings }) : tx("all clear") }),
-        onClick: () => setDrawer(true), title: tx("Open the readiness checklist") };
-  const headTotal = figuresLoading && !sent ? { label: tx("Bid total"), value: <span className="skeleton ph-fig-skel" aria-hidden="true" />, note: tx("Pricing…"), tone: "muted" }
-    : { label: tx("Bid total"), value: totalCell.value, tone: totalCell.tone, note: totalCell.note, onClick: totalCell.onClick, title: totalCell.title };
-  const menu = [
-    model && !running && { label: tx("Re-read documents"), icon: "refresh", disabled: !canGenerate, hint: generateWhy, run: () => generate() },
-    { label: tx("Upload documents"), icon: "upload", run: () => go("documents", "upload") },
-    { label: tx("Download job (.otk)"), icon: "document", hint: tx("plans + takeoff in one file"), run: () => api.downloadArchive(id).catch((e) => setErr(e.message)) },
-    { label: project.archived ? tx("Restore from archive") : tx("Archive project"), icon: "archive", run: toggleArchive },
-    "sep",
-    { label: tx("Delete project…"), icon: "trash", danger: true, run: () => setConfirmDelete(true) },
-  ];
-
-  // ── each stage's one next action ──────────────────────────────────────────────────────────────────────────────
-  const primary = (label, onClick, extra = {}) => <button type="button" className="ot-btn ot-btn-primary" onClick={onClick} {...extra}>{label}<Icon name="arrowRight" size={15} /></button>;
-  const canvasBtn = (label = "Open the canvas") => <Link className="ot-btn ot-btn-primary" to={`/projects/${id}/canvas`}><Icon name="takeoff" size={16} />{label}</Link>;
-  const stageAction = {
-    overview: rsum.next && !sent ? primary(rsum.next.action, () => goToCheck(rsum.next)) : sent ? primary(tx("Track the bid"), () => go("proposal", "track")) : primary(tx("Send the proposal"), () => go("proposal", "send")),
-    documents: !docs.length ? primary(tx("Upload the plan set"), () => go("documents", "upload")) : canvasBtn(tx("Open the plans")),
-    takeoff: canvasState?.pending ? <Link className="ot-btn ot-btn-primary" to={reviewLink(id, "all", canvasState.sheets[0] || "")}>{tx("Review")}{" "}{plural(canvasState.pending, "suggestion")}<Icon name="arrowRight" size={15} /></Link>
-      : unsent.length ? primary(tx("Bring {{plural}} into the estimate", { plural: plural(unsent.length, "change") }), sendUnsent, { disabled: sending }) : canvasBtn(),
-    estimate: unsent.length && !sent ? primary(tx("Bring {{plural}} in", { plural: plural(unsent.length, "canvas change") }), sendUnsent, { disabled: sending })
-      : total.placeholders || total.unpriced ? primary(tx("Price {{plural}}", { plural: plural(total.placeholders + total.unpriced, "open line") }), () => go("estimate", total.placeholders ? "placeholder" : "attention"))
-      : statuses.estimate.status === "needs" || statuses.estimate.status === "progress" ? primary(tx("Review lines"), () => go("estimate", "unreviewed"))
-      : hasEstimateRows(model) ? primary(tx("Go to the proposal"), () => go("proposal")) : null,
-    // Send to the GC only where this server can send it; otherwise the realistic action: download the proposal (an
-    // Internal draft until every check passes — the dialog says so) and record it as sent from your own mail
-    proposal: sent ? primary(tx("Track the bid"), () => go("proposal", "track")) : rsum.blocking ? primary(tx("Fix {{plural}}", { plural: plural(rsum.blocking, "blocking item") }), () => setDrawer(true))
-      : mailReady ? primary(tx("Send to the GC"), () => go("proposal", "send")) : primary(tx("Download the proposal"), downloadProposal),
-    questions: null,
-    purchasing: null,
-    settings: null,
-  };
-  // The head's right end (owner, 2026-10-31: "what happened to the open canvas button"): Open the canvas is the one
-  // button there on every project page — takeoff happens on the canvas, so there is no separate Takeoff tab. A stage's
-  // own actions live inside the stage (the proposal's download and send on its Send step); readiness is the figure above.
-
   const stageProps = { id, project, model, priced, onGo: go, section, navTick, canEdit, currency };
+  // the project panel's rows: the project's other pages, each with where it stands
+  const openQs = statuses.questions?.status === "needs" ? statuses.questions.count || 0 : 0;
+  const projectPages = [
+    { id: "documents", icon: "document", label: tx("Documents"), detail: docs.length ? plural(docs.length, "file") : tx("Upload the plan set"), tone: docs.length ? undefined : "needs" },
+    { id: "takeoff", icon: "takeoffs", label: tx("Scope"), detail: canvasState?.pending ? tx("{{plural}} waiting on the canvas", { plural: plural(canvasState.pending, "suggestion") }) : undefined },
+    { id: "proposal", icon: "spec", label: tx("Proposal"), detail: sent ? life.word : undefined },
+    { id: "questions", icon: "help", label: tx("Questions"), detail: openQs ? tx("{{n}} open of {{total}}", { n: openQs, total: questionCounts(questions).total }) : tx("Nothing waiting on an answer"), tone: openQs ? "needs" : undefined, count: openQs || undefined },
+    { id: "purchasing", icon: "rfq", label: tx("Purchasing") },
+    { id: "overview", icon: "audit", label: tx("Activity"), section: "activity" },
+    { id: "settings", icon: "settings", label: tx("Settings") },
+  ];
+  const sheetLabel = projectPages.find((pg) => pg.id === sheet)?.label || "";
+  const sheetDetail = projectPages.find((pg) => pg.id === sheet)?.detail || "";
   const panel = (key) => {
     switch (key) {
       case "overview": return <OverviewStage {...stageProps} docs={docs.length} planIndex={planIndex} indexReady={planIndex?.state === "ready"} checks={checks} rsum={rsum}
@@ -1532,7 +1575,7 @@ export default function ProjectDetail() {
       case "takeoff": return <TakeoffStage {...stageProps} capabilities={capabilities} tradeChips={tradeChips} canvasState={canvasState} onImportedMarkups={readCanvas} onSendUnsent={sendUnsent} sending={sending}
         running={running} scope={{ dupGroups, editScope, mergeScopeDupes, merging, removedOpen, scopeOpen, setRemovedOpen, setScopeOpen, flooringOn, planIndex }}
         materials={{ actionBusy, applyTemplate, deleteTemplate, loadTemplates, removeProjectMaterial, saveAsTemplate, saveMaterialToLibrary, setShowPicker, setTplMsg, setTplName, setTplOpen, templates, tplMsg, tplName, tplOpen, updateProjectMaterial }} />;
-      case "estimate": return <EstimateTab {...stageProps} priceError={priceError} uploadTakeoffCsv={uploadTakeoffCsv} actionBusy={actionBusy} addAlternate={addAlternate} api={api}
+      case "estimate": return <EstimateTab {...stageProps} pages={projectPages} openSheet={sheet} modelKnown={modelKnown} priceError={priceError} uploadTakeoffCsv={uploadTakeoffCsv} actionBusy={actionBusy} addAlternate={addAlternate} api={api}
         buildEstimate={buildEstimate} commitAddon={commitAddon} commitAlternate={commitAlternate} commitSettings={commitSettings} commitTravel={commitTravel} commitProductivity={commitProductivity}
         deleteAddon={deleteAddon} deleteAlternate={deleteAlternate} distBusy={distBusy} distMsg={distMsg} downloadProposal={downloadProposal} estRules={estRules} estView={estView}
         explodeBusy={explodeBusy} getDistance={getDistance} libState={libState} pricedBusy={pricedBusy} saveAddress={saveAddress} setAtticStock={setAtticStock}
@@ -1551,16 +1594,32 @@ export default function ProjectDetail() {
         rfis={{ rfiReplies, changeRfiStatus, downloadRfiDoc, editRfi, gcEmail, libState, newRfi, removeRfi, saveGcContact, sendRfi, sendRfiPackage, setGcEmail, setNewRfi, setShowNewRfi, showNewRfi, submitNewRfi }} />;
       case "purchasing": return <PurchasingStage {...stageProps} running={running}
         rfq={{ api, buildRfq, patchRfq, rfqBusy, rfqDraft, rfqEdit, rfqEditEmail, rfqOpen, setErr, setRfqDraft, setRfqOpen, setVendorDir, vendorDir }} />;
-      case "settings": return <SettingsStage {...stageProps} onStatus={(s) => setBidStatus(s).catch((e) => setErr(e.message))} tradeChips={tradeChips} capabilities={capabilities} aiSettings={aiSettings} setAiToggle={setAiToggle}
+      case "settings": return <SettingsStage {...stageProps}
+        onRename={canEdit ? renameProject : null}
+        team={<ProjectTeam key={id} projectId={id} enabled={!!project.collaboration} people={projectPresence.people} selfId={user?.user_id||""}
+          pageName={(pg) => [...STAGES, ...UTILITIES].find((st) => st.id === pg)?.label || ""} />}
+        onStatus={(s) => setBidStatus(s).catch((e) => setErr(e.message))} tradeChips={tradeChips} capabilities={capabilities} aiSettings={aiSettings} setAiToggle={setAiToggle}
         changeBidDate={changeBidDate} saveProjectInfo={saveProjectInfo} toggleArchive={toggleArchive} onDelete={() => setConfirmDelete(true)}
         onDownload={() => api.downloadArchive(id).catch((e) => setErr(e.message))} api={api} setModel={setModel} setPriced={setPriced} settings={settings} />;
       default: return null;
     }
   };
 
+  // ONE status line (components/StatusSlot.jsx) for a notice, on whichever of the two is on screen; with none it folds
+  // away. The plan-reading progress stays mounted (hidden) so its end is still announced; the canvas shows the reading.
+  const noticeBand = (
+    <div className={`pw-notices${!notices.length ? " is-folded" : ""}`} data-status-band data-empty={notices.length ? undefined : ""}
+      style={{ height: !notices.length ? 0 : 49, boxSizing: "border-box", flexShrink: 0 }}>
+      {notices.length > 0 && <StatusSlot notices={notices} />}
+      {docs.length > 0 && <div className="pw-progress" hidden style={{ padding: 0, border: 0, flex: 1, minWidth: 0 }}>
+        <PlanIndexProgress index={planIndex} projectId={id} projectName={project.name} quietWhenReady compact hidden quietToast
+          onOpen={() => go(CANVAS_TAB)} onReview={() => go("documents")} /></div>}
+    </div>
+  );
   return (
     <LiveDraftContext.Provider value={{enabled:!!syncSeed?.collab&&!!(user?.user_id),actors:fieldActors,fieldResets,seq:liveSeq,revision:model?.rev||0,reset:draftReset,people:projectPresence.people}}>
-    <div ref={pageRef} className="pw ot-page ot-project" data-activity-kind="project_meta" data-activity-id="root"
+    {/* one element holds the pages and their dialogs (focus and draft tracking read it); it draws no box of its own */}
+    <div ref={pageRef} style={{ display: "contents" }}
       onFocusCapture={(event) => {
         if (event.target.matches("input, textarea, select, [contenteditable='true']")) {
           focusRevRef.current = ownRevsRef.current.advance(modelRevRef.current);
@@ -1569,49 +1628,53 @@ export default function ProjectDetail() {
         }
       }}
       onBlur={() => { focusRevRef.current = null;setPresenceEditing(null); }}>
-      <ProjectHeader project={project} archived={project.archived} onRename={canEdit ? async (name) => { const r = await api.renameProject(id, name); setProject((p) => ({ ...p, name: r.name })); } : null} facts={headFacts} ready={headReady} total={headTotal}
-        actions={<>
-          <ProjectTeam key={id} projectId={id} enabled={!!project.collaboration} people={projectPresence.people} selfId={user?.user_id||""}
-            pageName={(pg) => [...STAGES, ...UTILITIES].find((s) => s.id === pg)?.label || ""} />
-          <ProjectMenu items={menu} />
-        </>}
-        stages={STAGES.filter((s) => s.id !== "takeoff").map((s) => ({ id: s.id, label: s.label, status: statuses[s.id]?.status, count: statuses[s.id]?.count, doneWord: TAB_DONE[s.id] }))}
-        utilities={UTILITIES.map((s) => ({ id: s.id, label: s.label, status: statuses[s.id]?.status, count: statuses[s.id]?.count, doneWord: TAB_DONE[s.id] }))}
-        active={active} onSelect={(sid) => go(sid)}
-        action={<><Link className="ot-btn ot-btn-primary" to={`/projects/${id}/canvas`} data-tour="open-canvas"><Icon name="takeoff" size={16} />{tx("Open the canvas")}</Link></>} />
-      {/* ONE fixed-height status line under the header (components/StatusSlot.jsx), always mounted: a notice or the
-          plan-reading progress takes the line, so neither pushes the stage down when it comes or goes (e2e
-          ui-project-navigation, ui-project-stability; docs/PROJECT_UI_STABILITY.md). A notice wins the line while one
-          is open; the progress stays mounted (hidden) throughout so its end is still announced. On Documents the
-          stage's own reading card is the progress (no "36 of 65" twice), and the end is not toasted over the sheet grid. */}
-      {/* On Documents the line can only ever hold a notice (the stage shows its own reading card): with none it folds
-          away instead of leaving an empty band under the tabs (launch review 2026-12-02). */}
-      <div className={`pw-notices${active === "documents" && !notices.length ? " is-folded" : ""}`} data-status-band data-empty={notices.length ? undefined : ""}
-        style={{ height: active === "documents" && !notices.length ? 0 : 49, boxSizing: "border-box", flexShrink: 0 }}>
-        {notices.length > 0 && <StatusSlot notices={notices} />}
-        {docs.length > 0 && <div className="pw-progress" hidden={active === "documents" || notices.length > 0} style={{ padding: 0, border: 0, flex: 1, minWidth: 0 }}>
-          <PlanIndexProgress index={planIndex} projectId={id} projectName={project.name} quietWhenReady compact
-            hidden={active === "documents"} quietToast={active === "documents"}
-            onOpen={() => nav(`/projects/${id}/canvas`)} onReview={() => go("documents")} /></div>}
+    {/* The Estimate: the project's second tab, over the canvas and under its top bar. */}
+    <div ref={panelRef} className="pcw-panel" data-project-panel="" hidden={base !== "estimate"} style={{ top }} role="region" aria-label={tx("Estimate")}>
+      <div className="pw ot-page ot-project" data-activity-kind="project_meta" data-activity-id="root">
+        {noticeBand}
+        <EditFlagsTray projectId={id} me={user?.user_id||""} setFlags={editFlags.setFlags}
+          flags={editFlags.flags.filter((f)=>!["shape","condition","sheet","markup"].includes(f.target_kind))}
+          onPutBack={(edit)=>api.edit(id,edit.target,{id:edit.id,fields:edit.fields})} />
+        <div className="pw-body"><div ref={bodyRef} className="pw-main" id="pw-stage-panel">
+          {/* stays mounted once opened, so its filters, drafts and scroll survive a flip to the canvas and back */}
+          {(panelTabs.includes("estimate") || base === "estimate") && <section className="pw-stage ot-module" data-tab-panel="estimate" data-stage="estimate">{panel("estimate")}</section>}
+        </div></div>
       </div>
-
-      <EditFlagsTray projectId={id} me={user?.user_id||""} setFlags={editFlags.setFlags}
-        flags={editFlags.flags.filter((f)=>!["shape","condition","sheet","markup"].includes(f.target_kind))}
-        onPutBack={(edit)=>api.edit(id,edit.target,{id:edit.id,fields:edit.fields})} />
-      <div className="pw-body">
-        <div ref={bodyRef} className="pw-main" role="tabpanel" id="pw-stage-panel" aria-labelledby={`ph-tab-${active}`}>
-          {!active && <div aria-busy="true"><div className="skeleton" style={{ height: 34, width: 280 }} /><div className="skeleton" style={{ height: 320, marginTop: 24 }} /></div>}
-          {/* No remount on a switch: stages already opened stay mounted and hidden, so their data, filters, drafts, open
-              inspector and scroll survive, and nothing refetches. Only the open stage is the page's .ot-module. */}
-          {panelTabs.map((key) => (
-            <section key={key} hidden={key !== active} className={`pw-stage${key === active ? " ot-module" : ""}`} data-tab-panel={key} data-stage={key}>
-              {panel(key)}
-            </section>
-          ))}
+    </div>
+    {/* The project's other pages slide out from the right over the Estimate, under its row of tabs (owner 2026-12-11, as
+        in the mockup): the Estimate stays where it is, the tab you clicked stays pressed, another tab swaps the drawer,
+        the same tab, the close button or Esc slides it away. Never over the canvas. */}
+    {/* While a page is out it is modal (aria-modal): lib/modalFocus.js moves focus into it, keeps Tab inside it, and on Esc
+        or Close hands focus back to what opened it, the Proposal button (live test 2026-12-15: focus stayed behind and
+        landed on a background money button). */}
+    {/* the Estimate under the open page fades back (its tabs stay sharp and clickable); a click on it slides the page away */}
+    {!!sheet && base === "estimate" && <div className="pcw-veil" aria-hidden="true" onClick={closeSheet}
+      style={{ top: `calc(${typeof top === "number" ? `${top}px` : top || "0px"} + ${Math.max(0, drawerBox.top - 16)}px)` }} />}
+    <aside className="pcw-drawer" data-project-sheet={sheet || undefined} hidden={!sheet || base !== "estimate"}
+      style={{ top: `calc(${typeof top === "number" ? `${top}px` : top || "0px"} + ${drawerBox.top}px)`, right: drawerBox.right }}
+      role="dialog" aria-modal={sheet && base === "estimate" ? "true" : "false"} aria-label={sheetLabel || undefined}>
+      <header className="es2-head pcw-drawer-head">
+        <div className="pcw-drawer-titles"><h2 className="es2-h">{sheetLabel}</h2>{sheetDetail && <p className="es2-sub">{sheetDetail}</p>}</div>
+        <button type="button" className="set-insp-close" onClick={closeSheet} aria-label={tx("Close")} title={tx("Close (Esc)")}><Icon name="close" size={16} /></button>
+      </header>
+      <div ref={sheetRef} className="pcw-drawer-body">
+        <div className="pw ot-page ot-project" data-activity-kind="project_meta" data-activity-id="root">
+          <div className="pw-body"><div className="pw-main">
+            {panelTabs.filter((key) => key !== "estimate").map((key) => (
+              <section key={key} hidden={key !== sheet} className={`pw-stage${key === sheet ? " ot-module" : ""}`} data-tab-panel={key} data-stage={key}>
+                {panel(key)}
+              </section>
+            ))}
+          </div></div>
         </div>
       </div>
+    </aside>
+    <ProjectPanel open={projPanel} onClose={() => setProjPanel(false)} project={project} canEdit={canEdit}
+      onRename={canEdit ? renameProject : null}
+      onSaveInfo={saveProjectInfo} onBidDate={changeBidDate} checks={checks} rsum={rsum} loading={figuresLoading} sent={sent} statusWord={life.word}
+      pages={projectPages} onGo={go} onCheck={goToCheck} onAllChecks={() => { setProjPanel(false); setDrawer(true); }} />
 
-      {resume && !drawer && rsum.done < rsum.total && !sent && (
+      {resume && shown && !drawer && rsum.done < rsum.total && !sent && (
         <GlassBar label={tx("Readiness")} floating className="pw-resume">
           <span className="set-glass-count"><Tx k={"Readiness <0/> of"} c={[rsum.done]} />{" "} {rsum.total}</span>
           <GlassButton primary onClick={() => { setResume(false); setDrawer(true); }}>{tx("Back to the checklist")}</GlassButton>
@@ -1632,7 +1695,7 @@ export default function ProjectDetail() {
       )}
       <MaterialPicker open={showPicker} onClose={() => setShowPicker(false)} onAdd={addProjectMaterial} />
       <ReadinessDialog request={readinessRequest} checks={checks} acked={acked} onAck={onAck} onCheck={goToCheck} gate={gate} loading={gateLoading} error={gateError}
-        onRefresh={refreshGate} onClose={() => setReadinessRequest(null)} onFillFromPlans={fillProjectInfo} sent={sent} />
+        onRefresh={refreshGate} onClose={() => setReadinessRequest(null)} onFillFromPlans={fillProjectInfo} sent={sent} projectId={id} />
     </div>
     </LiveDraftContext.Provider>
   );

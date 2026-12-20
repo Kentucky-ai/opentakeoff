@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
-import { pollPlanIndex } from "../lib/planIndexPoll.js";
+import { pollPlanIndex, readEnded } from "../lib/planIndexPoll.js";
 import { CARD_ADDED, billingNow, refreshBilling } from "../lib/billing.js";
 import { track, noteIndexed } from "../lib/track.js";
+
+// The last answer about each project's read (its state and pages read), kept across the poll's restarts (an upload changes
+// the source key and restarts it), so a read that ends across a restart is still seen to end (lib/planIndexPoll.js readEnded).
+const lastRead = new Map();
 
 // One source of indexing state per page, shared by the canvas, gallery and
 // processing card. Poll ready projects too: another seat can add a PDF.
@@ -13,6 +17,15 @@ export default function usePlanIndex(projectId, sourceKey = "", enabled = true, 
   useEffect(() => {
     if (!projectId || !enabled) return undefined;
     let alive = true, timer, memo = null, running = false, last = null, askedCard = false, indexingSince = 0, spendNoted = false;
+    let recount = 0;   // the second ask of the free allowance after a read ended
+    // a read that ended took its pages off the free allowance: ask now, and once more a little later, since the platform
+    // may count the pages a moment after the read reports done (retest G4: the chip kept the old count until a reload)
+    const recountFree = () => {
+      if (billingNow().card_on_file !== false) return;
+      refreshBilling(true).catch(() => {});
+      clearTimeout(recount);
+      recount = setTimeout(() => { if (alive && billingNow().card_on_file === false) refreshBilling(true).catch(() => {}); }, 8000);
+    };
     const tick = async () => {
       if (document.hidden && memo && !memo.busy) return;
       running = true;
@@ -23,6 +36,8 @@ export default function usePlanIndex(projectId, sourceKey = "", enabled = true, 
         memo = out.memo;
         delay = out.delay;
         if (out.index) {
+          const prev = lastRead.get(String(projectId)) || null;
+          lastRead.set(String(projectId), { state: out.index.state, pages_indexed: out.index.pages_indexed });
           last = out.index; setSnapshot({ key, index: out.index });
           // analytics (lib/track.js): one start, then one finish or failure, counts and codes only
           try {
@@ -33,6 +48,8 @@ export default function usePlanIndex(projectId, sourceKey = "", enabled = true, 
             if (st === "error" && out.index.indexer?.code === "spend_limit" && !spendNoted) { spendNoted = true; track("spend_limit_hit", { feature: "indexer" }); }   // the platform refused for the monthly limit (once per project view)
             if (st === "error" && indexingSince) { track("plan_index_failed", { reason_code: String(out.index.code || out.index.locked?.code || "error") }); indexingSince = 0; }
           } catch { /* analytics never breaks the poll */ }
+          // a read that just ended took its pages off the free allowance: ask again, so the Free to start notch counts down
+          if (readEnded(prev, out.index)) recountFree();
         }
         // waiting for a card that is already on file (added on the website, or before the app was opened): ask the
         // platform once, fresh; a card it reports is treated like one added just now. A change from "no card" is
@@ -71,7 +88,7 @@ export default function usePlanIndex(projectId, sourceKey = "", enabled = true, 
     window.addEventListener(CARD_ADDED, onCard);
     tick();
     return () => {
-      alive = false; clearTimeout(timer);
+      alive = false; clearTimeout(timer); clearTimeout(recount);
       document.removeEventListener("visibilitychange", onVisible); window.removeEventListener(CARD_ADDED, onCard);
     };
   }, [projectId, key, enabled, sheets]);

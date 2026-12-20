@@ -10,6 +10,7 @@ import { formatMoney } from "../lib/displayFormat.js";
 import { confirmDialog } from "../lib/dialogs.js";
 import { toast } from "../lib/toast.js";
 import { productivityBoth, unitsPerHourFromHours } from "../lib/libraryItems.js";
+import { checkedLoadedRate, laborClassProblems, laborClassUses, laborClassUseWords } from "../lib/setupModel.js";
 import Inspector from "./set/Inspector.jsx";
 import CostImportWizard, { FIELD_LABELS } from "./CostImportWizard.jsx";
 import { EmptySheet, SectionHead, TableSkeleton } from "./library/parts.jsx";
@@ -41,7 +42,9 @@ const label = (f) => FIELD_LABELS[f] || f.replaceAll("_", " ").replace(/^./, (c)
 function columns(kind, book, money) {
   const name = (rows, id) => rows.find((r) => r.id === id)?.name;
   switch (kind) {
-    case "labor_classes": return [["Class", (r) => r.name], [tx("Base wage"), (r) => money(r.base_wage), 1], ["Burden", (r) => `${r.burden_pct} %`, 1], ["Fringe", (r) => money(r.fringe), 1], [tx("Loaded / hr"), (r) => <b>{money(r.loaded_rate)}</b>, 1]];
+    case "labor_classes": return [["Class", (r) => r.name], [tx("Base wage"), (r) => money(r.base_wage), 1], ["Burden", (r) => `${r.burden_pct} %`, 1], ["Fringe", (r) => money(r.fringe), 1],
+      // overtime is part of the loaded rate (wage × (1 + burden) × overtime + fringe): its own column (tester W18)
+      [tx("Overtime ×"), (r) => `× ${Number(r.overtime_multiplier) > 0 ? Number(r.overtime_multiplier) : 1}`, 1], [tx("Loaded / hr"), (r) => <b>{money(r.loaded_rate)}</b>, 1]];
     case "crews": return [["Crew", (r) => r.name], ["Members", (r) => r.members.map((m) => `${m.count} × ${name(book.labor_classes, m.labor_class_id) || tx("missing class")}`).join(", ") || tx("No members yet")],
       ["Equipment", (r) => r.equipment.map((m) => `${m.count} × ${name(book.equipment, m.equipment_id) || tx("missing rate")}`).join(", ") || "None"], ["Crew-hour", (r) => <b>{money(r.hourly_rate)}</b>, 1]];
     case "productivity": return [["Rate", (r) => r.name], [tx("Labor line"), (r) => r.labor_label || "Any"], ["Crew", (r) => name(book.crews, r.crew_id) || tx("No crew yet")],
@@ -120,11 +123,13 @@ function RateList({ kind, step, book, money, canEdit, selected, onOpen, onAdd, o
       <p className="lib-list-why">{WHY[kind]}{blocked && rows.length === 0 ? ` ${blocked}` : ""}</p></>}
       {rows.length > 0 ? (
         <div className="set-table-wrap" style={{ "--set-table-min": "640px" }}>
-          <table className="set-table lib-rate-table">
+          <table className="set-table lib-rate-table" data-kind={kind}>
             <thead><tr>{cols.map(([h, , n]) => <th key={h} data-num={n ? "" : undefined}>{h}</th>)}<th aria-label={tx("Actions")} /></tr></thead>
             <tbody>{rows.slice(0, reach).map((r) => (
               <tr key={r.id} aria-selected={selected === r.id} onClick={(e) => { if (!e.target.closest("button, a")) onOpen(r); }}>
-                {cols.map(([h, fn, n, wide], i) => <td key={h} data-num={n ? "" : undefined} data-wrap={wide ? "" : undefined} className={i === 0 ? "lib-rate-name" : undefined}>{fn(r)}</td>)}
+                {cols.map(([h, fn, n, wide], i) => <td key={h} data-num={n ? "" : undefined} data-wrap={wide ? "" : undefined} className={i === 0 ? "lib-rate-name" : undefined}>
+                  {/* a long name ends in an ellipsis, whole in its title, so the rate columns stay in view (tester: a 200-character class name) */}
+                  {i === 0 ? (() => { const v = fn(r); return <span className="lib-rate-name-in" title={typeof v === "string" ? v : undefined}>{v}</span>; })() : fn(r)}</td>)}
                 <td className="lib-row-act"><button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => onOpen(r)} aria-label={`${canEdit ? "Edit" : "Open"} ${r.name}`}>{canEdit ? tx("Edit") : tx("Open")}</button></td>
               </tr>))}</tbody>
           </table>
@@ -145,21 +150,27 @@ function RateForm({ kind, row, book, money, canEdit, onSaved, onCancel }) {
   const fields = book.fields[kind];
   const set = (patch) => setD((v) => ({ ...v, ...patch }));
   async function save() {
+    // a labor class is held to Company setup › Labor's rule (W4: this drawer saved a wage of 0, 1e9 and a 400 % burden)
+    const problem = kind === "labor_classes" ? Object.values(laborClassProblems(d))[0] : "";
+    if (problem) { setErr(problem); return; }
     setBusy(true); setErr("");
     try {
       // one id per new draft, reused by every save attempt: a retry after a lost response updates the same rate
       // instead of adding a twin (lib/draftIds.js, the Library › Add item fix)
       const id = draftIds(row ? { primary: row } : null, heldIds.current, () => crypto.randomUUID().replaceAll("-", "").slice(0, 12)).primary;
       await api.costbookPut(kind, id, d);
-      toast.success(`${d.name || "Entry"} saved`);
+      toast.success(tx("{{name}} saved", { name: d.name || tx("Entry") }));
       await onSaved();
     } catch (e) { setErr(e.message); setBusy(false); }
   }
+  // what prices from this labor class, said while it is edited and when it is deleted (tester W18)
+  const usedBy = kind === "labor_classes" && row ? laborClassUseWords(laborClassUses(book, row.id)) : "";
   async function remove() {
     if (!(await confirmDialog({ title: tx("Delete {{name}}?", { name: row.name }), tone: "danger", confirmLabel: tx("Delete"),
-      body: kind === "labor_classes" ? tx("Crews made of it must be changed first.") : kind === "crews" ? tx("Productivity rates that use it must be changed first.") : tx("Open estimates that use it price those lines without it the next time they price.") }))) return;
+      body: kind === "labor_classes" ? (usedBy ? tx("In use by {{uses}}. Crews made of it must be changed first; Library items priced from it lose their labor price.", { uses: usedBy })
+        : tx("Nothing prices from it yet.")) : kind === "crews" ? tx("Productivity rates that use it must be changed first.") : tx("Open estimates that use it price those lines without it the next time they price.") }))) return;
     setBusy(true);
-    try { await api.costbookDelete(kind, row.id); toast.success(`${row.name} deleted`); await onSaved(); }
+    try { await api.costbookDelete(kind, row.id); toast.success(tx("{{name}} deleted", { name: row.name })); await onSaved(); }
     catch (e) { setErr(e.message); setBusy(false); }
   }
   const input = (f) => {
@@ -187,11 +198,13 @@ function RateForm({ kind, row, book, money, canEdit, onSaved, onCancel }) {
       ? <select className="ot-input" value={d[f] ?? ""} onChange={(e) => set({ [f]: e.target.value, ...(f === "period" ? { hours_per_period: { hour: 1, day: 8, week: 40, month: 160 }[e.target.value] } : {}) })}>{options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       : <input className={`ot-input ${NUMBERS.has(f) ? "lib-num" : ""}`} inputMode={NUMBERS.has(f) ? "decimal" : undefined} value={d[f] ?? ""} onChange={(e) => set({ [f]: e.target.value })} />}</label>;
   };
-  const loaded = kind === "labor_classes" ? Number(d.base_wage || 0) * (1 + Number(d.burden_pct || 0) / 100) * Number(d.overtime_multiplier || 1) + Number(d.fringe || 0) : null;
+  // an invalid figure is never computed: the loaded rate reads "—" until the rate passes the rule
+  const loaded = kind === "labor_classes" ? checkedLoadedRate(d) : null;
   return (
     <form className="lib-insp-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
       <fieldset disabled={busy || !canEdit}>{fields.map(input)}</fieldset>
-      {loaded != null && <p className="lib-derived"><Tx k={"Loaded rate <0><1/> / hr</0> = wage × (1 + burden) × overtime + fringe"} c={[<b />, money(loaded)]} /></p>}
+      {kind === "labor_classes" && <p className="lib-derived"><Tx k={"Loaded rate <0><1/> / hr</0> = wage × (1 + burden) × overtime + fringe"} c={[<b />, loaded == null ? "—" : money(loaded)]} /></p>}
+      {kind === "labor_classes" && row && <p className="lib-derived" data-labor-class-uses="">{usedBy ? tx("A change here reprices {{uses}}.", { uses: usedBy }) : tx("Nothing prices from it yet.")}</p>}
       {err && <p className="ciw-error" role="alert">{err}</p>}
       {canEdit && <div className="lib-insp-actions">
         {row && <button type="button" className="ot-btn ot-btn-ghost ot-btn-danger" onClick={remove} disabled={busy}>{tx("Delete")}</button>}

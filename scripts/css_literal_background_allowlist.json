@@ -51,5 +51,12 @@
  "frontend/src/suites/flooring/components/TileLayoutPanel.jsx :: background: #fafbfb": 1,
  "frontend/src/suites/flooring/components/TileLayoutPanel.jsx :: background: rgba(212,166,74,.10)": 1,
  "frontend/src/suites/flooring/components/WallElevationPanel.jsx :: background: #fafbfb": 1,
- "frontend/src/suites/flooring/components/WallElevationPanel.jsx :: background: rgba(212,166,74,.10)": 1
+ "frontend/src/suites/flooring/components/WallElevationPanel.jsx :: background: rgba(212,166,74,.10)": 1,
+ "frontend/src/guide/guide.css :: background: rgba(10, 16, 30, .36)": 1,
+ "frontend/src/guide/guide.css :: background: repeating-linear-gradient(-45deg, transparent 0 10px, rgba(244, 180, 44, .06) 10px 20px)": 1,
+ "frontend/src/guide/guide.css :: background: rgba(244, 180, 44, .14)": 1,
+ "frontend/src/guide/guide.css :: background: #f4b42c": 1,
+ "frontend/src/guide/guide.css :: background: rgba(244, 180, 44, .07)": 1,
+ "frontend/src/guide/guide.css :: background: rgba(120, 110, 90, .35)": 1,
+ "frontend/src/guide/guide.css :: background: rgba(255, 255, 255, .18)": 1
 }

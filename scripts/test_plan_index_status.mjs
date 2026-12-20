@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {planIndexStatus, etaSeconds, etaText, unreadGroups, quietInBar, readStatusTitle, elapsedText} from '../frontend/src/lib/planIndexStatus.js';
+import {planIndexStatus, etaSeconds, etaText, unreadGroups, quietInBar, readStatusTitle, elapsedText, stalledMinutes, STALL_S} from '../frontend/src/lib/planIndexStatus.js';
 
 const reading = {state:'indexing',pages_total:40,pages_total_known:true,pages_read:12,pages_indexed:0,
   progress:{stage:'pages',file:'new.pdf',done:12,total:40},files:[]};
@@ -162,5 +162,24 @@ assert.ok(localNotices()[0].read_at);
   assert.equal(card.locked.code,'card_required'); assert.equal(card.warning,false); assert.equal(card.busy,false);
   assert.match(card.title,/add a card/i); assert.match(card.message,/read free/);
   assert.doesNotMatch(`${card.title} ${card.message}`,/could not|failed|error/i);
+}
+{ // the Plan Indexer handed back the sheets (its early result) and is still building its search index: ready, and said
+  const base = {state:'ready',pages_total:11,pages_total_known:true,pages_read:11,pages_indexed:11,files:[],graph:{tables:4}};
+  const early = planIndexStatus({...base,search:'indexing'});
+  assert.equal(early.ready,true); assert.equal(early.busy,false); assert.equal(early.searching,true);
+  assert.equal(early.title,'Your drawings are ready'); assert.match(early.message,/11 pages read · 4 schedules\. Search is still finishing\./);
+  const done = planIndexStatus(base);
+  assert.equal(done.searching,false); assert.doesNotMatch(done.message,/Search/);
+}
+// a Plan Indexer job that stops reporting progress is said as stalled (live test 2026-12-14: "55% · Waiting" all session)
+{
+  const now = Date.now() / 1000;
+  const run = { state: 'indexing', pages_total: 10, files: [], progress: { stage: 'indexer', step: 'drawings', done: 9, total: 10 } };
+  assert.equal(stalledMinutes({ ...run, progress_at: now - 60 }, now), 0, 'moving: not stalled');
+  assert.equal(stalledMinutes({ ...run, progress_at: now - STALL_S - 120 }, now), 12);
+  assert.equal(stalledMinutes({ ...run, state: 'ready', progress_at: now - 9999 }, now), 0);
+  const st = planIndexStatus({ ...run, progress_at: now - 3600 });
+  assert.equal(st.stalled, true); assert.match(st.message, /hasn't reported progress for 60 minutes/); assert.equal(st.stoppable, true);
+  assert.equal(planIndexStatus({ ...run, progress_at: now - 30 }).stalled, false);
 }
 console.log('Plan index presentation: page, table, readiness, unknown-total and failure checks passed');

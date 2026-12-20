@@ -72,12 +72,21 @@ def _children_map() -> dict[int, list[int]]:
     except OSError:
         pass
     try:
-        out = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, timeout=5).stdout
+        # macOS includes the ps probe itself in the snapshot. It has already exited
+        # when we walk the tree and must never be a shutdown target.
+        with subprocess.Popen(["ps", "-A", "-o", "pid=,ppid="], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True) as probe:
+            try:
+                out, _ = probe.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                probe.kill()
+                probe.communicate()
+                return kids
     except (OSError, subprocess.SubprocessError):
         return kids
     for line in out.splitlines():
         parts = line.split()
-        if len(parts) == 2 and all(p.isdigit() for p in parts):
+        if len(parts) == 2 and all(p.isdigit() for p in parts) and int(parts[0]) != probe.pid:
             kids.setdefault(int(parts[1]), []).append(int(parts[0]))
     return kids
 

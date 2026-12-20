@@ -5,12 +5,11 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api.js";
 import TradePicker from "../../components/TradePicker.jsx";
-import { joinPicks, loadTradeCatalog, splitPicks, useTradeCatalog } from "../../lib/tradeCatalog.js";
+import { joinPicks, splitPicks, useTradeCatalog } from "../../lib/tradeCatalog.js";
 import { TRADES as SCHEDULE_TRADES } from "../../lib/scheduleTrades.js";
-import { setSuites } from "../../lib/suites.js";
 import { toast } from "../../lib/toast.js";
 import { Field, Segmented, SetupSheet, SheetFoot, SheetSkeleton, useSheetDraft } from "./parts.jsx";
-import { saveSettings } from "./setupStore.js";
+import { saveCompanyTrades } from "./setupStore.js";
 import { tx } from "../../i18n/index.js";
 
 const MEASURE_WORDS = { area: "Area", linear: "Linear", count: "Count", volume: "Volume" };
@@ -38,24 +37,13 @@ export default function TradesSheet({ flow }) {
   const picks = d ? joinPicks(d.picked, d.other) : [];
   const pickedTrades = (d?.picked || []).map((id) => catalog.trades.find((t) => t.id === id)).filter(Boolean);
   const primary = picks.includes(d?.primary_trade) ? d.primary_trade : picks.length === 1 ? picks[0] : "";
+  const pickPrimary = (e) => { const v = e.target.value; if (v !== (d?.primary_trade || "")) update({ primary_trade: v }); };
 
   async function save() {
     if (!picks.length) { setErr(tx("Pick at least one trade you bid. Nothing is chosen for you.")); return; }
     setBusy(true);
     try {
-      await saveSettings({ trades_in_scope: picks, trade_role: d.trade_role || "", primary_trade: primary });
-      try {   // each picked trade's suite follows the picks; a suite no picked trade carries goes off
-        const su = await api.companySuites();
-        const on = new Set(su.suites.filter((x) => x.on).map((x) => x.name));
-        for (const t of catalog.trades.filter((x) => x.suite)) {
-          if (!su.suites.some((x) => x.name === t.suite)) continue;
-          if (picks.includes(t.id)) on.add(t.suite);
-          else if (!catalog.trades.some((x) => x.suite === t.suite && picks.includes(x.id))) on.delete(t.suite);
-        }
-        const r = await api.setCompanySuites([...on]);
-        setSuites(r.suites.filter((x) => x.on).map((x) => x.name));
-      } catch { /* suites are a convenience; the trades are saved */ }
-      loadTradeCatalog(api.trades, true);
+      await saveCompanyTrades(picks, primary, { trade_role: d.trade_role || "" });
       draft.saved(d);   // settle only what this save sent: text typed while it ran stays unsaved (parts.jsx, lib/sheetDraft.js)
       await flow.done("trades");
     } catch (e) { toast(e.message, { tone: "danger", key: "setup-save" }); }
@@ -96,7 +84,8 @@ export default function TradesSheet({ flow }) {
         ]} />
         {picks.length > 1 && (
           <Field id="g2-primary" label={tx("Primary trade")} help={tx("New projects and your dashboard lead with it. Every picked trade still works.")}>
-            <select id="g2-primary" className="ot-input" value={primary} onChange={(e) => update({ primary_trade: e.target.value })}>
+            {/* the choice is taken from the input event as well as change (one is enough; the same value twice is a no-op) */}
+            <select id="g2-primary" className="ot-input" value={primary} onChange={pickPrimary} onInput={pickPrimary}>
               <option value="">{tx("Choose one")}</option>
               {picks.map((id) => <option key={id} value={id}>{catalog.trades.find((t) => t.id === id)?.label || id}</option>)}
             </select>

@@ -50,6 +50,11 @@ class OpenAICompatibleClient(CerebrasClient):
             if token_source is not None:
                 def stamp(request):
                     request.headers["Authorization"] = f"Bearer {token_source()}"
+                    try:  # who, what kind, and which Assistant turn (ai_context.py): a free question is counted per turn
+                        import ai_context
+                        ai_context.stamp_request(request)
+                    except Exception:  # noqa: BLE001 - the headers are bookkeeping, never a reason to fail a call
+                        pass
                 http_client = DefaultHttpxClient(event_hooks={"request": [stamp]})
             sdk = OpenAI(api_key=key or NO_KEY, base_url=self.base_url, max_retries=0, timeout=claude.model_timeout(sys.modules.get("openai")),
                          **({"http_client": http_client} if http_client is not None else {}))

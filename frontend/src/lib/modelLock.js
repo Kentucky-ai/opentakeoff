@@ -31,5 +31,9 @@ export function modelLockOf(error) {
   if (error.status === 402) return base;
   if (error.status === 403 && PAID_403.has(codeOf)) return base;
   if (error.status === 409 && (codeOf === "not_added" || d.status === "not_added")) return { ...base, title: extra.title || tx("Add this model in the Marketplace") };
+  // the floor model's 404 "not on this company's Kentucky AI account" (backend floor_model.NOT_ON_ACCOUNT): the model is not added,
+  // not an outage (new-user walk 2026-12-18: it read "Could not reach the floor model")
+  if (error.status === 404 && (codeOf === "not_on_account" || /not on this company's Kentucky AI account/i.test(message)))
+    return { ...base, reason: "not_added", title: extra.title || tx("Add this model in the Marketplace") };
   return null;
 }

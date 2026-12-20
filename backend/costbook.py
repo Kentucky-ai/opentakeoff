@@ -13,6 +13,8 @@ import os
 import re
 import shutil
 import uuid
+from datetime import date
+from pathlib import Path
 
 import company_library as lib
 from modules.estimator_guide.model import COST_CATEGORIES, normalize_cost_category
@@ -264,7 +266,7 @@ def load_for_pricing():
     fall through to the feed / Materials / unpriced). Writes keep using load(), which
     refuses to build on a corrupt file."""
     try:
-        return with_hour_rates(load())
+        return without_unconfirmed_zero(with_hour_rates(load()))
     except lib.LibraryError:
         log.error('costbook.json could not be read; pricing with an empty cost library until it is restored')
         # Flagged so the estimate says it is incomplete and no bid is frozen from it.
@@ -326,35 +328,51 @@ def _recover_pending_commit():
 
 
 def _text(value):
-    return re.sub(r'[\x00-\x1f\x7f]', '', str('' if value is None else value)).strip()[:200]
+    # a line break inside a cell ("45° elbow\nnote: sold by the box") is a space, not nothing
+    text = re.sub(r'[\t\r\n]+', ' ', str('' if value is None else value))
+    return re.sub(r'[\x00-\x1f\x7f]', '', text).strip()[:200]
 
 
 def _blank_cell(value):
     return value is None or (isinstance(value, str) and not value.strip())
 
 
+# A field's name in the person's words: a refusal reads "Unit cost is too large", never "unit_cost must be a finite
+# non-negative number" (live test 81: a huge Library price showed the raw server text).
+_FIELD_WORDS = {'unit_cost': 'Unit cost', 'hours_per_unit': 'Labor hours per unit', 'suggested_waste': 'Waste',
+                'burden_pct': 'Burden', 'rate_pct': 'Rate', 'units_per_hour': 'Units per hour',
+                'hours_per_period': 'Hours per period', 'overtime_multiplier': 'Overtime multiplier'}
+_MAX_NUMBER = 1e12
+
+
+def _field_words(field: str) -> str:
+    words = _FIELD_WORDS.get(field) or str(field).replace('_', ' ')
+    return words[:1].upper() + words[1:]
+
+
 def _number(value, field, default=0.0, positive=False):
+    label = _field_words(field)
     if value in (None, ''):
         value = default
     # Validate notation before the legacy money parser can strip letters.
     if isinstance(value, bool):
-        raise lib.LibraryError(422, f'{field} must be a number, not a boolean')
+        raise lib.LibraryError(422, f'{label} must be a number, not true or false')
     raw = str(value).strip()
     # Grouped thousands and decimal points are explicit. A decimal comma must
     # never become a value 100 times larger through punctuation stripping.
     if re.match(r'\$?\s*[-\u2212(]', raw):
         # a negative ("-2", "($2.00)") is refused for what it is, not as a punctuation problem
-        raise lib.LibraryError(422, f'{field} must be 0 or more (got {raw})')
+        raise lib.LibraryError(422, f'{label} must be 0 or more (got {raw})')
     # US dollars may be written "$4.25", "USD 4.25", "US$4.25" or "4.25 USD"; any other currency is refused by name
     # (the library is in dollars and never converts) rather than as a punctuation problem.
     raw = re.sub(r'^(?:usd|us\$)\s*(?=[\d.$])|(?<=\d)\s*usd$', '', raw, flags=re.I).strip()
     other = re.search(r'[\u20ac\u00a3\u00a5\u20b9]|\b(?:eur|gbp|cad|aud|mxn|jpy|chf)\b', raw, re.I)
     if other:
-        raise lib.LibraryError(422, f'{field} is in {other.group(0).upper()}, not US dollars (got {raw}); convert it first')
+        raise lib.LibraryError(422, f'{label} is in {other.group(0).upper()}, not US dollars (got {raw}); convert it first')
     if not re.fullmatch(r'\$?\s*(?:\d{1,3}(?:,\d{3})+|\d+|\d*\.\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?\s*%?', raw):
-        raise lib.LibraryError(422, f'{field} must use a decimal point and optional comma-separated thousands (got {raw})')
+        raise lib.LibraryError(422, f'{label} must use a decimal point and optional comma-separated thousands (got {raw})')
     if '%' in raw and field not in ('burden_pct', 'suggested_waste', 'rate_pct'):
-        raise lib.LibraryError(422, f'{field} is a rate/value, not a percentage')
+        raise lib.LibraryError(422, f'{label} is a rate or a value, not a percentage')
     raw = raw.replace(',', '').replace('$', '').replace('%', '').strip()
     try:
         finite = float(raw)
@@ -362,8 +380,14 @@ def _number(value, field, default=0.0, positive=False):
     except (ValueError, TypeError, OverflowError):
         parsed = None
         finite = math.nan
-    if not math.isfinite(finite) or finite < 0 or finite > 1e12 or (positive and finite <= 0):
-        raise lib.LibraryError(422, f'{field} must be a finite ' + ('positive' if positive else 'non-negative') + ' number')
+    if not math.isfinite(finite) and not (finite > 0):
+        raise lib.LibraryError(422, f'{label} must be a number (got {raw})')
+    if finite > _MAX_NUMBER or not math.isfinite(finite):
+        raise lib.LibraryError(422, f'{label} is too large (got {raw}): the most it can be is {_MAX_NUMBER:,.0f}')
+    if finite < 0:
+        raise lib.LibraryError(422, f'{label} must be 0 or more (got {raw})')
+    if positive and finite <= 0:
+        raise lib.LibraryError(422, f'{label} must be more than 0 (got {raw})')
     # _to_price handles currency punctuation, but must not change exponent values.
     return parsed if parsed is not None and parsed == finite else finite
 
@@ -452,6 +476,19 @@ def normalize(kind, item_id, raw):
         source = coverage_source(raw.get('coverage_source'), row.get('coverage'))
         if source:
             row['coverage_source'] = source
+        # The item's trade (trade_catalog id) and where its price came from (library_drop: the quote, invoice, old bid
+        # or estimate, with the document's own date). Only written when stated, so no other row changes shape; a source
+        # never outlives the price it describes (put / preview replace it when the number moves).
+        trade = trade_id(raw.get('trade'))
+        if trade:
+            row['trade'] = trade
+        # the item's own note from its price file ("Special order"): only written when stated (retest 7)
+        note = _text(raw.get('notes'))[:300]
+        if note:
+            row['notes'] = note
+        price_from = price_source(raw.get('source'))
+        if price_from and row.get('unit_cost') is not None:
+            row['source'] = price_from
     if kind == 'equipment':
         row['period'] = row['period'] or 'hour'
         if row['period'] not in ('hour', 'day', 'week', 'month'):
@@ -465,6 +502,29 @@ def normalize(kind, item_id, raw):
         if row['basis'] not in ('cost', 'sell', 'cost_marked_up') or any(c not in CATEGORIES for c in row['categories']) or row['rate_pct'] > 100:
             raise lib.LibraryError(422, 'invalid tax basis, categories or rate')
     return row
+
+
+def trade_id(value) -> str:
+    """An item's trade as it is stored: the trade catalog's id for a trade it knows ("Doors", "doors" -> "doors"), else
+    the typed words (at most 40 characters). The Library drop saves catalog ids; a typed or imported label is the same
+    trade, so it is stored the same way and every reader finds it."""
+    import trade_catalog
+    text = _text(value)[:40]
+    known = trade_catalog.find(text) if text else None
+    return known.id if known is not None else text
+
+
+def item_trade(item, book) -> str:
+    """The trade an item belongs to, as one answer: its cost code's trade when that code names one (the Library's
+    "Cost code and trade"), else the trade stored on the item (a Library drop sorts each row into a trade, with or
+    without a cost code). A catalog id where the trade is a catalog trade, else the words; '' when neither says."""
+    ref = (item or {}).get('cost_code')
+    if ref:
+        codes = (book or {}).get('cost_codes') or {}
+        code = codes.get(ref) or next((c for c in codes.values() if ref and _text(c.get('code')).lower() == _text(ref).lower()), None)
+        if code and _text(code.get('trade')):
+            return trade_id(code['trade'])
+    return trade_id((item or {}).get('trade'))
 
 
 def resolve_references(book):
@@ -589,6 +649,8 @@ def bulk_adjust(kind, pct, *, category='', ids=None, apply=False, by='', all_row
                                   {'id': change['id'], 'name': change['name'], field: change['after']},
                                   source=f'bulk {pct:+g}%', by=by)
             review_mod.clear_sample([c['id'] for c in rows])
+            if kind == 'items':
+                review_mod.price_changed([c['id'] for c in rows])
     return {'kind': kind, 'field': field, 'pct': pct, 'category': category, 'rows': rows, 'applied': bool(apply and rows)}
 
 
@@ -618,6 +680,36 @@ def coverage_source(raw, coverage):
     return out
 
 
+SOURCE_KINDS = ('list', 'quote', 'invoice', 'bid', 'accounting', 'catalog', 'estimate', 'crew', 'pack', 'manual')
+_ISO_DAY = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+
+def price_source(raw):
+    """Where a price came from, or None: {kind, label, vendor, ref, as_of, valid_until, doc}. `as_of` is the date on the
+    document (a quote's date, an invoice's date), not the day it was imported; `valid_until` a quote's expiry."""
+    if not isinstance(raw, dict) or raw.get('kind') not in SOURCE_KINDS:
+        return None
+    out = {'kind': raw['kind']}
+    for key, limit in (('label', 160), ('vendor', 120), ('ref', 60), ('doc', 200)):
+        text = ' '.join(str(raw.get(key) or '').split())[:limit]
+        text = re.sub(r'[\x00-\x1f\x7f]', '', text)
+        if text:
+            out[key] = text
+    for key in ('as_of', 'valid_until'):
+        day = str(raw.get(key) or '')[:10]
+        if _ISO_DAY.match(day):
+            try:
+                date.fromisoformat(day)
+                out[key] = day
+            except ValueError:
+                pass
+    return out
+
+
+def typed_source(label='Typed in the Library'):
+    return {'kind': 'manual', 'label': label, 'as_of': date.today().isoformat()}
+
+
 def put(kind, item_id, raw, *, by=''):
     import costbook_review as review_mod
     row = normalize(kind, item_id, raw)
@@ -631,15 +723,26 @@ def put(kind, item_id, raw, *, by=''):
                 row['sample'] = True
             if previous.get('unit_cost') != row.get('unit_cost') or raw.get('sample') is False:
                 row.pop('sample', None)
+        if kind == 'items' and previous is not None and previous.get('unit_cost') != row.get('unit_cost') \
+                and row.get('unit_cost') is not None and row.get('source') == previous.get('source'):
+            row['source'] = typed_source()   # a price typed over a quote's is no longer the quote's
         book[kind][item_id] = row = stamp_price(kind, row, previous)
         if len(book[kind]) > MAX_ROWS:
             raise lib.LibraryError(422, 'costbook kinds are limited to 20000 rows')
         resolve_references(book)
+        if kind == 'items' and row.get('cost_code'):
+            # a cost code that names a trade is the item's trade: the stored trade agrees with it, so a cost code picked
+            # in the inspector never leaves the drop's old trade behind
+            trade = item_trade(row, book)
+            if trade and trade != row.get('trade'):
+                row['trade'] = trade
         validate_references(book)
         lib._write_json(_path(), book)
         review_mod.record(kind, previous, row, source='edit', by=by)
         if previous is not None and PRICE_FIELDS.get(kind) and previous.get(PRICE_FIELDS[kind]) != row.get(PRICE_FIELDS[kind]):
             review_mod.clear_sample([item_id])
+            if kind == 'items':
+                review_mod.price_changed([item_id])
     return row
 
 
@@ -804,6 +907,34 @@ def loaded_rate(labor_class):
     return labor_class['base_wage'] * (1 + labor_class['burden_pct'] / 100) * labor_class['overtime_multiplier'] + labor_class['fringe']
 
 
+def round_cents_js(value) -> float:
+    """Dollars to the cent exactly as the page rounds them (``Math.round(v * 100) / 100``: half up on the float the page
+    holds), so a rate the server offers reads as Settings › Company › Labor rates shows it ($66.625 is $66.63 there, and
+    Python's round() gave $66.62)."""
+    v = float(value) * 100
+    r = math.floor(v)
+    return (r + 1 if v - r >= 0.5 else r) / 100
+
+
+def shown_loaded_rate(labor_class) -> float:
+    """The loaded hourly rate as Settings › Company › Labor rates shows it (frontend lib/setupModel.js loadedRate, the
+    same arithmetic in the same order, then round_cents_js): wage x (1 + burden) x overtime + fringe, a missing, negative or
+    unreadable part as 0 and an overtime of 0 or less as 1. backend/tests/test_worker_rate_rounding.py holds the two equal."""
+    def num(v):
+        try:
+            n = float(v)
+        except (TypeError, ValueError):
+            return 0.0
+        return n if math.isfinite(n) and n > 0 else 0.0
+    c = labor_class or {}
+    try:
+        ot = float(c.get('overtime_multiplier'))
+    except (TypeError, ValueError):
+        ot = 0.0
+    ot = ot if math.isfinite(ot) and ot > 0 else 1.0
+    return round_cents_js(num(c.get('base_wage')) * (1 + num(c.get('burden_pct')) / 100) * ot + num(c.get('fringe')))
+
+
 def crew_rate(crew, book):
     return sum(loaded_rate(book['labor_classes'][c['labor_class_id']]) * c['count'] for c in crew['members']) + sum(
         book['equipment'][c['equipment_id']]['rate'] / book['equipment'][c['equipment_id']]['hours_per_period'] * c['count'] for c in crew['equipment'])
@@ -817,6 +948,10 @@ def summary():
     result['crews'] = [{**r, 'hourly_rate': crew_rate(r, book)} for r in result['crews']]
     # a labor item priced from hours shows its derived rate beside the stored row (the row itself stays unpriced)
     result['items'] = [{**r, 'hour_rate': rate} if (rate := hour_rate(r, book)) is not None else r for r in result['items']]
+    # the item's trade as the Library shows it (its cost code's trade, else the trade stored on it): one answer for the
+    # inspector's "Cost code and trade", the Trade column and its facet (a dropped door read "None" with trade "doors")
+    import trade_catalog
+    result['items'] = [{**r, 'trade_label': trade_catalog.label_for(t)} if (t := item_trade(r, book)) else r for r in result['items']]
     import legacy_spreadsheets
     import costbook_imports
     formats = ['.csv', '.tsv', '.txt', '.json', '.xlsx', '.pdf', *costbook_imports.IMAGE_SUFFIXES]
@@ -830,8 +965,36 @@ def summary():
     for i, row in book['items'].items():   # a starter-kit sample (row flag) shows as the Library's "sample" tag
         if row.get('sample') and 'sample' not in item_tags.get(i, []):
             item_tags[i] = [*item_tags.get(i, []), 'sample']
-    return {**result, 'item_tags': item_tags, 'revision': revision(book), 'fields': FIELDS, 'import_fields': IMPORT_FIELDS,
+    rev = revision(book)
+    # the company's setup labor rate ({id, name, rate} or None): offered on a labor twin that waits for a rate, never
+    # applied by itself (founder rule 2026-11-30, readiness.setup_labor_rate)
+    import readiness
+    # several worker rates and no blended one: their average and each rate, to choose from (readiness.worker_labor_rates)
+    return {**result, 'setup_labor_rate': readiness.setup_labor_rate(book), 'labor_rate_choices': readiness.worker_labor_rates(book), 'item_tags': item_tags, 'item_trades': item_trades(book, rev), 'revision': rev, 'fields': FIELDS,
+            'import_fields': IMPORT_FIELDS,
             'import_formats': formats, 'grid_enabled': costbook_grid.enabled()}
+
+
+_ITEM_TRADES: dict = {}
+
+
+def item_trades(book, rev=None) -> dict:
+    """{item id: trade} for every item whose trade is known: its own (the Library drop's), else its cost code's, else its
+    name's words (library_sort.trade_for: "LVT" is flooring, "Galvanized ductwork" mechanical). Rides beside the rows like
+    item_tags, so a condition's price picker offers its own trade's items (HVAC live test 2026-12-14: a duct condition
+    offered LVT and FL-1). Read once per library revision: the words take ~0.1 ms an item."""
+    rev = rev or revision(book)
+    if _ITEM_TRADES.get('rev') != rev:
+        import condition_library
+        import library_sort
+        out = {}
+        for i, row in (book.get('items') or {}).items():
+            trade = condition_library._item_trade(row, book) or library_sort.trade_for(row.get('name'), row.get('unit') or '')
+            if trade:
+                out[i] = condition_library.package_trade(trade)
+        _ITEM_TRADES.clear()
+        _ITEM_TRADES.update(rev=rev, trades=out)
+    return dict(_ITEM_TRADES['trades'])
 
 
 def _preview_rate(kind, row, book):
@@ -939,6 +1102,24 @@ def with_hour_rates(book):
     return book if items is None else {**book, 'items': items}
 
 
+def without_unconfirmed_zero(book):
+    """The live library as pricing reads it: a $0 price nobody said is free is no price (coordinator check of e2c471656:
+    a $0 Library item read "Priced" on the bid sheet and the estimate CSV). It prices a line as a blank price does
+    (costbook_ref_unpriced: the line needs a price). An item marked "price confirmed" (an import's explicit 0, the
+    Library's "It really is free": costbook_review.CONFIRMED_TAG) keeps its real $0.00. A submitted bid's frozen copy
+    is not read through this: it keeps the numbers it was sent with."""
+    import costbook_review
+    marks = costbook_review.tags()
+    items = None
+    for key, row in (book.get('items') or {}).items():
+        cost = row.get('unit_cost')
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost == 0 \
+                and costbook_review.CONFIRMED_TAG not in marks.get(key, []):
+            items = items if items is not None else dict(book['items'])
+            items[key] = {**row, 'unit_cost': None}
+    return book if items is None else {**book, 'items': items}
+
+
 def _nonzero(value) -> bool:
     """A stated number that is not zero (0 install hours is no labor: concrete trade check, ready-mix at 0 h/cy)."""
     try:
@@ -999,6 +1180,7 @@ _PRICED_TEXT = re.compile(r'^\s*\$?\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d
                           r'(?:(?:/|per|an?|each|ea\.?)\s*)*([a-z][a-z0-9. ]{0,11}?)?\s*\.?\s*$', re.I)
 
 
+_EXPONENT = re.compile(r'^\s*\$?\s*(?:\d+(?:\.\d*)?|\.\d+)e[+-]?\d+\s*$', re.I)
 _COMMA_DECIMAL = re.compile(r'^\s*\$?\s*(?:\d{1,3}(?:\.\d{3})+|\d+),\d{1,2}\s*(?:%|[a-z/ ]{0,12})?\s*$', re.I)
 _THOUSANDS_COMMA = re.compile(r'\d,\d{3}(?!\d)')
 
@@ -1060,6 +1242,8 @@ def _price_with_unit(value):
     if not isinstance(value, str) or not value.strip():
         return None, ''
     from modules.estimator_guide.engines.takeoff import norm_unit
+    if _EXPONENT.match(value):
+        return None, ''   # "1e9" is a number written in powers of ten, never "$1 per E9" (W13)
     m = _PRICED_TEXT.match(value.strip())
     if not m:
         return None, ''
@@ -1176,7 +1360,17 @@ def _review_context(entries, detected, from_percent, notes):
     for key, value in prices.items():
         by_category.setdefault(key[1], {})[key] = value
     outliers = set().union(*(review_mod.outliers(group) for group in by_category.values())) if by_category else set()
-    return {'detected': detected, 'from_percent': from_percent, 'notes': notes, 'outliers': outliers,
+    # a $1 among labor prices of 0.85, 0.95 and 1.05 is a real price, not a stand-in: three or more other prices in the
+    # same column within half to double of it
+    in_line = set()
+    for group in by_category.values():
+        for key, value in group.items():
+            if value in review_mod.PLACEHOLDER_NUMBERS:
+                near = sum(1 for k, v in group.items() if k != key and v not in review_mod.PLACEHOLDER_NUMBERS
+                           and value / 2 <= v <= value * 2)
+                if near >= 3:
+                    in_line.add(key)
+    return {'detected': detected, 'from_percent': from_percent, 'notes': notes, 'outliers': outliers, 'in_line': in_line,
             'unit_mapped': 'unit' in detected, 'code_mapped': 'code' in detected,
             'any_code': any(not _blank_cell(raw.get('code')) for _, (raw, _) in entries),
             'units_normalized': [{'from': a, 'to': b, 'rows': rows[:50], 'count': len(rows)} for (a, b), rows in renamed.items()]}
@@ -1311,7 +1505,8 @@ def _review_row(review, n, category, raw, old, item_id, book, ctx):
             value = _as_number(price)
             if value is not None:
                 saved = _as_number((old or {}).get('unit_cost'))
-                if value in review_mod.PLACEHOLDER_NUMBERS:     # a 0 is a real price (owner-furnished, no charge), never a stand-in
+                if value in review_mod.PLACEHOLDER_NUMBERS and (n, category or '') not in ctx.get('in_line', ()):
+                    # a 0 is a real price (owner-furnished, no charge), never a stand-in
                     if flag('placeholder', value=value).get('action') == 'unpriced':
                         raw['unit_cost'] = None
                 elif (n, category or '') in ctx['outliers'] or (saved and saved > 0 and value >= 10 * saved and value >= 100):
@@ -1625,6 +1820,12 @@ def preview(kind, data, filename, mapping=None, by='', *, sheet=None, header_row
                 state = 'added' if old is None else 'unchanged' if old == row else 'changed'
                 if PRICE_FIELDS.get(kind) and state != 'unchanged' and (old is None or old.get(PRICE_FIELDS[kind]) != row.get(PRICE_FIELDS[kind])):
                     row['price_updated_at'] = lib._now()   # stamped in the preview, so a replayed commit writes the same row
+                    if kind == 'items' and 'source' not in patch:
+                        # the new price is this file's: its source is the file, dated the day it was read
+                        row.pop('source', None)
+                        if row.get('unit_cost') is not None:
+                            row['source'] = {'kind': 'list', 'label': Path(str(filename or 'Price list')).stem[:160] or 'Price list',
+                                             'as_of': date.today().isoformat()}
                 counts[state] += 1
                 change = {'row': n, 'state': state, 'before': old, 'after': row}
                 if table.reader:
@@ -1798,7 +1999,12 @@ def commit(preview_id, *, name='', remember_mapping='', by=''):
                 review_mod.record(kind, old, row, source='grid' if record.get('grid_origin') else 'import',
                                   by=by or record.get('by', ''), batch=preview_id, batch_name=record['batch_name'])
         if price_field:
-            review_mod.clear_sample([r['id'] for r in record['rows'] if (before_rows.get(r['id']) or {}).get(price_field) != r.get(price_field)])
+            moved = [r['id'] for r in record['rows'] if (before_rows.get(r['id']) or {}).get(price_field) != r.get(price_field)]
+            review_mod.clear_sample(moved)
+            if kind == 'items':
+                # an import's explicit 0 is "intentionally free" (the drop asked "It really is free"): marked confirmed
+                review_mod.price_changed(moved, confirmed={r['id'] for r in record['rows'] if r.get(price_field) == 0}
+                                         if not record.get('grid_origin') else ())
         if remember_mapping and record.get('mapping'):
             try:
                 profile = review_mod.save_profile(kind, remember_mapping, record.get('headers') or [], record['mapping'], by=by)
@@ -1917,3 +2123,63 @@ def correct_preview_rows(preview_id, changes, *, by='', grid=False):
             record['superseded_by'] = next_id
             lib._write_json(folder / 'preview.json', record)
         return {key: value for key, value in corrected.items() if key != 'rows'}
+
+
+def stage_rows(kind, rows, *, filename, by='', batch_name=''):
+    """Stage rows another reader already understood (library_drop: a whole drop of files, reviewed on one page) as one
+    committable import record, so `commit`, history, the batch list and roll back treat it like any other import.
+
+    Each row is {**fields, 'id'?: existing entry to update}. A row without an id re-uses the entry of its name (and
+    category and code), as a file import does; fields it does not state keep the entry's saved values."""
+    _kind(kind)
+    if not isinstance(rows, list) or not rows or len(rows) > MAX_ROWS:
+        raise lib.LibraryError(422, f'stage between 1 and {MAX_ROWS} rows')
+    preview_id = uuid.uuid4().hex
+    with _LOCK:
+        book = load()
+        base_revision = revision(book)
+        index = _name_index(book, kind)
+        diff, proposed, errors, seen = [], [], [], set()
+        counts = {'added': 0, 'changed': 0, 'unchanged': 0}
+        for n, raw in enumerate(rows, 1):
+            try:
+                raw = dict(raw)
+                item_id = _text(raw.pop('id', '')) or _id_for_name(book, kind, raw.get('name'), raw.get('category') if kind == 'items' else None,
+                                                                index, raw.get('code') if kind == 'items' else None)
+                if item_id in seen:
+                    continue   # the drop already merged twins; a repeat is the same entry
+                seen.add(item_id)
+                old = book[kind].get(item_id)
+                merged = {**(old or {}), **{k: v for k, v in raw.items() if v is not None or k == 'unit_cost'}}
+                if kind == 'items' and old is not None and 'unit_cost' not in raw:
+                    merged['unit_cost'] = old.get('unit_cost')
+                row = normalize(kind, item_id, merged)
+                row = stamp_price(kind, row, old)
+                if old is not None and old.get('sample') and kind == 'items' and old.get('unit_cost') == row.get('unit_cost'):
+                    row['sample'] = True
+                state = 'added' if old is None else 'unchanged' if old == row else 'changed'
+                counts[state] += 1
+                diff.append({'row': n, 'state': state, 'before': old, 'after': row})
+                proposed.append(row)
+            except lib.LibraryError as exc:
+                errors.append({'row': n, 'message': exc.message})
+        if errors:
+            raise lib.LibraryError(422, 'row ' + str(errors[0]['row']) + ': ' + errors[0]['message'])
+        candidate = {**book, kind: {**book[kind], **{r['id']: r for r in proposed}}}
+        resolve_references(candidate)
+        validate_references(candidate)
+        # a row is compared with its entry once its references are resolved: a file's "08 11 13" is the cost code's id
+        # by now, so the same file dropped again reads unchanged, not "updated" (retest 9)
+        counts = {'added': 0, 'changed': 0, 'unchanged': 0}
+        for d in diff:
+            d['state'] = 'added' if d['before'] is None else 'unchanged' if d['before'] == d['after'] else 'changed'
+            counts[d['state']] += 1
+        record = {'preview_id': preview_id, 'kind': kind, 'filename': str(filename)[:200], 'sha256': '', 'revision': base_revision,
+                  'candidate_revision': revision(candidate), 'mapping': {}, 'headers': [], 'needs_mapping': False,
+                  'sheets': [], 'sheet': None, 'header_row': 1, 'warnings': [], **counts, 'row_errors': [], 'diff': diff,
+                  'rows': proposed, 'by': by, 'created_at': lib._now(), 'suggested_mapping': {}, 'issues': [],
+                  'resolutions': {}, 'batch_name': str(batch_name or filename)[:120], 'staged_by': 'library_drop'}
+        folder = lib.root() / 'costbook_imports' / preview_id
+        folder.mkdir(parents=True, exist_ok=True)
+        lib._write_json(folder / 'preview.json', record)
+    return {k: record[k] for k in ('preview_id', 'kind', 'added', 'changed', 'unchanged', 'revision')}

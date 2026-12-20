@@ -50,11 +50,11 @@ export default function CanvasDock({ takeoffOpen, onTakeoff, conditionCount = 0,
   return (
     <div className="cv-dock" role="toolbar" aria-label={tx("Panels")} {...dockDrag.props}
       title={tx("Panels — drag up or down to move them; double-click to put them back")}>
-      <button type="button" className="cv-dock-btn" aria-pressed={!!takeoffOpen && !assistantOpen} onClick={bringForward(takeoffOpen, onTakeoff)}
+      <button type="button" className="cv-dock-btn" data-guide="dock-conditions" aria-pressed={!!takeoffOpen && !assistantOpen} onClick={bringForward(takeoffOpen, onTakeoff)}
         title={tx("Conditions — what you're taking off, its quantities and pricing")}>
         <Icon name="list" size={15} /><span>{tx("Conditions")}</span>{conditionCount > 0 && <span className="cv-dock-n">{conditionCount}</span>}
       </button>
-      {schedules && <button type="button" className="cv-dock-btn" aria-pressed={!!schedulesOpen && !assistantOpen} onClick={bringForward(schedulesOpen, onSchedules)} disabled={!schedulesAvailable}
+      {schedules && <button type="button" className="cv-dock-btn" data-guide="dock-schedules" aria-pressed={!!schedulesOpen && !assistantOpen} onClick={bringForward(schedulesOpen, onSchedules)} disabled={!schedulesAvailable}
         title={schedulesAvailable ? tx("Schedules — every schedule read off the drawings, and what a drawing model found") : tx("Open a sheet to see its schedules")}>
         <Icon name="takeoff" size={15} /><span>{tx("Schedules")}</span>
       </button>}

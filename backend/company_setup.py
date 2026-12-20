@@ -227,7 +227,37 @@ def facts() -> dict:
     out.update(_ai_facts(out["projects"]))
     out["saved_markups"] = sorted(k for k in settings_mod.MARKUP_DEFAULTS if settings_mod.saved_value(k) is not None)
     out["markups_saved"] = bool(out["saved_markups"])
+    # whether the company chose a time zone (the default is Eastern): More settings presets only what the region settles
+    out["time_zone_saved"] = settings_mod.saved_value("time_zone") is not None
+    out["default_markups"] = default_markups(out["settings"])
     return out
+
+
+# the markups a new estimate starts with, in the order they are said (settings DEFAULTS "default_*"); a rate of 0 is said
+# only for tax ("no sales tax"): a new company's estimates carry 30% / 30% margins and 2% freight before anyone sets them
+_SAID_MARKUPS = (("labor_margin_pct", "labor margin"), ("material_margin_pct", "material margin"), ("overhead_pct", "overhead"),
+                 ("profit_pct", "profit"), ("contingency_pct", "contingency"), ("bond_pct", "bond"),
+                 ("freight_rate_pct", "freight"), ("tax_rate_pct", "sales tax"))
+
+
+def default_markups(s: dict) -> dict:
+    """{field: percent} of the markups a new estimate starts with: every rate that adds something, and tax always."""
+    out = {}
+    for field, _ in _SAID_MARKUPS:
+        try:
+            v = float(s.get("default_" + field) or 0)
+        except (TypeError, ValueError):
+            v = 0.0
+        if v or field == "tax_rate_pct":
+            out[field] = round(v, 4)
+    return out
+
+
+def default_markups_words(d: dict) -> str:
+    """"Using the default markups: 30% labor margin, 30% material margin, 2% freight, no sales tax"."""
+    pct = lambda v: f"{v:g}%"  # noqa: E731
+    parts = [f"{pct(d[f])} {name}" if d.get(f) else f"no {name}" for f, name in _SAID_MARKUPS if f in d]
+    return "Using the default markups: " + ", ".join(parts)
 
 
 def _ai_facts(has_projects: int) -> dict:
@@ -247,9 +277,9 @@ def _ai_facts(has_projects: int) -> dict:
         if out["ai_signed_in"]:
             bill = ka_account.billing() or {}
             out["ai_card"] = bill.get("card_on_file") is True
-            free = bill.get("first_set_free") or {}
-            if isinstance(free.get("pages"), int) and free["pages"] > 0:
-                out["ai_card_pages"] = free["pages"]
+            pages = ka_account.free_pages_of(bill)   # billing.starter, else an older platform's first_set_free
+            if pages:
+                out["ai_card_pages"] = pages
     except Exception:  # noqa: BLE001 - not known: the steps read as not done, never an error
         return out
     try:
@@ -314,7 +344,10 @@ def sheets(f: dict) -> list[dict]:
         "labor": ("done" if f["labor_classes"] else "none", None,
                   f"{f['labor_classes']} labor rate{'' if f['labor_classes'] == 1 else 's'}" if f["labor_classes"]
                   else "No labor rate yet"),
-        "markups": ("done" if f["markups_saved"] or "markups" in saved else "none", None, ""),
+        # never saved: the defaults price every estimate all the same, so the sheet says they are in use (retest
+        # 2026-12-16: "Set markups and tax" read To do while 30% / 30% / 2% applied in the bid total)
+        "markups": ("done" if f["markups_saved"] or "markups" in saved else "progress", None,
+                    "" if f["markups_saved"] or "markups" in saved else default_markups_words(f.get("default_markups") or {})),
         "proposal": ("done" if all(letter) else "progress" if any(letter) or language else "none", None,
                      "Logo and address set" if all(letter) else "Logo missing" if letter[1] else "Address missing" if letter[0] else ""),
         "team": ("done" if f["people"] > 1 or _team(s) else "none", None,
@@ -349,6 +382,7 @@ def checklist(f: dict) -> list[dict]:
         out.append({"id": "samples", "label": f"Replace {f['sample_items']} sample price{'' if f['sample_items'] == 1 else 's'}",
                     "done": False, "count": f["sample_items"], "detail": "Sample prices hold every client document until replaced",
                     "sheet": "cost_data"})
+    on_defaults = bool(f.get("default_markups")) and not (f["markups_saved"] or "markups" in _saved_steps(s))
     out += [
         {"id": "conditions", "label": "Make conditions from your items", "done": f["conditions"] > 0,
          "detail": f"{f['conditions']} conditions" if f["conditions"] else "One click per trade once prices are in", "sheet": "conditions"},
@@ -356,7 +390,9 @@ def checklist(f: dict) -> list[dict]:
          "detail": (f"Your list has {f['labor_items']} labor price{'' if f['labor_items'] == 1 else 's'}; a rate prices crews and hours"
                     if f["labor_items"] else "Wage and burden, or one blended rate"), "sheet": "labor"},
         {"id": "markups", "label": "Set markups and tax", "done": bool(f["markups_saved"] or "markups" in _saved_steps(s)),
-         "detail": "Margins, tax, overhead, profit, bond", "sheet": "markups"},
+         # what applies until they are set: the defaults, said with their numbers (the item links to the Markups sheet)
+         "detail": default_markups_words(f["default_markups"]) if on_defaults else "Margins, tax, overhead, profit, bond",
+         **({"defaults": f["default_markups"]} if on_defaults else {}), "sheet": "markups"},
         {"id": "letterhead", "label": {(True, False): "Letterhead: add your address", (False, True): "Letterhead: add your logo"}.get(
             _letterhead(s), "Letterhead: logo and address"),
          "done": all(_letterhead(s)),
@@ -376,9 +412,9 @@ def checklist(f: dict) -> list[dict]:
             {"id": "ai_card", "label": "Add a card", "done": bool(f["ai_card"]),
              "detail": f"First {f['ai_card_pages']} Plan Indexer pages free", "sheet": "", "link": "/marketplace", "action": "add_card"},
             {"id": "ai_index", "label": "Index a plan set", "done": bool(f["ai_indexed"]),
-             "detail": "The Plan Indexer reads every sheet", "sheet": "", "link": f"/projects/{pid}" if pid else "/projects/new"},
+             "detail": "The Plan Indexer reads every sheet", "sheet": "", "link": f"/projects/{pid}" if pid else "/projects/start"},
             {"id": "ai_models", "label": "Run a drawing model", "done": bool(f["ai_models"]),
-             "detail": "Finds doors, windows and walls on a sheet", "sheet": "", "link": f"/projects/{pid}/canvas" if pid else "/projects/new"},
+             "detail": "Finds doors, windows and walls on a sheet", "sheet": "", "link": f"/projects/{pid}/canvas" if pid else "/projects/start"},
         ]
     return out if f.get("hosted_workspace") else [i for i in out if i["id"] not in HOSTED_ONLY]
 
@@ -400,6 +436,7 @@ def view() -> dict:
     return {
         "sheets": sh, "checklist": items, "open": open_ids, "resume": resume, "progress": progress,
         "saved_markups": f["saved_markups"],
+        "time_zone_saved": bool(f.get("time_zone_saved")),
         "started": bool(_text(s.get("setup_done"))), "finished": str(s.get("setup_done") or "").startswith("20"),
         "dismissed": dismissed, "hosted_workspace": bool(f.get("hosted_workspace")),
         "counts": {k: f[k] for k in ("items", "priced_items", "unpriced_items", "sample_items", "labor_classes",

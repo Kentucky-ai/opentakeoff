@@ -350,6 +350,35 @@ def test_a_linear_trade_run_with_a_wall_height_measures_its_wall_surface(client,
         assert all(line.qty is None for line in model.estimate_lines)
 
 
+@pytest.mark.parametrize("cond, height", [
+    # Linear tool check 2026-12-16: the parameter box wrote params.height_ft = 7 alone; the rail's H box showed 7, the
+    # commit's formulas read 7, and the Estimate's wall surface kept reading height_ft = 9 (390.48 LF x 9 = 3,514.35 SF)
+    ({"trade": "wall covering", "height_ft": 9, "params": {"height_ft": 7}}, 7),
+    ({"trade": "wall covering", "height_ft": 9, "params": {"height_ft": 9}}, 9),
+    ({"trade": "wall covering", "height_ft": 9, "params": {}}, 9),
+    ({"trade": "wall covering", "params": {"height_ft": 7}}, 7)])
+def test_a_linear_trade_runs_wall_surface_reads_the_one_condition_height(client, cond, height):
+    from condition_height import condition_height_ft
+    import revision_quantity
+    rows = [{"item": "Fictional wallcovering", "role": "finish", "unit": "sf", "basis": "wall_sf"}]
+    full = {"id": "wc", "finish_tag": "WC-1", "measure_kind": "linear",
+            "parameter_metadata": {"height_ft": {"dimension": "length", "unit": "ft", "origin": "user"}}, "buildup": rows, **cond}
+    run = {"id": "run", "condition_id": "wc", "measure_role": "linear", "computed": {"perimeter_lf": 390.48}}
+    assert condition_height_ft(full) == height
+    model = commit(client, {"conditions": [full], "shapes": [run]})
+    assert model.scope_items[0].measure.wall_sf == pytest.approx(390.48 * height)
+    assert model.estimate_lines[0].base_qty == pytest.approx(390.48 * height, abs=0.01)
+    assert revision_quantity.priced_quantity(run, full) == (pytest.approx(390.48 * height), "SF")
+
+
+def test_condition_height_ft_reads_height_ft_on_a_condition_of_no_other_trade():
+    from condition_height import condition_height_ft
+    assert condition_height_ft({"height_ft": 9, "params": {"height_ft": 7}}) == 9
+    assert condition_height_ft({"params": {"height_ft": 7}}) == 7
+    assert condition_height_ft({"height_ft": None, "params": {}}) is None
+    assert condition_height_ft({"trade": "paint", "height_ft": "x", "params": {"height_ft": True}}) is None
+
+
 def _rename(cond, new_tag):
     """What the Conditions panel does: the tag changes and the edit is recorded on the condition."""
     return {**cond, "finish_tag": new_tag,

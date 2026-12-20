@@ -20,7 +20,8 @@ ok(/window\.open\(url, "_blank"/.test(account) && /opener\?\.openUrl/.test(accou
 const portal = src("lib/portal.js");
 ok(/intent === "signin" \|\| intent === "create"[\s\S]{0,400}startSignIn/.test(portal), "openPortal(…, signin) starts the native sign-in");
 ok(!/startThenOpen\([^)]*show\(/.test(src("pages/Marketplace.jsx")), "the Marketplace pane never shows the authorize page");
-ok(/startSignIn\(intent\)/.test(src("main.jsx")), "an old /marketplace?intent=signin link starts the native sign-in");
+// (not as a press: after a sign-out the server refuses it, so an old link signs nobody back in; ka_account.begin)
+ok(/startSignIn\(intent, "", \{ pressed: false \}\)/.test(src("main.jsx")), "an old /marketplace?intent=signin link starts the native sign-in");
 
 // startThenOpen opens only a real authorize URL, top-level
 const opened = [];

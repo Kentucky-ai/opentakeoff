@@ -8,8 +8,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../../api.js";
 import { authedFetch } from "../../authToken.js";
-import { pickerRows } from "../../lib/sheetPickerRows.js";
+import { pagesUnknown, pickerRows } from "../../lib/sheetPickerRows.js";
 import { Ico } from "./icons.jsx";
+import { readPriceWords } from "../../lib/takeoffPrice.js";
 import { tx } from "../../i18n/index.js";
 
 function Thumb({ projectId, sheetId }) {
@@ -51,13 +52,15 @@ export default function SheetPicker({ projectId, initial = [], onClose, onConfir
   // refreshes until the index is ready, and the suggested pages arrive with it unless the person already chose.
   const [counting, setCounting] = useState(false);
   useEffect(() => {
-    let live = true, timer = 0;
+    let live = true, timer = 0, tries = 0;
     const load = () => Promise.all([api.canvasSheets(projectId), api.planIndex(projectId).catch(() => null), reading ? api.parseSuggestions(projectId).catch(() => null) : Promise.resolve(null)])
       .then(([files, index, suggestions]) => {
         if (!live) return;
-        setRows(pickerRows((files?.sheets || []).filter(file => !reading || !suggestions?.readable_files || suggestions.readable_files.includes(file.name)), index));
+        const listed = (files?.sheets || []).filter(file => !reading || !suggestions?.readable_files || suggestions.readable_files.includes(file.name));
+        setRows(pickerRows(listed, index));
         if (!initial.length && !touched.current && suggestions?.sheets?.length) setSel(new Set(suggestions.sheets));
-        const busy = ["indexing", "stale"].includes(index?.state);
+        // a file whose page count is not stamped yet (the server counts it in the background) is asked for again, a few times
+        const busy = ["indexing", "stale"].includes(index?.state) || (pagesUnknown(listed, index) && ++tries <= 10);
         setCounting(busy);
         if (busy) timer = setTimeout(load, 3000);
       })
@@ -67,6 +70,16 @@ export default function SheetPicker({ projectId, initial = [], onClose, onConfir
   }, [projectId, reading]);
 
   const picked = useMemo(() => (rows || []).filter((r) => sel.has(r.sheet_id)), [rows, sel]);
+  // what reading the picked pages costs (GET parse-estimate's price), asked again as the pick changes; never $0.00
+  const [quote, setQuote] = useState(null);
+  const pickedKey = picked.map((r) => r.sheet_id).join("|");
+  useEffect(() => {
+    if (!reading || !picked.length) { setQuote(null); return undefined; }
+    let live = true;
+    const t = setTimeout(() => { api.parseEstimate(projectId, picked.map((r) => r.sheet_id)).then((e) => { if (live) setQuote(e); }, () => { if (live) setQuote(null); }); }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [projectId, reading, pickedKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const price = reading && picked.length ? readPriceWords(quote, picked.length) : null;
   const shown = (rows || []).filter((r) => !q || `${r.label} ${r.sheet_id}`.toLowerCase().includes(q.toLowerCase()));
   const allShown = shown.length > 0 && shown.every((r) => sel.has(r.sheet_id));
   const toggleShown = () => { touched.current = true; setSel((s) => { const n = new Set(s); for (const r of shown) { if (allShown) n.delete(r.sheet_id); else if (n.size < 200) n.add(r.sheet_id); } return n; }); };
@@ -126,11 +139,12 @@ export default function SheetPicker({ projectId, initial = [], onClose, onConfir
         <div className="ot-dialog-foot as-pick-foot">
           <span className="as-pick-line" role="status" data-testid="pick-preview">
             {pvError || (picked.length ? tx("{{length}} {{v1}}{{v2}} picked.", { length: picked.length, v1: reading ? tx("page") : tx("sheet"), v2: picked.length === 1 ? "" : "s" }) : tx("Pick the {{v1}}.", { v1: reading ? tx("pages to read") : tx("sheets the AI takeoff may work on") }))}
+            {!pvError && price && quote && <span data-testid="pick-price"> {price.known ? tx("Kentucky AI models, billed to your company: {{text}}.", { text: price.text }) : `${price.text}.`}</span>}
           </span>
           <button type="button" className="ot-btn ot-btn-ghost" onClick={onClose}>{tx("Cancel")}</button>
           <button type="button" className="ot-btn ot-btn-primary" disabled={!picked.length}
             onClick={() => onConfirm(picked.map((r) => ({ sheet_id: r.sheet_id, label: r.number || r.label })))}>
-            {reading ? tx("Read") : tx("Use")} {picked.length || ""} {reading ? "page" : "sheet"}{picked.length === 1 ? "" : "s"}
+            {reading && price && quote ? price.button : <>{reading ? tx("Read") : tx("Use")} {picked.length || ""} {reading ? "page" : "sheet"}{picked.length === 1 ? "" : "s"}</>}
           </button>
         </div>
       </div>

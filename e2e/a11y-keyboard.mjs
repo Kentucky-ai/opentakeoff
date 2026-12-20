@@ -78,12 +78,12 @@ await tabTo(p, /Drywall & framing/); await p.keyboard.press('Space');
 await tabTo(p, /^Subcontractor/); await p.keyboard.press('Space');
 await tabTo(p, /Save and continue/); await p.keyboard.press('Enter'); await p.waitForTimeout(1200);
 // cost data: a radio group is one Tab stop, arrows choose (Skip for now is the third)
-await tabTo(p, /^Import your price list/); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown');
+await tabTo(p, /^Drop in the files you have/); await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown');
 assert(/^Skip for now/.test((await active(p)).name), 'arrow keys move through a radio group');
 await tabTo(p, /^Continue/); await p.keyboard.press('Enter'); await p.waitForTimeout(1200);
 
 // ---- a project with its plan ---------------------------------------------------------------------------------------------
-await p.goto(base + '/projects/new'); await p.waitForTimeout(1500);
+await p.goto(base + '/projects/new?form=full'); await p.waitForTimeout(1500);
 assert.equal((await active(p))?.id, 'np-name', 'New project starts in its name field');
 await p.keyboard.type('Keyboard Bid One');
 await tabTo(p, /^Add plan files/); await p.keyboard.press('Enter'); await p.waitForTimeout(800);

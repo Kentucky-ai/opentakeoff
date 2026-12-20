@@ -1,0 +1,162 @@
+{
+  "kind": "bid",
+  "items": [
+    {
+      "name": "Rooftop units, 4 ea, furnish and install, curbs and crane",
+      "unit": "LS",
+      "unit_cost": 186400.0,
+      "trade": "23",
+      "category": "subcontract",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Ductwork and duct insulation",
+      "unit": "LS",
+      "unit_cost": 94250.0,
+      "trade": "23",
+      "category": "subcontract",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "VAV terminal boxes, 22 ea, installed",
+      "unit": "LS",
+      "unit_cost": 41800.0,
+      "trade": "23",
+      "category": "subcontract",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Hot water reheat piping and specialties",
+      "unit": "LS",
+      "unit_cost": 57300.0,
+      "trade": "23",
+      "category": "subcontract",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "DDC controls and programming",
+      "unit": "LS",
+      "unit_cost": 38900.0,
+      "trade": "23",
+      "category": "subcontract",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Test, adjust and balance",
+      "unit": "LS",
+      "unit_cost": 9600.0,
+      "trade": "23",
+      "category": "subcontract",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Startup, commissioning support",
+      "unit": "LS",
+      "unit_cost": 6400.0,
+      "trade": "23",
+      "category": "subcontract",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Additional VAV box (single duct, DDC)",
+      "unit": "EA",
+      "unit_cost": 1850.0,
+      "trade": "23",
+      "category": "subcontract",
+      "date": "2026-12-03",
+      "pricing": "unit_price"
+    },
+    {
+      "name": "Additional flex duct, 8\" insulated",
+      "unit": "LF",
+      "unit_cost": 14.25,
+      "trade": "23",
+      "category": "subcontract",
+      "date": "2026-12-03",
+      "pricing": "unit_price"
+    },
+    {
+      "name": "Additional 24x24 supply diffuser",
+      "unit": "EA",
+      "unit_cost": 212.0,
+      "trade": "23",
+      "category": "subcontract",
+      "date": "2026-12-03",
+      "pricing": "unit_price"
+    },
+    {
+      "name": "Additional thermostat, BACnet",
+      "unit": "EA",
+      "unit_cost": 485.0,
+      "trade": "23",
+      "category": "subcontract",
+      "date": "2026-12-03",
+      "pricing": "unit_price"
+    },
+    {
+      "name": "Insulated spiral duct 12\" dia.",
+      "unit": "LF",
+      "unit_cost": 38.4,
+      "trade": "23",
+      "category": "subcontract",
+      "date": "2026-12-03",
+      "pricing": "unit_price"
+    }
+  ],
+  "markups": {
+    "overhead_pct": null,
+    "profit_pct": null,
+    "overhead_profit_combined_pct": 15,
+    "bond_pct": null,
+    "tax_pct": null,
+    "contingency_pct": null
+  },
+  "labor_rates": [
+    {
+      "name": "Sheet metal journeyman",
+      "rate": 88.5
+    },
+    {
+      "name": "Pipefitter",
+      "rate": 96.0
+    },
+    {
+      "name": "Controls tech",
+      "rate": 104.0
+    }
+  ],
+  "alternates": [
+    {
+      "name": "Alternate 1 - Add MERV 13 filtration on all RTUs",
+      "amount": 6850.0
+    },
+    {
+      "name": "Alternate 2 - Deduct economizers (fixed outside air)",
+      "amount": -11200.0
+    }
+  ],
+  "inclusions": [],
+  "exclusions": [
+    "Roof curbs furnished by roofing contractor; we install the units only on provided curbs",
+    "Fire dampers and smoke detection wiring by others",
+    "Electrical power wiring and disconnects",
+    "Asbestos or hazardous materials abatement",
+    "Painting and finish of exposed duct",
+    "Permits and plan review fees"
+  ],
+  "terms": "valid 45 days; net 30; 1 yr warranty",
+  "proposal_sections": [
+    "Introduction",
+    "Base Bid",
+    "Unit Prices",
+    "Alternates",
+    "Exclusions",
+    "Terms"
+  ],
+  "company_name": "Tallgrass Mechanical Services",
+  "client": "Birchfield Construction Group",
+  "project": "Lakeshore Community Library - HVAC",
+  "date": "2026-12-03",
+  "valid_through": "2027-01-17",
+  "wording": "narrative; markup stated as '15% overhead and profit' in prose; unit prices written as 'Name: $X UNIT' bullets"
+}

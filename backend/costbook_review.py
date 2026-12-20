@@ -31,7 +31,7 @@ from costbook_imports import fold
 _norm = lambda s: re.sub(r'[^a-z0-9]', '', fold(s))   # noqa: E731  (accents folded: "Descripción")
 SUGGEST = {
     'name': ('description', 'productdescription', 'itemdescription', 'product', 'productname', 'desc', 'materialdescription',
-             'partdescription', 'itemdesc', 'name',
+             'partdescription', 'itemdesc', 'name', 'descr', 'scopedescription', 'descriptionofwork', 'workdescription',
              # a bid-sheet price list heads its names "Item" (after any "Item #" code column is taken) (2026-11-05)
              'item',
              # an installer's labor unit-price sheet names its rows by task
@@ -49,8 +49,12 @@ SUGGEST = {
                    'laborprice'),
     'material_cost': ('materialunit', 'matunit', 'materialperunit', 'materialunitprice', 'materialcost', 'matcost',
                       'material', 'matl', 'matlcost'),
-    'unit_cost': ('unitprice', 'priceeach', 'costeach', 'netprice', 'priceunit', 'unitcost', 'price', 'cost', 'each'),
-    'unit': ('uom', 'um', 'units', 'purchaseuom', 'unitofmeasure', 'unit', 'per', 'priceper', 'unitper'),
+    # a supplier's net beside its list ("List Price | Contract Price", "List | Mult | Net"): the net is what is paid
+    'unit_cost': ('unitprice', 'priceeach', 'costeach', 'netprice', 'priceunit', 'unitcost', 'contractprice', 'yourprice',
+                  'yourcost', 'net', 'netcost', 'neteach', 'unitrate', 'contractorprice', 'dealerprice', 'customerprice',
+                  'price', 'cost', 'each', 'rate'),
+    'unit': ('uom', 'um', 'units', 'purchaseuom', 'unitofmeasure', 'unit', 'per', 'priceper', 'unitper', 'selluom',
+             'sellunit', 'priceuom', 'pricingunit', 'orderuom'),
     'suggested_waste': ('waste', 'wastefactor', 'wastepct', 'wastepercent'),
     'cost_code': ('costcode', 'csi', 'csicode', 'phasecode', 'costcodeno'),
     'hours_per_unit': ('laborhours', 'laborhrs', 'hoursperunit', 'hrsunit', 'mhunit', 'manhours',
@@ -58,6 +62,10 @@ SUGGEST = {
                        'laborhrsunit', 'laborhoursunit', 'laborhrsperunit', 'laborhoursperunit'),
     'aliases': ('aliases', 'alsoknownas', 'aka'),
 }
+# a supplier's own number for a product: the code only when the file has no item code of the company's own
+SUPPLIER_CODES = {'sku', 'skuno', 'sku#', 'vendorsku', 'suppliersku', 'partno', 'partnumber', 'partnum', 'part', 'mfrpart',
+                  'mfrpartno', 'manufacturerpart', 'supplierpart', 'vendorpart', 'catalogno', 'catalognumber', 'catno', 'modelno',
+                  'model'}
 _CODE_HEADER = re.compile(r'^\s*(item|part|product|catalog|cat|stock|model)\s*(#|no\.?|num(ber)?)\s*$', re.I)
 
 
@@ -86,8 +94,10 @@ def suggest_mapping(kind, headers, detected, profile=None, ambiguous=()):
                 out[field] = hit[0]
                 used.add(hit[0])
                 break
-    # "Item | Description | Unit | Price": with the names under Description, the Item column holds the codes
-    if 'code' not in out and 'name' in out:
+    # "Item | Description | Unit | Price": with the names under Description, the Item column holds the codes. It is the
+    # company's own item code, so it is the code beside a supplier's SKU or part number too (tester 2026-12-16: "Item,
+    # Description, ..., SKU" saved SK1 as the code and lost EX-1)
+    if 'name' in out and ('code' not in out or _norm(out['code']) in SUPPLIER_CODES):
         item = [h for h in headers if h not in used and _norm(h) in ('item', 'items', 'itemid')]
         if len(item) == 1:
             out['code'] = item[0]
@@ -404,6 +414,31 @@ def set_tags(ids, add=(), remove=()):
     if 'sample' in remove:
         costbook.set_sample_flag(list(ids), False)
     return {i: data.get(i, []) for i in ids}
+
+
+# A price under one cent ($0.00) is a price only when someone said so (W9): an import's explicit 0 is "intentionally free"
+# (the drop asks "It really is free"; a costbook import's 0 states it), and the Library's own "It really is free" / "The
+# price is right" says it of a $0 or sub-cent price typed there. The answer is this tag on the item
+# (frontend lib/libraryItems.js CONFIRMED_TAG); a price that changes afterwards loses it.
+CONFIRMED_TAG = 'price confirmed'
+
+
+def price_changed(ids, confirmed=()):
+    """Items whose price just changed: the "price confirmed" mark goes, except on `confirmed` (an import's explicit 0)."""
+    ids, confirmed = list(ids or []), set(confirmed or ())
+    data = tags()
+    changed = False
+    for i in ids:
+        have = data.get(i, [])
+        want = [t for t in have if t != CONFIRMED_TAG] + ([CONFIRMED_TAG] if i in confirmed else [])
+        if want != have:
+            changed = True
+            if want:
+                data[i] = want[:20]
+            else:
+                data.pop(i, None)
+    if changed:
+        lib._write_json(_tags_path(), data)
 
 
 def clear_sample(ids):

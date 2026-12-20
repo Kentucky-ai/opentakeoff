@@ -1172,3 +1172,45 @@ def test_a_shape_labelled_with_a_condition_tag_is_no_room(client):
     saved = {s["finish_tag"]: s for s in json.loads((tmp / "p1" / "model.json").read_text())["scope_items"]}
     assert [b["room"] for b in saved["LVT-1"]["measure_by"]] == ["BATH 104"]
     assert [b["room"] for b in saved["WB-1"]["measure_by"]] == ["Unassigned"]
+
+
+def test_an_hvac_model_objects_label_is_no_room(client):
+    """Tester 2026-12-15: the proposal's scope read "Flex duct: Flex (check), R1 (check), 8"Ø": each HVAC model object's
+    label (its size, its tag, its review mark) became a By Room bucket. What the model read on an object names no room."""
+    c, tmp = client
+    ann = {
+        "conditions": [{"id": "c1", "finish_tag": "Flex duct", "color": "#000", "trade": "mechanical"}],
+        "shapes": [
+            {"id": "s1", "condition_id": "c1", "measure_role": "linear", "label": "Flex (check)",
+             "origin": {"hvac": {"confidence": 0.4, "review": True}}, "computed": {"perimeter_lf": 12}},
+            {"id": "s2", "condition_id": "c1", "measure_role": "linear", "label": '8"Ø',
+             "origin": {"hvac": {"confidence": 0.9, "review": False, "size": '8"Ø'}}, "computed": {"perimeter_lf": 8}},
+            {"id": "s3", "condition_id": "c1", "measure_role": "linear", "label": "OFFICE 101", "computed": {"perimeter_lf": 5}},
+        ],
+    }
+    c.put("/api/projects/p1/canvas/annotations", json=ann)
+    assert c.post("/api/projects/p1/canvas/commit").status_code == 200
+    saved = {s["finish_tag"]: s for s in json.loads((tmp / "p1" / "model.json").read_text())["scope_items"]}
+    assert sorted(b["room"] for b in saved["Flex duct"]["measure_by"]) == ["OFFICE 101", "Unassigned"]
+
+
+def test_hvac_estimate_requires_explicit_current_review(client):
+    c, root = client
+    ann = copy.deepcopy(_ANN)
+    ann["shapes"][4]["origin"] = {"reviewed": True, "hvac": {"estimate_checks": ["missing_size"]}}
+    assert put_ann(c, ann).status_code == 200
+    path = "/api/projects/p1/canvas/commit"
+    before = (root / "p1/model.json").read_bytes()
+    check = c.post(path)
+    assert check.status_code == 422, check.text
+    detail = check.json()["detail"]
+    assert detail["code"] == "hvac_review_required" and detail["reasons"] == {"missing_size": 1}
+    assert c.post(path, json={"hvac_confirmation": "stale"}).status_code == 422
+    assert (root / "p1/model.json").read_bytes() == before
+    assert c.post(path, json={"hvac_confirmation": detail["fingerprint"]}).status_code == 200
+    # Unchanged quantities stay approved across subsequent saves.
+    assert c.post(path).status_code == 200
+    assert "_hvac_confirmation" not in c.get("/api/projects/p1/canvas/annotations").json()
+    ann["shapes"][4]["computed"]["perimeter_lf"] += 1
+    assert put_ann(c, ann).status_code == 200
+    assert c.post(path).status_code == 422

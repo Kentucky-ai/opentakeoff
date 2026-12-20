@@ -1,0 +1,260 @@
+{
+  "kind": "price_sheet",
+  "items": [
+    {
+      "name": "Ready-mix concrete 3000 psi",
+      "unit": "CY",
+      "unit_cost": 148.0,
+      "trade": "03",
+      "category": "material",
+      "code": "C-3000",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Ready-mix concrete 4000 psi",
+      "unit": "CY",
+      "unit_cost": 158.5,
+      "trade": "03",
+      "category": "material",
+      "code": "C-4000",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Ready-mix concrete 5000 psi",
+      "unit": "CY",
+      "unit_cost": 171.0,
+      "trade": "03",
+      "category": "material",
+      "code": "C-5000",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Rebar #4 Gr60 stock lengths",
+      "unit": "LB",
+      "unit_cost": 0.78,
+      "trade": "03",
+      "category": "material",
+      "code": "RB-4-LB",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Rebar #5 Gr60 stock lengths",
+      "unit": "LB",
+      "unit_cost": 0.76,
+      "trade": "03",
+      "category": "material",
+      "code": "RB-5-LB",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Rebar #4 placed, per LF (0.668 lb/ft)",
+      "unit": "LF",
+      "unit_cost": 0.52,
+      "trade": "03",
+      "category": "subcontract",
+      "code": "RB-4-LF",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Rebar #5 placed, per LF (1.043 lb/ft)",
+      "unit": "LF",
+      "unit_cost": 0.81,
+      "trade": "03",
+      "category": "subcontract",
+      "code": "RB-5-LF",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Welded wire fabric 6x6 W2.9",
+      "unit": "SF",
+      "unit_cost": 0.34,
+      "trade": "03",
+      "category": "material",
+      "code": "WWF",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Wall formwork, 8' high, 3 uses",
+      "unit": "SF",
+      "unit_cost": 3.85,
+      "trade": "03",
+      "category": "material",
+      "code": "FRM-W",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Vapor barrier 10 mil",
+      "unit": "SF",
+      "unit_cost": 0.18,
+      "trade": "03",
+      "category": "material",
+      "code": "VB-10",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "CMU 8\" standard 8x8x16",
+      "unit": "EA",
+      "unit_cost": 2.38,
+      "trade": "04",
+      "category": "material",
+      "code": "CMU-8",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "CMU 8\" wall, laid complete",
+      "unit": "SF",
+      "unit_cost": 14.9,
+      "trade": "04",
+      "category": "subcontract",
+      "code": "CMU-8SF",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "CMU 12\" standard 12x8x16",
+      "unit": "EA",
+      "unit_cost": 3.45,
+      "trade": "04",
+      "category": "material",
+      "code": "CMU-12",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Mortar mix type S, 80 lb bag",
+      "unit": "EA",
+      "unit_cost": 11.25,
+      "trade": "04",
+      "category": "material",
+      "code": "MORT",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Grout, coarse, delivered",
+      "unit": "CY",
+      "unit_cost": 205.0,
+      "trade": "04",
+      "category": "material",
+      "code": "GROUT",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Asphalt paving 2\" surface course, in place",
+      "unit": "SY",
+      "unit_cost": 22.5,
+      "trade": "32",
+      "category": "subcontract",
+      "code": "ASPH-SY",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Hot mix asphalt, delivered",
+      "unit": "TON",
+      "unit_cost": 96.0,
+      "trade": "32",
+      "category": "material",
+      "code": "ASPH-T",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Aggregate base 6\" compacted",
+      "unit": "SY",
+      "unit_cost": 7.1,
+      "trade": "32",
+      "category": "material",
+      "code": "BASE-6",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Crushed stone #57, delivered",
+      "unit": "TON",
+      "unit_cost": 28.5,
+      "trade": "31",
+      "category": "material",
+      "code": "STONE",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Excavation, machine, common soil",
+      "unit": "CY",
+      "unit_cost": 9.75,
+      "trade": "31",
+      "category": "material",
+      "code": "EXC",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Backfill & compact, imported",
+      "unit": "CY",
+      "unit_cost": 14.2,
+      "trade": "31",
+      "category": "material",
+      "code": "BKFL",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Trenching 24\" wide x 4' deep",
+      "unit": "LF",
+      "unit_cost": 18.5,
+      "trade": "31",
+      "category": "material",
+      "code": "TRN-24",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Trenching 36\" wide x 6' deep",
+      "unit": "LF",
+      "unit_cost": 31.0,
+      "trade": "31",
+      "category": "material",
+      "code": "TRN-36",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Curb & gutter, 24\" machine-formed",
+      "unit": "LF",
+      "unit_cost": 34.0,
+      "trade": "32",
+      "category": "material",
+      "code": "CURB",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Sidewalk 4\" w/ base",
+      "unit": "SF",
+      "unit_cost": 7.2,
+      "trade": "32",
+      "category": "material",
+      "code": "WALK",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "12\" HDPE storm pipe, installed",
+      "unit": "LF",
+      "unit_cost": 31.5,
+      "trade": "33",
+      "category": "subcontract",
+      "code": "STM-12",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Precast manhole 48\" dia. w/ frame",
+      "unit": "EA",
+      "unit_cost": 3450.0,
+      "trade": "33",
+      "category": "material",
+      "code": "MH-48",
+      "vendor": "Stonebridge Materials Co"
+    },
+    {
+      "name": "Haul-off, spoil, 10 mi",
+      "unit": "TON",
+      "unit_cost": 14.8,
+      "trade": "31",
+      "category": "material",
+      "code": "HAUL",
+      "vendor": "Stonebridge Materials Co"
+    }
+  ],
+  "company_name": "Stonebridge Materials Co",
+  "date": "2026-02-15",
+  "notes": "Blank row and divider row mid-file; trailing footer note row; same material priced per LB and per LF."
+}

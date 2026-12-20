@@ -3,7 +3,7 @@
 // while a blocker is open (UI rewrite 2026-10-30, audit #5, #6, #7, #38, #75).
 import assert from "node:assert/strict";
 import {
-  CLIENT_DOCUMENTS, canFillFromPlans, counts, decide, downloadedMessage, fixHref, fixStaysOnPage, headerGapRows,
+  CLIENT_DOCUMENTS, canFillFromPlans, docLabel, counts, decide, downloadedMessage, fixHref, fixStaysOnPage, headerGapRows,
   humanDate, internalDraftName, isClientDocument, overrideReasonOk,
 } from "../frontend/src/lib/clientReadiness.js";
 
@@ -11,8 +11,11 @@ const blocker = { key: "unpriced", severity: "block", label: "Unpriced lines", d
 const pending = { key: "pending_suggestions", severity: "block", label: "Suggestions not reviewed", detail: "…", fix: { route: "canvas", label: "Review on the takeoff" } };
 const warn = { key: "header_fields", severity: "warn", label: "Proposal header", detail: "…", fix: { tab: "bid", anchor: "bid-build", label: "Fill it in" } };
 
-// every client document is gated; internal files are not
-for (const key of ["proposal", "bid_sheet", "estimate", "bid_summary", "accounting", "send"]) assert.ok(isClientDocument(key), key);
+// every client document is gated; internal files are not (W11 exports: the gate asked for the client contact, terms and
+// proposal header before the Estimate CSV/XLSX, bid sheet, budget and takeoff data — files for the estimator's team)
+for (const key of ["proposal", "send"]) assert.ok(isClientDocument(key), key);
+for (const key of ["bid_sheet", "estimate", "bid_summary", "accounting"]) assert.equal(isClientDocument(key), false, key);
+assert.equal(docLabel("bid_sheet"), "Bid sheet");
 assert.equal(isClientDocument("marked_set"), false);
 assert.equal(isClientDocument("toString"), false);
 assert.equal(Object.isFrozen(CLIENT_DOCUMENTS), true);

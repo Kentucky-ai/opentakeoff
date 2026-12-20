@@ -4,7 +4,8 @@
 // are LINEAR-only; LVT is AREA-only; the accessory word beats the material
 // word when a tag names both ("rubber base" is base, not rubber).
 // Run: node scripts/test_measure_policy.mjs   — exits non-zero on any failure.
-import { TOOL_ROLE, ROLE_TOOL, MEASURE_POLICY, policyFor, roleAllowed, toolAllowed, policyMessage, preferredTool, runConditionLike } from "../frontend/src/lib/measurePolicy.js";
+import { TOOL_ROLE, ROLE_TOOL, MEASURE_POLICY, policyFor, roleAllowed, toolAllowed, policyMessage, preferredTool, runConditionLike, reassignBlock } from "../frontend/src/lib/measurePolicy.js";
+import { readFileSync } from "node:fs";
 import { inferFlooringType } from "../frontend/src/lib/buildup.js";
 
 let failed = 0;
@@ -149,5 +150,35 @@ if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
   ok(trade.kind === null && trade.generic.trade === "electrical" && roleAllowed(mint(trade), "linear"), "a trade active → its trade, kind and params");
   ok(runConditionLike(null).generic === null && runConditionLike(null).kind === null, "no active condition → nothing to copy");
 }
+
+// W2: a takeoff never moves to a condition of another measure (an area outline under a linear condition read
+// "768 SF · 175 LF" on the rail). One rule for every move: the canvas move, a merge, a bulk move of suggestions.
+console.log("reassign — a takeoff moves only to a condition that measures it");
+{
+  const area = { id: "a", finish_tag: "GYP-A", trade: "drywall", measure_kind: "area" };
+  const lin = { id: "l", finish_tag: "TRIM-1", trade: "drywall", measure_kind: "linear" };
+  const cnt = { id: "c", finish_tag: "DOOR", trade: "doors", measure_kind: "count" };
+  const tile = { id: "t", finish_tag: "CT-1", flooring_type: "ceramic" };
+  const wb = { id: "w", finish_tag: "WB-1", flooring_type: "base" };
+  const outline = { id: "s1", condition_id: "a", measure_role: "floor_area" };
+  const run = { id: "s2", condition_id: "l", measure_role: "linear" };
+  const why = reassignBlock(lin, [outline]);
+  ok(!!why && /TRIM-1/.test(why) && /LF/.test(why) && /SF/.test(why), "an area outline cannot move under a linear condition, and the message says why", why);
+  ok(!!reassignBlock(area, [run]), "a run cannot move under an area condition");
+  ok(!!reassignBlock(cnt, [outline]) && !!reassignBlock(area, [{ id: "k", measure_role: "count" }]), "count ↔ measured: refused both ways");
+  ok(!!reassignBlock(wb, [outline]), "a floor outline cannot move under a base (LF-only) condition");
+  ok(reassignBlock({ ...area, id: "a2" }, [outline]) === "", "area → another area: allowed");
+  ok(reassignBlock(area, [{ id: "w1", measure_role: "surface_area" }]) === "", "a wall area moves under an area condition");
+  ok(reassignBlock(tile, [outline, run]) === "", "an unrestricted flooring type takes any measure (unchanged)");
+  ok(reassignBlock(null, [outline]) === "" && reassignBlock(lin, []) === "", "no condition or nothing to move: nothing to refuse");
+  ok(reassignBlock(lin, [{ id: "s3", condition_id: "a" }]) !== "", "a shape with no role is a floor outline");
+  const many = reassignBlock(lin, [outline, { ...outline, id: "s4" }, run]);
+  ok(/2/.test(many), "a bulk move names how many cannot go", many);
+  // the canvas refuses every reassign through this one rule (pickRow, the chips, the palette, Change condition, a merge)
+  const canvas = readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "latin1");
+  const at = canvas.indexOf("const dispatchShape = (cmd");
+  ok(at > 0 && /cmd\.type === "reassign"[^\n]*reassignBlock|reassignBlock\([^\n]*cmd\.condition_id/.test(canvas.slice(at, at + 2500)), "dispatchShape refuses a reassign reassignBlock refuses");
+}
+if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
 
 console.log("\nall green");

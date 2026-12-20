@@ -46,16 +46,20 @@ try {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`${base}/projects/${pid}/canvas?sheet=${encodeURIComponent(BID2)}`);
-  const voidBtn = page.locator('[data-void-sheet="void"]');
-  await voidBtn.waitFor({ timeout: 90000 });
+  // Void sheet lives in the top bar's ⋯ menu, under Sheet (canvas first, 2026-12-09): open the menu, read the item's word
+  const more = page.locator('[data-topbar] [aria-label="More"]');
+  const voidItem = page.locator('[data-tool-menu] [data-item="void-sheet"]');
+  const voidWord = async () => { await more.click(); const t = await voidItem.innerText(); await page.keyboard.press("Escape"); return t; };
+  const clickVoid = async () => { await more.click(); await voidItem.click(); };
+  await more.waitFor({ timeout: 90000 });
   const rail = () => page.locator(".cv-cond-row").first().innerText();
   await page.waitForFunction(() => /3,333 SF/.test(document.querySelector(".cv-cond-row")?.innerText || ""), null, { timeout: 60000 });   // the canvas total, before
-  await voidBtn.click();
+  await clickVoid();
   await page.getByRole("button", { name: "Void sheet" }).last().click().catch(() => {});   // the confirm dialog
   await page.locator("[data-voided-sheet]").waitFor({ timeout: 30000 });
   assert.match(await page.locator("[data-voided-sheet]").innerText(), /Voided sheet.*not counted/s);
   assert.equal(await page.locator("[data-voided-canvas]").count(), 1, "the sheet is greyed");
-  await page.locator('[data-void-sheet="restore"]').waitFor();
+  assert.match(await voidWord(), /Restore sheet/);
   await page.waitForFunction(() => !/3,333 SF/.test(document.querySelector(".cv-cond-row")?.innerText || ""), null, { timeout: 30000 });   // gone from the canvas total at once
   assert.doesNotMatch(await rail(), /3,333/);
   const voided = await total();
@@ -69,8 +73,10 @@ try {
   assert.match(await page.locator("[data-voided-estimate-note]").innerText(), /1 item on voided sheets, not counted/);
   // restore: every figure back to the cent
   await page.goto(`${base}/projects/${pid}/canvas?sheet=${encodeURIComponent(BID2)}`);
-  await page.locator('[data-void-sheet="restore"]').click();
-  await page.locator('[data-void-sheet="void"]').waitFor({ timeout: 30000 });
+  await more.waitFor({ timeout: 90000 });
+  await clickVoid();
+  await page.locator("[data-voided-sheet]").waitFor({ state: "detached", timeout: 30000 });
+  assert.match(await voidWord(), /Void sheet/);
   assert.equal(await page.locator("[data-voided-sheet]").count(), 0);
   await page.waitForFunction(() => /3,333 SF/.test(document.querySelector(".cv-cond-row")?.innerText || ""), null, { timeout: 30000 });   // and back
   const back = await total();

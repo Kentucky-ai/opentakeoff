@@ -54,32 +54,32 @@ AREA_UNITS = {"SF", "S.F", "SQFT", "SQ", "SY", "LF", "NSF", "GSF"}
 TEXT_TAG_REPEAT = 0.03                                 # the same number printed twice this far apart is no room number
 
 
-def text_room_tags(source_dir: Path, sheet_id: str, tables) -> list:
+def _in_region(region, x: float, y: float) -> bool:
+    return region is None or (region[0] <= x <= region[2] and region[1] <= y <= region[3])
+
+
+def text_room_tags(source_dir: Path, sheet_id: str, tables, region=None, repeats: bool = False) -> list:
     """Room-number-like words of the page's own text layer, as sheet_index tags ({tag, name, x, y}, page fractions): the
     fallback when the plan index holds no room tags for the sheet. Words on a table / schedule region are left out, and
-    a number printed in two places far apart (a door tag series, a detail number) is left out too."""
+    a number printed in two places far apart (a door tag series, a detail number) is left out too. With ``region``
+    ([x0, y0, x1, y1]: the one copy kept of a plan drawn twice) only the words inside it are read, so the other copy's
+    numbers do not make every number "printed twice"."""
     from shapely.geometry import Point
     try:
-        words = native_words(source_dir, sheet_id)
+        numbers = _page_cached(source_dir, sheet_id, "numbers",
+                               lambda: _number_words_uncached(native_words(source_dir, sheet_id)))
     except Exception:   # noqa: BLE001 - no text layer, no tags
         return []
     spots: dict = {}
-    boxes = [(str(w.get("text") or "").strip().upper(), w.get("bbox") or []) for w in words]
-    units = [b for t, b in boxes if len(b) == 4 and t.rstrip(".") in AREA_UNITS]
-    for w in words:
-        text = str(w.get("text") or "").strip()
-        b = w.get("bbox") or []
-        if len(b) != 4 or not TEXT_TAG_NUMBER.match(text):
+    for text, x, y in numbers:
+        if not _in_region(region, x, y) or any(reg.contains(Point(x, y)) for _, reg in tables):
             continue
-        x, y = (float(b[0]) + float(b[2])) / 2, (float(b[1]) + float(b[3])) / 2
-        if any(reg.contains(Point(x, y)) for _, reg in tables):
-            continue
-        h = max(1e-4, float(b[3]) - float(b[1]))
-        if any(abs((float(u[1]) + float(u[3])) / 2 - y) < h and 0 <= float(u[0]) - float(b[2]) < 3 * h for u in units):
-            continue                                            # "208 SF": an area label, not a room number
         spots.setdefault(text, []).append((round(x, 4), round(y, 4)))
     out = []
     for text, pts in spots.items():
+        if repeats:         # every place it is printed (plan_copies reads a plan drawn twice from them)
+            out += [{"tag": text, "name": "", "x": x, "y": y, "source": "text"} for x, y in pts]
+            continue
         if any(abs(a[0] - b[0]) + abs(a[1] - b[1]) > TEXT_TAG_REPEAT for i, a in enumerate(pts) for b in pts[i + 1:]):
             continue
         x, y = pts[0]
@@ -87,9 +87,69 @@ def text_room_tags(source_dir: Path, sheet_id: str, tables) -> list:
     return out
 
 
-def sheet_index(project_dir: Path, sheet_id: str, graph: dict | None = None) -> tuple[list, list, dict] | None:
+def _number_words_uncached(words: list) -> list:
+    """[(text, x, y)] the room-number-like words of a page (page fractions), area labels ("208 SF") left out."""
+    boxes = [(str(w.get("text") or "").strip().upper(), w.get("bbox") or []) for w in words]
+    units = [b for t, b in boxes if len(b) == 4 and t.rstrip(".") in AREA_UNITS]
+    out = []
+    for w in words:
+        text = str(w.get("text") or "").strip()
+        b = w.get("bbox") or []
+        if len(b) != 4 or not TEXT_TAG_NUMBER.match(text):
+            continue
+        x, y = (float(b[0]) + float(b[2])) / 2, (float(b[1]) + float(b[3])) / 2
+        h = max(1e-4, float(b[3]) - float(b[1]))
+        if any(abs((float(u[1]) + float(u[3])) / 2 - y) < h and 0 <= float(u[0]) - float(b[2]) < 3 * h for u in units):
+            continue                                            # "208 SF": an area label, not a room number
+        out.append((text, x, y))
+    return out
+
+
+_PAGE_CACHE: dict = {}
+_PAGE_CACHE_MAX = 32
+
+
+def _page_cached(source_dir: Path, sheet_id: str, kind: str, build):
+    """``build()`` once per page file version: the room numbers and name lines read off a sheet's words. Round 4 (live):
+    "sheet tags and schedule read" took 6.9 s, the words taken apart again for every look at the sheet (the whole sheet,
+    the copies, each copy, the re-check), 1.5 s a pass on a dense sheet. A read that fails is not kept."""
+    from canvas_export import _parse_key
+    path = Path(source_dir) / Path(_parse_key(sheet_id)[0]).name
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return build()
+    key = (str(path), stamp, sheet_id, kind)
+    if key in _PAGE_CACHE:
+        return _PAGE_CACHE[key]
+    value = build()
+    if len(_PAGE_CACHE) >= _PAGE_CACHE_MAX:
+        _PAGE_CACHE.pop(next(iter(_PAGE_CACHE)))
+    _PAGE_CACHE[key] = value
+    return value
+
+
+def clear_page_cache() -> None:
+    _PAGE_CACHE.clear()
+
+
+def floor_graph(project_dir: Path) -> dict | None:
+    """The sheet graph the floor model's room check reads: the Plan Indexer's when it reads this project, else the
+    schedules read from the sheets' own text layer (free_reading.graph_or_free, the takeoffs' free reader; owner
+    2026-12-03), with the room numbers printed on the plan (text_room_tags). Live 2026-12-16 (ADU3, no Plan Indexer): the
+    check had no graph, so every room came back unnamed under UNASSIGNED FLOOR though the sheet prints its room numbers
+    and a room finish schedule. None when neither answers (sheet_index then asks the Plan Indexer, as before)."""
+    try:
+        from free_reading import graph_or_free
+        return graph_or_free(project_dir)[0] or None
+    except Exception:   # noqa: BLE001 - no reader answered: the caller's default stands
+        return None
+
+
+def sheet_index(project_dir: Path, sheet_id: str, graph: dict | None = None, region=None) -> tuple[list, list, dict] | None:
     """(room tags drawn on the plan, table regions on the sheet, room -> {floor, base} codes) from the plan index;
-    None when the sheet has no index yet."""
+    None when the sheet has no index yet. ``region`` ([x0, y0, x1, y1], visual_norm): only the room tags inside it (the
+    copy kept of a plan drawn twice); tables and schedule rows are read from the whole sheet."""
     import kentucky_ai
     import plan_index
     from shapely.geometry import Point, box
@@ -122,6 +182,8 @@ def sheet_index(project_dir: Path, sheet_id: str, graph: dict | None = None) -> 
         x, y = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
         if any(reg.contains(Point(x, y)) for _, reg in tables):
             continue                                            # a schedule row, not a tag on the plan
+        if not _in_region(region, x, y):
+            continue                                            # the other copy of a plan drawn twice
         k = (str(r["tag"]), round(x, 3), round(y, 3))
         if k in seen:
             continue
@@ -133,12 +195,12 @@ def sheet_index(project_dir: Path, sheet_id: str, graph: dict | None = None) -> 
         # printed on the plan are the tags. Without them every model room is "untagged", a proposal holding two rooms is
         # never "merged", and the wall-cell split never runs (Kamai AEC bench 2026-11-01: 115 of 196 lost rooms were two
         # or more rooms in one shape).
-        tags = text_room_tags(project_dir / "source", sheet_id, tables)
+        tags = text_room_tags(project_dir / "source", sheet_id, tables, region)
 
     # Room -> finish codes from the indexed room-finish schedules (any sheet: a schedule rarely sits on the plan).
     schedule: dict = {}
     for t in graph.get("tables") or []:
-        if t.get("kind") != "room-finish":
+        if t.get("kind") != "room-finish" and not room_keyed(t):
             continue
         for r in t.get("rows") or []:
             key = str(r.get("key") or "").strip().upper()
@@ -148,10 +210,129 @@ def sheet_index(project_dir: Path, sheet_id: str, graph: dict | None = None) -> 
                      for column, cell in (r.get("cells") or {}).items()}
             codes = {surface.lower(): text[:40] for surface in ("FLOOR", "BASE") if (text := surface_text(cells, surface))}
             if codes:
-                name = next((v for k, v in cells.items() if str(k).strip().upper() in ("ROOM", "ROOM NAME", "NAME") and v
+                name = next((v for k, v in cells.items() if str(k).strip().upper() in ROOM_COLUMNS and v
                              and not ROOM_NUMBER.match(v)), "")
                 schedule[key] = {**codes, **({"name": name[:60]} if name else {})}
+    if schedule and any(t.get("source") == "text" for t in tags):
+        # a number-like word the room finish schedule does not list is no room number here: a window or door tag ("A06")
+        # printed in the room (live run 2026-12-16, A2-101: rooms named "A06", none filed)
+        tags = [t for t in tags if t.get("source") != "text" or str(t["tag"]).strip().upper() in schedule]
+    tags = tags + name_tags(project_dir / "source", sheet_id, tables, schedule, tags, region)
     return tags, tables, schedule
+
+
+NAME_NEAR_TAG = 0.03        # page fraction: a room name this close to a room number is that number's name, not a tag
+ROOM_COLUMNS = ("ROOM", "ROOM NAME", "NAME", "ROOM NO.", "ROOM NO", "ROOM #", "NO.", "NO", "SPACE", "SPACE NAME", "AREA")
+FLOOR_HEAD = re.compile(r"^FLOOR(?:ING)?(?:\s+FINISH)?$", re.I)
+
+
+def room_keyed(table: dict) -> bool:
+    """A schedule whose first column names or numbers the rooms and that has a FLOOR column is a room finish schedule,
+    whatever its title or kind (round 4, live A2-101: the sheet's FINISH SCHEDULE, keyed by room name, was read as a
+    finish legend, so no room had a schedule row)."""
+    heads = [str(h).strip().upper() for h in (table.get("headers") or table.get("columns") or [])]
+    if not heads:
+        heads = [str(k).strip().upper() for r in (table.get("rows") or [])[:1] for k in (r.get("cells") or {})]
+    return bool(heads) and heads[0] in ROOM_COLUMNS and any(FLOOR_HEAD.match(h) for h in heads[1:])
+
+
+# words a plan and its schedule write differently for the same room ("LIVING RM." / "LIVING ROOM", "BDRM #1" / "BEDROOM 1")
+_NAME_WORDS = {"RM": "ROOM", "BDRM": "BEDROOM", "BEDRM": "BEDROOM", "BR": "BEDROOM", "KIT": "KITCHEN", "KITCH": "KITCHEN",
+               "LIV": "LIVING", "BA": "BATH", "BTH": "BATH", "BATHROOM": "BATH", "CLO": "CLOSET", "CLOS": "CLOSET",
+               "CL": "CLOSET", "LDRY": "LAUNDRY", "LNDRY": "LAUNDRY", "DIN": "DINING", "MSTR": "MASTER", "PRI": "PRIMARY",
+               "WIC": "WALK IN CLOSET", "PWDR": "POWDER", "STOR": "STORAGE", "UTIL": "UTILITY", "MECH": "MECHANICAL",
+               "GAR": "GARAGE", "FAM": "FAMILY", "ENT": "ENTRY", "HALLWAY": "HALL", "CORR": "CORRIDOR"}
+
+
+def _name_key(text) -> str:
+    """A room name as words to compare: upper case, marks and punctuation gone, abbreviations spelled out, and the
+    word ROOM left out ("LIVING RM." -> "LIVING", "BEDROOM #1" -> "BEDROOM 1", "Bath Room" -> "BATH")."""
+    words = []
+    text = re.sub(r"\bW\.I\.C\b\.?", "WIC", str(text or "").upper())
+    for w in re.sub(r"[^A-Z0-9]+", " ", text).split():
+        words += _NAME_WORDS.get(w, w).split()
+    return " ".join(w for w in words if w != "ROOM")
+
+
+def _name_lines(segs: list) -> list:
+    """[(text, box)] each text segment of a page, and each with the segment right under it: a name broken over two
+    lines ("MASTER" / "BEDROOM") is read as one."""
+    lines = [(seg["text"], seg) for seg in segs]
+    for i, a in enumerate(segs):
+        for b in segs[i + 1:]:
+            if b["y0"] - a["y1"] > 1.2 * a["h"]:
+                break
+            if b["y0"] >= a["y1"] - 0.2 * a["h"] and min(a["x1"], b["x1"]) > max(a["x0"], b["x0"]):
+                lines.append((a["text"] + " " + b["text"], {"x0": min(a["x0"], b["x0"]), "x1": max(a["x1"], b["x1"]),
+                                                            "y0": a["y0"], "y1": b["y1"]}))
+    return lines
+
+
+def _room_name_lines(source_dir, sheet_id):
+    return _page_cached(source_dir, sheet_id, "name_lines",
+                        lambda: _name_lines(_word_segments(native_words(source_dir, sheet_id), names=True)))
+
+
+def unscheduled_service_rooms(source_dir, sheet_id, rows, summary):
+    """An enclosed service room can have a name but no finish row. Keep it
+    visible for a decision without turning every stray word into a room tag."""
+    from shapely.geometry import Point, Polygon
+    if not summary or not summary.get("scheduled_rooms"):
+        return {}
+    unknown = [r for r in rows if summary["checks"].get(r["index"], {}).get("verdict") == "untagged"]
+    if not unknown:
+        return {}
+    names = [(text.strip().upper(), Point((seg["x0"] + seg["x1"]) / 2, (seg["y0"] + seg["y1"]) / 2))
+             for text, seg in _room_name_lines(source_dir, sheet_id)
+             if text.strip().upper() in {"UTILITY", "MECHANICAL", "ELECTRICAL", "LAUNDRY", "STORAGE"}]
+    found = {}
+    if names:
+        for r in unknown:
+            shape = Polygon(r["verts_norm"], r.get("holes_norm") or None)
+            hits = [name for name, pt in names if shape.is_valid and shape.contains(pt)]
+            if len(hits) == 1:
+                found[r["index"]] = hits[0]
+    return found
+
+
+def name_tags(source_dir: Path, sheet_id: str, tables, schedule: dict, tags: list, region=None) -> list:
+    """Room names printed on the plan that name exactly one room finish schedule row, as tags of that row's number
+    ({tag, name, x, y, source: "name"}): a plan that prints names and no numbers (live run 2026-12-16, A2-101: the floor
+    plan says LIVING, BEDROOM..., the numbers are on the finish plan beside it) still names and files its rooms. Not a
+    name on a schedule or table, outside ``region``, or beside a room number already read (that number's own name)."""
+    from shapely.geometry import Point
+    by_name: dict = {}
+    for key, row in schedule.items():
+        n = _name_key(row.get("name"))
+        if n:
+            by_name.setdefault(n, []).append(key)
+    # A repeated name isn't a room number. Only collapse aliases that are themselves
+    # names, and whose floor AND base agree. Never pick between numbered rooms.
+    def same_finish(name, keys):
+        if not all(_name_key(k) == name for k in keys):
+            return False
+        return len({(schedule[k].get("floor"), schedule[k].get("base")) for k in keys}) == 1
+
+    by_name = {n: keys[0] for n, keys in by_name.items() if len(keys) == 1 or same_finish(n, keys)}
+    if not by_name:
+        return []
+    try:
+        lines = _room_name_lines(source_dir, sheet_id)
+    except Exception:   # noqa: BLE001 - no text layer: no names
+        return []
+    out = []
+    for text, seg in lines:
+        key = by_name.get(_name_key(text))
+        if not key:
+            continue
+        x, y = (seg["x0"] + seg["x1"]) / 2, (seg["y0"] + seg["y1"]) / 2
+        if not _in_region(region, x, y) or any(reg.contains(Point(x, y)) for _, reg in tables):
+            continue
+        if any(abs(t["x"] - x) + abs(t["y"] - y) < NAME_NEAR_TAG for t in tags):
+            continue
+        out.append({"tag": key, "name": str(schedule[key].get("name") or seg["text"]), "x": round(x, 4), "y": round(y, 4),
+                    "source": "name"})
+    return out
 
 
 def _name_words(text: str) -> set[str]:
@@ -185,12 +366,122 @@ def schedule_name_conflicts(tags: list, schedule: dict) -> dict:
 REPEAT_APART = 0.02     # page fractions: one tag read twice where it is printed once stays one tag
 
 
-def check(project_dir: Path, sheet_id: str, rows: list[dict]) -> dict | None:
-    from shapely.geometry import Point, Polygon
-
-    index = sheet_index(project_dir, sheet_id)
+def check(project_dir: Path, sheet_id: str, rows: list[dict], *, repair_bridges=False) -> dict | None:
+    graph = floor_graph(project_dir)
+    index = sheet_index(project_dir, sheet_id, graph)
     if index is None:
         return None
+    copies = plan_copies(project_dir, sheet_id, graph)
+    if not copies:
+        return check_index(index, rows)
+    # a plan drawn twice: each room against the numbers printed in its own copy (each is printed once per copy, and a
+    # number printed twice is read as no room number)
+    out = check_index(index, [])
+    for box in copies:
+        part = [r for r in rows if _centre_in(box, r.get("verts_norm"))]
+        sub = sheet_index(project_dir, sheet_id, graph, box)
+        if part and sub:
+            got = check_index(sub, part)
+            out["checks"].update(got["checks"])
+    out["counts"] = {v: sum(c["verdict"] == v for c in out["checks"].values()) for v in ("room", "merged", "not_a_room", "untagged")}
+    if repair_bridges and out["counts"]["merged"]:
+        shift = copy_offset(project_dir, sheet_id, graph, copies)
+        if shift:
+            fixed = split_copy_bridges(rows, out["checks"], copies, shift)
+            if fixed:
+                # Verify the new pieces before publishing. Never change the input
+                # until both pieces check as individual rooms on this copy.
+                checked = check(project_dir, sheet_id, fixed)
+                if checked and all(checked["checks"].get(r["index"], {}).get("verdict") == "room"
+                                   for r in fixed if r.get("copy_split")):
+                    rows[:] = fixed
+                    return checked
+    tagged = {t["tag"] for c in out["checks"].values() for t in c["tags"]}
+    out["tags_without_a_room"] = sorted({t["tag"] for t in index[0]} - tagged)
+    return out
+
+
+def split_copy_bridges(rows, checks, copies, shift):
+    """Split a thin connection between two rooms only when the other view
+    independently separates the same labels. Cut the selected polygon itself,
+    so its exterior and total area are preserved. Return [] if nothing qualifies."""
+    from shapely.affinity import translate
+    from shapely.geometry import LineString, Point, Polygon
+    from shapely.ops import split
+
+    by_tag = {}
+    targets = []
+    for row in rows:
+        c = checks.get(row["index"], {})
+        tags = c.get("tags", [])
+        side = next((i for i, b in enumerate(copies) if _centre_in(b, row["verts_norm"])), None)
+        if side is None or row.get("holes_norm") or row.get("source") == "face":
+            continue
+        if c.get("verdict") == "room" and len(tags) == 1:
+            by_tag.setdefault((side, tags[0]["tag"]), []).append((row, c.get("schedule") or {}))
+        elif c.get("verdict") == "merged" and len(tags) == 2 and tags[0]["tag"] != tags[1]["tag"]:
+            targets.append((side, row, tags))
+
+    replacements = {}
+    next_id = max((r["index"] for r in rows if isinstance(r["index"], int)), default=-1) + 1
+    for side, row, tags in targets:
+        hits = [by_tag.get((1 - side, t["tag"]), []) for t in tags]
+        if not all(len(h) == 1 for h in hits):
+            continue
+        codes = [h[0][1].get("floor") for h in hits]
+        if not all(codes) or codes[0] == codes[1]:
+            continue
+        dx, dy = shift if side else (-shift[0], -shift[1])
+        other = [translate(Polygon(h[0][0]["verts_norm"]), dx, dy) for h in hits]
+        merged = Polygon(row["verts_norm"])
+        if not all(g.is_valid and g.area > 0 for g in [merged, *other]):
+            continue
+        for axis in (0, 1):
+            a, b = sorted(other, key=lambda g: g.bounds[axis])
+            lo, hi = a.bounds[axis + 2], b.bounds[axis]
+            if hi <= lo:
+                continue
+            mid = (lo + hi) / 2
+            cut = LineString([(mid, -1), (mid, 2)] if axis == 0 else [(-1, mid), (2, mid)])
+            # A hairline at the end of a wall, never an open doorway.
+            if not 0 < merged.intersection(cut).length <= 0.02 * min(
+                    g.bounds[3 - axis] - g.bounds[1 - axis] for g in other):
+                continue
+            parts = list(split(merged, cut).geoms)
+            if len(parts) != 2 or not all(p.is_valid and p.area > 0 for p in parts):
+                continue
+            if abs(sum(p.area for p in parts) - merged.area) > merged.area * 1e-8:
+                continue
+            # Each piece must contain its own label and match the opposite outline.
+            parts.sort(key=lambda g: g.bounds[axis])
+            pairs = sorted(zip(other, tags), key=lambda pair: pair[0].bounds[axis])
+            if not all(p.contains(Point(t["x"], t["y"])) and
+                       p.intersection(g).area >= 0.96 * p.union(g).area
+                       for p, (g, t) in zip(parts, pairs)):
+                continue
+            replacements[row["index"]] = [
+                {**row, "index": next_id + i, "verts_norm": [list(x) for x in p.exterior.coords[:-1]],
+                 "area_sf_model": (row.get("area_sf_model") or 0) * p.area / merged.area,
+                 "copy_split": True, "note": "Thin bridge split using the other plan copy. Review the dividing wall."}
+                for i, p in enumerate(parts)]
+            next_id += 2
+            break
+    return [piece for r in rows for piece in replacements.get(r["index"], [r])] if replacements else []
+
+
+def _centre_in(box, verts) -> bool:
+    pts = [p for p in verts or [] if isinstance(p, (list, tuple)) and len(p) == 2]
+    if not pts:
+        return False
+    x = (min(p[0] for p in pts) + max(p[0] for p in pts)) / 2
+    y = (min(p[1] for p in pts) + max(p[1] for p in pts)) / 2
+    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+
+def check_index(index: tuple, rows: list[dict]) -> dict:
+    """The room check of ``rows`` ({index, verts_norm, holes_norm?}) against one sheet_index answer."""
+    from shapely.geometry import Point, Polygon
+
     tags, tables, schedule = index
     # A number printed at two or more places is no room number: on USDA Mt Sterling A1.1 (live 2026-10-19) the index read
     # the room AREA labels ("OFFICE 120 SF" five times, "RESTROOM 155 SF" twice) as tags, and the open office area, which
@@ -278,14 +569,18 @@ KEY_HEAD = re.compile(r"^(FLOORS?|FLOORING|BASES?)\s*:?$", re.I)
 KEY_ITEM = re.compile(r"^(\d{1,2})\s*[.)]\s*(\S.*)$")
 
 
-def _word_segments(words: list) -> list:
+def _word_segments(words: list, *, names: bool = False) -> list:
     """The page's words as text segments: one row of words at one height, split where the gap is wider than two letter
     heights (side-by-side key columns stay apart). [{text, x0, y0, x1, y1, h}] in reading order."""
     rows: list = []
     for w in sorted(words, key=lambda w: ((w["bbox"][1] + w["bbox"][3]) / 2, w["bbox"][0])):
         x0, y0, x1, y1 = w["bbox"]
         h, cy = y1 - y0, (y0 + y1) / 2
-        row = next((r for r in rows if abs(r["cy"] - cy) <= 0.5 * max(h, r["h"])), None)
+        # Room names sit among outlet marks and sometimes a diagonal watermark.
+        # Keep different type sizes on separate lines and avoid joining across
+        # a wide gap. The wider spacing of legend columns stays unchanged.
+        row = next((r for r in rows if abs(r["cy"] - cy) <= 0.5 * max(h, r["h"])
+                    and (not names or min(h, r["h"]) >= 0.8 * max(h, r["h"]))), None)
         if row is None:
             rows.append({"cy": cy, "h": h, "words": [w]})
         else:
@@ -295,7 +590,7 @@ def _word_segments(words: list) -> list:
         seg = None
         for w in sorted(r["words"], key=lambda w: w["bbox"][0]):
             x0, y0, x1, y1 = w["bbox"]
-            if seg is not None and x0 - seg["x1"] <= 2.0 * r["h"]:
+            if seg is not None and x0 - seg["x1"] <= (0.65 if names else 2.0) * r["h"]:
                 seg.update(text=seg["text"] + " " + w["text"], x1=max(seg["x1"], x1), y1=max(seg["y1"], y1))
             else:
                 seg = {"text": w["text"], "x0": x0, "y0": y0, "x1": x1, "y1": y1, "h": r["h"]}
@@ -540,3 +835,232 @@ def next_steps(summary: dict) -> str:
                  "none; do not stop to offer the next step. Carry a reasonable assumption on an ambiguous split (say which and "
                  "flag it for review) instead of asking. Finish by reporting room count and SF per finish condition.")
     return " ".join(parts)
+
+
+def room_label(tag, tags: list, schedule: dict) -> str:
+    """A room's name as the sheet gives it: its number and the name printed with it on the plan or given by its schedule
+    row ("103 BATH"); the bare number when neither names it."""
+    key = str(tag or "").strip()
+    up = key.upper()
+    name = next((str(t.get("name") or "").strip() for t in tags if str(t.get("tag") or "").strip().upper() == up
+                 and str(t.get("name") or "").strip()), "") or str((schedule.get(up) or {}).get("name") or "").strip()
+    if name and _norm(name) == _norm(key):
+        return name
+    return f"{key} {name}" if name and name.upper() not in up else key
+
+
+COPY_MIN_PAIRS = 3       # room numbers printed once in each of two copies before a sheet is read as a plan drawn twice
+COPY_SHARE = 0.6         # ...and that share of the sheet's room numbers
+COPY_GAP = 0.01          # clear paper between the two copies' numbers (page fraction)
+COPY_MIN_SHARE = 0.25    # each copy the card offers holds this share of the run's area, and COPY_MIN_PAIRS of its rooms
+
+
+def plan_copies(project_dir: Path, sheet_id: str, graph: dict | None = None) -> list:
+    """[top-or-left box, bottom-or-right box] ([x0, y0, x1, y1], visual_norm) when the sheet draws its floor plan twice
+    (a finish plan above the floor plan, say), read from the sheet's own room numbers: most of them printed exactly twice,
+    once on each side of a clear line across the sheet. [] otherwise. Live check 2026-12-16 (A3-101): the card knew a plan
+    drawn twice only from the model's rooms looking alike; the finish plan's copy came back with living and kitchen as one
+    room, the card saw no second copy and added both by itself."""
+    index = sheet_index(project_dir, sheet_id, graph)
+    if index is None:
+        return []
+    tags, tables, schedule = index
+    tags = [t for t in tags if t.get("source") != "name"]       # names are printed on every drawing of a room
+    if not tags or all(t.get("source") == "text" for t in tags):
+        tags = text_room_tags(project_dir / "source", sheet_id, tables, repeats=True)
+        if schedule:            # numbers the schedule lists only: window and door tags are printed on both plans too
+            tags = [t for t in tags if str(t["tag"]).strip().upper() in schedule]
+    # each schedule room's name printed on the plan counts as well: a floor plan may print names only and the finish
+    # plan beside it the numbers (live, A2-101). A name beside its own number is the same place, not a second drawing.
+    tags = tags + name_tags(project_dir / "source", sheet_id, tables, schedule, [], None)
+    spots: dict = {}
+    for t in tags:
+        pts = spots.setdefault(str(t.get("tag") or "").strip().upper(), [])
+        p = (float(t["x"]), float(t["y"]))
+        if not any(abs(q[0] - p[0]) + abs(q[1] - p[1]) < NAME_NEAR_TAG for q in pts):
+            pts.append(p)
+    pairs = [pts for pts in spots.values() if len(pts) == 2]
+    if len(pairs) < COPY_MIN_PAIRS or len(pairs) < COPY_SHARE * len(spots):
+        return []
+    best = None
+    for axis in (0, 1):
+        lo = max(min(p[0][axis], p[1][axis]) for p in pairs)
+        hi = min(max(p[0][axis], p[1][axis]) for p in pairs)
+        if hi - lo >= COPY_GAP and (best is None or hi - lo > best[1]):
+            best = (axis, hi - lo, (lo + hi) / 2)
+    if best is None:
+        return []
+    axis, _gap, mid = best
+    mid = round(mid, 4)
+    return [[0.0, 0.0, mid, 1.0], [mid, 0.0, 1.0, 1.0]] if axis == 0 else [[0.0, 0.0, 1.0, mid], [0.0, mid, 1.0, 1.0]]
+
+
+def copy_offset(project_dir: Path, sheet_id: str, graph: dict | None, copies: list) -> tuple | None:
+    """(dx, dy): how far the second copy of a plan drawn twice sits from the first (the median shift of the room numbers
+    and names printed in both, page fractions); None when it cannot be told."""
+    if len(copies) != 2:
+        return None
+    index = sheet_index(project_dir, sheet_id, graph)
+    if index is None:
+        return None
+    tags, tables, schedule = index
+    tags = [t for t in tags if t.get("source") != "name"]
+    if not tags or all(t.get("source") == "text" for t in tags):
+        tags = text_room_tags(project_dir / "source", sheet_id, tables, repeats=True)
+        if schedule:
+            tags = [t for t in tags if str(t["tag"]).strip().upper() in schedule]
+    tags = tags + name_tags(project_dir / "source", sheet_id, tables, schedule, [], None)
+    a, b = copies
+    first: dict = {}
+    second: dict = {}
+    for t in tags:
+        key, x, y = str(t.get("tag") or "").strip().upper(), float(t["x"]), float(t["y"])
+        if _in_region(a, x, y):
+            first.setdefault(key, []).append((x, y))
+        elif _in_region(b, x, y):
+            second.setdefault(key, []).append((x, y))
+    shifts = [(q[0][0] - p[0][0], q[0][1] - p[0][1]) for k, p in first.items() for q in [second.get(k)] if q
+              and len(p) == 1 and len(q) == 1]
+    if len(shifts) < COPY_MIN_PAIRS:
+        return None
+    xs, ys = sorted(d[0] for d in shifts), sorted(d[1] for d in shifts)
+    return xs[len(xs) // 2], ys[len(ys) // 2]
+
+
+def tags_from_other_copy(rooms_geo: dict, copies: list, offset: tuple, tags: list) -> dict:
+    """{candidate_id: tag} for rooms that hold no room number or name of their own: the one tag of the other copy that
+    falls in the room moved onto that copy (the copies are the same plan, one shifted by ``offset``). Round 5 (live,
+    A3-101): the floor plan's copy left its bath unlabelled, the bath was carried the neighbour's floor and the ceramic
+    tile was lost; the finish plan's copy names it."""
+    from shapely import affinity
+    from shapely.geometry import Point
+    out = {}
+    a, b = copies
+    for cid, g in rooms_geo.items():
+        c = g.representative_point()
+        if _in_region(a, c.x, c.y):
+            moved, other = affinity.translate(g, offset[0], offset[1]), b
+        elif _in_region(b, c.x, c.y):
+            moved, other = affinity.translate(g, -offset[0], -offset[1]), a
+        else:
+            continue
+        hits = {str(t["tag"]) for t in tags if _in_region(other, t["x"], t["y"]) and moved.contains(Point(t["x"], t["y"]))}
+        if len(hits) == 1:
+            out[cid] = hits.pop()
+    return out
+
+
+def copy_tag_counts(project_dir: Path, sheet_id: str, graph, copies: list) -> list:
+    """How many of the schedule's room numbers each copy prints (names left out): the finish plan's copy prints them, a
+    floor plan beside it often only names. The card opens on that copy. [0, 0] when nothing reads."""
+    out = []
+    for box in copies:
+        try:
+            tags = (sheet_index(project_dir, sheet_id, graph, box) or ([], [], {}))[0]
+        except Exception:   # noqa: BLE001 - not known
+            tags = []
+        out.append(len({str(t["tag"]).strip().upper() for t in tags if t.get("source") != "name"}))
+    return out
+
+
+def _repeated_room_layout(rooms: list) -> list:
+    """A conservative fallback for plans without repeated room numbers.
+
+    A split or missed room can defeat a majority vote. Require clear paper, comparable
+    floor area, aligned plan extents and at least three one-to-one room matches after
+    translation. Only ask which view to use, never discard a room by inference.
+    """
+    data = []
+    for room in rooms:
+        box = _box(room.get("box"))
+        try:
+            sf = float(room.get("sf") or 0)
+        except (ValueError, TypeError):
+            continue
+        if box and sf > 0:
+            data.append((box, sf))
+    if len(data) < 2 * COPY_MIN_PAIRS:
+        return []
+    for axis in (0, 1):
+        ordered = sorted(data, key=lambda item: item[0][axis])
+        reach = 0.0
+        gaps = []
+        for i, (box, _) in enumerate(ordered[:-1], 1):
+            reach = max(reach, box[axis + 2])
+            start = ordered[i][0][axis]
+            if start - reach >= 4 * COPY_GAP and COPY_MIN_PAIRS <= i <= len(data) - COPY_MIN_PAIRS:
+                gaps.append((start - reach, i, (reach + start) / 2))
+        if not gaps:
+            continue
+        _, split, mid = max(gaps)
+        left, right = ordered[:split], ordered[split:]
+        totals = [sum(sf for _, sf in side) for side in (left, right)]
+        if min(totals) < 0.85 * max(totals):
+            continue
+        def bounds(side):
+            return [fn(b[k] for b, _ in side) for k, fn in enumerate((min, min, max, max))]
+        a, b = bounds(left), bounds(right)
+        shift = [b[k] - a[k] for k in (0, 1)]
+        if any(abs(b[k + 2] - a[k + 2] - shift[k]) > COPY_GAP for k in (0, 1)):
+            continue
+        # Match translated corners, not room IDs (which can restart per view).
+        free = list(right)
+        matches = 0
+        for box, sf in left:
+            for j, (other, area) in enumerate(free):
+                if abs(sf - area) > 0.03 * max(sf, area):
+                    continue
+                if all(abs(other[k] - box[k] - shift[k % 2]) <= COPY_GAP for k in range(4)):
+                    free.pop(j)
+                    matches += 1
+                    break
+        if matches >= max(COPY_MIN_PAIRS, COPY_SHARE * min(len(left), len(right))):
+            cut = round(mid, 4)
+            return ([[0, 0, cut, 1], [cut, 0, 1, 1]] if axis == 0 else
+                    [[0, 0, 1, cut], [0, cut, 1, 1]])
+    return []
+
+
+def copies_worth_asking(copies: list, rooms: list) -> list:
+    """[{box, count, sf}] per copy of a plan drawn twice with the run's rooms ({box, sf}) centred in each, when the model
+    traced both: each copy holds COPY_MIN_PAIRS rooms or more and COPY_MIN_SHARE of the area; [] otherwise (one plan
+    traced: there is no copy to choose). Fresh run 2026-12-16 (A2-101): "Right copy 1 rooms · 13 SF" was offered."""
+    rooms = [r for r in rooms or [] if not r.get("held")]
+    if not copies:
+        copies = _repeated_room_layout(rooms)
+    if len(copies) != 2:
+        return []
+    out = []
+    for b in copies:
+        inside = [r for r in rooms or [] if isinstance(r.get("box"), list) and len(r["box"]) == 4
+                  and b[0] <= (r["box"][0] + r["box"][2]) / 2 <= b[2] and b[1] <= (r["box"][1] + r["box"][3]) / 2 <= b[3]]
+        out.append({"box": b, "count": len(inside), "sf": round(sum(float(r.get("sf") or 0) for r in inside), 1),
+                    "_area": sum(max(0.0, (r["box"][2] - r["box"][0]) * (r["box"][3] - r["box"][1])) for r in inside)})
+    # the share by SF, or by the rooms' extent when no SF is known yet (a job not stored: round 4, live, the first run's
+    # rooms had no SF and no copy was ever offered)
+    weight = "sf" if sum(c["sf"] for c in out) > 0 else "_area"
+    total = sum(c[weight] for c in out)
+    if total <= 0 or any(c["count"] < COPY_MIN_PAIRS or c[weight] < COPY_MIN_SHARE * total for c in out):
+        return []
+    return [{k: v for k, v in c.items() if k != "_area"} for c in out]
+
+
+FINISH_PLAN_TITLE = re.compile(r"\bFINISH(?:ES)?\s+PLAN\b", re.I)
+NOT_A_TITLE = re.compile(r"\b(SCHEDULE|LEGEND|NOTES?|SEE|REFER|KEY)\b", re.I)
+
+
+def finish_plan_copies(source_dir: Path, sheet_id: str, copies: list) -> list:
+    """Per copy of a plan drawn twice: whether a title printed in it names a FINISH PLAN ("1 GROUND FLOOR FINISH PLAN"
+    against "2 GROUND FLOOR PLAN"). The card opens on that copy. Round 5 (live, A3-101): both copies print the room
+    numbers, so their count did not tell the finish plan from the floor plan and the card fell back to the copy with
+    more rooms. [False, ...] when the page has no text."""
+    try:
+        lines = _room_name_lines(source_dir, sheet_id)
+    except Exception:   # noqa: BLE001 - no text: no title
+        return [False for _ in copies]
+    out = []
+    for box in copies:
+        out.append(any(FINISH_PLAN_TITLE.search(text) and not NOT_A_TITLE.search(text)
+                       and _in_region(box, (seg["x0"] + seg["x1"]) / 2, (seg["y0"] + seg["y1"]) / 2) for text, seg in lines))
+    return out
+

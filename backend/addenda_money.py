@@ -1,6 +1,6 @@
 """The price impact of one addendum: a window on the estimate, its lines attributed by the sheets it delivered.
 
-Design: the revisions/addenda build plan §6 items 3.1-3.5 (the "Addendum ledger", D08 §6). Free: it reads
+Design: /docs/research/REVISIONS_ADDENDA_RESEARCH.md §6 items 3.1-3.5 (the "Addendum ledger", D08 §6). Free: it reads
 the project's own estimate, takeoff and addendum records; nothing here calls the Plan Indexer or Kentucky AI.
 
 * Window. ``from`` is the estimate banked when the addendum was recorded (``estimate_baseline``, a ``rev_`` estimate

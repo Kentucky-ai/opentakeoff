@@ -3,23 +3,100 @@
 // comes from the priced estimate (backend pricing.price_model); nothing is re-priced in the browser.
 
 import { formatUnitMoney } from "./displayFormat.js";
-import { tx } from "../i18n/index.js";
+import { tx, appLocale } from "../i18n/index.js";
+import { parseAmountText } from "./numericInput.js";
+import { packageKey, tradeKeyOf, tradeLabel } from "./conditionTrades.js";
 
 const CATEGORIES = ["material", "labor", "equipment", "subcontract", "other", "travel"];
+
+// ── what a condition measured (#74) ──────────────────────────────────────────────────────────────────────────────
+// A condition group's header says the condition's OWN measured quantity, in its unit — never its first line's: a 591 SF
+// drywall area read "59.13 EA measured" from its stud line (live test 2026-12). `kind` is the canvas condition's
+// measure_kind when known; without it the scope item's one measured quantity is read the way the takeoff engine does.
+const MEASURED = { area: [["area_sf", "SF"], ["wall_sf", "SF"]], linear: [["perimeter_lf", "LF"]], count: [["count", "EA"]], each: [["count", "EA"]], volume: [["volume_cy", "CY"]] };
+const MEASURED_ANY = [["count", "EA"], ["volume_cy", "CY"], ["area_sf", "SF"], ["wall_sf", "SF"], ["perimeter_lf", "LF"]];
+// a count the schedule gave (backend schedule_counts.SCHEDULE_COUNT_METHODS): not measured, so never said to be
+const COUNT_FROM = { "schedule.count": "schedule", "schedule.plan_tags": "plans" };
+export function conditionMeasured(scopeItem, kind = "") {
+  const m = scopeItem?.measure || {};
+  for (const [field, unit] of MEASURED[kind] || MEASURED_ANY) {
+    const qty = Number(m[field]);
+    const from = COUNT_FROM[m.quantity_metadata?.[field]?.method?.id] || "";
+    if (m[field] != null && Number.isFinite(qty) && qty > 0) return { qty, unit, field, ...(from ? { from } : {}) };
+  }
+  return null;
+}
+
+/** A condition group's header: what it measured and where ("3 EA measured on A-101"), or where a schedule count came
+ *  from ("3 EA from the schedule") until it is counted on the plans. */
+export function measuredWords(gm, sheet = "", fmt = (n) => String(n)) {
+  if (!gm) return "";
+  const v = { qty: fmt(gm.qty), unit: gm.unit, sheet };
+  if (gm.from === "schedule") return tx("{{qty}} {{unit}} from the schedule", v);
+  if (gm.from === "plans") return tx("{{qty}} {{unit}} from the tags on the plans", v);
+  return sheet ? tx("{{qty}} {{unit}} measured on {{sheet}}", v) : tx("{{qty}} {{unit}} measured", v);
+}
+
+/** Where each condition was measured on the canvas: { tag (lower case) → [sheet id, …] }, the sheet with the most of it
+ *  first. Kept shapes only (a suggestion not kept is not measured), deductions left out. The group header used the scope
+ *  item's source sheet, which is where it was first read or first traced, so a condition measured on A1-111 read
+ *  "1,177.31 SF measured on A1-101" (retest 2026-12-16). `ann`: the canvas document ({ conditions, shapes }). */
+export function measuredSheetsByTag(ann) {
+  const tagOf = new Map((ann?.conditions || []).filter((c) => c?.id).map((c) => [c.id, String(c.finish_tag || c.name || "").trim().toLowerCase().replace(/\s+/g, " ")]));
+  const by = new Map();
+  for (const sh of ann?.shapes || []) {
+    if (!sh?.sheet_id || sh.origin?.reviewed === false || /deduct/.test(String(sh.measure_role || ""))) continue;
+    const tag = tagOf.get(sh.condition_id);
+    if (!tag) continue;
+    const c = sh.computed || {};
+    const w = Math.abs(Number(c.area_sf) || Number(c.wall_sf) || Number(c.perimeter_lf) || Number(c.count) || 0) || 1e-9;
+    const key = String(sh.sheet_id).replace(/#1$/, "");
+    const m = by.get(tag) || new Map();
+    m.set(key, (m.get(key) || 0) + w);
+    by.set(tag, m);
+  }
+  return new Map([...by].map(([tag, m]) => [tag, [...m].sort((a, b) => b[1] - a[1]).map(([k]) => k)]));
+}
+
+/** The sheets a condition was measured on, for its group header: one sheet by its label, two by their numbers ("A1-111
+ *  and A1-101"), more by how many. `label(key)`: a sheet key in words; `short(key)`: its number when it has one. */
+export function measuredOnText(keys = [], label = (k) => k, short = label) {
+  if (!keys?.length) return "";
+  if (keys.length === 1) return label(keys[0]);
+  if (keys.length === 2) return tx("{{a}} and {{b}}", { a: short(keys[0]), b: short(keys[1]) });
+  return tx("{{n}} sheets", { n: keys.length });
+}
+
+/** The takeoff's conditions, as options: { key, label, qty, unit }, ONE per condition, in its own measure
+ *  (lib/estimateGrid.js conditionMeasured, by the condition's measure kind: `kindOf(scopeItem)` → "area" | "linear" | …).
+ *  Every measured field used to be an option, so a 220 sf floor came with a stray "VF3-LVT · 62 lf" beside it — its
+ *  perimeter, which the floor is not bought by (tester 2026-12-15). */
+export function takeoffQuantities(scopeItems = [], kindOf = () => "") {
+  const out = [];
+  for (const si of scopeItems || []) {
+    if (si.excluded) continue;
+    const m = conditionMeasured(si, kindOf(si) || "");
+    if (!m) continue;
+    const unit = m.unit.toLowerCase();
+    out.push({ key: `${si.id}:${m.field}`, label: `${si.finish_tag || si.id} · ${m.qty.toLocaleString(appLocale(), { maximumFractionDigits: 2 })} ${unit}${m.field === "wall_sf" ? " wall" : ""}`, qty: m.qty, unit });
+  }
+  return out;
+}
 
 // ── line state, in plain words (#68) ───────────────────────────────────────────────────────────────────────────────
 // { label, tone, attention }: tone "warn" needs the estimator, "muted" is informational, "" is fine. `pending` is the
 // line's waiting-suggestions entry (lib/estimateReviewQueue.js), when it has one.
 export function lineStatus(row, { pending = null, current = true } = {}) {
+  if (hasUnassignedWork([row])) return { label: tx("Assign a finish"), tone: "warn", attention: true };
   if (row.responsibility_pending) return { label: tx("Who supplies? — choose"), tone: "warn", attention: true };
   if (row.by_others) return { label: tx("Supplied by others"), tone: "muted", attention: false };
   if (row.by_owner) return { label: tx("Owner supplies"), tone: "muted", attention: false };
-  if ((row.needs_qty || row.qty == null) && pending?.count) return { label: tx("Waiting for review"), tone: "warn", attention: true, review: true };
+  if (lineNeedsQty(row) && pending?.count) return { label: tx("Waiting for review"), tone: "warn", attention: true, review: true };
   // measured on the canvas but its condition prices nothing yet: the quantity is there, the build-up is not (trade check
   // 2026-11-21: a measured 194.67 SF accent wall read "Needs quantity" and offered "Add qty")
-  if ((row.needs_qty || row.qty == null) && /measured, but it has no build-up/.test(row.quantity_path?.rationale || row.rationale || ""))
+  if (lineNeedsQty(row) && /measured, but it has no build-up/.test(row.quantity_path?.rationale || row.rationale || ""))
     return { label: tx("Measured — choose Price with on the canvas"), tone: "warn", attention: true };
-  if (row.needs_qty || row.qty == null) return { label: tx("Needs quantity"), tone: "warn", attention: true };
+  if (lineNeedsQty(row)) return { label: tx("Needs quantity"), tone: "warn", attention: true };
   if (row.qty_issue) return { label: tx("Check quantity"), tone: "warn", attention: true };
   if (row.matched_by === "choose_item") return { label: tx("Choose labor item"), tone: "warn", attention: true };
   if (row.formula_issue) return { label: tx("Check formula"), tone: "warn", attention: true };
@@ -38,6 +115,18 @@ export function lineStatus(row, { pending = null, current = true } = {}) {
 }
 
 export const isFurnishedByOthers = (row) => !!(row.by_owner || row.by_others);
+
+/** ONE answer to "does this line still need a quantity?", for every place a line's done-ness is read (its status, the
+ *  review state, the totals bar's gaps, % priced, the needs count). A line someone else supplies, or whose supplier is
+ *  still undecided, never does; any other line does while the engine says so (needs_qty), or it has no quantity or a
+ *  quantity of 0 — a priced line at 0 carries $0.00, which is not a priced line (live test R6: "no quantity" was said
+ *  beside a line that still read Priced and counted toward 100% priced). */
+export function lineNeedsQty(row) {
+  if (!row || isFurnishedByOthers(row) || row.responsibility_pending) return false;
+  if (row.needs_qty || row.qty == null) return true;
+  const q = Number(row.qty);
+  return !Number.isFinite(q) || q === 0;
+}
 
 // ── filters ────────────────────────────────────────────────────────────────────────────────────────────────────────
 // show: "" all · "attention" needs the estimator · "placeholder" lines at $1 · "unreviewed" not marked reviewed
@@ -58,7 +147,7 @@ export function filterLines(rows, { query = "", category = "", packageId = "", s
 export function groupLines(rows) {
   const groups = new Map();
   for (const row of rows) {
-    const key = row.finish_tag || (row.addon ? "Add-ons" : String(row.id || "").startsWith("SUB") ? "Subcontracts" : "Project costs");
+    const key = row.finish_tag || (row.addon ? tx("Add-ons") : String(row.id || "").startsWith("SUB") ? tx("Subcontracts") : tx("Project costs"));
     if (!groups.has(key)) groups.set(key, { key, rows: [], cost: 0, priced: 0, unpriced: 0, reviewed: 0, reviewable: 0 });
     const g = groups.get(key);
     g.rows.push(row);
@@ -167,6 +256,28 @@ const roundHalf = (x) => Math.sign(x) * Math.round(Math.abs(x) + 1e-9);
 export const toCents = (v) => roundHalf((Number(v) || 0) * 100);
 /** A quantity as the grid prints it (two decimals). */
 export const shownQty = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : toCents(v) / 100);
+/** A quantity typed over a line in the Estimate is priced and printed as typed, to at most four decimals (owner, E2;
+ *  backend markup.TYPED_QTY_PLACES): 558.354 SF at $2.37 is $1,323.30, so the printed quantity × the printed unit price
+ *  is the printed amount. A measured quantity stays on its two decimals (shownQty). */
+export const TYPED_QTY_PLACES = 4;
+/** A typed quantity as it is priced and printed: half up to four decimals (backend markup.typed_qty). */
+export const typedQty = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null
+  : roundHalf(Number(v) * 10 ** TYPED_QTY_PLACES) / 10 ** TYPED_QTY_PLACES);
+/** The decimals a typed quantity prints with: those typed, 0 to 4, trailing zeros trimmed (backend markup.typed_places). */
+export function typedPlaces(v) {
+  const q = typedQty(v);
+  if (q == null) return 2;
+  for (let p = 0; p < TYPED_QTY_PLACES; p++) if (Math.abs(roundHalf(q * 10 ** p) / 10 ** p - q) < 1e-9) return p;
+  return TYPED_QTY_PLACES;
+}
+/** A quantity the estimator typed, as its cell holds it: every decimal typed (up to four, as it is priced), grouped in
+ *  the app's language. The grid prints measured quantities to two decimals (shownQty), but a typed 12.345 is kept as
+ *  12.345: its cell read "12.35" after the save, so it looked stored as 12.35 (tester 2026-12-15, item 11c), and editing
+ *  it again started from the rounded figure. */
+export const typedQtyText = (v, locale = appLocale()) =>
+  (typedQty(v) == null ? "" : typedQty(v).toLocaleString(locale, { maximumFractionDigits: TYPED_QTY_PLACES }));
+/** A line's quantity as printed and priced: a typed one (pricing `qty_typed`) to its typed decimals, else two. */
+export const lineQty = (row) => (row?.qty_typed ? typedQty(row?.qty) : shownQty(row?.qty));
 /** The decimals a unit cost needs to print as it is (2 to 4). */
 export function ratePlaces(v) {
   const n = Number(v);
@@ -177,23 +288,143 @@ export function ratePlaces(v) {
 /** A unit cost as the grid prints it: 1.85, 0.125, 2.6957. */
 export const shownRate = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : roundHalf(Number(v) * 10 ** ratePlaces(v)) / 10 ** ratePlaces(v));
 export const rateText = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? "" : shownRate(v).toFixed(ratePlaces(v)));
-/** A unit cost in a grid cell, grouped like every other figure: 1,850.00, 0.125 (a typed "1,850" reads back the same). */
+/** A unit cost in a grid cell, grouped in the app's language like the quantity beside it: 1,850.00 and 0.125 in English,
+ *  1.850,00 and 0,125 in German (the cell reads either notation back: lib/numericInput.js). */
+/** A grid cell's typed figure against the one it holds: should it be committed? A blank against a figure clears it; any
+ *  figure typed into an empty cell is new (live test 2026-12-16: "0" typed into an empty unit cost compared equal to
+ *  Number(null) = 0, was never saved, and the cell went blank); letters or "1e9" (not finite) go to the handler, which
+ *  refuses them. */
+export const cellCommits = (v, value) => (v == null ? value != null
+  : value == null || value === "" || !Number.isFinite(v) || v !== Number(value));
+/** A figure an add-on's quantity or unit cost may take: blank (cleared) or a finite number. Letters and "1e9" are refused
+ *  (live test 2026-12-16: they reached the save as NaN, sent as null, and erased the saved figure). */
+export const addonFigureOk = (v) => v == null || Number.isFinite(v);
 export const rateCellText = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? ""
-  : shownRate(v).toLocaleString("en-US", { minimumFractionDigits: ratePlaces(v), maximumFractionDigits: ratePlaces(v) }));
-// q (2 dp) × r (the unit cost at full precision) to the cent, rounded once: the engine's line_amount (backend markup.py).
-// The unit cost the grid prints (2 to 4 places) is display only; the amount is not figured from it.
-function productCents(q, r) {
-  return roundHalf(roundHalf(q * 100) * r);
+  : shownRate(v).toLocaleString(appLocale(), { minimumFractionDigits: ratePlaces(v), maximumFractionDigits: ratePlaces(v) }));
+// q (2 dp; a typed quantity 4) × r (the unit cost at full precision) to the cent, rounded once: the engine's line_amount
+// (backend markup.py). The unit cost the grid prints (2 to 4 places) is display only; the amount is not figured from it.
+function productCents(q, r, places = 2) {
+  return roundHalf(roundHalf(q * 10 ** places) * r / 10 ** (places - 2));
 }
 /**
  * A line as printed: { qty, rate, amount } — amount = the printed qty × the rate at full precision, to the cent; null when the line carries no
  * money (supplied by others or the owner, or unpriced). A line with no quantity or rate keeps the engine's amount.
  */
 export function shownLine(row) {
-  const qty = shownQty(row?.qty), rate = shownRate(row?.unit_price);
+  const qty = lineQty(row), rate = shownRate(row?.unit_price);
   if (row?.extended == null || isFurnishedByOthers(row)) return { qty, rate, amount: null };
   if (qty == null || rate == null) return { qty, rate, amount: toCents(row.extended) / 100 };
-  return { qty, rate, amount: productCents(qty, Number(row.unit_price)) / 100 };   // the rate as it is, not as it prints
+  // the rate as it is, not as it prints; a typed quantity as typed (owner E2)
+  return { qty, rate, amount: productCents(qty, Number(row.unit_price), row.qty_typed ? TYPED_QTY_PLACES : 2) / 100 };
+}
+
+/**
+ * Where an estimate line stands, in a word, in every grouping (live test 2026-12-14 #77: grouped by condition the lines
+ * said nothing until reviewed — the Draft / Needs review / Reviewed status the grid always carried was gone).
+ * `state`: lib/projectWorkspace.js lineState ("draft" | "needs" | "reviewed"). `needsQty`: lineNeedsQty(row) — a line with
+ * no quantity, or a priced one at 0, says what it needs, not "Needs review" (tester 2026-12-15: a priced line at 0 SF read
+ * Needs review beside its $0.00); it is never Reviewed (lineState). → { kind, text }
+ */
+export function lineStateWord({ state, locked = false, flag = false, changed = false, needsQty = false } = {}) {
+  if (locked) return { kind: "sent", text: tx("Sent") };
+  if (needsQty) return { kind: "warn", text: tx("Needs a quantity") };
+  if (state === "reviewed") return { kind: "ok", text: tx("Reviewed") };
+  if (state === "needs") return { kind: "warn", text: flag ? tx("Answer changed") : changed ? tx("Changed") : tx("Needs review") };
+  return { kind: "draft", text: tx("Draft") };
+}
+
+/** Where a line's quantity came from when it is not a takeoff: a schedule condition priced at the count its schedule
+ *  gives (or its tags found on the plans) until someone counts it (backend schedule_counts, pricing ``qty_from``). */
+export function qtyFromWord(row) {
+  if (!row || row.qty == null || row.qty_override) return "";
+  return row.qty_from === "schedule" ? tx("Count from the schedule") : row.qty_from === "plans" ? tx("Count from the tags on the plans") : "";
+}
+
+/** The group's review count, said in every grouping: "2/5 reviewed" (nothing when there is nothing to review). */
+export function groupReviewWord(reviewed, total, locked = false) {
+  return total && !locked ? tx("{{n}}/{{total}} reviewed", { n: reviewed, total }) : "";
+}
+
+/**
+ * The Bid total card's "Price your first estimate" note: when no company prices are set up yet, or when nothing on the
+ * estimate is priced (#77: a company with starter / sample items in its Library never saw it, though nothing was priced).
+ */
+export function showFirstPricing({ rows = [], book = null, locked = false, canEdit = true } = {}) {
+  if (locked || !canEdit || !book || !rows.length) return false;
+  // a Library that already holds the company's own prices is never asked to "Import company prices" (retest 2026-12-16:
+  // the card said so beside a Library of 26 items); only starter samples, or none, are
+  if (companyItemCount(book) > 0) return false;
+  const needs = (r) => r.unit_price == null || r.matched_by === "stub" || r.qty == null;
+  const priced = (r) => !needs(r) && !r.by_others && !r.by_owner && Number(r.extended) > 0;
+  return rows.some(needs) && (!(book.items || []).length || !rows.some(priced));
+}
+
+/** The company's own priced items in a Library answer: an item with a unit cost that is not a starter sample (its row's
+ *  `sample` flag or the Library's "sample" tag, backend costbook item_tags). */
+export function companyItemCount(book) {
+  const tags = book?.item_tags || {};
+  return (book?.items || []).filter((x) => x && x.unit_cost != null && x.unit_cost !== "" && !x.sample
+    && !(tags[x.id] || []).includes("sample")).length;
+}
+
+/**
+ * The trade a hand-added line is filed under (live test 2026-12-14: "Floor install labor" landed under Windows, the trade
+ * last used on the canvas). The condition its quantity is taken from, when that condition has one of the project's
+ * trades; else the trade tab (or trade group) it was added from; else the project's only trade; else none ("Project
+ * costs", the editor asks). Never the project's last-used trade. `packages`: [{ id }]; `scopeItem`: the linked condition.
+ */
+export function addLineTrade({ packages = [], tabPackageId = "", scopeItem = null } = {}) {
+  const known = (pid) => !!pid && packages.some((p) => p.id === pid);
+  if (known(scopeItem?.work_package_id)) return scopeItem.work_package_id;
+  // a trade tab with no work package of its own ("trade:doors": the Doors Suite's conditions on a project that never added
+  // a Doors package) is a trade all the same — R9: a line added on the Doors tab landed in "Unassigned / project costs"
+  if (known(tabPackageId) || isTradeTab(tabPackageId)) return tabPackageId;
+  return packages.length === 1 ? packages[0].id : "";
+}
+
+/** A grid tab that is a trade with no work package of its own (lib/estimateView.js files those lines as `trade:<key>`). */
+export const isTradeTab = (pid) => /^trade:./.test(String(pid || "")) && String(pid) !== "trade:general";
+
+/**
+ * The trades Add line's Trade list offers ([{ id, label }]): the project's trades, then the trade tab on screen when it
+ * has no work package of its own ("trade:doors"), then the company's trades the project has not got (as `trade:<key>`)
+ * (R9: on the Doors tab the list offered only the project's trades, so Doors could not be picked). `packages`: the
+ * project's trades [{ id, label }]; `projectPackages`: its work packages with their trade; `tabs`: the grid's trade tabs
+ * [{ id, label }]; `companyTrades`: the company's trade keys (GET /company/trade-packages company_packages).
+ */
+export function addLineTradeOptions({ packages = [], projectPackages = [], tabs = [], tabPackageId = "", companyTrades = [] } = {}) {
+  const out = [...packages];
+  const have = new Set((projectPackages || []).filter(Boolean).map((p) => packageKey(p)));
+  const add = (id, label) => {
+    const key = String(id).slice("trade:".length);
+    if (!isTradeTab(id) || out.some((p) => p.id === id) || have.has(key)) return;
+    out.push({ id, label: label || tradeLabel(key, projectPackages) });
+  };
+  if (isTradeTab(tabPackageId)) add(tabPackageId, (tabs || []).find((t) => t.id === tabPackageId)?.label);
+  for (const t of companyTrades || []) {
+    const key = tradeKeyOf({ trade: t });
+    if (key && key !== "general") add(`trade:${key}`);
+  }
+  return out;
+}
+
+/** A lump sum ("ls"): one of it, so a blank quantity is 1 (pricing.py prices it so); any other unit needs a quantity. */
+export const isLumpSum = (unit) => ["ls", "lump sum", "lot"].includes(String(unit || "ls").trim().toLowerCase());
+
+/** The unit a line's price is per, for words: its own unit, or "ls" for a line with none (a blank unit is a lump sum, as
+ *  pricing.py and isLumpSum read it). The price toast's Undo read "$24.50 /" on a line with no unit (live test 2026-12-15). */
+export const lineUnit = (unit) => String(unit ?? "").trim() || "ls";
+/** "$24.50 / ea": a price per its line's unit, never a dangling slash. */
+export const perUnitText = (money, unit) => `${money} / ${lineUnit(unit)}`;
+
+/**
+ * The quantity Add line saves for what was typed (R10: a blank quantity on a manual line became 1 and was priced): the
+ * number typed, else null — the line then reads "needs a quantity" and prices nothing until one is typed. `parse` is the
+ * row's number reader (lib/numericInput.js parseAmountText).
+ */
+export function addLineQty(text, parse = parseAmountText) {
+  const q = String(text ?? "").trim() === "" ? null : parse(text);
+  return q == null || !Number.isFinite(q) ? null : q;
 }
 
 /**
@@ -256,6 +487,82 @@ export function reconcileEstimate(pricing, model = {}) {
   const rows = steps.map((s) => { running += s.cents; const { cents, ...rest } = s; return { ...rest, amount: cents / 100, running: running / 100 }; });
   return { lines, material: col.material / 100, labor: col.labor / 100, other: col.other / 100, travel: travel / 100,
     direct: direct / 100, rows, markups: (total - direct) / 100, total: total / 100 };
+}
+
+// ── a markup step as the Bid total card lists it (live test 2026-12-14) ───────────────────────────────────────────
+// Every step that adds money names itself and its rate, as the Markups panel does: the card read the rate from
+// `rate_pct`, which reconcileEstimate's rows do not carry (they carry `rate`), so the default materials handling and
+// labor and material margins printed as bare amounts beside "Overhead 0%" and "Profit 0%".
+/** The percentage a step prints beside its name, or null (a round-up and the line-rounding row have none). */
+export function stepRate(row) {
+  if (!row || row.kind === "round" || row.settle) return null;
+  const r = row.rate ?? row.rate_pct;
+  return r == null || !Number.isFinite(Number(r)) ? null : Math.round(Number(r) * 100) / 100;
+}
+// The pricing engine's own step names (backend markup.py LEGACY_STACK / default_stack), stored and sent in English: they
+// print in the app's language. A name the company gave a step (a tax jurisdiction's, a step it added) prints as written.
+// i18n: translate values
+const STANDARD_STEP_NAMES = {
+  "Materials handling": "Materials handling", "Escalation": "Escalation", "Labor margin": "Labor margin",
+  "Material margin": "Material margin", "Equipment margin": "Equipment margin", "Subcontract margin": "Subcontract margin",
+  "Sales tax": "Sales tax", "Overhead": "Overhead", "Contingency": "Contingency", "Bond": "Bond", "Profit": "Profit",
+  "Round up": "Round up", "Line rounding": "Line rounding", "Margin": "Margin", "Tax": "Tax", "Handling": "Handling", "Markup": "Markup",
+};
+const standardStep = (name) => (Object.hasOwn(STANDARD_STEP_NAMES, name) ? tx(STANDARD_STEP_NAMES[name]) : name);
+/** The name a step prints, in the app's language: its own, else what kind of step it is. */
+export function stepName(row) {
+  const name = String(row?.name || row?.label || "").trim();
+  if (name) return standardStep(name);
+  return standardStep({ margin: "Margin", tax: "Tax", cost: "Handling", round: "Round up" }[row?.kind] || "Markup");
+}
+
+/** How many conditions the estimate's lines price: distinct conditions by tag (else scope item). An add-on (a cost no
+ *  measure implies: supervision, a mobilization) and a line added only in the estimate are lines, not conditions
+ *  (tester 2026-12-15: "4 conditions" on a bid with two conditions and two add-ons). */
+/** The lines a trade tab shows (lib/estimateView.js package_id), or every line on All trades. */
+export const tabRows = (rows, packageId = "") => (packageId ? (rows || []).filter((r) => r.package_id === packageId) : rows);
+/** What some lines come to before tax and markups: each line's amount as the grid prints it (reconcileEstimate's
+ *  `lines`), to the cent, added — a trade tab's foot (tester W8: it read the whole bid's subtotal). */
+export const linesSubtotal = (rows, amounts) => (rows || []).reduce((n, r) => n + toCents(amounts?.get?.(r.id)?.amount || 0), 0) / 100;
+
+export function conditionCountOf(rows) {
+  return new Set((rows || []).filter((r) => !r.addon && (r.finish_tag || r.scope_item_ref)).map((r) => r.finish_tag || r.scope_item_ref)).size;
+}
+
+/** The Bid total card's steps (EstimateWorkbench sideSteps) from the priced totals and reconcileEstimate's rows:
+ *  {steps: [{key, label, rate, amount}], noMarkup}. Sales tax always (a rate of nothing still says so); overhead and
+ *  profit only when their rate or amount is not zero, like every other step that adds money (handling, margins, bond,
+ *  …): tester 2026-12-15, "Overhead 0% $0 · Profit 0% $0" read as no profit on a bid whose markup is in its labor and
+ *  material margins. `noMarkup`: nothing is added to the cost but tax (no margin, overhead, profit or other step). */
+export function bidCardSteps(totals, reconRows) {
+  const t = totals || {}, rows = reconRows || [];
+  const byId = new Map(rows.map((r) => [r.id || r.name, r]));
+  const amt = (key) => byId.get(key)?.amount;
+  const adds = (amount) => Math.abs(Number(amount) || 0) >= 0.005;
+  // a tax step's own rate beside its own amount: totals.tax_rate_pct leaves out a tax carried in the marked-up price
+  // ("Before markup"), so the card read "Sales tax 0% $174.95" (tester W17)
+  const ownRate = (key, fallback) => (byId.get(key) ? stepRate(byId.get(key)) ?? fallback : fallback);
+  const fixed = [["tax", tx("Sales tax"), ownRate("tax", t.tax_rate_pct), amt("tax") ?? t.tax], ["overhead", tx("Overhead"), t.overhead_pct, amt("overhead") ?? t.overhead],
+    ["profit", tx("Profit"), t.profit_pct, amt("profit") ?? 0]]
+    .map(([key, label, rate, amount]) => ({ key, label, rate: rate == null ? null : Math.round(Number(rate) * 100) / 100, amount: amount ?? 0 }))
+    .filter((s) => s.key === "tax" || Math.abs(Number(s.rate) || 0) > 0 || adds(s.amount));
+  const isFixed = (r) => ["tax", "overhead", "profit"].includes(r.id);
+  const keyOf = (r, i) => r.id || `step-${i}`;
+  const rest = [...rows.entries()].filter(([, r]) => !isFixed(r) && adds(r.amount))
+    .map(([i, r]) => ({ key: keyOf(r, i), label: stepName(r), rate: stepRate(r), amount: r.amount, kind: r.kind, settle: !!r.settle }));
+  const markup = [...fixed.filter((s) => s.key !== "tax"), ...rest.filter((s) => !s.settle && !["tax", "round"].includes(s.kind))];
+  // in the order the engine figures them (tester W17: tax, overhead and profit printed ahead of the margins they follow):
+  // the rows' own order; a fixed step the rows do not carry goes before the bond, the round-up and the line rounding
+  const restOf = new Map(rest.map((s) => [s.key, s]));
+  const ordered = [];
+  for (const [i, r] of rows.entries()) {
+    const s = isFixed(r) ? fixed.find((f) => f.key === r.id) : restOf.get(keyOf(r, i));
+    if (s && !ordered.includes(s)) ordered.push(s);
+  }
+  const missing = fixed.filter((s) => !ordered.includes(s));
+  const tail = ordered.findIndex((s) => s.key === "bond" || s.kind === "round" || s.settle);
+  ordered.splice(tail < 0 ? ordered.length : tail, 0, ...missing);
+  return { steps: ordered.map(({ kind, settle, ...s }) => s), noMarkup: !markup.length };
 }
 
 // ── cost and sell unit prices (#68) ────────────────────────────────────────────────────────────────────────────────
@@ -331,10 +638,21 @@ export function itemPrice(g, currency = "USD") {
   return `${parts.join(" + ")} / ${g.unit}`;
 }
 
-/** The library's items matching `q` (code, name, vendor), best first. `items` are libraryItems(). */
-export function libraryMatches(items = [], q = "", limit = 8) {
+/** The library's items matching `q` (code, name, vendor), best first. `items` are libraryItems(). With `trade` (the
+ *  trade the line is added under) and `tradeOf(item)` (an item's trade, "" when not known: the Library's item_trades),
+ *  that trade's items come first, then items of no known trade; another trade's items are offered only when nothing
+ *  else matches (retest 2026-12-16: the Doors trade's Add a line suggested HVAC items). */
+export function libraryMatches(items = [], q = "", limit = 8, { trade = "", tradeOf = null } = {}) {
   const s = q.trim().toLowerCase();
   if (!s) return [];
+  const want = String(trade || "").trim().toLowerCase();
+  const fit = (it) => {
+    if (!want || !tradeOf) return 0;
+    const t = String(tradeOf(it) || "").trim().toLowerCase();
+    // "doors" and "doors_windows" are one trade's items (condition_library.package_trade files doors and windows as one)
+    const parts = new Set(want.split("_"));
+    return !t ? 1 : t === want || t.split("_").some((w) => parts.has(w)) ? 0 : 2;
+  };
   const scored = [];
   for (const it of items || []) {
     const name = String(it.name || "").toLowerCase();
@@ -343,9 +661,29 @@ export function libraryMatches(items = [], q = "", limit = 8) {
     const at = name.indexOf(s);
     const hay = `${code} ${name} ${it.vendor || ""}`.toLowerCase();
     if (at < 0 && !(code && code.startsWith(s)) && !s.split(/\s+/).every((w) => hay.includes(w))) continue;
-    scored.push([code && code === s ? 0 : at === 0 || (code && code.startsWith(s)) ? 1 : at > 0 ? 2 : 3, name.length, it]);
+    scored.push([fit(it), code && code === s ? 0 : at === 0 || (code && code.startsWith(s)) ? 1 : at > 0 ? 2 : 3, name.length, it]);
   }
-  return scored.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, limit).map((x) => x[2]);
+  const own = scored.some((x) => x[0] < 2) ? scored.filter((x) => x[0] < 2) : scored;
+  return own.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).slice(0, limit).map((x) => x[3]);
+}
+
+/** The trade a Library item (libraryItems() group) is filed under, from the Library's {item id: trade} (GET /costbook
+ *  item_trades) by any of its parts, else its own field; "" when not known. */
+export function libraryItemTrade(g, itemTrades = {}) {
+  for (const row of [g?.material, g?.other, g?.labor]) {
+    const t = row && ((itemTrades || {})[row.id] || row.trade);
+    if (t) return String(t);
+  }
+  return "";
+}
+
+/** The trade key an Add line row's trade (`pkg`: a project work package id, or "trade:<key>") stands for; "" for none. */
+export function packageTradeKey(pkg, projectPackages = []) {
+  const id = String(pkg || "");
+  if (!id) return "";
+  if (id.startsWith("trade:")) return id.slice("trade:".length);
+  const p = (projectPackages || []).find((x) => x && x.id === id);
+  return String(p?.trade || "");
 }
 
 /** What adding a library item writes (an estimate add-on): the item with its code and waste and, unless the
@@ -408,17 +746,115 @@ export function priceSanity({ value, library = null, previous = null, qty = null
 /**
  * Lines whose own amount is more than 5× everything else on the estimate together — the shape of a mistyped price
  * that slipped through (only with at least three priced lines: a one-line bid is not an outlier). Map id → times.
+ * An entry may carry its line ([id, amount, { unit, unit_price }]): then a big line is only flagged when its PRICE is
+ * out of line too, like with like (live test #50: a correct LVT line kept "6× the rest" because a flooring bid's floor
+ * is most of its money). Against the other lines priced per the same unit, more than 100× their median unit price;
+ * with none to compare, a price per sf, lf or cf no one bids (OUTLIER_CEILING). A count has no ceiling: without a
+ * same-unit peer, its size alone still asks.
  */
+export const OUTLIER_CEILING = { area: 500, length: 500, volume: 200 };   // per sf, lf, cf
+const median = (xs) => { const v = [...xs].sort((a, b) => a - b); const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
 export function outlierLines(amounts) {
   const list = [...(amounts || [])].filter(([, a]) => Number(a) > 0);
   const out = new Map();
   if (list.length < 3) return out;
   const sum = list.reduce((n, [, a]) => n + Number(a), 0);
-  for (const [id, a] of list) {
+  const unitOf = (row) => String(row?.unit || "").trim().toLowerCase();
+  const priceOf = (row) => Number(row?.unit_price);
+  const priceOff = (id, row) => {
+    const u = unitOf(row), p = priceOf(row);
+    if (!(p > 0)) return true;
+    const peers = list.filter(([pid, , r]) => pid !== id && r && unitOf(r) === u && priceOf(r) > 0).map(([, , r]) => priceOf(r));
+    if (peers.length) return p > 100 * median(peers);
+    const ceiling = OUTLIER_CEILING[UNIT_KIND[u]?.[0]];
+    return ceiling == null ? true : p / (UNIT_KIND[u]?.[1] || 1) > ceiling;
+  };
+  for (const [id, a, row] of list) {
     const rest = sum - Number(a);
-    if (rest > 0 && Number(a) > 5 * rest) out.set(id, Number(a) / rest);
+    if (rest > 0 && Number(a) > 5 * rest && (!row || priceOff(id, row))) out.set(id, Number(a) / rest);
   }
   return out;
+}
+
+// ── an absolute plausibility bound (live test 81: 99,999,999,999 SF went in without a word and the bid read $473M) ────
+// priceSanity and outlierLines compare a figure with the line's own references and the rest of the estimate; these are
+// fixed bounds no one line of a bid passes, so a figure past them asks first even on a line with nothing to compare to.
+// In base units of UNIT_KIND (sf, lf, cf, ea); a unit not listed there gets the "other" bound.
+export const PLAUSIBLE_QTY = { area: 10_000_000, length: 1_000_000, volume: 27_000_000, count: 1_000_000, other: 10_000_000 };
+export const PLAUSIBLE_RATE = { area: 10_000, length: 10_000, volume: 10_000, count: 10_000_000, other: 100_000_000 };
+export const PLAUSIBLE_LINE = 100_000_000;   // one line's amount
+// a metric Estimate's units (lib/units.js metricLine), in the base units of UNIT_KIND, for these bounds only
+const METRIC_KIND = { "m²": ["area", 1 / 0.09290304], m: ["length", 1 / 0.3048], "m³": ["volume", 1 / 0.3048 ** 3] };
+const kindOf = (unit) => { const u = String(unit || "").trim().toLowerCase(); return UNIT_KIND[u] || METRIC_KIND[u] || ["other", 1]; };
+
+/**
+ * The question to ask before a typed quantity lands, or null: a 0 (the line comes to nothing), more than any one line
+ * measures in its unit, or — with the line's unit cost — a line amount past PLAUSIBLE_LINE.
+ * @returns {null | { kind: "zero" } | { kind: "huge", limit: number, unit: string } | { kind: "amount", amount: number, limit: number }}
+ */
+export function quantitySanity({ value, unit = "", price = null } = {}) {
+  const v = Number(value);
+  if (value == null || value === "" || !Number.isFinite(v) || v < 0) return null;   // blank / refused figures are not asked about
+  if (v === 0) return { kind: "zero" };
+  const [kind, factor] = kindOf(unit);
+  const limit = PLAUSIBLE_QTY[kind] / factor;
+  if (v > limit) return { kind: "huge", limit, unit: String(unit || "") };
+  const p = Number(price);
+  if (price != null && p > 0 && v * p > PLAUSIBLE_LINE) return { kind: "amount", amount: v * p, limit: PLAUSIBLE_LINE };
+  return null;
+}
+
+/** The one rule a typed quantity follows, in a line's quantity cell and in the Add-a-line row alike (tester W4: "-5",
+ *  "abc" or "1e9" stayed in the cell, the add row took what the cell asks about): null (blank, or a finite figure of 0
+ *  or more: quantitySanity asks about 0 and huge ones), "negative", or "format" (letters, "1e9": not one clear number). */
+export const typedQtyRefusal = (v) => (v == null ? null : !Number.isFinite(v) ? "format" : v < 0 ? "negative" : null);
+/** What a refused quantity says under its box. */
+export const qtyRefusalText = (kind) => (kind === "format"
+  ? tx("Type the quantity with a decimal point (12.5) and commas only for thousands (1,250.5).")
+  : tx("Enter a quantity of 0 or more."));
+/** What Bid settings › Add-ons says before it saves a typed quantity or unit cost, or null to save it (tester W5: "-4"
+ *  went to the server, its own error text came back and the box kept "-4"). The grid's add-on cells' words; a blank
+ *  quantity counts as one, and a credit's price may be negative. */
+export function addonEntryRefusal(field, text, { credit = false } = {}) {
+  const v = String(text ?? "").trim() === "" ? null : parseAmountText(text);
+  if (field === "qty") { const kind = typedQtyRefusal(v); return kind ? qtyRefusalText(kind) : null; }
+  if (v == null) return null;
+  if (!Number.isFinite(v)) return tx("Type the price with a decimal point (12.50) and commas only for thousands (1,250.50).");
+  return v < 0 && !credit ? tx("Enter a price of 0 or more.") : null;
+}
+/** The question asked before a typed quantity lands (quantitySanity), as a confirmDialog's options, or null. The quantity
+ *  cell and the Add-a-line row ask the same; the add row (`takeoff: false`) has no takeoff quantity to go back to.
+ *  `qty`, `money` and `perUnit(price, unit)` print the figures as the grid does. */
+export function quantityQuestion({ value, unit = "", price = null, takeoff = true, qty, money, perUnit }) {
+  const q = quantitySanity({ value, unit, price });
+  if (!q) return null;
+  const what = `${qty(value)} ${unit}`;
+  return {
+    title: tx("Use {{what}}?", { what }),
+    body: q.kind === "zero"
+      ? (takeoff ? tx("A quantity of 0 makes this line {{money}}. To go back to the takeoff quantity, clear the cell instead.", { money: money(0) })
+        : tx("A quantity of 0 makes this line {{money}}.", { money: money(0) }))
+      : q.kind === "huge"
+      ? tx("That is more than {{limit}} {{unit}}, more than any one line of a bid measures. Check the figure: a slip of the keyboard adds zeros.", { limit: qty(q.limit), unit })
+      : tx("At {{per}} this line alone comes to {{money}}, more than {{limit}}. Check the quantity and the price.", { per: perUnit(price, unit), money: money(q.amount), limit: money(q.limit) }),
+    confirmLabel: tx("Use {{what}}", { what }), cancelLabel: tx("Keep the old quantity"),
+  };
+}
+
+/**
+ * The absolute half of a typed unit cost's check, or null: more per unit than anything bought by that unit costs, or —
+ * with the line's quantity — a line amount past PLAUSIBLE_LINE. Asked before priceSanity's comparison.
+ * @returns {null | { kind: "rate", limit: number, unit: string } | { kind: "amount", amount: number, limit: number }}
+ */
+export function rateSanity({ value, unit = "", qty = null } = {}) {
+  const v = Number(value);
+  if (!Number.isFinite(v) || v <= 0) return null;
+  const [kind, factor] = kindOf(unit);
+  const limit = PLAUSIBLE_RATE[kind] * factor;
+  if (v > limit) return { kind: "rate", limit, unit: String(unit || "") };
+  const q = Number(qty);
+  if (qty != null && q > 0 && v * q > PLAUSIBLE_LINE) return { kind: "amount", amount: v * q, limit: PLAUSIBLE_LINE };
+  return null;
 }
 
 // A takeoff quantity re-read in another unit of the same kind (roofing trade check 2026-11-21: RF-100's 3,541.93 SF picked
@@ -436,4 +872,188 @@ export function unitsFor(unit) {
   const kind = UNIT_KIND[String(unit || "").trim().toLowerCase()]?.[0];
   const all = Object.keys(UNIT_KIND).filter((u) => UNIT_KIND[u][0] === kind);
   return all.length > 1 ? `${all.slice(0, -1).join(", ")} or ${all.at(-1)}` : all[0] || String(unit || "");
+}
+
+// ── how much of the estimate is priced (docs/library-import/design.md §3) ─────────────────────────────────────────
+// A line needs a price unless someone else supplies it (owner or others), who supplies it is still undecided, or its
+// quantity is zero. It is priced when it has a unit price that is not the $1 placeholder, a sample rate or a price still
+// waiting on a product choice. { priced, total, pct }: pct is a whole number and reads 100 only when every line is priced.
+export const needsAPrice = (row) => !isFurnishedByOthers(row) && !row.responsibility_pending && !(row.qty != null && Number(row.qty) === 0);
+export const hasRealPrice = (row) => row.unit_price != null && row.matched_by !== "stub" && row.matched_by !== "sample_unpriced"
+  && !row.sample_price && !row.price_tbd && row.matched_by !== "choose_item";
+// A line with a real price but no quantity (none, or 0) is counted and is not priced yet: it carries no amount (R6).
+export const lineDone = (row) => hasRealPrice(row) && !lineNeedsQty(row);
+const isLabor = (row) => row.role === "labor" || row.cost_category === "labor";
+const laborPriced = (row) => isLabor(row) && (row.matched_by === "override" || (row.extended != null && Number(row.extended) !== 0 && row.matched_by !== "stub"));
+// A line left out of the bid because who supplies it is not set (the server's responsibility_pending: its package cannot
+// supply its trade) carries no price: it is counted and never priced, `unresolved` says how many (trades tester
+// 2026-12-16: F-1 out of the bid beside "100% priced").
+export function pricedShare(lines = []) {
+  const counted = (lines || []).filter((row) => needsAPrice(row) || row.responsibility_pending || (hasRealPrice(row) && lineNeedsQty(row)));
+  const priced = counted.filter((row) => !row.responsibility_pending && lineDone(row)).length;
+  const total = counted.length;
+  const unresolved = counted.filter((row) => row.responsibility_pending).length;
+  const pct = !total ? 0 : priced === total ? 100 : Math.min(99, Math.floor((priced / total) * 100));
+  return { priced, total, pct, unresolved };
+}
+
+/** The priced material lines whose condition carries no labor cost (no labor line, or one at $0 or unpriced):
+ *  { laborMissing, material }. "100% priced" read as a finished bid while 8 of 10 lines had no labor (live test
+ *  2026-12-15, item 35b). Installed prices carry their labor; an owner-furnished or others' line is not priced material. */
+export function laborShare(lines = []) {
+  const key = (row) => row.scope_item_ref || row.finish_tag || "";
+  const withLabor = new Set((lines || []).filter(laborPriced).map(key).filter(Boolean));
+  const material = (lines || []).filter((row) => !isLabor(row) && lineDone(row) && !row.installed && !isFurnishedByOthers(row)
+    && !row.by_owner && key(row));
+  return { laborMissing: material.filter((row) => !withLabor.has(key(row))).length, material: material.length };
+}
+
+/** The "% priced" chip's words: what is priced, and the labor still missing beside it ("100% priced" with no labor on
+ *  8 of 10 lines read as done). */
+export function pricedShareWords(share, labor = null) {
+  if (!share) return "";
+  share = { ...share, ...(labor || {}) };
+  const words = share.laborMissing
+    ? tx("{{pct}}% priced · labor missing on {{n}} of {{m}} material lines", { pct: share.pct, n: share.laborMissing, m: share.material })
+    : tx("{{pct}}% priced", { pct: share.pct });
+  return share.unresolved ? `${words} · ${notInBidWords(share.unresolved)}` : words;
+}
+
+/** A line left out of the bid because who supplies it is not set, in words: "1 line not in the bid: who supplies it is
+ *  not set". */
+export function notInBidWords(n = 0) {
+  return !n ? "" : n === 1 ? tx("1 line not in the bid: who supplies it is not set") : tx("{{n}} lines not in the bid: who supplies them is not set", { n });
+}
+
+// Unassigned work is held out of the bid even when someone typed a rate.
+export const hasUnassignedWork = (rows) => rows.some(r => r?.unassigned && !isFurnishedByOthers(r)
+  && (r.qty == null || Number(r.qty) !== 0));
+
+/** Why a line carries no money yet, ONE answer for the Estimate totals bar, the proposal pre-flight and the priced pill:
+ *  "no_price" (no unit price, or no amount though it has a quantity), "no_qty" (it has a price but nothing measured:
+ *  live test #47, WALL-1 at $1.10/lf with no quantity read "still needs a price" beside "100% priced"), "no_owner" (left
+ *  out of the bid because who supplies it is not set: trades tester 2026-12-16, "Every line has a quantity and a price"
+ *  beside it) or null (it has an amount, is at the $1 placeholder — counted on its own — or someone else supplies it). */
+export function lineAmountGap(row) {
+  if (row?.responsibility_pending && !isFurnishedByOthers(row)) return "no_owner";
+  // floor held under UNASSIGNED FLOOR is in no total and blocks the bid as unassigned (backend pricing.is_unassigned_tag),
+  // never "without a price": the readiness check and the Bid total read it the same way (live test 2026-12-15, item 33)
+  if (!row || isFurnishedByOthers(row) || row.responsibility_pending || row.unassigned || row.matched_by === "stub") return null;
+  // no quantity first, as the line's own status says it (lineStatus "Needs quantity"): the totals bar said "2 lines have
+  // no quantity" while the list it opens showed 4 "Needs quantity" lines, two of them also without a price (live test
+  // 2026-12-15, item 35b). A price and no quantity is "no quantity" too, whether the amount is empty or $0.00 (R6).
+  if (lineNeedsQty(row)) return "no_qty";
+  if (row.unit_price == null || row.extended == null) return "no_price";
+  return null;
+}
+/** The lines without an amount, split by why: { noPrice, noQty, noOwner }. */
+export function amountGaps(lines = []) {
+  let noPrice = 0, noQty = 0, noOwner = 0;
+  for (const row of lines || []) {
+    const g = lineAmountGap(row);
+    if (g === "no_price") noPrice++; else if (g === "no_qty") noQty++; else if (g === "no_owner") noOwner++;
+  }
+  return { noPrice, noQty, noOwner };
+}
+/** What the Bid total card shows: "loading" until the priced result for the model on screen has arrived (R3: every
+ *  load printed $0.00 for half a second, the empty-estimate figure, before the real total), then "empty" (nothing
+ *  measured: $0.00), "draft" (Not priced · draft $X) or "total". A pricing that failed is not loading: its error and
+ *  Retry are shown, the figures as "—". `hasRows`: the model holds lines (lib/projectWorkspace.js hasEstimateRows). */
+export function bidTotalShows({ rows = 0, needs = 0, current = false, pricedBusy = false, priceError = "", hasRows = false } = {}) {
+  if (!current && !priceError && (pricedBusy || hasRows || rows > 0)) return "loading";
+  if (!rows) return "empty";
+  return needs ? "draft" : "total";
+}
+
+/** The words for those counts: "1 line without a price · 1 line has no quantity" ("" when there are none). */
+export function amountGapWords({ noPrice = 0, noQty = 0, noOwner = 0 } = {}) {
+  return [noPrice && (noPrice === 1 ? tx("1 line without a price") : tx("{{n}} lines without a price", { n: noPrice })),
+    noQty && (noQty === 1 ? tx("1 line has no quantity") : tx("{{n}} lines have no quantity", { n: noQty })),
+    notInBidWords(noOwner)].filter(Boolean).join(" · ");
+}
+
+/** The Estimate totals bar's words for the lines with no amount: those still needing a price ($1 placeholders included)
+ *  and those with a price but no quantity, never one said as the other. */
+export function needWords(priceN = 0, qtyN = 0, ownerN = 0) {
+  return [priceN && (priceN === 1 ? tx("1 line still needs a price") : tx("{{n}} lines still need a price", { n: priceN })),
+    qtyN && (qtyN === 1 ? tx("1 line has no quantity") : tx("{{n}} lines have no quantity", { n: qtyN })),
+    notInBidWords(ownerN)].filter(Boolean).join(" · ");
+}
+
+/** A line with no real price yet, the lines a typed price fills in and remembers. */
+export const lineNeedsPrice = (row) => needsAPrice(row) && !hasRealPrice(row);
+
+/** One price per pasted line (a column copied from a spreadsheet): a number, or null for a blank or unreadable line. A
+ *  tab-separated line takes its first cell. A single trailing newline is the column's end, not an empty line. */
+export function parsePastedPrices(text, parse = parseAmountText) {
+  const lines = String(text ?? "").replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
+  return lines.map((line) => {
+    const cell = line.split("\t")[0].trim();
+    if (!cell) return null;
+    const n = parse(cell);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  });
+}
+
+/** The body for api.rememberPrice after a price is typed on a line: its label, unit and cost, material or labor. */
+export function rememberBody(row, kind, value, projectId = "", label = "") {
+  if (!row || !(value > 0)) return null;
+  // a line that is only its schedule tag ("E1") is saved under the schedule row's words: a tag names another thing on the
+  // next job, the words find the same thing there (backend/schedule_assemblies.py matches rows by them)
+  const name = row.schedule_text && row.item === row.finish_tag && !row.cost_item_ref ? row.schedule_text : row.item;
+  // a line with no unit prices as a lump sum ("$4.00 / ls"): the Library gets that same unit, never a silent EA (retest 14)
+  const body = { name, unit: lineUnit(row.unit), unit_cost: value, category: kind === "labor" ? "labor" : "material" };
+  if (projectId) body.project_id = projectId;
+  if (row.cost_item_ref) body.item_id = row.cost_item_ref;
+  if (label) body.label = label;
+  return body;
+}
+
+/** Why a price typed on a line is not sent to the Library, or null: the line has no unit of its own (it prices as a lump
+ *  sum) while the Library item of its name is priced per a real unit (SF), which a lump sum does not convert to. →
+ *  { reason: "no_unit", unit } (retest 14: a red "not saved to the Library (per SF; a price per EA does not convert)"). */
+export function rememberSkip(row, kind, book) {
+  if (!row || String(row.unit ?? "").trim()) return null;
+  const n = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const labor = kind === "labor";
+  const ref = row.cost_item_ref;
+  const item = (book?.items || []).find((i) => (ref && (i.id === ref || (i.code && i.code === ref)))
+    || (n(i.name) === n(row.item) && (i.category === "labor") === labor));
+  const unit = n(item?.unit);
+  return unit && unit !== "ls" ? { reason: "no_unit", unit } : null;
+}
+
+/** The Library item a line is priced from: by its cost_item_ref (id or code), else the item of the same name and unit
+ *  (a labor line to the labor item). null when the book has none. */
+export function bookItemFor(row, book) {
+  const items = book?.items || [];
+  if (!row || !items.length) return null;
+  const n = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const ref = row.cost_item_ref;
+  if (ref) { const hit = items.find((i) => i.id === ref || (i.code && i.code === ref)); if (hit) return hit; }
+  const labor = row.role === "labor";
+  return items.find((i) => n(i.name) === n(row.item) && n(i.unit) === n(row.unit) && ((i.category === "labor") === labor)) || null;
+}
+
+// ── where a line's price came from, in words (never a field name) ───────────────────────────────────────────────────
+// The server words most sources itself (library_source: backend estimate_matching.match_reason); the rest are its internal
+// keys (matched_by), mapped here. A key that is not known says nothing rather than itself.
+const SOURCE_WORDS = () => ({
+  override: tx("Your price"), addon: tx("Typed or picked on this estimate"), addon_unpriced: tx("Added to this estimate, no price yet"),
+  productivity: tx("Company production rate"), costbook_ref: tx("Company cost item"), costbook: tx("Company cost item"), item: tx("Price list row"),
+  project_material: tx("Project material price"), stub: tx("Placeholder, no price source has this item"), unmatched: tx("No price source has this item"),
+  feed_unit_mismatch: tx("No price source has this item"), tbd: tx("Product not chosen yet"), scope_unresolved: tx("Who supplies this is not set"),
+  by_owner: tx("Owner supplies this"), by_others: tx("Supplied by others"), installed: tx("Installed price per unit"), installed_included: tx("Included in the installed price"),
+  choose_item: tx("No labor item chosen"), sample_unpriced: tx("Sample prices only, no price of yours"), subcontract_quote: tx("Subcontract quote"),
+  subcontract_unselected: tx("Subcontract not chosen yet"),
+});
+const looksLikeKey = (text) => /^[a-z0-9_:]+$/.test(String(text || ""));
+export function priceSourceWords(row) {
+  const said = String(row?.library_source || "").trim();
+  if (said && !looksLikeKey(said)) return said;
+  const key = String(row?.matched_by || said || "");
+  if (!key) return "";
+  if (key.startsWith("product:")) return tx("Price list row for the specified product");
+  if (key.startsWith("equipment")) return tx("Company equipment rate");
+  return SOURCE_WORDS()[key] || "";
 }

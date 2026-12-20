@@ -1,6 +1,6 @@
 """Compare classes and words (revisions 2.1 / 2.2; B17, B18): the plan's acceptance fixtures, drawn here.
 
-Contract pinned here (the revisions/addenda build plan §6 items 2.1 and 2.2):
+Contract pinned here (docs/research/REVISIONS_ADDENDA_RESEARCH.md §6 items 2.1 and 2.2):
 - a revision cloud (a chain of arcs, one PDF path per arc, as many PDF writers draw it) around a moved wall, with its
   delta "1": no cloud chord is counted as added, one region reads "wall moved 6'-0" east · inside cloud Δ1", the delta's
   "1" is the cloud's revision and never a text change, and there is no "misaligned" note;

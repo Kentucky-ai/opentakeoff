@@ -40,7 +40,9 @@ const fileKey = () => Math.random().toString(36).slice(2, 10);
 const join = (...parts) => parts.map((p) => (p || "").trim()).filter(Boolean).join(" ");
 
 const Composer = forwardRef(function Composer({ busy, disabled: offline, noKey = null, placeholder, onSend, onStop, onNotice, onAttachmentsChange, holdVoice, speaking, dropping,
-  getMentionSources, onEditLast, editing, onCancelEdit, onPlanFiles = null }, ref) {
+  getMentionSources, onEditLast, editing, onCancelEdit, onPlanFiles = null, free = null }, ref) {
+  // free = { left, max } while the question is one of the company's free ones (no card, the starter allowance): the box holds
+  // `max` characters and says how many free questions are left (owner 2026-12-10: 20 questions, 500 characters each)
   // Without Kentucky AI models nothing can be answered: the composer is off and Send becomes the way to add them (audit
   // #58), instead of a send that fails with a red card and a 503. noKey = { signedOut } when the account has no hosted models.
   const disabled = !!offline || !!noKey;
@@ -368,7 +370,7 @@ const Composer = forwardRef(function Composer({ busy, disabled: offline, noKey =
           onKeyDown={onKeys}
           onPaste={onPaste}
           placeholder={noKey ? (noKey.needsCard ? tx("The assistant runs once a card is on file. Measuring by hand works without it.") : noKey.signedOut ? tx("Sign in to Kentucky AI to use AI features. Measuring by hand works without it.") : tx("The assistant needs Kentucky AI models. Measuring by hand works without them.")) : micState === "listening" || micState === "hands-free" ? tx("Listening…") : micState === "transcribing" ? tx("Transcribing…") : placeholder}
-          disabled={disabled} />
+          disabled={disabled} maxLength={free?.max || undefined} />
         {interim && <span className="as-interim-tag">{tx("hearing…")}</span>}
       </div>
 
@@ -399,6 +401,7 @@ const Composer = forwardRef(function Composer({ busy, disabled: offline, noKey =
         {handsFree && <button type="button" className="as-status-pill" onClick={toggleHandsFree} title={tx("Hands-free: talk, pause, and it sends. Click to stop.")}>
           <span className="as-rec-dot" />{" "}{tx("Hands-free on · Stop")}</button>}
         <span className="as-toolbar-gap" />
+        {free && !noKey && <span className="as-muted" data-testid="assistant-free-left">{free.left === 1 ? tx("1 free question left") : tx("{{n}} free questions left", { n: free.left })}{free.max && shown.length > free.max * 0.8 ? ` · ${shown.length}/${free.max}` : ""}</span>}
         {noKey?.needsCard ? (
           <CardAction />
         ) : noKey ? (

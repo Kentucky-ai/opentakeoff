@@ -321,7 +321,7 @@ PAGE_BREAK = Block('<div class="pagebreak"></div>', "")
 DOC_CSS = """
 @page { size: letter; margin: .75in; }
 body { font: 10.5pt/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-       color: #111; margin: 0; }
+       color: #111; margin: 0; overflow-wrap: anywhere; word-break: break-word; }
 header.lh { border-bottom: 2px solid #1a1a1a; padding-bottom: 10px; margin-bottom: 16px;
             display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
 header.lh .lh-co { display: flex; align-items: center; gap: 12px; }
@@ -340,7 +340,7 @@ table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
 th, td { border-bottom: 1px solid #e3e3e3; padding: 5px 8px; text-align: left; vertical-align: top; }
 th { background: #f3f3f1; font-weight: 600; text-transform: uppercase; font-size: 8pt; letter-spacing: .04em; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cols { display: flex; gap: 24px; } .cols > div { flex: 1; }
+.cols { display: flex; gap: 24px; } .cols > div { flex: 1; min-width: 0; }
 .block { background: #f7f7f5; border-left: 3px solid #1a1a1a; padding: 10px 12px; font-size: 9.5pt; }
 .block .label { font-size: 8pt; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #555; }
 .kv td { border: none; padding: 2px 8px 2px 0; } .kv td.k { font-weight: 600; width: 32%; white-space: nowrap; }

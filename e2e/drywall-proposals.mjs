@@ -51,7 +51,7 @@ try {
   await page.getByText("Optional drawing reference",{exact:true}).click();
   await page.getByLabel("Drywall reference document",{exact:true}).selectOption("specifications.pdf");
   await page.getByRole("button",{name:"Apply wall inputs",exact:true}).click();
-  await page.getByLabel("Company assembly",{exact:true}).selectOption(template.id);
+  await page.getByLabel("Company assembly", { exact: true }).click(); await page.locator(`[role="option"][data-value="${template.id}"]`).click();
   await page.getByRole("button",{name:"Apply assembly",exact:true}).click();
   await page.waitForTimeout(1500);
   // The owned A101 fixture is a single 400 pt square (edges at 1/6 and 5/6 of the page); its top wall is the one

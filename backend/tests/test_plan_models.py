@@ -266,6 +266,24 @@ def test_finding_walls_sends_the_wall_models_scale_and_sums_feet(client, monkeyp
 
 
 
+def test_the_stored_reads_can_be_read_without_waking_the_model(client, monkeypatch):
+    """Run models' "Review walls (N left)" comes back after a reload from the stored reads (warm=0): the page load reads them
+    without starting the model's service; opening the panel still wakes it."""
+    z = 24 / PPF
+
+    def answer(path, body):
+        return httpx.Response(200, json={"walls": [{"points": [[100 * z, 100 * z], [1000 * z, 100 * z]], "score": 0.9, "class": "exterior", "thickness_px": 12}]})
+    _ka(monkeypatch, FakeKA(answer=answer))
+    _scale(client)
+    assert client.post("/api/projects/proj1/plan-models/walls/run", params={"sheet": "plan.pdf"}).json()["found"] == 1
+    woken = []
+    monkeypatch.setattr(plan_models, "warm", lambda slug: woken.append(slug))
+    s = client.get("/api/projects/proj1/plan-models/walls", params={"warm": "0"}).json()
+    assert [w["length_ft"] for w in s["walls"]] == [100.0] and "plan.pdf" in s["sheets"] and s["model"]["available"]
+    assert woken == []
+    client.get("/api/projects/proj1/plan-models/walls")
+    assert woken == ["wall-detector"]
+
 def test_a_sheet_too_large_at_the_models_scale_is_read_downscaled_not_refused(client, monkeypatch):
     """Michael 2026-12-03: 1/16" and 1/32" sheets passed MAX_PIXELS at the wall model's 24 px/ft and got a 422 with no walls.
     The render is capped instead; the model is told the px/ft it really gets and feet stay right."""

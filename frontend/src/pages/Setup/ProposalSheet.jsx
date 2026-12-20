@@ -7,14 +7,16 @@ import { api } from "../../api.js";
 import { StatusMark } from "../../components/set/index.js";
 import { companyLogoChanged, companyNameChanged } from "../../lib/companyName.js";
 import { logoDataUrl } from "../../lib/logo.js";
-import { withArticle } from "../../lib/vocabulary.js";
-import { exclusionSuggestions, toLines } from "../../lib/setupModel.js";
+import { templateBlurb, templateName } from "../../lib/builtinNames.js";
+import { exclusionSuggestions, previewDays, toLines, validDays } from "../../lib/setupModel.js";
 import { useTradeCatalog } from "../../lib/tradeCatalog.js";
 import { toast } from "../../lib/toast.js";
 import { Field, SetupSheet, SheetFoot, SheetSkeleton, UnitInput, useSheetDraft } from "./parts.jsx";
 import { saveSettings } from "./setupStore.js";
 import { tx } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
+// what the letterhead would print without, in the app's language ("a logo, an address, a phone" in English)
+const GAP_WORDS = { logo: () => tx("a logo"), address: () => tx("an address"), phone: () => tx("a phone") };
 
 const KEYS = ["company_logo", "company_contact", "company_email", "company_phone", "company_address", "company_license", "warranty_text", "terms_text"];
 const fromSaved = (s) => ({
@@ -81,8 +83,9 @@ export default function ProposalSheet({ flow }) {
     setReading(false);
   }
   async function save() {
-    const days = d.proposal_valid_days === "" ? null : Number(d.proposal_valid_days);
-    if (days != null && !(days >= 0)) { toast(tx("Proposal validity is a number of days."), { tone: "warn" }); return; }
+    // a whole number of days from 1 to 365, named on the field (W10 g); the server holds the same rule
+    const { days, error: daysError } = validDays(d.proposal_valid_days);
+    if (daysError) { setFieldErrs((f) => ({ ...f, proposal_valid_days: daysError })); document.getElementById("g8-valid")?.focus(); return; }
     setBusy(true);
     try {
       const out = await saveSettings({ ...Object.fromEntries(KEYS.map((k) => [k, d[k] || ""])), ...(days != null ? { proposal_valid_days: days } : {}),
@@ -95,7 +98,7 @@ export default function ProposalSheet({ flow }) {
       const fields = e?.detail?.fields;
       if (fields && typeof fields === "object") {
         setFieldErrs(fields);
-        document.getElementById(fields.company_email ? "g8-email" : "")?.focus();
+        document.getElementById(fields.company_email ? "g8-email" : fields.proposal_valid_days ? "g8-valid" : "")?.focus();
       } else toast(e.message, { tone: "danger", key: "setup-save" });
     }
     setBusy(false);
@@ -116,7 +119,7 @@ export default function ProposalSheet({ flow }) {
         </div>
       </div>
       <div className="proposal-rule" />
-      <p className="proposal-cap"><Tx k={"Proposal · valid <0/> days"} c={[d.proposal_valid_days || "—"]} /></p>
+      <p className="proposal-cap"><Tx k={"Proposal · valid <0/> days"} c={[previewDays(d.proposal_valid_days, s?.proposal_valid_days) ?? "—"]} /></p>
       {/* every section that prints, in the proposal's order (e2e: only Exclusions showed) */}
       {[["Inclusions", toLines(d.standard_inclusions)], ["Exclusions", toLines(d.standard_exclusions)]].map(([cap, lines]) => lines.length > 0 && (
         <div key={cap} className="proposal-sec"><p className="proposal-cap">{cap}</p>
@@ -124,7 +127,7 @@ export default function ProposalSheet({ flow }) {
           {lines.length > 6 && <p className="proposal-more"><Tx k={"and <0/> more"} c={[lines.length - 6]} /></p>}</div>))}
       {[["Warranty", d.warranty_text], ["Terms and conditions", d.terms_text]].map(([cap, text]) => String(text || "").trim() && (
         <div key={cap} className="proposal-sec"><p className="proposal-cap">{cap}</p><p className="proposal-text">{String(text).trim()}</p></div>))}
-      {gaps.length > 0 && <p className="setup-note" role="status"><StatusMark status="needs" decorative size="sm" />{" "}{tx("Would print without")}{" "}{gaps.map(withArticle).join(", ")}.</p>}
+      {gaps.length > 0 && <p className="setup-note" role="status"><StatusMark status="needs" decorative size="sm" />{" "}{tx("Would print without")}{" "}{gaps.map((g) => GAP_WORDS[g]()).join(", ")}.</p>}
     </div>
   );
   return (
@@ -156,14 +159,15 @@ export default function ProposalSheet({ flow }) {
             {formats.map((t) => (
               <label key={t.id} className="setup-format">
                 <input type="radio" name="proposal-format" checked={!!t.default} onChange={() => pickFormat(t.id)} />
-                <span><b>{t.name}</b>{t.builtin && t.description ? <span className="setup-help"> {String(t.description).replace(/^Included with OpenTakeoff\.\s*/, "").replace(/\s*Duplicate it to make your own\.?$/, "")}</span> : null}</span>
+                <span><b>{templateName(t)}</b>{t.builtin && templateBlurb(t) ? <span className="setup-help"> {templateBlurb(t)}</span> : null}</span>
               </label>))}
           </div>
           <span className="setup-help">{tx("Your own layout: duplicate one in Library › Proposals and edit it; it appears here.")}</span>
         </>}
         <h2 className="set-h">{tx("Standard language")}</h2>
-        <Field id="g8-valid" label={tx("Proposals are valid for")} help={tx("Used when a project has no expiration date of its own.")}>
-          <UnitInput id="g8-valid" value={d.proposal_valid_days} onChange={(v) => update({ proposal_valid_days: v })} unit="days" step="1" width={160} />
+        <Field id="g8-valid" label={tx("Proposals are valid for")} help={tx("Used when a project has no expiration date of its own.")} error={fieldErrs.proposal_valid_days ? tx(fieldErrs.proposal_valid_days) : ""}>
+          <UnitInput id="g8-valid" value={d.proposal_valid_days} onChange={(v) => { setFieldErrs((f) => ({ ...f, proposal_valid_days: "" })); update({ proposal_valid_days: v }); }}
+            unit="days" step="1" min={1} max={365} width={160} error={fieldErrs.proposal_valid_days || undefined} />
         </Field>
         <div className="setup-row-2">
           <Field id="g8-incl" label={tx("Inclusions")} optional help={tx("One per line.")}><textarea id="g8-incl" className="ot-input" rows={4} value={d.standard_inclusions} onChange={set("standard_inclusions")} /></Field>

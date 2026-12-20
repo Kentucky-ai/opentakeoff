@@ -534,7 +534,7 @@ function Turn({ turn, details, isLast, busy, jobs, onRetry, onChip, onOpenCanvas
         {links.length > 0 && (
           <div className="as-links">
             {links.map((l, i) => l.kind === "workflow_review" ? (
-              <Link key={i} className="as-link-card" to={`/settings?workflow=${encodeURIComponent(l.workflow_id)}&revision=${encodeURIComponent(l.workflow_revision)}&project=${encodeURIComponent(l.project_id)}#account`}>
+              <Link key={i} className="as-link-card" to={`/library?workflow=${encodeURIComponent(l.workflow_id)}&revision=${encodeURIComponent(l.workflow_revision)}&project=${encodeURIComponent(l.project_id)}#account`}>
                 <span><strong>{tx("Review saved workflow")}</strong><small>{tx("Choose conditions and check specifications. No changes yet.")}</small></span>
               </Link>
             ) : l.kind === "takeoff_result" ? (

@@ -62,6 +62,24 @@ export function coincidentCount(shapes,key,conditionId,point,dims,tolerancePx) {
     &&s.verts_norm?.some(p=>Math.hypot(p[0]*dims.w-point[0],p[1]*dims.h-point[1])<=tolerancePx));
 }
 
+// A count marker moved onto another marker of its own condition (tester W15: a drag stacked two, where placing one there is
+// refused): the marker it would land on, or null. `targets`: the move's [{ id, verts_norm }] (new positions); markers that
+// move together never block each other. `dimsOf(sheetId)`: that sheet's image { w, h }.
+export function stackedCountMove(shapes,targets,dimsOf,tolerancePx) {
+  const moving=new Set((targets||[]).map(t=>t.id));
+  const still=(shapes||[]).filter(s=>!moving.has(s.id));
+  for(const t of targets||[]){
+    const shape=(shapes||[]).find(s=>s.id===t.id);
+    const p=t.verts_norm?.[0];
+    if(!shape||shape.measure_role!=='count'||!p)continue;
+    const dims=dimsOf(shape.sheet_id);
+    if(!dims?.w||!dims?.h)continue;
+    const hit=coincidentCount(still,shape.sheet_id,shape.condition_id,[p[0]*dims.w,p[1]*dims.h],dims,tolerancePx);
+    if(hit)return hit;
+  }
+  return null;
+}
+
 // All corners inside is insufficient for concave rooms: an edge can cross a
 // recess. Reject crossings, overlaps and nested deductions before staging one.
 export function containedCutout(ring, parent, others = []) {

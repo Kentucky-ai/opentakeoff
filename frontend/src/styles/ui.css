@@ -255,6 +255,7 @@ select.ot-input { appearance: none; padding-right: 32px; cursor: pointer;
   letter-spacing: 0; text-transform: none;
 }
 .ot-menu-item > svg { color: var(--ink-muted); flex-shrink: 0; }
+.ot-menu-item > .ot-menu-tick { display: inline-flex; width: 16px; flex-shrink: 0; justify-content: center; color: var(--cobalt); }
 .ot-menu-item:hover, .ot-menu-item:focus-visible { background: var(--paper-shadow); outline: none; }
 .ot-menu-item .ot-menu-hint { margin-left: auto; color: var(--ink-muted); font-size: 12px; }
 .ot-menu-item.is-danger { color: var(--c-danger); }

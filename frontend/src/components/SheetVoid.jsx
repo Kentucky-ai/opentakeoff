@@ -22,27 +22,19 @@ export function SheetVoidBanner({ info, count, onRestore, onOpenAddenda, readOnl
 }
 
 // "Void sheet" / "Restore sheet" beside the sheet's lock chip.
-export function SheetVoidControl({ api, projectId, sheetId, sheetName, voided, onChanged, readOnlySeat }) {
-  const [busy, setBusy] = useState(false);
-  if (!sheetId || readOnlySeat) return null;
+/**
+ * Void the sheet (after a confirmation) or restore it. The canvas's ⋯ menu calls it from its Sheet section (the
+ * button left the top bar, 2026-12-09).
+ */
+export async function toggleSheetVoid({ api, projectId, sheetId, sheetName, voided, onChanged }) {
   const isVoid = !!voided;
-  const fromAddendum = voided?.source === "addendum";
-  const run = async () => {
-    if (!isVoid && !(await confirmDialog({ title: tx("Void {{sheetName}}?", { sheetName }), body: tx("Its takeoff stays on the sheet but stops counting in the quantities and the bid. Restore the sheet any time to count it again."), confirmLabel: tx("Void sheet") }))) return;
-    setBusy(true);
-    try {
-      const r = await api.voidSheet(projectId, sheetId, !isVoid);
-      onChanged?.(r);
-      toast(isVoid ? tx("{{sheetName}} restored: its takeoff counts again.", { sheetName }) : tx("{{sheetName}} voided: {{v1}} takeoff item(s) no longer counted.", { sheetName, v1: r.takeoffs_not_counted || 0 }), { tone: "positive" });
-    } catch (e) { toast.warn(e?.detail?.message || e?.message || tx("That didn't save. Try again.")); }
-    finally { setBusy(false); }
-  };
-  return (
-    <button type="button" className="ot-btn ot-btn-sm" data-void-sheet={isVoid ? "restore" : "void"} disabled={busy || fromAddendum} onClick={run}
-      title={fromAddendum ? tx("{{reason}}: unlink that addendum page to bring the sheet back", { reason: voided.reason }) : isVoid ? tx("Count this sheet's takeoff again") : tx("This sheet was deleted: keep its takeoff but stop counting it")}>
-      <Icon name={isVoid ? "unlock" : "flag"} size={13} /> <span className="cv-bar-word">{isVoid ? tx("Restore sheet") : tx("Void sheet")}</span>
-    </button>
-  );
+  if (!sheetId || voided?.source === "addendum") return;
+  if (!isVoid && !(await confirmDialog({ title: tx("Void {{sheetName}}?", { sheetName }), body: tx("Its takeoff stays on the sheet but stops counting in the quantities and the bid. Restore the sheet any time to count it again."), confirmLabel: tx("Void sheet") }))) return;
+  try {
+    const r = await api.voidSheet(projectId, sheetId, !isVoid);
+    onChanged?.(r);
+    toast(isVoid ? tx("{{sheetName}} restored: its takeoff counts again.", { sheetName }) : tx("{{sheetName}} voided: {{v1}} takeoff item(s) no longer counted.", { sheetName, v1: r.takeoffs_not_counted || 0 }), { tone: "positive" });
+  } catch (e) { toast.warn(e?.detail?.message || e?.message || tx("That didn't save. Try again.")); }
 }
 
 // The Estimate tab's line: how many takeoff items sit on voided sheets and are left out of the price, with a way to review them.

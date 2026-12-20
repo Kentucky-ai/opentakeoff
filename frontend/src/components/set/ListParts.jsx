@@ -10,16 +10,17 @@ import { useEffect, useRef, useState } from "react";
 import { authedFetch } from "../../authToken.js";
 import DraftingGrid from "./DraftingGrid.jsx";
 import StatusMark from "./StatusMark.jsx";
-import { appLocale } from "../../i18n/index.js";
+import { appLocale, tx } from "../../i18n/index.js";
 
+// i18n: translate values
 const SPOKEN = { done: "done", progress: "in progress", needs: "needs you", none: "not started" };
 
 /**
  * A due date as a title-block cell: the day large, month and weekday small beside it, the urgency on the line below.
  * @param {{ date: Date|null, urgency?: string, tone?: ""|"needs"|"error"|"muted", empty?: string }} p
  */
-export function DateCell({ date, urgency = "", tone = "", empty = "No bid date" }) {
-  if (!date) return <span className="set-date" data-tone="muted"><span className="set-date-empty">{empty}</span></span>;
+export function DateCell({ date, urgency = "", tone = "", empty = "" }) {
+  if (!date) return <span className="set-date" data-tone="muted"><span className="set-date-empty">{empty || tx("No bid date")}</span></span>;
   const month = date.toLocaleDateString(appLocale(), { month: "short" });
   const wd = date.toLocaleDateString(appLocale(), { weekday: "short" });
   return (
@@ -39,10 +40,11 @@ export function DateCell({ date, urgency = "", tone = "", empty = "No bid date" 
  * @param {{ marks: {id:string,label:string,status:string}[], current?: string, end?: React.ReactNode }} p
  */
 export function StageStrip({ marks, current, end }) {
-  const said = marks.map((m) => `${m.label} ${SPOKEN[m.status] || m.status}`).join(", ");
+  const spoken = (st) => (SPOKEN[st] ? tx(SPOKEN[st]) : st);
+  const said = marks.map((m) => `${m.label}: ${spoken(m.status)}`).join(", ");
   return (
     <span className="set-strip">
-      <span className="set-strip-marks" role="img" aria-label={said} title={marks.map((m, i) => `0${i} ${m.label}: ${SPOKEN[m.status] || m.status}`).join("\n")}>
+      <span className="set-strip-marks" role="img" aria-label={said} title={marks.map((m, i) => `0${i} ${m.label}: ${spoken(m.status)}`).join("\n")}>
         {marks.map((m) => <span key={m.id} className="set-strip-mark" data-status={m.status}><StatusMark status={m.status} decorative size="sm" /></span>)}
       </span>
       {end || (current && <span className="set-strip-now">{current}</span>)}

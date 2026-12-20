@@ -1,4 +1,5 @@
 import { wallSurface } from "../../lib/wallSurface.js";
+import { conditionHeightFt } from "../../lib/conditionHeight.js";
 
 export const METHOD = Object.freeze({ id: "drywall.authored_wall", version: "1" });
 export const SCHEMA = "opentakeoff.assisted_drywall.v1";
@@ -45,7 +46,7 @@ export function conditionPatch(spec, condition, heightFt) {
   }
   if (heightFt !== undefined) {
     const previous = condition.parameter_metadata?.height_ft;
-    const unchanged = (condition.height_ft ?? condition.params?.height_ft) === heightFt;
+    const unchanged = conditionHeightFt(condition) === heightFt;
     parameter_metadata.height_ft = { dimension: "length", unit: "ft", origin: "user", state: "resolved",
       ...(unchanged && previous?.source_refs?.length ? { source_refs: previous.source_refs } : {}) };
   }

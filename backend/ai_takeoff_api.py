@@ -175,6 +175,35 @@ def _trades(rec, project: dict | None = None) -> list[dict]:
     return sorted(rows, key=lambda r: (not r["mine"], rank.get(r["trade"], len(ORDER)), r["label"]))
 
 
+def _why_none(rec) -> str:
+    """Why no trade's AI takeoff reads any sheet of the set, and what to do (live test 2026-12-14: "None of these sheets is a
+    plan an AI takeoff reads yet" gave no reason and no next step): what the sheets are, read from their types and titles."""
+    from collections import Counter
+    from project_record.sheets import sheet_type
+    sheets = rec.sheets()
+    if not sheets:
+        return "No sheets of this set have been read yet. Upload the plan set, or wait for the reading to finish."
+    untitled, kinds = 0, Counter()
+    for s in sheets:
+        f = s.get("facts") or {}
+        titles = rec.titles(s)
+        if not titles:
+            untitled += 1
+        kind = sheet_type(f.get("sheet_type") or "", *titles) if f.get("sheet_type") else ""
+        if kind:
+            kinds[kind.replace("_", " ")] += 1
+    n = len(sheets)
+    if untitled == n:
+        what = f"no sheet title could be read on {'the sheet' if n == 1 else f'any of the {n} sheets'} (a scan or a title-less set)"
+    elif kinds:
+        top = ", ".join(f"{c} {k}" for k, c in kinds.most_common(3))
+        what = f"the {'sheet is' if n == 1 else f'{n} sheets are'} {top}, not floor, ceiling, roof or MEP plans"
+    else:
+        what = f"the titles read on {'the sheet' if n == 1 else f'the {n} sheets'} do not name a plan"
+    return (f"No AI takeoff reads these sheets yet: {what}. Open a plan sheet on the canvas and run AI takeoff there, or check "
+            "the sheet titles under Documents; a takeoff can still be measured by hand.")
+
+
 @router.get("/api/projects/{project_id}/ai-takeoff/scope")
 def scope(project_id: str, request: Request, _: None = Depends(require_auth)) -> dict:
     """The trades this plan set has sheets for, each with those sheets. Nothing runs."""
@@ -184,7 +213,8 @@ def scope(project_id: str, request: Request, _: None = Depends(require_auth)) ->
         import plan_reading
         plan_reading.require()   # the plans are read by the Plan Indexer: locked → 402, never "wait for reading" (B41)
         return {"ready": False, "why": "The plans aren't read yet. AI takeoff starts once reading finishes.", "trades": []}
-    return {"ready": True, "trades": _trades(rec, store.get_project(project_id) or {}), "max_sheets": MAX_SHEETS}
+    trades = _trades(rec, store.get_project(project_id) or {})
+    return {"ready": True, "trades": trades, "max_sheets": MAX_SHEETS, **({} if trades else {"why_none": _why_none(rec)})}
 
 
 class _ScopePlatform:
@@ -388,8 +418,13 @@ def _work(run_id: str, project_id: str, spec, sheets: list, user: dict, base_url
     close = None
     try:
         inner, extra, close = _hands(project_id, user, sheets, base_url, stop)
+        try:   # the company's auto-approve per sheet (with a card on file the card is the OK: agent_core.settings)
+            from agent_core import settings as agent_settings
+            auto = {"auto_usd": float(agent_settings.auto_approve_usd())}
+        except Exception:  # noqa: BLE001 - not known: the launcher's confirm asks
+            auto = {}
         receipt = engine.run(project_id, spec, sheets, user.get("name"),
-                             {**extra, **(approve or {}), "platform": _Tracked(inner, mark), "should_stop": stop.is_set,
+                             {**extra, **auto, **(approve or {}), "platform": _Tracked(inner, mark), "should_stop": stop.is_set,
                               "on_progress": progress, "strict_sheets": True})
     except Exception:   # noqa: BLE001 - the card says the run failed; the log keeps why
         log.warning("ai takeoff %s on %s failed", run_id, project_id, exc_info=True)

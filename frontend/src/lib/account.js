@@ -66,8 +66,10 @@ function watchForChanges(ms = 3 * 60_000) {
  *  Django 403 "CSRF verification failed", its SameSite=Lax csrftoken not being sent cross-site (launch blocker
  *  2026-11-21), and with sign-in required at launch nobody could get in. The account refreshes while the person signs
  *  in, so the app moves on by itself when the browser comes back to /auth/callback. */
-export async function startSignIn(intent = "signin", next = "") {
-  const url = await startThenOpen((i) => api.accountStart(i === "create" ? "create" : "signin", next), openExternal,
+export async function startSignIn(intent = "signin", next = "", { pressed = true } = {}) {
+  // `pressed`: the person pressed a button. A page that starts a sign-in by itself says pressed: false; after a sign-out
+  // the server refuses that one (ka_account.begin), so only pressing Sign in signs the app back in.
+  const url = await startThenOpen((i) => api.accountStart(i === "create" ? "create" : "signin", next, pressed), openExternal,
     intent === "create" ? "create" : "signin", (u) => window.location.assign(u));
   watchForChanges();
   return url;

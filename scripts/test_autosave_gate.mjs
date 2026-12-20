@@ -96,7 +96,8 @@ assert.match(src, /saveGateRef\.current\.advance\(next\)/, 'a pushed document ad
 assert.match(src, /saveGateRef\.current\.epoch\(\) !== epoch/, 'a save built before an adoption is dropped');
 // owed is now what THIS canvas sends (collab: this person's own unsent conditions); a teammate's unsent work is
 // `others` (a calm note, never "Saving…"). A read-only seat still has neither.
-assert.match(src, /owed: readOnly \? 0 : ownedOwed, others: readOnly \? 0 : dirtyConds\.size - ownedOwed/, 'a read-only seat never reads Saving…');
+// a pending delete or undone delete is owed too (bug 79: Undo after a priced delete read "In estimate ✓" over no lines)
+assert.match(src, /owed: readOnly \? 0 : ownedOwed \+ pendingRemovals, others: readOnly \? 0 : dirtyConds\.size - ownedOwed/, 'a read-only seat never reads Saving…');
 assert.match(src, /const ownedOwed = collabModeRef\.current \? ownedConditionIds\(dirtyConds, ownConds\)\.size : dirtyConds\.size;/, 'collab: Saving… is only this person\'s own work');
 assert.match(src, /if \(!roleKnownRef\.current\) return;/, 'no autosave before the seat role is known');
 console.log('autosave gate: all green');

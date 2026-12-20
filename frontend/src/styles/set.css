@@ -202,7 +202,9 @@
   transition: background var(--set-t-fast) var(--set-ease), color var(--set-t-fast) var(--set-ease);
 }
 .set-index-num { font: 400 12px/1 var(--f-mono); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.set-index-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a long name in another language ("Listas de precios e importaciones") wraps onto a second line between its words
+   instead of ending in an ellipsis; one long word ("Einrichtungscheckliste") breaks with a hyphen where the language allows */
+.set-index-label { min-width: 0; padding-block: 4px; white-space: normal; overflow-wrap: break-word; hyphens: auto; line-height: 1.25; }
 .set-index-item:hover { background: var(--set-hover); color: var(--ink); }
 .set-index-item:focus-visible { outline: 2px solid var(--set-accent); outline-offset: -2px; }
 .set-index-item:disabled { opacity: .45; cursor: default; }

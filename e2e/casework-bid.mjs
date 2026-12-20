@@ -103,9 +103,10 @@ try {
     await page.waitForURL(/\/setup\/cost_data/);
   });
   await step("A02-cost-list-import", async () => {
-    await page.getByRole("radio", { name: /Import your price list/ }).or(page.getByRole("button", { name: /Import your price list/ })).first().click();
-    await page.getByRole("button", { name: /Continue to import/ }).click();
+    await page.getByRole("radio", { name: /Drop in the files you have/ }).or(page.getByRole("button", { name: /Drop in the files you have/ })).first().click();
+    await page.getByRole("button", { name: /Continue to your files/ }).click();
     await page.waitForURL(/\/setup\/import/);
+    await page.getByRole("button", { name: "Map columns yourself" }).click();     // the one-spreadsheet column wizard
     await page.locator('input[aria-label="Price list file"]').setInputFiles(path.join(here, "casework", "pricelist.csv"));
     await wizardIdle();
     await page.getByRole("button", { name: "Check the rows" }).click(); await wizardIdle();
@@ -129,7 +130,7 @@ try {
     return { items: items.length, base: got["CW-BASE"], countertop: got["CT-PLAM"] };
   });
   await step("A03-conditions-labor-markups", async () => {
-    await page.getByRole("button", { name: /Make conditions from these items/ }).click();
+    await page.getByRole("button", { name: /Next: conditions/ }).click();
     await page.waitForURL(/\/setup\/conditions/);
     await page.getByRole("button", { name: /^Make \d+ conditions/ }).click();
     await page.getByText(/conditions made/).waitFor();

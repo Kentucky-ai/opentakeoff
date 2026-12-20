@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import Notice from "./Notice.jsx";
+import SettingsCard from "./SettingsCard.jsx";
 import UsageSetting from "./UsageSetting.jsx";
 import { ANALYTICS_ALWAYS, ANALYTICS_ASK, useAnalyticsCapture, useDesktopUsage } from "../lib/desktopUsage.js";
 import { openExternal, signOut, startSignIn, useAccount } from "../lib/account.js";
@@ -11,20 +12,16 @@ import { companyRole, signedInAs } from "../lib/signedInAs.js";
 import { openPortal } from "../lib/portal.js";
 import { useKentuckyExtensions } from "../hooks/useKentuckyExtensions.js";
 import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
-import { needsCard, useBilling } from "../lib/billing.js";
+import { freeLeft, useBilling } from "../lib/billing.js";
+import { priceStep, questionUsd } from "../lib/modelPrice.js";
+import { AI_KINDS, cardState, freeRuleWords, smallMoney } from "../lib/stacks.js";
 import { AddCardButton } from "./AddCardCard.jsx";
 import "../styles/account.css";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
-function Section({ id, title, sub, children }) {
-  return (
-    <section className="ot-card" aria-labelledby={id}>
-      <div className="ot-card-head"><div style={{ minWidth: 0 }}><h2 id={id}>{title}</h2>{sub && <p>{sub}</p>}</div></div>
-      <div className="ot-card-body">{children}</div>
-    </section>
-  );
-}
+// a Settings card whose head folds its body (components/SettingsCard.jsx)
+const Section = SettingsCard;
 
 function AccountCard({ isAdmin, teams }) {
   const view = useKentuckyExtensions();
@@ -88,7 +85,12 @@ function AiModel({ isAdmin }) {
   }, [a.state, view.signed_in]);
   const on = !!s?.configured;
   const billing = useBilling();
-  const save = async () => {
+  const [confirm, setConfirm] = useState(null);   // a pricier model picked: { from, to, times } until Switch or Keep
+  const current = s?.kentucky?.model || s?.model || "";
+  const save = async (sure = false) => {
+    const step = sure ? null : priceStep(models, current, model);
+    if (step) { setConfirm(step); return; }
+    setConfirm(null);
     setBusy(true); setMsg({});
     try { const v = await api.assistantProviderConfigure({ provider: "kentucky", model }); setS(v); setMsg({ tone: "positive", text: tx("Saved. Every AI task uses this model.") }); }
     catch (e) { setMsg({ tone: "danger", text: e.message }); }
@@ -100,17 +102,30 @@ function AiModel({ isAdmin }) {
       {!s ? <p className="ot-help">…</p> : !on ? (
         <p data-testid="aa-current" style={{ margin: 0 }}><b>{tx("Sign in to Kentucky AI to use AI features.")}</b></p>
       ) : (<>
-        {needsCard(billing)
+        {cardState(billing, AI_KINDS) === "needs_card"
           ? <p data-testid="aa-current" data-state="needs_card" style={{ margin: "0 0 10px", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <span><Tx k={"Added — needs a card: <0>Kentucky AI</0>"} c={[<b />]} />{s.model ? <> · <code>{s.model}</code></> : null}</span>
               <AddCardButton className="ot-btn ot-btn-sm ot-btn-primary" /></p>
-          : <p data-testid="aa-current" style={{ margin: "0 0 10px" }}><Tx k={"On: <0>Kentucky AI</0>"} c={[<b />]} />{s.model ? <> · <code>{s.model}</code></> : null}</p>}
+          : <p data-testid="aa-current" data-state={cardState(billing, AI_KINDS)} style={{ margin: "0 0 10px" }}><Tx k={"On: <0>Kentucky AI</0>"} c={[<b />]} />{s.model ? <> · <code>{s.model}</code></> : null}
+              {/* no card, free questions or AI takeoff runs left: it runs now; the same free line as the canvas's pill */}
+              {cardState(billing, AI_KINDS) === "free" && <span className="ot-help" style={{ display: "block", marginTop: 4 }} data-testid="aa-free-rule">{freeRuleWords(billing, AI_KINDS)}</span>}</p>}
         <div className="aa-row">
-          <select className="ot-input" aria-label={tx("Kentucky AI model")} value={model} onChange={(e) => setModel(e.target.value)} disabled={!isAdmin}>
-            {ids.map((id) => <option key={id} value={id}>{models.find((x) => x.id === id)?.name || id}</option>)}
+          <select className="ot-input" aria-label={tx("Kentucky AI model")} value={model} onChange={(e) => { setModel(e.target.value); setConfirm(null); }} disabled={!isAdmin}>
+            {ids.map((id) => { const m = models.find((x) => x.id === id); const q = smallMoney(questionUsd(m));
+              return <option key={id} value={id}>{m?.name || id}{q ? ` · ${tx("about {{price}} a question", { price: q })}` : ""}</option>; })}
           </select>
-          <button type="button" className="ot-btn ot-btn-primary" disabled={busy || !isAdmin || !model} onClick={save}>{tx("Use this model")}</button>
+          <button type="button" className="ot-btn ot-btn-primary" disabled={busy || !isAdmin || !model || model === current} onClick={() => save()}>{tx("Use this model")}</button>
         </div>
+        {confirm && confirm.to.id === model && (
+          <div className="pf-locked is-compact" role="alertdialog" aria-labelledby="aa-price-step" data-testid="aa-price-step" style={{ marginTop: 10 }}>
+            <div className="pf-locked-head"><h2 id="aa-price-step">{tx("{{to}} costs about {{times}}× {{from}}", { to: confirm.to.name, times: confirm.times, from: confirm.from.name })}</h2></div>
+            <p>{tx("Every AI task in the app (the Assistant, reading drawings, extraction) would use it, billed to your company: {{to}} per 1M tokens against {{from}} now.", { to: confirm.toPrice, from: confirm.fromPrice })}</p>
+            {freeLeft(billing, "questions") > 0 && <p className="pf-locked-note">{tx("Your free Assistant questions are answered by the free model either way.")}</p>}
+            <div className="pf-locked-actions">
+              <button type="button" className="ot-btn" onClick={() => { setConfirm(null); setModel(current); }}>{tx("Keep {{from}}", { from: confirm.from.name })}</button>
+              <button type="button" className="ot-btn ot-btn-primary" data-testid="aa-price-sure" onClick={() => save(true)}>{tx("Switch to {{to}}", { to: confirm.to.name })}</button>
+            </div>
+          </div>)}
         <p className="ot-help" style={{ margin: "6px 0 0" }}>{tx("The models come from your company's Marketplace.")}{!isAdmin ? " " + tx("Only an admin changes it.") : ""}</p>
       </>)}
       <Notice tone={msg.tone || "info"} onClose={() => setMsg({})}>{msg.text}</Notice>

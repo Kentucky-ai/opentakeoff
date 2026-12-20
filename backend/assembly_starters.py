@@ -33,6 +33,15 @@ CATALOG = {
         "description": "One item per saved count. Counts do not require physical scale. Bind the device and installation costs from your company library.",
         "parameter_definitions": {},
         "components": [{"item": "Electrical device", "role": "finish", "unit": "ea", "basis": "count", "cost_category": "material"}]},
+    # flooring (retest 16: a Flooring company read "No recipes for your trades yet")
+    "flooring_floor_area": {"name": "Floor finish area", "trade": "flooring", "measure_kind": "area",
+        "description": "Measured floor SF, one to one. Explicit waste applies once. Bind your flooring product's cost and its install labor.",
+        "parameter_definitions": {},
+        "components": [{"item": "Floor finish", "role": "finish", "unit": "sf", "basis": "area_sf", "cost_category": "material"}]},
+    "flooring_wall_base": {"name": "Wall base along the run", "trade": "flooring", "measure_kind": "linear",
+        "description": "Measured LF of base, one to one. Openings and outside corners are not assumed. Bind your base product's cost and its install labor.",
+        "parameter_definitions": {},
+        "components": [{"item": "Wall base", "role": "finish", "unit": "lf", "basis": "perimeter_lf", "cost_category": "material"}]},
 }
 
 

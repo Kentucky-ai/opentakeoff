@@ -53,6 +53,9 @@
 .rc-ack > input { margin-top: 3px; flex-shrink: 0; width: 16px; height: 16px; accent-color: var(--set-accent, var(--cobalt)); }
 .rc-ack > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .rc-n { margin-left: 8px; font: 600 13px/1 var(--f-body); color: var(--set-needs, var(--c-warning)); font-variant-numeric: tabular-nums; }
+.rc-leftout { display: flex; align-items: center; gap: 12px; margin: 0; font: 400 13px/1.45 var(--f-body); color: var(--ink-muted); }
+.rc-leftout > span { flex: 1; min-width: 0; }
+.rc-leftout > .ot-btn { flex-shrink: 0; }
 .rc-ready { display: flex; align-items: center; gap: 8px; margin: 0; font: 500 14px/1.4 var(--f-body); color: var(--ink); }
 @media (max-width: 560px) { .rc-item { flex-wrap: wrap; } .rc-item > .ot-btn { margin-left: 26px; } }
 .rd-summary { display: flex; flex-direction: column; gap: var(--sp-3); }

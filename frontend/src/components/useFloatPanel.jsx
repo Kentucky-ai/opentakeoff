@@ -6,7 +6,7 @@
 // from the keyboard.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { closeOther } from "../lib/rightDock.js";
-import { clampFloat, defaultFloat, inDockZone, resizeRect, shouldUndock, TITLE_H, undockRect } from "../lib/floatPanel.js";
+import { clampFloat, defaultFloat, inDockZone, resizeRect, screenBottom, screenTop, shouldUndock, TITLE_H, undockRect } from "../lib/floatPanel.js";
 
 const INTERACTIVE = "button, a, input, select, textarea, [role=separator], [role=menu], [contenteditable], .ot-win-edge";
 const Z = { assistant: 902, schedules: 901 };   // fixed: no bring-to-front stacking (owner, October 26)
@@ -44,13 +44,14 @@ export function useFloatPanel(key, { enabled = true, name = "", open = true, def
   // a window resize keeps a floating panel reachable
   useEffect(() => {
     if (!state.floating) return undefined;
-    const fit = () => setState((s) => (s.floating && s.rect ? { ...s, rect: clampFloat(s.rect, window.innerWidth, window.innerHeight) } : s));
+    const fit = () => setState((s) => (s.floating && s.rect ? { ...s, rect: clampFloat(s.rect, window.innerWidth, window.innerHeight, screenTop(), screenBottom()) } : s));
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
   }, [state.floating]);
   const floating = enabled && state.floating;
   const minimized = floating && !!state.minimized;
-  const rect = floating ? clampFloat(state.rect || defaultRect?.() || defaultFloat(window.innerWidth, window.innerHeight), window.innerWidth, window.innerHeight) : null;
+  // a saved place is clamped as it is restored: under the toolbar, on screen
+  const rect = floating ? clampFloat(state.rect || defaultRect?.() || defaultFloat(window.innerWidth, window.innerHeight), window.innerWidth, window.innerHeight, screenTop(), screenBottom()) : null;
 
   const dock = (next) => save(next);
 
@@ -78,7 +79,7 @@ export function useFloatPanel(key, { enabled = true, name = "", open = true, def
       if (!d.floating) {
         if (!shouldUndock(d.start, p)) return;
         d.floating = true;
-        d.origin = undockRect(d.panel, d.grab, p, window.innerWidth, window.innerHeight);
+        d.origin = clampFloat(undockRect(d.panel, d.grab, p, window.innerWidth, window.innerHeight), window.innerWidth, window.innerHeight, screenTop(), screenBottom());
         d.start = p;
         setDragging(true);
         save({ floating: true, rect: d.origin, minimized: false });
@@ -87,7 +88,7 @@ export function useFloatPanel(key, { enabled = true, name = "", open = true, def
       d.moved = true;
       setDragging(true);
       setNearDock(inDockZone(p.x, window.innerWidth));
-      const next = clampFloat({ ...d.origin, x: d.origin.x + p.x - d.start.x, y: d.origin.y + p.y - d.start.y }, window.innerWidth, window.innerHeight);
+      const next = clampFloat({ ...d.origin, x: d.origin.x + p.x - d.start.x, y: d.origin.y + p.y - d.start.y }, window.innerWidth, window.innerHeight, screenTop(), screenBottom());
       setState((s) => ({ ...s, floating: true, rect: next }));
     }, (ev) => {
       const d = drag.current;
@@ -104,7 +105,7 @@ export function useFloatPanel(key, { enabled = true, name = "", open = true, def
     if (!floating || minimized || e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
     const start = { x: e.clientX, y: e.clientY, r: rect };
-    follow((ev) => setState((s) => ({ ...s, rect: resizeRect(start.r, edge, ev.clientX - start.x, ev.clientY - start.y, window.innerWidth, window.innerHeight) })),
+    follow((ev) => setState((s) => ({ ...s, rect: resizeRect(start.r, edge, ev.clientX - start.x, ev.clientY - start.y, window.innerWidth, window.innerHeight, screenTop()) })),
       () => store(key, stateRef.current));
   };
 

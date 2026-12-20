@@ -1,4 +1,6 @@
 import { normTag } from "./tags.js";
+import { tx } from "../i18n/index.js";
+import { plural } from "./vocabulary.js";
 // Has this condition changed since the last time it was committed?
 //
 // Why this exists: the canvas AUTOSAVES to annotations.json on every edit, but
@@ -145,14 +147,23 @@ export function sendFingerprint(cond, shapes) {
   return `${conditionFingerprint(cond, shapes)}|rs=${rollSig(cond?.roll_setup)}`;
 }
 
+/** A condition the Schedules panel's Yes made from a drawing schedule's row is an estimate line before anything is drawn:
+ *  the commit carries it at the schedule's count, or as a line waiting for its quantity (backend _commit_annotations,
+ *  "A condition made from a drawing schedule's row"). It is work to send with no shape (QA 2026-12-15: the Estimate
+ *  showed 0 lines after Yes until the first shape was measured — nothing sent it). A plan-only one never is. */
+const scheduleLine = (c) => !!(c?.schedule_row && typeof c.schedule_row === "object" && String(c.finish_tag || "").trim()
+  && !c.not_priced);
+
 /** Ids of conditions holding work that Send to Scope has not carried into the
  *  model yet. A condition with no shapes is NOT dirty — there is nothing to
  *  send, and flagging every empty placeholder would train the eye to ignore
- *  the marker (which is the only thing it has to do). */
+ *  the marker (which is the only thing it has to do). A schedule condition is
+ *  the exception (scheduleLine): it is an estimate line with nothing drawn. */
 export function dirtyConditionIds(conditions, shapes) {
   const out = new Set();
   for (const c of conditions || []) {
-    if (!(shapes || []).some((s) => s.condition_id === c.id && s.origin?.reviewed !== false) && !c.committed_fp) continue;
+    if (!(shapes || []).some((s) => s.condition_id === c.id && s.origin?.reviewed !== false) && !c.committed_fp
+      && !scheduleLine(c)) continue;
     if (conditionFingerprint(c, shapes) !== (c.committed_fp || "") || rollSetupUnsent(c)) out.add(c.id);
   }
   return out;
@@ -184,12 +195,31 @@ export function stampCommitted(conditions, shapes, committed, nowIso) {
  *  condition deleted after it was sent. The canvas sends that removal itself once its edits settle, but only from memory;
  *  leave the canvas sooner and the deleted condition's lines stayed priced in the bid with nothing unsent shown
  *  (doors trade check 2026-11-21: a 2 EA hardware set deleted, still $1,046.58 in the estimate). [{ id, tag }]. */
-export function removedScopeItems(model, conditions) {
+export function removedScopeItems(model, conditions, orphans = []) {
   const tags = new Set((conditions || []).map((c) => normTag(c.finish_tag)).filter(Boolean));
   const linked = new Set((conditions || []).map((c) => c.scope_item_id).filter(Boolean));
-  return (model?.scope_items || []).filter((si) => {
+  const measured = (model?.scope_items || []).filter((si) => {
     const m = si?.measure || {};
     if (m.source !== "canvas" || !["area_sf", "perimeter_lf", "wall_sf", "count", "volume_cy"].some((k) => Number(m[k]) > 0)) return false;
     return !linked.has(si.id) && !tags.has(normTag(si.finish_tag));
   }).map((si) => ({ id: si.id, tag: si.finish_tag || "untitled", removed: true }));
+  // ... and those with no quantity left, which the server names (priced estimate `canvas_orphans`): a deleted schedule
+  // condition's "needs a quantity" lines stayed in the estimate, where nothing could edit or delete them (tester
+  // 2026-12-15). Only items still in the model and claimed by no condition here.
+  const inModel = new Set((model?.scope_items || []).map((si) => si.id));
+  const seen = new Set(measured.map((x) => x.id));
+  const left = (orphans || []).filter((o) => o?.id && inModel.has(o.id) && !seen.has(o.id) && !linked.has(o.id)
+    && !tags.has(normTag(o.tag))).map((o) => ({ id: o.id, tag: o.tag || "untitled", removed: true }));
+  return [...measured, ...left];
+}
+
+/** What the toast says once the estimate took the canvas's changes (`unsent`: canvasState.unsent; `tags`: what a forced
+ *  Bring in names when nothing reads unsent). A condition deleted on the canvas left the estimate and is said so, never
+ *  "brought into the estimate" (tester W8: D-1 and G-1, deleted, read "2 conditions brought into the estimate"). */
+export function sendToastText(unsent = [], tags = []) {
+  const brought = unsent.length ? unsent.filter((c) => !c.removed).map((c) => c.tag) : tags || [];
+  const gone = unsent.filter((c) => c.removed).map((c) => c.tag);
+  return [brought.length ? tx("{{plural}} brought into the estimate: {{tags2}}. Review the changed lines.", { plural: plural(brought.length, "condition"), tags2: brought.join(", ") }) : "",
+    gone.length ? tx("{{gone2}} {{v1}} deleted on the canvas: {{v2}} quantities leave the estimate.", { gone2: gone.join(", "), v1: gone.length === 1 ? "was" : "were", v2: gone.length === 1 ? "its" : "their" }) : ""]
+    .filter(Boolean).join(" ");
 }

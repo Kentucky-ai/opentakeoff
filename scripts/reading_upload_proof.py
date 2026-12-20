@@ -41,7 +41,10 @@ def fixtures(folder):
     page.draw_rect((30,30,90,60),color=None,fill=(1,1,1))
     page.insert_text((40,50),'NEW',fontsize=12);masked.save(folder/'masked.pdf')
     image=Image.new('RGB',(1200,800),'white');draw=ImageDraw.Draw(image)
-    font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',44)
+    font_path = Path('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')
+    if sys.platform == 'darwin' and not font_path.is_file():
+        font_path = Path('/System/Library/Fonts/Supplemental/Arial.ttf')
+    font=ImageFont.truetype(str(font_path),44)
     draw.text((80,100),'ROOM FINISH SCHEDULE',font=font,fill='black')
     draw.text((80,240),'101 OFFICE CPT-1',font=font,fill='black')
     pixels=io.BytesIO();image.save(pixels,format='PNG')

@@ -146,3 +146,41 @@ console.log("test_condition_library: all passed");
   if (measureWords({ unit: "ea" }, "count", "Count", "EA") !== "Count (EA)") throw new Error("an EA item is a Count");
   console.log("lump-sum units start unticked");
 }
+
+// labor rates from a labor-rates file are in the condition's labor picker (it offered only "No labor"): a picked class is
+// the material's hour-priced labor item, which the twin rules then find by its name
+{
+  const { CLASS_PREFIX, laborItemFor, laborItemOf, laborRateChoices } = await import("../frontend/src/lib/conditionLibrary.js");
+  const { laborTwin: twin } = await import("../frontend/src/lib/assemblies.js");
+  const door = { id: "d1", code: "DR-HM-3070", name: "Fictional hollow metal door", category: "material", unit: "ea", unit_cost: 412, hours_per_unit: 1.5, trade: "doors" };
+  const rates = { items: [door], labor_classes: [{ id: "c1", name: "Fictional carpenter", base_wage: 40, loaded_rate: 52 }] };
+  const [choice] = laborRateChoices(door, rates);
+  assert.deepEqual(choice, { id: `${CLASS_PREFIX}c1`, class_id: "c1", name: "Fictional carpenter", rate: 52, hours: 1.5, unit: "ea", unit_cost: 78 });
+  assert.equal(laborRateChoices({ ...door, hours_per_unit: null }, rates)[0].hours, null);           // offered, but needs hours
+  assert.deepEqual(laborRateChoices(door, { items: [door] }), []);
+  assert.deepEqual(laborRateChoices({ ...door, category: "labor" }, rates), []);
+  const made = laborItemFor(door, rates.labor_classes[0]);
+  assert.deepEqual(made, { name: "Fictional hollow metal door labor", category: "labor", unit: "ea", unit_cost: null, hours_per_unit: 1.5,
+    labor_class_id: "c1", code: "DR-HM-3070-L", trade: "doors" });
+  const items = [door, { ...made, id: "l9", hour_rate: 78 }];
+  assert.equal(laborItemOf(items, door, rates.labor_classes[0]).id, "l9");                          // picked twice, made once
+  assert.equal(twin(door, items).id, "l9");
+  console.log("labor rates are offered in the labor picker");
+}
+
+// bug 38: a price book's hours live on the material's labor twin now (library_drop.with_labor_twins): the labor picker
+// still offers each rate priced from those hours, and a picked rate prices that twin, never a second labor item
+{
+  const { CLASS_PREFIX, laborRateChoices, laborItemFor, materialHours, twinWithClass } = await import("../frontend/src/lib/conditionLibrary.js");
+  const door = { id: "d1", code: "DR-HM-3070", name: "Fictional hollow metal door", category: "material", unit: "ea", unit_cost: 412 };
+  const twin = { id: "t1", code: "DR-HM-3070", name: "Fictional hollow metal door", category: "labor", unit: "ea", unit_cost: null, hours_per_unit: 1.5 };
+  const cls = { id: "c1", name: "Fictional carpenter", base_wage: 40, loaded_rate: 52 };
+  const book = { items: [door, twin], labor_classes: [cls] };
+  assert.equal(materialHours(door, book.items), 1.5);
+  assert.deepEqual(laborRateChoices(door, book)[0], { id: `${CLASS_PREFIX}c1`, class_id: "c1", name: "Fictional carpenter", rate: 52, hours: 1.5, unit: "ea", unit_cost: 78 });
+  assert.equal(laborItemFor(door, cls, book.items).hours_per_unit, 1.5);
+  assert.deepEqual(twinWithClass(door, cls, [door, { ...twin, hour_rate: 1 }]), { ...twin, labor_class_id: "c1" }, "the twin takes the class");
+  assert.equal(twinWithClass(door, cls, [door, { ...twin, unit_cost: 96 }]), null, "a twin with its own price keeps it");
+  assert.equal(twinWithClass(door, cls, [door]), null);
+  console.log("a picked labor rate prices the imported labor twin");
+}

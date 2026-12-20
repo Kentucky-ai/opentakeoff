@@ -52,7 +52,7 @@ class ExecutionBudget:
         self._check()
         if name in {'detect_rooms','trace_room','trace_line','symbol_sweep','query_table',
                     'search_drawings','find_text','schedule_plan_match','start_parse',
-                    'search_specifications','read_spec_section','read_spec_clause'}:
+                    'search_specifications','read_spec_section','read_spec_clause','read_spec_article','get_spec_trade_packet'}:
             identity=hashlib.sha256(json.dumps([project_id,name,arguments],sort_keys=True,
                 separators=(',',':'),default=str).encode()).hexdigest()
             attempts=self.attempts.get(identity,0)

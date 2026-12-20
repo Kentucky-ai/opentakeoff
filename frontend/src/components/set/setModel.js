@@ -164,8 +164,8 @@ export function daysUntil(due, now = new Date()) {
 /** "today" · "tomorrow" · "in 14 days" · "2 days late". */
 export function countdownWords(days) {
   if (days == null || !Number.isFinite(days)) return "";
-  if (days === 0) return "today";
-  if (days === 1) return "tomorrow";
+  if (days === 0) return tx("today");
+  if (days === 1) return tx("tomorrow");
   if (days === -1) return tx("1 day late");
   return days > 0 ? tx("in {{days}} days", { days }) : tx("{{v1}} days late", { v1: -days });
 }

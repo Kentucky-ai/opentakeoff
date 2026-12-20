@@ -42,6 +42,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 import export_units
+from markup import TYPED_QTY_PLACES
 from modules.estimator_guide.model import WorksheetModel
 from modules.estimator_guide.engines import takeoff
 
@@ -93,9 +94,29 @@ def _packs() -> dict[str, str]:
         return {}
 
 
-def _lines(model: WorksheetModel) -> list[Any]:
+def _typed_qty(model: WorksheetModel, ln) -> Optional[float]:
+    """The quantity the estimator typed over this takeoff line in the Estimate (model.line_overrides, audit #34), None
+    when the line keeps the takeoff's. The Estimate, Purchase orders and Takeoff data price and order at it (pricing
+    .price_model); this report printed the takeoff's instead (retest 2026-12: an adhesive typed as 13 gal read 558.35 SF
+    beside "gal" on Lines and 0 gal on the Buy list)."""
+    import pricing
+    from markup import typed_qty
+    own = (getattr(model, "line_overrides", None) or {}).get(pricing.line_key(ln)) or {}
+    return typed_qty(own["qty"]) if own.get("qty") is not None else None   # as typed, to 4 decimals, as it is priced
+
+
+def _lines(model: WorksheetModel, *, typed: bool = True) -> list[Any]:
+    """The takeoff's lines, each at the quantity the estimate carries: a typed quantity replaces the takeoff's, as in
+    pricing. ``typed=False`` for a re-run on part of the job (one floor): a typed quantity is the whole job's."""
     done = takeoff.run_takeoff(model)
-    return list(getattr(done, "estimate_lines", None) or [])
+    lines = list(getattr(done, "estimate_lines", None) or [])
+    if not typed:
+        return lines
+    out = []
+    for ln in lines:
+        qty = _typed_qty(model, ln)
+        out.append(ln if qty is None else ln.model_copy(update={"qty": qty, "needs_qty": False}))
+    return out
 
 
 def _si_by_tag(model: WorksheetModel) -> dict[str, Any]:
@@ -165,14 +186,23 @@ def rows(model: WorksheetModel) -> list[dict]:
         qty = None if ln.needs_qty else ln.qty
         is_labor = (ln.role or "") in LABOR_ROLES
         base = ln.base_qty
+        basis, waste_pct, coverage = ln.basis or "", ln.waste_pct or 0, ln.coverage
         assumed = False
+        typed = _typed_qty(model, ln) is not None
+        if typed:
+            # a quantity typed in the Estimate is what is ordered, in its own unit (the Buy list's reading): it is the
+            # base too, with no waste or coverage on top. Base qty printed the condition's 8,790.56 SF beside an order
+            # of 13 gal with Waste 0 (W11 Condition Report)
+            base, basis, waste_pct, coverage = qty, "", 0, None
         if is_labor and qty is None and si is not None:
             qty = _labor_fallback_qty(ln.unit or "", si)
             base = base if base is not None else qty
             assumed = True
         # actual vs waste, per line: waste qty is the waste share of the base (actual) quantity,
         # in basis units — order qty then applies coverage on top.
-        waste_qty = _r(float(base) * float(ln.waste_pct or 0)) if base is not None else None
+        # a typed quantity prints as typed, to 4 decimals (owner E2, markup.typed_qty); every other one to 2
+        nd = TYPED_QTY_PLACES if typed else 2
+        waste_qty = _r(float(base) * float(waste_pct), nd) if base is not None else None
         out.append({
             **_identity(si, identity),
             "scope_item_ref": si.id if si else (ln.scope_item_ref or ""),
@@ -182,12 +212,13 @@ def rows(model: WorksheetModel) -> list[dict]:
             "kind": "Labor" if is_labor else "Material",
             "role": ln.role or "",
             "item": ln.item or "",
-            "base_qty": _r(base),
-            "basis": ln.basis or "",
-            "waste_pct": _r((ln.waste_pct or 0) * 100, 2),
+            "base_qty": _r(base, nd),
+            "basis": basis,
+            "waste_pct": _r(waste_pct * 100, 2),
             "waste_qty": waste_qty,
-            "coverage": _r(ln.coverage),
-            "order_qty": _r(qty),
+            "coverage": _r(coverage),
+            "typed": typed,
+            "order_qty": _r(qty, nd),
             "unit": ln.unit or "",
             "containers": (_ceil_div(qty, pack) if (pack and qty is not None) else None),
             "pack": packs.get(ln.product_key or "", "") if pack else "",
@@ -255,7 +286,7 @@ def buy_list(model: WorksheetModel) -> list[dict]:
             "item": ln.item or "", "unit": ln.unit or "", "coverage": ln.coverage, "basis": ln.basis or "",
             "product_key": ln.product_key or "", "eff_base": 0.0, "order_qty": 0.0,
             "actual": 0.0, "conditions": [], "scope_item_refs": [], "trades": [], "work_packages": [],
-            "owner_furnished": bool(ln.owner_furnished), "needs_qty": False, "no_coverage": False,
+            "owner_furnished": bool(ln.owner_furnished), "needs_qty": False, "no_coverage": False, "typed": False,
         })
         scope, _ = _scope_for_line(ln, by_id, by_tag)
         for field, value in (("scope_item_refs", scope.id if scope else ln.scope_item_ref),
@@ -267,6 +298,13 @@ def buy_list(model: WorksheetModel) -> list[dict]:
             a["conditions"].append(ln.finish_tag)
         if ln.needs_qty or ln.qty is None:
             a["needs_qty"] = True
+            continue
+        if _typed_qty(model, ln) is not None:
+            # a quantity typed in the Estimate is what is ordered, in the row's purchase unit: no coverage or waste
+            # applied again, and no measured demand to set beside it
+            a["order_qty"] += float(ln.qty)
+            a["actual"] += float(ln.qty)
+            a["typed"] = True
             continue
         # Each line converts to purchase units at ITS OWN coverage — the same product can be
         # trowelled differently under carpet tile than under LVT, so one blended rate would be
@@ -288,14 +326,15 @@ def buy_list(model: WorksheetModel) -> list[dict]:
         if a["eff_base"]:
             qty += math.ceil(a["eff_base"])
         pack = _pack_size(packs.get(a["product_key"], ""))
-        actual = _r(a["actual"])
+        nd = TYPED_QTY_PLACES if a["typed"] else 2   # a typed quantity in the sum keeps its typed decimals
+        actual = _r(a["actual"], nd)
         out.append({
             "item": a["item"], "unit": a["unit"],
             "actual_qty": actual,
-            "order_qty": _r(qty),
+            "order_qty": _r(qty, nd),
             # order − actual = waste share PLUS the single container round-up; broken out so
             # the buy list reads actual vs waste without hiding what rounding added.
-            "waste_qty": _r(qty - actual) if (actual is not None and qty is not None) else None,
+            "waste_qty": _r(qty - actual, nd) if (actual is not None and qty is not None) else None,
             "coverage": _r(a["coverage"]), "basis": a["basis"],
             "containers": _ceil_div(qty, pack) if pack else None,
             "pack": packs.get(a["product_key"], "") if pack else "",
@@ -400,6 +439,10 @@ def _metric_rows(line_rows, conds, buys):
     lines = []
     for r in line_rows:
         q, unit = U.qty(r["order_qty"], r["unit"], "metric", 2)
+        if r.get("typed"):   # a typed quantity's base is in its own unit, as its order is
+            lines.append({**r, "base_qty": U.qty(r["base_qty"], r["unit"], "metric", 2)[0],
+                          "waste_qty": U.qty(r["waste_qty"], r["unit"], "metric", 2)[0], "order_qty": q, "unit": unit})
+            continue
         lines.append({**r, "base_qty": per_basis(r["base_qty"], r["basis"]), "waste_qty": per_basis(r["waste_qty"], r["basis"]),
                       "coverage": per_basis(r["coverage"], r["basis"]), "order_qty": q, "unit": unit,
                       "basis": U.measure(r["basis"], None, "metric")[0] if r["basis"] else ""})
@@ -554,14 +597,18 @@ def _by_floor(model: WorksheetModel, floors: list[str]) -> list[dict]:
     Same seam the bid sheet's By Floor tab uses (`ScopeItem.measure_by`), and the same honest
     caveat: the engine is re-run per floor rather than prorated, because seam factor, perimeter
     and coverage minimums are not linear in area."""
+    import bidsheet_export
     agg: dict[tuple, dict] = {}
     si_by_tag = _si_by_tag(model)
     si_by_id = {si.id: si for si in model.scope_items}
 
+    def key(ln, scope):
+        scope_key = scope.id if scope else ("unresolved", getattr(ln, "id", ""))
+        return (scope_key, ln.finish_tag or "", ln.item or "", "Labor" if (ln.role or "") in LABOR_ROLES else "Material", ln.unit or "")
+
     def book(ln, where):
         scope, identity = _scope_for_line(ln, si_by_id, si_by_tag)
-        scope_key = scope.id if scope else ("unresolved", getattr(ln, "id", ""))
-        k = (scope_key, ln.finish_tag or "", ln.item or "", "Labor" if (ln.role or "") in LABOR_ROLES else "Material", ln.unit or "")
+        k = key(ln, scope)
         a = agg.setdefault(k, {**_identity(scope, identity), "scope_item_ref": scope.id if scope else (ln.scope_item_ref or ""), "condition": k[1], "item": k[2], "kind": k[3], "unit": k[4],
                               "qty": {}, "job": None, "sort": _role_rank(ln.role or "")})
         if ln.needs_qty or ln.qty is None:
@@ -571,7 +618,8 @@ def _by_floor(model: WorksheetModel, floors: list[str]) -> list[dict]:
                 a["job"] = _r((a["job"] or 0) + _labor_fallback_qty(ln.unit or "", scope))
             return
         if where is None:
-            a["job"] = _r((a["job"] or 0) + float(ln.qty))
+            # a typed quantity's Job keeps its typed decimals (owner E2, markup.typed_qty)
+            a["job"] = _r((a["job"] or 0) + float(ln.qty), TYPED_QTY_PLACES if _typed_qty(model, ln) is not None else 2)
         else:
             a["qty"][where] = _r(a["qty"].get(where, 0.0) + float(ln.qty))
 
@@ -582,20 +630,25 @@ def _by_floor(model: WorksheetModel, floors: list[str]) -> list[dict]:
             bs = [b for b in (si.measure_by or []) if b.floor == floor]
             if not bs:
                 continue
-            si.measure.area_sf = _r(sum(b.area_sf or 0.0 for b in bs))
-            si.measure.perimeter_lf = _r(sum(b.perimeter_lf or 0.0 for b in bs)) or None
-            si.measure.wall_sf = _r(sum(b.wall_sf or 0.0 for b in bs)) or None
-            si.measure.count = _r(sum(b.count or 0.0 for b in bs)) or None
+            bidsheet_export.floor_slice(si.measure, bs)
             keep.append(si)
         m.scope_items = keep
         if keep:
-            for ln in _lines(m):
-                book(ln, floor)
+            for ln in _lines(m, typed=False):
+                # a typed quantity is the whole job's: the floors carried the takeoff's measure (8,790.56 SF) beside
+                # a Job of 13 (W11 Condition Report). Its floors stay blank, as an allowance's do; Job carries it.
+                if _typed_qty(model, ln) is None:
+                    book(ln, floor)
+    typed_keys = set()
     for ln in _lines(model.model_copy(deep=True)):
         book(ln, None)
-    out = list(agg.values())
+        if _typed_qty(model, ln) is not None:
+            typed_keys.add(key(ln, _scope_for_line(ln, si_by_id, si_by_tag)[0]))
+    out = []
+    for k, r in agg.items():
+        r["floors_sum"] = None if (k in typed_keys and not r["qty"]) else _r(sum(v for v in r["qty"].values() if v is not None))
+        out.append(r)
     out.sort(key=lambda r: (r["condition"].lower(), r["sort"], r["item"].lower()))
     for r in out:
-        r["floors_sum"] = _r(sum(v for v in r["qty"].values() if v is not None))
         r.pop("sort", None)
     return out

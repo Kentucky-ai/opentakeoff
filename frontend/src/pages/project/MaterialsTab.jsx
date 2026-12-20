@@ -4,6 +4,7 @@ import { Icon } from "../../brand/icons.jsx";
 import Notice from "../../components/Notice.jsx";
 import { tx } from "../../i18n/index.js";
 import { Tx } from "../../i18n/Tx.jsx";
+import { formatMoney } from "../../lib/displayFormat.js";
 
 export default function MaterialsTab({ actionBusy, applyTemplate, deleteTemplate, loadTemplates, project, removeProjectMaterial, saveAsTemplate, saveMaterialToLibrary, setShowPicker, setTplMsg, setTplName, setTplOpen, templates, tplMsg, tplName, tplOpen, updateProjectMaterial }) {
   return (
@@ -55,7 +56,7 @@ export default function MaterialsTab({ actionBusy, applyTemplate, deleteTemplate
                 </div>
                 <DraftInput className="ot-input ot-input-sm" aria-label={tx("Condition tag")} defaultValue={m.condition_tag || ""} placeholder={tx("e.g. CPT-1")} onBlur={(e) => { if (e.target.value !== (m.condition_tag || "")) updateProjectMaterial(m.id, { condition_tag: e.target.value }); }} style={{ width: "100%" }} />
                 <DraftInput className="ot-input ot-input-sm" aria-label={tx("Quantity")} type="number" min="0" step="any" defaultValue={m.qty ?? ""} placeholder="—" onBlur={(e) => { const v = e.target.value === "" ? null : Number(e.target.value); if (v !== (m.qty ?? null)) updateProjectMaterial(m.id, { qty: v }); }} style={{ width: "100%" }} />
-                <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>{m.price != null ? `$${Number(m.price).toFixed(2)}` : "—"}<span style={{ color: "var(--ink-muted)" }}> / {m.unit || "ea"}</span></span>
+                <span style={{ fontSize: 13, color: "var(--ink-soft)" }}>{m.price != null ? formatMoney(Number(m.price)) : "—"}<span style={{ color: "var(--ink-muted)" }}> / {m.unit || "ea"}</span></span>
                 <button type="button" className="ot-btn ot-btn-sm" title={tx("Save to your materials library")} onClick={() => saveMaterialToLibrary(m)}>{tx("Save to library")}</button>
                 <button type="button" className="ot-icon-btn" title={tx("Remove from project")} aria-label={tx("Remove {{name}}", { name: m.name })} style={{ width: 30, height: 30, justifySelf: "end" }} onClick={() => removeProjectMaterial(m.id)}><Icon name="close" size={15} /></button>
               </div>

@@ -41,6 +41,37 @@ def test_the_catalog_lists_every_trade_a_sub_or_gc_bids():
     assert trade_catalog.GENERAL.id not in ids                      # General is always there, never a pick
 
 
+# Every trade the open-source OpenTakeoff app offers in its default trade list (its backend/trade_catalog.py), in its
+# order. Premium may offer more, never fewer (live test 2026-12, B54b: the default list was read as missing "Rough
+# carpentry & framing" next to the public app's): each is served by GET /api/trades, offered by Setup's picker and the
+# New project / Scope "Add trade" list (GET /api/company/trade-packages), and keeps its label.
+OPEN_SOURCE_TRADES = (
+    ("flooring", "Flooring"), ("drywall", "Drywall & framing"), ("paint", "Paint"), ("acoustical ceiling", "Acoustical ceiling"),
+    ("wall covering", "Wall covering"), ("doors", "Doors"), ("windows", "Windows"), ("casework", "Casework & millwork"),
+    ("wood base", "Finish carpentry"), ("roofing", "Roofing"), ("waterproofing", "Waterproofing & insulation"),
+    ("insulation", "Insulation"), ("concrete", "Concrete"), ("masonry", "Masonry"), ("structural steel", "Structural steel"),
+    ("carpentry", "Rough carpentry & framing"), ("electrical", "Electrical"), ("low voltage", "Low voltage"),
+    ("fire alarm", "Fire alarm"), ("plumbing", "Plumbing"), ("mechanical", "Mechanical / HVAC"), ("fire sprinkler", "Fire sprinkler"),
+    ("sitework", "Site & civil"), ("landscaping", "Landscaping"), ("glazing", "Glazing & storefront"),
+    ("siding", "Siding, soffit & fascia"), ("specialties", "Specialties"), ("demolition", "Demolition"),
+)
+
+
+def test_the_default_trade_list_keeps_every_trade_the_open_source_app_offers(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    served = [(t["id"], t["label"]) for t in client.get("/api/trades").json()["trades"]]
+    missing = [pair for pair in OPEN_SOURCE_TRADES if pair not in served]
+    assert not missing, missing
+    # the open-source app's trades keep its order (new trades may sit between them)
+    assert [pair for pair in served if pair in OPEN_SOURCE_TRADES] == list(OPEN_SOURCE_TRADES)
+    choices = {p["label"] for p in client.get("/api/company/trade-packages").json()["choices"]}
+    assert not [label for _, label in OPEN_SOURCE_TRADES if label not in choices]
+    carpentry = trade_catalog.find("carpentry")
+    assert carpentry is not None and not carpentry.legacy and carpentry.label == "Rough carpentry & framing"
+    assert trade_catalog.find("rough carpentry") is carpentry and trade_catalog.find("wood framing") is carpentry
+    assert trade_catalog.find("Rough carpentry & framing") is carpentry
+
+
 def test_saved_ids_packages_and_typed_words_resolve_to_one_trade():
     # ids companies and projects already carry keep working
     assert trade_catalog.find("doors and windows").package == "doors_windows"

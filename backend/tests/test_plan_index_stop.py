@@ -109,3 +109,18 @@ def test_a_job_cancelled_while_the_pass_waits_on_it_reads_stopped_not_failed(pla
     monkeypatch.setattr(pic, "SET_TIMEOUT_S", 5)
     assert pic.index_plans(pid, d, FILES, index_version=1, graph_path=d / "index" / "g.json.gz") is None
     assert pic.status(d, FILES)["state"] == "stopped"
+
+
+@pytest.mark.parametrize("job_status", ["running"])
+def test_a_stopped_set_offers_read_this_set_with_its_price(platform, client, project, job_status):
+    """Live test 2026-12-14: nothing in a project offered to run the Plan Indexer once it had not run. A stopped set's summary
+    carries this set's price for Documents' "Read this set", which reads it again through plan-index/rebuild."""
+    pid, d, scheduled = project
+    _pending(platform, d, job_status)
+    assert client.post(f"/api/projects/{pid}/plan-index/stop").status_code == 200
+    body = client.get(f"/api/projects/{pid}/plan-index?sheets=false").json()
+    assert body["state"] == "stopped"
+    q = body["quote"]
+    assert q["pages"] == body["pages_new"] and float(q["usd"]) > 0 and q["drawing_page_usd"]
+    r = client.post(f"/api/projects/{pid}/plan-index/rebuild")
+    assert r.status_code == 200 and r.json()["state"] == "indexing" and "quote" not in r.json()

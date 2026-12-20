@@ -88,9 +88,18 @@ body:has([data-view3d]) .ps-launcher { display: none; }
 .ps-source[data-loading] img { position: absolute; opacity: 0; }
 .ps-source img { display: block; width: 100%; height: auto; }
 .ps-source[data-loading]::after { content: "Rendering the printed schedule…"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-muted); font: 11px var(--f-mono); }
-.ps-source-box { position: absolute; padding: 0; border: 1px solid transparent; background: transparent; cursor: pointer; }
+.ps-source-box { position: absolute; padding: 0; border: 1px solid color-mix(in srgb, var(--cobalt) 32%, transparent); background: transparent; cursor: pointer; }
+.ps-match-key { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: var(--fs-s); margin: 4px 0; }
+.ps-match-key span { width: 12px; height: 12px; border: 2px solid var(--cobalt); }
+.ps-source-box[data-match], .ps-grid [data-match] { box-shadow: inset 0 0 0 2px var(--cobalt); background: var(--tint-08); }
+.ps-source-box[data-in-row] { background: color-mix(in srgb, var(--cobalt) 9%, transparent); }
+.ps-source-box[data-preview], .ps-grid [data-source-preview] { outline: 2px dashed var(--cobalt); outline-offset: -2px; }
 .ps-source-box:hover { border-color: color-mix(in srgb, var(--cobalt) 55%, transparent); }
-.ps-source-box[data-on] { border: 2px solid var(--mark, var(--cobalt)); background: color-mix(in srgb, var(--cobalt) 12%, transparent); }
+.ps-source-box[data-on], .ot-panel-modern .ps-grid td[data-picked] {
+  box-shadow: inset 0 0 0 2px #d65300;
+  background: color-mix(in srgb, var(--c-warning) 20%, transparent);
+}
+.ps-grid [data-picked] { scroll-margin-block: 42px 160px; scroll-margin-inline-start: 90px; }
 .ps-issues { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--ink-faint); max-height: 260px; overflow: auto; }
 .ps-issues li { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 4px 10px; padding: 8px 10px; border-bottom: 1px solid var(--ink-faint); font-size: 12px; }
 .ps-issues li:last-child { border-bottom: 0; }
@@ -219,3 +228,36 @@ body:has([data-view3d]) .ps-launcher { display: none; }
 .ps-grid tr[data-door-linked] > th { border-left: 4px solid var(--door-color); }
 .ps-grid tr[data-door-selected], .ps-grid tr[data-door-selected] > th { background: color-mix(in srgb, var(--door-color) 16%, var(--paper-cream)); }
 .ps-grid tr[data-door-linked] > th button { color: var(--door-color); }
+/* "Add N to conditions?" on an open schedule: a bar the width of the table, squared like the grid and the header buttons */
+.ps-table .sp-add { margin: 0 0 10px; padding: 10px 10px 10px 14px; gap: 10px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--cobalt) 30%, var(--ink-faint));
+  border-left: 3px solid var(--cobalt); background: color-mix(in srgb, var(--cobalt) 6%, var(--paper-bright)); }
+.ps-table .sp-add-q { gap: 3px; }
+.ps-table .sp-add-q b { font-size: 13px; }
+.ps-table .sp-add-q small { white-space: normal; }
+.ps-table .sp-add-yes, .ps-table .sp-add-no { border-radius: 3px; padding: 8px 16px; font: 600 12px/1 var(--f-body); }
+.ps-table .sp-add-yes { min-width: 72px; }
+.ps-table .sp-add-no { border-color: var(--ink-faint); background: var(--paper-bright); color: var(--ink); }
+.ps-table .sp-add-no:hover { background: var(--paper-shadow); }
+.ot-panel-modern .ps-table .sp-add { border-radius: 10px; border-color: color-mix(in srgb, var(--cobalt) 28%, var(--pm-hair)); border-left-color: var(--cobalt);
+  background: color-mix(in srgb, var(--cobalt) 6%, var(--surface-pop, var(--paper-bright))); }
+.ot-panel-modern .ps-table .sp-add-yes, .ot-panel-modern .ps-table .sp-add-no { border-radius: 7px; }
+.ot-panel-modern .ps-table .sp-add-no { border-color: var(--pm-hair); background: var(--surface-pop, var(--paper-bright)); }
+
+/* the Add-to-conditions pill's slot: holds its margin inside, so the height kept after Yes is the height it took */
+.ps-add-slot { display: flow-root; }
+.ps-issues-sum { margin: 0 0 8px; }
+
+.cv-room-focus {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30;
+  width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center;
+  gap: 6px; padding: 7px 9px 7px 13px; border-radius: 10px; box-shadow: var(--shadow-pop);
+  background: var(--paper-bright); color: var(--ink); border: 1px solid var(--ink-faint);
+  border-left: 4px solid #e8590c; font-size: 12px;
+}
+.cv-room-focus > div { min-width: 0; margin-right: 8px; }
+.cv-room-focus strong, .cv-room-focus small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-room-focus strong { font-size: 14px; }
+.cv-room-focus small { font-size: 11px; color: var(--ink-soft); }
+.cv-room-focus button { background: transparent; border: 1px solid var(--ink-faint); cursor: pointer; color: inherit; font: inherit; border-radius: 6px; padding: 6px 8px; }
+.cv-room-focus button:hover { background: var(--paper-cream); }
+.ps-cellbar [data-plan-modes] .ps-show-plan[aria-pressed=true] { background: var(--cobalt); color: white; border-color: transparent; }

@@ -18,6 +18,8 @@ from modules.estimator_guide.model import EstimateLine, VendorRFQ, VendorLineIte
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
     monkeypatch.setenv("SPLINE_PRICING_FILE", "/nonexistent")
+    import settings
+    settings.update_settings(stub_mode="flat")   # priced at the $1.00 placeholder the company chose
     (tmp_path / "p1").mkdir()
     (tmp_path / "p1/project.json").write_text(json.dumps({"id": "p1", "status": "in_review"}))
     model = WorksheetModel(project_id="p1", estimate_lines=[

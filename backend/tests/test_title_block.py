@@ -59,3 +59,23 @@ def test_a_bare_address_is_a_candidate_only(project):
     got = title_block.for_project(project / "p1")
     assert got["address"]["strong"] is False
     assert title_block.fill("p1")["filled"] == [] and not store.get_project("p1").get("address")
+
+
+
+def test_the_architects_office_is_never_the_jobsite(tmp_path, monkeypatch):
+    """Tester 2026-12-15: the proposal's jobsite was the architect's office from the title block ("3765 S Higuera St,
+    Suite 102"): the one street address on the cover with its city and no phone was taken as the project block. An
+    address stacked under the ARCHITECT heading is an office: never filled, offered or printed."""
+    monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
+    (tmp_path / "p2" / "source").mkdir(parents=True)
+    (tmp_path / "p2" / "project.json").write_text(json.dumps({"id": "p2", "name": "Sample Annex"}))
+    _cover(tmp_path / "p2" / "source" / "set.pdf", [((80, 60), "SAMPLE ANNEX")])
+    rows = ["ARCHITECT", "SAMPLE DESIGN STUDIO", "3765 S SAMPLE ST, SUITE 102", "SAN LUIS OBISPO, CA 93401"]
+    lines = [{"text": t, "bbox": [0.74, 0.76 + i * 0.015, 0.86, 0.77 + i * 0.015]} for i, t in enumerate(rows)]
+    monkeypatch.setattr(title_block, "_lines", lambda source, sheet: lines)
+    assert title_block.for_project(tmp_path / "p2")["address"]["strong"]   # the cover read alone takes it
+    out = title_block.fill("p2")
+    assert "address" not in out["filled"] and "address" not in out["candidates"]
+    assert not store.get_project("p2").get("address")
+    plans = title_block.from_plans(tmp_path / "p2")
+    assert "address" not in plans["found"] and title_block.is_office("3765 S Sample St", plans["offices"])

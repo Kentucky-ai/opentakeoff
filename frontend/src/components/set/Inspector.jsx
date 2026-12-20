@@ -86,7 +86,8 @@ export default function Inspector({
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const t = e.target instanceof Element ? e.target : null;
       const otherModal = t?.closest?.('[aria-modal="true"]');
-      if (otherModal && otherModal !== ref.current) return;
+      // a modal around this one (the project's page drawer) is not "another dialog on top"
+      if (otherModal && otherModal !== ref.current && !otherModal.contains(ref.current)) return;
       e.preventDefault();
       onClose?.();
     };

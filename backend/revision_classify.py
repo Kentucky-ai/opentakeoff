@@ -1,6 +1,6 @@
 """Revision compare, part two: what the ink IS before it is matched, and what changed, in words (revisions 2.1 / 2.2).
 
-The revisions/addenda build plan §4.2 and §6 (items 2.1, 2.2). Pure geometry and text, like
+docs/research/REVISIONS_ADDENDA_RESEARCH.md §4.2 and §6 (items 2.1, 2.2). Pure geometry and text, like
 revision_compare.py: no FastAPI, no file IO, no model call, nothing paid. Every coordinate is a CANVAS PIXEL of a sheet
 (2 px per PDF point); the caller moves the incoming sheet into the base frame where it says so.
 

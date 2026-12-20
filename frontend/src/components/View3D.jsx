@@ -493,6 +493,19 @@ export default function View3D({
             {tx("The graphics context was lost (GPU reset). Close the 3D view and open it again.")}
           </div>
         )}
+        {/* nothing measured on this sheet: the drawing area says what to do instead of staying blank (live test r30,
+            item 17b); the canvas's empty-state look, and it never takes the pointer. The viewport clears to a near-white
+            (setClearColor 0xf4f5f7) in every theme, so the words sit on a card in the theme's own paper and ink tokens:
+            white-on-white read as nothing (retest I3) */}
+        {scene && !built.error && !legend.length && !trimLegend.length && (
+          <div className="cv-state" data-view3d-empty="" style={{ pointerEvents: "none" }}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "var(--sp-2)", maxWidth: 460, padding: "var(--sp-4) var(--sp-5)",
+              background: "var(--paper-bright)", color: "var(--ink-muted)", border: "1px solid var(--ink-faint)", boxShadow: "var(--shadow-2)" }}>
+              <b style={{ color: "var(--ink)" }}>{tx("Nothing to build in 3D yet")}</b>
+              <span>{tx("Measure floors, walls or ceilings on this sheet, and they are built here.")}</span>
+            </div>
+          </div>
+        )}
         {pickInfo && (
           <div data-pick-chip="1" style={{ position: "absolute", left: 12, top: 12, maxWidth: 420, ...S.chip, flexDirection: "column", alignItems: "flex-start", gap: 3, borderRadius: 0, padding: "8px 10px", boxShadow: "var(--shadow-2)", zIndex: 1, whiteSpace: "normal" }}>
             <strong style={{ fontSize: 12.5 }}>{pickInfo.title}</strong>

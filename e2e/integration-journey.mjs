@@ -81,6 +81,15 @@ async function step(name, fn) {
 const welcome = async () => {
   const cont = page.getByRole("button", { name: "Continue without an account" });
   if (await cont.isVisible().catch(() => false)) await cont.click();
+  // signed in, Foreman's first run opens over the page; this journey checks the app's own screens, so it declines him like a person can
+  // only Foreman's own "Skip for now": every setup sheet has one too, and clicking that skips the sheet
+  const skip = page.locator(".fm-bubble").getByRole("button", { name: "Skip for now", exact: true });
+  if (signedIn) await skip.waitFor({ timeout: 4000 }).catch(() => {});
+  if (await skip.isVisible().catch(() => false)) { await skip.click(); await skip.waitFor({ state: "hidden" }).catch(() => {}); }
+  // then his next mission's bubble: hidden for this journey, or it sits over the sheet's own controls (Subcontractor on Trades)
+  const hide = page.locator(".fm-bubble .fm-x:not(.fm-fold)").first();
+  if (signedIn) await hide.waitFor({ timeout: 2500 }).catch(() => {});
+  if (await hide.isVisible().catch(() => false)) await hide.click().catch(() => {});
 };
 const go = async (route) => { await page.goto(base + route, { waitUntil: "networkidle" }); await welcome(); };
 const wizardIdle = async () => {
@@ -107,46 +116,47 @@ async function waitAnn(predicate, what) {
   }
   throw new Error(`saved takeoff never showed: ${what}`);
 }
-const rail = (label) => page.locator("[data-tool-rail]").getByRole("button", { name: label, exact: true });
+// the tray's tiles show short names ("Rect"); the full name starts the tile's tooltip ("Rectangle (R)")
+const rail = (label) => page.locator("[data-tool-rail]").locator(`button[title^="${label}"]`)
+  .or(page.locator("[data-tool-rail]").getByRole("button", { name: label, exact: true })).first();
 
 try {
   // ═════════ Part B starts signed in: the welcome dialog's Sign in, the platform's authorize page, back to the app ═════════
   if (signedIn) await step("B00-sign-in-with-kentucky-ai", async () => {
     await page.goto(base + "/", { waitUntil: "networkidle" });
-    // sign-in happens inside the app, in the portal pane (an iframe in a browser): no system-browser window opens
-    const popups = [];
-    const onPage = (p) => popups.push(p);
-    context.on("page", onPage);
+    // sign-in opens the platform's page top-level, a new tab in a browser (lib/account.js startSignIn: an embedded pane got a CSRF 403
+    // at launch); the tab comes back to the app's /auth/callback and the app moves on by itself
+    const tab = context.waitForEvent("page");
     await page.getByRole("dialog").getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.getByTestId("mk-frame").waitFor();
-    await page.frameLocator('[data-testid="mk-frame"]').locator("#continue").click();
-    await page.getByTestId("account-chip").filter({ hasText: /\S/ }).first().waitFor({ timeout: 30000 });
+    const platform = await tab;
+    await platform.waitForLoadState("domcontentloaded");
+    await platform.locator("#continue").click();
     for (const end = Date.now() + 30000; !(await api("get", "/ka/account")).signed_in;) {
-      assert(Date.now() < end, "signed in from the pane"); await page.waitForTimeout(300);
+      assert(Date.now() < end, "signed in from the platform's tab"); await page.waitForTimeout(300);
     }
-    context.off("page", onPage);
-    assert.equal(popups.length, 0, "no system-browser window opened");
+    await platform.close().catch(() => {});
+    await welcome();   // Foreman's first run opens over the app once signed in
     const acct = await api("get", "/ka/account");
     assert.equal(acct.signed_in, true);
     assert.equal(acct.features.plan_indexer, true, "the company has the Plan Indexer");
     assert.equal(acct.features.hosted_models, true, "and Kentucky AI models for the Assistant");
-    await page.getByTestId("account-chip").filter({ hasText: acct.account.company }).first().waitFor().catch(() => {});
+    await page.getByTestId("account-chip").filter({ hasText: acct.account.company }).first().waitFor({ timeout: 3000 }).catch(() => {});
     return { company: acct.account.company, features: acct.features };
   });
 
   // ═════════ Part A: a new company with no account (part B: the same, signed in) ═════════
   await step("A01-company", async () => {
     await go("/");
-    if (signedIn && !/\/setup\/company/.test(page.url())) {
-      // the first visit (B00) already passed through setup's first run; the sidebar's "9 steps left" leads back to it
-      await page.getByText(/^9 steps left$/).first().waitFor();
+    if (!/\/setup\/company/.test(page.url())) {
+      // canvas first: a new workspace opens on a blank project canvas (Foreman's first run); company setup is a sheet away
       await go("/setup/company");
     }
-    assert.match(page.url(), /\/setup\/company/, "a new workspace opens on company setup");
+    assert.match(page.url(), /\/setup\/company/, "company setup opens from the canvas");
     await page.getByLabel("Company name").fill("Fictional Floors & Finishes");
-    await page.getByText("United States", { exact: true }).click();
+    await page.getByRole("radiogroup").getByText("United States", { exact: true }).click();   // not the live preview's copy
     await page.getByRole("button", { name: /Save and continue/ }).click();
     await page.waitForURL(/\/setup\/trades/);
+    await welcome();   // Foreman's next bubble can sit over the trade choices
     for (const t of ["Flooring", "Paint"]) await page.getByText(t, { exact: true }).first().click();
     await page.getByText("Subcontractor", { exact: true }).click();
     await page.getByRole("button", { name: /Save and continue/ }).click();
@@ -155,9 +165,10 @@ try {
   });
 
   await step("A02-cost-library-import", async () => {
-    await page.getByRole("radio", { name: /Import your price list/ }).or(page.getByRole("button", { name: /Import your price list/ })).first().click();
-    await page.getByRole("button", { name: /Continue to import/ }).click();
+    await page.getByRole("radio", { name: /Drop in the files you have/ }).or(page.getByRole("button", { name: /Drop in the files you have/ })).first().click();
+    await page.getByRole("button", { name: /Continue to your files/ }).click();
     await page.waitForURL(/\/setup\/import/);
+    await page.getByRole("button", { name: "Map columns yourself" }).click();     // the one-spreadsheet column wizard
     await page.locator('input[aria-label="Price list file"]').setInputFiles(path.join(FIX, "supplier_pricelist_messy.csv"));
     await wizardIdle();
     await page.getByRole("button", { name: "Check the rows" }).click(); await wizardIdle();
@@ -176,22 +187,23 @@ try {
   });
 
   await step("A03-conditions-labor-markups", async () => {
-    await page.getByRole("button", { name: /Make conditions from these items/ }).click();
-    await page.waitForURL(/\/setup\/conditions/);
-    await page.getByRole("button", { name: /^Make \d+ conditions/ }).click();
-    await page.getByText(/conditions made/).waitFor();
+    // the flow moves past sheets that are already complete (import can make the conditions; labor and markups have defaults), so
+    // each sheet is opened by its address and checked rather than reached through a fixed run of Next buttons
+    await page.getByRole("button", { name: /Next: (conditions|labor rates)/ }).click();
+    await page.waitForURL(/\/setup\/(conditions|labor|markups|proposal|team|first_bid)/);
+    await go("/setup/conditions");
+    const make = page.getByRole("button", { name: /^Make \d+ conditions?/ });
+    await make.waitFor({ timeout: 15000 }).catch(() => {});
+    if (await make.isVisible().catch(() => false)) { await make.click(); await page.getByText(/conditions? made/).first().waitFor(); }
+    const onSheet = new URL(page.url()).pathname;
     const lib = (await api("get", "/library/conditions")).conditions;
-    assert.equal(lib.find((c) => c.tag === "NG-RB-4").measure_kind, "linear", "rubber base is measured in LF");
-    await page.getByRole("button", { name: /Continue to Labor/ }).click();
-    await page.waitForURL(/\/setup\/labor/);
+    assert.equal(lib.find((c) => c.tag === "NG-RB-4")?.measure_kind, "linear", `rubber base is measured in LF (${lib.length} conditions; sheet ${onSheet})`);
+    await go("/setup/labor");
     await page.getByText("One blended rate", { exact: true }).click();
     await page.getByLabel(/Blended hourly rate/).fill("58.50");
     await page.getByRole("button", { name: /Save and continue/ }).click();
-    await page.waitForURL(/\/setup\/markups/);
-    for (const want of [/\/setup\/proposal/, /\/setup\/team/, /\/setup\/first_bid/]) {
-      await page.getByRole("button", { name: /^(Save and continue|Continue)/ }).last().click();
-      await page.waitForURL(want);
-    }
+    await page.waitForURL((u) => !/\/setup\/labor/.test(u.pathname));
+    await go("/setup/first_bid");
     return { conditions: lib.map((c) => `${c.tag}:${c.measure_kind}`) };
   });
 
@@ -207,7 +219,7 @@ try {
     const sent = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/projects");
     await page.getByRole("button", { name: /^Create project/ }).click();
     const body = JSON.parse((await sent).postData() || "{}");
-    await page.waitForURL(/\/projects\/[^/]+#overview/);
+    await page.waitForURL((u) => /^\/projects\/[^/]+/.test(u.pathname) && !/^\/projects\/(new|start)/.test(u.pathname));   // a project is its canvas
     state.pid = decodeURIComponent(new URL(page.url()).pathname.split("/")[2]);
     const rec = await api("get", `/projects/${state.pid}`);
     assert.equal((rec.source_files || []).length, 1, "the plan is on the project");
@@ -343,7 +355,8 @@ try {
   const tray = async (label) => {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "More tools" }).first().click();
-    await page.locator("#cv-tool-tray").getByRole("button", { name: label, exact: true }).first().click();
+    const t = page.locator("#cv-tool-tray");   // a tile's name, or the full name its tooltip starts with
+    await t.locator(`button[title^="${label}"]`).or(t.getByRole("button", { name: label, exact: true })).first().click();
   };
   const shapesOf = async (tag) => { const id = await condId(tag); return (await ann()).shapes.filter((x) => x.condition_id === id); };
   // the next shape saved after this point: the canvas autosaves each finished takeoff
@@ -411,23 +424,16 @@ try {
              cut_as: deduct ? "deduct shape" : "hole" };
   });
 
-  await step("A08-one-click-and-symbol-sweep", async () => {
+  await step("A08-storage-and-symbol-sweep", async () => {
     if (!page.url().includes("/canvas")) await openCanvas();
-    // One-click area: hover previews the room the walls close, Enter keeps it
+    // Storage (NG-VCT-12): One-Click Area was retired from the canvas (b052d6a68, on main too), so the room is drawn with the
+    // Rectangle tool inside its walls, 23.5' x 27.5' = 646.25 SF; the estimate in A10 prices the same area
     await activate("NG-VCT-12");
-    await tray("Fill a room");
-    let wait = await nextShape("the one-click room");
-    const shapesBefore = (await ann()).shapes.length;
-    await moveFt(66, 20);
-    const card = page.locator("[data-manual-assistance]");
-    await card.getByText(/SF · NG-VCT-12/).waitFor({ timeout: 30000 });
-    const preview = await card.innerText();
-    assert.equal((await ann()).shapes.length, shapesBefore, "hover alone saves nothing");
-    await clickFt(66, 20);
-    await page.keyboard.press("Enter");
+    await rail("Rectangle").click();
+    const wait = await nextShape("the Storage rectangle");
+    await clickFt(56.5, 0.5); await page.waitForTimeout(120); await clickFt(80, 28);
     const [storage] = await wait();
-    // Storage is 23.5' x 27.5' = 646.25 SF inside its walls; the fixture symbol and the door swing are left out
-    assert(storage.computed.area_sf > 630 && storage.computed.area_sf <= 646.25, `Storage one-click ${storage.computed.area_sf} SF`);
+    near(storage.computed.area_sf, 646.25, 0.05, "Storage rectangle SF");
     // Symbol Sweep: box one fixture, every match on the sheet is proposed for review, kept as FX-1 counts
     await activate("FX-1");
     await tray("Count all like this");
@@ -452,7 +458,7 @@ try {
     await page.waitForTimeout(1500);
     const after = (await shapesOf("FX-1")).length;
     assert.equal(after, before + 3, "only the three not yet counted are added");
-    return { one_click: preview.split("\n")[0], storage_sf: storage.computed.area_sf, sweep: found, fx1_counts: after, added: after - before };
+    return { storage_sf: storage.computed.area_sf, sweep: found, fx1_counts: after, added: after - before };
   });
 
   await step("A09-snapping-wall-area-checks-markups", async () => {
@@ -597,13 +603,16 @@ try {
     const bid = r2(Object.values(sells).reduce((n, v) => n + v, 0));
     assert.equal(est.totals.bid_total, bid, `bid ${money(bid)}: the lines' cost + ${f * 100}% freight at ${m * 100}% margin, line by line`);
     // the page shows the same numbers
-    const tile = async (label) => (await page.locator(".eg-totals dt", { hasText: new RegExp(`^${label}$`, "i") }).locator("xpath=following-sibling::dd").first().innerText()).split("\n")[0];
+    const tile = async (label) => (await page.locator(".es2-side .es2-rows dt", { hasText: new RegExp(`^${label}`, "i") }).locator("xpath=following-sibling::dd").first().innerText()).split("\n")[0];
     for (let i = 0; i < 40 && cents(await tile("Material")) !== Math.round(material * 100); i++) await page.waitForTimeout(250);
-    assert.equal(cents(await tile("Material")), Math.round(material * 100), "the grid's Material tile");
+    assert.equal(cents(await tile("Material")), Math.round(material * 100), "the Bid total card's Material row");
     await page.getByText(money(bid)).first().waitFor();
-    // review every line
-    await page.getByRole("button", { name: "Mark all reviewed" }).first().click();
-    await page.waitForTimeout(800);
+    // review every line, one group at a time
+    for (let i = 0; i < 20 && await page.getByRole("button", { name: "Mark all reviewed" }).count(); i++) {
+      await page.getByRole("button", { name: "Mark all reviewed" }).first().click();
+      await page.waitForTimeout(400);
+    }
+    assert.equal(await page.getByRole("button", { name: "Mark all reviewed" }).count(), 0, "every group's lines are reviewed");
     state.bid = bid;
     return { lines: want, material: money(material), freight: money(freight), bid_total: money(bid) };
   });
@@ -659,7 +668,7 @@ try {
     // (showSaveFilePicker, which a test cannot answer); without it the browser downloads, as in Firefox and Safari.
     await context.addInitScript(() => { delete window.showSaveFilePicker; delete Window.prototype.showSaveFilePicker; });
     await page.goto(base + "/settings#ai", { waitUntil: "networkidle" });
-    const all = page.getByRole("button", { name: /^Download everything/ });
+    const all = page.locator("#set-export-body").getByRole("button", { name: /^Download everything/ });
     await all.waitFor();
     const [zip] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), all.click()]);
     const zfile = path.join(evidence, "workspace-export.zip");

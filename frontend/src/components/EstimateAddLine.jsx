@@ -9,9 +9,10 @@
 // A typed or picked line is an estimate add-on (model.addons): its own quantity and price, carried with the trade it
 // was added under (work_package_id), priced and marked up like every other line. Nothing here writes the library.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { formatUnitMoney } from "../lib/displayFormat.js";
-import { itemPrice, libraryFields, libraryItems, libraryMatches, ratePlaces, sectionOf, addLineAmount, takeoffQtyInUnit, unitsFor } from "../lib/estimateGrid.js";
-export { itemPrice, libraryFields, libraryItems, libraryMatches };
+import { formatMoney, formatUnitMoney } from "../lib/displayFormat.js";
+import { confirmDialog } from "../lib/dialogs.js";
+import { typedQtyRefusal, qtyRefusalText, quantityQuestion, shownQty, lineUnit, addLineQty, addLineTrade, isLumpSum, takeoffQuantities, itemPrice, libraryFields, libraryItems, libraryMatches, libraryItemTrade, packageTradeKey, ratePlaces, sectionOf, addLineAmount, takeoffQtyInUnit, unitsFor } from "../lib/estimateGrid.js";
+export { itemPrice, libraryFields, libraryItems, libraryMatches, takeoffQuantities };
 import { plural } from "../lib/vocabulary.js";
 import { Inspector } from "./set/index.js";
 import { parseAmountText } from "../lib/numericInput.js";
@@ -19,21 +20,8 @@ import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
 export const COST_KINDS = [["material", "Material"], ["labor", "Labor"], ["equipment", "Equipment"], ["subcontract", "Subcontract"], ["other", "Other"]];
-const MEASURES = [["area_sf", "sf"], ["perimeter_lf", "lf"], ["wall_sf", "sf"], ["count", "ea"], ["volume_cy", "cy"]];
 const num = parseAmountText;   // a decimal comma is refused, never read as thousands (lib/numericInput.js)
 
-/** Every measured quantity on the takeoff, as an option: { key, label, qty, unit }. */
-export function takeoffQuantities(scopeItems = []) {
-  const out = [];
-  for (const si of scopeItems || []) {
-    if (si.excluded) continue;
-    for (const [field, unit] of MEASURES) {
-      const v = Number(si.measure?.[field]);
-      if (v > 0) out.push({ key: `${si.id}:${field}`, label: `${si.finish_tag || si.id} · ${v.toLocaleString(appLocale(), { maximumFractionDigits: 2 })} ${unit}${field === "perimeter_lf" ? "" : field === "wall_sf" ? " wall" : ""}`, qty: v, unit });
-    }
-  }
-  return out;
-}
 
 const PARTS = [["both", "Material + labor"], ["material", "Material only"], ["labor", "Labor only"]];
 
@@ -41,17 +29,25 @@ const PARTS = [["both", "Material + labor"], ["material", "Material only"], ["la
  * The add-line row. `onAdd(fields)` → Promise (fields: name, qty, unit, unit_cost, section, work_package_id).
  * `packages`: the project's trades ([{ id, label }]); `packageId`: the group it opened in ("" = choose).
  */
-export function AddLineEditor({ book, scopeItems = [], packages = [], packageId = "", currency = "USD", onAdd, onCancel, autoFocusTakeoff = false }) {
+export function AddLineEditor({ book, scopeItems = [], conditionKinds = null, packages = [], packageId = "", projectPackages = [], currency = "USD", onAdd, onCancel, autoFocusTakeoff = false }) {
   const [f, setF] = useState({ name: "", qty: "", unit: "ea", unit_cost: "", section: "material", pkg: packageId, from: "" });
   const [open, setOpen] = useState(false), [hi, setHi] = useState(0), [busy, setBusy] = useState(false), [why, setWhy] = useState(""), [up, setUp] = useState(false);
   // the library item picked (one item: its material and its labor), and which of its parts to add
   const [picked, setPicked] = useState(null), [parts, setParts] = useState("both");
   const nameRef = useRef(null), takeoffRef = useRef(null);
   const items = useMemo(() => libraryItems(book?.items || []), [book]);
-  const matches = useMemo(() => (picked && f.name === picked.name ? [] : libraryMatches(items, f.name)), [items, f.name, picked]);
-  const quantities = useMemo(() => takeoffQuantities(scopeItems), [scopeItems]);
+  // the row's trade's items first, and another trade's only when nothing else matches (lib/estimateGrid.js libraryMatches)
+  const lineTrade = packageTradeKey(f.pkg, projectPackages);
+  const matches = useMemo(() => (picked && f.name === picked.name ? [] : libraryMatches(items, f.name, 8,
+    { trade: lineTrade, tradeOf: (g) => libraryItemTrade(g, book?.item_trades) })), [items, f.name, picked, lineTrade, book]);
+  // each condition's measure kind (the canvas's), by its tag
+  const quantities = useMemo(() => takeoffQuantities(scopeItems, (si) => conditionKinds?.get?.(String(si.finish_tag || "").trim().toLowerCase()) || ""), [scopeItems, conditionKinds]);
   useEffect(() => { (autoFocusTakeoff && quantities.length ? takeoffRef : nameRef).current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch) => { setF((x) => ({ ...x, ...patch })); setWhy(""); };
+  // the trade follows the tab the row belongs to (a tab changed while it is open), and a quantity taken from a condition
+  // files the line under that condition's trade (lib/estimateGrid.js addLineTrade)
+  const scopeOf = (from) => (from ? (scopeItems || []).find((si) => si.id === String(from).slice(0, String(from).lastIndexOf(":"))) || null : null);
+  useEffect(() => { setF((x) => ({ ...x, pkg: addLineTrade({ packages, tabPackageId: packageId, scopeItem: scopeOf(x.from) }) || packageId })); }, [packageId]); // eslint-disable-line react-hooks/exhaustive-deps
   const both = !!(picked && (picked.material || picked.other) && picked.labor);
   const partCost = (g, p) => { const row = p === "labor" || !(g.material || g.other) ? g.labor : g.material || g.other; return row?.unit_cost == null ? "" : String(row.unit_cost); };
   const choose = (p) => { setParts(p); if (picked) set({ unit_cost: partCost(picked, p), section: p === "labor" || !(picked.material || picked.other) ? "labor" : sectionOf(picked.material || picked.other) }); };
@@ -68,7 +64,10 @@ export function AddLineEditor({ book, scopeItems = [], packages = [], packageId 
   async function add() {
     const qty = num(f.qty), cost = num(f.unit_cost);
     if (!f.name.trim()) { setWhy(tx("Name the line, or pick it from your library.")); nameRef.current?.focus(); return; }
-    if (f.qty !== "" && !(qty >= 0)) { setWhy(tx("The quantity is a number.")); return; }
+    // the rule and the questions of a line's quantity cell (lib/estimateGrid.js; tester W4: the add row took a 0 or
+    // a huge figure the cell asks about)
+    const refused = typedQtyRefusal(qty);
+    if (refused) { setWhy(qtyRefusalText(refused)); return; }
     if (f.unit_cost !== "" && !(Number.isFinite(cost) && cost >= 0)) { setWhy(tx("The unit cost is a number.")); return; }
     const fromQ = f.from && quantities.find((x) => x.key === f.from);
     if (fromQ && takeoffQtyInUnit(fromQ.qty, fromQ.unit, f.unit) == null) {
@@ -76,12 +75,19 @@ export function AddLineEditor({ book, scopeItems = [], packages = [], packageId 
       setWhy(tx("{{unit2}} from the takeoff does not convert to \"{{v1}}\": pick {{unitsFor}}.", { unit2: fromQ.unit.toUpperCase(), v1: f.unit.trim() || "?", unitsFor: unitsFor(fromQ.unit) }));
       return;
     }
+    const unit = f.unit.trim() || "ea";
+    const question = quantityQuestion({ value: addLineQty(f.qty, num), unit, price: cost, takeoff: false,
+      qty: (v) => shownQty(v).toLocaleString(appLocale(), { maximumFractionDigits: 2 }), money: (v) => formatMoney(v, currency),
+      perUnit: (p, u) => `${formatMoney(p, currency)}/${lineUnit(u)}` });
+    if (question && !(await confirmDialog(question))) return;
     setBusy(true);
     try {
       // a quantity picked "from the takeoff" stays linked to it (qty_from), so the line follows the takeoff; typed, it stays typed
-      const own = { qty: qty ?? 1, unit: f.unit.trim() || "ea", unit_cost: cost, ...(f.pkg ? { work_package_id: f.pkg } : {}), ...(f.from ? { qty_from: f.from } : {}) };
+      // a blank quantity stays blank: the line needs a quantity and prices nothing until it has one (R10; a lump sum is one)
+      const own = { qty: addLineQty(f.qty, num), unit: f.unit.trim() || "ea", unit_cost: cost, ...(f.pkg ? { work_package_id: f.pkg } : {}), ...(f.from ? { qty_from: f.from } : {}) };
       await onAdd(picked ? { ...libraryFields(picked, parts), ...own } : { name: f.name.trim(), section: f.section, ...own });
-      setF((x) => ({ ...x, name: "", qty: "", unit_cost: "", from: "" }));
+      // the next line starts from the tab's trade again, not the one the last line's condition brought
+      setF((x) => ({ ...x, name: "", qty: "", unit_cost: "", from: "", pkg: addLineTrade({ packages, tabPackageId: packageId }) || packageId }));
       setPicked(null);
       nameRef.current?.focus();
     } catch (e) { setWhy(e.message || tx("Not added. Try again.")); }
@@ -99,7 +105,7 @@ export function AddLineEditor({ book, scopeItems = [], packages = [], packageId 
   // the row's amount as it will price: the material bought with its waste, plus the item's labor on the net quantity —
   // each line to the cent as the grid prints it (lib/estimateGrid.js shownLine), then added, so the preview is the sum of
   // the two lines it adds (e2e round 3: "= $6,285.02" for two lines of $6,285.01)
-  const q1 = num(f.qty) ?? 1;
+  const q1 = addLineQty(f.qty, num) ?? (isLumpSum(f.unit) ? 1 : null);
   const waste = picked && parts !== "labor" && (picked.material || picked.other) ? picked.waste : 0;
   const laborCost = picked && parts === "both" ? Number(picked.labor?.unit_cost) || 0 : 0;
   const amount = addLineAmount({ qty: q1, waste, unitCost: num(f.unit_cost) ?? 0, laborCost });
@@ -133,7 +139,7 @@ export function AddLineEditor({ book, scopeItems = [], packages = [], packageId 
       </div>
       <label className="eg-add-f eg-add-qty"><span>{tx("Qty")}</span><input className="ot-input ot-input-sm" inputMode="decimal" value={f.qty} placeholder="1" onChange={(e) => set({ qty: e.target.value, from: "" })} /></label>
       {quantities.length > 0 && <label className="eg-add-f eg-add-from"><span>{tx("or from the takeoff")}</span>
-        <select ref={takeoffRef} className="ot-input ot-input-sm" value={f.from} onChange={(e) => { const q = quantities.find((x) => x.key === e.target.value); set(q ? { from: q.key, qty: String(q.qty), unit: q.unit } : { from: "" }); }}>
+        <select ref={takeoffRef} className="ot-input ot-input-sm" value={f.from} onChange={(e) => { const q = quantities.find((x) => x.key === e.target.value); set(q ? { from: q.key, qty: String(q.qty), unit: q.unit, pkg: addLineTrade({ packages, tabPackageId: packageId, scopeItem: scopeOf(q.key) }) || f.pkg } : { from: "" }); }}>
           <option value="">{tx("Pick a condition…")}</option>{quantities.map((q) => <option key={q.key} value={q.key}>{q.label}</option>)}</select></label>}
       <label className="eg-add-f eg-add-unit"><span>{tx("Unit")}</span><input className="ot-input ot-input-sm" value={f.unit} onChange={(e) => {
         const unit = e.target.value, q = f.from && quantities.find((x) => x.key === f.from);
@@ -148,10 +154,10 @@ export function AddLineEditor({ book, scopeItems = [], packages = [], packageId 
             {PARTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         : <label className="eg-add-f"><span>{tx("Kind")}</span><select className="ot-input ot-input-sm" value={f.section} disabled={!!picked} onChange={(e) => set({ section: e.target.value })}>
             {COST_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
-      {packages.length > 1 && !packageId && <label className="eg-add-f"><span>{tx("Trade")}</span><select className="ot-input ot-input-sm" value={f.pkg} onChange={(e) => set({ pkg: e.target.value })}>
+      {packages.length > 1 && (!packageId || f.pkg !== packageId) && <label className="eg-add-f"><span>{tx("Trade")}</span><select className="ot-input ot-input-sm" value={f.pkg} onChange={(e) => set({ pkg: e.target.value })}>
         <option value="">{tx("Project costs")}</option>{packages.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></label>}
       <div className="eg-add-go">
-        <span className="eg-add-amt" aria-live="polite">{num(f.unit_cost) != null ? `= ${formatUnitMoney(Math.round(amount * 100) / 100, currency, 2)}` : ""}</span>
+        <span className="eg-add-amt" aria-live="polite">{num(f.unit_cost) != null && q1 != null ? `= ${formatUnitMoney(Math.round(amount * 100) / 100, currency, 2)}` : ""}</span>
         <button type="button" className="ot-btn ot-btn-sm ot-btn-primary" disabled={busy} onClick={add}>{busy ? tx("Adding…") : tx("Add line")}</button>
         <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={onCancel}>{tx("Done")}</button>
       </div>

@@ -1,6 +1,6 @@
 // lib/autosend.js — does the canvas send for the estimator, and only when it should?
 import assert from "node:assert/strict";
-import { autoSendKey, autoSendDecision, autoSendReceipt, commitTotals, AUTO_SEND_SETTLE_MS, leaveSendFingerprints } from "../frontend/src/lib/autosend.js";
+import { autoSendKey, autoSendDecision, autoSendReceipt, autoSendWait, commitTotals, isOwedAgain, owedAgain, AUTO_SEND_PROMPT_MS, AUTO_SEND_SETTLE_MS, leaveSendFingerprints } from "../frontend/src/lib/autosend.js";
 import { conditionFingerprint } from "../frontend/src/lib/dirty.js";
 import { dirtyConditionIds, stampCommitted } from "../frontend/src/lib/dirty.js";
 
@@ -65,6 +65,41 @@ t("drag/pan/marquee live → no", () => assert.equal(autoSendDecision({ ...clear
 t("a hidden tab is not a gate (occluded windows read as hidden on macOS)", () => assert.equal(autoSendDecision({ ...clear, visible: false }).go, true));
 t("settle window batches a run of rooms (seconds, not ms)", () => assert.ok(AUTO_SEND_SETTLE_MS >= 3000 && AUTO_SEND_SETTLE_MS <= 30000));
 
+// ── a delete and its undo go at once (tester 2026-12-15) ────────────────────
+// The canvas held a condition delete, and its undo, for the whole 8 s settle: the top bar and the Estimate kept the old
+// total meanwhile, and an Undo followed by a reload left the condition back on the canvas and out of the estimate.
+t("a delete of a sent condition, and its undo, send at once; drawing still settles", () => {
+  const cs = [cond("c1"), cond("c2")], ss = [shp("s1", "c1"), shp("s2", "c2")];
+  const stamped = stampCommitted(cs, ss, [{ cond_ids: ["c1", "c2"] }], "now");
+  const left = stamped.filter((c) => c.id !== "c2"), shapesLeft = ss.filter((s) => s.condition_id !== "c2");
+  const del = autoSendKey(dirtyConditionIds(left, shapesLeft), left, shapesLeft, ["c2"]);
+  assert.equal(autoSendWait(del, ""), AUTO_SEND_PROMPT_MS, "the delete goes once the autosave lands");
+  assert.ok(AUTO_SEND_PROMPT_MS < 1000 && AUTO_SEND_PROMPT_MS < AUTO_SEND_SETTLE_MS);
+  // the undo: the condition comes back with its send stamp marked owed again
+  const back = [...left, owedAgain(stamped.find((c) => c.id === "c2"))];
+  assert.ok(isOwedAgain(back[1]) && back[1].committed_fp, "still counts as sent (a second delete is a removal to send)");
+  assert.deepEqual([...dirtyConditionIds(back, ss)], ["c2"], "it reads unsent in the document itself");
+  const undo = autoSendKey(dirtyConditionIds(back, ss), back, ss, [], ["c2"]);
+  assert.match(undo, /^c2:.*\nc2:restored$/);
+  assert.equal(autoSendWait(undo, del), AUTO_SEND_PROMPT_MS, "the undo goes at once");
+  // a reload forgets this canvas's memory of the undo (restoredUnsent); the document still owes it, and it still goes at once
+  const reloaded = autoSendKey(dirtyConditionIds(back, ss), back, ss);
+  assert.equal(reloaded, undo);
+  assert.equal(autoSendWait(reloaded, ""), AUTO_SEND_PROMPT_MS);
+  // once sent, the stamp is the real fingerprint again
+  const resent = stampCommitted(back, ss, [{ cond_ids: ["c2"] }], "later");
+  assert.equal(isOwedAgain(resent[1]), false);
+  assert.equal(autoSendKey(dirtyConditionIds(resent, ss), resent, ss), "");
+  // a room drawn is a run of drawing: it settles; so does more drawing while a held removal is already the last key
+  const drawn = [...ss, shp("s3", "c1")];
+  const drawKey = autoSendKey(dirtyConditionIds(resent, drawn), resent, drawn);
+  assert.equal(autoSendWait(drawKey, ""), AUTO_SEND_SETTLE_MS);
+  assert.equal(autoSendWait(`${drawKey}\nc9:removed`, "c9:removed"), AUTO_SEND_SETTLE_MS);
+  assert.equal(autoSendWait(drawKey, "", { panelStage: true }), AUTO_SEND_PROMPT_MS, "a page of the project up: at once");
+  assert.equal(owedAgain(owedAgain(stamped[0])).committed_fp, owedAgain(stamped[0]).committed_fp, "marked once");
+  assert.equal(owedAgain(cond("c7")).committed_fp, undefined, "a never-sent condition has nothing to owe again");
+});
+
 // ── the receipt names what moved ────────────────────────────────────────────
 t("receipt names the moved conditions and where the estimate now stands", () => {
   assert.equal(autoSendReceipt(["CPT1", "TX-07"], "61,504 SF · 1,738 LF"), "Saved to estimate — CPT1, TX-07 · estimate now 61,504 SF · 1,738 LF");
@@ -102,4 +137,12 @@ console.log(`\n${pass} passed`);
   if (leaveSendFingerprints({ ...base, locked: null, conditions: [sent], shapes: more }) !== null) throw new Error("unknown lock = locked");
   if (leaveSendFingerprints({ ...base, hydrated: false, conditions: [sent], shapes: more }) !== null) throw new Error("not loaded, nothing sent");
   console.log("leave send: unsent conditions go with their fingerprints, never from a locked/read-only/shared/half-drawn canvas");
+}
+{
+  // the canvas wires it: the auto-send timer waits autoSendWait, and an undone delete restores with owedAgain
+  const { readFileSync } = await import("node:fs");
+  const canvas = readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "utf8");
+  assert.match(canvas, /t = setTimeout\(attempt, autoSendWait\(autoSendKeyStr, autoSendRef\.current\.lastKey, \{ panelStage: !!panelStage \}\)\);/);
+  assert.match(canvas, /if \(del\.has\(b\.id\)\) \{ if \(!live\.has\(b\.id\)\) out\.push\(owedAgain\(b\)\); continue; \}/);
+  console.log("canvas wiring: a delete and its undo send at once, and an undo is owed in the document");
 }

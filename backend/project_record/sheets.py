@@ -37,12 +37,18 @@ SHEET_TYPES = {"0": "general", "1": "plans", "2": "elevations", "3": "sections",
                "5": "details", "6": "schedules_and_diagrams", "7": "user_defined", "8": "user_defined",
                "9": "3d_representations"}
 
+# California Title 24 energy-compliance sheets (T24-1, T-24.2, T24.1) are energy forms, not telecommunications: the
+# "T" there is "Title", and a telecom sheet number never starts "T24"/"T-24" (its second character is the sheet-type
+# digit: T-101, T1.01, TN-001).
+_TITLE24 = re.compile(r"^\s*(?:\d{1,4}[-. ])?T[-. ]?24(?![0-9])")
 _NUMBER = re.compile(r"^\s*(?:\d{1,4}[-. ])?([A-Z]{1,3})[-. ]?(\d)(\d{0,3})(?:[.\-]\d+)*[A-Z]{0,2}\s*$")
 
 
 def parse_number(sheet_no: str) -> dict:
     """{designator, discipline, sheet_type_digit, sheet_type} from a printed sheet number; {} when it is not one."""
     text = str(sheet_no or "").upper().strip()
+    if _TITLE24.match(text):
+        return {"designator": "T24", "discipline": "general", "sheet_type_digit": "0", "sheet_type": "general"}
     m = _NUMBER.match(text)
     if not m:
         return {}

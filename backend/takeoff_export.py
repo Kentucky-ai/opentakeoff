@@ -10,6 +10,7 @@ from openpyxl.styles import Font
 import csv_export
 import export_units
 import proposal_export
+import schedule_counts
 
 MEASURES = ("area_sf", "perimeter_lf", "wall_sf", "count", "joint_lf", "seam_lf", "steps", "volume_cy")
 LINE_FIELDS = ("id", "scope_item_ref", "finish_tag", "trade", "item", "role", "cost_category",
@@ -44,7 +45,10 @@ def _weights(measure) -> dict:
             "total_lb": None if total is None else round(total, 2), "total_tons": None if total is None else round(total / 2000.0, 4)}
 
 
-def build(model, priced, record=None, settings=None, *, prices="none", units=None):
+def build(model, priced, record=None, settings=None, *, prices="none", units=None, internal=False):
+    """``internal``: the Internal draft of a bid file — each line also carries its direct cost (``cost_unit_price``,
+    ``cost_extended``) beside the sell the client copy prints, so the two files differ in what they are for (live test
+    2026-12-14: the internal-draft CSV was the client CSV under another name)."""
     if prices not in ("none", "cost", "bid"):
         raise ValueError("prices must be none, cost or bid")
     units = units or export_units.system(model, settings=settings)
@@ -60,21 +64,34 @@ def build(model, priced, record=None, settings=None, *, prices="none", units=Non
         estimate = estimates.get(source.get("id"))
         line = {field: source.get(field) for field in LINE_FIELDS}
         # a hand-added line (no scope item) is its work package's trade (drywall trade check 2026-11-21: exported blank)
-        line["trade"] = getattr(scope, "trade", "") or _package_trade(record, source.get("work_package_id"))
+        # a flooring condition saves its trade blank (blank is flooring: scope_adapter, the bid sheet): the Trade column
+        # was empty on every row of a flooring job (W11 exports)
+        line["trade"] = (getattr(scope, "trade", "") or _package_trade(record, source.get("work_package_id"))
+                         or _package_trade(record, getattr(scope, "work_package_id", "")) or ("flooring" if scope else ""))
         for field in ("basis", "base_qty", "waste_pct", "coverage", "qty_note", "cost_item_ref", "productivity_ref"):
             line[field] = getattr(estimate, field, source.get(field))
+        # a schedule condition's count until it is counted on the plans says so (pricing qty_from)
+        if said := schedule_counts.QTY_FROM_NOTE.get(source.get("qty_from") or ""):
+            line["qty_note"] = f"{line['qty_note']}; {said}" if line.get("qty_note") else said
         line.update({field: getattr(getattr(scope, "measure", None), field, None) for field in MEASURES})
         line.update(_weights(getattr(scope, "measure", None)))
+        if source.get("description"):
+            line["description"] = source["description"]   # its Description on the proposal names it (line_name)
+        if source.get("qty_typed"):
+            line["qty_typed"] = True   # typed in the Estimate: printed with its typed decimals (shown_qty)
         if prices != "none":
             money_line = sell.get(source["id"], {}) if prices == "bid" else source
             line.update({field: money_line.get(field) for field in PRICE_FIELDS})
             line["currency"] = priced.get("currency") or "USD"
+            if internal and prices == "bid":
+                line["cost_unit_price"], line["cost_extended"] = source.get("unit_price"), source.get("extended")
         lines.append(line)
     measures = [{"scope_item_ref": s.id, "finish_tag": s.finish_tag, "trade": getattr(s, "trade", ""),
                  **{field: getattr(s.measure, field, None) for field in MEASURES},
                  "params": getattr(s.measure, "params", {})} for s in model.scope_items if not s.excluded]
     freeze = priced.get("freeze") or {}
-    result = {"project_id": model.project_id, "prices": prices, "currency": priced.get("currency") or "USD",
+    result = {"project_id": model.project_id, "prices": prices, "internal": bool(internal and prices == "bid"),
+              "currency": priced.get("currency") or "USD",
               "freeze": {k: freeze[k] for k in ("number", "seal", "verified", "model_sha256") if k in freeze},
               "lines": lines, "measures": measures}
     purchases = [{"line_id": line.id, "finish_tag": line.finish_tag, "product": line.item,
@@ -108,8 +125,11 @@ def _metric(data):
         for f in _LINE_QTY:
             out[f] = U.qty(src.get(f), unit, "metric", 4)[0]
         out["unit"] = U.unit_label(unit, "metric")
-        if "unit_price" in src:
-            out["unit_price"] = U.price(src.get("unit_price"), unit, "metric", 4)
+        if U.factor(unit):
+            out.pop("qty_typed", None)   # a converted quantity prints as every converted one does, to the hundredth
+        for f in ("unit_price", "cost_unit_price"):
+            if f in src:
+                out[f] = U.price(src.get(f), unit, "metric", 4)
         bf = U.basis_factor(src.get("basis"), "metric")
         if bf and isinstance(src.get("coverage"), (int, float)):
             out["coverage"] = round(src["coverage"] * bf, 4)
@@ -137,6 +157,8 @@ def _metric(data):
             for x in alt.get("lines") or []:
                 unit = x.get("unit")
                 y = {**x, "delta_qty": U.qty(x.get("delta_qty"), unit, "metric", 4)[0], "unit": U.unit_label(unit, "metric")}
+                if U.factor(unit):
+                    y.pop("qty_typed", None)   # a converted quantity prints to the hundredth
                 if "unit_price" in x:
                     y["unit_price"] = U.price(x.get("unit_price"), unit, "metric", 4)
                 lines.append(y)
@@ -252,12 +274,54 @@ def _with_weight_note(line) -> str:
     return f"{note}; {said}" if note else said
 
 
+def shown_qty(value, places=2):
+    """A quantity as the Estimate grid prints it: two decimals, half up (frontend lib/estimateGrid.js shownQty). The
+    spreadsheet carried the raw figure (1234.5678912) beside the grid's 1,234.57 (live test 2026-12-14). A quantity typed
+    in the Estimate passes its own `places` (markup.qty_places, owner E2: 558.354 stays 558.354, as it is priced)."""
+    return proposal_export._half_up(value, places) if isinstance(value, (int, float)) and not isinstance(value, bool) else value
+
+
+def _delta_qty(line):
+    """An alternate line's change in quantity, as its lines print theirs (a typed one with its typed decimals)."""
+    from markup import typed_places
+    delta = line.get("delta_qty")
+    return shown_qty(delta, typed_places(delta) if line.get("qty_typed") else 2)
+
+
+def _line_qty(line):
+    from markup import qty_places
+    return shown_qty(line.get("qty"), qty_places(line))
+
+
+def price_heads(data) -> list[str]:
+    """The price columns, named for what they hold: the client copy's sell (with markups, as the proposal prints it),
+    a cost file's direct cost, and on the Internal draft both — the cost first. "Unit price" alone read as the price the
+    estimator typed ($4.50) while it printed the sell ($6.5571)."""
+    cur = data.get("currency") or "USD"
+    if data["prices"] == "cost":
+        return [f"Unit cost ({cur})", f"Cost extended ({cur})"]
+    sell = [f"Sell unit price ({cur})", f"Sell extended ({cur})"]
+    return ([f"Unit cost ({cur})", f"Cost extended ({cur})", "Labor hours"] + sell) if data.get("internal") else sell
+
+
+def _unit_from(unit, qty, ext):
+    if isinstance(unit, (int, float)) and isinstance(qty, (int, float)) and isinstance(ext, (int, float)):
+        # owner decision (2026-11-21): unit prices to 4 decimals, money to the cent; of the quantity as printed. A price
+        # that already gives the extension on the printed quantity prints as it is: a typed 1.35 on 9.97 SF ($13.46)
+        # printed 1.3501, extended / quantity (W11 exports)
+        own = proposal_export._half_up(unit, 4)
+        if not qty or proposal_export._half_up(own * qty, 2) == proposal_export._half_up(ext, 2):
+            return own
+        return proposal_export._half_up(ext / qty, 4)
+    return round(unit, 4) if isinstance(unit, float) else unit
+
+
 def estimate_rows(data):
     priced = data["prices"] != "none"
     cur = data.get("currency") or "USD"
     head = ["Condition", "Trade", "Item", "Type", "Quantity", "Unit", "Waste %"]
     if priced:
-        head += [f"Unit price ({cur})", f"Extended ({cur})"]
+        head += price_heads(data)
     head += ["Status", "Notes"]
     out = [head]
     for line in data["lines"]:
@@ -265,19 +329,19 @@ def estimate_rows(data):
                 or ("Labor" if line.get("role") == "labor" else "Material"))
         # the trade's words, as the proposal prints it ("doors_windows" read as an id in the Trade column; doors)
         row = [line.get("finish_tag") or "", display_name(line.get("trade")) if line.get("trade") else "",
-               proposal_export._client_item(line.get("item")),
+               proposal_export._client_item(proposal_export.line_name(line)),
                # "Waste %" is a percent, as the condition report prints it (5, not 0.05: concrete trade check 2026-11-21)
-               kind, line.get("qty"), line.get("unit") or "",
+               kind, _line_qty(line), line.get("unit") or "",
                round(float(line["waste_pct"]) * 100, 2) if isinstance(line.get("waste_pct"), (int, float)) else line.get("waste_pct")]
         if priced:
-            unit = line.get("unit_price")
-            if isinstance(unit, (int, float)) and isinstance(line.get("qty"), (int, float)) and isinstance(line.get("extended"), (int, float)):
-                # owner decision (2026-11-21): unit prices to 4 decimals, money to the cent
-                unit = proposal_export._half_up(line["extended"] / line["qty"], 4) if line["qty"] else round(unit, 4)
-            elif isinstance(unit, float):
-                unit = round(unit, 4)
+            qty = _line_qty(line)
+            money = lambda v: round(v, 2) if isinstance(v, float) else v  # noqa: E731
+            if data.get("internal"):
+                hours = line.get("hours")
+                row += [_unit_from(line.get("cost_unit_price"), qty, line.get("cost_extended")), money(line.get("cost_extended")),
+                        round(hours, 2) if isinstance(hours, float) else hours]
             ext = line.get("extended")
-            row += [unit, round(ext, 2) if isinstance(ext, float) else ext]
+            row += [_unit_from(line.get("unit_price"), qty, ext), money(ext)]
         row += [line_status(line), _with_weight_note(line)]
         out.append(row)
     totals = data.get("totals") or {}
@@ -329,9 +393,11 @@ def _alternate_rows(data, head, priced):
             kind = (_KIND_NAMES.get(str(line.get("section") or line.get("cost_category") or "").lower())
                     or ("Labor" if line.get("role") == "labor" else "Material"))
             row = [line.get("finish_tag") or "", display_name(line.get("trade")) if line.get("trade") else "",
-                   proposal_export._client_item(line.get("item")), kind, line.get("delta_qty"), line.get("unit") or "", ""]
+                   proposal_export._client_item(proposal_export.line_name(line)), kind, _delta_qty(line), line.get("unit") or "", ""]
             if priced:
                 cost = data["prices"] == "cost"
+                if data.get("internal"):   # the Internal draft's cost columns: the alternate's direct cost
+                    row += [line.get("unit_price"), line.get("delta_cost"), ""]
                 row += [line.get("unit_price") if cost else "", line.get("delta_cost") if cost else ""]
             row += ["Needs a price" if line.get("unpriced") else ("Needs a quantity" if line.get("needs_qty") else label), ""]
             rows.append(row)
@@ -356,14 +422,17 @@ def materials_rows(data):
     price and cost. An unentered price is an empty cell, never 0."""
     priced = data["prices"] != "none"
     cur = data.get("currency") or "USD"
-    head = ["Item", "Condition", "Order quantity", "Unit"] + ([f"Unit price ({cur})", f"Cost ({cur})"] if priced else [])
+    head = ["Item", "Condition", "Order quantity", "Unit"] + (price_heads(data) if priced else [])
     out = [head]
     for line in data["lines"]:
         if _line_kind(line) == "Labor":
             continue
-        row = [proposal_export._client_item(line.get("item")), line.get("finish_tag") or "", line.get("qty"), line.get("unit") or ""]
+        qty = _line_qty(line)
+        row = [proposal_export._client_item(proposal_export.line_name(line)), line.get("finish_tag") or "", qty, line.get("unit") or ""]
         if priced:
-            row += [line.get("unit_price"), line.get("extended")]
+            if data.get("internal"):
+                row += [_unit_from(line.get("cost_unit_price"), qty, line.get("cost_extended")), line.get("cost_extended"), line.get("hours")]
+            row += [_unit_from(line.get("unit_price"), qty, line.get("extended")), line.get("extended")]
         out.append(row)
     return out
 
@@ -376,8 +445,8 @@ def unpriced_rows(data):
     if not holes:
         return []
     return [["Condition", "Item", "Type", "Quantity", "Unit", "Status"],
-            *[[line.get("finish_tag") or "", proposal_export._client_item(line.get("item")), _line_kind(line),
-               line.get("qty"), line.get("unit") or "", line_status(line)] for line in holes]]
+            *[[line.get("finish_tag") or "", proposal_export._client_item(proposal_export.line_name(line)), _line_kind(line),
+               _line_qty(line), line.get("unit") or "", line_status(line)] for line in holes]]
 
 
 def estimate_xlsx(data):
@@ -390,6 +459,8 @@ def estimate_xlsx(data):
     if holes:
         sheet(book, "Unpriced", holes)
     basis = {"none": "Quantities only", "cost": "Direct costs", "bid": "Bid prices (sell)"}[data["prices"]]
+    if data.get("internal"):
+        basis = "Internal draft: direct costs and bid prices (sell) — not for the client"
     about = [["About this file", ""], ["Prices", basis], ["Currency", data["currency"]],
              ["Units", "Metric (m, m², m³)" if data.get("units") == "metric" else "Imperial (LF, SF, CY)"]]
     if data.get("note"):

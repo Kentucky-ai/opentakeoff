@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pdfdoc as fitz
+from condition_height import condition_height_ft
 
 COBALT = (0x1F / 255, 0x3F / 255, 0xC7 / 255)  # instrument cobalt — markups + brand accents
 INK = (0.12, 0.14, 0.18)
@@ -248,7 +249,7 @@ def _describe(s: dict, cond: dict | None, units: str = "imperial") -> str:
     if role == "deduct":
         return f"{tag} · -{_fmt_area(a, units)} deduct"
     if role == "surface_area":
-        h = s.get("height_ft") or (cond or {}).get("height_ft") or 0
+        h = s.get("height_ft") or condition_height_ft(cond) or 0
         # the height in the chip's own units: "8.7 m² wall (7.2 m × 1.22 m)", never "× 4'" beside metres (QA)
         hh = float(h or 0)
         height = f"{_num(hh * _M_PER_FT, 2)} m" if units == "metric" else f"{_num(hh, 2)}'"
@@ -327,6 +328,18 @@ def _star_pts(cx, cy, R, points=4, inner=0.38):
         rad = R if i % 2 == 0 else R * inner
         pts.append((cx + rad * math.cos(a), cy + rad * math.sin(a)))
     return pts
+
+
+
+_QUARTERS = ("", "\u00bc", "\u00bd", "\u00be")
+
+
+def dim_readout(feet: float) -> str:
+    """A dimension string's length to the nearest quarter inch, 13.7917 -> 13'-9\u00bd" (the canvas's lib/units.js
+    dimReadout; live test r30, item 17c: it read 13'-9"). The fractions are in WinAnsi, so helv prints them."""
+    q = int(math.floor(abs(feet) * 48 + 0.5))   # half up, as the canvas's Math.round
+    ft, rem = divmod(q, 48)
+    return f"{'-' if feet < 0 and q else ''}{ft}'-{rem // 4}{_QUARTERS[rem % 4]}\""
 
 
 class _PageCtx:
@@ -1062,11 +1075,7 @@ def _draw_markup(ctx: _PageCtx, m: dict, cond: dict | None = None):
             if ctx.units == "metric":
                 lbl = f"{len_ft * _M_PER_FT:.2f} m"
             else:
-                ft = int(len_ft + 1e-9)
-                inch = round((len_ft - ft) * 12)
-                if inch == 12:
-                    ft, inch = ft + 1, 0
-                lbl = f"{ft}'-{inch}\""
+                lbl = dim_readout(len_ft)
         dim_text = " · ".join([s for s in (lbl, text) if s])
         if dim_text:
             ctx.label((fx + tx) / 2 + dnx * 10, (fy + ty) / 2 + dny * 10,

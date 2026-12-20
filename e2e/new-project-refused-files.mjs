@@ -20,7 +20,7 @@ const browser = await chromium.launch({ headless: true, ...(process.env.OTP_CHRO
 try {
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto(`${base}/projects/new`);
+  await page.goto(`${base}/projects/new?form=full`);
   const firstRun = page.getByTestId('first-run');
   if (await firstRun.waitFor({ timeout: 4000 }).then(() => true, () => false)) await firstRun.getByRole('button', { name: 'Continue without an account' }).click();
   await page.getByLabel('Project name').fill('Fictional refused-file job');

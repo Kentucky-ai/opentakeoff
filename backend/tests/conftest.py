@@ -45,6 +45,24 @@ def private_fixture(path):
     return path
 
 
+def write_annotations_file(path, doc, project_id="p1"):
+    """A test's own edit of a project's annotations.json, as the app writes it: whole (a temporary file swapped in) and
+    under the project's write locks. A plain write_text truncates the file first; a floor-model watcher reading it then
+    saw a damaged file and "repaired" it from the previous save (the file missing meanwhile, the test's edit undone):
+    about one floor-suite run in three failed on it."""
+    import json
+    import os
+    import main
+    from pathlib import Path
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.test.tmp")
+    with main.project_write_lock(project_id), main._ANN_LOCK:
+        tmp.write_text(json.dumps(doc) if not isinstance(doc, str) else doc)
+        os.replace(tmp, path)
+    if hasattr(main, "_ANN_CACHE"):
+        main._ANN_CACHE.clear()
+
+
 def put_ann(client, body, project_id="p1", **kw):
     """PUT the annotations doc the way a well-behaved client does (#93): read
     the current rev, declare it as base_rev, write. Tests whose subject is
@@ -89,9 +107,36 @@ def _plan_reading_granted(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _document_reader_offline(monkeypatch):
+    # Kentucky AI's hosted document reader (library_docparse.py) is never called from a test: a test that needs its
+    # answer puts a recorded one in library_docparse.EXTRACT
+    import library_docparse
+
+    def offline(data, filename):
+        raise library_docparse.Unreachable("no recorded answer")
+    monkeypatch.setattr(library_docparse, "EXTRACT", offline)
+
+    def offline_sheets(sheets, filename):
+        raise library_docparse.Unreachable("no recorded answer")
+    monkeypatch.setattr(library_docparse, "SHEETS_EXTRACT", offline_sheets)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_mcp_home(tmp_path_factory, monkeypatch):
     # the local app writes ~/.opentakeoff/mcp.json for the MCP server (mcp_api.py): never the real home in a test
     monkeypatch.setenv("OPENTAKEOFF_HOME", str(tmp_path_factory.mktemp("otp-home")))
+
+
+@pytest.fixture(autouse=True)
+def _floor_background_ends_with_its_test(monkeypatch):
+    # The floor model's background work (job watchers, the card's adds) ends with the test that started it, before its
+    # project folder is put back: a watcher left polling went on storing its job in the next test's project (about one
+    # floor-suite run in three failed in another test). Requesting monkeypatch tears this down before its undo.
+    yield
+    import sys
+    main = sys.modules.get("main")
+    if main is not None and hasattr(main, "stop_floor_background"):
+        main.stop_floor_background()
 
 
 @pytest.fixture(autouse=True)

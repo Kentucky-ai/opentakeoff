@@ -36,7 +36,7 @@ try {
   await call('post', '/api/login', { name: seats[0].email, password: seats[0].password, accept_terms: true });
   // New project (pages/NewProject.jsx): the trades are chips. Defaults are the company's "Trades you bid" plus General;
   // others are added from the trade catalogue and removed with a confirmation.
-  await page.goto(`${base}/projects/new`);
+  await page.goto(`${base}/projects/new?form=full`);
   // the company's packages (its trades, or the trades its recent jobs bid) come checked
   const defaults = await call('get', '/api/company/trade-packages');
   const defaultTrades = (defaults.company_packages || []).map(p => p.trade);

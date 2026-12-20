@@ -2,6 +2,7 @@
 
 | You want to | Read |
 | --- | --- |
+| Check the December Major integration | [Changes, evidence and replay steps](evidence/major-integration/README.md) |
 | Install and use the app | The [README](../README.md); the app's own **Help → User guide** and **Take the tour** |
 | See a real session, with what was measured and how it was recorded | [`demo/mt-orab-1129.md`](demo/mt-orab-1129.md) |
 | Connect your own AI agent (Claude Code, Codex, Cursor, ...) | [`../mcp/README.md`](../mcp/README.md), then [`../mcp/MIGRATION.md`](../mcp/MIGRATION.md) if you used the 0.9 server |
@@ -9,6 +10,8 @@
 | Understand the agent runtime | [`AGENT_ARCHITECTURE.md`](AGENT_ARCHITECTURE.md) |
 | Know what's free and what runs on Kentucky AI | [`KENTUCKY_AI_ACCOUNT.md`](KENTUCKY_AI_ACCOUNT.md), [`PLAN_MODELS.md`](PLAN_MODELS.md) |
 | Check the 1.0 app against the 0.9 open-source app | [`MCP_PARITY.md`](MCP_PARITY.md), [`UI_PARITY.md`](UI_PARITY.md) |
+| Read the revisions/addenda research and build plan (Dec 2026) | [`research/REVISIONS_ADDENDA_RESEARCH.md`](research/REVISIONS_ADDENDA_RESEARCH.md), bugs in [`research/REVISIONS_ADDENDA_BUGS.md`](research/REVISIONS_ADDENDA_BUGS.md) |
+| Get a company's own prices into the Library (the drop box: research, design, test corpus and results, Dec 2026) | [`library-import/research.md`](library-import/research.md), [`library-import/design.md`](library-import/design.md), [`library-import/testing.md`](library-import/testing.md) |
 | Move projects in or out | [`WORKSPACE_EXPORT.md`](WORKSPACE_EXPORT.md) |
 | Get help | [`../SUPPORT.md`](../SUPPORT.md) |
 | Open an issue or a pull request | [`../CONTRIBUTING.md`](../CONTRIBUTING.md), the [PR template](../.github/pull_request_template.md) |

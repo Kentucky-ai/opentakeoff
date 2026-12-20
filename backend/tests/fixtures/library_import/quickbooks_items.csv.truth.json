@@ -1,0 +1,213 @@
+{
+  "kind": "qb_items",
+  "items": [
+    {
+      "name": "Labor:Carpenter",
+      "unit": null,
+      "unit_cost": 95.0,
+      "trade": "09",
+      "category": "labor",
+      "sales_price": 95.0
+    },
+    {
+      "name": "Labor:Laborer",
+      "unit": null,
+      "unit_cost": 62.0,
+      "trade": "09",
+      "category": "labor",
+      "sales_price": 62.0
+    },
+    {
+      "name": "Labor:Painter",
+      "unit": null,
+      "unit_cost": 78.0,
+      "trade": "09",
+      "category": "labor",
+      "sales_price": 78.0
+    },
+    {
+      "name": "Drywall:5/8 Type X 4x12",
+      "unit": null,
+      "unit_cost": 17.85,
+      "trade": "09",
+      "category": "material",
+      "code": "GWB-58X-412",
+      "sales_price": 24.5,
+      "purchase_cost": 17.85
+    },
+    {
+      "name": "Drywall:1/2 Regular 4x8",
+      "unit": null,
+      "unit_cost": 9.35,
+      "trade": "09",
+      "category": "material",
+      "code": "GWB-12R-48",
+      "sales_price": 13.25,
+      "purchase_cost": 9.35
+    },
+    {
+      "name": "Drywall:Joint Compound 4.5gal",
+      "unit": null,
+      "unit_cost": 16.75,
+      "trade": "09",
+      "category": "material",
+      "code": "JC-45",
+      "sales_price": 24.0,
+      "purchase_cost": 16.75
+    },
+    {
+      "name": "Drywall:Corner Bead 10ft",
+      "unit": null,
+      "unit_cost": 1.45,
+      "trade": "09",
+      "category": "material",
+      "code": "CB-114-10",
+      "sales_price": 2.4,
+      "purchase_cost": 1.45
+    },
+    {
+      "name": "Framing:3-5/8 Stud 20ga 10ft",
+      "unit": null,
+      "unit_cost": 5.12,
+      "trade": "09",
+      "category": "material",
+      "code": "STD-3620-10",
+      "sales_price": 7.4,
+      "purchase_cost": 5.12
+    },
+    {
+      "name": "Framing:3-5/8 Track 20ga 10ft",
+      "unit": null,
+      "unit_cost": 4.76,
+      "trade": "09",
+      "category": "material",
+      "code": "TRK-3620-10",
+      "sales_price": 6.8,
+      "purchase_cost": 4.76
+    },
+    {
+      "name": "Ceiling:ACT 2x4 Fissured",
+      "unit": null,
+      "unit_cost": 1.95,
+      "trade": "09",
+      "category": "material",
+      "code": "ACT-F24",
+      "sales_price": 1.95
+    },
+    {
+      "name": "Ceiling:Main Tee 12ft",
+      "unit": null,
+      "unit_cost": 4.18,
+      "trade": "09",
+      "category": "material",
+      "code": "GR-MT-12",
+      "sales_price": 6.1,
+      "purchase_cost": 4.18
+    },
+    {
+      "name": "Electrical:Duplex Receptacle 20A",
+      "unit": null,
+      "unit_cost": 2.85,
+      "trade": "26",
+      "category": "material",
+      "code": "RC-20",
+      "sales_price": 5.5,
+      "purchase_cost": 2.85
+    },
+    {
+      "name": "Electrical:MC Cable 12/2 per ft",
+      "unit": null,
+      "unit_cost": 1.89,
+      "trade": "26",
+      "category": "material",
+      "code": "MC-122-FT",
+      "sales_price": 2.6,
+      "purchase_cost": 1.89
+    },
+    {
+      "name": "Plumbing:PVC DWV 2in per ft",
+      "unit": null,
+      "unit_cost": 2.1,
+      "trade": "22",
+      "category": "material",
+      "code": "PVC-2-FT",
+      "sales_price": 3.1,
+      "purchase_cost": 2.1
+    },
+    {
+      "name": "Doors:HM Frame 3070",
+      "unit": null,
+      "unit_cost": 168.0,
+      "trade": "08",
+      "category": "material",
+      "code": "HM-3070",
+      "sales_price": 245.0,
+      "purchase_cost": 168.0
+    },
+    {
+      "name": "Doors:Lever Lockset Storeroom",
+      "unit": null,
+      "unit_cost": 142.0,
+      "trade": "08",
+      "category": "material",
+      "code": "LK-STR",
+      "sales_price": 205.0,
+      "purchase_cost": 142.0
+    },
+    {
+      "name": "Equipment:Scissor Lift Rental",
+      "unit": null,
+      "unit_cost": 195.0,
+      "trade": "01",
+      "category": "equipment",
+      "sales_price": 195.0
+    },
+    {
+      "name": "Equipment:Dumpster 20yd",
+      "unit": null,
+      "unit_cost": 420.0,
+      "trade": "01",
+      "category": "equipment",
+      "sales_price": 585.0,
+      "purchase_cost": 420.0
+    },
+    {
+      "name": "Subs:Painting Sub (per SF)",
+      "unit": null,
+      "unit_cost": 1.2,
+      "trade": "09",
+      "category": "subcontract",
+      "sales_price": 1.2
+    },
+    {
+      "name": "Subs:Flooring Sub (per SF)",
+      "unit": null,
+      "unit_cost": 3.6,
+      "trade": "09",
+      "category": "subcontract",
+      "sales_price": 4.85,
+      "purchase_cost": 3.6
+    },
+    {
+      "name": "Concrete:Ready-mix 4000psi",
+      "unit": null,
+      "unit_cost": 158.5,
+      "trade": "03",
+      "category": "material",
+      "code": "RM-4000",
+      "sales_price": 195.0,
+      "purchase_cost": 158.5
+    },
+    {
+      "name": "Misc:Fasteners Allowance",
+      "unit": null,
+      "unit_cost": 150.0,
+      "trade": "01",
+      "category": "other",
+      "sales_price": 150.0
+    }
+  ],
+  "company_name": "Brookline Builders Co (fictional)",
+  "date": "2026-11-30",
+  "notes": "No unit column in QBO; unit null. unit_cost = Purchase Cost when present else Sales Price. UTF-8 BOM; 'Parent:Child' names."
+}

@@ -157,16 +157,19 @@ def test_the_doors_takeoff_on_a3_101_marks_the_plans_door_ovals_and_its_window_d
 
 
 def test_the_schedules_panel_counts_the_door_and_window_tags_the_takeoff_located(client, monkeypatch):
-    recon = client.get(f"/api/projects/{demo_tour.DEMO_ID}/schedule-reconciliation").json()
     rows = lambda r, title: next(t for t in r["tables"] if t["title"] == title)["rows"]  # noqa: E731
-    # the index links no bare-number tag to these rows: "Not found on plans" until the takeoff has read the sheet
-    assert {k: v["plan"] for k, v in rows(recon, "WINDOW SCHEDULE").items()} == {str(i): 0 for i in range(1, 9)}
     pid = demo_tour.DEMO_ID
+    # the index links no bare-number tag to these rows; before any takeoff ran (live 2026-12-14: every row "Not found on
+    # plans") the panel locates the marks drawn in the door ovals and the window diamonds itself, and keeps what it read
+    def check(recon):
+        for title, pts in (("DOOR SCHEDULE", DOOR_OVALS), ("WINDOW SCHEDULE", WINDOW_DIAMONDS)):
+            got = rows(recon, title)
+            assert {k: v["plan"] for k, v in got.items()} == {str(i): 1 for i in range(1, 9)}, (title, got)
+            for i, (x, y) in enumerate(pts, start=1):
+                sheet, (x0, y0, x1, y1) = got[str(i)]["boxes"][0]
+                assert sheet == SHEET and x0 <= x <= x1 and y0 <= y <= y1, (title, i, got[str(i)]["boxes"])
+    assert not dwt._latest_kept(store.PROJECTS_DIR / pid)
+    check(client.get(f"/api/projects/{pid}/schedule-reconciliation").json())
+    assert list((store.PROJECTS_DIR / pid / "index" / "doors_windows").glob("tags-*.json"))
     main.doors_windows_analysis(pid, SHEET, one_sheet=True)
-    recon = client.get(f"/api/projects/{pid}/schedule-reconciliation").json()
-    for title, pts in (("DOOR SCHEDULE", DOOR_OVALS), ("WINDOW SCHEDULE", WINDOW_DIAMONDS)):
-        got = rows(recon, title)
-        assert {k: v["plan"] for k, v in got.items()} == {str(i): 1 for i in range(1, 9)}, (title, got)
-        for i, (x, y) in enumerate(pts, start=1):
-            sheet, (x0, y0, x1, y1) = got[str(i)]["boxes"][0]
-            assert sheet == SHEET and x0 <= x <= x1 and y0 <= y <= y1, (title, i, got[str(i)]["boxes"])
+    check(client.get(f"/api/projects/{pid}/schedule-reconciliation").json())

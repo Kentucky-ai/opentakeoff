@@ -1,4 +1,6 @@
 """A condition's height from the documents, or a labelled assumption (agent tool set_condition_height)."""
+import math
+
 from pydantic import BaseModel, Field
 
 
@@ -8,6 +10,30 @@ class ConditionHeightBody(BaseModel):
     source: str = Field(default="", max_length=200)
     assumed: bool = False
     param: str = Field(default="height_ft", pattern=r"^(height_ft|mount_height_ft|bottom_ft)$")
+
+
+def condition_height_ft(cond) -> float | None:
+    """A condition's height in feet, or None: the ONE rule every reader uses (frontend lib/conditionHeight.js
+    conditionHeightFt). height_ft is the field and params.height_ft its mirror; a record saved while the two disagreed
+    reads params.height_ft on another trade's condition (what its H box and parameter list showed) and height_ft on any
+    other (what its H box showed)."""
+    if not isinstance(cond, dict):
+        return None
+    params = cond.get("params") if isinstance(cond.get("params"), dict) else {}
+
+    def given(v):
+        if v is None or v == "" or isinstance(v, bool):
+            return None
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return None
+        return f if math.isfinite(f) else None
+
+    own, param = given(cond.get("height_ft")), given(params.get("height_ft"))
+    if cond.get("trade") and param is not None:
+        return param
+    return own if own is not None else param
 
 
 def condition_height_entry(cond: dict, body: "ConditionHeightBody", by: str = "") -> dict:

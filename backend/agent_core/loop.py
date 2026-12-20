@@ -921,6 +921,6 @@ def chat(project_id, message, history, user: str = "", attachments=None, base_ur
     if cards:
         extra.append(cards)
     extra = "\n".join(extra)
-    with ai_context.acting(user=user):
+    with ai_context.acting(user=user, kind="assistant"):   # the platform's per-turn bookkeeping (X-OTP-Kind / X-OTP-Turn)
         return run(message, history, ctx, on_event=on_event, should_stop=should_stop, system_extra=extra,
                    extra_tools=required)

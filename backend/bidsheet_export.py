@@ -36,6 +36,8 @@ from openpyxl.utils import column_index_from_string, get_column_letter
 from openpyxl.utils.cell import coordinate_from_string
 
 import export_units
+import schedule_counts
+from markup import TYPED_QTY_PLACES, typed_places
 from modules.estimator_guide.model import WorksheetModel
 from modules.estimator_guide.engines import takeoff
 
@@ -47,7 +49,7 @@ LABOR_ROLES = {"labor"}
 # ── the built-in standard sheet ───────────────────────────────────────────────
 # Header cells, the line table (row 14 down) and a totals block whose formulas mirror
 # pricing.price_model: SUMIF by Kind for labor and material cost, handling on material,
-# gross margin per section (bid = cost / (1 − m)), tax on the material bid, overhead and
+# gross margin on each line, summed per section (as the app prices it), tax on the material bid, overhead and
 # contingency on direct cost, bond on everything before it, then round-up.
 _B_HEADER = {"company_name": "A1", "company_address": "A2", "company_phone": "A3",
              "company_email": "A4", "project_name": "B6", "project_address": "B7",
@@ -56,7 +58,6 @@ _B_START = 14
 _B_COLS = {"description": "A", "tag": "B", "qty": "C", "unit": "D", "material": "E",
            "labor": "F", "unit_price": "G", "total": "H", "kind": "I", "note": "J"}
 
-
 def builtin_mapping(n_rows: int = 12) -> dict:
     return {"sheet": SHEET, "header": dict(_B_HEADER),
             "lines": {"start_row": _B_START, "end_row": _B_START + max(1, n_rows) - 1,
@@ -64,10 +65,12 @@ def builtin_mapping(n_rows: int = 12) -> dict:
             "totals": {"mode": "formulas", "cells": {}}}
 
 
-def builtin_workbook(n_rows: int = 12, rates: dict | None = None, currency="USD", *, metric: bool = False):
+def builtin_workbook(n_rows: int = 12, rates: dict | None = None, currency="USD", *, metric: bool = False,
+                     qty_places: list | None = None):
     """The built-in bid sheet with an empty line table of ``n_rows`` rows. ``rates`` are
     the model's percentages (margins, tax, handling, overhead, contingency, bond, round_to)
-    written as the sheet's inputs, so its formulas land on the priced total."""
+    written as the sheet's inputs, so its formulas land on the priced total. ``qty_places``: per table row, the
+    decimals of a quantity typed in the Estimate (build_rows ``qty_places``; None for every other row)."""
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     rates = rates or {}
     # The engine rounds each figure to the cent (rounding "per_line", "sheet_rows"); only the company's unrounded
@@ -87,7 +90,7 @@ def builtin_workbook(n_rows: int = 12, rates: dict | None = None, currency="USD"
     from display_format import excel_money
     money = excel_money(currency)
     pct = "0.0%"
-    for col, w in zip("ABCDEFGHIJ", (46, 11, 11, 8, 14, 14, 14, 16, 10, 36)):
+    for col, w in zip("ABCDEFGHIJK", (46, 11, 11, 8, 14, 14, 14, 16, 10, 36, 14)):
         ws.column_dimensions[col].width = w
     ws["A1"].font = Font(bold=True, size=16, color=ink)
     for ref in ("A2", "A3", "A4"):
@@ -101,6 +104,11 @@ def builtin_workbook(n_rows: int = 12, rates: dict | None = None, currency="USD"
         ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=5)
         ws.cell(row=r, column=2).font = Font(size=11, color=ink)
     hdr = ("Description", "Tag", "Qty", "Unit", "Material $/unit", "Labor $/unit", "Unit price", "Extended", "Kind", "Notes")
+    # a sheet rounded where the engine rounds also prints each line's bid: the app marks up every line and rounds it
+    # once (markup.line_sell_ops), and a section's bid is the sum of its lines. One division of the section's cost by
+    # (1 - margin) put a 2% handling / 30% margin bid a cent off the app, the Estimate CSV and the Proposal (retest 2026-12)
+    if _round:
+        hdr += ("Line bid",)
     for c, label in enumerate(hdr, start=1):
         cell = ws.cell(row=_B_START - 1, column=c, value=label)
         cell.font = Font(bold=True, size=9, color=ink)
@@ -109,34 +117,59 @@ def builtin_workbook(n_rows: int = 12, rates: dict | None = None, currency="USD"
         if c >= 3:
             cell.alignment = Alignment(horizontal="right" if c not in (4, 9, 10) else "left")
     end = _B_START + n_rows - 1
+    t = end + 2       # the totals block: handling rate G{t+2}, labor margin G{t+4}, material margin G{t+5}
+
+    def marked_up(x, g):
+        """x ÷ (1 - margin g), as markup.with_margin: a margin whose markup is a round factor (33.33% → x 1.5)
+        multiplies by it."""
+        f = f"1/(1-{g})"
+        return f"IF(ABS({f}-ROUND({f},2))<0.00001,{x}*ROUND({f},2),{x}/(1-{g}))"
+    hand, lm, mm = f"G{t + 2}", f"G{t + 4}", f"G{t + 5}"
     for r in range(_B_START, end + 1):
         # a line's cost as the app figures it (markup.line_amount): the quantity to 2 decimals x the unit price as it is, rounded
         # ONCE to the cent, so the column adds up to the engine's cents (a bare C*G summed fractions of a cent). The company's
         # unrounded "sheet" method carries the bare product.
         # A metric sheet's quantity is the engine's 2-decimal imperial quantity converted (build_rows), so C*G is that
         # product already: rounding C again would move the cents.
-        ext = R(f"ROUND(C{r},2)*G{r}") if (_round and not metric) else R(f"C{r}*G{r}") if _round else f"C{r}*G{r}"
+        # A quantity typed in the Estimate is priced as typed, to 4 decimals (markup.typed_qty, owner E2), and prints with
+        # the decimals typed, so the printed quantity × the unit price is the line's amount.
+        typed = qty_places[r - _B_START] if qty_places and r - _B_START < len(qty_places) else None
+        places = TYPED_QTY_PLACES if typed is not None else 2
+        ext = R(f"ROUND(C{r},{places})*G{r}") if (_round and not metric) else R(f"C{r}*G{r}") if _round else f"C{r}*G{r}"
         ws.cell(row=r, column=8, value=f'=IF(AND(ISNUMBER(C{r}),ISNUMBER(G{r})),{ext},"")')
-        for c in range(1, 11):
+        if _round:
+            # labor: its cost marked up; material: its cost with the handling, marked up; rounded once to the cent
+            labor = f"IF({lm}<1,ROUND({marked_up(f'H{r}', lm)},2),0)"
+            material = f"IF({mm}<1,ROUND({marked_up(f'H{r}*(1+{hand})', mm)},2),0)"
+            ws.cell(row=r, column=11, value=f'=IF(ISNUMBER(H{r}),IF(I{r}="Labor",{labor},{material}),"")')
+        for c in range(1, 12 if _round else 11):
             ws.cell(row=r, column=c).border = Border(bottom=thin)
-        for c in (5, 6, 7, 8):
+        for c in (5, 6, 7, 8, 11):
             ws.cell(row=r, column=c).number_format = money
-        ws.cell(row=r, column=3).number_format = "#,##0.00"
+        # a typed quantity with the decimals typed (558.354, 13); every other one, and a metric conversion, to 2
+        places_shown = typed if typed is not None else 2   # build_rows gives a metric conversion 2
+        ws.cell(row=r, column=3).number_format = "#,##0" + ("." + "0" * places_shown if places_shown else "")
     rng = f"I{_B_START}:I{end}", f"H{_B_START}:H{end}"
 
     def pct_of(key):
         return float(rates.get(key) or 0.0) / 100.0
 
-    t = end + 2
+    if _round:
+        # a section's bid is the sum of its lines' bids (no margin: its cost, with the handling rounded once)
+        labor_bid = f'=IF(G{t + 4}<1,IF(G{t + 4}>0,SUMIF({rng[0]},"Labor",K{_B_START}:K{end}),H{t}),0)'
+        material_bid = (f'=IF(G{t + 5}<1,IF(G{t + 5}>0,SUMIF({rng[0]},"Material",K{_B_START}:K{end}),'
+                        f'H{t + 1}+H{t + 2}),0)')
+    else:
+        labor_bid = f"=IF(G{t + 4}<1,H{t}/(1-G{t + 4}),0)"
+        material_bid = f"=IF(G{t + 5}<1,(H{t + 1}+H{t + 2})/(1-G{t + 5}),0)"
     rows = [
         # (label, rate value or None, amount formula, bold)
         ("Labor cost", None, f'=SUMIF({rng[0]},"Labor",{rng[1]})', False),                         # t
         ("Material cost", None, f'=SUMIF({rng[0]},"Material",{rng[1]})', False),                   # t+1
         ("Materials handling", pct_of("freight_rate_pct"), f"={R(f'H{t + 1}*G{t + 2}')}", False),          # t+2
         ("Direct cost", None, f"=H{t}+H{t + 1}+H{t + 2}", True),                                   # t+3
-        ("Labor bid (margin)", pct_of("labor_margin_pct"), f"=IF(G{t + 4}<1,{R(f'H{t}/(1-G{t + 4})')},0)", False),   # t+4
-        ("Material bid (margin)", pct_of("material_margin_pct"),
-         f"=IF(G{t + 5}<1,{R(f'(H{t + 1}+H{t + 2})/(1-G{t + 5})')},0)", False),                            # t+5
+        ("Labor bid (margin)", pct_of("labor_margin_pct"), labor_bid, False),                     # t+4
+        ("Material bid (margin)", pct_of("material_margin_pct"), material_bid, False),            # t+5
         ("Travel", None, float(rates.get("travel_cost") or 0.0), False),                           # t+6
         ("Sales tax (on materials)", pct_of("tax_rate_pct"), f"={R(f'H{t + 5}*G{t + 7}')}", False),        # t+7
         ("Overhead (on direct cost)", pct_of("overhead_pct"), f"={R(f'H{t + 3}*G{t + 8}')}", False),       # t+8
@@ -177,7 +210,7 @@ def builtin_workbook(n_rows: int = 12, rates: dict | None = None, currency="USD"
     ws.sheet_view.showGridLines = False
     ws.cell(row=grand + 2, column=1,
             value="Yellow cells are inputs. Extended, totals and the bid total are formulas — edit a rate and the sheet recalculates.").font = Font(italic=True, size=8, color=muted)
-    _print_setup(ws, title_rows=f"{_B_START - 1}:{_B_START - 1}", area=f"A1:J{grand + 2}")
+    _print_setup(ws, title_rows=f"{_B_START - 1}:{_B_START - 1}", area=f"A1:{'K' if _round else 'J'}{grand + 2}")
     # the totals block starts on a page of its own when the table runs long, so "BID TOTAL" is never split from the
     # rows that add up to it; the title and the Bid total box (G6:H6) sit on page 1 together
     if n_rows > 24:
@@ -286,14 +319,19 @@ def _scaled(lines: list[dict], cost_total: float, bid_total: float) -> list[dict
 
 
 def build_rows(model: WorksheetModel, priced: dict, template: dict | None, prices: str = "cost",
-               units: str = "imperial") -> list[dict]:
+               units: str = "imperial", packages: list | None = None) -> list[dict]:
     """The line table, grouped by the estimate template's sections.
 
     A section claims lines by ROLE (finish, base, labor, …; "addon" = the typed add-ons).
     An add-on created from a template default line goes to that line's section. Lines no
     section claims land in "Other" at the foot, so nothing is silently dropped. With
     ``prices="sell"`` unit prices and totals are scaled to sell exactly as the proposal
-    prints them; the default is cost, which is what an internal bid sheet carries."""
+    prints them; the default is cost, which is what an internal bid sheet carries.
+
+    An add-on filed under a trade's work package (``packages``: the project's) prints in a section of that trade, by the
+    trade the Estimate CSV's Trade column names (takeoff_export._package_trade): "Base" and "Hardware set" added under
+    Flooring printed under "General conditions" while the CSV said Flooring (coordinator check 2026-12-16). Only the
+    project's own costs (no work package, or General) are the add-on section's."""
     import company_library
     template = template or company_library.builtin_template("estimate")
     sections = [s for s in (template.get("sections") or []) if s.get("name")] or \
@@ -320,6 +358,9 @@ def build_rows(model: WorksheetModel, priced: dict, template: dict | None, price
         lines = [scaled.get(l["id"], l) for l in lines]
     groups: dict[str, list] = {n: [] for n in names}
     groups.setdefault("Other", [])
+    from takeoff_export import _package_trade
+    record = {"work_packages": list(packages or [])}
+    trade_sections: list[str] = []      # add-on sections of a trade, printed just before the add-on section
     for ln in lines:
         role = "addon" if ln.get("addon") else (ln.get("role") or "")
         target = None
@@ -327,17 +368,28 @@ def build_rows(model: WorksheetModel, priced: dict, template: dict | None, price
             want = item_section.get((ln.get("item") or "").strip().lower())
             if want in groups:
                 target = want
+            trade = _package_trade(record, ln.get("work_package_id"))
+            if trade and not ln.get("trade"):
+                ln = {**ln, "trade": trade}
+            if target is None and trade and trade.strip().lower() != "general":
+                target = display_name(trade)
+                if target not in groups:
+                    groups[target] = []
+                    trade_sections.append(target)
         if target is None:
             target = next((s["name"] for s in sections if role in (s.get("roles") or [])), "Other")
         groups[target].append(ln)
+    addon_at = next((i for i, n in enumerate(names) if any("addon" in (s.get("roles") or []) for s in sections if s["name"] == n)), len(names))
+    order = names[:addon_at] + trade_sections + names[addon_at:]
     rows = []
-    for name in names + ([] if "Other" in names else ["Other"]):
+    for name in order + ([] if "Other" in names else ["Other"]):
         if not groups[name]:
             continue
         rows.append({"section_header": True, "description": name, "section": name})
         for ln in groups[name]:
             price = ln.get("unit_price")
-            item = (ln.get("item") or "").strip()
+            # the line's Description on the proposal first, as the proposal and the estimate name it (one name per line)
+            item = _line_name(ln).strip()
             if ln.get("needs_qty"):
                 item += "  [needs qty]"
             elif ln.get("responsibility_pending"):
@@ -352,10 +404,12 @@ def build_rows(model: WorksheetModel, priced: dict, template: dict | None, price
             unit = ln.get("unit") or ""
             qty = None if ln.get("needs_qty") else ln.get("qty")
             f = export_units.factor(unit) if units == "metric" else None
+            typed = bool(ln.get("qty_typed")) and isinstance(qty, (int, float))
             if f:
-                # a metric project's line in m² / m / m³: the quantity the engine extended (to 2 decimals) times the
-                # factor, the unit price the other way, so the line's extension is the same cents (builtin_workbook)
-                qty = round(float(qty), 2) * f if isinstance(qty, (int, float)) else qty
+                # a metric project's line in m² / m / m³: the quantity the engine extended (to 2 decimals; a typed one to
+                # 4) times the factor, the unit price the other way, so the line's extension is the same cents
+                # (builtin_workbook)
+                qty = round(float(qty), TYPED_QTY_PLACES if typed else 2) * f if isinstance(qty, (int, float)) else qty
                 price = price / f if isinstance(price, (int, float)) else price
                 unit = export_units.unit_label(unit, "metric")
             rows.append({
@@ -364,10 +418,12 @@ def build_rows(model: WorksheetModel, priced: dict, template: dict | None, price
                 "work_package_id": ln.get("work_package_id", ""),
                 "kind": "Labor" if labor else "Material",
                 "qty": qty,
+                # a quantity typed in the Estimate: its decimals as typed (markup.typed_places), for builtin_workbook
+                **({"qty_places": typed_places(qty) if not f else 2} if typed else {}),
                 "unit": unit,
                 "material": None if labor else price, "labor": price if labor else None,
                 "unit_price": price, "total": ln.get("extended"),
-                "note": (ln.get("note") or "").strip() or None,
+                "note": "; ".join(x for x in ((ln.get("note") or "").strip(), schedule_counts.QTY_FROM_NOTE.get(ln.get("qty_from") or "", "")) if x) or None,
             })
     return rows
 
@@ -474,7 +530,7 @@ def _header_values(model: WorksheetModel, record: dict, settings: dict) -> dict:
         "company_phone": (settings.get("company_phone") or "").strip(),
         "company_email": (settings.get("company_email") or "").strip(),
         "project_name": record.get("project_name") or record.get("name") or getattr(model, "project_name", "") or model.project_id,
-        "project_address": (record.get("address") or (getattr(pm, "address", "") if pm else "") or "").strip(),
+        "project_address": (record.get("address") or "").strip(),
         "client_name": (record.get("gc") or "").strip(),
         "client_contact": (record.get("gc_attn") or "").strip(),
         "architect": (record.get("architect") or (getattr(pm, "architect", "") if pm else "") or "").strip(),
@@ -483,6 +539,11 @@ def _header_values(model: WorksheetModel, record: dict, settings: dict) -> dict:
         "estimator": (record.get("estimator") or "").strip() or (settings.get("company_contact") or "").strip(),
         "plan_date": (record.get("plan_date") or (getattr(pm, "plan_date", "") if pm else "") or "").strip(),
     }
+
+
+def _line_name(line) -> str:
+    import proposal_export
+    return proposal_export.line_name(line)
 
 
 def _totals_values(t: dict) -> dict:
@@ -513,7 +574,13 @@ def export(model: WorksheetModel, out_path: str, record: dict | None = None, *,
     feed = pricing
     mapping = company_library.get_mapping(sheet_id)
     units = units or export_units.project_system(model.project_id, model, settings)
-    rows = build_rows(model, priced, estimate_template, (mapping or {}).get("lines", {}).get("prices", "cost"), units)
+    # the project's work packages: an add-on prints under its trade, as the Estimate CSV names it (build_rows)
+    packages = record.get("work_packages")
+    if packages is None:
+        import store
+        packages = (store.get_project(model.project_id) or {}).get("work_packages") or []
+    rows = build_rows(model, priced, estimate_template, (mapping or {}).get("lines", {}).get("prices", "cost"), units,
+                      packages=packages)
     if sheet_id == company_library.BUILTIN:
         t = priced["totals"]
         rates = {k: float(getattr(model, k, 0.0) or 0.0) for k in
@@ -521,7 +588,8 @@ def export(model: WorksheetModel, out_path: str, record: dict | None = None, *,
                   "overhead_pct", "contingency_pct", "profit_pct", "bond_pct", "round_to")}
         rates["travel_cost"] = t.get("travel_cost", 0.0)
         rates["rounding"] = t.get("rounding") or "per_line"
-        wb = builtin_workbook(len(rows) or 1, rates, priced.get("currency") or "USD", metric=units == "metric")
+        wb = builtin_workbook(len(rows) or 1, rates, priced.get("currency") or "USD", metric=units == "metric",
+                              qty_places=[r.get("qty_places") for r in rows])
         mapping = builtin_mapping(len(rows) or 1)
     else:
         if not company_library.mapping_ready(mapping):
@@ -571,7 +639,7 @@ def export(model: WorksheetModel, out_path: str, record: dict | None = None, *,
         for label, affected in (("PLACEHOLDER PRICE", placeholders), ("UNPRICED", missing),
                                 ("MISSING QUANTITY", quantities), ("FORMULA FALLBACK", formula_issues)):
             for line in affected:
-                warnings.append([label, line["item"], line.get("finish_tag", ""), line.get("unit", "")])
+                warnings.append([label, _line_name(line), line.get("finish_tag", ""), line.get("unit", "")])
         # Strings beginning with '=' must remain text in every Excel cell.
         for row in warnings:
             for cell in row:
@@ -606,6 +674,21 @@ def export(model: WorksheetModel, out_path: str, record: dict | None = None, *,
 # for the job. Both are true; printing both as money would be two answers to one
 # question, so rounding and dollars stay on the priced sheet.
 
+def floor_slice(measure, buckets) -> None:
+    """Replace a scope item's measure with one floor's slice of it (its buckets), in place. The Condition Report's By
+    floor tab re-runs the engine on the same slice. A trade area's LF that is only its outline stays only its outline on
+    the floor: the whole job's outline beside one floor's perimeter read as measured two ways, and a measured condition
+    with no build-up printed a blank-unit "needs takeoff" row per floor beside its measured line (G-1, live check
+    2026-12). A volume is sliced too, as the canvas buckets it, rather than the whole job's on every floor."""
+    whole, outline = measure.perimeter_lf or 0, measure.outline_lf or 0
+    measure.area_sf = round(sum(b.area_sf or 0.0 for b in buckets), 2)
+    measure.perimeter_lf = round(sum(b.perimeter_lf or 0.0 for b in buckets), 2) or None
+    measure.wall_sf = round(sum(b.wall_sf or 0.0 for b in buckets), 2) or None
+    measure.count = round(sum(b.count or 0.0 for b in buckets), 2) or None
+    measure.volume_cy = round(sum(b.volume_cy or 0.0 for b in buckets), 2) or None
+    measure.outline_lf = measure.perimeter_lf if outline > 0 and abs(whole - outline) < 1e-6 else None
+
+
 def _floor_lines(model: WorksheetModel, floor: str):
     """Estimate lines for ONE floor: every scope item's measure replaced by that floor's
     slice, then the engine re-run — seam factor, perimeter and coverage minimums are not
@@ -616,10 +699,7 @@ def _floor_lines(model: WorksheetModel, floor: str):
         buckets = [b for b in (si.measure_by or []) if b.floor == floor]
         if not buckets:
             continue
-        si.measure.area_sf = round(sum(b.area_sf or 0.0 for b in buckets), 2)
-        si.measure.perimeter_lf = round(sum(b.perimeter_lf or 0.0 for b in buckets), 2) or None
-        si.measure.wall_sf = round(sum(b.wall_sf or 0.0 for b in buckets), 2) or None
-        si.measure.count = round(sum(b.count or 0.0 for b in buckets), 2) or None
+        floor_slice(si.measure, buckets)
         keep.append(si)
     m.scope_items = keep
     return _lines(m) if keep else []
@@ -638,17 +718,27 @@ def by_floor_rows(model: WorksheetModel, units: str = "imperial") -> tuple[list[
     floors = floors_of(model)
     if not floors:
         return [], []
+    from condition_report import _typed_qty
     agg: dict[tuple[str, str], dict] = {}
 
     def book(ln, where):
-        if ln.needs_qty or ln.qty is None:
+        # a quantity typed over the line in the Estimate (line_overrides) is the whole job's, as on the Condition Report's
+        # By floor (b4950f57e): its floors stay blank and the Job is the typed figure, never the measure beside it
+        # (live check on 87dbe7050: P-1 typed as 164.04 read 148.17 here)
+        typed = _typed_qty(model, ln)
+        if where is not None and typed is not None:
+            return
+        qty = typed if typed is not None else (None if ln.needs_qty else ln.qty)
+        if qty is None:
             return
         name = getattr(ln, "parent_item", "") or ln.item
-        cell = agg.setdefault((name, str(ln.unit or "")), {"qty": {}, "job": None})
+        cell = agg.setdefault((name, str(ln.unit or "")), {"qty": {}, "job": None, "typed": False})
         if where is None:
-            cell["job"] = round((cell["job"] or 0.0) + float(ln.qty), 2)
+            # a typed Job keeps its typed decimals (owner E2, markup.typed_qty)
+            cell["job"] = round((cell["job"] or 0.0) + float(qty), TYPED_QTY_PLACES if typed is not None else 2)
+            cell["typed"] = cell["typed"] or typed is not None
         else:
-            cell["qty"][where] = round(cell["qty"].get(where, 0.0) + float(ln.qty), 2)
+            cell["qty"][where] = round(cell["qty"].get(where, 0.0) + float(qty), 2)
 
     for floor in floors:
         for ln in _floor_lines(model, floor):
@@ -662,7 +752,8 @@ def by_floor_rows(model: WorksheetModel, units: str = "imperial") -> tuple[list[
         if units == "metric" and export_units.factor(unit):
             conv = lambda v, u=unit: export_units.qty(v, u, "metric", 2)[0]
             qtys, job, unit = [conv(q) for q in qtys], conv(job), export_units.unit_label(unit, "metric")
-        rows.append([name, unit, *qtys, round(sum(q for q in qtys if q is not None), 2), job])
+        floors_sum = None if cell["typed"] and all(q is None for q in qtys) else round(sum(q for q in qtys if q is not None), 2)
+        rows.append([name, unit, *qtys, floors_sum, job])
     return floors, rows
 
 
@@ -862,7 +953,7 @@ def _write_stack_totals(wb, mapping, totals, *, builtin):
 
 _REF = re.compile(r"\$?([A-Z]{1,3})\$?(\d+)")
 _RANGE = re.compile(r"\$?([A-Z]{1,3})\$?(\d+):\$?([A-Z]{1,3})\$?(\d+)")
-_FUNCS = ("IF", "AND", "ISNUMBER", "ROUND", "SUMIF", "SUM", "CEILING")
+_FUNCS = ("IF", "AND", "ISNUMBER", "ROUND", "SUMIF", "SUM", "CEILING", "ABS")
 
 
 class _Blank(float):
@@ -874,7 +965,9 @@ _BLANK = _Blank(0.0)
 
 def _xl_round(x, n):
     from decimal import Decimal, ROUND_HALF_UP
-    return float(Decimal(repr(float(x))).quantize(Decimal(1).scaleb(-int(n)), rounding=ROUND_HALF_UP))
+    # Excel and LibreOffice round the value as it displays, to 15 significant digits: 48.3 x 0.75 is
+    # 36.224999999999994 in binary and ROUND(...,2) is 36.23 there, as markup.line_amount figures it
+    return float(Decimal(f"{float(x):.15g}").quantize(Decimal(1).scaleb(-int(n)), rounding=ROUND_HALF_UP))
 
 
 def _num_of(v):
@@ -915,6 +1008,7 @@ def formula_values(ws) -> dict:
         "ROUND": lambda x, n: _xl_round(_num_of(x), n),
         "SUM": lambda *xs: sum(_num_of(v) for x in xs for v in (x if isinstance(x, list) else [x])),
         "SUMIF": lambda crit, want, vals: sum(_num_of(v) for c, v in zip(crit, vals) if c == want),
+        "ABS": lambda x: abs(_num_of(x)),
         "CEILING": lambda x, sig: math.ceil(_num_of(x) / sig - 1e-12) * sig if sig else 0.0,
         "_v": val,
         "_r": rng,

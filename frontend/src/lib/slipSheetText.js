@@ -44,6 +44,29 @@ export function reasonText(reason) {
   return s;
 }
 
+// the server's "no number" reasons: said only when the app has no number for the page either
+const NO_NUMBER = new Set([
+  "no sheet number read on this computer (a scan, or no title block) — pair it by hand",
+  "the Plan Indexer has not read this file — pair it by hand",
+  "no sheet number read in the title block — pair it by hand",
+]);
+
+/** A row's sheet number: the plan's, else the one the app already has for the page (sheet index, page label). */
+export function rowNumber(row, numberOf) {
+  return String(row?.sheet_no || numberOf?.(row?.incoming) || "").trim();
+}
+
+/** A row's reason, never "no sheet number read" for a sheet the app knows the number of (P3: a numbered sheet said so). */
+export function rowReasonText(reason, no) {
+  if (no && NO_NUMBER.has(String(reason || "").trim())) return tx("{{no}}: no earlier sheet was paired by this number — pick it from the list", { no });
+  return reasonText(reason);
+}
+
+/** Carry is offered only with something to carry: a pair, no earlier sheet picked twice, and at least one takeoff. */
+export function canCarry({ busy, checking, pairs, dupes, takeoffs }) {
+  return !busy && !checking && pairs > 0 && !dupes && takeoffs > 0;
+}
+
 /** The footer: "1 pair · 3 takeoffs to carry". */
 export function pairsText(pairs, takeoffs) {
   const p = pairs === 1 ? tx("1 pair") : tx("{{n}} pairs", { n: pairs });

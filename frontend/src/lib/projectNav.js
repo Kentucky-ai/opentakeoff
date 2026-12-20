@@ -117,12 +117,34 @@ export function rfiSuggested(r) {
 export function personRfis(model) {
   return (model?.rfis || []).filter((r) => !rfiSuggested(r));
 }
-// Where an RFI stands: answered, sent, a draft waiting in the person's mailbox, or a draft here.
+// Where an RFI stands: answered, sent, a draft waiting in the person's mailbox, or a draft here. A draft resolved with no
+// answer and never sent is closed, not answered (retest W12b: it read ANSWERED beside the question's "Carrying: Included"):
+// nobody was asked, so nobody answered. RFIStatus has no draft-only state to refuse it with, and an RFI mailed from the
+// person's own mail app carries no sent_at, so resolving stays allowed; it only invents no answer.
 export function rfiStage(r) {
-  if (r.status === "resolved") return "answered";
+  if (r.status === "resolved") return r.sent_at || r.drafted_at || String(r.answer || "").trim() ? "answered" : "closed";
   if (r.sent_at) return "sent";
   if (r.drafted_at) return "drafted";
   return "draft";
+}
+
+// What a question sent as an RFI says about it (components/CanvasQuestionsPanel.jsx): "out · waiting" only once the RFI
+// went to the GC (live test r30, item 13a: it said so while the RFI was still a draft). `stage`: the question's
+// rfi_stage from GET /questions (answered | closed | sent | drafted | draft).
+export function questionRfiLabel(stage) {
+  if (stage === "sent") return tx("RFI out · waiting");
+  if (stage === "answered") return tx("RFI answered");
+  if (stage === "closed") return tx("RFI closed · never sent");
+  if (stage === "drafted") return tx("RFI drafted in your mail · not sent");
+  return tx("RFI draft · not sent");
+}
+
+// The canvas Questions panel's tab for a question (components/CanvasQuestionsPanel.jsx): Answered once decided; "Sent as
+// RFI" only once its RFI went to the GC (sent, or answered back and waiting on the option to pick); a draft here, a draft
+// in the person's mailbox or an RFI closed without being sent stays Open (retest W12d: the tab counted drafts).
+export function questionPanelTab(q) {
+  if (q?.status === "decided") return "answered";
+  return q?.rfi_id && (q.rfi_stage === "sent" || q.rfi_stage === "answered") ? "rfi" : "open";
 }
 
 // The "More" tab's badge: the open RFIs behind it. Nothing is a blocker, so it never turns red.
@@ -273,4 +295,52 @@ export function lastTabHash(projectId, storage) {
     const tab = tabFromHash(store(storage)?.getItem(KEY(projectId)));
     return tab && tab !== CANVAS_TAB ? `#${tab}` : "";
   } catch { return ""; }
+}
+
+// ── canvas first (2026-12-09) ────────────────────────────────────────────────────────────────────────────────────
+// A project opens on its canvas. Every other page of the project (Estimate, Proposal, Documents, Questions, Purchasing,
+// Settings, Overview's checks and activity, Scope) opens over the canvas on the same route, named by the hash:
+// `/projects/<id>/canvas#estimate`, `/projects/<id>/canvas#proposal/send`. No hash is the canvas itself.
+// The old project page's addresses (`/projects/<id>`, `/projects/<id>#docs`, `#bid-send`, …) lead to the same places
+// (projectAddress below; pages/ProjectWorkspace.jsx redirects them), so emails, notifications, Foreman's steps and
+// bookmarks keep working.
+export const projectPath = (id, stage = "", section = "") =>
+  `/projects/${encodeURIComponent(id)}/canvas${stage && stage !== CANVAS_TAB ? stageHash(stage, section) : ""}`;
+/**
+ * Where a page open as a sheet closes to (live test r30, item 12): a page asked for from the canvas (Questions, Settings,
+ * Proposal from the project menu) opens on the Estimate, where its drawer lives, and closes back to the canvas; one
+ * opened from the Estimate, or arriving by address, closes to the Estimate. `prev` is { base, sheet } as last seen
+ * (null on the first look), `next` the same now; `origin` is what this returned last time. "canvas" | "estimate" | "".
+ */
+export function sheetOrigin(origin, prev, next) {
+  if (!next?.sheet) return "";
+  if (!prev) return "estimate";
+  if (prev.sheet) return origin || "estimate";        // one page to another keeps where the first was opened from
+  return prev.base === "canvas" ? "canvas" : "estimate";
+}
+/** What the Estimate's row of tabs asks for when the open page's own tab is pressed again: the page slides away to where it
+ *  was opened from (sheetCloseStage), as its close button and Esc do. It went to the Estimate even for a page asked for
+ *  from the canvas (retest G11). */
+export const CLOSE_SHEET = "close-sheet";
+/** The stage a sheet's close goes to ("" is the canvas). */
+export const sheetCloseStage = (origin) => (origin === "canvas" ? "" : "estimate");
+
+/** What Esc does on a project page's drawer (the Proposal over the canvas): "close"; "leave-field-and-close" from a
+ *  field (its blur saves what was typed, W23: Esc in a field did nothing); null when a field used Esc itself (it
+ *  prevented the default) or a drawer, menu or dialog over the page closes first. */
+export function sheetEscape({ key, defaultPrevented = false, otherOpen = false, inField = false } = {}) {
+  if (key !== "Escape" || defaultPrevented || otherOpen) return null;
+  return inField ? "leave-field-and-close" : "close";
+}
+/** The page of the project a hash names, or null for the canvas. */
+export function panelFromHash(hash) {
+  const t = stageFromHash(hash);
+  return t && t.stage !== CANVAS_TAB ? t : null;
+}
+/** Where an address of the old project page lives now: { pathname, search, hash }. `#canvas` and no hash are the canvas. */
+export function projectAddress(id, { search = "", hash = "" } = {}) {
+  const t = stageFromHash(hash);
+  // a hash the project never used (an in-page anchor) is kept as typed
+  const next = !hash || t?.stage === CANVAS_TAB ? "" : t ? stageHash(t.stage, t.section) : hash;
+  return { pathname: `/projects/${encodeURIComponent(id)}/canvas`, search, hash: next };
 }

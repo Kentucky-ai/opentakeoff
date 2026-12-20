@@ -21,8 +21,16 @@ export const LiveDraftContext = createContext({
 });
 function Field({ as: Tag = "input", field, entityKind, entityId, legacyKey, ...props }) {
   const live = useContext(LiveDraftContext);
-  if (!live.enabled) return <Tag key={legacyKey} {...props} />;
+  if (!live.enabled) return <Legacy as={Tag} legacyKey={legacyKey} {...props} />;
   return <Draft as={Tag} field={field} entityKind={entityKind} entityId={entityId} {...props} />;
+}
+// An uncontrolled field starts over from the saved value when that value changes (its key), except while it has the
+// focus: a field that saves as you type (BidTab, live test #49) would otherwise restart under the cursor on its own save.
+function Legacy({ as: Tag, legacyKey, ...props }) {
+  const ref = useRef(null), shown = useRef(legacyKey);
+  const focused = !!ref.current && typeof document !== "undefined" && ref.current === document.activeElement;
+  if (!focused) shown.current = legacyKey;
+  return <Tag key={shown.current} ref={ref} {...props} />;
 }
 function Draft({ as: Tag, field, entityKind, entityId, ...props }) {
   const live = useContext(LiveDraftContext),

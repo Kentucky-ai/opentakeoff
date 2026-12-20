@@ -21,11 +21,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { genericConditionSpec } from "../lib/genericConditions.js";
 import { normTag } from "../lib/tags.js";
+import { parsedFinishes } from "../lib/addConditionScopes.js";
 import { MEASURES, measureChoices, measureFromName, measureUnit, nextColor, HIGH_CONTRAST } from "../lib/conditionDefaults.js";
 import { entriesForTrade, entryPriceStatus, shownLibraryRows, libraryAddition, PRICE_STATUS_LABEL, pricingLabel, selectedTrades, tradeCounts } from "../lib/conditionLibrary.js";
 import { toast } from "../lib/toast.js";
 import LengthInput from "./LengthInput.jsx";
-import { tradeOfWord, tradeWord } from "../lib/tradeWords.js";
+import { parseHeight } from "../lib/lengthInput.js";
+import { tradeLabelText, tradeOfWord, tradeWord } from "../lib/tradeWords.js";
 import { findTrade, useTradeCatalog } from "../lib/tradeCatalog.js";
 import { tx, appLocale } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
@@ -36,7 +38,7 @@ const SHOWN = 8;   // library rows listed before "Show all"
 // packageTrades: this project's work-package trades (lib/conditionLibrary.js packageTrade). The trades offered — the
 // trade-name suggestions and the "Your other trades" shortcuts — are only the project's and the company's selected
 // trades (GET /company/trade-packages company_packages); no fixed list, and nothing of a trade nobody selected.
-export default function AddConditionDialog({ conditions = [], scopes = [], scheduleOnly = [], taken = new Set(), linked = new Set(), defaultTrade = 'general', workPackageId = '', allowFlooring = false, units = "imperial", packageTrades = [], onCreate, onClose }) {
+export default function AddConditionDialog({ conditions = [], scopes = [], scheduleOnly = [], taken = new Set(), linked = new Set(), defaultTrade = 'general', workPackageId = '', allowFlooring = false, units = "imperial", packageTrades = [], packageOf = null, onCreate, onClose }) {
   // Flooring is offered only when THIS project has a Flooring work package (the canvas passes suiteOn(capabilities,
   // "flooring")), never from the company switch alone. Without it the finish-schedule / flooring-tag path does not
   // exist, so the typed trade condition is the only kind on offer (no Flooring choice, no schedule lists).
@@ -58,6 +60,7 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
   const [color, setColor] = useState(() => nextColor(conditions));
   const [paramsText, setParamsText] = useState("");
   const [height, setHeight] = useState('');
+  const [heightErr, setHeightErr] = useState('');   // the height box's reason while it holds text it cannot use (W4)
   const [depth, setDepth] = useState('');
   const [err, setErr] = useState("");
   const [free, setFree] = useState("");
@@ -69,7 +72,13 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
   const [showSched, setShowSched] = useState(false);
   const inputRef = useRef(null), dialogRef = useRef(null);
   const choices = measureChoices(mode === "flooring" ? "flooring" : trade);
+  // the package the new condition is filed in: its type's trade (lib/projectPackages.js newConditionPackageId), not the
+  // trade on screen; a Flooring tag is taken, adoptable or new against the Flooring package (trades tester 2026-12-16)
+  const targetPackageId = packageOf ? packageOf(mode === "flooring" ? "" : trade) : workPackageId;
   const measure = choices.includes(measureKind) ? measureKind : "area";
+  // the height box leaves with the measure that asks for it (a count, a volume): its unusable text goes with it
+  const heightShown = mode === "generic" && ['area', 'linear'].includes(measure);
+  useEffect(() => { if (!heightShown) setHeightErr(''); }, [heightShown]);
 
   // ── your conditions ──
   const [library, setLibrary] = useState(null);           // { conditions, can_save } once loaded
@@ -87,7 +96,8 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
   const [companyTrades, setCompanyTrades] = useState([]);
   const allowed = useMemo(() => selectedTrades(packageTrades, companyTrades, flooringOn), [packageTrades, companyTrades, flooringOn]);
   const libTrade = mode === "flooring" ? "flooring" : trade.trim().toLowerCase();
-  const tradeLabel = library?.trade_labels?.[libTrade] || tradeWord(libTrade);   // "doors_windows" reads "Doors & windows"
+  // "doors_windows" reads "Doors & windows", in the app's language ("Puertas y ventanas"); a typed trade stays as typed
+  const tradeLabel = tradeLabelText(library?.trade_labels?.[libTrade] || tradeWord(libTrade));
   const libRows = useMemo(() => entriesForTrade(library?.conditions, libTrade, conditions), [library, libTrade, conditions]);
   const libFresh = libRows.filter((e) => !e.onJob && !e.tagTakenBy);
   // shortcuts to your conditions in the other trades this project or company selected — never a trade nobody chose
@@ -104,7 +114,8 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
       const made = [];
       for (const entry of entries) {
         const add = libraryAddition(entry, { book, assemblies, conditions: [...conditions, ...made] });
-        onCreate(add.tag, null, add.generic.suite_id ? add.generic : { ...add.generic, work_package_id: workPackageId }, add.meta);
+        // filed by its trade at the mint (lib/projectPackages.js newConditionPackageId), never the trade on screen
+        onCreate(add.tag, null, add.generic, add.meta);
         made.push({ color: add.meta.color, measure_kind: add.meta.measure });
         if (add.warning) toast.warn(add.warning, { key: `lib-warn-${entry.id}` });
       }
@@ -137,25 +148,20 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
   // Adoptable = a parsed finish that isn't already drawn as a condition, by tag
   // identity OR by an existing link (a condition labeled anything can already own
   // a scope item — offering it again would be offering a duplicate).
-  const available = useMemo(() => scopes.filter((s) => {
-    if (s.work_package_id && s.work_package_id !== workPackageId) return false;
-    if (s.trade) return false;
-    if (!s.finish_tag) return false;
-    if (linked.has(s.id) || taken.has(normTag(s.finish_tag))) return false;
-    const needle = q.trim().toLowerCase();
-    return !needle || `${s.finish_tag} ${s.flooring_type || ""}`.toLowerCase().includes(needle);
-  }), [scopes, taken, linked, q, workPackageId]);
+  // the finishes waiting, apart from the filter: an empty list is "all adopted" only when none is (W14)
+  const finishes = useMemo(() => parsedFinishes(scopes, { taken, linked, packageId: targetPackageId, q }), [scopes, taken, linked, q, targetPackageId]);
+  const available = finishes.available;
 
   const freeTag = free.trim();
   // A free-typed tag that matches a parsed finish isn't new — say so, and adopt it.
   const freeMatch = mode === "flooring" && freeTag ? scopes.find((s) => !s.trade &&
-    (!s.work_package_id || s.work_package_id === workPackageId) && normTag(s.finish_tag) === normTag(freeTag)) : null;
-  const freeTaken = freeTag && conditions.some(c => (c.work_package_id || '') === workPackageId &&
+    (!s.work_package_id || s.work_package_id === targetPackageId) && normTag(s.finish_tag) === normTag(freeTag)) : null;
+  const freeTaken = freeTag && conditions.some(c => (c.work_package_id || '') === targetPackageId &&
     (mode === 'flooring' ? !c.trade : c.trade === trade.trim().toLowerCase()) && normTag(c.finish_tag) === normTag(freeTag));
 
   const meta = (via) => ({ via, measure, color });
   const submitFree = () => {
-    if (!freeTag || freeTaken) return;
+    if (!freeTag || freeTaken || heightErr) return;
     try {
       const standard = [['area', 'linear'].includes(measure) && height !== '' ? `height_ft = ${height}` : '',
         measure === 'volume' && depth !== '' ? `depth_ft = ${depth}` : ''].filter(Boolean).join('\n');
@@ -167,7 +173,7 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
       // the estimator turned that off here; the job's condition carries the choice, so it can be changed later
       const keep = library?.can_save && saveToLibrary;
       onCreate(freeMatch ? freeMatch.finish_tag : freeTag, freeMatch || null,
-        mode === "generic" ? { ...genericConditionSpec(trade, measure, [standard, paramsText].filter(Boolean).join('\n')), parameter_metadata, work_package_id: workPackageId } : { suite_id: 'flooring' },
+        mode === "generic" ? { ...genericConditionSpec(trade, measure, [standard, paramsText].filter(Boolean).join('\n')), parameter_metadata } : { suite_id: 'flooring' },
         { ...meta(typed ? "typed" : "plans"), ...(typed && library?.can_save && !saveToLibrary ? { patch: { library_opt_out: true } } : {}) });
       if (typed && keep) toast.info(tx("{{freeTag}} is saved to your conditions — on your next project it's one click under “Your {{tradeLabel}} conditions”.", { freeTag, tradeLabel }), { key: "lib-saved" });
     } catch (e) { setErr(e.message); }
@@ -199,14 +205,14 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
             <div role="radiogroup" aria-labelledby="add-cond-measure" className="ot-seg cv-add-seg">
               {choices.map((m) => (
                 <button key={m} type="button" role="radio" aria-checked={measure === m} onClick={() => setMeasureKind(m)}
-                  title={`${MEASURES[m].label} — ${measureUnit(m, units)}${MEASURES[m].note ? ` (${MEASURES[m].note})` : ""}`}>
-                  {MEASURES[m].label} <span className="cv-add-unit">{measureUnit(m, units)}</span>
+                  title={`${measureWord(m)} — ${measureUnit(m, units)}${MEASURES[m].note ? ` (${tx("area × depth")})` : ""}`}>
+                  {measureWord(m)} <span className="cv-add-unit">{measureUnit(m, units)}</span>
                 </button>
               ))}
             </div>
           </div>
           {mode === "flooring" && measure === "count" && <span className="cv-add-hint">{tx("Counts suit thresholds, transition pieces and stair nosings. Floor finishes measured in area stay area-only.")}</span>}
-          {mode === "generic" && ['area', 'linear'].includes(measure) && <label className="ot-label">{units === "metric" ? tx("Height (m)") : tx("Height (ft)")} <span className="ot-opt">{tx("optional")}</span><LengthInput wrapperStyle={{ display: "flex", alignItems: "stretch" }} style={{ width: "100%" }} value={height === "" ? null : Number(height)} units={units} onCommit={(v) => setHeight(v == null ? "" : String(v))} /></label>}
+          {mode === "generic" && ['area', 'linear'].includes(measure) && <label className="ot-label">{units === "metric" ? tx("Height (m)") : tx("Height (ft)")} <span className="ot-opt">{tx("optional")}</span><LengthInput parse={parseHeight} keepInvalid onError={setHeightErr} wrapperStyle={{ display: "flex", alignItems: "stretch" }} style={{ width: "100%" }} value={height === "" ? null : Number(height)} units={units} onCommit={(v) => setHeight(v == null ? "" : String(v))} /></label>}
           {mode === "generic" && measure === 'volume' && <label className="ot-label">{units === "metric" ? tx("Depth (m)") : tx("Depth (ft)")}<LengthInput wrapperStyle={{ display: "flex", alignItems: "stretch" }} style={{ width: "100%" }} value={depth === "" ? null : Number(depth)} units={units} onCommit={(v) => setDepth(v == null ? "" : String(v))} /></label>}
           {mode === "generic" && <details><summary>{tx("Additional assembly parameters")}</summary><label className="ot-label">{tx("Custom parameters")}<textarea className="ot-input" value={paramsText} onChange={(e) => setParamsText(e.target.value)} placeholder={tx("pitch_rise = 6")} rows={3} /></label></details>}
           <div className="cv-add-measure">
@@ -226,7 +232,7 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
           <div className="cv-add-section">
             <div className="cv-add-section-head">
               <span className="cv-dlg-label">{tx("From the plans")}</span>
-              {available.length > 6 && (
+              {(finishes.waiting > 6 || q) && (
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx("Filter…")} aria-label={tx("Filter the parsed finishes")} className="ot-input cv-add-filter" />
               )}
             </div>
@@ -240,6 +246,9 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
                       unclaimed — this line read "Every parsed finish is already a condition"
                       unconditionally, which is what stopped the search for PTW1/PTW2. */}
                   {!scopes.length ? tx("Nothing parsed yet.")
+                    : finishes.filtered ? tx("No parsed finish matches the filter.")
+                    : finishes.elsewhere === 1 ? tx("One parsed finish is not a condition yet: it is filed under another package.")
+                    : finishes.elsewhere > 1 ? tx("{{count}} parsed finishes are not conditions yet: they are filed under another package.", { count: finishes.elsewhere })
                     : scheduleOnly.length ? tx("Every finish in the parsed scope is already a condition — but the schedule holds more, below.")
                     : tx("Every parsed finish is already a condition.")}
                 </div>
@@ -295,8 +304,8 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <input id="add-cond-tag" ref={inputRef} value={free} maxLength={60} onChange={(e) => setFree(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submitFree(); } }}
-              placeholder={mode === "generic" ? "e.g. P-1" : "e.g. LVT-1"} className="ot-input" style={{ flex: 1, minWidth: 0 }} />
-            <button type="button" className="ot-btn ot-btn-primary" onClick={submitFree} disabled={!freeTag || !!freeTaken}>{tx("Create")}</button>
+              placeholder={mode === "generic" ? tx("e.g. P-1") : tx("e.g. LVT-1")} className="ot-input" style={{ flex: 1, minWidth: 0 }} />
+            <button type="button" className="ot-btn ot-btn-primary" onClick={submitFree} disabled={!freeTag || !!freeTaken || !!heightErr}>{tx("Create")}</button>
           </div>
           {library?.can_save && !freeMatch && <label className="cv-add-hint cv-lib-keep">
             <input type="checkbox" checked={saveToLibrary} onChange={(e) => setSaveToLibrary(e.target.checked)} />
@@ -316,9 +325,13 @@ export default function AddConditionDialog({ conditions = [], scopes = [], sched
   );
 }
 
+// A measure's name in the app's language (lib/conditionDefaults.js MEASURES stays English: the MCP engines read it)
+const MEASURE_WORDS = { area: tx("Area"), linear: tx("Linear"), count: tx("Count"), volume: tx("Volume") };
+const measureWord = (m) => MEASURE_WORDS[m === "each" ? "count" : m] || MEASURE_WORDS.area;
+
 // A trade chip's words: the catalog label as written ("Doors & windows", not CSS-capitalized "Doors & Windows"); a typed
 // trade gets a capital first letter only.
-const chipWord = (t) => { const w = tradeWord(t); return w.charAt(0).toUpperCase() + w.slice(1); };
+const chipWord = (t) => { const w = tradeLabelText(tradeWord(t)); return w.charAt(0).toUpperCase() + w.slice(1); };
 
 // "Your <trade> conditions": one row per saved condition (one click adds it), "Add all" for a fresh job, and the
 // other trades you have conditions in.
@@ -340,7 +353,7 @@ function LibrarySection({ units = "imperial", trade, tradeWord: tradeWordShown =
           return <button key={e.id} type="button" className="cv-add-row cv-lib-row" disabled={blocked} onClick={() => onAdd(e)}
             title={e.onJob ? tx("{{tag}} is already on this job", { tag: e.tag })
               : e.tagTakenBy ? tx("This job already has a {{tagTakenBy}} condition tagged {{tag}} — the estimate groups by tag, so rename one before adding this", { tagTakenBy: e.tagTakenBy, tag: e.tag })
-              : tx("Add {{tag}}: {{v1}} ({{unit}}), {{pricingLabel}}", { tag: e.tag, v1: MEASURES[e.measure_kind === "each" ? "count" : e.measure_kind]?.label || "Area", unit, pricingLabel: pricingLabel(e) })}>
+              : tx("Add {{tag}}: {{v1}} ({{unit}}), {{pricingLabel}}", { tag: e.tag, v1: measureWord(e.measure_kind), unit, pricingLabel: pricingLabel(e) })}>
             <span className="cv-lib-swatch" style={{ "--swatch": e.look?.color || "var(--ink-faint)" }} aria-hidden />
             <b>{e.tag}</b>
             <span className="cv-add-row-sub">{e.name && e.name !== e.tag ? e.name.replace(new RegExp(`^${e.tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`), "") : ""}</span>

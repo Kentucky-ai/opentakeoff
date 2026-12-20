@@ -74,7 +74,7 @@ def _page_label(sheet_id: str) -> str:
 
 
 def sheet_info(project_id: str, ann: dict, sheet_ids) -> dict:
-    """{sheet_id: {group, label, aspect, ft_per_unit, superseded}} for the sheets the shapes are on."""
+    """{sheet_id: {group, label, aspect, height_pt, ft_per_unit, superseded}} for the sheets the shapes are on."""
     import sheet_image
     rows = _plan_rows(project_id)
     upp = {s.get("sheet_id"): s.get("units_per_px") for s in ann.get("sheets") or [] if isinstance(s, dict)}
@@ -94,6 +94,7 @@ def sheet_info(project_id: str, ann: dict, sheet_ids) -> dict:
             w, h, _rot = sheet_image.sheet_page_pt(source, sid)
             if w > 0 and h > 0:
                 info["aspect"] = w / h
+                info["height_pt"] = h   # a count marker's symbol is sized on paper (overlap_guard._symbol_reach)
                 scale = float(upp.get(sid) or 0)
                 if scale > 0:
                     info["ft_per_unit"] = 2.0 * h * scale   # one page height in feet (pages render at 2 px a point)

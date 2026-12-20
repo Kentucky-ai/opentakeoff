@@ -1,4 +1,5 @@
 """Additive project defaults. Legacy reads never rewrite project/model bytes."""
+import re
 from typing import Literal
 
 from fastapi import HTTPException
@@ -126,6 +127,25 @@ def packages_for_company_trades(trades) -> list[dict]:
     return packages
 
 
+def company_active_package_id(packages) -> str:
+    """The package a new project opens on: the company's primary trade (settings.primary_trade) when it is in the bid,
+    else the first trade the company picked, General only when it picked none (tester 2026-12-15: a new project's trade
+    was General for a company that bids one trade). Same rule as the frontend's defaultActivePackageId."""
+    import settings
+    rows = [p for p in packages or [] if isinstance(p, dict) and p.get("id")]
+    if not rows:
+        return "general"
+    import trade_catalog
+    trades = settings.saved_value("trades_in_scope")
+    primary = trade_catalog.company_primary(settings.saved_value("primary_trade"), trades if isinstance(trades, list) else [])
+    if primary:
+        want = package_for_trade_name(primary)
+        hit = next((p for p in rows if p["id"] == want["id"] or (want["trade"] != "general" and p.get("trade") == want["trade"])), None)
+        if hit is not None:
+            return hit["id"]
+    return next((p["id"] for p in rows if p["id"] != "general" and p.get("trade") != "general"), rows[0]["id"])
+
+
 def company_trades() -> list[str] | None:
     """The trades the company saved in company setup / Settings, or None when it never picked any ("not set yet")."""
     import settings
@@ -153,7 +173,8 @@ def trade_choices() -> dict:
         if recent.get("trades"):
             company = [WorkPackage(**GENERAL_PACKAGE).model_dump(mode="json"),
                        *[package_for_trade_name(t) for t in recent["trades"]]]
-    return {"company_packages": company, "choices": every, "company_trades_set": saved is not None,
+    return {"company_packages": company, "company_active_package_id": company_active_package_id(company),
+            "choices": every, "company_trades_set": saved is not None,
             **({"suggested_trades": recent["trades"], "suggested_from_projects": recent["projects"]} if recent.get("trades") else {}),
             "catalog": trade_catalog.as_dicts()}
 
@@ -204,6 +225,14 @@ def assign_condition_packages(record, conditions) -> int:
     for condition in conditions:
         if not isinstance(condition, dict) or (condition.get("work_package_id") or "") in ids:
             continue
+        if general is None and _needs_general(condition, packages):
+            # project-wide work (or a trade no package serves) waits for the General package the next write adds
+            # (gain_general_package), never the trade on screen: G-1 saved before the canvas's PUT work-packages landed
+            # was re-booked to Doors (coordinator check 2026-12-16)
+            if condition.get("work_package_id") != "general":
+                condition["work_package_id"] = "general"
+                changed += 1
+            continue
         trade = str(condition.get("trade") or "").strip().lower()
         if trade:
             match = next((p for p in packages if trade in (p.get("trade"), p.get("suite_id"))), None)
@@ -212,6 +241,40 @@ def assign_condition_packages(record, conditions) -> int:
         condition["work_package_id"] = (match or fallback)["id"]
         changed += 1
     return changed
+
+
+def _needs_general(condition, packages) -> bool:
+    """A condition whose package is not one of the project's and that only the General package can own: it names
+    "general", its trade is General, or no package serves its trade (an untraded condition is flooring)."""
+    import package_cost_policy
+    if not isinstance(condition, dict) or (condition.get("work_package_id") or "") in {p["id"] for p in packages}:
+        return False
+    trade = str(condition.get("trade") or "").strip().lower() or "flooring"
+    if condition.get("work_package_id") == "general" or package_cost_policy._trade_key(trade) == "general":
+        return True
+    return not any(package_cost_policy._serves(p, trade) for p in packages)
+
+
+def gain_general_package(project_id, conditions) -> bool:
+    """The project gains the General package when a condition being saved needs it (_needs_general), the way the
+    canvas asks for it (lib/projectPackages.js packagesServingTrade, PUT work-packages) — on the server, so the outcome
+    does not hang on which of the two saves arrives first. The active package is kept; the version moves, so a stale
+    PUT of the same packages reads a conflict and re-reads. Projects from before work packages are untouched. Returns
+    whether it was added. Callers hold the project's write lock (store.update_project takes it again)."""
+    import store
+    record = store.get_project(project_id) or {}
+    if "work_packages" not in record:
+        return False
+    context = projection(record)
+    packages = context["work_packages"]
+    if not packages or any(p["id"] == "general" or p.get("trade") == "general" for p in packages):
+        return False
+    if not any(_needs_general(c, packages) for c in conditions or []):
+        return False
+    store.update_project(project_id, work_packages=[*packages, WorkPackage(**GENERAL_PACKAGE).model_dump(mode="json")],
+                         active_work_package_id=context["active_work_package_id"],
+                         work_package_version=context["version"] + 1)
+    return True
 
 
 def active_package(record):
@@ -274,6 +337,50 @@ def trades_in_words(names) -> str:
     return (out[:1].upper() + out[1:]) if out else "Construction"
 
 
+_FLOOR_WORDS = re.compile(r"\b(floor|flooring|resilient|carpet|lvt|lvp|vct|vinyl|tile|terrazzo|epoxy|rubber|base|"
+                          r"transition|tread|nosing|wood|sealed concrete|polished concrete)\b", re.I)
+
+
+# a level's name is not a floor finish ("1st Floor", "Ground floor", "Floor 2"): lib/conditionTrades.js LEVEL_WORDS
+_LEVEL_WORDS = re.compile(r"\b(?:\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|sixth|ground|main|upper|lower|top|"
+                          r"basement|mezzanine|level\s+\d+)\s+floors?\b|\bfloors?\s+(?:\d+|[a-z])\b(?!\s*(?:x|/))", re.I)
+
+
+def _norm_trade(text) -> str:
+    value = getattr(text, "value", text)     # a FlooringType enum reads as its value
+    return re.sub(r"[_\s]+", " ", str(value or "").lower()).strip()
+
+
+def _trade_of_word(t: str) -> str:
+    return "flooring" if t in ("floor", "floors") else "doors" if t == "door" else t
+
+
+def _package_key(package) -> str:
+    """lib/conditionTrades.js packageKey: "general", the package's trade, or ``pkg:<id>`` for a package with no trade."""
+    trade = _norm_trade(package.get("trade"))
+    if package.get("id") == "general" or trade == "general":
+        return "general"
+    return _trade_of_word(trade) if trade else f"pkg:{package.get('id')}"
+
+
+def _trade_group(item, packages) -> str:
+    """The trade a canvas condition or scope item is filed under in the Estimate and on the canvas's rail
+    (lib/conditionTrades.js tradeKeyOf, kept in step with it): the trade it names, Flooring for a flooring type, the
+    trade of the package it sits in, Flooring for floor words in its name, else General."""
+    get = item.get if isinstance(item, dict) else (lambda k: getattr(item, k, None))
+    t = _norm_trade(get("trade"))
+    if t and t != "general":
+        return _trade_of_word(t)
+    ft = _norm_trade(get("flooring_type"))
+    if ft and ft != "unknown":
+        return "flooring"
+    package = next((p for p in packages if get("work_package_id") and p.get("id") == get("work_package_id")), None)
+    if package and _package_key(package) != "general":
+        return _package_key(package)
+    words = " ".join(str(get(k) or "") for k in ("finish_tag", "name", "label", "product", "description"))
+    return "flooring" if _FLOOR_WORDS.search(_LEVEL_WORDS.sub(" ", words)) else "general"
+
+
 def update(project_id, body):
     import store
     import main
@@ -298,8 +405,17 @@ def update(project_id, body):
         # sent to the estimate. Read through the shared file/Postgres projection.
         model = pipeline.load_model(project_id)
         linked = {getattr(scope, "work_package_id", "") for scope in model.scope_items} if model else set()
-        linked.update(condition.get("work_package_id") or ""
-                      for condition in main._read_annotations(project_id).get("conditions", []))
+        conditions = [c for c in main._read_annotations(project_id).get("conditions", []) if isinstance(c, dict)]
+        linked.update(condition.get("work_package_id") or "" for condition in conditions)
+        # what the Estimate files under a trade holds it too (tester W8: Flooring was removed while it held an add-on
+        # line and F-1, a Flooring-type condition in General, and its tab stayed with them): an add-on line added on
+        # its tab, and a condition or item of its trade wherever it is filed (lib/conditionTrades.js tradeKeyOf)
+        packages_now = list(old.values())
+        filed = {getattr(addon, "work_package_id", "") or "" for addon in (model.addons if model else [])}
+        groups = {_trade_group(item, packages_now) for item in [*(model.scope_items if model else []), *conditions]}
+        linked.update(package["id"] for package in packages_now
+                      if package["id"] in filed or ((key := _package_key(package)) != "general"
+                                                    and (key in groups or f"trade:{key}" in filed)))
         for identity in linked - {""}:
             if identity not in new or any(old.get(identity, {}).get(key) != new[identity].get(key)
                                           for key in ("trade", "suite_id", "suite_version")):

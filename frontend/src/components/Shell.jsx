@@ -37,7 +37,7 @@ import { useAppearance, followsSystem } from "../lib/workspaceAppearance.js";
 import { useCompanyName, useCompanyLogo, companyNameChanged } from "../lib/companyName.js";
 import { useAccount, signOut as accountSignOut, startSignIn } from "../lib/account.js";
 import { companyRole } from "../lib/signedInAs.js";
-import { companyToAdopt, sidebarPerson } from "../lib/sidebarIdentity.js";
+import { companyToAdopt, isLocalStandIn, sidebarPerson } from "../lib/sidebarIdentity.js";
 import { getFocusMode, onFocusModeChange } from "../lib/focusMode.js";
 import { platformShortcut } from "../lib/canvasFeedback.js";
 import { useMarketplaceOpen } from "../lib/marketplace.js";
@@ -74,7 +74,7 @@ function useUpdateAvailable() {
     let off = false;
     const check = () => api.health().then((h) => {
       if (!off && h.ui && h.ui !== mine) setStale(true);
-    }).catch(() => { });   // transient network noise never shows the chip
+    }).catch(() => {});   // transient network noise never shows the chip
     const t = setInterval(check, 5 * 60 * 1000);
     const onVis = () => { if (document.visibilityState === "visible") check(); };
     document.addEventListener("visibilitychange", onVis);
@@ -164,9 +164,9 @@ function UserMenu({ person, roleText, isAdmin, onClose, onSignOut, anchorRef, co
         </span>
       </div>
       <div className="ot-menu-sep" />
-      <button type="button" role="menuitem" data-menu-item className="ot-menu-item" onClick={() => go("/settings#account")}><Icon name="user" size={17} />{tx("My settings")}</button>
-      {person.account && <button type="button" role="menuitem" data-menu-item className="ot-menu-item" onClick={() => go("/settings#account-ai")}><Icon name="sparkle" size={17} />{tx("Kentucky AI account")}</button>}
-      {isAdmin && <button type="button" role="menuitem" data-menu-item className="ot-menu-item" onClick={() => go("/settings#company")}><Icon name="building" size={17} />{tx("Company settings")}</button>}
+      <button type="button" role="menuitem" data-menu-item className="ot-menu-item" onClick={() => go("/library#account")}><Icon name="user" size={17} />{tx("My settings")}</button>
+      {person.account && <button type="button" role="menuitem" data-menu-item className="ot-menu-item" onClick={() => go("/library#account-ai")}><Icon name="sparkle" size={17} />{tx("Kentucky AI account")}</button>}
+      {isAdmin && <button type="button" role="menuitem" data-menu-item className="ot-menu-item" onClick={() => go("/library#company")}><Icon name="building" size={17} />{tx("Company settings")}</button>}
       <button type="button" role="menuitem" data-menu-item className="ot-menu-item" onClick={() => go("/library")}><Icon name="library" size={17} />{tx("Library")}</button>
       <div className="ot-menu-sep" />
       <div className="ot-menu-label">{tx("Theme")}</div>
@@ -198,7 +198,8 @@ export default function Shell() {
   const prod = useProduct();
   const companyLogo = useCompanyLogo();
   const { user, signedIn, isManager, isOwner, logout, mode: authMode } = useAuth();
-  // Team (the manager rollup at /dashboard) is a hosted workspace's only (lib/hostedWorkspace.js): the desktop app shows no Team in the sidebar. The page and its route are kept for a hosted version.
+  // Team (the manager rollup at /dashboard) is a hosted workspace's only (lib/hostedWorkspace.js; owner 2026-12-08: "Team isn't even a
+  // thing in our app anymore"): the desktop app shows no Team in the sidebar. The page and its route are kept for a hosted version.
   const hosted = useHostedWorkspace();
   const isAdmin = isManager;
   const platformGuide = usePlatformComponent("guide", !LocalGuide && !!signedIn);
@@ -208,7 +209,6 @@ export default function Shell() {
   // ("Pat's Space", none yet) takes the account's company — saved once, so bids and the title bar carry it too — and the
   // person row is the account's person and company role, with the signed-in dot; the separate account card goes.
   const account = useAccount();
-  const person = sidebarPerson(user, account);
   // Free use needs no account (founder 2026-11-30), so the nudge to create one is a row on the Finish setup list, not a
   // wall: shown while this app is signed out of Kentucky AI and the welcome card has been answered.
   const accountSigned = account.state === "signed_in" || account.state === "offline";
@@ -222,6 +222,9 @@ export default function Shell() {
     api.saveSettings({ company_name: adopt }).then(() => companyNameChanged(adopt)).catch(() => { /* a seat that may not save: shown, not stored */ });
   }, [adopt, isAdmin]);
   const companyName = adopt || savedCompanyName;
+  // the saved company name wins over the sign-in's: a rename in Settings shows at once (companyNameChanged) and after reload
+  const seat = sidebarPerson(user, account, companyName);
+  const person = isLocalStandIn(seat.name) ? { ...seat, name: tx("Local estimator") } : seat;
   const companyLabel = companyName || prod.tenant || `${prod.name} workspace`;
   // Your own avatar wears your identity colour — the one teammates see on your cursor, tints and avatar (inside a project
   // the colour the project assigned you; elsewhere the same stable fallback), never the brand teal (FINAL2 run)
@@ -259,7 +262,10 @@ export default function Shell() {
     try { seen = !!localStorage.getItem("spline_tour_seen"); } catch { /* storage blocked */ }
     if (!isAdmin || loc.pathname !== "/" || seen) { setSetupChecked(true); return undefined; }
     let live = true;
-    const quick = () => api.getSettings().then((s) => { if (live && needsSetup(s)) { setSetupMode("quick"); setSetupOpen(true); } }).catch(() => { }).finally(() => live && setSetupChecked(true));
+    // only while the person is still on the dashboard: a new company's first landing moves them to a blank canvas, and the
+    // guide's late answer (it waits on the Kentucky AI sign-in) must not pull them off it into setup
+    const quick = () => (window.location.pathname !== "/" ? Promise.resolve().then(() => live && setSetupChecked(true))
+      : api.getSettings().then((s) => { if (live && window.location.pathname === "/" && needsSetup(s)) { setSetupMode("quick"); setSetupOpen(true); } }).catch(() => {}).finally(() => live && setSetupChecked(true)));
     if (guideWait) return () => { live = false; };
     if (!GuideHost) { quick(); return () => { live = false; }; }
     // the guide runs setup; only when it says it can't does the dialog open (it answers once, also to a late listener)
@@ -375,10 +381,10 @@ export default function Shell() {
   const phone = tier === "phone";
   // a project page (not the canvas, which rails on its own above) gives the title block and stage index the room below 1280
   const inProject = /^\/projects\/(?!new$)[^/]+\/?$/.test(loc.pathname);
-  // the Library has its own section list: below 1280 it rails like a project page (e2e4: expanded at 1100 there).
-  // Settings does NOT rail the sidebar: it was the one nav item that collapsed it (founder test 2026-11-25); its section
-  // list narrows instead (platform.css .st .set-frame-index), and the sidebar keeps whatever the person chose.
-  const autoRail = tier === "narrow" || ((inProject || loc.pathname.startsWith("/library")) && tier === "wide");
+  // the Library has its own section list: below 1280 its price sections rail the sidebar like a project page (e2e4:
+  // expanded at 1100 there). Its settings sections (a #hash: Company, Account) do NOT: Settings was the one nav item
+  // that collapsed the sidebar (founder test 2026-11-25), and their cards have the room.
+  const autoRail = tier === "narrow" || ((inProject || (loc.pathname.startsWith("/library") && !loc.hash)) && tier === "wide");
   const rail = !phone && (collapsed || (autoRail && !narrowOpen));
   const toggleRail = () => (autoRail && !collapsed ? setNarrowOpen((o) => !o) : setCollapsed((c) => !c));
 
@@ -398,29 +404,29 @@ export default function Shell() {
   const [inboxUnread, setInboxUnread] = useState(0);
   useEffect(() => {
     let live = true;
-    const poll = () => api.inboxUnread().then((r) => { if (live) setInboxUnread(r.unread || 0); }).catch(() => { });
+    const poll = () => api.inboxUnread().then((r) => { if (live) setInboxUnread(r.unread || 0); }).catch(() => {});
     poll();
     const stop = pollWhileVisible(poll, 60000);
     window.addEventListener("otp-inbox-changed", poll);
     return () => { live = false; stop(); window.removeEventListener("otp-inbox-changed", poll); };
   }, []);
-  const onProjects = path === "/" || (path.startsWith("/projects") && path !== "/projects/new");
+  const onProjects = path === "/" || (path.startsWith("/projects") && path !== "/projects/new" && path !== "/projects/start");
   // the project's name leads the top bar and the browser tab, so many open tabs can be told apart
-  const projectKey = shellProject && shellProject !== "new" ? decodeURIComponent(shellProject) : "";
+  const projectKey = shellProject && shellProject !== "new" && shellProject !== "start" ? decodeURIComponent(shellProject) : "";
   const [projectName, setProjectName] = useState({ id: "", name: "" });
   useEffect(() => {
     if (!projectKey) return undefined;
     let live = true;
-    const load = () => api.getProject(projectKey).then((p) => { if (live && p?.name) setProjectName({ id: projectKey, name: p.name }); }).catch(() => { });
+    const load = () => api.getProject(projectKey).then((p) => { if (live && p?.name) setProjectName({ id: projectKey, name: p.name }); }).catch(() => {});
     load();
     window.addEventListener("otp-project-renamed", load);
     return () => { live = false; window.removeEventListener("otp-project-renamed", load); };
   }, [projectKey]);
   const currentName = projectKey && projectName.id === projectKey ? projectName.name : "";
-  const routeLabel = (path.startsWith("/projects/") && path !== "/projects/new" && currentName) ? currentName : path === "/" ? tx("Projects") : path === "/projects/new" ? tx("New project") : onCanvas ? tx("Takeoff")
+  const routeLabel = (path.startsWith("/projects/") && path !== "/projects/new" && path !== "/projects/start" && currentName) ? currentName : path === "/" ? tx("Projects") : path === "/projects/new" || path === "/projects/start" ? tx("New project") : onCanvas ? tx("Takeoff")
     : path.startsWith("/projects/") ? tx("Project") : path === "/owner" ? tx("Company overview") : path === "/dashboard" ? tx("Team")
-      : path === "/settings" ? tx("Settings") : path === "/guide" ? tx("User guide") : path === "/about" ? tx("About") : path.startsWith("/library") ? tx("Library") : path.startsWith("/marketplace") ? tx("Marketplace")
-        : path.startsWith("/inbox") ? tx("Inbox") : path.startsWith("/bids") ? tx("Bids") : path.startsWith("/setup") ? tx("Company setup") : "";
+    : path === "/guide" ? tx("User guide") : path === "/about" ? tx("About") : path.startsWith("/library") ? tx("Library") : path.startsWith("/marketplace") ? tx("Marketplace")
+    : path.startsWith("/inbox") ? tx("Inbox") : path.startsWith("/bids") ? tx("Bids") : path.startsWith("/setup") ? tx("Company setup") : "";
 
   useEffect(() => {
     const base = prod.tenant ? `${prod.tenant} · OpenTakeoff` : "OpenTakeoff";
@@ -441,13 +447,17 @@ export default function Shell() {
   </>);
 
   const roleText = person.account && person.kaRole ? companyRole(person.kaRole) : ROLE_LABEL[user?.role] || tx("Member");
+  // New project's blank canvas (pages/ProjectStart.jsx, the .cv-state drop target) is full-bleed: it lies over the sidebar
+  // and the top bar, so those are inert there, out of the Tab order and the accessibility tree (live test 2026-12-15: 20
+  // hidden sidebar stops came before Browse files)
+  const coveredByPage = path === "/projects/start";
   const sidebarCls = `ot-sidebar ${rail ? "is-rail" : ""} ${hideSidebar ? "is-hidden" : ""} ${phone && drawerOpen ? "is-open" : ""}`;
 
   return (
     <div className={`ot-shell spline-shell ${appearance !== "classic" ? "premium-workspace spline-premium" : ""}`} data-workspace-look={appearance} data-surface={onCanvas ? "canvas" : "app"}>
       <a href="#ot-main" className="ot-skip-link" onClick={(e) => { e.preventDefault(); const m = document.getElementById("ot-main"); if (m) { m.focus({ preventScroll: true }); m.scrollIntoView?.({ block: "nearest" }); } }}>{tx("Skip to main content")}</a>
       <div className={`ot-scrim ${phone && drawerOpen ? "is-open" : ""}`} onClick={() => setDrawerOpen(false)} aria-hidden="true" />
-      <aside className={sidebarCls} aria-label={tx("Workspace navigation")} id="ot-sidebar">
+      <aside className={sidebarCls} aria-label={tx("Workspace navigation")} id="ot-sidebar" inert={coveredByPage || undefined}>
         <div className="ot-side-head">
           <Link to="/" className="ot-brand-link" aria-label={tx("OpenTakeoff — projects")}>
             {rail ? <OpenTakeoffMark tile size={34} /> : <OpenTakeoffMark size={22} />}
@@ -485,7 +495,7 @@ export default function Shell() {
               </span>
             </>);
             return isAdmin
-              ? <Link to="/settings#company" className="ot-workspace" title={rail ? companyLabel : tx("Company settings")} aria-label={tx("{{companyLabel}} — company settings", { companyLabel })}>{inner}</Link>
+              ? <Link to="/library#company" className="ot-workspace" title={rail ? companyLabel : tx("Company settings")} aria-label={tx("{{companyLabel}} — company settings", { companyLabel })}>{inner}</Link>
               : <div className="ot-workspace" title={rail ? companyLabel : undefined}>{inner}</div>;
           })()}
 
@@ -495,39 +505,38 @@ export default function Shell() {
           </button>
 
           <NavGroup>
-            <NavItem to="/projects/new" icon="plus" label={tx("New project")} active={path === "/projects/new"} rail={rail} />
+            <NavItem to="/projects/start" icon="plus" label={tx("New project")} active={path === "/projects/new" || path === "/projects/start"} rail={rail} />
             <NavItem to="/bids" icon="calendar" label={tx("Bids")} about={tx("bid dates, what's sent, won and lost")} active={path.startsWith("/bids")} rail={rail} />
             <NavItem to="/" icon="folder" label={tx("Projects")} about={tx("every project's takeoff and estimate")} active={onProjects} rail={rail} />
-            <NavItem to="/inbox" icon="inbox" label={tx("Inbox")} about={tx("bid invites, addenda and RFI replies")} active={path.startsWith("/inbox")} rail={rail} badge={inboxUnread} />
-            <NavItem to="/library" icon="library" label={tx("Library")} about={tx("your prices, assemblies, conditions and templates")} active={path.startsWith("/library")} rail={rail} />
             {marketOpen && <NavItem to="/marketplace" icon="product" tour="nav-marketplace" label={tx("Marketplace")} about={tx("Kentucky AI extensions and models")} active={path.startsWith("/marketplace")} rail={rail} />}
           </NavGroup>
 
           {((isAdmin && setupLeft.length > 0) || accountStep) && (() => {
             const left = (isAdmin ? setupLeft.length : 0) + (accountStep ? 1 : 0);
             return (
-              <NavGroup label={rail ? undefined : tx("Finish setup")}>
-                <NavItem onClick={() => setSetupListOpen((o) => !o)} icon="sparkle" rail={rail}
-                  label={rail ? tx("Finish setup: {{length}} left", { length: left }) : left === 1 ? tx("1 step left") : tx("{{n}} steps left", { n: left })} />
-                {setupListOpen && !rail && (
-                  <ul className="ot-setup-list" aria-label={tx("Setup still to do")} style={{ padding: "0 var(--sp-2) var(--sp-2)" }}>
-                    {accountStep && <li key="account"><button type="button" data-testid="setup-account" onClick={() => { setSetupListOpen(false); startSignIn("create").catch((e) => toast.error(e.message)); }}>
-                      <Icon name="plus" size={14} />{tx("Create your free Kentucky AI account")}</button></li>}
-                    {isAdmin && setupLeft.map((id) => <li key={id}><button type="button" onClick={() => { setSetupListOpen(false); if (aiStepGo(id, nav)) return; setSetupStart(id); setSetupDraft(null); setSetupMode("full"); setSetupOpen(true); }}>
-                      <Icon name="plus" size={14} />{STEP_NEED[id] || id}</button></li>)}
-                  </ul>
-                )}
-              </NavGroup>
+            <NavGroup label={rail ? undefined : tx("Finish setup")}>
+              <NavItem onClick={() => setSetupListOpen((o) => !o)} icon="sparkle" rail={rail}
+                label={rail ? tx("Finish setup: {{length}} left", { length: left }) : left === 1 ? tx("1 step left") : tx("{{n}} steps left", { n: left })} />
+              {setupListOpen && !rail && (
+                <ul className="ot-setup-list" aria-label={tx("Setup still to do")} style={{ padding: "0 var(--sp-2) var(--sp-2)" }}>
+                  {accountStep && <li key="account"><button type="button" data-testid="setup-account" onClick={() => { setSetupListOpen(false); startSignIn("create").catch((e) => toast.error(e.message)); }}>
+                    <Icon name="plus" size={14} />{tx("Create your free Kentucky AI account")}</button></li>}
+                  {isAdmin && setupLeft.map((id) => <li key={id}><button type="button" onClick={() => { setSetupListOpen(false); if (aiStepGo(id, nav)) return; setSetupStart(id); setSetupDraft(null); setSetupMode("full"); setSetupOpen(true); }}>
+                    <Icon name="plus" size={14} />{STEP_NEED[id] || id}</button></li>)}
+                </ul>
+              )}
+            </NavGroup>
             );
           })()}
 
-          {(isAdmin || isOwner) && (
-            <NavGroup label={tx("Company")}>
-              {isAdmin && hosted && <NavItem to="/dashboard" icon="team" label={tx("Team")} about={tx("who is estimating what, and AI use")} active={path === "/dashboard"} rail={rail} />}
-              {(isOwner || isAdmin) && <NavItem to="/owner" icon="audit" label={tx("Company overview")} active={path === "/owner"} rail={rail} />}
-              <NavItem to={isAdmin ? "/settings#company" : "/settings#account"} icon="settings" label={tx("Settings")} active={path === "/settings"} rail={rail} />
-            </NavGroup>
-          )}
+          {/* Company: the overview, the Inbox and the Library — the one home for prices, templates, the company's setup
+              and every setting (Settings moved into it), so every seat has the group */}
+          <NavGroup label={tx("Company")}>
+            {isAdmin && hosted && <NavItem to="/dashboard" icon="team" label={tx("Team")} about={tx("who is estimating what, and AI use")} active={path === "/dashboard"} rail={rail} />}
+            {(isOwner || isAdmin) && <NavItem to="/owner" icon="audit" label={tx("Company overview")} active={path === "/owner"} rail={rail} />}
+            <NavItem to="/inbox" icon="inbox" label={tx("Inbox")} about={tx("bid invites, addenda and RFI replies")} active={path.startsWith("/inbox")} rail={rail} badge={inboxUnread} />
+            <NavItem to="/library" icon="library" label={tx("Library")} about={tx("your prices, assemblies, conditions and templates")} active={path.startsWith("/library")} rail={rail} />
+          </NavGroup>
 
           <NavGroup label={tx("Help")}>
             <NavItem to="/guide" icon="help" label={tx("User guide")} hint="?" active={path === "/guide"} rail={rail} />
@@ -576,7 +585,7 @@ export default function Shell() {
         {!hideTopbar && (
           // The canvas's graphite bar: where you are (a bold title, the company under it), then quiet bar buttons. The
           // page's own next action lives in its title block, so the bar carries no second "New project" (audit 1.2 #5).
-          <header className="ot-topbar">
+          <header className="ot-topbar" inert={coveredByPage || undefined}>
             <button type="button" className="ot-bar-btn ot-menu-toggle" data-icon onClick={() => setDrawerOpen(true)} aria-label={tx("Open navigation")} aria-controls="ot-sidebar" aria-expanded={drawerOpen}>
               <Icon name="menu" size={19} />
             </button>

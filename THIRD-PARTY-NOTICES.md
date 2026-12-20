@@ -428,3 +428,19 @@ included. This untagged shared source extends the existing Premium engine.
 Premium adds literal note text and original-coordinate boxes, retains repeated
 note IDs and follows consecutive note blocks. The donor's MEP attribute/formula
 interpretation is not included. Maintenance belongs to Premium's reading engine.
+
+## QuickBooks and Microsoft 365 connectors (Activepieces pieces)
+
+`mcp/scripts/pieces_cli.mjs` runs `@activepieces/piece-quickbooks` 0.3.7 and `@activepieces/piece-microsoft-excel-365`
+0.16.3 from [activepieces/activepieces](https://github.com/activepieces/activepieces), licensed under the MIT Expat
+licence: Copyright (c) 2020-2024 Activepieces Inc. Only the repository's MIT-licensed code is used; its `packages/ee`
+directories (Activepieces Enterprise License) are not. The npm packages carry no licence field; the licence is the
+repository's root LICENSE. The permission notice of the MIT licence ("Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software ... The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.") applies to them.
+
+The pieces are single-file bundles that include these components under their own licences: zod 4.3.6 (MIT), ai 6.0.0
+(Apache-2.0), semver 7.6.0 (ISC), tslib 2.6.2 (0BSD), dayjs 1.11.9 (MIT), nanoid 3.3.8 (MIT), expr-eval 2.0.2 (MIT),
+ipaddr.js 2.3.0 (MIT), deepmerge-ts 7.1.0 (BSD-3-Clause), socket.io-client 4.8.1 (MIT) and
+@microsoft/microsoft-graph-client 3.0.7 (MIT). The sidecar blocks the pieces' process-wide switch-off of TLS
+certificate checks and only talks to the Intuit and Microsoft Graph hosts.

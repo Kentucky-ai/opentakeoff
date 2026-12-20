@@ -28,6 +28,7 @@ import { shapeLabelValue } from "./shapeLabels.js";
 import { parseSheetKey } from "./sheets.js";
 import { safeFilename } from "./downloadFilename.js";
 import { areaVal, areaUnit, lenVal, lenUnit, M_PER_FT, M2_PER_SF, M3_PER_CY } from "./units.js";
+import { conditionHeightFt } from "./conditionHeight.js";
 
 // Named styles -> cellXfs index in stylesXml(). th = bold header with a rule
 // under it; qty = 1-decimal grouped number; int = whole number; b* = bold
@@ -341,7 +342,7 @@ export function takeoffWorkbook({ projectName = "", units = "imperial", conditio
     const sign = s.measure_role === "deduct" ? -1 : 1;
     // mirror the canvas: an explicit height override reads as its own value, even 0
     const h = s.measure_role === "surface_area"
-      ? (s.height_override === true ? s.height_ft : (s.height_ft || c.height_ft)) : null;
+      ? (s.height_override === true ? s.height_ft : (s.height_ft || conditionHeightFt(c))) : null;
     shapesRows.push([int(i + 1), sheetLabel(s.sheet_id), c.finish_tag, ROLE_LABEL[s.measure_role] || s.measure_role,
       cp.area_sf ? qty(av(sign * cp.area_sf)) : "",
       s.measure_role === "linear" && cp.perimeter_lf ? qty(lv(cp.perimeter_lf)) : "",

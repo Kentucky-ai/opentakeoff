@@ -55,6 +55,7 @@ MAX_XLSX_UNZIPPED = 80 * 1024 * 1024       # what the zip may expand to (zip-bom
 MAX_XLSX_MEMBERS = 4000
 MAX_TEMPLATE_CHARS = 60_000
 MAX_TEMPLATES_PER_KIND = 50
+MAX_ASSEMBLIES = 1000   # a GC builds assemblies for every division (library_assemblies)
 MAX_BIDSHEETS = 25
 
 _ID = re.compile(r"[a-z0-9]{1,32}")
@@ -833,14 +834,21 @@ def save_template(kind: str, raw: dict, item_id: str | None = None, by: str = ""
                     if existing.get('created_by') != by or any(existing.get(k) != v for k, v in clean.items()):
                         raise LibraryError(409, 'This draft was already saved with different values; reload the saved assembly')
                     return get_template(kind, creation_id)
-            if len(rows) >= MAX_TEMPLATES_PER_KIND:
-                raise LibraryError(409, f"the library holds up to {MAX_TEMPLATES_PER_KIND} {kind} templates")
+            limit = MAX_ASSEMBLIES if kind == "assembly" else MAX_TEMPLATES_PER_KIND
+            if len(rows) >= limit:
+                raise LibraryError(409, f"the library holds up to {limit} {kind} templates")
             row = {"id": creation_id or _new_id(), "kind": kind, "created_by": by, "created_at": _now(), **clean}
+            if kind == "assembly":
+                row["revision"] = 1
             rows.append(row)
         else:
             row = next((r for r in rows if r.get("id") == item_id), None)
             if row is None:
                 raise LibraryError(404, "template not found")
+            # an assembly's version moves when what it prices changes: the conditions applied at an older one read as
+            # "assembly changed" and the Library offers to update them (assembly_uses.py)
+            if kind == "assembly" and any(row.get(k) != v for k, v in clean.items()):
+                row["revision"] = int(row.get("revision") or 1) + 1
             row.update(clean)
         row["updated_by"], row["updated_at"] = by, _now()
         allt[kind] = rows

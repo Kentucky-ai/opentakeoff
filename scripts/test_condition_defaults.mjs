@@ -67,4 +67,21 @@ console.log("\nall passed");
   ok(multiplierValue("1,25") === 1.25, "a decimal comma reads");
   ok(multiplierValue("0") === 1 && multiplierValue("") === 1 && multiplierValue("x") === 1 && multiplierValue("-2") === 1, "zero, blank, nonsense and negatives are ×1");
 }
+// W4: the multiplier box refuses what it cannot keep, and says why (1e9 was kept; 0 and -1 stayed on screen with no word).
+// One rule (lib/numericInput.js parseMultiplier), the server's: whole units 1..500 for a count (set-multiplier), a
+// positive number up to 500 for a measured condition (the commit refuses one that is not finite and positive).
+{
+  const { parseMultiplier, MAX_MULTIPLIER } = await import("../frontend/src/lib/numericInput.js");
+  ok(MAX_MULTIPLIER === 500, "the cap is the server's 500");
+  ok(parseMultiplier("3", { count: true }).value === 3 && parseMultiplier("500", { count: true }).value === 500, "a count takes whole units up to 500");
+  for (const bad of ["1.5", "0", "-1", "1e9", "501", "abc", "3x"]) ok(!!parseMultiplier(bad, { count: true }).error, `a count refuses ${bad}`);
+  ok(parseMultiplier("1.5").value === 1.5 && parseMultiplier("1,25").value === 1.25 && parseMultiplier("500").value === 500, "a measured condition keeps a decimal");
+  for (const bad of ["0", "-1", "1e9", "1000000000", "500.5", "abc", "0.00001"]) ok(!!parseMultiplier(bad).error, `a measured condition refuses ${bad}`);
+  ok(parseMultiplier("").value === 1 && parseMultiplier(" ", { count: true }).value === 1, "a blank box is ×1 (it clears the count)");
+  const { tx } = await import("../frontend/src/i18n/index.js");
+  ok(/500/.test(tx(parseMultiplier("1e9").error, { max: MAX_MULTIPLIER })) && /whole/i.test(parseMultiplier("1.5", { count: true }).error), "the reason names the range");
+  const fs = await import("node:fs");
+  const canvas = fs.readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "latin1");
+  ok(/parseMultiplier\(e\.target\.value[^\n]*setCommitMsg\(/.test(canvas), "the canvas box reads through parseMultiplier and says why it put the value back");
+}
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }

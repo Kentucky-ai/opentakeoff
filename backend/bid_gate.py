@@ -25,14 +25,11 @@ import time
 
 log = logging.getLogger(__name__)
 
-# Every client-facing output, by key: what the readiness panel is opened for. Internal takeoff files (quantities only,
-# the marked set, CAD, purchase orders) are not client bids and are not gated here.
+# Every client-facing output, by key: what the readiness panel is opened for. Files for the estimator's team (the
+# estimate spreadsheet, bid sheet, bid summary, budget, takeoff data, the marked set, CAD, purchase orders) are not
+# client bids and are not gated here (W11 exports; frontend lib/clientReadiness.js CLIENT_DOCUMENTS).
 CLIENT_DOCUMENTS = {
     "proposal": "Proposal",
-    "bid_sheet": "Bid sheet",
-    "estimate": "Estimate spreadsheet",
-    "bid_summary": "Bid summary",
-    "accounting": "Accounting export",
     "send": "Send to the GC",
 }
 
@@ -89,9 +86,9 @@ def header_gaps(record: dict | None, plans: dict | None = None) -> list[dict]:
                 # as the proposal prints it, in the app's one date format ("May 16, 2025", not "05/16/2025")
                 from proposal_export import date_text
                 row["from_plans"]["value"] = date_text(hit["value"])
-            # the proposal prints it from the plans (proposal_export.build_context): the jobsite address from any read,
-            # the rest from a labeled read — so it is not blank, but the estimator still sees where it came from
-            row["prints_from_plans"] = field == "address" or bool(hit.get("strong"))
+            # the proposal prints it from the plans (proposal_export.build_context) only from a sure read — so it is
+            # not blank, but the estimator still sees where it came from; an unsure read is offered, never printed
+            row["prints_from_plans"] = bool(hit.get("strong"))
         out.append(row)
     return out
 
@@ -175,7 +172,7 @@ def evaluate(*, readiness: dict | None, ctx: dict | None, ann: dict | None = Non
         if c["key"] in _SUPERSEDED or c["status"] == "ok":
             continue
         add(c["key"], "block" if c["status"] == "block" else "warn", c["label"], c["detail"],
-            _READINESS_FIX.get(c["key"], "estimate"), **{k: c[k] for k in ("action", "count", "lines") if k in c})
+            _READINESS_FIX.get(c["key"], "estimate"), **{k: c[k] for k in ("action", "count", "lines", "hours", "choose") if k in c})
     for i in (ctx or {}).get("issues") or []:
         items.append({**i, "fix": dict(i.get("fix") or _fix("estimate"))})
     sug = pending_suggestions(ann)
@@ -211,7 +208,10 @@ def evaluate(*, readiness: dict | None, ctx: dict | None, ann: dict | None = Non
     warnings = [i for i in items if i["severity"] == "warn"]
     return {"level": "block" if blockers else "warn" if warnings else "ready",
             "client_ready": not blockers, "blockers": blockers, "warnings": warnings, "header_gaps": gaps,
-            "suggestions": sug, "notes": notes, "documents": CLIENT_DOCUMENTS, "override_min_chars": OVERRIDE_MIN_CHARS,
+            "suggestions": sug, "notes": notes, "documents": CLIENT_DOCUMENTS,
+            # estimate lines left out of the bid as work by others (proposal_export: listed under Exclusions), with the
+            # keys the readiness check's Put back sends
+            "left_out": dict((ctx or {}).get("left_out") or {"keys": [], "items": []}), "override_min_chars": OVERRIDE_MIN_CHARS,
             "checked_at": time.time()}
 
 

@@ -26,7 +26,9 @@ export async function keepSuggestions(projectId, pick, reason = "") {
     const target = pick(live);
     if (!target.ids.length) return nothing(target);
     const r = requestProposals(projectId, "accept", { ids: target.ids });
-    if (!r || r.refused) { toast.info(r?.refused || tx("Open the canvas to keep these suggestions.")); return 0; }
+    // held back (a read-only canvas, an agent-set scale nobody confirmed): said where the Keep was asked, as a warning
+    if (!r || r.refused) { (r?.refused ? toast.warn : toast.info)(r?.refused || tx("Open the canvas to keep these suggestions."), { key: "keep" }); return 0; }
+    if (!r.done) return nothing(target);
     toast.success(tx("Kept {{done}}{{v1}}.{{v2}} Undo is on the canvas.", { done: r.done, v1: target.tag ? ` on ${target.tag}` : "", v2: flaggedNote(target) }));
     return r.done;
   }

@@ -2,14 +2,14 @@
 // the projects list and the project page so a stage never reads two different ways.
 import { tx } from "../i18n/index.js";
 export const STATUS = {
-  intake: ["New", ""],
-  generating: ["Reading plans", "is-info is-live"],
-  parsed: ["Ready", "is-positive"],
-  in_review: ["In review", "is-warning"],
-  exported: ["Exported", ""],
-  submitted: ["Submitted", "is-info"],
-  won: ["Won", "is-positive"],
-  lost: ["Lost", ""],
+  intake: [tx("New"), ""],
+  generating: [tx("Reading plans"), "is-info is-live"],
+  parsed: [tx("Ready"), "is-positive"],
+  in_review: [tx("In review"), "is-warning"],
+  exported: [tx("Exported"), ""],
+  submitted: [tx("Submitted"), "is-info"],
+  won: [tx("Won"), "is-positive"],
+  lost: [tx("Lost"), ""],
   error: [tx("Needs attention"), "is-danger"],
 };
 // The stages an estimator sets by hand (generating / error are the server's own).

@@ -15,12 +15,12 @@ import {
 } from "../lib/quantityQa.js";
 import { FlagForm, QaRow } from "./QualityQueue.jsx";
 import "../styles/quantityQa.css";
-import { tx, appLocale } from "../i18n/index.js";
+import { tx, formatCurrency } from "../i18n/index.js";
 import { Tx } from "../i18n/Tx.jsx";
 
 const stop = { onPointerDown: (e) => e.stopPropagation(), onDoubleClick: (e) => e.stopPropagation(), onContextMenu: (e) => e.stopPropagation(), onWheel: (e) => e.stopPropagation() };
 const COND_FIELDS = ["id", "finish_tag", "trade", "work_package_id", "flooring_type", "assembly_id", "color", "fill", "name"];
-const money = (v) => `$${Math.round(v).toLocaleString(appLocale())}`;
+const money = (v) => formatCurrency(Math.round(v), "USD", { maximumFractionDigits: 0 });
 
 function Highlight({ pair, panels, tf }) {
   const r = pair?.region;

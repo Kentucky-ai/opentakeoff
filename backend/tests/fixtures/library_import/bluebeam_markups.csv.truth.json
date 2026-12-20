@@ -1,0 +1,62 @@
+{
+  "kind": "takeoff_export",
+  "items": [
+    {
+      "name": "Partition Type A",
+      "unit": "LF",
+      "unit_cost": 18.9,
+      "trade": "09",
+      "category": "subcontract"
+    },
+    {
+      "name": "Partition Type B",
+      "unit": "LF",
+      "unit_cost": 24.5,
+      "trade": "09",
+      "category": "subcontract"
+    },
+    {
+      "name": "ACT 2x4 Ceiling",
+      "unit": "SF",
+      "unit_cost": 4.1,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "LVT Flooring",
+      "unit": "SF",
+      "unit_cost": 6.3,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Rubber Base",
+      "unit": "LF",
+      "unit_cost": 3.15,
+      "trade": "09",
+      "category": "material"
+    },
+    {
+      "name": "Door D1",
+      "unit": "EA",
+      "unit_cost": 612.0,
+      "trade": "08",
+      "category": "material"
+    },
+    {
+      "name": "Door D2 Pair",
+      "unit": "EA",
+      "unit_cost": 1150.0,
+      "trade": "08",
+      "category": "material"
+    },
+    {
+      "name": "Fire Caulk Penetration",
+      "unit": "EA",
+      "unit_cost": 22.5,
+      "trade": "07",
+      "category": "material"
+    }
+  ],
+  "notes": "Custom 'Unit Price' column; each Subject repeats per page (dedupe by Subject)."
+}

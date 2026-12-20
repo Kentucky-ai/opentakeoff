@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { api } from "../../api.js";
 import { useTradeCatalog } from "../../lib/tradeCatalog.js";
+import { costDataNext } from "../../lib/setupModel.js";
 import { confirmDialog } from "../../lib/dialogs.js";
 import { toast } from "../../lib/toast.js";
 import { ChoiceCards, SetupSheet, SheetFoot } from "./parts.jsx";
@@ -33,7 +34,7 @@ export default function CostDataSheet({ flow }) {
   const label = (id) => catalog.trades.find((t) => t.id === id)?.label || id;
 
   async function go() {
-    if (path === "import") { await flow.done("cost_data", { to: "import" }); return; }
+    if (path === "import") { await flow.done("cost_data", { to: costDataNext(path) }); return; }
     if (path === "sample") {
       if (!withKit.length) { toast(tx("None of your trades has a sample kit. Import your price list instead."), { tone: "warn" }); return; }
       setBusy(true);
@@ -41,12 +42,12 @@ export default function CostDataSheet({ flow }) {
         const r = await api.sampleKitAdd(withKit);
         setView(r.setup);
         toast(r.added ? tx("{{added}} sample prices added, each marked sample. Replace them before you send a bid.", { added: r.added }) : tx("Your sample prices are already in."), { tone: "positive", key: "setup-save" });
-        await flow.done("cost_data", { to: "conditions" });
+        await flow.done("cost_data", { to: costDataNext(path) });
       } catch (e) { toast(e.message, { tone: "danger", key: "setup-save" }); }
       setBusy(false);
       return;
     }
-    await flow.done("cost_data", { to: "labor" });   // skip: unpriced lines stay unpriced, and say so
+    await flow.done("cost_data", { to: costDataNext(path) });   // skip: unpriced lines stay unpriced, and Conditions says so
   }
   async function removeSamples() {
     const ok = await confirmDialog({ title: tx("Remove {{sample_items}} sample prices?", { sample_items: counts.sample_items }), tone: "danger", confirmLabel: tx("Remove sample prices"),
@@ -59,17 +60,17 @@ export default function CostDataSheet({ flow }) {
   }
 
   const options = [
-    { value: "import", title: tx("Import your price list"), badge: "Recommended",
-      body: tx("A spreadsheet of your items, units and costs (CSV or Excel). You check every row before it is saved.") },
+    { value: "import", title: tx("Drop in the files you have"), badge: tx("Recommended"),
+      body: tx("Price lists, quotes, invoices, old estimates and QuickBooks exports, a whole folder at once. Each is read and shown to you before anything is saved.") },
     demo && { value: "sample", title: tx("Start from sample prices"),
       body: withKit.length ? tx("Example prices for {{map2}}, each marked sample, to see how a bid fits together. A sample price never counts toward a bid: type your own on each line, or import your list, before you send.", { map2: withKit.map(label).join(", ") })
         : tx("None of your trades has a sample kit yet. Import your list instead.") , disabled: !withKit.length },
-    { value: "connect", title: tx("Connect a supplier or accounting system"), badge: "Not yet",
-      body: tx("Not available yet. Export your item list to a spreadsheet and import it here."), disabled: true },
+    { value: "connect", title: tx("Connect a supplier or accounting system"), badge: tx("Not yet"),
+      body: tx("Not available yet. A QuickBooks or supplier export dropped in on the next step works today."), disabled: true },
     { value: "skip", title: tx("Skip for now"),
       body: tx("Estimates show quantities with lines marked unpriced, never a made-up price. Add prices in Library any time.") },
   ].filter(Boolean);
-  const primary = path === "import" ? "Continue to import" : path === "sample" ? "Add sample prices" : "Continue without prices";
+  const primary = path === "import" ? tx("Continue to your files") : path === "sample" ? tx("Add sample prices") : tx("Continue without prices");
   const preview = (
     <div className="setup-preview-stack">
       <dl className="set-fields">

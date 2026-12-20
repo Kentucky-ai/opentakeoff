@@ -9,11 +9,17 @@ import { Icon } from "../brand/icons.jsx";
 import { openFeedback } from "./FeedbackWidget.jsx";
 import { setAppearance, getAppearance } from "../lib/workspaceAppearance.js";
 import { getAssistantContext } from "../lib/assistantContext.js";
-import { paletteResults } from "../lib/paletteSearch.js";
+import { mergePaletteRows, paletteResults } from "../lib/paletteSearch.js";
 import { platformShortcut } from "../lib/canvasFeedback.js";
 import { marketplaceOpenNow } from "../lib/marketplace.js";
 import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
 import { tx } from "../i18n/index.js";
+
+/** The rows, each id once (the first wins): a row's id is its React key, and a repeated key leaves stale rows behind. */
+export function uniqueById(rows) {
+  const seen = new Set();
+  return rows.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+}
 
 export default function CommandPalette({ open, onClose, onOpenGuide }) {
   const nav = useNavigate();
@@ -27,7 +33,7 @@ export default function CommandPalette({ open, onClose, onOpenGuide }) {
   const inputRef = useRef(null);
   const listRef = useRef(null);
   const projectId = (/^\/projects\/([^/]+)/.exec(loc.pathname) || [])[1];
-  const inProject = projectId && projectId !== "new" ? decodeURIComponent(projectId) : "";
+  const inProject = projectId && projectId !== "new" && projectId !== "start" ? decodeURIComponent(projectId) : "";
 
   useEffect(() => {
     if (!open) return;
@@ -60,13 +66,13 @@ export default function CommandPalette({ open, onClose, onOpenGuide }) {
 
   const commands = useMemo(() => {
     const cmds = [
-      { id: "new", group: tx("Actions"), icon: "plus", label: tx("New project"), hint: tx("Name it, drop the plans"), run: () => nav("/projects/new") },
+      { id: "new", group: tx("Actions"), icon: "plus", label: tx("New project"), hint: tx("A blank canvas: drop the plans"), run: () => nav("/projects/start") },
       { id: "projects", group: tx("Actions"), icon: "folder", label: tx("Projects"), hint: tx("All projects"), run: () => nav("/") },
       { id: "library", group: tx("Actions"), icon: "library", label: tx("Library"), hint: tx("Products, templates, bid sheets"), run: () => nav("/library") },
     ];
     // on a takeoff canvas: search every sheet's text (the canvas owns the dialog)
     if (/^\/projects\/[^/]+\/canvas/.test(loc.pathname)) {
-      cmds.unshift({ id: "find", group: tx("Actions"), icon: "search", label: tx("Find in drawings"), hint: tx("A tag, room or note on every sheet · ⌘F"), run: () => window.dispatchEvent(new Event("otp:plan-search-open")) });
+      cmds.unshift({ id: "find", group: tx("Actions"), icon: "search", label: tx("Find in drawings"), hint: platformShortcut(tx("A tag, room or note on every sheet · ⌘F")), run: () => window.dispatchEvent(new Event("otp:plan-search-open")) });
       // Focus: the same action as the canvas's F and corner button (hide the chrome, zoom to the selection — OpenTakeoff #678)
       cmds.push({ id: "canvas-focus", group: tx("Actions"), icon: "focus", label: tx("Focus mode"), hint: tx("Hide the chrome and zoom to the selection · F"), run: () => window.dispatchEvent(new Event("otp:canvas-focus")) });
       cmds.push({ id: "canvas-keys", group: tx("Actions"), icon: "keyboard", label: tx("Keyboard shortcuts"), hint: tx("Over the drawing · ?"), run: () => window.dispatchEvent(new Event("otp:canvas-shortcuts")) });
@@ -78,29 +84,28 @@ export default function CommandPalette({ open, onClose, onOpenGuide }) {
       const owner = p.owner || (p.bid && p.bid.claimed_by) || "";
       cmds.push({ id: `p:${p.id}`, group: tx("Projects"), icon: "document", label: p.name, hint: [p.gc, owner].filter(Boolean).join(" · "), run: () => nav(`/projects/${p.id}`) });
     }
-    cmds.push({ id: "my", group: tx("Account"), icon: "user", label: tx("My settings"), hint: tx("Password, theme, my waste default"), run: () => nav("/settings#account") });
-    if (isManager) cmds.push({ id: "company", group: tx("Account"), icon: "building", label: tx("Company settings"), hint: tx("Company details and logo"), run: () => nav("/settings#company") });
-    cmds.push({ id: "ai", group: tx("Account"), icon: "key", label: tx("AI & data"), hint: tx("What Kentucky AI reads, and backups"), run: () => nav("/settings#ai") });
-    cmds.push({ id: "account-ai", group: tx("Account"), icon: "sparkle", label: tx("Account & AI"), hint: tx("Your Kentucky AI account, the AI model and your own AI agent"), run: () => nav("/settings#account-ai") });
+    cmds.push({ id: "my", group: tx("Account"), icon: "user", label: tx("My settings"), hint: tx("Password, theme, my waste default"), run: () => nav("/library#account") });
+    if (isManager) cmds.push({ id: "company", group: tx("Account"), icon: "building", label: tx("Company settings"), hint: tx("Company details and logo"), run: () => nav("/library#company") });
+    cmds.push({ id: "ai", group: tx("Account"), icon: "key", label: tx("AI & data"), hint: tx("What Kentucky AI reads, and backups"), run: () => nav("/library#ai") });
+    cmds.push({ id: "account-ai", group: tx("Account"), icon: "sparkle", label: tx("Account & AI"), hint: tx("Your Kentucky AI account, the AI model and your own AI agent"), run: () => nav("/library#account-ai") });
     if (marketplaceOpenNow()) cmds.push({ id: "marketplace", group: tx("Account"), icon: "product", label: tx("Marketplace"), hint: tx("Kentucky AI extensions and models"), run: () => nav("/marketplace") });
     // every look the workspace has, by name
     const look = getAppearance();
     for (const [v, label, icon] of [["light", "Light", "sun"], ["graphite", "Dark", "moon"], ["hud", "Deep dark", "moon"]]) {
       if (v !== look) cmds.push({ id: `look:${v}`, group: tx("Account"), icon, label: tx("Switch to the {{label}} look", { label }), hint: "theme", run: () => setAppearance(v) });
     }
-    cmds.push({ id: "guide", group: tx("Account"), icon: "help", label: tx("User guide & shortcuts"), hint: "?", run: () => nav("/guide") });
-    if (onOpenGuide) cmds.push({ id: "guide", group: tx("Account"), icon: "sparkle", label: tx("Setup guide"), run: onOpenGuide });
+    cmds.push({ id: "guide", group: tx("Account"), icon: "help", label: tx("User guide & shortcuts"), hint: "?", href: "/guide", run: () => nav("/guide") });
+    // its own id: two rows keyed "guide" made React keep stale copies, and "User guide & shortcuts" showed four times (retest G8)
+    if (onOpenGuide) cmds.push({ id: "setup-guide", group: tx("Account"), icon: "sparkle", label: tx("Setup guide"), run: onOpenGuide });
     if (signedIn) cmds.push({ id: "feedback", group: tx("Account"), icon: "feedback", label: tx("Send feedback"), hint: tx("A bug, an idea or a question"), run: () => openFeedback() });
     if (signedIn) cmds.push({ id: "signout", group: tx("Account"), icon: "logout", label: tx("Sign out"), run: () => logout() });
-    if (!q.trim()) return cmds;
-    const Q = q.toLowerCase();
+    if (!q.trim()) return uniqueById(cmds);
     // a query searches everything a person names (lib/paletteSearch.js): pages and stages, sheets, estimate lines,
     // conditions, library items and projects — then the actions whose words match
     const here = inProject ? projects.find((p) => p.id === inProject) || { id: inProject, name: "this project" } : null;
     const hits = paletteResults(q, { ...found, project: here, projects, admin: isManager, hosted })
       .map((r) => ({ ...r, run: () => nav(r.href) }));
-    const seen = new Set(hits.map((h) => h.label.toLowerCase()));
-    return [...hits, ...cmds.filter((c) => !seen.has(c.label.toLowerCase()) && (c.label.toLowerCase().includes(Q) || (c.hint || "").toLowerCase().includes(Q)))];
+    return uniqueById(mergePaletteRows(hits, cmds, q));
   }, [projects, found, inProject, q, isManager, signedIn, nav, logout, onOpenGuide, loc.pathname, open]);
 
   useEffect(() => { if (sel >= commands.length) setSel(0); }, [commands.length, sel]);

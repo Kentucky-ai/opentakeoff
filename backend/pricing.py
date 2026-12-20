@@ -236,9 +236,13 @@ def _parse_html(text: str, source: str) -> dict:
 
 
 def _load_file(path: Path) -> dict | None:
-    if not path.exists():
+    # A missing path, a directory or an unreadable file is "no price list here", never a crash.
+    try:
+        if not path.is_file():
+            return None
+        text = path.read_text()
+    except (OSError, UnicodeDecodeError):
         return None
-    text = path.read_text()
     if path.suffix.lower() == ".csv":
         return _parse_csv(text, f"file:{path.name}")
     try:
@@ -452,6 +456,13 @@ def _coverage_context(ln) -> dict:
     return {"coverage_source": source} if source else {}
 
 
+def is_unassigned_tag(tag) -> bool:
+    """A takeoff's holding tag for floor no finish was given to (floor_auto.UNASSIGNED, "UNASSIGNED FLOOR"): the same
+    test the proposal uses (proposal_export.is_unassigned)."""
+    import re as _re
+    return _re.sub(r"[^A-Z0-9]", "", str(tag or "").upper()).startswith("UNASSIGNED")
+
+
 def price_model(model, pricing: dict | None = None, *, scenario: str | None = None,
                 alternates: bool = True) -> dict:
     """Join unit prices onto the model's estimate lines. Returns priced lines +
@@ -466,7 +477,7 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
     from modules.estimator_guide.alternates import has_alternates, item_in
     pricing = pricing or load_pricing()
     import costbook
-    from markup import cents, default_stack, line_amount
+    from markup import TYPED_QTY_PLACES, cents, default_stack, line_amount, typed_qty
     import price_sources
     import store
     record = store.get_project(model.project_id) or {}
@@ -485,11 +496,12 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
     from markup import dec
     rounding = rounding_method(model)
 
-    def line_cost(q, p):
+    def line_cost(q, p, places=2):
         """(the line's printed cost, the cost the bid math carries). per_line: printed quantity x printed unit cost, to
-        the cent, both. sheet: quantity x unit cost unrounded (printed to the cent); sheet_rows: rounded to the cent."""
+        the cent, both. sheet: quantity x unit cost unrounded (printed to the cent); sheet_rows: rounded to the cent.
+        `places`: the quantity's printed decimals (a typed quantity's TYPED_QTY_PLACES, markup.typed_qty)."""
         if rounding == "per_line":
-            ext_ = line_amount(q, p)
+            ext_ = line_amount(q, p, places)
             return ext_, ext_
         exact = dec(q) * dec(p)
         return cents(exact), (dec(cents(exact)) if rounding == "sheet_rows" else exact)
@@ -540,8 +552,26 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
     for scope in model.scope_items:
         product_texts.setdefault(scope.id, []).append(scope.finish_tag)
     line_ov = getattr(model, "line_overrides", {}) or {}
+    legacy_units = None
+    # a line the estimator priced with a company item ("Use a company price", estimating_edits line_override cost_item):
+    # it is that item's line now, priced from it and carrying its labor twin (tester 2026-12-15: a door line priced from
+    # the Library read "this bid only" and lost its labor offer, as the pick was stored as a bare price for the bid)
+    bound = {k: str(v["cost_item"]) for k, v in line_ov.items() if isinstance(v, dict) and v.get("cost_item")}
+    if bound:
+        items_now = book.get("items") or {}
+        model = model.model_copy(update={"estimate_lines": [
+            ln.model_copy(update={"cost_item_ref": bound[line_key(ln)]})
+            if ln.role != "labor" and (items_now.get(bound.get(line_key(ln), "")) or {}).get("category") not in (None, "labor") else ln
+            for ln in model.estimate_lines]})
     line_meta: dict[str, dict] = {}
-    for ln in model.estimate_lines:
+    typed_labor = line_labor_rows(model)
+    line_labor = {ln.id: parent for ln, parent in typed_labor}
+    # a material priced from a Library item whose labor twin carries install hours: that twin is its labor (bug 38 / the
+    # price-book drop), carried as a labor line even before it has a rate (twin_labor_rows)
+    twin_labor = twin_labor_rows(model, book, {parent for _, parent in typed_labor})
+    twin_of = {ln.id: parent for ln, parent in twin_labor}
+    typed_labor = typed_labor + twin_labor
+    for ln in [*model.estimate_lines, *(row for row, _ in typed_labor)]:
         # A quantity the estimator typed over the takeoff's (audit #34): the line prices at it, and keeps the takeoff
         # value beside it so the override is never mistaken for a measurement.
         key = line_key(ln)
@@ -551,9 +581,26 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
         if own.get("description"):
             meta["description"] = own["description"]
         if own.get("qty") is not None:
-            ln = ln.model_copy(update={"qty": float(own["qty"]), "needs_qty": False})
-            meta["qty_override"] = True
+            # priced and printed as typed, to at most four decimals (owner, E2: markup.typed_qty), never on 2 decimals
+            # a line that had no unit (a "needs quantity" line) is typed in the unit of the company item it is priced
+            # from, else of its condition's own measure: "100" with no unit printed on the client breakdown (tester 3a)
+            scope = scope_by_id.get(ln.scope_item_ref)
+            unit = ln.unit or _typed_unit(ln, book, scope)
+            if not unit and ln.recipe == "_needs_takeoff" and scope and scope.measure.source == "canvas":
+                if legacy_units is None:
+                    legacy_units = _legacy_schedule_units(model, record)
+                unit = legacy_units.get(scope.id, "")
+            ln = ln.model_copy(update={"qty": typed_qty(own["qty"]), "needs_qty": False, "unit": unit})
+            meta["qty_override"] = meta["qty_typed"] = True
+        elif ln.id in line_labor and (line_ov.get(line_labor[ln.id]) or {}).get("qty") is not None:
+            meta["qty_typed"] = True   # the labor typed on a material line carries that line's typed quantity
+        places = TYPED_QTY_PLACES if meta.get("qty_typed") else 2
         scope_now = scope_by_id.get(ln.scope_item_ref)
+        # a count read off the schedule (or its tags on the plans) until something is counted: the line says so
+        if not ln.needs_qty and not meta.get("qty_override") and scope_now is not None:
+            import schedule_counts
+            if src := schedule_counts.schedule_count_source(scope_now.measure):
+                meta["qty_from"] = src
         if ln.role == "labor":
             texts = product_texts.get(ln.scope_item_ref, [])
             unchosen = ln.item == estimate_matching.CHOOSE_LABOR or (
@@ -584,10 +631,28 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
             finish_override = price_sources.condition_override(ln, model)[1]   # stated for its condition
         price, matched, info = price_sources.resolve(ln, model, pricing, book, materials, scope_by_id, products_by_id)
         info["cost_category"] = _known_category(info.get("cost_category"), ln.role)
+        if ln.id in line_labor:
+            # the labor typed on a takeoff material line (line_labor_rows): labor, whatever the material's item is filed as
+            info["cost_category"] = "labor"
+            meta["labor_of"] = line_labor[ln.id]
+        elif ln.id in twin_of:
+            meta["labor_twin_of"] = twin_of[ln.id]   # the material line's labor, from its Library item's twin
         policy = package_cost_policy.for_line(ln, scope_by_id, current_packages, info["cost_category"])
         info.update(policy)
         by_others = policy.get("by_others", False)
         responsibility_pending = policy.get("responsibility_pending", False)
+        if own.get("by_others") and not (by_others or responsibility_pending):
+            # left out of the bid as work by others, on this line alone (estimating_edits lines_by_others): no price, in no
+            # total or order, and the proposal lists it under Exclusions (proposal_export.left_out_exclusions)
+            by_others = True
+            info.update(by_others=True, left_out=True)
+        unassigned = not (by_others or responsibility_pending) and is_unassigned_tag(ln.finish_tag)
+        if unassigned:
+            # floor carried under UNASSIGNED FLOOR has no finish yet: the proposal never prints it and readiness blocks it,
+            # so it is in no total either (live test 2026-12-15, item 33: $9.1k of the bid total was unassigned floor the
+            # proposal said it never carried). Shown with its quantity; priced once it is assigned to its finish.
+            by_others = True
+            info.update(unassigned=True)
         package_owner_material = policy.get("package_material_by_owner", False)
         chosen = (getattr(model, "labor_bindings", {}) or {}).get(ln.id) if ln.role == "labor" else None
         if matched == "productivity" and chosen and chosen.get("productivity_id"):
@@ -617,7 +682,7 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
             finish_line, unit = hit
             if ln.id == finish_line:
                 if unit is None: info["rate_issue"] = "Purchase unit changed; enter an installed price for the new unit."
-                ext_raw = line_amount(qty, unit) if qty is not None and unit is not None else None
+                ext_raw = line_amount(qty, unit, places) if qty is not None and unit is not None else None
                 if ext_raw is None:
                     unpriced += 1
                 else:
@@ -669,7 +734,7 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
         # material the owner supplies on a labor-only bid (same rule as before v2).
         by_owner = not (by_others or responsibility_pending) and ln.role != "labor" and (labor_only or bool(getattr(ln, "owner_furnished", False)) or package_owner_material)
         # the line's cost as the grid prints it: printed quantity × printed unit cost, to the cent (markup.line_amount)
-        ext_raw, exact = line_cost(qty, price) if (qty is not None and price is not None) else (None, None)
+        ext_raw, exact = line_cost(qty, price, places) if (qty is not None and price is not None) else (None, None)
         ext = ext_raw
         if ext is None and not ln.needs_qty and not (by_owner or by_others):
             unpriced += 1
@@ -691,7 +756,7 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
             "item": ln.item, "role": ln.role, "unit": ln.unit, "qty": qty,
             "unit_price": None if by_owner or by_others else price,
             "extended": None if by_owner or by_others else ext,
-            "matched_by": "by_others" if by_others else "by_owner" if by_owner else matched,
+            "matched_by": "unassigned" if unassigned else "by_others" if by_others else "by_owner" if by_owner else matched,
             "needs_qty": ln.needs_qty, "price_tbd": bool(policy and ln.role == "finish" and getattr(ln, "price_tbd", False) and finish_override is None), "by_owner": by_owner,
             **info, **_qty_context(ln, scope_by_id.get(ln.scope_item_ref)), **_coverage_context(ln),
         })
@@ -754,7 +819,14 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
                 # No saved quantity to fall back on: unpriced, never an implied quantity of 1.
                 formula_issue = formula_issue.replace("using the saved quantity", "no saved quantity, left unpriced")
         formula_unpriced = bool(formula_issue) and qty in (None, "")
-        qty_n = 1.0 if qty in (None, "") else float(qty)
+        # a line typed with no quantity needs one (R10: a blank quantity became 1 and was priced); a lump sum is one
+        no_qty = qty in (None, "") and not formula and not followed and \
+            str(getattr(a, "unit", "") or "ls").strip().lower() not in ("ls", "lump sum", "lot")
+        formula_unpriced = formula_unpriced or no_qty
+        # a quantity typed on the line (not followed from the takeoff, not a formula's) is priced and printed as typed, to
+        # at most four decimals, as a typed takeoff line's is (owner E2, markup.typed_qty)
+        typed = qty not in (None, "") and not getattr(a, "qty_from", "") and not formula
+        qty_n = 1.0 if qty in (None, "") else typed_qty(qty) if typed else float(qty)
         section = str(getattr(a, "section", "labor") or "labor").strip().lower()
         role = "labor" if section == "labor" else "sundry"
         category = _known_category(section, role)
@@ -768,7 +840,10 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
             parts.append(("labor", f"ADD-{a.id}-labor", "labor", "labor", getattr(a, "labor_unit_cost", None), qty_n,
                           getattr(a, "labor_hours_per_unit", None), getattr(a, "labor_cost_item_ref", "")))
         for part, line_id, part_role, part_category, rate, part_qty, per_hour, item_ref in parts:
-            ext_raw, exact = line_cost(part_qty, float(rate)) if rate not in (None, "") and not formula_unpriced else (None, None)
+            # a library line's waste-bought quantity is computed (to the hundredth); its labor is on the typed net
+            part_typed = typed and not (part == "item" and waste)
+            ext_raw, exact = (line_cost(part_qty, float(rate), TYPED_QTY_PLACES if part_typed else 2)
+                              if rate not in (None, "") and not formula_unpriced else (None, None))
             ext = ext_raw
             hours = None
             if part_category == "labor" and not formula_unpriced:
@@ -791,10 +866,12 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
                 "item": name, "role": part_role, "unit": getattr(a, "unit", "ls") or "ls",
                 "qty": None if formula_unpriced else part_qty, "unit_price": rate, "extended": ext,
                 "matched_by": "addon" if ext is not None else "addon_unpriced",
-                "needs_qty": False, "price_tbd": False, "addon": True, "addon_id": a.id, "addon_part": part,
+                "needs_qty": no_qty, "price_tbd": False, "addon": True, "addon_id": a.id, "addon_part": part,
                 **({"code": a.code} if getattr(a, "code", "") else {}),
                 **({"cost_item_ref": item_ref} if item_ref else {}),
                 **({"waste_pct": waste, "base_qty": qty_n} if part == "item" and waste else {}),
+                **({"qty_typed": True} if part_typed and not formula_unpriced else {}),
+                **({"base_qty_typed": True} if typed and part == "item" and waste else {}),
                 **({"hours_per_unit": float(per_hour)} if per_hour not in (None, "") and part_category == "labor" else {}),
                 "note": (getattr(a, "note", "") or ""), **info,
                 **({"formula_issue": formula_issue} if formula_issue else {}),
@@ -895,6 +972,145 @@ def price_model(model, pricing: dict | None = None, *, scenario: str | None = No
     }
 
 
+LINE_LABOR_SUFFIX = "-LAB"
+
+
+def line_labor_rows(model) -> list[tuple]:
+    """The labor typed on a takeoff material line (live test 2026-12-14: labor per unit could not be entered on a takeoff
+    material line). A material line of a condition that has no labor line of its own takes its labor as a labor rate scoped to
+    its condition and named for it — labor_rate_overrides["fl-1 :: fl-1 field material"], the key the estimate grid's
+    labor cell writes (scoped_price_key). For each such rate the estimate carries a labor line beside the material: the
+    same item, condition and unit, at the material's quantity (or the quantity typed over it), priced at that rate like
+    any typed labor rate. Clearing the rate removes the line. Nothing is stored but the rate.
+    → [(labor EstimateLine, the material line's line_key)]"""
+    rates = getattr(model, "labor_rate_overrides", {}) or {}
+    if not rates:
+        return []
+    lines = list(getattr(model, "estimate_lines", None) or [])
+    own_labor = {ln.scope_item_ref for ln in lines if ln.role == "labor"}   # a condition with labor of its own keeps it
+    overrides = getattr(model, "line_overrides", {}) or {}
+    out = []
+    for ln in lines:
+        if ln.role == "labor" or not ln.finish_tag or not ln.scope_item_ref:
+            continue
+        if scoped_price_key(ln.finish_tag, _price_label(ln)) not in rates or ln.scope_item_ref in own_labor:
+            continue
+        typed = (overrides.get(line_key(ln)) or {}).get("qty")
+        from markup import typed_qty
+        qty = typed_qty(typed) if typed is not None else ln.qty
+        out.append((ln.model_copy(update={
+            "id": f"{ln.id}{LINE_LABOR_SUFFIX}", "role": "labor", "cost_category": "labor", "cost_item_ref": "",
+            "productivity_ref": "", "hours": None, "purchase_calculation": None, "purchase_pack_coverage": None,
+            "purchase_original_unit": "", "coverage": None, "waste_pct": 0.0, "base_qty": None, "qty": qty,
+            "needs_qty": ln.needs_qty and typed is None, "sundry": False, "owner_furnished": False, "price_tbd": False,
+            "rationale": "Labor typed on the material line."}), line_key(ln)))
+    return out
+
+
+TWIN_LABOR_SUFFIX = "-TWN"
+
+
+def _hours(item) -> float | None:
+    try:
+        per = float(item.get("hours_per_unit"))
+    except (TypeError, ValueError):
+        return None
+    return per if per > 0 else None
+
+
+def twin_labor_rows(model, book: dict, typed_parents: set | None = None) -> list[tuple]:
+    """The labor of a takeoff material line priced from a Library item whose labor twin (condition_library's exact twin:
+    same code, else same name) carries install hours, when the line's condition has no labor line of its own. A price
+    book's hours become that twin (library_drop.with_labor_twins); a condition made from the item before the twin existed,
+    or with no labor row, read "Add labor" at $0.00 beside 1.5 h/EA the Library holds (tester 2026-12-15). The estimate
+    carries the twin as the line's labor, priced exactly as the twin is: hours x its labor class's rate once one is chosen,
+    else unpriced and saying so (the company's setup rate is offered, never applied by itself, readiness.labor_offer).
+    Same item, condition and unit as the material, at its net quantity (before waste). A material bought in another unit
+    (cartons of a coverage) is left alone: its quantity is not the twin's. → [(labor EstimateLine, the material's line_key)]"""
+    items = book.get("items") or {}
+    if not any(i.get("category") == "labor" and _hours(i) for i in items.values()):
+        return []
+    import condition_library
+    listed = list(items.values())
+    lines = list(getattr(model, "estimate_lines", None) or [])
+    own_labor = {ln.scope_item_ref for ln in lines if ln.role == "labor"}
+    typed_parents = typed_parents or set()
+    out, seen = [], set()
+    for ln in lines:
+        if ln.role == "labor" or not ln.scope_item_ref or ln.scope_item_ref in own_labor or not getattr(ln, "cost_item_ref", ""):
+            continue
+        if line_key(ln) in typed_parents or ln.purchase_calculation or ln.coverage:
+            continue
+        item = items.get(ln.cost_item_ref)
+        if not item or item.get("category") == "labor":
+            continue
+        twin = condition_library._exact_labor_twin(item, listed)
+        if not twin or not _hours(twin) or _norm(twin.get("unit") or "") != _norm(ln.unit or ""):
+            continue
+        if (ln.scope_item_ref, twin["id"]) in seen:
+            continue
+        seen.add((ln.scope_item_ref, twin["id"]))
+        qty = ln.base_qty if ln.base_qty is not None else ln.qty
+        out.append((ln.model_copy(update={
+            "id": f"{ln.id}{TWIN_LABOR_SUFFIX}", "role": "labor", "cost_category": "labor", "cost_item_ref": twin["id"],
+            "item": twin.get("name") or ln.item, "productivity_ref": "", "hours": None, "purchase_calculation": None,
+            "purchase_pack_coverage": None, "purchase_original_unit": "", "coverage": None, "waste_pct": 0.0,
+            "base_qty": None, "qty": qty, "sundry": False, "owner_furnished": False, "price_tbd": False,
+            "rationale": "The Library item's labor twin (its install hours)."}), line_key(ln)))
+    return out
+
+
+# a condition's own measure, in the order it is bought by: a volume's cubic yards, an area's (or a wall's) square feet,
+# a run's length, a count (takeoff.emit_measured reads a measure the same way)
+_TYPED_UNITS = (("volume_cy", "cy"), ("area_sf", "sf"), ("wall_sf", "sf"), ("perimeter_lf", "lf"), ("count", "ea"))
+
+
+def _legacy_schedule_units(model, record) -> dict[str, str]:
+    """Read old draft units once per estimate, without committing the drawing or
+    editing the saved model. Only an exact and unambiguous scope match qualifies."""
+    from modules.estimator_guide import pipeline
+    from schedule_counts import condition_schedule_unit
+    if not record or pipeline.bid_is_locked(record) or not model.project_id:
+        return {}
+    import main
+    from fastapi import HTTPException
+    try:
+        conditions = main._read_annotations(model.project_id).get("conditions") or []
+    except (HTTPException, OSError, ValueError):
+        return {}  # an unavailable drawing cannot supply a unit
+    by_key = {}
+    for item in model.scope_items:
+        key = (item.work_package_id, item.trade, item.finish_tag.strip().upper())
+        by_key.setdefault(key, []).append(item.id)
+    choices = {}
+    for c in conditions:
+        if not isinstance(c, dict) or c.get("not_priced") or not c.get("finish_tag"):
+            continue
+        key = (str(c.get("work_package_id") or ""), str(c.get("trade") or "").strip().lower(),
+               str(c["finish_tag"]).strip().upper())
+        ids = by_key.get(key, ())
+        if len(ids) != 1 or (c.get("scope_item_id") and c["scope_item_id"] != ids[0]):
+            continue
+        choices.setdefault(ids[0], set()).add(condition_schedule_unit(c))
+    return {sid: next(iter(units)) for sid, units in choices.items() if len(units) == 1}
+
+
+def _typed_unit(ln, book, scope) -> str:
+    """The unit of a quantity typed on a line that has none: the company item it is priced from, else its condition's
+    measure. Blank when neither says (never a guess)."""
+    item = ((book or {}).get("items") or {}).get(getattr(ln, "cost_item_ref", "") or "") or {}
+    if str(item.get("unit") or "").strip():
+        return str(item["unit"]).strip()
+    m = getattr(scope, "measure", None)
+    for field, unit in _TYPED_UNITS:
+        try:
+            if float(getattr(m, field, 0) or 0) > 0:
+                return unit
+        except (TypeError, ValueError):
+            continue
+    return getattr(m, "canvas_unit", "") if ln.recipe == "_needs_takeoff" else ""
+
+
 def line_key(ln) -> str:
     """Stable edit identity, including explicitly quoted quantity transforms.
 
@@ -937,9 +1153,15 @@ def _annotate_lines(model, lines: list[dict], line_meta: dict, book: dict) -> No
             line["takeoff_qty"] = meta.get("takeoff_qty")
             if "library_price" in meta:
                 line["library_price"] = meta["library_price"]
-            for field in ("qty_override", "description", "match_issue", "item_reason", "library_source", "qty_issue"):
+            for field in ("qty_override", "qty_typed", "qty_from", "description", "match_issue", "item_reason", "library_source", "qty_issue", "labor_of", "labor_twin_of"):
                 if meta.get(field):
                     line[field] = meta[field]
+        elif key and line.get("addon"):
+            # an add-on's "Description on the proposal" is saved like a takeoff line's, under its own key (ADD-<id>); it
+            # was never read back, so the field came back empty (tester W5)
+            text = ((getattr(model, "line_overrides", {}) or {}).get(key) or {}).get("description")
+            if text:
+                line["description"] = text
         cost_item = items.get(line.get("cost_item_ref") or "") or {}
         reason = estimate_matching.match_reason(line, cost_item_name=cost_item.get("name", ""),
                                                 flooring_type=meta.get("flooring_type", ""))

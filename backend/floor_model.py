@@ -39,7 +39,8 @@ MAX_JOBS = 200
 # 8: a room whose island hole crosses itself or its outline is repaired, not withheld (live 2026-10-19 Restaurant A120)
 # 9: openings run straight, no bevels; a room stops at its transition line (floor_openings / floor_transitions,
 #    live 2026-10-19 Bank A-121)
-PUBLISH_VERSION = 9
+# 10: separate verified thin connections on paired plans and recheck schedule names
+PUBLISH_VERSION = 10
 
 
 NOT_ON_ACCOUNT = ("the floor model is not on this company's Kentucky AI account (add it from the Marketplace); rooms are "
@@ -54,9 +55,20 @@ except Exception:  # noqa: BLE001 - the module is always there in the app; tests
 
 
 class FloorModelError(Exception):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, code: str = ""):
         super().__init__(message)
         self.status = status
+        self.code = code
+
+
+# The model's service dropped the connection, timed out or answered 502/503/504 (live e2e: a connection reset came back
+# as a bare 500 "internal error"). A sheet is charged when its job ends, so a start that never got through is not.
+UNREACHABLE = ("The Floors & Rooms model could not be reached just now. Nothing was charged — try again in a moment.")
+UNREACHABLE_CODE = "model_unreachable"
+
+
+def unreachable() -> FloorModelError:
+    return FloorModelError(503, UNREACHABLE, UNREACHABLE_CODE)
 
 
 def _direct_override() -> tuple[str, str]:
@@ -187,13 +199,17 @@ def _client(transport: httpx.BaseTransport | None = None) -> httpx.Client:
 def _send(transport, method: str, path: str, **kw) -> httpx.Response:
     """One request to the floor model's route. An access token refused as expired (401, or 403 "unauthorized") is
     refreshed once and the request sent again (_client reads the token on each call); any other answer is returned."""
-    with _client(transport) as c:
-        r = c.request(method, path, **kw)
+    def once():
+        try:
+            with _client(transport) as c:
+                return c.request(method, path, **kw)
+        except httpx.TransportError:   # connection refused / reset, DNS, a timeout: the service is unreachable
+            raise unreachable() from None
+    r = once()
     if mode() == "gateway" and r.status_code in (401, 403):
         import ka_account
         if ka_account.expired_token(r.status_code, r) and ka_account.refreshed_token():
-            with _client(transport) as c:
-                r = c.request(method, path, **kw)
+            r = once()
     return r
 
 
@@ -217,10 +233,26 @@ def _raise(r: httpx.Response) -> None:
         err = r.json().get("error") or {}
     except ValueError:
         err = {}
+    if not isinstance(err, dict):
+        err = {}
+    if mode() != "direct" and str(err.get("code") or "") in _paid_codes():
+        # the same refusal for money in another status (a 409 / 429 / 400 card or limit refusal): still the lock, never an
+        # error the Floors card showed under "Ready to find rooms on this sheet" (as hvac_model, 2026-12-15)
+        raise _locked(r)
     msg = err.get("message") or f"floor model service returned {r.status_code}"
     if r.status_code == 429:
         msg = f"{msg}; try again in {err.get('retry_after_s') or r.headers.get('Retry-After') or 'a while'} s"
+    if r.status_code in (502, 503, 504):
+        raise unreachable()
     raise FloorModelError(502 if r.status_code >= 500 else r.status_code, msg)
+
+def _paid_codes() -> frozenset:
+    try:
+        from kentucky_ai import PAID_REFUSAL_CODES
+        return PAID_REFUSAL_CODES
+    except ImportError:     # tests may stub kentucky_ai
+        return frozenset()
+
 
 def _locked(r: httpx.Response):
     """The kentucky_ai.PaidFeatureLocked a 401/402/403 from the model's route stands for (hosted_models)."""
@@ -401,9 +433,61 @@ def remember(ann: dict, job_id: str, sheet_id: str, owner: str, before: dict) ->
     jobs[job_id] = {"sheet_id": sheet_id, "owner": owner, "created": now, "before": before}
 
 
+def owns(rec: dict, owner: str | None) -> bool:
+    """The job is this person's: they started it, or a later start of theirs on the same sheet and scale took it up
+    (adopt), e.g. the canvas card's run and the Add rooms press after it (two identities of one person)."""
+    return bool(rec) and owner is not None and (rec.get("owner") == owner or owner in (rec.get("owners") or []))
+
+
 def job(ann: dict, job_id: str, owner: str) -> dict | None:
     rec = (ann.get(JOBS_KEY) or {}).get(job_id)
-    return rec if rec and rec.get("owner") == owner else None
+    return rec if owns(rec, owner) else None
+
+
+# What a job's answer depends on: the page sent (the source file, the page) and the scale it was sent with (ppf comes from
+# upp), plus the page frame the rooms come back in. Another sheet setting changes only how its rooms are published.
+REUSE_KEYS = ("sheet_id", "source_hash", "page", "upp", "dims", "rotation")
+
+
+def reusable(ann: dict, before: dict, owner: str | None = None) -> str | None:
+    """The job already started on this sheet with this page and scale (newest; the caller's own first), or None when
+    there is none or the scale, the source or the page changed since. Bug 2026-12-15: the Add rooms press started a NEW
+    job for the run the card had just finished, and the platform refused the repeat for payment before the service could
+    dedupe it (a free account's last run never landed; a paying one is charged twice). The caller checks the service
+    still has it (an expired or lost job is started again)."""
+    if not before:
+        return None
+    sheet, dep = next(iter(before.items()))
+    want = tuple(dep.get(k) for k in REUSE_KEYS)
+    now = time.time()
+    found = []
+    for jid, rec in (ann.get(JOBS_KEY) or {}).items():
+        if not isinstance(rec, dict) or now - rec.get("created", 0) > JOB_TTL_S:
+            continue
+        prev = (rec.get("before") or {}).get(rec.get("sheet_id")) or {}
+        if rec.get("sheet_id") == sheet and tuple(prev.get(k) for k in REUSE_KEYS) == want:
+            found.append((owns(rec, owner), rec.get("created", 0), jid))
+    return max(found)[2] if found else None
+
+
+def adopt(ann: dict, job_id: str, owner: str, before: dict) -> bool:
+    """Take up an existing job (reusable) for this start: the caller may read and publish it, and its rooms are published
+    under the sheet as it is now (another sheet setting may have changed since; page and scale have not). The charge
+    already logged stays logged. -> True when the record changed. The caller holds the annotations lock and writes back."""
+    rec = (ann.get(JOBS_KEY) or {}).get(job_id)
+    if rec is None:
+        return False
+    changed = False
+    if not owns(rec, owner):
+        rec.setdefault("owners", []).append(owner)
+        changed = True
+    if rec.get("before") != before or (rec.get("published") or {}).get("publish_version", PUBLISH_VERSION) != PUBLISH_VERSION:
+        # published under the old snapshot, or by older code: published afresh (under this snapshot)
+        rec["before"] = before
+        rec.pop("published", None)
+        rec.pop("refused", None)
+        changed = True
+    return changed
 
 
 def publish_once(ann: dict, job_id: str, out: dict) -> bool:
@@ -414,6 +498,7 @@ def publish_once(ann: dict, job_id: str, out: dict) -> bool:
         return False
     out["publish_version"] = PUBLISH_VERSION
     rec["published"] = out
+    rec.setdefault("finished_at", time.time())     # when its rooms were stored: the card's run time stops here
     return True
 
 
@@ -465,6 +550,14 @@ def rows(feature_collection: dict) -> list[dict]:
         elif repaired:
             row["note"] = "outline repaired (the model's outline or an island in it crossed itself; area unchanged): check it"
         out.append(row)
+    # Each row is told apart by its index (its room check, its place on the sheet): an answer whose indices repeat (one
+    # numbered per copy of a plan drawn twice: 0-7 then 0-4) gave rooms of one copy the other's places, the copies looked
+    # 3 + 10 instead of 8 + 5, no copy was offered and all 13 rooms were saved (tester 2026-12-18, A3-101). Repeated or
+    # missing indices are numbered afresh, in order.
+    seen = [r["index"] for r in out]
+    if len(set(seen)) != len(seen) or any(i is None for i in seen):
+        for i, r in enumerate(out):
+            r["index"] = i
     return out
 
 

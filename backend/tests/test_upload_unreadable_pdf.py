@@ -138,3 +138,39 @@ def test_a_damaged_pdf_inside_a_zip_is_skipped_and_the_good_one_lands(client):
     body = _post(client, "set.zip", _zip([("Set/A101.pdf", _good()), ("Set/A102.pdf", b"%PDF-1.4 cut")]))
     assert body["added"] == 1 and [s["name"] for s in body["source_files"]] == ["A101.pdf"]
     assert [s["name"] for s in body["skipped"]] == ["A102.pdf"] and "damaged" in body["skipped"][0]["reason"]
+
+
+# Live test 80: a text file renamed .pdf, or a 0-byte file, dropped on the blank canvas read as a takeoff-JSON failure and
+# the project was named after it. The refusal carries a code a screen can say plainly ("This file isn't a readable PDF"),
+# an empty file says it is empty, and the same PDF twice carries the duplicate code ("Already in this project").
+@pytest.mark.parametrize("name,data", [("Fake.pdf", b"just some text, renamed"), ("empty.pdf", b"")])
+def test_an_unreadable_upload_carries_the_unreadable_pdf_code(client, name, data):
+    for route in ("upload", "upload-chunk"):
+        if route == "upload":
+            r = client.post("/api/projects/proj1/upload", files={"files": (name, data, "application/pdf")})
+        else:
+            r = client.post("/api/projects/proj1/upload-chunk", data={"upload_id": f"c-{name[:4]}", "name": name, "index": "0", "total": "1"},
+                            files={"chunk": ("chunk", data, "application/octet-stream")})
+        assert r.status_code == 422, r.text
+        assert r.json()["code"] == "unreadable_pdf" and r.json()["detail"].startswith(f"{name}: ")
+    assert store.get_project("proj1")["source_files"] == []
+
+
+def test_an_empty_file_says_it_is_empty(client):
+    assert "empty (0 bytes)" in _refused(client, "empty.pdf", b"")
+
+
+def test_a_skipped_unreadable_file_beside_a_good_one_has_its_code(client):
+    r = client.post("/api/projects/proj1/upload", files=[("files", ("bad.pdf", b"nope", "application/pdf")),
+                                                         ("files", ("A101.pdf", _good(), "application/pdf"))])
+    assert r.json()["skipped"][0]["code"] == "unreadable_pdf"
+
+
+def test_the_same_pdf_twice_carries_the_duplicate_code(client):
+    pdf = _good()
+    for uid in ("d1", "d2"):
+        r = client.post("/api/projects/proj1/upload-chunk", data={"upload_id": uid, "name": "A101.pdf", "index": "0", "total": "1"},
+                        files={"chunk": ("chunk", pdf, "application/octet-stream")})
+        assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["added"] == 0 and body["skipped"][0]["code"] == "duplicate"

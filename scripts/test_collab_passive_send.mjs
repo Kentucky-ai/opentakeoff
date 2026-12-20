@@ -114,7 +114,8 @@ t("the canvas wires both: the live-ops fold-in releases, an effect prunes on eve
   assert.match(restore, /e\.before\.conditions\.filter\(\(b\) => del\.has\(b\.id\) && b\.committed_fp\)/, "the undo marks the restored, previously sent conditions");
   assert.match(restore, /setRestoredUnsent\(/);
   assert.match(src, /autoSendKey\(collabModeRef\.current \? ownedConditionIds\(dirtyConds, ownConds\) : dirtyConds, conditions, shapes, removedUnsent, restoredUnsent\)/);
-  assert.match(src, /setRestoredUnsent\(\(ids\) => ids\.filter\(\(x\) => !restoredUnsent\.includes\(x\)\)\);/, "a send clears them");
+  // a send clears the restores that landed; one the server's reply does not name stays owed (bug 79)
+  assert.match(src, /setRestoredUnsent\(\(ids\) => ids\.filter\(\(x\) => !restoredUnsent\.includes\(x\) \|\| notLanded\.includes\(x\)\)\);/, "a send clears them");
 });
 
 console.log(`collab passive send: ${pass} checks passed`);

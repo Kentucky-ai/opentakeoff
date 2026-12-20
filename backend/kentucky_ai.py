@@ -134,6 +134,10 @@ def can_add_paid() -> bool:
 class PaidFeatureLocked(Exception):
     """A paid feature is not available: signed out, or the company does not have it."""
 
+    # who said so: "platform" (it refused a call) or "account" (this app's own check of the account, require(): it stands
+    # only while the account says so, never as a refusal of the work)
+    source = "platform"
+
     def __init__(self, feature: str, message: str = "", *, signed_in: bool | None = None, code: str = "",
                  title: str = "", action: str = "", action_url: str = "", owner_name: str = ""):
         meta = FEATURES.get(feature, {"title": "Add this Kentucky AI feature", "message": ""})
@@ -166,6 +170,10 @@ class PaidFeatureLocked(Exception):
 # Refusals for money, not for a missing feature: the company HAS the feature, but its monthly spending limit (or its
 # card) stops this one call. Said in the platform's words ("raise the limit on the Billing page"), never "add the feature".
 MONEY_REFUSALS = ("spend_limit", "payment_required")
+# the platform's refusal codes that mean money or the card, whatever HTTP status they come with (a 409 / 429 / 400 card or
+# limit refusal): a hosted model's client raises the paid-feature lock for them, never a plain error (hvac_model,
+# floor_model; lib/modelLock.js CARD_REASONS)
+PAID_REFUSAL_CODES = frozenset({"payment_required", "card_required", "no_card", "payment_method_required", "spend_limit"})
 
 
 def money_refusal(e: BaseException) -> bool:
@@ -271,10 +279,10 @@ def require(feature: str) -> None:
     if _off(feature):
         raise PaidFeatureLocked(feature, _off_message(feature))
     v = me()
-    if not v["signed_in"]:
-        raise PaidFeatureLocked(feature, signed_in=False)
-    if not v["features"].get(feature):
-        raise PaidFeatureLocked(feature, signed_in=True)
+    if not v["signed_in"] or not v["features"].get(feature):
+        e = PaidFeatureLocked(feature, signed_in=bool(v["signed_in"]))
+        e.source = "account"
+        raise e
 
 
 def view() -> dict:
@@ -305,11 +313,14 @@ def forget() -> None:
 # behind its extension entitlement (``mail-ingestion``).
 PLATFORM_ROUTES = ("/v1/indexer/jobs", "/v1/models", "/v1/tools", "/v1/chat/completions", "/v1/mail-ingestion/messages",
                    "/v1/backups", "/extensions/cloud-backup", "/v1/documents/price-list",
-                   "/app/guide")   # a platform module's own API (app_modules_proxy.py)
+                   "/v1/documents/price-lines",   # the hard documents of a Library drop, read (library_docparse.py)
+                   "/app/guide",       # a platform module's own API (app_modules_proxy.py)
+                   "/app/library/complete/")   # free AI help setting up the Library (library_build_ai.py)
 NOT_ON_PLATFORM: set[str] = set()
 # Free services on the platform for every signed-in account, open whether or not the Marketplace is: the price-list reader
 # (price_list_reader.py; importing a price list in any format is free, owner)
-FREE_SERVICES = {"price_list_reader", "app_modules"}   # app_modules: the API of the modules the platform serves (app_modules_proxy.py)
+FREE_SERVICES = {"price_list_reader", "app_modules", "library_setup"}   # library_setup: AI help setting up the Library (owner 2026-12-10: free, no card)
+# app_modules: the API of the modules the platform serves (app_modules_proxy.py)
 
 
 def marketplace_open() -> bool:
@@ -384,6 +395,8 @@ def call(feature: str, method: str, path: str, *, json_body: Any = None, content
         except ValueError:
             error.retry_after = 30.0
         raise error
+    if r.status_code < 400 and _uses_allowance(path):
+        _billing_changed()
     plain_json = r.json
 
     def json(**kwargs):
@@ -393,6 +406,21 @@ def call(feature: str, method: str, path: str, *, json_body: Any = None, content
             raise UnusableAnswer("Kentucky AI sent an answer OpenTakeoff could not read. Try again in a moment.") from None
     r.json = json
     return r
+
+
+# Calls that can use the free model sheets of the starter allowance: a model job submitted or polled, a predict. After one, the billing answer the app keeps for a minute (ka_account.billing) is stale: the
+# Run models pill said "2 left" after the platform said 1 left, and a reload read the same cached answer (QA 2026-12-15).
+def _uses_allowance(path: str) -> bool:
+    p = path.split("?", 1)[0]
+    return p.startswith("/v1/models/") and ("/jobs" in p or p.endswith("/predict"))
+
+
+def _billing_changed() -> None:
+    try:
+        import ka_account
+        ka_account.forget_billing()     # the next GET /api/marketplace/billing asks the platform again
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _expired(r) -> bool:

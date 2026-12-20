@@ -13,6 +13,22 @@ import { tx } from "../i18n/index.js";
 /** OcrDownloadNotice formatMB: bytes → MB with one decimal, rounded up so "up to" stays true. */
 export const formatMB = (bytes) => `${(Math.ceil(bytes / 1e5) / 10).toFixed(1)} MB`;
 
+// The open-source reader's own words (lib/os/ocr/pageRead, kept verbatim and in English) in the app's language: the
+// fixed lines and the progress lines are matched here; anything else (an engine's error text) shows as it came.
+export function ocrWords(text) {
+  const t = String(text ?? "");
+  let m;
+  if (t === "Starting…") return tx("Starting…");
+  if (t === "Stopping…") return tx("Stopping…");
+  if ((m = /^Reading tiles (\d+)\/(\d+)$/.exec(t))) return tx("Reading tiles {{done}}/{{total}}", { done: m[1], total: m[2] });
+  if ((m = /^Joining seams (\d+)\/(\d+)$/.exec(t))) return tx("Joining seams {{done}}/{{total}}", { done: m[1], total: m[2] });
+  if ((m = /^Read in ([\d.]+) s · OCR$/.exec(t))) return tx("Read in {{seconds}} s · OCR", { seconds: m[1] });
+  if (t === "The on-device text reader (OCR) couldn't be reached") return tx("The on-device text reader (OCR) couldn't be reached");
+  if (t === "The page was closed during the read.") return tx("The page was closed during the read.");
+  if (t === "No picture on this sheet to read.") return tx("No picture on this sheet to read.");
+  return t;
+}
+
 function DownloadNotice({ view }) {
   const downloading = !!view.progress;
   const pct = Math.max(0, Math.min(100, Math.round(view.progress?.pct ?? 0)));
@@ -66,21 +82,21 @@ export default function OcrReadControl({ projectId, sheetKey, getPage, active, o
     });
   }, [projectId, sheetKey, st, getPage]);
   if (!active) return notice ? <DownloadNotice view={notice} /> : null;
-  const label = what === "picture" ? "Read picture text" : "Read page text";
+  const label = what === "picture" ? tx("Read picture text") : tx("Read page text");
   const done = st?.read && !status;
   return (
     <>
       {(view.kind !== "hidden" || done) && (
         <div role="group" aria-label={tx("Read text from scans and pictures")} data-page-read="" className="ocr-read">
-          {done && <span aria-live="polite">{`Text read on this device · ${st.read.words} word${st.read.words === 1 ? "" : "s"} · OCR`}</span>}
+          {done && <span aria-live="polite">{st.read.words === 1 ? tx("Text read on this device · 1 word · OCR") : tx("Text read on this device · {{n}} words · OCR", { n: st.read.words })}</span>}
           {done && avail === "available" && <button type="button" className="ot-btn ot-btn-sm" onClick={() => run(true)}>{tx("Read again")}</button>}
           {view.kind === "read" && <button type="button" className="ot-btn ot-btn-sm" onClick={() => run(false)}>{label}</button>}
-          {view.kind === "read" && view.note && <span className="ocr-read-note" aria-live="polite">{view.note}</span>}
-          {view.kind === "reading" && <><span aria-live="polite">{view.text}</span><button type="button" className="ot-btn ot-btn-sm" onClick={() => ocr.cancel(sheetKey)}>{tx("Cancel")}</button></>}
-          {(view.kind === "stopping" || view.kind === "unreadable") && <span aria-live="polite">{view.text}</span>}
-          {view.kind === "unreachable" && <><span className="ocr-read-note" aria-live="polite">{view.text}</span>
+          {view.kind === "read" && view.note && <span className="ocr-read-note" aria-live="polite">{ocrWords(view.note)}</span>}
+          {view.kind === "reading" && <><span aria-live="polite">{ocrWords(view.text)}</span><button type="button" className="ot-btn ot-btn-sm" onClick={() => ocr.cancel(sheetKey)}>{tx("Cancel")}</button></>}
+          {(view.kind === "stopping" || view.kind === "unreadable") && <span aria-live="polite">{ocrWords(view.text)}</span>}
+          {view.kind === "unreachable" && <><span className="ocr-read-note" aria-live="polite">{ocrWords(view.text)}</span>
             <button type="button" className="ot-btn ot-btn-sm" onClick={() => ocr.availability().then((a) => setAvail(a.state))}>{tx("Retry")}</button></>}
-          {view.kind === "done" && <span aria-live="polite">{view.text}</span>}
+          {view.kind === "done" && <span aria-live="polite">{ocrWords(view.text)}</span>}
           {view.kind === "done" && view.readAgain && <button type="button" className="ot-btn ot-btn-sm" onClick={() => run(true)}>{tx("Read again")}</button>}
           {sendErr && <span className="ocr-read-note" role="alert">{sendErr}</span>}
         </div>

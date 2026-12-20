@@ -13,12 +13,13 @@ const RFI_PAGE = 10;   // the first RFIs; the rest open on request (owner: pages
 const RECIPIENT = { gc: "GC", architect: "Architect", engineer: "Engineer", owner: "Owner" };
 
 // RFIs are a person's (2026-10-21): an engine's question is a Decision, and a person sends a Decision as an RFI.
-// Nothing here blocks the bid; each RFI reads as a draft, sent, or answered.
+// Nothing here blocks the bid; each RFI reads as a draft, sent, answered, or resolved without being sent.
 const STAGE = {
   draft: { label: tx("Draft"), cls: "" },
   drafted: { label: tx("Draft in your mailbox"), cls: " is-info" },
   sent: { label: tx("Sent"), cls: " is-info" },
   answered: { label: tx("Answered"), cls: " is-success" },
+  closed: { label: tx("Resolved · never sent"), cls: "" },   // resolved as a draft: nothing answered it (W12b)
 };
 
 // The RFIs view's tools, shown in the Questions stage's bar (one toolbar, 2026-10-31): template, print, email, new.

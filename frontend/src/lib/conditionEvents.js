@@ -1,5 +1,5 @@
-// condition_created's properties, always both (the event used to arrive without kind / via, so an auto-made
-// "Area 1" could not be told from a library pick). Pure (scripts/test_friction_analytics.mjs). Never the condition's name.
+// condition_created's properties, always both (friction fix 2026-12: the event arrived without kind / via, so the funnel could not
+// tell an auto-made "Area 1" from a library pick). Pure (scripts/test_friction_analytics.mjs). Never the condition's name.
 export const CONDITION_KINDS = Object.freeze(["area", "linear", "count", "surface"]);
 export const CONDITION_VIAS = Object.freeze(["dialog", "auto", "library", "trade", "schedule", "assistant", "other"]);
 

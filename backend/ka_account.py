@@ -47,6 +47,7 @@ MAX_PENDING = 8
 API_KEYS_PATH = "/ka/api-keys/"
 NOT_ALLOWED = "Your Kentucky AI account can't use this app yet."
 SIGNIN_UNAVAILABLE = "Kentucky AI sign-in isn't available right now. Everything free still works."
+CANCELLED = "Sign-in was cancelled or access was denied. Nothing was signed in; everything free still works."
 
 
 def available() -> bool:
@@ -107,7 +108,8 @@ def oauth_issuer() -> str:
 
 
 class AccountError(Exception):
-    """``code``: not_allowed (beta allowlist / refused), session_ended, offline, bad_state, ask_owner, signed_out,
+    """``code``: not_allowed (beta allowlist / refused), cancelled (the person cancelled or denied access on the
+    platform's page), session_ended, offline, bad_state, ask_owner, signed_out,
     unavailable (the provider's sign-in could not be found: nothing opens in the browser)."""
 
     def __init__(self, code: str, message: str, status: int | None = None):
@@ -276,7 +278,7 @@ def _http(method: str, url: str, *, form: dict | None = None, body: dict | None 
 
 
 def _server_message(body: dict, fallback: str) -> str:
-    for key in ("error_description", "detail", "message"):
+    for key in ("error_description", "detail", "message", "error"):   # the platform's own answers: {"error": {code, message}}
         value = body.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()[:400]
@@ -366,12 +368,28 @@ def _safe_next(value) -> str:
     return v[:300] if v.startswith("/") and not v.startswith("//") and "://" not in v and "\\" not in v and "\n" not in v else ""
 
 
-def begin(redirect_uri: str, intent: str = "signin", next_path: str = "") -> str:
+SIGNED_OUT_PRESS = "You signed out. Press Sign in to sign in again."
+
+
+def signed_out_by_user() -> bool:
+    """The person signed the app out (``sign_out``) and has not signed in since. Kept in the workspace's prefs, so it holds
+    across a restart of the server."""
+    return bool(prefs().get("signed_out_by_user"))
+
+
+def begin(redirect_uri: str, intent: str = "signin", next_path: str = "", pressed: bool = False) -> str:
     """The authorize URL to open in the system browser. ``intent="create"`` asks the platform for its sign-up page
-    (OIDC ``prompt=create``); either way the browser comes back to the same callback."""
+    (OIDC ``prompt=create``); either way the browser comes back to the same callback. After a sign-out, Sign in asks the
+    platform to log in again (``prompt=login``), until a sign-in finishes.
+
+    ``pressed``: the person pressed Sign in (or Create a free account). After they signed out, only that starts a sign-in:
+    a page that starts one by itself (the Marketplace) is refused with ``signed_out``. The platform, still signed in in
+    the browser, otherwise sent the code straight back and signed the app in again within seconds (bug 2026-12-16)."""
     parsed = urllib.parse.urlsplit(redirect_uri)
     if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "::1", "localhost") or parsed.path != "/auth/callback":
         raise AccountError("bad_state", "The sign-in callback must be this computer's loopback address.")
+    if not pressed and signed_out_by_user():
+        raise AccountError("signed_out", SIGNED_OUT_PRESS)
     authorize = endpoints(required=True)["authorization_endpoint"]   # before anything is started: no browser page that 404s
     verifier, challenge = pkce_pair()
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(16)
@@ -386,6 +404,10 @@ def begin(redirect_uri: str, intent: str = "signin", next_path: str = "") -> str
              "state": state, "nonce": nonce, "code_challenge": challenge, "code_challenge_method": "S256"}
     if intent == "create":
         query["prompt"] = "create"
+    elif signed_out_by_user():
+        # after a sign-out the platform asks who is signing in (OIDC prompt=login): it is often still signed in in the
+        # browser, and without this approved at once as the person who had just signed out (bug 2026-12-16)
+        query["prompt"] = "login"
     return authorize + "?" + urllib.parse.urlencode(query)
 
 
@@ -394,6 +416,10 @@ def complete(state: str, code: str = "", error: str = "", error_description: str
     read who signed in. Raises AccountError."""
     with _lock:
         flow = _pending.pop(state or "", None)
+    # access_denied with no reason given is the person cancelling or denying on the platform's page: said so, whatever
+    # the state (it read "this sign-in link has expired"); the platform's beta refusal gives its reason and keeps its words
+    if error == "access_denied" and not error_description:
+        raise AccountError("cancelled", CANCELLED)
     if not flow or time.time() - flow["created"] > FLOW_TTL_S:
         raise AccountError("bad_state", "This sign-in link has expired or was already used. Start the sign-in again from the app.")
     if error:
@@ -417,7 +443,7 @@ def complete(state: str, code: str = "", error: str = "", error_description: str
         token_store().save(record)
     _last_error.clear()
     forget_billing(person_changed=True)    # a new sign-in may be another person: their card, their role
-    set_prefs(first_run_done=True, skipped=False)
+    set_prefs(first_run_done=True, skipped=False, signed_out_by_user=False)
     try:
         import app_events
         app_events.track("signed_in")   # the event name only; the platform reads the account from the token it already issued
@@ -616,6 +642,13 @@ def save_language(language: str) -> dict:
     set_prefs(language=code)
     if not signed_in():
         return {"language": code, "synced": False}
+    # the cached account copy follows the pick first: the page reloads into the new language and then adopts the account's,
+    # so a save that fails (offline, or a platform that does not offer this language) must not snap it back to the old one
+    with _lock:
+        record = token_store().load()
+        if record and isinstance(record.get("profile"), dict):
+            record["profile"] = {**record["profile"], "language": code}
+            token_store().save(record)
     try:
         status, answer = authorized("POST", "app/language/", {"language": code})
     except AccountError as e:
@@ -624,11 +657,6 @@ def save_language(language: str) -> dict:
         raise
     if status != 200:
         raise AccountError("offline" if status >= 500 else "bad_state", _server_message(answer, f"Kentucky AI answered {status}."), status)
-    with _lock:
-        record = token_store().load()
-        if record and isinstance(record.get("profile"), dict):
-            record["profile"] = {**record["profile"], "language": code}
-            token_store().save(record)
     return {"language": code, "synced": True}
 
 
@@ -670,6 +698,11 @@ def last_link() -> dict | None:
 # closed, an older platform without the catalogue): the app then does what it did before and the platform answers.
 BILLING_TTL_S = 60.0
 _billing: dict = {"at": 0.0, "value": None}
+# The one platform read of the card in flight (None when none): every caller meanwhile waits for it or keeps the last answer,
+# never a second read. The catalogue (GET app/stacks/) can take 10-25 s on the platform; the card form's watch (every 4 s),
+# the shelf and each surface asked it again on top of the last unanswered read, and the platform's own Billing page in the
+# pane waited behind them (tester 2026-12-15: its skeletons for 10-25 s).
+_billing_read: threading.Event | None = None
 
 
 def remember_billing(payload) -> dict | None:
@@ -685,22 +718,25 @@ def remember_billing(payload) -> dict | None:
 
 
 def _typical_job(payload) -> dict:
-    """The recommended (or first) stack's typical bid package price, for "about $4 a bid package"."""
-    rows = [s for s in (payload.get("stacks") or []) if isinstance(s, dict)] if isinstance(payload, dict) and isinstance(payload.get("stacks"), list) else []
-    pick = next((s for s in rows if s.get("all_added") is True), None) or next((s for s in rows if s.get("featured") is True), None) or (rows[0] if rows else None)
-    job = pick.get("typical_job") if isinstance(pick, dict) and isinstance(pick.get("typical_job"), dict) else {}
+    """The added (else recommended, else first) stack's typical bid package price, for "about $4 a bid package": priced from
+    its own model and Plan Indexer rates (ka_stacks.normalize), as the shelf shows it."""
     import ka_stacks
-    usd = ka_stacks._usd(job.get("usd"))
+    rows = ka_stacks.normalize(payload, lambda _r: None)["stacks"] if isinstance(payload, dict) else []
+    pick = next((s for s in rows if s.get("all_added")), None) or next((s for s in rows if s.get("featured")), None) or (rows[0] if rows else None)
+    usd = (pick or {}).get("job_usd") or ""
     return {"job_usd": usd} if usd else {}
 
 
 def forget_billing(person_changed: bool = False) -> None:
     """Ask the platform again next time; ``person_changed`` (sign-in, sign-out) also drops the last answer, which was
     someone else's card and role."""
+    global _billing_read
     with _lock:
         _billing["at"] = 0.0
+        _billing_read = None            # a read already on its way began before this: the next caller asks anew, and it is not kept
         if person_changed:
             _billing["value"] = None
+            _catalogue["body"] = None
     if person_changed:
         _clear_refusals()               # another person, another company: its card is asked afresh
 
@@ -715,7 +751,8 @@ def _clear_refusals() -> None:
 
 def billing(force: bool = False) -> dict | None:
     """``{card_on_file, problem, indexer: {drawing_page_usd, spec_page_usd, min_job_usd}, job_usd?}`` or None when not known.
-    Asked at most once a minute (BILLING_TTL_S) unless ``force``; never raises."""
+    Asked at most once a minute (BILLING_TTL_S) unless ``force``; after that the last answer comes at once and is asked again
+    behind it. One platform read at a time (``_shared_read``); never raises."""
     try:
         import kentucky_ai
         if not kentucky_ai.marketplace_open() or not signed_in():
@@ -725,15 +762,70 @@ def billing(force: bool = False) -> dict | None:
     with _lock:
         if not force and _billing["at"] and time.monotonic() - _billing["at"] < BILLING_TTL_S:
             return _billing["value"]
-    try:
-        status, body = authorized("GET", "app/stacks/")
-    except Exception:  # noqa: BLE001 - offline or signed out: not known
-        status, body = 0, None
-    if status != 200:
+    return _shared_read(force)[0]
+
+
+def catalogue(force: bool = False) -> dict | None:
+    """The platform's stacks catalogue (``GET app/stacks/``) as it answered, for the Stack Shelf; None when it did not answer
+    (signed out, offline, an older platform). The same one read as ``billing``: a read already on its way is waited for, never
+    sent twice. ``force`` asks now; else a minute-old answer is kept (BILLING_TTL_S)."""
+    with _lock:
+        if not force and _billing["at"] and time.monotonic() - _billing["at"] < BILLING_TTL_S:
+            return _catalogue["body"]
+    _shared_read(force, wait=True)
+    with _lock:
+        return _catalogue["body"]
+
+
+BILLING_WAIT_S = 30.0
+_catalogue: dict = {"body": None}
+
+
+def _shared_read(force: bool, wait: bool = False) -> tuple[dict | None, bool]:
+    """Read the catalogue once for every caller: (the billing answer, read now). A read already on its way is waited for
+    (``force`` or ``wait``, or when nothing is known yet), else its last answer is given at once. Not forced, with a last
+    answer known, that answer is given at once and the read runs behind it."""
+    global _billing_read
+    with _lock:
+        running = _billing_read
+        known = _billing["value"] if _billing["at"] else None
+        mine = running is None
+        if mine:
+            _billing_read = running = threading.Event()
+    stale_ok = known is not None and not force and not wait
+    if not mine:
+        if stale_ok:
+            return known, False
+        running.wait(BILLING_WAIT_S)
         with _lock:
-            _billing.update(at=time.monotonic(), value=None)
-        return None
-    return remember_billing(body)
+            return _billing["value"], False
+    if stale_ok:
+        threading.Thread(target=_read_billing, args=(running,), daemon=True, name="ka-billing").start()
+        return known, False
+    return _read_billing(running), True
+
+
+def _read_billing(done: threading.Event) -> dict | None:
+    global _billing_read
+    try:
+        try:
+            status, body = authorized("GET", "app/stacks/")
+        except Exception:  # noqa: BLE001 - offline or signed out: not known
+            status, body = 0, None
+        with _lock:
+            if _billing_read is not done:   # forgotten while on its way (a model run used the allowance, another person)
+                return _billing["value"]
+            if status != 200:
+                _billing.update(at=time.monotonic(), value=None)
+                _catalogue["body"] = None
+                return None
+            _catalogue["body"] = body if isinstance(body, dict) else None
+        return remember_billing(body)
+    finally:
+        with _lock:
+            if _billing_read is done:
+                _billing_read = None
+        done.set()
 
 
 def billing_known() -> dict | None:
@@ -748,6 +840,51 @@ def card_on_file(force: bool = False) -> bool | None:
     return None if got is None else bool(got.get("card_on_file"))
 
 
+def free_left(kind: str, force: bool = False) -> int:
+    """What is left of the starter allowance (``pages`` | ``model_sheets`` | ``questions``) when the company has no card: 0 when
+    none, not known, or a card is on file (then nothing needs it). The platform decides; this only says whether to ask it."""
+    got = billing(force)
+    if not got or got.get("card_on_file"):
+        return 0
+    part = (got.get("starter") or {}).get(kind) or {}
+    left = part.get("left")
+    return left if isinstance(left, int) and left > 0 else 0
+
+
+def starter_runs_used() -> bool:
+    """True when the platform last said the company has no card on file and its free AI takeoff runs (the starter
+    allowance's ``model_sheets``) are all used: a paid model run would be refused for the card. Read from the billing
+    answer already known, never a platform read on the caller's time (an older answer is asked again behind it); False
+    when nothing is known, a card is on file, or the platform sent no allowance (the platform then answers itself).
+    Retest 2026-12-16: Find more doors with no free runs left read the sheet for ~35 s before the refusal, then timed out."""
+    known = billing_known()
+    if known is None:
+        return False
+    got = billing() or known      # a stale answer comes back at once and is asked again behind it
+    if not isinstance(got, dict) or got.get("card_on_file") is not False:
+        return False
+    part = (got.get("starter") or {}).get("model_sheets") if isinstance(got.get("starter"), dict) else None
+    if not isinstance(part, dict):
+        return False
+    granted, left = part.get("granted"), part.get("left")
+    return isinstance(granted, int) and granted > 0 and isinstance(left, int) and left <= 0
+
+
+def free_pages_of(bill: dict | None) -> int | None:
+    """The free Plan Indexer pages the platform says are left, or None when it said nothing. The platform sends the starter
+    allowance (``billing.starter.pages`` {granted, left}); an older one sent ``first_set_free.pages``. Never a built-in count:
+    the guide read 500 from the data while the card said a hard-coded 50 (live test 2026-12-14)."""
+    if not isinstance(bill, dict):
+        return None
+    st = (bill.get("starter") or {}).get("pages") if isinstance(bill.get("starter"), dict) else None
+    ok = lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0  # noqa: E731
+    if isinstance(st, dict) and ok(st.get("left")) and ((ok(st.get("granted")) and st["granted"] > 0) or st["left"] > 0):
+        return st["left"]
+    free = bill.get("first_set_free")
+    n = free.get("pages") if isinstance(free, dict) else None
+    return n if ok(n) and n > 0 else None
+
+
 def status_view(refresh: bool = False) -> dict:
     """What the app shows: ``state`` signed_in | offline | signed_out | not_allowed, the profile, and first run."""
     record = token_store().load()
@@ -755,7 +892,8 @@ def status_view(refresh: bool = False) -> dict:
     on = available()
     base = {"available": on, "platform_url": platform_url(), "api_keys_url": platform_url() + API_KEYS_PATH,
             "token_store": token_store().name, "first_run": on and not p.get("first_run_done"), "skipped": bool(p.get("skipped")),
-            "required": sign_in_required(), "language": p.get("language") or ""}
+            "required": sign_in_required(), "language": p.get("language") or "",
+            "signed_out_by_user": bool(p.get("signed_out_by_user"))}
     if not record or not record.get("refresh_token"):
         err = dict(_last_error)
         state = "not_allowed" if err.get("code") == "not_allowed" else "signed_out"
@@ -780,10 +918,13 @@ def status_view(refresh: bool = False) -> dict:
 
 
 def sign_out() -> dict:
-    """Revoke the refresh token at the platform (best effort, RFC 7009) and forget everything locally."""
+    """Revoke the refresh token at the platform (best effort, RFC 7009) and forget everything locally. The app stays
+    signed out, across restarts too, until the person presses Sign in (``begin(pressed=True)``)."""
     with _lock:
         record = token_store().load()
         token_store().clear()
+        _pending.clear()        # a sign-in begun before (a tab left on the authorize page) can no longer finish
+    set_prefs(first_run_done=True, signed_out_by_user=True)   # before the revoke: nothing signs the app in meanwhile
     if record and record.get("refresh_token"):
         try:
             revoke = endpoints().get("revocation_endpoint")
@@ -794,7 +935,6 @@ def sign_out() -> dict:
             pass    # offline: the local copy is gone, which is what signing out promises here
     _last_error.clear()
     forget_billing(person_changed=True)    # the next person's card and "may add a card" are theirs, not this one's (e2e 2026-12-02)
-    set_prefs(first_run_done=True)
     return status_view()
 
 

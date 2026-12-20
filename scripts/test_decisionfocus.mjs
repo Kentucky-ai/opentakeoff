@@ -102,7 +102,8 @@ console.log("5. cropAround / boxInCrop — the evidence thumbnail");
   const canvas = fs.readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "utf8");
   const assert = (await import("node:assert/strict")).default;
   assert(/focus\.kind === "Find" \|\| focus\.kind === "Door" \? tx\("On the plan"\)/.test(bar), "a model find is labelled On the plan, not Decision");
-  assert(/focus\.kind !== "Find" && focus\.kind !== "Door" && !review && <Link/.test(bar), "no Decisions ↩ on a model find");
+  const back = bar.split("\n").find((l) => l.includes("#decisions`}")) || "";
+  assert(/focus\.kind !== "Find"/.test(back) && /focus\.kind !== "Door"/.test(back) && /!review/.test(back), "no Decisions ↩ on a model find");
   assert(/if \(selectedIds\.length && \(decisionFocus\?\.kind === "Find" \|\| decisionFocus\?\.kind === "Door"\)\) setDecisionFocus\(null\);/.test(canvas),
     "picking a takeoff on the plan lets go of a find's frame (added walls take the click)");
   console.log("model find focus: ok");

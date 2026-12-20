@@ -1,4 +1,4 @@
-// plans_uploaded, once per upload BATCH (it used to be sent once per file, and always said 1 file and 1 page,
+// plans_uploaded, once per upload BATCH (friction fix 2026-12: it was sent once per file, and always said 1 file and 1 page,
 // because the New project page uploads a set file by file and the count was the files the server added, not pages).
 // Pure (scripts/test_friction_analytics.mjs): the props of one batch, bucketed: {file_count_bucket, page_count_bucket}.
 export const FILE_BUCKETS = Object.freeze(["0", "1", "2-5", "6-10", "11-25", "26+"]);

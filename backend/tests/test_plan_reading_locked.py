@@ -184,7 +184,8 @@ def test_the_locked_sheet_list_shows_the_scale_the_estimator_set_on_the_canvas(c
         {"sheet_id": "Fictional Set.pdf#2"}]}))
     s = client.get(f"/api/projects/{client.pid}/plan-index").json()
     by = {x["sheet_id"]: x["scale"] for x in s["sheets"]}
-    assert by["Fictional Set.pdf"] == {"label": "1/8\" = 1'-0\"", "set_by": "hand"}     # one source (plan_index._hand_scales)
+    # one source (plan_index._hand_scales); a person's own canvas scale is confirmed (Documents marks only suggestions)
+    assert by["Fictional Set.pdf"] == {"label": "1/8\" = 1'-0\"", "set_by": "hand", "confirmed": True}
     assert by["Fictional Set.pdf#2"] is None
 
 

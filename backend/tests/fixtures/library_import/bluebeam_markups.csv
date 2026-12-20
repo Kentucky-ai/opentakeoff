@@ -1,0 +1,21 @@
+﻿Subject,Page Label,Label,Author,Date,Status,Layer,Space,Measurement,Length,Area,Count,Comments,Unit Price
+Partition Type A,A1.1,,jlee,11/3/2026 9:14:22 AM,None,Takeoff,Paper,256.70 ft,256.70 ft,,,,$18.90
+Partition Type A,A1.2,,jlee,11/3/2026 9:14:22 AM,None,Takeoff,Paper,301.90 ft,301.90 ft,,,,$18.90
+Partition Type B,A1.1,,jlee,11/4/2026 9:15:22 AM,None,Takeoff,Paper,322.20 ft,322.20 ft,,,,$24.50
+Partition Type B,A1.2,,jlee,11/4/2026 9:15:22 AM,None,Takeoff,Paper,378.10 ft,378.10 ft,,,,$24.50
+Partition Type B,A1.3,,jlee,11/4/2026 9:15:22 AM,None,Takeoff,Paper,301.20 ft,301.20 ft,,,,$24.50
+ACT 2x4 Ceiling,A1.1,,jlee,11/5/2026 9:16:22 AM,None,Takeoff,Paper,"3,705.0 sf",,"3,705.0 sf",,,$4.10
+ACT 2x4 Ceiling,A1.2,,jlee,11/5/2026 9:16:22 AM,None,Takeoff,Paper,310.0 sf,,310.0 sf,,,$4.10
+LVT Flooring,A1.1,,jlee,11/6/2026 9:17:22 AM,None,Takeoff,Paper,"1,969.0 sf",,"1,969.0 sf",,,$6.30
+LVT Flooring,A1.2,,jlee,11/6/2026 9:17:22 AM,None,Takeoff,Paper,"3,785.0 sf",,"3,785.0 sf",,,$6.30
+LVT Flooring,A1.3,,jlee,11/6/2026 9:17:22 AM,None,Takeoff,Paper,"2,666.0 sf",,"2,666.0 sf",,,$6.30
+Rubber Base,A1.1,,jlee,11/7/2026 9:18:22 AM,None,Takeoff,Paper,362.30 ft,362.30 ft,,,,$3.15
+Rubber Base,A1.2,,jlee,11/7/2026 9:18:22 AM,None,Takeoff,Paper,63.00 ft,63.00 ft,,,,$3.15
+Door D1,A1.1,,jlee,11/8/2026 9:19:22 AM,None,Takeoff,Paper,,,,9,,$612.00
+Door D1,A1.2,,jlee,11/8/2026 9:19:22 AM,None,Takeoff,Paper,,,,5,,$612.00
+Door D1,A1.3,,jlee,11/8/2026 9:19:22 AM,None,Takeoff,Paper,,,,8,,$612.00
+Door D2 Pair,A1.1,,jlee,11/9/2026 9:20:22 AM,None,Takeoff,Paper,,,,10,,"$1,150.00"
+Door D2 Pair,A1.2,,jlee,11/9/2026 9:20:22 AM,None,Takeoff,Paper,,,,3,,"$1,150.00"
+Fire Caulk Penetration,A1.1,,jlee,11/10/2026 9:21:22 AM,None,Takeoff,Paper,,,,11,,$22.50
+Fire Caulk Penetration,A1.2,,jlee,11/10/2026 9:21:22 AM,None,Takeoff,Paper,,,,5,,$22.50
+Fire Caulk Penetration,A1.3,,jlee,11/10/2026 9:21:22 AM,None,Takeoff,Paper,,,,2,,$22.50

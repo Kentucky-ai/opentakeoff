@@ -89,6 +89,8 @@ const STAIR_BASIS = new Set(["steps", "treads", "risers", "nosing_lf", "stair_sf
 const VOLUME_WEIGHT_UNITS = new Set(["ton", "tons", "tn", "lb", "lbs", "gal", "cy", "cf", "m3"]);
 export function unitDimensionClash(basis, unit) {
   const u = normUnit(unit);
+  if (["area_sf", "wall_sf", "stair_sf", "landing_sf"].includes(basis) && ["lf", "m"].includes(u)) return true;
+  if (basis === "perimeter_lf" && ["sf", "sy", "sq", "m2"].includes(u)) return true;
   if (!VOLUME_WEIGHT_UNITS.has(u)) return false;
   if (basis === "volume_cy") return !["cy", "cf", "m3"].includes(u);
   return ["area_sf", "wall_sf", "perimeter_lf", "stair_sf", "landing_sf", "count"].includes(basis);

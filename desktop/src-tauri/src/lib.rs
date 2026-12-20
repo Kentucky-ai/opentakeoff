@@ -7,9 +7,11 @@
 //! * [`lock`] — the workspace lock that keeps two copies of the app off one workspace.
 //! * [`launcher`] — start the local server, read its port, wait for health, stop it and its whole process tree.
 //! * [`workspace`] — moving the workspace to another folder.
+//! * [`close`] — the page's waiting saves are sent before the window closes.
 //!
 //! The Tauri window, menu and single-instance handling are in `shell` (feature `shell`).
 
+pub mod close;
 pub mod http;
 pub mod launcher;
 pub mod lock;

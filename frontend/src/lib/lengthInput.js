@@ -43,6 +43,41 @@ export function parseLength(raw, { units = "imperial", field = "ft", max = MAX_L
   return { value: field === "in" ? +(feet * 12).toFixed(10) : +feet.toFixed(10) };
 }
 
+// W4: one rule per kind of length, each with its reason in words. Every height box (the condition's H, a trade's H, the
+// Add-condition dialog) reads parseHeight; every calibration's known length (Calibrate, the check's Recalibrate, a
+// viewport) reads parseCalibrationLength. The server counts a height only above 0 (main.py _linear_wall_height).
+
+/** A height in feet: blank is none (null); otherwise above 0 and at most MAX_LENGTH_FT. */
+export function parseHeight(raw, { units = "imperial" } = {}) {
+  const r = parseLength(raw, { units, field: "ft" });
+  if (!r.error && r.value === 0) return { error: tx("A height is more than 0. Leave the box blank for none.") };
+  return r;
+}
+
+// A known dimension to calibrate from: 1/8" (a millwork detail at full size) to 10,000 ft (a site plan). Typed 1e9 ft made
+// a sheet read 1.25e17 SF; 1e-9 ft did nothing and said nothing (W4).
+export const CALIBRATION_MIN_FT = 1 / 96;
+export const CALIBRATION_MAX_FT = 10000;
+/** A calibration's known length in feet, or { error } (bounds: true when it reads but is out of range). Blank is an error
+ *  here: a calibration needs a length. */
+export function parseCalibrationLength(raw, { units = "imperial" } = {}) {
+  const r = parseLength(raw, { units, field: "ft", max: Infinity });
+  if (r.error) return r;
+  if (r.value == null || r.value < CALIBRATION_MIN_FT - 1e-12) return { error: tx("A known length is at least 1/8\" (3 mm)."), bounds: true };
+  if (r.value > CALIBRATION_MAX_FT) return { error: tx("A known length is at most 10,000 ft (3,048 m)."), bounds: true };
+  return r;
+}
+
+/** What a length box does when it is left: text it cannot read goes back to the saved value with the reason shown
+ *  ("Not saved: …"; before, it went back without a word), or, with keepInvalid (a dialog that holds the text until
+ *  Create), stays with its hint. → { draft, refused } (draft null: the box shows the saved value). */
+export function lengthBoxLeave(draft, { parse = parseLength, keepInvalid = false, ...opts } = {}) {
+  if (draft == null) return { draft: null, refused: "" };
+  const r = parse(draft, opts);
+  if (!r.error) return { draft: null, refused: "" };
+  return keepInvalid ? { draft, refused: "" } : { draft: null, refused: tx("Not saved: {{why}}", { why: r.error }) };
+}
+
 const trim = (n) => String(+Number(n).toFixed(3));
 /** The stored value as the box shows it: feet (or metres), inches (or millimetres). */
 export function formatLength(value, { units = "imperial", field = "ft" } = {}) {

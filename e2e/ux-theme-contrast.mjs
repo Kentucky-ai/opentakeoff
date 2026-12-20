@@ -74,7 +74,7 @@ for (const scheme of ['dark', 'light']) {
   const firstRun = p.getByTestId('first-run');
   if (await firstRun.count()) { await shot('00-first-run'); await p.getByRole('button', { name: 'Continue without an account' }).click(); await firstRun.waitFor({ state: 'detached' }); }
   if (!pid) {
-    await p.goto(base + '/projects/new');
+    await p.goto(base + '/projects/new?form=full');
     await p.getByLabel('Project name').fill(NAME);
     await p.locator('input[type=file]').first().setInputFiles(pdf);
     await p.getByRole('button', { name: /^Create project/ }).click();

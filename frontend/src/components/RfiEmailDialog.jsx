@@ -95,7 +95,7 @@ export default function RfiEmailDialog({ draft, onSend, onClose }) {
               </div>
               {state.noServer && (
                 <div className="ot-card" style={{ padding: "10px 12px", fontSize: 13 }}>
-                  <Tx k={"Connect your mailbox to send from here (<0>Settings → My mailbox</0>), or open the draft in your own email below."} c={[<a href="/settings?focus=set-mailbox#account" />]} />
+                  <Tx k={"Connect your mailbox to send from here (<0>Settings → My mailbox</0>), or open the draft in your own email below."} c={[<a href="/library?focus=set-mailbox#account" />]} />
                 </div>
               )}
               {state.err && <div role="alert" style={{ color: "var(--c-danger)", fontSize: 13 }}>{state.err}</div>}

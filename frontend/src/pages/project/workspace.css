@@ -287,6 +287,8 @@ a.src-thumb:focus-visible { outline: none; box-shadow: var(--set-focus-ring); }
 .eg-table tr:hover .eg-cell-input { border-color: var(--set-rule); background: var(--set-sheet); }
 .eg-cell-input:focus { outline: none; border-color: var(--set-accent); background: var(--paper-bright); box-shadow: 0 0 0 2px var(--set-select); }
 .eg-cell-input.is-error { border-color: var(--set-error); }
+/* why a typed figure was refused, under its cell (the setup forms' field error, sized for a grid cell) */
+.eg-cell-error { display: block; max-width: 160px; margin: 2px 0 0 auto; white-space: normal; text-align: right; font: 500 12px/1.3 var(--f-body); color: var(--set-error); }
 .eg-cell-input::placeholder { color: var(--set-needs); font: 500 13px/1 var(--f-body); opacity: 1; }
 .eg-ovr { margin-right: 4px; color: var(--set-accent); font-size: 12px; }
 .eg-rate .eg-ovr:last-child { margin: 0 0 0 4px; }   /* after a printed (locked) price, not before an input */
@@ -317,6 +319,12 @@ a.src-thumb:focus-visible { outline: none; box-shadow: var(--set-focus-ring); }
 .eg-bulk { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); margin: 0; z-index: 25; }
 .eg-bulk select { height: 32px; border: 0; border-radius: var(--set-r-glass-btn); background: transparent; color: var(--set-glass-ink); font: 500 13px/1 var(--f-body); padding: 0 8px; }
 .eg-bulk select option { color: initial; }
+/* the selection bar floats over the foot of the lines card, inside it and on screen: the glass's own sticky placement
+   (set.css .set-glass[data-floating], as specific as .eg-bulk and later) won, so the bar sat under the grid, below the
+   fold, shifted half off the card at 1440 x 900 (live test 2026-12-14) */
+.es2-main { position: relative; }
+.es2-main > .eg-bulk.set-glass { position: absolute; bottom: 72px; max-width: calc(100% - 32px); }
+.eg-bulk select { max-width: 170px; }
 .eg-keys { margin: 8px 0 0; font-size: 12px; color: var(--ink-muted); }
 .eg-waiting { margin-top: 20px; }
 .eg-waiting ul { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -797,8 +805,23 @@ a.src-thumb:focus-visible { outline: none; box-shadow: var(--set-focus-ring); }
 .eg-add-matches li small { flex-shrink: 0; font-size: 13px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .eg-add-matches li[aria-selected="true"], .eg-add-matches li:hover { background: var(--set-select); }
 /* no lines yet */
-.eg-starts { padding: 28px 24px; text-align: left; }
-.eg-starts-h { margin: 0 0 12px; font: 600 16px/22px var(--f-body); color: var(--ink); }
+/* no lines yet: the whole table area is the drafting grid, edge to edge, with a dashed card on it, as on the blank canvas
+   (owner 2026-12-13: "this looks nothing like the grids we have in the rest of the UI and there is white on the sides") */
+.es2-main > .eg-wrap:has(.eg-starts) { --set-page: var(--paper); --set-grid-major-step: calc(var(--set-grid-step) * 5);
+  background-color: var(--set-page);
+  background-image:
+    linear-gradient(to right, var(--set-grid-major) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--set-grid-major) 1px, transparent 1px),
+    linear-gradient(to right, var(--set-grid-minor) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--set-grid-minor) 1px, transparent 1px);
+  background-size: var(--set-grid-major-step) var(--set-grid-major-step), var(--set-grid-major-step) var(--set-grid-major-step),
+    var(--set-grid-step) var(--set-grid-step), var(--set-grid-step) var(--set-grid-step);
+  background-position: -1px -1px; }
+.es2-table tbody td.eg-empty:has(.eg-starts) { height: auto !important; padding: 48px 24px; background: transparent; border: 0; }
+.eg-starts { width: min(720px, 100%); box-sizing: border-box; margin: 0 auto; padding: 28px 32px; text-align: left;
+  border: 1.5px dashed color-mix(in srgb, var(--cobalt) 55%, var(--ink-faint)); border-radius: 10px;
+  background: color-mix(in srgb, var(--paper) 88%, transparent); }
+.eg-starts-h { margin: 0 0 16px; font: 600 20px/1.2 var(--f-body); letter-spacing: -.01em; color: var(--ink); }
 .eg-starts ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .eg-starts li { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--ink-soft); }
 .eg-starts li .ot-btn { min-width: 220px; justify-content: flex-start; }
@@ -1037,6 +1060,8 @@ a.ov-item { color: var(--ink); text-decoration: none; box-sizing: border-box; }
 .ds-no { font: 400 13px/18px var(--pw-mono); color: var(--set-accent); }
 .ds-title { font: 500 14px/18px var(--f-body); color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ds-scale { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-muted); }
+/* a scale only suggested says "unconfirmed", as the canvas scale chip does (.cv-scale-unconfirmed) */
+.ds-scale-unconfirmed { margin-left: 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--c-warning); font-family: var(--f-body); }
 @media (max-width: 720px) { .ds-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .ds-find input { width: 150px; } .ds-views { overflow-x: auto; max-width: 100%; } }
 .pw .ds-find input.ot-input { width: 220px; padding-left: 32px; }
 @media (max-width: 720px) { .pw .ds-find input.ot-input { width: 150px; } }
@@ -1244,3 +1269,169 @@ body:has(.pw-stage[data-stage="estimate"]:not([hidden]) .eg-totals) .pw-resume {
 @media (max-width: 640px) { .pu-g701 > div { padding: 0 10px; } }
 /* Compare on a Plan set card that re-issues an earlier sheet (revisions plan 1.4): over the picture, always shown */
 .ds-compare { position: absolute; top: 6px; left: 6px; z-index: 1; background: var(--set-sheet); }
+
+/* ── The Estimate tab (2026-12-09): two cards of one height ───────────────────────────────────────────────────────────
+   Left, the lines (fluid); right, the bid total (380 px); 24 px between; centred to 1360 px. Both headers are 60 px so
+   their rules line up. The table's widths are fixed: Item fluid · Qty 96 · Unit 64 · Material / unit 150 · Labor / unit
+   120 · Total 132. Numbers are right-aligned tabular figures in the body font; headings are mono 11 px caps on one line. */
+.ewg.es2 { margin-bottom: 0; }
+.es2-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; align-items: stretch; max-width: 1360px; margin: 0 auto; }
+.es2-card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--ink-faint); border-radius: 12px; background: var(--surface-pop, var(--paper-bright)); overflow: hidden; }
+.es2-head { display: flex; align-items: center; gap: 12px; height: 60px; flex: none; box-sizing: border-box; padding: 0 20px; border-bottom: 1px solid var(--ink-faint); }
+.es2-titles { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.es2-h { margin: 0; font: 600 16px/1.2 var(--f-body); letter-spacing: -.005em; color: var(--ink); white-space: nowrap; }
+.es2-sub { margin: 0; font-size: 13px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.es2-head .eg-tools { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.es2-main > .eg-head { padding: 10px 20px; margin: 0; border-bottom: 1px solid var(--ink-faint); }
+.es2-main > .eg-note { margin: 0; padding: 0 20px; }
+.es2-main > .eg-wrap { flex: 1 1 auto; border: 0; border-radius: 0; background: transparent; }
+/* its own minimum: the columns above plus 160 px for the item (whose name wraps or ends in an ellipsis by design). It had
+   the legacy grid's (.eg-table, 900 px of other columns), which ran Total past the card's right edge at 1366 in every
+   language; lib/fitColumns.js adds what a language's words grow the columns by, and the grid scrolls only beyond that */
+.es2-table { width: 100%; table-layout: fixed; min-width: calc(44px + 96px + 64px + 150px + 120px + 132px + 160px); }
+.es2-table col.es2-c-check { width: 44px; } .es2-table col.es2-c-qty { width: 96px; } .es2-table col.es2-c-unit { width: 64px; }
+.es2-table col.es2-c-mat { width: 150px; } .es2-table col.es2-c-lab { width: 120px; } .es2-table col.es2-c-total { width: 132px; }
+/* a header wraps between its words where a language's is longer ("Mano de obra / unidad"); a word that still does not
+   fit widens its column (lib/fitColumns.js) */
+.es2-table thead th { height: 36px; padding: 4px 12px; font: 400 11px/1.25 "Space Mono", ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; white-space: normal; overflow-wrap: normal; color: var(--ink-muted); }
+.es2-table thead th:last-child, .es2-table td.es2-total { padding-right: 20px; }
+.es2-table tbody td { padding: 0 12px; font: 400 14px/1.3 var(--f-body); font-variant-numeric: tabular-nums; vertical-align: middle; }
+.es2-table tbody td[data-num] { text-align: right; }
+.es2-table tbody tr[data-estimate-line] > td { height: 52px; }
+.es2-table tbody tr[data-group] > td { height: 44px; background: color-mix(in srgb, var(--ink) 3.5%, transparent); border-top: 1px solid var(--ink-faint); }
+.es2-group { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.es2-swatch { width: 12px; height: 12px; flex: none; border-radius: 3px; background: var(--ink-faint); }
+.es2-group .eg-gname { font-weight: 600; white-space: nowrap; }
+.es2-group .eg-gmeta { font-size: 13px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.es2-show { display: inline-flex; align-items: center; gap: 4px; flex: none; font: 500 13px/1 var(--f-body); color: var(--cobalt); text-decoration: none; white-space: nowrap; }
+.es2-held { display: flex; width: fit-content; margin: 2px auto 12px; }
+.es2-show:hover { text-decoration: underline; text-underline-offset: 3px; }
+.es2-group .eg-greview { flex: none; opacity: 0; }
+.es2-table tr[data-group]:hover .eg-greview, .es2-group .eg-greview:focus-visible, .es2-group .eg-greview[aria-pressed="true"] { opacity: 1; }
+.es2-table.es2-table tbody td.es2-total { font-weight: 500; font-family: var(--f-body); font-size: 14px; line-height: 1.3; }
+.es2-table.es2-table tbody tr[data-group] > td.es2-total[data-num] { font: 600 14px/1.3 var(--f-body); font-variant-numeric: tabular-nums; }
+.es2-table td.es2-unit { color: var(--ink-muted); font-size: 13px; }
+/* the item: its name on one line, cut with …; under it the pill and the waste, never wrapping */
+.es2-table td.eg-item { overflow: hidden; }
+.es2-table .eg-item-in { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.es2-table .eg-item-btn { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: 500 14px/1.3 var(--f-body); text-align: left; cursor: pointer; }
+.es2-table .eg-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.es2-meta { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 12px; line-height: 16px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; }
+.es2-meta > span { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+/* the labor-rate offer (its words, a button, a worker pick) wraps in a narrow item column instead of being cut off */
+.es2-meta[data-labor-offer] { white-space: normal; overflow: visible; }
+.es2-meta[data-labor-offer] > .eg-labor-offer { flex: 1 1 auto; flex-wrap: wrap; min-width: 0; row-gap: 4px; }
+.es2-pill { height: 16px; padding: 0 6px; border-radius: 8px; font: 500 11px/16px var(--f-body); background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink-muted); }
+.es2-pill[data-kind="lib"] { background: color-mix(in srgb, var(--cobalt) 12%, transparent); color: var(--cobalt); }
+.es2-pill[data-kind="need"] { background: color-mix(in srgb, var(--c-danger) 12%, transparent); color: var(--c-danger); }
+.es2-warn { color: var(--c-warning); }
+.es2-table td.es2-need .eg-cell-input::placeholder { color: var(--c-danger); opacity: 1; font-weight: 500; }
+.es2-table td.es2-need .eg-ph { color: var(--c-danger); }
+.es2-table .eg-cell-input { width: 100%; text-align: right; font: inherit; font-variant-numeric: tabular-nums; }
+/* an empty cell's placeholder ("Lohnkosten hinzufügen", "Menge hinzufügen") is as wide as its column: the cap on a typed
+   figure (max-width 80 / 112) kept the box narrower than the column lib/fitColumns.js grew for it, so it still clipped */
+.es2-table .eg-cell-input:placeholder-shown { max-width: none; }
+.es2-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 60px; flex: none; box-sizing: border-box; padding: 0 20px; border-top: 1px solid var(--ink-faint);
+  font-size: 13px; color: var(--ink-muted); }
+.es2-foot > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.es2-foot > b { font: 600 16px/1 var(--f-body); font-variant-numeric: tabular-nums; color: var(--ink); }
+/* the bid total */
+.es2-rows { margin: 0; padding: 4px 20px 0; }
+.es2-rows > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 44px; border-bottom: 1px solid color-mix(in srgb, var(--ink-faint) 60%, transparent); }
+.es2-rows dt { display: inline-flex; align-items: baseline; gap: 8px; font-size: 14px; color: var(--ink); }
+.es2-rows dt small { font-size: 12px; color: var(--ink-muted); }
+.es2-rows dd { margin: 0; font: 500 14px/1 var(--f-body); font-variant-numeric: tabular-nums; }
+.es2-rows .eg-tot-btn { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.es2-rows .eg-tot-btn:hover { color: var(--cobalt); }
+.es2-rows .es2-nomarkup { color: var(--ink-muted); font-size: 13px; }   /* "No markup on this bid": a quiet line to Markups */
+/* the Bid total card's block; the table's row-total cell shares the class name, so the card rule is kept off <td> */
+.es2-total:not(td) { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 20px 24px; text-align: center; }
+.es2-total-l { font: 400 11px/1 "Space Mono", ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
+.es2-total-v { font: 600 44px/1.05 var(--f-body); letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
+/* a long figure steps its size down to the card's width (tester: $987,653,332,345.68 ran out of the card): a digit is
+   about .6 em, so the figure's characters (--es2-chars, set on it) at that size fill the block at most */
+.es2-total:not(td) { container-type: inline-size; }
+.es2-total-v[style*="--es2-chars"] { font-size: min(44px, calc((100cqi - 40px) / (var(--es2-chars) * .6))); max-width: 100%; }
+/* Not priced: the words in the needs tone, the draft figure under them, small and quiet (public main's eg-total is-unpriced) */
+.es2-total-v.is-unpriced { color: var(--set-needs); }
+.es2-total-skel { display: block; width: 180px; height: 44px; border-radius: 8px; }
+.es2-total-v .es2-total-draft { display: block; margin-top: 6px; font: 400 15px/1.3 var(--f-body); letter-spacing: 0; color: var(--ink-muted); }
+.es2-total-n { display: inline-flex; align-items: center; gap: 7px; padding: 0; border: 0; background: none; font: 400 13px/1.3 var(--f-body); color: var(--ink-muted); }
+button.es2-total-n { cursor: pointer; } button.es2-total-n:hover { text-decoration: underline; text-underline-offset: 3px; }
+.es2-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c-danger); }
+.es2-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 20px 20px; }
+.es2-actions > *, .es2-actions .ot-more > button { width: 100%; justify-content: center; box-sizing: border-box; min-height: 36px; }
+.es2-note { margin-top: auto; padding: 16px 20px 18px; border-top: 1px solid var(--ink-faint); background: color-mix(in srgb, var(--ink) 3%, transparent); font-size: 13px; line-height: 1.45; color: var(--ink-muted); }
+.es2-note b { display: block; margin-bottom: 4px; font-weight: 600; color: var(--ink); }
+.es2-note p { margin: 0; }
+@media (max-width: 1100px) { .es2-grid { grid-template-columns: minmax(0, 1fr); } }
+/* the cards never scroll sideways, so nothing here is sticky or boxed off: one calm surface */
+.es2-table td.eg-item, .es2-table th.eg-item-h, .es2-table td.eg-glabel { position: static; width: auto; min-width: 0; max-width: none; background: transparent; box-shadow: none; }
+/* …but the ITEM header still sticks to the top with the rest of the header row (.set-table th), opaque like them: static,
+   it scrolled away while the other headers stuck, and the group bands and lines slid over where it was (tester
+   2026-12-15, item 11b: the band covered ITEM) */
+.es2-table thead th.eg-item-h { position: sticky; top: var(--set-table-top, 0); left: auto; z-index: 3; background: var(--set-sheet); }
+.es2-table tbody tr[data-group] > td.eg-glabel { background: color-mix(in srgb, var(--ink) 3.5%, transparent); }
+.es2-table td.eg-qty, .es2-table td.eg-rate, .es2-table td.eg-qty .eg-cell-input, .es2-table td.eg-rate .eg-cell-input, .es2-table td.eg-qty > span { font-family: var(--f-body); font-variant-numeric: tabular-nums; }
+.es2-table tbody tr[data-estimate-line][aria-selected="true"] > td, .es2-table tbody tr[data-estimate-line]:hover > td { background: color-mix(in srgb, var(--cobalt) 5%, transparent); }
+.es2-main > .eg-note.eg-note-slim { height: 0 !important; overflow: hidden; }
+.es2-main > .eg-note.eg-note-slim[data-price-note], .es2-main > .eg-note.is-error { height: 32px !important; }
+.es2-table.es2-table tbody tr[data-group] > td { height: 44px !important; padding-top: 0; padding-bottom: 0; }
+/* no lines yet: the same two cards */
+.es2-empty .es2-grid { min-height: min(640px, calc(100vh - 140px)); }
+.es2-blank { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 24px; text-align: center; color: var(--ink-muted); }
+.es2-blank > b { font: 600 18px/1.3 var(--f-body); color: var(--ink); }
+.es2-blank > span { max-width: 46ch; font-size: 14px; line-height: 1.45; }
+.es2-blank > .ot-btn { margin-top: 8px; }
+.es2-blank-more { display: inline-flex; gap: 4px; margin-top: 4px; }
+.es2-foot-tpl .es2-tpl { display: inline-flex; align-items: center; gap: 8px; flex: none; overflow: visible; }
+.es2-main > .es-empty-add { padding: 0 20px 16px; }
+.es2-table tbody tr[data-estimate-line] > td.eg-item { background: transparent !important; }
+.es2-table tbody tr[data-estimate-line][aria-selected="true"], .es2-table tbody tr[data-estimate-line]:hover { background: color-mix(in srgb, var(--cobalt) 5%, transparent); }
+.es2-table tbody tr[data-estimate-line][aria-selected="true"] > td, .es2-table tbody tr[data-estimate-line]:hover > td { background: transparent; }
+/* Total stays in view (QA re-check 2026-12-15: German at 1366 ran the grid 48 px past the card and cut GESAMT): where a
+   language's columns (lib/fitColumns.js) are wider than the card the grid scrolls sideways under a sticky Total. The
+   sticky cell is opaque in the row's own face (the card, the row's hover / selected tint, the group band, the header),
+   keeps the row's hairlines (the table's borders are separate, so they travel with it), and casts the item column's edge
+   shadow while lines scroll under it (.eg-wrap[data-more], EstimateWorkbench markScrollEdges) */
+.es2-table thead th:last-child, .es2-table tbody td.es2-total { position: sticky; right: 0; z-index: 1; }
+.es2-table thead th:last-child { z-index: 3; }
+.es2-table tbody tr[data-estimate-line] > td.es2-total { background: var(--surface-pop, var(--paper-bright)); }
+.es2-table tbody tr[data-estimate-line]:is(:hover, [aria-selected="true"]) > td.es2-total {
+  background: linear-gradient(color-mix(in srgb, var(--cobalt) 5%, transparent), color-mix(in srgb, var(--cobalt) 5%, transparent)), var(--surface-pop, var(--paper-bright)); }
+.es2-table tbody tr[data-group]:not(:hover) > td.es2-total {
+  background: linear-gradient(color-mix(in srgb, var(--ink) 3.5%, transparent), color-mix(in srgb, var(--ink) 3.5%, transparent)), var(--surface-pop, var(--paper-bright)); }
+/* the item scrolls with the numbers here (above: nothing on the left is sticky), so the legacy grid's left-edge pieces
+   stay off: the selection boxes do not stick over the scrolled item, and the item casts no edge shadow nor clips */
+.es2-table :is(th, td)[data-check] { left: auto; }
+.eg-wrap[data-scrolled] .es2-table :is(td.eg-item, th.eg-item-h) { box-shadow: none; clip-path: none; }
+.eg-wrap[data-more] .es2-table :is(thead th:last-child, td.es2-total) { box-shadow: -8px 0 10px -8px rgba(0, 0, 0, .28); clip-path: inset(0 0 0 -16px); }
+:is([data-workspace-look="graphite"], [data-workspace-look="hud"]) .eg-wrap[data-more] .es2-table :is(thead th:last-child, td.es2-total) { box-shadow: -8px 0 12px -8px rgba(0, 0, 0, .7); }
+/* where a line stands ("Braucht eine Menge", "Anzahl aus dem Plan") is said in full: the meta line wraps between its
+   parts, and a part longer than the item column wraps between its words, never cut with … (it was nowrap + hidden) */
+.es2-meta:not([data-labor-offer]) { flex-wrap: wrap; row-gap: 2px; overflow: visible; }
+.es2-meta:not([data-labor-offer]) > span:not(.es2-pill) { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: normal; }
+
+/* The first-estimate help lives in the Bid total card's note (no banner over the two cards) */
+.es2-first-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
+.es2-first-acts .ot-link { padding: 0; border: 0; background: none; font: 500 13px/1.35 var(--f-body); cursor: pointer; text-align: left; }
+
+/* the row above the Estimate's two cards: trades on the left, the project's pages on the right (option F1) */
+.es2-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; max-width: 1360px; margin: 0 auto 16px; }
+.es2-tabs .ps-view { display: inline-flex; align-items: center; gap: 6px; }
+.es2-tabs-pages { margin-left: auto; }
+/* the Estimate card's header carries search and the grouping/filter menu (the toolbar row under it is gone, F1);
+   the chips that sat in that row sit under the Bid total */
+.es2-head .eg-find input { width: 180px; }
+.es2-head .eg-filtered { white-space: nowrap; font-size: 13px; }
+.es2-side > .es2-chips { order: 0; flex: none; justify-content: center; padding: 0 20px 16px; }
+/* a chip longer than the card ("Lohnkosten nicht bepreist auf 1 Linie" and its "Mitarbeiterdurchschnitt 49,85 $/h"
+   button, QA re-check 2026-12-15) wraps inside it: its words onto a second line, the button under them, never past
+   the card's edges (the chip was one nowrap line, 464 px in a 340 px card) */
+.es2-side > .es2-chips > .eg-chip { max-width: 100%; min-width: 0; height: auto; min-height: 30px; box-sizing: border-box; padding: 4px 10px;
+  flex-wrap: wrap; justify-content: center; row-gap: 6px; border-radius: 15px; white-space: normal; line-height: 1.3; text-align: center; }
+/* close Library items offered under a line whose price is being typed (components/EstimateWorkbench.jsx SimilarPrices) */
+.eg-similar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.eg-similar-why { margin-left: 6px; color: var(--ink-muted); font-weight: 400; }
+.ewg.has-inspector .eg-head .eg-find input { width: 90px; }   /* the inspector open: the toolbar stays on one row */
+.ewg.has-inspector .eg-head .eg-sel select { max-width: 124px; }

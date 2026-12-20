@@ -42,18 +42,19 @@ function ChecklistSection({ flow }) {
   );
 }
 
-export default function CompanyArea() {
+// `only`: draw that one section whatever the address says (the Library's Setup checklist shows the company's checklist).
+export default function CompanyArea({ only = "" } = {}) {
   const loc = useLocation();
   const nav = useNavigate();
   const { view, settings, error } = useSetup(true);
-  const want = new URLSearchParams(loc.search).get("section") || "company";
+  const want = only || new URLSearchParams(loc.search).get("section") || "company";
   const section = [...companySections(view), "more", "checklist"].includes(want) ? want : "company";
   const flow = useMemo(() => {
     const go = (id) => nav({ search: `?section=${id}`, hash: "company" });
     const items = sheetIndexItems(view).filter((x) => SECTIONS.includes(x.id)).map((x, i) => ({ ...x, number: String(i + 1).padStart(2, "0") }));
     const open = (view?.checklist || []).filter((x) => !x.done).length;
     return {
-      mode: "company", view, settings, indexLabel: "Company",
+      mode: "company", view, settings, indexLabel: tx("Company"),
       steps: [...items, { id: "more", number: String(items.length + 1).padStart(2, "0"), label: tx("More settings") },
         { id: "checklist", number: String(items.length + 2).padStart(2, "0"), label: tx("Setup checklist"), status: open ? "needs" : "done", count: open || undefined }],
       select: go, go, prev: () => null,

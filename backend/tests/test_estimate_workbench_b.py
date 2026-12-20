@@ -194,7 +194,8 @@ def test_priced_lines_say_why_and_flag_a_contradicted_labor_item():
 
 
 def test_an_unset_type_never_guesses_the_install_labor():
-    m = _floor("unknown", "Install labor", "UNASSIGNED FLOOR", tag="UNASSIGNED FLOOR")
+    # a floor whose type is not set (a tag of its own: floor held under UNASSIGNED FLOOR is in no total at all, item 33)
+    m = _floor("unknown", "Install labor", "Floor finish", tag="F-9")
     takeoff.run_takeoff(m)
     labor = next(ln for ln in pricing.price_model(m, {"source": "stub", "stub": True, "flat": 1.0, "items": {}})["lines"]
                  if ln["role"] == "labor")
@@ -203,6 +204,11 @@ def test_an_unset_type_never_guesses_the_install_labor():
     m.labor_rate_overrides = {"install labor": 1.5}    # the estimator's own rate is a choice, not a guess
     labor = next(ln for ln in pricing.price_model(m, FLAT)["lines"] if ln["role"] == "labor")
     assert labor["matched_by"] == "override" and labor["extended"] == 150.0
+    held = _floor("unknown", "Install labor", "UNASSIGNED FLOOR", tag="UNASSIGNED FLOOR")
+    held.labor_rate_overrides = {"install labor": 1.5}
+    takeoff.run_takeoff(held)
+    labor = next(ln for ln in pricing.price_model(held, FLAT)["lines"] if ln["role"] == "labor")
+    assert labor["matched_by"] == "unassigned" and labor["extended"] is None    # held until it has a finish
 
 
 def test_a_labor_row_contradicted_by_its_own_legend_is_left_to_choose():

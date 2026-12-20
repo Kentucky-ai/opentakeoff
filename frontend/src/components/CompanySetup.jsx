@@ -69,7 +69,7 @@ export default function CompanySetup({ onClose, draft = null, startAt = null }) 
   useEffect(() => {
     if (draft) stashAssistantDraft(draft);
     const sheet = startAt ? sheetFor(startAt) : draft ? "company" : "";
-    if (startAt === "email") nav({ pathname: "/settings", search: "?section=more", hash: "company" });
+    if (startAt === "email") nav({ pathname: "/library", search: "?section=more", hash: "company" });
     else nav(sheet ? `/setup/${sheet}` : "/setup");
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   // Close only once the page has moved, so nothing that waits for setup to close (the tour's offer) fires over it.
@@ -103,7 +103,7 @@ export function SetupPrompt({ step, children = null }) {
     return () => { live = false; window.removeEventListener(SETUP_PROGRESS_EVENT, load); };
   }, [isManager, id]);
   if (!need) return null;
-  const go = () => (id === "email" ? nav({ pathname: "/settings", search: "?section=more", hash: "company" }) : nav(`/setup/${sheetFor(id)}`));
+  const go = () => (id === "email" ? nav({ pathname: "/library", search: "?section=more", hash: "company" }) : nav(`/setup/${sheetFor(id)}`));
   return (
     <Notice tone="info" onClose={() => setNeed(false)}>
       <span data-setup-prompt={step}>{children || PROMPT[id] || CHECKLIST_LABELS[id]}</span>{" "}

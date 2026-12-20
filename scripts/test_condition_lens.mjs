@@ -1,7 +1,7 @@
 // The Conditions panel's trade lens (frontend/src/lib/conditionLens.js): opens on All; a picked trade is strict, and work
 // waiting in another trade is counted on the filter ("3 new in Doors & windows"). Fictional data.
 import assert from "node:assert/strict";
-import { DEFAULT_COND_SCOPE, arrivalConditions, hiddenWork, hiddenWorkText, lensConditions, listedUnderLens } from "../frontend/src/lib/conditionLens.js";
+import { DEFAULT_COND_SCOPE, arrivalConditions, hiddenWork, hiddenWorkText, lensConditions, lensEmptiedScope, listedUnderLens } from "../frontend/src/lib/conditionLens.js";
 
 const conds = [
   { id: "dr1", finish_tag: "DR-1", work_package_id: "general" },
@@ -57,5 +57,18 @@ assert.deepEqual(a.touched, ["old"]); assert.equal(a.select, "old");
 // nothing new: nothing touched, nothing selected
 a = arrivalConditions({ conditions: conds, seenConditionIds: new Set(ids(conds)), freshShapes: [] });
 assert.deepEqual(a, { touched: [], select: "" });
+
+// The picked trade's last condition is deleted (final walk 2026-12-15): its list falls back to All instead of sitting
+// empty; picking a trade that has nothing yet keeps its empty view.
+{
+  const fl = (listed, total, extra = {}) => ({ scope: "suite", packageId: "flooring", listed, total, ...extra });
+  assert.equal(lensEmptiedScope(fl(1, 4), fl(0, 3)), "all", "the trade's last condition went: All");
+  assert.equal(lensEmptiedScope(fl(2, 4), fl(1, 3)), null, "one is left: the trade stays");
+  assert.equal(lensEmptiedScope(fl(1, 1), fl(0, 0)), null, "the job has none at all: nothing to show under All either");
+  assert.equal(lensEmptiedScope(fl(3, 5, { packageId: "general" }), fl(0, 5)), null, "switched to a trade with nothing yet: its own empty view");
+  assert.equal(lensEmptiedScope({ scope: "all", packageId: "flooring", listed: 5, total: 5 }, fl(0, 5)), null, "picked the trade just now");
+  assert.equal(lensEmptiedScope(fl(1, 4, { scope: "all" }), fl(0, 3, { scope: "all" })), null, "All already");
+  assert.equal(lensEmptiedScope(null, fl(0, 3)), null, "first look");
+}
 
 console.log("condition lens: ok");

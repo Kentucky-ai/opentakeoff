@@ -167,6 +167,9 @@ export function mintTwin(parent, { label, tag, mintId, mintKey, nextHatch }) {
   };
   delete twin.buildup_dropped;   // tombstones are per-condition history, never inherited
   delete twin.edits;             // the parent's decision trail is not the twin's
+  // the twin has sent nothing: the parent's send stamp would read it as sent (readiness, lib/dirty.js)
+  delete twin.committed_fp;
+  delete twin.committed_at;
   return { twin, parentPatch: parent.family_id ? null : { family_id } };
 }
 

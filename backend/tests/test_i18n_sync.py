@@ -187,3 +187,31 @@ def test_every_app_language_has_a_model_and_a_glossary_entry():
     for code in offline:
         assert mt.ArgosEngine.supports(code), code
     assert offline <= set(langs)
+
+
+def test_plural_forms_are_kept_and_imported(tmp_path):
+    """A language's own plural forms of a noun the app counts ("sheets_many": lib/vocabulary.js plural hands i18next the
+    count, W22) stay through a sync, are imported beside their key, and go when their key leaves en.json."""
+    d = tmp_path / "locales"
+    d.mkdir()
+    (d / "en.json").write_text(json.dumps({"sheet": "sheet", "sheets": "sheets"}), encoding="utf-8")
+    (d / "pl.json").write_text(json.dumps({"sheet": "arkusz", "sheets": "arkusze", "sheets_many": "arkuszy", "gone_many": "x"}),
+                               encoding="utf-8")
+    cat = i18n_sync.Catalogue("pl", d)
+    cat.tidy()
+    cat.save()
+    table = json.loads((d / "pl.json").read_text(encoding="utf-8"))
+    assert table["sheets_many"] == "arkuszy" and "gone_many" not in table
+    batch = tmp_path / "b.json"
+    batch.write_text(json.dumps({"_lang": "pl", "strings": {"sheets_few": "arkusze", "nothing_many": "y"}}), encoding="utf-8")
+    res = i18n_sync.import_batch("pl", batch, locales=d)
+    assert set(res.accepted) == {"sheets_few"} and {k for k, _ in res.rejected} == {"nothing_many"}
+    table = json.loads((d / "pl.json").read_text(encoding="utf-8"))
+    assert table["sheets_few"] == "arkusze" and table["sheets_many"] == "arkuszy"
+    assert mt.Lock(d / ".i18n-lock" / "pl.json").by("sheets_few") == mt.REVIEWED
+    # the noun leaves the app: its forms go with it
+    (d / "en.json").write_text(json.dumps({"sheet": "sheet"}), encoding="utf-8")
+    cat = i18n_sync.Catalogue("pl", d)
+    cat.tidy()
+    cat.save()
+    assert set(json.loads((d / "pl.json").read_text(encoding="utf-8"))) == {"sheet"}

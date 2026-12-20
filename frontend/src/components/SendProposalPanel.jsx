@@ -156,7 +156,7 @@ export default function SendProposalPanel({ project, gate = null, gateLoading = 
     return (
       <section aria-labelledby="send-title" className="send-compact">
         {head(tx("Not set up"))}
-        <p className="pp-hint"><Tx k={"OpenTakeoff can’t send email from this copy: download the proposal, send it from your own mail, then record it as sent. <0>Connect your mailbox</0> to send from here."} c={[<Link className="ot-link" to="/settings?focus=set-mailbox#account" />]} /></p>
+        <p className="pp-hint"><Tx k={"OpenTakeoff can’t send email from this copy: download the proposal, send it from your own mail, then record it as sent. <0>Connect your mailbox</0> to send from here."} c={[<Link className="ot-link" to="/library?focus=set-mailbox#account" />]} /></p>
         {statusBlock}
         {err && <Notice tone="danger">{err}</Notice>}
         {acceptBtn && <div className="out-row">{acceptBtn}</div>}
@@ -176,7 +176,7 @@ export default function SendProposalPanel({ project, gate = null, gateLoading = 
             <li>{tx("Send it to the GC from your own mail.")}</li>
             <li>{tx("Record the bid as sent, below, so the estimate locks as sent.")}</li>
           </ol>
-          <p className="send-why"><Tx k={"To send from here instead, connect your mailbox in <0>My account › Mail</0>"} c={[<Link className="ot-link" to="/settings?focus=set-mailbox#account" />]} />.</p>
+          <p className="send-why"><Tx k={"To send from here instead, connect your mailbox in <0>My account › Mail</0>"} c={[<Link className="ot-link" to="/library?focus=set-mailbox#account" />]} />.</p>
           {statusBlock}
           {err && <Notice tone="danger">{err}</Notice>}
           <div className="out-row">
@@ -221,7 +221,7 @@ export default function SendProposalPanel({ project, gate = null, gateLoading = 
       if (e.detail?.code === "not_ready") onRefreshGate?.();
     } finally { setBusy(false); }
   }
-  const verb = compose.would_draft ? "Create the draft in my mailbox" : "Send to the GC";
+  const verb = compose.would_draft ? tx("Create the draft in my mailbox") : tx("Send to the GC");
   const pdfDocs = compose.documents.filter((d) => form.selected.includes(d.key) && /_pdf$/.test(d.key));
   const lead = <>{compose.would_draft ? tx("It waits as a draft in your own mailbox; you send it from there.") : tx("It is sent when you click.")}
     {compose.bid_total != null ? " " + tx("Bid total in the proposal: {{money}}.", { money: formatMoney(compose.bid_total, compose.currency) }) : ""}</>;
@@ -268,7 +268,7 @@ export default function SendProposalPanel({ project, gate = null, gateLoading = 
           </div>
         </div>}
         <div className="out-row">
-          <button className="ot-btn ot-btn-primary" disabled={busy || !!why} onClick={() => (openProblems > 0 ? setAskAnyway(true) : send())}>{busy ? tx("Working…") : overriding ? `${verb} anyway` : verb}</button>
+          <button className="ot-btn ot-btn-primary" disabled={busy || !!why} onClick={() => (openProblems > 0 ? setAskAnyway(true) : send())}>{busy ? tx("Working…") : overriding ? tx("{{verb}} anyway", { verb }) : verb}</button>
           {verdict.canOverride && !override.open && <button type="button" className="ot-btn" onClick={() => setOverride({ open: true, reason: "" })}>{tx("Send anyway…")}</button>}
           {override.open && <button type="button" className="ot-btn" onClick={() => setOverride({ open: false, reason: "" })}>{tx("Don't override")}</button>}
           {why && <span className="send-why" role="status">{why}</span>}
@@ -276,7 +276,7 @@ export default function SendProposalPanel({ project, gate = null, gateLoading = 
         {done && <p role="status">{done.drafted ? tx("Drafted in {{v1}}: open it there and send it.", { v1: done.mailbox || tx("your mailbox") }) : tx("Sent.")} {done.documents.length} {" "}<Tx k={"document<0/> attached"} c={[done.documents.length === 1 ? "" : "s"]} />{done.accept_link ? tx(", with the accept link") : ""}.</p>}
         {!sentAlready && !hideMarkSubmitted && (done?.mark_submitted || prior) && <div><button className="ot-btn" disabled={busy || isSample(project)} title={isSample(project) ? tx("This is the fictional sample: it can't be recorded as sent") : undefined} onClick={markSubmitted}>{done?.drafted ? tx("I sent it: record the bid as sent…") : tx("Record the bid as sent…")}</button></div>}
         {(compose.sent_history || []).length > 0 && <details><summary>{tx("Sent before (")}{compose.sent_history.length})</summary>
-          <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18 }}>{[...compose.sent_history].reverse().slice(0, 10).map((h, i) => <li key={i}>{formatDay(h.at) || tx("Earlier")} · {(h.to || []).join(", ")} · {(h.documents || []).map((k) => ((compose.documents || []).find((d) => d.key === k)?.label || k).replace(/ \(.*$/, "")).join(", ")}{h.drafted ? " · drafted" : ""}{h.bid_number ? " " + tx("· bid #{{bid_number}}", { bid_number: h.bid_number }) : ""}{h.override ? " " + tx("· sent with open items: {{reason}}", { reason: h.override.reason }) : ""}</li>)}</ul>
+          <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18 }}>{[...compose.sent_history].reverse().slice(0, 10).map((h, i) => <li key={i}>{formatDay(h.at) || tx("Earlier")} · {(h.to || []).join(", ")} · {(h.documents || []).map((k) => ((compose.documents || []).find((d) => d.key === k)?.label || k).replace(/ \(.*$/, "")).join(", ")}{h.drafted ? " · " + tx("drafted") : ""}{h.bid_number ? " " + tx("· bid #{{bid_number}}", { bid_number: h.bid_number }) : ""}{h.override ? " " + tx("· sent with open items: {{reason}}", { reason: h.override.reason }) : ""}</li>)}</ul>
           {compose.sent_history.length > 10 && <p className="ot-help"><Tx k={"The newest 10 of <0/> sends."} c={[compose.sent_history.length]} /></p>}
         </details>}
   </>;

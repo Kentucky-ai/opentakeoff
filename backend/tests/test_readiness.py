@@ -224,3 +224,23 @@ def test_kept_concrete_volume_with_no_concrete_line_warns_and_a_line_clears_it()
     assert c["status"] == "warn" and c["detail"].startswith("14.16 CY of concrete not priced") and "FTG-STRIP" in c["detail"]
     m.addons = [Addon(id="a1", name="Ready-mix, footing strip", qty=14.16, unit="cy", unit_cost=151.25, qty_from="SI-1:volume_cy")]
     assert not [c for c in readiness.compute(m, {})["checks"] if c["key"] == "concrete_unpriced"]
+
+
+def test_a_schedule_item_nothing_counted_warns_by_name():
+    # the Schedules tab's "count by hand": a condition taken in from a schedule row that nothing on the plans counted
+    m = _model(scope_items=[ScopeItem(id="s1", finish_tag="CPT-1", flooring_type=FlooringType.carpet_tile)],
+               estimate_lines=[EstimateLine(id="EL-1", qty=100.0)], margin_pct=30.0)
+    r = readiness.compute(m, {"gc_email": "gc@x.com"}, {"schedule_uncounted": ["TV-1", "EHC-1"]})
+    c = next(c for c in r["checks"] if c["key"] == "schedule_uncounted")
+    assert c["status"] == "warn" and "TV-1, EHC-1" in c["detail"] and "no line of the bid" in c["detail"]
+    r = readiness.compute(m, {"gc_email": "gc@x.com"}, {"schedule_uncounted": []})
+    assert not any(c["key"] == "schedule_uncounted" for c in r["checks"])
+
+
+def test_suggestions_waiting_on_review_are_named_not_called_unsent():
+    m = _model(scope_items=[ScopeItem(id="s1", finish_tag="CPT-1", flooring_type=FlooringType.carpet_tile)],
+               estimate_lines=[EstimateLine(id="EL-1", qty=100.0)], margin_pct=30.0)
+    r = readiness.compute(m, {"gc_email": "gc@x.com"}, {"suggested_tags": {"FCU-1": 5, "FCU-4": 7}})
+    c = next(c for c in r["checks"] if c["key"] == "suggestions_review")
+    assert c["status"] == "warn" and c["detail"].startswith("12 suggested mark(s) on 2 condition(s) (FCU-1, FCU-4)")
+    assert not any(c["key"] == "takeoff_committed" for c in r["checks"])

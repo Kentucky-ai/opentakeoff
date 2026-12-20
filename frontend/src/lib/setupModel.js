@@ -8,6 +8,26 @@
 import { tradeForCode } from "./costCodes.js";
 import { normTag } from "./tags.js";
 import { tx, appLocale } from "../i18n/index.js";
+import { stepName } from "./estimateGrid.js";
+
+/** How long a proposal is valid: a whole number of days from 1 to 365 (backend settings.valid_days, the same rule; W10 g:
+ *  0, 45.5 and 1,000,000 were saved and -5 dropped with no word). → { days, error }: blank is no number and no error. */
+export function validDays(text) {
+  const t = String(text ?? "").trim();
+  if (!t) return { days: null, error: "" };
+  const n = Number(t);
+  if (!/^\d+$/.test(t) || !(n >= 1 && n <= 365)) return { days: null, error: tx("Enter a whole number of days from 1 to 365.") };
+  return { days: n, error: "" };
+}
+
+/** The days the Proposal sheet's preview prints: the typed value while it is valid, else the saved one (the field
+ *  refused 2.5 and the preview read "valid 2.5 days"). null when neither is a valid number of days. */
+export function previewDays(draft, saved) {
+  const typed = validDays(draft).days;
+  if (typed != null) return typed;
+  const n = Number(saved);
+  return saved != null && saved !== "" && Number.isFinite(n) ? validDays(String(Math.round(n))).days : null;
+}
 
 // The sheets, in order. `skippable: false` = the maths needs it (company region → currency; markups → every bid).
 // backend/settings.py SETUP_STEPS and company_setup.SHEETS list the same ids (tests/test_setup_wizard.py pins it).
@@ -18,8 +38,8 @@ export const SHEETS = [
     lead: tx("Pick every trade you bid. Each brings its own measures, conditions and AI takeoffs; a trade you do not pick never shows up in your projects.") },
   { id: "cost_data", number: "G-003", label: tx("Cost data"), title: tx("Where your prices come from"),
     lead: tx("Estimates price each line from your cost library. Bring in your own list, or start from labeled sample prices and replace them as you go.") },
-  { id: "import", number: "G-004", label: tx("Import"), title: tx("Import your price list"),
-    lead: tx("Upload a spreadsheet. You check every row and column before anything is saved; nothing changes until you commit.") },
+  { id: "import", number: "G-004", label: tx("Import"), title: tx("Bring in your prices"),
+    lead: tx("Drop the files you price from. They are read, sorted into your trades and shown to you; nothing is saved until you accept. Then build your assemblies from them.") },
   { id: "conditions", number: "G-005", label: tx("Conditions"), title: tx("Make conditions from your items"),
     lead: tx("A condition is what you measure on the plans, already priced from your items. One click per trade; every project's Add condition lists them.") },
   { id: "labor", number: "G-006", label: tx("Labor"), title: tx("Labor rates"),
@@ -46,6 +66,19 @@ export const hiddenSheets = (view) => (view?.hosted_workspace === true ? [] : HO
 /** Whether `id` is a sheet this workspace offers. */
 export const sheetShown = (id, view) => isSheet(id) && !hiddenSheets(view).includes(id);
 
+/**
+ * Where /setup goes. A bare /setup waited for the server's setup view before choosing a sheet, so opening it directly
+ * showed an untitled page (the progress line and a skeleton) until — or unless — the view arrived (live test
+ * 2026-12-14 #78). It now goes at once to the sheet to resume (the first sheet while the view is still loading) and,
+ * once the view is in, on to the sheet the server remembers. → a path to replace the URL with, or null to stay.
+ * `resumeAsked`: this visit came from a bare /setup before the view had loaded.
+ */
+export function setupRedirect({ sheet, view = null, resumeAsked = false } = {}) {
+  if (!isSheet(sheet)) return `/setup/${isSheet(view?.resume) ? view.resume : SHEET_IDS[0]}`;
+  if (resumeAsked && view && isSheet(view.resume) && view.resume !== sheet) return `/setup/${view.resume}`;
+  return null;
+}
+
 /** The sheet after / before `id` in the flow; `skip` lists sheets that do not apply now (import when no list). */
 export function nextSheet(id, skip = []) {
   const at = SHEET_IDS.indexOf(id);
@@ -56,6 +89,12 @@ export function prevSheet(id, skip = []) {
   const at = SHEET_IDS.indexOf(id);
   for (let i = at - 1; i >= 0; i--) if (!skip.includes(SHEET_IDS[i])) return SHEET_IDS[i];
   return null;
+}
+
+/** Where Cost data goes on, by the path chosen: Import for your files; otherwise Conditions (the next sheet the flow has,
+ *  where Back from Labor lands too). Skipping prices used to jump to Labor, past Conditions (W19). */
+export function costDataNext(path) {
+  return path === "import" ? "import" : "conditions";
 }
 
 /**
@@ -95,9 +134,13 @@ export function setupProgress(view) {
   const p = view?.progress;
   if (!p || !p.total) return null;
   const samples = (view.checklist || []).some((it) => it.id === "samples");
+  // the count is the checklist's: its AI steps (sign in, card, plan reading, models) are not sheets in this list, so the
+  // note says so; without them it says how the list's sheets map onto the count
+  const ai = (view.checklist || []).filter((it) => /^ai_/.test(it.id)).length;
   return {
     text: tx("{{done}} of {{total}} steps done", { done: p.done, total: p.total }),
-    note: samples ? tx("Cost data and Import are one step; replacing sample prices is another") : tx("Cost data and Import are one step"),
+    note: ai ? tx("{{n}} of them set up AI, outside these sheets", { n: ai })
+      : samples ? tx("Cost data and Import are one step; replacing sample prices is another") : tx("Cost data and Import are one step"),
   };
 }
 
@@ -105,24 +148,40 @@ export function setupProgress(view) {
 // What a region sets: the currency new projects price in, the units they measure in, and how tax reads. No tax rate is
 // supplied (they differ by state, province and job); the admin types theirs on Markups & tax.
 export const REGIONS = [
-  { id: "us", label: tx("United States"), currency: "USD", units: "imperial", tax: "Sales tax on materials",
-    taxNote: "Estimates add your sales tax rate to the marked-up materials." },
+  { id: "us", label: tx("United States"), currency: "USD", units: "imperial", tax: tx("Sales tax on materials"),
+    taxNote: tx("Estimates add your sales tax rate to the marked-up materials.") },
   { id: "ca", label: tx("Canada"), currency: "CAD", units: "metric", tax: "GST / HST / PST",
-    taxNote: "Estimates add the tax line to materials. If yours applies to labour too, add a tax in Library › Taxes and choose it on the project." },
+    taxNote: tx("Estimates add the tax line to materials. If yours applies to labour too, add a tax jurisdiction in Library › Pricing rules and choose it on the project.") },
   { id: "uk", label: tx("United Kingdom"), currency: "GBP", units: "metric", tax: "VAT",
-    taxNote: "Estimates add the tax line to materials. For VAT on the whole bid, add a tax in Library › Taxes covering every cost type." },
+    taxNote: tx("Estimates add the tax line to materials. For VAT on the whole bid, add a tax jurisdiction in Library › Pricing rules covering every cost type.") },
   { id: "ie", label: tx("Ireland"), currency: "EUR", units: "metric", tax: "VAT",
-    taxNote: "Estimates add the tax line to materials. For VAT on the whole bid, add a tax in Library › Taxes covering every cost type." },
+    taxNote: tx("Estimates add the tax line to materials. For VAT on the whole bid, add a tax jurisdiction in Library › Pricing rules covering every cost type.") },
   { id: "eu", label: tx("European Union (other)"), currency: "EUR", units: "metric", tax: "VAT",
-    taxNote: "Estimates add the tax line to materials. For VAT on the whole bid, add a tax in Library › Taxes covering every cost type." },
+    taxNote: tx("Estimates add the tax line to materials. For VAT on the whole bid, add a tax jurisdiction in Library › Pricing rules covering every cost type.") },
   { id: "au", label: tx("Australia"), currency: "AUD", units: "metric", tax: "GST",
-    taxNote: "Estimates add the tax line to materials. For GST on the whole bid, add a tax in Library › Taxes covering every cost type." },
+    taxNote: tx("Estimates add the tax line to materials. For GST on the whole bid, add a tax jurisdiction in Library › Pricing rules covering every cost type.") },
   { id: "nz", label: tx("New Zealand"), currency: "NZD", units: "metric", tax: "GST",
-    taxNote: "Estimates add the tax line to materials. For GST on the whole bid, add a tax in Library › Taxes covering every cost type." },
-  { id: "other", label: tx("Somewhere else"), currency: "", units: "metric", tax: "Tax",
-    taxNote: "Type your currency code below. Estimates add the tax line to materials." },
+    taxNote: tx("Estimates add the tax line to materials. For GST on the whole bid, add a tax jurisdiction in Library › Pricing rules covering every cost type.") },
+  { id: "other", label: tx("Somewhere else"), currency: "", units: "metric", tax: tx("Tax"),
+    taxNote: tx("Type your currency code below. Estimates add the tax line to materials.") },
 ];
 export const regionById = (id) => REGIONS.find((r) => r.id === id) || null;
+
+// The time zones Setup › More settings offers, and the one a region settles. A region spanning several zones (Canada,
+// Australia, the EU) presets none: no province or state is on file, so the person picks one (tester W24: Canada stayed
+// Eastern). The US keeps Eastern, the app's default since it shipped.
+export const TIME_ZONES = [["America/New_York", "Eastern"], ["America/Chicago", "Central"], ["America/Denver", "Mountain"],
+  ["America/Phoenix", "Arizona"], ["America/Los_Angeles", "Pacific"], ["America/Anchorage", "Alaska"], ["Pacific/Honolulu", "Hawaii"],
+  ["America/Toronto", "Toronto"], ["America/Vancouver", "Vancouver"], ["Europe/London", "London"], ["Europe/Dublin", "Dublin"],
+  ["Australia/Sydney", "Sydney"], ["Pacific/Auckland", "Auckland"]];
+const REGION_ZONE = { us: "America/New_York", uk: "Europe/London", ie: "Europe/Dublin", nz: "Pacific/Auckland" };
+/** The time zone More settings opens on: the company's own when it saved one (`saved`, the setup view's time_zone_saved),
+ *  else the one its region settles, "" when the region spans several; with no region yet, the saved setting as before. */
+export function timeZoneFor(settings = {}, saved = true) {
+  if (saved && settings.time_zone) return settings.time_zone;
+  if (!saved && settings.company_region) return REGION_ZONE[settings.company_region] ?? "";
+  return settings.time_zone || "America/New_York";
+}
 
 /** The settings a region choice writes. A currency typed by hand for "other" wins; known regions set their own. */
 export function regionPatch(regionId, typedCurrency = "") {
@@ -138,6 +197,53 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n
 export function loadedRate({ base_wage, burden_pct, fringe, overtime_multiplier } = {}) {
   const ot = Number(overtime_multiplier) > 0 ? Number(overtime_multiplier) : 1;
   return Math.round((num(base_wage) * (1 + num(burden_pct) / 100) * ot + num(fringe)) * 100) / 100;
+}
+
+// One rule for a labor rate, read by Company setup › Labor and the Library's labor class drawer (W4: the drawer saved a
+// wage of 0, 1e9 and a 400 % burden the setup sheet refused). A figure is a plain number (6.5, never 1e9); the wage is
+// above 0 and at most MAX_HOURLY an hour, burden 0 to 300 %, fringe 0 to MAX_HOURLY an hour, overtime 1 to 3 times.
+export const MAX_HOURLY = 1000;
+const PLAIN = /^\s*\d+(?:\.\d+)?\s*$|^\s*\.\d+\s*$/;
+const blankish = (v) => v == null || String(v).trim() === "";
+const plain = (v) => (typeof v === "number" ? (Number.isFinite(v) && v >= 0 && Math.abs(v) < 1e15 && !/e/i.test(String(v)) ? v : null)
+  : PLAIN.test(String(v ?? "")) ? Number(v) : null);
+/** What is wrong with a labor rate, by field ({} when it saves): name, base_wage, burden_pct, fringe, overtime_multiplier. */
+export function laborClassProblems({ name, base_wage, burden_pct, fringe, overtime_multiplier } = {}) {
+  const out = {};
+  const money = (n) => n.toLocaleString(appLocale());
+  if (!String(name ?? "").trim()) out.name = tx("Name this rate.");
+  const wage = plain(base_wage);
+  if (wage == null || !(wage > 0)) out.base_wage = tx("Enter the hourly wage.");
+  else if (wage > MAX_HOURLY) out.base_wage = tx("An hourly wage is at most {{max}}.", { max: money(MAX_HOURLY) });
+  if (!blankish(burden_pct)) { const b = plain(burden_pct); if (b == null || b > 300) out.burden_pct = tx("0 to 300 %."); }
+  if (!blankish(fringe)) { const f = plain(fringe); if (f == null || f > MAX_HOURLY) out.fringe = tx("Fringe is 0 to {{max}} an hour.", { max: money(MAX_HOURLY) }); }
+  if (!blankish(overtime_multiplier)) { const o = plain(overtime_multiplier); if (o == null || o < 1 || o > 3) out.overtime_multiplier = tx("Overtime is 1 to 3 times the wage."); }
+  return out;
+}
+/** The loaded rate of a labor rate whose figures pass the rule, else null: an invalid figure is never computed (a rate
+ *  still to be named computes while it is typed). */
+export function checkedLoadedRate(row = {}) {
+  return Object.keys(laborClassProblems({ ...row, name: "x" })).length ? null : loadedRate(row);
+}
+
+/** What prices from a labor class (tester W18: editing or deleting one did not say): the crews it is a member of and
+ *  the Library items priced from its rate (hours × it), by name. `book` is the Library summary (lists or id maps). */
+export function laborClassUses(book = {}, classId = "") {
+  const list = (v) => (Array.isArray(v) ? v : Object.values(v || {}));
+  if (!classId) return { crews: [], items: [] };
+  const names = (rows) => [...new Set(rows.map((r) => String(r.name || r.id || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  return {
+    crews: names(list(book.crews).filter((c) => (c.members || []).some((m) => m?.labor_class_id === classId))),
+    items: names(list(book.items).filter((i) => i?.labor_class_id === classId)),
+  };
+}
+/** laborClassUses in one line: "Floor crew (crew); Carpet tile labor and 4 more Library items", or "" when nothing uses it. */
+export function laborClassUseWords(uses = {}) {
+  const few = (names) => (names.length <= 3 ? names.join(", ") : tx("{{names}} and {{n}} more", { names: names.slice(0, 3).join(", "), n: names.length - 3 }));
+  const parts = [];
+  if (uses.crews?.length) parts.push(tx("crews: {{names}}", { names: few(uses.crews) }));
+  if (uses.items?.length) parts.push(tx("Library items: {{names}}", { names: few(uses.items) }));
+  return parts.join("; ");
 }
 
 // ── margins ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -194,7 +300,9 @@ export function markupErrors(values = {}, basis = "margin", minMargin = "") {
     if (!Number.isFinite(v) || v < 0) { out[row.key] = "Enter 0 or more."; continue; }
     const asMargin = row.margin && basis === "markup" ? markupToMargin(v) : v;
     const max = MAX[row.key] ?? 100;
-    if (asMargin > max) out[row.key] = row.margin ? `A margin must be under ${max + 5} %.` : `At most ${max.toLocaleString(appLocale())}${row.unit === "%" ? " %" : ""}.`;
+    // a margin's cap is the 95 % the engine takes (backend markup.normalize_stack), said as such: 96 to 99 were refused
+    // with "must be under 100 %" (tester W17)
+    if (asMargin > max) out[row.key] = row.margin ? tx("A margin is at most {{max}} %.", { max: max.toLocaleString(appLocale()) }) : `At most ${max.toLocaleString(appLocale())}${row.unit === "%" ? " %" : ""}.`;
   }
   if (minMargin !== "" && minMargin != null) {
     const m = Number(minMargin);
@@ -222,23 +330,60 @@ export function savedMarkupValue(key, stored, basis) {
   return String(row?.margin && basis === "markup" ? marginToMarkup(stored) : stored);
 }
 
+/** The margins the labor and material figures stand for, as a sheet opened on saved settings shows them: a saved
+ *  30 % margin reads 42.86 as a markup, and saving that 42.86 untouched keeps 30 (markupPatch's `exact`). */
+export function savedMarkupExact(settings = {}, basis = "margin") {
+  const out = {};
+  for (const row of STACK.filter((r) => r.margin)) {
+    const m = Number(settings[row.key]);
+    if (settings[row.key] === "" || settings[row.key] == null || !Number.isFinite(m)) continue;
+    out[row.key] = { shown: savedMarkupValue(row.key, settings[row.key], basis), margin: m };
+  }
+  return out;
+}
+
+/** Switch how labor and material are typed (margin ↔ markup): { values, exact }. The figures shown are rounded to two
+ *  places; `exact` keeps the margin each stands for, so switching and saving never moves the bid (tester W17). */
+export function markupBasisSwitch(values = {}, from = "margin", to = "markup", exact = {}) {
+  const next = { ...values }, kept = {};
+  if (from === to) return { values: next, exact: { ...exact } };
+  for (const row of STACK.filter((r) => r.margin)) {
+    const raw = values[row.key];
+    if (raw === "" || raw == null) continue;
+    const x = Number(raw);
+    if (!Number.isFinite(x)) continue;
+    const prior = exact?.[row.key];
+    const margin = prior && prior.shown === String(raw) && Number.isFinite(prior.margin) ? prior.margin
+      : from === "markup" ? exactMargin(x) : x;
+    next[row.key] = String(to === "markup" ? marginToMarkup(margin) : Math.round(margin * 100) / 100);
+    kept[row.key] = { shown: next[row.key], margin };
+  }
+  return { values: next, exact: kept };
+}
+
 /** A live-example step as the estimator typed it: with markups, "Labor markup 25 %" rather than "Labor margin 20 %". */
 export function exampleStepLabel(step = {}, basis = "margin") {
   const rate = Number(step.rate_pct);
   if (basis === "markup" && ["labor_margin", "material_margin"].includes(step.id) && rate > 0 && rate < 100) {
-    return `${String(step.name || "").replace(/margin/i, "markup")} ${+marginToMarkup(rate).toFixed(2)} %`;
+    return `${step.id === "labor_margin" ? tx("Labor markup") : tx("Material markup")} ${+marginToMarkup(rate).toFixed(2)} %`;
   }
-  return `${step.name || ""}${rate ? ` ${+rate.toFixed(2)} %` : ""}`;
+  // the engine's own step names print in the app's language, as the Estimate's (estimateGrid stepName)
+  return `${step.name ? stepName(step) : ""}${rate ? ` ${+rate.toFixed(2)} %` : ""}`;
 }
 
-/** The settings patch the Markups sheet saves: numbers, labor/material converted to margins when typed as markups. */
-export function markupPatch(values = {}, basis = "margin") {
+/** The settings patch the Markups sheet saves: numbers, labor/material converted to margins when typed as markups.
+ *  `exact` ({ key: { shown, margin } }, from markupBasisSwitch / savedMarkupExact): a labor or material figure still
+ *  as the switch or the saved settings showed it is saved as the margin it stands for, not as that figure converted
+ *  back — a 30 % margin shown as a 42.86 % markup was saved as 30.0014 % and moved the bid (tester W17). */
+export function markupPatch(values = {}, basis = "margin", exact = {}) {
   const out = {};
   for (const row of STACK.filter((r) => r.key)) {
     const raw = values[row.key];
     if (raw === "" || raw == null) continue;
     const v = Number(raw);
-    out[row.key] = row.margin && basis === "markup" ? exactMargin(v) : v;
+    const kept = row.margin ? exact?.[row.key] : null;
+    out[row.key] = kept && kept.shown === String(raw) && Number.isFinite(kept.margin) ? kept.margin
+      : row.margin && basis === "markup" ? exactMargin(v) : v;
   }
   out.markup_basis = basis === "markup" ? "markup" : "margin";
   return out;
@@ -252,9 +397,24 @@ const LIBRARY_HREF = { samples: "/library?tab=cost_items", conditions: "/library
 // where it is done (it.link from the server); "Add a card" carries action "add_card": the caller opens the card page
 // itself (lib/billing.js openAddCard), and the link is the fallback.
 export const AI_STEPS = ["ai_signin", "ai_card", "ai_index", "ai_models"];
+// The markups a company never set, said where its "Set markups and tax" check is (backend company_setup default_markups:
+// { field: percent }): they price every estimate all the same (retest 2026-12-16: the check read To do while 30% / 30% /
+// 2% applied in the bid total). "Using the default markups: 30% labor margin, 30% material margin, 2% freight, no sales tax".
+// i18n: translate values
+const MARKUP_WORDS = { labor_margin_pct: "{{v}}% labor margin", material_margin_pct: "{{v}}% material margin",
+  overhead_pct: "{{v}}% overhead", profit_pct: "{{v}}% profit", contingency_pct: "{{v}}% contingency",
+  bond_pct: "{{v}}% bond", freight_rate_pct: "{{v}}% freight", tax_rate_pct: "{{v}}% sales tax" };
+export function defaultMarkupsWords(d) {
+  if (!d || typeof d !== "object") return "";
+  const parts = Object.entries(MARKUP_WORDS).filter(([f]) => f in d).map(([f, words]) => (Number(d[f])
+    ? tx(words, { v: Math.round(Number(d[f]) * 100) / 100 }) : f === "tax_rate_pct" ? tx("no sales tax") : "")).filter(Boolean);
+  return parts.length ? tx("Using the default markups: {{list}}", { list: parts.join(", ") }) : "";
+}
+
 export function checklistItems(view, { firstRun = false } = {}) {
   return (view?.checklist || []).map((it) => {
-    const base = { id: it.id, label: it.label, done: !!it.done, count: it.count, detail: it.done ? undefined : it.detail };
+    const detail = it.id === "markups" && it.defaults ? defaultMarkupsWords(it.defaults) || it.detail : it.detail;
+    const base = { id: it.id, label: it.label, done: !!it.done, count: it.count, detail: it.done ? undefined : detail };
     if (AI_STEPS.includes(it.id)) return { ...base, href: it.link || "/marketplace", ...(it.action && !it.done ? { action: it.action } : {}) };
     return { ...base, href: (!firstRun && LIBRARY_HREF[it.id]) || `/setup/${it.sheet}` };
   });

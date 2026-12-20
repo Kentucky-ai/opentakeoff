@@ -13,7 +13,10 @@ assert.equal(Math.round(less.area_sf * 100) / 100, 339, "360 SF less one 3'×7' 
 assert.equal(Math.round(less.wall_sf * 100) / 100, 360, "the gross stays beside the net");
 const src = fs.readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "utf8");
 assert(/aria-label=\{tx\("Openings deducted from the selected wall"\)\}/.test(src), "the selected wall offers the field");
-assert(/const key = linear \? "openings_lf" : "openings_sf";/.test(src) && /\[key\]: v, openings_by: "hand", openings_text/.test(src), "it writes origin.derived.openings_sf (a wall) or openings_lf (a run)");
+// a wall's openings go on origin.derived.openings_sf; a run's through runOriginWithOpenings (origin.openings, never
+// origin.derived on an ordinary run: that marked it derived and dropped its rise / drop — test_run_openings_keep_legs.mjs)
+assert(/openings_sf: v, openings_by: "hand", openings_text/.test(src) && /if \(linear\) origin = runOriginWithOpenings\(selShape, parsed\.lf, text\);/.test(src),
+  "it writes origin.derived.openings_sf (a wall) or the run's openings (a run)");
 assert(/aria-label=\{tx\("Openings deducted from the selected run"\)\}/.test(src), "a selected linear run offers the same field");
 // typed the way an estimator says it: W x H, a count, several kinds, or plain SF
 assert.equal(parseOpenings("3x7").sf, 21);
@@ -33,4 +36,5 @@ assert.equal(parseOpenings("2@3", { linear: false }), null, "a width alone is no
 assert.equal(parseOpenings("door", { linear: true }), null);
 const base = { measure_role: "linear", condition_id: "p1", verts_norm: [[0.1, 0.5], [0.5, 0.5]] };   // 40 LF
 assert.equal(Math.round(computeShapeMetrics({ ...base, origin: { derived: { openings_lf: 6, openings_by: "hand" } } }, dims, upp, cond).perimeter_lf * 100) / 100, 34, "40 LF of base less two 3' doors");
+assert.equal(Math.round(computeShapeMetrics({ ...base, origin: { openings: { lf: 6, text: "2@3", by: "hand" } } }, dims, upp, cond).perimeter_lf * 100) / 100, 34, "typed on the run itself");
 console.log("wall openings by hand: ok");

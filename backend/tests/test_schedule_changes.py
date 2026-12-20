@@ -135,6 +135,21 @@ def test_room_finish_change_names_the_takeoff_that_follows_and_retags_it(project
     assert r.status_code == 409
 
 
+
+def test_a_retag_never_moves_a_floor_into_a_condition_of_another_measure(project, monkeypatch):
+    # W2: a takeoff moves only to a condition that measures it — the new finish tag names a base (LF only) on this job
+    c, tmp, r2, _ = project
+    _free(monkeypatch)
+    path = tmp / "p1" / "takeoff_canvas" / "annotations.json"
+    doc = json.loads(path.read_text())
+    doc["conditions"].append({"id": "lvt-base", "finish_tag": "LVT-1", "flooring_type": "base"})
+    path.write_text(json.dumps(doc))
+    r = c.post(f"/api/projects/p1/addenda/{r2}/schedule-changes/retag",
+               json={"shape_ids": ["s104"], "from_tag": "VCT-1", "to_tag": "LVT-1", "room": "104"})
+    assert r.status_code == 409 and "LF" in r.text, r.text
+    shapes = {s["id"]: s for s in json.loads(path.read_text())["shapes"]}
+    assert shapes["s104"]["condition_id"] == "vct"
+
 def test_door_schedule_rows_and_hardware_that_follow_and_other_trades_are_paid(project, monkeypatch):
     c, _, _, a3 = project
     _free(monkeypatch)

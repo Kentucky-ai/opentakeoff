@@ -214,9 +214,16 @@ def status(project_dir: Path, files: list[dict]) -> dict:
     got = led["sets"].get(key) or {}
     if got.get("state") == "ready":
         return {"state": "ready", "feature": FEATURE, "indexed_at": got.get("at")}
+    if not got and read_already(project_dir, files, led):
+        return {"state": "ready", "feature": FEATURE, "indexed_at": _last_ready(led).get("at")}
     if got.get("state") == "needs_card":
         return {"state": "needs_card", "feature": FEATURE, **({"message": got["message"]} if got.get("message") else {})}
-    if led.get("locked"):
+    if got.get("state") == "needs_ok" and needs_cost_ok(project_dir, files):
+        return {"state": "needs_ok", "feature": FEATURE}   # priced over WARN_USD: waits for the click on its price
+    # this app's own account check failing (source "account") while the platform reads a job it was sent: the job is
+    # still being read there (pending, its uid), not refused; it is polled again once the account answers
+    reading_there = got.get("state") == "pending" and bool(got.get("uid")) and (led.get("locked") or {}).get("source") == "account"
+    if led.get("locked") and not reading_there and _lock_holds(led["locked"]):
         meta = kentucky_ai.FEATURES[FEATURE]
         return {"state": "locked", "feature": FEATURE, "title": meta["title"], "message": meta["message"],
                 "signed_in": bool(led["locked"].get("signed_in"))}
@@ -224,14 +231,112 @@ def status(project_dir: Path, files: list[dict]) -> dict:
         return {"state": "error", "feature": FEATURE, "message": got.get("error", ""), **({"code": got["code"]} if got.get("code") else {})}
     if got.get("state") == "stopped":
         return {"state": "stopped", "feature": FEATURE, "message": STOPPED_MESSAGE, "stopped_at": got.get("at")}
-    return {"state": "pending", "feature": FEATURE, **({"job": got["uid"]} if got.get("uid") else {})}
+    return {"state": "pending", "feature": FEATURE, **({"job": got["uid"]} if got.get("uid") else {}),
+            # locked before (signed out, or without the Plan Indexer then): read free until the next pass asks it
+            **({"was_locked": True} if led.get("locked") else {}),
+            # the job's early result is stored: the sheets are read, its search index (and record) still to come
+            **({"sheets_ready": True, "search": "indexing"} if got.get("early") else {})}
+
+
+def _lock_holds(lock: dict) -> bool:
+    """Whether the ledger's "locked" note still stands. The index pass's own account check (mark_locked, source
+    "account") is a copy of plan_reading.allowed() at the time: it stands only while the account is still without the
+    Plan Indexer. Kept past that, a set locked before sign-in read "locked" to the client and "stale" to the summary for
+    good after it, and every status poll ran a pass that read nothing (live 2026-12-15). A refusal from the platform itself
+    (source "platform") also stands for REFUSED_RETRY_S after it, so a platform that refuses is not asked on every poll."""
+    import plan_reading
+    try:
+        if not plan_reading.allowed():
+            return True
+    except Exception:  # noqa: BLE001 - an unreadable account reads as locked, as plan_reading does
+        return True
+    return lock.get("source") == "platform" and time.time() - float(lock.get("at") or 0) < REFUSED_RETRY_S
+
+
+def search_state(project_dir: Path) -> str:
+    """Whether the plan set's search index is still to come: "indexing" while the Plan Indexer's job has handed back the
+    sheets (its early result) but not yet its search index, "unavailable" when that job then failed (the sheets stay,
+    the search index never came), "" otherwise. Search and the Assistant say so rather than answer from a partial index."""
+    try:
+        sets = (ledger(Path(project_dir)).get("sets") or {}).values()
+    except Exception:  # noqa: BLE001 - an unreadable ledger is not a pending search
+        return ""
+    for got in sets:
+        if isinstance(got, dict) and got.get("early"):
+            if got.get("state") == "pending":
+                return "indexing"
+            if got.get("state") == "error":
+                return "unavailable"
+    return ""
+
+
+WARN_USD = 10.0   # one read of a set priced above this waits for a click on its price (owner 2026-12-18: "warn them if one index costs over $10")
+
+
+def set_price_usd(project_dir: Path, files: list[dict]) -> float | None:
+    """What reading this set's new pages costs at the platform's prices (ka_stacks.indexer_quote): 0.0 when it has no new
+    page to read, None when it could not be priced (needs_cost_ok then asks)."""
+    try:
+        import ka_account
+        import ka_stacks
+        import plan_index
+        live = [f for f in files or [] if not f.get("superseded_by")]
+        total = sum(int(f.get("pages") or 0) or plan_index._page_count(Path(project_dir) / "source" / Path(str(f.get("name") or "")).name,
+                                                                         str(f.get("sha256") or "")) for f in live)
+        pages = plan_index._new_pages(Path(project_dir), live, total)
+        if pages <= 0:
+            return 0.0
+        got = ka_account.billing_known() or {}
+        return float(ka_stacks.indexer_quote(pages, got.get("indexer"))["usd"])
+    except Exception:  # noqa: BLE001 - not known: needs_cost_ok asks before reading
+        return None
+
+
+def needs_cost_ok(project_dir: Path | None = None, files: list[dict] | None = None) -> bool:
+    """With a card on file the card is the OK (owner 2026-12-18: "the card should be the okay"): a set is read at once,
+    except one read priced over WARN_USD, which waits for one click on its price ("warn them if one index costs over $10").
+    Asked per set; a set the person OK'd (state cost_ok) is not asked again. Without a set (older callers): never."""
+    if project_dir is None or not files:
+        return False
+    try:
+        import ka_account
+        if (ka_account.billing_known() or {}).get("card_on_file") is not True:
+            return False
+    except Exception:  # noqa: BLE001
+        return False
+    live = [f for f in files if not f.get("superseded_by")]
+    got = ledger(Path(project_dir))["sets"].get(set_key(live)) or {} if live else {}
+    if got.get("state") == "cost_ok":
+        return False
+    usd = set_price_usd(project_dir, live)
+    # a read that could not be priced may be over $10: the card does not cover it, so it waits for the click too
+    # (Michael 2026-12-18: an unavailable quote skipped the prompt)
+    return usd is None or usd > WARN_USD + 1e-9
+
+
+def waiting_for_cost_ok(project_dir: Path, files: list[dict]) -> bool:
+    """This set waits for the OK to the Plan Indexer's cost (needs_cost_ok): never sent on its own until then."""
+    live = [f for f in files or [] if not f.get("superseded_by")]
+    got = ledger(project_dir)["sets"].get(set_key(live)) or {} if live else {}
+    return got.get("state") == "needs_ok" and needs_cost_ok(project_dir, live)
+
+
+def cost_ok_given(project_dir: Path) -> bool:
+    """The person agreed to the cost: a set that waited for it is sent by the next pass. True when one waited."""
+    led = ledger(project_dir)
+    waited = [k for k, e in led["sets"].items() if isinstance(e, dict) and e.get("state") == "needs_ok"]
+    for k in waited:
+        led["sets"][k] = {"state": "cost_ok", "at": time.time()}   # this set's price was OK'd: read now, not asked again
+    if waited:
+        _save_ledger(project_dir, led)
+    return bool(waited)
 
 
 def _no_card() -> bool:
     """The platform said the company has no card on file (ka_account.card_on_file; None = not known, then it is sent)."""
     try:
         import ka_account
-        return ka_account.card_on_file() is False
+        return ka_account.card_on_file() is False and ka_account.free_left("pages") <= 0   # free pages left: sent (the starter allowance)
     except Exception:  # noqa: BLE001
         return False
 
@@ -279,6 +384,12 @@ def waiting_for_card(project_dir: Path, files: list[dict]) -> bool:
         card = None
     if card is True and (not got.get("refused") or got.get("card") is False):
         return False        # a card is on file now (and, after a refusal, it was not then): send
+    if card is False and not got.get("refused"):
+        try:
+            if ka_account.free_left("pages") > 0:
+                return False    # no card, but free pages left (the starter allowance): send; the platform says if the set is larger
+        except Exception:  # noqa: BLE001
+            pass
     if got.get("refused") and time.time() - float(got.get("at") or 0) < REFUSED_RETRY_S:
         return True
     # no card on file: wait. Unknown (a platform that does not say): send as before, once a refusal's pause is over
@@ -289,7 +400,7 @@ def mark_locked(project_dir: Path) -> None:
     """The index pass found the account without the Plan Indexer: nothing was read or sent."""
     import kentucky_ai
     led = ledger(project_dir)
-    led["locked"] = {"signed_in": kentucky_ai.signed_in_now(), "at": time.time()}
+    led["locked"] = {"signed_in": kentucky_ai.signed_in_now(), "source": "account", "at": time.time()}
     _save_ledger(project_dir, led)
 
 
@@ -403,6 +514,52 @@ def _start_job(project_dir: Path, kind: str, files: list[dict], led: dict, extra
     return uid
 
 
+def read_before(project_dir: Path, files: list[dict]) -> list[dict]:
+    """The files of ``files`` a ready job of this project already read (sent under "auto" and their pages stored here):
+    adding a page to a read set must not read, or bill, the set again (live test 2026-12-14: a 1-page file added to a
+    read 45-sheet set re-read the whole set)."""
+    led = ledger(project_dir)
+    out = []
+    for f in files or []:
+        if f.get("superseded_by"):
+            continue
+        seen = led["files"].get(f.get("sha256")) or {}
+        if "auto" in (seen.get("kinds") or []) and _pages_stored(project_dir, f["sha256"]):
+            out.append({"name": f["name"], "sha256": f["sha256"]})
+    return out
+
+
+def new_files(project_dir: Path, files: list[dict]) -> list[dict]:
+    """The live files no job of this project has read yet: the pages a new job reads and is billed for."""
+    done = {f["sha256"] for f in read_before(project_dir, files)}
+    return [f for f in files or [] if not f.get("superseded_by") and f.get("sha256") not in done]
+
+
+def _last_ready(led: dict) -> dict:
+    ready = [v for v in (led.get("sets") or {}).values() if isinstance(v, dict) and v.get("state") == "ready"]
+    return max(ready, key=lambda v: float(v.get("at") or 0)) if ready else {}
+
+
+def read_already(project_dir: Path, files: list[dict], led: dict | None = None) -> bool:
+    """A set every live file of which an earlier ready job of this project read, its pages stored here: what is left when
+    a file is taken out of a read set (Remove). Nothing in it is new, so no job is sent and it reads as ready; before, its
+    new key read "pending", the set "stale", and the Documents banner said it was reading, or asked for a card or the
+    price of 0 new pages, and stayed (live test r30, item 13c). A file added later is new again and sent as before."""
+    live = [f for f in files or [] if not f.get("superseded_by")]
+    if not live:
+        return False
+    led = led if led is not None else ledger(project_dir)
+    if not _last_ready(led):
+        return False
+    return not new_files(project_dir, live)
+
+
+def _previous_job(led: dict) -> str:
+    """The uid of the last job this project's set was read by (a ready set), or ""."""
+    ready = [v for v in (led.get("sets") or {}).values() if isinstance(v, dict) and v.get("state") == "ready" and v.get("uid")]
+    return str(max(ready, key=lambda v: float(v.get("at") or 0))["uid"]) if ready else ""
+
+
 def job_id(body) -> str:
     """The job's id as the platform answers it ({"id": ...}; "uid" from the first draft of the contract)."""
     body = body if isinstance(body, dict) else {}
@@ -449,18 +606,20 @@ def _forget_sent(led: dict, files: list[dict], kind: str) -> None:
 
 
 def _run_job(project_dir: Path, kind: str, files: list[dict], led: dict, uid: str, budget_s: float, start,
-             on_progress=None) -> dict | None:
+             on_progress=None, on_early=None, early_seen: bool = False) -> dict | None:
     """Wait for the job's result; a job the service no longer has (410/404) is started once more, with its files sent
-    again, before the person is told. ``start()`` returns the new uid (and records it)."""
+    again, before the person is told. ``start()`` returns the new uid (and records it). ``on_early(uid, body)`` gets the
+    job's early result once (_wait_result)."""
     try:
         try:
-            return _wait_result(uid, budget_s, on_progress)
+            return _wait_result(uid, budget_s, on_progress, on_early=on_early and (lambda b: on_early(uid, b)),
+                                early_seen=early_seen)
         except JobExpired:
             log.warning("plan indexer: job %s expired; starting it again", uid)
             _forget_sent(led, files, kind)
             _upload_closed(project_dir, uid)
             uid = start()
-            return _wait_result(uid, budget_s, on_progress)
+            return _wait_result(uid, budget_s, on_progress, on_early=on_early and (lambda b, u=uid: on_early(u, b)))
     finally:
         _upload_closed(project_dir, uid)     # ended (or the wait gave up): it no longer holds the upload open
 
@@ -476,7 +635,82 @@ def job_progress(body) -> dict | None:
     except (TypeError, ValueError):
         return None
     step = re.sub(r"[^a-z_ -]", "", str(p.get("stage") or "").lower())[:40]
-    return {"done": max(0, min(done, total)), "total": max(0, total), "step": step} if total > 0 or step else None
+    out = {"done": max(0, min(done, total)), "total": max(0, total), "step": step} if total > 0 or step else None
+    # behind a platform switch: each page's table boxes as soon as its table read is back (live_tables)
+    live = live_tables(p.get("live"))
+    if live is not None:
+        out = {**(out or {"done": 0, "total": 0, "step": ""}), "live": live}
+    return out
+
+
+LIVE_MAX_PAGES = 5000      # a set's pages, well past any real set
+LIVE_MAX_BOXES = 64        # tables on one page
+
+
+def _live_box(b) -> list[float] | None:
+    """[x0, y0, x1, y1] in page fractions (0..1, y down), x0 < x1 and y0 < y1, or None."""
+    if not isinstance(b, (list, tuple)) or len(b) != 4:
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in b):
+        return None
+    x0, y0, x1, y1 = (float(v) for v in b)
+    if not all(0.0 <= v <= 1.0 for v in (x0, y0, x1, y1)) or x1 <= x0 or y1 <= y0:
+        return None
+    return [round(x0, 5), round(y0, 5), round(x1, 5), round(y1, 5)]
+
+
+def live_tables(raw) -> dict | None:
+    """The job's ``progress.live`` checked: {file sha: {"<1-based page>": [[x0, y0, x1, y1], ...]}} with every box in page
+    fractions. A page whose list is not a list, or whose boxes are all malformed, is left out (never said as "no
+    tables"); [] stays: the page was read and has none. None when the field is absent or not a dict."""
+    if not isinstance(raw, dict):
+        return None
+    import plan_index
+    out: dict = {}
+    n = 0
+    for sha, pages in raw.items():
+        if not isinstance(pages, dict) or not plan_index._SHA_RE.fullmatch(str(sha)):
+            continue
+        for page, boxes in pages.items():
+            if not isinstance(boxes, list) or not re.fullmatch(r"[1-9][0-9]{0,5}", str(page)) or n >= LIVE_MAX_PAGES:
+                continue
+            good = [b for b in (_live_box(x) for x in boxes[:LIVE_MAX_BOXES]) if b is not None]
+            if boxes and not good:
+                continue
+            out.setdefault(str(sha), {})[str(page)] = good
+            n += 1
+    return out
+
+
+def merge_live(st: dict, live: dict | None) -> bool:
+    """Add a poll's live pages to the index state: ``live_tables`` {sha: {page: boxes}} and ``live_order`` ["sha:page", ...]
+    in the order they arrived. A page already seen is never dropped (a poll that lists fewer pages takes none back).
+    True when anything changed."""
+    if not live:
+        return False
+    tables = st.get("live_tables") if isinstance(st.get("live_tables"), dict) else {}
+    order = st.get("live_order") if isinstance(st.get("live_order"), list) else []
+    changed = False
+    for sha, pages in live.items():
+        held = tables.setdefault(sha, {})
+        for page, boxes in pages.items():
+            if page not in held:
+                if len(order) >= LIVE_MAX_PAGES:
+                    continue
+                order.append(f"{sha}:{page}")
+            elif held[page] == boxes:
+                continue
+            held[page] = boxes
+            changed = True
+    st["live_tables"], st["live_order"] = tables, order
+    return changed
+
+
+def clear_live(st) -> None:
+    """A new read of the set: the boxes of the read before are not this read's."""
+    if isinstance(st, dict):
+        st.pop("live_tables", None)
+        st.pop("live_order", None)
 
 
 RESULT_SCHEMA = "kentucky.indexer.result.v1"
@@ -673,11 +907,37 @@ def _source_path(project_dir: Path, sha: str) -> Path | None:
     return None
 
 
-def _wait_result(uid: str, budget_s: float, on_progress=None) -> dict | None:
+FAST_POLL_S = 180.0   # how long a job is asked about every 2 s before the poll backs off
+
+
+def _early_result(uid: str) -> dict | None:
+    """The job's early result (the sheets read, before its search index), or None when there is none now (409: not
+    yet, or the job ended; an older platform answers 409 too, or ignores the query and answers 409 while it runs)."""
+    try:
+        res = kentucky_ai.call(FEATURE, "GET", f"/v1/indexer/jobs/{uid}/result?part=early", timeout=SET_TIMEOUT_S,
+                               passthrough=(400, 404, 409, 410))
+    except Exception as e:  # noqa: BLE001 - a head start only: the final result is waited for as before
+        log.info("plan indexer: early result of %s not fetched: %s", uid, e)
+        return None
+    if res.status_code != 200:
+        return None
+    try:
+        body = res.json()
+    except Exception:  # noqa: BLE001 - an unreadable early answer: the final result follows
+        return None
+    # only a document that says it is the early one: a platform that ignored ?part never hands the final result here
+    return body if isinstance(body, dict) and isinstance(body.get("early"), dict) else None
+
+
+def _wait_result(uid: str, budget_s: float, on_progress=None, *, on_early=None, early_seen: bool = False) -> dict | None:
     """Poll the job until it is done (its result), failed (PaidServiceError) or the budget runs out (None).
     ``on_progress(progress)`` gets the job's own progress on each poll (job_progress), so the app shows it moving
-    (platform e2e 2026-11-24: "0 of 39 pages read" for the whole half hour the Plan Indexer was reading)."""
-    deadline, wait = time.monotonic() + budget_s, 2.0
+    (platform e2e 2026-11-24: "0 of 39 pages read" for the whole half hour the Plan Indexer was reading).
+    ``on_early(body)`` gets the job's early result once, when the platform says it has one (early_result_available): the
+    sheets are read, the search index still to come (owner 2026-12-11: plans read at ~25 s, not ~70 s). A platform or
+    indexer without it never says so, and this waits for the final result exactly as before."""
+    started = time.monotonic()
+    deadline, wait = started + budget_s, 2.0
     while True:
         r = kentucky_ai.call(FEATURE, "GET", f"/v1/indexer/jobs/{uid}", timeout=60)
         if r.status_code in (404, 410):
@@ -685,6 +945,15 @@ def _wait_result(uid: str, budget_s: float, on_progress=None) -> dict | None:
         if r.status_code != 200:
             raise PaidServiceError(f"the Plan Indexer answered {r.status_code}")
         state, msg = job_state(r.json())
+        if on_early is not None and not early_seen and state == "running" \
+                and isinstance(r.json(), dict) and r.json().get("early_result_available") is True:
+            early = _early_result(uid)
+            if early is not None:
+                early_seen = True
+                try:
+                    on_early(early)
+                except Exception:  # noqa: BLE001 - the final result still comes, and is stored whole
+                    log.warning("plan indexer: early result of %s not stored", uid, exc_info=True)
         if on_progress is not None and state not in ("done", "failed", *CANCELLED):
             prog = job_progress(r.json())
             if prog is not None:
@@ -708,8 +977,12 @@ def _wait_result(uid: str, budget_s: float, on_progress=None) -> dict | None:
                 raise PaidServiceError(f"the Plan Indexer answered {res.status_code} for the result")
         if time.monotonic() > deadline:
             return None
-        time.sleep(wait)   # still reading: ask again, backing off to half a minute
-        wait = min(30.0, wait * 1.5)
+        time.sleep(wait)   # still reading: ask again
+        # every 2 s for the first 3 minutes — a set is usually read in that time, and backing off from the start meant the
+        # app learned a finished read up to 30 s late (11 sheets: polls at 2/5/10/16/26/42/64/94 s; owner 2026-12-11) —
+        # then backing off to half a minute for a long set
+        if time.monotonic() - started > FAST_POLL_S:
+            wait = min(30.0, wait * 1.5)
 
 
 def _read_graph(path: Path) -> dict | None:
@@ -769,6 +1042,8 @@ def index_plans(project_id: str, project_dir: Path, files: list[dict], pages_pat
         stored = all(_pages_stored(project_dir, f["sha256"]) for f in live)
         if got.get("state") == "ready" and Path(graph_path).exists() and stored:
             return None
+        if not got and Path(graph_path).exists() and stored and read_already(project_dir, live, led):
+            return None    # a file taken out of a read set: every file left was read, nothing is new to ask
         if got.get("state") == "stopped":
             return None    # the person stopped it (billed per page): never sent again until they index it again
         if blocked(project_dir, live):
@@ -782,8 +1057,22 @@ def index_plans(project_id: str, project_dir: Path, files: list[dict], pages_pat
                 _forget_sent(led, live, "auto")
             # "auto": the service sorts each file nobody typed (and splits a mixed one, its documents[]); a file a
             # person typed goes in as that type (roles), never re-sorted
-            new = _start_job(project_dir, "auto", live, led, {"project": project_id[:80], **(extra or {})},
+            # every file's bytes go with the job (the platform builds the set's graph from what it is sent), and the
+            # job names the files an earlier job already read and that job, so only the new files' pages are read
+            # and billed again (incremental: read_before / new_files; docs/INDEXER_API_GAPS.md 9)
+            before = read_before(project_dir, live)
+            incremental = {"read_before": before, "new_files": [f["sha256"] for f in new_files(project_dir, live)],
+                           **({"previous_job": _previous_job(led)} if before and _previous_job(led) else {})} if before else {}
+            new = _start_job(project_dir, "auto", live, led, {"project": project_id[:80], **incremental, **(extra or {})},
                              roles=_typed_roles(project_dir, live))
+            st_now = (context or {}).get("st")
+            if isinstance(st_now, dict) and ("live_tables" in st_now or "live_order" in st_now):
+                clear_live(st_now)         # a new read: the boxes the reading screen shows start over
+                try:
+                    import plan_index
+                    plan_index._save_state(Path(project_dir), st_now)
+                except Exception:  # noqa: BLE001 - the job's first progress saves the state again
+                    log.debug("plan indexer: state not saved after a new job", exc_info=True)
             led["sets"] = {key: {"state": "pending", "uid": new, "at": time.time()}}
             _save_ledger(project_dir, led)
             return new
@@ -793,10 +1082,35 @@ def index_plans(project_id: str, project_dir: Path, files: list[dict], pages_pat
             led["sets"][key] = {"state": "needs_card", "at": time.time()}
             _save_ledger(project_dir, led)
             return None
+        if not uid and needs_cost_ok(project_dir, live):
+            # billed per page and its price not yet said: nothing is sent until the person agrees (asked once); the free
+            # readers answer meanwhile and the summary offers this set's price with "Read it"
+            led["sets"][key] = {"state": "needs_ok", "at": time.time()}
+            _save_ledger(project_dir, led)
+            return None
         if not uid:
             uid = start()
+        early_for = (led["sets"].get(key) or {}).get("early") or {}
+
+        def on_early(job_uid: str, early: dict) -> None:
+            # the sheets are read: stored now (pages, graph, titles, scales, legends), so the canvas shows the set read;
+            # the job stays pending here until its final result (search index, OCR words, record) is stored over it
+            wrote_early = store_result(project_id, project_dir, early, graph_path=Path(graph_path),
+                                       index_version=index_version)
+            led["sets"][key] = {**(led["sets"].get(key) or {}), "state": "pending", "uid": job_uid,
+                                "early": {"at": time.time(), "uid": job_uid, "wrote": wrote_early}}
+            _save_ledger(project_dir, led)
+            st = (context or {}).get("st")
+            if isinstance(st, dict):
+                st["progress"] = {"stage": "indexer", "done": 0, "total": 0, "step": "search_index"}
+                try:
+                    import plan_index
+                    plan_index._save_state(Path(project_dir), st)
+                except Exception:  # noqa: BLE001 - the ledger already says the sheets are read
+                    log.debug("plan indexer: state not saved after the early result", exc_info=True)
         body = _run_job(project_dir, "auto", live, led, uid, SET_TIMEOUT_S, start,
-                        on_progress=_progress_saver(project_dir, context))
+                        on_progress=_progress_saver(project_dir, context), on_early=on_early,
+                        early_seen=early_for.get("uid") == uid and stored)
         if body is None:
             return None    # still reading: the next pass resumes this job
         wrote = store_result(project_id, project_dir, body, graph_path=Path(graph_path), index_version=index_version)
@@ -826,7 +1140,12 @@ def index_plans(project_id: str, project_dir: Path, files: list[dict], pages_pat
             led["sets"][key] = {"state": "error", "error": e.message[:500], "final": True, "code": e.code, "at": time.time()}
             _save_ledger(project_dir, led)
             return None
-        led["locked"] = {"signed_in": e.signed_in, "at": time.time()}
+        # the platform's refusal stands REFUSED_RETRY_S; this app's own account check ("account": kentucky_ai.require, also
+        # inside each call while the job is polled) stands only while the account says so. Noted as the platform's, one
+        # failed check while the platform read the set held it "locked" for five minutes, its job unpolled, and Foreman
+        # said the company has no Plan Indexer while it read (timed run 2026-12-15)
+        led["locked"] = {"signed_in": e.signed_in, "source": "platform" if getattr(e, "source", "platform") == "platform" else "account",
+                         "at": time.time()}
         _save_ledger(project_dir, led)
         return None
     except JobStopped:
@@ -834,24 +1153,34 @@ def index_plans(project_id: str, project_dir: Path, files: list[dict], pages_pat
         led["sets"][key] = {"state": "stopped", "uid": (led["sets"].get(key) or {}).get("uid"), "at": time.time()}
         _save_ledger(project_dir, led)
         return None
-    except (PaidServiceError, OSError, ValueError) as e:
+    except Exception as e:   # noqa: BLE001 - any failure to start or finish the job is the set's failure, in the ledger
+        if type(e).__name__ == "ProjectGone":
+            raise                # the project was deleted mid-pass (plan_index.ProjectGone): nothing to record
+        # a network error, a 5xx, a refusal, or anything the client did not expect (live 2026-12-15: an exception at start
+        # was caught by the index pass only; the set stayed "pending" with no job and every status poll ran another pass)
         log.warning("plan indexer: %s not indexed: %s", project_id, e)
-        led["sets"][key] = _error_entry(led["sets"].get(key) or {}, e)
+        prev = led["sets"].get(key) or {}
+        led["sets"][key] = {**_error_entry(prev, e), **({"early": prev["early"]} if prev.get("early") else {})}
         _save_ledger(project_dir, led)
         return None
 
 
 def _progress_saver(project_dir: Path, context: dict | None):
     """The index pass's state (context["st"]) gets the job's progress as ``progress`` {stage: "indexer", done, total,
-    step}, saved so GET /plan-index shows it; None when the pass gave no state to write to."""
+    step}, saved so GET /plan-index shows it, and its live table boxes in ``live_tables`` (merge_live; plan_marks lists
+    them per sheet while the set is read); None when the pass gave no state to write to."""
     st = (context or {}).get("st")
     if not isinstance(st, dict):
         return None
 
     def save(prog: dict) -> None:
-        if st.get("progress") == {"stage": "indexer", **prog}:
+        prog = dict(prog)
+        grew = merge_live(st, prog.pop("live", None))   # kept beside the progress, never inside it
+        if st.get("progress") == {"stage": "indexer", **prog} and not grew:
             return
         st["progress"] = {"stage": "indexer", **prog}
+        # when the job's progress last moved: a platform that stops reporting is said as stalled, never a silent "55%"
+        st["progress_at"] = time.time()
         import plan_index
         plan_index._save_state(Path(project_dir), st)
     return save
@@ -898,10 +1227,10 @@ def clear_stopped(project_dir: Path) -> bool:
 
 
 def _error_entry(prev: dict, e: Exception) -> dict:
-    """The ledger's note of a failed set: a refusal is final; anything else waits its back-off, then is tried again, up
-    to RETRY_ATTEMPTS times."""
+    """The ledger's note of a failed set: a refusal is final; anything else (a busy or unreachable platform, a failure the
+    client did not expect) waits its back-off, then is tried again, up to RETRY_ATTEMPTS times."""
     now = time.time()
-    if isinstance(e, IndexerRefused) or not isinstance(e, PaidServiceError):
+    if isinstance(e, IndexerRefused):
         return {"state": "error", "error": str(e)[:300], "final": True, "at": now}
     attempts = int(prev.get("attempts") or 0) + 1 if prev.get("state") == "error" else 1
     if attempts >= RETRY_ATTEMPTS:
@@ -942,6 +1271,7 @@ def _standin_job(project_id, project_dir, live, led, key, graph_path, index_vers
     gate the tests grant."""
     import plan_reading
     plan_reading.require()
+    led.pop("locked", None)          # as the real client does once the account has the Plan Indexer
     got = led["sets"].get(key) or {}
     if got.get("state") == "ready" and all(_pages_stored(project_dir, f["sha256"]) for f in live):
         return None
@@ -971,6 +1301,13 @@ def _sample_job(project_id, project_dir, live, led, key, graph_path, index_versi
         _save_ledger(project_dir, led)
         return None
     wrote = store_result(project_id, project_dir, body, graph_path=Path(graph_path), index_version=index_version)
+    if not all(_pages_stored(project_dir, f["sha256"]) for f in live):
+        # An upgraded workspace whose demo-tour/source still holds an older sample PDF does not match the bundled
+        # sample index; recording "ready" with missing pages trapped jobs._run_index in an infinite loop.
+        led["sets"] = {key: {"state": "error", "uid": SAMPLE_UID, "at": time.time(),
+                             "message": "the sample project's drawings are from an earlier version; reset the sample project to refresh them"}}
+        _save_ledger(project_dir, led)
+        return None
     led["sets"] = {key: {"state": "ready", "uid": SAMPLE_UID, "at": time.time(), "wrote": wrote}}
     _save_ledger(project_dir, led)
     return _read_graph(Path(graph_path)) if wrote.get("graph") else None

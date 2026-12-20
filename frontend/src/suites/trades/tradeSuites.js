@@ -12,6 +12,7 @@ import { FEEDER_PREFIXES as MASONRY_FEEDERS, masonryMetric, masonryQuantities, o
 import { averageEndArea, footingQuantities, isSiteworkFeeder, parseScaleFtPerIn, parseStation, sectionAreas, slabPavingQuantities, trenchQuantities, EG_TAG, FG_TAG } from "./siteworkMath.js";
 import { parsePitch, roofQuantities, soffitQuantities, ceilingQuantities, parseCeilingModule, electricalRollup, plumbingRollup, sidingQuantities, glazingOpening } from "./suiteMath.js";
 import { tx } from "../../i18n/index.js";
+import { saysFloorFinish } from "../../lib/conditionTrades.js";
 
 export const TRADE_SUITES = Object.freeze([
   { id: "roofing", label: tx("Roofing"), prefixes: ["RF-"], trades: ["roofing"], tool: "roof_accessories" },
@@ -63,12 +64,11 @@ export function conditionSuite(cond) {
 // a General condition that says it is a floor finish (its flooring type, or its name / product) is never guessed into
 // another trade by its tag prefix (beta.2 2026-11-21: RF-1 "Resilient Flooring" showed "Roofing quantities: Pitch, Ice &
 // water"); the RF-EAVE / RF-RIDGE edge tags stay roof edges
-const FLOOR_WORDS = /\b(floor|flooring|resilient|carpet|lvt|lvp|vct|vinyl|tile|terrazzo|epoxy|rubber|base|transition|tread|nosing|wood|sealed concrete|polished concrete)\b/i;
 const saysFloor = (cond) => {
   const ft = String(cond?.flooring_type ?? "").trim().toLowerCase();
   if (ft && ft !== "unknown") return true;
   const words = [cond?.name, cond?.label, cond?.product, cond?.description, ...(cond?.buildup || []).slice(0, 3).map((r) => r?.item)].filter(Boolean).join(" ");
-  return FLOOR_WORDS.test(words);
+  return saysFloorFinish(words);
 };
 function suiteOf(cond) {
   const tag = String(cond?.finish_tag ?? "").trim().toUpperCase();

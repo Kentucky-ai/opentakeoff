@@ -169,6 +169,9 @@ assert.equal(spendLimit.action, "raise_limit");
 assert.equal(spendLimit.action_url, "/ka/billing/");
 assert.equal(L.modelLockOf({ status: 403, detail: "project editing permission required to run the HVAC model" }), null, "a project permission stays an error");
 assert.match(L.modelLockOf({ status: 409, detail: { status: "not_added", message: "Add the window model" } }).title, /Marketplace/);
+// the floor model's 404 "not on this company's Kentucky AI account": the model is not added, not an outage
+assert.equal(L.modelLockOf({ status: 404, detail: "the floor model is not on this company's Kentucky AI account (add it from the Marketplace); rooms are drawn by hand" }).reason, "not_added");
+assert.equal(L.modelLockOf({ status: 404, detail: "job not found" }), null);
 assert.equal(L.modelLockOf({ status: 500 }), null);
 assert.equal(L.modelLockOf(null), null);
 assert.equal(L.needsCardFor(lock402.paidFeature), true, "no card: Add a card");
@@ -188,5 +191,40 @@ const hv = src("components/HvacModelPanel.jsx");
 assert.match(hv, /disabled=\{busy \|\| noScale\}/, "Run is disabled until the sheet has a scale");
 assert.match(hv, /data-testid="hvac-set-scale"/, "Set scale is offered right there");
 assert.match(src("pages/TakeoffCanvas.jsx"), /<HvacModelPanel projectId=\{id\} sheet=\{sheetKey\} hasScale=\{!needsScale\(sheetKey\)\}/);
+
+// 11. a run that ends asks for the free AI-takeoff count again (QA 2026-12-15: the pill said "2 left" after the server said 1 left)
+{
+  const ends = [];
+  const { runs, advance } = rig({ onEnd: (m, o) => ends.push([m, o]) });
+  runs.start("floors", { sheets: 1 }, "floors:p1:A1");
+  runs.observe("floors", { state: "done", items: 9 }, "floors:p1:A1");
+  assert.deepEqual(ends, [["floors", "finished"]], "a finished run refreshes the count once");
+  runs.observe("floors", { state: "done", items: 9 }, "floors:p1:A1");
+  assert.equal(ends.length, 1, "a cached answer read again is not a second refresh");
+  runs.start("hvac", {}, "hvac:p1:A1");
+  runs.follow("hvac", () => ({ state: "failed", reason: "no_result" }), "hvac:p1:A1");
+  await advance(R.FOLLOW_EVERY_MS);
+  assert.deepEqual(ends[1], ["hvac", "failed"], "a run followed in the background refreshes it when it ends");
+  runs.start("walls", {}, "walls:p1:A1");
+  runs.closeAll();
+  assert.equal(ends.length, 2, "the app closing does not ask");
+  const boom = rig({ onEnd: () => { throw new Error("offline"); } });
+  boom.runs.start("windows");
+  assert.equal(boom.runs.finish("windows", { items_found: 1 }), true, "a refresh that throws never breaks the run");
+  // the app's runs announce the end; billing asks again, fresh (an event: a static import would close an import cycle)
+  const ev = src("lib/modelRunEvents.js"), bill = src("lib/billing.js");
+  assert.match(ev, /createModelRuns\(\{ track, onEnd: announceEnd \}\)/);
+  assert.match(ev, /MODEL_RUN_ENDED = "otp:model-run-ended"/);
+  assert.doesNotMatch(ev, /from "\.\/billing\.js"/);
+  assert.match(bill, /addEventListener\("otp:model-run-ended", \(\) => \{ refreshBilling\(true\)/);
+  // and end to end: the app's own instance, ended, sends the event
+  const seen = [];
+  globalThis.window = { addEventListener: () => {}, dispatchEvent: (e) => { seen.push(e.type); return true; } };
+  const E = await import(pathToFileURL(path.join(root, "frontend/src/lib/modelRunEvents.js")).href);
+  E.modelRuns.start("floors", {}, "floors:p9:A1");
+  E.modelRuns.finish("floors", { items_found: 3 }, "floors:p9:A1");
+  assert.deepEqual(seen, ["otp:model-run-ended"]);
+  delete globalThis.window;
+}
 
 console.log("model runs: ok");

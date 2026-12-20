@@ -259,6 +259,8 @@ def _fold(lines: list[dict]) -> dict:
         elif not l.get("by_owner") and not l.get("by_others"):
             e["unpriced"] = True
         e["needs_qty"] = e["needs_qty"] or bool(l.get("needs_qty"))
+        if l.get("qty_typed"):
+            e["qty_typed"] = True   # a typed quantity (owner E2): its change prints with its typed decimals
         if l.get("unit_price") is not None and e["unit_price"] is None:
             e["unit_price"] = l.get("unit_price")
         e["by_owner"] = e["by_owner"] or bool(l.get("by_owner"))
@@ -324,6 +326,7 @@ def price_alternates(model, pricing: dict | None = None) -> list[dict]:
                 "unit_price": src["unit_price"], "delta_cost": dx,
                 "unpriced": hole, "by_owner": src["by_owner"], "addon": src["addon"],
                 **({"needs_qty": True} if (a and a["needs_qty"]) or (b and b["needs_qty"]) else {}),
+                **({"qty_typed": True} if (a or {}).get("qty_typed") or (b or {}).get("qty_typed") else {}),
                 **({field: src.get(field) for field in ("scope_item_ref", "trade", "work_package_id", "scope_ownership", "cost_policy", "by_others", "responsibility_pending")} if src.get("cost_policy") else {}),
             })
         lines.sort(key=lambda l: (l["section"] != "labor", l["finish_tag"], l["item"]))

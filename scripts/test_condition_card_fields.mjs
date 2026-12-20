@@ -11,7 +11,8 @@ const panel = fs.readFileSync(new URL("../frontend/src/components/TakeoffsPanel.
 assert(/export function WasteInput\(\{ name, label, saved, onSave, width \}\)[\s\S]{0,1200}aria-label=\{label\}/.test(panel), "WasteInput names its input");
 assert(/aria-label=\{tx\("Multiplier — identical units"\)\}/.test(src), "the card has the multiplier");
 assert(!/updateCond\(\{ multiplier: Math\.max\(1, parseInt/.test(src), "the multiplier is no longer truncated to a whole number");
-assert(/multiplierValue\(e\.target\.value\)/.test(src), "it reads through multiplierValue");
+// it reads through parseMultiplier (W4: the bounded rule; a decimal is still kept, scripts/test_condition_defaults.mjs)
+assert(/parseMultiplier\(e\.target\.value, \{ count: aCond\.measure_kind === "count" \}\)/.test(src), "it reads through parseMultiplier");
 console.log("condition card waste and multiplier: ok");
 
 // Cut works on the active condition by default (a door cut out of a wall cut the ceiling and the trim under it too)

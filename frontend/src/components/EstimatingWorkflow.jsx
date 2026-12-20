@@ -52,11 +52,11 @@ export default function EstimatingWorkflow({ projectId, revision, library = fals
         <div className="ew-setup-meter"><span>{done} {" "}<Tx k={"of <0/> ready"} c={[data.steps.length]} /></span><span>{tx("Company setup")}</span></div>
         <progress className="ew-setup-progress" value={done} max={data.steps.length} aria-label={tx("Company setup progress")} />
         {next ? stepLink(next, <>{next.label}<Icon name="arrowRight" size={16} /></>, { className: 'ot-btn ot-btn-primary' })
-          : <Link className="ot-btn ot-btn-primary" to="/projects/new">{tx("Start a project")}<Icon name="arrowRight" size={16} /></Link>}
+          : <Link className="ot-btn ot-btn-primary" to="/projects/start">{tx("Start a project")}<Icon name="arrowRight" size={16} /></Link>}
         <p className="ot-help">{tx("You can start with unit rates and standard documents. Add crews and assemblies as you need them.")}</p>
         {data.can_edit === false && <p className="ot-help">{tx("A company admin manages shared rates. You can continue with project rates.")}</p>}
       </div>
-      <div className="ew-setup-checklist"><div className="ew-checklist-head"><span className="ot-label">{tx("Your company defaults")}</span><Link to="/projects/new" className="ot-link">{tx("Start a project")}{" "}<Icon name="arrowRight" size={14} /></Link></div>{steps}</div>
+      <div className="ew-setup-checklist"><div className="ew-checklist-head"><span className="ot-label">{tx("Your company defaults")}</span><Link to="/projects/start" className="ot-link">{tx("Start a project")}{" "}<Icon name="arrowRight" size={14} /></Link></div>{steps}</div>
     </> : <details className="ew-progress" open={!data.scope_count}>
       <summary><span className="ew-progress-icon"><Icon name="takeoffs" size={17} /></span><span className="ew-progress-title">{tx("Estimate workflow")}{" "}<small>{next ? tx("Next: {{label}}", { label: next.label }) : tx("Review and export")}</small></span><span className="ew-progress-count">{done}/{data.steps.length}{" "}{tx("ready")}</span><Icon name="chevronDown" size={15} /></summary>
       <div className="ew-project-steps">{steps}<Link className="ot-link" to={`/library?project=${encodeURIComponent(projectId)}&tab=cost_items`}>{tx("Company rates & assemblies")}{" "}<Icon name="arrowRight" size={14} /></Link></div>

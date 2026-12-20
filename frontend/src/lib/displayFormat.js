@@ -13,9 +13,9 @@ export function formatDay(value) {
 }
 
 /** A unit price with the decimals it carries (2 to 4): $1.85, $0.125, $2.6957 — so qty × unit as printed is the amount. */
-export function formatUnitMoney(value, currency = 'USD', places = 2) {
+export function formatUnitMoney(value, currency = 'USD', places = 2, most = 4) {
   if (value == null || value === '' || !Number.isFinite(Number(value))) return '—';
-  const digits = Math.max(2, Math.min(4, places));
+  const digits = Math.max(2, Math.min(most, places));
   const code = /^[A-Za-z]{3}$/.test(currency || '') ? currency.toUpperCase() : 'USD';
   const amount = Number(value);
   const opts = { minimumFractionDigits: digits, maximumFractionDigits: digits };
@@ -24,11 +24,20 @@ export function formatUnitMoney(value, currency = 'USD', places = 2) {
   catch { return signed(amount, (a) => `${symbols[code] || code + ' '}${a.toLocaleString(appLocale(), opts)}`); }
 }
 
-export function formatMoney(value, currency = 'USD') {
+/** A stored price with the decimals it was saved with (2 to 6): 3.85 → "$3.85" (de "3,85 $"), 0.125 → "$0.125",
+ *  0.00125 → "$0.00125" — every decimal the estimate prices it at (W9: the Library read $0.01 for 0.005). */
+export function formatPrice(value, currency = 'USD') {
+  const n = Number(value);
+  let places = 2;
+  while (places < 6 && Number.isFinite(n) && Math.abs(Math.round(n * 10 ** places) / 10 ** places - n) > 1e-12) places++;
+  return formatUnitMoney(value, currency, places, 6);
+}
+
+export function formatMoney(value, currency = 'USD', maxDigits = 2) {
   if (value == null || value === '' || !Number.isFinite(Number(value))) return '—';
   const code = /^[A-Za-z]{3}$/.test(currency || '') ? currency.toUpperCase() : 'USD';
   const amount = Number(value);
-  const opts = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+  const opts = { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, maxDigits) };
   if (code === 'USD' && isEnglish()) return signed(amount, (a) => `$${a.toLocaleString(undefined, opts)}`);
   try { const f = new Intl.NumberFormat(appLocale(), { style: 'currency', currency: code, ...opts }); return signed(amount, (a) => f.format(a)); }
   catch { return signed(amount, (a) => `${symbols[code] || code + ' '}${a.toLocaleString(appLocale(), opts)}`); }

@@ -1,0 +1,224 @@
+{
+  "kind": "price_sheet",
+  "items": [
+    {
+      "name": "PEX-A tubing 1/2\" coil, 300'",
+      "unit": "LF",
+      "unit_cost": 0.62,
+      "trade": "22",
+      "category": "material",
+      "code": "PX-12",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "PEX-A tubing 3/4\" coil, 300'",
+      "unit": "LF",
+      "unit_cost": 1.05,
+      "trade": "22",
+      "category": "material",
+      "code": "PX-34",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Copper tube type L 3/4\", hard",
+      "unit": "LF",
+      "unit_cost": 6.85,
+      "trade": "22",
+      "category": "material",
+      "code": "CU-L-34",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Copper tube type L 1\", hard",
+      "unit": "LF",
+      "unit_cost": 10.4,
+      "trade": "22",
+      "category": "material",
+      "code": "CU-L-1",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Copper tube type L 2\", hard",
+      "unit": "LF",
+      "unit_cost": 24.75,
+      "trade": "22",
+      "category": "material",
+      "code": "CU-L-2",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Copper 90 elbow 3/4\", wrought",
+      "unit": "EA",
+      "unit_cost": 2.35,
+      "trade": "22",
+      "category": "material",
+      "code": "CU-EL-34",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "PVC DWV pipe 2\" sch 40, 10'",
+      "unit": "LF",
+      "unit_cost": 2.1,
+      "trade": "22",
+      "category": "material",
+      "code": "PVC-DWV-2",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "PVC DWV pipe 3\" sch 40, 10'",
+      "unit": "LF",
+      "unit_cost": 3.45,
+      "trade": "22",
+      "category": "material",
+      "code": "PVC-DWV-3",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "PVC DWV pipe 4\" sch 40, 10'",
+      "unit": "LF",
+      "unit_cost": 5.2,
+      "trade": "22",
+      "category": "material",
+      "code": "PVC-DWV-4",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "PVC DWV 4\" 90 elbow",
+      "unit": "EA",
+      "unit_cost": 6.9,
+      "trade": "22",
+      "category": "material",
+      "code": "PVC-EL-4",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Water heater, 50 gal electric, commercial",
+      "unit": "EA",
+      "unit_cost": 1895.0,
+      "trade": "22",
+      "category": "material",
+      "code": "WH-50E",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Water closet, floor mount flush valve, ADA",
+      "unit": "EA",
+      "unit_cost": 412.0,
+      "trade": "22",
+      "category": "material",
+      "code": "WC-FT",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Lavatory, wall hung, vitreous china",
+      "unit": "EA",
+      "unit_cost": 268.0,
+      "trade": "22",
+      "category": "material",
+      "code": "LAV-WM",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Floor drain 3\" cast iron, round strainer",
+      "unit": "EA",
+      "unit_cost": 184.0,
+      "trade": "22",
+      "category": "material",
+      "code": "FD-3",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Rooftop unit 5 ton, gas/electric, 460V",
+      "unit": "EA",
+      "unit_cost": 11250.0,
+      "trade": "23",
+      "category": "material",
+      "code": "RTU-5T",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Packaged RTU budget price",
+      "unit": "TON",
+      "unit_cost": 2480.0,
+      "trade": "23",
+      "category": "material",
+      "code": "RTU-TON",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "VAV box 8\" inlet, single duct, DDC",
+      "unit": "EA",
+      "unit_cost": 985.0,
+      "trade": "23",
+      "category": "material",
+      "code": "VAV-8",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "VAV box 12\" inlet w/ hot water coil",
+      "unit": "EA",
+      "unit_cost": 1420.0,
+      "trade": "23",
+      "category": "material",
+      "code": "VAV-12",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Flex duct 6\" insulated R-6, 25'",
+      "unit": "LF",
+      "unit_cost": 3.1,
+      "trade": "23",
+      "category": "material",
+      "code": "FLX-6",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Flex duct 8\" insulated R-6, 25'",
+      "unit": "LF",
+      "unit_cost": 3.85,
+      "trade": "23",
+      "category": "material",
+      "code": "FLX-8",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Galv. rectangular duct, fabricated",
+      "unit": "LB",
+      "unit_cost": 4.65,
+      "trade": "23",
+      "category": "material",
+      "code": "SM-DUCT",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Supply diffuser 24x24 lay-in, steel",
+      "unit": "EA",
+      "unit_cost": 62.0,
+      "trade": "23",
+      "category": "material",
+      "code": "DIFF-24",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Programmable thermostat, BACnet",
+      "unit": "EA",
+      "unit_cost": 148.0,
+      "trade": "23",
+      "category": "material",
+      "code": "TSTAT",
+      "vendor": "Harbor Mechanical LLC"
+    },
+    {
+      "name": "Split system cooling, 3 ton, heat pump",
+      "unit": "TON",
+      "unit_cost": 2150.0,
+      "trade": "23",
+      "category": "material",
+      "code": "CHW-ST",
+      "vendor": "Harbor Mechanical LLC"
+    }
+  ],
+  "company_name": "Harbor Mechanical LLC",
+  "date": "2026-02-01",
+  "notes": "Two preamble lines before the header; descriptions contain commas (quoted); prices like $11,250.00."
+}

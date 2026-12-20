@@ -143,7 +143,10 @@ def test_nothing_is_sent_on_its_own_without_a_card_and_it_is_sent_once_the_card_
     assert pic.waiting_for_card(d, files) and not plan_index.is_stale(d, store.get_project(client.pid))
     s = _free_reads_answer(client)
     assert s["state"] == "locked" and s["locked"]["code"] == "card_required"
-    # the card is added: the set is stale again (the status read schedules a pass) and the pass sends it
+    # the card is added (and the person agreed to the per-page price once, test_plan_index_cost_ok.py): the set is stale
+    # again (the status read schedules a pass) and the pass sends it
+    import settings
+    settings.update_settings(plan_indexer_cost_ok="2026-12-01T00:00:00+00:00")
     card["on"] = True
     assert not pic.waiting_for_card(d, files) and plan_index.is_stale(d, store.get_project(client.pid))
     assert client.get(f"/api/projects/{client.pid}/plan-index", params={"sheets": False}).json()["state"] == "indexing"
@@ -156,6 +159,8 @@ def test_nothing_is_sent_on_its_own_without_a_card_and_it_is_sent_once_the_card_
 def test_with_a_card_the_set_is_sent_as_before(client, monkeypatch):  # noqa: F811
     _account(monkeypatch, True)
     monkeypatch.setattr(ka_account, "card_on_file", lambda force=False: True)
+    import settings
+    settings.update_settings(plan_indexer_cost_ok="2026-12-01T00:00:00+00:00")   # the price agreed once (test_plan_index_cost_ok.py)
     d, files = _files(client, monkeypatch)
     _ledger(d, files, None)
     sent = []

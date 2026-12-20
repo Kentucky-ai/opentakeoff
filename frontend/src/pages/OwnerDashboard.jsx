@@ -3,7 +3,8 @@
 // company this month (its own key, billed to its own account). Built from the project list
 // every seat can read; the AI figure comes from /api/owner/summary when the seat may see it. Below the projects, the
 // company's AI use (7 / 30 days, by model and by project) and the product feedback people sent, both manager-only on the
-// server (components/CompanyAiFeedback.jsx; also on the hosted Team rollup, /dashboard).
+// server (components/CompanyAiFeedback.jsx; they were on the Team rollup, /dashboard, which the desktop app no longer
+// offers: owner 2026-12-08).
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api.js";
@@ -15,7 +16,7 @@ import { useCompanyName } from "../lib/companyName.js";
 import { AiUseSection, FeedbackSection, useAiSpend } from "../components/CompanyAiFeedback.jsx";
 import { tx, appLocale } from "../i18n/index.js";
 
-const STAGES = [["intake", "New"], ["generating", "Reading plans"], ["parsed", "Ready"], ["in_review", "In review"], ["exported", "Exported"], ["submitted", "Submitted"], ["won", "Won"], ["lost", "Lost"], ["error", "Needs attention"]];
+const STAGES = [["intake", tx("New")], ["generating", tx("Reading plans")], ["parsed", tx("Ready")], ["in_review", tx("In review")], ["exported", tx("Exported")], ["submitted", tx("Submitted")], ["won", tx("Won")], ["lost", tx("Lost")], ["error", tx("Needs attention")]];
 
 function parseDate(s) {
   if (!s) return null;
@@ -54,17 +55,17 @@ export default function OwnerDashboard() {
   const dueSoon = list.filter((p) => { const n = daysTo(dueOf(p)); return n != null && n >= 0 && n <= 7; }).length;
   const upcoming = list.filter((p) => { const n = daysTo(dueOf(p)); return n != null && n >= 0; }).sort((a, b) => dueOf(a) - dueOf(b)).slice(0, 8);
   const byEstimator = {};
-  for (const p of list) { const k = p.owner || (p.bid && p.bid.claimed_by) || "Unassigned"; byEstimator[k] = (byEstimator[k] || 0) + 1; }
+  for (const p of list) { const k = p.owner || (p.bid && p.bid.claimed_by) || tx("Unassigned"); byEstimator[k] = (byEstimator[k] || 0) + 1; }
   const est = Object.entries(byEstimator).sort((a, b) => b[1] - a[1]);
   const maxEst = Math.max(1, ...est.map(([, n]) => n));
   const who = (n) => n;
   const projectNames = Object.fromEntries(list.map((p) => [p.id, p.name]));
 
   const cells = projects === null ? loadingCells(["Company overview", "Due this week", "Sent", "AI"]) : [
-    { label: tx("Company overview"), value: `${list.length} active`, lead: true, note: tx("{{v1}} · {{in_review}} in review", { v1: companyName || tx("Your company"), in_review: byStage.in_review }) },
-    { label: tx("Due this week"), value: dueSoon ? `${dueSoon} due` : "None", status: dueSoon ? "needs" : undefined, tone: dueSoon ? "default" : "muted", note: tx("by bid due date") },
-    { label: tx("Sent"), value: (byStage.exported + byStage.submitted + byStage.won + byStage.lost) ? String(byStage.exported + byStage.submitted + byStage.won + byStage.lost) : "None yet", mono: true, note: tx("{{won}} won · {{lost}} lost", { won: byStage.won, lost: byStage.lost }) },
-    { label: tx("AI usage, 30 days"), value: !ai ? "Not available" : (ai.total_cost_usd ?? 0) > 0 ? formatMoney(ai.total_cost_usd) : "No AI use", mono: true, note: tx("billed to your company") },
+    { label: tx("Company overview"), value: tx("{{n}} active", { n: list.length }), lead: true, note: tx("{{v1}} · {{in_review}} in review", { v1: companyName || tx("Your company"), in_review: byStage.in_review }) },
+    { label: tx("Due this week"), value: dueSoon ? tx("{{n}} due", { n: dueSoon }) : tx("None"), status: dueSoon ? "needs" : undefined, tone: dueSoon ? "default" : "muted", note: tx("by bid due date") },
+    { label: tx("Sent"), value: (byStage.exported + byStage.submitted + byStage.won + byStage.lost) ? String(byStage.exported + byStage.submitted + byStage.won + byStage.lost) : tx("None yet"), mono: true, note: tx("{{won}} won · {{lost}} lost", { won: byStage.won, lost: byStage.lost }) },
+    { label: tx("AI usage, 30 days"), value: !ai ? tx("Not available") : (ai.total_cost_usd ?? 0) > 0 ? formatMoney(ai.total_cost_usd) : tx("No AI use"), mono: true, note: tx("billed to your company") },
   ];
 
   return (

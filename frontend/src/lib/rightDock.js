@@ -15,6 +15,18 @@ export function dockFits(viewport, widths = {}, minDrawing = MIN_DRAWING) {
   return (Number(viewport) || 0) - used >= minDrawing;
 }
 
+// A side-by-side Reference pane (TakeoffCanvas splitView, orientation "v") splits the drawing column, the plan keeping
+// `ratio` of it. Beside a docked panel that left the plan about 200 px at 900 px (W21: the Reference comes back with the
+// project, so opening Schedules squeezed the plan "by itself"). Does the plan keep REFERENCE_MIN_PLAN with it open?
+// A stacked Reference (orientation "h") takes no width, and no Reference always fits.
+export const REFERENCE_MIN_PLAN = 240;
+export function referenceFits(viewport, widths = {}, split = null) {
+  if (!split || split.orientation !== "v") return true;
+  const column = (Number(viewport) || 0) - (Number(widths.assistant) || 0) - (Number(widths.schedules) || 0) - RAIL - SIDEBAR;
+  const ratio = Number(split.ratio) > 0 && Number(split.ratio) < 1 ? Number(split.ratio) : 0.6;
+  return column * ratio >= REFERENCE_MIN_PLAN;
+}
+
 // The widest the Schedules workspace may be with the assistant at `assistant` px (never under SCHEDULES_MIN).
 export function schedulesMax(viewport, assistant = 0) {
   return Math.max(SCHEDULES_MIN, (Number(viewport) || 0) - (Number(assistant) || 0) - RAIL - SIDEBAR - MIN_DRAWING);

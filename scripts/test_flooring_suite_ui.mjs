@@ -63,7 +63,9 @@ assert.ok(!GENERIC_CONDITION_TYPES.some((t) => ["carpet", "lvt", "ceramic", "bas
   assert.ok(/canGenerate = docs\.length > 0 && !uploading && claudeReady && parserOn/.test(pd), "paid extraction requires its key and Parser; native indexing does not");
   assert.ok(/parseProject\(id, confirm, "extract", sheets\)/.test(pd), "the document action submits explicitly picked pages on every project");
   assert.ok(/purpose="read"/.test(pd), "general reading opens the shared sheet picker");
-  assert.ok(/"Re-read documents"[^\n]*!canGenerate/.test(pd), "the menu uses the same supported-mode gate");
+  // the project page's ⋯ menu (Re-read documents) went with its header (canvas first, 2026-12-09): reading again lives on
+  // Documents, which takes the same supported-mode gate
+  assert.ok(/<DocumentsStage [^\n]*\n?[^\n]*canGenerate=\{canGenerate\} generateWhy=\{generateWhy\} generate=\{generate\}/.test(pd), "Documents uses the same supported-mode gate");
   assert.ok(/\]\.filter\(\(it\) => flooringOn \|\| it\.id !== "final"\)/.test(tc), "the canvas Final review item must be hidden when the suite is off");
 }
 

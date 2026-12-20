@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import i18n from "../frontend/src/i18n/index.js";
-import { markupsText, movedText, pairsText, reasonText, resultNoteText, runText, scaleNoteText, skippedText, sourceText } from "../frontend/src/lib/slipSheetText.js";
+import { canCarry, markupsText, movedText, pairsText, reasonText, resultNoteText, rowNumber, rowReasonText, runText, scaleNoteText, skippedText, sourceText } from "../frontend/src/lib/slipSheetText.js";
 import { labelText, noteText, removedText } from "../frontend/src/lib/revisionText.js";
 import { warningText } from "../frontend/src/lib/addendumMoney.js";
 
@@ -48,6 +48,30 @@ t("server reasons and notes pass through in English, unknown ones unchanged", ()
     "1 text change (retyped, moved, added or removed text) read from the sheets' text: it is listed with its region");
   assert.ok(resultNoteText("Shapes that cross changed linework are suggestions, x").startsWith("Shapes that cross"));
 });
+t("a numbered sheet is never 'no sheet number read' (P3 slip-sheet)", () => {
+  // the number the app already has (the row's, else the sheet index's / page label's) is shown and said
+  assert.equal(rowNumber({ incoming: "ADD1.pdf", sheet_no: null }, () => "A101"), "A101");
+  assert.equal(rowNumber({ incoming: "ADD1.pdf", sheet_no: "A102" }, () => "A101"), "A102");
+  assert.equal(rowNumber({ incoming: "ADD1.pdf", sheet_no: null }), "");
+  for (const r of ["no sheet number read on this computer (a scan, or no title block) — pair it by hand",
+    "no sheet number read in the title block — pair it by hand", "the Plan Indexer has not read this file — pair it by hand"]) {
+    const said = rowReasonText(r, "A101");
+    assert.ok(!/no sheet number/.test(said) && said.includes("A101"), said);
+    assert.equal(rowReasonText(r, ""), reasonText(r));
+  }
+  assert.equal(rowReasonText("no earlier sheet numbered A101", "A101"), reasonText("no earlier sheet numbered A101"));
+});
+
+t("Carry is off with nothing to carry (P3 slip-sheet)", () => {
+  const ok = { busy: false, checking: false, pairs: 1, dupes: 0, takeoffs: 3 };
+  assert.equal(canCarry(ok), true);
+  assert.equal(canCarry({ ...ok, takeoffs: 0 }), false);
+  assert.equal(canCarry({ ...ok, pairs: 0 }), false);
+  assert.equal(canCarry({ ...ok, dupes: 1 }), false);
+  assert.equal(canCarry({ ...ok, busy: true }), false);
+  assert.equal(canCarry({ ...ok, checking: true }), false);
+});
+
 t("Delete record's sentence and the money view's labels", () => {
   assert.equal(removedText("Addendum 3", null), "Removed Addendum 3.");
   assert.equal(removedText("Addendum 1", { moved_back: 1, markups_moved_back: 0, suggestions_removed: 2 }),
@@ -72,6 +96,7 @@ for (const code of ["es", "fr", "de"]) {
       skippedText([{ reason: "no geometry" }, {}]), sourceText("addendum", { confirmed: false }), sourceText("addendum", { auto: false }),
       scaleNoteText("scale carried from A2.1 by Local estimator: its linework lies on A2.1's at the same size, so the same scale holds"),
       reasonText("no sheet number read on this computer (a scan, or no title block) — pair it by hand"),
+      rowReasonText("no sheet number read in the title block — pair it by hand", "A101"),
       removedText("X", { moved_back: 1, markups_moved_back: 2, suggestions_removed: 1 }),
       warningText({ code: "unsent_canvas", count: 1, tags: ["VCT-1"] }), warningText({ code: "unsent_canvas", count: 2, tags: ["VCT-1"] })];
     for (const s of said) assert.ok(!ENGLISH.test(s), `${code}: "${s}" is English`);

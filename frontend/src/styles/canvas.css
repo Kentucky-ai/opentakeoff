@@ -218,12 +218,13 @@ body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { 
 .cv-root .cv-tool-row .cv-menu-face.cv-tile > span:last-child { display: inline-flex !important; opacity: .6; }
 .cv-root .cv-tool-row .cv-menu-face.cv-tile::after { content: none; }
 .cv-root .cv-tool-set > span:has(> .cv-menu-face) { width: auto; }
-.cv-scale-chip { display: inline-flex; border-radius: var(--cv-r, var(--r-1)); }
+.cv-scale-chip { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--cv-r, var(--r-1)); }
 .cv-scale-chip[data-state="unset"] .cv-tile:not([data-active]) { border-color: var(--c-warning); color: var(--c-warning); }
 .cv-scale-chip[data-state="mismatch"] .cv-tile:not([data-active]) { border-color: var(--c-danger); }
 /* a scale nobody confirmed (an agent's, or one a carry could not prove still holds): amber, as the popover's warning item (B03) */
 .cv-scale-chip[data-state="set"][data-confirmed="false"] .cv-tile:not([data-active]) { border-color: var(--c-warning); color: var(--c-warning); }
-.cv-scale-chip[data-state="set"][data-confirmed="false"] .cv-tile-text b::after { content: " ?"; }
+/* a scale only suggested (carried, same-size, agent-set) says so in words, not a "?" that read as a set scale */
+.cv-scale-unconfirmed { margin-left: 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--c-warning); }
 .cv-scale-chip[data-flash] { animation: cv-scale-flash 1.4s ease-out 1; }
 @keyframes cv-scale-flash { 0%, 30% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-positive) 55%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .cv-scale-chip[data-flash] { animation: none; outline: 2px solid var(--c-positive); } }
@@ -305,10 +306,13 @@ body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { 
 .cv-corner-btn { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--ink-faint);
   border-radius: var(--cv-r, 0); background: var(--paper-bright); color: var(--ink); cursor: pointer; }
 .cv-corner-btn:hover { background: var(--paper-shadow); }
+.cv-corner-btn:disabled { opacity: .4; cursor: default; background: var(--paper-bright); }
 .cv-float-btn { box-shadow: var(--shadow-1); }
 
 /* Shortcuts overlay (audit #52) */
 .cv-keys { width: min(860px, calc(100vw - 32px)); max-height: 86vh; overflow-y: auto; outline: none; }
+/* the shortcuts list is read, not acted on: toasts wait under its scrim instead of covering it (retest G15) */
+body:has(.cv-keys-overlay) .ot-toaster { z-index: 999; }
 .cv-keys-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-4); padding: var(--sp-3) var(--sp-4); }
 .cv-keys-grid h3 { margin: 0 0 var(--sp-2); font: 600 var(--fs-s)/1.2 var(--f-body); color: var(--ink-muted); }
 .cv-keys-grid dl { margin: 0; display: flex; flex-direction: column; gap: 5px; }
@@ -478,6 +482,12 @@ body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { 
   [data-save-status="ok"] .cv-save-ok { display: inline-flex; }
   [data-topbar] .cv-sheet-switch { --sheet-face-w: 230px; }
 }
+/* under the project's name the save line has its own row, so it keeps its words ("In estimate ✓") at every width:
+   a lone check there read as a stray mark (owner review, 2026-12-10) */
+@container cvbar (max-width: 1450px) {
+  [data-topbar] .cv-bar-project [data-save-status="ok"] .cv-save-text { display: inline; }
+  [data-topbar] .cv-bar-project [data-save-status="ok"] .cv-save-ok { display: none; }
+}
 /* narrower still: the switcher keeps the sheet number (the open tab carries the title) */
 @container cvbar (max-width: 1150px) {
   [data-topbar] .cv-sheet-switch-face:has(b) > span { display: none; }
@@ -545,7 +555,9 @@ body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { 
   min-height: 52px; padding: 0 10px !important; }
 .cv-root [data-topbar] .cv-back-ic { width: 32px; height: 32px; padding: 0; justify-content: center; color: var(--ink-muted); }
 .cv-root [data-topbar] .cv-back-ic:hover { background: var(--paper-shadow); color: var(--ink); }
-.cv-bar-project { display: inline-flex; flex-direction: column; justify-content: center; line-height: 1.15; min-width: 0; max-width: 260px; }
+/* the project's name and, when there is one, the save status beside it: one line, in line with the bar's other controls */
+.cv-bar-project { display: inline-flex; flex-direction: row; align-items: center; gap: 10px; line-height: 1.15; min-width: 0; max-width: 520px; }
+.cv-bar-project > .cv-project-face { max-width: 280px; }
 .cv-bar-project > b { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cv-bar-project [data-save-status] { padding: 0 !important; font-size: 11px !important; gap: 4px !important; border: 0 !important; background: none !important; }
 .cv-bar-project [data-save-status] button { padding: 2px 8px !important; font-size: 11px !important; background: var(--c-warning) !important; color: #161a1b !important; }
@@ -561,6 +573,7 @@ body:has(.cv-launcher-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { 
 .cv-root [data-topbar] .cv-est-chip { background: var(--paper-bright); border-color: var(--ink-faint); }
 .cv-root [data-topbar] .cv-est-amt { background: transparent; color: var(--ink); border-left-color: var(--ink-faint); }
 .cv-root [data-topbar] .cv-scale-chip[data-state="set"] .cv-tile { color: #b9eccb; }
+.cv-root [data-topbar] .cv-scale-chip[data-state="set"][data-confirmed="false"] .cv-tile { color: var(--c-warning); }
 
 /* the tool rail — vertical, floating over the drawing's left edge */
 .cv-float-tools { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); z-index: 40; max-height: calc(100% - 120px); }
@@ -646,8 +659,11 @@ body:has(.cv-dock) #otp-right-rail > :is(.ps-launcher, .as-launcher) { display: 
 .cv-cond-col .cv-cond-edit .cv-swatch[aria-pressed="true"] { outline: 0; border: 2px solid var(--ink); }
 .cv-cond-col .cv-cond-edit .cv-swatch[data-none] { font-size: 9px; line-height: 11px; color: var(--c-danger); padding: 0; }
 .cv-ce-foot { display: flex; flex-direction: column; gap: 6px; }
-/* every row shows its hide / pin / delete, quietly, as on the released canvas */
-.cv-cond-col .cv-cond-row .cv-row-icon { display: inline-flex !important; width: 14px; height: 20px; color: var(--ink-faint); }
+/* every row shows its hide / pin / delete, quietly, as on the released canvas: in the faint TEXT colour, not the hairline
+   one (--ink-faint drew them at about 1.5:1 on the rail; live test 2026-12-15), so they read at 3:1 or better in every
+   look; hover and keyboard focus raise them to full ink */
+.cv-cond-col .cv-cond-row .cv-row-icon { display: inline-flex !important; width: 14px; height: 20px; color: var(--text-faint); }
+.cv-cond-col .cv-cond-row .cv-row-icon:is(:hover, :focus-visible) { color: var(--ink); }
 .cv-cond-col .cv-cond-row .cv-row-icon svg { width: 11px; height: 11px; }
 .cv-cond-col .cv-cond-row { gap: 4px !important; }
 .cv-cond-col .cv-cond-row .cv-row-icon:is([aria-pressed="true"], [data-on]) { color: var(--cobalt); }
@@ -830,6 +846,13 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
   width: 64px; height: 58px !important; padding: 0 !important; border-radius: 9px !important; font: 600 11px/1 var(--f-body) !important; }
 .cv-root .cv-dock .cv-dock-btn svg { width: 18px; height: 18px; flex-shrink: 0; }
 .cv-root .cv-dock .cv-dock-btn .cv-kbd { display: none !important; }
+/* a long name in another language (German "Aufmaßpositionen") wraps onto a second line inside the 64px button, broken
+   with a hyphen where the language allows, instead of running past the pill; the button's title names it in full.
+   1 px of side padding, not 3: a one-word name of up to 62 px (Polish "Zestawienia", Russian "Ведомости", Spanish
+   "Condiciones", Dutch "Meetposten") fits on one line instead of breaking mid-word ("Zestawieni / a", W22) */
+.cv-root .cv-dock .cv-dock-btn > span:not(.cv-dock-n):not(.ot-scan-star) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  max-width: 100%; padding: 0 1px; box-sizing: border-box; overflow: hidden; text-align: center; line-height: 1.1; white-space: normal;
+  overflow-wrap: anywhere; hyphens: auto; }
 /* the fold: a low button under the panel buttons; folded, the bar is one small tab on the edge (components/CanvasDock.jsx) */
 .cv-root .cv-dock .cv-dock-btn.cv-dock-fold { height: 20px !important; color: var(--cv-glass-mut); }
 .cv-root .cv-dock[data-folded] { padding: 3px !important; border-radius: 9px !important; }
@@ -927,6 +950,9 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 .cv-root .cv-selmenu .cv-menu-item[data-danger] .cv-menu-lead { color: var(--c-danger) !important; }
 
 /* the armed tool's own settings, under the drawing strip */
+/* Leave the schedule evidence title and navigation clear while a measuring tool is armed. */
+.cv-root[data-focus-kind="Schedule"] .cv-draw-hud { top: 86px; }
+.cv-root[data-focus-kind="Schedule"] .cv-tool-opts { top: 130px; }
 .cv-tool-opts { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 42; display: flex; flex-direction: column; gap: 8px;
   min-width: 300px; padding: 10px 12px; border-radius: 12px; background: var(--cv-glass); color: var(--cv-glass-ink); box-shadow: var(--cv-glass-shadow);
   --ink: var(--cv-glass-ink); --ink-soft: var(--cv-glass-ink); --ink-muted: var(--cv-glass-mut); --ink-faint: var(--cv-hi-12); --cobalt: var(--cv-cobalt);
@@ -986,6 +1012,7 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 /* Cut: the armed tool's shape, target and what the cut will take, under the drawing strip */
 .cv-cut-opts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .cv-cut-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cv-cut-key { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .cv-cut-mode { display: inline-flex; border: 1px solid var(--ink-faint); border-radius: var(--r-1); overflow: hidden; }
 .cv-cut-mode button { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 0 10px; border: 0; background: transparent; color: inherit; font-size: 12px; cursor: pointer; }
 .cv-cut-mode button[data-on] { background: var(--cobalt); color: var(--accent-contrast); }
@@ -1058,7 +1085,7 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
    this width the bar stops shrinking and its right end runs under the panel, instead of its controls piling onto each
    other. Desktop only — a phone's bar keeps fitting its screen. */
 @media (min-width: 1000px) {
-  .cv-root [data-topbar].cv-topbar { min-width: 956px; flex-shrink: 0; overflow: visible !important; }
+  .cv-root [data-topbar].cv-topbar { min-width: 760px; flex-shrink: 0; overflow: visible !important; }
   /* the left group (back, project, Sheets) never gives up its own width: it shrank to 0 px under a wide right side
      (a team's roster) and slid beneath the sheet switcher (NOTICE run, every panel width). What does not fit runs on
      to the right, under the panel. */
@@ -1145,3 +1172,306 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 :root[data-theme="dark"] .cv-root .cv-canvas-body svg text:not([fill="#fff"]):not([fill="#ffffff"]):not([fill="#172033"]) {
   stroke: #f4f6f5; stroke-width: .36em; stroke-opacity: 1; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .9));
 }
+
+/* ── Canvas first (2026-12-09): the top bar ─────────────────────────────────────────────────────────────────────────────
+   Three zones on a grid, so the centre is exactly the bar's centre: left (back, project, sheets), centre (two controls of
+   one width that mirror each other: the sheet in hand with its scale, and Canvas | Estimate), right (the canvas's working
+   controls, then ⋯, language, bell). The project's name opens the project panel. Nothing moves when the tab changes. */
+.cv-root [data-topbar].cv-topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 16px; padding: 0 16px !important;
+  --bar-ctl-w: 372px; --bar-line: rgba(255, 255, 255, .11); --bar-fill: rgba(255, 255, 255, .045); --bar-hair: rgba(255, 255, 255, .10); --bar-wash: rgba(255, 255, 255, .12); }
+.cv-root [data-topbar] .cv-bar-side { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; flex: none; }
+.cv-root [data-topbar] .cv-bar-side[data-side="left"] { justify-content: flex-start; min-width: 0; }
+.cv-root [data-topbar] .cv-bar-side[data-side="right"] { justify-content: flex-end; }
+.cv-root [data-topbar] .cv-bar-center { display: flex; align-items: center; gap: 28px; }
+.cv-root [data-topbar] .cv-bar-canvas-only { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* on the Estimate only the canvas's working controls on the right step out */
+.cv-root [data-topbar][data-page] .cv-bar-side[data-side="right"] > .cv-bar-canvas-only > * { display: none; }
+/* the project's name reads as a button (owner 2026-12-13: "there is no button for it"): the centre controls' border and fill */
+.cv-root [data-topbar] .cv-project-face { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px;
+  border: 1px solid var(--bar-line); border-radius: 8px; background: var(--bar-fill); color: var(--ink); cursor: pointer; font: inherit; }
+.cv-root [data-topbar] .cv-project-face > b { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-root [data-topbar] .cv-project-face > svg { flex-shrink: 0; opacity: .85; }
+.cv-root [data-topbar] .cv-project-face:hover { background: var(--bar-wash); }
+.cv-root [data-topbar] .cv-project-face:focus-visible { outline: none; box-shadow: var(--ring); }
+/* both centre controls: one size, one border, one fill */
+.cv-root [data-topbar] :is(.cv-center-pill, .cv-tabs) { display: flex; align-items: stretch; box-sizing: border-box; width: var(--bar-ctl-w); height: 32px; flex: none;
+  border: 1px solid var(--bar-line); border-radius: 8px; background: var(--bar-fill); overflow: hidden; }
+.cv-root [data-topbar] .cv-center-pill[data-empty] { color: var(--ink-muted); }
+.cv-root [data-topbar] .cv-pill-none { display: flex; align-items: center; flex: 1 1 0; min-width: 0; padding: 0 12px; font: 500 13px/1 var(--f-body); opacity: .75; }
+.cv-root [data-topbar] .cv-pill-none-scale { margin-left: auto; padding-left: 12px; border-left: 1px solid currentColor; border-left-color: color-mix(in srgb, currentColor 25%, transparent); align-self: stretch; display: flex; align-items: center; width: 112px; box-sizing: border-box; gap: 6px; }
+/* under the name while the project has no plans: the next step, in the save line's place */
+.cv-root [data-topbar] .cv-bar-hint { display: block; font: 400 11px/1.2 var(--f-body); opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the sheet in hand: ‹ | name ⌄ | › | scale, parted by hairlines */
+.cv-root [data-topbar] .cv-center-pill .cv-sheet-switch { display: flex; align-items: stretch; flex: 1 1 0; min-width: 0; gap: 0; }
+.cv-root [data-topbar] .cv-center-pill .cv-sheet-switch .ot-icon-btn { width: 28px; height: auto; min-height: 0; flex: none; border: 0; border-radius: 0; background: transparent; color: var(--ink); opacity: .6; }
+.cv-root [data-topbar] .cv-center-pill .cv-sheet-switch .ot-icon-btn:hover:not(:disabled) { opacity: 1; background: var(--bar-fill); }
+.cv-root [data-topbar] .cv-center-pill .cv-sheet-switch .ot-icon-btn:disabled { opacity: .25; }
+.cv-root [data-topbar] .cv-center-pill .cv-sheet-switch-face { flex: 1 1 0; width: auto; min-width: 0; height: auto; min-height: 0; align-items: center; padding: 0 10px; border: 0; border-radius: 0;
+  border-left: 1px solid var(--bar-hair); border-right: 1px solid var(--bar-hair); background: transparent; color: var(--ink); font: 500 13px/1 var(--f-body); }
+.cv-root [data-topbar] .cv-center-pill .cv-sheet-switch-face > span { flex: 1 1 auto; text-align: left; }
+.cv-root [data-topbar] .cv-center-pill .cv-sheet-switch-face > svg { flex: none; margin-left: auto; opacity: .7; }
+.cv-root [data-topbar] .cv-center-pill .cv-sheet-switch-face:hover { background: var(--bar-fill); }
+.cv-root [data-topbar] .cv-center-pill .cv-sheet-rename { flex: 1 1 0; min-width: 0; height: auto; border: 0; border-radius: 0; background: transparent; color: var(--ink); }
+.cv-root [data-topbar] .cv-center-pill .cv-sheet-nameit { align-self: center; height: 22px; min-height: 0; margin: 0 4px; padding: 0 8px; font-size: 11.5px; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip { display: flex; flex: none; width: 124px; border-left: 1px solid var(--bar-hair); border-radius: 0; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip[data-confirmed="false"][data-state="set"] { width: auto; min-width: 124px; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip > span { display: flex !important; width: 100%; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip .cv-menu-face { width: 100%; height: auto; min-height: 0; justify-content: center; gap: 6px !important; padding: 0 8px !important;
+  border: 0 !important; border-radius: 0 !important; background: transparent !important; font: 500 12.5px/1 var(--f-body) !important; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip .cv-menu-face:hover { background: var(--bar-fill) !important; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip .cv-menu-face > svg, .cv-root [data-topbar] .cv-center-pill .cv-scale-chip .cv-scale-word,
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip .cv-menu-face > span:last-child { display: none !important; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip .cv-tile-text { display: inline !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip .cv-tile-text b { font-size: inherit; font-weight: 500; opacity: 1; }
+/* a scale read off the sheet fills the slot: the Scale menu shrinks to its ruler, the suggestion takes the rest */
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip[data-suggest] { width: auto; gap: 0; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip[data-suggest] > span { width: auto; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip[data-suggest] .cv-menu-face > svg { display: inline-block !important; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip[data-suggest] .cv-scale-use { height: auto; align-self: stretch; margin: 4px 6px 4px 0; padding: 0 8px; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip[data-suggest] .cv-scale-use-word { display: inline !important; }
+/* Canvas | Estimate: 3 px in from the edge, 3 px apart; the selected tab is a soft white wash, no outline */
+.cv-root [data-topbar] .cv-tabs { padding: 3px; gap: 3px; }
+.cv-root [data-topbar] .cv-tab { display: flex; align-items: stretch; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--ink-muted); cursor: pointer;
+  font: 600 13px/1 var(--f-body); }
+.cv-root [data-topbar] .cv-tab:hover { color: var(--ink); }
+.cv-root [data-topbar] .cv-tab[aria-pressed="true"] { background: var(--bar-wash); color: #fff; }
+.cv-root [data-topbar] .cv-tab:focus-visible { outline: none; box-shadow: 0 0 0 2px #62d4dc; }
+.cv-root [data-topbar] .cv-tab-label { display: flex; align-items: center; justify-content: center; width: 118px; flex: none; }
+.cv-root [data-topbar] .cv-tab-est { flex: 1 1 0; }
+.cv-root [data-topbar] .cv-tab-est .cv-est-amt { display: flex; align-items: center; justify-content: center; flex: 1 1 0; min-width: 0; margin: 5px 0; padding: 0 8px; border-left: 1px solid var(--bar-hair);
+  background: none; color: inherit; font: 600 13px/1 var(--f-body); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-root [data-topbar] .cv-tab-est[data-warn] .cv-est-amt { color: var(--c-warning); }
+/* the amount's words: a long one ("まだ明細がありません") ends in "…" instead of spilling past both edges of the centred box */
+.cv-root [data-topbar] .cv-tab-est .cv-est-amt-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Not priced · draft $X: the draft figure after a dot, lighter (the Bid total card's marker, R2) */
+.cv-root [data-topbar] .cv-tab-est .cv-est-skel { display: inline-block; width: 72px; height: 12px; border-radius: 4px; vertical-align: middle; background: var(--bar-hair); }
+.cv-root [data-topbar] .cv-tab-est .cv-est-draft { font: inherit; font-weight: 400; opacity: .8; }
+/* Not priced: both tab words give the amount the room it needs (their own width, not the fixed columns), so
+   "Not priced · $X" fits at 1440 and 1280; a longer amount still ends in "…" (the title carries all of it) */
+.cv-root [data-topbar] .cv-tabs:has(.cv-tab-est[data-state="draft"]) .cv-tab-label { width: auto; padding: 0 10px; }
+/* the compact form keeps the money: shown only where the bar is too narrow for the words (below) */
+.cv-root [data-topbar] .cv-tab-est .cv-est-short { display: none; }
+/* a figure is never cut (live test r30, item 12c: "$12,345.67" read "$12,34…" at 1280 px): the amount keeps its own
+   width and the switch grows past --bar-ctl-w only when the figure needs it; words still end in "…"
+   (from 901 px: below that the tabs keep only their two words) */
+@container cvbar (min-width: 901px) {
+  .cv-root [data-topbar] .cv-tabs:has(.cv-tab-est:is([data-state="total"], [data-state="draft"])) { width: auto; min-width: var(--bar-ctl-w); }
+  .cv-root [data-topbar] .cv-tab-est:is([data-state="total"], [data-state="draft"]) .cv-est-amt { flex: 1 0 auto; } }
+/* the right zone's own buttons: borderless, 32 px, 4 px apart */
+.cv-root [data-topbar] [data-bar-end] { position: static !important; gap: 4px !important; margin: 0 !important; padding: 0 !important; background: none !important; }
+.cv-root [data-topbar] [data-bar-end] .cv-menu-face { height: 32px; min-height: 32px; padding: 0 8px !important; border: 0 !important; border-radius: 8px !important; background: transparent; }
+.cv-root [data-topbar] [data-bar-end] .cv-menu-face:hover { background: var(--bar-fill) !important; }
+@container cvbar (max-width: 1240px) { .cv-root [data-topbar] .cv-bar-center { --bar-ctl-w: 300px; } .cv-root [data-topbar] .cv-tab-label { width: 92px; } .cv-root [data-topbar] .cv-center-pill .cv-scale-chip { width: 104px; } }
+@container cvbar (max-width: 1040px) { .cv-root [data-topbar] .cv-bar-center { --bar-ctl-w: 248px; gap: 12px; } .cv-root [data-topbar] .cv-tab-label { width: 74px; } .cv-root [data-topbar] .cv-center-pill .cv-scale-chip { width: 88px; } }
+/* 1024 px: "Not priced · $X" does not fit the Estimate tab (it was cut to "Not priced · …", the amount lost): the tab
+   shows the amount alone, in the warning colour, the words kept for screen readers and the whole of it in the title */
+@container cvbar (max-width: 1040px) {
+  .cv-root [data-topbar] .cv-tab-est .cv-est-long { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .cv-root [data-topbar] .cv-tab-est .cv-est-short { display: inline; } }
+/* A container query cannot restyle its own container, so the pill widths are set on the centre (above); the bar's own
+   --bar-ctl-w only sets the widest size. Below 900 px (the Assistant docked on a 1280 screen) the tabs keep only their two words, the
+   sheet's ‹ › step out (the name's menu and Sheets still switch) and the sheet pill takes the room, and the sides keep their buttons' own width: what does not fit pushes the bar wider (under a panel), never over
+   the centre (owner 2026-12-11: the language button sat over the Estimate tab). */
+@container cvbar (max-width: 900px) { .cv-root [data-topbar] .cv-bar-center { gap: 10px; } .cv-root [data-topbar] .cv-center-pill { width: 236px; }
+  .cv-root [data-topbar] .cv-tabs { width: auto; } .cv-root [data-topbar] .cv-tab-label { width: 64px; } .cv-root [data-topbar] .cv-tab-est .cv-est-amt { display: none; }
+  .cv-root [data-topbar] .cv-center-pill .cv-sheet-switch > .ot-icon-btn { display: none; }
+  .cv-root [data-topbar] .cv-center-pill .cv-scale-chip { width: 76px; } .cv-root [data-topbar] .cv-bar-btn-word, .cv-root [data-topbar] .cv-kbd { display: none; } }
+.cv-root [data-topbar].cv-topbar { grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); }
+/* W21: from 1000 to 1500 px the three zones' own widths add up to more than the bar (the save line beside the name, the
+   Not priced figure in the tabs), and the bar's right end, with the language button and the bell, ran off the screen
+   (clipped at 1366, gone at 1200 and 1000). There the left zone gives way first: the project name and its save line end
+   in "…" (their titles keep the whole of them), never below the back and Sheets buttons; the centre and the right zone
+   keep their own width. Wider, the zones are as before (the centre on the bar's centre line). */
+@media (min-width: 1000px) and (max-width: 1500px) {
+  .cv-root [data-topbar].cv-topbar { grid-template-columns: minmax(150px, max-content) auto minmax(max-content, 1fr); }
+  .cv-root [data-topbar] .cv-bar-side[data-side="left"] { min-width: 0; overflow: hidden; }
+  /* the centre pill keeps its width too, so what it holds shrinks inside it: "Name it" (a sheet with no title-block name)
+     gives way before the scale chip, ending in "…" (its title keeps the words), instead of running under "Use 1/8" = 1'-0"" */
+  .cv-root [data-topbar] .cv-center-pill .cv-sheet-nameit { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 20px; }
+}
+@container cvbar (max-width: 1240px) {
+  /* a scale offered ("Use 1/8" = 1'-0"") takes the room of the sheet's ‹ ›: the name's menu, Sheets and Page Up / Down still
+     switch, as below 900 px */
+  .cv-root [data-topbar] .cv-center-pill:has(.cv-scale-chip[data-suggest]) .cv-sheet-switch > .ot-icon-btn { display: none; }
+}
+@media (min-width: 481px) and (max-width: 1500px) {
+  .cv-root [data-topbar] .cv-bar-side[data-side="left"] > :not(.cv-bar-project) { flex-shrink: 0; }
+  .cv-root [data-topbar] .cv-bar-project { min-width: 0; flex: 0 1 auto; }
+  .cv-root [data-topbar] .cv-bar-project > .cv-project-face { flex: 0 1 auto; min-width: 96px; }
+  /* the save line shrinks before the name does */
+  .cv-root [data-topbar] .cv-bar-project > [data-save-status] { min-width: 0; flex: 0 4 auto; }
+  .cv-root [data-topbar] .cv-bar-project > [data-save-status] .cv-save-text { min-width: 0; }
+}
+/* …and where it would be cut to a letter or two, a save line that only informs steps out (one with a button stays) */
+@media (min-width: 481px) and (max-width: 1250px) {
+  .cv-root [data-topbar] .cv-bar-project > [data-save-status]:not(:has(button)) { display: none !important; }
+}
+/* on a page of the project the canvas's panel dock is put away (the Assistant is in ⋯, and on Ctrl/⌘ J) */
+body[data-project-covers] .cv-dock { display: none; }
+/* nor the notch's hanging card (free use, the Plan Indexer): it sat over the open page's title (owner 2026-12-11) */
+body[data-project-covers] .cv-hang-anchor { display: none; }
+/* a project with no plans: the blank canvas is the drop target */
+/* the blank canvas: a dashed card on the drafting grid (owner's new-project mock, 2026-12-10) */
+.cv-state-drop { z-index: 3; --set-page: var(--paper); }
+.cv-drop-card { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); width: min(560px, 100%); box-sizing: border-box;
+  padding: 44px 40px 32px; border: 1.5px dashed color-mix(in srgb, var(--cobalt) 55%, var(--ink-faint)); border-radius: 10px;
+  background: color-mix(in srgb, var(--paper) 88%, transparent); color: var(--ink-muted); }
+.cv-drop-card > svg { color: var(--ink); }
+.cv-state .cv-drop-title { color: var(--ink); font: 600 30px/1.15 var(--f-body); letter-spacing: -.02em; margin-top: var(--sp-1); text-wrap: balance; }
+.cv-drop-sub { max-width: 46ch; color: var(--ink-soft); text-wrap: pretty; }
+.cv-drop-err { color: var(--c-danger); }
+.cv-drop-err button.ot-link { min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; font-weight: 600; cursor: pointer; }
+.cv-drop-card .cv-state-actions { margin-top: var(--sp-3); flex-wrap: wrap; justify-content: center; }
+.cv-drop-note { max-width: 52ch; margin-top: var(--sp-3); font-size: var(--fs-s); color: var(--ink-muted); text-wrap: pretty; }
+.cv-state-drop[data-over] .cv-drop-card { border-color: var(--cobalt); background: color-mix(in srgb, var(--cobalt) 6%, var(--paper)); }
+/* the right zone never crowds ⋯ / language / bell: its working controls give way (a long scale warning cuts off) */
+.cv-root [data-topbar] .cv-bar-side[data-side="right"] > .cv-bar-canvas-only { overflow: hidden; justify-content: flex-end; }
+.cv-root [data-topbar] .cv-bar-side[data-side="right"] .cv-bar-scale { min-width: 0; flex-shrink: 1; }
+.cv-root [data-topbar] .cv-bar-side[data-side="right"] .cv-scale-warn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-root [data-topbar] [data-bar-end] { flex: none; }
+/* the scale's state reads on its text now that the chip has no border of its own */
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip[data-state="unset"] .cv-menu-face, .cv-root [data-topbar] .cv-center-pill .cv-scale-chip[data-confirmed="false"] .cv-menu-face { color: var(--c-warning) !important; }
+.cv-root [data-topbar] .cv-center-pill .cv-scale-chip[data-state="mismatch"] .cv-menu-face { color: var(--c-danger) !important; }
+/* the mismatch is the scale's own red text now; beside ⋯ it is a warning mark with the sentence on hover */
+.cv-root [data-topbar] .cv-bar-side[data-side="right"] .cv-scale-warn { max-width: 22px; padding: 0 3px; font-size: 0; flex: none; }
+
+/* A project with no plans yet (owner 2026-12-10): the tool dock and the panel bar show, greyed out, over the drop card */
+[data-draw-area][data-no-plans] :is(.cv-float-tools, .cv-dock, .cv-float-view) { z-index: 4; opacity: .45; filter: grayscale(1); pointer-events: none; }
+
+/* The indexing screen over a set just dropped (components/IndexingStage.jsx; owner's mock "Reading the set"): the sheets
+   listed on the left, the dark card in the middle, the real sheet behind on the canvas with a scan running down it and
+   what the Plan Indexer read popping up in the schedule yellow as the scan passes (DecisionFocus kind "Index") */
+.ix-list { position: absolute; left: 0; top: 0; bottom: 0; width: 300px; z-index: 35; display: flex; flex-direction: column;
+  background: var(--paper-bright, #fff); border-right: 1px solid var(--ink-faint); box-shadow: 0 0 24px rgba(13, 21, 38, .06); }
+/* while the set is being read the canvas is a graphic: the panel bar and the zoom stack step away. The tool bar stays
+   (time-to-value 2026-12-15: the card said "You can start measuring now" with no tool on screen); arming a tool closes
+   the reading view where it stands (TakeoffCanvas) */
+.cv-root:has([data-indexing-list]) :is(.cv-dock, .cv-float-view) { display: none !important; }
+.ix-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--ink-faint); }
+.ix-list-head b { font: 600 13px/1.3 var(--f-body); color: var(--ink); }
+.ix-list-head span { font: 11px/1.3 var(--f-body); color: var(--ink-muted); white-space: nowrap; }
+.ix-list-rows { list-style: none; margin: 0; padding: 6px 0; overflow-y: auto; flex: 1; }
+.ix-list-rows button { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto 10px; align-items: center; gap: 8px; width: 100%;
+  min-height: 31px; padding: 0 14px 0 16px; border: 0; background: transparent; text-align: left; cursor: pointer; color: var(--ink-secondary, var(--ink)); }
+.ix-list-rows button:hover { background: var(--cv-hi-06, rgba(0, 0, 0, .04)); }
+.ix-list-rows button[aria-current] { background: color-mix(in srgb, var(--cobalt) 8%, transparent); }
+.ix-no { font: 12px/1 var(--f-mono); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ix-title { font: 12.5px/1.25 var(--f-body); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ix-scale { font: 11px/1 var(--f-mono); color: var(--ink-muted); white-space: nowrap; }
+.ix-skel { display: block; height: 7px; border-radius: 4px; background: var(--ink-faint); opacity: .7; }
+.ix-dot { width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; }
+.ix-dot-read { background: var(--cobalt); }
+.ix-dot-now { border: 1.5px solid var(--cobalt); background: linear-gradient(90deg, var(--cobalt) 50%, transparent 50%); }
+.ix-dot-todo { border: 1.5px solid var(--ink-muted); opacity: .6; }
+.ix-list-rows button[data-state="read"] .ix-title { animation: ix-row .35s ease-out; }
+@keyframes ix-row { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+.ix-card { position: absolute; top: 18px; left: calc(300px + (100% - 300px) / 2); transform: translateX(-50%); z-index: 36;
+  width: min(620px, calc(100% - 300px - 40px)); box-sizing: border-box; padding: 14px 16px 12px; border-radius: 8px;
+  background: var(--cv-glass); color: var(--cv-glass-ink); box-shadow: var(--cv-glass-shadow); }
+.ix-card h3 { margin: 0 0 6px; font: 600 14px/1.35 var(--f-body); color: var(--cv-glass-ink); }
+.ix-card .ix-acc { color: var(--cv-accent); }
+.ix-card p { margin: 0; font: 12.5px/1.5 var(--f-body); color: var(--cv-glass-mut); min-height: 1.5em; }
+.ix-prog { height: 3px; margin: 12px 0 8px; border-radius: 2px; background: var(--cv-hi-12); overflow: hidden; }
+.ix-prog i { display: block; height: 100%; background: var(--cv-accent); transition: width .6s ease; }
+.ix-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; font: 12px/1.4 var(--f-body); color: var(--cv-glass-mut); }
+.ix-acts { display: inline-flex; gap: 6px; flex: none; }
+.ix-acts button { border: 1px solid var(--cv-hi-14); background: transparent; color: var(--cv-glass-ink); font: 11px/1 var(--f-mono);
+  padding: 5px 9px; border-radius: 4px; cursor: pointer; }
+.ix-acts button:hover { background: var(--cv-hi-08); }
+[data-index-walk] rect[data-kind] { opacity: 0; transform-box: fill-box; transform-origin: center; animation: ix-pop .32s cubic-bezier(.2, .9, .3, 1.3) forwards; }
+@keyframes ix-pop { from { opacity: 0; transform: scale(1.25); } to { opacity: 1; transform: none; } }
+[data-index-walk] .ix-scan { animation-name: ix-scan; animation-timing-function: linear; animation-fill-mode: forwards; }
+[data-index-walk] .ix-scan-loop { animation-iteration-count: infinite; }
+@keyframes ix-scan { from { transform: translateY(0); opacity: 1; } 96% { opacity: 1; } to { transform: translateY(var(--ix-h)); opacity: 0; } }
+/* the scan while the next sheet draws (IndexingStage sheetShown=false): the same line, over the stage area */
+.ix-wait { position: absolute; left: 300px; top: 0; right: 0; bottom: 0; z-index: 34; pointer-events: none; overflow: hidden; }
+.ix-wait .ix-scan { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--cv-accent, #62d4dc);
+  box-shadow: 0 -24px 32px rgba(98, 212, 220, .18); }
+@media (prefers-reduced-motion: reduce) {
+  [data-index-walk] rect[data-kind] { animation: none; opacity: 1; }
+  [data-index-walk] .ix-scan { display: none; }
+}
+
+/* the reading bar and the free allowance: one slim notch hanging from the top bar over the canvas, in the bar's own colour (2026-12-10) */
+.cv-hang-anchor { position: relative; height: 0; z-index: 45; flex: 0 0 0; }
+.cv-hang { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: flex; align-items: center; max-width: calc(100% - 48px);
+  padding: 7px 18px 9px; border-radius: 0 0 14px 14px; background: var(--notch-bg); color: rgb(238, 240, 238);
+  box-shadow: 0 8px 20px -8px rgba(0,0,0,.35); font: 500 13px/1.2 var(--f-body); white-space: nowrap; }
+.cv-hang:not(:has(.cv-strip-card)) { display: none; }
+/* …in the sheet row (data-hang="row"): the same notch colours as a pill in the row, at its left after the open tabs, so the
+   drawing keeps its top edge and the row's right end keeps room for Foreman (live test 2026-12-15) */
+.cv-sheet-row > .cv-hang.cv-hang-row[data-hang] { position: static; transform: none; left: auto; max-width: none; flex: 0 1 auto; min-width: 0;
+  margin-right: auto; padding: 3px 12px; border-radius: 8px; box-shadow: none; overflow: hidden; }
+body[data-project-covers] .cv-hang-row { display: none; }
+.cv-hang .cv-strip-card { display: inline-flex; align-items: center; gap: 10px; min-width: 0; padding: 0; border: 0; background: transparent;
+  color: inherit; font: inherit; box-shadow: none; }
+.cv-hang .cv-strip-card + .cv-strip-card, .cv-hang .cv-strip-card + .cv-free, .cv-hang .cv-free + .cv-strip-card { margin-left: 16px; padding-left: 16px;
+  border-left: 1px solid rgba(238,240,238,.18); }
+.cv-hang [data-index-progress] + .cv-free { margin-left: 16px; padding-left: 16px; border-left: 1px solid rgba(238,240,238,.18); }
+.cv-strip-card .cv-strip-text { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; border: 0; padding: 0; background: transparent;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cv-strip-card .cv-strip-text b { font-weight: 600; }
+.cv-strip-card .cv-strip-text span { color: rgba(238,240,238,.66); overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
+.cv-strip-bar { width: 160px; height: 6px; border-radius: 3px; background: var(--notch-track); overflow: hidden; flex-shrink: 0; }
+.cv-strip-bar > span { display: block; height: 100%; border-radius: 3px; transition: width 160ms linear; }
+.cv-strip-pct { font-weight: 600; font-variant-numeric: tabular-nums; min-width: 32px; }
+.cv-hang .ot-btn { height: 24px; min-height: 24px; padding: 0 9px; font-size: 12px; background: transparent; color: inherit; border-color: rgba(238,240,238,.3); }
+.cv-strip-free .cv-strip-text b { color: #9AF0C0; }
+.cv-strip-free:hover .cv-strip-text span, .cv-strip-free[aria-expanded="true"] .cv-strip-text span { color: rgb(238, 240, 238); }
+
+/* "Price N lines from your Library" under the Conditions header (TakeoffCanvas libOffer) */
+.cv-lib-offer { padding: 6px 8px; border-bottom: 1px solid var(--ink-faint); }
+.cv-lib-offer .ot-btn { width: 100%; justify-content: center; }
+
+/* "Price with" (ConditionAssemblyPicker): a combobox whose list filters as one types; the look of the estimate's
+   library list (workspace.css .eg-add-matches) */
+.cap-combo { display: block; position: relative; }
+.cap-combo > label { display: block; }
+.cap-combo > .ot-input { display: block; width: 100%; }
+.cap-combo-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; margin: 0; padding: 4px; list-style: none; max-height: 280px; overflow: auto;
+  border: 1px solid var(--set-rule, var(--ink-faint)); border-radius: 8px; background: var(--set-sheet, var(--paper-cream)); box-shadow: var(--shadow-pop);
+  font: 400 13px/1.35 var(--f-body); letter-spacing: 0; text-transform: none; }
+.cap-combo-list li[role="option"] { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; padding: 6px 8px; border-radius: 6px; cursor: pointer; color: var(--ink); }
+.cap-combo-list li[role="option"] small { flex-shrink: 0; font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.cap-combo-list li[role="option"] b { margin-right: 6px; }
+.cap-combo-list li[aria-selected="true"], .cap-combo-list li[role="option"]:hover { background: var(--set-select, var(--tint-08)); }
+.cap-combo-list li[data-current] .cap-combo-name { font-weight: 600; }
+.cap-combo-name { min-width: 0; overflow-wrap: anywhere; }
+.cap-combo-group { padding: 6px 8px 2px; font: 400 11px/1.3 var(--f-mono); color: var(--ink-muted); letter-spacing: .12em; text-transform: uppercase; }
+.cap-combo-none { padding: 6px 8px; color: var(--ink-muted); }
+/* An 800 px window (retest G6): the bar was 106 px wider than its room, so the language and notification buttons sat off
+   screen, and the Estimate tab had dropped its total. Below 900 px of bar the right zone keeps its three buttons by
+   giving up words their icons already say (EN beside the globe, the ⋯ menu's chevron, the back arrow the sidebar repeats,
+   the left group's hairline), the sheet pill narrows, and the Estimate tab keeps its figure (the short form, the amount
+   alone; "no lines yet" stays off). */
+@container cvbar (max-width: 900px) {
+  .cv-root [data-topbar] .cv-bar-rule, .cv-root [data-topbar] .cv-back-ic { display: none; }
+  .cv-root [data-topbar] .ot-lang-code { display: none; }
+  .cv-root [data-topbar] [data-bar-end] .cv-menu-face { gap: 0 !important; }
+  .cv-root [data-topbar] [data-bar-end] .cv-menu-face > :not(:first-child) { display: none !important; }
+  .cv-root [data-topbar] .cv-center-pill { width: 196px; }
+  .cv-root [data-topbar] .cv-center-pill .cv-scale-chip[data-suggest] .cv-scale-use-word { display: none !important; }
+  .cv-root [data-topbar] .cv-bar-project { max-width: 104px; }
+  .cv-root [data-topbar] .cv-tab-est:is([data-state="total"], [data-state="draft"]) .cv-est-amt { display: flex; flex: 0 0 auto; padding: 0 6px; }
+  .cv-root [data-topbar] .cv-tab-est:is([data-state="total"], [data-state="draft"]) .cv-est-long { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .cv-root [data-topbar] .cv-tab-est:is([data-state="total"], [data-state="draft"]) .cv-est-short { display: inline; }
+}
+/* the bar's own padding and gaps (a container query cannot restyle its container): tighter on a small window */
+@media (max-width: 960px) { .cv-root [data-topbar].cv-topbar { column-gap: 8px; padding: 0 8px !important; } }
+
+/* The optional readout stays clear of drawing input. */
+.cv-click-check {
+  position: fixed; top: 102px; right: 18px; z-index: 44; padding: 10px 13px;
+  width: min(290px, 85vw); font: 12px/1.5 var(--f-body); pointer-events: auto;
+  font-variant-numeric: tabular-nums;
+}
+.cv-click-check[data-left] { left: 74px; right: auto; }
+.cv-click-check header strong { margin-right:auto; }
+.cv-click-check header { display:flex; align-items:center; justify-content:space-between; font-size:14px; }
+.cv-click-check button { pointer-events:auto; font-size:18px; }
+.cv-click-check small { display:block; color:var(--ink-muted); margin-top:6px; }
+.cv-click-row { border-top:1px solid var(--ink-faint); padding:5px 0; }
+.cv-click-row b { color:var(--cobalt); }
+.cv-click-row span { float:right; font-weight:600; }
+.cv-click-row code { font-size:11px; color:var(--ink-soft); }
+@media (max-height:640px), (max-width:720px) { .cv-click-row ~ .cv-click-row { display:none; } }

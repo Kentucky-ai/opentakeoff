@@ -25,10 +25,10 @@ export const PROPOSAL_SECTIONS = Object.freeze([
 ]);
 
 export const DETAIL_LEVELS = Object.freeze({
-  itemized: "Itemized — each line's quantity and amount, by labor, materials and equipment",
-  itemized_units: "Itemized with unit prices — unit prices to the cent, their rounding on its own line",
+  itemized: tx("Itemized — each line's quantity and amount, by labor, materials and equipment"),
+  itemized_units: tx("Itemized with unit prices — unit prices to the cent, their rounding on its own line"),
   summary: tx("Summary — cost breakdown and quantities, no line items"),
-  lump_sum: "Lump sum — the bid amount only",
+  lump_sum: tx("Lump sum — the bid amount only"),
 });
 
 export function defaultLayout() {

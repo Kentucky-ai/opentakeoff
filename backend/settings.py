@@ -56,6 +56,8 @@ DEFAULTS: dict[str, Any] = {
     "terms_text": "",                # terms and conditions printed on every proposal
     # ── Company setup (CompanySetup.jsx): the first-run walk-through an admin finishes or skips ──
     "setup_done": "",                # "" = never run | ISO time it was finished | "skipped <ISO time>"
+    # ── The Plan Indexer's cost, said once before the first paid read (plan_indexer_client.needs_cost_ok) ──
+    "plan_indexer_cost_ok": "",      # "" = not yet asked | ISO time the person agreed to the per-page price
     "setup_steps": [],               # the setup sheets saved so far (sheet ids, SETUP_STEPS); it reopens at the first one not here
     # ── Setup sheets (pages/Setup/*, company_setup.py): what the first run and Settings › Company ask besides the above ──
     "setup_skipped": [],             # sheets the admin skipped ("later"); they stay open on the Setup checklist
@@ -79,10 +81,11 @@ DEFAULTS: dict[str, Any] = {
     # until then a new project gets General only. Never Flooring by default (owner 2026-10-31: "we shouldn't show them
     # anything they didn't select"); a company that saved ["flooring"] stays a flooring company.
     "trades_in_scope": [],
-    # flat placeholder prices | unpriced. A company that goes through setup gets "unpriced" saved on its first sheet
-    # (company_setup.py), so a new company never silently prices unknown items at $1; a company that never chose keeps
-    # the old default.
-    "stub_mode": "flat",
+    # unpriced | flat placeholder prices. A line with no price is unpriced and adds $0 to the bid (it is flagged and holds
+    # the bid) unless the company itself chose "Show a $1.00 placeholder price" in Settings: the $1 placeholder used to be
+    # the default for a company that never visited setup, and an "unpriced" line then carried $1/unit into the Bid total
+    # while the Library said nothing is filled with a placeholder (live test 2026-12-14).
+    "stub_mode": "unpriced",
     "supporting_waste": "own",   # each row's own waste (the engine and the order report agree) | finish waste as well, once the company saves it
     # The automatic floor takeoff when plans are first read (floor_auto.py): auto = the floor model only on an
     # unmetered or test workspace (free steps everywhere) | on = the floor model on a metered workspace too | off.
@@ -196,7 +199,7 @@ _NON_NUMERIC = ("home_base_address", "productivity_by_type",
                 "demo_sample_prices", "inbox_actions", "inbox_auto_import", "rfq_send", "rfq_quantity_breakdown", "rfq_carpet_unit", "mail_send_mode",
                 "company_license", "service_area", "terms_text", "setup_done", "setup_steps", "pricing_method", "rounding_method", "tax_basis", "tile_waste_rule", "markup_basis", "po_prefix", "time_zone",
                 "setup_skipped", "setup_sheet", "setup_checklist", "company_region", "trade_role", "primary_trade", "setup_team",
-                "setup_team_people")
+                "setup_team_people", "plan_indexer_cost_ok")
 _CHOICES = {"base_behind_appliances": ("", "run", "gap"), "wall_tile_top_trim": ("when_specified", "each_field"),
             "demo_sample_prices": ("off", "on")}
 _LISTS = {"standard_inclusions", "standard_exclusions", "setup_steps", "setup_skipped"}
@@ -212,6 +215,15 @@ _NON_NUMERIC = _NON_NUMERIC + ("company_logo",)
 DEFAULTS["co_markup_on_credits"] = "net_increase"
 _NON_NUMERIC = _NON_NUMERIC + ("co_markup_on_credits",)
 _CHOICES["co_markup_on_credits"] = ("net_increase", "full")
+# The CLIENT proposal's overhead, contingency, profit and bond (live test #64): "rolled" carries them inside the labor,
+# materials and other rows and their lines, so the GC reads one price per line and one total; "itemized" prints each as
+# its own row. An Internal draft always itemizes them (proposal_export.roll_markups).
+DEFAULTS["proposal_client_markups"] = "rolled"
+_NON_NUMERIC = _NON_NUMERIC + ("proposal_client_markups",)
+_CHOICES["proposal_client_markups"] = ("rolled", "itemized")
+# A Library price older than this many days (by the date on its quote, invoice or bid) is marked "Old price"; it still
+# prices the estimate (library_drop.price_age, frontend lib/priceAge.js).
+DEFAULTS["price_stale_days"] = 180.0
 TEXT_LIMITS = {"company_name": 120, "company_address": 300}   # characters; company_email is held to 254 (RFC 5321)
 _EMAIL = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]{2,}$")
 LOGO_MAX_CHARS = 400_000   # ≈ 290 KB of image once base64-decoded
@@ -274,6 +286,25 @@ def saved_value(key: str) -> Any:
 from collab.workspace import Lock
 
 
+# How long a proposal is valid, in days: a whole number from 1 to 365 (W10 g: 0, 45.5 and 1,000,000 were saved, -5 was
+# dropped with no word). The Proposal sheet (frontend lib/setupModel.js validDays) and the assistant's tool hold the same.
+VALID_DAYS = (1, 365)
+VALID_DAYS_MESSAGE = "Enter a whole number of days from 1 to 365."
+
+
+def valid_days(value) -> int | None:
+    """`value` as a number of days a proposal is valid, or None when it is not a whole number from 1 to 365."""
+    if isinstance(value, bool):
+        return None
+    try:
+        f = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f) or not f.is_integer() or not VALID_DAYS[0] <= f <= VALID_DAYS[1]:
+        return None
+    return int(f)
+
+
 def field_errors(fields: dict) -> dict[str, str]:
     """{field: sentence} for values the settings form must not answer "Saved." to (QA 2026-11-30: an invalid company
     email was dropped while the page said Saved). The API refuses the whole save with these (422 invalid_fields), so the
@@ -287,6 +318,8 @@ def field_errors(fields: dict) -> dict[str, str]:
             out["company_email"] = "Enter an email address like estimating@example.com, or leave it blank."
         elif len(text) > TEXT_LIMITS.get("company_email", 254):
             out["company_email"] = "That email address is too long."
+    if "proposal_valid_days" in fields and valid_days(fields.get("proposal_valid_days")) is None:
+        out["proposal_valid_days"] = VALID_DAYS_MESSAGE
     for k, limit in TEXT_LIMITS.items():
         if k in fields and k != "company_email":
             text = " ".join(str(fields.get(k) or "").split()) if k == "company_name" else str(fields.get(k) or "").strip()
@@ -473,6 +506,12 @@ def _update_settings(**fields: Any) -> dict[str, Any]:
                 # a list stays a list — the generic branch below would stringify it
                 if isinstance(v, (list, tuple)):
                     data[k] = [str(x).strip() for x in v if str(x).strip()]
+                    changed.add(k)
+                continue
+            if k == "proposal_valid_days":
+                days = valid_days(v)
+                if days is not None:   # anything else keeps the saved value (field_errors names it to the form)
+                    data[k] = days
                     changed.add(k)
                 continue
             if k in _NUMERIC:

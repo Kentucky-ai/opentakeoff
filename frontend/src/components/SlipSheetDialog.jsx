@@ -12,9 +12,11 @@ import "./revisionOverlay.css";
 import { tx } from "../i18n/index.js";
 import { carrySummary, nameSheetsIn, numbered, withoutNumber } from "../lib/carryFit.js";
 import { noteText } from "../lib/revisionText.js";
-import { markupsText, movedText, pairsText, reasonText, resultNoteText, runText, scaleNoteText, skippedText, sourceText } from "../lib/slipSheetText.js";
+import { canCarry, markupsText, movedText, pairsText, resultNoteText, rowNumber, rowReasonText, runText, scaleNoteText, skippedText, sourceText } from "../lib/slipSheetText.js";
 
-export default function SlipSheetDialog({ projectId, files, prefer = null, labelOf = (k) => k, onClose, onApplied , checking = false}) {
+// numberOf(key): the sheet number the app already has for a page (the canvas's sheet index and page labels), for a row
+// the plan has no number for — shown, and never called "no sheet number read" (P3)
+export default function SlipSheetDialog({ projectId, files, prefer = null, labelOf = (k) => k, numberOf = null, onClose, onApplied , checking = false}) {
   const [plan, setPlan] = useState(null);
   const [pick, setPick] = useState({});           // incoming key → base key ("" = not a re-issue)
   const [busy, setBusy] = useState(false);
@@ -46,7 +48,7 @@ export default function SlipSheetDialog({ projectId, files, prefer = null, label
   // every sheet the plan names, with its number: the result and the server's notes read "A2.1 clinic_bid_set p.3", never
   // "clinic_bid_set.pdf#3" or a file and page with no number (verify-a H02 / verify-b H04 replays)
   const noOf = useMemo(() => Object.fromEntries([...(plan?.base_options || []).map((o) => [o.key, o.sheet_no]),
-    ...(plan?.pairs || []).map((r) => [r.incoming, r.sheet_no])].filter(([, n]) => n)), [plan]);
+    ...(plan?.pairs || []).map((r) => [r.incoming, rowNumber(r, numberOf)])].filter(([, n]) => n)), [plan]);   // eslint-disable-line react-hooks/exhaustive-deps
   const nameOf = (k) => numbered(labelOf(k), noOf[k] || noOf[String(k || "").replace(/#1$/, "")]);
   const say = (text) => nameSheetsIn(text, [...Object.keys(noOf), ...(result?.runs || []).flatMap((r) => [r.base, r.incoming])], nameOf);
   const chosen = Object.entries(pick).filter(([, b]) => b);
@@ -107,7 +109,7 @@ export default function SlipSheetDialog({ projectId, files, prefer = null, label
           {!plan && !err && <p className="rvo-muted">{tx("Pairing the sheets…")}</p>}
           {plan && !result && (
             <>
-              {!plan.indexed && (plan.free_numbers
+              {!plan.indexed && (plan.free_numbers || plan.pairs.some((r) => !rowNumber(r, numberOf))) && (plan.free_numbers
                 ? <p className="rvo-muted" style={{ margin: 0 }}>{tx("Sheet numbers were read on this computer. Confirm the suggested pairs in Documents › Addenda, or pick the earlier sheet for each here.")}</p>
                 : plan.free
                   // free and nothing numbered (a scan has no text to read): not the Plan Indexer's doing (verify-a H03 replay)
@@ -119,9 +121,10 @@ export default function SlipSheetDialog({ projectId, files, prefer = null, label
                   {plan.pairs.map((r) => {
                     const b = pick[r.incoming] || "";
                     const auto = b && b === r.base;
+                    const no = rowNumber(r, numberOf);
                     return (
                       <tr key={r.incoming}>
-                        <td><strong>{r.sheet_no || "—"}</strong> <span className="rvo-muted">{withoutNumber(labelOf(r.incoming), r.sheet_no)}</span></td>
+                        <td><strong>{no || "—"}</strong> <span className="rvo-muted">{withoutNumber(labelOf(r.incoming), no)}</span></td>
                         <td>
                           <select value={b} onChange={(e) => setPick({ ...pick, [r.incoming]: e.target.value })} aria-label={tx("Earlier sheet for {{labelOf}}", { labelOf: labelOf(r.incoming) })} name={`pair-${r.incoming}`}>
                             <option value="">{tx("— not a re-issue —")}</option>
@@ -134,7 +137,7 @@ export default function SlipSheetDialog({ projectId, files, prefer = null, label
                                 <option key={o.key} value={o.key}>{nameOf(o.key)}{o.shapes ? ` (${o.shapes})` : ""}</option>)}
                             </optgroup>
                           </select>
-                          {r.reason && !auto && <div className="rvo-muted" style={{ marginTop: 3 }}>{reasonText(r.reason)}</div>}
+                          {r.reason && !auto && <div className="rvo-muted" style={{ marginTop: 3 }}>{rowReasonText(r.reason, no)}</div>}
                           {dupes.has(b) && <div className="rvo-err" style={{ marginTop: 3 }}>{tx("picked for two new sheets")}</div>}
                         </td>
                         <td>{b ? <span className={`slp-src${auto ? "" : " is-hand"}`}>{sourceText(r.source, { auto, confirmed: r.confirmed })}</span> : null}</td>
@@ -170,7 +173,7 @@ export default function SlipSheetDialog({ projectId, files, prefer = null, label
               <span className="rvo-muted">{pairsText(chosen.length, total)}</span>
               <div style={{ flex: 1 }} />
               <button className="ot-btn ot-btn-sm" onClick={onClose} disabled={busy}>{tx("Cancel")}</button>
-              <button className="ot-btn ot-btn-sm ot-btn-primary" onClick={carry} disabled={busy || checking || !chosen.length || dupes.size > 0}>
+              <button className="ot-btn ot-btn-sm ot-btn-primary" onClick={carry} disabled={!canCarry({ busy, checking, pairs: chosen.length, dupes: dupes.size, takeoffs: total })}>
                 {checking && !busy ? tx("Checking how the sheets line up…") : busy ? (progress?.total > 1 && progress.state === "running"
                   ? tx("Comparing {{done}} of {{total}} · {{sheet}}", { done: Math.min(progress.total, (progress.done || 0) + 1), total: progress.total, sheet: progress.current ? nameOf(progress.current) : "" })
                   : progress?.state === "reading" ? tx("Reading the sheets' text…") : tx("Comparing and carrying…")) : tx("Carry takeoffs forward")}</button>

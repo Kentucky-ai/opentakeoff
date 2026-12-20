@@ -196,3 +196,66 @@ def test_a_job_the_platform_failed_says_its_reason_and_is_not_sent_again(project
         assert pic.index_plans("p1", d, files, index_version=1, graph_path=g) is None
     assert len(plat.posts) == 1
     assert pic.status(d, files)["message"] == "The Plan Indexer could not read this set: These files have no readable pages."
+
+
+def test_a_file_added_to_a_read_set_names_what_was_read_so_only_its_pages_are_read_again(project, monkeypatch):
+    """Live test 2026-12-14: a 1-page file added to a read 45-sheet set re-read (and billed) the whole set. Every file's
+    bytes still go (the platform builds the set's graph from what it is sent), but the job says which files an earlier
+    job read, which are new, and that job, so only the new pages are read and billed; the app's own quote counts only
+    the new pages."""
+    d, files = project
+    plat = Platform()
+    monkeypatch.setattr(kentucky_ai.httpx, "request", plat)
+    monkeypatch.setattr(pic, "_pages_stored", lambda project_dir, sha: sha == files[0]["sha256"])
+    g = d / "index" / "g.json.gz"
+    assert pic.index_plans("p1", d, files, index_version=1, graph_path=g) is not None
+    first = json.loads(plat.posts[0][0].get("options") or "{}")
+    assert "read_before" not in first, "a first read names nothing read before"
+    added = b"%PDF-1.4 fictional enlarged plan"
+    (d / "source" / "A501.pdf").write_bytes(added)
+    both = files + [{"name": "A501.pdf", "sha256": hashlib.sha256(added).hexdigest()}]
+    assert [f["name"] for f in pic.new_files(d, both)] == ["A501.pdf"]
+    pic.index_plans("p1", d, both, index_version=1, graph_path=g)
+    fields, sent = plat.posts[-1]
+    assert sorted(n for n, _ in sent) == ["A501.pdf", "R101.pdf"], "the platform still gets every file's bytes"
+    opts = json.loads(fields["options"])
+    assert opts["read_before"] == [{"name": "R101.pdf", "sha256": files[0]["sha256"]}]
+    assert opts["new_files"] == [both[1]["sha256"]]
+    assert opts["previous_job"] == "ix_1"
+
+
+def test_the_quote_for_an_added_file_is_its_pages_only(project, monkeypatch, tmp_path):
+    import plan_index
+    d, files = project
+    added = {"name": "A501.pdf", "sha256": "b" * 64, "pages": 1}
+    monkeypatch.setattr(pic, "new_files", lambda project_dir, fs: [added])
+    assert plan_index._new_pages(d, files + [added], 46) == 1
+    monkeypatch.setattr(pic, "new_files", lambda project_dir, fs: list(fs))
+    assert plan_index._new_pages(d, files + [added], 46) == 46, "nothing read before: the whole set"
+
+
+def test_a_file_taken_out_of_a_read_set_leaves_it_read_with_no_new_job(project, monkeypatch):
+    """Live test r30 (item 13c): removing a file from a read set gave the files left a new set key the ledger had never
+    seen: "pending", so the set read stale and the Documents banner said it was reading (or asked for a card, or for the
+    price of 0 new pages) and stayed. Every file left was read by a ready job: it is ready, and nothing is sent."""
+    d, files = project
+    plat = Platform()
+    monkeypatch.setattr(kentucky_ai.httpx, "request", plat)
+    monkeypatch.setattr(pic, "_pages_stored", lambda project_dir, sha: True)
+    other = b"%PDF-1.4 fictional wrong job"
+    (d / "source" / "Wrong.pdf").write_bytes(other)
+    both = files + [{"name": "Wrong.pdf", "sha256": hashlib.sha256(other).hexdigest()}]
+    g = d / "index" / "g.json.gz"
+    assert pic.index_plans("p1", d, both, index_version=1, graph_path=g) is not None
+    assert pic.status(d, both)["state"] == "ready" and len(plat.posts) == 1
+    # Remove "Wrong.pdf": the file left was read, so the set is read
+    assert pic.read_already(d, files)
+    assert pic.status(d, files)["state"] == "ready"
+    assert pic.index_plans("p1", d, files, index_version=1, graph_path=g) is None
+    assert len(plat.posts) == 1, "no job for a set with nothing new"
+    # a file nobody read is new: sent as before
+    added = b"%PDF-1.4 fictional enlarged plan"
+    (d / "source" / "A501.pdf").write_bytes(added)
+    plus = files + [{"name": "A501.pdf", "sha256": hashlib.sha256(added).hexdigest()}]
+    assert not pic.read_already(d, plus)
+    assert pic.status(d, plus)["state"] == "pending"

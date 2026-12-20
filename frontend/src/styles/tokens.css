@@ -8,6 +8,10 @@
    for the shell and <html>; this file is the light default and the Classic fallback. */
 
 :root {
+  /* the reading notch that hangs from the top bar: dark in both themes, like the site's patch chip */
+  --notch-bg: rgb(36, 41, 43);
+  --notch-track: rgba(238, 240, 238, .16);
+
   --paper-cream: #fbf8f0;        /* raised card / panel */
   --paper-bright: #f4efe3;       /* base surface / chrome */
   --paper-shadow: #e9e2d0;       /* hover / pressed */

@@ -1,7 +1,6 @@
-// Settings — sections, picked by the URL hash so the account menu can deep-link. Redesign v2 (R4): the page wears the
-// set's frame — a title block (who is signed in, the workspace, the look, the plan) and the sections as the page's own
-// index on the left (the canvas's pearl column), so a section is one click from any other. R1 owns the Company
-// section's contents (CompanyTab, SuitesCard); this frame and the other sections are R4's.
+// Settings — the account and company sections, picked by the URL hash so the account menu can deep-link. They live in
+// the Library now (pages/Library.jsx draws SettingsPanel beside its one index); /settings itself only redirects there.
+// R1 owns the Company section's contents (CompanyTab, SuitesCard).
 //   #account-ai  FIRST: the Kentucky AI account (sign in / sign out, the company, "No key needed"), the AI model (the
 //             company's Marketplace LLMs) and connecting your own AI agent through MCP (components/AccountAiTab.jsx).
 //             There is no key in the app: everything runs through the signed-in account.
@@ -11,14 +10,14 @@
 //   #contacts every seat: the GCs, subs and vendors the Inbox and projects name (pages/Contacts.jsx).
 //   #ai       what AI runs on (Kentucky AI; there is no key to add) and backups.
 import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import Contacts from "./Contacts.jsx";
 import { tabViews } from "../lib/tabViewEvents.js";
 import { setTourHidden, tourHidden } from "../lib/tourPref.js";
 import { api } from "../api.js";
 import AccountAiTab from "../components/AccountAiTab.jsx";
+import SettingsCard from "../components/SettingsCard.jsx";
 import { useAuth } from "../auth.jsx";
-import { useProduct } from "../product.jsx";
 import { Icon } from "../brand/icons.jsx";
 import Notice from "../components/Notice.jsx";
 import { LearningSettings } from "../components/LearningControls.jsx";
@@ -26,12 +25,9 @@ import { MyDefaultsReset, MyJobAlerts, MyMentionEmail, MyWasteDefault } from "..
 import MailboxSettings from "../components/MailboxSettings.jsx";
 import CompanyArea from "./Setup/CompanyArea.jsx";
 import { useAppearance, followsSystem } from "../lib/workspaceAppearance.js";
-import { PageFrame, StatusMark } from "../components/set/index.js";
-import { sheetIndexItems } from "../lib/setupModel.js";
-import { useSetup } from "./Setup/setupStore.js";
+import { settingsRedirect } from "../lib/libraryNav.js";
 import { downloadWorkspace, formatBytes, pickSaveTarget } from "../lib/workspaceExport.js";
 import PaidFeatureLocked from "../components/PaidFeatureLocked.jsx";
-import { COMPANY_SECTIONS } from "./Setup/CompanyArea.jsx";
 import { scrollBehavior } from "../lib/motion.js";
 import { storageText } from "../lib/teamStatus.js";
 import { useHostedWorkspace } from "../lib/hostedWorkspace.js";
@@ -42,18 +38,8 @@ import { Tx } from "../i18n/Tx.jsx";
 const ROLE_LABEL = { precon_manager: tx("Admin"), estimator: tx("Estimator"), lead: tx("Lead"), owner: tx("Owner") };
 const initials = (s) => String(s || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
 
-function Card({ icon, title, sub, children, foot, id }) {
-  return (
-    <section className="ot-card" aria-labelledby={id}>
-      <div className="ot-card-head">
-        {icon && <span className="ot-card-ico"><Icon name={icon} size={18} /></span>}
-        <div style={{ minWidth: 0 }}><h2 id={id}>{title}</h2>{sub && <p>{sub}</p>}</div>
-      </div>
-      <div className="ot-card-body">{children}</div>
-      {foot && <div className="ot-card-foot">{foot}</div>}
-    </section>
-  );
-}
+// each card's head folds its body (components/SettingsCard.jsx; remembered per card in this browser)
+const Card = SettingsCard;
 
 function Field({ id, label, opt, help, children }) {
   return (
@@ -450,7 +436,7 @@ function AiTab({ isAdmin, canExport }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <Card id="set-ai" icon="sparkle" title="AI" sub={tx("The Assistant, reading drawings and extraction run on Kentucky AI, billed to your company. There is no key to add.")}>
         <p className="ot-help" style={{ margin: 0 }}>{!ai ? tx("Checking…") : ai.configured ? tx("On.") : tx("Sign in to Kentucky AI to use AI features.")}{" "}
-          <Link className="ot-link" to="/settings#account-ai">{tx("Account & AI")}</Link></p>
+          <Link className="ot-link" to="/library#account-ai">{tx("Account & AI")}</Link></p>
       </Card>
       {isAdmin && backup && (
         <Card id="set-backup" icon="shield" title={tx("Backups")} sub={tx("Your company's data is copied every night to an encrypted store that only your company's key opens.")}>
@@ -609,35 +595,18 @@ function LocalMembers() {
   );
 }
 
-export default function Settings() {
+// The settings sections, shown inside the Library (pages/Library.jsx): the Library's index is the one navigation layer,
+// so this draws the section only. `route` is lib/libraryNav.js libraryRoute's reading of the address.
+export function SettingsPanel({ route }) {
   const { isManager, isOwner } = useAuth();
-  const prod = useProduct();
   const loc = useLocation();
   const nav = useNavigate();
   const isAdmin = isManager;
-  // Teams (the Teams section, the Team sheet) is a hosted workspace's only (lib/hostedWorkspace.js); off in the desktop app
-  const hosted = useHostedWorkspace();
-  const tabs = [
-    ["account-ai", "Account & AI", "sparkle"],
-    ["account", "My account", "user"],
-    ...(isAdmin ? [["company", "Company", "building"]] : []),
-    ["contacts", "Contacts", "team"],
-    ["ai", "AI & data", "key"],
-  ];
-  const raw = (loc.hash || "").slice(1);
-  // #team (the sidebar's Team, old links) is the same place as #members (e2e4: it opened My account)
-  // #aa-agent (the MCP error messages and docs name "Connect your own AI agent") is a section of Account & AI: that tab, scrolled to it
-  const aaSection = /^aa-[a-z-]+$/.test(raw) ? raw : "";
-  const want0 = aaSection ? "account-ai" : raw.startsWith("/") || raw === "team" ? "members" : raw;
-  // one "Team" (e2e: Settings listed both Team and Members): on this server's own seats an old #members link opens the
-  // company's Team sheet, which says how seats are added
-  const localTeam = want0 === "members" && isAdmin && hosted;
-  const want = localTeam ? "company" : want0;
+  const { tab, anchor: aaSection, teamSheet } = route;
   // the company area reads its sheet from ?section=: send #team / #members there, so the Team sheet itself opens
   useEffect(() => {
-    if (localTeam) nav({ search: "?section=team", hash: "company" }, { replace: true, state: loc.state });
-  }, [localTeam]); // eslint-disable-line react-hooks/exhaustive-deps
-  const tab = tabs.some(([k]) => k === want) ? want : (!want ? "account-ai" : "account");
+    if (teamSheet) nav({ search: "?section=team", hash: "company" }, { replace: true, state: loc.state });
+  }, [teamSheet]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { tabViews.shown("settings", tab); }, [tab]);   // analytics: the hash tab on screen (page views drop the #hash)
   useEffect(() => () => tabViews.left("settings"), []);
   useEffect(() => {
@@ -650,9 +619,13 @@ export default function Settings() {
     }, 100);
     return () => clearInterval(timer);
   }, [aaSection, tab]);
-  // Opened from a Library setup step: offer the way back to the same section.
-  const back = typeof loc.state?.libraryReturn === "string" && loc.state.libraryReturn.startsWith("/library") ? loc.state.libraryReturn : "";
-  const go = (k) => nav({ hash: k }, { replace: true, state: loc.state });
+  const tabs = [
+    ["account-ai", tx("Account & AI"), "sparkle"],
+    ["account", tx("My account"), "user"],
+    ["company", tx("Company"), "building"],
+    ["contacts", tx("Contacts"), "team"],
+    ["ai", tx("AI & data"), "key"],
+  ];
   const label = Object.fromEntries(tabs.map(([k, l]) => [k, l]));
   // ?focus=<section heading id> (e.g. set-mailbox from the Inbox): land on that card, not the top of the section
   const focus = new URLSearchParams(loc.search).get("focus") || "";
@@ -668,45 +641,21 @@ export default function Settings() {
     }, 250);
     return () => clearTimeout(t);
   }, [focus, tab]);
-  // ONE navigation layer (2026-10-31; it was a title block, Settings' own index and the company sheets' index across the
-  // top — three): one list on the left, the company's sheets inside it under "Company", each with its ○ ◐ ● △ mark.
-  const setup = useSetup(isAdmin);
-  const section = localTeam ? "team" : new URLSearchParams(loc.search).get("section") || "company";
-  const companyItems = isAdmin ? [
-    ...sheetIndexItems(setup.view).filter((x) => COMPANY_SECTIONS.includes(x.id)),
-    { id: "more", label: tx("More settings") },
-    { id: "checklist", label: tx("Setup checklist"), ...(() => { const open = (setup.view?.checklist || []).filter((x) => !x.done).length; return { status: open ? "needs" : "done", count: open || undefined }; })() },
-  ] : [];
-  const goCompany = (id) => nav({ search: `?section=${id}`, hash: "company" }, { state: loc.state });
-  const item = (k, l, current, onClick, mark) => (
-    <li key={k}><button type="button" className="st-nav-item" aria-current={current ? "page" : undefined} onClick={onClick}>
-      <span>{l}</span>{mark}</button></li>
-  );
-  const nav_ = (
-    <nav className="st-nav" aria-label={tx("Settings sections")}>
-      <ul>
-        {item("account-ai", tx("Account & AI"), tab === "account-ai", () => go("account-ai"))}
-        {item("account", tx("My account"), tab === "account", () => go("account"))}
-        {isAdmin && <li className="st-group"><span className="st-group-h" id="st-company-h">{tx("Company")}</span>
-          <ul aria-labelledby="st-company-h">{companyItems.map((x) => item(x.id, x.label, tab === "company" && section === x.id, () => goCompany(x.id),
-            x.status && x.status !== "none" ? <StatusMark status={x.status} count={x.count} size="sm" label={x.label} /> : null))}</ul></li>}
-        {item("contacts", "Contacts", tab === "contacts", () => go("contacts"))}
-        {item("ai", tx("AI & data"), tab === "ai", () => go("ai"))}
-      </ul>
-      <div className="st-nav-foot">
-        <span>{prod.tenant || prod.name}{" "}{tx("· on this computer")}</span>
-      </div>
-    </nav>
-  );
   return (
-    <PageFrame className="pf pf-settings st" mainLabel={tx("Settings")} heading={false} index={nav_}>
-      <h1 className="ot-sr">{tx("Settings ·")}{" "}{label[tab]}</h1>
+    <div className="pf pf-settings st lib-settings">
+      <h1 className="ot-sr">{tx("Library")}{" · "}{label[tab]}</h1>
       <div className="pf-body">
-        {back && <Link className="ot-btn ot-btn-sm ot-btn-ghost st-back" to={back}><Icon name="chevronLeft" size={14} />{tx("Back to Library")}</Link>}
         <div className={tab === "company" ? "pf-company" : "pf-narrow"} role="region" id={`set-panel-${tab}`} aria-label={label[tab]}>
           {tab === "account-ai" ? <AccountAiTab isAdmin={isAdmin} teams={<TeamsSection />} /> : tab === "company" ? <CompanyTab /> : tab === "members" ? <LocalMembers /> : tab === "contacts" ? <Contacts /> : tab === "ai" ? <AiTab isAdmin={isAdmin} canExport={isAdmin || isOwner} /> : <AccountTab />}
         </div>
       </div>
-    </PageFrame>
+    </div>
   );
+}
+
+// Settings moved into the Library: every old /settings address (the hash tab, ?section=, ?focus=, ?field=, a mailbox
+// sign-in coming back) opens the same place there.
+export default function Settings() {
+  const loc = useLocation();
+  return <Navigate to={settingsRedirect(loc)} replace state={loc.state} />;
 }

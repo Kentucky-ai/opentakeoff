@@ -217,8 +217,14 @@ def windows(project_dir, reads: dict, graph=None) -> dict:
             questions.append({"id": f"qty:{t['mark']}", "kind": "qty", "mark": t["mark"],
                               "text": f"The schedule says {t['scheduled_qty']} of window {t['mark']}; {t['found']} found tagged on the plans read.",
                               **({"answer": answers[f"qty:{t['mark']}"]["answer"]} if f"qty:{t['mark']}" in answers else {})})
+    # a sheet whose windows the person already added to the estimate (the panel's Add, answers["added:<sheet>"]) was
+    # reviewed: a window the model scored well stays counted when the Plan Indexer's read lands later and finds no tag
+    # beside it (live test 2026-12-15, item 14: kept and reviewed windows flipped back to "Needs a check", and the next
+    # Update estimate dropped them). A low score asks as before; it was a question when they were added too.
+    added = {str(k)[len("added:"):].removesuffix("#1") for k, v in answers.items() if str(k).startswith("added:") and v}
     for w in found:
-        if (w["low"] or (marks and not w["mark"])) and (not w["left_out"] or w["id"] in answers):
+        untagged_only = not w["low"] and str(w["sheet"]).removesuffix("#1") in added
+        if (w["low"] or (marks and not w["mark"] and not untagged_only)) and (not w["left_out"] or w["id"] in answers):
             why = "has a low score from the model" if w["low"] else "has no window tag beside it"
             questions.append({"id": w["id"], "kind": "plan_only", "window_id": w["id"], "sheet": w["sheet"], "box": w["box"],
                               "text": f"A {w['kind']} found on the plan {why} ({round((w['score'] or 0) * 100)}%).",

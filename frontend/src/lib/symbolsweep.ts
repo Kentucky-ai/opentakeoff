@@ -1515,6 +1515,145 @@ export class BodyGrid {
     this.neighborhoods.put(cx, cy, out);
     return out;
   }
+  private viewScratch: number[] = [];
+  /** near()'s answer without the copy into a caller's array — the cached neighborhood itself, READ-ONLY and valid only
+   * until the next query of this grid (scoreAt's per-sample loop). */
+  view(x: number, y: number): readonly number[] {
+    const cached = this.neighborhoods.get(Math.floor(x / this.cell), Math.floor(y / this.cell));
+    return cached ?? this.near(x, y, this.viewScratch);
+  }
+}
+
+/** distToSeg(...) > tol, decided on squared distances, falling back to distToSeg itself within rounding of the
+ * boundary — the same verdict as the plain comparison, without its square root in the common case. */
+function fartherThan(px: number, py: number, ax: number, ay: number, bx: number, by: number, tol: number, tol2: number): boolean {
+  const dx = bx - ax, dy = by - ay;
+  const L2 = dx * dx + dy * dy;
+  const t = L2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L2)) : 0;
+  const ex = px - (ax + t * dx), ey = py - (ay + t * dy);
+  const d2 = ex * ex + ey * ey;
+  if (d2 > tol2 * (1 + 1e-9)) return true;
+  if (d2 < tol2 * (1 - 1e-9)) return false;
+  return Math.hypot(ex, ey) > tol;
+}
+
+/** Direction bins of an InkMask: 32 over 180°, one bit each. */
+const INK_BINS = 32;
+const INK_BIN_W = Math.PI / INK_BINS;
+/** An InkMask keeps at most this many cells; a larger sheet coarsens its cell instead (still a bound, only looser). */
+const INK_MAX_CELLS = 1 << 23;
+
+/** A conservative raster of "could a stroke be matched here?" for scoreAt's fixed tolerance.
+ *
+ * `dir[cell]` has bit b set when some sheet segment of non-zero length, with direction in bin b, passes within `tol` of
+ * SOME point of that cell; `end[cell]` is 1 when some segment endpoint lies within `tol` of some point of it. Both are
+ * supersets — rasterised from boxes that contain every point within `tol` of the ink — so a clear bit PROVES no segment
+ * can answer there: a body sample is covered only by a segment within `tol` and inside the six-degree direction gate,
+ * an endpoint correspondence only by endpoints within `tol` of both ends. scoreAt reads it to skip samples nothing can
+ * cover and to bound a placement's best possible score before scoring it; neither ever changes a score it returns at or
+ * above its floor. Built once per sheet geometry and tolerance (WeakMap, like sheetMatchIndex). */
+export class InkMask {
+  readonly dir: Uint32Array;
+  readonly end: Uint8Array;
+  readonly ox: number;
+  readonly oy: number;
+  readonly cell: number;
+  readonly w: number;
+  readonly h: number;
+  constructor(segs: number[], lengths: Float64Array, tol: number) {
+    const n = segs.length >> 2;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < 4 * n; i += 2) {
+      const x = segs[i], y = segs[i + 1];
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    if (!n) { x0 = y0 = 0; x1 = y1 = 1; }
+    const pad = tol + 1;
+    this.ox = x0 - pad; this.oy = y0 - pad;
+    const spanX = x1 - x0 + 2 * pad, spanY = y1 - y0 + 2 * pad;
+    let cell = Math.max(tol, 1);
+    while (Math.ceil(spanX / cell) * Math.ceil(spanY / cell) > INK_MAX_CELLS) cell *= 2;
+    this.cell = cell;
+    this.w = Math.ceil(spanX / cell) + 1; this.h = Math.ceil(spanY / cell) + 1;
+    this.dir = new Uint32Array(this.w * this.h);
+    this.end = new Uint8Array(this.w * this.h);
+    const eps = 1e-6 * Math.max(1, tol);
+    const r = tol + eps;
+    for (let i = 0; i < n; i++) {
+      const ax = segs[i * 4], ay = segs[i * 4 + 1], bx = segs[i * 4 + 2], by = segs[i * 4 + 3];
+      this.markEnd(ax, ay, r); this.markEnd(bx, by, r);
+      if (!lengths[i]) continue;
+      const dx = bx - ax, dy = by - ay;
+      let th = Math.atan2(dy, dx);
+      if (th < 0) th += Math.PI;
+      if (th >= Math.PI) th -= Math.PI;
+      const bit = (1 << Math.min(INK_BINS - 1, Math.floor(th / INK_BIN_W))) >>> 0;
+      // walk the major axis a cell column (row) at a time: every point within r of the segment lies in the column's
+      // span widened by r, at a minor coordinate within r of the segment's own minor range over that widened span
+      const steep = Math.abs(dy) > Math.abs(dx);
+      const pa = steep ? ay : ax, qa = steep ? ax : ay, dp = steep ? dy : dx, dq = steep ? dx : dy;
+      const po = steep ? this.oy : this.ox, qo = steep ? this.ox : this.oy;
+      const c0 = Math.floor((Math.min(pa, pa + dp) - r - po) / cell), c1 = Math.floor((Math.max(pa, pa + dp) + r - po) / cell);
+      for (let c = c0; c <= c1; c++) {
+        const lo = po + c * cell - r, hi = po + (c + 1) * cell + r;
+        let u0 = (lo - pa) / dp, u1 = (hi - pa) / dp;
+        if (u0 > u1) { const t = u0; u0 = u1; u1 = t; }
+        if (u0 < 0) u0 = 0; if (u1 > 1) u1 = 1;
+        if (u0 > u1) continue;
+        const qA = qa + dq * u0, qB = qa + dq * u1;
+        const r0 = Math.floor((Math.min(qA, qB) - r - qo) / cell), r1 = Math.floor((Math.max(qA, qB) + r - qo) / cell);
+        for (let q = r0; q <= r1; q++) {
+          const idx = steep ? this.at(q, c) : this.at(c, q);
+          if (idx >= 0) this.dir[idx] |= bit;
+        }
+      }
+    }
+  }
+  private at(cx: number, cy: number): number {
+    return cx < 0 || cy < 0 || cx >= this.w || cy >= this.h ? -1 : cy * this.w + cx;
+  }
+  private markEnd(x: number, y: number, r: number): void {
+    const cx0 = Math.floor((x - r - this.ox) / this.cell), cx1 = Math.floor((x + r - this.ox) / this.cell);
+    const cy0 = Math.floor((y - r - this.oy) / this.cell), cy1 = Math.floor((y + r - this.oy) / this.cell);
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+      const idx = this.at(cx, cy);
+      if (idx >= 0) this.end[idx] = 1;
+    }
+  }
+  /** Direction bits of the ink that could lie within tol of (x, y); 0 off the raster. */
+  dirAt(x: number, y: number): number {
+    const idx = this.at(Math.floor((x - this.ox) / this.cell), Math.floor((y - this.oy) / this.cell));
+    return idx < 0 ? 0 : this.dir[idx];
+  }
+  /** Could some segment endpoint lie within tol of (x, y)? */
+  endAt(x: number, y: number): boolean {
+    const idx = this.at(Math.floor((x - this.ox) / this.cell), Math.floor((y - this.oy) / this.cell));
+    return idx >= 0 && this.end[idx] === 1;
+  }
+  /** The direction bins a stroke along (dx, dy) could be covered from: the six-degree gate, widened half a degree. */
+  static gateBits(dx: number, dy: number): number {
+    if (!dx && !dy) return 0;
+    let th = Math.atan2(dy, dx);
+    if (th < 0) th += Math.PI;
+    const half = Math.PI / 30 + Math.PI / 360;
+    const b0 = Math.floor((th - half) / INK_BIN_W), b1 = Math.floor((th + half) / INK_BIN_W);
+    let bits = 0;
+    for (let b = b0; b <= b1; b++) bits |= 1 << (((b % INK_BINS) + INK_BINS) % INK_BINS);
+    return bits >>> 0;
+  }
+}
+
+const inkMasks = new WeakMap<number[], Map<number, InkMask>>();
+function sheetInkMask(segs: number[], lengths: Float64Array, tol: number): InkMask {
+  let byTol = inkMasks.get(segs);
+  if (!byTol) { byTol = new Map(); inkMasks.set(segs, byTol); }
+  let mask = byTol.get(tol);
+  if (!mask) {
+    mask = new InkMask(segs, lengths, tol);
+    if (byTol.size >= 2) byTol.clear();
+    byTol.set(tol, mask);
+  }
+  return mask;
 }
 
 /** Clip a segment to a rect (Liang–Barsky), or null when it misses. */
@@ -2317,14 +2456,53 @@ export function matchSymbol(fp: SymbolFingerprint, segs: number[], opts: MatchOp
   // `floor` (the main loop's rigid proposals only): stop once the seed length still unscored cannot lift the score to
   // it — the caller drops such a proposal unseen, so the exact value below the floor is never read (2026-10-22: most
   // proposals on a dense sheet; 60% of a Precise sweep's time was spent finishing scores that were already lost).
+  // The ink raster (InkMask): a clear bit proves no sheet segment can answer for a sample or an endpoint pair, so
+  // scoreAt skips those lookups outright, and a floored score is first BOUNDED from the raster alone — each stroke at
+  // most its endpoint pair's full length, else its share of samples the raster leaves open — and dropped unscored
+  // when even that bound is lost. Exact: every score at or above the floor is computed exactly as before.
+  const ink = sheetInkMask(segs, lengths, tol);
+  const strokeBound = new Float64Array(rel.length + 1);   // the bound's tail, from the o-th stroke in scoreOrder
+  // a hair of slack so a bound summed in another order than the score can never round below it
+  const boundSlack = 1e-9 * totalLen;
+  const boundAt = (m: [number, number, number, number], tx: number, ty: number): number => {
+    for (let o = rel.length - 1; o >= 0; o--) {
+      const k = scoreOrder[o], r = rel[k];
+      const a = apply(m, r[0], r[1]);
+      const b = apply(m, r[2], r[3]);
+      const ax = a[0] + tx, ay = a[1] + ty, bx = b[0] + tx, by = b[1] + ty;
+      const sdx = bx - ax, sdy = by - ay;
+      let ub: number;
+      if ((ink.endAt(ax, ay) && ink.endAt(bx, by)) || (bridgeBody && relDash[k] && (sdx || sdy))) ub = r[4];
+      else {
+        const gate = InkMask.gateBits(sdx, sdy);
+        const steps = Math.max(1, Math.ceil(r[4] / Math.max(tol, 1)));
+        let open = 0;
+        if (gate) for (let si = 0; si <= steps; si++) {
+          const f = si / steps;
+          if (ink.dirAt(ax + sdx * f, ay + sdy * f) & gate) open++;
+        }
+        ub = r[4] * open / (steps + 1);
+      }
+      strokeBound[o] = strokeBound[o + 1] + Math.min(r[4], ub);
+    }
+    return strokeBound[0];
+  };
   const scoreAt = (m: [number, number, number, number], tx: number, ty: number, ungated?: { v: number }, detail?: number[], floor?: number): number => {
     let matched = 0, matchedAny = 0;
     const lose = floor != null && !detail ? floor * totalLen : -1;
+    if (lose >= 0) {
+      const best = boundAt(m, tx, ty);
+      // lost before a single lookup: the caller drops a score below its floor unread
+      if (best + boundSlack < lose) {
+        if (ungated) ungated.v = best / totalLen;
+        return best / totalLen;
+      }
+    }
     for (let o = 0; o < rel.length; o++) {
       const k = scoreOrder[o];
       // with the luminance gate the ungated score must also be lost (it is never below the gated one): below the
       // floor it is below scoreHigh too, which is all the caller reads it for
-      if (lose >= 0 && (ungated ? matchedAny : matched) + relTail[o] < lose) {
+      if (lose >= 0 && (ungated ? matchedAny : matched) + Math.min(relTail[o], strokeBound[o] + boundSlack) < lose) {
         if (ungated) ungated.v = matchedAny / totalLen;
         return matched / totalLen;
       }
@@ -2333,7 +2511,7 @@ export function matchSymbol(fp: SymbolFingerprint, segs: number[], opts: MatchOp
       const b = apply(m, r[2], r[3]);
       const ax = a[0] + tx, ay = a[1] + ty, bx = b[0] + tx, by = b[1] + ty;
       let hit = false, hitAny = false;
-      for (const j of grid.near(ax, ay, scratch)) {
+      if (ink.endAt(ax, ay) && ink.endAt(bx, by)) for (const j of grid.near(ax, ay, scratch)) {
         const px = segs[j * 4], py = segs[j * 4 + 1], qx = segs[j * 4 + 2], qy = segs[j * 4 + 3];
         if ((near(px, py, ax, ay) && near(qx, qy, bx, by)) || (near(qx, qy, ax, ay) && near(px, py, bx, by))) {
           hitAny = true;
@@ -2353,17 +2531,18 @@ export function matchSymbol(fp: SymbolFingerprint, segs: number[], opts: MatchOp
       // from answering for the line it crosses.
       const sdx = bx - ax, sdy = by - ay, sLen = Math.hypot(sdx, sdy);
       const steps = Math.max(1, Math.ceil(r[4] / Math.max(tol, 1)));
+      const gate = InkMask.gateBits(sdx, sdy);
       let covered = 0, coveredAny = 0;
       for (let si = 0; si <= steps; si++) {
         const f = si / steps, x = ax + sdx * f, y = ay + sdy * f;
         let sample = false, sampleAny = false;
-        for (const j of body.near(x, y, bodyScratch)) {
+        if (ink.dirAt(x, y) & gate) for (const j of body.view(x, y)) {
           const px = segs[j * 4], py = segs[j * 4 + 1], qx = segs[j * 4 + 2], qy = segs[j * 4 + 3];
           // Immutable sheet lengths were computed with the same Math.hypot
           // in sheetMatchIndex. Reuse them in this per-sample hot loop.
           const tdx = qx - px, tdy = qy - py, tLen = lengths[j];
           if (!sLen || !tLen || Math.abs((sdx * tdx + sdy * tdy) / (sLen * tLen)) < angleCos) continue;
-          if (distToSeg(x, y, px, py, qx, qy) > tol) continue;
+          if (fartherThan(x, y, px, py, qx, qy, tol, tol2)) continue;
           sampleAny = true;
           if (lumOk(j, k)) { sample = true; break; }
         }

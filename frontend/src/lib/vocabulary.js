@@ -16,7 +16,10 @@ export const REVIEW = Object.freeze({
   by: "Suggested by OpenTakeoff",
 });
 
-export const plural = (n, one, many = `${one}s`) => `${n.toLocaleString(appLocale())} ${tx(n === 1 ? one : many)}`;
+// "3 sheets". Languages with more than two forms (Polish and Russian: 2-4 and 5+ differ, Russian 21 is singular again)
+// get the count: i18next picks the language's form by Intl.PluralRules from "<many>_one" / "_few" / "_many" when its file
+// has them, else the plural noun as before (W22: "20 pytania", "20 вопросы"). English and two-form languages are unchanged.
+export const plural = (n, one, many = `${one}s`) => `${n.toLocaleString(appLocale())} ${n === 1 ? tx(one) : tx(many, { count: n })}`;
 
 // "a logo", "an address": the article follows the word (the letterhead note printed "a address").
 export const withArticle = (word) => `${/^[aeiou]/i.test(String(word)) ? "an" : "a"} ${word}`;

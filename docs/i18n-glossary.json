@@ -146,6 +146,14 @@
   "drop": {"plural": "drops", "mt": false, "note": "a vertical strip of wallcovering or a roll width of flooring (not the verb 'drop')",
    "es": ["Caída", "Caída"], "fr": ["Lé", "Lé"], "pt-BR": ["faixa", "faixas"], "hi": ["पट्टी", "पट्टियाँ"], "ru": ["полоса", "полосы"],
    "de": ["Bahn", "Bahnen"], "pl": ["pas", "pasy"], "vi": ["dải", "các dải"], "zh-Hans": ["幅", "幅"], "ja": ["幅", "幅"],
-   "ko": ["폭", "폭"], "it": ["telo", "teli"], "nl": ["baan", "banen"], "ms": ["jalur", "jalur-jalur"], "ta": ["பட்டை", "பட்டைகள்"]}
+   "ko": ["폭", "폭"], "it": ["telo", "teli"], "nl": ["baan", "banen"], "ms": ["jalur", "jalur-jalur"], "ta": ["பட்டை", "பட்டைகள்"]},
+  "proposal": {"plural": "proposals", "mt": false, "note": "the bid proposal a contractor sends the client (the Proposal tab and document); German says Angebot, so a supplier's quote is never plain Angebot there",
+   "es": ["propuesta", "propuestas"], "fr": ["proposition", "propositions"], "pt-BR": ["proposta", "propostas"], "hi": ["प्रस्ताव", "प्रस्ताव"], "ru": ["коммерческое предложение", "коммерческие предложения"],
+   "de": ["Angebot", "Angebote"], "pl": ["oferta", "oferty"], "vi": ["báo giá", "báo giá"], "zh-Hans": ["报价单", "报价单"], "ja": ["提案", "提案"],
+   "ko": ["제안", "제안"], "it": ["proposta", "proposte"], "nl": ["voorstel", "voorstellen"], "ms": ["cadangan harga", "cadangan-cadangan harga"], "ta": ["முன்மொழிவு", "முன்மொழிவுகள்"]},
+  "quote": {"plural": "quotes", "mt": false, "note": "a supplier's, vendor's or subcontractor's price quote the contractor receives (a price source, purchasing, the inbox), never the word for the bid proposal",
+   "es": ["cotización", "cotizaciones"], "fr": ["devis", "devis"], "pt-BR": ["cotação", "cotações"], "hi": ["कोटेशन", "कोटेशन"], "ru": ["котировка", "котировки"],
+   "de": ["Lieferantenangebot", "Lieferantenangebote"], "pl": ["wycena", "wyceny"], "vi": ["báo giá nhà cung cấp", "báo giá nhà cung cấp"], "zh-Hans": ["供应商报价", "供应商报价"], "ja": ["見積書", "見積書"],
+   "ko": ["견적서", "견적서"], "it": ["preventivo del fornitore", "preventivi dei fornitori"], "nl": ["offerte", "offertes"], "ms": ["sebut harga", "sebut-sebut harga"], "ta": ["விலைப்புள்ளி", "விலைப்புள்ளிகள்"]}
  }
 }

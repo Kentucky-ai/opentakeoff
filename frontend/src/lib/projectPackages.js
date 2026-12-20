@@ -9,7 +9,10 @@ import { tx } from "../i18n/index.js";
 // which package the assistant's candidate proposals book to.
 // Since 2026-10-31 the first of the company's own trades in the bid (the order the company picked them), else General:
 // a roofing + electrical bid opens on Roofing, not on whichever trade happens to have a suite.
-export function defaultActivePackageId(packages) {
+// `preferredId` (GET /company/trade-packages company_active_package_id: the company's primary trade) wins when it is in
+// the bid (tester 2026-12-15: a new project opened on General, not on the company's trade).
+export function defaultActivePackageId(packages, preferredId) {
+  if (preferredId && packages.some(package_ => package_.id === preferredId)) return preferredId;
   return (packages.find(package_ => package_.trade !== 'general' && package_.id !== 'general') || packages[0])?.id;
 }
 
@@ -79,11 +82,14 @@ function servesTrade(package_, trade) {
   return key === 'general' || package_.trade === 'general'
     || [package_.trade, package_.label, package_.suite_id].some(v => v && tradeKey(v) === key);
 }
+// A "general" condition goes to the project's General package (else the active one): G-1, typed General with the picker
+// on Doors, was filed under Doors (trades tester 2026-12-16).
 export function packageForTrade(capabilities, trade) {
   const fallback = conditionDefaults(capabilities).work_package_id || '';
   const key = tradeKey(trade);
-  if (!fallback || !key || key === 'general') return fallback;
+  if (!fallback || !key) return fallback;
   const packages = capabilities.work_packages || [];
+  if (key === 'general') return packages.find(p => p.id === 'general' || p.trade === 'general')?.id || fallback;
   const own = packages.find(p => p.trade !== 'general' && servesTrade(p, trade));
   return (own || packages.find(p => p.trade === 'general' || p.id === 'general'))?.id || fallback;
 }
@@ -92,12 +98,40 @@ export function packageForTrade(capabilities, trade) {
 // count): the project gains a General package, which owns any trade (package_cost_policy._serves). Without it the
 // trade's lines read "Who supplies? — choose" at $0 with nothing to choose (trade check 2026-10-30). Returns the
 // packages to save, or null when one already serves the trade or the project predates work packages.
+// A General condition is project-wide work: it needs the General package itself (every package "serves" a general item,
+// so without this a project with no General trade filed G-1 under the trade on screen, Doors: coordinator check of
+// 21de6f280).
 export function packagesServingTrade(capabilities, trade) {
   const packages = capabilities?.work_packages || [];
   const key = tradeKey(trade);
-  if (!packages.length || !key || capabilities?.legacy_defaults || packages.some(p => servesTrade(p, trade))) return null;
+  if (!packages.length || !key || capabilities?.legacy_defaults) return null;
+  if (key === 'general' ? packages.some(p => p.trade === 'general') : packages.some(p => servesTrade(p, trade))) return null;
   if (packages.some(p => p.id === 'general')) return null;
   return [...packages, { id: 'general', label: tx("General"), trade: 'general', suite_id: null, scope_ownership: 'contractor' }];
+}
+
+// The package a condition minted on the canvas is filed in (TakeoffCanvas mintCondition): the package of the trade of
+// its type, never the trade on screen because it was on screen. A trade condition goes to its trade's package (General
+// when the project gains one for it, packagesServingTrade); a Flooring condition (no trade: the Add condition dialog's
+// Flooring kind, a flooring tag) to the project's Flooring package, the active one when it is a Flooring package itself,
+// else General. Trades tester 2026-12-16: F-1, a Flooring area drawn with the picker on Paint, was filed in Paint's
+// package, which cannot supply flooring: "Who supplies this is not set", no price box, left out of the bid.
+// `generic`: the condition's input after conditionInput (null for a Flooring condition). '' on a legacy project.
+// An input that names its package keeps it only when that package is the trade's own (a doors count booked to the active
+// Doors package, a condition made "like" one in a second Flooring package): the Add condition dialog sent the active
+// package's id with every "Another trade…" pick, and G-1 (General) landed in Doors (coordinator check of 16d16de23).
+const ownsTrade = (package_, trade) => (tradeKey(trade) === 'general' ? package_.trade === 'general'
+  : package_.trade !== 'general' && servesTrade(package_, trade));
+export function newConditionPackageId(capabilities, generic = null) {
+  const fallback = conditionDefaults(capabilities).work_package_id || '';
+  if (!fallback) return '';
+  const trade = generic?.trade || 'flooring';
+  const named = generic?.work_package_id && (capabilities.work_packages || []).find(p => p.id === generic.work_package_id);
+  if (named && ownsTrade(named, trade)) return named.id;
+  if (generic?.trade && packagesServingTrade(capabilities, trade)) return 'general';
+  const active = activePackage(capabilities);
+  if (tradeKey(trade) !== 'general' && active && active.trade !== 'general' && servesTrade(active, trade)) return active.id;
+  return packageForTrade(capabilities, trade);
 }
 
 // Exact package scope wins before an explicitly adoptable legacy record.

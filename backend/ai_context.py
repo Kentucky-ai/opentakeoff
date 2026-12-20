@@ -10,6 +10,7 @@ request headers:
 - ``X-OTP-Kind``: one of ``assistant | assistant_question | parse | page_read | scale
   | other``, mapped from the ``kind`` the call already logs under (ai_log).
 
+- ``X-OTP-Turn`` (only inside an Assistant turn): the turn's id, so a free question counts once.
 - ``X-OTP-Sheet`` (only when the call works one plan sheet): an opaque id for the
   cost-per-sheet report, ``sheet_ref(project, sheet key)``. Never a project or file name.
 
@@ -30,6 +31,9 @@ from urllib.parse import quote
 USER: ContextVar[str] = ContextVar("otp_ai_user", default="")
 KIND: ContextVar[str] = ContextVar("otp_ai_kind", default="")
 SHEET: ContextVar[str] = ContextVar("otp_ai_sheet", default="")
+# The Assistant turn a call belongs to (``X-OTP-Turn``): the platform counts a free Assistant question once per turn, however
+# many model calls its tool loop makes (the starter allowance, owner 2026-12-10).
+TURN: ContextVar[str] = ContextVar("otp_ai_turn", default="")
 
 CONTRACT_KINDS = ("assistant", "assistant_question", "parse", "page_read", "scale", "other")
 
@@ -39,6 +43,7 @@ _KIND_MAP = {
     "assistant_question": "assistant_question",
     "extract": "parse", "crossref": "parse", "final_parse": "parse", "triage": "parse",
     "attachment": "parse",
+    "library_import": "library_import",
     "schedule_read": "page_read", "page_read": "page_read",
     "scale_read": "scale", "scale": "scale",
 }
@@ -76,6 +81,8 @@ def headers() -> dict[str, str]:
     out = {"X-OTP-User": header_user(USER.get()), "X-OTP-Kind": contract_kind(KIND.get())}
     if SHEET.get():
         out["X-OTP-Sheet"] = SHEET.get()
+    if TURN.get():
+        out["X-OTP-Turn"] = TURN.get()
     return out
 
 

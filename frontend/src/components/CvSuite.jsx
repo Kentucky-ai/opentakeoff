@@ -25,6 +25,7 @@ import { tx } from "../i18n/index.js";
 import { isDoorsTrade, isWindowsTrade, isWallsTrade } from "../lib/tradeSuites.js";
 import { track } from "../lib/track.js";
 import { modelRuns } from "../lib/modelRunEvents.js";
+import { SUITE_CLOSED, suitePanelNext, suiteReadsWanted } from "../lib/suitePanel.js";
 export { isDoorsTrade, isWindowsTrade, isWallsTrade };
 const bare = (k) => String(k || "").replace(/#1$/, "");
 
@@ -60,14 +61,19 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   const [tab, setTab] = useState("review");
   const [sel, setSel] = useState(null);
   const [hover, setHover] = useState(null);
-  const [panel, setPanel] = useState(true);
+  // the suite turns on with the trade (a door row picked in the Conditions column picks the Doors trade): it turns on
+  // CLOSED, and its panel and door reads wait for a deliberate open (lib/suitePanel.js)
+  const [panelState, setPanelState] = useState(SUITE_CLOSED);
+  const panel = panelState.panel;
+  const setPanel = useCallback((v) => setPanelState((st) => suitePanelNext(st, typeof v === "function" ? v(st.panel) : v)), []);
+  const reading = suiteReadsWanted(on, panelState);
   const [error, setError] = useState("");
   const [locked, setLocked] = useState(null);
   // walls: taken off as centreline or as faces (front and back), kept per project on this computer
   const modeKey = `otp.wallTakeoffMode:${projectId}`;
   const [wallMode, setWallModeState] = useState(() => { try { return localStorage.getItem(modeKey) === "faces" ? "faces" : "centreline"; } catch { return "centreline"; } });
   const setWallMode = (m) => { setWallModeState(m); try { localStorage.setItem(modeKey, m); } catch { /* private window */ } };
-  useEffect(() => { setSel(null); setTab("review"); setPanel(true); setError(""); setLocked(null); }, [projectId, kind, on]);
+  useEffect(() => { setSel(null); setTab("review"); setPanelState(SUITE_CLOSED); setError(""); setLocked(null); }, [projectId, kind, on]);
 
   // doors: the set-wide read and each sheet's read
   const [docs, setDocs] = useState(null);
@@ -75,18 +81,18 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   const asked = useRef(new Set());
   useEffect(() => {
     setDocs(null); setReads({}); asked.current = new Set();
-    if (!on || kind !== "doors") return undefined;
+    if (!reading || kind !== "doors") return undefined;
     let live = true;
     setDocs({ status: "reading" });
     api.doorSuiteDocs(projectId).then((d) => { if (live) setDocs({ status: "done", ...d }); })
       .catch((e) => { if (live) setDocs({ status: "failed", error: e?.message || "" }); });
     return () => { live = false; };
-  }, [projectId, kind, on]);
+  }, [projectId, kind, reading]);
   useEffect(() => {
     const key = bare(sheet);
     // read in parallel with the set-wide read (owner 2026-12-04: a fresh project's Doors panel sat empty while the
     // sheet waited for the schedule read to finish first); the server shares the one schedule read between them
-    if (!on || kind !== "doors" || !key || !docs || asked.current.has(key)) return;
+    if (!reading || kind !== "doors" || !key || !docs || asked.current.has(key)) return;
     asked.current.add(key);
     setReads((m) => ({ ...m, [key]: { status: "reading" } }));
     // analytics (lib/modelRuns.js): a run only when Run models -> Doors asked for one; the read each sheet gets as the panel opens
@@ -94,7 +100,7 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
     modelRuns.startIfIntended("doors");
     api.doorSuiteSheet(projectId, key).then((r) => { modelRuns.finish("doors", { items_found: Array.isArray(r?.doors) ? r.doors.length : 0 }); setReads((m) => ({ ...m, [key]: { status: "done", ...r } })); })
       .catch((e) => { modelRuns.fail("doors", e); if (paidFeatureOf(e)) setLocked(paidFeatureOf(e)); setReads((m) => ({ ...m, [key]: { status: "failed", error: e?.message || "" } })); });
-  }, [projectId, kind, on, sheet, !!docs]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [projectId, kind, reading, sheet, !!docs]); // eslint-disable-line react-hooks/exhaustive-deps
   // the suite works on the PLAN sheet: a sheet with no doors (the schedule, opened beside it) keeps the last plan
   const [planKey, setPlanKey] = useState(null);
   const here = bare(sheet);
@@ -236,12 +242,23 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
         r = 10 * k;
       }
       const pick = (e) => { e.stopPropagation(); s.setSel(it.id); s.setPanel(true); };
+      const act = (verdict) => (e) => {
+        e.stopPropagation();
+        if (!s.view || !s.answer) return;
+        const pairs = s.view.kind === "doors" ? doorReviewAnswers(s.view, it, verdict, s.answers) : modelReviewAnswers(s.view, it, verdict, s.answers);
+        for (const [id, val] of pairs) s.answer(id, val);
+        if (verdict === "dismiss") s.setSel(null);
+      };
+      // once a sheet's finds are added to the estimate, their editable takeoff shapes sit under this overlay: let
+      // pointer events pass through for ALL kinds (doors, windows, walls, floors) so they can be selected, moved or deleted.
+      const passThrough = !!s.view.added;
+      const showInlineActions = !passThrough && s.sel === it.id && !!at;
+      const btnY = at ? at[1] - r - 14 * k : 0;
+      const btnR = 10 * k;
       out.push(
-        // once a sheet's walls are in the estimate their takeoff lines are under this layer: it lets the pointer through so
-        // the lines' points can be grabbed and dragged (Michael 2026-12-01: "I can't move, extend or clean up wall points")
-        <g key={it.id} data-cv-item={it.id} opacity={it.review === "existing" ? 0.88 : it.out ? 0.3 : 1} style={{ pointerEvents: interactive && !(s.view.added && p.kind === "line") ? "auto" : "none" }}>
+        <g key={it.id} data-cv-item={it.id} opacity={it.review === "existing" ? 0.88 : it.out ? 0.3 : 1} style={{ pointerEvents: interactive && !passThrough ? "auto" : "none" }}>
           {shape}
-          {s.view.added && p.kind === "line" ? null : p.kind === "line" || p.kind === "area"
+          {passThrough ? null : p.kind === "line" || p.kind === "area"
             ? <g style={{ cursor: "pointer" }} onPointerDown={(e) => e.stopPropagation()} onClick={pick}>{p.kind === "line" && !p.outline
               ? <polyline points={p.points.map((q) => `${X(q)},${Y(q)}`).join(" ")} fill="none" stroke="transparent" strokeWidth={14 * k} style={{ pointerEvents: "stroke" }} />
               : wallHolePath
@@ -252,6 +269,20 @@ export function CvSuiteOverlay({ suite: s, panelKey, w, h, scale, darkMode = fal
           {it.mark && at && r * (scale || 1) > 16 && (
             <text x={at[0]} y={at[1] - r * 0.9} textAnchor="middle" fontSize={11 * k} fontWeight={700} fontFamily="JetBrains Mono, monospace"
               fill={it.color} stroke={darkMode ? "#0b0e14" : "#ffffff"} strokeWidth={3 * k} paintOrder="stroke" style={{ pointerEvents: "none" }}>{it.mark}</text>
+          )}
+          {showInlineActions && (
+            <g data-cv-inline-actions={it.id} style={{ pointerEvents: "all" }} onPointerDown={(e) => e.stopPropagation()}>
+              <g style={{ cursor: "pointer" }} onClick={act("keep")}>
+                <circle cx={at[0] - 13 * k} cy={btnY} r={btnR} fill="#15803d" stroke={darkMode ? "#0b0e14" : "#ffffff"} strokeWidth={1.6 * k} />
+                <text x={at[0] - 13 * k} y={btnY + 3.5 * k} textAnchor="middle" fontSize={11 * k} fontWeight={800} fill="#ffffff" style={{ pointerEvents: "none" }}>✓</text>
+                <title>{tx("Keep")}</title>
+              </g>
+              <g style={{ cursor: "pointer" }} onClick={act("dismiss")}>
+                <circle cx={at[0] + 13 * k} cy={btnY} r={btnR} fill="#b91c1c" stroke={darkMode ? "#0b0e14" : "#ffffff"} strokeWidth={1.6 * k} />
+                <text x={at[0] + 13 * k} y={btnY + 3.5 * k} textAnchor="middle" fontSize={12 * k} fontWeight={800} fill="#ffffff" style={{ pointerEvents: "none" }}>×</text>
+                <title>{tx("Dismiss")}</title>
+              </g>
+            </g>
           )}
         </g>,
       );
@@ -286,6 +317,26 @@ export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
   // picking a find on the plan drops an earlier highlight (a decision's box stayed pinned while walls were clicked
   // through, Michael 2026-12-01); "Show on plan" frames its own find instead
   useEffect(() => { if (flying.current) { flying.current = false; return; } if (s.sel != null) canvas?.clearFocus?.(); }, [s.sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Backspace / Delete dismisses the selected find right on the canvas; Enter keeps it; Esc clears selection
+  useEffect(() => {
+    if (!s.open || !s.view || s.sel == null || s.view.added) return undefined;
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (t?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+      if (e.key === "Escape") { s.setSel(null); return; }
+      if (e.key !== "Backspace" && e.key !== "Delete" && e.key !== "Enter") return;
+      const it = s.view.items.find((x) => x.id === s.sel);
+      if (!it) return;
+      e.preventDefault();
+      const verdict = e.key === "Enter" ? "keep" : "dismiss";
+      const pairs = s.view.kind === "doors" ? doorReviewAnswers(s.view, it, verdict, s.answers) : modelReviewAnswers(s.view, it, verdict, s.answers);
+      for (const [id, val] of pairs) s.answer(id, val);
+      if (verdict === "dismiss") s.setSel(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [s.open, s.view, s.sel, s.answers, s.answer, s.setSel]);
   // closed, the results are reopened from Schedules (owner 2026-12-02): no chip left floating over the plan
   if (!s.open || !s.view || !s.panel) return null;
   const v = s.view;

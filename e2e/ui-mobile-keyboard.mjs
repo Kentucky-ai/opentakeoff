@@ -25,7 +25,7 @@ async function keyboardTo(locator) {
 }
 try {
   await run('mobile new project radio and upload controls work by keyboard',async()=>{
-    await page.goto(base+'/projects/new');
+    await page.goto(base+'/projects/new?form=full');
     // the Full / Quick takeoff-mode radios are gone (Quick mode retired; every project opens Full), so there is no
     // radio group on this form to arrow through any more; the upload controls below are the keyboard path that remains
     await page.getByRole('button',{name:'Add plan files',exact:true}).waitFor();

@@ -25,6 +25,7 @@ import { usePaywallShown } from "../lib/paywallEvent.js";
 import "./paidFeatureLocked.css";
 import "../styles/account.css";
 import { tx } from "../i18n/index.js";
+import IndexCostOk from "./IndexCostOk.jsx";
 import { CARD_REASONS, modelLockOf, needsCardFor } from "../lib/modelLock.js";
 
 export const SIGNED_OUT_AI = "Sign in to Kentucky AI to use AI features.";
@@ -65,7 +66,7 @@ export function AddFeatureAction({ feature, view: given = null, label, className
   if (!market) return null;   // Marketplace closed until it opens: no add or sign-in upsell (lib/marketplace.js)
   if (act.kind === "sign_in") return (
     <button type="button" className={`${className} locked-cta`} data-locked-feature={feature} title={err || undefined}
-      onClick={() => { setErr(""); startSignIn().catch((e) => { setErr(e?.message || ""); nav("/settings#account-ai"); }); }}>
+      onClick={() => { setErr(""); startSignIn().catch((e) => { setErr(e?.message || ""); nav("/library#account-ai"); }); }}>
       {tx("Sign in to Kentucky AI")}</button>
   );
   const text = label || info.title;
@@ -105,7 +106,7 @@ export function notePlanIndexerOnce(kind, text) {
 export { CARD_REASONS, needsCardFor };
 
 // note: one more line under the message (the canvas says measuring by hand stays free)
-export default function PaidFeatureLocked({ feature, detail = null, compact = false, onClose, className = "", from = "", resume = null, note = "" }) {
+export default function PaidFeatureLocked({ feature, detail = null, compact = false, onClose, className = "", from = "", resume = null, note = "", model = "" }) {
   const ka = usePaidFeatures();
   const market = useMarketplaceOpen();
   const [checking, setChecking] = useState(false);
@@ -120,6 +121,8 @@ export default function PaidFeatureLocked({ feature, detail = null, compact = fa
   }
   // added, but no card on file (backend plan_index._card_detail): this set's price and "Add a card", never an error
   if (detail?.code === "card_required") return <AddCardCard kind="indexer" quote={detail.quote} compact={compact} className={className} />;
+  // added, a card on file, and the price of a paid read not yet said (backend plan_index._cost_ok_detail): asked once
+  if (detail?.code === "cost_ok_required") return <IndexCostOk detail={detail} compact={compact} className={className} onClose={onClose} />;
   // a model run (or any paid call) refused because no card is on file (or card needs updating): "Add a card" / "Update card"
   if (needsCardFor(detail)) {
     const updateCard = detail?.action === "update_card";
@@ -128,7 +131,7 @@ export default function PaidFeatureLocked({ feature, detail = null, compact = fa
     const buttonLabel = updateCard ? tx("Update card") : "";
     return <AddCardCard kind={(detail.feature || feature) === "hosted_models" ? "model_run" : "assistant"} compact={compact}
       className={className} refresh from={from || "paywall"} resume={resume}
-      title={customTitle} message={customMessage} buttonLabel={buttonLabel} />;
+      title={customTitle} message={customMessage} buttonLabel={buttonLabel} model={detail?.model || model} />;
   }
   const info = PAID_FEATURE_INFO[key] || { name: key, title: tx("Add {{key}}", { key }), unlocks: "" };
   // An explicit signed_in === false (e.g. 401 refusal) overrides a stale cached ka.signed_in === true

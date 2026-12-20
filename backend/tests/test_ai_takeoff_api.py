@@ -83,6 +83,26 @@ def test_scope_says_when_the_plans_are_not_read(client, monkeypatch):
     assert out == {"ready": False, "why": "The plans aren't read yet. AI takeoff starts once reading finishes.", "trades": []}
 
 
+def test_scope_with_no_plan_sheet_says_why_and_what_to_do(client, monkeypatch):
+    """Live test 2026-12-14: "None of these sheets is a plan an AI takeoff reads yet" gave no reason and no next step."""
+    pid = _project(client)
+    sheet = lambda key, title, stype: {"kind": "sheet", "key": key, "facts": {"number": key, "title": title, "sheet_type": stype,  # noqa: E731
+                                                                            "discipline": "architectural"}}
+    rec = {"entities": {"sheet:G001": sheet("G001", "COVER SHEET", "cover"), "sheet:G002": sheet("G002", "GENERAL NOTES", "notes"),
+                        "sheet:G003": sheet("G003", "CODE NOTES", "notes")}}
+    monkeypatch.setattr(ai_takeoff_api, "_record", lambda pid: RecordView(rec))
+    out = client.get(f"/api/projects/{pid}/ai-takeoff/scope").json()
+    assert out["ready"] and out["trades"] == []
+    assert "the 3 sheets are 2 notes, 1 cover" in out["why_none"], out["why_none"]
+    assert "Open a plan sheet" in out["why_none"] and "Documents" in out["why_none"]
+    blank = {"entities": {"sheet:S1": {"kind": "sheet", "key": "S1", "facts": {"number": "S1"}}}}
+    monkeypatch.setattr(ai_takeoff_api, "_record", lambda pid: RecordView(blank))
+    assert "no sheet title could be read" in client.get(f"/api/projects/{pid}/ai-takeoff/scope").json()["why_none"]
+    rec_ok, *_ = _floors()
+    _wire(monkeypatch, rec_ok, FakePlatform(), None)
+    assert "why_none" not in client.get(f"/api/projects/{pid}/ai-takeoff/scope").json()
+
+
 def test_preview_names_the_codes_in_scope_and_writes_nothing(client, monkeypatch):
     pid = _project(client)
     rec, *_ = _floors()

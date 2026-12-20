@@ -19,3 +19,7 @@ assert.equal(q({ unit: "sy", basis: "area_sf" }).qty, 2088.89);
 assert.equal(q({ unit: "sf", basis: "area_sf" }).qty, 18800);
 assert.equal(q({ unit: "lf", basis: "perimeter_lf" }).qty, 600);
 console.log("unit dimension clash ok");
+
+assert.equal(q({unit:'lf',basis:'area_sf'}).qty, null);
+assert.equal(q({unit:'sf',basis:'perimeter_lf'}).qty, null);
+assert.equal(q({unit:'lf',basis:'area_sf',coverage:100}).qty,188);

@@ -7,7 +7,7 @@ the same random install ID as the daily update check (``desktop.json``: ``send_i
 What is sent: the install ID (header ``X-OT-Install``), the event name and the UTC day, and, when signed in, the app's usual Kentucky AI
 token, so the platform can count the account and company it already knows from that token. Never project names, file names, plan
 content, prices or any text. The events (``EVENTS``) are a fixed list (``paywall_shown`` and ``first_paid_result`` also carry which paid feature, indexer | model | assistant, from a fixed list too); ``first_launch`` and ``first_takeoff`` go once per install, the
-others at most once a day each (``measured``: a takeoff measurement was saved that day).
+others at most once a day each (``measured``: a takeoff measurement was saved that day, for weekly retention on the operator board).
 
 Batched and offline-tolerant: ``track`` writes the event to a small queue file next to ``desktop.json`` and a background thread sends
 the queue a few seconds later; whatever could not be sent (offline, the platform down, rate limited) stays queued and goes with the
@@ -51,12 +51,23 @@ BUCKETS = ("0", "1", "2-5", "6-10", "11-25", "26+")
 PAGE_BUCKETS = ("0", "1", "2-5", "6-10", "11-25", "26-50", "51-100", "101-250", "251+")   # lib/uploadEvents.js
 COUNT_BUCKETS = ("0", "1", "2-5", "6-10", "11-25", "26-100", "100+")                     # lib/capture.js countBucket
 PLACE = re.compile(r"^[a-z_]{1,24}$")   # where a card form was opened from (lib/cardFlow.js placeOf), or "elsewhere"
+MCP_ACTIONS = ("propose_takeoff", "propose_candidates", "revise_proposal", "correct_accepted_shapes", "count_takeoff", "set_scale",
+               "add_condition", "trace_line", "derive_base", "derive_transitions", "other")
+TRACE_EVENTS = ("mcp_write_result", "canvas_draw_completed")
 ACTIVITY = {
+    "mcp_write_result": {"action": MCP_ACTIONS, "kind": ("pencil", "write", "estimate"),
+                         "outcome": ("returned", "error", "blocked", "conflict", "awaiting_approval",
+                                     "proposed", "replayed", "no_new_shapes")},
+    "canvas_draw_completed": {"tool": ("area", "rect", "linear", "surface", "deduct", "deduct-rect"),
+                              "corners": COUNT_BUCKETS, "guided": COUNT_BUCKETS, "forced": COUNT_BUCKETS,
+                              "vector_snaps": COUNT_BUCKETS, "limited": COUNT_BUCKETS,
+                              "max_auto_px": ("none", "up_to_1", "1_to_4", "4_to_10", "over_10")},
     "app_opened": {"days_since_last_open": INT},
     "project_source_chosen": {"source": ("blank", "practice_set", "sample"), "has_files": BOOL},
     # one per upload batch, bucketed (the per-file file_count / page_count are kept for an older app's events)
     "plans_uploaded": {"file_count_bucket": BUCKETS, "page_count_bucket": PAGE_BUCKETS, "file_count": INT, "page_count": INT},
     "sheet_opened": {"sheet_index_bucket": BUCKETS},
+    "sheet_open_failed": {"reason_code": ("too_large", "damaged", "password", "network", "timeout", "other"), "attempt": INT, "pages": INT},
     "scale_set": {"method": _CODE, "was_detected": BOOL, "bulk": BOOL, "sheets": INT},
     "condition_created": {"kind": _CODE, "via": _CODE},
     "first_measurement_made": {"tool": _CODE, "kind": _CODE, "seconds_since_project_created": INT},
@@ -415,7 +426,12 @@ def _flush_activity(path: Path) -> int:
         with _lock:
             data = _load(path)
             data["activity"] = _fresh_activity(data["activity"])
-            batch = data["activity"][:ACTIVITY_BATCH]
+            # Keep new event schemas separate so a platform on its previous
+            # allowlist cannot reject existing events in the same HTTP 400.
+            pending = data["activity"]
+            batch = [e for e in pending if e["event"] not in TRACE_EVENTS][:ACTIVITY_BATCH]
+            if not batch:
+                batch = pending[:ACTIVITY_BATCH]
         if not batch:
             return sent
         headers = {"X-OT-Install": iid, "X-OT-Version": _version(), "Content-Type": "application/json", "Accept": "application/json"}

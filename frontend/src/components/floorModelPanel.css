@@ -36,3 +36,19 @@
   .fm-dot, .fm-bar.is-running span { animation: none; }
   .fm-bar.is-running span { left: 0; width: 100%; opacity: .5; }
 }
+/* the room list's "N more" / "Show fewer": a plain button in the list's own line style */
+.fm-more { width: 100%; padding: 0; border: 0; background: none; color: var(--cobalt); font: inherit; text-align: left; cursor: pointer; }
+.fm-more:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.hvac-card { max-height: calc(100dvh - 84px); overflow-y: auto; }
+.hvac-card .fm-actions { flex-wrap: wrap; }
+.hvac-card .hvac-version { color: var(--ink-muted); font: 11px var(--f-mono); overflow-wrap: anywhere; }
+.hvac-warning { margin: 10px 0 0; padding: 8px 11px; border-inline-start: 3px solid #c58b20; background: var(--paper-cream); }
+.hvac-warning button { margin-top: 6px; }
+
+.hvac-schedules { margin-block: 10px; font-size: 12px; line-height: 1.45; }
+.hvac-schedules summary { cursor: pointer; font-weight: 650; padding: 6px 0; }
+.hvac-issues { max-height: 175px; overflow-y: auto; margin-block: 6px; }
+.hvac-issues button { display: block; width: 100%; border: 0; border-top: 1px solid var(--line); text-align: start; color: inherit; font: inherit; background: transparent; padding: 7px 3px; cursor: pointer; }
+.hvac-issues button:hover { background: var(--paper-cream); }
+.hvac-issues small { display: block; color: var(--ink-muted); overflow-wrap: anywhere; }

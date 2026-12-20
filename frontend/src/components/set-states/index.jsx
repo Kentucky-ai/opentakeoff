@@ -3,7 +3,7 @@
 // quiet secondary). Loading is a skeleton in the final layout — the same title-block cells and table rows the page will
 // draw — so nothing jumps when the data lands. Styles: styles/platform.css (.ps-*).
 //
-//   <EmptyState mark="none" title="No bids yet" body="…" action={{ label: "New project", to: "/projects/new" }} />
+//   <EmptyState mark="none" title="No bids yet" body="…" action={{ label: "New project", to: "/projects/start" }} />
 //   <ErrorState title="Projects didn't load" error={err} onRetry={load} />
 //   <LoadingTable rows={6} cols={[40, 18, 12, 12, 10]} label="Loading projects" />
 import { Link } from "react-router";
@@ -79,7 +79,7 @@ export function LoadingTable({ rows = 6, cols = [36, 18, 12, 12, 12], label = "L
 
 /** Title-block-shaped skeleton cells (same heights as TitleBlock) for a page whose numbers are still loading. */
 export function loadingCells(labels) {
-  return labels.map((label, i) => ({ label, value: <span className="set-skel" style={{ width: i === 0 ? 96 : 28, height: 14 }} />, lead: i === 0,
+  return labels.map((label, i) => ({ label: tx(label), value: <span className="set-skel" style={{ width: i === 0 ? 96 : 28, height: 14 }} />, lead: i === 0,
     note: <span className="set-skel" style={{ width: i === 0 ? 72 : 56 }} /> }));
 }
 

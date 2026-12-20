@@ -29,6 +29,18 @@ assert.deepEqual([...out.keys()], ["c"]);
 assert.ok(out.get("c") > 5);
 assert.equal(outlierLines([["a", 100], ["b", 1000000]]).size, 0, "two lines are too few to call one an outlier");
 assert.equal(outlierLines([["a", 100], ["b", 120], ["c", 300]]).size, 0, "an ordinary big line is not flagged");
+// like with like (live test #50, fictional): a correct LVT line is most of a flooring bid's money, "6× the rest", and
+// its price is an ordinary price per sf: never flagged. The mistyped price still is, against its unit's peers or alone.
+const lvt = { unit: "sf", unit_price: 4.25 }, base = { unit: "lf", unit_price: 2.1 }, trans = { unit: "ea", unit_price: 38 };
+const floor = [["lvt", 3485, lvt], ["base", 294, base], ["trans", 190, trans], ["adh", 287, { unit: "sf", unit_price: 0.35 }]];
+assert.equal(outlierLines(floor.slice(0, 3)).size, 0, "a big line at an ordinary price per its own unit is not an outlier");
+assert.equal(outlierLines(floor).size, 0, "nor against a cheap line of the same unit");
+assert.deepEqual([...outlierLines([["a", 7479.55, { unit: "sf", unit_price: 1.85 }], ["b", 4043, { unit: "lf", unit_price: 3 }],
+  ["c", 905_000_000, { unit: "sf", unit_price: 129510.85 }]]).keys()], ["c"], "the mistyped price per sf is still flagged");
+assert.deepEqual([...outlierLines([["a", 300, base], ["b", 190, trans], ["c", 905_000, { unit: "sf", unit_price: 2463 }]]).keys()], ["c"],
+  "with no sf line to compare, a price per sf no one bids is flagged");
+assert.deepEqual([...outlierLines([["a", 300, base], ["b", 190, trans], ["c", 40_000, { unit: "ea", unit_price: 40_000 }]]).keys()], ["c"],
+  "a count with no peer: its size alone still asks");
 
 // a four-digit unit cost prints with its separator (the column is sized for it in workspace.css)
 assert.equal(rateCellText(1850), "1,850.00");

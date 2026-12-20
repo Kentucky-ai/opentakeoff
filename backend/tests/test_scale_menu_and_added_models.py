@@ -59,3 +59,94 @@ def test_an_unreadable_model_reads_as_not_added(client, monkeypatch):
     monkeypatch.setattr(plan_models, "status", lambda kind, fresh=False: {"available": False, "reason": "not_added"})
     monkeypatch.setattr(floor_model, "configured", lambda: (_ for _ in ()).throw(RuntimeError("offline")))
     assert client.get("/api/ka/added-models").json()["added"] == {"doors": False, "walls": False, "windows": False, "floors": False, "hvac": False}
+
+
+def test_floors_hvac_and_doors_carry_their_catalogue_price(client, monkeypatch):
+    """Live e2e: the AI takeoff menu showed no price (and no "free") for Floors & Rooms, HVAC and Doors: their status
+    reports no price, so the per-sheet price comes from the model's row in the company's tool catalogue."""
+    import door_detect
+    import floor_model
+    import hvac_model
+    import kentucky_ai
+    import plan_models
+    monkeypatch.setattr(hvac_model, "configured", lambda: True)
+    monkeypatch.setattr(hvac_model, "HVAC_SLUG", lambda: "hvac-fictional")
+    monkeypatch.setattr(floor_model, "configured", lambda: True)
+    monkeypatch.setattr(floor_model, "FLOOR_SLUG", lambda: "floor-rooms")
+    monkeypatch.setattr(door_detect, "status", lambda: {"available": True})
+    monkeypatch.setattr(door_detect, "slug", lambda: "door-finder-fictional")
+    monkeypatch.setattr(plan_models, "status", lambda kind, fresh=False: {"available": kind == "walls", "price_usd": "0.40"})
+
+    class _R:
+        def json(self):
+            return {"tools": [{"name": "floor_rooms_predict", "slug": "floor-rooms", "model": {"slug": "floor-rooms", "price_per_call_usd": 1.5}},
+                              {"name": "hvac_fictional_predict", "model": {"slug": "hvac-fictional", "price_per_call_usd": "0"}},
+                              {"name": "door_finder_fictional_predict", "model": {"slug": "door-finder-fictional", "price_per_call_usd": "0.25"}}]}
+
+    monkeypatch.setattr(kentucky_ai, "call", lambda *a, **k: _R())
+    got = client.get("/api/ka/added-models").json()
+    assert got["prices"] == {"walls": "0.40", "floors": "1.50", "hvac": "0.00", "doors": "0.25"}
+
+
+def test_an_unreadable_catalogue_leaves_the_price_unknown(client, monkeypatch):
+    import door_detect
+    import floor_model
+    import hvac_model
+    import kentucky_ai
+    import plan_models
+    monkeypatch.setattr(hvac_model, "configured", lambda: False)
+    monkeypatch.setattr(floor_model, "configured", lambda: True)
+    monkeypatch.setattr(door_detect, "status", lambda: {"available": False})
+    monkeypatch.setattr(plan_models, "status", lambda kind, fresh=False: {"available": False})
+    monkeypatch.setattr(kentucky_ai, "call", lambda *a, **k: (_ for _ in ()).throw(kentucky_ai.PaidServiceError("down")))
+    got = client.get("/api/ka/added-models").json()
+    assert got["added"]["floors"] is True and got["prices"] == {}
+
+
+def test_a_model_added_again_is_offered_at_the_next_refresh_not_a_minute_later(client, monkeypatch):
+    """Tester 2026-12-15: after the wall detector was added again in the Marketplace, the AI takeoff menu hid Walls for one
+    to two minutes: the "not added" answer was kept for its minute (plan_models.STATUS_TTL_S). The app's refresh after a
+    Marketplace change (POST /api/kentucky/refresh -> kentucky_link.refresh) now drops it, on an add and on a removal."""
+    import sys
+
+    import httpx
+
+    import door_detect
+    import floor_model
+    import hvac_model
+    import kentucky_link
+    import plan_models
+
+    class KA:
+        tools: list = []
+
+        def signed_in_now(self):
+            return True
+
+        def can_add_paid(self):
+            return True
+
+        def add_url(self, feature):
+            return "https://ka.invalid/ka/models/"
+
+        def call(self, feature, method, path, **kw):
+            return httpx.Response(200, json={"tools": self.tools})
+
+    ka = KA()
+    monkeypatch.setitem(sys.modules, "kentucky_ai", ka)
+    monkeypatch.setattr(door_detect, "status", lambda: {"available": False})
+    monkeypatch.setattr(floor_model, "configured", lambda: False)
+    monkeypatch.setattr(hvac_model, "configured", lambda: False)
+    monkeypatch.setattr(kentucky_link, "extensions", lambda force=False: {"extensions": []})
+    monkeypatch.setattr(kentucky_link, "view", lambda: {})
+    plan_models.forget_status()
+    walls = lambda: client.get("/api/ka/added-models").json()["added"]["walls"]  # noqa: E731
+    assert walls() is False
+    ka.tools = [{"slug": "wall-detector", "in_my_models": True}]          # added again in the Marketplace
+    assert walls() is False                                               # the minute-old answer, until the app asks afresh
+    assert client.post("/api/kentucky/refresh").status_code == 200
+    assert walls() is True
+    ka.tools = [{"slug": "wall-detector", "in_my_models": False}]         # and removed
+    client.post("/api/kentucky/refresh")
+    assert walls() is False
+    plan_models.forget_status()

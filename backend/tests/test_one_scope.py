@@ -146,3 +146,23 @@ def test_typed_trades_keep_their_acronyms_in_package_labels():
     labels = [p["label"] for p in project_scope.packages_for_company_trades(
         ["hvac", "fire alarm", "low voltage", "wood base", "mep coordination"])]
     assert labels == ["General", "Mechanical / HVAC", "Fire alarm", "Low voltage", "Finish carpentry", "MEP coordination"]
+
+
+def test_a_new_project_opens_on_the_company_primary_trade(tmp_path, monkeypatch):
+    """Tester 2026-12-15: a new project's trade was General instead of the company's trade (the blank canvas creates the
+    project with no packages, and the company packages always opened on General)."""
+    client = _client(tmp_path, monkeypatch)
+    settings_mod.update_settings(trades_in_scope=["paint", "drywall"], primary_trade="drywall")
+    rec = store.get_project(client.post("/api/projects", json={"name": "Primary trade", "blank_start": True}).json()["id"])
+    assert rec["active_work_package_id"] == "drywall"
+    assert client.get("/api/company/trade-packages").json()["company_active_package_id"] == "drywall"
+    settings_mod.update_settings(trades_in_scope=["paint", "drywall"], primary_trade="")
+    rec = store.get_project(client.post("/api/projects", json={"name": "No primary"}).json()["id"])
+    assert rec["active_work_package_id"] == "paint", "no primary: the first trade the company picked"
+
+
+def test_a_new_project_opens_on_general_only_when_the_company_picked_no_trade(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    rec = store.get_project(client.post("/api/projects", json={"name": "Unset company"}).json()["id"])
+    assert [p["id"] for p in rec["work_packages"]] == ["general"]
+    assert rec["active_work_package_id"] == "general"

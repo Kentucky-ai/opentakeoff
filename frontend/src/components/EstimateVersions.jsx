@@ -4,8 +4,9 @@ import { formatDay, formatMoney } from "../lib/displayFormat.js";
 import ListMore from "./ListMore.jsx";
 
 // a version's name may carry the day it was banked as an ISO date ("… — 2026-10-30"): said as a day, like the rest
-const label = (s) => String(s || "").replace(/\b(\d{4}-\d{2}-\d{2})(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?\b/g, (m, d) => formatDay(d) || m);
+const label = (s) => bankedName(String(s || "")).replace(/\b(\d{4}-\d{2}-\d{2})(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?\b/g, (m, d) => formatDay(d) || m);
 import { plural } from "../lib/vocabulary.js";
+import { bankedName } from "../lib/builtinNames.js";
 import { lineDetails } from "../lib/catchup.js";
 import { Icon } from "../brand/icons.jsx";
 import { confirmDialog, promptDialog } from "../lib/dialogs.js";
@@ -13,8 +14,9 @@ import { toast } from "../lib/toast.js";
 import "../styles/estimateGrid.css";
 import { tx, appLocale } from "../i18n/index.js";
 
+// i18n: translate values
 const KIND = { bid: "Submitted bid", saved: "Saved version", snapshot: "Snapshot", named: "Named snapshot" };
-const kindLabel = (v) => (v.kind === "named" && v.auto === "as_submitted" ? tx("Submitted bid") : KIND[v.kind] || v.kind);
+const kindLabel = (v) => (v.kind === "named" && v.auto === "as_submitted" ? tx("Submitted bid") : KIND[v.kind] ? tx(KIND[v.kind]) : v.kind);
 const when = (s) => (s ? new Date(s).toLocaleString(appLocale(), { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "");
 
 // The estimate's history in one list (audit #70): submitted bids, saved versions and the snapshots banked before a

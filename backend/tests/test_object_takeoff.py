@@ -384,3 +384,43 @@ def test_wall_finishes_are_not_read_by_the_wall_model(monkeypatch, trade, mk, us
     monkeypatch.setattr(plan_models, "status", lambda kind: {"available": True})
     run = types.SimpleNamespace(spec=trades.resolve(trade), options={"measure_kind": mk} if mk else {})
     assert (measure.company_model(run) is not None) is used
+
+
+SPRINKLER_ROW = {"name": "kentucky_ai_sprinkler_detector_predict", "title": "Fire Suppression & Sprinklers (Beta): find items",
+                 "model": {"slug": "kentucky-ai-sprinkler-detector", "name": "Fire Suppression & Sprinklers (Beta)",
+                           "task": "instance_segmentation", "price_per_call_usd": "1.0000", "reads_pdf": True},
+                 "input_schema": {"properties": {"image": {}, "pdf": {}, "px_per_ft": {}}},
+                 "output": {"shape": "box", "classes": ["sprinkler_head", "pendent", "sprinkler_pipe"]}}
+
+
+def test_a_model_that_reads_the_pdf_page_is_sent_the_page_beside_the_picture(monkeypatch):
+    """The fire suppression model (and HVAC) reads the PDF page itself: the platform lists it with reads_pdf, and the app sends
+    the one-page PDF beside its picture; a model that reads pictures gets the picture only."""
+    ka = _FakeKA([SPRINKLER_ROW, HVAC_ROW], answer={"predictions": []})
+    monkeypatch.setattr(plan_models, "_ka", lambda: ka)
+    plan_models.forget_catalogue()
+    try:
+        assert plan_models.spec("kentucky-ai-sprinkler-detector").get("pdf") is True
+        assert not plan_models.spec("hvac-equipment-duct-detector").get("pdf")
+        plan_models.predict("kentucky-ai-sprinkler-detector", b"png", 24.0, b"%PDF-1.7 page")
+        path, body = ka.sent[-1]
+        assert path == "/v1/models/kentucky-ai-sprinkler-detector/predict"
+        assert set(body) == {"image", "px_per_ft", "pdf_page_b64"}
+        import base64
+        assert base64.b64decode(body["pdf_page_b64"]) == b"%PDF-1.7 page"
+    finally:
+        plan_models.forget_catalogue()
+        plan_models._generic_seen.clear()
+
+
+def test_a_run_the_model_traced_is_measured_along_its_line_and_a_head_counts():
+    ft = 24.0
+    preds = [{"label": "pendent", "confidence": 0.9, "bbox": [100, 100, 6, 6]},
+             {"label": 'sprinkler_pipe_1"', "confidence": 0.9, "bbox": [100, 200, 30 * ft, 0],
+              "line": [[100, 200], [100 + 30 * ft, 200]], "length_ft": 29.5},
+             {"label": "sprinkler_pipe_branch", "confidence": 0.9, "bbox": [100, 300, 10 * ft, 0],
+              "line": [[100, 300], [100 + 10 * ft, 300]]}]
+    items = plan_models.read_predictions({"predictions": preds}, [])
+    assert "line" not in items[0] and items[1]["line"] == [[100, 200], [100 + 30 * ft, 200]] and items[1]["length_ft"] == 29.5
+    assert "length_ft" not in items[2]
+    assert plan_models.measure_outline(items[0]["points"], "box", ft)["measure"] == "ea"

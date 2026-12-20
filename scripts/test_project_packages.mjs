@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { activePackage, defaultActivePackageId, conditionDefaults, flooringPackageRows, conditionInput, addedWorkPackage, groupScopeByTrade, packageForTrade, packagesWith, packagesWithout, typedTradeChoice } from '../frontend/src/lib/projectPackages.js';
+import { activePackage, defaultActivePackageId, conditionDefaults, flooringPackageRows, conditionInput, addedWorkPackage, groupScopeByTrade, newConditionPackageId, packageForTrade, packagesServingTrade, packagesWith, packagesWithout, typedTradeChoice } from '../frontend/src/lib/projectPackages.js';
 
 // Packages as the server builds them from the company's trades (project_scope.packages_for_company_trades).
 const P = {
@@ -52,6 +52,10 @@ assert.equal(defaultActivePackageId(pick('general', 'flooring', 'drywall')), 'fl
 assert.equal(defaultActivePackageId(pick('general', 'drywall')), 'drywall');
 assert.equal(defaultActivePackageId(pick('general', 'paint')), 'paint', 'the first trade of the bid, suite or not');
 assert.equal(defaultActivePackageId(pick('general')), 'general', 'General alone');
+// the company's primary trade wins when it is in the bid (tester 2026-12-15: a new project opened on General)
+assert.equal(defaultActivePackageId(pick('general', 'flooring', 'drywall'), 'drywall'), 'drywall');
+assert.equal(defaultActivePackageId(pick('general', 'flooring'), 'roofing'), 'flooring', 'a primary not in the bid is ignored');
+assert.equal(defaultActivePackageId(pick('general'), ''), 'general');
 console.log('New project: the first trade suite opens active');
 
 // One Scope (2026-10-21): scope rows by trade; a trade not in the bid lands in By others.
@@ -86,10 +90,67 @@ assert.equal(packageForTrade(bid, 'paint'), 'paint');
 assert.equal(packageForTrade(bid, 'Acoustical Ceiling'), 'acoustical-ceiling');
 assert.equal(packageForTrade(bid, 'doors and windows'), 'doors_windows');
 assert.equal(packageForTrade(bid, 'roofing'), 'general');
-assert.equal(packageForTrade(bid, 'general'), 'flooring');
+assert.equal(packageForTrade(bid, 'general'), 'general');   // General is the General package, not the active trade's (trades tester 2026-12-16)
 assert.equal(packageForTrade({ ...bid, work_packages: pick('flooring', 'paint') }, 'roofing'), 'flooring');
 assert.equal(packageForTrade({ ...bid, legacy_defaults: true }, 'paint'), '');
+assert.equal(packageForTrade({ ...bid, work_packages: pick('flooring', 'paint') }, 'general'), 'flooring');   // no General package: the active one
 console.log("New trade conditions: booked to their trade's package, else General");
+
+// The package a condition minted on the canvas is filed in (trades tester 2026-12-16: a Paint, Flooring and Doors company,
+// the picker on Paint; F-1, a Flooring area of 731.59 sf, was filed in Paint's package, read "Who supplies this is not
+// set" with no price box and was left out of the bid; G-1, typed General with the picker on Doors, was filed in Doors).
+{
+  const tested = { work_packages: pick('general', 'paint', 'flooring', 'doors_windows'), active_work_package_id: 'paint' };
+  const flooring = conditionInput(tested, { suite_id: 'flooring' });       // the Add condition dialog's Flooring kind
+  assert.equal(flooring, null);
+  assert.equal(newConditionPackageId(tested, flooring), 'flooring', 'a Flooring condition is filed under Flooring, the trade of its type');
+  assert.equal(newConditionPackageId({ ...tested, active_work_package_id: 'doors_windows' }, { trade: 'general' }), 'general', 'General goes to the General package');
+  assert.equal(newConditionPackageId(tested, { trade: 'paint' }), 'paint');
+  assert.equal(newConditionPackageId(tested, { trade: 'doors and windows' }), 'doors_windows');
+  assert.equal(newConditionPackageId(tested, conditionInput(tested, null)), 'paint', 'a draw with no condition stays in the trade on screen');
+  // two flooring packages: the active one keeps its own flooring condition
+  const twoFloors = { work_packages: [...pick('general', 'flooring'), { id: 'flooring-east', label: 'Flooring east', trade: 'flooring', suite_id: 'flooring' }], active_work_package_id: 'flooring-east' };
+  assert.equal(newConditionPackageId(twoFloors, conditionInput(twoFloors, { suite_id: 'flooring' })), 'flooring-east');
+  // no Flooring package: General owns it (it prices), never Paint's
+  assert.equal(newConditionPackageId({ ...tested, work_packages: pick('general', 'paint') }, null), 'general');
+  // a trade nobody serves: the General package the project gains; a legacy project books nothing
+  assert.equal(newConditionPackageId({ ...tested, work_packages: pick('paint', 'flooring') }, { trade: 'roofing' }), 'general');
+  assert.equal(newConditionPackageId({ ...tested, legacy_defaults: true }, null), '');
+  assert.equal(newConditionPackageId(null, null), '');
+  // the canvas mints through it
+  const canvas = (await import('node:fs')).readFileSync(new URL('../frontend/src/pages/TakeoffCanvas.jsx', import.meta.url), 'latin1');
+  // (the mint itself, with the package set last: lib/mintCondition.js, scripts/test_mint_condition_package.mjs)
+  assert.match(canvas, /const packageFor = mintPackageFor\(capabilities, generic\);/);
+  assert.match(canvas, /const c = mintedCondition\(\{ id: uid\("cnd"\), tag, capabilities, generic, si,/);
+  assert.doesNotMatch(canvas, /work_package_id: defaults\.work_package_id/);
+  // the General package's toast reads as project costs, and a 409 (the condition's save already gave the project General
+  // on the server, project_scope.gain_general_package) re-reads the packages instead of an error
+  assert.match(canvas, /general \? tx\("Added a General work package for this project's own costs\."\)/);
+  assert.match(canvas, /if \(e\?\.status === 409\) \{ refreshCapabilities\(\); return; \}/);
+}
+// a company with no General trade (Paint, Flooring, Doors): G-1, General with the picker on Doors, listed under Doors on the
+// canvas and only on the Doors tab of the Estimate while the CSV said General (coordinator live check of 21de6f280). The
+// project gains a General package, as it does for a trade nobody serves, and G-1 is filed there.
+{
+  const noGeneral = { work_packages: pick('paint', 'flooring', 'doors_windows'), active_work_package_id: 'doors_windows' };
+  const gained = packagesServingTrade(noGeneral, 'general');
+  assert.deepEqual(gained?.map((p) => p.id), ['paint', 'flooring', 'doors_windows', 'general'], 'a General condition makes the project gain General');
+  assert.equal(gained.at(-1).trade, 'general');
+  assert.equal(newConditionPackageId(noGeneral, { trade: 'general' }), 'general', 'never Doors');
+  assert.equal(newConditionPackageId(noGeneral, conditionInput(noGeneral, null)), 'doors_windows', 'a draw with no condition stays on Doors');
+  assert.equal(packagesServingTrade({ ...noGeneral, work_packages: pick('general', 'doors_windows') }, 'general'), null, 'General already there');
+  assert.equal(packagesServingTrade({ ...noGeneral, legacy_defaults: true }, 'general'), null);
+  // filed there, the canvas rail and the Estimate both put G-1 under General (a tab of its own)
+  const { tradeKeyOf } = await import('../frontend/src/lib/conditionTrades.js');
+  const { estimateView } = await import('../frontend/src/lib/estimateView.js');
+  const g1 = { id: 'g1', finish_tag: 'G-1', trade: 'general', work_package_id: newConditionPackageId(noGeneral, { trade: 'general' }) };
+  assert.equal(tradeKeyOf(g1, noGeneral.work_packages), 'general', 'before the package arrives');
+  assert.equal(tradeKeyOf(g1, gained), 'general');
+  const view = estimateView({ lines: [{ id: 'EL-1', scope_item_ref: 's-g1', item: 'Fictional cleanup', qty: 1 }] },
+    { scope_items: [{ id: 's-g1', finish_tag: 'G-1', trade: 'general', work_package_id: g1.work_package_id }] }, { work_packages: gained });
+  assert.deepEqual(view.packages, [{ id: 'general', label: 'General' }]);
+}
+console.log('New conditions: filed under the trade of their type, General under General');
 // Scope tab: an item booked to another trade's package shows under its own trade, else General (as it prices)
 const misbooked = groupScopeByTrade([{ id: 'act', trade: 'acoustical ceiling', work_package_id: 'flooring' },
   { id: 'roof', trade: 'roofing', work_package_id: 'flooring' }, { id: 'cpt', trade: '', work_package_id: 'flooring' }], bid.work_packages);

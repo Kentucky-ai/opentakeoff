@@ -186,7 +186,7 @@ def test_bid_sheet_formulas_carry_cached_values_and_print_one_page_wide(tmp_path
     assert shown["H6"].value == pytest.approx(summary["bid_total"], abs=0.05)
     blanks = [c.coordinate for row in live.iter_rows() for c in row
               if isinstance(c.value, str) and c.value.startswith("=") and shown[c.coordinate].value is None
-              and not (c.column == 8 and shown.cell(c.row, 3).value is None)]
+              and not (c.column in (8, 11) and shown.cell(c.row, 3).value is None)]   # Extended, Line bid
     assert not blanks, blanks
     assert live.page_setup.orientation == "landscape"
     assert live.page_setup.fitToWidth == 1 and live.page_setup.fitToHeight == 0

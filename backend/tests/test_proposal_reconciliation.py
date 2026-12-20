@@ -139,7 +139,8 @@ def test_every_itemized_section_adds_up_to_its_breakdown_row(e2e, unit_prices):
                 assert re.fullmatch(r"\$\d[\d,]*\.\d{2,4}", unit), unit     # 2 to 4 decimals: the fewest that reproduce the amount
                 assert _times(qty, unit) == _cents(cells[-1]), (name, cells)
             else:
-                assert len(cells) == 5 and not any(c.startswith("$") for c in cells[:-1]), cells   # item, tag, qty, unit, amount
+                # item, qty, unit, amount: the client copy has no tag column (tester 2026-12-15; the Internal draft keeps it)
+                assert len(cells) == 4 and not any(c.startswith("$") for c in cells[:-1]), cells
         assert total == round(dict(rows)[name] * 100), name
     if unit_prices:
         assert rounding, "this bid's unit prices round, and the rounding prints as its own line"
@@ -312,7 +313,7 @@ def test_one_date_format_and_no_dash_rows():
 
 def test_the_jobsite_address_prints_from_the_plans_when_the_project_has_none(monkeypatch, e2e):
     model, priced, _ = e2e
-    found = {"address": {"value": "3410 K Street, Set E City, OR 97814", "sheet": "G-001", "strong": False},
+    found = {"address": {"value": "3410 K Street, Set E City, OR 97814", "sheet": "G-001", "strong": True},
              "architect": {"value": "Unlabeled Studio", "sheet": "G-001", "strong": False},
              "plan_date": {"value": "05/16/2025", "sheet": "G-001", "strong": True}}
     monkeypatch.setattr(px, "_plans_found", lambda m, r: found)
@@ -334,6 +335,46 @@ def test_the_jobsite_address_prints_from_the_plans_when_the_project_has_none(mon
     gate = bid_gate.evaluate(readiness=None, ctx=ctx, record={"gc": "GC"}, plans={"found": found})
     header = next(w for w in gate["warnings"] if w["key"] == "header_fields")
     assert "Jobsite address" not in header["detail"] and "header fields would print blank" in header["detail"]
+
+
+def test_an_unsure_plans_address_is_offered_never_printed(monkeypatch, e2e):
+    """TTV walk 2026-12-10: a bare ADDRESS on the cover (the architect's office) printed as the jobsite on the client copy."""
+    model, priced, _ = e2e
+    found = {"address": {"value": "3765 S Higuera St, Suite 102", "sheet": "G-001", "strong": False}}
+    monkeypatch.setattr(px, "_plans_found", lambda m, r: found)
+    ctx = px.build_context(model, {"name": "Set E"}, {}, priced)
+    assert ctx["project"]["address"] == "" and "address" not in ctx["project"]["from_plans"]
+    assert "Higuera" not in px.render_html(ctx)
+    addr = next(g for g in bid_gate.header_gaps({"gc": "GC"}, {"found": found}) if g["field"] == "address")
+    assert not addr["prints_from_plans"] and addr["from_plans"]["value"].startswith("3765")   # still offered to take
+
+
+def test_the_jobsite_is_never_the_architects_office(monkeypatch, e2e):
+    """Tester 2026-12-15: the client PDF's jobsite read "3765 S Higuera St, Suite 102", the architect's office in the title
+    block (the AI parse's title-block address, copied onto the project). The jobsite is the project's own address; an
+    address the plans' directory prints under a role is an office, never printed; blank when unknown."""
+    import title_block
+    from modules.estimator_guide.model import ProjectMeta
+    model, priced, _ = e2e
+    office = "3765 S Higuera St, Suite 102"
+    info = {"directory": [{"role": "ARCHITECT", "lines": ["Example Design Studio", office, "San Luis Obispo, CA 93401",
+                                                          "P: (555) 010-1794"], "sheet": "G-001"}]}
+    offices = title_block.office_addresses(info)
+    assert title_block.is_office("3765 S. HIGUERA ST", offices) and not title_block.is_office("12 Fictional Ave", offices)
+    found = {"address": {"value": office + ", San Luis Obispo, CA 93401", "sheet": "G-001", "strong": True}}
+    title_block._drop_offices(found, offices)
+    assert "address" not in found, "a strong read of the architect's office is still no jobsite"
+    # the title block's address on the model is never the jobsite, and nothing is read from it
+    model.project_meta = ProjectMeta(address=office, architect="Example Design Studio")
+    monkeypatch.setattr(px, "_plans_info", lambda m, r: {"found": {}, "offices": offices})
+    ctx = px.build_context(model, {"name": "Set E"}, {}, priced)
+    assert ctx["project"]["address"] == "" and "Higuera" not in px.render_html(ctx)
+    # an office address already on the project (an earlier parse copied it) is not printed either
+    ctx = px.build_context(model, {"name": "Set E", "address": office}, {}, priced)
+    assert ctx["project"]["address"] == "" and "Higuera" not in px.render_html(ctx)
+    # the project's own jobsite prints
+    ctx = px.build_context(model, {"name": "Set E", "address": "12 Fictional Ave, Springfield, IL"}, {}, priced)
+    assert ctx["project"]["address"] == "12 Fictional Ave, Springfield, IL"
 
 
 def test_an_internal_draft_names_the_open_checks_from_the_workspace(e2e):
@@ -372,7 +413,10 @@ def test_materials_and_quantities_names_every_row_counts_print_whole_and_the_bid
                                   unit_cost=1850.0, section="equipment")]
     priced = pricing_mod.price_model(model, PRICING)
     ctx = px.build_context(model, {"name": "Set E"}, {}, priced)
-    fields = px.template_fields(ctx)
+    # the tag columns are the estimator's: the Internal draft prints them (the client copy names the items only)
+    fields = px.template_fields(px.as_internal(ctx))
+    client = px.template_fields(ctx)
+    assert "R-100" not in client["materials_table"].html and "Fictional TPO membrane 60 mil" in client["materials_table"].html
     rows = re.findall(r"<tr><td[^>]*>(.*?)</td>.*?<td class=\"num\">([^<]*)</td></tr>", fields["materials_table"].html, re.S)
     named = {re.sub(r"<[^>]+>", " ", cell).split()[0]: (" ".join(re.sub(r"<[^>]+>", " ", cell).split()[1:]), qty) for cell, qty in rows}
     assert named["R-100"][0] == "Fictional TPO membrane 60 mil"

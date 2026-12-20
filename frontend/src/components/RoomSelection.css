@@ -1,0 +1,14 @@
+.room-pick { position:absolute; inset:0; width:100%; height:100%; z-index:6; cursor:crosshair; touch-action:none; }
+.room-pick-tools {
+  position:absolute; z-index:9; left:50%; transform:translateX(-50%); top:12px;
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:4px;
+  width:max-content; max-width:94%; padding:7px; font-size:12px; font-weight:600;
+  background:var(--paper-bright,#fff); color:var(--ink); border:1px solid var(--ink-faint);
+  border-radius:8px; box-shadow:var(--shadow-pop); cursor:default;
+}
+.room-pick-tools button { background:transparent; color:inherit; border:0; font:inherit; padding:7px; border-radius:4px; cursor:pointer; }
+.room-pick-tools button:hover:enabled { background:var(--ink-faint); }
+.room-pick-tools button[aria-pressed=true], .room-pick-tools button[aria-pressed=true]:hover { background:var(--cobalt); color:var(--accent-contrast); }
+.room-pick-tools button:disabled { opacity:.45; cursor:default; }
+.room-pick-tools i { border-left:1px solid var(--ink-faint); height:20px; margin:0 3px; }
+.room-pick-tools small { flex-basis:100%; text-align:center; font-size:11px; font-weight:400; }

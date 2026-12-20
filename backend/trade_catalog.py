@@ -115,8 +115,19 @@ TRADES: tuple[Trade, ...] = (
                    "wall protection", "fire extinguishers", "window treatments"), measures=("count", "linear")),
     # 2026-12-08: selective demolition is bid as its own trade (D-sheets: remove doors, partitions, flooring); it was
     # typed by hand and fell to General's area measure. Doors and fixtures removed are counted, partitions run linear.
+    # 2026-12-10: divisions 11-14 (library import: elevators, food service, blinds, metal buildings arrived with no trade)
+    Trade("equipment", "Equipment", "count", aliases=('food service equipment', 'kitchen equipment', 'appliances', 'residential appliances', 'loading dock equipment', 'laboratory equipment', 'athletic equipment', 'division 11'), measures=('count',)),
+    Trade("furnishings", "Furnishings", "count", aliases=('window treatments', 'blinds', 'shades', 'furniture', 'entrance mats', 'site furnishings', 'division 12'), measures=('count', 'linear', 'area')),
+    Trade("special construction", "Special construction", "area", aliases=('pre-engineered metal building', 'metal building', 'pre-engineered building', 'division 13'), measures=('area', 'count')),
+    Trade("conveying", "Conveying", "count", aliases=('elevator', 'elevators', 'escalator', 'wheelchair lift', 'dumbwaiter', 'division 14'), measures=('count',)),
     Trade("demolition", "Demolition", "area",
-          aliases=("demo", "selective demolition", "demolition and removal", "interior demolition"), measures=("area", "linear", "count")),
+          aliases=("demo", "selective demolition", "demolition and removal", "interior demolition", "abatement",
+                   "asbestos abatement", "hazardous materials", "division 2"), measures=("area", "linear", "count", "volume")),
+    # 2026-12-10: division 01 (library setup: temporary fence, toilets, dumpsters, scaffolding, site services by the month)
+    Trade("general conditions", "General conditions", "count",
+          aliases=("general requirements", "temporary facilities", "temporary construction", "temporary works", "site services",
+                   "division 1", "division 01", "gc general conditions", "temporary fence", "temporary power"),
+          measures=("count", "linear", "area")),
 )
 
 _KEY = lambda text: " ".join(str(text or "").lower().replace("&", " and ").replace("_", " ").replace("/", " ").replace("-", " ").split())  # noqa: E731
@@ -232,6 +243,12 @@ COST_CODES: dict[str, tuple[tuple[str, str], ...]] = {
     "sitework": (("31 00 00", "Earthwork"), ("32 12 00", "Flexible paving"), ("32 16 00", "Curbs and gutters"), ("33 00 00", "Utilities")),
     "landscaping": (("32 84 00", "Planting irrigation"), ("32 90 00", "Planting")),
     "demolition": (("02 41 00", "Demolition"), ("02 41 19", "Selective demolition")),
+    "general conditions": (("01 50 00", "Temporary facilities and controls"), ("01 52 00", "Construction facilities"),
+                           ("01 56 00", "Temporary barriers and enclosures"), ("01 74 00", "Cleaning and waste management")),
+    "equipment": (('11 00 00', 'Equipment'), ('11 40 00', 'Foodservice equipment'), ('11 30 00', 'Residential equipment')),
+    "furnishings": (('12 00 00', 'Furnishings'), ('12 20 00', 'Window treatments'), ('12 48 00', 'Rugs and mats')),
+    "special construction": (('13 00 00', 'Special construction'), ('13 34 19', 'Metal building systems')),
+    "conveying": (('14 00 00', 'Conveying equipment'), ('14 20 00', 'Elevators')),
 }
 
 
@@ -239,6 +256,20 @@ def label_for(trade_id: str) -> str:
     """The label a catalog id prints as ("electrical" -> "Electrical", "general" -> "General")."""
     known = find(trade_id)
     return known.label if known is not None else str(trade_id or "")
+
+
+def company_primary(primary, names) -> str:
+    """The company's primary trade (settings.primary_trade) only while it is one of its trades (settings.trades_in_scope),
+    else "". The Library's trade list saves the trades alone, so a primary dropped there stayed saved and still led
+    (tester 2026-12-15: Foreman ran the HVAC first run for a company that no longer bid HVAC)."""
+    want = str(primary or "").strip().lower()
+    if not want:
+        return ""
+    picked = [str(n).strip().lower() for n in names or [] if str(n).strip()]
+    known = find(want)
+    if want in picked or (known is not None and any(find(n) is known for n in picked)):
+        return str(primary).strip()
+    return ""
 
 
 def company_trade_ids(names) -> list[str]:

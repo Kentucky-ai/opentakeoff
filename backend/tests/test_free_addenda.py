@@ -30,6 +30,10 @@ def signed_out(monkeypatch):
     def require(*a, **k):
         raise kentucky_ai.PaidFeatureLocked("plan_indexer", signed_in=False)
     monkeypatch.setattr(plan_reading, "require", require)
+    # signed out, the free open-source readers answer (os_reading.use): test_slip_sheet's ws keeps its own tests on the
+    # Plan Indexer's text path, so it is said here rather than left to the upload's pass locking the set in time
+    import os_reading
+    monkeypatch.setattr(os_reading, "use", lambda *a, **k: True)
 
 
 def _pair(c, tmp, shift=(0.0, 0.0)):

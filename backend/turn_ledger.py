@@ -27,6 +27,7 @@ import os
 import re
 
 import stated_changes
+from run_openings import run_openings_lf
 
 log = logging.getLogger("spline")
 
@@ -199,7 +200,7 @@ def measure_from_vertices(project_id: str, ann: dict) -> None:
             s["_measured"] = {"area_sf": round(max(0.0, run * float(s["height_ft"]) - off), 2)}
         elif role in ("linear", "base", "transition", "length", "perimeter"):
             lf = sum(math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]) for i in range(1, len(xy)))
-            lf -= float(((s.get("origin") or {}).get("derived") or {}).get("openings_lf") or 0)
+            lf -= run_openings_lf(s)
             s["_measured"] = {"length_lf": round(max(0.0, lf), 2)}
         elif len(xy) >= 3:
             area = abs(sum(xy[i - 1][0] * xy[i][1] - xy[i][0] * xy[i - 1][1] for i in range(len(xy)))) / 2.0

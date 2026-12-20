@@ -36,7 +36,8 @@ export function evidenceWalk(items, start = 0, kind = 'Source') {
     const one = evidenceFocus(item.citations);
     if (!one) return;
     if (k === start) first = spots.length;
-    spots.push(...one.spots.map(spot => ({ ...spot, title: item.title || '' })));
+    spots.push(...one.spots.map(spot => ({ ...spot, title: item.title || '',
+      ...(item.scheduleCell ? { scheduleCell: item.scheduleCell } : {}) })));
   });
   if (!spots.length) return null;
   return { kind, q: `${kind}:${JSON.stringify(spots.map(s => [s.sheet_id, s.box]))}`, n: 0, title: spots[first].title, i: first, spots };

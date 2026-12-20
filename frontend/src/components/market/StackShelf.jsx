@@ -10,7 +10,7 @@ import { api } from "../../api.js";
 import { Icon } from "../../brand/icons.jsx";
 import { SIGNED_IN, refreshNow, useAccount } from "../../lib/account.js";
 import { canAddFeatures } from "../../lib/kaAccess.js";
-import { addStep, addedState, activeStack, indexerPrices, money, shelfMode, unlocksOf, usdToCents } from "../../lib/stacks.js";
+import { addConfirm, addStep, addedState, activeStack, anyAdded, freeRuleWords, indexerPrices, money, questionWords, shelfMode, unlocksOf, usdToCents } from "../../lib/stacks.js";
 import { FreeUseNotes } from "../AddCardCard.jsx";
 import { openAddCard, useBilling } from "../../lib/billing.js";
 import { usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
@@ -59,6 +59,7 @@ function StackCard({ stack, busy, canAdd, onAdd, step }) {
       </header>
       <p className="sshelf-items">{items}</p>
       {stack.tagline && <p className="sshelf-tagline">{stack.tagline}</p>}
+      {questionWords(stack) && <p className="sshelf-tagline" data-testid={`stack-question-${stack.key}`}>{questionWords(stack)}</p>}
       <div className="sshelf-foot">
         <div className="sshelf-price" title={stack.job_parts?.length ? stack.job_parts.map((p) => `${p.name} ${money(usdToCents(p.usd))}`).join(" + ") : undefined}>
           {job != null
@@ -86,6 +87,7 @@ export default function StackShelf() {
   const [dismissed, setDismissed] = useState(null);   // the active stack key whose "Using" line was dismissed
   const [busy, setBusy] = useState("");               // the key being added
   const [card, setCard] = useState("");               // the key waiting for a card
+  const [asking, setAsking] = useState("");           // the key whose Add waits for the person's OK, its price shown
   const [error, setError] = useState("");
   const [justOn, setJustOn] = useState("");           // a stack added in this visit: its line says "turned on just now"
   const adding = useRef(false);
@@ -111,14 +113,18 @@ export default function StackShelf() {
       write(dismissKey(stack.key), null); setDismissed(null);
       refreshNow();            // the features are on at once: the rest of the app asks Kentucky AI again
       await load();
-      if (r?.card_required) setError(tx("Added. Add a card on Billing before it is used."));
+      // no card: with the starter allowance left it runs now (the shelf says what is free); only with nothing free left does it wait
+      if (r?.card_required && !freeRuleWords(r.billing || billing)) setError(tx("Added. Add a card on Billing before it is used."));
     } catch (e) {
       if (e?.detail?.code === "card_required" || e?.status === 402) setCard(stack.key);
       else setError(e?.message || tx("Kentucky AI could not add this stack."));
     } finally { adding.current = false; setBusy(""); }
-  }, [load]);
+  }, [load, billing]);
 
-  const onAdd = (stack) => {
+  // Add asks first, with the price (and, switching to a pricier stack, how much more): never one click to a paid add
+  const onAdd = (stack) => { setError(""); setAsking(stack.key); };
+  const confirmAdd = (stack) => {
+    setAsking("");
     if (addStep({ stack, billing: view?.billing, canAdd }) === "card") { setCard(stack.key); setError(""); return; }
     add(stack);
   };
@@ -134,8 +140,12 @@ export default function StackShelf() {
   const mode = shelfMode({ signedIn, stacks, dismissedKey: dismissed, expanded });
   if (mode === "hidden") return null;
   const pending = card ? stacks.find((s) => s.key === card) : null;
+  const ask = asking ? stacks.find((s) => s.key === asking) : null;
+  const askWords = ask ? addConfirm(ask, on) : null;
   const prices = indexerPrices(stacks);
   const toggle = () => { const v = !collapsed; setCollapsed(v); write(COLLAPSED_KEY, v ? "1" : null); };
+  // what is free with no card and when a card is needed: the same line as the canvas's free pill (lib/stacks.js freeRuleWords)
+  const freeRule = freeRuleWords(view?.billing);
 
   return (
     <section className="sshelf" aria-label={tx("Stacks")} data-mode={mode} data-testid="stack-shelf">
@@ -148,6 +158,7 @@ export default function StackShelf() {
               : <b>{justOn === on.key ? tx("{{name}} is on. Turned on just now:", { name: on.name }) : tx("Using {{name}}", { name: on.name })}</b>}
             <span className="sshelf-muted"> {on.items.map((i) => i.name).join(" + ")}</span>
             <Unlocks stack={on} waiting={addedState(true, view?.billing) === "needs_card"} />
+            {freeRule && <div className="sshelf-muted" data-testid="stack-free-rule">{freeRule}</div>}
           </div>
           {addedState(true, view?.billing) === "needs_card" && <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" onClick={() => openAddCard("marketplace")} data-testid="stack-using-add-card">{tx("Add a card")}</button>}
           {stacks.length > 1 && <button type="button" className="ot-btn ot-btn-sm" onClick={() => setExpanded((v) => !v)} aria-expanded={mode === "both"}>{mode === "both" ? tx("Hide other stacks") : tx("Other stacks")}</button>}
@@ -157,7 +168,7 @@ export default function StackShelf() {
       {(mode === "offer" || mode === "both") && (
         <div className="sshelf-offer">
           <div className="sshelf-head">
-            <div><b>{mode === "offer" ? tx("Start here") : tx("Stacks")}</b><span className="sshelf-muted"> · {tx("A model and the Plan Indexer, one click. Pay as you go; nothing is charged until you use it.")}</span></div>
+            <div><b>{mode === "offer" && !anyAdded(stacks) ? tx("Start here") : tx("Stacks")}</b><span className="sshelf-muted"> · {tx("A model and the Plan Indexer, one click. Pay as you go; nothing is charged until you use it.")}</span></div>
             <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={toggle} aria-expanded={!collapsed} data-testid="stack-collapse">{collapsed ? tx("Show") : tx("Hide")}</button>
           </div>
           {!collapsed && (
@@ -170,12 +181,21 @@ export default function StackShelf() {
                   <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" onClick={() => openAddCard("marketplace")} data-testid="stack-open-billing">{tx("Add a card")}</button>
                   <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => setCard("")}>{tx("Cancel")}</button>
                 </div>
+              ) : ask ? (
+                <div className="sshelf-card-step" role="alertdialog" aria-labelledby="sshelf-ask-title" data-testid="stack-confirm">
+                  <div><b id="sshelf-ask-title">{askWords.title}</b>
+                    <div className="sshelf-muted">{askWords.message}</div>
+                    {freeRule ? <div className="sshelf-muted" data-testid="stack-free-rule">{freeRule}</div> : <FreeUseNotes billing={view?.billing} className="sshelf-muted" />}</div>
+                  <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" onClick={() => confirmAdd(ask)} data-testid="stack-confirm-add">{askWords.button}</button>
+                  <button type="button" className="ot-btn ot-btn-sm ot-btn-ghost" onClick={() => setAsking("")}>{tx("Cancel")}</button>
+                </div>
               ) : (
                 <div className="sshelf-grid">
                   {stacks.map((s) => <StackCard key={s.key} stack={s} canAdd={canAdd && s.can_add !== false} busy={busy === s.key} step={addStep({ stack: s, billing: view.billing, canAdd: canAdd && s.can_add !== false })} onAdd={onAdd} />)}
                 </div>
               )}
               {error && <p className="sshelf-error" role="alert">{error}</p>}
+              {freeRule && !ask && <p className="sshelf-fine" data-testid="stack-free-rule">{freeRule}</p>}
               <p className="sshelf-fine">
                 {prices ? tx("Plan Indexer: {{drawing}} a drawing page, {{spec}} a spec page, {{min}} minimum per upload once at least one page is indexed.", prices) : ""}
                 {!canAdd ? " " + tx("Ask your company owner to add this") + "." : ""}

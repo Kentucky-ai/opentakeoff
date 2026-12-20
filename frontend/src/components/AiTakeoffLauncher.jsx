@@ -269,7 +269,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
           {!scope && locked && <PaidFeatureLocked feature={locked.feature || "hosted_models"} detail={locked} compact />}
           {scopeErr && <p className="ait-bad" role="alert">{scopeErr} <button type="button" className="as-link-btn" onClick={loadScope}>{tx("Retry")}</button></p>}
           {scope && !scope.ready && <p className="ait-muted">{scope.why}</p>}
-          {scope?.ready && !scope.trades.length && <p className="ait-muted">{tx("None of these sheets is a plan an AI takeoff reads yet.")}</p>}
+          {scope?.ready && !scope.trades.length && <p className="ait-muted" data-testid="ait-none-why">{scope.why_none || tx("None of these sheets is a plan an AI takeoff reads yet.")}</p>}
           {scope?.ready && scope.trades.length > 0 && !listed.length && <p className="ait-muted">{tx("None of this project's trades has an AI takeoff on these sheets.")}{" "}<button type="button" className="as-link-btn" onClick={() => setAllTrades(true)}>{tx("Show all trades")}</button></p>}
           {scope?.ready && tradeRow && (
             <>
@@ -395,12 +395,12 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
     document.body,
   );
 
-  // No standing toolbar button (it repeated the assistant and More tools → AI takeoff): the trigger shows only while the
-  // card is open or a run is going, so progress and the result stay one click away.
-  if (!open && !running) return card || null;
+  // A standing toolbar button, filled in the primary colour while idle (owner 2026-12-18: "we just need the AI takeoff
+  // button more apparent on the UI"); More tools → AI takeoff and the assistant still open the same card.
+  const idle = !open && !running && !(run && run.state === "done");
   return (
     <>
-      <button ref={btnRef} type="button" data-tour="ai-takeoff" className={`ait-trigger${running ? " is-running" : ""}${run && !running && run.state === "done" ? " is-done" : ""}`}
+      <button ref={btnRef} type="button" data-tour="ai-takeoff" className={`ait-trigger${idle ? " is-idle" : ""}${running ? " is-running" : ""}${run && !running && run.state === "done" ? " is-done" : ""}`}
         aria-expanded={open} aria-haspopup="dialog" onClick={() => { setOpen((o) => !o); if (run && !open) setView(running ? "run" : view); }}
         title={running ? tx("AI takeoff: {{title}}", { title: progress.title }) : tx("AI takeoff: choose a trade and sheets, see the scope, run it")} data-testid="ai-takeoff">
         {running ? <ScanStar size={13} working /> : <ScanStar size={13} />}

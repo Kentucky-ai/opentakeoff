@@ -138,3 +138,12 @@ def test_erosion_control_and_roof_sheets_file_under_their_discipline():
     assert ident("R1.01", "RESOURCE INVENTORY", "resource")["discipline"] == "resource"
     assert ident("E1.4", "SWPPP NOTES", "electrical")["discipline"] == "civil"
     assert ident("E1.01", "POWER PLAN", "electrical")["discipline"] == "electrical"
+
+
+def test_title24_energy_sheets_are_not_telecommunications():
+    """Live e2e: T24-1/T24-2/T24-3 (Title 24 energy compliance) were filed under Telecommunications."""
+    from project_record import sheets as sheetmeta
+    for no in ("T24-1", "T24-2", "T24-3", "T-24.1", "T24.1"):
+        assert sheetmeta.parse_number(no)["discipline"] == "general", no
+    for no in ("T-101", "T1.01", "TN-001", "T0.01"):
+        assert sheetmeta.parse_number(no)["discipline"] == "telecommunications", no

@@ -35,12 +35,67 @@ const conditionPitch = (cond) => pitchFactor(cond?.pitch_rise ?? cond?.params?.p
  *  on its own. Negative or non-numeric values read as 0. A DERIVED run (base from a room's perimeter, a transition) is a
  *  floor-level line by construction and never takes a leg. */
 export function linearVerticalFt(s, cond) {
-  if (s?.origin?.derived) return { rise: 0, drop: 0 };
+  if (isDerivedRun(s)) return { rise: 0, drop: 0 };
   const pick = (own, dflt) => {
     const v = own != null && own !== "" ? Number(own) : Number(dflt);
     return Number.isFinite(v) && v > 0 ? v : 0;
   };
   return { rise: pick(s?.rise_ft, cond?.rise_ft), drop: pick(s?.drop_ft, cond?.drop_ft) };
+}
+
+/** A DERIVED run: one made from other takeoff, a base from a room's perimeter (origin.derived.from_shape_id) or a
+ *  transition between two floors (between_shape_ids, or the canvas's linked source_shape_ids). An origin.derived object
+ *  alone is not that mark: the openings box on an ordinary run wrote origin.derived = { openings_lf } (and left {} once
+ *  cleared), and the run lost its rise / drop for good (Linear tool check 2026-12-16: 13.23 plan + 6.56 rise read 11.23
+ *  with 2 LF of openings, and 13.23 again at 0). The openings themselves: runOpeningsLf (backend/run_openings.py). */
+export function isDerivedRun(s) {
+  const d = s?.origin?.derived;
+  if (!d || typeof d !== "object") return false;
+  const ids = (v) => Array.isArray(v) && v.length > 0;
+  return (d.from_shape_id != null && d.from_shape_id !== "") || ids(d.between_shape_ids) || ids(d.source_shape_ids);
+}
+
+/** The LF a run's openings take off: the doors a derived base states (origin.derived.openings_lf, also where the openings
+ *  box saved them on any run before 2026-12-16) plus the openings typed on an ordinary run (origin.openings.lf). */
+export function runOpeningsLf(s) {
+  const own = Number(s?.origin?.openings?.lf), derived = Number(s?.origin?.derived?.openings_lf);
+  return (Number.isFinite(derived) && derived > 0 ? derived : 0) + (Number.isFinite(own) && own > 0 ? own : 0);
+}
+
+/** The openings text the box shows for a run: what was typed, else the LF it took off. */
+export function runOpeningsText(s) {
+  const own = s?.origin?.openings, d = s?.origin?.derived;
+  if (own && Number(own.lf) > 0) return own.text ?? String(own.lf);
+  return d?.openings_text ?? d?.openings_lf ?? "";
+}
+
+/** The origin a run carries after its openings box is set to `lf` (from `text`): an ordinary run keeps them on
+ *  origin.openings and never on origin.derived (that mark is a derived run's: isDerivedRun); a derived base keeps them on
+ *  origin.derived.openings_lf, the field derive_base states its doors in. Openings saved on origin.derived of an ordinary
+ *  run move off it, and an origin.derived left empty goes. */
+export function runOriginWithOpenings(s, lf, text) {
+  const origin = { ...(s?.origin || {}) };
+  const v = Number(lf) > 0 ? Number(lf) : 0;
+  const typed = String(text ?? "").trim();
+  if (isDerivedRun(s)) {
+    const derived = { ...origin.derived, openings_lf: v, openings_by: "hand", openings_text: typed };
+    if (!v) { delete derived.openings_lf; delete derived.openings_by; delete derived.openings_text; }
+    return { ...origin, derived };
+  }
+  if (origin.derived && typeof origin.derived === "object") {
+    const { openings_lf, openings_by, openings_text, ...rest } = origin.derived;
+    if (Object.keys(rest).length) origin.derived = rest; else delete origin.derived;
+  }
+  if (v) origin.openings = { lf: v, text: typed, by: "hand" }; else delete origin.openings;
+  return origin;
+}
+
+/** A run's plan length before its openings come off (no slope, no legs): the most its openings can take. */
+export function runGrossPlanLf(s, dims, upp, calibration = null) {
+  const d = s?.origin?.derived;
+  const origin = { ...(s?.origin || {}), ...(d ? { derived: { ...d, openings_lf: 0 } } : {}) };
+  delete origin.openings;
+  return computeShapeMetrics({ ...s, rise_ft: 0, drop_ft: 0, origin }, dims, upp, null, calibration).perimeter_lf || 0;
 }
 
 /** A run's own legs in words, for its hover card on the canvas (owner decision 2026-11-21, electrical trade check:
@@ -49,6 +104,14 @@ export function runLegsText(s, cond, fmt = (ft) => `${Math.round(ft * 100) / 100
   if (s?.measure_role !== "linear") return "";
   const { rise, drop } = linearVerticalFt(s, cond);
   return [rise > 0 && `rise ${fmt(rise)}`, drop > 0 && `drop ${fmt(drop)}`].filter(Boolean).join(" · ");
+}
+
+/** A run the HVAC model measured along a drawn curve: the model's length over its straight line (a flex run, about 2), set
+ *  by the server on origin.hvac.length_factor (hvac_model.length_factor) and applied on every recompute, so the condition
+ *  carries the model's length (live 2026-12-14: Flex 18.45 LF on the sheet, 39.1 LF from the model). 1 for any other run. */
+export function runLengthFactor(s) {
+  const f = Number(s?.origin?.hvac?.length_factor);
+  return Number.isFinite(f) && f > 1 && f <= 5 ? f : 1;
 }
 
 export function computeShapeMetrics(s, dims, upp, cond, calibration = null) {
@@ -101,8 +164,10 @@ export function computeShapeMetrics(s, dims, upp, cond, calibration = null) {
     // stated door openings on origin.derived — a durable claim, re-subtracted
     // on EVERY recompute (load heal, drag, rescale), so the net can never
     // silently revert to the gross boundary the ring itself measures.
-    const open = Number(s.origin?.derived?.openings_lf) || 0;
-    const LF = Math.max(0, openLen(s.curved ? flattenCurve(pts) : pts) * u - open);
+    const open = runOpeningsLf(s);
+    const along = runLengthFactor(s);
+    const LF = Math.max(0, openLen(s.curved ? flattenCurve(pts) : pts) * u * along - open);
+    const traced = along !== 1 ? { plan_lf: +(LF / along).toFixed(6), length_factor: along } : {};
     const tIn = Number(cond?.thickness_in) || 0;
     const pf = conditionPitch(cond);
     // a run's length is what the material travels: the plan trace (sloped on a pitched condition) PLUS its vertical
@@ -116,7 +181,7 @@ export function computeShapeMetrics(s, dims, upp, cond, calibration = null) {
       return { perimeter_lf: +total.toFixed(6), area_sf: tIn > 0 ? +((total * tIn) / 12).toFixed(6) : 0, plan_lf: +LF.toFixed(6), pitch_factor: +pf.toFixed(4), ...legs };
     }
     const total = LF + vert;
-    return { perimeter_lf: +total.toFixed(6), area_sf: tIn > 0 ? +((total * tIn) / 12).toFixed(6) : 0, ...(vert > 0 ? { plan_lf: +LF.toFixed(6) } : {}), ...legs };
+    return { perimeter_lf: +total.toFixed(6), area_sf: tIn > 0 ? +((total * tIn) / 12).toFixed(6) : 0, ...(vert > 0 ? { plan_lf: +LF.toFixed(6) } : {}), ...legs, ...traced };
   }
   // #140 — a shape carrying verts_norm_holes (a reconciled cutout) nets its
   // hole(s) out of area and adds their boundary into perimeter, so a later

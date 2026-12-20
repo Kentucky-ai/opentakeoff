@@ -287,3 +287,68 @@ def test_a_walls_rerun_whose_lf_moved_asks_the_same_question_not_a_copy(client):
     c = client.post(f"/api/projects/{pid}/questions", json=_raise_body(
         "Which type are the 7 runs drawn under EXTERIOR WALL - NO TYPE (149 LF)?", relates_to={**rel, "option_conditions": ["cnd-ext", "-"]}))
     assert c.json()["question"]["id"] != a.json()["question"]["id"]
+
+
+def test_a_question_sent_as_rfi_says_draft_until_the_rfi_is_sent(client):
+    """Live test r30 (item 13a): the canvas's Questions panel said "RFI out · waiting" while the RFI was still a draft.
+    The list carries where the RFI stands (rfi_stage), and only an RFI with sent_at reads as sent."""
+    pid = _project(client)
+    qid = client.post(f"/api/projects/{pid}/questions", json=_raise_body()).json()["question"]["id"]
+    listed = client.get(f"/api/projects/{pid}/questions").json()["questions"][0]
+    assert listed["rfi_stage"] == ""                       # not an RFI at all
+    r = client.post(f"/api/projects/{pid}/questions/{qid}/rfi", json={})
+    assert r.status_code == 200, r.text
+    rid = r.json()["rfi_id"]
+    assert r.json()["questions"][0]["rfi_stage"] == "draft"
+    assert client.get(f"/api/projects/{pid}/questions").json()["questions"][0]["rfi_stage"] == "draft"
+
+    def mark(**fields):
+        m = P.load_model(pid)
+        rfi = next(x for x in m.rfis if x.id == rid)
+        for k, v in fields.items():
+            setattr(rfi, k, v)
+        P.save_model(pid, m)
+        return client.get(f"/api/projects/{pid}/questions").json()["questions"][0]["rfi_stage"]
+
+    assert mark(drafted_at="2026-12-15T10:00:00Z") == "drafted"
+    assert mark(sent_at="2026-12-15T11:00:00Z") == "sent"
+    assert mark(status="resolved") == "answered"
+
+
+def test_resolving_an_rfi_that_was_never_sent_invents_no_answer(client):
+    """W12b: resolving an RFI draft nobody sent read ANSWERED beside "Carrying: Included", with no option chosen. A draft
+    may be closed (the person settled it without asking), but nothing answered it: the RFI reads closed, the question
+    stays open on what it carries, and no choice is made for it."""
+    pid = _project(client)
+    qid = client.post(f"/api/projects/{pid}/questions", json=_raise_body()).json()["question"]["id"]
+    rid = client.post(f"/api/projects/{pid}/questions/{qid}/rfi", json={}).json()["rfi_id"]
+    r = client.patch(f"/api/projects/{pid}/rfi/{rid}", json={"status": "resolved"})
+    assert r.status_code == 200, r.text
+    rfi = next(x for x in r.json()["rfis"] if x["id"] == rid)
+    assert rfi["status"] == "resolved" and not rfi.get("answer") and not rfi.get("sent_at")
+    q = client.get(f"/api/projects/{pid}/questions").json()["questions"][0]
+    assert q["rfi_stage"] == "closed"
+    assert q["status"] == "open" and not q.get("choice")
+    # an answer recorded with it (mailed from the person's own mail app, the GC's words typed in) is an answer
+    client.patch(f"/api/projects/{pid}/rfi/{rid}", json={"status": "resolved", "answer": "Included per the GC"})
+    assert client.get(f"/api/projects/{pid}/questions").json()["questions"][0]["rfi_stage"] == "answered"
+
+
+def test_a_withdrawn_question_leaves_no_link_on_its_rfi(client):
+    """W12e: after a question sent as an RFI was withdrawn, the RFI still linked to it ("Open the question" opened
+    nothing). Withdrawing it unlinks the RFI, and a reparse's replay keeps it unlinked; the RFI itself stays."""
+    pid = _project(client)
+    qid = client.post(f"/api/projects/{pid}/questions", json=_raise_body()).json()["question"]["id"]
+    rid = client.post(f"/api/projects/{pid}/questions/{qid}/rfi", json={}).json()["rfi_id"]
+    assert next(r for r in P.load_model(pid).rfis if r.id == rid).question_id == qid
+    assert client.delete(f"/api/projects/{pid}/questions/{qid}").status_code == 200
+    rfi = next(r for r in P.load_model(pid).rfis if r.id == rid)
+    assert rfi.question_id == ""
+    # replayed from the decision log (what a reparse does), the link stays gone
+    m = P.load_model(pid)
+    for r in m.rfis:
+        r.question_id = "stale"
+    m.rfis = [r for r in m.rfis if r.id != rid]
+    m.questions = []
+    P._apply_decisions(m, P.load_decisions(pid))
+    assert next(r for r in m.rfis if r.id == rid).question_id == ""

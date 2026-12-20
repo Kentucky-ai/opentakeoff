@@ -3,11 +3,12 @@
 // "add 3 RF-1 linears" — so the Undo button, its history list and the Undo toast can say what they will do.
 // Pure: no React, no DOM (scripts/test_canvas_history.mjs).
 import { tx } from "../i18n/index.js";
+import { plural } from "./vocabulary.js";
 
 const ROLE_NOUN = { floor_area: "area", deduct: "cutout", linear: "linear", surface_area: "wall", count: "count" };
 const VERB = {
   add: "add", ruleApply: "add", delete: "delete", geom: "edit", reassign: "move", label: "relabel", review: "keep",
-  patch: "change", cutout: "cut out", erase: "erase", wall: "edit openings on", surround: "edit surround on",
+  patch: "change", cutout: "cut out", erase: "cut", wall: "edit openings on", surround: "edit surround on",
   stack: "edit wall band on", rollcut: "edit roll cut on", derived: "update linked transitions on",
 };
 const GEOM_VERB = { flip: "flip", tidy: "tidy", move: "move", vertex: "reshape", nudge: "nudge" };
@@ -26,6 +27,17 @@ export function describeShapes(list, condById = new Map()) {
   const noun = nouns.size === 1 ? [...nouns][0] : "shape";
   if (shapes.length === 1) return `${tag ? `${tag} ` : ""}${noun}`;
   return `${shapes.length} ${tag ? `${tag} ` : ""}${noun}s`;
+}
+
+// The canvas's delete toast: "Deleted 2 shapes — 2 CPT-1 areas.", or the count alone when what they are is only the
+// count again (tester: "Deleted 7 shapes — 7 shapes."). `dismissed`: every one was a pending suggestion.
+export function deletedText(doomed, what, dismissed) {
+  const n = (doomed || []).length;
+  const count = dismissed ? (n === 1 ? tx("1 suggestion") : `${n} suggestions`) : (n === 1 ? tx("1 shape") : `${n} shapes`);
+  if (!what || what === "shape" || what === `${n} shapes`) {
+    return dismissed ? tx("Dismissed {{pluralWord}}.", { pluralWord: plural(n, "suggestion") }) : tx("Deleted {{replaceN}}.", { replaceN: plural(n, "shape") });
+  }
+  return dismissed ? tx("Dismissed {{v1}} — {{what}}.", { v1: count, what }) : tx("Deleted {{v1}} — {{what}}.", { v1: count, what });
 }
 
 // The shapes a command acts on, found in the array it is applied to (`before`) or carried by the command itself.

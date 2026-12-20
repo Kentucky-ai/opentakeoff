@@ -379,14 +379,15 @@ def test_a_labor_sheet_named_by_task_links_by_unit_and_asks_when_several_could_g
         costbook.put("items", key, {"category": "material", **item})
     rows = {s["item_id"]: s for s in client.post("/api/library/conditions/from-items/preview",
                                                  json={"item_ids": ["egg", "epx", "dfp"]}).json()["suggestions"]}
-    assert rows["dfp"]["labor_item_id"] == "ld"                                  # the one EA labor item goes with it
+    # the one EA labor item is offered, never attached by itself: a twin is linked explicitly (time-to-value 2026-12-15)
+    assert rows["dfp"]["labor_item_id"] == "" and [x["id"] for x in rows["dfp"]["labor_choices"]] == ["ld"]
     assert rows["egg"]["labor_item_id"] == "" and [x["id"] for x in rows["egg"]["labor_choices"]] == ["lw", "le"]
     assert [x["id"] for x in rows["epx"]["labor_choices"]] == ["le", "lw"]          # the one sharing a word first
     made = client.post("/api/library/conditions/from-items", json={"trade": "painting", "items": [
         {"item_id": "egg", "labor_item_id": "lw"}, {"item_id": "epx", "labor_item_id": "le"}, {"item_id": "dfp"}]}).json()
     assert made["created"] == 3, made
     saved = {r["pricing"]["item_id"]: r["pricing"] for r in client.get("/api/library/conditions").json()["conditions"]}
-    assert (saved["egg"]["labor_item_id"], saved["epx"]["labor_item_id"], saved["dfp"]["labor_item_id"]) == ("lw", "le", "ld")
+    assert (saved["egg"]["labor_item_id"], saved["epx"]["labor_item_id"], saved["dfp"].get("labor_item_id") or "") == ("lw", "le", "")
     # a pick that is not a labor item is ignored
     again = client.post("/api/library/conditions/from-items", json={"trade": "painting", "items": [{"item_id": "egg", "labor_item_id": "epx"}]}).json()
     egg = {r["pricing"]["item_id"]: r["pricing"] for r in client.get("/api/library/conditions").json()["conditions"]}["egg"]

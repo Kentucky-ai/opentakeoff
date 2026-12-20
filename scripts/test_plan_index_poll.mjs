@@ -45,4 +45,15 @@ light = await pollPlanIndex(api, 'p', false, light.memo);
 assert.equal(light.index.pages_total, 301);
 assert.equal(light.delay, 10000);
 assert.deepEqual(calls.slice(n), [false, false, false], 'the project page never asks for the sheet list');
+{ // read, search still finishing (the early result): asked again every 2.5 s, not backed off, until the search is in
+  let st = {state: 'ready', search: 'indexing', files: [], pages_total: 11};
+  const api2 = {planIndex: async () => ({...st})};
+  let o = await pollPlanIndex(api2, 'p', false, null);
+  assert.equal(o.delay, 2500);
+  o = await pollPlanIndex(api2, 'p', false, o.memo);
+  assert.equal(o.index, null); assert.equal(o.delay, 2500, 'unchanged but finishing: not backed off');
+  st = {state: 'ready', files: [], pages_total: 11};
+  o = await pollPlanIndex(api2, 'p', false, o.memo);
+  assert.equal(o.index.search, undefined); assert.equal(o.delay, 10000, 'the search is in: settled as before');
+}
 console.log('plan index poll: idle ticks stay small and back off, changes refetch the full list');

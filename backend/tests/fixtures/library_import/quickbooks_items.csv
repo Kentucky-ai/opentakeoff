@@ -1,0 +1,23 @@
+﻿Product/Service Name,SKU,Type,Sales Description,Sales Price / Rate,Income Account,Purchase Description,Purchase Cost,Expense Account,Quantity On Hand,Reorder Point,Taxable
+Labor:Carpenter,,Service,"Carpenter labor, per hour",95.00,Services,,,,,,N
+Labor:Laborer,,Service,"General laborer, per hour",62.00,Services,,,,,,N
+Labor:Painter,,Service,"Painter, per hour",78.00,Services,,,,,,N
+Drywall:5/8 Type X 4x12,GWB-58X-412,Non-inventory,"5/8"" Type X gypsum board 4x12",24.50,Sales of Product Income,5/8 Type X 4x12 sheet,17.85,Cost of Goods Sold,,,Y
+Drywall:1/2 Regular 4x8,GWB-12R-48,Inventory,"1/2"" regular gypsum board 4x8",13.25,Sales of Product Income,1/2 reg 4x8 sheet,9.35,Cost of Goods Sold,84,10,Y
+Drywall:Joint Compound 4.5gal,JC-45,Inventory,Joint compound 4.5 gal,24.00,Sales of Product Income,AP compound pail,16.75,Cost of Goods Sold,22,10,Y
+Drywall:Corner Bead 10ft,CB-114-10,Non-inventory,"Corner bead 1-1/4"" x 10'",2.40,Sales of Product Income,Cornerbead 10',1.45,Cost of Goods Sold,,,Y
+Framing:3-5/8 Stud 20ga 10ft,STD-3620-10,Inventory,"3-5/8"" 20ga metal stud 10'",7.40,Sales of Product Income,Stud 3-5/8 20ga 10',5.12,Cost of Goods Sold,310,10,Y
+Framing:3-5/8 Track 20ga 10ft,TRK-3620-10,Inventory,"3-5/8"" 20ga track 10'",6.80,Sales of Product Income,Track 3-5/8 20ga 10',4.76,Cost of Goods Sold,140,10,Y
+Ceiling:ACT 2x4 Fissured,ACT-F24,Non-inventory,ACT 2x4 fissured tile,1.95,Sales of Product Income,,,,,,Y
+Ceiling:Main Tee 12ft,GR-MT-12,Non-inventory,Grid main tee 12',6.10,Sales of Product Income,Main tee 12',4.18,Cost of Goods Sold,,,Y
+Electrical:Duplex Receptacle 20A,RC-20,Non-inventory,20A duplex receptacle,5.50,Sales of Product Income,Receptacle 20A,2.85,Cost of Goods Sold,,,Y
+Electrical:MC Cable 12/2 per ft,MC-122-FT,Non-inventory,MC cable 12/2 per ft,2.60,Sales of Product Income,MC 12/2 per ft,1.89,Cost of Goods Sold,,,Y
+Plumbing:PVC DWV 2in per ft,PVC-2-FT,Non-inventory,"PVC 2"" DWV per ft",3.10,Sales of Product Income,"PVC 2"" per ft",2.10,Cost of Goods Sold,,,Y
+Doors:HM Frame 3070,HM-3070,Non-inventory,HM frame 3070 16ga,245.00,Sales of Product Income,HM frame 3070,168.00,Cost of Goods Sold,,,Y
+Doors:Lever Lockset Storeroom,LK-STR,Non-inventory,"Lever lockset, storeroom function",205.00,Sales of Product Income,Lockset storeroom,142.00,Cost of Goods Sold,,,Y
+Equipment:Scissor Lift Rental,,Service,Scissor lift rental per day,195.00,Services,,,,,,N
+Equipment:Dumpster 20yd,,Service,"20 yd dumpster haul, each",585.00,Services,Dumpster haul,420.00,Cost of Goods Sold,,,N
+Subs:Painting Sub (per SF),,Service,Painting subcontract per SF,1.20,Services,,,,,,N
+Subs:Flooring Sub (per SF),,Service,Flooring install subcontract per SF,4.85,Services,Flooring sub per SF,3.60,Cost of Goods Sold,,,N
+Concrete:Ready-mix 4000psi,RM-4000,Non-inventory,Ready-mix concrete 4000 psi per CY,195.00,Sales of Product Income,Concrete 4000 per CY,158.50,Cost of Goods Sold,,,Y
+Misc:Fasteners Allowance,,Non-inventory,Fasteners and consumables,150.00,Sales of Product Income,,,,,,Y

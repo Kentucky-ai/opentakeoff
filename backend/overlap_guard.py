@@ -65,6 +65,11 @@ COUNT_TOLERANCE_FT = 1.0     # two marks within a foot are the same device
 # at the same schedule tag (the label a tag-placed mark carries) are flagged at any distance. Coordinator decision
 # 2026-11-21, doors trade check: the Assistant's door 102 mark sat 2.5 ft from the estimator's own and was not flagged.
 TAG_RADIUS_PAGE = 0.012
+# ...and on a sheet whose page size is known, "within a tag's radius" is the marker's own symbol, on paper: the
+# condition's count ring (count_diameter_pt, the printed size of the symbol it counts) or a door tag's width. Two marks
+# farther apart than one symbol sit on two symbols — two openings, not one counted twice. A fixed page fraction grew
+# with the sheet (31 pt on a 36x48) and flagged neighbouring openings (live test 59, 2026-12-14).
+TAG_SYMBOL_PT = 18.0          # a door tag is ~1/4" across on the print
 FALLBACK_TOLERANCE = 0.003   # page heights, for a sheet with no scale and a shape with no quantity
 ASPECT_MATCH = 0.015         # repeated sheets are compared only when their pages have the same proportions
 SCALE_MISMATCH = 0.05        # the two shapes measure the same overlap more than 5% apart: calibrations differ
@@ -441,7 +446,18 @@ def _is_type_mark(label: str, cond: dict) -> bool:
     return bool(label) and label in tokens
 
 
-def _compare(a: _Item, b: _Item, same_tag: bool = False) -> dict | None:
+def _symbol_reach(a: "_Item", b: "_Item", sheets: dict | None) -> float:
+    """How close two marks of one condition must sit to be maybe the same symbol, in page heights: the larger of their
+    symbols (the count ring's printed diameter, else a tag's width) over the page height in points; the old page fraction
+    when the page size is unknown."""
+    height = _f(((sheets or {}).get(b.sheet) or {}).get("height_pt")) or _f(((sheets or {}).get(a.sheet) or {}).get("height_pt"))
+    if not height:
+        return TAG_RADIUS_PAGE
+    size = max(_f((a.cond or {}).get("count_diameter_pt")), _f((b.cond or {}).get("count_diameter_pt"))) or TAG_SYMBOL_PT
+    return size / height
+
+
+def _compare(a: _Item, b: _Item, same_tag: bool = False, sheets: dict | None = None) -> dict | None:
     """The overlap of two same-family items, measured in each one's own calibration; None below the noise floor."""
     if a.kind == "area":
         inter = _polygonal(a.geom.intersection(b.geom))
@@ -494,7 +510,7 @@ def _compare(a: _Item, b: _Item, same_tag: bool = False) -> dict | None:
                          b.shape["id"]: _polygonal(band_a.intersection(b.geom.buffer(tb * 2)))}}
     tol = max(_tolerance(a, COUNT_TOLERANCE_FT), _tolerance(b, COUNT_TOLERANCE_FT)) if (a.fpu or b.fpu) else FALLBACK_TOLERANCE
     same_cond = a.cond.get("id") is not None and a.cond.get("id") == b.cond.get("id")
-    reach = max(tol, TAG_RADIUS_PAGE) if same_cond else tol
+    reach = max(tol, _symbol_reach(a, b, sheets)) if same_cond else tol
     pa, pb = list(a.geom.geoms), list(b.geom.geoms)
     hits = [(p, min(pb, key=p.distance)) for p in pa]
     hits = [(p, q) for p, q in hits if same_tag or p.distance(q) <= reach]
@@ -564,7 +580,7 @@ def _pair(a: _Item, b: _Item, reason: str, sheets: dict, authors: dict, same_tag
         return None
     if a.sheet != b.sheet and abs(a.aspect - b.aspect) > ASPECT_MATCH * max(a.aspect, b.aspect):
         return None
-    hit = _compare(a, b, same_tag)
+    hit = _compare(a, b, same_tag, sheets)
     if hit is None:
         return None
     qa, qb = hit["qa"], hit["qb"]
@@ -642,9 +658,9 @@ def find_overlaps(shapes: list[dict], conditions: list[dict], sheets: dict | Non
         if len(items) < 2:
             continue
         if kind in ("linear", "wall", "count"):
-            # counts reach a tag's radius (_compare keeps a foot between different conditions)
+            # counts reach their symbol's width (_compare keeps a foot between different conditions)
             envelopes = [it.geom.buffer(max(_tolerance(it, RUN_TOLERANCE_FT if kind != "count" else COUNT_TOLERANCE_FT),
-                                            TAG_RADIUS_PAGE if kind == "count" else 0.0, 1e-9))
+                                            _symbol_reach(it, it, sheets) if kind == "count" else 0.0, 1e-9))
                          for it in items]
         else:
             envelopes = [it.geom for it in items]

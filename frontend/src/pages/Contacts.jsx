@@ -6,7 +6,7 @@ import { api } from "../api.js";
 import ListMore, { useListLimit } from "../components/ListMore.jsx";
 import { tx } from "../i18n/index.js";
 
-const KIND_LABEL = { gc: tx("General contractor"), sub: tx("Subcontractor"), vendor: tx("Vendor"), owner: tx("Owner"), architect: tx("Architect"), other: tx("Other") };
+const KIND_LABEL = { gc: tx("General contractor"), sub: tx("Subcontractor"), vendor: tx("Vendor"), owner: tx("Building owner"), architect: tx("Architect"), other: tx("Other") };
 
 function CompanyCard({ co, kinds, onSaved, onError }) {
   const [edit, setEdit] = useState(false);

@@ -670,6 +670,21 @@ TOOLS: list[dict[str, Any]] = [
         "query": {"sheets": "sheets"}, "kind": "read", "result_limit": 16000, "view": "plan_index",
     },
     {
+        "name": "review_hvac_schedule",
+        "description": ("Compare the current sheet's finished HVAC job with Plan Indexer schedule marks. Read-only. "
+                        "Returns missing devices, ambiguous matches and tag differences with normalized text boxes. "
+                        "Use review_plan.areas to inspect flagged runs, unpaired devices and open marks. "
+                        "Coverage is unverified even when the model totals agree. "
+                        "Issue boxes locate text. Area boxes locate regions to inspect. Verify the symbol and leader with get_sheet_image and the "
+                        "row with get_record before using propose_missed_items or revise_proposal. Never expand TYP blindly."),
+        "input_schema": _obj({"sheet_id": {"type": "string", "minLength": 1},
+                              "offset": {"type": "integer", "minimum": 0},
+                              "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, ["sheet_id"]),
+        "method": "GET", "path": "/api/projects/{project_id}/hvac-model/review",
+        "query": {"sheet_id": "sheet_id", "offset": "offset", "limit": "limit"},
+        "kind": "read", "result_limit": 16000,
+    },
+    {
         "name": "get_sheet_graph",
         "description": ("THE SET-WIDE SHEET GRAPH — built from every sheet's text when the plans arrived, "
                         "deterministically: every SCHEDULE as a logical table (kind, title, headers, rows, each "

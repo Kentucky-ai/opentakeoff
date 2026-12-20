@@ -1,5 +1,6 @@
 import { scrollBehavior } from './motion.js';
 import { tx } from "../i18n/index.js";
+import { lineNeedsQty } from "./estimateGrid.js";
 // UI pointers only. The assistant reads prices, scope and authority from backend tools.
 export function askEstimatingAssistant(prompt, context = {}) {
   window.dispatchEvent(new CustomEvent('otp:assistant-request', { detail: { prompt, context } }));
@@ -30,8 +31,8 @@ export function estimateRowIssue(row) {
   if (row.by_others) return tx("By others");
   if (row.by_owner) return tx("Owner furnished");
   if (row.coverage_needed) return tx("Needs coverage");
-  if ((row.needs_qty || row.qty == null) && /measured, but it has no build-up/.test(row.quantity_path?.rationale || row.rationale || '')) return tx("Measured — needs a price");
-  if (row.needs_qty || row.qty == null) return tx("Needs quantity");
+  if (lineNeedsQty(row) && /measured, but it has no build-up/.test(row.quantity_path?.rationale || row.rationale || '')) return tx("Measured — needs a price");
+  if (lineNeedsQty(row)) return tx("Needs quantity");
   if (row.formula_issue) return tx("Review formula");
   if (row.matched_by === 'stub') return tx("Placeholder price");
   if (row.price_tbd || row.unit_price == null || row.extended == null) return tx("Needs price");

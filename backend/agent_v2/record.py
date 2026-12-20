@@ -1639,6 +1639,13 @@ def text_facts(project_id: str, query: str, args: dict | None = None) -> dict:
         out.update(status="not_in_record", say=f"No indexed text prints {' / '.join(ts.get('terms') or [query])[:200]}"
                    + (f" ({retrieval.expansion_line(ts['expanded'])[:400]})" if ts.get("expanded") else "") + ".",
                    searched=ts.get("searched") or [])
+    if ts.get("still_indexing") == "indexing":
+        # the sheets are read, the search index is not in yet: said, never "not in the set"
+        out["missing"] = [*(out.get("missing") or []), "still indexing for search: the plan set's text is not all searchable "
+                          "yet (a minute or so); say so, and offer to look again or to read a named sheet"]
+        if out.get("status") == "not_in_record":
+            out["say"] = (f"Still indexing for search: nothing searchable yet prints "
+                          f"{' / '.join(ts.get('terms') or [query])[:200]}. The sheets are read; search finishes in a minute or so.")
     return out
 
 

@@ -130,8 +130,9 @@ def test_exclusions_fall_back_to_company_standards_and_expiration_defaults():
     assert ctx["expiration"] == (date.today() + timedelta(days=10)).isoformat()
     # inclusions with no model list seed from the live scope — only what the price carries (audit #5): SV-1 is priced,
     # LVT-1 has no price on file and CPT-1's selection is pending, so neither reads as included work
-    assert any("SV-1" in x for x in ctx["inclusions"])
-    assert not any("LVT-1" in x or "CPT-1" in x for x in ctx["inclusions"])
+    text = {c["tag"]: c["scope_text"] for c in ctx["conditions"]}
+    assert text["SV-1"] in ctx["inclusions"]
+    assert text["LVT-1"] not in ctx["inclusions"] and text["CPT-1"] not in ctx["inclusions"]
 
 
 def test_render_html_holds_the_form_and_the_total():
@@ -269,20 +270,25 @@ def test_proposal_names_holds_beyond_the_first_four(needs_qty):
 
 
 def test_quantities_round_half_up_not_half_even():
-    """A measured 100.5 SF printed as "100" (format() rounds half to even): the page rounds half up everywhere else."""
-    assert px._qty(100.5, unit="sf") == "101"
-    assert px._qty(101.5, unit="sf") == "102"
-    assert px._qty(102.5, unit="sf") == "103"
-    assert px._qty(0.5, unit="sf") == "1"
-    assert px._qty(1234.5, unit="sf") == "1,235"
+    """A measured 100.5 SF printed as "100" (format() rounds half to even): the page rounds half up everywhere else. A
+    quantity prints to the hundredth a line is priced on (W10 e: "558" beside an amount priced on 558.35), so the half-up
+    rounding is at the hundredth; a whole quantity prints whole."""
+    assert px._qty(100.5, unit="sf") == "100.50"
+    assert px._qty(100.125, unit="sf") == "100.13"
+    assert px._qty(100.135, unit="sf") == "100.14"
+    assert px._qty(0.005, unit="sf") == "0.01"
+    assert px._qty(1234.565, unit="sf") == "1,234.57"
+    assert px._qty(1235.0, unit="sf") == "1,235"
     assert px._qty(100.125, precise=True, unit="sf") == "100.13"
     assert px._qty(4.0, unit="EA") == "4"
     assert px._qty(None) == "—"
 
 
 def test_measured_quantities_line_rounds_half_up():
-    si = ScopeItem(id="sx", finish_tag="T-1", flooring_type=FlooringType.lvt, measure=Measure(area_sf=100.5, perimeter_lf=2.5))
-    assert px._measures(si) == "101 SF · 3 LF perimeter"
+    si = ScopeItem(id="sx", finish_tag="T-1", flooring_type=FlooringType.lvt, measure=Measure(area_sf=100.125, perimeter_lf=2.5))
+    assert px._measures(si) == "100.13 SF · 2.50 LF perimeter"
+    si = ScopeItem(id="sy", finish_tag="T-2", flooring_type=FlooringType.lvt, measure=Measure(area_sf=100.0, perimeter_lf=40.0))
+    assert px._measures(si) == "100 SF · 40 LF perimeter"
 
 
 def test_client_copy_never_prints_the_lvt_code():
@@ -296,6 +302,6 @@ def test_client_copy_never_prints_the_lvt_code():
     priced = pricing_mod.price_model(m, PRICING)
     ctx = px.build_context(m, {"name": "T", "gc": "GC Co"}, {}, priced)
     cond = next(c for c in ctx["conditions"] if c["tag"] == "FLR-2")
-    assert cond["scope_text"] == "FLR-2 Luxury vinyl tile"
+    assert cond["scope_text"] == "Luxury vinyl tile"
     assert "lvt" not in ctx["scope_line"].lower().split() and "lvt" not in cond["scope_text"].lower().split()
     assert all("lvt" not in str(x).lower().split() for x in ctx["inclusions"])

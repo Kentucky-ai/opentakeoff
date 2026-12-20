@@ -1,6 +1,6 @@
 """Routes for the Kentucky AI account (ka_account.py) and the Marketplace page.
 
-    POST /api/account/start      {intent: signin|create} -> {authorize_url}; the frontend opens it in the system browser
+    POST /api/account/start      {intent: signin|create, pressed} -> {authorize_url}; the frontend opens it in the system browser
     GET  /auth/start             the same, as a redirect (a browser tab opened straight at it)
     GET  /auth/callback          the platform's redirect back: exchanges the code (PKCE) and stores the tokens
     GET  /api/account            who is signed in (state signed_in | offline | signed_out | not_allowed), first run
@@ -156,6 +156,7 @@ class StartBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     intent: str = "signin"
     next: str = ""      # the in-app page to come back to after signing in (a portal pane address)
+    pressed: bool = False   # the person pressed Sign in / Create a free account (after a sign-out nothing else starts one)
 
 
 class LanguageBody(BaseModel):
@@ -185,7 +186,8 @@ def start(body: StartBody, request: Request):
         # browser), never window.open: WebKitGTK drops a window.open made after an await (no user gesture left), so on
         # Linux "Sign in" and "Create a free account" did nothing (opentakeoff#766)
         return {"authorize_url": ka_account.begin(ka_account.loopback_redirect(_local_port(request)),
-                                                  "create" if body.intent == "create" else "signin", body.next),
+                                                  "create" if body.intent == "create" else "signin", body.next,
+                                                  pressed=body.pressed),
                 "desktop": os.getenv("OTP_DESKTOP") == "1"}
     except ka_account.AccountError as e:
         return _error(e)
@@ -196,7 +198,9 @@ def start_redirect(request: Request, intent: str = "signin"):
     current_user(request)
     intent = "create" if intent == "create" else "signin"
     try:
-        return RedirectResponse(ka_account.begin(ka_account.loopback_redirect(_local_port(request)), intent), status_code=302)
+        # a tab the person opened at this address (its own Retry link): they asked to sign in
+        return RedirectResponse(ka_account.begin(ka_account.loopback_redirect(_local_port(request)), intent, pressed=True),
+                                status_code=302)
     except ka_account.AccountError as e:
         if e.code == "unavailable":   # a browser tab: a page with Retry, never the provider's 404
             return _page("Kentucky AI sign-in isn't available right now",
@@ -226,6 +230,9 @@ def callback(state: str = "", code: str = "", error: str = "", error_description
                          "<p>You can keep using OpenTakeoff without an account. Return to the app.</p>", False)
         if e.code == "offline":
             return _page("Kentucky AI can't be reached", "<p>Check the connection, then start the sign-in again from the app.</p>", False)
+        if e.code == "cancelled":
+            return _page("Sign-in was cancelled", f"<p>{html.escape(str(e))}</p>"
+                         "<p><a href=\"/auth/start?intent=signin\">Try again</a> · <a href=\"/\">Back to OpenTakeoff</a></p>", False)
         return _page("Sign-in didn't finish", f"<p>{html.escape(str(e))}</p>", False)
     who = (view.get("profile") or {}).get("name") or "your account"
     # (No script here: the app's CSP allows none. The pane that framed this page asks the app whether it is signed in.)
@@ -435,12 +442,15 @@ def marketplace(request: Request):
     for r in rows:
         rid = str(r.get("id") or "")
         if rid and rid not in known and rid not in hidden and (r.get("kind") == "extension" or r.get("source") == "extension"):
-            extensions.append({"id": rid, "name": str(r.get("name") or rid), "what": str(r.get("description") or r.get("summary") or ""),
+            extensions.append({"id": rid, "name": ka_stacks.plain_text(r.get("name"), 80) or rid,
+                               "what": ka_stacks.plain_text(r.get("description") or r.get("summary"), 1000),
                                "price": _row_price(r), "powers": [], "on": True,
                                **({"path": _page_path(r)} if _page_path(r) else {})})
     models = [{"id": str(r.get("id")), "name": str(r.get("name") or r.get("id")), "kind": str(r.get("kind") or "model"),
                "powers": _features_for(r), "path": _model_path(r),
-               "own": r.get("source") == "own" if r.get("source") in ("own", "hosted") else _own_model_id(r) is not None}
+               "own": r.get("source") == "own" if r.get("source") in ("own", "hosted") else _own_model_id(r) is not None,
+               # a language model's customer prices per 1M tokens (the platform's row): the AI setting warns before a pricier pick
+               **({"pricing": r["pricing"]} if isinstance(r.get("pricing"), dict) else {})}
               for r in rows if r.get("kind") != "extension" and r.get("source") != "extension" and r.get("id")]
     return {"account": acct, "connected": link["connected"], "source": link.get("source", ""), "offline": link.get("offline", False)
             or acct["state"] == "offline", "can_add": can_add, "ask_owner": f"Ask {owner} to add this.",
@@ -457,15 +467,13 @@ def marketplace_stacks(request: Request):
     current_user(request)
     shelf, source = None, "builtin"
     if ka_account.signed_in():
-        try:
-            status, body = ka_account.authorized("GET", "app/stacks/")
-            if status == 200:
-                ka_account.remember_billing(body)      # the card check the app makes before anything paid runs on its own
-                found = ka_stacks.normalize(body, _page_path)
-                if found["stacks"]:
-                    shelf, source = found, "platform"
-        except ka_account.AccountError:
-            pass
+        # the one shared read of the catalogue (ka_account.catalogue): the shelf's polls wait for a read already on its way
+        # instead of sending another (the platform's catalogue can take 10-25 s), and the card check is kept from it
+        body = ka_account.catalogue(force=True)
+        if body is not None:
+            found = ka_stacks.normalize(body, _page_path)
+            if found["stacks"]:
+                shelf, source = found, "platform"
     if shelf is None:
         shelf = ka_stacks.normalize(ka_stacks.BUILTIN, _page_path)
     have = {str(r.get("id")) for r in kentucky_link.rows() if r.get("id")}

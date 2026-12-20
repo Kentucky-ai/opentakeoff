@@ -7,7 +7,9 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { api } from "../../api.js";
 import { tx } from "../../i18n/index.js";
-import { trackOnce } from "../../lib/track.js";
+import { trackOnce, setAccountProperties } from "../../lib/track.js";
+import { loadTradeCatalog } from "../../lib/tradeCatalog.js";
+import { setSuites } from "../../lib/suites.js";
 
 export const SETUP_CHANGED = "ot:company-setup-progress";   // components/Shell.jsx recounts its sidebar on this event
 
@@ -25,7 +27,15 @@ function noteSteps(before, after) {
     for (const c of after?.checklist || []) if (c.done && was.get(c.id) === false) trackOnce(`setup:${c.id}`, "setup_step_completed", { step_id: String(c.id) });
   } catch { /* analytics never breaks setup */ }
 }
-const set = (patch) => { if (patch.view) noteSteps(state.view, patch.view); state = { ...state, ...patch }; emit(); };
+// analytics: the trades the company bids (settings trades_in_scope), a property of every event, so the funnel can be split by
+// trade (monetization audit 2026-12-18: trade was not in PostHog at all)
+function noteTrades(settings) {
+  try {
+    const trades = (settings?.trades_in_scope || []).map((t) => String(t || "").trim()).filter(Boolean);
+    if (trades.length) setAccountProperties({ trades: trades.join(",").slice(0, 200), primary_trade: trades[0].slice(0, 60), trade_count: trades.length });
+  } catch { /* analytics never breaks setup */ }
+}
+const set = (patch) => { if (patch.view) noteSteps(state.view, patch.view); if (patch.settings) noteTrades(patch.settings); state = { ...state, ...patch }; emit(); };
 
 export function loadSetup(force = false) {
   if (pending && !force) return pending;
@@ -64,6 +74,27 @@ export function useSetup(enabled = true) {
 export async function saveSettings(patch) {
   const saved = await api.saveSettings(patch);
   setSettings(saved);
+  return saved;
+}
+
+/** Save the company's trades (the Trades sheet, and Foreman's first question: "What do you bid?"): the picks, the primary
+ *  trade, and each picked trade's suite on (off when no picked trade carries it), so a trade's tools follow the picks.
+ *  `extra`: other fields saved with them (trade_role). Returns the saved settings. */
+export async function saveCompanyTrades(picks, primary = "", extra = {}) {
+  const saved = await saveSettings({ trades_in_scope: picks, primary_trade: primary, ...extra });
+  try {   // each picked trade's suite follows the picks; a suite no picked trade carries goes off
+    const catalog = (await loadTradeCatalog(api.trades)).trades || [];
+    const su = await api.companySuites();
+    const on = new Set(su.suites.filter((x) => x.on).map((x) => x.name));
+    for (const t of catalog.filter((x) => x.suite)) {
+      if (!su.suites.some((x) => x.name === t.suite)) continue;
+      if (picks.includes(t.id)) on.add(t.suite);
+      else if (!catalog.some((x) => x.suite === t.suite && picks.includes(x.id))) on.delete(t.suite);
+    }
+    const r = await api.setCompanySuites([...on]);
+    setSuites(r.suites.filter((x) => x.on).map((x) => x.name));
+  } catch { /* suites are a convenience; the trades are saved */ }
+  loadTradeCatalog(api.trades, true);
   return saved;
 }
 

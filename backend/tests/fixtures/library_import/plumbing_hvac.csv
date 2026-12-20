@@ -1,0 +1,27 @@
+Harbor Mechanical LLC - Plumbing & HVAC budget prices
+Rev. 2026-02 ; prices are delivered, before tax ; contact the office, 555-0142
+Item,Description,Unit,Price,Division
+PX-12,"PEX-A tubing 1/2"" coil, 300'",LF,$0.62,Plumbing
+PX-34,"PEX-A tubing 3/4"" coil, 300'",LF,$1.05,Plumbing
+CU-L-34,"Copper tube type L 3/4"", hard",LF,$6.85,Plumbing
+CU-L-1,"Copper tube type L 1"", hard",LF,$10.40,Plumbing
+CU-L-2,"Copper tube type L 2"", hard",LF,$24.75,Plumbing
+CU-EL-34,"Copper 90 elbow 3/4"", wrought",EA,$2.35,Plumbing
+PVC-DWV-2,"PVC DWV pipe 2"" sch 40, 10'",LF,$2.10,Plumbing
+PVC-DWV-3,"PVC DWV pipe 3"" sch 40, 10'",LF,$3.45,Plumbing
+PVC-DWV-4,"PVC DWV pipe 4"" sch 40, 10'",LF,$5.20,Plumbing
+PVC-EL-4,"PVC DWV 4"" 90 elbow",EA,$6.90,Plumbing
+WH-50E,"Water heater, 50 gal electric, commercial",EA,"$1,895.00",Plumbing
+WC-FT,"Water closet, floor mount flush valve, ADA",EA,$412.00,Plumbing
+LAV-WM,"Lavatory, wall hung, vitreous china",EA,$268.00,Plumbing
+FD-3,"Floor drain 3"" cast iron, round strainer",EA,$184.00,Plumbing
+RTU-5T,"Rooftop unit 5 ton, gas/electric, 460V",EA,"$11,250.00",HVAC
+RTU-TON,Packaged RTU budget price,TON,"$2,480.00",HVAC
+VAV-8,"VAV box 8"" inlet, single duct, DDC",EA,$985.00,HVAC
+VAV-12,"VAV box 12"" inlet w/ hot water coil",EA,"$1,420.00",HVAC
+FLX-6,"Flex duct 6"" insulated R-6, 25'",LF,$3.10,HVAC
+FLX-8,"Flex duct 8"" insulated R-6, 25'",LF,$3.85,HVAC
+SM-DUCT,"Galv. rectangular duct, fabricated",LB,$4.65,HVAC
+DIFF-24,"Supply diffuser 24x24 lay-in, steel",EA,$62.00,HVAC
+TSTAT,"Programmable thermostat, BACnet",EA,$148.00,HVAC
+CHW-ST,"Split system cooling, 3 ton, heat pump",TON,"$2,150.00",HVAC

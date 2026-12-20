@@ -10,7 +10,7 @@ import { api } from "../api.js";
 import { Icon } from "../brand/icons.jsx";
 import { openExternal, refreshAccount, refreshNow, SIGNED_IN, useAccount } from "../lib/account.js";
 import { startSignIn } from "../lib/account.js";
-import { FINISH_IN_BROWSER, appRouteBefore, browserUrl, commandUrl, openBody, paneEvent, paneHistory, paneState, paneUrl, portalNext, rectParams, returnTarget, themeOf, validProof, withQuery } from "../lib/portal.js";
+import { FINISH_IN_BROWSER, appRouteBefore, browserUrl, commandUrl, openBody, paneEvent, paneHistory, paneSignIn, paneState, paneUrl, portalNext, rectParams, returnTarget, themeOf, validProof, withQuery } from "../lib/portal.js";
 import StackShelf from "../components/market/StackShelf.jsx";
 import { SupportLink } from "../components/SupportPanel.jsx";
 import "../styles/account.css";
@@ -97,7 +97,8 @@ export default function Marketplace() {
   const open = useCallback((force = false) => {
     if (!account.loaded || !info?.reachable) return undefined;
     let alive = true;
-    const wantIntent = !signedIn && account.state !== "not_allowed" ? (intent || "signin") : "";   // signed in: the signed-in page
+    // signed in: the signed-in page; signed out by the person: the portal's own page, no sign-in started (lib/portal.js)
+    const wantIntent = paneSignIn({ signedIn, state: account.state, intent, signedOutByUser: account.signed_out_by_user });
     // back on the tab with the pane already showing this page for this sign-in: show it as it is
     if (!force && !wantIntent && PANE.loaded && PANE.url && PANE.next === next && PANE.signedIn === signedIn && info?.desktop) {
       reuseRef.current = true;
@@ -114,7 +115,7 @@ export default function Marketplace() {
       // the callback page's "Open OpenTakeoff here" link returns to this pane page, at the portal page that was asked for
       // sign-in opens TOP-LEVEL (system browser / new tab), never in this pane: the platform's CSRF check refuses its
       // sign-in form in an embedded frame (launch blocker 2026-11-21). The pane waits for the account to change.
-      startSignIn(wantIntent, next).catch(fail);
+      startSignIn(wantIntent, next, { pressed: false }).catch(fail);
     } else {
       // the portal in app mode (lib/portal.js openBody: ?app=opentakeoff, the app's theme and language), kept for the session
       const look = { theme: themeOf(document), lang: appLanguage() };
@@ -124,7 +125,7 @@ export default function Marketplace() {
       });
     }
     return () => { alive = false; };
-  }, [account.loaded, account.state, signedIn, info?.reachable, info?.origin, info?.desktop, intent, next]);
+  }, [account.loaded, account.state, account.signed_out_by_user, signedIn, info?.reachable, info?.origin, info?.desktop, intent, next]);
   useEffect(() => open(), [open]);
 
   const state = paneState({ info, error, url, desktop: !!info?.desktop });

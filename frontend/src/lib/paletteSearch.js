@@ -40,7 +40,7 @@ export const APP_PAGES = [
   { id: "pg:projects", label: tx("Projects"), hint: tx("Every job, its files and activity"), href: "/", icon: "folder" },
   { id: "pg:bids", label: tx("Bids"), hint: tx("The bid pipeline: due dates, sent, won and lost"), href: "/bids", icon: "calendar" },
   { id: "pg:inbox", label: tx("Inbox"), hint: tx("Bid invites, addenda and RFI replies"), href: "/inbox", icon: "inbox" },
-  { id: "pg:new", label: tx("New project"), hint: tx("Name it, drop the plans"), href: "/projects/new", icon: "plus" },
+  { id: "pg:new", label: tx("New project"), hint: tx("A blank canvas: drop the plans"), href: "/projects/start", icon: "plus" },
   { id: "pg:lib-items", label: tx("Library · Items"), hint: tx("Material and labor prices"), href: "/library?tab=cost_items", icon: "library" },
   { id: "pg:lib-labor", label: tx("Library · Labor"), hint: tx("Crews, rates and productivity"), href: "/library?tab=labor_crews", icon: "library" },
   { id: "pg:lib-equipment", label: tx("Library · Equipment"), href: "/library?tab=equipment", icon: "library" },
@@ -50,8 +50,8 @@ export const APP_PAGES = [
   { id: "pg:lib-imports", label: tx("Library · Price lists & imports"), hint: tx("Import a price list"), href: "/library?tab=imports", icon: "library" },
   { id: "pg:lib-pricing", label: tx("Library · Pricing rules"), hint: tx("Markups, tax and the minimum margin"), href: "/library?tab=pricing", icon: "library" },
   { id: "pg:lib-templates", label: tx("Library · Templates"), hint: tx("Proposal, estimate, RFI and bid-sheet templates"), href: "/library?tab=templates", icon: "library" },
-  { id: "pg:settings-account", label: tx("Settings · My account"), hint: tx("Password, look, notifications"), href: "/settings#account", icon: "user" },
-  { id: "pg:settings-company", label: tx("Settings · Company"), hint: tx("Name, region, logo, proposal terms"), href: "/settings#company", icon: "building", admin: true },
+  { id: "pg:settings-account", label: tx("Library · My account"), hint: tx("Password, look, notifications"), href: "/library#account", icon: "user" },
+  { id: "pg:settings-company", label: tx("Library · Company"), hint: tx("Name, region, logo, proposal terms"), href: "/library#company", icon: "building", admin: true },
   { id: "pg:team", label: tx("Team"), hint: tx("Who is estimating what"), href: "/dashboard", icon: "team", admin: true, hosted: true },   // Team: a hosted workspace's only (lib/hostedWorkspace.js)
   { id: "pg:guide", label: tx("User guide"), hint: tx("How-tos and keyboard shortcuts"), href: "/guide", icon: "help" },
 ];
@@ -141,4 +141,15 @@ export function paletteResults(q, src = {}, { perGroup = 6 } = {}) {
   for (const r of out) groups.get(r.group).push(r);
   return [...groups.values()].flatMap((list) => list.sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label, undefined, { numeric: true })).slice(0, perGroup))
     .map(({ rank: _rank, ...r }) => r);
+}
+
+/** The palette's rows for query `q`: the search hits first, then the palette's own rows whose words match, leaving out a
+ *  row a hit already covers, by its name or by where it goes (`href`): "User guide" and "User guide & shortcuts" both
+ *  opened /guide (W23: two rows for one page). */
+export function mergePaletteRows(hits, cmds, q) {
+  const Q = String(q || "").toLowerCase();
+  const named = new Set(hits.map((h) => String(h.label || "").toLowerCase()));
+  const goes = new Set(hits.map((h) => h.href).filter(Boolean));
+  return [...hits, ...cmds.filter((c) => !named.has(String(c.label || "").toLowerCase()) && !(c.href && goes.has(c.href))
+    && (String(c.label || "").toLowerCase().includes(Q) || String(c.hint || "").toLowerCase().includes(Q)))];
 }

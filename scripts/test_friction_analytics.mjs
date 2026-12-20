@@ -1,4 +1,4 @@
-// App activity events fixed here:
+// The analytics gaps from the 2026-12 friction review (funnels were wrong):
 //  * hash tabs: tab_viewed {page, tab} each time a tab is shown, and estimate_viewed for the project's Estimate (page views drop #hash);
 //  * plans_uploaded: one event per upload batch, file and page counts bucketed;
 //  * a per-session measurement summary (takeoff_tool_used stays once per tool per sheet), and a bulk scale set is one scale_set;
@@ -106,12 +106,18 @@ const imp = (p) => import(pathToFileURL(path.join(fe, "src", p)).href);
   } finally { await vite.close(); }
 }
 
-// 5. every event the app sends is on the relay's allowlist (backend/app_events.py), with its properties
-{
+// 5. every event the app sends is on both allowlists, with its properties (the Kentucky AI build only: lib/analytics.js is private,
+//    scripts/private_paths.txt, and the public tree records nothing)
+if (fs.existsSync(path.join(fe, "src/lib/analytics.js"))) {   // public-build: optional
+  const A = await imp("lib/analytics.js").catch(() => null);
+  const src = fs.readFileSync(path.join(fe, "src/lib/analytics.js"), "utf8");
+  const events = JSON.parse(`[${src.match(/export const EVENTS = Object\.freeze\(\[([\s\S]*?)\]\);/)[1].replace(/,\s*$/, "")}]`);
   const backend = fs.readFileSync(path.join(root, "backend/app_events.py"), "utf8");
   for (const e of ["estimate_viewed", "tab_viewed", "takeoff_session_summary", "card_added", "card_form_abandoned", "card_form_opened", "plans_uploaded",
     "model_run_started", "model_run_finished", "model_run_failed", "model_added", "condition_created", "scale_set"]) {
+    assert.ok(events.includes(e), `${e}: compiled module allowlist`);
     assert.match(backend, new RegExp(`"${e}": \\{`), `${e}: relay allowlist`);
   }
+  if (A?.sanitize) assert.deepEqual(A.sanitize({ file_count_bucket: "2-5", page_count_bucket: "26-50", file_name: "x.pdf" }), { file_count_bucket: "2-5", page_count_bucket: "26-50" });
 }
 console.log("friction analytics: ok");

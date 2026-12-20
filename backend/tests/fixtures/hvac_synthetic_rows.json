@@ -1,0 +1,23 @@
+{
+  "markers": [
+    {"condition": "grille", "center_norm": [0.835045, 0.254677], "tag": "SD-8"},
+    {"condition": "grille", "center_norm": [0.390411, 0.255102], "tag": "SD-4"},
+    {"condition": "grille", "center_norm": [0.609589, 0.246174], "tag": "SD-6"},
+    {"condition": "grille", "center_norm": [0.615582, 0.264031], "tag": "SD-6"},
+    {"condition": "grille", "center_norm": [0.171233, 0.744898], "tag": "SD-1"},
+    {"condition": "grille", "center_norm": [0.390126, 0.744898], "tag": "SD-3"},
+    {"condition": "grille", "center_norm": [0.609303, 0.744898], "tag": "SD-5"},
+    {"condition": "grille", "center_norm": [0.828767, 0.744898], "tag": "SD-7"}
+  ],
+  "runs": [
+    {"condition": "supply_duct", "points_norm": [[0.389599, 0.34107], [0.391271, 0.477961]], "size": "10\"\u00d8"},
+    {"condition": "supply_duct", "points_norm": [[0.60896, 0.345289], [0.610046, 0.482195]], "size": "10\"\u00d8"},
+    {"condition": "supply_duct", "points_norm": [[0.526821, 0.506104], [0.406958, 0.506298]], "size": "24x16"},
+    {"condition": "supply_duct", "points_norm": [[0.390214, 0.517856], [0.39018, 0.725341]], "size": "10\"\u00d8"},
+    {"condition": "supply_duct", "points_norm": [[0.609396, 0.517856], [0.609375, 0.726191]], "size": "10\"\u00d8"},
+    {"condition": "supply_duct", "points_norm": [[0.171544, 0.523786], [0.17071, 0.726222]], "size": "10\"\u00d8"},
+    {"condition": "supply_duct", "points_norm": [[0.831519, 0.534016], [0.831948, 0.568884]], "size": "10\"\u00d8"},
+    {"condition": "supply_duct", "points_norm": [[0.824941, 0.545068], [0.825053, 0.625849]], "size": "10\"\u00d8"},
+    {"condition": "supply_duct", "points_norm": [[0.831639, 0.611394], [0.831738, 0.664966]], "size": "10\"\u00d8"}
+  ]
+}

@@ -8,6 +8,7 @@ import plan_index
 from test_floor_model import env, ws, _wait_stored  # noqa: F401  (fixtures)
 from test_agent_shapes import _read_doc
 import floor_model
+from conftest import write_annotations_file
 
 SHEET = "set.pdf#37"
 
@@ -282,7 +283,7 @@ def _propose_corner(client, root):
     before = candidates.capture("p1", doc, [SHEET], limit=1)
     out = candidates.register("p1", doc, {"sheet": SHEET, "rooms": [{"verts_norm": CORNER[:-1], "room": "401"}]},
                               "detect_rooms", owner, before, main._candidate_metrics)
-    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    write_annotations_file(root / "p1" / "takeoff_canvas" / "annotations.json", doc)
     p = client.post("/api/projects/p1/canvas/agent-candidates/propose",
                     json={"candidate_ids": [out["rooms"][0]["candidate_id"]], "condition_id": "c1"}, headers=HDR)
     assert p.status_code == 200, p.text
@@ -414,8 +415,8 @@ def test_floor_takeoff_splits_inside_its_own_deadline_and_skips_a_split_that_wil
     # no time left: the split is not started, the merge still lands
     seen.clear()
     monkeypatch.setattr(main, "FLOOR_ROUTE_AFTER_S", 0.0)
-    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(
-        {**json.loads((root / "p1" / "takeoff_canvas" / "annotations.json").read_text()), "shapes": []}))
+    write_annotations_file(root / "p1" / "takeoff_canvas" / "annotations.json",
+                           {**json.loads((root / "p1" / "takeoff_canvas" / "annotations.json").read_text()), "shapes": []})
     out = client.post("/api/projects/p1/canvas/floor-takeoff", json={"sheet_id": SHEET, "wait_s": 0}, headers=HDR).json()
     assert out["status"] == "done" and seen == []
     assert any("out of time" in s.get("why", "") for s in out["split"])
@@ -746,7 +747,7 @@ def test_floor_takeoff_refuses_a_sheet_whose_rooms_are_floored_on_another_sheet(
     doc = json.loads((root / "p1" / "takeoff_canvas" / "annotations.json").read_text())
     doc["shapes"].append({"id": "shp-x", "sheet_id": other, "condition_id": "c1", "measure_role": "floor_area",
                           "verts_norm": [[0.1, 0.1], [0.4, 0.1], [0.4, 0.3], [0.1, 0.3]]})
-    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    write_annotations_file(root / "p1" / "takeoff_canvas" / "annotations.json", doc)
     calls["status"]["sh_1"] = {"status": "done", "rooms": fc([SQUARE_ROOMS])}
     out = client.post("/api/projects/p1/canvas/floor-takeoff", json={"sheet_id": SHEET}, headers=HDR).json()
     assert out["status"] == "already_taken_off" and out["other_sheet"] == other and out["rooms_on_both"] == ["401", "402", "403"]
@@ -775,7 +776,7 @@ def test_open_area_check_republishes_a_job_whose_candidates_expired(env, monkeyp
     for rec in doc[candidates.KEY].values():
         if not rec["submitted"]:
             rec["expires_at"] = "2000-01-01T00:00:00+00:00"            # every unsubmitted candidate has expired
-    (root / "p1" / "takeoff_canvas" / "annotations.json").write_text(json.dumps(doc))
+    write_annotations_file(root / "p1" / "takeoff_canvas" / "annotations.json", doc)
     out = client.get("/api/projects/p1/canvas/floor-model-open-areas", headers=HDR).json()
     assert out["unfinished_sf"] == 90.0 and "402 LOBBY" in out["next"]
 
@@ -1155,3 +1156,32 @@ def _raised(client, title):
     qs = client.get("/api/projects/p1/questions", headers=HDR).json()["questions"]
     [q] = [x for x in qs if x.get("title") == title]
     return q
+
+
+def test_room_name_distinguishes_same_finish_aliases_and_conflicts(tmp_path, monkeypatch):
+    words = [{"text": "AFI", "bbox": [.10, .20, .103, .206]},
+             {"text": "W.I.C.", "bbox": [.107, .201, .12, .207]},
+             {"text": "WIC", "bbox": [.21, .35, .23, .356]}]
+    monkeypatch.setattr(C, "native_words", lambda *args: words)
+    rows = {"WIC": {"name": "W.I.C.", "floor": "CPT"}, "W.I.C.": {"name": "W.I.C.", "floor": "CPT"}}
+    hits = C.name_tags(tmp_path, SHEET, [], rows, [])
+    assert [(t["tag"], t["x"]) for t in hits] == [("WIC", .1135), ("WIC", .22)]
+    assert C.room_label("WIC", hits, rows) == "W.I.C."
+    rows["W.I.C."]["floor"] = "CT"
+    assert C.name_tags(tmp_path, SHEET, [], rows, []) == []
+    numbered = {n: {"name": "W.I.C.", "floor": "CPT"} for n in ("101", "202")}
+    assert C.name_tags(tmp_path, SHEET, [], numbered, []) == []
+
+
+def test_overlaid_watermark_and_electrical_text_leave_room_names_intact(tmp_path, monkeypatch):
+    words = [{"text": "IN", "bbox": [.21, .1, .31, .23]},
+             {"text": "BATH", "bbox": [.22, .16, .24, .166]},
+             {"text": "BEDROOM", "bbox": [.29, .16, .31, .166]},
+             {"text": "2", "bbox": [.311, .16, .314, .166]},
+             {"text": "J", "bbox": [.15, .25, .151, .254]},
+             {"text": "LIVING", "bbox": [.14, .25, .16, .256]}]
+    monkeypatch.setattr(C, "native_words", lambda *args: words)
+    schedule = {n: {"name": n, "floor": "A"} for n in ("BATH", "BEDROOM 2", "LIVING")}
+    tags = C.name_tags(tmp_path, SHEET, [], schedule, [])
+    assert [t["tag"] for t in tags] == list(schedule)
+    assert C.room_label("BEDROOM2", [], {"BEDROOM2": {"name": "BEDROOM 2"}}) == "BEDROOM 2"

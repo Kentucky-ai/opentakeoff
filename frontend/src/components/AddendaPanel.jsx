@@ -9,7 +9,7 @@
 //
 // Shapes stay on their original page and keep counting until manually re-traced.
 // Each record banks an estimate baseline; its money, acknowledgement and change order live in AddendumMoney.jsx.
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../brand/icons.jsx";
 import { api } from "../api.js";
 import { formatDay } from "../lib/displayFormat.js";
@@ -71,6 +71,22 @@ const linkedPairs = (rec) => (rec?.pages || []).filter((p) => p.status === "link
 const cmpNo = (a, b) => String(a || "~").localeCompare(String(b || "~"), undefined, { numeric: true });
 
 export default function AddendaPanel({ projectId, onClose, onOpenSheets, onCompare, onLineage, onUploaded, embedded = false, readOnly = false, filesVersion = "" }) {
+  // Esc closes the canvas's Addenda overlay (retest G9), like every other panel over the drawing; not while typing in it,
+  // not while a dialog of its own is open (that dialog takes the Escape), and not when it is a block in the Documents page.
+  // One listener per mount, reading onClose through a ref, so a re-render mid-dispatch cannot drop it.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (embedded) return undefined;
+    const key = (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.target?.closest?.("input, textarea, select, [contenteditable='true'], [role=dialog]")) return;
+      if (document.querySelector("[role=dialog][aria-modal='true']")) return;
+      closeRef.current?.();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [embedded]);
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
@@ -427,7 +443,7 @@ export default function AddendaPanel({ projectId, onClose, onOpenSheets, onCompa
           </>
         )}
       </div>
-      {slip && <SlipSheetDialog projectId={projectId} files={slip} labelOf={(k) => numberedPageLabel(data?.lineage, k)} checking={slipChecking} onClose={() => setSlip(null)} onApplied={() => setSlip(null)} />}
+      {slip && <SlipSheetDialog projectId={projectId} files={slip} labelOf={(k) => numberedPageLabel(data?.lineage, k)} numberOf={(k) => data?.lineage?.[k]?.sheet_no || data?.lineage?.[String(k || "").replace(/#1$/, "")]?.sheet_no || ""} checking={slipChecking} onClose={() => setSlip(null)} onApplied={() => setSlip(null)} />}
     </div>
   );
 }

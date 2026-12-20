@@ -45,10 +45,10 @@ export function conditionCode(c) {
 }
 
 const AREA_ROLES = new Set(["", "floor_area", "area"]);   // floors only: walls and ceilings are not in the FLOOR column
-const isArea = (s) => Array.isArray(s?.verts_norm) && s.verts_norm.length >= 3 && AREA_ROLES.has(String(s.measure_role || ""))
+export const isArea = (s) => Array.isArray(s?.verts_norm) && s.verts_norm.length >= 3 && AREA_ROLES.has(String(s.measure_role || ""))
   && !/linear|count|deduct/.test(String(s.kind || s.type || ""));
 
-function inside(pt, poly) {
+export function inside(pt, poly) {
   let hit = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i], [xj, yj] = poly[j];

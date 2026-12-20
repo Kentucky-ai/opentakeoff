@@ -5,8 +5,8 @@ import { tx } from "../i18n/index.js";
 
 /** The Auto-import cell of the Inbox summary. `paid` = { loaded, added } from usePaidFeatures (mail_ingestion). */
 export function autoImportCell(auto, paid = {}) {
-  if (paid.loaded && !paid.added) return { value: "Off", tone: "muted", note: tx("sign in to Kentucky AI") };
-  const value = auto === "on" ? "On" : auto === "off" ? "Off" : auto === "actions_off" ? "Inbox actions off" : "—";
+  if (paid.loaded && !paid.added) return { value: tx("Off"), tone: "muted", note: tx("sign in to Kentucky AI") };
+  const value = auto === "on" ? tx("On") : auto === "off" ? tx("Off") : auto === "actions_off" ? tx("Inbox actions off") : "—";
   return { value, tone: auto === "on" ? "accent" : "muted", note: auto === "on" ? tx("invites become projects") : tx("invites wait for you") };
 }
 

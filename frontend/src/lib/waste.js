@@ -142,7 +142,7 @@ export function wasteSourceOf(cond, me = "", rules = null, tile = null) {
         : { level: "layout", label: tx("layout · 10% off (decision)"), pct: 0, pattern: pw,
           title: tx("Patterned carpet: the 10% pattern waste is LEFT OFF ({{state}}) — the finish orders its cut plan as figured.", { state }) };
     }
-    return { level: "layout", label: "layout", pct: 0,
+    return { level: "layout", label: tx("layout"), pct: 0,
       title: tx("Roll goods: the finish prices its CUT PLAN — seams, tucks and pattern match are the waste, so no % rides on top. (Should the plan go stale, the line prices the net plus this row's % and says so on the estimate.)") };
   }
   if (!row) return { level: "none", label: "", pct: 0, title: "" };
@@ -150,18 +150,18 @@ export function wasteSourceOf(cond, me = "", rules = null, tile = null) {
   if (src === "estimator") {
     const by = row.waste_by || "";
     const mine = !by || (me && by === me);
-    return { level: "estimator", label: mine ? "mine" : tx("{{v1}}'s", { v1: by.split(" ")[0] }), pct,
+    return { level: "estimator", label: mine ? tx("mine") : tx("{{v1}}'s", { v1: by.split(" ")[0] }), pct,
       title: tx("{{pct}}% — {{v1}} default waste (My settings), stamped when this condition was made. Type a number to make it this condition's own.", { pct, v1: mine ? "your" : `${by}'s` }) };
   }
   if (src === "company") {
-    return { level: "company", label: "company", pct,
+    return { level: "company", label: tx("company"), pct,
       title: tx("{{pct}}% — the company default waste (Company standards), stamped when this condition was made. Set your own in My settings, or type a number for this condition.", { pct }) };
   }
   if (src === "count") {
     return { level: "count", label: tx("whole units"), pct, title: tx("Counted items are ordered whole: no % rides on top. Type a number to give this condition its own waste.") };
   }
   if (src === "layout") {
-    return { level: "layout", label: "layout", pct, title: tx("Layout-derived: no % rides on top of the layout.") };
+    return { level: "layout", label: tx("layout"), pct, title: tx("Layout-derived: no % rides on top of the layout.") };
   }
   return { level: "condition", label: tx("this condition"), pct,
     title: src ? tx("{{pct}}% — set on this condition.", { pct }) : tx("{{pct}}% — this condition's stored waste (set before waste defaults existed; kept exactly as it was).", { pct }) };

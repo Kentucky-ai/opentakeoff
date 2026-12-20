@@ -290,3 +290,35 @@ def test_outside_a_hosted_workspace_team_is_not_a_step_and_saved_team_answers_st
     monkeypatch.setattr(hosted_workspace, "enabled", lambda: True)
     v = c.get("/api/company/setup").json()
     assert _item(v, "team")["done"] is True and _sheet(v, "team")["status"] == "done" and v["resume"] == "team"
+
+
+def test_markups_never_set_say_the_defaults_that_price_every_estimate(tmp_path, monkeypatch):
+    """Retest 2026-12-16: "Set markups and tax" read To do while a new company's 30% labor margin, 30% material margin and
+    2% freight applied in every bid total. Until markups are saved, the check and the Markups sheet say the defaults are
+    in use, with their numbers; the default values themselves are unchanged."""
+    monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
+    c = _admin()
+    v = c.get("/api/company/setup").json()
+    item = _item(v, "markups")
+    assert item["done"] is False and item["sheet"] == "markups"
+    assert item["defaults"] == {"labor_margin_pct": 30.0, "material_margin_pct": 30.0, "freight_rate_pct": 2.0, "tax_rate_pct": 0.0}
+    assert item["detail"] == "Using the default markups: 30% labor margin, 30% material margin, 2% freight, no sales tax"
+    assert _sheet(v, "markups")["status"] == "progress" and _sheet(v, "markups")["detail"] == item["detail"]
+    # the same numbers a new estimate starts with
+    new = WorksheetModel(project_id="new")
+    assert (new.labor_margin_pct, new.material_margin_pct, new.freight_rate_pct, new.tax_rate_pct) == (30.0, 30.0, 2.0, 0.0)
+    # once saved, the check is done and says nothing of defaults
+    settings_mod.update_settings(default_tax_rate_pct=6)
+    v = c.get("/api/company/setup").json()
+    assert _item(v, "markups")["done"] is True and "defaults" not in _item(v, "markups")
+    assert _sheet(v, "markups")["status"] == "done"
+
+
+def test_the_setup_view_says_whether_the_time_zone_was_chosen(tmp_path, monkeypatch):
+    """The time zone is Eastern by default (settings.DEFAULTS); More settings preset it for a Canadian company that never chose
+    one (tester W24). The view says whether the company saved one, so the sheet presets only what the region settles."""
+    monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
+    c = _admin()
+    assert c.get("/api/company/setup").json()["time_zone_saved"] is False
+    settings_mod.update_settings(time_zone="America/Vancouver")
+    assert c.get("/api/company/setup").json()["time_zone_saved"] is True

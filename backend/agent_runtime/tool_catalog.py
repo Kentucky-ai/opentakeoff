@@ -9,7 +9,7 @@ from agent_runtime.receipts import digest
 BUNDLES = ("all", "workspace", "documents", "measurement", "estimating", "review", "deliverables", "flooring", "drywall", "learning", "other")
 GROUPS = {
     "learning": set("find_saved_workflows get_workflow_memory review_saved_workflow".split()),
-    "documents": set("get_plan_index get_sheet_graph resolve_tag read_drawn_doors read_printed_scale read_sheet_text verify_drawing_evidence find_text search_drawings find_schedule query_table read_drawing_links name_sheets sheet_references read_room_finish_schedule schedule_plan_match start_parse parse_status preview_takeoff_sheets get_sheet_image get_sheet_vectors link_sheet_revision list_sheet_revisions compare_takeoffs".split()),
+    "documents": set("get_plan_index get_sheet_graph resolve_tag read_drawn_doors read_printed_scale read_sheet_text verify_drawing_evidence find_text search_drawings find_schedule query_table read_drawing_links name_sheets sheet_references read_room_finish_schedule schedule_plan_match review_hvac_schedule start_parse parse_status preview_takeoff_sheets get_sheet_image get_sheet_vectors link_sheet_revision list_sheet_revisions compare_takeoffs".split()),
     "measurement": set("get_annotations list_annotations trace_room one_click detect_rooms trace_line symbol_sweep get_candidate get_candidate_image combine_candidates list_candidates propose_candidates propose_floor_from_walls add_condition duplicate_condition split_condition set_multiplier set_alternate annotate verify_takeoff open_sheet floor_takeoff run_takeoff floor_model_start floor_model_status process_floor_sheet plan_finishes".split()),
     "estimating": set("read_costbook_records resolve_materials get_project_library set_project_library propose_price_edit propose_quantity_edit propose_estimate_changes find_manufacturer_coverage propose_coverage_edit send_takeoff_to_estimate build_estimate estimate_summary get_estimate_proposals preview_estimate_template apply_estimate_template add_bid_terms set_bid_terms set_proposal_warranty".split()),
     "review": set("list_rfis list_decisions create_rfi resolve_rfi delete_rfi raise_decision mark_verdict delete_verdict scope_duplicates scope_merge propose_condition_edit withdraw_condition_edit revise_proposal withdraw_proposal correct_accepted_shapes log_correction get_agent_operation record_addendum link_annotation edit_annotation".split()),
@@ -92,8 +92,9 @@ CITATION_READERS = {'read_spec_section', 'read_spec_clause'}
 TAKEOFF_CORE |= CITATION_READERS
 RETRIEVAL_CORE = BASE | {'get_plan_index','query_table','read_drawing_links','read_sheet_text',
                          'get_candidate','get_candidate_image','get_sheet_image','verify_drawing_evidence'} | CITATION_READERS
-SPEC_EVIDENCE_CORE = {'get_spec_index','get_spec_sections','get_spec_coverage',
+SPEC_EVIDENCE_CORE = {'get_spec_index','get_spec_sections','get_spec_coverage','get_spec_trades','get_spec_trade_packet','read_spec_article',
                       'search_specifications','read_spec_clause','read_spec_section','quote_spec_clause'}
+GROUPS['documents'].update(('get_spec_trades','get_spec_trade_packet','read_spec_article'))
 GROUPS['documents'].update(('get_spec_index','get_spec_sections','get_spec_coverage','search_specifications','index_specification','read_spec_clause','read_spec_section','quote_spec_clause'))
 GROUPS['documents'].update(('get_spec_instructions','read_spec_instruction'))
 GROUPS['documents'].update(('get_spec_requirements','read_spec_requirement','propose_spec_requirement'))

@@ -7,6 +7,9 @@
     POST   /api/library/conditions/from-items/preview      {preview_id? | item_ids?, trade?} what a price list makes
     POST   /api/library/conditions/from-items              {items: [{item_id, trade?, measure_kind?, tag?}], trade?}
     POST   /api/library/conditions/from-assemblies         {assembly_ids?}
+    POST   /api/library/schedule-maps                      {trade, text, assembly_id, assembly_name?}: rows reading
+                                                           like this are priced with that assembly (schedule_assemblies)
+    DELETE /api/library/schedule-maps                      {trade, text}
 
 Writes are a person's (a signed-in precon manager, estimator or lead): an estimator's own conditions are working
 setup, not company pricing, so they are not admin-only like the cost library. The agent and service principals, the
@@ -170,3 +173,24 @@ def make_from_assemblies(body: dict, request: Request) -> dict:
         return conditions.from_assemblies(ids, by=user.get("name", ""))
     except lib.LibraryError as exc:
         raise _err(exc)
+
+
+@router.post("/api/library/schedule-maps")
+def save_schedule_map(body: dict, request: Request) -> dict:
+    import schedule_assemblies
+    user = _writer(request)
+    body = body or {}
+    try:
+        return schedule_assemblies.remember(str(body.get("trade") or ""), str(body.get("text") or ""),
+                                            str(body.get("assembly_id") or ""), str(body.get("assembly_name") or ""),
+                                            by=user.get("name", ""))
+    except lib.LibraryError as exc:
+        raise _err(exc)
+
+
+@router.delete("/api/library/schedule-maps")
+def forget_schedule_map(body: dict, request: Request) -> dict:
+    import schedule_assemblies
+    _writer(request)
+    body = body or {}
+    return {"ok": schedule_assemblies.forget(str(body.get("trade") or ""), str(body.get("text") or ""))}
