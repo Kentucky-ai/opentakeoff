@@ -8060,7 +8060,6 @@
   "suggestions": "suggerimenti",
   "Suggestions kept or dismissed": "Suggerimenti mantenuti o scartati",
   "Suggestions reach the estimate only once you keep them.": "I suggerimenti raggiungono il preventivo solo quando li mantieni.",
-  "suite": "suite",
   "Suite off · saved work remains available": "Suite disattivata · il lavoro salvato rimane disponibile",
   "Suites": "Suite",
   "Summary — cost breakdown and quantities, no line items": "Riepilogo — ripartizione dei costi e quantità, senza voci dettagliate",
@@ -12393,5 +12392,14 @@
   "Leave out {{n}} lines with no quantity from the client copy": "Escludi {{n}} righe senza quantità dalla copia per il cliente",
   "Parsing 1 sheet": "Analisi di 1 tavola",
   "Parsing your drawings": "Analisi dei disegni",
-  "Parsing sheets": "Analisi delle tavole"
+  "Parsing sheets": "Analisi delle tavole",
+  "Drawing models (this sheet)": "Modelli di disegno (questa tavola)",
+  "Enter a package name.": "Inserisci un nome pacchetto.",
+  "Enter a trade.": "Inserisci una lavorazione.",
+  "Full trade takeoff": "Computo completo per lavorazione",
+  "Project trades": "Lavorazioni del progetto",
+  "Project trades only": "Solo lavorazioni del progetto",
+  "Turn off {{label}} suite": "Disattiva suite {{label}}",
+  "Turn on {{label}} suite": "Attiva suite {{label}}",
+  "Work packages": "Pacchetti di lavoro"
 }

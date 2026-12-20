@@ -9707,7 +9707,6 @@
   "suggestions": "gợi ý",
   "Suggestions kept or dismissed": "Các gợi ý đã giữ hoặc bỏ qua",
   "Suggestions reach the estimate only once you keep them.": "Gợi ý chỉ vào dự toán khi bạn giữ lại.",
-  "suite": "phòng hộ",
   "Suite": "Phòng hộ",
   "suite allowance": "dự phòng phòng hộ",
   "Suite off · saved work remains available": "Phòng hộ tắt · công việc đã lưu vẫn còn",
@@ -12392,5 +12391,14 @@
   "Leave out 1 line with no quantity from the client copy": "Loại 1 dòng chưa có khối lượng khỏi bản gửi khách hàng",
   "Leave out {{n}} lines with no quantity from the client copy": "Loại {{n}} dòng chưa có khối lượng khỏi bản gửi khách hàng",
   "Parsing your drawings": "Đang phân tích bản vẽ của bạn",
-  "Parsing sheets": "Đang phân tích các tờ bản vẽ"
+  "Parsing sheets": "Đang phân tích các tờ bản vẽ",
+  "Drawing models (this sheet)": "Mô hình bản vẽ (bản vẽ này)",
+  "Enter a package name.": "Nhập tên gói công việc.",
+  "Enter a trade.": "Nhập hạng mục.",
+  "Full trade takeoff": "Bóc tách toàn bộ hạng mục",
+  "Project trades": "Hạng mục của dự án",
+  "Project trades only": "Chỉ hạng mục của dự án",
+  "Turn off {{label}} suite": "Tắt bộ công cụ {{label}}",
+  "Turn on {{label}} suite": "Bật bộ công cụ {{label}}",
+  "Work packages": "Gói công việc"
 }

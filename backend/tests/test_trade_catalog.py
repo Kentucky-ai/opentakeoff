@@ -189,3 +189,13 @@ def test_the_built_in_estimate_template_names_flooring_sections_only_for_a_floor
     settings_mod.update_settings(trades_in_scope=["flooring", "paint"])
     names = [s["name"] for s in company_library.builtin_template("estimate")["sections"]]
     assert names[:3] == ["Flooring materials", "Base, trim & transitions", "Installation materials"]
+
+
+def test_general_conditions_resolves_to_division_01_not_catch_all_general():
+    found = trade_catalog.find("general conditions")
+    assert found is not None
+    assert found.id == "general conditions"
+    assert found.trade == "general conditions"
+    assert found.suite is None
+    assert trade_catalog.find("general").id == "general"
+    assert trade_catalog.find("general contractor").id == "general"

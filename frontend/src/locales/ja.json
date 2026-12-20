@@ -8047,7 +8047,6 @@
   "suggestions": "提案",
   "Suggestions kept or dismissed": "保持または却下された提案",
   "Suggestions reach the estimate only once you keep them.": "提案は保持した場合のみ見積に反映されます。",
-  "suite": "スイート",
   "Suite off · saved work remains available": "スイートオフ · 保存済みの作業は引き続き利用可能",
   "Suites": "スイート",
   "Summary — cost breakdown and quantities, no line items": "概要 — コスト内訳と数量、明細行なし",
@@ -12392,5 +12391,14 @@
   "Leave out 1 line with no quantity from the client copy": "数量のない 1 行を顧客用コピーから除外",
   "Leave out {{n}} lines with no quantity from the client copy": "数量のない {{n}} 行を顧客用コピーから除外",
   "Parsing your drawings": "図面を解析しています",
-  "Parsing sheets": "シートを解析中"
+  "Parsing sheets": "シートを解析中",
+  "Drawing models (this sheet)": "図面モデル（このシート）",
+  "Enter a package name.": "パッケージ名を入力してください。",
+  "Enter a trade.": "職種を入力してください。",
+  "Full trade takeoff": "職種別の全数量拾い",
+  "Project trades": "プロジェクトの職種",
+  "Project trades only": "プロジェクトの職種のみ",
+  "Turn off {{label}} suite": "{{label}} スイートをオフにする",
+  "Turn on {{label}} suite": "{{label}} スイートをオンにする",
+  "Work packages": "ワークパッケージ"
 }

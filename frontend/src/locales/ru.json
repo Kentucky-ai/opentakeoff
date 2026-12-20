@@ -9708,7 +9708,6 @@
   "suggestions": "предложения",
   "Suggestions kept or dismissed": "Предложения оставлены или отклонены",
   "Suggestions reach the estimate only once you keep them.": "Предложения попадают в смету только после того, как вы их оставите.",
-  "suite": "блок",
   "Suite": "Блок",
   "suite allowance": "допуск на блок",
   "Suite off · saved work remains available": "Пакет отключён · сохранённая работа остаётся доступной",
@@ -12515,5 +12514,14 @@
   "Leave out 1 line with no quantity from the client copy": "Исключить 1 строку без количества из копии для клиента",
   "Leave out {{n}} lines with no quantity from the client copy": "Исключить строки без количества из копии для клиента ({{n}})",
   "Parsing your drawings": "Анализ чертежей",
-  "Parsing sheets": "Анализ листов"
+  "Parsing sheets": "Анализ листов",
+  "Drawing models (this sheet)": "Модели чертежей (этот лист)",
+  "Enter a package name.": "Введите название пакета.",
+  "Enter a trade.": "Введите вид работ.",
+  "Full trade takeoff": "Полный подсчёт по виду работ",
+  "Project trades": "Виды работ проекта",
+  "Project trades only": "Только виды работ проекта",
+  "Turn off {{label}} suite": "Отключить набор «{{label}}»",
+  "Turn on {{label}} suite": "Включить набор «{{label}}»",
+  "Work packages": "Пакеты работ"
 }

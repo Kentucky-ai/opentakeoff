@@ -8511,7 +8511,6 @@
   "suggestions": "제안",
   "Suggestions kept or dismissed": "보관되거나 해제된 제안",
   "Suggestions reach the estimate only once you keep them.": "제안은 보관할 때만 견적에 반영됩니다.",
-  "suite": "스위트",
   "Suite": "스위트",
   "suite allowance": "스위트 허용량",
   "Suite off · saved work remains available": "스위트 꺼짐 · 저장된 작업은 계속 사용 가능",
@@ -12392,5 +12391,14 @@
   "Leave out 1 line with no quantity from the client copy": "수량 없는 1개 항목을 고객용 사본에서 제외",
   "Leave out {{n}} lines with no quantity from the client copy": "수량 없는 {{n}}개 항목을 고객용 사본에서 제외",
   "Parsing your drawings": "도면을 분석하는 중",
-  "Parsing sheets": "시트 분석 중"
+  "Parsing sheets": "시트 분석 중",
+  "Drawing models (this sheet)": "도면 모델 (이 시트)",
+  "Enter a package name.": "패키지 이름을 입력하세요.",
+  "Enter a trade.": "공종을 입력하세요.",
+  "Full trade takeoff": "전체 공종 물량 산출",
+  "Project trades": "프로젝트 공종",
+  "Project trades only": "프로젝트 공종만 보기",
+  "Turn off {{label}} suite": "{{label}} 스위트 끄기",
+  "Turn on {{label}} suite": "{{label}} 스위트 켜기",
+  "Work packages": "작업 패키지"
 }

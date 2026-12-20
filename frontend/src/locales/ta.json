@@ -9707,7 +9707,6 @@
   "suggestions": "பரிந்துரைகள்",
   "Suggestions kept or dismissed": "வைத்துக்கொண்ட அல்லது நிராகரித்த பரிந்துரைகள்",
   "Suggestions reach the estimate only once you keep them.": "நீங்கள் வைத்துக்கொண்ட பின்னரே பரிந்துரைகள் மதிப்பீட்டை அடையும்.",
-  "suite": "தொகுதி",
   "Suite": "தொகுதி",
   "suite allowance": "தொகுதிக் கொடுப்பனவு",
   "Suite off · saved work remains available": "தொகுதி முடக்கம் · சேமித்த பணி கிடைக்கும்",
@@ -12392,5 +12391,14 @@
   "Leave out 1 line with no quantity from the client copy": "அளவில்லாத 1 வரியைக் கிளையன்ட் நகலிலிருந்து விலக்கு",
   "Leave out {{n}} lines with no quantity from the client copy": "அளவில்லாத {{n}} வரிகளைக் கிளையன்ட் நகலிலிருந்து விலக்கு",
   "Parsing your drawings": "உங்கள் வரைபடங்கள் பகுப்பாய்வு செய்யப்படுகின்றன",
-  "Parsing sheets": "தாள்கள் பகுப்பாய்வு செய்யப்படுகின்றன"
+  "Parsing sheets": "தாள்கள் பகுப்பாய்வு செய்யப்படுகின்றன",
+  "Drawing models (this sheet)": "வரைபட மாதிரிகள் (இந்தத் தாள்)",
+  "Enter a package name.": "தொகுப்பின் பெயரை உள்ளிடவும்.",
+  "Enter a trade.": "தொழிலை உள்ளிடவும்.",
+  "Full trade takeoff": "முழு தொழில் அளவீடு",
+  "Project trades": "திட்டத் தொழில்கள்",
+  "Project trades only": "திட்டத் தொழில்கள் மட்டும்",
+  "Turn off {{label}} suite": "{{label}} தொகுப்பை அணை",
+  "Turn on {{label}} suite": "{{label}} தொகுப்பை இயக்கு",
+  "Work packages": "பணித் தொகுப்புகள்"
 }

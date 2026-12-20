@@ -17,6 +17,10 @@ import PaidFeatureLocked, { paidFeatureOf } from "./PaidFeatureLocked.jsx";
 import { finishNote, launchScope, launcherRequest, plainError, runProgress, sheetName, STAGE_MARK } from "../lib/assistantRun.js";
 import { toast } from "../lib/toast.js";
 import { api } from "../api.js";
+import { useBilling } from "../lib/billing.js";
+import { freeLeftLine, freeModelSheets, modelRunWords, sheetRunWords } from "../lib/takeoffPrice.js";
+import { refreshAddedModels, useAddedModels } from "../hooks/useKentuckyExtensions.js";
+import { modelRuns } from "../lib/modelRunEvents.js";
 import { canvasScales, pushCanvasScales } from "../lib/assistantContext.js";
 import { useAuth } from "../auth.jsx";
 import { ScanStar } from "../brand/marks.jsx";
@@ -29,10 +33,29 @@ import { Tx } from "../i18n/Tx.jsx";
 const POLL_MS = 1500;
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const same = (a, b) => String(a || "").replace(/#1$/, "") === String(b || "").replace(/#1$/, "");
+const DRAWING_MODEL_LIST = [
+  { id: "floors", beta: true },
+  { id: "hvac", beta: true },
+  { id: "walls" },
+  { id: "doors" },
+  { id: "windows" },
+];
+const modelLabel = (id) => ({ floors: tx("Floors & Rooms"), hvac: tx("HVAC"), walls: tx("Walls"), doors: tx("Doors"), windows: tx("Windows") }[id]);
+const modelReviewLabel = (id, n) => ({
+  doors: tx("Review doors ({{n}} left)", { n }),
+  walls: tx("Review walls ({{n}} left)", { n }),
+  windows: tx("Review windows ({{n}} left)", { n }),
+  floors: tx("Review floors ({{n}} left)", { n }),
+}[id]);
 
-export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = false }) {
+export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = false, reviews = {}, onReview }) {
   const loc = useLocation();
   const { user } = useAuth();
+  const added = useAddedModels();
+  const billing = useBilling();
+  const freeLine = freeLeftLine(freeModelSheets(billing));
+  const [checkingModels, setCheckingModels] = useState(false);
+  const [ranModels, setRanModels] = useState(null);
   const who = user?.name || "";
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(null);
@@ -64,8 +87,41 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   }, [projectId]);
   useEffect(() => { setScope(null); setRun(null); setView("setup"); setTrade(""); setPicked([]); setAllTrades(false); }, [projectId]);
   useEffect(() => { if (open && !scope) loadScope(); }, [open, scope, loadScope]);
+  const ranKey = `${projectId}|${sheetId}`;
+  useEffect(() => {
+    if (!open || !projectId || !sheetId) return undefined;
+    let live = true;
+    const look = { floors: added.floors && api.floorCvStatus, hvac: added.hvac && api.hvacStatus };
+    for (const [id, get] of Object.entries(look)) {
+      if (!get) continue;
+      get(projectId, sheetId).then((st) => {
+        if (live) setRanModels((r) => ({ ...(r?.key === ranKey ? r : { key: ranKey }), [id]: st }));
+      }, () => {});
+    }
+    return () => { live = false; };
+  }, [open, projectId, sheetId, ranKey, added.floors, added.hvac]);
+  const ranModelHere = (id) => (ranModels?.key === ranKey ? sheetRunWords(ranModels[id]) : "");
+  const offeredModels = DRAWING_MODEL_LIST.filter(({ id }) => added[id]);
+  const waitingReviews = Object.entries(reviews || {}).filter(([, n]) => n > 0);
+  const runDrawingModel = useCallback((id) => {
+    setOpen(false);
+    const usd = Number(added.prices?.[id]);
+    modelRuns.intend(id, { sheets: 1, price_usd: Number.isFinite(usd) ? usd : -1, free_sheet: !!freeLine });
+    if (id === "floors") {
+      window.dispatchEvent(new CustomEvent("otp:open-floor-model", { detail: { projectId, sheetId, autoRun: true }, cancelable: true }));
+      return;
+    }
+    if (id === "hvac") {
+      window.dispatchEvent(new CustomEvent("otp:open-hvac-model", { detail: { projectId, sheetId }, cancelable: true }));
+      return;
+    }
+    window.dispatchEvent(new CustomEvent("otp:open-suite", { detail: { projectId, kind: id, sheetId, autoRun: true }, cancelable: true }));
+  }, [added.prices, freeLine, projectId, sheetId]);
   const listed = useMemo(() => (scope?.trades || []).filter((t) => allTrades || t.mine !== false || t.trade === trade),
     [scope, allTrades, trade]);
+  const projectTrades = useMemo(() => listed.filter((t) => t.mine !== false), [listed]);
+  const otherTrades = useMemo(() => listed.filter((t) => t.mine === false), [listed]);
+  const hasHiddenCategory = useMemo(() => (scope?.trades || []).some((t) => t.mine === false), [scope]);
   const hiddenTrades = (scope?.trades || []).length - listed.length;
   const tradeRow = useMemo(() => (scope?.trades || []).find((t) => t.trade === trade) || null, [scope, trade]);
   useEffect(() => {
@@ -254,7 +310,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   const elapsed = run ? (progress?.finished ? run.elapsed_s : Math.max(run.elapsed_s || 0, (now / 1000) - (run.started_at || now / 1000))) : 0;
 
   const card = open && pos && createPortal(
-    <section ref={cardRef} className="ait-card" role="dialog" aria-label={tx("AI takeoff")}
+    <section ref={cardRef} className="ait-card" role="dialog" aria-label={tx("AI takeoff")} data-guide-yield=""
       style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight }}>
       <header className="ait-head">
         <strong>{tx("AI takeoff")}</strong>
@@ -265,6 +321,56 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
 
       {view === "setup" && (
         <div className="ait-body">
+          {sheetId && (
+            <div className="ait-models" data-testid="ait-drawing-models">
+              <div className="ait-section-head">
+                <h4>{tx("Drawing models (this sheet)")}</h4>
+                {freeLine && offeredModels.length > 0 && <span className="ait-free-pill">{freeLine}</span>}
+              </div>
+              {waitingReviews.length > 0 && (
+                <div className="ait-reviews">
+                  {waitingReviews.map(([id, n]) => (
+                    <button key={`review-${id}`} type="button" className="ot-btn ot-btn-sm" data-testid={`ait-review-${id}`}
+                      onClick={() => { setOpen(false); onReview?.(id); }}>
+                      {modelReviewLabel(id, n)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {offeredModels.length > 0 && (
+                <div className="ait-model-grid">
+                  {offeredModels.map(({ id, beta }) => (
+                    <button key={id} type="button" className="ait-model-btn" data-testid={`ait-model-${id}`} disabled={readOnly}
+                      onClick={() => runDrawingModel(id)}>
+                      <span className="ait-model-name">
+                        {modelLabel(id)}
+                        {beta && <span className="fm-beta">{tx("Beta")}</span>}
+                      </span>
+                      <span className="ait-model-meta">{ranModelHere(id) || modelRunWords(added.prices?.[id], freeModelSheets(billing))}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {added.loaded && added.error && !offeredModels.length && (
+                <p className="ait-muted" role="status">
+                  {tx("Couldn't check your models.")}{" "}
+                  <button type="button" className="as-link-btn" disabled={checkingModels}
+                    onClick={() => { setCheckingModels(true); refreshAddedModels().finally(() => setCheckingModels(false)); }}>
+                    {checkingModels ? tx("Checking…") : tx("Retry")}
+                  </button>
+                </p>
+              )}
+              {added.loaded && !added.error && !offeredModels.length && (
+                <a href="/marketplace" className="as-link-btn" data-testid="ait-models-marketplace">{tx("Add models in the Marketplace")}</a>
+              )}
+            </div>
+          )}
+
+          <hr className="ait-sep" />
+          <div className="ait-section-head">
+            <h4>{tx("Full trade takeoff")}</h4>
+          </div>
+
           {!scope && !scopeErr && !locked && <p className="ait-muted" role="status">{tx("Reading the plan set…")}</p>}
           {!scope && locked && <PaidFeatureLocked feature={locked.feature || "hosted_models"} detail={locked} compact />}
           {scopeErr && <p className="ait-bad" role="alert">{scopeErr} <button type="button" className="as-link-btn" onClick={loadScope}>{tx("Retry")}</button></p>}
@@ -273,16 +379,39 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
           {scope?.ready && scope.trades.length > 0 && !listed.length && <p className="ait-muted">{tx("None of this project's trades has an AI takeoff on these sheets.")}{" "}<button type="button" className="as-link-btn" onClick={() => setAllTrades(true)}>{tx("Show all trades")}</button></p>}
           {scope?.ready && tradeRow && (
             <>
-              <label className="ait-field">
-                <span>{tx("Trade")}</span>
-                <select className="ot-input" value={trade} onChange={(e) => {
-                  if (e.target.value === "__all__") { setAllTrades(true); return; }
+              <div className="ait-field">
+                <div className="ait-field-head">
+                  <label htmlFor="ait-trade-select">{tx("Trade")}</label>
+                  {hiddenTrades > 0 && (
+                    <button type="button" className="as-link-btn ait-all-trades" data-testid="ait-show-all-trades"
+                      onClick={() => setAllTrades(true)}>
+                      <Tx k={"Show all trades (<0/> more)…"} c={[hiddenTrades]} />
+                    </button>
+                  )}
+                  {hiddenTrades === 0 && allTrades && hasHiddenCategory && (
+                    <button type="button" className="as-link-btn ait-all-trades" data-testid="ait-project-trades-only"
+                      onClick={() => setAllTrades(false)}>
+                      {tx("Project trades only")}
+                    </button>
+                  )}
+                </div>
+                <select id="ait-trade-select" className="ot-input" value={trade} onChange={(e) => {
                   setTrade(e.target.value); setPicked([]);
                 }}>
-                  {listed.map((t) => <option key={t.trade} value={t.trade}>{t.label} ({t.sheets.length}{" "}{tx("sheet")}{t.sheets.length === 1 ? "" : "s"})</option>)}
-                  {hiddenTrades > 0 && <option value="__all__"><Tx k={"Show all trades (<0/> more)…"} c={[hiddenTrades]} /></option>}
+                  {allTrades && projectTrades.length > 0 && otherTrades.length > 0 ? (
+                    <>
+                      <optgroup label={tx("Project trades")}>
+                        {projectTrades.map((t) => <option key={t.trade} value={t.trade}>{t.label} ({t.sheets.length}{" "}{tx("sheet")}{t.sheets.length === 1 ? "" : "s"})</option>)}
+                      </optgroup>
+                      <optgroup label={tx("Other trades")}>
+                        {otherTrades.map((t) => <option key={t.trade} value={t.trade}>{t.label} ({t.sheets.length}{" "}{tx("sheet")}{t.sheets.length === 1 ? "" : "s"})</option>)}
+                      </optgroup>
+                    </>
+                  ) : (
+                    listed.map((t) => <option key={t.trade} value={t.trade}>{t.label} ({t.sheets.length}{" "}{tx("sheet")}{t.sheets.length === 1 ? "" : "s"})</option>)
+                  )}
                 </select>
-              </label>
+              </div>
 
               <fieldset className="ait-field ait-sheets">
                 <legend>{tx("Sheets")}</legend>

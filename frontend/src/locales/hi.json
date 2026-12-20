@@ -8048,7 +8048,6 @@
   "suggestions": "सुझाव",
   "Suggestions kept or dismissed": "रखे गए या खारिज किए गए सुझाव",
   "Suggestions reach the estimate only once you keep them.": "सुझाव अनुमान में तभी पहुँचते हैं जब आप उन्हें रखते हैं।",
-  "suite": "सुइट",
   "Suite off · saved work remains available": "सुइट बंद · सहेजा गया कार्य उपलब्ध रहता है",
   "Suites": "सुइट्स",
   "Summary — cost breakdown and quantities, no line items": "सारांश — लागत विवरण और मात्राएँ, कोई पंक्ति आइटम नहीं",
@@ -12392,5 +12391,14 @@
   "Leave out 1 line with no quantity from the client copy": "बिना मात्रा की 1 लाइन क्लाइंट कॉपी से बाहर रखें",
   "Leave out {{n}} lines with no quantity from the client copy": "बिना मात्रा की {{n}} लाइनें क्लाइंट कॉपी से बाहर रखें",
   "Parsing your drawings": "आपके ड्रॉइंग का विश्लेषण हो रहा है",
-  "Parsing sheets": "शीट का विश्लेषण हो रहा है"
+  "Parsing sheets": "शीट का विश्लेषण हो रहा है",
+  "Drawing models (this sheet)": "ड्राइंग मॉडल (यह शीट)",
+  "Enter a package name.": "पैकेज का नाम दर्ज करें।",
+  "Enter a trade.": "ट्रेड दर्ज करें।",
+  "Full trade takeoff": "पूर्ण ट्रेड टेकऑफ़",
+  "Project trades": "प्रोजेक्ट ट्रेड",
+  "Project trades only": "केवल प्रोजेक्ट ट्रेड",
+  "Turn off {{label}} suite": "{{label}} सुइट बंद करें",
+  "Turn on {{label}} suite": "{{label}} सुइट चालू करें",
+  "Work packages": "वर्क पैकेज"
 }

@@ -8626,7 +8626,6 @@
   "suggestions": "suggesties",
   "Suggestions kept or dismissed": "Suggesties behouden of afgewezen",
   "Suggestions reach the estimate only once you keep them.": "Suggesties komen pas in de begroting zodra je ze behoudt.",
-  "suite": "suite",
   "Suite": "Suite",
   "suite allowance": "suite-toeslag",
   "Suite off · saved work remains available": "Suite uit · opgeslagen werk blijft beschikbaar",
@@ -12393,5 +12392,14 @@
   "Leave out {{n}} lines with no quantity from the client copy": "{{n}} regels zonder hoeveelheid weglaten uit de klantversie",
   "Parsing 1 sheet": "1 blad parseren",
   "Parsing your drawings": "Je tekeningen worden geparseerd",
-  "Parsing sheets": "Bladen parseren"
+  "Parsing sheets": "Bladen parseren",
+  "Drawing models (this sheet)": "Tekenmodellen (dit blad)",
+  "Enter a package name.": "Voer een pakketnaam in.",
+  "Enter a trade.": "Voer een vakgebied in.",
+  "Full trade takeoff": "Volledige vakgebied-hoeveelheidsbepaling",
+  "Project trades": "Projectvakgebieden",
+  "Project trades only": "Alleen projectvakgebieden",
+  "Turn off {{label}} suite": "Suite {{label}} uitschakelen",
+  "Turn on {{label}} suite": "Suite {{label}} inschakelen",
+  "Work packages": "Werkpakketten"
 }

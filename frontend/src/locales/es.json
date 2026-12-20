@@ -8447,7 +8447,6 @@
   "suggestions": "sugerencias",
   "Suggestions kept or dismissed": "Sugerencias conservadas o descartadas",
   "Suggestions reach the estimate only once you keep them.": "Las sugerencias solo llegan a la estimación cuando las conservas.",
-  "suite": "suite",
   "Suite off · saved work remains available": "Suite desactivada · el trabajo guardado sigue disponible",
   "Suites": "Suites",
   "Summary": "Resumen",
@@ -12606,5 +12605,14 @@
   "To review": "Por revisar",
   "Turn off Split by nearby tag to count across sheets under one condition.": "Desactive Dividir por etiqueta cercana para contar en varias hojas bajo una condición.",
   "Turn off tag splitting to search other sheets.": "Desactive la división por etiqueta para buscar en otras hojas.",
-  "Use as legend…": "Usar como leyenda…"
+  "Use as legend…": "Usar como leyenda…",
+  "Drawing models (this sheet)": "Modelos de plano (esta lámina)",
+  "Enter a package name.": "Introduce un nombre de paquete.",
+  "Enter a trade.": "Introduce un oficio.",
+  "Full trade takeoff": "Medición completa por oficio",
+  "Project trades": "Oficios del proyecto",
+  "Project trades only": "Solo oficios del proyecto",
+  "Turn off {{label}} suite": "Desactivar suite de {{label}}",
+  "Turn on {{label}} suite": "Activar suite de {{label}}",
+  "Work packages": "Paquetes de trabajo"
 }
