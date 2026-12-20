@@ -274,6 +274,7 @@ const PLAIN = [
   [/without the seed's (number|lettering)/i, "Same shape, but without the number or letters the one you boxed has"],
   [/drawn at [\d.]+x the seed's size/i, "Same shape at a different size — usually a different symbol"],
   [/fill or shading the seed/i, "Same outline, filled or shaded differently — maybe an emergency, existing or other variant"],
+  [/different line weight/i, "Same outline with a different line weight. Check whether this is a separate system."],
   [/drawn in a different pen/i, "Drawn lighter or darker than the one you boxed — maybe existing, demolition or another system"],
   [/centred on text-layer lettering/i, "It sits on text, not on a symbol"],
   [/larger reference shape/i, "A bigger symbol also matches here — it is probably that one"],
@@ -336,4 +337,8 @@ export function sweepTally(s) {
   if (twice) parts.push(`${twice} already counted`);
   const counted = s.counted ? alreadyCounted({ ...s, recount: false }) : 0;
   return { found, sure, open, added: r.accepted.length, out, counted, text: tx("{{found}} found: {{parts2}}", { found, parts2: parts.join(", ") }) };
+}
+
+export function reopenQuestion(s, i) {
+  return { ...s, qIndex: i, accepted: (s.accepted || []).filter(j=>j!==i), dismissed: (s.dismissed || []).filter(j=>j!==i) };
 }
