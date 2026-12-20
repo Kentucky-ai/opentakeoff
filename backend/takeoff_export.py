@@ -6,6 +6,7 @@ import io
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
+from openpyxl.utils import get_column_letter
 
 import csv_export
 import export_units
@@ -196,18 +197,31 @@ def csv(data):
 def sheet(workbook, title, values):
     """All customer strings are literal cells, including formula-shaped labels."""
     ws = workbook.create_sheet(title)
+    widths: list[int] = []
+    xml_safe = csv_export.xml_safe
+    cell_fn = ws.cell
     for r, row in enumerate(values, 1):
         # ws.max_row is O(cells) in openpyxl, so reading it per row made a 9,000-line takeoff take 80 s.
         for c, value in enumerate(row, 1):
-            cell = ws.cell(row=r, column=c, value=csv_export.xml_safe(value))
-            if isinstance(cell.value, str):
+            if isinstance(value, str):
+                safe = xml_safe(value)
+                cell = cell_fn(row=r, column=c, value=safe)
                 cell.data_type = "s"
+                n = len(safe)
+            else:
+                cell_fn(row=r, column=c, value=value)
+                n = 0 if value is None or value == "" else len(str(value))
+            if c > len(widths):
+                widths.append(n)
+            elif n > widths[c - 1]:
+                widths[c - 1] = n
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
+    bold = Font(bold=True)
     for cell in ws[1]:
-        cell.font = Font(bold=True)
-    for column in ws.columns:
-        ws.column_dimensions[column[0].column_letter].width = min(48, max(12, max(len(str(c.value or "")) for c in column) + 2))
+        cell.font = bold
+    for c, w in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(c)].width = min(48, max(12, w + 2))
     return ws
 
 
