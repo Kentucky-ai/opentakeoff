@@ -665,12 +665,15 @@ def do_assign(run) -> None:
                                   "at": assign_mod.bbox(it), "rooms": it.get("rooms"), "qty": it.get("qty"),
                                   "shape_id": it.get("shape_id")})
     for n in run.unassigned_networks:
+        carried_label = f"{(run.spec.label or run.spec.name).upper()} (UNSPECIFIED)"
+        opts = [{"label": c["label"], "code_id": c["id"]} for c in run.scope_codes()[:3]]
+        if not opts:
+            opts = [{"label": carried_label}]
         run.decisions.append({"item": f"network:{n['sheet_id']}:{n['network']}", "sheet_id": n["sheet_id"],
                               "kind": "network_unassigned",
                               "title": f"Which system is network {n['network']} ({n.get('length_ft')} ft"
                                        + (f", tagged {n['hint']}" if n.get("hint") else "") + ")?",
-                              "options": [{"label": c["label"], "code_id": c["id"]} for c in run.scope_codes()[:3]]
-                                         + [{"label": "Not this trade"}], "carried": 0,
+                              "options": opts + [{"label": "Not this trade"}], "carried": 0,
                               "why": "its linetype matches no legend entry of the trade", "at": n.get("bbox")})
     run.step(5, "assign", "done", {"by": counts, "decisions": len(run.decisions), "excluded": len(run.excluded)},
              [{"item": it["id"], "method": (it.get("assignment") or {}).get("method"),

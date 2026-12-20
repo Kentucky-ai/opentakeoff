@@ -10112,8 +10112,6 @@
   "All floors ({{n}})": "Todos los pisos ({{n}})",
   "All walls ({{n}})": "Todos los muros ({{n}})",
   "All windows ({{n}})": "Todas las ventanas ({{n}})",
-  "answer {{n}} more to finish": "responda {{n}} más para terminar",
-  "answer 1 more to finish": "responda 1 más para terminar",
   "Bifold door": "Puerta plegable",
   "by note": "por nota",
   "Cased opening": "Vano con marco",
@@ -10189,7 +10187,6 @@
   "Note for row {{key}}": "Nota para la fila {{key}}",
   "nothing left to answer": "nada pendiente de responder",
   "Nothing left to review on this sheet. Add it to your estimate above.": "Nada pendiente de revisar en esta hoja. Agréguelo al presupuesto arriba.",
-  "Nothing to add yet: answer the open questions first.": "Aún no hay nada que agregar: responda primero las preguntas abiertas.",
   "On the plan, in the schedule": "En el plano, en la tabla",
   "On the plan, linked": "En el plano, vinculado",
   "On the plan, not in the schedule": "En el plano, no en la tabla",
@@ -12614,5 +12611,7 @@
   "Project trades only": "Solo oficios del proyecto",
   "Turn off {{label}} suite": "Desactivar suite de {{label}}",
   "Turn on {{label}} suite": "Activar suite de {{label}}",
-  "Work packages": "Paquetes de trabajo"
+  "Work packages": "Paquetes de trabajo",
+  "1 to check": "1 por revisar",
+  "Nothing to add yet on this sheet.": "Todavía no hay nada que añadir en esta lámina."
 }

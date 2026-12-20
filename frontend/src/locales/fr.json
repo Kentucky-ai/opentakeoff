@@ -10112,8 +10112,6 @@
   "All floors ({{n}})": "Tous les sols ({{n}})",
   "All walls ({{n}})": "Tous les murs ({{n}})",
   "All windows ({{n}})": "Toutes les fenêtres ({{n}})",
-  "answer {{n}} more to finish": "répondez à {{n}} de plus pour terminer",
-  "answer 1 more to finish": "répondez à 1 de plus pour terminer",
   "Bifold door": "Porte pliante",
   "by note": "par note",
   "Cased opening": "Baie avec chambranle",
@@ -10189,7 +10187,6 @@
   "Note for row {{key}}": "Note pour la ligne {{key}}",
   "nothing left to answer": "plus rien à répondre",
   "Nothing left to review on this sheet. Add it to your estimate above.": "Plus rien à examiner sur cette feuille. Ajoutez-la à l'estimation ci-dessus.",
-  "Nothing to add yet: answer the open questions first.": "Rien à ajouter pour l'instant : répondez d'abord aux questions ouvertes.",
   "On the plan, in the schedule": "Sur le plan, au tableau",
   "On the plan, linked": "Sur le plan, lié",
   "On the plan, not in the schedule": "Sur le plan, pas au tableau",
@@ -12614,5 +12611,7 @@
   "Project trades only": "Corps d'état du projet uniquement",
   "Turn off {{label}} suite": "Désactiver la suite {{label}}",
   "Turn on {{label}} suite": "Activer la suite {{label}}",
-  "Work packages": "Lots de travaux"
+  "Work packages": "Lots de travaux",
+  "1 to check": "1 à vérifier",
+  "Nothing to add yet on this sheet.": "Rien à ajouter pour l'instant sur cette feuille."
 }

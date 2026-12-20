@@ -2588,9 +2588,7 @@
   "Another trade…": "Inna branża…",
   "Another writer changed this takeoff — merged their work in. Send again to commit.": "Inny autor zmienił ten przedmiar — jego prace scalono. Wyślij ponownie, aby zatwierdzić.",
   "Answer": "Odpowiedź",
-  "answer {{n}} more to finish": "odpowiedz na jeszcze {{n}}, aby zakończyć",
   "Answer {{pl}}": "Odpowiedz: {{pl}}",
-  "answer 1 more to finish": "odpowiedz na jeszcze 1, aby zakończyć",
   "Answer changed": "Odpowiedź zmieniona",
   "Answer or resolution…": "Odpowiedź lub rozstrzygnięcie…",
   "Answer saved on the RFI and marked partly answered. Review it there, then resolve it.": "Odpowiedź zapisano w RFI i oznaczono jako częściowo udzieloną. Przejrzyj ją tam, a następnie rozstrzygnij.",
@@ -6640,7 +6638,6 @@
   "nothing sent and waiting": "nic nie wysłano i nie czeka",
   "Nothing sent and waiting": "Nic nie wysłano i nie czeka",
   "Nothing suggested on {{tag}} is left to keep.": "Nic sugerowanego na {{tag}} nie zostało do zachowania.",
-  "Nothing to add yet: answer the open questions first.": "Nic jeszcze do dodania: najpierw odpowiedz na otwarte pytania.",
   "Nothing to commit — no matches, no held near-matches accepted, and the seed is toggled out.": "Nic do zatwierdzenia — brak dopasowań, nie zaakceptowano wstrzymanych bliskich dopasowań, a ziarno jest wyłączone.",
   "Nothing to commit: every row already matches your library": "Nic do zatwierdzenia: każdy wiersz już pasuje do biblioteki",
   "Nothing to fill: every field the plans state is already here.": "Nic do wypełnienia: każde pole podane w planach jest już tutaj.",
@@ -12445,5 +12442,7 @@
   "Project trades only": "Tylko branże projektu",
   "Turn off {{label}} suite": "Wyłącz zestaw {{label}}",
   "Turn on {{label}} suite": "Włącz zestaw {{label}}",
-  "Work packages": "Pakiety robót"
+  "Work packages": "Pakiety robót",
+  "1 to check": "1 do sprawdzenia",
+  "Nothing to add yet on this sheet.": "Na tym arkuszu nie ma jeszcze nic do dodania."
 }
