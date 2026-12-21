@@ -55,7 +55,7 @@
     "@activepieces/piece-microsoft-excel-365": "0.16.3",
     "@activepieces/piece-quickbooks": "0.3.7",
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "@opendataloader/pdf": "2.5.5",
+    "@opendataloader/pdf": "2.6.0",
     "p-limit": "7.3.3",
     "pdf-lib": "1.17.1",
     "pngjs": "^7.0.0",
