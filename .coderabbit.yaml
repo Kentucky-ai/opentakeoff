@@ -1,0 +1,127 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit reviews every pull request to main (free for public repositories). The repository rules it checks are
+# AGENTS.md and CONTRIBUTING.md; the path instructions below repeat the ones a reviewer most often has to catch.
+language: en-US
+tone_instructions: "Plain, specific and brief. Say what breaks and for whom; skip praise and restating the diff."
+early_access: false
+
+reviews:
+  profile: chill                    # findings that matter, not style nits the linters already report
+  request_changes_workflow: false   # a maintainer decides; CodeRabbit comments, it does not block
+  high_level_summary: true
+  high_level_summary_in_walkthrough: true
+  review_status: true
+  collapse_walkthrough: true
+  changed_files_summary: true
+  sequence_diagrams: false
+  estimate_code_review_effort: true
+  assess_linked_issues: true
+  related_issues: true
+  related_prs: true
+  suggested_labels: true
+  auto_apply_labels: false
+  suggested_reviewers: true
+  poem: false
+  in_progress_fortune: false
+  enable_prompt_for_ai_agents: true  # many contributors work with a coding agent: give it a ready prompt per finding
+  abort_on_close: true
+
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches: ["main"]
+    ignore_title_keywords: ["[skip review]", "WIP"]
+    ignore_usernames: ["dependabot[bot]"]
+
+  # generated, vendored or binary output: reviewing it is noise
+  path_filters:
+    - "!backend/static/**"
+    - "!**/package-lock.json"
+    - "!**/Cargo.lock"
+    - "!mcp/app/catalog.snapshot.json"
+    - "!docs/AGENT_WIKI.md"
+    - "!backend/os_models/**"
+    - "!**/*.pdf"
+    - "!**/*.png"
+    - "!**/*.jpg"
+    - "!**/*.onnx"
+    - "!frontend/src/locales/*.json"
+
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        Repository rules (AGENTS.md, CONTRIBUTING.md), flag any change that breaks one:
+        - No API keys, service tokens, passwords, private hostnames or .env files anywhere in the diff.
+        - Fixtures, tests, docs and screenshots use fictional data only: no customer drawings, vendor prices, real
+          company or person names.
+        - No AI provider keys in the app: in-app AI runs on Kentucky AI models with the sign-in token only.
+        - A test must not be weakened, skipped or deleted to make it pass.
+    - path: "backend/**/*.py"
+      instructions: |
+        - A new /api/* route must be authenticated, or deliberately added to the public allowlist in
+          backend/tests/test_route_auth.py. Flag an unauthenticated route.
+        - A paid feature without access raises kentucky_ai.PaidFeatureLocked (402 paid_feature_locked); it must never
+          degrade silently to a smaller or empty answer.
+        - New paid plan readers go through backend/plan_reading.py (require()) or pdfdoc; never add Plan Indexer or
+          private reader code to the free path (backend/os_reading.py). scripts/paid_code_removed.txt lists code that
+          must not come back.
+        - Watch coordinate spaces: normalized 0-1 page fractions vs PDF points vs rendered pixels, and rotated pages.
+        - File writes that must survive a crash use durable.replace on a temp file, not a direct write.
+    - path: "frontend/src/lib/os/**"
+      instructions: |
+        These files are the open-source app's readers copied verbatim (AGENTS.md). Flag any edit here: adaptations
+        belong outside lib/os.
+    - path: "frontend/src/**/*.{js,jsx,ts,tsx}"
+      instructions: |
+        - User-visible text goes through tx() / the locale catalog (scripts/i18n_catalog.mjs), not hard-coded strings.
+        - Colours come from the design tokens / CSS variables; flag literal colours that only read in one theme.
+        - Canvas geometry: verts_norm are page fractions; check zoom (z) scaling of strokes and hit areas.
+    - path: "mcp/**/*.{js,mjs}"
+      instructions: |
+        - The MCP server must keep serving every open-source tool with its own arguments (mcp/app/os_tools.json,
+          docs/MCP_PARITY.md). Flag a removed or renamed tool or argument.
+        - Tool input schemas must be accepted by the Anthropic and OpenAI tool APIs (no tuple-form "items" arrays).
+    - path: "**/tests/**"
+      instructions: |
+        Tests use fictional fixtures and recorded answers (backend/tests/served_answers.py), never live network calls
+        or real plan sets. Flag a weakened assertion or a new skip.
+    - path: ".github/workflows/**"
+      instructions: |
+        Pin third-party actions to a version or SHA, keep permissions minimal, and never echo secrets. A workflow that
+        runs on pull_request_target must not check out or run the PR's code with secrets available.
+    - path: "docs/**"
+      instructions: |
+        Keep docs/README.md (the index) current when a doc is added or removed. README pictures are captures of the
+        real app on public bid sets, never generated illustrations, and say how they were made.
+
+  tools:
+    ruff: { enabled: true }
+    eslint: { enabled: true }
+    biome: { enabled: false }       # eslint is this repository's JavaScript linter
+    shellcheck: { enabled: true }
+    actionlint: { enabled: true }
+    zizmor: { enabled: true }       # GitHub Actions security
+    gitleaks: { enabled: true }     # secrets in the diff
+    trufflehog: { enabled: true }
+    osvScanner: { enabled: true }   # known-vulnerable dependencies
+    markdownlint: { enabled: true }
+    yamllint: { enabled: true }
+    hadolint: { enabled: true }
+    clippy: { enabled: true }       # desktop/src-tauri
+    github-checks: { enabled: true }
+    languagetool: { enabled: false }
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  opt_out: false
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+  learnings: { scope: local }
+  issues: { scope: local }
+  pull_requests: { scope: local }
