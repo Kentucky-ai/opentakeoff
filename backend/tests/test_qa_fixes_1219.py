@@ -176,3 +176,102 @@ def test_extract_sheet_vectors_filters_min_width_before_cap(tmp_path, monkeypatc
     assert out_filtered["truncated"] is False
     assert out_filtered["seg_count"] == 12
     assert all(w >= 0.5 for w in out_filtered["widths"])
+
+
+def test_door_takeoff_for_panel_scopes_to_one_sheet_doors_only(tmp_path, monkeypatch):
+    import doors_windows_takeoff as dwt
+    import main
+    import plan_index
+    import store
+
+    monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
+    pid = "test-door-panel-fast"
+    (tmp_path / pid).mkdir(parents=True)
+    monkeypatch.setattr(plan_index, "graph", lambda _pdir: {"tables": [{"title": "DOOR SCHEDULE"}]})
+    monkeypatch.setattr(dwt, "located_swing_boxes", lambda *_a, **_k: {})
+
+    calls: list[tuple] = []
+    monkeypatch.setattr(main, "_cached_doors_windows_analysis", lambda *_a, **_k: None)
+
+    def _fake_analysis(project_id, sheet_id="", one_sheet=False, doors_only=False):
+        calls.append((project_id, sheet_id, one_sheet, doors_only))
+        return {
+            "doors": {"groups": [], "existing": [], "hands": {"of": {}}},
+            "_located": {"doors": {}},
+            "_existing_rows": {},
+            "needs_you": [],
+        }
+
+    monkeypatch.setattr(main, "doors_windows_analysis", _fake_analysis)
+    out = main._door_takeoff_for_panel(pid, ("plan.pdf", 3))
+    assert out is not None
+    assert calls == [(pid, "plan.pdf#4", True, True)]
+
+
+def test_door_takeoff_for_panel_reuses_full_set_cache_when_present(tmp_path, monkeypatch):
+    import doors_windows_takeoff as dwt
+    import main
+    import plan_index
+    import store
+
+    monkeypatch.setattr(store, "PROJECTS_DIR", tmp_path)
+    pid = "test-door-panel-cached"
+    (tmp_path / pid).mkdir(parents=True)
+    monkeypatch.setattr(plan_index, "graph", lambda _pdir: {"tables": [{"title": "DOOR SCHEDULE"}]})
+    monkeypatch.setattr(dwt, "located_swing_boxes", lambda *_a, **_k: {})
+
+    cached = {
+        "doors": {"groups": [], "existing": ["D01"], "hands": {"of": {}}},
+        "_located": {"doors": {"D01": ("plan.pdf#4", [[0.2, 0.3]])}},
+        "_existing_rows": {},
+        "needs_you": [],
+    }
+    monkeypatch.setattr(main, "_cached_doors_windows_analysis", lambda *_a, **_k: cached)
+    monkeypatch.setattr(main, "doors_windows_analysis", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("should not recompute")))
+
+    out = main._door_takeoff_for_panel(pid, ("plan.pdf", 3))
+    assert out is not None
+    assert out["existing"] == ["D01"]
+    assert "D01" in out["located"]
+
+
+def test_sheet_candidates_prefilters_with_local_page_texts(tmp_path, monkeypatch):
+    import doors_windows_takeoff as dwt
+    import plan_index
+    import sheet_image
+    from modules.estimator_guide import doc_locate
+
+    pdir = tmp_path / "proj"
+    (pdir / "source").mkdir(parents=True)
+    pdf = pdir / "source" / "set.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+
+    # 20 pages: only page 4 contains D01/D02, page 9 is empty (scanned, must NOT be skipped)
+    texts = ["GENERAL NOTES AND DETAILS" for _ in range(20)]
+    texts[3] = "2ND FLOOR PLAN D01 D02"
+    texts[8] = ""
+    tcache = doc_locate._texts_cache(pdf)
+    tcache.parent.mkdir(parents=True, exist_ok=True)
+    tcache.write_text(json.dumps(texts))
+
+    class _FakeDoc:
+        page_count = 20
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+    probed: list[str] = []
+
+    def _fake_find_tags(_source, key, marks, **_kw):
+        probed.append(key)
+        return {"marks": {m: [] for m in marks}}
+
+    monkeypatch.setattr(plan_index, "plan_pdf_names", lambda _pdir: {"set.pdf"})
+    monkeypatch.setattr(sheet_image, "find_tags", _fake_find_tags)
+    with patch("pdfdoc.open_pdf", return_value=_FakeDoc()):
+        dwt.sheet_candidates(pdir, {}, ["D01", "D02"], {}, [])
+
+    assert probed == ["set.pdf#4", "set.pdf#9"]

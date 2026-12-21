@@ -7192,12 +7192,22 @@ def _door_takeoff_for_panel(project_id: str, sheet_key) -> dict | None:
     "one view when using the paid indexer"): its schedule rows by mark, where each mark's tag sits on this sheet, the
     existing-to-remain marks and the walk-in box doors it leaves out. None without the indexer (the free panel then
     lists the drawn doors with no schedule matching)."""
+    import doors_windows_takeoff as _dwt
     import plan_index
     from canvas_export import _parse_key
+    sheet_name = sheet_key[0] if isinstance(sheet_key, tuple) else str(sheet_key or "")
+    if isinstance(sheet_key, tuple) and len(sheet_key) > 1 and sheet_key[1]:
+        sheet_name = f"{sheet_key[0]}#{int(sheet_key[1]) + 1}"
     try:
-        if not (plan_index.graph(store.PROJECTS_DIR / project_id) or {}).get("tables"):
+        pdir = store.PROJECTS_DIR / project_id
+        if not (plan_index.graph(pdir) or {}).get("tables"):
             return None
-        res = doors_windows_analysis(project_id)
+        # Reuse an already-cached full-set analysis when present; otherwise analyze ONLY this sheet (doors_only=True)
+        # so opening Doors on a 25-65 page set finishes in a few seconds instead of firing 40+ serial HTTP scans and
+        # hitting the 60s GET timeout.
+        res = _cached_doors_windows_analysis(project_id)
+        if res is None:
+            res = doors_windows_analysis(project_id, sheet_name, one_sheet=bool(sheet_name), doors_only=True)
     except Exception:   # noqa: BLE001 - PaidFeatureLocked or a failed read: the free panel stands
         return None
     doors = res.get("doors") or {}
@@ -7215,10 +7225,6 @@ def _door_takeoff_for_panel(project_id: str, sheet_key) -> dict | None:
         m for m, r in {**rows, **existing_rows}.items()
         if re.search(r"(?:^[5-9]'|\bPR\b|\bPAIR\b)", str(r.get("size") or ""), re.I)
     }
-    import doors_windows_takeoff as _dwt
-    sheet_name = sheet_key[0] if isinstance(sheet_key, tuple) else str(sheet_key or "")
-    if isinstance(sheet_key, tuple) and len(sheet_key) > 1 and sheet_key[1]:
-        sheet_name = f"{sheet_key[0]}#{int(sheet_key[1]) + 1}"
     located_boxes = _dwt.located_swing_boxes(store.PROJECTS_DIR / project_id, sheet_name, located, pair_marks=pair_marks)
     return {"rows": rows, "located": located, "located_boxes": located_boxes,
             "existing": list(doors.get("existing") or []),
@@ -15052,7 +15058,24 @@ class DoorsWindowsTakeoffBody(BaseModel):
     only: Literal["", "doors", "windows"] = ""
 
 
-def doors_windows_analysis(project_id: str, sheet_id: str = "", one_sheet: bool = False) -> dict:
+def _cached_doors_windows_analysis(project_id: str, sheet_id: str = "", one_sheet: bool = False,
+                                   doors_only: bool = False) -> dict | None:
+    """Return an already-cached doors_windows_takeoff result for this project without running any reads."""
+    import doors_windows_takeoff as dwt
+    numbers = _sheet_numbers_by_key(project_id)
+    with project_write_lock(project_id), _ANN_LOCK:
+        upps = {s.get("sheet_id"): (uniform_upp(s) or None) for s in _read_annotations(project_id).get("sheets") or []}
+    pdir = store.PROJECTS_DIR / project_id
+    kept_as = sheet_id + ("|one" if one_sheet and sheet_id else "") + ("|doors" if doors_only else "")
+    key = dwt.result_key(pdir, numbers, kept_as, upps)
+    res = dwt.stored_result(pdir, key)
+    if res is None:
+        res = dwt.stored_for_scales(pdir, numbers, kept_as, upps)
+    return res
+
+
+def doors_windows_analysis(project_id: str, sheet_id: str = "", one_sheet: bool = False,
+                           doors_only: bool = False) -> dict:
     """doors_windows_takeoff's analysis of the project's plans, read from the kept result when the sources, sheet numbers
     and scales are unchanged (doors_windows_takeoff.stored_result), else run and kept. Zero model calls."""
     import doors_windows_takeoff as dwt
@@ -15067,7 +15090,7 @@ def doors_windows_analysis(project_id: str, sheet_id: str = "", one_sheet: bool 
         except Exception:   # noqa: BLE001 - the text layer still answers
             return []
     pdir = store.PROJECTS_DIR / project_id
-    kept_as = sheet_id + ("|one" if one_sheet and sheet_id else "")     # a one-page read is kept apart from the set's
+    kept_as = sheet_id + ("|one" if one_sheet and sheet_id else "") + ("|doors" if doors_only else "")
     key = dwt.result_key(pdir, numbers, kept_as, upps)
     res = dwt.stored_result(pdir, key)
     if res is not None:
@@ -15078,7 +15101,7 @@ def doors_windows_analysis(project_id: str, sheet_id: str = "", one_sheet: bool 
         token = dwt.ONE_SHEET.set(sheet_id if one_sheet else "")
         try:
             res = dwt.analyze(pdir, numbers, sheet_id, lines_for=lines_for, scale_for=lambda k: upps.get(k),
-                              glass_for=lambda keys: _glass_openings(project_id, keys))
+                              glass_for=lambda keys: _glass_openings(project_id, keys), doors_only=doors_only)
         finally:
             dwt.ONE_SHEET.reset(token)
         if res.get("status") != "nothing_found":
