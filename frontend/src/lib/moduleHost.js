@@ -21,6 +21,13 @@ import * as tradeCatalog from "./tradeCatalog.js";
 import * as TradePicker from "../components/TradePicker.jsx";
 import * as LanguagePicker from "../components/LanguagePicker.jsx";
 import * as setupStore from "../pages/Setup/setupStore.js";
+import * as displayFormat from "./displayFormat.js";
+import * as indexWalk from "./indexWalk.js";
+import * as practiceSet from "./practiceSet.js";
+import * as priceDropOffer from "./priceDropOffer.js";
+import * as setupModel from "./setupModel.js";
+import * as stacks from "./stacks.js";
+import * as tradeWords from "./tradeWords.js";
 import { forgetPlatformModule, loadPlatformModule } from "./platformModules.js";
 
 // Packages a module may load when it needs them (never at start): the app's own copies, in the app's own chunks.
@@ -30,8 +37,10 @@ const LOADERS = Object.freeze({
 });
 
 /** The host contract's version: a module refuses to start on a host older than it needs. 2: also lends lib/account.js,
- *  lib/tradeCatalog.js and the trade and language pickers (Foreman's per-person progress and its trade and language steps). */
-export const HOST_VERSION = 2;
+ *  lib/tradeCatalog.js and the trade and language pickers (Foreman's per-person progress and its trade and language steps). 3: also lends
+ *  lib/displayFormat.js, lib/indexWalk.js, lib/practiceSet.js, lib/priceDropOffer.js, lib/setupModel.js, lib/stacks.js and lib/tradeWords.js
+ *  (Foreman's free-page count, practice set, price-drop offer and reading-started steps). */
+export const HOST_VERSION = 3;
 
 let host = null;
 /** The host object handed to a module: { version, modules: { "react", "react/jsx-runtime", "react-dom", "react-router", "api.js", ... },
@@ -46,6 +55,8 @@ export function moduleHost() {
       "lib/logo.js": logo, "lib/companyName.js": companyName, "lib/guideActive.js": guideActive, "pages/Setup/setupStore.js": setupStore,
       "lib/account.js": account, "lib/tradeCatalog.js": tradeCatalog, "components/TradePicker.jsx": TradePicker,
       "components/LanguagePicker.jsx": LanguagePicker,
+      "lib/displayFormat.js": displayFormat, "lib/indexWalk.js": indexWalk, "lib/practiceSet.js": practiceSet,
+      "lib/priceDropOffer.js": priceDropOffer, "lib/setupModel.js": setupModel, "lib/stacks.js": stacks, "lib/tradeWords.js": tradeWords,
     }),
     load: (key) => (LOADERS[key] ? LOADERS[key]() : Promise.reject(new Error(`no package ${key}`))),
   });
