@@ -381,7 +381,7 @@ export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
   );
   return <CvSuitePanel view={v} projectId={s.projectId} tab={s.tab} onTab={(t) => { s.setTab(t); s.setSel(null); }} sel={s.sel}
     onSelect={(id) => { s.setSel(id); if (id == null) s.setTab("all"); }} answers={s.answers} onAnswer={s.answer} onUndo={s.undo}
-    onShowItem={showItem} onShowRow={showRow} onShowType={v.kind === "doors" ? canvas.onShowDoorType : null}
+    onShowItem={showItem} onFocusTile={(box, title) => { flying.current = true; flyTo(box, title); }} onShowRow={showRow} onShowType={v.kind === "doors" ? canvas.onShowDoorType : null}
     onAdd={() => canvas.onAdd(s)} onClose={() => s.setPanel(false)}
     compareOn={!!canvas.compare?.on} canCompare={!!(v.rows?.sheet && v.rows.list.length)} onCompare={canvas.compare?.toggle}
     selRow={s.selRow} hoverRow={s.hover} onHoverRow={s.setHover} onPickRow={pickRow} checks={s.answers} onCheck={s.check} onNote={s.note}

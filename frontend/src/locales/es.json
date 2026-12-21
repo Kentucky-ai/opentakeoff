@@ -12613,5 +12613,16 @@
   "Turn on {{label}} suite": "Activar suite de {{label}}",
   "Work packages": "Paquetes de trabajo",
   "1 to check": "1 por revisar",
-  "Nothing to add yet on this sheet.": "Todavía no hay nada que añadir en esta lámina."
+  "Nothing to add yet on this sheet.": "Todavía no hay nada que añadir en esta lámina.",
+  "16 tiles ({{n}})": "16 zonas ({{n}})",
+  "All items ({{n}})": "Todos los elementos ({{n}})",
+  "Review layout": "Vista de revisión",
+  "Sheet tiles": "Zonas de la lámina",
+  "4 by 4 sheet tile map": "Mapa de 4 por 4 zonas del plano",
+  "Tile": "Zona",
+  "on canvas": "en el plano",
+  "Zoomed on canvas: click any shape to Keep (✓) or Dismiss (× / Backspace), or edit directly after Add to estimate.": "Acercado en el plano: haz clic en cualquier forma para Conservar (✓) o Descartar (× / Retroceso), o edita directamente tras Agregar al presupuesto.",
+  "Keep tile & next →": "Conservar zona y siguiente →",
+  "Keep tile": "Conservar zona",
+  "Dismiss tile": "Descartar zona"
 }

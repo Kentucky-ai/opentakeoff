@@ -223,7 +223,7 @@ export function Confidence({ score }) {
 }
 
 export default function CvSuitePanel({
-  view, projectId, tab, onTab, sel, onSelect, answers = {}, onAnswer, onUndo, onShowItem, onShowRow, onShowType, onAdd, onClose,
+  view, projectId, tab, onTab, sel, onSelect, answers = {}, onAnswer, onUndo, onShowItem, onFocusTile, onShowRow, onShowType, onAdd, onClose,
   compareOn, canCompare, onCompare, selRow, hoverRow, onHoverRow, onPickRow, checks = {}, onCheck, onNote,
   extra = null, coach, onDismissCoach, locked = null, switcher = null, onWallMode = null, onReview = null,
 }) {
@@ -350,7 +350,7 @@ export default function CvSuitePanel({
         </nav>
       )}
 
-      {onReview && activeView === "list" && <SuiteReviewList view={view} projectId={projectId} sel={sel} onShowItem={onShowItem} onShowRow={onShowRow} onReview={onReview} onAnswer={onAnswer} answers={answers} filter={activeFilter} onFilter={setListFilter} counts={{ all: visible.length, newCount: newItems.length, existing: existingItems.length, check: checkItems.length }} />}
+      {onReview && activeView === "list" && <SuiteReviewList view={view} projectId={projectId} sel={sel} onShowItem={onShowItem} onFocusTile={onFocusTile} onShowRow={onShowRow} onReview={onReview} onAnswer={onAnswer} answers={answers} filter={activeFilter} onFilter={setListFilter} counts={{ all: visible.length, newCount: newItems.length, existing: existingItems.length, check: checkItems.length }} />}
 
       {onReview && activeView === "schedule" && (
         <div className="ds-body">
@@ -566,7 +566,41 @@ const REVIEW_PILL = { check: ["cv-pill-warn", "Needs a check"], kept: ["cv-pill-
   existing: ["cv-pill-etr", "Existing (ETR)"], dismissed: ["cv-pill-out", "Dismissed"], out: ["cv-pill-out", "Left out"] };
 const REVIEW_ORDER = { check: 0, counted: 1, kept: 1, existing: 2, out: 3, dismissed: 4 };
 
-function SuiteReviewList({ view, projectId, sel, onShowItem, onShowRow, onReview, onAnswer, answers, filter = "all", onFilter, counts = {} }) {
+const TILE_GRID = 4;
+const TILE_ROWS = ["A", "B", "C", "D"];
+
+/** Group suite items into an even 4x4 grid (16 tiles per sheet: A1..D4) by centroid. */
+export function groupItemsByTiles(items, grid = TILE_GRID) {
+  const buckets = Array.from({ length: grid * grid }, (_, idx) => {
+    const r = Math.floor(idx / grid), c = idx % grid;
+    const x0 = c / grid, y0 = r / grid, x1 = (c + 1) / grid, y1 = (r + 1) / grid;
+    return {
+      id: `${TILE_ROWS[r] || r + 1}${c + 1}`,
+      row: r,
+      col: c,
+      box: [x0, y0, x1, y1],
+      items: [],
+    };
+  });
+  for (const it of items) {
+    const b = itemBounds(it);
+    if (!b) { buckets[0].items.push(it); continue; }
+    const cx = Math.max(0, Math.min(0.9999, (b[0] + b[2]) / 2));
+    const cy = Math.max(0, Math.min(0.9999, (b[1] + b[3]) / 2));
+    const col = Math.min(grid - 1, Math.floor(cx * grid));
+    const row = Math.min(grid - 1, Math.floor(cy * grid));
+    buckets[row * grid + col].items.push(it);
+  }
+  return buckets.map((t) => {
+    const active = t.items.filter((i) => !i.out && i.review !== "dismissed" && i.review !== "existing");
+    const check = t.items.filter((i) => i.review === "check").length;
+    const kept = active.filter((i) => i.review === "kept").length;
+    const done = t.items.length > 0 && active.length > 0 && kept === active.length && check === 0;
+    return { ...t, activeCount: active.length, checkCount: check, keptCount: kept, done };
+  });
+}
+
+function SuiteReviewList({ view, projectId, sel, onShowItem, onFocusTile, onShowRow, onReview, onAnswer, answers, filter = "all", onFilter, counts = {} }) {
   const isDoor = view.kind === "doors";
   const matchesFilter = (i) => {
     if (filter === "check") return i.review === "check";
@@ -576,10 +610,115 @@ function SuiteReviewList({ view, projectId, sel, onShowItem, onShowRow, onReview
   };
   const items = view.items.filter((i) => !i.hidden && matchesFilter(i)).sort((a, b) => (REVIEW_ORDER[a.review] ?? 1) - (REVIEW_ORDER[b.review] ?? 1)
     || (a.mark ? 0 : 1) - (b.mark ? 0 : 1) || String(a.mark || "").localeCompare(String(b.mark || ""), undefined, { numeric: true }));
+  const defaultTileMode = view.kind === "walls" && items.length >= 8;
+  const [browseMode, setBrowseMode] = React.useState(() => (defaultTileMode ? "tiles" : "list"));
+  const [activeTileId, setActiveTileId] = React.useState(null);
+  React.useEffect(() => {
+    setBrowseMode(view.kind === "walls" && view.items.filter((i) => !i.hidden).length >= 8 ? "tiles" : "list");
+    setActiveTileId(null);
+  }, [view.sheet, view.kind]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const tiles = React.useMemo(() => groupItemsByTiles(items), [items]);
+  const populatedTiles = React.useMemo(() => tiles.filter((t) => t.items.length > 0), [tiles]);
+  const activeTile = populatedTiles.find((t) => t.id === activeTileId) || populatedTiles[0] || null;
+  const activeTileIdx = activeTile ? populatedTiles.findIndex((t) => t.id === activeTile.id) : -1;
+  const focusTile = (tile) => {
+    if (!tile) return;
+    setActiveTileId(tile.id);
+    if (onFocusTile) {
+      const pad = 0.015;
+      const padded = [
+        Math.max(0, tile.box[0] - pad),
+        Math.max(0, tile.box[1] - pad),
+        Math.min(1, tile.box[2] + pad),
+        Math.min(1, tile.box[3] + pad),
+      ];
+      onFocusTile(padded, `${tx("Tile")} ${tile.id} (${tile.items.length})`);
+    }
+  };
+  const keepTileAndNext = (tile) => {
+    if (!tile) return;
+    for (const o of tile.items) {
+      if (o.review !== "dismissed" && o.review !== "existing" && o.review !== "kept") onReview(o, "keep");
+    }
+    const next = populatedTiles.find((t, idx) => idx > activeTileIdx && !t.done)
+      || populatedTiles.find((t) => t.id !== tile.id && !t.done)
+      || populatedTiles[activeTileIdx + 1]
+      || null;
+    if (next) focusTile(next);
+  };
+  const dismissTile = (tile) => {
+    if (!tile) return;
+    for (const o of tile.items) {
+      if (o.review !== "dismissed") onReview(o, "dismiss");
+    }
+  };
   const leave = isDoor ? "Not in this scope, leave it out" : "Not in this phase, leave out";
   const showFilterPills = (counts.existing || 0) > 0;
+  const showTileToggle = items.length >= 4 && !!onFocusTile;
+  const shownItems = browseMode === "tiles" && showTileToggle && activeTile ? activeTile.items : items;
   return (
     <div className="ds-body cv-doorlist-body">
+      {showTileToggle && (
+        <div className="cv-tile-bar" data-testid="cv-tile-toggle">
+          <div className="cv-mode" role="group" aria-label={tx("Review layout")}>
+            <button type="button" className={browseMode === "tiles" ? "on" : ""} aria-pressed={browseMode === "tiles"} data-testid="cv-mode-tiles"
+              onClick={() => { setBrowseMode("tiles"); if (activeTile) focusTile(activeTile); }}>
+              {tx("16 tiles ({{n}})", { n: populatedTiles.length })}
+            </button>
+            <button type="button" className={browseMode === "list" ? "on" : ""} aria-pressed={browseMode === "list"} data-testid="cv-mode-list"
+              onClick={() => setBrowseMode("list")}>
+              {tx("All items ({{n}})", { n: items.length })}
+            </button>
+          </div>
+        </div>
+      )}
+      {browseMode === "tiles" && showTileToggle && populatedTiles.length > 0 && (
+        <section className="cv-tile-panel" data-testid="cv-tile-grid" aria-label={tx("Sheet tiles")}>
+          <div className="cv-tile-map" role="grid" aria-label={tx("4 by 4 sheet tile map")}>
+            {tiles.map((t) => {
+              const empty = t.items.length === 0;
+              const isSel = activeTile?.id === t.id;
+              return (
+                <button key={t.id} type="button" disabled={empty} data-testid={`cv-tile-${t.id}`}
+                  aria-pressed={isSel}
+                  className={`cv-tile-cell${empty ? " is-empty" : ""}${isSel ? " is-sel" : ""}${t.done ? " is-done" : t.checkCount > 0 ? " is-warn" : ""}`}
+                  title={empty ? `${t.id}: 0` : `${t.id}: ${t.items.length}`}
+                  onClick={() => focusTile(t)}>
+                  <span className="cv-tile-id">{t.id}</span>
+                  <span className="cv-tile-n">{empty ? "·" : t.done ? "✓" : t.items.length}</span>
+                </button>
+              );
+            })}
+          </div>
+          {activeTile && (
+            <div className="cv-tile-active" data-testid="cv-tile-active">
+              <div className="cv-tile-active-head">
+                <strong>{tx("Tile")} {activeTile.id}</strong>
+                <span className="ds-muted">
+                  {activeTile.items.length} {tx("on canvas")}{activeTile.checkCount > 0 ? ` · ${activeTile.checkCount} ${tx("to check")}` : ""}
+                </span>
+                <div className="cv-tile-nav">
+                  <button type="button" className="ds-chk" disabled={activeTileIdx <= 0}
+                    onClick={() => focusTile(populatedTiles[activeTileIdx - 1])}>←</button>
+                  <button type="button" className="ds-chk" disabled={activeTileIdx < 0 || activeTileIdx >= populatedTiles.length - 1}
+                    onClick={() => focusTile(populatedTiles[activeTileIdx + 1])}>→</button>
+                </div>
+              </div>
+              <p className="cv-tile-tip">{tx("Zoomed on canvas: click any shape to Keep (✓) or Dismiss (× / Backspace), or edit directly after Add to estimate.")}</p>
+              <div className="cv-tile-acts">
+                <button type="button" className="ds-btn ds-btn-primary" data-testid="cv-tile-keep-next"
+                  onClick={() => keepTileAndNext(activeTile)}>
+                  {activeTileIdx < populatedTiles.length - 1 ? tx("Keep tile & next →") : tx("Keep tile")}
+                </button>
+                <button type="button" className="ds-chk look" data-testid="cv-tile-dismiss"
+                  onClick={() => dismissTile(activeTile)}>
+                  {tx("Dismiss tile")}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
       {showFilterPills && (
         <div className="cv-filter-pills" role="group" aria-label={tx("Filter doors")}>
           <button type="button" className={filter === "all" ? "on" : ""} aria-pressed={filter === "all"} onClick={() => onFilter?.("all")}>{tx("All ({{n}})", { n: counts.all || 0 })}</button>
@@ -604,7 +743,7 @@ function SuiteReviewList({ view, projectId, sel, onShowItem, onShowRow, onReview
         </div>
       )}
       <ul className="cv-list cv-doorlist" data-testid={isDoor ? "door-review-list" : "suite-review-list"} aria-label={view.title}>
-        {items.map((o) => {
+        {shownItems.map((o) => {
           const [pill, word] = REVIEW_PILL[o.review] || REVIEW_PILL.counted;
           const title = o.rowTitle || (o.mark ? tx("Door {{mark}}", { mark: o.mark }) : tx("No number"));
           const inlineSub = isDoor ? [o.cells[0], o.size].filter(Boolean).join(" · ") : (o.size || o.cells[1] || "");

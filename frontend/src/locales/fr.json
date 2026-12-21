@@ -12613,5 +12613,16 @@
   "Turn on {{label}} suite": "Activer la suite {{label}}",
   "Work packages": "Lots de travaux",
   "1 to check": "1 à vérifier",
-  "Nothing to add yet on this sheet.": "Rien à ajouter pour l'instant sur cette feuille."
+  "Nothing to add yet on this sheet.": "Rien à ajouter pour l'instant sur cette feuille.",
+  "16 tiles ({{n}})": "16 zones ({{n}})",
+  "All items ({{n}})": "Tous les éléments ({{n}})",
+  "Review layout": "Affichage de révision",
+  "Sheet tiles": "Zones du plan",
+  "4 by 4 sheet tile map": "Grille 4 par 4 des zones du plan",
+  "Tile": "Zone",
+  "on canvas": "sur le plan",
+  "Zoomed on canvas: click any shape to Keep (✓) or Dismiss (× / Backspace), or edit directly after Add to estimate.": "Zoomé sur le plan : cliquez sur une forme pour Conserver (✓) ou Ignorer (× / Retour arrière), ou modifiez directement après Ajouter au devis.",
+  "Keep tile & next →": "Conserver la zone et suivant →",
+  "Keep tile": "Conserver la zone",
+  "Dismiss tile": "Ignorer la zone"
 }

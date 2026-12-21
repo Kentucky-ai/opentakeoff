@@ -12613,5 +12613,16 @@
  "Δ Floor": "Δ Floor",
  "Δ qty": "Δ qty",
  "Δ Wall": "Δ Wall",
- "Σ = whole project, every sheet. The leading numbers count this group only.": "Σ = whole project, every sheet. The leading numbers count this group only."
+ "Σ = whole project, every sheet. The leading numbers count this group only.": "Σ = whole project, every sheet. The leading numbers count this group only.",
+ "16 tiles ({{n}})": "16 tiles ({{n}})",
+ "All items ({{n}})": "All items ({{n}})",
+ "Review layout": "Review layout",
+ "Sheet tiles": "Sheet tiles",
+ "4 by 4 sheet tile map": "4 by 4 sheet tile map",
+ "Tile": "Tile",
+ "on canvas": "on canvas",
+ "Zoomed on canvas: click any shape to Keep (✓) or Dismiss (× / Backspace), or edit directly after Add to estimate.": "Zoomed on canvas: click any shape to Keep (✓) or Dismiss (× / Backspace), or edit directly after Add to estimate.",
+ "Keep tile & next →": "Keep tile & next →",
+ "Keep tile": "Keep tile",
+ "Dismiss tile": "Dismiss tile"
 }

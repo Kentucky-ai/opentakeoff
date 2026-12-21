@@ -802,3 +802,31 @@ def test_review_agent_seat_is_scoped_to_own_result(env, monkeypatch):
         with pytest.raises(HTTPException) as refused:
             hvac_model_api.review_issues(*args, other)
         assert refused.value.status_code == 404
+
+
+def test_assumed_2x_oversized_frame_is_self_healed_from_rigid_duct_scale():
+    """Platform fallback `basis: 'assumed'` assumes 5529.6 px long side (1/8\"=1'-0\"), which shrinks
+    1/4\"=1'-0\" sheets (rendered at 2764.8 px, 19.2 px/ft) to 50% in the top-left corner. _frame()
+    and _px_per_ft() reconcile the true render frame from the rigid duct lines' own px/ft."""
+    result = {
+        "scale_ft_per_in": 4.0,
+        "frame": {"px_per_pt": 2.133333, "width_px": 5529.6, "height_px": 3686.4, "basis": "assumed"},
+        "items": [
+            {"label": "supply_duct", "confidence": 0.95, "box": [1000.0, 600.0, 1480.0, 610.0],
+             "line": [[1000.0, 605.0], [1480.0, 605.0]], "length_ft": 25.0, "attrs": {"attached_size": "12x10", "sys_name": "SA"}},
+            {"label": "return_duct", "confidence": 0.94, "box": [1200.0, 800.0, 1584.0, 810.0],
+             "line": [[1200.0, 805.0], [1584.0, 805.0]], "length_ft": 20.0, "attrs": {"attached_size": "14x10", "sys_name": "RA"}},
+            {"label": "supply_duct", "confidence": 0.96, "box": [600.0, 900.0, 610.0, 1284.0],
+             "line": [[605.0, 900.0], [605.0, 1284.0]], "length_ft": 20.0, "attrs": {"attached_size": "10x10", "sys_name": "SA"}},
+            {"label": "grille", "confidence": 0.92, "box": [1382.4, 921.6, 1400.0, 940.0], "attrs": {"sys_name": "SA"}},
+        ],
+    }
+    w, h = hvac_model._frame(result)
+    assert abs(w - 2764.8) < 2.0 and abs(h - 1843.2) < 2.0
+    assert abs(hvac_model._px_per_ft(result) - 19.2) < 0.05
+    built = hvac_model.rows(result)
+    assert len(built["runs"]) == 3 and len(built["markers"]) == 1
+    # Grille at (1391.2, 930.8) on a 2764.8 x 1843.2 render lands near center (0.503, 0.505), NOT (0.25, 0.25)
+    gx, gy = built["markers"][0]["center_norm"]
+    assert 0.49 <= gx <= 0.52 and 0.49 <= gy <= 0.52
+

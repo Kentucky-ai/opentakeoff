@@ -454,12 +454,77 @@ def condition_name(kind: str, size: str | None, system: str = "") -> str:
     return base
 
 
+def _empirical_px_per_ft(result: dict) -> float:
+    """Median pixels-per-foot measured directly from rigid duct/pipe lines vs their reported ``length_ft``."""
+    from math import hypot
+    from statistics import median
+    ratios = []
+    for it in result.get("items") or ():
+        if not isinstance(it, dict) or it.get("label") not in SIZED_KINDS:
+            continue
+        line = it.get("line")
+        lf = it.get("length_ft")
+        if not isinstance(line, list) or len(line) < 2 or not isinstance(lf, (int, float)) or lf <= 0.5:
+            continue
+        try:
+            px = sum(hypot(float(b[0]) - float(a[0]), float(b[1]) - float(a[1])) for a, b in zip(line, line[1:]))
+        except (TypeError, ValueError, IndexError):
+            continue
+        if px > 1.0:
+            ratios.append(px / float(lf))
+    return float(median(ratios)) if len(ratios) >= 3 else 0.0
+
+
+def _assumed_frame_scale(result: dict) -> float:
+    """When the platform guessed ``frame.basis == 'assumed'`` (e.g. hardcoded 5529.6 px long side) for a sheet the
+    HVAC model rendered at a different resolution (e.g. 1/4\"=1'-0\" at 2765 px -> 2x shrink), reconcile the frame
+    using the rigid duct lines' own exact pixels-per-foot."""
+    frame = result.get("frame") or {}
+    if frame.get("basis") != "assumed":
+        return 1.0
+    try:
+        ppt = float(frame.get("px_per_pt") or 0)
+        scale_fpi = float(result.get("scale_ft_per_in") or 0)
+    except (TypeError, ValueError):
+        return 1.0
+    if ppt <= 0 or scale_fpi <= 0:
+        return 1.0
+    assumed_ppf = ppt * 72.0 / scale_fpi
+    emp_ppf = _empirical_px_per_ft(result)
+    if emp_ppf <= 0 or assumed_ppf <= 0:
+        return 1.0
+    ratio = emp_ppf / assumed_ppf
+    if abs(ratio - 1.0) <= 0.05 or not (0.1 <= ratio <= 4.0):
+        return 1.0
+    # Sanity check: scaled frame must still contain the model's items
+    w = float(frame.get("width_px") or result.get("render_width_px") or 0) * ratio
+    h = float(frame.get("height_px") or result.get("render_height_px") or 0) * ratio
+    if w <= 0 or h <= 0:
+        return 1.0
+    max_x = max_y = 0.0
+    for it in result.get("items") or ():
+        if not isinstance(it, dict):
+            continue
+        b = it.get("box")
+        if isinstance(b, list) and len(b) == 4:
+            try:
+                max_x = max(max_x, float(b[2]))
+                max_y = max(max_y, float(b[3]))
+            except (TypeError, ValueError):
+                pass
+    if max_x > w * 1.03 or max_y > h * 1.03:
+        return 1.0
+    return ratio
+
+
 def _frame(result: dict) -> tuple[float, float]:
-    """Rendered pixel dimensions: prefers ``frame.{width_px, height_px}`` or schema v3.1 top-level ``render_*_px``."""
+    """Rendered pixel dimensions: prefers ``frame.{width_px, height_px}`` or schema v3.1 top-level ``render_*_px``,
+    self-healing ``basis == 'assumed'`` frames whose assumed DPI disagrees with the items' empirical px_per_ft."""
     frame = result.get("frame") or {}
     w = float(frame.get("width_px") or result.get("render_width_px") or 0)
     h = float(frame.get("height_px") or result.get("render_height_px") or 0)
-    return w, h
+    k = _assumed_frame_scale(result)
+    return w * k, h * k
 
 
 _SUGGESTION_SOURCES = {
@@ -535,7 +600,7 @@ def _px_per_ft(result: dict) -> float:
         if v > 0:
             return v
         ppt, scale = float((result.get("frame") or {}).get("px_per_pt") or 0), float(result.get("scale_ft_per_in") or 0)
-        return ppt * 72.0 / scale if ppt > 0 and scale > 0 else 0.0
+        return (ppt * _assumed_frame_scale(result)) * 72.0 / scale if ppt > 0 and scale > 0 else 0.0
     except (TypeError, ValueError):
         return 0.0
 
