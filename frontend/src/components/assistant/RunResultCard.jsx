@@ -27,7 +27,7 @@ const STATUS = { done: "Finished", none_proposed: "Finished", needs_scale: "Need
 const TONE = { done: "ok", none_proposed: "ok", needs_scale: "warn", needs_model_ok: "warn", still_running: "run", stopped: "bad", failed: "bad", interrupted: "bad" };
 const SHOWN = 6;
 
-export default function RunResultCard({ card, projectId, runId = "", who = "", onRunAgain = null }) {
+export default function RunResultCard({ card, projectId, runId = "", who = "", onRunAgain = null, live = true }) {
   const nav = useNavigate();
   const sheets = useMemo(() => (card?.sheets || []).map((s) => s.sheet_id).filter(Boolean), [card]);
   const [tally, setTally] = useState(null);
@@ -69,7 +69,7 @@ export default function RunResultCard({ card, projectId, runId = "", who = "", o
     if (window.dispatchEvent(ev)) nav(`/projects/${encodeURIComponent(projectId)}/canvas${a.sheet_id ? `?sheet=${encodeURIComponent(a.sheet_id)}` : ""}`);
   };
   useEffect(() => {   // it opens by itself when the result arrives (once per run in this window: an old card never reopens it)
-    if (!card) return;
+    if (!card || !live) return;   // a card reloaded with an old Assistant conversation (live=false) only offers its buttons
     const want = actions.find((x) => x.kind === "open_suite");
     const key = `${projectId}|${card.run_id || ""}|${card.label}|${card.elapsed_s || ""}|${want?.suite || ""}`;
     if (want && !SUITES_OPENED.has(key)) { SUITES_OPENED.add(key); openSuite(want); }

@@ -19,7 +19,9 @@ assert.match(launcher, /otp:open-floor-model/);
 assert.match(launcher, /otp:open-hvac-model/);
 assert.match(launcher, /otp:open-suite/);
 assert.match(launcher, /data-guide-yield=""/);
-assert.match(canvas, /<AiTakeoffLauncher projectId=\{id\} sheetId=\{sheetKey\} readOnly=\{readOnly\} reviews=\{cvReviews\} onReview=\{reopenReview\} \/>/);
+// AI takeoff lives in the canvas dock (it replaced Run models there, 2026-12-21); the top bar no longer carries it
+assert.match(canvas, /<AiTakeoffLauncher dock projectId=\{id\} sheetId=\{sheetKey\} readOnly=\{readOnly\} reviews=\{cvReviews\} onReview=\{reopenReview\} \/>/);
+assert.equal((canvas.match(/<AiTakeoffLauncher /g) || []).length, 1, "one AI takeoff on the canvas");
 
 // 2. "Show all trades" is a button outside <select>, never a fake <option value="__all__"> that slams the menu shut
 assert.doesNotMatch(launcher, /value="__all__"/);

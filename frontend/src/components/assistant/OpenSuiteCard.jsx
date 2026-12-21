@@ -1,6 +1,7 @@
 // A model's finds that have a suite screen (components/CvSuite.jsx) open it when the answer arrives: the door detector's
 // doors open the Doors suite, the door schedule in the split below the plan and each door's swing on it (owner
-// 2026-12-01). Once per answer in this window, like RunResultCard's takeoff suites; the button opens it again.
+// 2026-12-01). Once per answer in this window, and only for an answer that arrived in it (live): a card reloaded with an
+// old conversation shows its button and never moves the canvas. Like RunResultCard's takeoff suites; the button opens it again.
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { requestOpenSheet } from "../../lib/assistantContext.js";
@@ -9,7 +10,7 @@ import { tx } from "../../i18n/index.js";
 const OPENED = new Set();
 const NAMES = { doors: "Doors", windows: "Windows", walls: "Walls" };
 
-export default function OpenSuiteCard({ link, projectId, runId }) {
+export default function OpenSuiteCard({ link, projectId, runId, live = false }) {
   const nav = useNavigate();
   const pid = link.project_id || projectId;
   const open = () => {
@@ -21,7 +22,7 @@ export default function OpenSuiteCard({ link, projectId, runId }) {
   };
   useEffect(() => {
     const key = `${pid}|${runId}|${link.suite}|${link.sheet_id || ""}`;
-    if (!OPENED.has(key)) { OPENED.add(key); open(); }
+    if (live && !OPENED.has(key)) { OPENED.add(key); open(); }
   }); // eslint-disable-line react-hooks/exhaustive-deps
   const name = NAMES[link.suite] || link.suite;
   return (

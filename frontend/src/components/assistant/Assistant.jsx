@@ -897,6 +897,9 @@ export default function Assistant() {
   const topSlot = useSyncExternalStore(subscribeAssistantSlot, getAssistantSlot);
 
   if (!available) return null;
+  // no launcher in the page's top bar (owner 2026-12-21: "we dont need the assistant on that top bar anymore"); those
+  // pages open it with the shortcut or their own Ask the assistant button, the canvas from its dock
+  if (!open && topSlot) return null;
   if (!open) {
     return createPortal(
       <button type="button" data-tour="assistant" className={`as-launcher${topSlot ? " as-launcher-top" : ""}${nudge || unread || busy ? " has-nudge" : ""}`} onClick={() => setPref({ open: true })}

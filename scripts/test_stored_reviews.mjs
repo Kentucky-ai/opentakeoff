@@ -89,7 +89,7 @@ function fakeApi({ answers = {}, suites = {}, fail = {} } = {}) {
 {
   const canvas = fs.readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "utf8");
   assert.match(canvas, /const cvReviews = mergeReviews\(storedReviews, liveReview\(cvSuite\)\);/);
-  assert.match(canvas, /<RunModelsButton tile projectId=\{id\} sheetId=\{sheetKey\} reviews=\{cvReviews\}/);
+  assert.match(canvas, /<AiTakeoffLauncher dock projectId=\{id\} sheetId=\{sheetKey\} readOnly=\{readOnly\} reviews=\{cvReviews\}/);
   assert.match(canvas, /else cvOpenRef\.current = \{ kind, compare: false, autoRun: false \};/, "Reopen after a reload opens the panel once the suite loads");
 }
 console.log("stored reviews ok");

@@ -18,7 +18,9 @@ assert.match(band, /\.cv-topbar \{ grid-template-columns: minmax\(150px, max-con
 assert.match(band, /\.cv-bar-side\[data-side="left"\] \{ min-width: 0; overflow: hidden; \}/);
 const shrink = block("@media (min-width: 481px) and (max-width: 1500px) {");
 assert.match(shrink, /\.cv-bar-side\[data-side="left"\] > :not\(\.cv-bar-project\) \{ flex-shrink: 0; \}/, "back and Sheets keep their width");
-assert.match(shrink, /\.cv-bar-project > \.cv-project-face \{ flex: 0 1 auto; min-width: 96px; \}/);
+// the name (plain text since 2026-12-21) ends in "…" in the room left; the canvas tools go to their icons to give it room
+assert.match(shrink, /\.cv-bar-project > \.cv-project-name \{ flex: 0 1 auto; min-width: 0; \}/);
+assert.match(band, /\.cv-topbar-tools \.cv-tool-word \{ display: none; \}/, "Questions, Scope, Reference and Layers go to icons");
 assert.match(shrink, /\.cv-bar-project > \[data-save-status\] \{ min-width: 0; flex: 0 4 auto; \}/, "the save line gives way before the name");
 const narrow = block("@media (min-width: 481px) and (max-width: 1250px) {");
 assert.match(narrow, /\[data-save-status\]:not\(:has\(button\)\) \{ display: none !important; \}/, "a save line with a button stays");

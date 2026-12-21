@@ -5,20 +5,17 @@
 // from the canvas opens on the Estimate.
 import { ViewTabs } from "./set-states/index.jsx";
 import { StatusMark } from "./set/index.js";
-import { useParams } from "react-router";
 import { tx } from "../i18n/index.js";
 import { tradeLabelText } from "../lib/tradeWords.js";
-import { requestProject } from "../lib/projectSummary.js";
-import { Icon } from "../brand/icons.jsx";
 import { CLOSE_SHEET } from "../lib/projectNav.js";
 
 // the pages that sit on the row (owner 2026-12-13: Questions and Scope already live on the canvas; Documents, Purchasing,
 // Activity and Settings live in the project menu), then "More", which opens that menu (the project's name in the top bar)
-export const ROW_PAGES = ["proposal"];
+// (owner 2026-12-21: "Only things that need to be there are documents proposal and settings": the three, and no More)
+export const ROW_PAGES = ["documents", "proposal", "settings"];
 
 export default function EstimateTabsRow({ trades = [], tradeId = "", onTrade = null, pages = [], openSheet = "", onGo }) {
   const shown = ROW_PAGES.map((key) => pages.find((p) => p.id === key)).filter(Boolean);
-  const { id } = useParams();
   const tradeTabs = onTrade && trades.length > 1;
   if (!tradeTabs && !shown.length) return null;
   return (
@@ -34,10 +31,6 @@ export default function EstimateTabsRow({ trades = [], tradeId = "", onTrade = n
             {p.count ? <span className="ps-view-n">{p.count}</span> : null}
           </button>
         ))}
-        {id && <button type="button" className="ps-view" data-page="more" aria-haspopup="dialog" data-testid="estimate-tabs-more"
-          onClick={() => requestProject(id, "panel")}>
-          <span>{tx("More")}</span><Icon name="chevronDown" size={11} />
-        </button>}
       </div>}
     </div>
   );
