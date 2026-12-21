@@ -3290,6 +3290,10 @@ export function matchSymbol(fp: SymbolFingerprint, segs: number[], opts: MatchOp
       // with the base fit still RELATIVE_JITTER_BASE, is the same symbol; small symbols (a 30 px receptacle allows
       // 1.5 px, under the base) never qualify, so a small variant's detail can never hide in the widening.
       if (s.transform.tol_px <= RELATIVE_JITTER * fpS.footprint && (s.baseScore ?? 0) >= RELATIVE_JITTER_BASE) return false;
+      // Upstream #765: a fit the stretch only explains under the widened tolerance is not explained by it. The stretch
+      // exemption below needs the same base fit as the jitter one: a copy missing a nested outline fit its outer
+      // outline alone at 1.16x, 100% at the widened 6 px and 52% at the base 2 px, and passed as a match.
+      if ((s.baseScore ?? 0) < RELATIVE_JITTER_BASE) return true;
       const angleDeltaDeg = Math.abs((((s.transform.rotation_deg - s.rotation + 180) % 360) + 360) % 360 - 180);
       // A materially rotated/stretched fit may legitimately need more room
       // for export jitter (the isolated 3° positive fixture is the boundary
