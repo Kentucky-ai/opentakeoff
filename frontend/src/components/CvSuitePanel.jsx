@@ -225,7 +225,7 @@ export function Confidence({ score }) {
 export default function CvSuitePanel({
   view, projectId, tab, onTab, sel, onSelect, answers = {}, onAnswer, onUndo, onShowItem, onFocusTile, onShowRow, onShowType, onAdd, onClose,
   compareOn, canCompare, onCompare, selRow, hoverRow, onHoverRow, onPickRow, checks = {}, onCheck, onNote,
-  extra = null, coach, onDismissCoach, locked = null, switcher = null, onWallMode = null, onReview = null,
+  extra = null, coach, onDismissCoach, locked = null, switcher = null, onWallMode = null, onReview = null, onReviewBatch = null,
 }) {
   const rowRefs = React.useRef(new Map());
   const [listFilter, setListFilter] = React.useState("all");   // "all" | "new" | "existing" | "check"
@@ -245,6 +245,12 @@ export default function CvSuitePanel({
   const checkItems = visible.filter((i) => i.review === "check");
   const existingItems = visible.filter((i) => i.review === "existing");
   const newItems = visible.filter((i) => i.review === "counted" || i.review === "kept");
+  const keepableItems = visible.filter((i) => i.review !== "kept" && i.review !== "dismissed" && i.review !== "existing");
+  const reviewMany = (list, verdict) => {
+    if (!list.length) return;
+    if (onReviewBatch) onReviewBatch(list, verdict);
+    else if (onReview) for (const o of list) onReview(o, verdict);
+  };
   const needCount = onReview ? checkItems.length : open.length;
   const activeFilter = (listFilter === "check" && !checkItems.length) || (listFilter === "existing" && !existingItems.length) ? "all" : listFilter;
   const hasSecondary = onReview && view.kind !== "doors" && (view.types.list.length > 0 || rows.length > 0);
@@ -320,6 +326,13 @@ export default function CvSuitePanel({
         {view.add && (
           <div className="cv-addrow">
             <Btn kind="primary" disabled={view.add.disabled || !onAdd} onClick={onAdd}>{view.add.label}</Btn>
+            {onReview && keepableItems.length > 0 && (
+              <Btn kind="plain" data-testid="cv-keep-all"
+                title={tx("Keep every remaining find on this sheet in one click (dismiss any you don't want first, or edit after adding)")}
+                onClick={() => reviewMany(keepableItems, "keep")}>
+                {tx("Keep all ({{n}})", { n: keepableItems.length })}
+              </Btn>
+            )}
             <span className="ds-muted">{view.add.ready}{open.length ? ` · ${open.length === 1 ? tx("1 to check") : tx("{{n}} to check", { n: open.length })}` : ""}</span>
           </div>
         )}
@@ -350,7 +363,7 @@ export default function CvSuitePanel({
         </nav>
       )}
 
-      {onReview && activeView === "list" && <SuiteReviewList view={view} projectId={projectId} sel={sel} onShowItem={onShowItem} onFocusTile={onFocusTile} onShowRow={onShowRow} onReview={onReview} onAnswer={onAnswer} answers={answers} filter={activeFilter} onFilter={setListFilter} counts={{ all: visible.length, newCount: newItems.length, existing: existingItems.length, check: checkItems.length }} />}
+      {onReview && activeView === "list" && <SuiteReviewList view={view} projectId={projectId} sel={sel} onShowItem={onShowItem} onFocusTile={onFocusTile} onShowRow={onShowRow} onReview={onReview} onReviewBatch={reviewMany} onAnswer={onAnswer} answers={answers} filter={activeFilter} onFilter={setListFilter} counts={{ all: visible.length, newCount: newItems.length, existing: existingItems.length, check: checkItems.length }} />}
 
       {onReview && activeView === "schedule" && (
         <div className="ds-body">
@@ -600,7 +613,7 @@ export function groupItemsByTiles(items, grid = TILE_GRID) {
   });
 }
 
-function SuiteReviewList({ view, projectId, sel, onShowItem, onFocusTile, onShowRow, onReview, onAnswer, answers, filter = "all", onFilter, counts = {} }) {
+function SuiteReviewList({ view, projectId, sel, onShowItem, onFocusTile, onShowRow, onReview, onReviewBatch, onAnswer, answers, filter = "all", onFilter, counts = {} }) {
   const isDoor = view.kind === "doors";
   const matchesFilter = (i) => {
     if (filter === "check") return i.review === "check";
@@ -637,9 +650,9 @@ function SuiteReviewList({ view, projectId, sel, onShowItem, onFocusTile, onShow
   };
   const keepTileAndNext = (tile) => {
     if (!tile) return;
-    for (const o of tile.items) {
-      if (o.review !== "dismissed" && o.review !== "existing" && o.review !== "kept") onReview(o, "keep");
-    }
+    const toKeep = tile.items.filter((o) => o.review !== "dismissed" && o.review !== "existing" && o.review !== "kept");
+    if (onReviewBatch) onReviewBatch(toKeep, "keep");
+    else for (const o of toKeep) onReview(o, "keep");
     const next = populatedTiles.find((t, idx) => idx > activeTileIdx && !t.done)
       || populatedTiles.find((t) => t.id !== tile.id && !t.done)
       || populatedTiles[activeTileIdx + 1]
@@ -648,9 +661,9 @@ function SuiteReviewList({ view, projectId, sel, onShowItem, onFocusTile, onShow
   };
   const dismissTile = (tile) => {
     if (!tile) return;
-    for (const o of tile.items) {
-      if (o.review !== "dismissed") onReview(o, "dismiss");
-    }
+    const toDismiss = tile.items.filter((o) => o.review !== "dismissed");
+    if (onReviewBatch) onReviewBatch(toDismiss, "dismiss");
+    else for (const o of toDismiss) onReview(o, "dismiss");
   };
   const leave = isDoor ? "Not in this scope, leave it out" : "Not in this phase, leave out";
   const showFilterPills = (counts.existing || 0) > 0;

@@ -48,7 +48,21 @@ function useAnswers(projectId, kind, on) {
     setAnswers((prev) => { const n = { ...prev }; if (value) n[id] = value; else delete n[id]; return n; });
     api.planModelAnswer(projectId, kind, id, value || "").catch(() => {});
   }, [projectId, kind]);
-  return [answers, put];
+  const putMany = useCallback((pairs) => {
+    if (!Array.isArray(pairs) || !pairs.length) return;
+    setAnswers((prev) => {
+      const n = { ...prev };
+      for (const [id, value] of pairs) { if (value) n[id] = value; else delete n[id]; }
+      return n;
+    });
+    (async () => {
+      const CHUNK = 8;
+      for (let i = 0; i < pairs.length; i += CHUNK) {
+        await Promise.all(pairs.slice(i, i + CHUNK).map(([id, value]) => api.planModelAnswer(projectId, kind, id, value || "").catch(() => {})));
+      }
+    })();
+  }, [projectId, kind]);
+  return [answers, put, putMany];
 }
 
 /** One suite on the canvas. `kind` doors | windows | walls | floors; `sheet` the sheet open on the canvas. */
@@ -57,7 +71,7 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   const added = useAddedModels();
   // every suite is paid, and only a model the company added in the Marketplace is offered (owner 2026-12-05)
   const on = !!active && !!projectId && !!features.hosted_models && !!added[kind];
-  const [answers, putAnswer] = useAnswers(projectId, kind, on);
+  const [answers, putAnswer, putAnswers] = useAnswers(projectId, kind, on);
   const [tab, setTab] = useState("review");
   const [sel, setSel] = useState(null);
   const [hover, setHover] = useState(null);
@@ -185,7 +199,7 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   };
   const note = (key, text) => putAnswer(`note:${key}`, (text || "").slice(0, 500));
   const selRow = sel && view ? view.items.find((x) => x.id === sel)?.mark || null : null;
-  return { kind, projectId, wallMode, setWallMode, open: on, view, answers, answer, undo, check, note, tab, setTab, sel, setSel, hover, setHover, selRow,
+  return { kind, projectId, wallMode, setWallMode, open: on, view, answers, answer, answersMany: putAnswers, undo, check, note, tab, setTab, sel, setSel, hover, setHover, selRow,
     panel, setPanel, error, locked, run, running, reads, docs, doorKey, suite, reload: load, models: !!features.hosted_models && !!added[kind],
     indexer: !!features.plan_indexer };
 }
@@ -411,6 +425,16 @@ export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
       const pairs = v.kind === "doors" ? doorReviewAnswers(v, it, verdict, s.answers) : modelReviewAnswers(v, it, verdict, s.answers);
       for (const [id, val] of pairs) s.answer(id, val);
       s.setSel(it.id);
+    }}
+    onReviewBatch={(list, verdict) => {
+      if (!Array.isArray(list) || !list.length) return;
+      const all = [];
+      for (const it of list) {
+        const pairs = v.kind === "doors" ? doorReviewAnswers(v, it, verdict, s.answers) : modelReviewAnswers(v, it, verdict, s.answers);
+        for (const pair of pairs) all.push(pair);
+      }
+      if (s.answersMany) s.answersMany(all);
+      else for (const [id, val] of all) s.answer(id, val);
     }}
     coach={null} />;
 }

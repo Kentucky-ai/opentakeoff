@@ -275,3 +275,66 @@ def test_sheet_candidates_prefilters_with_local_page_texts(tmp_path, monkeypatch
         dwt.sheet_candidates(pdir, {}, ["D01", "D02"], {}, [])
 
     assert probed == ["set.pdf#4", "set.pdf#9"]
+
+
+def test_plan_views_ignores_key_plan_and_does_not_double_rotate():
+    import pdfdoc
+    import plan_views
+
+    # 1. A sheet with ONLY a KEY PLAN and one PROPOSED PLAN must NOT clip the floor plan
+    views = [
+        {"title": "KEY PLAN", "kind": "plan", "scale": None, "schematic": False, "enlarged": False,
+         "area": "KEY", "y": 0.18, "lo": 0.0, "hi": 1.0, "tx0": 0.10, "tx1": 0.14},
+        {"title": "PROPOSED PLAN", "kind": "plan", "scale": 0.25, "schematic": False, "enlarged": False,
+         "area": "PROPOSED", "y": 0.96, "lo": 0.0, "hi": 1.0, "tx0": 0.47, "tx1": 0.54},
+    ]
+    assert plan_views.main_plan_boxes(views) == []
+
+    # 2. A sheet with a real competing drawing (PROPOSED PLAN + FINISH PLAN) still isolates the main plan
+    multi = views + [
+        {"title": "FINISH PLAN", "kind": "plan", "scale": 0.25, "schematic": False, "enlarged": False,
+         "area": "FINISH", "y": 0.45, "lo": 0.0, "hi": 1.0, "tx0": 0.47, "tx1": 0.54},
+    ]
+    boxes = plan_views.main_plan_boxes(multi)
+    assert len(boxes) == 1
+    assert boxes[0]["title"] == "PROPOSED PLAN"
+    assert boxes[0]["box"][3] >= 0.96
+
+    # 3. On a 90-degree rotated page, local_views normalizes against visual page.rect (2592x1728),
+    #    never double-multiplying page.rect by rotation_matrix (which previously squashed y=0.96 -> 0.64).
+    class _RotPage:
+        rotation = 90
+        rect = pdfdoc.Rect(0, 0, 2592.0, 1728.0)
+        # Rotation 90° CW from unrotated portrait (1728x2592) -> visual landscape (2592x1728):
+        # visual_x = unrot_y, visual_y = 1728 - unrot_x (or equivalent affine matrix)
+        rotation_matrix = pdfdoc.Matrix(0, 1, -1, 0, 2592.0, 0)
+
+        def get_text(self, mode="words"):
+            assert mode == "words"
+            # Unrotated words that map via rotation_matrix (x'=2592-y, y'=x) to:
+            # line 1: "PROPOSED PLAN" at visual x=0.47..0.52, y=0.960
+            # line 2: "1/4\" = 1'-0\"" at visual x=0.47..0.52, y=0.972
+            return [
+                (1656.0, 1300.0, 1670.0, 1370.0, "PROPOSED", 0, 0, 0),
+                (1656.0, 1250.0, 1670.0, 1295.0, "PLAN", 0, 0, 1),
+                (1676.0, 1320.0, 1686.0, 1350.0, "1/4\"", 0, 1, 0),
+                (1676.0, 1305.0, 1686.0, 1315.0, "=", 0, 1, 1),
+                (1676.0, 1265.0, 1686.0, 1300.0, "1'-0\"", 0, 1, 2),
+            ]
+
+    class _FakeDoc:
+        def __getitem__(self, _i):
+            return _RotPage()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+    with patch("pdfdoc.open_pdf", return_value=_FakeDoc()):
+        got = plan_views.local_views("dummy.pdf", 0)
+    assert len(got) == 1
+    assert got[0]["title"] == "PROPOSED PLAN"
+    assert got[0]["y"] > 0.90, f"expected y near bottom (>0.90), got {got[0]['y']}"
+    assert 0.0 <= got[0]["tx0"] <= 1.0 and 0.0 <= got[0]["tx1"] <= 1.0

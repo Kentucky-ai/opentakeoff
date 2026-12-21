@@ -203,6 +203,22 @@ export default function ReviewModePanel({ queue, currentId, startId = "", active
           </>
         )}
       </div>
+      {!readOnly && (hereKeep > 0 || items.length > 0) && (
+        <div className="rv-mode-nav" style={{ paddingTop: 0 }}>
+          <button type="button" className="ot-btn ot-btn-primary ot-btn-sm" data-testid="rv-keep-all"
+            title={tx("Keep every remaining suggestion on this sheet in one click (Undo brings them back)")}
+            onClick={() => (hereKeep > 0 && onKeepHere ? onKeepHere() : onKeep(sheetItems.length ? sheetItems.map((s) => s.id) : items.map((s) => s.id), null))}>
+            <Icon name="check" size={12} />{tx("Keep all ({{n}})", { n: hereKeep > 0 ? hereKeep : (sheetItems.length || items.length) })}
+          </button>
+          {onDismissHere && hereKeep > 0 && (
+            <button type="button" className="ot-btn ot-btn-sm" data-testid="rv-dismiss-all"
+              title={tx("Dismiss every remaining suggestion on this sheet (Undo brings them back)")}
+              onClick={onDismissHere}>
+              {tx("Dismiss all")}
+            </button>
+          )}
+        </div>
+      )}
       {canTileMode && (
         <div className="rv-tile-toggle" role="group" aria-label={tx("Review layout")} data-testid="rv-tile-toggle">
           <button type="button" className={tileMode ? "on" : ""} aria-pressed={tileMode}
