@@ -603,3 +603,91 @@ def insulation_quantities(kind: str, *, lf: float | None = None, height_ft: floa
         out["board_feet"] = r2(net * thickness_in)
         out["order_board_feet"] = r2(net * thickness_in * (1 + waste / 100))
     return out
+
+
+# ── Framing (walls) ────────────────────────────────────────────────────────
+# Twin of frontend/src/suites/trades/framingMath.js: same keys, same messages, same numbers
+# (tests/test_framing_wall_math.py and scripts/test_framing_wall_math.mjs pin the same cases).
+
+def _framing_missing(v) -> bool:
+    return v is None
+
+
+def _framing_number(name: str, v, *, positive: bool) -> float:
+    if _framing_missing(v):
+        raise ValueError(f"{name} is required")
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise ValueError(f"{name} must be a number")
+    if positive and v <= 0:
+        raise ValueError(f"{name} must be greater than 0")
+    if not positive and v < 0:
+        raise ValueError(f"{name} must be 0 or more")
+    return float(v)
+
+
+def _framing_count(name: str, v, *, minimum: int) -> int:
+    if _framing_missing(v):
+        raise ValueError(f"{name} is required")
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or float(v) != int(v) or v < minimum:
+        raise ValueError(f"{name} must be a whole number of at least {minimum}")
+    return int(v)
+
+
+def framing_wall_quantities(*, length_ft=None, height_ft=None, spacing_in=None, plates=None, corners=0,
+                            studs_per_corner=None, openings=0, studs_per_opening=None, opening_area_sf=None,
+                            sheathe_over_openings=False, sheet_width_ft=None, sheet_height_ft=None) -> dict:
+    """Studs, plate LF and wall sheathing sheets for one wall run. Counts members; it does not size them.
+
+    common studs   ceil(length_ft x 12 / spacing_in) + 1
+    total studs    common + corners x studs_per_corner + openings x studs_per_opening (both stated, net per opening)
+    plate LF       length_ft x plates
+    sheathing      length_ft x height_ft, less opening_area_sf unless sheathe_over_openings; sheets = ceil(net / sheet SF)
+    Every rule is an argument: a missing one raises ValueError naming it, never a default. No waste, cripples or headers:
+    they are named in ``not_figured``."""
+    length_ft = _framing_number("length_ft", length_ft, positive=True)
+    height_ft = _framing_number("height_ft", height_ft, positive=True)
+    spacing_in = _framing_number("spacing_in", spacing_in, positive=True)
+    plates = _framing_count("plates", plates, minimum=1)
+    corners = _framing_count("corners", corners, minimum=0)
+    if corners > 0:
+        studs_per_corner = _framing_count("studs_per_corner", studs_per_corner, minimum=0)
+    elif not _framing_missing(studs_per_corner):
+        studs_per_corner = _framing_count("studs_per_corner", studs_per_corner, minimum=0)
+    openings = _framing_count("openings", openings, minimum=0)
+    if openings > 0:
+        studs_per_opening = _framing_count("studs_per_opening", studs_per_opening, minimum=0)
+    elif not _framing_missing(studs_per_opening):
+        studs_per_opening = _framing_count("studs_per_opening", studs_per_opening, minimum=0)
+    sheathe_over = bool(sheathe_over_openings)
+    if openings > 0 and not sheathe_over:
+        opening_area_sf = _framing_number("opening_area_sf", opening_area_sf, positive=False)
+    elif not _framing_missing(opening_area_sf):
+        opening_area_sf = _framing_number("opening_area_sf", opening_area_sf, positive=False)
+    sheet_width_ft = _framing_number("sheet_width_ft", sheet_width_ft, positive=True)
+    sheet_height_ft = _framing_number("sheet_height_ft", sheet_height_ft, positive=True)
+
+    common = ceil(length_ft * 12 / spacing_in) + 1
+    corner_studs = corners * (studs_per_corner or 0)
+    opening_studs = openings * (studs_per_opening or 0)
+    gross = length_ft * height_ft
+    deducted = 0.0 if sheathe_over or _framing_missing(opening_area_sf) else opening_area_sf
+    net = max(0.0, gross - deducted)
+    sheet_sf = sheet_width_ft * sheet_height_ft
+    return {
+        "length_ft": _num(length_ft), "height_ft": _num(height_ft), "spacing_in": _num(spacing_in),
+        "studs": {
+            "common": common,
+            "corners": corners, "studs_per_corner": studs_per_corner, "corner_studs": corner_studs,
+            "openings": openings, "studs_per_opening": studs_per_opening, "opening_studs": opening_studs,
+            "total": common + corner_studs + opening_studs,
+        },
+        "plates": {"count": plates, "lf": _num(r2(length_ft * plates))},
+        "sheathing": {
+            "gross_sf": _num(r2(gross)),
+            "opening_area_sf": None if _framing_missing(opening_area_sf) else _num(r2(opening_area_sf)),
+            "net_sf": _num(r2(net)), "sheathe_over_openings": sheathe_over,
+            "sheet_width_ft": _num(sheet_width_ft), "sheet_height_ft": _num(sheet_height_ft), "sheet_sf": _num(r2(sheet_sf)),
+            "sheets": ceil(net / sheet_sf),
+        },
+        "not_figured": ["waste", "cripples", "headers", "buy list"],
+    }
