@@ -16000,6 +16000,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
   };
   const moreItems = [
     { section: "Measure" },
+    moreTool("oneclick", "takeoff", tx("One-click fill"), "O", { title: tx("Click inside a room to trace it from walls — on scanned sheets, also segments walls and openings") }),
     moreTool("trace", "traceLine", tx("Trace a drawn line"), "⇧L", { title: tx("Click a drawn line to review the measured run. Alt-click reviews only the picked stroke.") }),
     moreTool("surface", "surface", tx("Vertical surface area"), "S"),
     { section: "Check & find" },
