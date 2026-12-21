@@ -382,7 +382,7 @@ export default function SprinklerModelPanel({
                 style={{
                   padding: "6px 8px",
                   borderRadius: "var(--r-1)",
-                  background: "var(--paper-warm, rgba(0,0,0,0.03))",
+                  background: "var(--surface-sunk)",
                   border: "1px solid var(--ink-faint)",
                   lineHeight: 1.45,
                 }}
