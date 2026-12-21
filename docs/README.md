@@ -8,6 +8,7 @@
 | Know what an agent reads before it measures | [`AGENT_WIKI.md`](AGENT_WIKI.md) (the `takeoff://wiki` pages) |
 | Understand the agent runtime | [`AGENT_ARCHITECTURE.md`](AGENT_ARCHITECTURE.md) |
 | Know what's free and what runs on Kentucky AI | [`KENTUCKY_AI_ACCOUNT.md`](KENTUCKY_AI_ACCOUNT.md), [`PLAN_MODELS.md`](PLAN_MODELS.md) |
+| Inspect on-device scanned-sheet segmentation model & recipe | [`models/SCAN_SEG_MODEL_CARD.md`](models/SCAN_SEG_MODEL_CARD.md) |
 | Check the 1.0 app against the 0.9 open-source app | [`MCP_PARITY.md`](MCP_PARITY.md), [`UI_PARITY.md`](UI_PARITY.md) |
 | Read the revisions/addenda research and build plan (Dec 2026) | [`research/REVISIONS_ADDENDA_RESEARCH.md`](research/REVISIONS_ADDENDA_RESEARCH.md), bugs in [`research/REVISIONS_ADDENDA_BUGS.md`](research/REVISIONS_ADDENDA_BUGS.md) |
 | Get a company's own prices into the Library (the drop box: research, design, test corpus and results, Dec 2026) | [`library-import/research.md`](library-import/research.md), [`library-import/design.md`](library-import/design.md), [`library-import/testing.md`](library-import/testing.md) |

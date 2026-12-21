@@ -366,6 +366,7 @@ import { labelsOf, withPageLabel, withScannedLabels } from "../lib/pageLabels.js
 import { extractVectorGeometry, buildMask, floodRegionBBox, traceRegion, snapVertices, straightenDoorRuns, ringArea, segsInBox, textSpansInBox, doorChordOpts, MASK_MAX_DIM, SENS_STRICT, SENS_BALANCED, SENS_AGGRESSIVE, minRoomCells } from "../lib/oneclick.js";
 import { tidyRing, axisLockPoint } from "../lib/ringTidy.js";
 import { samTraceAt, samTraceBox } from "../lib/samclick.js";
+import { segmentScannedSheet } from "../lib/scanSegClient.js";
 import { classifyLayerName, layerRoleCodes, segRoles, buildLayerInfos, effectiveLayerRoles, sanitizeLayerOverrides } from "../lib/layers.js";
 import LayerPanel from "../components/LayerPanel.jsx";
 import ReferencePane from "../components/ReferencePane.jsx";
@@ -8495,6 +8496,16 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
         await pageObj.render({ canvasContext: ctx, viewport: pageObj.getViewport({ scale: plan.vs }), background: "#ffffff" }).promise;
         const px = ctx.getImageData(0, 0, mw, mh);
         cv.width = cv.height = 0;   // drop the backing store
+        try {
+          const seg = await segmentScannedSheet({ key, rgba: px.data, width: mw, height: mh, upp: uppFor(key) || 0 });
+          if (seg && !seg.readable) return { unreadable: true, reason: seg.reason, message: seg.message };
+          if (seg && seg.readable) {
+            if (!snapGridsRef.current.has(key) && seg.snapPoints?.length) {
+              snapGridsRef.current.set(key, buildSnapGrid(seg.snapPoints.map(([sx, sy]) => [sx / ws, sy / ws]), SNAP_CELL));
+            }
+            return { mask: seg.boundaryMask, mw, mh, ws, softCount: 0, scanSeg: seg };
+          }
+        } catch { /* fall back to adaptive threshold mask when scan-seg model is unavailable */ }
         return buildSelectedRasterMask(px.data,mw,mh,ws,{mode,dpiLimited:plan.dpiLimited,scanDpi:plan.scanDpi});
       })().catch(() => null);
       for (const cached of rasterMaskCacheRef.current.keys()) if(cached !== cacheKey && cached.startsWith(`${key}|`)) rasterMaskCacheRef.current.delete(cached);
@@ -8506,6 +8517,50 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
   // a looser RDP eps (scan contours wobble) and NO vertex snapping — there are
   // no true endpoints on a scan, and pulling room corners onto the title-block's
   // vector corners would corrupt the ring.
+  async function proposeScannedRooms(key) {
+    const tp = panelByKey(key);
+    const upp = uppFor(key);
+    if (!tp || !upp) { setCommitMsg(tx("Set the scale first.")); return; }
+    setCommitMsg(tx("Segmenting scanned walls and rooms…"));
+    const rmo = await ensureRasterMask(key);
+    if (!rmo || rmo.unreadable) {
+      setCommitMsg(rmo?.message || tx("Couldn't read this scan — trace it with Area (A)."));
+      return;
+    }
+    const seg = rmo.scanSeg;
+    if (!seg?.rooms?.length) {
+      setCommitMsg(tx("No enclosed rooms found on this scan — click inside a room or trace with Area (A)."));
+      return;
+    }
+    const condId = activeCond || autoCondition("area")?.id;
+    const condition = condById[condId] || condsLiveRef.current.find((c) => c.id === condId);
+    if (!condition || !roleAllowed(condition, "floor_area")) { setCommitMsg(policyMessage(condition)); return; }
+    const ts = new Date().toISOString();
+    const ws = rmo.ws || 1;
+    const made = seg.rooms.map((rm) => {
+      const polyImg = rm.poly.map(([x, y]) => [x / ws, y / ws]);
+      const verts_norm = polyImg.map(([x, y]) => [x / tp.img.w, y / tp.img.h]);
+      const measured = { measure_role: "floor_area", verts_norm };
+      return {
+        id: uid("shp"), gid: newGid(), sheet_id: key, condition_id: condId,
+        ...measured,
+        computed: manualMetrics(measured, measurementDims(key), scales[key], condition, calibrationFor(key)),
+        origin: {
+          method: "scan_seg_v1",
+          source: "model-proposed",
+          model: "scan_seg_unet_v1",
+          reviewed: false,
+          proposed_verts_norm: verts_norm.map((v) => [...v]),
+          proposed_condition_id: condId,
+          proposed_ts: ts,
+          openings_count: seg.openings?.length || 0,
+          score: rm.score,
+        },
+      };
+    });
+    dispatchShape({ type: "add", shapes: made });
+    setCommitMsg(tx("Proposed {{n}} rooms from scan — Keep or edit vertices, then accept.", { n: made.length }));
+  }
   function traceRing(f, key, raster) {
     if (raster) return traceRegion(f, RASTER_RDP_EPS);
     const grid = snapGridsRef.current.get(key);
@@ -8625,7 +8680,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
     const seq = renderSeqRef.current;
     const rmo = await ensureRasterMask(key);
     if (seq !== renderSeqRef.current) return { fail: "stale", raster: true };   // sheet group changed mid-render
-    if (!rmo) return { fail: "unreadable", raster: true };
+    if (!rmo || rmo.unreadable) return { fail: "unreadable", message: rmo?.message, raster: true };
     // The raster mask is single-tier (softCount 0), so floodRegion's hatch
     // escalation — and with it the Fill sensitivity knob — is structurally
     // inert on scans; no sensitivity is passed.
@@ -8994,7 +9049,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
         : { ok: false, message: "" };
     }
     if (r.fail === "pending") return say(tx("Still reading this sheet's linework — try again in a second."));
-    if (r.fail === "unreadable") return say(tx("Couldn't read this scan — trace it with Area (A)."));
+    if (r.fail === "unreadable") return say(r.message || tx("Couldn't read this scan — trace it with Area (A)."));
     if (r.raster) {
       return say(r.fail === "leak"
         ? tx("That space isn't enclosed on the scan — the fill escaped through a gap (faded line or open doorway). Click a more enclosed spot, or trace it with Area (A).")
@@ -10072,6 +10127,19 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
       .filter((s) => del.has(s.id) && s.origin && s.origin.reviewed === false)
       .map((s) => ({ gid: s.gid || null, shape_id: s.id, sheet_id: s.sheet_id,
                      origin: s.origin, rejected_ts: ts, reject_mode: "deleted_before_accept" }));
+    for (const s of doomed) {
+      if (s.origin?.method !== "scan_seg_v1" && s.origin?.source !== "model-proposed") continue;
+      api.postScanSegCorrection(id, {
+        action: "rejected",
+        sheet_id: s.sheet_id || "",
+        shape_id: s.id || "",
+        source: "model-proposed",
+        model: s.origin?.model || "scan_seg_unet_v1",
+        vertices_moved: 0,
+        proposed_verts_norm: s.origin?.proposed_verts_norm || [],
+        corrected_verts_norm: [],
+      }).catch(() => {});
+    }
     pushRejectedProposals(tombs);   // forward push (emits the ai_proposal mirror once)
     // tombs ride the undo entry: undoing this delete pops them (the shape is
     // live again, not rejected), redo re-pushes them raw without re-emitting
@@ -14373,7 +14441,25 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
     // binder, MCP agents, and OT-file imports, and a corpus row banked under
     // the wrong proposer would poison exactly the per-proposer accuracy signal
     // it exists to measure.
-    const KIND_BY_METHOD = { room_binder_v1: "room_binder", mcp_agent_v1: "mcp_agent", ot_import_v1: "ot_import" };
+    const KIND_BY_METHOD = { room_binder_v1: "room_binder", mcp_agent_v1: "mcp_agent", ot_import_v1: "ot_import", scan_seg_v1: "scan_seg" };
+    for (const s of pendingList) {
+      if (s.origin?.method !== "scan_seg_v1" && s.origin?.source !== "model-proposed") continue;
+      const pv = s.origin?.proposed_verts_norm || [];
+      const cv = s.verts_norm || [];
+      const moved = pv.length !== cv.length
+        ? Math.max(pv.length, cv.length)
+        : pv.reduce((acc, v, idx) => acc + (Math.hypot((v[0] || 0) - (cv[idx]?.[0] || 0), (v[1] || 0) - (cv[idx]?.[1] || 0)) > 1e-4 ? 1 : 0), 0);
+      api.postScanSegCorrection(id, {
+        action: moved > 0 ? "corrected" : "accepted",
+        sheet_id: s.sheet_id || "",
+        shape_id: s.id || "",
+        source: "model-proposed",
+        model: s.origin?.model || "scan_seg_unet_v1",
+        vertices_moved: moved,
+        proposed_verts_norm: pv,
+        corrected_verts_norm: cv,
+      }).catch(() => {});
+    }
     for (const s of pendingList) capture.emit("ai_proposal", {
       kind: KIND_BY_METHOD[s.origin?.method] || "machine", lifecycle: corrections.has(s.id) ? "accepted_with_correction" : "accepted",
       gid: s.gid || null, latency_ms: latencyMs(s.origin?.proposed_ts, ts),
@@ -15775,6 +15861,19 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
         </button>
       ))}
       {(() => {
+        const st = sheetStatsRef.current.get(focusPanel?.key);
+        const isScanSheet = !!st && st.imageFrac >= RASTER_MIN_IMG_FRAC && st.segCount < RASTER_MIN_SEGS;
+        if (!isScanSheet) return null;
+        return (
+          <button type="button" onClick={() => proposeScannedRooms(focusPanel.key)}
+            title={tx("Segment walls, openings, and propose rooms on this scanned sheet (on-device ONNX)")}
+            style={{ padding: "3px 8px", fontSize: 11, fontWeight: 600, lineHeight: 1.2, cursor: "pointer", borderRadius: "var(--cv-r, 0)",
+              border: "1px solid var(--cobalt)", background: "var(--cobalt)", color: "var(--paper-bright)" }}>
+            {tx("Scan rooms")}
+          </button>
+        );
+      })()}
+      {(() => {
         const a = fillAids[focusPanel.key];
         const n = (a?.splits?.length || 0) + (a?.excludes?.length || 0);
         return n ? (
@@ -15901,6 +16000,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
   };
   const moreItems = [
     { section: "Measure" },
+    moreTool("oneclick", "takeoff", tx("One-click fill"), "O", { title: tx("Click inside a room to trace it from walls — on scanned sheets, also segments walls and openings") }),
     moreTool("trace", "traceLine", tx("Trace a drawn line"), "⇧L", { title: tx("Click a drawn line to review the measured run. Alt-click reviews only the picked stroke.") }),
     moreTool("surface", "surface", tx("Vertical surface area"), "S"),
     { section: "Check & find" },

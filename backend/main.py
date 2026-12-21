@@ -25956,6 +25956,36 @@ def _require_image_reader() -> None:
                                                      "fix_path": jobs.MODEL_PICKER_PATH, "retry": False})
 
 
+class ScanSegCorrectionBody(ModelWriteBody):
+    action: str = "corrected"
+    sheet_id: str = ""
+    shape_id: str = ""
+    source: str = "model-proposed"
+    model: str = "scan_seg_unet_v1"
+    vertices_moved: int = 0
+    proposed_verts_norm: list[list[float]] = []
+    corrected_verts_norm: list[list[float]] = []
+
+
+@app.post("/api/projects/{project_id}/scan-seg/corrections")
+def post_scan_seg_correction(project_id: str, body: ScanSegCorrectionBody, request: Request, _: None = Depends(require_auth)) -> dict:
+    """Record a human acceptance, vertex correction, or rejection of a model-proposed scan room."""
+    import corrections
+    if store.get_project(project_id) is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    actor = (current_user(request) or {}).get("name", "")
+    ok = corrections.log_geometry_correction(project_id, body.model_dump(), actor=actor)
+    return {"logged": 1 if ok else 0}
+
+
+@app.get("/api/projects/{project_id}/scan-seg/corrections")
+def list_scan_seg_corrections(project_id: str, _: None = Depends(require_auth)) -> dict:
+    import corrections
+    if store.get_project(project_id) is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    return {"corrections": corrections.read_geometry_corrections(project_id)}
+
+
 @app.get("/api/projects/{project_id}/parse-estimate")
 def parse_estimate(project_id: str, sheets: list[str] | None = Query(default=None), _: None = Depends(require_auth)) -> dict:
     """Pre-run cost guardrail: pages, size class, and a rough $ to read the

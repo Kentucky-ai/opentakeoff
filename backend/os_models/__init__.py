@@ -208,6 +208,9 @@ def router(static_dir: Path, require_auth) -> APIRouter:
             raise HTTPException(503, str(e)) from None
         return FileResponse(path, media_type="application/octet-stream", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
+    from . import scan_seg
+    r.include_router(scan_seg.router(require_auth))
+
     return r
 
 
