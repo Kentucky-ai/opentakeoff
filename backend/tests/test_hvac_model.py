@@ -846,3 +846,30 @@ def test_assumed_2x_oversized_frame_is_self_healed_from_rigid_duct_scale():
     w0, h0 = hvac_model._frame(zero_duct)
     assert abs(w0 - 2764.8) < 2.0 and abs(h0 - 1843.2) < 2.0
 
+
+def test_hvac_readd_enabled_after_shapes_deleted():
+    import hvac_model_api
+    from agent_runtime import receipts
+
+    # Live HVAC shape on #18 -> _sheet_has_hvac_shapes is True; receipt kept
+    ann = {
+        "shapes": [
+            {"id": "shp-1", "sheet_id": "plan.pdf#18", "origin": {"hvac": {"confidence": 0.9}}},
+            {"id": "shp-floor", "sheet_id": "plan.pdf#7", "origin": {"floor_model": True}},
+        ],
+        receipts.KEY: {
+            "candop_hvac": {"result": {"shape_ids": ["shp-1"]}},
+            "candop_floor": {"result": {"shape_ids": ["shp-floor"]}},
+        },
+    }
+    assert hvac_model_api._sheet_has_hvac_shapes(ann, "plan.pdf#18") is True
+    hvac_model_api._clear_deleted_hvac_receipts(ann, "plan.pdf#18")
+    assert "candop_hvac" in ann[receipts.KEY]
+
+    # Delete all HVAC shapes on #18 -> _sheet_has_hvac_shapes is False and dead HVAC receipt is pruned
+    ann["shapes"] = [s for s in ann["shapes"] if s["id"] != "shp-1"]
+    assert hvac_model_api._sheet_has_hvac_shapes(ann, "plan.pdf#18") is False
+    hvac_model_api._clear_deleted_hvac_receipts(ann, "plan.pdf#18")
+    assert "candop_hvac" not in ann[receipts.KEY]
+    assert "candop_floor" in ann[receipts.KEY]
+

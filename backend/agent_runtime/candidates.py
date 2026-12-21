@@ -337,7 +337,7 @@ def register(project_id: str, ann: dict, output: dict, tool: str, scope: str, be
     elif tool == "measure_systems":
         for row in out.get("runs", []):
             add(row, out["sheet"], row.get("points_norm"), "linear", str(row.get("label") or ""))
-    elif tool == "hvac_model":    # the HVAC model's duct / flex / pipe runs (linear) and its grilles and equipment (one point each)
+    elif tool in ("hvac_model", "sprinkler_model"):    # HVAC / Fire Suppression runs (linear) and counted markers (one point each)
         for row in out.get("runs", []):
             add(row, out["sheet"], row.get("points_norm"), "linear", str(row.get("label") or ""))
         for row in out.get("markers", []):
@@ -399,6 +399,7 @@ def register(project_id: str, ann: dict, output: dict, tool: str, scope: str, be
         'trace_room':'Try a smaller region or another seed; draw this room manually if its boundary stays open.',
         'trace_line':'Trace shorter segments through the intended line; use manual linear drawing for unresolved segments.',
         'hvac_model':'Inspect the returned run and count IDs against the source; draw what the HVAC model missed by hand.',
+        'sprinkler_model':'Inspect the returned sprinkler head and pipe IDs against the source; draw what the Fire Suppression model missed by hand.',
         'measure_systems':'Name other networks (list_systems), or one run of a network between two stops; draw an undrawn run manually.',
         'symbol_sweep':'Marquee a complete legend symbol or a user-picked example; count unresolved instances manually.',
     }[tool]

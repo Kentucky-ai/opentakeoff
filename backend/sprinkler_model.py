@@ -24,8 +24,9 @@ JOBS_KEY = "_sprinkler_model_jobs"
 COVERAGE_PREFS_KEY = "_sprinkler_coverage_prefs"
 JOB_TTL_S = 7 * 24 * 3600
 TIMEOUT_S = 30.0
+START_TIMEOUT_S = 250.0
 MAX_JOBS = 200
-PUBLISH_VERSION = 1
+PUBLISH_VERSION = 2
 LOW_CONFIDENCE = 0.55
 
 NOT_ON_ACCOUNT = "the Fire Suppression model is not on this company's Kentucky AI account (add it from the Marketplace)"
@@ -45,16 +46,26 @@ HAZARD_ALIASES: dict[str, str] = {
     "oh1": "ordinary_hazard",
     "oh2": "ordinary_hazard",
     "ordinary": "ordinary_hazard",
+    "ordinary_1": "ordinary_hazard",
+    "ordinary_2": "ordinary_hazard",
     "ordinary_hazard": "ordinary_hazard",
     "eh": "extra_hazard",
     "eh1": "extra_hazard",
     "eh2": "extra_hazard",
     "extra": "extra_hazard",
+    "extra_1": "extra_hazard",
+    "extra_2": "extra_hazard",
     "extra_hazard": "extra_hazard",
     "esfr": "esfr_ec_storage",
     "esfr_storage": "esfr_ec_storage",
     "esfr_ec_storage": "esfr_ec_storage",
     "storage": "esfr_ec_storage",
+}
+PLATFORM_HAZARD_MAP: dict[str, str] = {
+    "light_hazard": "light",
+    "ordinary_hazard": "ordinary",
+    "extra_hazard": "extra",
+    "esfr_ec_storage": "esfr",
 }
 
 try:
@@ -75,6 +86,11 @@ def normalize_hazard_class(hazard_class: str | None) -> str:
         return "ordinary_hazard"
     key = str(hazard_class).strip().lower().replace("-", "_").replace(" ", "_")
     return HAZARD_ALIASES.get(key, "ordinary_hazard")
+
+
+def platform_hazard_class(hazard_class: str | None) -> str:
+    """Canonical short hazard token accepted by Kentucky AI's hosted sprinkler /jobs API."""
+    return PLATFORM_HAZARD_MAP.get(normalize_hazard_class(hazard_class), "ordinary")
 
 
 def mode() -> str:
@@ -180,8 +196,8 @@ def start(
     if ft_per_in is not None and float(ft_per_in) > 0:
         params["ft_per_in"] = f"{float(ft_per_in):.6f}"
     if hazard_class:
-        params["hazard_class"] = normalize_hazard_class(hazard_class)
-    r = _send(transport, "POST", "/jobs", content=data, params=params, headers={"Content-Type": "application/pdf"})
+        params["hazard_class"] = platform_hazard_class(hazard_class)
+    r = _send(transport, "POST", "/jobs", content=data, params=params, headers={"Content-Type": "application/pdf"}, timeout=START_TIMEOUT_S)
     if r.status_code == 404:
         note_absent(404)
         raise SprinklerModelError(404, NOT_ON_ACCOUNT)
@@ -211,7 +227,7 @@ def remote_coverage(
             "heads_norm": heads_norm,
             "page_wh_pt": [float(page_wh_pt[0]), float(page_wh_pt[1])],
             "pt_per_ft": float(pt_per_ft),
-            "hazard_class": normalize_hazard_class(hazard_class),
+            "hazard_class": platform_hazard_class(hazard_class),
         }
     }
     r = _send(transport, "POST", "/coverage", json=body)
@@ -376,7 +392,12 @@ def remember(ann: dict, job_id: str, sheet_id: str, owner: str, before: dict) ->
         del jobs[k]
     while len(jobs) >= MAX_JOBS:
         del jobs[min(jobs, key=lambda k: jobs[k].get("created", 0))]
+    prior = jobs.get(job_id) or {}
     jobs[job_id] = {"sheet_id": sheet_id, "owner": owner, "created": now, "before": before}
+    if prior.get("added") and prior.get("sheet_id") == sheet_id and prior.get("before") == before:
+        jobs[job_id]["added"] = prior["added"]
+    if prior.get("charged_usd") is not None:
+        jobs[job_id]["charged_usd"] = prior["charged_usd"]
 
 
 def latest(ann: dict, sheet_id: str, owner=None) -> tuple[str | None, dict | None]:
@@ -404,13 +425,16 @@ def cached(project_dir: Path, job_id: str) -> dict | None:
 
 def keep(project_dir: Path, job_id: str, st: dict) -> dict:
     keys = (
-        "model_version", "frame", "page_pt", "rotation", "pt_per_ft",
+        "schema", "model_version", "frame", "page_pt", "rotation", "pt_per_ft",
         "sprinklers", "items", "summary", "scope_split", "head_types",
         "pipe_network", "specialties_and_schedule", "coverage_qa", "bom_and_rfis",
     )
     got = {k: st[k] for k in keys if k in st}
-    if "model_version" not in got and isinstance(st.get("model"), dict):
-        got["model_version"] = str(st["model"].get("version") or "")
+    if "model_version" not in got:
+        if isinstance(st.get("model"), dict) and st["model"].get("version"):
+            got["model_version"] = str(st["model"]["version"])
+        elif st.get("schema"):
+            got["model_version"] = str(st["schema"])
     got["publish_version"] = PUBLISH_VERSION
     path = cache_path(project_dir, job_id)
     try:
@@ -433,12 +457,26 @@ def _head_condition_name(subtype: str, scope: str) -> str:
     return f"{base} (Demo)" if scope == "demo" else base
 
 
+def _frame_dims(result: dict) -> tuple[float, float]:
+    frame = result.get("frame") or {}
+    w = float(frame.get("width_px") or 0)
+    h = float(frame.get("height_px") or 0)
+    if w > 0 and h > 0:
+        return w, h
+    pt = result.get("page_pt")
+    if isinstance(pt, (list, tuple)) and len(pt) >= 2 and float(pt[0]) > 0 and float(pt[1]) > 0:
+        return float(pt[0]), float(pt[1])
+    return 0.0, 0.0
+
+
 def rows(result: dict) -> dict:
     """Convert a kept Fire Suppression result into candidates.register markers & pipe runs."""
     markers: list[dict] = []
     runs: list[dict] = []
+    fw, fh = _frame_dims(result)
 
-    for h in result.get("sprinklers") or []:
+    raw_heads = result.get("sprinklers") or []
+    for h in raw_heads:
         cn = h.get("center_norm")
         if not (isinstance(cn, list) and len(cn) >= 2):
             continue
@@ -461,26 +499,62 @@ def rows(result: dict) -> dict:
         })
 
     for it in result.get("items") or []:
-        if it.get("kind") != "linear":
+        if not isinstance(it, dict):
             continue
-        vn = it.get("verts_norm")
-        if not (isinstance(vn, list) and len(vn) >= 2):
-            continue
-        pts = [[round(_clamp(p[0]), 6), round(_clamp(p[1]), 6)] for p in vn]
-        if all(p == pts[0] for p in pts):
-            continue
-        a = it.get("attrs") or {}
-        sz = str(a.get("size_label") or "").strip()
-        cond_name = f"Sprinkler pipe {sz}" if sz else "Sprinkler pipe — Needs size"
-        runs.append({
-            "condition": "sprinkler_pipe",
-            "condition_name": cond_name,
-            "measure_kind": "linear",
-            "label": sz or "Sprinkler pipe",
-            "confidence": float(it.get("conf") if it.get("conf") is not None else 0.9),
-            "review": not bool(sz),
-            "points_norm": pts,
-            **({"length_model_ft": float(it["length_ft"])} if it.get("length_ft") is not None else {}),
-        })
+        is_linear = it.get("kind") == "linear" or isinstance(it.get("verts_norm"), list) or isinstance(it.get("line"), list)
+        if is_linear:
+            vn = it.get("verts_norm")
+            if isinstance(vn, list) and len(vn) >= 2:
+                pts = [[round(_clamp(p[0]), 6), round(_clamp(p[1]), 6)] for p in vn]
+            elif isinstance(it.get("line"), list) and len(it["line"]) >= 2 and fw > 0 and fh > 0:
+                pts = [[round(_clamp(float(p[0]) / fw), 6), round(_clamp(float(p[1]) / fh), 6)] for p in it["line"]]
+            else:
+                continue
+            if all(p == pts[0] for p in pts):
+                continue
+            a = it.get("attrs") or {}
+            sz = str(a.get("size_label") or "").strip()
+            if not sz and a.get("size_in") not in (None, ""):
+                sz = f'{a["size_in"]:g}"' if isinstance(a["size_in"], (int, float)) else str(a["size_in"]).strip()
+            cond_name = f"Sprinkler pipe {sz}" if sz else "Sprinkler pipe — Needs size"
+            raw_conf = it.get("conf") if it.get("conf") is not None else it.get("confidence")
+            runs.append({
+                "condition": "sprinkler_pipe",
+                "condition_name": cond_name,
+                "measure_kind": "linear",
+                "label": sz or "Sprinkler pipe",
+                "confidence": float(raw_conf if raw_conf is not None else 0.9),
+                "review": not bool(sz),
+                "points_norm": pts,
+                **({"length_model_ft": float(it["length_ft"])} if it.get("length_ft") is not None else {}),
+            })
+        elif not raw_heads:
+            # Fallback when the platform response only carries normalized/pixel count items without a top-level `sprinklers` array
+            cn = it.get("center_norm")
+            if not (isinstance(cn, list) and len(cn) >= 2):
+                b = it.get("box")
+                if isinstance(b, list) and len(b) >= 4 and fw > 0 and fh > 0:
+                    cn = [(float(b[0]) + float(b[2])) / (2.0 * fw), (float(b[1]) + float(b[3])) / (2.0 * fh)]
+                else:
+                    continue
+            a = it.get("attrs") or {}
+            raw_conf = it.get("conf") if it.get("conf") is not None else it.get("confidence")
+            conf = float(raw_conf if raw_conf is not None else 1.0)
+            scope = str(a.get("scope") or "new")
+            subtype = str(a.get("head_type_group") or it.get("label") or "sprinkler_head")
+            review = bool(a.get("review")) or conf < LOW_CONFIDENCE
+            label = str(a.get("schedule_mark") or subtype.replace("sprinkler_", "").replace("_", " ").title() or "Sprinkler")
+            if review:
+                label = f"{label} (check)"
+            markers.append({
+                "condition": subtype,
+                "condition_name": _head_condition_name(subtype, scope),
+                "measure_kind": "count",
+                "label": label,
+                "confidence": conf,
+                "review": review,
+                "scope": scope,
+                "center_norm": [round(_clamp(cn[0]), 6), round(_clamp(cn[1]), 6)],
+            })
 
     return {"runs": runs, "markers": markers}

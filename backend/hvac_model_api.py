@@ -309,13 +309,44 @@ def review_issues(project_id: str, request: Request, sheet_id: str = Query(...),
             'next_offset': offset + limit if offset + limit < len(issues) else None}
 
 
+def _sheet_has_hvac_shapes(ann: dict, sheet_id: str) -> bool:
+    """True when at least one HVAC model shape is still present on this sheet."""
+    from canvas_export import _parse_key
+    want = _parse_key(sheet_id or "")
+    for s in ann.get("shapes") or []:
+        if not isinstance(s, dict) or _parse_key(s.get("sheet_id") or "") != want:
+            continue
+        origin = s.get("origin") or {}
+        if origin.get("hvac") or (origin.get("sweep") or {}).get("method") == "hvac_model":
+            return True
+    return False
+
+
+def _clear_deleted_hvac_receipts(ann: dict, sheet_id: str) -> None:
+    """When all HVAC shapes on a sheet were deleted, prune dead candop_ receipts whose shapes are gone so re-adding works."""
+    from agent_runtime import receipts
+    if _sheet_has_hvac_shapes(ann, sheet_id):
+        return
+    live_ids = {s.get("id") for s in ann.get("shapes") or [] if isinstance(s, dict)}
+    store_r = ann.get(receipts.KEY)
+    if isinstance(store_r, dict):
+        for rk in list(store_r):
+            rv = store_r.get(rk)
+            if not isinstance(rv, dict):
+                continue
+            r_shapes = {sid for sid in ((rv.get("result") or {}).get("shape_ids") or []) if sid}
+            if r_shapes and not (r_shapes & live_ids):
+                store_r.pop(rk, None)
+
+
 @router.get('')
 def status(project_id: str, request: Request = None, sheet_id: str = Query(...), user=Depends(authorized)):
     """The HVAC model's state for a sheet: disabled | not_started | running | done | failed (+ progress, counts when done)."""
     import time
     if not hosted.configured():
         return {'state': 'disabled', 'sheet_id': sheet_id, 'beta': True, 'message': DISABLED}
-    jid, rec = hosted.latest(annotations(project_id), sheet_id, _owner(request, user))
+    ann_now = annotations(project_id)
+    jid, rec = hosted.latest(ann_now, sheet_id, _owner(request, user))
     if not jid:
         scale_set = _scale_set(project_id, sheet_id)
         return {'state': 'not_started', 'sheet_id': sheet_id, 'beta': True, 'scale_set': scale_set,
@@ -324,8 +355,10 @@ def status(project_id: str, request: Request = None, sheet_id: str = Query(...),
     started = float((rec or {}).get('created') or time.time())
     got = hosted.cached(pdir, jid)
     if got is not None:
+        sheet_ref = rec.get('sheet_id') or sheet_id
         return {'state': 'done', 'job_id': jid, 'sheet_id': sheet_id, 'beta': True, 'progress_pct': 100, 'stage_label': 'Complete',
-                **_summary(got, pdir, rec), 'outputs': _outputs(project_id, rec.get('sheet_id') or sheet_id), 'added': bool(rec.get('added')),
+                **_summary(got, pdir, rec), 'outputs': _outputs(project_id, sheet_ref),
+                'added': bool(rec.get('added')) and _sheet_has_hvac_shapes(ann_now, sheet_ref),
                 **_charge(rec), **_held(project_id, rec)}
     try:
         st = hosted.status(jid)
@@ -349,7 +382,8 @@ def status(project_id: str, request: Request = None, sheet_id: str = Query(...),
                 _write_annotations(project_id, ann, server_state=True)
         out.update(_summary(hosted.keep(pdir, jid, st), pdir, rec), progress_pct=100, stage_label='Complete', **_charge(
                        {'charged_usd': st['charged_usd']} if isinstance(st.get('charged_usd'), (int, float)) else rec or {}),
-                   outputs=_outputs(project_id, rec.get('sheet_id') or sheet_id), added=bool((rec or {}).get('added')),
+                   outputs=_outputs(project_id, rec.get('sheet_id') or sheet_id),
+                   added=bool((rec or {}).get('added')) and _sheet_has_hvac_shapes(ann_now, (rec or {}).get('sheet_id') or sheet_id),
                    **_held(project_id, rec or {}))
     elif out['state'] == 'failed':
         out['message'] = str(st.get('error') or 'The HVAC model could not read this sheet')
@@ -406,7 +440,7 @@ async def start(project_id: str, body: SheetRequest, request: Request, user=Depe
                 # hosted.start logged this charge (or the sheet was a repeat, not charged): status polls never log it again
                 ann[hosted.JOBS_KEY][started['id']]['charged_usd'] = float(started.get('charged_usd') or 0.0)
             _write_annotations(project_id, ann, server_state=True)
-            return bool(ann[hosted.JOBS_KEY][started['id']].get('added'))
+            return bool(ann[hosted.JOBS_KEY][started['id']].get('added')) and _sheet_has_hvac_shapes(ann, dep['sheet_id'])
 
     added = await run_in_threadpool(_remember)
     if done:
@@ -593,6 +627,11 @@ async def propose(project_id: str, body: SheetRequest, request: Request, user=De
         def publish():
             with main.project_write_lock(project_id), main._ANN_LOCK:
                 ann = main._read_annotations(project_id)
+                _clear_deleted_hvac_receipts(ann, rec['sheet_id'])
+                if not _sheet_has_hvac_shapes(ann, rec['sheet_id']):
+                    job_rec = (ann.get(hosted.JOBS_KEY) or {}).get(jid)
+                    if isinstance(job_rec, dict):
+                        job_rec.pop('added', None)
                 before = rec['before']
                 fresh = _confirmed_since(project_id, ann, rec)
                 if fresh is not None:
