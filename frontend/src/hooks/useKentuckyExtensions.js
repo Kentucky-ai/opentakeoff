@@ -67,7 +67,7 @@ export const refreshPaidFeatures = refreshKentuckyExtensions;
 // (owner 2026-12-05). One request per page load (and after a sign-in change), shared; nothing added until it answers.
 // `error`: the question itself failed (HTTP 500, no network) — not the same as "nothing added": the Run models menu says
 // it could not check and offers a retry instead of sending the person to add models they may already have.
-const NONE_ADDED = { loaded: false, error: false, doors: false, walls: false, windows: false, floors: false, hvac: false, prices: {} };
+const NONE_ADDED = { loaded: false, error: false, doors: false, walls: false, windows: false, floors: false, hvac: false, sprinklers: false, prices: {} };
 let addedNow = NONE_ADDED;
 let addedPending = null;
 const addedListeners = new Set();
@@ -83,7 +83,7 @@ export function refreshAddedModels() {
     // prices: {kind: dollars per sheet} for the models that list one (the Run models menu says it before the click)
     // analytics: a model that was not added at the previous answer and is now (never the first answer: that is only what was already there)
     if (addedNow.loaded && !addedNow.error) for (const id of DRAWING_MODELS) if (!addedNow[id] && a[id]) noteModelAdded(id);
-    addedNow = { loaded: true, error: false, doors: !!a.doors, walls: !!a.walls, windows: !!a.windows, floors: !!a.floors, hvac: !!a.hvac, prices: prices && typeof prices === "object" ? prices : {} };
+    addedNow = { loaded: true, error: false, doors: !!a.doors, walls: !!a.walls, windows: !!a.windows, floors: !!a.floors, hvac: !!a.hvac, sprinklers: !!a.sprinklers, prices: prices && typeof prices === "object" ? prices : {} };
     for (const l of addedListeners) l(addedNow);
     return addedNow;
   });

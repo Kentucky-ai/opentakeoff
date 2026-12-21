@@ -255,6 +255,7 @@ import AiTakeoffLauncher from "../components/AiTakeoffLauncher.jsx";
 import RunModelsButton from "../components/RunModelsButton.jsx";
 import FloorModelPanel from "../components/FloorModelPanel.jsx";
 import HvacModelPanel from "../components/HvacModelPanel.jsx";
+import SprinklerModelPanel from "../components/SprinklerModelPanel.jsx";
 import SprinklerCoverageControl from "../components/SprinklerCoverageControl.jsx";
 import SprinklerCoverageLayer from "../components/SprinklerCoverageLayer.jsx";
 import { DEFAULT_COVERAGE_STATE, buildLocalCoverage, extractSprinklerPoints } from "../lib/sprinklerCoverage.js";
@@ -16220,6 +16221,10 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
         {!quick && !readOnly && sheetKey && <HvacModelPanel projectId={id} sheet={sheetKey} hasScale={!needsScale(sheetKey)}
           scaleConfirmed={scaleOrigins[sheetKey]?.confirmed === true}
           onSetScale={() => setScaleCard({ key: sheetKey, kept: 0 })} />}
+        {!quick && !readOnly && sheetKey && <SprinklerModelPanel projectId={id} sheet={sheetKey} hasScale={!needsScale(sheetKey)}
+          onSetScale={() => setScaleCard({ key: sheetKey, kept: 0 })}
+          coverageState={sprinklerCov} onCoverageChange={setSprinklerCov}
+          liveCoverage={sprinklerCoverage[sheetKey] || null} />}
         {!quick && sheetKey && <SprinklerCoverageControl headCount={sprinklerHeads[sheetKey]?.length || 0} hasScale={!needsScale(sheetKey)}
           state={sprinklerCov} onChange={setSprinklerCov} coverage={sprinklerCoverage[sheetKey] || null} />}
         {!quick && !readOnly && sheetKey && <AiTakeoffLauncher projectId={id} sheetId={sheetKey} readOnly={readOnly} reviews={cvReviews} onReview={reopenReview} />}

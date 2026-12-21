@@ -23,13 +23,14 @@ import "./aiTakeoffLauncher.css";
 const MODELS = [
   { id: "floors", beta: true },
   { id: "hvac", beta: true },
+  { id: "sprinklers", beta: true },
   { id: "walls" },
   { id: "doors" },
   { id: "windows" },
 ];
 
 function label(id) {
-  return { floors: tx("Floors & Rooms"), hvac: tx("HVAC"), walls: tx("Walls"), doors: tx("Doors"), windows: tx("Windows") }[id];
+  return { floors: tx("Floors & Rooms"), hvac: tx("HVAC"), sprinklers: tx("Fire Suppression"), walls: tx("Walls"), doors: tx("Doors"), windows: tx("Windows") }[id];
 }
 
 function reviewLabel(id, n) {
@@ -53,7 +54,7 @@ export default function RunModelsButton({ projectId, sheetId, reviews = {}, onRe
   useEffect(() => {
     if (!open || !projectId || !sheetId) return undefined;
     let live = true;
-    const look = { floors: added.floors && api.floorCvStatus, hvac: added.hvac && api.hvacStatus };
+    const look = { floors: added.floors && api.floorCvStatus, hvac: added.hvac && api.hvacStatus, sprinklers: added.sprinklers && api.sprinklerStatus };
     for (const [id, get] of Object.entries(look)) {
       if (!get) continue;
       get(projectId, sheetId).then((st) => {
@@ -61,7 +62,7 @@ export default function RunModelsButton({ projectId, sheetId, reviews = {}, onRe
       }, () => { /* not known: the price is said */ });
     }
     return () => { live = false; };
-  }, [open, projectId, sheetId, ranKey, added.floors, added.hvac]);
+  }, [open, projectId, sheetId, ranKey, added.floors, added.hvac, added.sprinklers]);
   const ranHere = (id) => (ran?.key === ranKey ? sheetRunWords(ran[id]) : "");
   useEffect(() => {
     if (!open || !tile) { setAt(null); return undefined; }
@@ -95,6 +96,10 @@ export default function RunModelsButton({ projectId, sheetId, reviews = {}, onRe
     }
     if (id === "hvac") {
       window.dispatchEvent(new CustomEvent("otp:open-hvac-model", { detail: { projectId, sheetId }, cancelable: true }));
+      return;
+    }
+    if (id === "sprinklers") {
+      window.dispatchEvent(new CustomEvent("otp:open-sprinkler-model", { detail: { projectId, sheetId }, cancelable: true }));
       return;
     }
     window.dispatchEvent(new CustomEvent("otp:open-suite", { detail: { projectId, kind: id, sheetId, autoRun: true }, cancelable: true }));

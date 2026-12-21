@@ -1049,6 +1049,8 @@ from floor_model_api import router as _floor_model_router
 app.include_router(_floor_model_router)
 from hvac_model_api import router as _hvac_model_router
 app.include_router(_hvac_model_router)
+from sprinkler_model_api import router as _sprinkler_model_router
+app.include_router(_sprinkler_model_router)
 try:  # the setup guide compiled in (a private build); otherwise its routes are relayed to the platform's module (app_modules_proxy.py)
     from setup_guide import router as _setup_guide_router  # noqa: E402
 except ImportError:
@@ -5290,8 +5292,9 @@ def _write_annotations(project_id: str, body: dict, *, server_state: bool = Fals
             from agent_runtime.approvals import KEY as APPROVALS
             from floor_model import JOBS_KEY as FLOOR_JOBS     # the hosted floor-model jobs the chat started
             from hvac_model import JOBS_KEY as HVAC_JOBS       # the HVAC model jobs: a canvas save dropped them, so Add to sheet found none
+            from sprinkler_model import JOBS_KEY as SPRINKLER_JOBS, COVERAGE_PREFS_KEY as SPRINKLER_PREFS
             from shape_review import JOURNAL as SHAPE_REVIEWS  # the person's keep / delete runs, for Undo
-            for private in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, HVAC_JOBS, "_hvac_confirmation", SHAPE_REVIEWS):
+            for private in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, HVAC_JOBS, "_hvac_confirmation", SPRINKLER_JOBS, SPRINKLER_PREFS, SHAPE_REVIEWS):
                 body.pop(private, None)
                 if private in previous:
                     body[private] = previous[private]
@@ -5356,6 +5359,7 @@ def get_annotations(project_id: str, response: Response, _: None = Depends(requi
     from agent_runtime.approvals import KEY as APPROVALS
     from floor_model import JOBS_KEY as FLOOR_JOBS
     from hvac_model import JOBS_KEY as HVAC_JOBS
+    from sprinkler_model import JOBS_KEY as SPRINKLER_JOBS, COVERAGE_PREFS_KEY as SPRINKLER_PREFS
     doc = _read_annotations(project_id)
     # Every condition belongs to one suite (project_scope.assign_condition_packages). A READ never writes: the booking
     # is shown here on the copy being returned and is stored by the next write (_write_annotations), so reading the
@@ -5364,7 +5368,7 @@ def get_annotations(project_id: str, response: Response, _: None = Depends(requi
     project_scope.assign_condition_packages(store.get_project(project_id) or {}, doc.get("conditions") or [])
     import writer_sessions
     response.headers["X-OTP-Writers"] = writer_sessions.header(project_id)   # whose tab made each recent rev
-    return {k: v for k, v in doc.items() if k not in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, HVAC_JOBS, "_hvac_confirmation")}
+    return {k: v for k, v in doc.items() if k not in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, HVAC_JOBS, "_hvac_confirmation", SPRINKLER_JOBS, SPRINKLER_PREFS)}
 
 
 # The live canvas's poll target. A canvas open on the sheet an agent is working
@@ -28363,11 +28367,13 @@ def kentucky_added_models(request: Request) -> dict:
     import floor_model
     import hvac_model
     import plan_models
+    import sprinkler_model
     added, prices = {}, {}
     for kind, read in (("doors", door_detect.status), ("walls", lambda: plan_models.status("walls")),
                        ("windows", lambda: plan_models.status("windows")),
                        ("floors", lambda: {"available": floor_model.configured()}),
-                       ("hvac", lambda: {"available": hvac_model.configured()})):
+                       ("hvac", lambda: {"available": hvac_model.configured()}),
+                       ("sprinklers", lambda: {"available": sprinkler_model.configured()})):
         try:
             got = read() or {}
             added[kind] = bool(got.get("available"))
@@ -28381,7 +28387,7 @@ def kentucky_added_models(request: Request) -> dict:
     # Floors & Rooms, HVAC and the door finder report no price in their status: their per-sheet price is the model's
     # row in the company's tool catalogue (live e2e: the AI takeoff menu said no price and no "free" for them)
     missing = {k: s for k, s in (("doors", _safe(lambda: door_detect.slug())), ("floors", _safe(floor_model.FLOOR_SLUG)),
-                                  ("hvac", _safe(hvac_model.HVAC_SLUG))) if added.get(k) and k not in prices and s}
+                                  ("hvac", _safe(hvac_model.HVAC_SLUG)), ("sprinklers", _safe(sprinkler_model.SPRINKLER_SLUG))) if added.get(k) and k not in prices and s}
     if missing:
         prices.update(_catalogue_prices(missing))
     return {"added": added, "prices": prices, "marketplace_url": "/marketplace"}

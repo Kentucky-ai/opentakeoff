@@ -6,7 +6,8 @@ import fs from "node:fs";
 import { DRAWING_MODELS, freeRunModelsLine } from "../frontend/src/lib/takeoffPrice.js";
 
 assert.ok(DRAWING_MODELS.includes("hvac"));
-assert.equal(freeRunModelsLine({ loaded: false }), "One sheet each: doors, windows, walls, floors, or HVAC ductwork found for you.");
+assert.ok(DRAWING_MODELS.includes("sprinklers"));
+assert.equal(freeRunModelsLine({ loaded: false }), "One sheet each: doors, windows, walls, floors, HVAC ductwork, or fire sprinklers found for you.");
 assert.equal(freeRunModelsLine({ loaded: true, doors: true, hvac: true }), "One sheet each: doors or HVAC ductwork found for you.",
   "the models the company added");
 assert.equal(freeRunModelsLine({ loaded: true }), freeRunModelsLine(null), "nothing added yet: every model");
