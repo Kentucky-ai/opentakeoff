@@ -48,7 +48,21 @@ function useAnswers(projectId, kind, on) {
     setAnswers((prev) => { const n = { ...prev }; if (value) n[id] = value; else delete n[id]; return n; });
     api.planModelAnswer(projectId, kind, id, value || "").catch(() => {});
   }, [projectId, kind]);
-  return [answers, put];
+  const putMany = useCallback((pairs) => {
+    if (!Array.isArray(pairs) || !pairs.length) return;
+    setAnswers((prev) => {
+      const n = { ...prev };
+      for (const [id, value] of pairs) { if (value) n[id] = value; else delete n[id]; }
+      return n;
+    });
+    (async () => {
+      const CHUNK = 8;
+      for (let i = 0; i < pairs.length; i += CHUNK) {
+        await Promise.all(pairs.slice(i, i + CHUNK).map(([id, value]) => api.planModelAnswer(projectId, kind, id, value || "").catch(() => {})));
+      }
+    })();
+  }, [projectId, kind]);
+  return [answers, put, putMany];
 }
 
 /** One suite on the canvas. `kind` doors | windows | walls | floors; `sheet` the sheet open on the canvas. */
@@ -57,7 +71,7 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   const added = useAddedModels();
   // every suite is paid, and only a model the company added in the Marketplace is offered (owner 2026-12-05)
   const on = !!active && !!projectId && !!features.hosted_models && !!added[kind];
-  const [answers, putAnswer] = useAnswers(projectId, kind, on);
+  const [answers, putAnswer, putAnswers] = useAnswers(projectId, kind, on);
   const [tab, setTab] = useState("review");
   const [sel, setSel] = useState(null);
   const [hover, setHover] = useState(null);
@@ -88,11 +102,29 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
       .catch((e) => { if (live) setDocs({ status: "failed", error: e?.message || "" }); });
     return () => { live = false; };
   }, [projectId, kind, reading]);
+  const explicitDoorSheet = useRef("");
+  useEffect(() => {
+    if (kind !== "doors") return undefined;
+    const onExplicit = (e) => {
+      if (e.detail?.kind === "doors" && e.detail?.sheetId) explicitDoorSheet.current = bare(e.detail.sheetId);
+    };
+    window.addEventListener("otp:open-suite", onExplicit);
+    return () => window.removeEventListener("otp:open-suite", onExplicit);
+  }, [kind]);
+  const isNonArchSheet = (k) => {
+    const label = `${labelOf(k) || ""} ${k || ""}`;
+    if (/\b(?:HVAC|MECHANICAL|PLUMBING|ELECTRICAL|POWER|LIGHTING|FIRE\s*(?:ALARM|PROTECTION|SPRINKLER)|STRUCTURAL|CIVIL|SITE\s*PLAN|SCHEDULES?|DETAILS?|LEGEND)\b/i.test(label)) return true;
+    const m = String(labelOf(k) || "").trim().match(/^([A-Z]{1,2})\s*[-.]?\s*\d/i);
+    return !!(m && /^(?:H|M|E|P|FP|FA|S|C|L|G|T)$/i.test(m[1]));
+  };
   useEffect(() => {
     const key = bare(sheet);
     // read in parallel with the set-wide read (owner 2026-12-04: a fresh project's Doors panel sat empty while the
-    // sheet waited for the schedule read to finish first); the server shares the one schedule read between them
+    // sheet waited for the schedule read to finish first); the server shares the one schedule read between them.
+    // Never auto-run the door reader passively when switching onto an MEP/HVAC/structural sheet (live QA 2026-12-20:
+    // leaving Doors open and clicking H1.1 HVAC auto-ran Doors on the HVAC plan) unless Run models -> Doors asked for it.
     if (!reading || kind !== "doors" || !key || !docs || asked.current.has(key)) return;
+    if (isNonArchSheet(key) && explicitDoorSheet.current !== key) return;
     asked.current.add(key);
     setReads((m) => ({ ...m, [key]: { status: "reading" } }));
     // analytics (lib/modelRuns.js): a run only when Run models -> Doors asked for one; the read each sheet gets as the panel opens
@@ -167,7 +199,7 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
   };
   const note = (key, text) => putAnswer(`note:${key}`, (text || "").slice(0, 500));
   const selRow = sel && view ? view.items.find((x) => x.id === sel)?.mark || null : null;
-  return { kind, projectId, wallMode, setWallMode, open: on, view, answers, answer, undo, check, note, tab, setTab, sel, setSel, hover, setHover, selRow,
+  return { kind, projectId, wallMode, setWallMode, open: on, view, answers, answer, answersMany: putAnswers, undo, check, note, tab, setTab, sel, setSel, hover, setHover, selRow,
     panel, setPanel, error, locked, run, running, reads, docs, doorKey, suite, reload: load, models: !!features.hosted_models && !!added[kind],
     indexer: !!features.plan_indexer };
 }
@@ -381,7 +413,7 @@ export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
   );
   return <CvSuitePanel view={v} projectId={s.projectId} tab={s.tab} onTab={(t) => { s.setTab(t); s.setSel(null); }} sel={s.sel}
     onSelect={(id) => { s.setSel(id); if (id == null) s.setTab("all"); }} answers={s.answers} onAnswer={s.answer} onUndo={s.undo}
-    onShowItem={showItem} onShowRow={showRow} onShowType={v.kind === "doors" ? canvas.onShowDoorType : null}
+    onShowItem={showItem} onFocusTile={(box, title) => { flying.current = true; flyTo(box, title); }} onShowRow={showRow} onShowType={v.kind === "doors" ? canvas.onShowDoorType : null}
     onAdd={() => canvas.onAdd(s)} onClose={() => s.setPanel(false)}
     compareOn={!!canvas.compare?.on} canCompare={!!(v.rows?.sheet && v.rows.list.length)} onCompare={canvas.compare?.toggle}
     selRow={s.selRow} hoverRow={s.hover} onHoverRow={s.setHover} onPickRow={pickRow} checks={s.answers} onCheck={s.check} onNote={s.note}
@@ -393,6 +425,16 @@ export function CvSuiteDock({ suite: s, canvas, sheet, switcher = null }) {
       const pairs = v.kind === "doors" ? doorReviewAnswers(v, it, verdict, s.answers) : modelReviewAnswers(v, it, verdict, s.answers);
       for (const [id, val] of pairs) s.answer(id, val);
       s.setSel(it.id);
+    }}
+    onReviewBatch={(list, verdict) => {
+      if (!Array.isArray(list) || !list.length) return;
+      const all = [];
+      for (const it of list) {
+        const pairs = v.kind === "doors" ? doorReviewAnswers(v, it, verdict, s.answers) : modelReviewAnswers(v, it, verdict, s.answers);
+        for (const pair of pairs) all.push(pair);
+      }
+      if (s.answersMany) s.answersMany(all);
+      else for (const [id, val] of all) s.answer(id, val);
     }}
     coach={null} />;
 }

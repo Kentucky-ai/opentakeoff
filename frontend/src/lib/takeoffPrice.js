@@ -82,8 +82,8 @@ export function freeLeftLine(fm) {
 
 // The drawing models a company can add (GET ka/added-models: hooks/useKentuckyExtensions.js reads them by these ids). The
 // free AI takeoff runs work on any of them (billing.starter.model_sheets is one allowance for every model).
-export const DRAWING_MODELS = ["doors", "windows", "walls", "floors", "hvac"];
-const MODEL_WORDS = () => ({ doors: tx("doors"), windows: tx("windows"), walls: tx("walls"), floors: tx("floors"), hvac: tx("HVAC ductwork") });
+export const DRAWING_MODELS = ["doors", "windows", "walls", "floors", "hvac", "sprinklers"];
+const MODEL_WORDS = () => ({ doors: tx("doors"), windows: tx("windows"), walls: tx("walls"), floors: tx("floors"), hvac: tx("HVAC ductwork"), sprinklers: tx("fire sprinklers") });
 
 /** What a free AI takeoff run finds, named from the added-models data: the models the company added, else every drawing
  *  model (live test 2026-12-15: the "Free to start" popover listed doors, windows, walls or floors and left HVAC out). */

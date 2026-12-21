@@ -255,6 +255,7 @@ import AiTakeoffLauncher from "../components/AiTakeoffLauncher.jsx";
 import RunModelsButton from "../components/RunModelsButton.jsx";
 import FloorModelPanel from "../components/FloorModelPanel.jsx";
 import HvacModelPanel from "../components/HvacModelPanel.jsx";
+import SprinklerModelPanel from "../components/SprinklerModelPanel.jsx";
 import SprinklerCoverageControl from "../components/SprinklerCoverageControl.jsx";
 import SprinklerCoverageLayer from "../components/SprinklerCoverageLayer.jsx";
 import { DEFAULT_COVERAGE_STATE, buildLocalCoverage, extractSprinklerPoints } from "../lib/sprinklerCoverage.js";
@@ -16220,6 +16221,10 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
         {!quick && !readOnly && sheetKey && <HvacModelPanel projectId={id} sheet={sheetKey} hasScale={!needsScale(sheetKey)}
           scaleConfirmed={scaleOrigins[sheetKey]?.confirmed === true}
           onSetScale={() => setScaleCard({ key: sheetKey, kept: 0 })} />}
+        {!quick && !readOnly && sheetKey && <SprinklerModelPanel projectId={id} sheet={sheetKey} hasScale={!needsScale(sheetKey)}
+          onSetScale={() => setScaleCard({ key: sheetKey, kept: 0 })}
+          coverageState={sprinklerCov} onCoverageChange={setSprinklerCov}
+          liveCoverage={sprinklerCoverage[sheetKey] || null} />}
         {!quick && sheetKey && <SprinklerCoverageControl headCount={sprinklerHeads[sheetKey]?.length || 0} hasScale={!needsScale(sheetKey)}
           state={sprinklerCov} onChange={setSprinklerCov} coverage={sprinklerCoverage[sheetKey] || null} />}
         {!quick && !readOnly && sheetKey && <AiTakeoffLauncher projectId={id} sheetId={sheetKey} readOnly={readOnly} reviews={cvReviews} onReview={reopenReview} />}
@@ -18595,6 +18600,8 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
         {/* AI review: the walker, the on-canvas key, and the one announcement for work that arrived (audit #3, #23, #25) */}
         {review && !quick && (
           <ReviewModePanel queue={reviewQ} currentId={selectedIds.length === 1 ? selectedIds[0] : ""} startId={reviewStart}
+            activeSheet={sheetKey}
+            onFocusTile={(sid, box, title) => { const f = evidenceFocus([{ sheet_id: sid || sheetKey, bbox_norm: box, text: title }], title, "Tile"); if (f) { decisionZoomedRef.current = ""; setDecisionFocus(f); } }}
             sheetLabel={sheetLabel} multiSheet={suggestSum.sheets.length > 1} flaggedOf={isFlagged}
             filter={review.condId ? { tag: conditions.find((c) => c.id === review.condId)?.finish_tag || "this condition" } : null}
             hereKeep={readOnly ? 0 : herePlan.ids.length} onStep={(sid) => { const restored = reviewFromUrlRef.current; reviewFromUrlRef.current = false; focusSuggestion(sid, { select: !restored }); }}

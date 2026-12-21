@@ -1049,6 +1049,8 @@ from floor_model_api import router as _floor_model_router
 app.include_router(_floor_model_router)
 from hvac_model_api import router as _hvac_model_router
 app.include_router(_hvac_model_router)
+from sprinkler_model_api import router as _sprinkler_model_router
+app.include_router(_sprinkler_model_router)
 try:  # the setup guide compiled in (a private build); otherwise its routes are relayed to the platform's module (app_modules_proxy.py)
     from setup_guide import router as _setup_guide_router  # noqa: E402
 except ImportError:
@@ -5290,8 +5292,9 @@ def _write_annotations(project_id: str, body: dict, *, server_state: bool = Fals
             from agent_runtime.approvals import KEY as APPROVALS
             from floor_model import JOBS_KEY as FLOOR_JOBS     # the hosted floor-model jobs the chat started
             from hvac_model import JOBS_KEY as HVAC_JOBS       # the HVAC model jobs: a canvas save dropped them, so Add to sheet found none
+            from sprinkler_model import JOBS_KEY as SPRINKLER_JOBS, COVERAGE_PREFS_KEY as SPRINKLER_PREFS
             from shape_review import JOURNAL as SHAPE_REVIEWS  # the person's keep / delete runs, for Undo
-            for private in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, HVAC_JOBS, "_hvac_confirmation", SHAPE_REVIEWS):
+            for private in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, HVAC_JOBS, "_hvac_confirmation", SPRINKLER_JOBS, SPRINKLER_PREFS, SHAPE_REVIEWS):
                 body.pop(private, None)
                 if private in previous:
                     body[private] = previous[private]
@@ -5356,6 +5359,7 @@ def get_annotations(project_id: str, response: Response, _: None = Depends(requi
     from agent_runtime.approvals import KEY as APPROVALS
     from floor_model import JOBS_KEY as FLOOR_JOBS
     from hvac_model import JOBS_KEY as HVAC_JOBS
+    from sprinkler_model import JOBS_KEY as SPRINKLER_JOBS, COVERAGE_PREFS_KEY as SPRINKLER_PREFS
     doc = _read_annotations(project_id)
     # Every condition belongs to one suite (project_scope.assign_condition_packages). A READ never writes: the booking
     # is shown here on the copy being returned and is stored by the next write (_write_annotations), so reading the
@@ -5364,7 +5368,7 @@ def get_annotations(project_id: str, response: Response, _: None = Depends(requi
     project_scope.assign_condition_packages(store.get_project(project_id) or {}, doc.get("conditions") or [])
     import writer_sessions
     response.headers["X-OTP-Writers"] = writer_sessions.header(project_id)   # whose tab made each recent rev
-    return {k: v for k, v in doc.items() if k not in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, HVAC_JOBS, "_hvac_confirmation")}
+    return {k: v for k, v in doc.items() if k not in (KEY, CANDIDATES, APPROVALS, FLOOR_JOBS, HVAC_JOBS, "_hvac_confirmation", SPRINKLER_JOBS, SPRINKLER_PREFS)}
 
 
 # The live canvas's poll target. A canvas open on the sheet an agent is working
@@ -7192,12 +7196,22 @@ def _door_takeoff_for_panel(project_id: str, sheet_key) -> dict | None:
     "one view when using the paid indexer"): its schedule rows by mark, where each mark's tag sits on this sheet, the
     existing-to-remain marks and the walk-in box doors it leaves out. None without the indexer (the free panel then
     lists the drawn doors with no schedule matching)."""
+    import doors_windows_takeoff as _dwt
     import plan_index
     from canvas_export import _parse_key
+    sheet_name = sheet_key[0] if isinstance(sheet_key, tuple) else str(sheet_key or "")
+    if isinstance(sheet_key, tuple) and len(sheet_key) > 1 and sheet_key[1]:
+        sheet_name = f"{sheet_key[0]}#{int(sheet_key[1]) + 1}"
     try:
-        if not (plan_index.graph(store.PROJECTS_DIR / project_id) or {}).get("tables"):
+        pdir = store.PROJECTS_DIR / project_id
+        if not (plan_index.graph(pdir) or {}).get("tables"):
             return None
-        res = doors_windows_analysis(project_id)
+        # Reuse an already-cached full-set analysis when present; otherwise analyze ONLY this sheet (doors_only=True)
+        # so opening Doors on a 25-65 page set finishes in a few seconds instead of firing 40+ serial HTTP scans and
+        # hitting the 60s GET timeout.
+        res = _cached_doors_windows_analysis(project_id)
+        if res is None:
+            res = doors_windows_analysis(project_id, sheet_name, one_sheet=bool(sheet_name), doors_only=True)
     except Exception:   # noqa: BLE001 - PaidFeatureLocked or a failed read: the free panel stands
         return None
     doors = res.get("doors") or {}
@@ -7215,10 +7229,6 @@ def _door_takeoff_for_panel(project_id: str, sheet_key) -> dict | None:
         m for m, r in {**rows, **existing_rows}.items()
         if re.search(r"(?:^[5-9]'|\bPR\b|\bPAIR\b)", str(r.get("size") or ""), re.I)
     }
-    import doors_windows_takeoff as _dwt
-    sheet_name = sheet_key[0] if isinstance(sheet_key, tuple) else str(sheet_key or "")
-    if isinstance(sheet_key, tuple) and len(sheet_key) > 1 and sheet_key[1]:
-        sheet_name = f"{sheet_key[0]}#{int(sheet_key[1]) + 1}"
     located_boxes = _dwt.located_swing_boxes(store.PROJECTS_DIR / project_id, sheet_name, located, pair_marks=pair_marks)
     return {"rows": rows, "located": located, "located_boxes": located_boxes,
             "existing": list(doors.get("existing") or []),
@@ -15052,7 +15062,24 @@ class DoorsWindowsTakeoffBody(BaseModel):
     only: Literal["", "doors", "windows"] = ""
 
 
-def doors_windows_analysis(project_id: str, sheet_id: str = "", one_sheet: bool = False) -> dict:
+def _cached_doors_windows_analysis(project_id: str, sheet_id: str = "", one_sheet: bool = False,
+                                   doors_only: bool = False) -> dict | None:
+    """Return an already-cached doors_windows_takeoff result for this project without running any reads."""
+    import doors_windows_takeoff as dwt
+    numbers = _sheet_numbers_by_key(project_id)
+    with project_write_lock(project_id), _ANN_LOCK:
+        upps = {s.get("sheet_id"): (uniform_upp(s) or None) for s in _read_annotations(project_id).get("sheets") or []}
+    pdir = store.PROJECTS_DIR / project_id
+    kept_as = sheet_id + ("|one" if one_sheet and sheet_id else "") + ("|doors" if doors_only else "")
+    key = dwt.result_key(pdir, numbers, kept_as, upps)
+    res = dwt.stored_result(pdir, key)
+    if res is None:
+        res = dwt.stored_for_scales(pdir, numbers, kept_as, upps)
+    return res
+
+
+def doors_windows_analysis(project_id: str, sheet_id: str = "", one_sheet: bool = False,
+                           doors_only: bool = False) -> dict:
     """doors_windows_takeoff's analysis of the project's plans, read from the kept result when the sources, sheet numbers
     and scales are unchanged (doors_windows_takeoff.stored_result), else run and kept. Zero model calls."""
     import doors_windows_takeoff as dwt
@@ -15067,7 +15094,7 @@ def doors_windows_analysis(project_id: str, sheet_id: str = "", one_sheet: bool 
         except Exception:   # noqa: BLE001 - the text layer still answers
             return []
     pdir = store.PROJECTS_DIR / project_id
-    kept_as = sheet_id + ("|one" if one_sheet and sheet_id else "")     # a one-page read is kept apart from the set's
+    kept_as = sheet_id + ("|one" if one_sheet and sheet_id else "") + ("|doors" if doors_only else "")
     key = dwt.result_key(pdir, numbers, kept_as, upps)
     res = dwt.stored_result(pdir, key)
     if res is not None:
@@ -15078,7 +15105,7 @@ def doors_windows_analysis(project_id: str, sheet_id: str = "", one_sheet: bool 
         token = dwt.ONE_SHEET.set(sheet_id if one_sheet else "")
         try:
             res = dwt.analyze(pdir, numbers, sheet_id, lines_for=lines_for, scale_for=lambda k: upps.get(k),
-                              glass_for=lambda keys: _glass_openings(project_id, keys))
+                              glass_for=lambda keys: _glass_openings(project_id, keys), doors_only=doors_only)
         finally:
             dwt.ONE_SHEET.reset(token)
         if res.get("status") != "nothing_found":
@@ -28340,11 +28367,13 @@ def kentucky_added_models(request: Request) -> dict:
     import floor_model
     import hvac_model
     import plan_models
+    import sprinkler_model
     added, prices = {}, {}
     for kind, read in (("doors", door_detect.status), ("walls", lambda: plan_models.status("walls")),
                        ("windows", lambda: plan_models.status("windows")),
                        ("floors", lambda: {"available": floor_model.configured()}),
-                       ("hvac", lambda: {"available": hvac_model.configured()})):
+                       ("hvac", lambda: {"available": hvac_model.configured()}),
+                       ("sprinklers", lambda: {"available": sprinkler_model.configured()})):
         try:
             got = read() or {}
             added[kind] = bool(got.get("available"))
@@ -28358,7 +28387,7 @@ def kentucky_added_models(request: Request) -> dict:
     # Floors & Rooms, HVAC and the door finder report no price in their status: their per-sheet price is the model's
     # row in the company's tool catalogue (live e2e: the AI takeoff menu said no price and no "free" for them)
     missing = {k: s for k, s in (("doors", _safe(lambda: door_detect.slug())), ("floors", _safe(floor_model.FLOOR_SLUG)),
-                                  ("hvac", _safe(hvac_model.HVAC_SLUG))) if added.get(k) and k not in prices and s}
+                                  ("hvac", _safe(hvac_model.HVAC_SLUG)), ("sprinklers", _safe(sprinkler_model.SPRINKLER_SLUG))) if added.get(k) and k not in prices and s}
     if missing:
         prices.update(_catalogue_prices(missing))
     return {"added": added, "prices": prices, "marketplace_url": "/marketplace"}

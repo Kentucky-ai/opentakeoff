@@ -214,3 +214,20 @@
 .sw-row small { display:block; color:var(--ink-soft); font-size:var(--fs-xs); }
 .sw-progress { width:min(380px,85%); padding:18px; gap:12px; }
 .sw-progress progress { width:100%; }
+
+/* 16-tile (4x4) area review inside ReviewModePanel (HVAC, Floors, etc.) */
+.rv-tile-toggle { display: flex; gap: 4px; padding: 3px; border-radius: 8px; background: var(--tint-08); margin: 4px 0 8px; }
+.rv-tile-toggle button { flex: 1; min-height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-muted); font: 600 var(--fs-xs) var(--f-body); cursor: pointer; }
+.rv-tile-toggle button.on { background: var(--paper-bright); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
+.rv-tile-box { display: flex; flex-direction: column; gap: 8px; padding: 8px; margin-bottom: 8px; border: 1px solid var(--ink-faint); border-radius: 10px; background: color-mix(in srgb, var(--paper-bright) 55%, transparent); }
+.rv-tile-map { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.rv-tile-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 36px; padding: 3px 2px; border: 1px solid var(--ink-faint); border-radius: 6px; background: var(--paper-cream); color: var(--ink); font: inherit; cursor: pointer; }
+.rv-tile-cell:hover:not(:disabled) { border-color: var(--cobalt); }
+.rv-tile-cell.is-empty { opacity: 0.3; cursor: default; background: transparent; }
+.rv-tile-cell.is-sel { border-color: var(--cobalt); background: color-mix(in srgb, var(--cobalt) 18%, var(--paper-bright)); box-shadow: 0 0 0 1.5px var(--cobalt); }
+.rv-tile-id { font: 700 9.5px/1 var(--f-mono); opacity: 0.72; }
+.rv-tile-n { font: 700 12.5px/1.15 var(--f-body); font-variant-numeric: tabular-nums; }
+.rv-tile-foot { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--ink-faint); }
+.rv-tile-head { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); }
+.rv-tile-acts { display: flex; gap: 6px; }
+.rv-tile-acts .ot-btn-primary { flex: 1; }

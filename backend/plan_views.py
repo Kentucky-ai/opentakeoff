@@ -201,14 +201,15 @@ def main_plan_boxes(views: list[dict]) -> list[dict]:
     Live 2026-12-03, Porterville ADU A1-101: the wall model drew 298 LF over the GROUND FLOOR PLAN, the GROUND FLOOR
     FINISH PLAN above it and three porch details beside it, one floor counted three ways. A drawing sits above its title:
     the box runs up to the nearest title above whose text overlaps the plan title's, and across to the titles beside it."""
-    mains = [v for v in views if v.get("kind") == "plan" and not v.get("enlarged") and not v.get("from_title_block")
+    non_key = [v for v in views if not _KEY_PLAN.search(v.get("title") or "")]
+    mains = [v for v in non_key if v.get("kind") == "plan" and not v.get("enlarged") and not v.get("from_title_block")
              and "tx0" in v and not DERIVED_PLAN.search(v["title"])]
-    if not mains or len(mains) == len(views):
+    if not mains or len(mains) == len(non_key):
         return []
     out = []
     for t in mains:
         tx0, tx1 = t["tx0"], t["tx1"]
-        others = [v for v in views if v is not t and "tx0" in v]
+        others = [v for v in non_key if v is not t and "tx0" in v]
         top = max((v["y"] for v in others if v["y"] < t["y"] - ROW_BAND and v["tx0"] < tx1 and v["tx1"] > tx0), default=0.0)
         beside = [v for v in others if top < v["y"] <= t["y"] + ROW_BAND and v not in mains]
         lo = max((v["tx1"] for v in beside if v["tx1"] <= tx0), default=0.0)
@@ -228,7 +229,9 @@ def local_views(pdf_path, page_index: int) -> list[dict]:
     with pdfdoc.open_pdf(pdf_path) as doc:
         page = doc[page_index]
         rm = page.rotation_matrix if page.rotation else None
-        frame = pdfdoc.Rect(page.rect) * rm if rm is not None else pdfdoc.Rect(page.rect)
+        # page.rect is ALREADY in the visual (rotated) frame; multiplying it by rm double-rotates 90/270° sheets
+        # and crushes title y-coordinates to ~0.66, clipping the entire lower third of the plan in main_plan_boxes.
+        frame = pdfdoc.Rect(page.rect)
         frame.normalize()
         W, H = abs(frame.width) or 1.0, abs(frame.height) or 1.0
 
@@ -301,7 +304,9 @@ def sheet_names(pdf_path, page_index: int, sheet_id: str = "") -> list[str]:
     with pdfdoc.open_pdf(pdf_path) as doc:
         page = doc[page_index]
         rm = page.rotation_matrix if page.rotation else None
-        frame = pdfdoc.Rect(page.rect) * rm if rm is not None else pdfdoc.Rect(page.rect)
+        # page.rect is ALREADY in the visual (rotated) frame; multiplying it by rm double-rotates 90/270° sheets
+        # and crushes title y-coordinates to ~0.66, clipping the entire lower third of the plan in main_plan_boxes.
+        frame = pdfdoc.Rect(page.rect)
         frame.normalize()
         W, H = abs(frame.width) or 1.0, abs(frame.height) or 1.0
         lines: dict = {}

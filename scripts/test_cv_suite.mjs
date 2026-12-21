@@ -237,6 +237,8 @@ console.log("the gates and the canvas");
   ok(v.add.n === 3, "a kept untagged door is counted, and so is the kept existing-to-remain door", String(v.add.n));
   const panel = readFileSync(new URL("../frontend/src/components/CvSuitePanel.jsx", import.meta.url), "utf8");
   ok(/data-testid="cv-need-answer"/.test(panel) && /i\.review === "check"/.test(panel), "the need-your-answer tile filters the door list to its cards");
+  ok(/export function groupItemsByTiles/.test(panel) && /data-testid="cv-tile-grid"/.test(panel) && /data-testid="cv-tile-keep-next"/.test(panel),
+    "16-tile (4x4) area review grid and Keep tile & next action are wired in CvSuitePanel");
 }
 
 

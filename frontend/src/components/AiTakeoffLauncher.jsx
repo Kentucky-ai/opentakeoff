@@ -36,11 +36,12 @@ const same = (a, b) => String(a || "").replace(/#1$/, "") === String(b || "").re
 const DRAWING_MODEL_LIST = [
   { id: "floors", beta: true },
   { id: "hvac", beta: true },
+  { id: "sprinklers", beta: true },
   { id: "walls" },
   { id: "doors" },
   { id: "windows" },
 ];
-const modelLabel = (id) => ({ floors: tx("Floors & Rooms"), hvac: tx("HVAC"), walls: tx("Walls"), doors: tx("Doors"), windows: tx("Windows") }[id]);
+const modelLabel = (id) => ({ floors: tx("Floors & Rooms"), hvac: tx("HVAC"), sprinklers: tx("Fire Suppression"), walls: tx("Walls"), doors: tx("Doors"), windows: tx("Windows") }[id]);
 const modelReviewLabel = (id, n) => ({
   doors: tx("Review doors ({{n}} left)", { n }),
   walls: tx("Review walls ({{n}} left)", { n }),
@@ -91,7 +92,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   useEffect(() => {
     if (!open || !projectId || !sheetId) return undefined;
     let live = true;
-    const look = { floors: added.floors && api.floorCvStatus, hvac: added.hvac && api.hvacStatus };
+    const look = { floors: added.floors && api.floorCvStatus, hvac: added.hvac && api.hvacStatus, sprinklers: added.sprinklers && api.sprinklerStatus };
     for (const [id, get] of Object.entries(look)) {
       if (!get) continue;
       get(projectId, sheetId).then((st) => {
@@ -99,7 +100,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
       }, () => {});
     }
     return () => { live = false; };
-  }, [open, projectId, sheetId, ranKey, added.floors, added.hvac]);
+  }, [open, projectId, sheetId, ranKey, added.floors, added.hvac, added.sprinklers]);
   const ranModelHere = (id) => (ranModels?.key === ranKey ? sheetRunWords(ranModels[id]) : "");
   const offeredModels = DRAWING_MODEL_LIST.filter(({ id }) => added[id]);
   const waitingReviews = Object.entries(reviews || {}).filter(([, n]) => n > 0);
@@ -113,6 +114,10 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
     }
     if (id === "hvac") {
       window.dispatchEvent(new CustomEvent("otp:open-hvac-model", { detail: { projectId, sheetId }, cancelable: true }));
+      return;
+    }
+    if (id === "sprinklers") {
+      window.dispatchEvent(new CustomEvent("otp:open-sprinkler-model", { detail: { projectId, sheetId }, cancelable: true }));
       return;
     }
     window.dispatchEvent(new CustomEvent("otp:open-suite", { detail: { projectId, kind: id, sheetId, autoRun: true }, cancelable: true }));

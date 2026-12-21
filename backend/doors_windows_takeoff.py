@@ -207,8 +207,12 @@ def sheet_candidates(project_dir: Path, graph: dict, marks: list[str], numbers: 
     for t in (graph or {}).get("tables") or []:
         if t.get("region") and t.get("sheet") and not (t.get("kind") == "reference" and not SCHEDULE_TITLE.search(wo._title(t))):
             tables_by_sheet[t["sheet"]].append(t["region"])
+    import json
     import plan_index
+    from modules.estimator_guide import doc_locate
     plans = plan_index.plan_pdf_names(project_dir)
+    one = ONE_SHEET.get()
+    mark_needles = [str(m).strip().upper() for m in marks if str(m).strip()]
     out = []
     for path in sorted(source.glob("*.pdf")):
         if plans and path.name not in plans:
@@ -218,14 +222,29 @@ def sheet_candidates(project_dir: Path, graph: dict, marks: list[str], numbers: 
                 pages = doc.page_count
         except Exception:   # noqa: BLE001 - an unreadable file is skipped, the rest still count
             continue
+        # On multi-sheet scans, pre-filter with the Plan Indexer's local page_texts cache so a 25-65 page set
+        # does not fire dozens of serial remote find_tags() HTTP calls on pages that never even contain any mark.
+        cached_texts = None
+        if not one and mark_needles:
+            try:
+                tpath = doc_locate._texts_cache(path)
+                if tpath.is_file():
+                    raw_texts = json.loads(tpath.read_text())
+                    if isinstance(raw_texts, list) and len(raw_texts) == pages:
+                        cached_texts = raw_texts
+            except (OSError, ValueError):
+                cached_texts = None
         for page in range(1, pages + 1):
             key = path.name if page == 1 else f"{path.name}#{page}"
-            one = ONE_SHEET.get()
             if one and key != one:
                 continue
             number = (numbers.get(key) or "").strip().upper()
             if number and not _PLAN_LETTER.match(number) and key not in prefer:
                 continue
+            if cached_texts is not None:
+                ptxt = str(cached_texts[page - 1] or "").upper()
+                if ptxt and not any(m in ptxt for m in mark_needles):
+                    continue
             try:
                 found = sheet_image.find_tags(source, key, marks, linework=False, max_line_words=3)
             except Exception:   # noqa: BLE001
@@ -809,7 +828,7 @@ def _locate_both(project_dir, graph, dmarks, d_allowed, wmarks, w_allowed, numbe
 
 
 def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_for=None, scale_for=None,
-            glass_for=None) -> dict:
+            glass_for=None, doors_only: bool = False) -> dict:
     """The whole doors & windows reading of one project. Pure: nothing is written.
 
     -> {status, doors: {...group_doors..., "scheduled", "located", "unlocated"}, windows: [...], sheets, needs_you,
@@ -847,7 +866,7 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
             needs.append({"kind": "door_schedule_unreadable",
                           "why": f"the door schedule read as {read} row(s) of header words, not door numbers: counted from the plans"})
         return _from_plans(project_dir, graph, wrows, numbers, prefer, out, lines_for=lines_for, scale_for=scale_for,
-                           glass_for=glass_for)
+                           glass_for=glass_for, doors_only=doors_only)
 
     from project_record.door_suite import excluded_marks
     excluded = excluded_marks(project_dir)
@@ -855,9 +874,12 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
     out["excluded_by_review"] = sorted(excluded)
     dmarks = list(dict.fromkeys(r["mark"] for r in drows))
     wmarks = list(dict.fromkeys(r["mark"] for r in wrows))
+    # For doors-only panel reads, skip window tag scanning unless door and window schedules share mark strings
+    # (where shared_tag_class needs both outline classes to tell door ovals from window diamonds).
+    scan_wmarks = wmarks if (not doors_only or (set(dmarks) & set(wmarks))) else []
     d_allowed = Counter(r["mark"] for r in drows)
-    w_allowed = {m: UNCAPPED for m in wmarks}
-    doors, wins = _locate_both(project_dir, graph, dmarks, d_allowed, wmarks, w_allowed, numbers, prefer)
+    w_allowed = {m: UNCAPPED for m in scan_wmarks}
+    doors, wins = _locate_both(project_dir, graph, dmarks, d_allowed, scan_wmarks, w_allowed, numbers, prefer)
 
     grouped = group_doors(drows)
     existing_rows = grouped.pop("_existing_rows", {})
@@ -892,7 +914,8 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
         needs.append({"kind": "existing_door", "mark": m, "ref": by_mark[m][0]["ref"],
                       "why": "existing to remain: not counted, no marker"})
     _door_hands(project_dir, doors["located"], grouped["groups"], out["doors"], scale_for=scale_for)
-    _hardware_and_install(project_dir, drows, dsched, numbers, out, needs)
+    if not doors_only:
+        _hardware_and_install(project_dir, drows, dsched, numbers, out, needs)
     unsched = {}
     for u in doors["unscheduled"]:
         if str(u["mark"]).upper() in excluded:
@@ -931,6 +954,11 @@ def analyze(project_dir, numbers: dict | None = None, sheet: str = "", *, lines_
         needs.append({"kind": "untagged_swings", "count": drawn["narrow"],
                       "why": (f"{drawn['narrow']} narrow untagged swing(s) (under {DRAWN_DOOR_MIN_IN}\"): toilet partition "
                               "stalls, cabinets or gates, not counted as doors")})
+
+    if doors_only:
+        out["windows"] = {"types": [], "scheduled_types": 0, "total": 0, "sheets": []}
+        out["_located"] = {"doors": doors["located"], "windows": {}, "openings": doors.get("openings") or {}}
+        return out
 
     types = group_windows(wrows)
     if not wrows:
@@ -1537,7 +1565,8 @@ def _windows_without_schedule(project_dir, sheets: list[str], needs: list, *, li
     return types
 
 
-def _from_plans(project_dir, graph, wrows, numbers, prefer, out, *, lines_for=None, scale_for=None, glass_for=None) -> dict:
+def _from_plans(project_dir, graph, wrows, numbers, prefer, out, *, lines_for=None, scale_for=None, glass_for=None,
+                doors_only: bool = False) -> dict:
     needs = out["needs_you"]
     pd = plan_doors(project_dir, numbers, prefer, lines_for=lines_for, scale_for=scale_for)
     grouped = group_plan_doors(pd["doors"])
@@ -1566,9 +1595,12 @@ def _from_plans(project_dir, graph, wrows, numbers, prefer, out, *, lines_for=No
                               "partition stalls, cabinets or gates, not counted as doors")})
     # the hardware sets the documents print still stand without a readable door schedule (a hotel's A8.01: the schedule
     # is a scanned image, its 28 hardware sets are text)
-    _hardware_and_install(project_dir, [], [], numbers, out, needs)
+    if not doors_only:
+        _hardware_and_install(project_dir, [], [], numbers, out, needs)
     # windows: the window schedule's types when it has rows, else window/storefront tags, else the glass in the walls
-    if wrows:
+    if doors_only:
+        types = []
+    elif wrows:
         types = group_windows(wrows)
         for t in types:
             t.update(tags=0, tag_sheet=None, located_at=[], count=t["qty"] or 0,
