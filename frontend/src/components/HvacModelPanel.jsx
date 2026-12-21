@@ -450,7 +450,7 @@ export default function HvacModelPanel({ projectId, sheet, hasScale, scaleConfir
   }, [wantAutoRun, busy, state, hasScale, status, hm.needsScale, hm.locked, projectId, sheet, run]);
 
   const place = useCallback(() => {
-    const anchor = btnRef.current || document.querySelector('[data-testid="run-models"]');
+    const anchor = btnRef.current || document.querySelector('[data-testid="ai-takeoff"]');
     const r = anchor?.getBoundingClientRect();
     const w = Math.min(360, window.innerWidth - 24);
     if (!r) { setPos({ top: 56, left: Math.max(12, window.innerWidth - w - 16), width: w }); return; }

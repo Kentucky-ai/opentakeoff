@@ -49,7 +49,9 @@ const modelReviewLabel = (id, n) => ({
   floors: tx("Review floors ({{n}} left)", { n }),
 }[id]);
 
-export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = false, reviews = {}, onReview }) {
+// `dock` (owner 2026-12-21): the button sits in the canvas's bottom tool dock, in place of "Run models" (this card already
+// lists the drawing models), so the card opens above it.
+export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = false, reviews = {}, onReview, dock = false }) {
   const loc = useLocation();
   const { user } = useAuth();
   const added = useAddedModels();
@@ -104,6 +106,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   const ranModelHere = (id) => (ranModels?.key === ranKey ? sheetRunWords(ranModels[id]) : "");
   const offeredModels = DRAWING_MODEL_LIST.filter(({ id }) => added[id]);
   const waitingReviews = Object.entries(reviews || {}).filter(([, n]) => n > 0);
+  const waitingN = waitingReviews.reduce((a, [, n]) => a + n, 0);
   const runDrawingModel = useCallback((id) => {
     setOpen(false);
     const usd = Number(added.prices?.[id]);
@@ -289,8 +292,9 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
     if (!r) return;
     const w = Math.min(420, window.innerWidth - 24);
     const left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12));
-    setPos({ top: r.bottom + 8, left, width: w, maxHeight: Math.max(240, window.innerHeight - r.bottom - 24) });
-  }, []);
+    if (dock) setPos({ bottom: window.innerHeight - r.top + 8, left, width: w, maxHeight: Math.max(240, r.top - 24) });
+    else setPos({ top: r.bottom + 8, left, width: w, maxHeight: Math.max(240, window.innerHeight - r.bottom - 24) });
+  }, [dock]);
   useLayoutEffect(() => {
     if (!open) return undefined;
     place();
@@ -303,7 +307,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
     const key = (e) => { if (e.key === "Escape" && !e.defaultPrevented) { setOpen(false); btnRef.current?.focus(); } };
     const down = (e) => {
       if (cardRef.current?.contains(e.target) || btnRef.current?.contains(e.target)) return;
-      if (e.target.closest?.(".ot-toaster, .ot-dialog, [role='dialog']")) return;
+      if (e.target.closest?.(".ot-toaster, .ot-dialog, [role='dialog'], [data-guide-layer]")) return;   // Foreman's own card
       setOpen(false);
     };
     document.addEventListener("keydown", key);
@@ -315,8 +319,11 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   const elapsed = run ? (progress?.finished ? run.elapsed_s : Math.max(run.elapsed_s || 0, (now / 1000) - (run.started_at || now / 1000))) : 0;
 
   const card = open && pos && createPortal(
-    <section ref={cardRef} className="ait-card" role="dialog" aria-label={tx("AI takeoff")} data-guide-yield=""
-      style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight }}>
+    // Foreman's model steps still name the old "Run models" button and menu (the flow comes from the platform: run-models,
+    // run-models-menu, .rm-item[data-model], run-models-price-*, run-models-badge, run-models-marketplace); the dock button and
+    // this card answer to those names so he points at AI takeoff and its models instead of saying he can't find them
+    <section ref={cardRef} className="ait-card" role="dialog" aria-label={tx("AI takeoff")} data-guide-yield="" data-testid="run-models-menu"
+      style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width, maxHeight: pos.maxHeight }}>
       <header className="ait-head">
         <strong>{tx("AI takeoff")}</strong>
         {view === "run" && !running && <button type="button" className="as-link-btn" onClick={() => setView("setup")}>{tx("New takeoff")}</button>}
@@ -345,13 +352,13 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
               {offeredModels.length > 0 && (
                 <div className="ait-model-grid">
                   {offeredModels.map(({ id, beta }) => (
-                    <button key={id} type="button" className="ait-model-btn" data-testid={`ait-model-${id}`} disabled={readOnly}
+                    <button key={id} type="button" className="ait-model-btn rm-item" data-testid={`ait-model-${id}`} data-model={id} data-attr={`run-model-${id}`} disabled={readOnly}
                       onClick={() => runDrawingModel(id)}>
                       <span className="ait-model-name">
                         {modelLabel(id)}
                         {beta && <span className="fm-beta">{tx("Beta")}</span>}
                       </span>
-                      <span className="ait-model-meta">{ranModelHere(id) || modelRunWords(added.prices?.[id], freeModelSheets(billing))}</span>
+                      <span className="ait-model-meta" data-testid={`run-models-price-${id}`}>{ranModelHere(id) || modelRunWords(added.prices?.[id], freeModelSheets(billing))}</span>
                     </button>
                   ))}
                 </div>
@@ -366,7 +373,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
                 </p>
               )}
               {added.loaded && !added.error && !offeredModels.length && (
-                <a href="/marketplace" className="as-link-btn" data-testid="ait-models-marketplace">{tx("Add models in the Marketplace")}</a>
+                <a href="/marketplace" className="as-link-btn" data-testid="run-models-marketplace">{tx("Add models in the Marketplace")}</a>
               )}
             </div>
           )}
@@ -534,12 +541,15 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
   const idle = !open && !running && !(run && run.state === "done");
   return (
     <>
-      <button ref={btnRef} type="button" data-tour="ai-takeoff" className={`ait-trigger${idle ? " is-idle" : ""}${running ? " is-running" : ""}${run && !running && run.state === "done" ? " is-done" : ""}`}
+      <button ref={btnRef} type="button" data-tour={dock ? "run-models" : "ai-takeoff"} className={`ait-trigger${dock ? " ait-dock" : ""}${idle ? " is-idle" : ""}${running ? " is-running" : ""}${run && !running && run.state === "done" ? " is-done" : ""}`}
         aria-expanded={open} aria-haspopup="dialog" onClick={() => { setOpen((o) => !o); if (run && !open) setView(running ? "run" : view); }}
         title={running ? tx("AI takeoff: {{title}}", { title: progress.title }) : tx("AI takeoff: choose a trade and sheets, see the scope, run it")} data-testid="ai-takeoff">
-        {running ? <ScanStar size={13} working /> : <ScanStar size={13} />}
+        {running ? <ScanStar size={dock ? 18 : 13} working /> : <ScanStar size={dock ? 18 : 13} />}
         <span>{tx("AI takeoff")}</span>
         {running && <span className="ait-trigger-time">{reconnecting ? tx("Reconnecting…") : clock(elapsed || 0)}</span>}
+        {/* a model review still waiting (the count "Run models" showed); the card's Review buttons reopen it */}
+        {!running && waitingN > 0 && <span className="ait-trigger-badge" data-testid="run-models-badge"
+          aria-label={tx("{{n}} waiting for review", { n: waitingN })}>{waitingN}</span>}
       </button>
       {card}
     </>

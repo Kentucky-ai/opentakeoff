@@ -88,7 +88,6 @@ import { dropNotice, sortProjectsDrop } from "../lib/projectsDrop.js";
 import NextStepCard from "../components/NextStepCard.jsx";
 import FreebiesChip from "../components/FreebiesChip.jsx";
 import { projectPath } from "../lib/projectNav.js";
-import { requestProject } from "../lib/projectSummary.js";
 import CanvasEstimateSwitch from "../components/CanvasEstimateLink.jsx";
 import { planIndexStatus } from "../lib/planIndexStatus.js";
 import { scheduleScopeSig, scaleUnread, SCALE_UNREAD_ASKS } from "../lib/planIndexPoll.js";
@@ -252,7 +251,6 @@ import KeepAllSummary from "../components/KeepAllSummary.jsx";
 import { REVIEW, plural as pluralWord } from "../lib/vocabulary.js";
 import { mergeRings, splitRing } from "../lib/suggestionEdit.js";
 import AiTakeoffLauncher from "../components/AiTakeoffLauncher.jsx";
-import RunModelsButton from "../components/RunModelsButton.jsx";
 import FloorModelPanel from "../components/FloorModelPanel.jsx";
 import HvacModelPanel from "../components/HvacModelPanel.jsx";
 import SprinklerModelPanel from "../components/SprinklerModelPanel.jsx";
@@ -16140,10 +16138,8 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
             between opening a project and measuring (owner, 2026-12-09). */}
         <Link to="/" className="cv-back cv-back-ic" aria-label={tx("Back to projects")} title={tx("Back to projects")}><Icon name="chevronLeft" size={16} /></Link>
         <span className="cv-bar-project">
-          <button type="button" className="cv-project-face" data-testid="canvas-project" aria-haspopup="dialog" onClick={() => requestProject(id, "panel")}
-            title={tx("{{name}} — project", { name: projectName || tx("Project") })}>
-            <b>{projectName || tx("Project")}</b><Icon name="chevronDown" size={11} />
-          </button>
+          {/* the project's name, as plain text (owner 2026-12-21: "doesn't need to be clickable … needs to be unsquished") */}
+          <b className="cv-project-name" data-testid="canvas-project" title={projectName || tx("Project")}>{projectName || tx("Project")}</b>
           {archived ? <span className="cv-bar-hint" data-archived="" title={tx("Archived: kept out of the active list. Restore it from the project's Settings or the Projects page's Archived list.")}>{tx("Archived")}</span>
             : sheets.length === 0 ? <span className="cv-bar-hint">{tx("Drop plans to start")}</span> : !saveStatus?.idle && <SaveStatus status={saveStatus} onAction={onSaveStatusAction} compact />}
         </span>
@@ -16227,7 +16223,6 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
           liveCoverage={sprinklerCoverage[sheetKey] || null} />}
         {!quick && sheetKey && <SprinklerCoverageControl headCount={sprinklerHeads[sheetKey]?.length || 0} hasScale={!needsScale(sheetKey)}
           state={sprinklerCov} onChange={setSprinklerCov} coverage={sprinklerCoverage[sheetKey] || null} />}
-        {!quick && !readOnly && sheetKey && <AiTakeoffLauncher projectId={id} sheetId={sheetKey} readOnly={readOnly} reviews={cvReviews} onReview={reopenReview} />}
         {!quick && !readOnly && <SuggestionsBar summary={suggestSum} jobSummary={jobSuggestSum} herePlan={herePlan} currentKeys={groupKeys} sheetLabel={sheetLabel} condRows={suggestCondRows}
           compact={compact} onKeepAll={keepAllSuggestions} onKeepHere={keepHere} onReview={() => openReview()} onDismissHere={dismissHere} existingCount={existingIds.length} onDismissExisting={dismissExisting}
           onOpenSheet={openSuggestionSheet} onOpenCondition={openSuggestionCondition} onMenuOpenChange={menuOpenChange}
@@ -16259,20 +16254,25 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
                 className="ot-btn ot-btn-sm" style={tool === "stitch-align" ? { background: "var(--cobalt)", color: "var(--accent-contrast)", borderColor: "var(--cobalt)" } : undefined}>
                 <Icon name="calibrate" size={14} />{tx("Align")}</button>
             )}
+            {/* Questions beside Scope, where AI takeoff was (owner 2026-12-21; it left the Estimate's More menu) */}
+            <button type="button" className="ot-btn ot-btn-sm" data-questions-toggle aria-label={tx("Questions")} aria-pressed={sidePanel === "questions"}
+              onClick={() => { setQuestionFocusId(""); setSidePanel((p) => (p === "questions" ? "" : "questions")); }}
+              title={tx("Questions — what the plans, schedules and specs leave open, and the RFIs out")}>
+              <Icon name="flag" size={14} /><span className="cv-tool-word">{tx("Questions")}</span>{openQuestionCount > 0 && <span className="cv-bar-count">{openQuestionCount}</span>}</button>
             {kaView.plan_indexer && (
-              <button type="button" className="ot-btn ot-btn-sm" data-scope-toggle aria-pressed={scopeOn}
+              <button type="button" className="ot-btn ot-btn-sm" data-scope-toggle aria-label={tx("Scope")} aria-pressed={scopeOn}
                 onClick={() => setScopeOn((v) => !v)}
                 title={tx("Scope — every schedule in the set, filed by trade, with what is taken off")}>
-                <Icon name="list" size={14} />{tx("Scope")}</button>
+                <Icon name="list" size={14} /><span className="cv-tool-word">{tx("Scope")}</span></button>
             )}
             <button type="button" className="ot-btn ot-btn-sm" data-split-toggle aria-pressed={!!splitView}
               onClick={() => setSplitView((sv) => sv ? null : { orientation: "v", ratio: 0.6, refKey: refDefault(), refSet: [refDefault()].filter(Boolean) })}
               title={splitView ? tx("Close the reference pane") : tx("Split screen — keep another sheet (a schedule, an elevation) beside this one, at its own zoom; read-only")}>
-              <Icon name="sideBySide" size={14} />{splitView ? tx("Close reference") : tx("Reference")}</button>
+              <Icon name="sideBySide" size={14} /><span className="cv-tool-word">{splitView ? tx("Close reference") : tx("Reference")}</span></button>
             {layerEntries.length > 0 && (
-              <button type="button" className="ot-btn ot-btn-sm" data-layers-toggle aria-pressed={layersOpen} onClick={() => setLayersOpen((v) => !v)}
+              <button type="button" className="ot-btn ot-btn-sm" data-layers-toggle aria-label={tx("Layers")} aria-pressed={layersOpen} onClick={() => setLayersOpen((v) => !v)}
                 title={tx("Layers — inspect this drawing's PDF layers and their stated roles")}>
-                <Icon name="layers" size={14} />{tx("Layers")}</button>
+                <Icon name="layers" size={14} /><span className="cv-tool-word">{tx("Layers")}</span></button>
             )}
             {!sheetGroup.length && lastGroup.length >= 2 && (
               <button type="button" onClick={regroup} className="ot-btn ot-btn-sm" title={tx("Side-by-side again with the same {{length}} sheets — each keeps its own scale, takeoffs and markups", { length: lastGroup.length })}>{tx("Regroup (")}{lastGroup.length})</button>
@@ -17068,13 +17068,13 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
           panels: [],
           leading: (
               <CanvasToolRail>
-                {/* Run models: the Kentucky AI drawing models (floors, walls, doors, windows), first in the dock, beside
-                    the tools that measure by hand (it was "Run models" in the top bar) */}
-                {!quick && !readOnly && !sheetKey && noPlans && <><span className="cv-tool-primary" role="group" aria-label={tx("Run models")}>
-                    <button type="button" className="cv-tile" disabled aria-label={tx("Run models")}><ScanStar size={16} /><span className="cv-tile-text">{tx("Run models")}</span></button></span>
+                {/* AI takeoff: first in the dock, filled and wider than the tools that measure by hand (owner 2026-12-21: it
+                    was in both the top bar and here as "Run models"; its card lists the drawing models too) */}
+                {!quick && !readOnly && !sheetKey && noPlans && <><span className="cv-tool-primary" role="group" aria-label={tx("AI takeoff")}>
+                    <button type="button" className="ait-trigger ait-dock is-idle" disabled><ScanStar size={18} /><span>{tx("AI takeoff")}</span></button></span>
                   <span className="cv-tool-sep" aria-hidden="true" /></>}
-                {!quick && !readOnly && sheetKey && <><span className="cv-tool-primary" role="group" aria-label={tx("Run models")}>
-                    <RunModelsButton tile projectId={id} sheetId={sheetKey} reviews={cvReviews} onReview={reopenReview} /></span>
+                {!quick && !readOnly && sheetKey && <><span className="cv-tool-primary" role="group" aria-label={tx("AI takeoff")}>
+                    <AiTakeoffLauncher dock projectId={id} sheetId={sheetKey} readOnly={readOnly} reviews={cvReviews} onReview={reopenReview} /></span>
                   <span className="cv-tool-sep" aria-hidden="true" /></>}
                 <span className="cv-tool-primary" data-tour="canvas-measure" role="group" aria-label={tx("Main tools")}>
                   {PRIMARY.map(primaryTile)}

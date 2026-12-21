@@ -557,7 +557,9 @@ body:has(.cv-keys-overlay) .ot-toaster { z-index: 999; }
 .cv-root [data-topbar] .cv-back-ic:hover { background: var(--paper-shadow); color: var(--ink); }
 /* the project's name and, when there is one, the save status beside it: one line, in line with the bar's other controls */
 .cv-bar-project { display: inline-flex; flex-direction: row; align-items: center; gap: 10px; line-height: 1.15; min-width: 0; max-width: 520px; }
-.cv-bar-project > .cv-project-face { max-width: 280px; }
+.cv-bar-project > .cv-project-name { flex: none; max-width: 320px; font-size: 13.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-root [data-topbar] .cv-bar-count { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--cobalt); color: var(--paper-bright);
+  font: 600 10.5px/16px var(--f-body); text-align: center; }
 .cv-bar-project > b { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cv-bar-project [data-save-status] { padding: 0 !important; font-size: 11px !important; gap: 4px !important; border: 0 !important; background: none !important; }
 .cv-bar-project [data-save-status] button { padding: 2px 8px !important; font-size: 11px !important; background: var(--c-warning) !important; color: #161a1b !important; }
@@ -1186,13 +1188,6 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 .cv-root [data-topbar] .cv-bar-canvas-only { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 /* on the Estimate only the canvas's working controls on the right step out */
 .cv-root [data-topbar][data-page] .cv-bar-side[data-side="right"] > .cv-bar-canvas-only > * { display: none; }
-/* the project's name reads as a button (owner 2026-12-13: "there is no button for it"): the centre controls' border and fill */
-.cv-root [data-topbar] .cv-project-face { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px;
-  border: 1px solid var(--bar-line); border-radius: 8px; background: var(--bar-fill); color: var(--ink); cursor: pointer; font: inherit; }
-.cv-root [data-topbar] .cv-project-face > b { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cv-root [data-topbar] .cv-project-face > svg { flex-shrink: 0; opacity: .85; }
-.cv-root [data-topbar] .cv-project-face:hover { background: var(--bar-wash); }
-.cv-root [data-topbar] .cv-project-face:focus-visible { outline: none; box-shadow: var(--ring); }
 /* both centre controls: one size, one border, one fill */
 .cv-root [data-topbar] :is(.cv-center-pill, .cv-tabs) { display: flex; align-items: stretch; box-sizing: border-box; width: var(--bar-ctl-w); height: 32px; flex: none;
   border: 1px solid var(--bar-line); border-radius: 8px; background: var(--bar-fill); overflow: hidden; }
@@ -1285,6 +1280,10 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 @media (min-width: 1000px) and (max-width: 1500px) {
   .cv-root [data-topbar].cv-topbar { grid-template-columns: minmax(150px, max-content) auto minmax(max-content, 1fr); }
   .cv-root [data-topbar] .cv-bar-side[data-side="left"] { min-width: 0; overflow: hidden; }
+  /* the canvas's tool buttons (Questions, Scope, Reference, Layers) go to their icons, so the project's name keeps its room
+     (owner 2026-12-21: "Porterv…" was squished); each keeps its title and Questions its count */
+  .cv-root [data-topbar] .cv-topbar-tools .cv-tool-word { display: none; }
+  .cv-root [data-topbar] .cv-bar-project > .cv-project-name { max-width: 220px; }
   /* the centre pill keeps its width too, so what it holds shrinks inside it: "Name it" (a sheet with no title-block name)
      gives way before the scale chip, ending in "…" (its title keeps the words), instead of running under "Use 1/8" = 1'-0"" */
   .cv-root [data-topbar] .cv-center-pill .cv-sheet-nameit { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 20px; }
@@ -1297,7 +1296,7 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 @media (min-width: 481px) and (max-width: 1500px) {
   .cv-root [data-topbar] .cv-bar-side[data-side="left"] > :not(.cv-bar-project) { flex-shrink: 0; }
   .cv-root [data-topbar] .cv-bar-project { min-width: 0; flex: 0 1 auto; }
-  .cv-root [data-topbar] .cv-bar-project > .cv-project-face { flex: 0 1 auto; min-width: 96px; }
+  .cv-root [data-topbar] .cv-bar-project > .cv-project-name { flex: 0 1 auto; min-width: 0; }
   /* the save line shrinks before the name does */
   .cv-root [data-topbar] .cv-bar-project > [data-save-status] { min-width: 0; flex: 0 4 auto; }
   .cv-root [data-topbar] .cv-bar-project > [data-save-status] .cv-save-text { min-width: 0; }

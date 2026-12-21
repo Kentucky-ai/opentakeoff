@@ -289,7 +289,7 @@ export default function FloorModelPanel({ projectId, sheet, onTakeOff = null, on
   }, [projectId, sheet]);
 
   const place = useCallback(() => {
-    const anchor = btnRef.current || document.querySelector('[data-testid="run-models"]');
+    const anchor = btnRef.current || document.querySelector('[data-testid="ai-takeoff"]');
     const r = anchor?.getBoundingClientRect();
     const w = Math.min(360, window.innerWidth - 24);
     if (!r) {

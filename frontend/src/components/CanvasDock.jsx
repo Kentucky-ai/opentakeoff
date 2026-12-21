@@ -64,7 +64,7 @@ export default function CanvasDock({ takeoffOpen, onTakeoff, conditionCount = 0,
         title={tx("Compare — this sheet against the issue it replaces: removed linework red, added cobalt, and the takeoffs the change crosses")}>
         <Icon name="revisions" size={15} /><span>{tx("Compare")}</span>
       </button>}
-      {assistant && <button type="button" className="cv-dock-btn" aria-pressed={assistantOpen} onClick={toggleAssistant}
+      {assistant && <button type="button" className="cv-dock-btn" data-tour="assistant" aria-pressed={assistantOpen} onClick={toggleAssistant}
         title={tx("Assistant — ask about the drawings, specs and estimate, or have it run a takeoff")}>
         <ScanStar size={15} /><span>{tx("Assistant")}</span><kbd className="cv-kbd">{mac ? "⌘J" : tx("Ctrl J")}</kbd>
       </button>}

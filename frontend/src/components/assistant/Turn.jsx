@@ -26,6 +26,7 @@ import RunEvidence from "./RunEvidence.jsx";
 import QuantityArtifact from "./QuantityArtifact.jsx";
 import RunResultCard from "./RunResultCard.jsx";
 import OpenSuiteCard from "./OpenSuiteCard.jsx";
+import { isLive, markLive } from "./liveTurns.js";
 import SpecInstructionCard from "./SpecInstructionCard.jsx";
 import { LibraryImportCard, LibraryAssembliesCard } from "./LibraryIntakeCard.jsx";
 import { api } from "../../api.js";
@@ -346,6 +347,7 @@ function Turn({ turn, details, isLast, busy, jobs, onRetry, onChip, onOpenCanvas
   const steps = turn.steps || [];
   const toolSteps = steps.filter((s) => s.tool);
   const running = turn.status === "running";
+  if (running) markLive(turn.id);
   // Outside details the trace is one line while the turn runs (what it is doing now) and folded away once the answer is
   // in, behind "N steps"; details shows every call
   const [changesOnly, setChangesOnly] = useState(false);
@@ -539,9 +541,9 @@ function Turn({ turn, details, isLast, busy, jobs, onRetry, onChip, onOpenCanvas
               </Link>
             ) : l.kind === "takeoff_result" ? (
               <RunResultCard key={`tr:${i}`} card={l} projectId={l.project_id || projectId} who={who}
-                runId={`${turn.id}:${i}`} />
+                runId={`${turn.id}:${i}`} live={isLive(turn.id)} />
             ) : l.kind === "open_suite" ? (
-              <OpenSuiteCard key={`os:${i}`} link={l} projectId={projectId} runId={`${turn.id}:${i}`} />
+              <OpenSuiteCard key={`os:${i}`} link={l} projectId={projectId} runId={`${turn.id}:${i}`} live={isLive(turn.id)} />
             ) : l.kind === "estimate_proposals" ? (
               <EstimateChangesCard key={`ep:${l.project_id}`} projectId={l.project_id || projectId} proposalIds={l.proposal_ids} />
             ) : l.kind === "approval" ? (
