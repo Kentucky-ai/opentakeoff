@@ -257,7 +257,7 @@ export default function CvSuitePanel({
   ];
   const answerOf = (q) => answers[q.id] || q.answer;
   return (
-    <aside className="ds-panel cv-panel" aria-label={view.title} data-cv-suite={view.kind}
+    <aside className="ds-panel cv-panel" aria-label={view.title} data-cv-suite={view.kind} data-guide-yield=""
       onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <header className="ds-head">
         <div className="ds-title-row">

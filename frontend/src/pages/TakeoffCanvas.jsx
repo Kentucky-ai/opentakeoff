@@ -18595,6 +18595,8 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
         {/* AI review: the walker, the on-canvas key, and the one announcement for work that arrived (audit #3, #23, #25) */}
         {review && !quick && (
           <ReviewModePanel queue={reviewQ} currentId={selectedIds.length === 1 ? selectedIds[0] : ""} startId={reviewStart}
+            activeSheet={sheetKey}
+            onFocusTile={(sid, box, title) => { const f = evidenceFocus([{ sheet_id: sid || sheetKey, bbox_norm: box, text: title }], title, "Tile"); if (f) { decisionZoomedRef.current = ""; setDecisionFocus(f); } }}
             sheetLabel={sheetLabel} multiSheet={suggestSum.sheets.length > 1} flaggedOf={isFlagged}
             filter={review.condId ? { tag: conditions.find((c) => c.id === review.condId)?.finish_tag || "this condition" } : null}
             hereKeep={readOnly ? 0 : herePlan.ids.length} onStep={(sid) => { const restored = reviewFromUrlRef.current; reviewFromUrlRef.current = false; focusSuggestion(sid, { select: !restored }); }}

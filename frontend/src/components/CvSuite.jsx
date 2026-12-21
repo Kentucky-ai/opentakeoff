@@ -88,11 +88,29 @@ export function useCvSuite({ projectId, kind, active, sheet, labelOf = (k) => k 
       .catch((e) => { if (live) setDocs({ status: "failed", error: e?.message || "" }); });
     return () => { live = false; };
   }, [projectId, kind, reading]);
+  const explicitDoorSheet = useRef("");
+  useEffect(() => {
+    if (kind !== "doors") return undefined;
+    const onExplicit = (e) => {
+      if (e.detail?.kind === "doors" && e.detail?.sheetId) explicitDoorSheet.current = bare(e.detail.sheetId);
+    };
+    window.addEventListener("otp:open-suite", onExplicit);
+    return () => window.removeEventListener("otp:open-suite", onExplicit);
+  }, [kind]);
+  const isNonArchSheet = (k) => {
+    const label = `${labelOf(k) || ""} ${k || ""}`;
+    if (/\b(?:HVAC|MECHANICAL|PLUMBING|ELECTRICAL|POWER|LIGHTING|FIRE\s*(?:ALARM|PROTECTION|SPRINKLER)|STRUCTURAL|CIVIL|SITE\s*PLAN|SCHEDULES?|DETAILS?|LEGEND)\b/i.test(label)) return true;
+    const m = String(labelOf(k) || "").trim().match(/^([A-Z]{1,2})\s*[-.]?\s*\d/i);
+    return !!(m && /^(?:H|M|E|P|FP|FA|S|C|L|G|T)$/i.test(m[1]));
+  };
   useEffect(() => {
     const key = bare(sheet);
     // read in parallel with the set-wide read (owner 2026-12-04: a fresh project's Doors panel sat empty while the
-    // sheet waited for the schedule read to finish first); the server shares the one schedule read between them
+    // sheet waited for the schedule read to finish first); the server shares the one schedule read between them.
+    // Never auto-run the door reader passively when switching onto an MEP/HVAC/structural sheet (live QA 2026-12-20:
+    // leaving Doors open and clicking H1.1 HVAC auto-ran Doors on the HVAC plan) unless Run models -> Doors asked for it.
     if (!reading || kind !== "doors" || !key || !docs || asked.current.has(key)) return;
+    if (isNonArchSheet(key) && explicitDoorSheet.current !== key) return;
     asked.current.add(key);
     setReads((m) => ({ ...m, [key]: { status: "reading" } }));
     // analytics (lib/modelRuns.js): a run only when Run models -> Doors asked for one; the read each sheet gets as the panel opens
