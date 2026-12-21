@@ -84,21 +84,56 @@ def _summary(result: dict) -> dict:
     spec = result.get("specialties_and_schedule") or {}
     cov = result.get("coverage_qa")
     fittings = (pipe.get("fittings") or {}).get("counts") or {}
+    raw_heads = result.get("sprinklers") or []
+    item_heads = [i for i in (result.get("items") or []) if isinstance(i, dict) and i.get("kind") != "linear" and not i.get("line")]
+    head_count = int(summ.get("head_count") or summ.get("sprinkler_heads") or len(raw_heads) or len(item_heads))
+    pipe_lf = pipe.get("total_lf") if pipe.get("total_lf") is not None else summ.get("pipe_lf")
+    model_ver = result.get("model_version") or result.get("schema")
     return {
-        "head_count": int(summ.get("head_count") or len(result.get("sprinklers") or [])),
+        "head_count": head_count,
         "new_head_count": int(summ.get("new_head_count") or 0),
         "demo_head_count": int(summ.get("demo_head_count") or 0),
         "by_subtype": summ.get("by_subtype") or {},
-        "pipe_lf": pipe.get("total_lf"),
-        "piping_drawn": bool(pipe.get("piping_drawn")),
+        "pipe_lf": pipe_lf,
+        "piping_drawn": bool(pipe.get("piping_drawn") or (pipe_lf or 0) > 0),
         "fitting_count": sum(int(v or 0) for v in fittings.values()),
         "schedule_reconciliation": spec.get("schedule_reconciliation"),
         "coverage_enabled": bool(cov is not None),
         "coverage_qa": cov,
         "page_pt": result.get("page_pt"),
         "pt_per_ft": result.get("pt_per_ft"),
-        **({"model_version": result["model_version"]} if result.get("model_version") else {}),
+        **({"model_version": model_ver} if model_ver else {}),
     }
+
+
+def _sheet_has_sprinkler_shapes(ann: dict, sheet_id: str) -> bool:
+    """True when at least one Fire Suppression model shape is still present on this sheet."""
+    from canvas_export import _parse_key
+    want = _parse_key(sheet_id or "")
+    for s in ann.get("shapes") or []:
+        if not isinstance(s, dict) or _parse_key(s.get("sheet_id") or "") != want:
+            continue
+        origin = s.get("origin") or {}
+        if origin.get("sprinkler") or (origin.get("sweep") or {}).get("method") == "sprinkler_model":
+            return True
+    return False
+
+
+def _clear_deleted_sprinkler_receipts(ann: dict, sheet_id: str) -> None:
+    """When all sprinkler shapes on a sheet were deleted, prune dead candop_ receipts so re-adding works."""
+    from agent_runtime import receipts
+    if _sheet_has_sprinkler_shapes(ann, sheet_id):
+        return
+    live_ids = {s.get("id") for s in ann.get("shapes") or [] if isinstance(s, dict)}
+    store_r = ann.get(receipts.KEY)
+    if isinstance(store_r, dict):
+        for rk in list(store_r):
+            rv = store_r.get(rk)
+            if not isinstance(rv, dict):
+                continue
+            r_shapes = {sid for sid in ((rv.get("result") or {}).get("shape_ids") or []) if sid}
+            if r_shapes and not (r_shapes & live_ids):
+                store_r.pop(rk, None)
 
 
 @router.get("")
@@ -106,7 +141,8 @@ def status(project_id: str, request: Request = None, sheet_id: str = Query(...),
     import time
     if not hosted.configured():
         return {"state": "disabled", "sheet_id": sheet_id, "beta": True, "message": DISABLED}
-    jid, rec = hosted.latest(annotations(project_id), sheet_id, _owner(request, user))
+    ann_now = annotations(project_id)
+    jid, rec = hosted.latest(ann_now, sheet_id, _owner(request, user))
     if not jid:
         scale_set = _scale_set(project_id, sheet_id)
         return {
@@ -120,6 +156,7 @@ def status(project_id: str, request: Request = None, sheet_id: str = Query(...),
     started = float((rec or {}).get("created") or time.time())
     got = hosted.cached(pdir, jid)
     if got is not None:
+        sheet_ref = (rec or {}).get("sheet_id") or sheet_id
         return {
             "state": "done",
             "job_id": jid,
@@ -127,6 +164,7 @@ def status(project_id: str, request: Request = None, sheet_id: str = Query(...),
             "beta": True,
             "progress_pct": 100,
             "stage_label": "Complete",
+            "added": bool((rec or {}).get("added")) and _sheet_has_sprinkler_shapes(ann_now, sheet_ref),
             **_summary(got),
         }
     try:
@@ -276,9 +314,12 @@ def _origin_extra(row: dict) -> dict:
 async def propose(project_id: str, body: SheetRequest, request: Request, user=Depends(authorized)):
     from types import SimpleNamespace
     from starlette.concurrency import run_in_threadpool
+    from starlette.datastructures import Headers
     import agent_tokens
+    import config as _cfg
     import main
     from agent_runtime import candidates, receipts
+    from deps import AGENT_TOKEN_HEADER
 
     if is_read_only(user) or not can_access(project_id, user, "edit"):
         raise HTTPException(403, "project editing permission required to add Fire Suppression items")
@@ -307,9 +348,16 @@ async def propose(project_id: str, body: SheetRequest, request: Request, user=De
             "message": "No sprinkler heads or piping were found on this sheet.",
         }
 
-    tok = agent_tokens.mint_turn(project_id, user=user)
+    who = (user or {}).get("name") or ""
+    uid = (user or {}).get("user_id") or None
+    if not uid and who not in _cfg.ROSTER:
+        who = next(iter(_cfg.ROSTER), "Michael")
+    tok = agent_tokens.mint_turn(who, sheets=[body.sheet_id], user_id=uid)
+    hdrs = dict(request.headers)
+    hdrs[AGENT_TOKEN_HEADER.lower()] = tok
     scoped = SimpleNamespace(
-        headers={"authorization": f"Bearer {tok}"},
+        headers=Headers(hdrs),
+        state=getattr(request, "state", SimpleNamespace()),
         cookies={},
         url=getattr(request, "url", None),
         client=getattr(request, "client", None),
@@ -322,6 +370,11 @@ async def propose(project_id: str, body: SheetRequest, request: Request, user=De
         def publish():
             with main.project_write_lock(project_id), main._ANN_LOCK:
                 ann = main._read_annotations(project_id)
+                _clear_deleted_sprinkler_receipts(ann, rec["sheet_id"])
+                if not _sheet_has_sprinkler_shapes(ann, rec["sheet_id"]):
+                    job_rec = (ann.get(hosted.JOBS_KEY) or {}).get(jid)
+                    if isinstance(job_rec, dict):
+                        job_rec.pop("added", None)
                 compact = candidates.register(project_id, ann, output, "sprinkler_model", owner, rec["before"], main._candidate_metrics)
                 main._write_annotations(project_id, ann, server_state=True)
             return compact
@@ -355,6 +408,19 @@ async def propose(project_id: str, body: SheetRequest, request: Request, user=De
                 by_condition[name] = n_ok
     finally:
         agent_tokens.revoke_turn(tok)
+
+    if proposed:
+        import time
+
+        def mark_added():
+            with main.project_write_lock(project_id), main._ANN_LOCK:
+                ann = main._read_annotations(project_id)
+                job_rec = (ann.get(hosted.JOBS_KEY) or {}).get(jid)
+                if isinstance(job_rec, dict):
+                    job_rec["added"] = {"at": time.time(), "count": proposed}
+                    main._write_annotations(project_id, ann, server_state=True)
+
+        await run_in_threadpool(mark_added)
 
     return {
         "ok": proposed > 0 or not failed,
