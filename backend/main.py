@@ -28630,6 +28630,16 @@ def get_feedback_attachment(item_id: str, file_name: str, request: Request,
 
 # ── Static SPA serving ───────────────────────────────────────────────────────
 
+# StaticFiles picks each file's Content-Type with mimetypes, which on Windows reads the registry first: a machine whose
+# registry calls .js or .mjs "text/plain" (some editors and installers set that) got the PDF reader's worker
+# (pdf.worker.min.mjs) served as text/plain. The webview refuses a module script of that type, so no sheet opened ("The
+# connection dropped while the sheet was loading."; earlier "Setting up fake worker failed"). The app's own file types are
+# pinned here, whatever the registry says.
+import mimetypes as _mimetypes
+for _ext, _type in ((".js", "text/javascript"), (".mjs", "text/javascript"), (".css", "text/css"),
+                    (".wasm", "application/wasm"), (".json", "application/json"), (".svg", "image/svg+xml")):
+    _mimetypes.add_type(_type, _ext)
+
 if (STATIC_DIR / "assets").exists():
     app.mount("/assets", StaticFiles(directory=STATIC_DIR / "assets"), name="assets")
 
