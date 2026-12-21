@@ -830,3 +830,19 @@ def test_assumed_2x_oversized_frame_is_self_healed_from_rigid_duct_scale():
     gx, gy = built["markers"][0]["center_norm"]
     assert 0.49 <= gx <= 0.52 and 0.49 <= gy <= 0.52
 
+    # Single-duct sheet (e.g. diffuser/grille plan with 1 exhaust duct run) & 0-duct grille-only sheet at 1/4"=1'-0"
+    one_duct = {
+        "scale_ft_per_in": 4.0,
+        "frame": {"px_per_pt": 2.133333, "width_px": 5529.6, "height_px": 3686.4, "basis": "assumed"},
+        "items": [
+            {"label": "exhaust_duct", "confidence": 0.94, "box": [481.0, 200.0, 490.0, 361.13],
+             "line": [[485.0, 200.0], [485.0, 361.13]], "length_ft": 8.39, "attrs": {"sys_name": "EA"}},
+            {"label": "grille", "confidence": 0.91, "box": [2440.0, 1480.0, 2462.0, 1511.0], "attrs": {"sys_name": "SA"}},
+        ],
+    }
+    w1, h1 = hvac_model._frame(one_duct)
+    assert abs(w1 - 2765.5) < 3.0 and abs(h1 - 1843.7) < 3.0
+    zero_duct = {**one_duct, "items": [one_duct["items"][1]]}
+    w0, h0 = hvac_model._frame(zero_duct)
+    assert abs(w0 - 2764.8) < 2.0 and abs(h0 - 1843.2) < 2.0
+

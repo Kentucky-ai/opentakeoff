@@ -464,21 +464,21 @@ def _empirical_px_per_ft(result: dict) -> float:
             continue
         line = it.get("line")
         lf = it.get("length_ft")
-        if not isinstance(line, list) or len(line) < 2 or not isinstance(lf, (int, float)) or lf <= 0.5:
+        if not isinstance(line, list) or len(line) < 2 or not isinstance(lf, (int, float)) or lf < 1.0:
             continue
         try:
             px = sum(hypot(float(b[0]) - float(a[0]), float(b[1]) - float(a[1])) for a, b in zip(line, line[1:]))
         except (TypeError, ValueError, IndexError):
             continue
-        if px > 1.0:
+        if px > 5.0:
             ratios.append(px / float(lf))
-    return float(median(ratios)) if len(ratios) >= 3 else 0.0
+    return float(median(ratios)) if ratios else 0.0
 
 
 def _assumed_frame_scale(result: dict) -> float:
-    """When the platform guessed ``frame.basis == 'assumed'`` (e.g. hardcoded 5529.6 px long side) for a sheet the
-    HVAC model rendered at a different resolution (e.g. 1/4\"=1'-0\" at 2765 px -> 2x shrink), reconcile the frame
-    using the rigid duct lines' own exact pixels-per-foot."""
+    """When the platform guessed ``frame.basis == 'assumed'`` (e.g. hardcoded 5529.6 px long side for 1/8\"=1'-0\")
+    for a sheet the HVAC model rendered at a different scale (e.g. 1/4\"=1'-0\" at 2765 px -> 2x shrink), reconcile
+    the frame using the rigid duct lines' own exact pixels-per-foot (or 19.2 px/ft default on grille-only sheets)."""
     frame = result.get("frame") or {}
     if frame.get("basis") != "assumed":
         return 1.0
@@ -491,9 +491,13 @@ def _assumed_frame_scale(result: dict) -> float:
         return 1.0
     assumed_ppf = ppt * 72.0 / scale_fpi
     emp_ppf = _empirical_px_per_ft(result)
-    if emp_ppf <= 0 or assumed_ppf <= 0:
+    if emp_ppf > 0:
+        ratio = emp_ppf / assumed_ppf
+    elif scale_fpi < 7.5 and assumed_ppf > 21.0:
+        # Grille/equipment-only sheet with zero rigid duct runs: model renders at 19.2 px/ft
+        ratio = 19.2 / assumed_ppf
+    else:
         return 1.0
-    ratio = emp_ppf / assumed_ppf
     if abs(ratio - 1.0) <= 0.05 or not (0.1 <= ratio <= 4.0):
         return 1.0
     # Sanity check: scaled frame must still contain the model's items
