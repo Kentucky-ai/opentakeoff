@@ -1129,6 +1129,8 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 /* Review suggestions sits beside the panel bar, never under it: at right: 12px the upright dock (z-index 45, 74px wide, 10px
    off the edge) covered the list's quantity column (doors trade check 2026-11-21, AI door takeoff review). */
 .cv-root:has(.cv-dock) .rv-mode { right: calc(92px + var(--cv-ref-right, 0px)); }
+/* nor the scale cards: under the upright dock their close button was covered, so they could not be put away (owner 2026-12-22) */
+.cv-root:has(.cv-dock) .cv-float-zone { right: calc(92px + var(--cv-ref-right, 0px)); }
 
 /* the condition editor opens with the essentials (name, price, measure) — colours, hatch, pitch, finish type and subfloor sit
    behind "More settings" (novice pass, coordinator decision 5) */
@@ -1309,6 +1311,8 @@ body:has(.cv-dock):has([data-next-step]) .ot-toaster { bottom: calc(var(--cv-toa
 body[data-project-covers] .cv-dock { display: none; }
 /* nor the notch's hanging card (free use, the Plan Indexer): it sat over the open page's title (owner 2026-12-11) */
 body[data-project-covers] .cv-hang-anchor { display: none; }
+/* nor the scale cards: Set the scale floated over the Estimate page that covered the canvas (owner 2026-12-22) */
+body[data-project-covers] .cv-float-zone { display: none; }
 /* a project with no plans: the blank canvas is the drop target */
 /* the blank canvas: a dashed card on the drafting grid (owner's new-project mock, 2026-12-10) */
 .cv-state-drop { z-index: 3; --set-page: var(--paper); }
