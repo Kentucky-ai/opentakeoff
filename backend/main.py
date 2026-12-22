@@ -17794,7 +17794,7 @@ def _record_floor_codes(project_id: str, sheet: str) -> list[tuple[str, float, f
 
 def _printed_floor_codes(project_id: str, sheet: str, cids: list) -> dict:
     """candidate_id -> the one floor code printed in that room, for rooms that print exactly one: a code the project
-    record already locates there as a floor code (its schedule row says floor; a coffee shop Goshen A2.0: FT-01 (W) over the
+    record already locates there as a floor code (its schedule row says floor; Dunkin Goshen A2.0: FT-01 (W) over the
     base line FTB-01(W) COVE, no material word), or a code with its material word beside it (finish_zones.floor_labels).
     {} on any failure."""
     import finish_zones
@@ -28368,7 +28368,7 @@ def kentucky_added_models(request: Request) -> dict:
     import hvac_model
     import plan_models
     import sprinkler_model
-    added, prices = {}, {}
+    added, prices, catalogue_error = {}, {}, False
     for kind, read in (("doors", door_detect.status), ("walls", lambda: plan_models.status("walls")),
                        ("windows", lambda: plan_models.status("windows")),
                        ("floors", lambda: {"available": floor_model.configured()}),
@@ -28377,6 +28377,8 @@ def kentucky_added_models(request: Request) -> dict:
         try:
             got = read() or {}
             added[kind] = bool(got.get("available"))
+            if not added[kind] and got.get("reason") == "unreachable":
+                catalogue_error = True
             if added[kind] and got.get("price_usd") not in (None, ""):
                 import ka_stacks
                 usd = ka_stacks._usd(got.get("price_usd"))   # the model's price per sheet, as the platform lists it
@@ -28384,13 +28386,18 @@ def kentucky_added_models(request: Request) -> dict:
                     prices[kind] = usd
         except Exception:  # noqa: BLE001 - unreadable reads as not added
             added[kind] = False
+            catalogue_error = True
     # Floors & Rooms, HVAC and the door finder report no price in their status: their per-sheet price is the model's
     # row in the company's tool catalogue (live e2e: the AI takeoff menu said no price and no "free" for them)
     missing = {k: s for k, s in (("doors", _safe(lambda: door_detect.slug())), ("floors", _safe(floor_model.FLOOR_SLUG)),
                                   ("hvac", _safe(hvac_model.HVAC_SLUG)), ("sprinklers", _safe(sprinkler_model.SPRINKLER_SLUG))) if added.get(k) and k not in prices and s}
     if missing:
-        prices.update(_catalogue_prices(missing))
-    return {"added": added, "prices": prices, "marketplace_url": "/marketplace"}
+        found_prices = _catalogue_prices(missing)
+        if found_prices is None:
+            catalogue_error = True
+        else:
+            prices.update(found_prices)
+    return {"added": added, "prices": prices, "catalogue_error": catalogue_error, "marketplace_url": "/marketplace"}
 
 
 def _safe(read):
@@ -28400,15 +28407,16 @@ def _safe(read):
         return ""
 
 
-def _catalogue_prices(slugs: dict) -> dict:
+def _catalogue_prices(slugs: dict) -> dict | None:
     """{kind: dollars per sheet} for ``slugs`` ({kind: model slug}) out of the company's tool catalogue (GET /v1/tools):
     ``model.price_per_call_usd`` of the row whose slug, model slug or tool name names the model. "0" when the catalogue
-    lists the model free; a kind whose row lists no price is left out. Never raises."""
+    lists the model free; a kind whose row lists no price is left out. Returns None on transport/parse failure so callers
+    can distinguish an unreachable catalogue from genuinely unlisted prices."""
     import ka_stacks
     try:
         js = kentucky_ai.call("hosted_models", "GET", "/v1/tools", timeout=15.0).json()
     except Exception:  # noqa: BLE001 - signed out, refused or unreachable: no price known
-        return {}
+        return None
     rows = js.get("tools") if isinstance(js, dict) else js
     out = {}
     for kind, slug in slugs.items():

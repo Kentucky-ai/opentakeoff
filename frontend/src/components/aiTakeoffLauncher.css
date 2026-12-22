@@ -12,11 +12,29 @@
 .ait-trigger:focus-visible { outline: none; box-shadow: var(--ring); }
 .ait-trigger[aria-expanded="true"], .ait-trigger.is-running { border-color: var(--cobalt); color: var(--cobalt); }
 .ait-trigger.is-done { border-color: var(--c-positive); }
-/* in the bottom tool dock (owner 2026-12-21): the same filled button, wider than the measuring tiles beside it */
+/* in the bottom tool dock: compact vertical icon-over-label tile matching Select / Area / Linear beside it (never an oversized 176px bar) */
 /* .cv-tool-row in the selector: the dock's own button reset (.annotation-workbench .cv-tool-row button: no padding, gap or
    height) otherwise wins and squeezes it to a 20 px strip */
-.cv-tool-row .ait-trigger.ait-dock, .ait-trigger.ait-dock { height: 44px; min-height: 44px; min-width: 176px; justify-content: center; gap: 8px;
-  padding: 0 var(--sp-4); border-radius: 10px; font: 600 var(--fs-l, 15px)/1 var(--f-body); }
+.cv-tool-row .ait-trigger.ait-dock, .ait-trigger.ait-dock {
+  position: relative;
+  height: 44px; min-height: 44px; min-width: 60px; width: auto;
+  flex-direction: column; justify-content: center; align-items: center; gap: 3px;
+  padding: 4px 10px; border-radius: 8px;
+  font: 600 10.5px/1 var(--f-body);
+}
+.cv-tool-row .ait-trigger.ait-dock[aria-expanded="true"],
+.ait-trigger.ait-dock[aria-expanded="true"],
+.cv-tool-row .ait-trigger.ait-dock.is-running,
+.ait-trigger.ait-dock.is-running {
+  background: var(--cv-glass-on, color-mix(in srgb, var(--cobalt) 22%, transparent));
+  border-color: color-mix(in srgb, var(--cobalt) 55%, transparent);
+  color: var(--cv-accent, var(--cobalt));
+}
+.cv-tool-row .ait-trigger.ait-dock .ait-trigger-badge,
+.ait-trigger.ait-dock .ait-trigger-badge {
+  position: absolute; top: 3px; right: 4px; min-width: 15px; height: 15px; padding: 0 4px;
+  font: 700 9.5px/15px var(--f-body);
+}
 .ait-trigger-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--paper-bright); color: var(--cobalt);
   font: 600 var(--fs-xs)/18px var(--f-body); text-align: center; }
 .ait-trigger:not(.is-idle) .ait-trigger-badge { background: var(--cobalt); color: var(--paper-bright); }

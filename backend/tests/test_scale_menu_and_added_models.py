@@ -157,3 +157,55 @@ def test_a_model_added_again_is_offered_at_the_next_refresh_not_a_minute_later(c
     client.post("/api/kentucky/refresh")
     assert walls() is False
     plan_models.forget_status()
+
+
+def test_transient_catalogue_error_is_not_cached_and_flags_catalogue_error(client, monkeypatch):
+    """If GET /v1/tools blips on startup, plan_models.status must not lock Walls/Windows out for 60s,
+    and /api/ka/added-models reports catalogue_error=True so the frontend retries cleanly."""
+    import sys
+
+    import httpx
+
+    import door_detect
+    import floor_model
+    import hvac_model
+    import plan_models
+    import sprinkler_model
+
+    class FlakyKA:
+        fail = True
+
+        def signed_in_now(self):
+            return True
+
+        def can_add_paid(self):
+            return False
+
+        def call(self, feature, method, path, **kw):
+            if self.fail:
+                raise RuntimeError("transient gateway timeout")
+            return httpx.Response(200, json={"tools": [{"slug": "wall-detector", "in_my_models": True,
+                                                        "model": {"slug": "wall-detector", "price_per_call_usd": "1.00"}}]})
+
+    ka = FlakyKA()
+    monkeypatch.setitem(sys.modules, "kentucky_ai", ka)
+    monkeypatch.setattr(main, "kentucky_ai", ka)
+    monkeypatch.setattr(door_detect, "status", lambda: {"available": False, "reason": "unreachable"})
+    monkeypatch.setattr(floor_model, "configured", lambda: True)
+    monkeypatch.setattr(hvac_model, "configured", lambda: True)
+    monkeypatch.setattr(sprinkler_model, "configured", lambda: True)
+    plan_models.forget_status()
+
+    r1 = client.get("/api/ka/added-models").json()
+    assert r1["added"]["walls"] is False
+    assert r1["catalogue_error"] is True
+
+    # Next call recovers immediately without waiting STATUS_TTL_S (60s)
+    ka.fail = False
+    monkeypatch.setattr(door_detect, "status", lambda: {"available": True})
+    monkeypatch.setattr(door_detect, "slug", lambda: "door-finder")
+    r2 = client.get("/api/ka/added-models").json()
+    assert r2["added"]["walls"] is True
+    assert r2["prices"]["walls"] == "1.00"
+    assert r2["catalogue_error"] is False
+    plan_models.forget_status()
