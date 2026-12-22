@@ -398,8 +398,9 @@ def status(kind: str, fresh: bool = False) -> dict:
         locked = type(e).__name__ == "PaidFeatureLocked"
         out = {"available": False, "reason": "locked" if locked else "unreachable", "model": slug(kind),
                "message": str(e) or "Kentucky AI could not be reached; try again later."}
-    with _status_lock:
-        _status_cache[kind] = (now, out)
+    if out.get("reason") != "unreachable":
+        with _status_lock:
+            _status_cache[kind] = (now, out)
     return out
 
 

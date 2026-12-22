@@ -19,7 +19,7 @@ import { toast } from "../lib/toast.js";
 import { api } from "../api.js";
 import { useBilling } from "../lib/billing.js";
 import { freeLeftLine, freeModelSheets, modelRunWords, sheetRunWords } from "../lib/takeoffPrice.js";
-import { refreshAddedModels, useAddedModels } from "../hooks/useKentuckyExtensions.js";
+import { ensureAddedModelsFresh, refreshAddedModels, useAddedModels } from "../hooks/useKentuckyExtensions.js";
 import { modelRuns } from "../lib/modelRunEvents.js";
 import { canvasScales, pushCanvasScales } from "../lib/assistantContext.js";
 import { useAuth } from "../auth.jsx";
@@ -89,6 +89,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
       .catch((e) => { if (paidFeatureOf(e)) setLocked(paidFeatureOf(e)); else setScopeErr(plainError(e, tx("Couldn't read the plan set."))); return null; });
   }, [projectId]);
   useEffect(() => { setScope(null); setRun(null); setView("setup"); setTrade(""); setPicked([]); setAllTrades(false); }, [projectId]);
+  useEffect(() => { if (open) ensureAddedModelsFresh(); }, [open]);
   useEffect(() => { if (open && !scope) loadScope(); }, [open, scope, loadScope]);
   const ranKey = `${projectId}|${sheetId}`;
   useEffect(() => {
@@ -338,6 +339,12 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
               <div className="ait-section-head">
                 <h4>{tx("Drawing models (this sheet)")}</h4>
                 {freeLine && offeredModels.length > 0 && <span className="ait-free-pill">{freeLine}</span>}
+                {added.catalogue_error && (
+                  <button type="button" className="as-link-btn ait-all-trades" disabled={checkingModels}
+                    onClick={() => { setCheckingModels(true); refreshAddedModels().finally(() => setCheckingModels(false)); }}>
+                    {checkingModels ? tx("Checking…") : tx("Refresh models")}
+                  </button>
+                )}
               </div>
               {waitingReviews.length > 0 && (
                 <div className="ait-reviews">
@@ -544,7 +551,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
       <button ref={btnRef} type="button" data-tour={dock ? "run-models" : "ai-takeoff"} className={`ait-trigger${dock ? " ait-dock" : ""}${idle ? " is-idle" : ""}${running ? " is-running" : ""}${run && !running && run.state === "done" ? " is-done" : ""}`}
         aria-expanded={open} aria-haspopup="dialog" onClick={() => { setOpen((o) => !o); if (run && !open) setView(running ? "run" : view); }}
         title={running ? tx("AI takeoff: {{title}}", { title: progress.title }) : tx("AI takeoff: choose a trade and sheets, see the scope, run it")} data-testid="ai-takeoff">
-        {running ? <ScanStar size={dock ? 18 : 13} working /> : <ScanStar size={dock ? 18 : 13} />}
+        {running ? <ScanStar size={dock ? 16 : 13} working /> : <ScanStar size={dock ? 16 : 13} />}
         <span>{tx("AI takeoff")}</span>
         {running && <span className="ait-trigger-time">{reconnecting ? tx("Reconnecting…") : clock(elapsed || 0)}</span>}
         {/* a model review still waiting (the count "Run models" showed); the card's Review buttons reopen it */}

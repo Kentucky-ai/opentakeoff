@@ -67,26 +67,54 @@ export const refreshPaidFeatures = refreshKentuckyExtensions;
 // (owner 2026-12-05). One request per page load (and after a sign-in change), shared; nothing added until it answers.
 // `error`: the question itself failed (HTTP 500, no network) — not the same as "nothing added": the Run models menu says
 // it could not check and offers a retry instead of sending the person to add models they may already have.
-const NONE_ADDED = { loaded: false, error: false, doors: false, walls: false, windows: false, floors: false, hvac: false, sprinklers: false, prices: {} };
+const NONE_ADDED = { loaded: false, error: false, catalogue_error: false, doors: false, walls: false, windows: false, floors: false, hvac: false, sprinklers: false, prices: {} };
 let addedNow = NONE_ADDED;
 let addedPending = null;
+let addedLastRefreshMs = 0;
 const addedListeners = new Set();
 export function refreshAddedModels() {
-  addedPending = api.kaAddedModels().then((r) => ({ added: r?.added || {}, prices: r?.prices || {} }), () => null).then((got) => {
+  addedLastRefreshMs = Date.now();
+  addedPending = api.kaAddedModels().then((r) => ({ added: r?.added || {}, prices: r?.prices || {}, catalogue_error: !!r?.catalogue_error }), () => null).then((got) => {
     if (!got) {
       // a failed check keeps what an earlier answer said (a model added a minute ago stays offered); never an answer: the error
       addedNow = addedNow.loaded && !addedNow.error ? { ...addedNow, error: true } : { ...NONE_ADDED, loaded: true, error: true };
       for (const l of addedListeners) l(addedNow);
       return addedNow;
     }
-    const { added: a, prices } = got;
+    const { added: a, prices, catalogue_error } = got;
+    const prevGood = addedNow.loaded && !addedNow.error;
+    // On a transient catalogue blip, preserve any model/price already confirmed earlier in this session instead of dropping Walls/Doors/Windows
+    const mergedPrices = catalogue_error && prevGood
+      ? { ...(addedNow.prices || {}), ...(prices && typeof prices === "object" ? prices : {}) }
+      : (prices && typeof prices === "object" ? prices : {});
+    const pick = (id) => (catalogue_error && prevGood ? (!!a[id] || !!addedNow[id]) : !!a[id]);
     // prices: {kind: dollars per sheet} for the models that list one (the Run models menu says it before the click)
     // analytics: a model that was not added at the previous answer and is now (never the first answer: that is only what was already there)
-    if (addedNow.loaded && !addedNow.error) for (const id of DRAWING_MODELS) if (!addedNow[id] && a[id]) noteModelAdded(id);
-    addedNow = { loaded: true, error: false, doors: !!a.doors, walls: !!a.walls, windows: !!a.windows, floors: !!a.floors, hvac: !!a.hvac, sprinklers: !!a.sprinklers, prices: prices && typeof prices === "object" ? prices : {} };
+    if (prevGood) for (const id of DRAWING_MODELS) if (!addedNow[id] && pick(id)) noteModelAdded(id);
+    addedNow = {
+      loaded: true,
+      error: false,
+      catalogue_error,
+      doors: pick("doors"),
+      walls: pick("walls"),
+      windows: pick("windows"),
+      floors: pick("floors"),
+      hvac: pick("hvac"),
+      sprinklers: pick("sprinklers"),
+      prices: mergedPrices,
+    };
     for (const l of addedListeners) l(addedNow);
     return addedNow;
   });
+  return addedPending;
+}
+/** Re-check /api/ka/added-models when opening the AI takeoff menu if an earlier startup call missed the catalogue or prices. */
+export function ensureAddedModelsFresh() {
+  const anyModel = DRAWING_MODELS.some((id) => addedNow[id]);
+  const missingCatalogue = !addedNow.doors && !addedNow.walls && !addedNow.windows;
+  const missingPrices = anyModel && Object.keys(addedNow.prices || {}).length === 0;
+  const stale = !addedNow.loaded || addedNow.error || addedNow.catalogue_error || (anyModel && (missingCatalogue || missingPrices));
+  if (stale && Date.now() - addedLastRefreshMs > 4000) return refreshAddedModels();
   return addedPending;
 }
 export function useAddedModels() {
