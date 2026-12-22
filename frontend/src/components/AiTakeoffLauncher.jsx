@@ -342,7 +342,7 @@ export default function AiTakeoffLauncher({ projectId, sheetId = "", readOnly = 
                 {added.catalogue_error && (
                   <button type="button" className="as-link-btn ait-all-trades" disabled={checkingModels}
                     onClick={() => { setCheckingModels(true); refreshAddedModels().finally(() => setCheckingModels(false)); }}>
-                    {checkingModels ? tx("Checking…") : tx("Refresh models")}
+                    {checkingModels ? tx("Checking…") : tx("Refresh")}
                   </button>
                 )}
               </div>
