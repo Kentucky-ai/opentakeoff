@@ -1487,7 +1487,7 @@ function TakeoffsPanel({
         {full && on && (
           <ConditionAppearanceEditor cond={c} onUpdateCond={onUpdateCond} rollMeta={rollMetaByCond[c.id]} onEditSettings={onEditConditionSettings} onBaseDoors={onBaseDoors} />
         )}
-        {full && on && <RunBreakdown shapes={shapes} condId={c.id} style={{ margin: "4px 10px 8px" }} />}
+        {full && on && <RunBreakdown shapes={shapes} condId={c.id} units={units} style={{ margin: "4px 10px 8px" }} />}
         {full && on && c.id === activeCond && <TradeQuantities cond={c} conditions={conditions} shapes={shapes} metric={units === "metric"}
           onAddSupportRow={onAddSupportRow} onUpdateBuildupRow={onUpdateBuildupRow} onApplyRows={onApplyTradeRows} onSetEdgeRole={onSetEdgeRole} onSetMultiplier={() => onUpdateCond?.({ multiplier: 1 })} ringFt={tradeRingFt}
           onSaveInputs={(trade_inputs) => onUpdateCond?.({ trade_inputs })} />}

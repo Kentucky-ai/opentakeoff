@@ -131,7 +131,7 @@ body:has(.qp:not(.sp-docked)) #otp-right-rail { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .qp { animation: none; } }
 
 /* the progress / free-pages notch centres over the drawing, never over the right column (Conditions 236px, Scope 360px) */
-body:has(.cv-cond-col:not([data-rail-hidden])) .cv-hang { left: calc(50% - 118px); max-width: calc(100% - 284px); }
+body:has(.cv-cond-col:not([data-rail-hidden])) .cv-hang { left: calc(50% - var(--cv-cond-w, 236px) / 2); max-width: calc(100% - var(--cv-cond-w, 236px) - 48px); }
 body:has(.cv-cond-col[data-scope]) .cv-hang { left: calc(50% - 180px); max-width: calc(100% - 408px); }
 .cv-hang .cv-strip-text span { min-width: 0; }
 /* Scope fills the right column: the floating Conditions / Assistant launchers stay away until it closes */

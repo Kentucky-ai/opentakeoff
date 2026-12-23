@@ -1,4 +1,5 @@
 {
+ "Remove file": "Retirer le fichier",
  " (1 edit kept here)": " (1 modification conservée ici)",
  " (1 edit waiting)": " (1 modification en attente)",
  " ({{n}} edits kept here)": " ({{n}} modifications conservées ici)",
@@ -3766,7 +3767,7 @@
  "Include in export": "Inclure dans l’export",
  "Include in the bid, or remove it": "Inclure dans la soumission, ou le retirer",
  "Include row": "Inclure la ligne",
- "Include run {{id}}, {{v1}} LF": "Inclure le tracé {{id}}, {{v1}} LF",
+ "Include run {{id}}, {{length}}": "Inclure le tracé {{id}}, {{length}}",
  "Include {{v1}}": "Inclure {{v1}}",
  "Included in the installed price": "Inclus dans le prix posé",
  "Includes": "Inclut",

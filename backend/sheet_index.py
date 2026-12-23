@@ -36,6 +36,17 @@ PDFIUM_READER_VERSION = 6  # source spacing/advances/clips; 6: a north arrow lab
 _STOP = {"THE", "AND", "OF", "FOR", "TO", "A", "AN", "IN", "ON", "AT", "WITH", "SHEET", "TITLE", "PLAN", "PLANS"}
 
 
+def full_sheet_no(number, file: str) -> str:
+    """The drawing number the file name carries, when what was read is only the project code that starts it ("ABC01" on
+    ABC01-E-R-104-0, which made every drawing of a project a revision of the others). Else the number as read.
+    frontend/src/lib/sheetNames.js fullSheetNumber is the canvas copy."""
+    num = str(number or "").strip()
+    if not num or re.search(r"[-_\s.]", num):
+        return num
+    m = re.match(rf"({re.escape(num)}(?:-[A-Z]{{1,3}}){{2,}}-\d{{2,4}}(?:-[A-Z0-9]{{1,2}})?)(?![A-Z0-9])", str(file or ""), re.I)
+    return m.group(1).upper() if m else num
+
+
 def norm_sheet_no(s: str | None) -> str:
     """Identity of a sheet number: case, spaces, dashes and underscores fold
     (A-101 == A101 == a 101); the DOT stays — A1.01 and A101 are different

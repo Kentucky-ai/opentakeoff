@@ -18,7 +18,7 @@ const panels = read("styles/canvasPanels.css");
 assert(/\.qp\.sp\s*\{[^}]*flex-direction:\s*column/.test(panels) && /\.qp\.sp > \.qp-body\s*\{[^}]*flex:\s*1 1 auto[^}]*min-height:\s*0/.test(panels),
   "only Scope's list stretches");
 assert(/\.qp\.sp \.sp-trades\s*\{[^}]*flex-wrap:\s*wrap/.test(panels), "every trade tab stays in view");
-assert(/SCOPE_COL_W = "clamp\(236px, calc\(100vw - var\(--assistant-w, 0px\)/.test(canvas) && /width: scopeSide \? SCOPE_COL_W : 236/.test(canvas),
+assert(/SCOPE_COL_W = "clamp\(236px, calc\(100vw - var\(--assistant-w, 0px\)/.test(canvas) && /width: scopeSide \? SCOPE_COL_W : condW/.test(canvas),
   "the Scope column narrows while the Assistant is docked");
 const placed = read("lib/canvasPanels.js");
 assert(/panelBarLeft\(a\)/.test(placed.slice(placed.indexOf("export function assistantRect"))), "the floating Assistant opens left of the panel bar");

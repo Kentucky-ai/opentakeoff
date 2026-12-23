@@ -51,7 +51,7 @@ assert.match(measureChangeBlock(floor, "count", [{ id: "x", condition_id: "f1", 
 const canvas = readFileSync(new URL("../frontend/src/pages/TakeoffCanvas.jsx", import.meta.url), "utf8");
 assert.match(canvas, /<select value=\{conditionMeasure\(aCond\)\} aria-label=\{tx\("Condition measure"\)\}/);
 assert.match(canvas, /<option key=\{o\.measure\} value=\{o\.measure\} disabled=\{!o\.current && !!o\.block\}>/, "an unavailable measure is greyed");
-assert.match(canvas, /\{why\.length > 0 && <span data-measure-why/, "and the reason is shown");
+assert.match(canvas, /why\.map\(\(w\) => <span key=\{w\} data-measure-why/, "and every reason is shown");
 assert.match(canvas, /const \{ shapes: next, converted \} = convertMeasure\(c, to, shapes\);\n\s+const ok = await confirmDialog\(/, "a conversion asks first");
 assert.match(canvas, /focusSuggestion\(sid, \{ select: !restored \}\)/, "a reload in review frames without selecting");
 assert.match(canvas, /const openReview = \(condId = "", sheet = ""\) => \{\n\s+reviewFromUrlRef\.current = false;/, "opening review by hand still selects");

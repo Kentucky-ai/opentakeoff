@@ -1,4 +1,5 @@
 {
+ "Remove file": "Удалить файл",
  "These files will be left out of the restore": "Эти файлы не будут восстановлены",
  "Drawing area. With a drawing tool chosen: arrow keys move a crosshair, Shift for bigger steps, Alt to jump to a snap point, Enter places a point, Enter twice finishes, Backspace takes back the last point, Escape cancels.": "Область рисования. При выбранном инструменте рисования: клавиши-стрелки двигают перекрестие, Shift — большие шаги, Alt — переход к точке привязки, Enter ставит точку, двойной Enter завершает, Backspace возвращает последнюю точку, Escape отменяет.",
  "Drawing floor areas from the wall lines": "Рисование площадей пола по линиям стен",
@@ -5107,7 +5108,7 @@
  "Include in export": "Включить в экспорт",
  "Include in the bid, or remove it": "Включить в тендерное предложение или удалить",
  "Include row": "Включить строку",
- "Include run {{id}}, {{v1}} LF": "Включить трассу {{id}}, {{v1}} LF",
+ "Include run {{id}}, {{length}}": "Включить трассу {{id}}, {{length}}",
  "included the row": "строка включена",
  "Includes a manifest with a checksum for every file. Never included: passwords, mailbox connections, sign-in sessions and billing records.": "Содержит манифест с контрольной суммой для каждого файла. Никогда не включаются: пароли, подключения к почтовым ящикам, сеансы входа и платёжные записи.",
  "inclusion": "включение",

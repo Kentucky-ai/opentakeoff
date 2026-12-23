@@ -1,4 +1,5 @@
 {
+ "Remove file": "Datei entfernen",
  "These files will be left out of the restore": "Diese Dateien werden nicht wiederhergestellt",
  "— ⏎ creates, Esc discards.": "— ⏎ erstellt, Esc verwirft.",
  "— a save problem, not something missing from the drawings:": "— ein Speicherproblem, nicht etwas, das in den Zeichnungen fehlt:",
@@ -4015,7 +4016,7 @@
  "Include in export": "In Export einschließen",
  "Include in the bid, or remove it": "In das Angebot aufnehmen oder entfernen",
  "Include row": "Zeile einschließen",
- "Include run {{id}}, {{v1}} LF": "Lauf {{id}}, {{v1}} LF einschließen",
+ "Include run {{id}}, {{length}}": "Lauf {{id}}, {{length}} einschließen",
  "included the row": "Zeile eingeschlossen",
  "Includes a manifest with a checksum for every file. Never included: passwords, mailbox connections, sign-in sessions and billing records.": "Enthält ein Manifest mit einer Prüfsumme für jede Datei. Niemals enthalten: Passwörter, Postfachverbindungen, Anmeldesitzungen und Abrechnungsdaten.",
  "inclusion": "Einschluss",

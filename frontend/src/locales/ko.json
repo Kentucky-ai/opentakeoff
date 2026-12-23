@@ -1,4 +1,5 @@
 {
+ "Remove file": "파일 제거",
  "These files will be left out of the restore": "다음 파일은 복원되지 않습니다",
  " ({{n}} edits kept here)": " ({{n}}개 편집이 여기에 보관됨)",
  " ({{n}} edits waiting)": " ({{n}}개 편집 대기 중)",
@@ -4312,7 +4313,7 @@
  "Include in export": "내보내기에 포함",
  "Include in the bid, or remove it": "입찰에 포함하거나 제거하세요",
  "Include row": "행 포함",
- "Include run {{id}}, {{v1}} LF": "실행 {{id}} 포함, {{v1}} LF",
+ "Include run {{id}}, {{length}}": "실행 {{id}} 포함, {{length}}",
  "included the row": "행을 포함했습니다",
  "Includes a manifest with a checksum for every file. Never included: passwords, mailbox connections, sign-in sessions and billing records.": "모든 파일에 대한 체크섬이 포함된 매니페스트가 포함됩니다. 비밀번호, 사서함 연결, 로그인 세션 및 청구 기록은 절대 포함되지 않습니다.",
  "inclusion": "포함",

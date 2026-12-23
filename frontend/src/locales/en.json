@@ -1,4 +1,5 @@
 {
+ "Remove file": "Remove file",
  " · Finish plan": " · Finish plan",
  " ({{n}} edits kept here)": " ({{n}} edits kept here)",
  " ({{n}} edits waiting)": " ({{n}} edits waiting)",
@@ -5434,7 +5435,7 @@
  "Include in export": "Include in export",
  "Include in the bid, or remove it": "Include in the bid, or remove it",
  "Include row": "Include row",
- "Include run {{id}}, {{v1}} LF": "Include run {{id}}, {{v1}} LF",
+ "Include run {{id}}, {{length}}": "Include run {{id}}, {{length}}",
  "Included · reopen": "Included · reopen",
  "Included in the installed price": "Included in the installed price",
  "included the row": "included the row",

@@ -1402,6 +1402,9 @@ def summary(project_id: str, *, sheets: bool = True) -> dict:
     if out_sheets:
         _page_lineage(record, out_sheets)
         _resolved_identities(project_id, out_sheets)
+        import sheet_index
+        for row in out_sheets:
+            row["sheet_no"] = sheet_index.full_sheet_no(row.get("sheet_no"), row.get("file"))
         import sheet_names
         sheet_names.apply_to_rows(project_id, out_sheets)   # a name a person gave wins (the canvas shows the same)
     # a plain upload whose sheet numbers the set already has: Documents offers to record it as an addendum

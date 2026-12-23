@@ -1,4 +1,5 @@
 {
+ "Remove file": "Xóa tệp",
  "These files will be left out of the restore": "Các tệp này sẽ không được khôi phục",
  "Drawing area. With a drawing tool chosen: arrow keys move a crosshair, Shift for bigger steps, Alt to jump to a snap point, Enter places a point, Enter twice finishes, Backspace takes back the last point, Escape cancels.": "Vùng vẽ. Khi đã chọn công cụ vẽ: phím mũi tên di chuyển tâm ngắm, Shift để bước lớn hơn, Alt để nhảy đến điểm bắt dính, Enter đặt một điểm, nhấn Enter hai lần để hoàn tất, Backspace lấy lại điểm cuối, Escape để hủy.",
  "Drawing floor areas from the wall lines": "Đang vẽ vùng sàn từ các đường tường",
@@ -5107,7 +5108,7 @@
  "Include in export": "Bao gồm trong bản xuất",
  "Include in the bid, or remove it": "Đưa vào hồ sơ dự thầu, hoặc xóa",
  "Include row": "Bao gồm hàng",
- "Include run {{id}}, {{v1}} LF": "Bao gồm đường chạy {{id}}, {{v1}} LF",
+ "Include run {{id}}, {{length}}": "Bao gồm đường chạy {{id}}, {{length}}",
  "included the row": "đã bao gồm hàng",
  "Includes a manifest with a checksum for every file. Never included: passwords, mailbox connections, sign-in sessions and billing records.": "Có kèm bảng kê với mã kiểm tra cho từng tệp. Không bao giờ bao gồm: mật khẩu, kết nối hộp thư, phiên đăng nhập và hồ sơ thanh toán.",
  "inclusion": "mục bao gồm",
