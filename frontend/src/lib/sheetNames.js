@@ -39,12 +39,24 @@ export function filenameSheetNumber(file) {
   return cand;
 }
 
+// A title block reader can take the project code that starts a drawing number for the number itself: "ABC01" on
+// ABC01-E-R-104-0, so every drawing of the project had one number and each was offered as an addendum of the others.
+// When the file name carries the full number that starts with what was read, that is the number (backend/sheet_index.py
+// full_sheet_no is the server copy).
+export function fullSheetNumber(number, file) {
+  const num = String(number || "").trim();
+  if (!num || /[-_\s.]/.test(num)) return num;
+  const esc = num.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = String(file || "").match(new RegExp(`^(${esc}(?:-[A-Z]{1,3}){2,}-\\d{2,4}(?:-[A-Z0-9]{1,2})?)(?![A-Z0-9])`, "i"));
+  return m ? m[1].toUpperCase() : num;
+}
+
 // { number, title, full, named }: `named` is false when only the file name/page is known (a quick rename helps there).
 export function sheetName(key, { labels = {}, indexed = {}, revisions = {}, fileBase = null } = {}) {
   const k = String(key || "");
   const [file, pg] = k.split("#");
   const page = Number(pg) || 1;
-  const number = String(labels[k] || revisions[k]?.sheet_no || indexed[k]?.sheet_no || "").trim();
+  const number = fullSheetNumber(labels[k] || revisions[k]?.sheet_no || indexed[k]?.sheet_no, file);
   // the plan index's row carries the record's resolved title (or says none was read: title_note); an addendum page's
   // lineage title is the reader's own snapshot, used only where the index has no word on the page
   const idx = indexed[k];

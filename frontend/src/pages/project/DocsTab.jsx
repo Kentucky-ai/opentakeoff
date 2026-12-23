@@ -34,6 +34,7 @@ import PaidFeatureLocked, { AddFeatureAction } from "../../components/PaidFeatur
 import { usePaidFeatures } from "../../hooks/useKentuckyExtensions.js";
 import UnreadPages from "../../components/UnreadPages.jsx";
 import { api } from "../../api.js";
+import { removeFile } from "../../lib/removeFile.js";
 import SheetTitle from "../../components/SheetTitle.jsx";
 import { renamedSheetCell, sheetTitleCell } from "../../lib/sheetNames.js";
 import { confirmDialog } from "../../lib/dialogs.js";
@@ -445,23 +446,6 @@ function SheetIndexTable({ projectId, sheets, docs, state }) {
       </div>
     </>
   );
-}
-
-// a file uploaded by mistake (owner decision 2026-11-21): confirm, naming the takeoffs drawn on it; Undo puts it back
-async function removeFile(projectId, name, onChanged) {
-  let takeoffs = 0;
-  try { takeoffs = (await api.documentRemoval(projectId, name)).takeoffs || 0; } catch (e) { toast(tx("Could not remove {{name}}: {{message}}", { name, message: e.message }), { tone: "warn" }); return; }
-  const ok = await confirmDialog({ title: tx("Remove {{name}}?", { name }), tone: "danger", confirmLabel: tx("Remove"),
-    body: takeoffs ? tx("{{plural}} drawn on its sheets will not show while it is out (they are kept, not deleted). Undo puts the file back.", { plural: plural(takeoffs, "takeoff") })
-      : tx("Nothing is drawn on it. Undo puts the file back.") });
-  if (!ok) return;
-  try {
-    const r = await api.removeDocument(projectId, name);
-    onChanged?.();
-    toast(tx("Removed {{name}}{{v1}}.", { name, v1: r.takeoffs ? " " + tx("({{plural}} kept)", { plural: plural(r.takeoffs, "takeoff") }) : "" }), { tone: "info", key: `remove-${name}`, ms: 15000,
-      action: { label: tx("Undo"), onClick: () => api.restoreDocument(projectId, r.token).then(() => { onChanged?.(); toast(tx("{{name}} is back.", { name }), { tone: "positive" }); })
-        .catch((e) => toast(tx("Could not put {{name}} back: {{message}}", { name, message: e.message }), { tone: "warn" })) } });
-  } catch (e) { toast(tx("Could not remove {{name}}: {{message}}", { name, message: e.message }), { tone: "warn" }); }
 }
 
 export default function DocumentsStage({ id, project, model, docs, planIndex, job, running, estimate, claudeReady, isManager, canGenerate, generateWhy, generate,

@@ -60,6 +60,7 @@ export default function SheetGallery({
   projectId, planIndex,
   // PDF page tools (phase 5): (body) => Promise<server reply>; absent = no page tools (read-only seats)
   onPageTool = null,
+  onRemoveFile = null,
 }) {
   // what the backend's plan-set index read: sheet numbers and scales for every
   // page, before a single thumbnail is rasterized
@@ -415,6 +416,10 @@ export default function SheetGallery({
   const matchesQuery = (key) => `${labelOf(key)} ${titleOf(key)} ${key}`.toLowerCase().includes(query.trim().toLowerCase());
   const visibleKeys = groups.flatMap((grp) => grp.keys).filter(matchesQuery);
   const allSelected = visibleKeys.length > 0 && visibleKeys.every((k) => sel.includes(k));
+  // the one file whose every page is ticked (a one-page file is one tick)
+  const selFiles = [...new Set(sel.map((k) => parseSheetKey(k).file))];
+  const selPages = selFiles.length === 1 ? (pages[selFiles[0]] || sheets.find((sh) => sh.name === selFiles[0])?.pages || 0) : 0;
+  const removableFile = selPages > 0 && sel.length >= selPages ? selFiles[0] : "";
   // Open all selected: at most MAX_OPEN_AT_ONCE new tabs per click (Select all on a 112-sheet set opened 112 tabs, and
   // that list came back on every open); the rest stay in the gallery, and the person is told so
   const openSelected = () => {
@@ -547,6 +552,11 @@ export default function SheetGallery({
             <button type="button" className="ssb-primary" onClick={saveLevel}>{levelDraft.trim() ? tx("Set level on {{length}}", { length: sel.length }) : tx("Clear level on {{length}}", { length: sel.length })}</button>
             <button type="button" className="ssb-quiet" onClick={() => setLevelDraft(null)}>{tx("Cancel")}</button>
           </span>
+        )}
+        {/* a whole file goes from here; Pages… edits pages inside one and cannot remove it (user report 2026-12-23) */}
+        {onRemoveFile && removableFile && (
+          <button type="button" className="ssb-quiet" data-remove-file onClick={async () => { if (await onRemoveFile(removableFile)) setSel([]); }}
+            title={tx("Take this file out of the project (Undo puts it back)")}>{tx("Remove file")}</button>
         )}
         {sel.length > 0 && onPageTool && (
           <button type="button" className="ssb-quiet" onClick={() => setPageTools((v) => !v)} aria-expanded={pageTools}

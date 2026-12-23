@@ -70,6 +70,7 @@ import { rightRail } from "../lib/rightRail.js";
 import { conditionPlainName, codeSubtitle } from "../lib/conditionName.js";
 import { takeoffByTag, groupOpenings, orderScheduleCopies, scheduleRowCount, conditionScheduleCount } from "../lib/scheduleWorkspace.js";
 import { proposalItems } from "../lib/proposalReview.js";
+import { removeFile } from "../lib/removeFile.js";
 import SheetGallery from "../components/SheetGallery.jsx";
 import PlanSchedules, { SCHEDULES_FLOAT_KEY } from "../components/PlanSchedules.jsx";
 import { personTrades, sheetDiscipline } from "../lib/scheduleTrades.js";
@@ -794,6 +795,9 @@ const inModal = (e) => !!e?.target?.closest?.('[role="dialog"][aria-modal="true"
 // The Scope column (Plan Indexer) is wider than the Conditions column it replaces, but never at the drawing's cost: a
 // docked Assistant takes its width from the same row (live 2026-12-14: Assistant + Scope left the drawing ~580 px), so
 // the column narrows back toward the Conditions width as the room runs out.
+const COND_W_MIN = 236, COND_W_MAX = 560, COND_W_KEY = "otp:cond-rail-w";
+// never more than half the window, so the plan stays workable
+const clampCondW = (w) => Math.round(Math.max(COND_W_MIN, Math.min(w, COND_W_MAX, (typeof window !== "undefined" ? window.innerWidth : 1600) / 2)));
 const SCOPE_COL_W = "clamp(236px, calc(100vw - var(--assistant-w, 0px) - 960px), 360px)";
 
 export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "" }) {
@@ -1762,6 +1766,16 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
   // canvas (~104px of a 13" laptop's height, permanently). They're one vertical
   // rail now; collapsed it's a 46px swatch strip. Per-user, persisted, same
   // localStorage-as-store pattern as focus mode / dark mode.
+  // the Conditions rail's width, dragged from its left edge and remembered on this computer
+  const [condW, setCondW] = useState(() => {
+    try { return clampCondW(Number(localStorage.getItem(COND_W_KEY)) || COND_W_MIN); } catch { return COND_W_MIN; }
+  });
+  const condDragRef = useRef(null);
+  useEffect(() => {
+    document.body.style.setProperty("--cv-cond-w", `${condW}px`);
+    try { localStorage.setItem(COND_W_KEY, String(condW)); } catch { /* this session only */ }
+    return () => { document.body.style.removeProperty("--cv-cond-w"); };
+  }, [condW]);
   const [railOpen, setRailOpen] = useState(() => {
     try { return window.innerWidth > 600 && localStorage.getItem("spline_cond_rail") !== "0"; } catch { return window.innerWidth > 600; }
   });
@@ -2303,6 +2317,18 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
     }
     return r;
   }
+  // Sheets → Remove file: the file leaves the plan set in place, and its tabs close with it; Undo brings it back
+  const removePlanFile = (name) => removeFile(id, name, async () => {
+    const sh = await api.canvasSheets(id);
+    for (const x of sh.sheets || []) if (x.sha256) shaByFileRef.current.set(x.name, x.sha256);
+    for (const x of sh.sheets || []) if (x.pages > 0) pagesByFileRef.current.set(x.name, x.pages);
+    setSheets(sh.sheets || []); setPageRevisions(sh.page_revisions || {}); setVoidedMap(sh.voided || {});
+    const here = new Set((sh.sheets || []).map((x) => x.name));
+    const stays = (k) => here.has(parseSheetKey(k).file);
+    setOpenTabs((t) => t.filter(stays));
+    setSheetGroup((g) => g.filter(stays));
+    if (curSheetKey && !stays(curSheetKey)) { const next = (sh.sheets || []).find((x) => !x.superseded_by); if (next) goToSheet(next.name); }
+  });
   // Google Drive / Microsoft 365 sync (components/CloudSyncDialog.jsx, lib/cloud/projectSync.js): the project's side of
   // a sync — its takeoff (read after any save in flight; a merged takeoff is written with its base rev and adopted like
   // a page edit) and its plan files.
@@ -3973,7 +3999,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
   // panelW/takeoffsOpen: docking or resizing the Takeoffs panel changes the
   // container rect without a transform change. repaintTick: bumped by the
   // visibilitychange recovery below.
-  useEffect(() => { syncTilePanelsRef.current(); }, [tf, groupSig, status, panelW, takeoffsOpen, darkMode, repaintTick]);
+  useEffect(() => { syncTilePanelsRef.current(); }, [tf, groupSig, status, panelW, condW, takeoffsOpen, darkMode, repaintTick]);
 
   // Primary recovery for a stalled tile fetch: a hidden tab can suspend
   // in-flight work indefinitely with no error (Chrome throttles rAF-gated
@@ -16491,13 +16517,20 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
           onDragOver={(e) => { if (e.dataTransfer.types.includes(CONDITION_DND_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
           onDrop={(e) => { if (!e.dataTransfer.types.includes(CONDITION_DND_MIME)) return; e.preventDefault(); const cid = e.dataTransfer.getData(CONDITION_DND_MIME); if (cid) pinToPalette(cid); }}
           className="cv-cond-col" data-guide-dock="" data-scope={scopeSide ? "" : undefined} data-rail-hidden={(quick || noPlans || !railOpen || (schedulesDocked && view === "canvas") || cvPanelOn || decisionFocus?.kind === "Index") && !scopeSide ? "" : undefined}
-          style={{ width: scopeSide ? SCOPE_COL_W : 236, flexShrink: 0, display: (quick || noPlans || !railOpen || (schedulesDocked && view === "canvas") || cvPanelOn || decisionFocus?.kind === "Index") && !scopeSide ? "none" : "flex", flexDirection: "column", overflow: "hidden" }}>
+          style={{ width: scopeSide ? SCOPE_COL_W : condW, flexShrink: 0, display: (quick || noPlans || !railOpen || (schedulesDocked && view === "canvas") || cvPanelOn || decisionFocus?.kind === "Index") && !scopeSide ? "none" : "flex", flexDirection: "column", overflow: "hidden" }}>
           {/* Scope (Plan Indexer) takes the Conditions column's place, wider: its rows become conditions */}
           {scopeSide && <CanvasScopePanel docked projectId={id} open conditions={conditions}
           refreshKey={projectQuestions.data?.rev ?? ""} sheetLabel={sheetBaseLabel} onClose={() => setScopeOn(false)}
           onFocus={(f) => { decisionZoomedRef.current = ""; setDecisionFocus(f); }} onTakeOff={takeOffScopeItem}
           onAddRows={readOnly ? null : addScheduleRows} marked={scopeMarked}
           onQuestion={(qid) => { setQuestionFocusId(qid || ""); setSidePanel("questions"); }} />}
+          {!scopeSide && <div className="cv-cond-resize" data-cond-resize role="separator" aria-orientation="vertical" tabIndex={0}
+            aria-label={tx("Drag to resize")} title={tx("Drag to resize")} aria-valuenow={condW} aria-valuemin={COND_W_MIN} aria-valuemax={COND_W_MAX}
+            onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); condDragRef.current = { x: e.clientX, w: condW }; }}
+            onPointerMove={(e) => { const d = condDragRef.current; if (d) setCondW(clampCondW(d.w + d.x - e.clientX)); }}
+            onPointerUp={() => { condDragRef.current = null; }} onPointerCancel={() => { condDragRef.current = null; }}
+            onDoubleClick={() => setCondW(COND_W_MIN)}
+            onKeyDown={(e) => { const step = e.key === "ArrowLeft" ? 20 : e.key === "ArrowRight" ? -20 : 0; if (step) { e.preventDefault(); e.stopPropagation(); setCondW((w) => clampCondW(w + step)); } }} />}
           {/* header — title + the collapse toggle */}
           <div className="cv-col-head" style={{ display: "flex", alignItems: "center", justifyContent: railOpen ? "space-between" : "center", gap: 6, padding: railOpen ? "7px 8px 7px 12px" : "7px 0", borderBottom: "1px solid var(--ink-faint)" }}>
             {railOpen && <span className="cv-panel-title">{tx("Conditions")}{sheetKey ? <span className="cv-col-sub"> · {sheetLabel(sheetKey)}</span> : null}</span>}
@@ -16759,7 +16792,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
                       {opts.map((o) => <option key={o.measure} value={o.measure} disabled={!o.current && !!o.block}>
                         {`${words[o.measure]} (${measureUnit(o.measure, units)})`}</option>)}
                     </select>
-                    {why.length > 0 && <span data-measure-why style={{ color: "var(--ink-muted)", fontSize: 11, lineHeight: 1.35, whiteSpace: "normal" }}>{why[0]}</span>}
+                    {why.map((w) => <span key={w} data-measure-why style={{ color: "var(--ink-muted)", fontSize: 11, lineHeight: 1.35, whiteSpace: "normal" }}>{w}</span>)}
                   </span>
                 </div>;
               })()}
@@ -16840,14 +16873,15 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
                     style={{ width: 52, padding: "3px 5px", borderRadius: "var(--cv-r, 0)", border: "1px solid var(--ink-faint)", fontSize: 12 }} />
                 </span>}
               </div>
+              {/* the line colour stays in view: under "More settings" people read it as gone (user report 2026-12-23) */}
+              <div className="cv-ce-row">
+                <span className="cv-field-label" id="cv-line-label">{tx("Line")}</span>
+                <span className="cv-swatches">{PALETTE.map((p, i) => <button key={p} type="button" className="cv-swatch" aria-label={tx("Line colour {{v1}}", { v1: i + 1 })} aria-pressed={aCond.color === p} onClick={() => updateCond(aCond.fill !== NO_FILL && (aCond.fill === aCond.color || aCond.measure_kind === "linear" || aCond.measure_kind === "count") ? { color: p, fill: p } : { color: p })} style={{ "--swatch": p }} />)}</span>
+              </div>
               <details className="cv-cond-more" data-cond-more>
                 <summary>{tx("More settings")}</summary>
                 <p className="ot-help" style={{ margin: "4px 0 0" }}>{tx("Colours, hatch, pitch (a roof or ramp slope: inches of rise per 12 of run), the finish type and the subfloor. The defaults are fine for most jobs.")}</p>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingTop: 8 }}>
-              <div className="cv-ce-row">
-                <span className="cv-field-label" id="cv-line-label">{tx("Line")}</span>
-                <span className="cv-swatches">{PALETTE.map((p, i) => <button key={p} type="button" className="cv-swatch" aria-label={tx("Line colour {{v1}}", { v1: i + 1 })} aria-pressed={aCond.color === p} onClick={() => updateCond({ color: p })} style={{ "--swatch": p }} />)}</span>
-              </div>
               <div className="cv-ce-row">
                 {/* the label column holds "no fill" under its word, so the colours sit in two even rows like Line's */}
                 <span className="cv-field-label cv-fill-label">{tx("Fill")}
@@ -17232,7 +17266,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
           <ChangeTints projectId={id} enabled={!!syncSeed?.collab && view === "canvas"} sheetKey={focusKey || sheetKey} panels={panels} transform={tf} />
           <CanvasQualityLayer ref={qaLayerRef} projectId={id} panels={panels} transform={tf} shapes={shapes} conditions={conditions}
             me={authUser?.user_id || ""} collab={!!syncSeed?.collab} canEdit={!readOnly} onTrim={trimOverlap} onReviewChange={setQaReviewOpen} />
-          {tool === "runpick" && <RunPickPanel pick={netPick} liking={netLiking} condTag={aCond?.finish_tag} conditions={conditions} activeCond={activeCond}
+          {tool === "runpick" && <RunPickPanel pick={netPick} units={units} liking={netLiking} condTag={aCond?.finish_tag} conditions={conditions} activeCond={activeCond}
             onAcceptBySystem={() => acceptNetPick(null, true)}
             onToggle={(nid) => setNetPick((t) => t && { ...t, items: t.items.map((it) => it.id === nid ? { ...it, on: !it.on } : it) })}
             onFocus={setNetFocus} onLike={likeThis} onAccept={acceptNetPick} onClear={() => { setNetPick(null); setNetFocus(null); }} />}
@@ -19358,6 +19392,7 @@ export default function TakeoffCanvas({ projectBase = "canvas", projectSheet = "
           openTabs={openTabs} onOpen={openSheets} onClose={() => setView("canvas")} canClose={openTabs.length > 0}
           stitches={stitches} stitchBusy={stitchBusy} onStitch={createStitch} onOpenStitch={openStitch} onDeleteStitch={deleteStitch}
           onPageTool={readOnly ? null : runPageTool}
+          onRemoveFile={readOnly ? null : removePlanFile}
           levels={sheetLevels} badgeFor={(k) => <SheetBadge state={sheetLocks} sheetId={k} />}
           onAddPlans={readOnly ? null : uploadFirstPlans} addPlansNote={firstUpload.err || firstUpload.msg}
           pageRevs={pageRevisions} onAddenda={() => setShowAddenda(true)} onFind={() => setPlanSearchOpen(true)}

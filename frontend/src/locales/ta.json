@@ -1,4 +1,5 @@
 {
+ "Remove file": "கோப்பை அகற்று",
  "These files will be left out of the restore": "இந்தக் கோப்புகள் மீட்டமைக்கப்படாது",
  "Drawing area. With a drawing tool chosen: arrow keys move a crosshair, Shift for bigger steps, Alt to jump to a snap point, Enter places a point, Enter twice finishes, Backspace takes back the last point, Escape cancels.": "வரைபரப்பு. வரைகருவி தேர்ந்தெடுக்கப்பட்டிருக்கும்போது: அம்புக்குறி விசைகள் குறுக்குக்கோட்டை நகர்த்தும், பெரிய படிகளுக்கு Shift, ஒட்டுப் புள்ளிக்குத் தாவ Alt, Enter ஒரு புள்ளியை இடும், இருமுறை Enter முடிக்கும், Backspace கடைசிப் புள்ளியைத் திரும்பப் பெறும், Escape ரத்துசெய்யும்.",
  "Drawing floor areas from the wall lines": "சுவர்க் கோடுகளிலிருந்து தளப் பரப்புகளை வரைகிறது",
@@ -5107,7 +5108,7 @@
  "Include in export": "ஏற்றுமதியில் சேர்",
  "Include in the bid, or remove it": "ஒப்பந்தப்புள்ளியில் சேர்க்கவும், அல்லது நீக்கவும்",
  "Include row": "வரிசையைச் சேர்",
- "Include run {{id}}, {{v1}} LF": "ஓட்டம் {{id}}, {{v1}} LF ஐச் சேர்",
+ "Include run {{id}}, {{length}}": "ஓட்டம் {{id}}, {{length}} ஐச் சேர்",
  "included the row": "வரிசையைச் சேர்த்தது",
  "Includes a manifest with a checksum for every file. Never included: passwords, mailbox connections, sign-in sessions and billing records.": "ஒவ்வொரு கோப்புக்கும் சரிபார்ப்புத் தொகையுடன் ஒரு மேனிபெஸ்ட் அடங்கும். கடவுச்சொற்கள், அஞ்சல்பெட்டி இணைப்புகள், உள்நுழைவு அமர்வுகள் மற்றும் பில்லிங் பதிவுகள் ஒருபோதும் சேர்க்கப்படாது.",
  "inclusion": "உள்ளடக்கம்",

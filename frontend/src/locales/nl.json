@@ -1,4 +1,5 @@
 {
+ "Remove file": "Bestand verwijderen",
  "These files will be left out of the restore": "Deze bestanden worden niet hersteld",
  "Your plans are in a new project of their own; the sample keeps its set.": "Je plannen staan in een nieuw eigen project; het voorbeeld behoudt zijn set.",
  " ({{n}} edits kept here)": " ({{n}} wijzigingen hier bewaard)",
@@ -4313,7 +4314,7 @@
  "Include in export": "Opnemen in export",
  "Include in the bid, or remove it": "Opnemen in de inschrijving, of verwijderen",
  "Include row": "Rij opnemen",
- "Include run {{id}}, {{v1}} LF": "Traject {{id}} opnemen, {{v1}} LF",
+ "Include run {{id}}, {{length}}": "Traject {{id}} opnemen, {{length}}",
  "included the row": "heeft de rij opgenomen",
  "Includes a manifest with a checksum for every file. Never included: passwords, mailbox connections, sign-in sessions and billing records.": "Bevat een manifest met een controlesom voor elk bestand. Nooit opgenomen: wachtwoorden, mailboxverbindingen, aanmeldingssessies en factuurgegevens.",
  "inclusion": "opname",

@@ -1,4 +1,5 @@
 {
+ "Remove file": "移除文件",
  "These files will be left out of the restore": "以下文件将不会恢复",
  "Drawing area. With a drawing tool chosen: arrow keys move a crosshair, Shift for bigger steps, Alt to jump to a snap point, Enter places a point, Enter twice finishes, Backspace takes back the last point, Escape cancels.": "绘图区域。选择绘图工具后：方向键移动十字线，Shift 加大步长，Alt 跳到捕捉点，Enter 放置点，连按两次 Enter 完成，Backspace 撤回上一个点，Esc 取消。",
  "Drawing floor areas from the wall lines": "正在根据墙线绘制地面面积",
@@ -5107,7 +5108,7 @@
  "Include in export": "包含在导出中",
  "Include in the bid, or remove it": "计入投标，或将其移除",
  "Include row": "包含此行",
- "Include run {{id}}, {{v1}} LF": "包含线段 {{id}}，{{v1}} LF",
+ "Include run {{id}}, {{length}}": "包含线段 {{id}}，{{length}}",
  "included the row": "已包含该行",
  "Includes a manifest with a checksum for every file. Never included: passwords, mailbox connections, sign-in sessions and billing records.": "包含一份清单，附每个文件的校验和。绝不包含：密码、邮箱连接、登录会话和账单记录。",
  "inclusion": "包含项",

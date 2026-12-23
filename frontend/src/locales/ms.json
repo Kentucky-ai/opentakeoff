@@ -1,4 +1,5 @@
 {
+ "Remove file": "Alih keluar fail",
  "These files will be left out of the restore": "Fail ini tidak akan dipulihkan",
  "Drawing area. With a drawing tool chosen: arrow keys move a crosshair, Shift for bigger steps, Alt to jump to a snap point, Enter places a point, Enter twice finishes, Backspace takes back the last point, Escape cancels.": "Kawasan lukisan. Dengan alat lukisan dipilih: kekunci anak panah menggerakkan rerambut silang, Shift untuk langkah lebih besar, Alt untuk melompat ke titik lekap, Enter meletakkan titik, Enter dua kali menyelesaikan, Backspace menarik balik titik terakhir, Escape membatalkan.",
  "Drawing floor areas from the wall lines": "Melukis kawasan lantai daripada garisan dinding",
@@ -5107,7 +5108,7 @@
  "Include in export": "Sertakan dalam eksport",
  "Include in the bid, or remove it": "Sertakan dalam tawaran, atau alih keluar",
  "Include row": "Sertakan baris",
- "Include run {{id}}, {{v1}} LF": "Sertakan larian {{id}}, {{v1}} LF",
+ "Include run {{id}}, {{length}}": "Sertakan larian {{id}}, {{length}}",
  "included the row": "menyertakan baris",
  "Includes a manifest with a checksum for every file. Never included: passwords, mailbox connections, sign-in sessions and billing records.": "Termasuk manifes dengan checksum bagi setiap fail. Tidak pernah disertakan: kata laluan, sambungan peti mel, sesi log masuk dan rekod bil.",
  "inclusion": "kemasukan",

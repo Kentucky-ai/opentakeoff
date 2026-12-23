@@ -1,4 +1,5 @@
 {
+ "Remove file": "Usuń plik",
  "These files will be left out of the restore": "Te pliki nie zostaną przywrócone",
  "Drawing area. With a drawing tool chosen: arrow keys move a crosshair, Shift for bigger steps, Alt to jump to a snap point, Enter places a point, Enter twice finishes, Backspace takes back the last point, Escape cancels.": "Obszar rysunku. Po wybraniu narzędzia rysowania: klawisze strzałek przesuwają krzyżyk, Shift daje większe kroki, Alt przeskakuje do punktu przyciągania, Enter umieszcza punkt, dwukrotny Enter kończy, Backspace cofa ostatni punkt, Escape anuluje.",
  "Drawing floor areas from the wall lines": "Rysowanie powierzchni posadzek z linii ścian",
@@ -5107,7 +5108,7 @@
  "Include in export": "Uwzględnij w eksporcie",
  "Include in the bid, or remove it": "Uwzględnij w ofercie lub usuń",
  "Include row": "Uwzględnij wiersz",
- "Include run {{id}}, {{v1}} LF": "Uwzględnij ciąg {{id}}, {{v1}} LF",
+ "Include run {{id}}, {{length}}": "Uwzględnij ciąg {{id}}, {{length}}",
  "included the row": "uwzględniono wiersz",
  "Includes a manifest with a checksum for every file. Never included: passwords, mailbox connections, sign-in sessions and billing records.": "Zawiera manifest z sumą kontrolną każdego pliku. Nigdy nie są uwzględniane: hasła, połączenia ze skrzynkami pocztowymi, sesje logowania i zapisy rozliczeniowe.",
  "inclusion": "uwzględnienie",
