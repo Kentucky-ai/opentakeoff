@@ -1,5 +1,7 @@
 # opentakeoff-mcp
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-kentucky-ai-opentakeoff-dea07f9f/badge.svg)](https://www.tensorblock.co/mcp/servers/github-kentucky-ai-opentakeoff-dea07f9f)
+
 Connect **your own AI agent** — Claude Code, Codex, Cursor, Claude Desktop, ChatGPT — to the OpenTakeoff app on your
 computer. Listed in the [MCP registry](https://registry.modelcontextprotocol.io) as `io.github.Kentucky-ai/opentakeoff`.
 Existing users of the open-source `opentakeoff-mcp` simply upgrade (1.0.0 follows 0.9.117). The 0.9 tool names (load_plan, measure_polygon, view_sheet, …) keep working; [MIGRATION.md](MIGRATION.md) maps each one to its 1.0 tool.
