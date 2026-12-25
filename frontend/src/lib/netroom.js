@@ -15,6 +15,13 @@ import * as O from "./ink.js";
 import * as WN from "./wallnetwork.ts";
 import { buildPolyArrangement, faceAt, pointInRing } from "./polyarr.ts";
 import {ringSelfIntersects} from './geometry.js';
+import {
+  classifyVectorGraph,
+  CLS_WALL,
+  CLS_DOOR,
+  CLS_WINDOW,
+  DEFAULT_CONF_THRESHOLD,
+} from "./vectorGnn.js";
 
 /** Tunables the harness exposed as env flags. Defaults = the shipped config. */
 export const DEFAULT_OPTS = Object.freeze({
@@ -61,6 +68,35 @@ export function build(g, ftPx, texts){
   const fleck=g.subpaths?O.classifyFleckSegs(g.segs, g.meta, g.subpaths, 1, ftPx):null;
   const tagbox=(g.subpaths&&texts?.length)?O.classifyTagBoxSegs(g.segs, g.meta, g.subpaths, texts, 1, ftPx):null;
   for(let i=0;i<soft.length;i++){ if(annot&&annot[i])soft[i]=1; if(fleck&&fleck[i])soft[i]=1; if(tagbox&&tagbox[i])soft[i]=1; }
+  // ── Graph network over vector linework (#628): high-confidence predictions
+  // refine soft/wall evidence; low-confidence elements stay with existing rules.
+  const gnnWallConf = OPTS.GNN_CONF ?? DEFAULT_CONF_THRESHOLD;
+  const gnnSuppressConf = OPTS.GNN_SUPPRESS_CONF ?? 0.78;
+  const gnn = OPTS.NOGNN ? null : classifyVectorGraph(g, ftPx, texts);
+  let gnnWall = null, gnnNonWall = null;
+  if (gnn) {
+    const nSeg = soft.length;
+    gnnWall = new Uint8Array(nSeg);
+    gnnNonWall = new Uint8Array(nSeg);
+    for (let i = 0; i < nSeg; i++) {
+      if (tagbox && tagbox[i]) continue; // never un-soften a confirmed text-filled tag box
+      const conf = gnn.confidences[i];
+      if (gnn.classes[i] === CLS_WALL && conf >= gnnWallConf) {
+        soft[i] = 0;
+        gnnWall[i] = 1;
+      } else if (gnn.classes[i] === CLS_DOOR || gnn.classes[i] === CLS_WINDOW) {
+        // Openings must remain visible to netroom's door/window detectors (not marked soft)
+        gnnNonWall[i] = 1;
+      } else if (gnn.classes[i] !== CLS_WALL && conf >= gnnSuppressConf) {
+        if (gnn.classes[i] === 3 && !hatchOnly[i]) {
+          const segLen = Math.hypot(g.segs[i*4+2]-g.segs[i*4], g.segs[i*4+3]-g.segs[i*4+1]);
+          if (segLen >= 15 * ftPx) continue;
+        }
+        soft[i] = 1;
+        gnnNonWall[i] = 1;
+      }
+    }
+  }
   mark("classifiers");
   const W_MIN=0.15*ftPx, W_MAX=1.6*ftPx, SLIVER_LEN=1.5*ftPx, POCHE_LEN=1.0*ftPx;
   // ── the sheet's furniture pen: the MODAL pen over long strokes. Wall lines
@@ -273,7 +309,7 @@ export function build(g, ftPx, texts){
       // walls arrive as chorded polylines (bezier-emitted, 10-15px chords) —
       // merge collinear CONNECTED chords into full lines before length-gating
       {
-        let cx1=0,cy1=0,cx2=0,cy2=0,cpen=-1,open=false,cvL=0,ctL=0;
+        let cx1=0,cy1=0,cx2=0,cy2=0,cpen=-1,open=false,cvL=0,ctL=0,cgL=0;
         let sx1=0,sy1=0,sx2=0,sy2=0,sOpen=false;
         const flushS=()=>{
           if(!sOpen) return; sOpen=false;
@@ -283,16 +319,18 @@ export function build(g, ftPx, texts){
           if(!open) return; open=false;
           const L=Math.hypot(cx2-cx1,cy2-cy1);
           const vFrac=ctL>0?cvL/ctL:0;
-          cvL=0; ctL=0;
+          const gFrac=ctL>0?cgL/ctL:0;
+          cvL=0; ctL=0; cgL=0;
           const seg=[cx1,cy1,cx2,cy2];
           if(L<SLIVER_LEN){ if(useVouch && L>=0.5*ftPx) rawLowFrag.push(seg); return; }
-          if((penGate && cpen > modalPen) || (OPTS.LIGHTWALLS && L>=2.0*ftPx)) rawStrokes.push(seg);
+          if((penGate && cpen > modalPen) || (OPTS.LIGHTWALLS && L>=2.0*ftPx) || (!penGate && gFrac>=0.6 && L>=2.0*ftPx)) rawStrokes.push(seg);
           else if(vFrac>=0.6) rawVouch.push(seg);             // the network vouches: wall (used only when tier-1 starves)
           else if(L>=2.0*ftPx) rawLow.push(seg);
         };
         for(let i=s.i0;i<s.i1;i++){
           if(g.meta[i] & O.SEG_CLIP){ flush(); flushS(); continue; }
-          if(soft[i] && !(useVouch&&vouched[i])){
+          const isVouched = !gnnNonWall?.[i] && ((useVouch&&vouched[i]) || !!gnnWall?.[i]);
+          if(soft[i] && !isVouched){
             flush();
             // claimed ink still gets CHAINED (not admitted): softpair rescue
             // reads it on starved sheets, the STAIR family test on all sheets.
@@ -321,10 +359,10 @@ export function build(g, ftPx, texts){
             const dx=cx2-cx1, dy=cy2-cy1, ex=x2-cx1, ey=y2-cy1;
             const cr=dx*ey-dy*ex;
             const span=Math.hypot(ex,ey)||1;
-            if(Math.abs(cr)/span < 0.7){ cx2=x2; cy2=y2; ctL+=L; if(useVouch&&vouched[i])cvL+=L; continue; }
+            if(Math.abs(cr)/span < 0.7){ cx2=x2; cy2=y2; ctL+=L; if((useVouch&&vouched[i])||gnnWall?.[i])cvL+=L; if(gnnWall?.[i])cgL+=L; continue; }
           }
           flush();
-          open=true; cx1=x1; cy1=y1; cx2=x2; cy2=y2; cpen=pen; ctL=L; cvL=(useVouch&&vouched[i])?L:0;
+          open=true; cx1=x1; cy1=y1; cx2=x2; cy2=y2; cpen=pen; ctL=L; cvL=((useVouch&&vouched[i])||gnnWall?.[i])?L:0; cgL=gnnWall?.[i]?L:0;
         }
         flush(); flushS();
       }
