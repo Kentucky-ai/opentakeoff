@@ -186,7 +186,7 @@ def test_ai_steps_follow_the_account_card_indexed_sets_and_model_runs(monkeypatc
     got = {i["id"]: i for i in company_setup.checklist(company_setup.facts())}
     assert [k for k in got if k.startswith("ai_")] == ["ai_signin", "ai_card", "ai_index", "ai_models"]
     assert not any(got[k]["done"] for k in got if k.startswith("ai_")) and got["ai_card"]["action"] == "add_card"
-    assert "First 50 Plan Indexer pages free" in got["ai_card"]["detail"]
+    assert "free" not in got["ai_card"]["detail"]   # no free pages until the platform says it has some
     monkeypatch.setattr(ka_account, "signed_in", lambda: True)
     monkeypatch.setattr(ka_account, "billing", lambda force=False: {"card_on_file": True})
     got = {i["id"]: i for i in company_setup.checklist(company_setup.facts())}

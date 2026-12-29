@@ -530,7 +530,7 @@ function FlowIdle({ flow, aside, onWizard }) {
           <button type="button" className="ot-btn" onClick={pickr.chooseFolder}>{tx("Choose a folder")}</button>
           {onWizard && <button type="button" className="ot-btn ot-btn-ghost" onClick={() => onWizard("items")}>{tx("Map columns yourself")}</button>}
         </div>
-        <p className="cv-drop-note">{tx("Spreadsheets are read on this computer. PDFs, pictures and Word files use your company's 200 free pages a month. Nothing is saved until you accept, and one Undo takes it all back.")}</p>
+        <p className="cv-drop-note">{tx("Spreadsheets are read on this computer. PDFs, pictures and Word files use your company's 200 pages a month and need a card on file. Nothing is saved until you accept, and one Undo takes it all back.")}</p>
         {pickr.inputs}
       </div>
       {aside}

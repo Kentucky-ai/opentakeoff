@@ -4060,7 +4060,9 @@ def _priced_view(project_id: str, out: dict, model, live: bool) -> dict:
         import proposal_export
         out = {**out, "display_total_reconciliation": reconcile_displayed_totals(out.get("totals")),
                "printed_breakdown": proposal_export.printed_breakdown(out.get("totals"), out.get("currency") or "USD")}
-        if not out.get("stub"):
+        # no line at a $1.00 sample price. Not ``stub``: that says the sample list is the source, which is the desktop default
+        # even when every line is priced from the company library, so nothing was ever sent
+        if not out.get("stub_lines", out.get("stub")):
             try:   # anonymous estimate volume: the grand total only, rounded to $1k, throttled per estimate (app_events)
                 import app_events
                 app_events.estimate_total(project_id, (out.get("totals") or {}).get("bid_total"))

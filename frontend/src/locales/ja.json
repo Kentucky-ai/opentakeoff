@@ -11495,7 +11495,7 @@
  "Price lists, quotes, invoices, old estimates and QuickBooks exports, a whole folder at once. Each is read and shown to you before anything is saved.": "価格リスト、見積書、請求書、過去の見積、QuickBooks のエクスポートを、フォルダごとまとめて。保存する前にそれぞれを読み取って表示します。",
  "Priced per": "価格単位",
  "Say how you build it: \"studs 16 in apart\", \"two layers of board\", \"take out the primer\"": "施工方法を入力：「間柱 16 インチ間隔」「ボード 2 枚張り」「プライマーなし」",
- "Spreadsheets are read on this computer. PDFs, pictures and Word files use your company's 200 free pages a month. Nothing is saved until you accept, and one Undo takes it all back.": "スプレッドシートはこのコンピューター上で読み取られます。PDF、画像、Word ファイルは会社の毎月 200 ページの無料枠を使用します。承諾するまで何も保存されず、1 回の「元に戻す」ですべて取り消せます。",
+  "Spreadsheets are read on this computer. PDFs, pictures and Word files use your company's 200 pages a month and need a card on file. Nothing is saved until you accept, and one Undo takes it all back.": "スプレッドシートはこのコンピュータで読み取られます。PDF、画像、Wordファイルは会社の月200ページ枠を使い、カードの登録が必要です。承認するまで何も保存されず、「元に戻す」1回ですべて取り消せます。",
  "Whose rates": "誰の労務率か",
  "You have {{n}} conditions from your assemblies, ready for takeoff. Tick an item below only if you measure it on its own.": "アセンブリから作成した拾い項目が {{n}} 件あり、数量拾いに使えます。単独で拾う項目だけ、下でチェックしてください。",
  "{{n}} of them set up AI, outside these sheets": "うち{{n}}件はAIの設定で、これらのシートの外にあります",

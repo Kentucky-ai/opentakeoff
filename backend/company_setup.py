@@ -265,7 +265,7 @@ def _ai_facts(has_projects: int) -> dict:
     the app already caches for a minute): signed in to Kentucky AI, a card on file, a plan set the Plan Indexer has read
     (a project's index/plan_indexer.json holds a "ready" set), a drawing model run (index/plan_models/<kind>.json).
     ``ai`` is False when the Marketplace is closed or Kentucky AI is not offered: the steps are then not shown."""
-    out = {"ai": False, "ai_signed_in": False, "ai_card": False, "ai_card_pages": 50, "ai_indexed": False, "ai_models": False,
+    out = {"ai": False, "ai_signed_in": False, "ai_card": False, "ai_card_pages": 0, "ai_indexed": False, "ai_models": False,
            "ai_project": ""}
     try:
         import ka_account
@@ -410,7 +410,8 @@ def checklist(f: dict) -> list[dict]:
             {"id": "ai_signin", "label": "Sign in to Kentucky AI", "done": bool(f["ai_signed_in"]),
              "detail": "Unlocks the Plan Indexer, drawing models and the Assistant", "sheet": "", "link": "/marketplace"},
             {"id": "ai_card", "label": "Add a card", "done": bool(f["ai_card"]),
-             "detail": f"First {f['ai_card_pages']} Plan Indexer pages free", "sheet": "", "link": "/marketplace", "action": "add_card"},
+             "detail": (f"First {f['ai_card_pages']} Plan Indexer pages free" if f["ai_card_pages"]
+                        else "Turns on the Plan Indexer and drawing models"), "sheet": "", "link": "/marketplace", "action": "add_card"},
             {"id": "ai_index", "label": "Index a plan set", "done": bool(f["ai_indexed"]),
              "detail": "The Plan Indexer reads every sheet", "sheet": "", "link": f"/projects/{pid}" if pid else "/projects/start"},
             {"id": "ai_models", "label": "Run a drawing model", "done": bool(f["ai_models"]),
