@@ -767,16 +767,32 @@ def find_schedule(project_id: str, title: str = "", kind: str = "", limit: int =
 
 
 def name_sheets(project_id: str, q: str = "", offset: int = 0, limit: int = 2000) -> dict:
-    """Every sheet with its title-block number (the open-source reader reads numbers, not titles)."""
+    """Every sheet with its title-block number and local sheet-type/discipline classification."""
+    import sheet_classifier
     ps = overview(project_id)
     def clean(v):
         return re.sub(r"[^A-Z0-9]", "", str(v or "").upper())
-    rows = [{"sheet": p["key"], "number": p.get("sheet_number") or None, "title": None, "file": p["file"], "page": p["page"],
-             "status": "number_read" if p.get("sheet_number") else ("no_text" if not p.get("has_text") else "number_not_found"),
-             "source": SOURCE, "width_pt": p.get("width_pt"), "height_pt": p.get("height_pt"),
-             "detected_scale": (p.get("detected_scale") or {}).get("label")} for p in ps]
+    rows = []
+    for p in ps:
+        no = p.get("sheet_number") or ""
+        cls = sheet_classifier.classify_sheet(sheet_no=no, title="")
+        rows.append({
+            "sheet": p["key"], "number": no or None, "title": None, "file": p["file"], "page": p["page"],
+            "status": "number_read" if no else ("no_text" if not p.get("has_text") else "number_not_found"),
+            "source": SOURCE, "width_pt": p.get("width_pt"), "height_pt": p.get("height_pt"),
+            "detected_scale": (p.get("detected_scale") or {}).get("label"),
+            **cls,
+        })
     if q:
-        rows = [r for r in rows if clean(q) in clean(r["number"]) or clean(q) in clean(r["sheet"])]
+        ql = q.strip().lower()
+        rows = [
+            r for r in rows
+            if clean(q) in clean(r["number"])
+            or clean(q) in clean(r["sheet"])
+            or ql in (r.get("sheet_type") or "").lower()
+            or ql in (r.get("discipline") or "").lower()
+            or any(ql in t for t in (r.get("trades") or []))
+        ]
     part = rows[offset:offset + limit]
     more = offset + len(part) < len(rows)
     return {"coverage": {"complete": True, "searched": [p["key"] for p in ps], "not_searched": [], "failed": [],
