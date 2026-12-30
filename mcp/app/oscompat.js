@@ -381,8 +381,12 @@ export async function runOs(name, args, ctx) {
             q = open ? { length_lf: runLen(v, false) * m.upp } : { area_sf: shoelace(v) * m.upp * m.upp, perimeter_lf: runLen(v, true) * m.upp };
           }
         }
+        // a deduct carrying cuts_shape_id was reconciled into its parent (#140): the parent's
+        // computed.area_sf already nets the hole, so counting the deduct again would double-subtract.
+        // Same rule as frontend/src/lib/totals.js shapeFloorDelta, including a stale parent id.
+        const floorSign = role === "deduct" ? (x.cuts_shape_id ? 0 : -1) : 1;
         const [unit, v] = role === "count" ? ["EA", Number(q.count ?? 1)] : role === "linear" ? ["LF", Number(q.length_lf ?? q.perimeter_lf ?? 0)]
-          : role === "surface_area" ? ["SF", Number(q.wall_sf ?? q.area_sf ?? 0)] : ["SF", (role === "deduct" ? -1 : 1) * Number(q.area_sf ?? 0)];
+          : role === "surface_area" ? ["SF", Number(q.wall_sf ?? q.area_sf ?? 0)] : ["SF", floorSign * Number(q.area_sf ?? 0)];
         row.unit = row.unit && row.unit !== unit ? "mixed" : unit;
         const pencil = x.origin?.reviewed === false;
         row[pencil ? "pencil" : "accepted"] += Number.isFinite(v) ? v : 0;

@@ -245,6 +245,38 @@ def test_compact_shape_view_retains_all_current_geometry_and_review_evidence_und
     assert agent_tools._view_annotations(doc,{'condition':'c'})['rejected_proposals']==doc['rejected_proposals']
 
 
+def test_compact_shape_view_keeps_cuts_shape_id_for_reconciled_deducts():
+    """A compact read is what MCP takeoff_summary pages. Dropping cuts_shape_id
+    makes a reconciled hole look like a standalone deduct and the same cut is
+    subtracted twice. Keep the link; omit the key when the shape has none."""
+    doc = {"schema": "fixture", "project_id": "p", "rev": 1,
+           "sheets": [{"sheet_id": "plan.pdf"}],
+           "conditions": [{"id": "c", "finish_tag": "CPT-1"}],
+           "shapes": [
+               {"id": "floor", "sheet_id": "plan.pdf", "condition_id": "c", "measure_role": "floor_area",
+                "verts_norm": [[0.1, 0.1], [0.5, 0.1], [0.5, 0.5], [0.1, 0.5]],
+                "computed": {"area_sf": 90}, "origin": {"reviewed": True}},
+               {"id": "hole", "sheet_id": "plan.pdf", "condition_id": "c", "measure_role": "deduct",
+                "cuts_shape_id": "floor",
+                "verts_norm": [[0.2, 0.2], [0.3, 0.2], [0.3, 0.3], [0.2, 0.3]],
+                "computed": {"area_sf": 10}, "origin": {"reviewed": True, "method": "cutout_v1"}},
+               {"id": "standalone", "sheet_id": "plan.pdf", "condition_id": "c", "measure_role": "deduct",
+                "verts_norm": [[0.6, 0.6], [0.7, 0.6], [0.7, 0.7], [0.6, 0.7]],
+                "computed": {"area_sf": 4}, "origin": {"reviewed": True}},
+           ]}
+    before = copy.deepcopy(doc)
+    view = agent_tools._view_annotations(doc, {"compact_shapes": True, "limit": 20})
+    by_id = {s["id"]: s for s in view["shapes"]}
+    assert by_id["hole"]["cuts_shape_id"] == "floor"
+    assert "cuts_shape_id" not in by_id["floor"]
+    assert "cuts_shape_id" not in by_id["standalone"]
+    one = agent_tools._view_annotations(doc, {"compact_shapes": True, "shape_ids": ["hole"]})
+    assert one["shapes"][0]["cuts_shape_id"] == "floor"
+    paged = agent_tools._view_annotations(doc, {"compact_shapes": True, "limit": 2, "offset": 0})
+    assert paged["coverage"]["returned"] == 2 and paged["coverage"]["has_more"]
+    assert doc == before
+
+
 def test_compact_shape_paging_and_exact_ids_do_not_infer_acceptance_or_absence():
     doc={'schema':'fixture','project_id':'p','conditions':[{'id':'c','finish_tag':'WB-1'}],
         'shapes':[{'id':f's{i}','sheet_id':'p','condition_id':'c'} for i in range(5)]}

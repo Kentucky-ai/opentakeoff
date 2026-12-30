@@ -3721,10 +3721,10 @@ def _view_annotations(data: Any, args: dict) -> Any:
         return {"schema": data.get("schema"), "project_id": data.get("project_id"), **({"rev": data["rev"]} if "rev" in data else {}),
             "sheets": sheets, "compact_shapes": True, "history_omitted": True, "buildup_omitted": True,
             "conditions": [keep(c, ("id", "finish_tag", "tag", "trade", "measure_kind", "work_package_id", "height_ft", "params", "parameter_metadata", "multiplier")) for c in conditions if c.get("id") in ids],
-            "shapes": [_bounded_vertices({**keep(s, ("id", "sheet_id", "condition_id", "measure_role", "verts_norm", "verts_norm_holes", "curved", "stair", "label", "computed", "height_ft", "height_override", "drywall_openings", "wall", "alternate")),
+            "shapes": [_bounded_vertices({**keep(s, ("id", "sheet_id", "condition_id", "measure_role", "cuts_shape_id", "verts_norm", "verts_norm_holes", "curved", "stair", "label", "computed", "height_ft", "height_override", "drywall_openings", "wall", "alternate")),
                 "origin": keep(s.get("origin") or {}, ("method", "actor", "user", "reviewed", "proposed_ts", "accepted_ts", "candidate_id", "source_hash", "derived"))})
                        if len(args.get("shape_ids") or []) != 1 else
-                       {**keep(s, ("id", "sheet_id", "condition_id", "measure_role", "verts_norm", "verts_norm_holes", "curved", "stair", "label", "computed", "height_ft", "height_override", "drywall_openings", "wall", "alternate")),
+                       {**keep(s, ("id", "sheet_id", "condition_id", "measure_role", "cuts_shape_id", "verts_norm", "verts_norm_holes", "curved", "stair", "label", "computed", "height_ft", "height_override", "drywall_openings", "wall", "alternate")),
                         "origin": keep(s.get("origin") or {}, ("method", "actor", "user", "reviewed", "proposed_ts", "accepted_ts", "candidate_id", "source_hash", "derived"))} for s in page],
             "shape_counts": {"total": len(shapes), "pending_review": pending, "reviewed": reviewed,
                 "unrecorded_review": len(shapes)-reviewed-pending, "by_sheet": counts("sheet_id"), "by_condition": counts("condition_id"),
