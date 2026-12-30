@@ -11495,7 +11495,7 @@
  "Price lists, quotes, invoices, old estimates and QuickBooks exports, a whole folder at once. Each is read and shown to you before anything is saved.": "价目表、报价单、发票、以往估算和 QuickBooks 导出文件，可一次拖入整个文件夹。在保存任何内容之前，每个文件都会被读取并显示给您。",
  "Priced per": "计价单位",
  "Say how you build it: \"studs 16 in apart\", \"two layers of board\", \"take out the primer\"": "说说您怎么施工：“龙骨间距 16 英寸”“两层板”“去掉底漆”",
- "Spreadsheets are read on this computer. PDFs, pictures and Word files use your company's 200 free pages a month. Nothing is saved until you accept, and one Undo takes it all back.": "电子表格在这台电脑上读取。PDF、图片和 Word 文件使用贵公司每月 200 页的免费额度。在您接受之前不会保存任何内容，一次撤销即可全部恢复。",
+  "Spreadsheets are read on this computer. PDFs, pictures and Word files use your company's 200 pages a month and need a card on file. Nothing is saved until you accept, and one Undo takes it all back.": "电子表格在本机读取。PDF、图片和 Word 文件使用贵公司每月的 200 页额度，并需要已绑定的银行卡。在您接受之前不会保存任何内容，一次撤销即可全部收回。",
  "Whose rates": "谁的费率",
  "You have {{n}} conditions from your assemblies, ready for takeoff. Tick an item below only if you measure it on its own.": "您已有 {{n}} 个来自组合件的计量项，可用于工程量计算。只有单独计量的项目才需要在下方勾选。",
  "{{n}} of them set up AI, outside these sheets": "其中 {{n}} 步用于设置 AI，不在这些页面中",

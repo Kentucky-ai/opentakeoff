@@ -11495,7 +11495,7 @@
  "Price lists, quotes, invoices, old estimates and QuickBooks exports, a whole folder at once. Each is read and shown to you before anything is saved.": "가격표, 견적서, 청구서, 이전 견적, QuickBooks 내보내기 파일을 폴더째 한 번에. 저장하기 전에 각 파일을 읽어 보여 드립니다.",
  "Priced per": "가격 단위",
  "Say how you build it: \"studs 16 in apart\", \"two layers of board\", \"take out the primer\"": "시공 방법을 입력하세요: \"스터드 16인치 간격\", \"보드 2겹\", \"프라이머 제외\"",
- "Spreadsheets are read on this computer. PDFs, pictures and Word files use your company's 200 free pages a month. Nothing is saved until you accept, and one Undo takes it all back.": "스프레드시트는 이 컴퓨터에서 읽습니다. PDF, 이미지, Word 파일은 회사의 월 200페이지 무료 한도를 사용합니다. 수락하기 전에는 아무것도 저장되지 않으며, 실행 취소 한 번으로 모두 되돌릴 수 있습니다.",
+  "Spreadsheets are read on this computer. PDFs, pictures and Word files use your company's 200 pages a month and need a card on file. Nothing is saved until you accept, and one Undo takes it all back.": "스프레드시트는 이 컴퓨터에서 읽습니다. PDF, 사진, Word 파일은 회사의 월 200페이지를 사용하며 등록된 카드가 필요합니다. 수락하기 전에는 아무것도 저장되지 않고, 실행 취소 한 번으로 모두 되돌립니다.",
  "Whose rates": "누구의 단가",
  "You have {{n}} conditions from your assemblies, ready for takeoff. Tick an item below only if you measure it on its own.": "어셈블리에서 나온 물량 산출 항목 {{n}}개가 물량 산출 준비를 마쳤습니다. 따로 측정하는 항목만 아래에서 선택하세요.",
  "{{n}} of them set up AI, outside these sheets": "그중 {{n}}개는 AI 설정이며, 이 시트 밖에 있습니다",
